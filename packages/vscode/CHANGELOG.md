@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.14.18] - 2026-11-28
+
+No changes to the extension. This release fixes updating the desktop app from inside it.
+
 ## [0.14.17] - 2026-11-27
 
 ### Fixed
