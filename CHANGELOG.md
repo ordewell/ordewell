@@ -8,6 +8,8 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.14.18] - 2026-11-28
+
 ### Fixed
 
 - Updating from inside the desktop app works again: Update no longer fails with
