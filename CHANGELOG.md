@@ -10,6 +10,12 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- A symlinked skill folder is now listed and found. A link that is broken or
+  loops, a `skills/` folder or `SKILL.md` link included, is skipped, and
+  `ordewell skills` reports it. A committed link to a committed folder in the
+  repository draws no "not committed" warning.
+- A `SKILL.md` or skills folder that cannot be read no longer fails the skill
+  list. It is skipped, and `ordewell skills` reports it.
 - The planner can run `gh release list` and `gh release view`, which are on the default planner allowlist. Every other `gh release` action stays refused.
 - A `gh` flag written before the subcommand, as in `gh -R owner/repo release create`, no longer hides it: such a `gh release`, `gh secret` or `gh auth` command is refused. `gh alias` is refused too, apart from `gh alias list`.
 - A `gh` read with a flag before the subcommand, as in `gh -R owner/repo release view`, now matches the allowlist, and approving it no longer approves every `gh` command.
