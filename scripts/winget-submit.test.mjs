@@ -64,7 +64,11 @@ if (tool === 'gh' || tool === 'wingetcreate') {
   if (path === 'repos/' + world.login + '/winget-pkgs' && method === 'GET') reply(world.fork ? 200 : 404, world.fork ?? notFound);
   if (path === 'repos/' + world.login + '/winget-pkgs/merge-upstream' && method === 'POST') reply(world.sync.status, world.sync.body);
   if (path === 'repos/microsoft/winget-pkgs/contents/manifests/o/Ordewell/Ordewell') reply(world.packageExists ? 200 : 404, world.packageExists ? [{ name: '0.14.12', type: 'dir' }] : notFound);
-  if (path === 'search/issues' && method === 'GET') reply(world.search.status, world.search.status === 200 ? { total_count: world.search.items.length, items: world.search.items } : { message: 'Validation Failed' });
+  if (path === 'search/issues' && method === 'GET') {
+    const pending = args.some((arg) => arg.startsWith('q=') && arg.includes('in:title "New package:'));
+    const found = pending ? world.pending : world.search;
+    reply(found.status, found.status === 200 ? { total_count: found.items.length, items: found.items } : { message: 'Validation Failed' });
+  }
   if ((match = /^repos\/microsoft\/winget-pkgs\/issues\/(\d+)\/comments$/.exec(path)) && method === 'POST') {
     reply(world.failComment.includes(Number(match[1])) ? 403 : 201, world.failComment.includes(Number(match[1])) ? { message: 'Resource not accessible by personal access token' } : { id: 1 });
   }
@@ -92,6 +96,7 @@ const world = (overrides = {}) => ({
   fork: { full_name: FORK, fork: true, default_branch: 'master', parent: { full_name: 'microsoft/winget-pkgs' } },
   sync: { status: 200, body: { message: 'Successfully fetched and fast-forwarded from upstream microsoft:master', merge_type: 'fast-forward', base_branch: 'microsoft:master' } },
   packageExists: false,
+  pending: { status: 200, items: [] },
   search: { status: 200, items: [pr(NEW_PR, submissionTitle(VERSION, false))] },
   failComment: [],
   failClose: [],
@@ -175,11 +180,12 @@ describe('scripts/winget-submit.mjs (ADR-0063 H11)', () => {
       `GET repos/${FORK}`,
       `POST repos/${FORK}/merge-upstream`,
       'GET repos/microsoft/winget-pkgs/contents/manifests/o/Ordewell/Ordewell',
+      'GET search/issues',
       'wingetcreate',
       'GET search/issues',
     ]);
     assert.deepEqual(calls[2].input, { branch: 'master' });
-    assert.deepEqual(calls[4].args, ['submit', '--no-open', '--prtitle', `New package: Ordewell.Ordewell version ${VERSION}`, MANIFESTS]);
+    assert.deepEqual(calls[5].args, ['submit', '--no-open', '--prtitle', `New package: Ordewell.Ordewell version ${VERSION}`, MANIFESTS]);
     assert.match(stdout, /ordewell-bot\/winget-pkgs:master: Successfully fetched and fast-forwarded from upstream microsoft:master\./);
   });
 
@@ -246,6 +252,48 @@ describe('scripts/winget-submit.mjs (ADR-0063 H11)', () => {
     assert.match(stdout, /^::error::wingetcreate exited with 1: the submission was not opened\.$/m);
   });
 
+  describe('while a "New package" pull request of the account is still open', () => {
+    const waiting = pr(492009, 'New package: Ordewell.Ordewell version 0.14.18');
+
+    it('opens, closes and edits nothing, and exits 0 with one line of reason', () => {
+      const { status, stdout, calls } = run(world({ pending: { status: 200, items: [waiting] } }));
+      assert.equal(status, 0, stdout);
+      assert.ok(!calls.some(({ tool }) => tool === 'wingetcreate'), 'it opened a second pull request');
+      assert.ok(!calls.some((call) => /^(POST|PATCH) repos\/microsoft\//.test(step(call))), 'it wrote to winget-pkgs');
+      const lines = stdout.split('\n').filter((line) => line.includes('#492009'));
+      assert.equal(lines.length, 1, stdout);
+      assert.match(lines[0], /^Skipping Ordewell\.Ordewell 0\.14\.13: #492009 .*is still open/);
+      assert.doesNotMatch(stdout, /::error::/);
+    });
+
+    it('ignores other accounts\', closed ones and other titles, and submits as before', () => {
+      const others = [
+        pr(1, 'New package: Ordewell.Ordewell version 0.14.1', { login: 'someone-else' }),
+        pr(2, 'New package: Ordewell.Ordewell version 0.14.2', { state: 'closed' }),
+        pr(3, 'New version: Ordewell.Ordewell version 0.14.3'),
+        pr(4, 'New package: Other.Package version 1.0.0'),
+        pr(5, 'New package: Ordewell.Ordewell version 0.14.5', { pullRequest: false }),
+      ];
+      const { status, calls } = run(world({ pending: { status: 200, items: others } }));
+      assert.equal(status, 0);
+      assert.ok(calls.some(({ tool }) => tool === 'wingetcreate'));
+    });
+
+    it('does not hold an update once upstream holds the package', () => {
+      const { status, calls } = run(world({ packageExists: true, pending: { status: 200, items: [waiting] } }));
+      assert.equal(status, 0);
+      assert.equal(calls.find(({ tool }) => tool === 'wingetcreate').args[3], `New version: Ordewell.Ordewell version ${VERSION}`);
+    });
+
+    it('fails closed when the open pull requests cannot be listed, opening nothing', () => {
+      const { status, stdout, stderr, calls } = run(world({ pending: { status: 422 } }));
+      assert.equal(status, 1);
+      assert.ok(!calls.some(({ tool }) => tool === 'wingetcreate'), 'it submitted without knowing');
+      assert.ok(stderr.includes('gh: Validation Failed (HTTP 422)'));
+      assert.match(stdout, /^::error::Could not list the open "New package" pull requests of ordewell-bot on microsoft\/winget-pkgs, so none was opened/m);
+    });
+  });
+
   const older = [
     pr(487720, 'New package: Ordewell.Ordewell version 0.14.11'),
     pr(NEW_PR, submissionTitle(VERSION, false)),
@@ -262,7 +310,7 @@ describe('scripts/winget-submit.mjs (ADR-0063 H11)', () => {
   it('closes the account\'s two older submissions as superseded, and leaves the new one and everyone else\'s alone', () => {
     const { status, stdout, calls } = run(world({ search: { status: 200, items: older } }));
     assert.equal(status, 0, stdout);
-    const search = calls.find((call) => step(call) === 'GET search/issues');
+    const search = calls.findLast((call) => step(call) === 'GET search/issues');
     assert.ok(search.args.includes(`q=repo:microsoft/winget-pkgs is:pr is:open author:${LOGIN} in:title "Ordewell.Ordewell version"`), search.args.join(' '));
     const writes = calls.filter((call) => /^(POST|PATCH) repos\/microsoft\//.test(step(call)));
     assert.deepEqual(writes.map((call) => [step(call), call.input]), [
