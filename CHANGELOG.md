@@ -8,8 +8,32 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- The `ordewell` CLI, the `ordewell` alias package and the VS Code extension
+  list six more keywords for discovery: multi-agent, parallel, git-worktree,
+  agentic, orchestrator and gemini-cli (spelled with spaces in the extension).
+- **The Ordewell view in VS Code explains an empty window.** With no folder
+  open, it says Ordewell works on a folder and offers an Open Folder button,
+  before the extension activates. The untrusted-workspace (Restricted Mode)
+  state is not covered: the extension is disabled there, so it cannot
+  contribute welcome content.
+
 ### Fixed
 
+- **Headless `ordewell plan` with no coding agent installed says what to do
+  next.** Besides the error, it now prints each agent's install command and
+  docs, the sign-in note, and `ordewell key set <provider> <key>` followed by
+  `ordewell planner`, as the terminal UI does. It still exits 1 and prints
+  nothing to stdout.
+- **Older Node versions get one clear message from npm and npx.** npm only
+  warns about `engines`, so Node below 20.3 failed with arbitrary errors. The
+  `ordewell` alias and `@ordewell/cli` now print the required version to stderr
+  and exit 1 before loading anything else.
+- **`install.sh` puts the PATH instruction before "Next".** When the install
+  directory is not on `PATH`, as after a stock macOS install, Next shows the
+  command with its full path, so following it no longer ends in "command not
+  found". When it is on `PATH`, Next is unchanged.
 - A symlinked skill folder is now listed and found. A link that is broken or
   loops, a `skills/` folder or `SKILL.md` link included, is skipped, and
   `ordewell skills` reports it. A committed link to a committed folder in the
