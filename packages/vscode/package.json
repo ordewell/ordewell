@@ -36,7 +36,13 @@
     "claude code",
     "opencode",
     "codex",
-    "planner"
+    "planner",
+    "multi-agent",
+    "parallel",
+    "git worktree",
+    "agentic",
+    "orchestrator",
+    "gemini cli"
   ],
   "activationEvents": [
     "onStartupFinished",
