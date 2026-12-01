@@ -11,6 +11,7 @@ interface Manifest {
   contributes: {
     commands: Array<{ command: string }>;
     views: Record<string, Array<{ id: string }>>;
+    viewsWelcome?: Array<{ view: string; contents: string; when?: string }>;
     walkthroughs?: Array<{
       id: string;
       title: string;
@@ -124,5 +125,18 @@ describe('workspace trust', () => {
     const trust = manifest().capabilities?.untrustedWorkspaces;
     expect(trust?.supported).toBe(false);
     expect(trust?.description).toMatch(/trust/i);
+  });
+});
+
+describe('the welcome content of the Ordewell view', () => {
+  it('explains an empty window and offers Open Folder', () => {
+    const welcome = manifest().contributes.viewsWelcome ?? [];
+    const entry = welcome.find((w) => w.view === 'ordewellChatView' && w.when === 'workbenchState == empty');
+    expect(entry?.contents).toContain('[Open Folder](command:workbench.action.files.openFolder)');
+  });
+
+  it('only targets views the extension contributes', () => {
+    const views = Object.values(manifest().contributes.views).flat().map((v) => v.id);
+    for (const w of manifest().contributes.viewsWelcome ?? []) expect(views).toContain(w.view);
   });
 });

@@ -92,6 +92,13 @@
         }
       ]
     },
+    "viewsWelcome": [
+      {
+        "view": "ordewellChatView",
+        "contents": "Ordewell works on a folder, and none is open. Open a folder to give it a goal.\n[Open Folder](command:workbench.action.files.openFolder)",
+        "when": "workbenchState == empty"
+      }
+    ],
     "walkthroughs": [
       {
         "id": "ordewell.firstRun",
