@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// Side-effect import, first: esbuild keeps import order, so this runs before
+// @ordewell/core and the rest are required on an unsupported Node.
+import './nodeGuard';
 import { resolve } from 'path';
 import { migrateOldConfigDir } from '@ordewell/core';
 import { loadEnvFile, moveAutonomyToSettings } from './utils/env';
