@@ -93,6 +93,29 @@ afterEach(() => {
   }
 });
 
+describe('handlePlan — nothing installed to plan with', () => {
+  it('says how to install an agent, sign in and set a key, and still exits 1 on stderr alone', async () => {
+    const srv = await startServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ runners: [], headless: false, orchestratorModel: 'x' }));
+    });
+    const { handlePlan } = await import('../plan');
+    const { stdout, stderr, exitCode } = await capture(() => handlePlan(
+      ['--goal', 'ship it', '--no-chat', '--workspace', '/tmp'],
+      { api: new ApiClient(srv.port) },
+    ));
+    srv.close();
+
+    expect(exitCode).toBe(1);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('No runner is enabled.');
+    expect(stderr).toContain('No supported coding agent is installed or on PATH.');
+    expect(stderr).toContain('https://claude.ai/install.sh');
+    expect(stderr).toContain('Signing in happens in the agent itself');
+    expect(stderr).toContain('ordewell key set <provider> <key>');
+  });
+});
+
 describe('handlePlan — a turn that fails signed out', () => {
   const rewordings: [string, string, string][] = [
     [

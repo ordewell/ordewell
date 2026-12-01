@@ -5,6 +5,7 @@ import { ApiClient } from '../apiClient';
 import { createApprovalHandler } from '../approvals';
 import { createStepLog, type LogLine } from './researchLog';
 import type { SerializedTask, DiscoveredModel } from '@ordewell/core';
+import { AGENT_SIGN_IN_NOTE, agentInstallRoutes } from '@ordewell/core';
 import { AFTER_ALL, AFTER_ALL_TEXT, costText, formatTokenCount, loopRowParts, mintSessionId, scriptTaskText, taskOrderLabel, taskRowView } from '@ordewell/core';
 import type { PlanBody, WsEvent } from '../apiClient';
 import { fail, headlessPlannerRefusal, headlessSignedOut, lostReplyHint } from './shared';
@@ -251,11 +252,17 @@ export async function handlePlan(
   if (runnerFlags.length === 0) {
     if (enabledIds.length === 0) {
       const installed = state.runners.map((r) => r.id);
+      if (installed.length > 0) fail('No runner is enabled.', `Installed: ${installed.join(', ')}. ${enableHint(installed[0])}`);
+      // Nothing installed: say the way on, as the terminal UI's welcome does.
       fail(
         'No runner is enabled.',
-        installed.length > 0
-          ? `Installed: ${installed.join(', ')}. ${enableHint(installed[0])}`
-          : 'No supported coding agent is installed or on PATH.',
+        'No supported coding agent is installed or on PATH. Install one (no API key needed):',
+        ...agentInstallRoutes(process.platform === 'win32' ? 'windows' : 'posix').flatMap((route) => [
+          `  ${route.label}: ${route.command}`,
+          ...(route.docs ? [`    ${route.docs}`] : []),
+        ]),
+        AGENT_SIGN_IN_NOTE,
+        'Or use an API key instead: ordewell key set <provider> <key>, then pick its planner model with ordewell planner.',
       );
     }
     runners = enabledIds;
