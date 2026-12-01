@@ -583,6 +583,22 @@ describe('cli.sh', { skip: process.platform === 'win32' ? 'a POSIX sh installer;
       assert.doesNotMatch(result.stdout, /not on your PATH/);
     });
 
+    it('comes before Next, and Next runs the full path, when the folder is not on PATH', () => {
+      const result = install([], { env: { SHELL: '/bin/zsh' } });
+      const out = result.stdout;
+      assert.ok(out.indexOf('is not on your PATH') >= 0 && out.indexOf('is not on your PATH') < out.indexOf('Next:'), out);
+      assert.match(out, new RegExp(`cd /path/to/your-project && ${escaped(result.target)}/ordewell`));
+      assert.doesNotMatch(out, /&& ordewell/);
+    });
+
+    it('leaves Next as plain ordewell when the folder is on PATH', () => {
+      const home = scratch('home');
+      const target = join(home, 'bin');
+      mkdirSync(target, { recursive: true });
+      const result = install([], { home, target, env: { PATH: [linux(), toolbox, target].join(delimiter) } });
+      assert.match(result.stdout, /cd \/path\/to\/your-project && ordewell/);
+    });
+
     it('names the line to add for the shell, when it is not on PATH', () => {
       const zsh = install([], { env: { SHELL: '/bin/zsh' } });
       assert.match(zsh.stdout, new RegExp(`${zsh.target} is not on your PATH`));
@@ -913,7 +929,7 @@ describe('cli.sh', { skip: process.platform === 'win32' ? 'a POSIX sh installer;
     it('prints the next step: change to your project and run ordewell', () => {
       for (const shims of [[], [commands({ claude: 'true' })]]) {
         const result = install([], { shims });
-        assert.match(result.stdout, /Next: change to your project and run ordewell:\n {2}cd \/path\/to\/your-project && ordewell\n/);
+        assert.match(result.stdout, new RegExp(`Next: change to your project and run ordewell by its full path[^\\n]*:\\n {2}cd /path/to/your-project && ${escaped(result.target)}/ordewell\\n`));
         assert.ok(result.stdout.indexOf('Next: ') > result.stdout.indexOf('git: '), result.stdout);
       }
     });
