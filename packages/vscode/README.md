@@ -5,8 +5,7 @@ tasks that run on Claude Code, Codex, OpenCode and more, each on its own git bra
 
 ![Ordewell in VS Code: a goal becomes a plan of tasks that run and land for review](https://raw.githubusercontent.com/ordewell/ordewell/main/assets/readme/vscode-panel-loop.gif)
 
-[![Marketplace version](https://img.shields.io/visual-studio-marketplace/v/ordewell.ordewell?label=Marketplace)](https://marketplace.visualstudio.com/items?itemName=ordewell.ordewell)
-[![Marketplace installs](https://img.shields.io/visual-studio-marketplace/i/ordewell.ordewell?label=installs)](https://marketplace.visualstudio.com/items?itemName=ordewell.ordewell)
+[![VS Code Marketplace](https://img.shields.io/badge/VS%20Code-Marketplace-007ACC)](https://marketplace.visualstudio.com/items?itemName=ordewell.ordewell)
 [![Open VSX version](https://img.shields.io/open-vsx/v/ordewell/ordewell?label=Open%20VSX)](https://open-vsx.org/extension/ordewell/ordewell)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/ordewell/ordewell/blob/main/LICENSE)
 
