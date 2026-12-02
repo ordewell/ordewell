@@ -31,7 +31,7 @@
 
 **你需要**：一个你已经在用的编程 Agent（例如 Claude Code 或 Codex），并已安装和登录；或者一个服务商 API Key。不需要 Ordewell 账号或密钥。
 
-还没有编程 Agent？`npx ordewell demo` 会播放一次脚本化的运行，让你先看看效果。
+还没有编程 Agent？`npx ordewell demo` 会在你的终端里播放一次完整的 Ordewell 运行，无需 Agent，也无需登录。
 
 ## 首次运行时会发生什么
 
@@ -40,7 +40,7 @@
 3. 你编辑计划，然后运行它。互不依赖的任务同时运行；在 git 仓库中，每个任务在自己的 worktree 里、自己的分支上运行。
 4. 任务只有凭证据才能通过：它的 Agent 的报告，或者脚本的正常退出。你阅读 diff，然后把这次运行合并到你的分支，或者丢弃它。
 
-你可以在[桌面应用](#下载桌面应用)、[终端](#安装终端应用)、[VS Code](#vs-code) 或命令行中使用它。它们驱动的都是同一套计划、Runner 和设置。本 README 描述的是 0.15.0；可安装的版本及其发布说明请见[已发布的版本](https://github.com/ordewell/ordewell/releases)。
+你可以在[桌面应用](#下载桌面应用)、[终端](#安装终端应用)、[VS Code](#vs-code) 或命令行中使用它。它们驱动的都是同一套计划、Runner 和设置。本 README 描述的是 0.15.1；可安装的版本及其发布说明请见[已发布的版本](https://github.com/ordewell/ordewell/releases)。
 
 <p align="center">
   <a href="https://ordewell.ai"><strong>官网</strong></a> ·
@@ -56,6 +56,7 @@
 
 1. **计划可以编辑**。在任务运行之前，你可以修改任何任务的提示词、依赖、Agent、模型、推理强度或模式。桌面应用以列表或图的形式展示计划。
 2. **每个任务自选 Agent**。Claude Code、Codex、OpenCode、Pi、GitHub Copilot CLI、Qwen Code、Cline、Gemini CLI 和 Cursor 可以在同一个计划中自由混用，已登录的 Agent 不需要额外的 API Key。服务商 API Key 会增加内置 Runner，它不需要安装任何编程 Agent（[Planner 和 Runner](docs/planners-and-runners.md#the-built-in-runner)）。
+   Gemini CLI 需要付费的 Gemini API Key、Vertex AI，或 Gemini Code Assist Standard 或 Enterprise 许可证；Google 已于 2026-06-18 停止为免费版、AI Pro 和 AI Ultra 账号提供服务。
 3. **并行，但不会乱成一团**。依赖其他任务的任务会等待它所需的工作完成；出现合并冲突时，会先尝试修复，再来询问你。没有 git 仓库时，任务共用你的文件夹。
 4. **完成要有证据**。正常退出但没有报告算作失败，也不会由第二个模型来裁定。检查与修复循环会反复执行检查和对应的修复，直到通过或达到轮数上限。
 5. **自主程度由你决定**。默认情况下，由你运行计划、回答 checkpoint 并合并。打开自动运行、自动合并和 Act supervisor 后，它会自行运行和合并；遇到合并冲突时，它不会动你的工作树，而是等你处理。

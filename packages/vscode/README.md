@@ -15,7 +15,7 @@ By default, submitted build plans wait for you to run them. Run settings let you
 automate execution and merging. Research tasks and consented script tasks can
 start during planning.
 
-This README describes 0.15.0. See the [published releases](https://github.com/ordewell/ordewell/releases)
+This README describes 0.15.1. See the [published releases](https://github.com/ordewell/ordewell/releases)
 for versions available to install and their release notes.
 
 Ordewell is also a [terminal UI and command line](https://www.npmjs.com/package/@ordewell/cli)
@@ -51,6 +51,7 @@ drive the same local daemon, so a run started in one shows up in the others.
   Review the diff and test evidence before merging.
 - **Harness planners.** Any supported coding agent can plan using its own sign-in;
   Qwen Code, Cline and Gemini CLI can also use applicable keys saved in Ordewell.
+  Gemini CLI needs a paid Gemini API key, Vertex AI or a Gemini Code Assist Standard or Enterprise licence; Google stopped serving free, AI Pro and AI Ultra accounts on 2026-06-18.
 
 ## Getting started
 

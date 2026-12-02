@@ -46,6 +46,12 @@ test('a pending catalog shows progress through the daemon bridge and settings st
     app = await launchApp(sandbox, appEnv(sandbox, port, 0, { noProvider: true }));
     const welcome = await app.firstWindow();
     const page = await openFolder(app, welcome, sandbox.repo);
+    // A window under 900px tall starts the planner tab's setup closed, to keep the empty conversation's heading in view:
+    // the progress is in the setup, so open it as the person would.
+    const setup = page.locator('.setup-panel-toggle').first();
+    await expect(setup).toBeVisible();
+    if (await setup.getAttribute('aria-expanded') === 'false') await setup.click();
+    await expect(setup).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByText('Loading models…', { exact: true })).toBeVisible();
     await expect(page.getByText(/No models discovered/)).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('models-loading.png') });

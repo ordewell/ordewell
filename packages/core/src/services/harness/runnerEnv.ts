@@ -1,5 +1,6 @@
 import { withPath } from '../../utils/shellPath';
 import { OPENCODE_CONFIG_VARIABLE, withoutParentOrdewell } from './openCodeOrdewell';
+import { WEB_SEARCH_CREDENTIAL_ENV } from '../webSearchEnv';
 
 /**
  * What a coding agent's shell tool sets for the commands it runs, naming the
@@ -66,8 +67,12 @@ const HOST_ONLY = new Set(HOST_ONLY_VARIABLES);
  */
 export const MCP_TOKEN_VARIABLE_PREFIX = 'ORDEWELL_MCP_TOKEN_';
 
+/** The web-search key and URL are the user's and Ordewell's alone: no planner or task reads them (ADR-0027). */
+const SEARCH_CREDENTIAL = new Set(WEB_SEARCH_CREDENTIAL_ENV);
+
 // Windows variable names are case-insensitive.
-const isHostOnly = (key: string) => HOST_ONLY.has(key.toUpperCase());
+const isHostOnly = (key: string) => HOST_ONLY.has(key.toUpperCase()) || SEARCH_CREDENTIAL.has(key.toUpperCase());
+const isSearchCredential = (key: string) => SEARCH_CREDENTIAL.has(key.toUpperCase());
 const isMcpToken = (key: string) => key.toUpperCase().startsWith(MCP_TOKEN_VARIABLE_PREFIX);
 const isOpenCodeConfig = (key: string) => key.toUpperCase() === OPENCODE_CONFIG_VARIABLE;
 
@@ -87,9 +92,9 @@ function inherited(source: Record<string, string | undefined>, drop: (key: strin
 
 /**
  * The environment a runner process is spawned under: the host's, minus
- * {@link HOST_ONLY} and any MCP token; then the workspace's own variables
+ * {@link HOST_ONLY}, any MCP token and the web-search key and URL; then the workspace's own variables
  * (ADR-0016), which still win if they set a host-only one on purpose but never
- * supply a token; then the adapter's `launch` variables, the only source of one.
+ * supply a token or the web-search key or URL; then the adapter's `launch` variables, the only source of one.
  * Neither inherited source keeps a parent Ordewell's OpenCode server entry.
  * `drop` removes what a launch must not carry from either inherited source,
  * such as the credentials a native-shell planner must not hold (ADR-0036 N2.2).
@@ -104,5 +109,5 @@ export function runnerEnv(
   platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
   const host = inherited(process.env, (key) => isHostOnly(key) || isMcpToken(key) || drop?.(key) === true);
-  return withPath(host, resolvedPath, { ...inherited(workspace, (key) => isMcpToken(key) || drop?.(key) === true), ...launch }, platform);
+  return withPath(host, resolvedPath, { ...inherited(workspace, (key) => isMcpToken(key) || isSearchCredential(key) || drop?.(key) === true), ...launch }, platform);
 }

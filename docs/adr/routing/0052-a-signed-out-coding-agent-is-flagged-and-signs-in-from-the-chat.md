@@ -239,7 +239,7 @@ So `Cursor is not signed in. Sign in with /login cursor-agent, or run
 cursor-agent login.`, `Qwen Code is not signed in. Run /key-set and choose OpenRouter
 (or any OpenAI-compatible provider) to hand it a key, or run qwen and sign in
 there.`, and `Gemini CLI is not signed in. Run /key-set and choose Google Gemini to
-hand it a key, or run gemini and choose how it signs in.` The daemon words for
+hand it a paid key, or run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; if one is saved there, run /auth inside gemini and switch to the API key).` The daemon words for
 the terminal, since it cannot know who reads, and
 `rewordSignIn` re-spells a shipped runner's hint for the headless CLI. VS Code's
 chat takes the same `/login <runner>` and `/key-set` (`/key` is its old
@@ -632,3 +632,4 @@ and the refresh trigger.
 - 2026-11-25 — VS Code's login runs as its terminal's own process rather than text typed into a shell, so its exit ends the wait: an exit 0 is rechecked, any other end keeps the blocker, and the timeout disposes the terminal.
 - 2026-11-25 — a credential hook with no key is recorded as such (`signIn.needsKey`) and is no sign-out: Add key opens only the key entry, an agent with no key route of Ordewell's (Cline) offers `Set up <Agent>`, its own login, on every picker, the send refusal and the error banner, and a finished setup that still leaves no key says Ordewell lacks one rather than that the agent refused.
 - 2026-11-26 — VS Code's login is wrapped, not the terminal's own process: a cross-platform wrapper shell (/bin/sh, cmd.exe) runs the resolved login as its child, holds the terminal open on a nonzero exit so the error stays visible, and reports the real exit code through a status file; users get the actionable failure, success/close/timeout and cleanup are retained, and the wrapper is proven against fake agents in a real VS Code host.
+- 2026-12-02 — Gemini CLI's hint asks for a paid key and a sign-in Google still serves.
