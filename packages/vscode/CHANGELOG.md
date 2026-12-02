@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-02
+
+### Changed
+
+- Gemini CLI's sign-in hint says it needs a paid key: Google stopped serving free, AI Pro and AI Ultra accounts in it on 2026-06-18.
+
+### Fixed
+
+- The Marketplace and Open VSX listing no longer shows "retired badge".
+- On Windows, a slow first start no longer makes every agent check time out, so installed agents are found.
+
 ## [0.15.0] - 2026-12-02
 
 ### Changed
