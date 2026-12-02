@@ -4458,6 +4458,11 @@ body.vscode-high-contrast-light .task-card.expanded {
   color: transparent;
 }
 
+/* Past the cap the backdrop reserves the textarea's scrollbar width; only the textarea's thumb shows. */
+.chat-input-highlight-backdrop::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+
 .chat-input-highlight-backdrop mark {
   background: var(--slash-token-bg);
   color: transparent;
@@ -4479,7 +4484,8 @@ body.vscode-high-contrast-light .task-card.expanded {
   line-height: 1.5;
   outline: none;
   min-height: 36px;
-  max-height: 180px;
+  /* ChatInput heights the field and caps it (MAX_HEIGHT_PX), and shows a scrollbar only past that cap. */
+  overflow-y: hidden;
   letter-spacing: -0.01em;
 }
 

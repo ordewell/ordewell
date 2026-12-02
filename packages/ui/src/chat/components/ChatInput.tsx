@@ -80,6 +80,9 @@ export interface SlashToken {
   nameEnd: number;
 }
 
+/** The composer's tallest; past it the text scrolls. The one cap: styles.css sets none. */
+const MAX_HEIGHT_PX = 180;
+
 const TRAILING_PUNCT = /[,.!?;:]+$/;
 
 /**
@@ -299,11 +302,23 @@ export default function ChatInput({
     }
   }, [selectedIdx, showSuggestions]);
 
+  // Measured with overflow hidden, so always at the width the text is shown
+  // at: a scrollbar shown while measuring narrows the text, and near a line
+  // end it fits one row without the scrollbar and wraps with it. At a
+  // fractional zoom the rounded scrollHeight leaves the field a fraction of a
+  // pixel short, which showed that scrollbar, and each re-measure flipped the
+  // height. Only content past the cap needs a scrollbar, so only it gets one.
+  // The highlight backdrop then reserves the same one, to keep wrapping alike.
   const autoResize = () => {
     const el = textareaRef.current;
     if (!el) return;
+    el.style.overflowY = 'hidden';
     el.style.height = 'auto';
-    el.style.height = Math.min(el.scrollHeight, 200) + 'px';
+    const content = el.scrollHeight;
+    el.style.height = `${Math.min(content, MAX_HEIGHT_PX)}px`;
+    const scrolls = content > MAX_HEIGHT_PX;
+    if (scrolls) el.style.overflowY = 'auto';
+    if (backdropRef.current) backdropRef.current.style.overflowY = scrolls ? 'scroll' : '';
   };
 
   // Keeps the highlight backdrop's scroll position glued to the textarea's own
@@ -525,6 +540,8 @@ export default function ChatInput({
             <div className="chat-input-highlight-wrap">
               <div className="chat-input-highlight-backdrop" ref={backdropRef} aria-hidden="true">
                 {markSpans(text, highlightRanges)}
+                {/* The textarea gives a final newline a row of its own; a block needs something on it, or scrolls a row short. */}
+                {text.endsWith('\n') && '\u200b'}
               </div>
               <textarea
                 ref={textareaRef}
