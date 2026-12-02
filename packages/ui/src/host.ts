@@ -11,6 +11,7 @@ export { MergeAll, type MergeAnswer, type MergeCall, type MergePort, type MergeY
 export { TaskActions, TaskControls, type TaskActionPort, type TaskControlPort } from './host/TaskControls';
 export { SessionView, type SessionCue, type SessionSnapshot } from './host/SessionView';
 export { ChildView } from './host/ChildView';
+export { TaskLogViewHost, type TaskLogListing, type TaskLogRead, type TaskLogSubject, type TaskLogTask, type TaskLogViewPort } from './host/TaskLogViewHost';
 export { DaemonSessionStream, type DaemonSessionHooks, type DaemonSessionState } from './host/DaemonStream';
 export type { ConnectedFrame, DaemonFrame } from '@ordewell/core/plan-utils';
 export * from './host/confirmations';

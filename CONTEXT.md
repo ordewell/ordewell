@@ -1364,7 +1364,10 @@ message whole. Every runner exit records
 streaming blocks even when no tool call remains open. `followTaskLog` joins a
 saved attempt with live batches by the read's stream position: both surfaces
 buffer during a read, follow newer attempts unless the reader picked an earlier
-one, and ignore late batches from older attempts. The file goes with its session.
+one, and ignore late batches from older attempts. VS Code's tab and the desktop
+app's Details draw it through one host side, ui's `TaskLogViewHost`, whose port
+is all that differs: where the file and task are read, the command seam, and
+opening a file. The file goes with its session.
 Every task attempt uses this log. The planner reads
 a saved attempt with `task_output` (optional `attempt` and event-type `kinds`),
 through bounded text pages and its shared task read budget.
