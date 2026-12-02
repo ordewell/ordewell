@@ -163,7 +163,7 @@ describe.skipIf(!engineAnswers || !IMAGE)('a Codex task in a real container', ()
     const model = fakeResponsesApi();
     const url = await model.listening;
     const root = repo();
-    const task = createTask({ id: 'guarded', order: 1, title: 'Guarded', prompt: 'Write the file.', assignedRunner: 'codex', taskMode: 'agent' });
+    const task = createTask({ id: 'guarded', order: 1, title: 'Guarded', prompt: 'Write the file.', assignedRunner: 'codex', taskMode: 'agent', taskModeSource: 'explicit' });
     const run = session(root, [task], { OPENAI_API_KEY: 'sk-proj-never-used', OPENAI_BASE_URL: url });
 
     await run.parent.execute({ command: 'run_plan' }, { kind: 'user' });
