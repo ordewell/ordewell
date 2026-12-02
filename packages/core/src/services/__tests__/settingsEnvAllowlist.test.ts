@@ -9,6 +9,16 @@ import {
 import { ALL_PROVIDERS } from '../ProviderRegistry';
 
 describe('admitSettingsEnv', () => {
+  it('admits the web-search backend, key and URL the user sets with /key-set (ADR-0027)', () => {
+    const env = { ORDEWELL_WEB_SEARCH: 'brave', ORDEWELL_WEB_SEARCH_KEY: 'BSA-key', ORDEWELL_WEB_SEARCH_URL: 'http://localhost:8888' };
+
+    expect(admitSettingsEnv(env)).toEqual({ accepted: env, rejected: [] });
+    expect(removesCredential('ORDEWELL_WEB_SEARCH_KEY', '')).toBe(true);
+    expect(removesCredential('ORDEWELL_WEB_SEARCH_URL', '')).toBe(true);
+    expect(removesCredential('ORDEWELL_WEB_SEARCH', '')).toBe(true);
+    expect(PROVIDER_CREDENTIAL_ENV.has('ORDEWELL_WEB_SEARCH_KEY')).toBe(false);
+  });
+
   it('admits a provider credential', () => {
     expect(admitSettingsEnv({ OPENROUTER_API_KEY: 'sk-or-1' })).toEqual({
       accepted: { OPENROUTER_API_KEY: 'sk-or-1' },
