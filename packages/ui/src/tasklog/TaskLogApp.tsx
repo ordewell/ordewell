@@ -310,10 +310,10 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
         </div>
       )}
 
-      {/* The question and its answer live on the plan's checkpoint card, which this tab points to rather than copies. */}
+      {/* The question and its answer live on the plan's checkpoint panel, which this tab points to rather than copies. */}
       {state?.kind === 'checkpoint' && (
         <div className="task-log-checkpoint" role="note">
-          <span>Waiting at a checkpoint: the run goes on once you approve or reject it on its checkpoint card in the plan.</span>
+          <span>Waiting at a checkpoint: the run goes on once you approve or reject it in the plan. The plan asks one checkpoint at a time, so another task's may come first.</span>
           {onShowCheckpoint && <button type="button" className="task-log-checkpoint-action" onClick={onShowCheckpoint}>Approve or reject…</button>}
         </div>
       )}

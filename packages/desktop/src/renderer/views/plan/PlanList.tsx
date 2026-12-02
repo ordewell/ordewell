@@ -11,7 +11,8 @@ const REVEAL_FRAMES = 30;
  * conversation, so every row action is the one the extension offers and
  * answers the same way. A task revealed from elsewhere (the graph, Needs you,
  * Changes) is scrolled to once its card has opened; a task's checkpoint
- * question, which is drawn above the cards, is scrolled to itself.
+ * question, which is drawn above the cards, is scrolled to itself, or to the
+ * question drawn ahead of it.
  */
 export function PlanList({ host }: { host: DaemonHost }): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
@@ -29,9 +30,11 @@ export function PlanList({ host }: { host: DaemonHost }): JSX.Element {
     };
     const seek = (): void => {
       // A checkpoint's question sits above the cards, not in its task's card: scroll to it once drawn.
-      const question = reveal.checkpointOf === undefined ? undefined
-        : [...root.current?.querySelectorAll<HTMLElement>('.checkpoint-panel[data-checkpoint-task]') ?? []]
-          .find((el) => el.dataset.checkpointTask === reveal.checkpointOf);
+      // The plan asks one checkpoint at a time, so with another task's question drawn first, that one
+      // is the one to answer before this task's can be: its card has no Approve or Reject.
+      const questions = reveal.checkpointOf === undefined ? []
+        : [...root.current?.querySelectorAll<HTMLElement>('.checkpoint-panel[data-checkpoint-task]') ?? []];
+      const question = questions.find((el) => el.dataset.checkpointTask === reveal.checkpointOf) ?? questions[0];
       if (question) { land(question); return; }
       const card = [...root.current?.querySelectorAll<HTMLElement>('[data-task-id]') ?? []]
         .find((el) => el.dataset.taskId === reveal.taskId);

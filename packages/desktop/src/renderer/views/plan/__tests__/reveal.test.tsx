@@ -111,4 +111,21 @@ describe("a task tab's 'Approve or reject…'", () => {
     expect(scrolled.some((el) => el.dataset.taskId === 't2')).toBe(false);
     expect(store.getSnapshot().layout.planOpen).toBe(true);
   });
+
+  it("with two tasks at checkpoints, the second's lands on the one panel drawn, not on its card", async () => {
+    await mount();
+    const host = daemonHost(WORKSPACE);
+    await act(async () => {
+      // The plan asks one checkpoint at a time: the first waiting task's.
+      const tasks = PLAN.tasks.map((task) => ({ ...task, status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: `Question of ${task.id}?` }));
+      daemon.push('s1', { type: 'run_snapshot', sessionId: 's1', view: { tasks, runMerge: null, handoff: null, mergeResult: null }, stream: 'd2', seq: 0 });
+    });
+    const panel = (await screen.findByRole('button', { name: /Approve/ })).closest<HTMLElement>('.checkpoint-panel')!;
+    expect(panel.dataset.checkpointTask).toBe('t1');
+    scrolled = [];
+
+    act(() => host.revealTask('t2', { checkpoint: true }));
+    await waitFor(() => expect(scrolled).toContain(panel));
+    expect(scrolled.some((el) => el.dataset.taskId === 't2')).toBe(false);
+  });
 });

@@ -230,7 +230,7 @@ describe('the task log tab (ADR-0018, V1)', () => {
     render(<TaskLogApp />);
     init({ planStatus: 'awaiting_user', awaitingReason: 'checkpoint' });
 
-    expect(screen.getByRole('note').textContent).toMatch(/checkpoint card in the plan/);
+    expect(screen.getByRole('note').textContent).toMatch(/approve or reject it in the plan\. The plan asks one checkpoint at a time, so another task's may come first\./);
     expect(screen.queryByRole('button', { name: 'Approve or reject…' })).toBeNull();
   });
 
