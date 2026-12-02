@@ -19,7 +19,9 @@ send them.
 
 ## Setup
 
-Node.js **≥ 20** on Linux, macOS, or Windows.
+Node.js **≥ 20.3** on Linux, macOS, or Windows. To run every check, use the
+Node 22 that `.nvmrc` names, 22.17 or later: the standalone binary step of
+`npm run ci` and `npm run test:changed` refuses any other line.
 
 ```bash
 git clone https://github.com/ordewell/ordewell.git
@@ -27,6 +29,15 @@ cd ordewell
 npm install
 npm run build
 ```
+
+To check the setup, run one test file (here, the CLI's argument parser):
+
+```bash
+npm exec -w packages/cli -- vitest run src/utils/__tests__/args.test.ts
+```
+
+Use the same form for the file you're working on: `-w` names the package, and
+the path is relative to it.
 
 **Build order matters.** `core` must build before `cli`, `vscode` and `web`,
 because the other three consume its emitted `dist/` types. `npm run build` does
