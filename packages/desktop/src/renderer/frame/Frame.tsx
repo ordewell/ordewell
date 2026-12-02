@@ -14,6 +14,7 @@ import { Sash } from './Sash';
 import { Sidebar } from './Sidebar';
 import { StatusBar } from './StatusBar';
 import { TabArea } from './TabArea';
+import { holdTransitionsOnThemeSwitch } from './themePref';
 import { TitleBar } from './TitleBar';
 import { useFrameState, useFrameStore, type FrameStore } from './store';
 import type { Layout } from './layout';
@@ -43,18 +44,18 @@ function useShortcuts(store: FrameStore): void {
  * A drawer is a layer over the centre (design.md, Keyboard): it takes focus
  * when it opens, and gives it back to where it was when it closes.
  */
-function useDrawerFocus(drawer: Layout['drawer'], center: RefObject<HTMLElement>): void {
+function useDrawerFocus(drawer: Layout['drawer'], body: RefObject<HTMLElement>): void {
   useEffect(() => {
     if (!drawer) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const panel = center.current?.querySelector<HTMLElement>('.frame-drawer');
+    const panel = body.current?.querySelector<HTMLElement>('.frame-drawer');
     [...(panel?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].find((element) => element.checkVisibility?.() ?? true)?.focus();
     return () => {
       const now = document.activeElement;
       // Only when focus was inside: a click elsewhere has already put it where the user wanted.
       if (opener?.isConnected && (!now || now === document.body || panel?.contains(now))) opener.focus();
     };
-  }, [drawer, center]);
+  }, [drawer, body]);
 }
 
 /** The window's size drives the collapse order (layout.ts, fit), so the layout hears every resize. */
@@ -132,8 +133,9 @@ export function Frame({ daemon }: { daemon: DaemonStatus | undefined }): JSX.Ele
   const { layout, overlay, announcement, readOnly } = useFrameState();
   useShortcuts(store);
   useViewport(store);
-  const center = useRef<HTMLDivElement>(null);
-  useDrawerFocus(layout.drawer, center);
+  useEffect(holdTransitionsOnThemeSwitch, []);
+  const body = useRef<HTMLDivElement>(null);
+  useDrawerFocus(layout.drawer, body);
   const drop = useFolderDrop(store);
   const docked = shown(layout);
   const closeDrawer = (): void => store.dispatch({ type: 'closeDrawer' });
@@ -144,7 +146,7 @@ export function Frame({ daemon }: { daemon: DaemonStatus | undefined }): JSX.Ele
     <div className="frame" onDragOver={drop.onDragOver} onDrop={drop.onDrop}>
       <TitleBar />
       <Banners />
-      <div className="frame-body" {...(readOnly ? { inert: '' } : {})} aria-busy={starting ? 'true' : undefined}>
+      <div className="frame-body" ref={body} {...(readOnly ? { inert: '' } : {})} aria-busy={starting ? 'true' : undefined}>
         <ActivityBar />
         {docked.sidebar && (
           <>
@@ -152,7 +154,7 @@ export function Frame({ daemon }: { daemon: DaemonStatus | undefined }): JSX.Ele
             <Sash pane="sidebar" label="Resize sidebar" grows="right" />
           </>
         )}
-        <div className="frame-center" ref={center}>
+        <div className="frame-center">
           <main className="frame-main" aria-label="Centre" data-region="main">
             <TabArea />
           </main>
@@ -164,14 +166,11 @@ export function Frame({ daemon }: { daemon: DaemonStatus | undefined }): JSX.Ele
           )}
           {layout.drawer && <div className="frame-drawer-scrim" aria-hidden="true" onClick={closeDrawer} />}
           {layout.drawer === 'sidebar' && <Sidebar drawer />}
-          {layout.drawer === 'plan' && <PlanPanel drawer />}
         </div>
-        {docked.plan ? (
-          <>
-            <Sash pane="plan" label="Resize plan panel" grows="left" />
-            <PlanPanel />
-          </>
-        ) : <PlanRail />}
+        {docked.plan && <Sash pane="plan" label="Resize plan panel" grows="left" />}
+        {/* One place in the tree whether docked, a drawer or behind the rail, so its list is never drawn anew. */}
+        <PlanPanel drawer={!docked.plan && layout.drawer === 'plan'} hidden={!docked.plan && layout.drawer !== 'plan'} />
+        {!docked.plan && <PlanRail />}
       </div>
       <DaemonWait daemon={daemon} />
       <StatusBar daemon={daemon} />

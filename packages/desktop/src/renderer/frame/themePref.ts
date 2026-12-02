@@ -24,3 +24,30 @@ export function onThemePref(listener: (theme: ThemePref) => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
+
+/**
+ * A theme switch repaints every colour at once, but a surface whose
+ * background transitions would fade there from the old theme, a flash of it
+ * for that transition's length. While html.theme-switching is set no
+ * transition runs (frame.css): it is set as the scheme flips, the styles are
+ * worked out at once with the new colours, and it comes off a frame later,
+ * when nothing is left to transition from. Hearing the scheme itself covers
+ * every switch: this window's, another window's, and the system's.
+ */
+export function holdTransitionsOnThemeSwitch(): () => void {
+  const scheme = window.matchMedia('(prefers-color-scheme: dark)');
+  let frame = 0;
+  const onChange = (): void => {
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
+    void getComputedStyle(root).color;
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => root.classList.remove('theme-switching'));
+  };
+  scheme.addEventListener('change', onChange);
+  return () => {
+    scheme.removeEventListener('change', onChange);
+    cancelAnimationFrame(frame);
+    document.documentElement.classList.remove('theme-switching');
+  };
+}

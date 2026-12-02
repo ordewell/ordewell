@@ -12,6 +12,18 @@ export type SessionList = SessionRow[] | string | undefined;
 
 const UNREADABLE = 'The daemon sent a session list this app cannot read.';
 
+/**
+ * Each workspace's last rows, for a list drawn again (a sidebar docked by a
+ * wider window): it starts from them rather than from a wait, and reads
+ * afresh at once as any list does.
+ */
+const lastRows = new Map<string, SessionRow[]>();
+
+/** Tests start from no list read. */
+export function forgetSessionLists(): void {
+  lastRows.clear();
+}
+
 function withoutRun(row: SessionRow): SessionRow {
   const saved = { ...row };
   delete saved.run;
@@ -28,7 +40,10 @@ function withoutRun(row: SessionRow): SessionRow {
  * session's own news (a new id, a goal, a plan status) and reads again at once.
  */
 export function useSessionList(workspace: string, connected: boolean, ownId: string | undefined, changed: string): SessionList {
-  const [listed, setListed] = useState<{ workspace: string; sessions: SessionList }>();
+  const [listed, setListed] = useState<{ workspace: string; sessions: SessionList } | undefined>(() => {
+    const rows = lastRows.get(workspace);
+    return rows ? { workspace, sessions: rows } : undefined;
+  });
   const ownRef = useRef(ownId);
   const readRef = useRef<() => void>();
 
@@ -86,6 +101,10 @@ export function useSessionList(workspace: string, connected: boolean, ownId: str
     seen.current = changed;
     readRef.current?.();
   }, [ownId, changed]);
+
+  useEffect(() => {
+    if (listed && Array.isArray(listed.sessions)) lastRows.set(listed.workspace, listed.sessions);
+  }, [listed]);
 
   return listed?.workspace === workspace ? listed.sessions : undefined;
 }
