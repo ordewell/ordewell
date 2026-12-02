@@ -8,6 +8,8 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-02
+
 ### Changed
 
 - **A run at supervisor level Act no longer stops to wait for you.** Requests
