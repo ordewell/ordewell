@@ -418,7 +418,7 @@ and completion evidence.
   reports is dropped, never written to a task of the new plan that reuses its
   id. The native session id is saved on the task as soon as the runner reports
   it, written to disk as a changed status is
-  ([ADR-0080](../supervision/0080-saves-survive-a-host-crash-work-is-resumed-never-re-attached.md)),
+  ([ADR-0081](../supervision/0081-saves-survive-a-host-crash-work-is-resumed-never-re-attached.md)),
   and again as the attempt ends, with the count of its cost the session
   ended on: an Ordewell that dies unasked winds nothing down, and a restart
   reads only what was saved, so a task it was running is still continued in
@@ -849,4 +849,4 @@ transport is retained for take-over.
 - 2026-11-23 — K1: a task stopped mid-attempt, by its own Stop or the run's, with its session saved is continued as a failed one is, its kept worktree restored. Seen live: a supervisor's continue of a task stopped after 81 minutes was refused, and the fresh retry lost sight of its commits.
 - 2026-11-23 — K1: a stopped task whose attempt saved no session is refused as that — its stopped attempt left no saved session, and a fresh retry starts it over — not by the general list of statuses that can be continued, which named stopped among them.
 - 2026-12-02 — at Act a failed turn a wait fixes and a limit with no reset time retry from the saved session on a growing delay, requests have a ten-minute deadline, and Claude's other control requests are answered ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
-- 2026-12-02 — K1: the noted native session id is written as a changed status is, not with the next usage save (ADR-0080).
+- 2026-12-02 — K1: the noted native session id is written as a changed status is, not with the next usage save (ADR-0081).

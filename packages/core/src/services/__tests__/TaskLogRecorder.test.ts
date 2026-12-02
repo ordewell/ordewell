@@ -429,7 +429,7 @@ describe('a session’s task logs', () => {
     expect(taskOf(session, 'u1')?.handoff).toEqual({ summary: 'Completed by the user', findings: [], findingCount: 0 });
   });
 
-  it('writes the handoff of a script task into the log of the attempt that ran it, with the verdict it reached (ADR-0080)', async () => {
+  it('writes the handoff of a script task into the log of the attempt that ran it, with the verdict it reached (ADR-0081)', async () => {
     const files = memoryTaskLogs();
     const scripts: FakeRunnerSession[] = [];
     const scriptRunner: IRunner = {

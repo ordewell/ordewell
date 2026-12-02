@@ -223,7 +223,7 @@ reads do.
   settles a task saved in progress whose latest attempt's log holds the verdict
   it reached, or a script's exits, by that verdict: a pass that owed its landing
   waits as a landing git refused does
-  ([ADR-0080](0080-saves-survive-a-host-crash-work-is-resumed-never-re-attached.md)).
+  ([ADR-0081](0081-saves-survive-a-host-crash-work-is-resumed-never-re-attached.md)).
   Then `failInterruptedTasks` fails the rest, where both saved forms are read,
   `loadSession` and `loadState`. Its reason says it was interrupted when
   Ordewell stopped, it is listed as `failed`, and a retry or Execute starts it
@@ -241,7 +241,7 @@ reads do.
 - **What stays in memory, which #31 decides.** Other holds, runner approvals and
   a blocked run's parked start go with the process. Tasks not started are listed
   only in an open run, which a load does not bring back. Resuming an interrupted
-  task, rather than starting it again, is #31 as well (ADR-0080's Resume run).
+  task, rather than starting it again, is #31 as well (ADR-0081's Resume run).
 - **The notify command is told nothing of it.** What waits at a load counts as
   already told, a failed or interrupted task included, so a restart sends no
   storm: see [Telling a person](#telling-a-person).
@@ -545,4 +545,4 @@ reader takes it (`workspaceEnv.test.ts`, `VsCodeConfig.test.ts`).
 - 2026-11-24 — the planner's reply to the end-of-run wake-up alone is no wait, a reply to a failure's still is, and the user's own act on the run clears it as a message does.
 - 2026-11-24 — `--unattended` returns on a landing conflict, a landing git refused, an ops task that changed tracked files and a usage limit with no reset time, and the CLI classes every escalation kind in one table.
 - 2026-12-02 — at Act a request and a checkpoint have a deadline that only denies, ops reverts and failed turns have their own entries, and the notify command also hears a paused supervisor and a first retry ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).
-- 2026-12-02 — a task saved in progress whose attempt reached a verdict loads settled by it, not interrupted (ADR-0080).
+- 2026-12-02 — a task saved in progress whose attempt reached a verdict loads settled by it, not interrupted (ADR-0081).

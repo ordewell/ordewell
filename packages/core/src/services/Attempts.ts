@@ -173,7 +173,7 @@ interface TaskAttempt extends EndedAttempt {
   web: TaskWebReader | null;
   /** The patch it last saved (ADR-0050), which its handoff names. */
   patch: HandoffPatch | null;
-  /** The handoff written into its log with the verdict it reached (ADR-0080), which its settling does not write again. */
+  /** The handoff written into its log with the verdict it reached (ADR-0081), which its settling does not write again. */
   reachedHandoff: StoredHandoff | null;
   /**
    * What its runner's accepted `task_complete` call reported, while the report
@@ -420,7 +420,7 @@ export interface AttemptsDeps {
   recordHandoff: (sessionId: string | undefined, taskId: string, handoff: StoredHandoff) => void;
   /**
    * Write the verdict an attempt reached into its log, at once and before
-   * anything acts on it: what a reload settles the task by (ADR-0080).
+   * anything acts on it: what a reload settles the task by (ADR-0081).
    */
   recordVerdict?: (sessionId: string | undefined, taskId: string, reached: ReachedVerdict) => void;
   /** The session's saved task logs, which a task's `read` reads handoffs from (ADR-0047). */
@@ -1232,7 +1232,7 @@ export class Attempts {
    * only as the attempt ends: an Ordewell that dies unasked ends no attempt,
    * and a restart reads only what was saved (ADR-0018 K1). What is saved is
    * what the lease exports, as at the end (ADR-0059 L2), and it is written as
-   * a changed status is, though no status changed (ADR-0080).
+   * a changed status is, though no status changed (ADR-0081).
    */
   private noteNativeSession(task: Task, attempt: TaskAttempt, session: IRunnerSession): void {
     if (attempt.planScope !== this.planScope || this.live.get(task.id) !== attempt) return;
@@ -2026,7 +2026,7 @@ export class Attempts {
    * The verdict in the attempt's log, with its handoff, before Landing or the
    * plan's save acts on it: a host that dies from here on leaves them to
    * settle the task by on reload, so a passed verdict is never lost and never
-   * earned twice (ADR-0080). Each line is appended as it is noted.
+   * earned twice (ADR-0081). Each line is appended as it is noted.
    */
   private recordReached(task: Task, attempt: TaskAttempt, verdict: Verdict, handoff: StoredHandoff | undefined, summary: TaskOutputSummary): void {
     const sessionId = attempt.session?.id;
@@ -2183,7 +2183,7 @@ function toldHandoff(task: Readonly<Task> | undefined, handoff: StoredHandoff | 
   return held && from ? { ...held, attempt: from.attempt } : held;
 }
 
-/** What follows a verdict this attempt reaches, before the task is settled (ADR-0080). */
+/** What follows a verdict this attempt reaches, before the task is settled (ADR-0081). */
 function owedAfter(attempt: Pick<TaskAttempt, 'kind' | 'worktree'>): VerdictOwes {
   if (landsNothing(attempt.kind)) return 'nothing';
   if (checksTree(attempt.kind)) return 'check';

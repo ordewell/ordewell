@@ -10,7 +10,7 @@ vi.mock('fs', async (importOriginal) => {
 });
 
 /**
- * A save survives a power loss, not only a crash (ADR-0080): the new file's
+ * A save survives a power loss, not only a crash (ADR-0081): the new file's
  * bytes reach the disk before the rename swaps it in, and the rename itself
  * before the save returns.
  */

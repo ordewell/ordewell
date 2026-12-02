@@ -27,7 +27,7 @@ class Isolation extends FakeWorktreeIsolation {
 
 /**
  * The host dies at one point of a task's end, and a new host reads back only
- * what reached the disk by then (ADR-0080). Each case freezes the disk at its
+ * what reached the disk by then (ADR-0081). Each case freezes the disk at its
  * crash point: every save and every log line after it is lost, as a kill -9
  * loses them, and the plan is loaded from the files alone.
  */

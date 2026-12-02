@@ -19,7 +19,7 @@ describe('the tool list a runner is actually sent', () => {
     // Every planner's `submit_plan` lists its task's fields from one table (`TaskSpec`): an id or ref may be a number, as a text reply's always could, and the top-level `thinkingEffort` the intake reads is named.
     // `stop_task` says a stopped task holds back what depends on it until it is retried or skipped: a supervisor that stopped one and moved on left a run idle for good.
     // `record` states its limits (600 and 400 characters) and that a constraint is the user's exact words, and `run_command` says what Full does, 280 bytes and every planner ceiling raised by exactly that: about 48 recorded `record` calls were refused on one of those rules.
-    // `task_output`'s `kinds` names the `verdict` entry a reload settles a task by (ADR-0080): 10 bytes, raised by exactly that here and for a delegating planner.
+    // `task_output`'s `kinds` names the `verdict` entry a reload settles a task by (ADR-0081): 10 bytes, raised by exactly that here and for a delegating planner.
     ['PLANNER_TOOLS', PLANNER_TOOLS, 24_890],
     // `checkpoint` says when to ask, since its description is all some runners read as they choose: a call stops the task and what waits on it.
     // `task_complete` says, where it is filled in, that `blocked` is an outside obstacle and not work left, and where a summary over its limit goes: runners stopped on a large brief, and overran the limit up to five times a run.

@@ -1368,7 +1368,7 @@ one, and ignore late batches from older attempts. The file goes with its session
 Every task attempt uses this log. Its `verdict` entry is the verdict Ordewell
 reached for the attempt, with what still followed it (`owes`), written with its
 handoff before anything acts on it: a load settles a task the host died running
-by it (`settleReachedVerdicts`, ADR-0080). The planner reads
+by it (`settleReachedVerdicts`, ADR-0081). The planner reads
 a saved attempt with `task_output` (optional `attempt` and event-type `kinds`),
 through bounded text pages and its shared task read budget.
 *Avoid:* "transcript" (the planner conversation's saved record), "output"
@@ -2025,7 +2025,7 @@ reconciled into it rather than reloaded over it, leaving the failed task failed:
 an edit is not a retry. A load or an edit outside a run leaves a failure and its
 block too; a task saved in progress loads failed, as interrupted, since nothing
 is running it (`failInterruptedTasks`, ADR-0053), unless its attempt's log holds
-the verdict it reached, which settles it (ADR-0080). A task at work — force-started, or waiting on the user —
+the verdict it reached, which settles it (ADR-0081). A task at work — force-started, or waiting on the user —
 is never blocked. A usage-limit pause with a reset holds the whole run until it;
 one without a time keeps only its own runner's tasks from starting, and a
 merge gate keeps the run waiting; neither is a block. A *Loop*'s check

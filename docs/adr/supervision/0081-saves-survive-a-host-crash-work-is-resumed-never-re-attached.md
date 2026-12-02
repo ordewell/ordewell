@@ -5,7 +5,7 @@ amends: ["0053", "0018"]
 note: "The durable saves are built; Resume run waits on #31. Recovery at host start is proposed only, pending a decision."
 ---
 
-# 0080 — Saves survive a host crash; work is resumed, never re-attached
+# 0081 — Saves survive a host crash; work is resumed, never re-attached
 
 ## Problem
 

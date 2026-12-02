@@ -21,7 +21,7 @@ export function ensureDir(dir: string): void {
  *
  * A rename alone survives a crash of the process but not of the machine: the
  * file's bytes and the directory entry may still be only in the page cache. So
- * the file is synced before the rename and its directory after it (ADR-0080).
+ * the file is synced before the rename and its directory after it (ADR-0081).
  */
 export function writeFileAtomic(filePath: string, content: string): void {
   const dir = path.dirname(filePath);

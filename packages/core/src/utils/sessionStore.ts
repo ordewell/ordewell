@@ -349,7 +349,7 @@ function runOf(plan: unknown): { id?: unknown; session?: unknown } | undefined {
 function settledOnLoad(session: SessionData, researchLog: string, logs: TaskLogLocation, logger: ILogger, savedBy: string | undefined): { meta: SessionMeta; plan: LegacyPlanState } {
   const plan = session.plan as LegacyPlanState;
   restoreResearchLog(plan, session.meta.id, researchLog, logger);
-  // A verdict its attempt reached before the host died settles the task; only the rest were interrupted (ADR-0080).
+  // A verdict its attempt reached before the host died settles the task; only the rest were interrupted (ADR-0081).
   settleReachedVerdicts(plan, (taskId) => {
     const attempt = listTaskLogAttempts(logs, taskId).at(-1);
     return attempt === undefined ? undefined : { attempt, events: readTaskLog(logs, taskId, attempt) };

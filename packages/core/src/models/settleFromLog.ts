@@ -9,7 +9,7 @@ import type { ReachedVerdict, TaskLogEvent, VerdictOwes } from './TaskLog';
 /*
  * A task saved in progress whose attempt reached its verdict before the host
  * died is settled by that verdict on reload, from the attempt's log, rather
- * than failed as interrupted (ADR-0080). Nothing is redone: work owed a
+ * than failed as interrupted (ADR-0081). Nothing is redone: work owed a
  * landing waits for one, and what a person must look at goes to them.
  */
 

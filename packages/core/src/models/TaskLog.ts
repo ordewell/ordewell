@@ -121,7 +121,7 @@ export type TaskLogEvent =
   /**
    * The verdict the attempt reached, written before anything acts on it, so
    * a host that dies before the plan is saved leaves the task to be settled
-   * by it on reload, never redone (ADR-0080). `owes` is what still followed.
+   * by it on reload, never redone (ADR-0081). `owes` is what still followed.
    */
   | ReachedVerdict;
 

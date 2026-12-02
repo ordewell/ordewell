@@ -59,7 +59,7 @@ const SAVE_OWED = {
   onScriptClaimed: 'after',
   // No status changes with it, so as a status it would wait for the usage
   // timer, and a crash in that window loses what a Continue resumes. Paced as
-  // a changed status is, a burst of starts is still one write (ADR-0080).
+  // a changed status is, a burst of starts is still one write (ADR-0081).
   onRunnerSessionNoted: 'session',
   // The run's settings, taken as it starts, are on the plan it announces.
   onRunStarted: 'after',
@@ -187,7 +187,7 @@ export class SessionSaves {
    * run starts tasks far faster than that is worth. A settled task and a
    * user's control are not paced, and neither is a script, saved as it
    * starts. A runner's session id is paced as a status, which it outlives
-   * by the attempt (ADR-0080). What changed beside a status goes with it;
+   * by the attempt (ADR-0081). What changed beside a status goes with it;
    * usage, and anything else, can wait for the timer.
    */
   owed(change: SaveOwed): void {

@@ -143,7 +143,7 @@ export interface OrchestratorObserver {
   onScriptClaimed?(): void;
   /**
    * A live attempt's runner reported the session it runs in, saved on the
-   * task: what a Continue resumes after a crash (ADR-0018 K1, ADR-0080).
+   * task: what a Continue resumes after a crash (ADR-0018 K1, ADR-0081).
    */
   onRunnerSessionNoted?(): void;
   /**

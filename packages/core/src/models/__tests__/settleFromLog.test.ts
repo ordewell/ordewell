@@ -5,7 +5,7 @@ import { startAttemptUsage } from '../Usage';
 import type { IsolationRun, IsolationTaskStatus } from '../../interfaces/IWorktreeIsolation';
 import type { TaskLogEvent, VerdictOwes } from '../TaskLog';
 
-/** The reload half of ADR-0080, over a saved plan and its attempts' logs as a crash left them. */
+/** The reload half of ADR-0081, over a saved plan and its attempts' logs as a crash left them. */
 
 const AT = '2026-12-02T10:00:00.000Z';
 const PASSED: Verdict = { outcome: 'pass', reason: 'The runner reported the task done: parser added', checks: [], decidedAt: AT, reported: 'done' };
