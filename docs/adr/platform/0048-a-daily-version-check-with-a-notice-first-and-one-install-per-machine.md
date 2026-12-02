@@ -151,8 +151,10 @@ which no dismissal and no other surface's once-a-day line hides:
 
 A headless command's once-a-day line that cannot record `updateShownAt` is not shown, as a notice
 that cannot be recorded is not. `main` starts the check for every command but
-`tui` and `update`, and the TUI starts its own as it opens, so each start
-checks exactly once. `--help` and `--version` start none.
+`tui`, `update` and `demo`: the TUI starts its own as it opens, so each of its
+starts checks exactly once, and the demo starts none
+([ADR-0079](../surfaces/0079-ordewell-demo-runs-the-real-engine-with-scripted-runners-in-a-throwaway-repository.md)).
+`--help` and `--version` start none.
 
 The daemon has no terminal, outlives the command that spawned it and is shared
 by every client on its port: it could not show the notice before its first
@@ -322,3 +324,4 @@ still running afterwards, and one with the same contract is driven.
 - 2026-11-17 — the desktop app runs the check, on by default, with its Settings toggle as an off switch; the TUI, VS Code and the desktop keep an indicator in view while a newer version is known.
 - 2026-11-17 — VS Code's message keeps its own once-a-day clock in `globalState`, apart from `updateShownAt`.
 - 2026-11-17 — every answer's version is kept for every copy and never cleared by no news; the hourly timer re-reads it, in the process that showed the notice too.
+- 2026-12-02 — `ordewell demo` starts no version check ([ADR-0079](../surfaces/0079-ordewell-demo-runs-the-real-engine-with-scripted-runners-in-a-throwaway-repository.md)).
