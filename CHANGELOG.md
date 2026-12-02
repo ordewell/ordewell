@@ -10,7 +10,12 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Added
 
-- **`ordewell demo` (and `npx ordewell demo`) shows a whole run in about a minute, with only Node and git.** Scripted stand-in runners, not agents, work through a six-task plan on Ordewell's real engine in a throwaway repository: parallel worktrees, a check that fails once and passes after its fix, and a merge. It says so at the start and the end, and uses no agent, sign-in, key or network.
+- **`ordewell demo` (and `npx ordewell demo`) shows a whole run in about a
+  minute, with only Node and git.** Scripted stand-in runners, not agents, work
+  through a six-task plan on Ordewell's real engine in a throwaway repository:
+  parallel worktrees, a check that fails once and passes after its fix, and a
+  merge. It says so at the start and the end, and uses no agent, sign-in, key
+  or network.
 - The `ordewell` CLI, the `ordewell` alias package and the VS Code extension
   list six more keywords for discovery: multi-agent, parallel, git-worktree,
   agentic, orchestrator and gemini-cli (spelled with spaces in the extension).
