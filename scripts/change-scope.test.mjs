@@ -261,6 +261,7 @@ describe('what a pull request owes, diff by diff', () => {
       off: ['tour'],
     }],
     ['a README alone: nothing past the checks every change owes', ['README.md'], nothing],
+    ['translated READMEs alone: docs, as README.md is', ['README.zh-CN.md', 'README.ja.md', 'README.ko.md'], nothing],
     ['bench/README.md: prose under bench/', ['bench/README.md'], nothing],
     ['.eslintrc.js: lint, and the ui test that lints with it', ['.eslintrc.js'], {
       mode: 'selected', linux: { ui: 'quick' }, windows: {}, off: ALL_OFF.filter((c) => !['lint', 'suites'].includes(c)),
