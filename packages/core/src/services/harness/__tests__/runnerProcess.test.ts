@@ -3,7 +3,7 @@ import { ClaudeCodeAdapter } from '../ClaudeCodeAdapter';
 import { OpenCodeAdapter } from '../OpenCodeAdapter';
 import { CodexAdapter } from '../CodexAdapter';
 import type { AgentAdapter, AgentEvent, AgentProcessDeps, TaskStartOptions } from '../AgentAdapter';
-import { fakeSpawn } from '../../__tests__/harnessTestKit';
+import { ABSENT_REPO, fakeProcessDeps, fakeSpawn, spawnedProcess } from '../../__tests__/harnessTestKit';
 import { OPENCODE_PLANNER_PERMISSION } from '../openCodeOrdewell';
 import type { PlacedLaunch, RunnerLaunch } from '../../executionLease';
 
@@ -20,27 +20,21 @@ const serveFetch = (async (input: unknown, init?: RequestInit) => {
 }) as unknown as typeof fetch;
 
 function deps(spawned: ReturnType<typeof fakeSpawn>, workspace: Record<string, string> = {}, envs: NodeJS.ProcessEnv[] = []): AgentProcessDeps {
-  return {
-    spawn: (command, args, options) => { envs.push(options.env); return spawned.spawn(command, args, options); },
-    fetch: serveFetch,
-    resolvePath: async () => '/usr/bin',
-    platform: 'linux',
-    isDirectory: () => true,
-    exists: () => true,
-    workspaceEnv: async () => workspace,
-  };
+  return fakeProcessDeps(
+    (command, args, options) => { envs.push(options.env); return spawned.spawn(command, args, options); },
+    { fetch: serveFetch, platform: 'linux', workspaceEnv: async () => workspace },
+  );
 }
 
 async function startOpenCode(spawned: ReturnType<typeof fakeSpawn>, processDeps = deps(spawned)): Promise<OpenCodeAdapter> {
   const adapter = new OpenCodeAdapter(processDeps);
-  const started = adapter.start({ kind: 'planner', cwd: '/repo', systemPrompt: 'plan read-only' });
-  for (let i = 0; i < 50 && spawned.processes.length === 0; i++) await Promise.resolve();
-  spawned.processes[0].emitStdout('opencode server listening on http://127.0.0.1:4096\n');
+  const started = adapter.start({ kind: 'planner', cwd: ABSENT_REPO, systemPrompt: 'plan read-only' });
+  (await spawnedProcess(spawned)).emitStdout('opencode server listening on http://127.0.0.1:4096\n');
   await started;
   return adapter;
 }
 
-const taskStart: TaskStartOptions = { kind: 'task', cwd: '/repo', mode: 'acceptEdits', flags: { permissionMode: 'acceptEdits', modeSettings: {} } };
+const taskStart: TaskStartOptions = { kind: 'task', cwd: ABSENT_REPO, mode: 'acceptEdits', flags: { permissionMode: 'acceptEdits', modeSettings: {} } };
 
 function epipe(): Error {
   return Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
@@ -74,7 +68,7 @@ describe('the environment a runner starts under', () => {
     const envs: NodeJS.ProcessEnv[] = [];
     const adapter = await startOpenCode(spawned, deps(spawned, { PWD: '/stale-workspace' }, envs));
     try {
-      expect(envs[0].PWD).toBe('/repo');
+      expect(envs[0].PWD).toBe(ABSENT_REPO);
     } finally {
       adapter.dispose();
     }
@@ -261,18 +255,13 @@ describe('the environment a runner starts under', () => {
 describe('a runner that fails to start', () => {
   afterEach(() => { vi.useRealTimers(); });
 
-  const until = async (condition: () => boolean) => {
-    for (let i = 0; i < 200 && !condition(); i++) await Promise.resolve();
-    if (!condition()) throw new Error('condition never held');
-  };
-
   // Nobody holds an adapter whose start threw — neither caller assigns it —
   // so a process it left running would be orphaned for the host's lifetime.
   it('takes the Codex app-server down with a rejected initialize, reporting the rejection unchanged', async () => {
     const spawned = fakeSpawn([`${JSON.stringify({ jsonrpc: '2.0', id: 1, error: { message: 'unsupported client' } })}\n`]);
     const adapter = new CodexAdapter(deps(spawned));
 
-    await expect(adapter.start({ kind: 'planner', cwd: '/repo', systemPrompt: 'plan read-only' }))
+    await expect(adapter.start({ kind: 'planner', cwd: ABSENT_REPO, systemPrompt: 'plan read-only' }))
       .rejects.toThrow(/^The Codex app-server rejected initialize: unsupported client$/);
     expect(spawned.processes[0].killed).toBe(true);
   });
@@ -281,9 +270,9 @@ describe('a runner that fails to start', () => {
     vi.useFakeTimers();
     const spawned = fakeSpawn([]);
     const adapter = new CodexAdapter(deps(spawned));
-    const started = adapter.start({ kind: 'planner', cwd: '/repo', systemPrompt: 'plan read-only' });
+    const started = adapter.start({ kind: 'planner', cwd: ABSENT_REPO, systemPrompt: 'plan read-only' });
     const rejected = expect(started).rejects.toThrow(/did not complete its handshake[\s\S]*exited with code unknown\.\n\nstill loading/);
-    await until(() => (spawned.processes[0]?.written.length ?? 0) > 0);
+    await vi.waitFor(() => expect(spawned.processes[0]?.written.length).toBeGreaterThan(0), { interval: 1 });
     spawned.processes[0].emitStderr('still loading');
 
     await vi.advanceTimersByTimeAsync(30_000);
@@ -295,9 +284,9 @@ describe('a runner that fails to start', () => {
     vi.useFakeTimers();
     const spawned = fakeSpawn([]);
     const adapter = new OpenCodeAdapter(deps(spawned));
-    const started = adapter.start({ kind: 'planner', cwd: '/repo', systemPrompt: 'plan read-only' });
+    const started = adapter.start({ kind: 'planner', cwd: ABSENT_REPO, systemPrompt: 'plan read-only' });
     const rejected = expect(started).rejects.toThrow(/^The OpenCode planner server did not start\.$/);
-    await until(() => spawned.processes.length > 0);
+    await spawnedProcess(spawned);
 
     await vi.advanceTimersByTimeAsync(30_000);
     await rejected;
@@ -346,8 +335,8 @@ describe('the OpenCode server banner', () => {
     const urls: string[] = [];
     const processDeps = { ...deps(spawned), fetch: ((input: unknown, init?: RequestInit) => { urls.push(String(input)); return serveFetch(input as string, init); }) as unknown as typeof fetch };
     const adapter = new OpenCodeAdapter(processDeps);
-    const started = adapter.start({ kind: 'planner', cwd: '/repo', systemPrompt: 'plan read-only' });
-    for (let i = 0; i < 50 && spawned.processes.length === 0; i++) await Promise.resolve();
+    const started = adapter.start({ kind: 'planner', cwd: ABSENT_REPO, systemPrompt: 'plan read-only' });
+    await spawnedProcess(spawned);
 
     spawned.processes[0].emitStderr('Warning: could not reach https://models.dev/api.json\n');
     spawned.processes[0].emitStdout('opencode server listening on http://127.0.0.1:4096\n');

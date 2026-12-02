@@ -7,7 +7,7 @@ import { ReplyRuns } from '../replyRuns';
 import type { StructuredEvent } from '../../../interfaces/IRunner';
 import { coalesceTaskLog, toTaskLogEvent, type TaskLogEvent } from '../../../models/TaskLog';
 import { replayTaskLog } from '../../../conversation/taskLog';
-import { fakeSpawn, fixture, openCodeFixture, sseResponse, type ScriptedReply } from '../../__tests__/harnessTestKit';
+import { ABSENT_REPO, fakeProcessDeps, fakeSpawn, spawnedProcess, fixture, openCodeFixture, sseResponse, type ScriptedReply } from '../../__tests__/harnessTestKit';
 
 /**
  * Every adapter names each run of reply text it reports: the deltas and the
@@ -35,20 +35,12 @@ function processDeps(replies: ScriptedReply[], fetch?: typeof globalThis.fetch):
   const spawned = fakeSpawn(replies);
   return {
     spawned,
-    deps: {
-      spawn: spawned.spawn,
-      fetch: fetch ?? (async () => { throw new Error('no HTTP in this test'); }) as unknown as typeof globalThis.fetch,
-      resolvePath: async () => '/usr/bin',
-      platform: 'linux',
-      isDirectory: () => true,
-      exists: () => true,
-      workspaceEnv: async () => ({}),
-    },
+    deps: fakeProcessDeps(spawned.spawn, { platform: 'linux', ...(fetch ? { fetch } : {}) }),
   };
 }
 
 async function turnOf(adapter: AgentAdapter, started: (start: Promise<void>) => Promise<void> = (start) => start): Promise<AgentEvent[]> {
-  await started(adapter.start({ kind: 'planner', cwd: '/repo', systemPrompt: 'Plan read-only.' }));
+  await started(adapter.start({ kind: 'planner', cwd: ABSENT_REPO, systemPrompt: 'Plan read-only.' }));
   const events: AgentEvent[] = [];
   await adapter.send('the goal', (event) => events.push(event));
   adapter.dispose();
@@ -84,8 +76,7 @@ function openCodeTurn(name: string): Promise<AgentEvent[]> {
   }) as unknown as typeof globalThis.fetch;
   const { deps, spawned } = processDeps([], fetch);
   return turnOf(new OpenCodeAdapter(deps), async (start) => {
-    for (let i = 0; i < 50 && spawned.processes.length === 0; i++) await Promise.resolve();
-    spawned.processes[0].emitStdout('opencode server listening on http://127.0.0.1:4096\n');
+    (await spawnedProcess(spawned)).emitStdout('opencode server listening on http://127.0.0.1:4096\n');
     await start;
   });
 }

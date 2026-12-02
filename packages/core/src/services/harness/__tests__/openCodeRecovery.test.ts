@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { OpenCodeAdapter } from '../OpenCodeAdapter';
 import type { AgentEvent, AgentProcessDeps } from '../AgentAdapter';
-import { fakeSpawn, sseResponse } from '../../__tests__/harnessTestKit';
+import { ABSENT_REPO, fakeProcessDeps, fakeSpawn, spawnedProcess, sseResponse } from '../../__tests__/harnessTestKit';
 import { patient } from '../../../testing';
 
 /**
@@ -31,9 +31,8 @@ function fakeFetch(routes: Record<string, Handler>): { fetch: typeof globalThis.
 
 async function startAdapter(deps: AgentProcessDeps, spawned: ReturnType<typeof fakeSpawn>, resume?: string) {
   const adapter = new OpenCodeAdapter(deps);
-  const started = adapter.start({ kind: 'planner', cwd: '/repo', systemPrompt: 'plan read-only', ...(resume ? { resumeSessionId: resume } : {}) });
-  for (let i = 0; i < 50 && spawned.processes.length === 0; i++) await Promise.resolve();
-  spawned.processes[0].emitStdout('opencode server listening on http://127.0.0.1:4096\n');
+  const started = adapter.start({ kind: 'planner', cwd: ABSENT_REPO, systemPrompt: 'plan read-only', ...(resume ? { resumeSessionId: resume } : {}) });
+  (await spawnedProcess(spawned)).emitStdout('opencode server listening on http://127.0.0.1:4096\n');
   await started;
   return adapter;
 }
@@ -58,7 +57,7 @@ describe('OpenCodeAdapter — turn recovery after a dead socket', () => {
       ],
     };
     const http = fakeFetch(routes);
-    const deps: AgentProcessDeps = { spawn: spawned.spawn, fetch: http.fetch, resolvePath: async () => '/usr/bin', isDirectory: () => true, exists: () => true };
+    const deps = fakeProcessDeps(spawned.spawn, { fetch: http.fetch });
 
     const adapter = await startAdapter(deps, spawned);
     const events: AgentEvent[] = [];
@@ -78,7 +77,7 @@ describe('OpenCodeAdapter — turn recovery after a dead socket', () => {
       'POST /session/ses_1/message': () => transportFailure(),
       'GET /session/ses_1/message': () => [],
     });
-    const deps: AgentProcessDeps = { spawn: spawned.spawn, fetch: http.fetch, resolvePath: async () => '/usr/bin', isDirectory: () => true, exists: () => true };
+    const deps = fakeProcessDeps(spawned.spawn, { fetch: http.fetch });
 
     const adapter = await startAdapter(deps, spawned);
     // A server that is gone cannot be polled, so recovery is skipped and the
@@ -108,7 +107,7 @@ describe('OpenCodeAdapter — turn recovery after a dead socket', () => {
           : history;
       },
     });
-    const deps: AgentProcessDeps = { spawn: spawned.spawn, fetch: http.fetch, resolvePath: async () => '/usr/bin', isDirectory: () => true, exists: () => true };
+    const deps = fakeProcessDeps(spawned.spawn, { fetch: http.fetch });
 
     const adapter = await startAdapter(deps, spawned, 'ses_old');
     const events: AgentEvent[] = [];

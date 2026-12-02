@@ -19,7 +19,7 @@ import type { RunnerManifest } from '../../plugins/types';
 import type { CompactionPoint } from '../../models/Usage';
 import { mcpClientConfig } from '../mcp/clientConfig';
 import type { ModelClient } from '../model';
-import { argvWithFiles, codexAnswer, fakeSpawn, fixture, silentSpawn, sseResponse, type FakeEventStream } from './harnessTestKit';
+import { ABSENT_REPO, argvWithFiles, codexAnswer, fakeSpawn, fakeProcessDeps, spawnedProcess, fixture, silentSpawn, sseResponse, type FakeEventStream } from './harnessTestKit';
 import { fakeAcpSpawn, type FakeAcpStep } from './fakeAcpAgent';
 import { expectCompactionChain, type Flagged } from './compactionChainKit';
 
@@ -68,21 +68,12 @@ const NEWS: Flagged = { at: 1 };
 const routine = (start: number): Flagged => ({ at: 3, window: start + 32_000 });
 const news = (start: number): Flagged => ({ at: 1, window: start + 32_000 });
 
-const processDeps = (spawn: SpawnFn, extra: Partial<AgentProcessDeps> = {}): AgentProcessDeps => ({
-  spawn,
-  fetch: (async () => { throw new Error('no HTTP in this test'); }) as unknown as typeof fetch,
-  resolvePath: async () => '/usr/bin',
-  platform: 'linux',
-  isDirectory: () => true,
-  exists: () => true,
-  workspaceEnv: async () => ({}),
-  ...extra,
-});
+const processDeps = (spawn: SpawnFn, extra: Partial<AgentProcessDeps> = {}): AgentProcessDeps => fakeProcessDeps(spawn, { platform: 'linux', ...extra });
 
 const task = (overrides: Partial<TaskStartOptions> = {}): TaskStartOptions => ({
-  kind: 'task', cwd: '/repo', mode: 'agent', flags: { permissionMode: 'acceptEdits', modeSettings: {} }, ...overrides,
+  kind: 'task', cwd: ABSENT_REPO, mode: 'agent', flags: { permissionMode: 'acceptEdits', modeSettings: {} }, ...overrides,
 });
-const planner: PlannerStartOptions = { kind: 'planner', cwd: '/repo', systemPrompt: 'PLAN' };
+const planner: PlannerStartOptions = { kind: 'planner', cwd: ABSENT_REPO, systemPrompt: 'PLAN' };
 
 const nextTurn = async (adapter: TaskModeAgentAdapter, text = 'go on'): Promise<AgentEvent[]> => {
   const events: AgentEvent[] = [];
@@ -201,7 +192,7 @@ function openCodeServer(major: 1 | 2) {
   return {
     fetch: fetchImpl as unknown as typeof fetch,
     async stream(): Promise<FakeEventStream> {
-      for (let i = 0; i < 200 && streams.length === 0; i += 1) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      await vi.waitFor(() => { if (streams.length === 0) throw new Error('the event stream never opened'); }, { interval: 1 });
       return streams[0];
     },
   };
@@ -215,8 +206,7 @@ async function openCodeStart(major: 1 | 2, opts: AgentStartOptions) {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   const adapter = new OpenCodeAdapter(processDeps(spawn, { fetch: server.fetch }));
   const started = adapter.start(opts);
-  for (let i = 0; i < 50 && spawned.processes.length === 0; i += 1) await Promise.resolve();
-  spawned.processes[0].emitStdout(`opencode server listening on ${OPENCODE_BASE}\n`);
+  (await spawnedProcess(spawned)).emitStdout(`opencode server listening on ${OPENCODE_BASE}\n`);
   await started;
   const said = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('taskCompactAt'));
   warn.mockRestore();
