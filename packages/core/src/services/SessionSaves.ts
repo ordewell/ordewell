@@ -27,8 +27,12 @@ export interface SessionSavesDeps {
   notice(message: string): void;
 }
 
-/** When a change made before an announcement is owed its save. */
-export type SaveOwed = 'status' | 'usage';
+/**
+ * When a change made before an announcement is owed its save. A `session` is
+ * a runner's session id noted on its task: saved as a changed status is,
+ * though no status changed with it.
+ */
+export type SaveOwed = 'status' | 'usage' | 'session';
 
 /**
  * What an orchestrator event owes the disk before it is announced: a changed
@@ -53,6 +57,10 @@ const SAVE_OWED = {
   // A script's effects do not wait for a save, and a reload that finds it
   // unstarted would offer to run them again as if they never ran (ADR-0035).
   onScriptClaimed: 'after',
+  // No status changes with it, so as a status it would wait for the usage
+  // timer, and a crash in that window loses what a Continue resumes. Paced as
+  // a changed status is, a burst of starts is still one write (ADR-0080).
+  onRunnerSessionNoted: 'session',
   // The run's settings, taken as it starts, are on the plan it announces.
   onRunStarted: 'after',
   onExecutionComplete: 'after',
@@ -178,7 +186,8 @@ export class SessionSaves {
    * no save came in the one before: a save writes the whole plan, and a wide
    * run starts tasks far faster than that is worth. A settled task and a
    * user's control are not paced, and neither is a script, saved as it
-   * starts. What changed beside a status goes with it;
+   * starts. A runner's session id is paced as a status, which it outlives
+   * by the attempt (ADR-0080). What changed beside a status goes with it;
    * usage, and anything else, can wait for the timer.
    */
   owed(change: SaveOwed): void {
@@ -187,7 +196,7 @@ export class SessionSaves {
     // Saved as it ends, or not at all if it aborts.
     if (this.holds > 0) return;
     if (this.deps.store.revision === this.savedRevision) return;
-    if (this.deps.store.statusMark() === this.savedStatuses) return this.soon();
+    if (change === 'status' && this.deps.store.statusMark() === this.savedStatuses) return this.soon();
     const sinceSaved = Date.now() - this.savedAt;
     if (sinceSaved >= STATUS_SAVE_INTERVAL_MS) this.after();
     else this.soon(STATUS_SAVE_INTERVAL_MS - sinceSaved);
@@ -293,6 +302,7 @@ export class SessionSaves {
       onUsageChanged: saved('onUsageChanged', effects.onUsageChanged, announce.onUsageChanged),
       onIsolationChanged: saved('onIsolationChanged', effects.onIsolationChanged, announce.onIsolationChanged),
       onScriptClaimed: saved('onScriptClaimed', effects.onScriptClaimed, announce.onScriptClaimed),
+      onRunnerSessionNoted: saved('onRunnerSessionNoted', effects.onRunnerSessionNoted, announce.onRunnerSessionNoted),
       onRunStarted: saved('onRunStarted', effects.onRunStarted, announce.onRunStarted),
       onExecutionComplete: saved('onExecutionComplete', effects.onExecutionComplete, announce.onExecutionComplete),
       onTaskSettled: saved('onTaskSettled', effects.onTaskSettled, announce.onTaskSettled),

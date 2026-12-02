@@ -18,6 +18,10 @@ export function ensureDir(dir: string): void {
  * the only copy, for a session or a saved plan. The bytes go to a fresh temp
  * file beside the target and a rename swaps it in; within one directory that
  * is atomic, so a reader sees the old file or the new one.
+ *
+ * A rename alone survives a crash of the process but not of the machine: the
+ * file's bytes and the directory entry may still be only in the page cache. So
+ * the file is synced before the rename and its directory after it (ADR-0080).
  */
 export function writeFileAtomic(filePath: string, content: string): void {
   const dir = path.dirname(filePath);
@@ -25,16 +29,41 @@ export function writeFileAtomic(filePath: string, content: string): void {
   // Same directory, so the rename stays on one filesystem; random, so the name
   // can never collide with another process writing the same file.
   const tempPath = path.join(dir, `.${path.basename(filePath)}.${randomUUID()}.tmp`);
-  fs.writeFileSync(tempPath, content, { flag: 'wx' });
   try {
+    const fd = fs.openSync(tempPath, 'wx');
+    try {
+      fs.writeFileSync(fd, content);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
     fs.renameSync(tempPath, filePath);
   } catch (err) {
     try {
       fs.unlinkSync(tempPath);
     } catch {
-      // Already gone; the rename error is the one worth reporting.
+      // Already gone, or never made; the write's error is the one worth reporting.
     }
     throw err;
+  }
+  syncDirectory(dir);
+}
+
+/**
+ * Make a rename in `dir` durable. Windows cannot open a directory to sync it,
+ * and some filesystems refuse to: the rename has happened either way, and the
+ * file's own bytes are already on disk, so a refusal costs only the entry.
+ */
+function syncDirectory(dir: string): void {
+  if (process.platform === 'win32') return;
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(dir, 'r');
+    fs.fsyncSync(fd);
+  } catch {
+    // As above: best effort.
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
   }
 }
 

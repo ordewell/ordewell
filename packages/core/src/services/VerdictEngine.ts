@@ -535,7 +535,7 @@ function withTail(reason: string, errorTail: string, fullOutput?: ScriptFullOutp
  * error output. Never an exit check — the script did not stop before it was
  * done — so it is never read as a runner that hit its usage limit.
  */
-function scriptVerdict(exit: ScriptExit): Verdict {
+export function scriptVerdict(exit: ScriptExit): Verdict {
   const decidedAt = new Date().toISOString();
   const check = (passed: boolean, detail: string): VerificationCheck[] => [{ name: 'script_exit', passed, skipped: false, detail }];
   const command = exit.outcome !== 'passed' && exit.command !== undefined ? `\`${exit.command}\`` : undefined;

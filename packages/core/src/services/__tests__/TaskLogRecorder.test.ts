@@ -429,7 +429,7 @@ describe('a session’s task logs', () => {
     expect(taskOf(session, 'u1')?.handoff).toEqual({ summary: 'Completed by the user', findings: [], findingCount: 0 });
   });
 
-  it('writes the handoff of a script task into the log of the attempt that ran it, once it has settled', async () => {
+  it('writes the handoff of a script task into the log of the attempt that ran it, with the verdict it reached (ADR-0080)', async () => {
     const files = memoryTaskLogs();
     const scripts: FakeRunnerSession[] = [];
     const scriptRunner: IRunner = {
@@ -452,8 +452,9 @@ describe('a session’s task logs', () => {
 
     await vi.waitFor(() => expect(taskOf(session, 's1')?.status).toBe('completed'));
     const logged = files.files.get('s1')!.flat();
-    expect(logged.map((e) => e.type)).toEqual(['script_run', 'script_exit', 'runner_ended', 'handoff']);
+    expect(logged.map((e) => e.type)).toEqual(['script_run', 'script_exit', 'runner_ended', 'handoff', 'verdict']);
     expect(logged[3]).toEqual({ type: 'handoff', handoff: { summary: 'exited 0 in 2.5 s\nbuilt', findings: [], findingCount: 0, report: 'built', attempt: 1 } });
+    expect(logged[4]).toMatchObject({ type: 'verdict', owes: 'check', verdict: { outcome: 'pass', reason: 'Verified: every step of the script exited 0.' } });
   });
 
   it('opens an attempt log even when the runner emits only plain output', async () => {

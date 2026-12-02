@@ -62,6 +62,7 @@ import { ScriptRunner } from './ScriptRunner';
 import { withChange, type StoredHandoff } from '../models/Handoff';
 import { userTaskHandoff } from '../models/DerivedHandoff';
 import type { TaskLogReader } from './readTask';
+import type { ReachedVerdict } from '../models/TaskLog';
 import type { Subtree } from './Subtree';
 import type { NodeBoard } from './Board';
 import { leasedIsolation, type RunChanges } from './leasedIsolation';
@@ -140,6 +141,11 @@ export interface OrchestratorObserver {
   onTaskChanged?(): void;
   /** A script attempt was claimed and its task is in progress, before anything of it has run (ADR-0035). */
   onScriptClaimed?(): void;
+  /**
+   * A live attempt's runner reported the session it runs in, saved on the
+   * task: what a Continue resumes after a crash (ADR-0018 K1, ADR-0080).
+   */
+  onRunnerSessionNoted?(): void;
   /**
    * A run reached an outcome that stands until the user acts — completed,
    * failed, or awaiting the user — on its own, not as the answer to a call.
@@ -337,6 +343,7 @@ export interface TaskOrchestratorOptions {
   taskWebFetcher?: (task: string) => IWebFetcher | undefined;
   keepPatch?: (taskId: string, attempt: number, patch: Buffer) => string;
   recordHandoff?: (sessionId: string | undefined, taskId: string, handoff: StoredHandoff) => void;
+  recordVerdict?: (sessionId: string | undefined, taskId: string, reached: ReachedVerdict) => void;
   taskLog?: TaskLogReader;
   /**
    * Who holds the session when it is not this host, read before each change
@@ -625,6 +632,7 @@ export class TaskOrchestrator {
         previousHandoffFromLog: options.previousHandoffFromLog ?? (() => undefined),
         lastLoggedAttempt: options.lastLoggedAttempt ?? (() => 0),
         recordHandoff: options.recordHandoff ?? (() => undefined),
+        ...(options.recordVerdict ? { recordVerdict: options.recordVerdict } : {}),
         taskLog: options.taskLog ?? { attempts: () => [], events: () => [] },
         autonomous: options.autonomous ?? (() => options.config.autonomousMode),
         // A child's config is made from its parent's, its level left to the root's (subplannerConfig), so this reads the user's level.
