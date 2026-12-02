@@ -4031,6 +4031,8 @@ body.vscode-high-contrast-light .task-card.expanded {
 
 .model-selector-row > .model-picker {
   flex: 1;
+  /* Narrower than a long model name, so the label's ellipsis cuts it instead of the row spilling out of its card. */
+  min-width: 0;
 }
 
 /* Model Picker (replaces select) */
