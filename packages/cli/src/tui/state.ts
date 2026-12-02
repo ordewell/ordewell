@@ -329,6 +329,8 @@ export type PromptAction =
   | { kind: 'api-key'; provider: string; envVar: string; baseUrl?: string }
   /** Custom's endpoint, the first of its two prompts. */
   | { kind: 'api-base-url'; provider: string; envVar: string }
+  /** The Brave Search key, which sends web searches to Brave (ADR-0027). */
+  | { kind: 'search-key'; backend: 'brave' }
   | { kind: 'add-task' }
   /** The note an escalation's answer takes; `required` refuses an empty one. */
   | { kind: 'escalation-note'; escalationId: string; option: string; required: boolean; confirm?: string };

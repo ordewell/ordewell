@@ -55,7 +55,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
 
   // Models & providers
   { name: 'planner', usage: '/planner [<provider>]', description: 'Pick the planner: harness, model and effort in one go', category: 'models' },
-  { name: 'key-set', usage: '/key-set [<provider> [<key>]]', description: 'Set an API key for a provider', category: 'models' },
+  { name: 'key-set', usage: '/key-set [<provider> [<key>]]', description: 'Set an API key for a provider, or for web search (brave, searxng)', category: 'models' },
   { name: 'allowlist', usage: '/allowlist [set <runner> <ids> | clear <runner>]', description: 'Limit which models a runner may use', category: 'models' },
   { name: 'runners', usage: '/runners [<id> on|off]', description: `Enable or disable runners (${runnerIdList()})`, category: 'models' },
   { name: 'login', usage: '/login [<runner>]', description: 'Sign the active coding agent in, or the one named, in this terminal', category: 'models' },

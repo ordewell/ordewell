@@ -89,6 +89,28 @@ describe('models and providers', () => {
     ]);
   });
 
+  it('/key-set brave stores the Brave Search key and sends web searches there (ADR-0027)', () => {
+    expect(run('/key-set brave BSA-123').effects).toEqual([{ type: 'setSearchBackend', backend: 'brave', key: 'BSA-123' }]);
+  });
+
+  it('/key-set brave with no key asks for it in a masked prompt', () => {
+    const asked = run('/key-set brave').state;
+    expect(asked.overlay).toMatchObject({ kind: 'prompt', title: 'Brave Search API key', action: { kind: 'search-key', backend: 'brave' } });
+
+    const typed = [...'BSA-9'].reduce((s, char) => reduce(s, { type: 'key', key: { name: 'char', char } }).state, asked);
+    expect(reduce(typed, { type: 'key', key: { name: 'enter' } }).effects).toEqual([{ type: 'setSearchBackend', backend: 'brave', key: 'BSA-9' }]);
+  });
+
+  it('/key-set searxng takes the instance URL and an optional key, and refuses anything but an http(s) URL', () => {
+    expect(run('/key-set searxng http://localhost:8888').effects).toEqual([{ type: 'setSearchBackend', backend: 'searxng', url: 'http://localhost:8888', key: '' }]);
+    expect(run('/key-set searxng https://search.example.org tok').effects).toEqual([{ type: 'setSearchBackend', backend: 'searxng', url: 'https://search.example.org', key: 'tok' }]);
+    for (const line of ['/key-set searxng', '/key-set searxng localhost:8888']) {
+      const { state, effects } = run(line);
+      expect(effects).toEqual([]);
+      expect(JSON.stringify(lastMessage(state))).toContain('Usage: /key-set searxng <url> [<key>]');
+    }
+  });
+
   it('/key-set with a provider and no key asks for that provider\'s key', () => {
     const { state, effects } = run('/key-set anthropic');
     expect(effects).toEqual([]);

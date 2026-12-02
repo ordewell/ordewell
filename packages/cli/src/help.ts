@@ -237,13 +237,17 @@ Environment:
   ORDEWELL_APPROVAL_ALLOW    Extra allowlist entries, comma-separated: "gh issue list",
                              "gcloud * * list", "mcp:find-*", "https://docs.example.com/*";
                              "web_search:<provider>" covers one search provider (anthropic, openai,
-                             opencode or duckduckgo); a leading ! excludes, and !web_search:* turns
-                             every search off. To turn web reads off: !web_search:*, !https://*,
-                             !http://*, or ORDEWELL_WEB_READ_BUDGET=0. "mcp-server:<name>@<hash>"
-                             starts one exact MCP server a repository declares; !mcp-server:* starts none
+                             opencode, duckduckgo, openrouter, google, brave or searxng); a leading
+                             ! excludes, and !web_search:* turns every search off. To turn web reads
+                             off: !web_search:*, !https://*, !http://*, or ORDEWELL_WEB_READ_BUDGET=0.
+                             "mcp-server:<name>@<hash>" starts one exact MCP server a repository
+                             declares; !mcp-server:* starts none
   ORDEWELL_APPROVAL_DEFAULTS false: drop the built-in read-only allowlist
   ORDEWELL_WEB_READ_BUDGET   Fetches and web searches the planner may make per turn
                              (default: 40; 0 turns web reads off)
+  ORDEWELL_WEB_SEARCH        Where an API planner's web searches go: duckduckgo (default), native
+                             (the planner provider's own search, billed by it), brave or searxng.
+                             Set brave and searxng with /key-set. A workspace cannot set it
   ORDEWELL_EFFECT_ALLOW      Script tasks the planner may run unasked, comma-separated rules matched
                              against each whole command, flags included: "git push origin feature/*".
                              Every command must be covered; none is by default
