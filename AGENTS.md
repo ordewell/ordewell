@@ -77,10 +77,10 @@ script's own setup UNVERIFIED when that script changed. Run the full suite
 before pushing.
 
 `scripts/change-scope.mjs` holds what a change has to prove, for `test:changed`
-and for CI alike. Only a pull request is narrowed: a push to main and a release
-tag always run everything, though a release of a commit main's push run already
-passed reuses that run (`reuse-main-proof`). A changed workspace owes its full suite and its
-dependents their quick ones, unless the change is to core's exported surface,
+and for CI alike. Only a pull request is narrowed: a merge-queue run, a push to
+main and a release tag always run everything, though a release of a commit
+main's push run already passed reuses that run (`reuse-main-proof`). A changed
+workspace owes its full suite and its dependents their quick ones, unless the change is to core's exported surface,
 which runs the dependents in full. A path outside the workspaces owes what reads
 it, as `ROOT_OWNERS` lists (`.eslintrc.js` lint, `vitest.setup.ts` the suites, a
 `bench/` fake the suites that start it), and one that list does not name means
@@ -93,7 +93,13 @@ Windows shards are packed from `scripts/windows-durations.json`, which
 `Required checks` is the status to require on main, and it waits on every job
 that confirms steps, `desktop-tour` and `coverage-merge` included: a skipped job
 reads as a pass to GitHub, so that job judges the others by what the change owed
-them.
+them. For the same reason it must stay unskippable by a failed or skipped need;
+it stands down only for a cancelled pull-request run.
+
+`main` merges through a merge queue: `gh pr merge --auto` (or "Merge when ready"
+on GitHub) once the pull request is ready. Pull requests no longer need updating
+against `main`, since the queue proves each one merged with what is ahead of it;
+merge `main` in only to resolve a conflict.
 
 Before pushing, run `npm run ci`. It runs what `.github/workflows/ci.yml`
 runs: beyond lint, typecheck and `test:coverage` (whose per-file floors in
@@ -187,7 +193,8 @@ a tag, or bump minor or major unless asked.
 
 - Work from a fresh `origin/main` in a separate worktree, never the user's checkout.
 - Use a `release/X.Y.Z` branch and PR. Required checks pass on its exact head, then
-  merge, then main's CI must be green on the merge SHA.
+  queue it (`gh pr merge --merge --auto --match-head-commit <sha>`), wait until
+  the PR reports `MERGED`, then main's CI must be green on the merge SHA.
 - Tag that SHA as prior releases did (annotated `vX.Y.Z`, changelog notes as message).
   Watch `release.yml`; its version guard is `.github/workflows/verify-release-tag.mjs`.
 - Verify npm, GitHub Release assets, VS Code Marketplace, Open VSX, Homebrew and

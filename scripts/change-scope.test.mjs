@@ -895,6 +895,17 @@ describe('the required status', () => {
     });
   });
 
+  it('judges a merge-queue run as a full one: nothing failed, skipped or cancelled passes', () => {
+    const all = { scope: scoped(full), ...linux(), 'real-engine': passed, ...onWindows(passed) };
+    assert.deepEqual(gateFailures('merge_group', all), []);
+    for (const job of Object.keys(all)) {
+      for (const result of ['failure', 'skipped', 'cancelled']) {
+        assert.notDeepEqual(gateFailures('merge_group', { ...all, [job]: { ...all[job], result } }), [], `${job}: ${result}`);
+      }
+    }
+    assert.notDeepEqual(gateFailures('merge_group', { ...all, scope: scoped(webOnly) }), []);
+  });
+
   for (const [title, event, needs] of [
     ['the scope job failed, though the rest ran', 'pull_request', { scope: { result: 'failure', outputs: {} }, ...linux(), 'real-engine': passed, ...onWindows(passed) }],
     ['the scope job gave nothing to read', 'pull_request', { scope: { result: 'success', outputs: {} }, ...linux(), 'real-engine': passed, ...onWindows(passed) }],
@@ -1356,10 +1367,17 @@ describe('ci.yml', () => {
     }
   });
 
-  it('has a required status that always reports, over every job', () => {
+  it('has a required status over every job, standing down only for a cancelled pull-request run', () => {
     const gate = jobBlock('required-checks');
     assert.match(gate, /name: Required checks\n/);
-    assert.match(gate, /if: always\(\)/);
+    // A status function drops the implicit success(), so no need that failed or
+    // was skipped can skip the gate, which GitHub would read as a pass.
+    const condition = gate.match(/^ {4}if: \$\{\{ (.+) \}\}$/m)[1];
+    assert.equal(condition, "!cancelled() || github.event_name != 'pull_request'");
+    const runs = (event, cancelled) => new Function('cancelled', 'github', `return ${condition};`)(() => cancelled, { event_name: event });
+    for (const event of ['pull_request', 'merge_group', 'push', 'schedule', 'workflow_dispatch']) assert.equal(runs(event, false), true, event);
+    assert.equal(runs('pull_request', true), false, 'a superseded run would post a failed status');
+    for (const event of ['merge_group', 'push', 'schedule', 'workflow_dispatch']) assert.equal(runs(event, true), true, `a cancelled ${event} run would read as a pass`);
     const jobs = ['scope', ...Object.keys(STEPS_BY_JOB), 'real-engine', ...Object.keys(WINDOWS_JOBS)];
     assert.ok(gate.includes(`needs: [${jobs.join(', ')}]`), 'the gate does not need every job');
     const declared = [...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/^  ([\w-]+):$/gm)].map((m) => m[1]).filter((job) => job !== 'required-checks');
@@ -1490,6 +1508,18 @@ describe('ci.yml', () => {
       assert.ok(block.indexOf('id: build-core') < block.indexOf(`id: ${id}`), id);
     }
     for (const id of ['vscode-integration', 'desktop-e2e']) assert.ok(block.indexOf('id: build-rest') < block.indexOf(`id: ${id}`), id);
+  });
+
+  it('answers the merge queue, which no pull request\'s push can cancel', () => {
+    // The concurrency test below gives every event but a pull request its own group.
+    assert.match(workflow, /^ {2}merge_group:\n {4}types: \[checks_requested\]$/m);
+    assert.equal(scopeForEvent('merge_group', '.', workspaces).mode, 'full');
+  });
+
+  it('is the only workflow with a job named as the required status', () => {
+    const named = readdirSync('.github/workflows').filter((file) => /\.ya?ml$/.test(file)
+      && /^\s+name: Required checks$/m.test(readFileSync(`.github/workflows/${file}`, 'utf8')));
+    assert.deepEqual(named, ['ci.yml']);
   });
 
   it('runs in full every night and on demand, and cancels only a pull request\'s superseded run', () => {
