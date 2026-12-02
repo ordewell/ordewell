@@ -8,6 +8,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- The open session's row in the Sessions sidebar reads Planning, with a pulsing ring, whenever the planner is working on it (a reply, a compaction, plan generation), not only before the first task is drafted. A live run still shows Running.
+
 ### Changed
 
 - **Gemini CLI is described as needing a paid key.** Google stopped serving free, AI Pro and AI Ultra accounts in it on 2026-06-18; the sign-in hint and docs now say so.
@@ -42,7 +46,6 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   before the extension activates. The untrusted-workspace (Restricted Mode)
   state is not covered: the extension is disabled there, so it cannot
   contribute welcome content.
-- The open session's row in the Sessions sidebar reads Planning, with a pulsing ring, whenever the planner is working on it (a reply, a compaction, plan generation), not only before the first task is drafted. A live run still shows Running.
 
 ### Changed
 
