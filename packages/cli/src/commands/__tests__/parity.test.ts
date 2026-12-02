@@ -37,6 +37,8 @@ const CLI_ONLY = [
   'model', 'planner-effort',
   // A checkout's own setup, for the daemon's Docker; a task's container is not a thing to manage from a run.
   'containers',
+  // A scripted run in a throwaway repository, for someone with no coding agent yet; the TUI already has one.
+  'demo',
 ];
 
 describe('CLI ↔ TUI command parity', () => {

@@ -30,6 +30,7 @@ import {
   handleTaskDeps, handleTaskEffort, handleTaskMode, handleTaskModel, handleTaskOps, handleTaskRunner, handleTaskSkills,
 } from './task-assign';
 import { handleUpdate } from './update';
+import { handleDemo } from './demo';
 import { handleTui } from '../tui';
 
 /**
@@ -100,5 +101,6 @@ export const COMMANDS: Record<string, (args: string[]) => Promise<void> | void> 
   merge: handleMerge,
   handoff: handleHandoff,
   update: handleUpdate,
+  demo: handleDemo,
   tui: handleTui,
 };

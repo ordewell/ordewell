@@ -17,13 +17,22 @@ import { suggestForLongDash } from './utils/longDash';
 
 const TUI_FLAGS = new Set(['--workspace', '--port']);
 
+/**
+ * The demo reads, moves and writes nothing of the user's, and starts no
+ * version check: a visitor watching it has not installed anything (ADR-0079).
+ */
+const SELF_CONTAINED = new Set(['demo']);
+
 async function main(): Promise<void> {
-  // Before loadEnvFile() reads from the new location, so a pre-`.ordewell`
-  // install's API keys are there to find.
-  migrateOldConfigDir();
-  moveAutonomyToSettings();
-  loadEnvFile();
   const argv = process.argv.slice(2);
+  const selfContained = SELF_CONTAINED.has(argv[0] ?? '');
+  if (!selfContained) {
+    // Before loadEnvFile() reads from the new location, so a pre-`.ordewell`
+    // install's API keys are there to find.
+    migrateOldConfigDir();
+    moveAutonomyToSettings();
+    loadEnvFile();
+  }
   // Bare `ordewell` opens the TUI — it is the product's front door, not a usage
   // error. Pipes and scripts still get help, since the TUI needs a real
   // terminal and would otherwise exit 1 on `ordewell | less`.
@@ -69,7 +78,7 @@ async function main(): Promise<void> {
   }
   // The TUI starts its own, to draw it in its frame: one check per start either
   // way. `update` asks the tool it runs for the latest, and never pings (ADR-0048).
-  if (command !== 'tui' && command !== 'update') startHeadlessVersionCheck();
+  if (command !== 'tui' && command !== 'update' && !selfContained) startHeadlessVersionCheck();
   try {
     await handler(argv.slice(1));
   } catch (err) {
