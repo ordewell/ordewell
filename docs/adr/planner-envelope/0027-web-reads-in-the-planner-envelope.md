@@ -69,7 +69,7 @@ changes. An explicit `ask` still asks.
 | Claude Code | native `WebSearch`, asked as kind `search` | native `WebFetch`, asked as kind `fetch` |
 | Codex | native `web_search` (`cached`) where the policy would allow it unasked; otherwise Ordewell `web_search` | Ordewell `fetch` (MCP tool) |
 | OpenCode | native `websearch` (and 1.x `codesearch`), asked as kind `search`; Ordewell `web_search` on 2.x with no search provider chosen | Ordewell `fetch` (MCP tool); native `webfetch` denied |
-| API | Ordewell `web_search` | Ordewell `fetch` |
+| API | Ordewell `web_search`, through the backend the user chose (below) | Ordewell `fetch` |
 
 - **Claude Code.** `plannerAsk` gains a `search` kind for `WebSearch`, so it
   reaches the policy instead of the read-only denial. `WebSearch` runs at
@@ -156,8 +156,9 @@ changes. An explicit `ask` still asks.
 - **A fetch is scoped by origin, a search by provider.** A fetch's scope is
   `<origin>/*`; a search's is `web_search:<provider>`, where the provider is
   who receives the query: `anthropic` (Claude Code's `WebSearch`), `openai`
-  (Codex's), `opencode` (OpenCode's `websearch` and `codesearch`) or
-  `duckduckgo` (Ordewell's `web_search`). Allowlist entries use the same
+  (Codex's, and an OpenAI API planner's native search), `opencode` (OpenCode's
+  `websearch` and `codesearch`), or the backend Ordewell's `web_search` sends
+  it to: `duckduckgo`, `openrouter`, `google`, `brave` or `searxng`. Allowlist entries use the same
   form, so `web_search:duckduckgo` lets Ordewell's search run without asking
   in every mode, `allowlist` included.
 - **An `!` exclusion wins in every mode.** `!https://internal.example.com/*`
@@ -247,27 +248,72 @@ Search is zero-configuration. A harness planner uses its provider's own search
 which needs no setup and carries the provider's own limits. Ordewell's own
 `web_search` serves API planners, and is the fallback for a harness planner
 whose provider-side search the policy turned off. It goes through a small
-internal provider seam whose only implementation today is DuckDuckGo's lite
-endpoint, reached through the same pinned transport as a fetch; the seam exists
-so a later backend is one class, not a refactor.
+internal provider seam (`ISearchProvider`), and the fetcher asks which
+provider to use at each search, so the policy decides for the backend the
+query actually goes to:
 
+| `ORDEWELL_WEB_SEARCH` | the query goes to |
+| --- | --- |
+| unset or `duckduckgo` (default) | DuckDuckGo's lite page, through the pinned transport a fetch uses |
+| `native` | the API planner's provider: OpenAI's Responses API with its `web_search` tool, OpenRouter's `web` plugin, or Gemini's Google Search grounding, on the planner's key and the research model; DuckDuckGo for any other planner, or one with no key |
+| `brave` | the Brave Search API, with `ORDEWELL_WEB_SEARCH_KEY` |
+| `searxng` | the SearXNG instance at `ORDEWELL_WEB_SEARCH_URL`, with `ORDEWELL_WEB_SEARCH_KEY` as a bearer token when set |
+
+- **DuckDuckGo stays the default.** Provider-native search bills the
+  user's provider account per search, and a keyed backend needs an account,
+  so neither is turned on for anyone who has not asked for it; an API planner
+  still searches out of the box.
+- **The backend is the user's alone.** The three variables are read from the
+  environment Ordewell started with or its saved `~/.ordewell/.env`, written
+  by `/key-set brave <key>` and `/key-set searxng <url> [<key>]` and saved by
+  the daemon as a provider key is. A workspace's `.envrc` and `.ordewell/env`
+  cannot set them (`WORKSPACE_ENV_REFUSED`), since workspace files are content
+  an attacker can reach and where search results come from must not be; no
+  runner inherits the key or the URL; and the key is one of the secrets the
+  outbound check refuses in a URL or query.
+- **Every backend goes through the policy, once.** The query is decided —
+  the secret check, the exclusions, the budget and `ask`'s approval — before
+  any backend sees it, under `web_search:<backend>`; a provider-native search
+  gets no bypass for happening inside a completion call, because Ordewell
+  makes that call itself, only after the policy allowed the query, and one
+  search spends one read however many pages the provider looked at. The hits
+  that come back are judged again: a hit whose origin an `!` exclusion names
+  is withheld, and the planner told how many, since the backend, not the
+  planner, chose them. Gemini's grounding links are Google redirects, so each
+  is also judged by the site its title names. Fetching a hit is a new read.
+- **API backends call their endpoint with its credential.** A scraped page
+  goes through the pinned transport, which sends nothing of the user's; a
+  provider-native or keyed backend calls its API with the platform `fetch`
+  and its key, as the planner's completion calls do. Its endpoint is the
+  user's choice, not the model's, so a SearXNG instance on the user's own
+  machine or network is reached; only the hits are the model's to fetch, and
+  those go through the SSRF guard like any URL.
+- **A failing backend refuses; it never falls back.** A provider error, a
+  refused key or an unreachable endpoint answers the planner with the reason
+  and the advice to fetch a URL it knows. Falling back would send the query to
+  a third party the user did not choose, under a grant given for another. A
+  backend the user chose but did not finish setting up (no Brave key, no
+  SearXNG URL, an unknown name) answers before the policy, so it neither
+  prompts nor spends a read, and sends nothing anywhere. `native` with a
+  planner whose provider has no search Ordewell drives searches through the
+  default, since nothing else was chosen for it.
 - **The provider names itself to the policy.** The provider id flows into the
   `search` decision, so `ask`'s once-per-session approval names the backend
   and says a third party receives the query.
-- **A backend that pushes back is backed off.** A 429 or 403, an HTTP 202
-  (lite answers 202 only to serve its challenge), or a results-less page
-  carrying DuckDuckGo's challenge markup (`challenge-form`, `anomaly.js`,
-  `anomaly-modal`) marks the provider unavailable for a short cooldown shared
-  across sessions in the process, growing on repeated push-backs and reset by a
-  successful search. The page is parsed first, and the markers are matched as
-  markup, never as words, because lite echoes the query: a search for
-  "recaptcha react" must not start a cooldown. Searches blocked together in
-  one cooldown window count once. The cooldown is checked before the
-  web-read policy, so a search that would only answer "temporarily
-  unavailable" neither prompts an `ask` user nor spends budget; it answers at
-  once — no request goes out — telling the planner to fetch a documentation URL
-  it already knows. A plain parse miss on a 200 with no challenge markup is
-  not a block.
+- **A backend that pushes back is backed off.** For DuckDuckGo, a 429 or
+  403, an HTTP 202 (lite answers 202 only to serve its challenge), or a
+  results-less page carrying its challenge markup (`challenge-form`,
+  `anomaly.js`, `anomaly-modal`); for an API backend, a 429. Either marks the
+  provider unavailable for a short cooldown shared across sessions in the
+  process, growing on repeated push-backs and reset by a successful search.
+  DuckDuckGo's page is parsed first, and the markers are matched as markup,
+  never as words, because lite echoes the query: a search for "recaptcha
+  react" must not start a cooldown. Searches blocked together in one cooldown
+  window count once. The cooldown is checked before the web-read policy, so a
+  search that would only answer "temporarily unavailable" neither prompts an
+  `ask` user nor spends budget; it answers at once — no request goes out —
+  telling the planner to fetch a documentation URL it already knows. A plain
+  parse miss on a 200 with no challenge markup is not a block.
 - **A shared, short-lived cache of public responses.** Results and pages
   fetched without credentials, and not marked private by the response, are
   shared between planners for a short time. A cache hit still passes the
@@ -276,9 +322,6 @@ so a later backend is one class, not a refactor.
   the cache too. A page is keyed by the URL asked for, so a body another
   origin answered through a redirect is never cached; neither is a truncated
   one. The cache is bounded by entry count and by total bytes.
-
-**Later.** Keyed search backends (the Brave Search API, a self-hosted SearXNG)
-and provider-native search for API planners are deferred to their own issue.
 
 ### Research subagents
 
@@ -431,7 +474,9 @@ filed as its own issue.
 - **The native paths keep residuals until phase 2.** The pinned connection is
   Ordewell's: Claude's `WebFetch` resolves the host itself, so rebinding
   against it is open, and the provider-side searches run where Ordewell cannot
-  see them.
+  see them. A provider-native search for an API planner is decided and its
+  hits judged by Ordewell, but the pages the provider opened to answer it are
+  the provider's own reads, which Ordewell neither sees nor counts.
 - **The cache never widens the policy.** Every hit is decided as a fetch or a
   search would be.
 - **Nothing here widens the shell (ADR-0011, B7).** `curl` and `wget` are
@@ -460,6 +505,15 @@ filed as its own issue.
   the policy once they ask, so denying them bought no control, and it moved
   every OpenCode planner's searches onto one scraped endpoint built for
   people.
+- **Make provider-native search the default for API planners.** Rejected:
+  it bills the user's provider account per search, which nobody agreed to by
+  adding a key, and DuckDuckGo already works out of the box.
+- **Fall back to DuckDuckGo when a chosen backend fails.** Rejected: the
+  query would go to a third party the user did not choose, under a grant given
+  for another.
+- **Hand provider-native search to the planner's completion call as a tool.**
+  Rejected: the provider would decide the queries inside the call, so none
+  would reach the policy before it was sent.
 - **Leave Codex's search mode to its defaults.** Rejected: a full-access
   sandbox or a user's config selects `live`, which opens pages the model
   chose with no guard Ordewell runs.
@@ -507,3 +561,4 @@ filed as its own issue.
 - 2026-10-29 — `git ls-remote` naming its destination is refused; a configured remote asks under its whole line, its remote and patterns secret-checked.
 - 2026-10-29 — a listing after a `cd` is granted under the whole line, and `git.exe` is read as git.
 - 2026-10-29 — a listing beside a wrapper, `chdir` or anything else that asks is granted under its line; one the shell rewrites is refused.
+- 2026-12-02 — Ordewell's `web_search` chooses its backend per search: DuckDuckGo by default, the API planner's provider-native search (OpenAI, OpenRouter, Gemini) or a keyed backend (Brave, SearXNG) when the user sets one; hits on excluded origins withheld; a failing backend refuses rather than falls back.

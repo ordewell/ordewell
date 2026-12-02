@@ -36,6 +36,9 @@ export type Effect =
   | { type: 'setPlannerChoice'; provider: string; modelId: string; effort: string; notice: string; noticeLevel?: 'error' }
   /** `baseUrl` is Custom's endpoint, saved with the key, which may then be empty: no key, the one saved before cleared. */
   | { type: 'setApiKey'; provider: string; key: string; baseUrl?: string }
+  /** Where `web_search` sends queries, with the keyed backend's key and, for SearXNG, its URL; an empty key clears the one saved before (ADR-0027). */
+  | { type: 'setSearchBackend'; backend: 'brave'; key: string }
+  | { type: 'setSearchBackend'; backend: 'searxng'; url: string; key: string }
   | { type: 'setAllowlist'; runner: string; modelIds: string[] }
   | { type: 'setRunnerEnabled'; runner: string; enabled: boolean }
   /** Hands the terminal to the login command a runner's manifest declared; `label` names it in the notice. */

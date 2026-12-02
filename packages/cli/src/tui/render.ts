@@ -563,7 +563,7 @@ function renderOverlay(state: TuiState, rows: number, cols: number): string[] {
   if (overlay.kind === 'confirm') return renderConfirm(overlay, rows, cols);
   if (overlay.kind === 'prompt') {
     // API keys are secrets — never echo one to a screen that may be shared.
-    const secret = overlay.action.kind === 'api-key';
+    const secret = overlay.action.kind === 'api-key' || overlay.action.kind === 'search-key';
     const shown = secret ? '•'.repeat(overlay.value.length) : overlay.value;
     return frame(
       overlay.title,

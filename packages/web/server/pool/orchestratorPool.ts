@@ -99,7 +99,7 @@ import { StreamSequence } from './streamSequence';
 import { HeldOutput, SLOW_SOCKET_BYTES } from './heldOutput';
 import { WebConfig, type PlannerPick } from '../adapters/WebConfig';
 import { scanWorkspaces as scanWorkspacesImpl } from '../utils/workspaceScanner';
-import { saveCredentials } from '../utils/savedCredentials';
+import { isSavedCredential, saveCredentials } from '../utils/savedCredentials';
 import { PoolFileSystem } from '../adapters/PoolFileSystem';
 import { PoolAwareRunner } from '../adapters/PoolAwareRunner';
 import type { ClientSurface, RunnerRegistry as CoreRunnerRegistry, IRunner } from '@ordewell/core';
@@ -842,6 +842,7 @@ export class OrchestratorPool {
     let unsavedEnvKeys: string[] = [];
     if (envChanges) {
       let touched = false;
+      let saved = false;
       for (const [key, value] of Object.entries(envChanges)) {
         if (removesCredential(key, value)) delete process.env[key];
         else process.env[key] = value;
@@ -850,11 +851,12 @@ export class OrchestratorPool {
         // on one would wipe the very cache `plannerCatalogFor` reads
         // synchronously, right before the next call's switch needs it.
         if (PROVIDER_CREDENTIAL_ENV.has(key)) touched = true;
+        if (isSavedCredential(key)) saved = true;
       }
       // A key a surface set outlives this daemon. An inherited write is the
       // environment the client was started under, which may hold a key the
       // shell exported for its own life only: it is never written to disk.
-      if (touched && changes.inherited !== true) unsavedEnvKeys = saveCredentials(envChanges);
+      if (saved && changes.inherited !== true) unsavedEnvKeys = saveCredentials(envChanges);
       // The scheduler reads the limit on every tick, but a raised one would
       // only be seen at the next verdict; the runs waiting for a slot start now.
       if (envChanges.ORDEWELL_MAX_PARALLEL !== undefined) {

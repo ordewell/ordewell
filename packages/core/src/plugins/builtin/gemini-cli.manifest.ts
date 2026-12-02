@@ -36,7 +36,10 @@ export const GEMINI_CLI_MANIFEST: RunnerManifest = {
   // "not signed in"; Gemini's own words are kept for a message that reaches
   // the person unworded.
   auth: { loginArgs: [], signedOut: /API key is missing or not configured|Authentication required|not signed in/i },
-  signIn: 'run gemini and choose how it signs in',
+  // Google stopped serving personal accounts, so no route named here is one.
+  // Gemini reads a saved `security.auth.selectedType` before `GEMINI_API_KEY`,
+  // so a saved personal sign-in is switched inside Gemini or it overrides the key.
+  signIn: 'run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; if one is saved there, run /auth inside gemini and switch to the API key)',
   // Gemini's own session mode ids, set with `session/set_mode`. Its default
   // mode runs a command it deems safe (`echo`) without asking, as recorded, so
   // the description does not promise that every command waits. The read-only

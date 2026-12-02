@@ -151,6 +151,7 @@ function handlePromptKey(
     if (overlay.action.kind === 'api-key') {
       return step(closed, [{ type: 'setApiKey', provider: overlay.action.provider, key: value }]);
     }
+    if (overlay.action.kind === 'search-key') return step(closed, [{ type: 'setSearchBackend', backend: overlay.action.backend, key: value }]);
     if (!state.sessionId) return fail(closed, 'No active plan to add a task to: describe a goal first, then /add-task <title>.');
     return step(closed, [{ type: 'addTask', sessionId: state.sessionId, title: value }]);
   }

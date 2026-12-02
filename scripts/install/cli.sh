@@ -618,6 +618,9 @@ EOF
     say "Signing in happens in the agent itself: run claude or codex once and follow its sign-in prompt."
     say "Or an API key: run /key-set inside ordewell, then pick the planner model."
   fi
+  case "${found_agents:-$all_agents}" in
+    *'(gemini)'*) say "Gemini CLI needs a paid Gemini API key, Vertex AI or a Gemini Code Assist Standard or Enterprise licence; Google stopped serving free, AI Pro and AI Ultra accounts on 2026-06-18." ;;
+  esac
 
   path_hint
   say ""

@@ -145,8 +145,8 @@ export const GEMINI_CLI_PROFILE: AcpProfile = {
   // (ADR-0060, R9).
   credentials: geminiCredentials,
   // The Google key entry is the one Ordewell points at; Gemini CLI takes no
-  // other vendor's key.
-  signInRoute: { provider: 'google' },
+  // other vendor's key, and Google serves it only a paid one.
+  signInRoute: { provider: 'google', paid: true },
   // Gemini's `plan` mode is no restriction: it denies Ordewell's tools and
   // allows writing a `.md` file, so a restricted start runs `default` under a
   // policy file instead. `default` runs a command it deems safe and a web

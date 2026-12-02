@@ -27,8 +27,7 @@
     "parallel",
     "git-worktree",
     "agentic",
-    "orchestrator",
-    "gemini-cli"
+    "orchestrator"
   ],
   "engines": {
     "node": ">=20.3"

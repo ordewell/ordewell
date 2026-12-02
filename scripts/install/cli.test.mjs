@@ -926,6 +926,13 @@ describe('cli.sh', { skip: process.platform === 'win32' ? 'a POSIX sh installer;
       assert.doesNotMatch(result.stdout, /is required/);
     });
 
+    it('says what Gemini CLI needs wherever it names it, and only there', () => {
+      const note = /Gemini CLI needs a paid Gemini API key, Vertex AI or a Gemini Code Assist Standard or Enterprise licence; Google stopped serving free, AI Pro and AI Ultra accounts on 2026-06-18\./;
+      assert.match(install().stdout, note);
+      assert.match(install([], { shims: [commands({ gemini: 'true' })] }).stdout, note);
+      assert.doesNotMatch(install([], { shims: [commands({ codex: 'true' })] }).stdout, note);
+    });
+
     it('prints the next step: change to your project and run ordewell', () => {
       for (const shims of [[], [commands({ claude: 'true' })]]) {
         const result = install([], { shims });

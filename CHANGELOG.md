@@ -8,6 +8,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- **Gemini CLI is described as needing a paid key.** Google stopped serving free, AI Pro and AI Ultra accounts in it on 2026-06-18; the sign-in hint and docs now say so.
+
 ## [0.15.0] - 2026-12-02
 
 ### Changed
