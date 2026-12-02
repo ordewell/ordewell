@@ -10,9 +10,13 @@
 //    your fork manually" and drops GitHub's reason: release 0.14.12 stopped
 //    there twice until the fork was synced by hand. A fork that does not exist
 //    yet is wingetcreate's to create.
-// 2. Titles the pull request "New version" once upstream holds the package and
+// 2. Stops with exit 0, opening nothing, while the package is not yet in
+//    upstream and this account's "New package" pull request for it is still
+//    open: every further submission would supersede it and send it back to
+//    the end of the moderators' queue. If GitHub cannot say, it fails.
+// 3. Titles the pull request "New version" once upstream holds the package and
 //    "New package" before, and runs `wingetcreate submit`.
-// 3. Closes this account's older open submissions of the package as superseded
+// 4. Closes this account's older open submissions of the package as superseded
 //    by the new one. The submission has landed by then, so a failure here is
 //    a warning and never fails the job.
 //
@@ -51,6 +55,11 @@ export function supersededBy(items, { login, number, version }) {
     const order = compareTags(older, version);
     return order < 0 || (order === 0 && item.number < number);
   });
+}
+
+/** The open "New package" pull requests among search results that `login` opened for the package. */
+export function openNewPackage(items, login) {
+  return items.filter((item) => item.state === 'open' && item.pull_request && item.user?.login === login && /^New package: Ordewell\.Ordewell version \S+$/.test(item.title ?? ''));
 }
 
 /** What to do about a sync GitHub refused, in one line. */
@@ -130,6 +139,20 @@ export async function submit({ version, manifests, wingetcreate, env = process.e
   if (!existing.ok && existing.status !== 404) {
     error(githubError(existing));
     throw new Failure(`Could not read whether ${UPSTREAM} already holds ${PACKAGE}.`);
+  }
+  if (!existing.ok) {
+    const query = `repo:${UPSTREAM} is:pr is:open author:${login} in:title "New package: ${PACKAGE}"`;
+    const pending = gh(['api', '-X', 'GET', 'search/issues', '-f', `q=${query}`, '-f', 'per_page=100']);
+    const found = pending.ok ? json(pending.stdout)?.items : null;
+    if (!Array.isArray(found)) {
+      error(githubError(pending));
+      throw new Failure(`Could not list the open "New package" pull requests of ${login} on ${UPSTREAM}, so none was opened: re-run this job.`);
+    }
+    const [waiting] = openNewPackage(found, login);
+    if (waiting) {
+      log(`Skipping ${PACKAGE} ${version}: #${waiting.number} ("${waiting.title}") is still open on ${UPSTREAM}, and a new submission would supersede it.`);
+      return { login, title: null, number: null, closed: [], skipped: waiting.number };
+    }
   }
   const title = submissionTitle(version, existing.ok);
   log(`Submitting "${title}".`);
