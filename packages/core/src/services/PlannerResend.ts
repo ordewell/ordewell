@@ -1,5 +1,5 @@
 import type { LegacyPlanState, PlannerResendState, RunnerId } from '../models/Task';
-import { readUsageLimitReset, type TurnFailure } from './runnerExit';
+import { readUsageLimitReset, retryDelayMs, type TurnFailure } from './runnerExit';
 import { RELAPSE_MS, RESUME_MARGIN_MS, ResetWaits } from './LimitPauses';
 import { resumeTime } from '../taskRow/status';
 
@@ -12,6 +12,12 @@ export interface PlannerResendHost {
   /** The wait changed with no turn to say so: save and announce the plan. */
   changed(): void;
   notice(message: string): void;
+  /**
+   * The run's supervisor acts for the user: nobody may send the next message,
+   * so a limit with no reset time is tried again on a growing delay, as a
+   * task's is (ADR-0029). Absent reads as not.
+   */
+  actsForUser?(): boolean;
 }
 
 /** What a usage limit that ended a planner turn led to. */
@@ -49,6 +55,8 @@ export class PlannerResend {
   private readonly waits = new ResetWaits(() => this.due());
   /** When the last resend at a reset went out, until a turn lands: a limit in that window is a relapse. */
   private resentAt: number | null = null;
+  /** Tries at Act of a limit with no reset time since a turn last landed. */
+  private unknownTries = 0;
 
   constructor(private readonly host: PlannerResendHost) {}
 
@@ -69,6 +77,12 @@ export class PlannerResend {
     // An API planner has no runner and no words to read, but its client's
     // error states the reset as a field, which `said` carries.
     const reset = relapsed ? null : readUsageLimitReset(runner ?? '', said, now);
+    if (!reset && this.host.actsForUser?.()) {
+      const at = new Date(now.getTime() + retryDelayMs(this.unknownTries++));
+      if (plan) plan.plannerResend = { runner, at: at.toISOString() };
+      this.waits.arm(WAIT, at);
+      return { text: `${name} usage limit; it did not say when it resets. The run is at Act, so it is tried again at ${resumeTime(at, now)}, and later again if need be; anything you send meanwhile goes with it.`, resendAt: at };
+    }
     if (!reset) {
       if (plan) plan.plannerResend = runner ? { runner } : {};
       const held = relapsed ? 'hit it again right after the resend' : 'did not say when it resets';
@@ -137,6 +151,7 @@ export class PlannerResend {
   /** A turn landed: the resend before it got past the limit. */
   landed(): void {
     this.resentAt = null;
+    this.unknownTries = 0;
   }
 
   /** Loading a session preserves the inputs, without scheduling a model call. */

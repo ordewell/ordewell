@@ -310,11 +310,12 @@ export function plannedTask(spec: unknown, catalog: IntakeCatalog, at: Placement
     ...(sealedScript ? { readOnly: true as const } : {}),
   };
   let taskMode = (TASK_KINDS[type].runsInMode || type === 'user') ? base.taskMode : undefined;
+  let taskModeSource = taskMode !== undefined ? base.taskModeSource : undefined;
   let landedModel = assignedModel;
   if ((ai || delegated) && catalog.runners.includes(assignedRunner)) {
     const resolved = resolveAssignment({
       writer: catalog.models ? 'edit' : 'plan',
-      task: { ...createTask(fields), taskMode },
+      task: { ...createTask(fields), taskMode, ...(taskModeSource ? { taskModeSource } : {}) },
       from: from ? { assignedRunner: base.assignedRunner ?? assignedRunner, assignedModel: base.assignedModel, taskMode: base.taskMode } : undefined,
       readOnly,
       catalog: { modelsByRunner: {}, ...catalog.models, runnerModes: catalog.runnerModes, autonomousDefault: catalog.autonomousDefault },
@@ -325,14 +326,18 @@ export function plannedTask(spec: unknown, catalog: IntakeCatalog, at: Placement
     } else {
       // A delegated task has no mode on the plan: a subplanner's is the planner's, and a repair's comes from its mandate (ADR-0055 D14).
       taskMode = delegated ? undefined : resolved.task.taskMode;
+      taskModeSource = delegated ? undefined : resolved.task.taskModeSource;
       landedModel = resolved.task.assignedModel;
       adjustments.push(...resolved.adjustments);
     }
   }
   // With no runner modes to read, `plan` is the guess that keeps a read-only task from writing.
-  if (taskMode === undefined && readOnly && !catalog.runnerModes) taskMode = 'plan';
+  if (taskMode === undefined && readOnly && !catalog.runnerModes) {
+    taskMode = 'plan';
+    taskModeSource = 'explicit';
+  }
 
-  const task = createTask({ ...fields, assignedModel: landedModel, taskMode });
+  const task = createTask({ ...fields, assignedModel: landedModel, taskMode, ...(taskModeSource ? { taskModeSource } : {}) });
   if (Array.isArray(raw.skills)) skillsAsked.set(task, raw.skills);
   return { task, errors, ignored, renamed, adjustments };
 }

@@ -500,24 +500,30 @@ describe('the loop guards', () => {
     expect(taskOf(env.session, 't2')!.prompt).toBe('do t2 with Postgres');
   });
 
-  it('drops the run to Watch when it keeps waking with nothing passing, with a notice', async () => {
+  it('pauses the supervisor at Act when it keeps waking with nothing passing, with a notice, and resumes it by itself after 30 minutes', async () => {
     const env = await supervised([task('t1', 1)], ACT);
     for (let i = 0; i < WAKE_UP_RATE.max + 1; i++) {
       waitForInput(env.run.of('t1'));
       await settled();
       await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
-      await until(() => env.planner.calls.length === i + 1);
       if (i === WAKE_UP_RATE.max) break;
+      await until(() => env.planner.calls.length === i + 1);
       env.planner.calls[i].finish(prose('Answered task 1.'));
       await settled();
       await env.session.execute({ command: 'message_task', task: 't1', text: 'carry on' }, { kind: 'user' });
     }
 
-    expect(env.planner.calls.at(-1)!.message).toMatch(/At Watch you only suggest/);
-    expect(env.session.planState!.runSettings!.supervisorLevel).toBe('watch');
-    expect(env.settings.supervisorLevel).toBe('act');
+    expect(env.planner.calls).toHaveLength(WAKE_UP_RATE.max);
+    expect(env.session.planState!.runSettings!.supervisorLevel).toBe('act');
     expect(env.notices).toContainEqual(expect.objectContaining({ level: 'warn', message: expect.stringMatching(/^Loop guard, wake-up rate: /) }));
-    expect(notes(env)).toContainEqual(expect.stringMatching(/^Loop guard, wake-up rate: I woke 7 times .* with no task passing.*Watch for the rest of this run/));
+    expect(notes(env)).toContainEqual(expect.stringMatching(/^Loop guard, wake-up rate: I woke 7 times .* with no task passing.*pausing for 30 minutes and then I am back at Act by myself/));
+
+    await vi.advanceTimersByTimeAsync(30 * 60_000 + WAKE_DEBOUNCE_MS);
+    await until(() => env.planner.calls.length === WAKE_UP_RATE.max + 1);
+
+    expect(env.planner.calls.at(-1)!.message).toMatch(/task #1 "Task t1" is waiting for input/);
+    expect(env.planner.calls.at(-1)!.message).not.toMatch(/At Watch you only suggest/);
+    expect(notes(env)).toContainEqual('Loop guard, wake-up rate: my pause is over, and I am back at Act.');
   });
 });
 

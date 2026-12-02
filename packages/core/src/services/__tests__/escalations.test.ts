@@ -165,6 +165,14 @@ describe('a wait whose Retry a dependency has taken away', () => {
   });
 });
 
+describe('an ops task whose unrequested change was put back', () => {
+  it('names the files and where their diff is kept', () => {
+    const [entry] = listFor([task('t1', 1, { status: 'awaiting_user', awaitingReason: 'files-changed', ops: true, opsReverted: { files: ['src/v.ts', 'b.md'], patch: '/ws/.ordewell/reverted/t1-1.patch' } })], { attempts: { t1: 1 } });
+
+    expect(entry.reason).toBe('It changed tracked files its brief does not name (src/v.ts, b.md), which were put back as they were before it; their diff is kept in /ws/.ordewell/reverted/t1-1.patch. That change belongs in a change task this one depends on.');
+  });
+});
+
 describe('a passed task whose landing git refused', () => {
   it('says its work is kept and what lands it, never that it conflicts', () => {
     const [entry] = listFor([task('t1', 1, { status: 'awaiting_user', awaitingReason: 'landing-failed' })], { attempts: { t1: 1 } });
@@ -206,6 +214,8 @@ describe('what waits on a person, task by task', () => {
       [{ id: 'landing-failed:t2:1', kind: 'landing-failed', options: ['land', 'skip', 'complete'] }]],
     ['an ops task that changed tracked files', [task('t1', 1, { status: 'awaiting_user', awaitingReason: 'files-changed', ops: true })], { attempts: { t1: 1 } },
       [{ id: 'files-changed:t1:1', kind: 'files-changed', options: ['retry', 'skip', 'complete'] }]],
+    ['an ops task whose unrequested change was put back at Act', [task('t1', 1, { status: 'awaiting_user', awaitingReason: 'files-changed', ops: true, opsReverted: { files: ['src/v.ts'], patch: '/ws/.ordewell/reverted/t1-1.patch' } })], { attempts: { t1: 1 } },
+      [{ id: 'files-changed:t1:1', kind: 'files-changed', options: ['move-change', 'retry', 'skip', 'complete'] }]],
     ['a usage-limit pause with no scheduled resume', [task('t1', 1, { status: 'awaiting_user', awaitingReason: 'usage-limit', ...continuable })], { attempts: { t1: 1 } },
       [{ id: 'usage-limit:t1:1', kind: 'usage-limit', options: ['resume', 'skip', 'complete'] }]],
     ['a usage-limit pause with no session to resume', [task('t1', 1, { status: 'awaiting_user', awaitingReason: 'usage-limit' })], { attempts: { t1: 1 } },

@@ -10,7 +10,7 @@ import {
   type TaskShell,
   type TaskShellSite,
 } from '../interfaces/IFileSystem';
-import { IApproval, DENY_ALL } from '../interfaces/IApproval';
+import { IApproval, DENY_ALL, withUnattendedNote } from '../interfaces/IApproval';
 import { decide, type GateSite, type GateWho, type Settled } from './commandGate';
 import { ParsedLine } from './parsedLine';
 import { resolveResearchShell, researchShellWarning, researchLineShell, type ResearchShell, type ShellLaunch } from './researchShell';
@@ -150,7 +150,7 @@ export abstract class BaseFileSystem implements IFileSystem {
       ok: false,
       outcome: {
         success: false,
-        output: `Access denied: "${abs}" is outside the workspace root (${root}) and was not approved. Keep research inside the workspace, or ask the user to approve this location.`,
+        output: withUnattendedNote(`Access denied: "${abs}" is outside the workspace root (${root}) and was not approved. Keep research inside the workspace, or ask the user to approve this location.`, this.approval),
         truncated: false,
         refused: true,
       },
@@ -362,7 +362,9 @@ export abstract class BaseFileSystem implements IFileSystem {
     let verdict = await decide(this.parse(command), this.gateSite(site, signal, opts));
     if (verdict.kind === 'ask') {
       const approval = site.approval();
-      verdict = await verdict.answer(await (signal ? approval.request(verdict.request, { signal }) : approval.request(verdict.request)));
+      const granted = await (signal ? approval.request(verdict.request, { signal }) : approval.request(verdict.request));
+      verdict = await verdict.answer(granted);
+      if (!granted && verdict.kind === 'refuse') verdict = { kind: 'refuse', reason: withUnattendedNote(verdict.reason, approval) };
     }
     switch (verdict.kind) {
       case 'refuse': return refusal(verdict.reason);

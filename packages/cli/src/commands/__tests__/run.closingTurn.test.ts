@@ -382,8 +382,10 @@ describe('ordewell run when the closing turn never concludes', () => {
 
   it('gives the turn a closing turn owes for a failure it left standing a bound of its own, and returns past it', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { out, exitCode } = await run('act', [snapshot('act'), complete(0, 1), { type: 'planner_turn_started', turnId: 'w1', supervisor: true }], async ({ out, push, returned }) => {
+    const { out, exitCode } = await run('act', [snapshot('act'), complete(0, 1)], async ({ out, push, returned }) => {
       await heard(out, WAITING);
+      // Pushed here, not scripted: a scripted start goes out on the daemon's real clock and could land after w2's, arming the bound past the last advance.
+      push({ type: 'planner_turn_started', turnId: 'w1', supervisor: true });
       push({ type: 'planner_turn_ended', turnId: 'w1', outcome: 'task_ops' } as Event);
       for (let i = 0; i < 20; i++) await realTurn();
       await vi.advanceTimersByTimeAsync(CLOSING_TURN_BOUND_MS - 1_000);

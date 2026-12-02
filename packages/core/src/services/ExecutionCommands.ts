@@ -1,12 +1,14 @@
-import { flattenTasks, flattenTasksWithParents, pausedOnLimit, waitsForReset, type RetryNote, type Task, type TaskReportTo, type TaskStatus } from '../models/Task';
+import { flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, waitsOnFailedTurn, type RetryNote, type Task, type TaskReportTo, type TaskStatus } from '../models/Task';
 import { resolveTaskRef, resolveUserTaskRef } from './TaskRefs';
 import { actorAuthority, type ExecutionActor, type ExecutionCommandName, type ExecutionRecord, type ScriptConsent, type ScriptResult, type SupervisorLevel } from '../models/Execution';
 import { sameScriptBody, scriptBodyOf, scriptBodyText, type ScriptBody } from '../models/ScriptTask';
 import { reportEnded, scriptResultOf, taskReport } from './taskReport';
 import type { ApprovalDecision, ApprovalRequest, IApproval } from '../interfaces/IApproval';
+import type { RunnerRequestVerdict } from './runnerRequestShapes';
 import type { IsolationMergeResult, IsolationRevertResult } from '../interfaces/IWorktreeIsolation';
 import { continuability } from './continuation';
 import { SELF_REPO } from './repoPath';
+import { quotedList } from '../utils/quotedList';
 import type { GuardTarget, GuardTrip } from './LoopGuards';
 import { STOPPED_BEFORE_START, type StartAdmission, type TaskOrchestrator } from './TaskOrchestrator';
 import type { ApprovalRecord } from './ApprovalRecord';
@@ -20,6 +22,7 @@ import { mergeBesideOpsConfirmation, mergePastChecksConfirmation } from './merge
 import { revertStopped } from './taskRevert';
 import { manualOverrideConfirmation, manualOverrideStopFirst, type OverrideDirection } from '../taskRow/texts';
 import { actionPhrase, type SurfaceControls, type UserAction } from './surfaceControls';
+import { actsForUser, asksToApprove, startsUnattended } from './delegation';
 import { COMMAND_GRANTS, SCRIPT_PAST_THE_RULES, allowsCommand, missingGrant, rootAuthority, type Grant, type Mandate, type NodeAuthority } from './Mandate';
 
 /** One call at the command seam, as every route words it (ADR-0029). Task references are resolved here. */
@@ -229,8 +232,12 @@ export interface ExecutionHost {
   mergeHold(): readonly string[];
   /** The ops tasks running in the user's checkout, which hold every merge but the one the user confirms (ADR-0020), each as its row names it. */
   opsInCheckout(): readonly string[];
+  /** At Act outside Full, the runner configuration the run landed that no brief names (ADR-0028), which only the user merges into their branch. */
+  unaskedLandedConfig(): readonly string[];
   /** A raise for a delegated task's child, from what this node has left (ADR-0056 M5). Null when it took; otherwise why not. */
   raiseChild(taskId: string, tokens: number): Promise<string | null>;
+  /** What the request classifier makes of a waiting runner request, with its task's real worktree; undefined once it no longer waits. */
+  requestShape(requestId: string): RunnerRequestVerdict | undefined;
   /** Answer a runner's request, as its card does; false once it was answered or withdrawn. */
   answerRequest(requestId: string, decision: ApprovalDecision): boolean;
   /** Merge all, through the queue it shares with landings; `besideOps` past the ops tasks running in the checkout. */
@@ -269,6 +276,12 @@ export interface ExecutionHost {
    * mode switched to and how many tasks; null when it failed on no such refusal.
    */
   switchMode(taskId: string): Promise<{ label: string; count: number } | null>;
+  /**
+   * Add a change task for what an ops task's attempt changed and had put back
+   * (ADR-0020), and make the ops task depend on it: the user's own edit. The
+   * change task's title; null when the task waits on no such revert.
+   */
+  moveOpsChange(taskId: string): Promise<string | null>;
   /** The end of a task's output, as a planner turn is told it; see {@link taskReport}. */
   reportTail(taskId: string): string | undefined;
 }
@@ -364,6 +377,13 @@ const ESCALATION_GONE = 'That is no longer waiting on you: it was answered, or t
 
 const NEVER_ALLOWS = 'answer_approval never allows. A runner asks because its mode did not cover the request, and allowing it would widen the mode the plan gave the task. Deny it with a note saying what to do instead, or escalate it to the user.';
 
+const ALLOWS_ONLY_THIS = 'At Act, answer_approval allows one request at a time: use "allow", never "allowForTask", which would widen the mode the plan gave the task for the rest of it.';
+
+/** Why the supervisor's allow was refused: the classifier, not its judgement, is the boundary (ADR-0029). */
+function classifierRefused(hint: string): string {
+  return `Refused: the request classifier does not allow this request, so it cannot be allowed without a person (${hint}). Deny it with a note saying what to do instead.`;
+}
+
 /** An act that ran and stopped short: refused, with what it did for the surface to show. */
 class Stopped extends Error {
   constructor(message: string, readonly payload: CommandPayload | undefined) {
@@ -374,7 +394,7 @@ class Stopped extends Error {
 interface Located {
   task: Task;
   ref: string;
-  /** Paused on its runner's usage limit as the call arrived: a continue of it is a resume, worded as one once it has run. */
+  /** Paused on its runner's usage limit, or after a failed turn, as the call arrived: a continue of it is a resume, worded as one once it has run. */
   paused: boolean;
   /** Passed, with work git refused to land, as the call arrived: a retry of it from its session lands that work, and runs nothing. */
   landsKept: boolean;
@@ -505,6 +525,7 @@ export class ExecutionCommands {
     const act = escalationAct(escalation, chosen.id, note, raiseTokens);
     if (act.kind === 'command') return this.run(act.command, { kind: 'user' });
     if (act.kind === 'switch-mode') return this.switchModeAndRetry(escalation, act.task);
+    if (act.kind === 'move-change') return this.moveChangeAndRetry(escalation, act.task);
     try {
       if (act.kind === 'continue-run') {
         await this.host.continueRun(act.how);
@@ -515,6 +536,23 @@ export class ExecutionCommands {
       return { ok: true, message: `Added a task that resolves the conflict of ${label}.` };
     } catch (err) {
       return refused(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  /**
+   * The change task, then the ops task back in the run behind it, both as the
+   * user. Its own start waits on that dependency, which `retry_task` refuses,
+   * so this is the Retry button's path, which leaves the start to the scheduler.
+   */
+  private async moveChangeAndRetry(escalation: Escalation, taskId: string): Promise<CommandOutcome> {
+    const label = `task ${escalation.task?.ref} "${escalation.task?.title}"`;
+    try {
+      const added = await this.host.moveOpsChange(taskId);
+      if (added === null) return { ok: false, outcome: 'refused', message: `${capitalize(label)} has no reverted change left to move. Nothing was changed.` };
+      await this.controls.retryTask(taskId, 'user');
+      return { ok: true, message: `Added "${added}" for the change, and ${label} runs again once it lands.` };
+    } catch (err) {
+      return { ok: false, outcome: 'refused', message: err instanceof Error ? err.message : String(err) };
     }
   }
 
@@ -800,19 +838,9 @@ export class ExecutionCommands {
     return this.all().filter(({ task }) => !leaves(task)).map(({ task }) => task.id).filter((id) => !this.carded.has(id));
   }
 
-  /**
-   * With autorun on and Full, nobody is asked: a planner turn, or a supervisor
-   * its level lets act, may start anything, on a first plan as on an approved
-   * one (ADR-0030). Read at each start, so switching either off stops it at
-   * once. Below Act the level has refused the call before this is read. A
-   * subplanner has nobody to ask, so `approve` alone says it: its `autonomy`
-   * says what its runners may do, not whether a person is asked (ADR-0056 M7).
-   */
+  /** Read at each start, so switching autorun or Full off stops it at once. Below Act the level has refused the call before this is read. See {@link startsUnattended}. */
   private startsUnattended(actor: ExecutionActor): boolean {
-    const mandate = this.mandateOf(actor);
-    if (actor.kind === 'subplanner') return mandate.grants.has('approve');
-    const acts = actor.kind === 'planner-turn' || (actor.kind === 'supervisor' && this.supervisorConsent(actor.level, 'run_plan').kind === 'allow');
-    return acts && mandate.grants.has('approve') && mandate.autonomy === 'full';
+    return startsUnattended(actor, this.mandateOf(actor));
   }
 
   /** The mandate that answers for `actor` now: read at each check, so a change reaches the next one (ADR-0056 M1). */
@@ -846,14 +874,9 @@ export class ExecutionCommands {
     return `Only the user may ${actionPhrase(action)}: they are in this conversation, and do it themselves (${control}). Suggest it to them, with why.`;
   }
 
-  /**
-   * Guarded means "ask the user first": a planner start in the user's own
-   * turn asks, so tasks they have not approved go into the question rather
-   * than refusing it. The supervisor's starts stay within what the user
-   * approved (ADR-0029).
-   */
+  /** Whether this start asks the user on a card: {@link asksToApprove}. */
   private asksToApprove(actor: ExecutionActor): boolean {
-    return actor.kind === 'planner-turn' && this.consent(actor, 'run_task').kind === 'ask';
+    return asksToApprove(actor, () => this.consent(actor, 'run_task'));
   }
 
   /**
@@ -915,7 +938,7 @@ export class ExecutionCommands {
       case 'user': return { kind: 'allow' };
       case 'supervisor': {
         const consent = this.supervisorConsent(actor.level, 'answer_checkpoint');
-        return consent.kind === 'refuse' && actor.level !== 'act' ? { kind: 'refuse', reason: this.refusals().checkpointBelowAct[actor.level] } : consent;
+        return consent.kind === 'refuse' && !actsForUser(actor.level) ? { kind: 'refuse', reason: this.refusals().checkpointBelowAct[actor.level] } : consent;
       }
       case 'planner-turn':
       case 'autorun': return { kind: 'refuse', reason: this.refusals().checkpointIsUsers };
@@ -1321,11 +1344,12 @@ export class ExecutionCommands {
 
   private prepareCancelResume(located: Located): Prepared {
     const label = describe(located);
-    if (!waitsForReset(located.task)) return { refusal: `${capitalize(label)} has no resume scheduled.` };
+    if (!resumesOnItsOwn(located.task)) return { refusal: `${capitalize(label)} has no resume scheduled.` };
+    const when = waitsOnFailedTurn(located.task) ? 'after its failed turn' : 'at its usage limit\'s reset';
     return {
       act: async () => {
         if (!(await this.controls.cancelScheduledResume(located.task.id))) throw new Error(`${capitalize(label)} has no resume scheduled.`);
-        return { message: `${capitalize(label)} no longer resumes on its own at its usage limit's reset: resume it when you choose.` };
+        return { message: `${capitalize(label)} no longer resumes on its own ${when}: resume it when you choose.` };
       },
     };
   }
@@ -1541,20 +1565,29 @@ export class ExecutionCommands {
   }
 
   /**
-   * The user answers a runner's request as its card does. Anyone else only
-   * narrows or hands it on: allowing would widen the mode the plan gave the
-   * task (ADR-0029).
+   * The user answers a runner's request as its card does. The supervisor at
+   * Act acts for them: it may allow one request, but only one the request
+   * classifier allows for the task's real worktree, and it judges that the
+   * request fits the user's request and the task's brief; its escalate denies,
+   * since nobody is there to hand it to. Anyone else only narrows or hands it
+   * on: allowing would widen the mode the plan gave the task (ADR-0029).
    */
   private prepareAnswer(located: Located, command: Extract<ExecutionCommand, { command: 'answer_approval' }>, actor: ExecutionActor): Prepared {
     const label = describe(located);
     const answer = command.answer.trim().toLowerCase();
     const note = command.note?.trim() || undefined;
+    const acts = actor.kind === 'supervisor' && actsForUser(actor.level);
     let decision: ApprovalDecision | 'escalate';
     if (actor.kind === 'user') {
       if (answer === 'allow') decision = { decision: 'allow' };
       else if (answer === 'allowfortask') decision = { decision: 'allowForTask' };
       else if (answer === 'deny') decision = { decision: 'deny', ...(note ? { note } : {}) };
       else return { refusal: `"${command.answer}" is not an answer: use "allow", "allowForTask" or "deny".` };
+    } else if (acts) {
+      if (answer === 'allowfortask') return { refusal: ALLOWS_ONLY_THIS };
+      if (answer === 'allow') decision = { decision: 'allow' };
+      else if (answer === 'deny' || answer === 'escalate') decision = { decision: 'deny', ...(note ? { note } : {}) };
+      else return { refusal: `"${command.answer}" is not an answer: use "allow" or "deny".` };
     } else {
       if (answer === 'allow' || answer === 'allowfortask') return { refusal: NEVER_ALLOWS };
       if (answer === 'deny') decision = { decision: 'deny', ...(note ? { note } : {}) };
@@ -1572,12 +1605,21 @@ export class ExecutionCommands {
           : `No request "${command.approval}" waits on ${label}. Its requests: ${listed}.`,
       };
     }
+    if (acts && decision !== 'escalate') {
+      const shape = this.host.requestShape(request.id);
+      if (decision.decision === 'allow' && shape?.verdict !== 'allow') return { refusal: classifierRefused(shape?.hint ?? 'it is no longer waiting') };
+      // The runner is told what it can do instead, whatever the supervisor's own note says.
+      if (decision.decision === 'deny' && shape?.verdict === 'deny') decision = { decision: 'deny', note: note ? `${note} (${shape.hint})` : shape.hint };
+    }
+    const escalated = acts && answer === 'escalate';
     return {
       act: async () => {
         if (decision === 'escalate') return { message: `Left ${label}'s request (${request.subject}) for the user to answer. Tell them why in your reply.` };
         if (!this.host.answerRequest(request.id, decision)) throw new Error(`The request ${request.id} was answered meanwhile.`);
         if (decision.decision !== 'deny') return { message: `Allowed ${label}'s request (${request.subject})${decision.decision === 'allowForTask' ? ' for the rest of the task' : ''}.` };
-        return { message: `Denied ${label}'s request (${request.subject}).${note ? ' The runner is given your note.' : ''}` };
+        const given = note ? ' The runner is given your note.' : decision.note ? ' The runner is given the classifier\'s hint.' : '';
+        if (escalated) return { message: `Denied ${label}'s request (${request.subject}): at Act nobody is there to escalate to, so an escalate denies.${given}` };
+        return { message: `Denied ${label}'s request (${request.subject}).${given}` };
       },
     };
   }
@@ -1599,6 +1641,9 @@ export class ExecutionCommands {
     const ops = this.host.opsInCheckout();
     if (ops.length > 0 && !users) return { refusal: `Merge all waits for ops task${ops.length === 1 ? '' : 's'} ${ops.join(', ')}, which ${ops.length === 1 ? 'runs' : 'run'} in the user's checkout: only the user merges beside one. Merge once ${ops.length === 1 ? 'it has' : 'they have'} finished, or leave it to the user.` };
     if (ops.length > 0 && !command.besideOps) return { confirm: mergeBesideOpsConfirmation(ops), payload: { kind: 'merge_beside_ops', tasks: [...ops] } };
+    // Nobody looked at it, so no model carries it into the branch the user's own sessions load, as no automatic merge does.
+    const config = users ? [] : this.host.unaskedLandedConfig();
+    if (config.length > 0) return { refusal: `Merge all is the user's: the run's integration branch holds runner configuration no brief of this run names (${quotedList(config)}), which a runner loads as it starts. Tell the user, who looks at it first, or revert the task that landed it.` };
     const besideOps = users && command.besideOps === true;
     return {
       act: async () => {
@@ -1782,7 +1827,7 @@ export class ExecutionCommands {
   }
 
   private all(tasks: readonly Task[] = this.host.tasks() ?? []): Located[] {
-    return flattenTasksWithParents(tasks).map(({ task, ref }) => ({ task, ref, paused: pausedOnLimit(task), landsKept: landingRefused(task) }));
+    return flattenTasksWithParents(tasks).map(({ task, ref }) => ({ task, ref, paused: pausedOnLimit(task) || waitsOnFailedTurn(task), landsKept: landingRefused(task) }));
   }
 
   private located(id: string, tasks?: readonly Task[]): Located | undefined {
@@ -2009,6 +2054,7 @@ function statusWords(task: Readonly<Task>): string {
   if (task.status === 'awaiting_user' && task.awaitingReason === 'conflict') return 'is waiting on a merge conflict';
   if (landingRefused(task)) return 'passed, and waits to land the work git refused';
   if (pausedOnLimit(task)) return 'is paused on its runner\'s usage limit';
+  if (waitsOnFailedTurn(task)) return task.resumeAt ? 'is waiting to retry a failed turn' : 'is waiting after a failed turn';
   return STATUS_WORDS[task.status];
 }
 
@@ -2094,7 +2140,8 @@ function doneWords(record: ExecutionRecord, command: ExecutionCommand, label: st
     case 'stop_task': return { action: `stopped ${label}`, tail: '.' };
     case 'stop_run': return { action: 'stopped the run', tail: '.' };
     case 'message_task': return { action: `${command.force ? 'force sent' : 'sent'} ${label} a message`, tail: quoted };
-    case 'answer_approval': switch (command.answer.trim().toLowerCase()) {
+    // At Act an escalate is a denial (ADR-0029), and its line the default's.
+    case 'answer_approval': switch (record.level === 'act' && command.answer.trim().toLowerCase() === 'escalate' ? 'deny' : command.answer.trim().toLowerCase()) {
       case 'escalate': return { action: `left a request of ${label} for you to answer`, tail: '.' };
       case 'allow': return { action: `allowed a request of ${label}`, tail: '.' };
       case 'allowfortask': return { action: `allowed a request of ${label} for the rest of the task`, tail: '.' };

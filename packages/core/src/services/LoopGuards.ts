@@ -230,6 +230,19 @@ export function wakeUpRateTripped(wakeUps: readonly number[], now: number, rate:
 }
 
 /**
+ * How long a supervisor that tripped the wake-up rate pauses before it acts
+ * again by itself: half an hour, doubled for each trip since the last pass,
+ * four hours at most. A pause, not a lowering: a run left at Watch overnight
+ * is no longer managed.
+ */
+export const RUNAWAY_PAUSES_MS: readonly number[] = [30 * 60_000, 60 * 60_000, 2 * 60 * 60_000, 4 * 60 * 60_000];
+
+/** The pause for the `trips`th trip since the last pass, counted from 1. */
+export function runawayPauseMs(trips: number): number {
+  return RUNAWAY_PAUSES_MS[Math.min(Math.max(trips, 1), RUNAWAY_PAUSES_MS.length) - 1];
+}
+
+/**
  * What the loop guards remember while a supervisor acts, and the checks over
  * it. The session keeps one from the user's start of a run to their next: a
  * run the supervisor restarts itself, or a usage-limit reset resumes, is the

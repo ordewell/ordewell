@@ -273,9 +273,12 @@ arguments are not visible to confinement. That is why it prompts.
 
 The approval seam (`IApproval` / `PendingApprovals` / `resolveApproval`) also
 carries a task runner's tool requests under the structured transport, as
-kind `runner_tool` ([ADR-0018](../runners/0018-structured-runner-transport.md)). They have
-no timeout: T5's five-minute auto-deny is the planner's, where an unanswered
-prompt would hang a research loop; a task's request waits for a person. The
+kind `runner_tool` ([ADR-0018](../runners/0018-structured-runner-transport.md)). Below
+a supervisor at Act they have no timeout: T5's five-minute auto-deny is the
+planner's, where an unanswered prompt would hang a research loop; a task's
+request waits for a person. At Act nobody is there, so one is denied after ten
+minutes, and a request the planner raises in its own wake-up turn is denied at
+once with a note ([ADR-0029](../supervision/0029-the-supervisor.md)). The
 planner's envelope is unchanged.
 
 `resolveApproval` takes the whole decision — allow,
@@ -483,3 +486,4 @@ envelope can judge.
 - 2026-11-10 — a planner request is withdrawn when the turn that raised it ends, however it ends, or when its tool call is cancelled (T5).
 - 2026-11-13 — a research subagent's commands are decided by the command gate's `subagent` site, no longer by a wrapper of its own (T6).
 - 2026-11-28 — gh's scope is read from its subcommand past any leading flag, and no note proposes an allowlist entry (T1).
+- 2026-12-02 — at Act a task runner's request is denied after ten minutes and a wake-up turn's own request at once ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).

@@ -253,12 +253,12 @@ this run started on `<base>`**, and the handoff stays.
 ### Cause
 
 Merge all lands each repository's integration branch into whatever that
-repository has checked out, so it insists every repository of the run, with work
-or not, is on the branch the run started on
+repository has checked out, so it insists every repository it merges into, one
+with landed work, is on the branch the run started on
 ([ADR-0042](adr/isolation/0042-merge-all-lands-only-on-the-branch-the-run-started-on.md)).
 The handoff, `ordewell status` and the Merge confirmation name that branch (as
-`main @ a1b2c3d`). In a group of repositories, one on the wrong branch keeps all
-of them from merging.
+`main @ a1b2c3d`). In a group of repositories, one with work on the wrong branch
+keeps all of them from merging.
 
 ### Fix
 
@@ -520,6 +520,79 @@ task apart: it waits unless your effect allowlist covers every
 command in it. Its row shows the commands or the script as written, so read it,
 then approve it as above. With autorun off, a script task the planner adds in
 the plan waits even when the allowlist covers it.
+
+## A run waits for me
+
+Setting the supervisor to **Act** (`/settings`, or `ordewell supervisor`) is
+what hands a run over. Full or Guarded only picks the mode runners start in, and
+autorun only starts a plan without your review. `/inbox` in the terminal UI, or
+the inbox in VS Code and the desktop app, lists what waits for you
+([ADR-0078](adr/supervision/0078-act-is-the-one-delegation-dial.md)).
+
+### Resolves itself at Act
+
+- A runner's permission request. The supervisor allows it only if it is one
+  Ordewell can read as safe: removing literal paths, writing a file from a
+  quoted here-document, or staging, inside the task's own worktree. Anything
+  unanswered after 10 minutes is denied, and the runner is told what to try.
+- A checkpoint. The supervisor answers it, never approving an irreversible or
+  outward step, and one left 10 minutes is rejected.
+- A failed turn (provider or network error, no funds, signed out) or a usage
+  limit with no reset time. It retries from the saved session after 1 minute,
+  doubling to at most every 30 minutes, and does not give up. Top up or sign in
+  and the next try goes through. On the task's row in the terminal UI, `r`
+  resumes now and `c` stops the retries.
+- A supervisor that keeps waking or failing. It pauses or retries and comes back
+  at Act.
+- A dirty checkout when the run starts. Tasks work from the committed HEAD, do
+  not see your uncommitted edits, and a notice names the repositories.
+- Runner configuration that changed. A path a task's brief names is kept.
+  Otherwise Ordewell puts back what it can and fails the task for the supervisor
+  to replan.
+- An ops task that changed tracked files (git only). Its unrequested changes are
+  reverted, with the diff kept in `.ordewell/reverted/`, and the change moves to
+  a change task.
+- With merge automatically on, a merge stopped by a wrong branch, a merge in
+  progress or uncommitted overlapping edits is tried again until it can go.
+
+Privileged and system-level work (`docker --privileged`, `sysctl`, mounts) is
+never allowed through a runner's request: it belongs in a script task.
+
+### Still needs you
+
+- A real merge conflict, a partly landed merge or a git error in Merge all.
+- A repository that stays on another branch, or keeps uncommitted edits to files
+  the merge changes. Ordewell never stashes or switches branches: commit, stash
+  or switch yourself. Merge all names the files.
+- Outside Full, landed runner configuration that no task's brief names: look at
+  it, then Merge all yourself, or revert the task that landed it.
+- A configuration file written in a shape Ordewell does not parse (`python -c`,
+  `node -e`, `curl -o`, a script a shell reads from a heredoc, a write made
+  after its call returned). It is not attributed to any task, so it is left in
+  place and reported, never reverted. Remove it, or, to keep it, name its path
+  in the brief of the task that needs it. The same applies to a file you changed in your own
+  folder or checkout: Ordewell leaves it.
+- A task the supervisor has retried as often as it may, a manual task, and
+  anything the supervisor reports it could not do.
+- Everything the run was waiting out, after a restart or a reload: scheduled
+  retries and deadlines are not kept.
+
+### Things to know
+
+- In a folder that is not a git repository there are no worktrees, so every
+  runner request that waits is denied at Act, and ops tasks are not checked for
+  changed files.
+- A script task's tracked changes are never reverted, only reported.
+- A shell comment holding `;`, `&&` or `>` is read as commands, so a revert can
+  take your own edit of a file the comment names. The replaced content is kept
+  (`.ordewell/reverted/` for ops tasks).
+- After a task failed in a continued run, closing the run may say everything it
+  landed is merged while the integration branch (`ordewell/…`) still holds an
+  earlier merge of that task. Check the branch before deleting anything.
+- Below Act, requests and checkpoints wait for you, with no time limit.
+- Working on Ordewell itself: `heldConfigStart.enumeration.test.ts` is too slow
+  to run in the local gates on macOS, so GitHub CI is what verifies the
+  configuration hold's full set of cases.
 
 ## Continue is not offered after moving a task to another runner
 

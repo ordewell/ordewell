@@ -277,6 +277,30 @@ describe('resolveAssignment: a mode the user picks', () => {
   });
 });
 
+describe('resolveAssignment: how a mode was chosen', () => {
+  it('is explicit for a mode the user picks, even one the level resolves to', () => {
+    expect(landed(edit('user', claudeTask(), { taskMode: 'bypassPermissions' }))).toMatchObject({ taskMode: 'bypassPermissions', taskModeSource: 'explicit' });
+    const chosen = claudeTask({ assignedRunner: 'codex', assignedModel: undefined, taskMode: 'agent' });
+    expect(landed(resolveAssignment({ writer: 'userAdd', task: chosen, catalog: catalog() })).taskModeSource).toBe('explicit');
+  });
+
+  it('is default for the level\'s mode a new task or a move gets', () => {
+    const fresh = { ...claudeTask({ assignedRunner: 'codex', assignedModel: undefined }), taskMode: undefined };
+    expect(landed(resolveAssignment({ writer: 'userAdd', task: fresh, catalog: catalog({ autonomousDefault: false }) }))).toMatchObject({ taskMode: 'agent', taskModeSource: 'default' });
+    expect(landed(edit('edit', claudeTask({ taskModeSource: 'explicit' }), { assignedRunner: 'codex' }, { autonomousDefault: true }))).toMatchObject({ taskMode: 'fullAccess', taskModeSource: 'default' });
+  });
+
+  it('is explicit for a read-only answer', () => {
+    expect(landed(resolveAssignment({ writer: 'edit', task: claudeTask(), before: claudeTask(), readOnly: true, catalog: catalog() }))).toMatchObject({ taskMode: 'plan', taskModeSource: 'explicit' });
+  });
+
+  it('stays as it was through an edit that leaves the mode alone', () => {
+    const picked = claudeTask({ taskMode: 'auto', taskModeSource: 'explicit' });
+    expect(landed(edit('edit', picked, { title: 'Renamed' })).taskModeSource).toBe('explicit');
+    expect(landed(edit('edit', picked, { assignedModel: { modelId: 'claude-haiku-4-5', modelLabel: 'Haiku' } })).taskModeSource).toBe('explicit');
+  });
+});
+
 describe('resolveAssignment: a manual task', () => {
   it('is left alone', () => {
     const manual = createTask({ title: 'Rotate the API key', type: 'user', assignedRunner: 'claude-code', taskMode: 'acceptEdits' });

@@ -63,6 +63,8 @@ export interface ApprovalPolicyOptions {
   preApproved?: readonly string[] | (() => readonly string[]);
   /** The human channel. Absent means there is nobody to ask. */
   ask?: (req: ApprovalRequest, signal?: AbortSignal) => Promise<boolean>;
+  /** Why nobody may be asked now, read per request: a request that would ask is denied at once with this note instead. */
+  unattended?: () => string | undefined;
   /** Called whenever a decision is reached, for surfacing in a UI or a log. */
   onDecision?: (req: ApprovalRequest, granted: boolean, source: ApprovalSource) => void;
 }
@@ -76,7 +78,7 @@ export interface ApprovalPolicyOptions {
  * approved project MCP server the planner's runner version cannot give the
  * planner as tools of their own (ADR-0028).
  */
-export type ApprovalSource = 'pre-approved' | 'remembered' | 'mode' | 'asked' | 'no-channel'
+export type ApprovalSource = 'pre-approved' | 'remembered' | 'mode' | 'asked' | 'no-channel' | 'unattended'
   | 'excluded' | 'guard' | 'secret' | 'budget' | 'unsupported';
 
 export class ApprovalPolicy implements IApproval {
@@ -85,6 +87,7 @@ export class ApprovalPolicy implements IApproval {
   private readonly entriesOf: () => readonly string[];
   private parsed: { key: string; list: PlannerAllowlist } | null = null;
   private readonly asker?: (req: ApprovalRequest, signal?: AbortSignal) => Promise<boolean>;
+  private readonly unattendedOf: () => string | undefined;
   private readonly onDecision?: ApprovalPolicyOptions['onDecision'];
 
   private readonly granted = new Set<string>();
@@ -105,6 +108,7 @@ export class ApprovalPolicy implements IApproval {
     this.autonomousOf = opts.autonomous ?? (() => false);
     this.entriesOf = typeof preApproved === 'function' ? preApproved : () => preApproved;
     this.asker = opts.ask;
+    this.unattendedOf = opts.unattended ?? (() => undefined);
     this.onDecision = opts.onDecision;
   }
 
@@ -119,6 +123,7 @@ export class ApprovalPolicy implements IApproval {
 
     if (req.perInvocation) {
       if (this.modeOf(req.kind) === 'deny' || this.autonomousOf()) return decide(false, 'mode');
+      if (this.unattendedOf()) return decide(false, 'unattended');
       if (!this.asker) return decide(false, 'no-channel');
       const answer = await this.asker(req, opts.signal).catch(() => false);
       if (opts.signal?.aborted) return false;
@@ -136,6 +141,8 @@ export class ApprovalPolicy implements IApproval {
     // mode can change — a Full grant must not outlive a switch to Guarded.
     if (mode === 'allow') return decide(true, 'mode');
     if (mode === 'deny') return decide(false, 'mode');
+    // Not remembered either: nobody said no, and the next turn may have someone to ask.
+    if (this.unattendedOf()) return decide(false, 'unattended');
     if (!this.asker) return decide(false, 'no-channel');
 
     const openKey = open.join('\n');
@@ -178,6 +185,10 @@ export class ApprovalPolicy implements IApproval {
       else this.refused.add(key);
     }
     return decide(answer, 'asked');
+  }
+
+  unattended(): string | undefined {
+    return this.unattendedOf();
   }
 
   commandPolicy(): Pick<PolicyInputs, 'autonomous' | 'approvalMode'> {

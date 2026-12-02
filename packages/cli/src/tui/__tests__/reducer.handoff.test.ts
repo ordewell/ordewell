@@ -616,7 +616,7 @@ describe('a run over a repo group', () => {
     const overlay = state.overlay as { title: string; message: string; action: { kind: string } };
     expect(overlay.title).toBe('Merge all into your branches?');
     expect(overlay.message).toContain('into main in each of api, web.');
-    expect(overlay.message).toContain('Nothing is merged unless each repository is on the branch it started on.');
+    expect(overlay.message).toContain('Nothing is merged unless each repository it merges into is on the branch it started on.');
     expect(overlay.message).not.toContain('infra');
     expect(overlay.message).toMatch(/unless every repository can take it/);
     expect(overlay.message).toContain("Once every repository has merged, the run's worktrees and branches are removed unless a task still has work in its worktree that has not landed: then the run stays, and so does that work.");

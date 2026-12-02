@@ -596,6 +596,28 @@ describe('when the supervisor fails, the run does not depend on it', () => {
     expect(env.session.planState!.runSettings!.unsupervised).toMatch(/usage limit and did not say when it resets/);
   });
 
+  it('at Act, tries a wake-up again on a growing delay when the planner\'s limit says no reset time', async () => {
+    const env = await wokenUp({ settings: { supervisorLevel: 'act' } });
+
+    env.planner.calls[0].finish({ kind: 'message', text: 'Rate limit exceeded', researchLog: [], failed: true });
+    await settled();
+    expect(env.session.planState!.runSettings!.unsupervised).toBeUndefined();
+    expect(Date.parse(env.session.planState!.plannerResend!.at!) - Date.now()).toBe(60_000);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    await until(() => env.planner.calls.length === 2);
+    env.planner.calls[1].finish({ kind: 'message', text: 'Rate limit exceeded', researchLog: [], failed: true });
+    await settled();
+    // The next try waits twice as long.
+    expect(Date.parse(env.session.planState!.plannerResend!.at!) - Date.now()).toBe(120_000);
+    await vi.advanceTimersByTimeAsync(120_000);
+    await until(() => env.planner.calls.length === 3);
+    expect(env.planner.calls[2].message).toMatch(/- task #1 "Task t1" is waiting for input/);
+    env.planner.calls[2].finish(prose('Task 1 needs an answer.'));
+    await settled();
+    expect(env.session.planState!.runSettings!.unsupervised).toBeUndefined();
+  });
+
   it('retries a wake-up whose runner says in a field it failed for something other than its limit, whatever its words say', async () => {
     const env = await wokenUp();
 

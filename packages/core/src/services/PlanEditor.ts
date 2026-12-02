@@ -312,14 +312,14 @@ export class PlanEditor {
     const catalog = this.assignmentCatalog(runner, discovered);
     const outcome = resolveAssignment({ writer: 'userAdd', task: written, catalog });
     if (!outcome.ok) throw new PlanEditError(outcome.error);
-    const { assignedModel, taskMode } = outcome.task;
+    const { assignedModel, taskMode, taskModeSource } = outcome.task;
     // A task put in the plan by hand is held to the plan's rules as one the
     // direct-edit path patches: an ops task in its runner's read-only mode is
     // refused the same way (CONTEXT.md, "Hand-added task").
     this.refuseAddedBreach(outcome.task, catalog);
 
     const added = await this.commit(() => {
-      this.approve([this.store.add({ ...draft, id: written.id, assignedModel, taskMode, assignedRunner: runner, dependencies }).id]);
+      this.approve([this.store.add({ ...draft, id: written.id, assignedModel, taskMode, taskModeSource, assignedRunner: runner, dependencies }).id]);
       if (discovered) this.admitRunner(runner, discovered.models);
       return true;
     });
@@ -406,7 +406,10 @@ export class PlanEditor {
     if (draft.taskMode === undefined) {
       const { runnerModes, autonomousDefault } = this.catalog.edit();
       const mode = resolveDefaultMode(admitted?.modes ?? runnerModes?.[task.assignedRunner], autonomousDefault ?? false);
-      if (mode !== undefined) draft.taskMode = mode;
+      if (mode !== undefined) {
+        draft.taskMode = mode;
+        draft.taskModeSource = 'default';
+      }
     }
     return this.commit(() => {
       if (admitted) this.admitRunner(task.assignedRunner, admitted.models);

@@ -20,7 +20,24 @@ export type IsolationInactiveReason = 'disabled' | 'git-missing' | 'not-git' | '
  */
 export type IsolationAvailability =
   | { active: true; repos?: string[]; shared?: string[] }
-  | { active: false; reason: IsolationInactiveReason; repos?: string[] };
+  | { active: false; reason: IsolationInactiveReason; repos?: string[]; fromHead?: DirtyGroup };
+
+/**
+ * A `dirty` group as a run started from each repository's committed HEAD
+ * would isolate it, which a run at Act does rather than wait on the user:
+ * the layout, and how many tracked files are uncommitted in each dirty repo,
+ * by its path (`.` for the workspace's own).
+ */
+export interface DirtyGroup {
+  layout: RepoGroupLayout;
+  dirtyFiles: Record<string, number>;
+}
+
+/** The files a landing brought into one repo that the user's checkout there holds uncommitted edits to, by the repo's path. */
+export interface UncommittedOverlap {
+  repo: string;
+  files: string[];
+}
 
 /**
  * What a repository's HEAD is. `unborn` is a repository with no commit yet,
@@ -652,7 +669,8 @@ export type TreeSnapshot = Record<string, Record<string, string>>;
 export interface IWorktreeIsolation {
   /**
    * A repo group with at least one repo to isolate, a clean tracked tree in
-   * each, and the config enabled; otherwise the reason it is not.
+   * each, and the config enabled; otherwise the reason it is not. A `dirty`
+   * group says how a run from committed HEAD would isolate it (`fromHead`).
    */
   isActive(workspaceRoot: string): Promise<IsolationAvailability>;
 
@@ -848,6 +866,22 @@ export interface IWorktreeIsolation {
   changedSince(workspaceRoot: string, snapshot: TreeSnapshot): Promise<string[]>;
 
   /**
+   * The patch from what `snapshot` recorded of `paths` (from the workspace
+   * root, as {@link changedSince} lists them) to what they hold now: what
+   * {@link restoreSince} would undo, so it can be kept first. Null when git
+   * cannot say.
+   */
+  diffSince(workspaceRoot: string, snapshot: TreeSnapshot, paths: readonly string[]): Promise<string | null>;
+
+  /**
+   * Put `paths` back in the working tree to what `snapshot` recorded: a file
+   * clean then goes back to HEAD, index too, and one changed then to the
+   * content it had, its index left as it is. Every other file is left alone.
+   * Answers the paths that still differ from the snapshot after.
+   */
+  restoreSince(workspaceRoot: string, snapshot: TreeSnapshot, paths: readonly string[]): Promise<string[]>;
+
+  /**
    * "Merge all": merge each repo's integration branch into whatever the user
    * has checked out there. The one irreversible step, so it only ever happens
    * when a caller asks for it. Every repo with work is preflighted first — no
@@ -859,6 +893,22 @@ export interface IWorktreeIsolation {
    * integration branches between two landings, never part of one.
    */
   mergeIntoCheckedOut(run: IsolationRun): Promise<IsolationMergeResult>;
+
+  /**
+   * What would keep {@link mergeIntoCheckedOut} back now, found as it finds
+   * it but merging nothing and changing no checkout, branch or index: empty
+   * when the merge would go ahead. What an automatic merge that stopped looks
+   * at again, to start once the user's checkout lets it.
+   */
+  mergeBlocks?(run: IsolationRun): Promise<IsolationMergeBlock[]>;
+
+  /**
+   * The files the task's last landing brought that the user's checkout holds
+   * uncommitted tracked edits to now, read without touching it: what a run
+   * started over a dirty tree says at each landing, and never acts on.
+   * Empty when there are none or git cannot say.
+   */
+  uncommittedOverlap?(run: IsolationRun, taskId: string): Promise<UncommittedOverlap[]>;
 
   /**
    * Remove every worktree and task branch of the run, and settle each repo's

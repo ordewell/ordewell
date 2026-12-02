@@ -27,7 +27,14 @@ interface OpenCall {
   announced: boolean;
   /** The call that started the subagent making this one, which its events carry as `subagentId`. */
   parent?: string;
+  /** Its kind, as first said: an update may leave it out. */
+  kind?: string;
+  /** What it locates, for a kind that changes files: what a write is attributed by (`callWrites`). */
+  edits?: string[];
 }
+
+/** Kinds whose locations are the files the call changes, where a read's or a search's only name what it looks at. */
+const EDIT_KINDS = new Set(['edit', 'delete', 'move']);
 
 export interface AcpTurn {
   readonly source: string;
@@ -206,6 +213,10 @@ function toolCall(turn: AcpTurn, update: AcpToolCall & { sessionUpdate: string }
   };
   const owner = prior?.parent ?? parent;
   if (owner !== undefined) call.parent = owner;
+  const kind = prior?.kind ?? update.kind ?? undefined;
+  if (kind !== undefined) call.kind = kind;
+  const edits = new Set([...(prior?.edits ?? []), ...(kind !== undefined && EDIT_KINDS.has(kind) ? (update.locations ?? []).map((l) => l.path) : [])]);
+  if (edits.size) call.edits = [...edits];
   // An update without a status leaves it unchanged, so a call still unannounced stays pending.
   const pending = update.status === 'pending' || ((update.status === undefined || update.status === null) && prior !== undefined);
   if (!call.announced && !pending) {
@@ -220,7 +231,11 @@ function toolCall(turn: AcpTurn, update: AcpToolCall & { sessionUpdate: string }
 }
 
 function announce(id: string, call: OpenCall): AgentEvent {
-  return { type: 'tool_call', id, name: call.name, args: call.args, ...(call.parent !== undefined ? { subagentId: call.parent } : {}) };
+  return {
+    type: 'tool_call', id, name: call.name, args: call.args,
+    ...(call.edits ? { edits: call.edits } : {}), ...(call.kind === 'execute' ? { shell: true as const } : {}),
+    ...(call.parent !== undefined ? { subagentId: call.parent } : {}),
+  };
 }
 
 function result(id: string, call: OpenCall, output: string, success: boolean): AgentEvent {

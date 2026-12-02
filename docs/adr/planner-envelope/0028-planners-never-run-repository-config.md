@@ -399,10 +399,10 @@ specifies.
   tells the user, in Full, of a start it lets through. Ordewell claims no
   launch-time consent it does not have.
 - **Where the boundary sits.** In Guarded, configuration introduced during a
-  run holds a later launch that reads it until the user consents to it, but
-  for the exceptions the items below name: a run with no recorded base, a
-  diff git cannot take, a restarted daemon, which takes the checkout's
-  baseline anew, a directory of a worktree between the repository's top and
+  run holds a later launch that reads it until the user consents to it, or at
+  Act is settled without them (*At Act* below), but for the exceptions the items
+  below name: a run with no recorded base, a diff git cannot take, a daemon
+  restarted below Act, which takes the checkout's baseline anew, a directory of a worktree between the repository's top and
   the one its runner starts in, which is not compared, and a script or
   read-only task, which is not checked.
   Before a change or ops task's runner is spawned, the directories it reads
@@ -429,12 +429,12 @@ specifies.
     the run, so it is compared with its own contents when the run first
     launched a task of any kind, before a landing can reach it, at the
     workspace root and each level above it up to the repository's top, which
-    the runner reads too. A run that never isolates is held the same way. The
-    baseline is kept in memory for the run: a restarted daemon takes it anew at
-    its next launch. A Merge all that changes the checkout is such a
+    the runner reads too. A run that never isolates is held the same way. Below
+    Act the baseline is kept in memory for the run, and a restarted daemon takes
+    it anew at its next launch; at Act it is kept on disk (below). A Merge all that changes the checkout is such a
     difference for the next ops start, a hold the user lifts by removing the
     configuration or starting a new run.
-  - The baseline does not move, so a hold stands for the run: the user
+  - Below Act the baseline does not move, so a hold stands for the run: the user
     consents by reviewing the configuration and starting a run whose base holds
     it, and one they do not keep is removed. Committing it does not lift the
     hold. A run with no recorded base, and a diff git cannot take, lets the
@@ -463,6 +463,32 @@ specifies.
     notice takes, naming the task about to start and each path that differs,
     and saying that later tasks in Full load it without a hold too when they
     run in such a mode. Each path is said once per run.
+  - *At Act* nobody is there to release a hold, so a root run holds no launch
+    for configuration: where it would have (a launch *In Full* goes ahead as
+    above), it settles it instead. What a brief of a task of the run names
+    (`briefNamesPaths` over titles, descriptions and prompts; a mention is
+    enough) becomes the run's baseline as it is now, with a notice, and the
+    launch goes on. Anything else is put back as the run found it and the launch
+    *fails*, saying what was done, for the supervisor to replan: a worktree's
+    file from the base commit, except one the integration branch itself holds,
+    which is left and said; the user's folder or checkout from the baseline's
+    copy, and there only a file a settled call of a task of this run wrote and
+    that still holds what the call left (`noteWritten`), a link to
+    configuration included. The replaced bytes are kept beside the copy. A file
+    that cannot be shown to be a task's, that changed since, or whose bytes
+    were not kept (over 256 KB, unreadable) is left and said, and stays refused:
+    the next run at Act does not take it into its baseline. A write in a shape
+    `callWrites` does not read (`python -c`, `node -e`, `curl -o`, a script a
+    shell reads from a heredoc) is no task's, so it is left and reported. The
+    copy and the record of writes are one file, `config-baseline.json`, in the
+    session's directory, written only for a run at Act and dropped as the run
+    ends or the user stops it, refusals excepted, so a restart keeps both. A
+    child plan still holds, since its subplanner releases it (ADR-0055 D20).
+  - *At Act outside Full, a landed change nobody asked for is not merged.* While
+    the integration branch holds a configuration path that landed and no brief
+    of the run names, no automatic merge runs and the supervisor's `merge_all`
+    is refused; the user's Merge all is theirs
+    ([ADR-0029](../supervision/0029-the-supervisor.md)).
   - *What the user is told*, in either level. A landing that adds, changes or
     removes one of these paths says so as it lands, naming the task and each
     path, read from the file list its count of the change already takes from
@@ -551,6 +577,11 @@ specifies.
   planned in (ADR-0001), so one planned in Guarded in a mode that asks, or
   moved to one, still asks before a command after the level is raised, and a
   hook it loads would act before that question.
+- **Hold at Act too.** The design until 2026-12-02: an Act run waited on a
+  person to release a launch, and what an earlier task planted stayed in place
+  meanwhile.
+- **Rejected: put back whatever differs, at Act.** In the user's own folder the
+  change may be their own edit, made while the run went on.
 - **Drop the hold in Guarded too.** Rejected: there a settings write inside a
   worktree is not asked on Codex, OpenCode or Pi, and the next launch would
   run its hook or start its server as it starts, before an approval is asked
@@ -642,3 +673,4 @@ specifies.
 - 2026-11-20 — every Pi start names its session directory, which a repository's `.pi/settings.json` could otherwise move; a read-only task's Pi starts with `--no-context-files` too, its context files handed over as text; a server in the user's Pi `mcp.json` that would displace Ordewell's fails the start (#78).
 - 2026-11-21 — on Windows every Pi start sets `NoDefaultCurrentDirectoryInExePath`, so a repository's `rg.exe` or `fd.exe` is never the search program Pi starts by bare name.
 - 2026-11-25 — in Full a start whose task runs in its runner's Full mode is no longer held for configuration that differs from where its run started, and says so instead; a landing that changes such configuration says so in either level, and configuration changed in the checkout is said as a later task ends, whoever wrote it. The owner's reason: in Guarded a settings write inside a worktree is not asked on Codex, OpenCode or Pi, and the next launch runs its hook or starts its MCP server as it starts, before an approval is asked for, so the hold keeps "it asks before running a command" true; in Full Claude Code launches with `bypassPermissions` and Codex with `danger-full-access` and approvals never, so there the hold stopped the run without keeping a question in place, and it was what told the user a task had changed agent settings.
+- 2026-12-02 — at Act a launch is not held: configuration a brief names is accepted, the rest put back where a task is shown to have written it and the launch fails; landed unnamed configuration is not merged unasked ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).

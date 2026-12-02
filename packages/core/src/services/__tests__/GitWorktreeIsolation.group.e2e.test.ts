@@ -97,7 +97,10 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group', () => {
       writeFileSync(join(dir, 'api', 'README.md'), 'staged\n');
       git(join(dir, 'api'), 'add', 'README.md');
       const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
-      expect(await iso.isActive(dir)).toEqual({ active: false, reason: 'dirty', repos: ['api', 'web'] });
+      expect(await iso.isActive(dir)).toEqual({
+        active: false, reason: 'dirty', repos: ['api', 'web'],
+        fromHead: { layout: { repos: ['api', 'infra', 'web'], shared: expect.any(Array) }, dirtyFiles: { api: 1, web: 1 } },
+      });
     });
 
     it('stash cleans every dirty repository, and the group isolates', async () => {

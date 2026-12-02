@@ -61,9 +61,9 @@ Judgment stays the planner's.
   parent can hand on now. The root's is derived on each
   read by `rootMandate` and never saved. It reads each value where it lives today: the
   supervisor's level from the plan's `runSettings`, the run's own copy
-  ([ADR-0030](0030-global-run-settings.md)), where a guard or a failure lowers it and
+  ([ADR-0030](0030-global-run-settings.md)), where a failure lowers it and
   the user's change lands, and the rest where they are read now. A saved mandate could
-  only disagree with those: an Act that a guard lowered to Watch reads Watch at the
+  only disagree with those: a level a failure lowered, or the user changed, reads so at the
   next check, and a continued run keeps its level. What holds at a node is its saved
   mandate narrowed by every ancestor's as it stands now, its grants against each
   ancestor's `grantable` and its effect rules those levels as they stand with its own
@@ -75,7 +75,7 @@ Judgment stays the planner's.
   | grant | what it allows |
   |---|---|
   | `observe` | being woken by attention events, and the reads of a wake-up turn |
-  | `steer` | `message_task`, `answer_checkpoint`, `answer_approval` (deny or escalate, never allow) |
+  | `steer` | `message_task`, `answer_checkpoint`, `answer_approval` (deny or escalate; the root's supervisor at Act also allows what the request classifier allows) |
   | `control` | `run_plan`, `run_task`, `run_script`, `retry_task`, `stop_task`, `stop_run`, `skip_task` |
   | `replan` | `edit_plan` in a wake-up turn; a child's `submit_plan` for its own plan |
   | `approve` | what this node's planner writes is approved as it lands |
@@ -311,8 +311,8 @@ Judgment stays the planner's.
     asks it as its own. A person who opens that parent's plan may answer it there, under
     that parent's own `steer`, as any checkpoint it holds (ADR-0055 D20).
   - Whether a question concerns an outward effect stays judgment: a question is free
-    text, so ADR-0029's rule that one on an irreversible or outward effect goes to the
-    user stays in the brief. What code holds is where an effect can run (M9).
+    text, so ADR-0029's rule that the supervisor never approves one on an irreversible
+    or outward effect stays in the brief. What code holds is where an effect can run (M9).
   - A subplanner never prompts. Anything that would ask a person is refused, as a
     research subagent's is
     ([ADR-0008](../planner-envelope/0008-planner-exploration-envelope.md) T6): its
@@ -320,16 +320,20 @@ Judgment stays the planner's.
     ([ADR-0036](../planner-envelope/0036-the-planners-shell-sealed-runs-and-native-opt-in.md)
     S5), and is refused where nothing can seal. A runner's approval below the root is
     denied at once with a note and told in the next run update: nobody there may allow
-    it (ADR-0029), and absent is denial (T5).
+    it (ADR-0029), and absent is denial (T5). At the root at Act absent is
+    denial too, later: a request nobody answers in ten minutes is denied, and a
+    wake-up turn's own is denied at once
+    ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).
   - A stuck subtree ends `failed` or `blocked` with a report, so its parent can decide.
     Nothing waits for ever: a question nobody answers ends with the child's wall-clock
     time, which answers nothing on the user's behalf and leaves ADR-0053's rule of no
     deadline and no default answer as it is.
   - ADR-0029's "the run never depends on the supervisor" holds at the root, where a person
-    remains. A child has nobody else. A loop guard that would lower a root to Watch ends a
-    subplanner `blocked`, and one whose planner fails its restart ends the child `failed`,
-    its tasks stopped first: the first says it may do nothing more, the second that
-    something broke. A Continue picks either up, Act again.
+    remains. A child has nobody else. One whose planner fails its restart ends the child
+    `failed`, its tasks stopped first, where the root at Act would keep trying; a child
+    whose level is no longer Act ends `blocked`. A tripped wake-up rate pauses a child's
+    supervisor as it does the root's, and the child waits the pause out within its
+    wall-clock time. A Continue picks a stopped child up, Act again.
 - **Outward effects (M9).** No ops task runs below the root (ADR-0055 D2). A child's
   script task runs by this rule whether its plan holds it or `run_script` added it.
   Without the `effect` grant it runs sealed, as a sealed check does (ADR-0055 D8):
@@ -445,6 +449,8 @@ Judgment stays the planner's.
   stopped in time. A stop at `limit` less the whole reserve was too early the other way,
   giving up work a node could pay for.
 - **A deadline or a default answer to a child's question.** Rejected: ADR-0053's reason.
+  The checkpoint deadline of ADR-0029 is on a task's checkpoint, not on a
+  subplanner's question to its parent.
 - **Stopping a node as soon as its budget refuses a start.** Dropped: a node that still
   has a turn could ask for what it needs, and it would have ended `blocked` before it
   could.
@@ -488,3 +494,4 @@ Judgment stays the planner's.
 - 2026-11-01 — from review: a child reads the effect rules above it as they stand, with `ownEffectRules` kept; a mandate's consent covers a sealed run alone; and a script past the rules fails at its start (M1, M9).
 - 2026-11-02 — from an audit: `narrow` refuses a runner or model set that keeps nothing, a child's `SessionCatalog` assigns within its limits, and which of those limits a delegated task can ask for is said; a plan's budgets are held to its node's room together, not one by one, and its brief says that room.
 - 2026-11-02 — a person with a child plan open may answer what that plan holds, under its subplanner's `steer`; the list stays the root's (M8, ADR-0055 D20).
+- 2026-12-02 — absent is denial at the root at Act too, the root's Act supervisor may allow what the classifier allows, and a tripped wake-up rate pauses rather than ending a child ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).

@@ -324,12 +324,12 @@ describe('Supervisor', () => {
   /** What each delivery says and whose it is; which tasks it is about is its own test's. */
   const delivered = (h: { deliver: ReturnType<typeof vi.fn> }) => h.deliver.mock.calls.map((call) => call.slice(0, call[2] ? 3 : 2));
 
-  function host(run: SupervisedRun | null): SupervisorHost & { deliver: ReturnType<typeof vi.fn>; dropToWatch: ReturnType<typeof vi.fn> } {
+  function host(run: SupervisedRun | null): SupervisorHost & { deliver: ReturnType<typeof vi.fn>; paused: ReturnType<typeof vi.fn>; resumed: ReturnType<typeof vi.fn> } {
     return {
       run: () => run, deliver: vi.fn(async () => undefined), pump: vi.fn(), saveState: vi.fn(), stoppedByUser: () => false, digestReader: () => ({ describe: describeTask, blockedBy: () => [] }),
       // Nothing left to wait for: what is held goes at the window, as the tests here want it to (WakePolicy.test.ts holds the rest).
       wakeFacts: () => ({ nothingCanStart: true, cohortDone: new Set<string>(), blocksWork: new Set<string>(), blocksAny: new Set<string>(), requestAt: null }), readBudget: () => 12, retryLimit: () => 2,
-      restartPlanner: vi.fn(), abandonTurn: vi.fn(), goUnsupervised: vi.fn(), wakeUpEnded: vi.fn(), inputsWait: () => true, dropToWatch: vi.fn(), notice: vi.fn(),
+      restartPlanner: vi.fn(), abandonTurn: vi.fn(), goUnsupervised: vi.fn(), wakeUpEnded: vi.fn(), inputsWait: () => true, paused: vi.fn(), resumed: vi.fn(), retryDue: vi.fn(), notice: vi.fn(),
     };
   }
 
@@ -792,11 +792,12 @@ describe('Supervisor', () => {
     expect(whole).toMatch(/Once the run's last task has ended, add no task for a rest shown undoable unless new evidence makes it reachable/);
   });
 
-  it('tells a wake-up turn at Act that it answers checkpoints, and leaves the ones that need the user\'s judgement to them', () => {
+  it('tells a wake-up turn at Act that it answers checkpoints, and rejects the ones that need the user\'s judgement, leaving none waiting', () => {
     const turn = new Supervisor({ ...host({ level: 'act' }), retryLimit: () => 3 }).wakeUpTurn();
 
     expect(turn.brief?.whole).toMatch(/answer_checkpoint/);
-    expect(turn.brief?.whole).toMatch(/irreversible or outward effect.*escalate it to the user rather than approving it/);
+    expect(turn.brief?.whole).toMatch(/irreversible or outward effect.*never approve it\. Reject it/);
+    expect(turn.brief?.whole).not.toMatch(/Leave it waiting/);
     expect(turn.brief?.whole).toMatch(/When you reject, give the reason/);
   });
 
@@ -838,7 +839,7 @@ describe('Supervisor', () => {
     it('hands what it held to the waiting inputs, and what comes after, with the wake-up rate untouched', () => {
       const h = host({ level: 'act' });
       const wakeUps: number[] = [];
-      const supervisor = new Supervisor({ ...h, dropToWatch: () => wakeUps.push(1) }, { wakeUpRate: { max: 0, windowMs: 60_000 } });
+      const supervisor = new Supervisor({ ...h, paused: () => wakeUps.push(1) }, { wakeUpRate: { max: 0, windowMs: 60_000 } });
 
       supervisor.observe({ kind: 'task_failed', taskId: 't1' });
       supervisor.userStopped();
@@ -882,14 +883,14 @@ describe('Supervisor', () => {
     it('counts no wake-up for an update about tasks the user stopped alone', async () => {
       vi.useFakeTimers();
       const h = host({ level: 'act' });
-      const dropToWatch = vi.fn();
-      const supervisor = new Supervisor({ ...h, dropToWatch, stoppedByUser: () => true }, { wakeUpRate: { max: 0, windowMs: 60_000 } });
+      const paused = vi.fn();
+      const supervisor = new Supervisor({ ...h, paused, stoppedByUser: () => true }, { wakeUpRate: { max: 0, windowMs: 60_000 } });
 
       supervisor.observe({ kind: 'waiting_input', taskId: 't1' });
       await vi.advanceTimersByTimeAsync(10_000);
 
       expect(h.deliver).toHaveBeenCalledWith(expect.any(String), undefined, undefined, ['t1']);
-      expect(dropToWatch).not.toHaveBeenCalled();
+      expect(paused).not.toHaveBeenCalled();
       vi.useRealTimers();
     });
 
@@ -909,6 +910,7 @@ describe('Supervisor', () => {
 
   describe('the wake-up rate guard', () => {
     const rate = { max: 2, windowMs: 60_000 };
+    const minute = 60_000;
 
     async function wakes(supervisor: Supervisor, events: RunEventInput[]): Promise<void> {
       for (const event of events) {
@@ -918,18 +920,124 @@ describe('Supervisor', () => {
     }
     const input = (taskId: string): RunEventInput => ({ kind: 'waiting_input', taskId });
 
-    it('drops an Act supervisor to Watch on the wake-up past the rate, before it is delivered', async () => {
+    it('pauses an Act supervisor on the wake-up past the rate, holding that wake-up, and leaves the level at Act', async () => {
       vi.useFakeTimers();
       const h = host({ level: 'act' });
       const order: string[] = [];
       h.deliver.mockImplementation(async () => { order.push('deliver'); });
-      h.dropToWatch.mockImplementation(() => { order.push('drop'); });
+      h.paused.mockImplementation(() => { order.push('pause'); });
       const supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
 
       await wakes(supervisor, [input('t1'), input('t2'), input('t3')]);
 
-      expect(order).toEqual(['deliver', 'deliver', 'drop', 'deliver']);
-      expect(h.dropToWatch).toHaveBeenCalledWith('woke 3 times in 1 minute with no task passing in between');
+      expect(order).toEqual(['deliver', 'deliver', 'pause']);
+      expect(h.paused).toHaveBeenCalledWith('woke 3 times in 1 minute with no task passing in between', 30 * minute);
+      expect(supervisor.level).toBe('act');
+      expect(supervisor.pausedUntil).toBe(Date.now() - 10 + 30 * minute);
+      expect(supervisor.wakeOwed).toBe(true);
+      vi.useRealTimers();
+    });
+
+    it('holds what comes in the pause, and after 30 minutes resumes by itself and delivers it all in one wake-up', async () => {
+      vi.useFakeTimers();
+      const h = host({ level: 'act' });
+      const supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
+      await wakes(supervisor, [input('t1'), input('t2'), input('t3')]);
+      await wakes(supervisor, [input('t4')]);
+
+      await vi.advanceTimersByTimeAsync(30 * minute - 100);
+      expect(h.deliver).toHaveBeenCalledTimes(2);
+      expect(h.resumed).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(200);
+      expect(h.resumed).toHaveBeenCalledTimes(1);
+      expect(supervisor.pausedUntil).toBeUndefined();
+      expect(h.deliver).toHaveBeenCalledTimes(3);
+      expect(h.deliver.mock.calls[2][0]).toMatch(/task #3 "Task t3" is waiting for input[\s\S]*task #4 "Task t4" is waiting for input/);
+      vi.useRealTimers();
+    });
+
+    it('lengthens each pause the run trips again, 30 minutes, 1 hour, 2 hours, then 4 hours at most, until a task passes', async () => {
+      vi.useFakeTimers();
+      const h = host({ level: 'act' });
+      const supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
+      const pauses = () => h.paused.mock.calls.map(([, ms]) => (ms as number) / minute);
+      const trip = async (n: number) => {
+        await wakes(supervisor, [input(`a${n}`), input(`b${n}`), input(`c${n}`)]);
+        await vi.advanceTimersByTimeAsync(supervisor.pausedUntil! - Date.now() + 100);
+      };
+
+      for (let n = 0; n < 5; n++) await trip(n);
+      expect(pauses()).toEqual([30, 60, 120, 240, 240]);
+
+      await wakes(supervisor, [{ kind: 'task_passed', taskId: 't9' }]);
+      await trip(5);
+      expect(pauses().at(-1)).toBe(30);
+      vi.useRealTimers();
+    });
+
+    it('ends the pause when the user sets the level, which then holds', async () => {
+      vi.useFakeTimers();
+      const run: SupervisedRun = { level: 'act' };
+      const h = host(run);
+      const supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
+      await wakes(supervisor, [input('t1'), input('t2'), input('t3')]);
+
+      run.level = 'watch';
+      supervisor.setByUser();
+      await vi.advanceTimersByTimeAsync(20);
+
+      expect(supervisor.pausedUntil).toBeUndefined();
+      expect(h.deliver).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(4 * 60 * minute);
+      expect(h.resumed).not.toHaveBeenCalled();
+      expect(supervisor.level).toBe('watch');
+      vi.useRealTimers();
+    });
+
+    it('keeps the pause in memory only: a restore ends it, and what it held goes out', async () => {
+      vi.useFakeTimers();
+      const h = host({ level: 'act' });
+      const supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
+      await wakes(supervisor, [input('t1'), input('t2'), input('t3')]);
+      const reloaded = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
+
+      reloaded.restore(supervisor.snapshot());
+
+      expect(reloaded.pausedUntil).toBeUndefined();
+      expect(reloaded.snapshot()).not.toHaveProperty('paused');
+      expect(reloaded.wakeOwed).toBe(true);
+      vi.useRealTimers();
+    });
+
+    it('counts no wake-up for a wait that ends by itself: a usage limit with its resume set, a runner request on its deadline', async () => {
+      vi.useFakeTimers();
+      const h = host({ level: 'act' });
+      const supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
+
+      await wakes(supervisor, [
+        { kind: 'usage_limit', taskId: 't1', runner: 'codex', resumeAt: '2026-12-02T10:00:00.000Z' },
+        { kind: 'waiting_approval', taskId: 't2', detail: 'Bash(npm test)' },
+        { kind: 'usage_limit', taskId: 't3', runner: 'claude-code', resumeAt: '2026-12-02T11:00:00.000Z' },
+        { kind: 'waiting_approval', taskId: 't4', detail: 'Bash(npm run build)' },
+      ]);
+
+      expect(h.deliver).toHaveBeenCalledTimes(4);
+      expect(h.paused).not.toHaveBeenCalled();
+      vi.useRealTimers();
+    });
+
+    it('counts a usage limit nobody resumes, and a wake-up whose plain wait came with a question', async () => {
+      vi.useFakeTimers();
+      const h = host({ level: 'act' });
+      const supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
+
+      supervisor.observe({ kind: 'waiting_approval', taskId: 't1' });
+      supervisor.observe(input('t2'));
+      await vi.advanceTimersByTimeAsync(20);
+      await wakes(supervisor, [{ kind: 'usage_limit', taskId: 't3', runner: 'codex', resumeAt: null }, input('t4')]);
+
+      expect(h.paused).toHaveBeenCalledTimes(1);
       vi.useRealTimers();
     });
 
@@ -943,18 +1051,18 @@ describe('Supervisor', () => {
       await wakes(supervisor, [input('t4'), input('t5')]);
 
       expect(h.deliver).toHaveBeenCalledTimes(5);
-      expect(h.dropToWatch).not.toHaveBeenCalled();
+      expect(h.paused).not.toHaveBeenCalled();
       vi.useRealTimers();
     });
 
-    it('leaves a Watch supervisor be: it has nothing to lower', async () => {
+    it('leaves a Watch supervisor be: it does nothing a pause would stop', async () => {
       vi.useFakeTimers();
       const h = host({ level: 'watch' });
       const supervisor = new Supervisor(h, { debounceMs: 10, wakeUpRate: rate });
 
       await wakes(supervisor, [input('t1'), input('t2'), input('t3'), input('t4')]);
 
-      expect(h.dropToWatch).not.toHaveBeenCalled();
+      expect(h.paused).not.toHaveBeenCalled();
       vi.useRealTimers();
     });
   });

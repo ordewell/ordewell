@@ -1,3 +1,6 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { ensureStateDirIgnored, STATE_DIR } from '../utils/fsHelpers';
 import { TASK_DIFF_NO_RECORD, TASK_DIFF_NO_RUN, TASK_DIFF_SHARED, taskDiffUnavailable, type TaskDiffRead, type TaskDiffResult } from './taskDiffRead';
 import type { Task } from '../models/Task';
 import { totalChange, type HandoffChange, type HandoffCommit } from '../models/Handoff';
@@ -6,6 +9,7 @@ import type { INotification } from '../interfaces/INotification';
 import type {
   IsolationHandoff,
   IsolationInactiveReason,
+  IsolationMergeBlock,
   IsolationMergeResult,
   IsolationOutcome,
   IsolationRemoval,
@@ -28,6 +32,7 @@ import type {
   SetupFailure,
   TaskIsolation,
   TreeSnapshot,
+  UncommittedOverlap,
 } from '../interfaces/IWorktreeIsolation';
 import { discardChildRun } from './childRuns';
 import { describeMergeResult, repairedLanded } from './mergeResultNotice';
@@ -184,12 +189,19 @@ export interface IsolationRunControllerDeps {
    * no session and every record is adopted as this one's.
    */
   sessionId?: () => string;
+  /**
+   * The run's supervisor acts for the user now (`actsForUser`): a dirty tree
+   * then starts the run from committed HEAD rather than wait on the user, and
+   * each landing says what it brought that the user is still editing. Absent,
+   * it does not.
+   */
+  actsForUser?: () => boolean;
 }
 
 type SharedRootReason = Exclude<IsolationInactiveReason, 'dirty'>;
 
 type RunDecision =
-  | { mode: 'isolated'; continuing: boolean; layout: RepoGroupLayout }
+  | { mode: 'isolated'; continuing: boolean; layout: RepoGroupLayout; dirtyFiles?: Record<string, number> }
   | { mode: 'blocked'; repos: string[] }
   | { mode: 'shared'; reason: SharedRootReason; repos: string[] };
 
@@ -202,6 +214,19 @@ const FOREIGN_RUN = 'This plan was copied from another session, whose worktrees 
 const UNNAMED_RUN = 'This plan holds a worktree run saved before runs named their session, and it did not come from this session\'s own file alone (another session\'s file may hold the same run), so Ordewell could not tell which session made it: its worktrees and branches stay as they are, and this session starts a run of its own.';
 
 const PLAN_REPLACED_REVERT = 'Another plan was loaded while this revert was under way, so nothing was reverted.';
+
+/** What a run at Act started over uncommitted edits says once: whose, and that its tasks never see them. */
+function dirtyStartNotice(dirtyFiles: Record<string, number>): string {
+  const counted = (n: number) => `${n} tracked file${n === 1 ? '' : 's'}`;
+  const where = Object.entries(dirtyFiles).map(([repo, n]) => (repo === SELF_REPO ? `your checkout (${counted(n)})` : `${repo} (${counted(n)})`)).join(', ');
+  return `Started from committed HEAD over uncommitted changes in ${where}: tasks work from committed HEAD and do not see them, and they stay as they are in your checkout. Merge all will not merge over a file you are still editing.`;
+}
+
+/** A landing at Act brought files the user is still editing in their checkout: said, never acted on. */
+function uncommittedOverlapNotice(task: Task, repo: string, files: readonly string[]): string {
+  const where = repo === SELF_REPO ? 'your checkout' : `\`${repo}\``;
+  return `Task "${task.title}" landed changes to ${quotedList(files)}, which you are editing in ${where} without committing. Nothing was changed in your checkout, and Merge all will not merge over those edits.`;
+}
 
 /** Why a run fell back to the shared workspace root, as the one line the user is told. */
 function sharedRootNotice(reason: SharedRootReason, repos: string[]): string {
@@ -284,6 +309,7 @@ export class IsolationRunController {
   private readonly liveTasks: () => ReadonlySet<string>;
   private readonly landedOn: IsolationRunControllerDeps['landedOn'];
   private readonly sessionId: () => string;
+  private readonly actsForUser: () => boolean;
 
   private run: IsolationRun | null = null;
   /** See {@link mergedRun}. */
@@ -293,6 +319,8 @@ export class IsolationRunController {
   /** Copied paths already reported for the current run: every task gets the same copies. */
   private reportedCopies = new Set<string>();
   private gitShortfallSaid = false;
+  /** The repos of each run whose landings have been said to bring files the user is editing: `run id NUL repo`. */
+  private readonly overlapSaid = new Set<string>();
   private reportedSetupFailures = new Set<string>();
   /**
    * How the open run executes; null while no run is open, `undecided` until
@@ -338,6 +366,7 @@ export class IsolationRunController {
     this.liveTasks = deps.liveTasks;
     this.landedOn = deps.landedOn;
     this.sessionId = deps.sessionId ?? (() => '');
+    this.actsForUser = deps.actsForUser ?? (() => false);
   }
 
   /** What a child works through: this run's own, so a tree takes one admin lock (ADR-0055 D11). */
@@ -642,8 +671,9 @@ export class IsolationRunController {
   /**
    * Decide once per run, as its first change task starts, whether it executes
    * in worktrees (ADR-0020): an ops task needs none, so a run of only ops
-   * tasks never asks. `resume` is what a dirty tree parks until the user
-   * chooses how to go on. An interrupted activation is refused separately
+   * tasks never asks. `resume` is what a dirty tree parks, below Act, until
+   * the user chooses how to go on; at Act the run starts from committed HEAD
+   * instead. An interrupted activation is refused separately
    * from one parked on a dirty tree, so an explicit start never disappears.
    *
    * `consent`: the start asking is a person's own, of a task whose launch in
@@ -670,7 +700,8 @@ export class IsolationRunController {
    * decides whether tasks on the same file have to be ordered and which shared
    * paths two tasks must not edit at once. A tree that would block counts as
    * not isolating: the user may yet run without isolation, and ordering is
-   * the safe rule then.
+   * the safe rule then. At Act a dirty tree does not block, so it counts as
+   * the isolated run from committed HEAD it starts.
    */
   async plannerLayout(): Promise<IsolatedExecution> {
     if (this.decided) return this.isolating && this.run ? layoutOf(this.run) : false;
@@ -841,7 +872,26 @@ export class IsolationRunController {
     const outcome = await this.isolation.integrate(task, run, () => this.listener.changed(), commit).catch((): IsolationOutcome => 'failed');
     if (outcome === 'merged') this.keepLandedOn(run, task.id);
     this.listener.changed();
+    // Below Act there is nothing to say, and the landing settles on the same tick as it always has.
+    if (outcome === 'merged' && this.actsForUser()) await this.sayUncommittedOverlap(run, task);
     return outcome;
+  }
+
+  /**
+   * At Act, what a landing brought that the user is editing in their checkout
+   * now, said once per repository and run. Advisory only: the landing went
+   * into Ordewell's own worktree, and Merge all's own check is what keeps it
+   * from merging over those edits.
+   */
+  private async sayUncommittedOverlap(run: IsolationRun, task: Task): Promise<void> {
+    if (!this.isolation.uncommittedOverlap) return;
+    const overlaps = await this.isolation.uncommittedOverlap(run, task.id).catch((): UncommittedOverlap[] => []);
+    for (const { repo, files } of overlaps) {
+      const key = `${run.id}\0${repo}`;
+      if (this.overlapSaid.has(key)) continue;
+      this.overlapSaid.add(key);
+      this.tell('warn', uncommittedOverlapNotice(task, repo, files));
+    }
   }
 
   private keepLandedOn(run: IsolationRun, taskId: string): void {
@@ -986,6 +1036,30 @@ export class IsolationRunController {
   }
 
   /**
+   * Put `paths` back to what `snapshot` recorded, once their diff is saved
+   * under the state directory as `name`.patch, so a revert that should not have
+   * been loses nothing (ADR-0020). Nothing is reverted when the diff cannot
+   * be read or kept. `patch` is the saved file's absolute path, which a change
+   * task in a worktree can read too; `left` the paths that still differ.
+   */
+  async revertSince(snapshot: TreeSnapshot, paths: readonly string[], name: string): Promise<{ patch: string; left: string[] } | null> {
+    const root = this.workspaceRoot();
+    const diff = await this.isolation.diffSince(root, snapshot, paths).catch((): null => null);
+    if (diff === null) return null;
+    const base = this.stateRoot ?? root;
+    const relative = path.join(STATE_DIR, 'reverted', `${name}.patch`);
+    try {
+      ensureStateDirIgnored(base);
+      fs.mkdirSync(path.join(base, STATE_DIR, 'reverted'), { recursive: true });
+      fs.writeFileSync(path.join(base, relative), diff);
+    } catch {
+      return null;
+    }
+    const left = await this.isolation.restoreSince(root, snapshot, paths).catch((): string[] => [...paths]);
+    return { patch: path.join(base, relative), left };
+  }
+
+  /**
    * A stop or a plan load: the open run ends without a handoff and a parked
    * start is dropped. `keepOpen` spares a run the scheduler is still driving.
    */
@@ -1082,6 +1156,13 @@ export class IsolationRunController {
     await this.refreshInHead();
     if (!this.isOpen) await this.clearMerged(run);
     return result;
+  }
+
+  /** What would keep Merge all back now, merging nothing; null where the isolation cannot tell without merging, or no run is isolated. */
+  async mergeBlocks(): Promise<IsolationMergeBlock[] | null> {
+    const { run } = this;
+    if (!run || !this.isolation.mergeBlocks) return null;
+    return this.isolation.mergeBlocks(run);
   }
 
   /** What git says of landed work a revert would take; see {@link IWorktreeIsolation.readLanded}. */
@@ -1256,7 +1337,12 @@ export class IsolationRunController {
     // A continued run's base is already fixed, so edits the user has made in
     // their own tree since cannot change what its tasks start from.
     if (availability.reason === 'dirty') {
-      return continued ? { mode: 'isolated', continuing, layout: layoutOf(continued) } : { mode: 'blocked', repos: availability.repos ?? [] };
+      if (continued) return { mode: 'isolated', continuing, layout: layoutOf(continued) };
+      // At Act nobody is there to choose, and a run from committed HEAD touches nothing of theirs: landing
+      // is in Ordewell's own worktrees, and Merge all will not merge over a file they are editing.
+      const fromHead = availability.fromHead;
+      if (fromHead && this.actsForUser()) return { mode: 'isolated', continuing: false, layout: fromHead.layout, dirtyFiles: fromHead.dirtyFiles };
+      return { mode: 'blocked', repos: availability.repos ?? [] };
     }
     return { mode: 'shared', reason: availability.reason, repos: availability.repos ?? [] };
   }
@@ -1298,6 +1384,7 @@ export class IsolationRunController {
       }
     }
     this.begin('isolated');
+    if (decision.dirtyFiles) this.tell('info', dirtyStartNotice(decision.dirtyFiles));
     await this.sweep();
     if (interrupted()) return ended();
     await this.sayGitShortfall();

@@ -85,7 +85,7 @@ import { TurnBudgets, contextLine, taskReadsLine, webReadsLine } from './Planner
 import { mintSessionId } from '../utils/sessionId';
 import { savePrdMarkdown, extractPrdBlock } from '../utils/prdStore';
 import { takeUserActions } from '../utils/userActionLog';
-import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, wakeUpReply, type LegacyPlanState, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote } from '../models/Task';
+import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, wakeUpReply, type LegacyPlanState, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted } from '../models/Task';
 import { AlreadyExecutingError, NoPlanError } from './SessionErrors';
 import { describeHeld, describeLost, SessionHeldError, type LeaseHost, type SessionHeld, type SessionLease } from './sessionLease';
 import { PlannerNotReadyError, plannerNotReadyFor } from './plannerReadiness';
@@ -113,6 +113,7 @@ import { REPORT_TAIL_LINES, reportEnded } from './taskReport';
 import { ResearchTasks, researchReportTo } from './ResearchTasks';
 import { actorAuthority, type ExecutionActor, type ExecutionRecord } from '../models/Execution';
 import { TurnEffects } from './TurnEffects';
+import { actsForUser } from './delegation';
 
 /**
  * Options for plan generation. Progress is not overridable: every planner
@@ -314,6 +315,9 @@ export interface SessionDeps {
   childDeps?: (task: Task) => Partial<SessionDeps>;
 }
 
+/** What the supervisor reads on a refusal its own wake-up turn at Act asked for. */
+const NOBODY_IN_A_WAKE_UP = 'Nobody is asked during a wake-up turn at Act: nobody is at the keyboard, so this was denied at once and no card was raised. Continue without it, or say in your reply what it needs and why, for the user to allow later.';
+
 /** Withdrawn by either: the caller's own signal, or the end of the planner turn that raised it. */
 function withTurnEnd(signal: AbortSignal | undefined, turnEnded: AbortSignal | undefined): AbortSignal | undefined {
   if (!signal || !turnEnded) return signal ?? turnEnded;
@@ -434,7 +438,12 @@ export function createSession(deps: SessionDeps): Session {
       else events.approvalSettled(id, granted, reason);
     },
   });
-  const runnerApprovals = new RunnerApprovals(approvals);
+  // The level the user set for the run, not the one a failure lowered: a supervisor that is down is no person to wait for (ADR-0029).
+  const runActsForUser = () => actsForUser(session.planState?.runSettings?.supervisorLevel ?? 'off');
+  const runnerApprovals = new RunnerApprovals(approvals, {
+    actsForUser: runActsForUser,
+    worktreeOf: (taskId) => (orchestrator.runs.openWorktreesOf(taskId).length > 0 ? orchestrator.runs.workspaceOf(taskId) ?? null : null),
+  });
   const containers = position.containers(deps.settings);
   const execution = deps.execution ?? (containers === undefined ? undefined : containerExecution(containers));
   const orchestrator = TaskOrchestrator.compose({
@@ -476,6 +485,8 @@ export function createSession(deps: SessionDeps): Session {
       started: (task) => session.research.started(task),
     },
     mayMergeUnasked: () => position.mayMergeUnasked(),
+    actsForUser: () => session.supervisorActs,
+    supervisorAwayUntil: () => session.supervisorAwayUntil,
     // The planner's command rules, at the read-only task's own working directory (ADR-0046).
     taskShell: (site) => deps.fsAdapter.taskShell?.(site),
     // The planner's web-read policy with a budget per attempt, never prompting (ADR-0046).
@@ -517,6 +528,7 @@ export function createSession(deps: SessionDeps): Session {
     // over nothing waits on the answer, and a card left open would swallow
     // the user's next message, so it is withdrawn however the turn ends.
     ask: (req, signal) => approvals.ask(req, { signal: withTurnEnd(signal, conversation?.liveTurnEnded) }),
+    unattended: () => session.unattendedNote(),
     // The interactive path (`asked`) already broadcasts approval_request +
     // approval_settled; only the silent sources need a signal, or a
     // remembered/pre-approved/mode grant is invisible to every surface.
@@ -597,6 +609,7 @@ export function createSession(deps: SessionDeps): Session {
     usage,
     windows,
     approvals,
+    runnerApprovals,
     approvalPolicy,
     taskLogs,
     fetcher,
@@ -658,11 +671,13 @@ export interface SessionParts {
   runs: IsolationRunController;
   events: SessionEventRelay;
   /** Told by the Session when a plan changes hands; what it sees comes from the relay. */
-  escalationNotifier: Pick<EscalationNotifier, 'hush' | 'baseline'>;
+  escalationNotifier: Pick<EscalationNotifier, 'hush' | 'baseline' | 'announce'>;
   usage: PlannerUsageLedger;
   /** The windows every stream of the session reports, saved with the plan. */
   windows: SessionWindows;
   approvals: PendingApprovals;
+  /** Decides what a runner's request at Act waits for, and how long (ADR-0029). */
+  runnerApprovals: Pick<RunnerApprovals, 'shapeOf' | 'delegationChanged'>;
   approvalPolicy: ApprovalPolicy;
   /** Where the Session writes what it made of a task's event into that attempt's log. */
   taskLogs: Pick<TaskLogRecorder, 'note'>;
@@ -730,6 +745,7 @@ export class Session {
   private readonly modelResolver: ModelResolver;
   private readonly fsAdapter: IFileSystem;
   private readonly approvals: PendingApprovals;
+  private readonly runnerApprovals: SessionParts['runnerApprovals'];
   /** What the user, and the planner for research, approved to run; kept by {@link ApprovalRecord}, saved on the plan. */
   private readonly record: ApprovalRecord;
   /** Approval was withdrawn and no plan broadcast has carried it to the surfaces yet; see {@link withdrawalOwed}. */
@@ -876,6 +892,7 @@ export class Session {
     this.usage = parts.usage;
     this.windows = parts.windows;
     this.approvals = parts.approvals;
+    this.runnerApprovals = parts.runnerApprovals;
     this.approvalPolicy = parts.approvalPolicy;
     this.taskLogs = parts.taskLogs;
     this.fetcher = parts.fetcher;
@@ -976,6 +993,8 @@ export class Session {
       conversationBusy: () => this.conversation.isTurnInFlight,
       mayWake: () => this.supervision.mayWake(),
       mayReport: () => this.supervision.mayReport(),
+      // A subplanner's limit is its parent's to answer, as its failed turns are (ADR-0056 M8).
+      actsForUser: () => this.supervision.level === 'act' && !this.position.answersToParent,
       stoppedByUser: (tasks) => this.supervision.stoppedByUser(tasks),
       // Every change to the waiting inputs is saved or announced, or ends a turn: each may be what a run's conclusion waited on (ADR-0029).
       persist: () => {
@@ -1051,6 +1070,7 @@ export class Session {
       restartPlanner: () => this.backend.current().restart?.(),
       abandonTurn: () => this.conversation.abandonHungTurn(),
       notice: (level, message) => this.notice(level, message),
+      notify: (id, reason) => this.escalationNotifier.announce({ id, kind: 'supervisor-paused', reason }),
     });
     this.unlistenApprovals = this.approvals.listen(({ request }) => {
       if (isRunnerApproval(request) && request.taskId) {
@@ -1135,6 +1155,7 @@ export class Session {
         merging: this.orchestrator.isMerging,
         autoMerges: this.orchestrator.mergesAtGates,
         mergesAtClose: this.orchestrator.mergesAtClose,
+        mergeWait: this.orchestrator.autoMergeWait?.blocked ?? null,
         merge: this.runMergeView(),
         mergeHold: this.mergeHold(),
         opsInCheckout: this.opsInCheckout(),
@@ -1275,8 +1296,10 @@ export class Session {
       },
       raiseChild: (taskId, tokens) => this.funds.raise(taskId, tokens),
       mergeHold: () => this.mergeHold(),
+      requestShape: (requestId) => this.runnerApprovals.shapeOf(requestId),
       answerRequest: (requestId, decision) => this.resolveApproval(requestId, decision),
       opsInCheckout: () => this.opsInCheckout(),
+      unaskedLandedConfig: () => this.orchestrator.unaskedLandedConfig(),
       mergeAll: (besideOps) => this.mergeAll(besideOps),
       runMerged: () => this.runs.mergedRun !== null,
       record: (record, text) => this.recordExecution(record, text),
@@ -1291,7 +1314,22 @@ export class Session {
       resolveConflict: async (taskId) => (await this.resolveConflictAsTask(taskId)) !== null,
       continueRun: (how) => (how === 'stash' ? this.continueWithStash() : this.continueWithoutIsolation()),
       switchMode: (taskId) => this.switchRefusedMode(taskId),
+      moveOpsChange: (taskId) => this.moveOpsChange(taskId),
     };
+  }
+
+  /** The change task an ops task's put-back change moves into, as the user's own add; see {@link opsChangeTask}. */
+  private async moveOpsChange(taskId: string): Promise<string | null> {
+    this.refuseHeld();
+    const task = this.store.get(taskId);
+    const reverted = task?.status === 'awaiting_user' && task.awaitingReason === 'files-changed' ? task.opsReverted : undefined;
+    if (!task || !reverted) return null;
+    const known = new Set(this.store.allTasks.map((t) => t.id));
+    await this.editor.addTask(opsChangeTask(task, reverted));
+    const change = this.store.allTasks.find((t) => !known.has(t.id));
+    if (!change) return null;
+    await this.editor.setTaskDependencies(taskId, [...task.dependencies, change.id]);
+    return change.title;
   }
 
   /**
@@ -1431,6 +1469,18 @@ export class Session {
       this.conversation.append('assistant', text, { timestamp, kind: 'supervisor' });
       return true;
     }, () => this.broadcast({ type: 'planner_message', content: text, timestamp, supervisor: true }));
+  }
+
+  /**
+   * Why the open turn's own requests ask nobody: a wake-up turn whose
+   * supervisor acts for the user has nobody at the keyboard, and a card would
+   * hold the turn until it timed out. Undefined in the user's turn and below
+   * Act, which ask on the card as before.
+   */
+  unattendedNote(): string | undefined {
+    if (!this.conversation.currentWakeUp) return undefined;
+    const actor = this.turnActor();
+    return actor.kind === 'supervisor' && actsForUser(actor.level) ? NOBODY_IN_A_WAKE_UP : undefined;
   }
 
   /**
@@ -1847,7 +1897,7 @@ export class Session {
       onRunStarted: () => {
         if (this.plan) this.announcePlan();
       },
-      onAutoMerge: ({ trigger, result }) => {
+      onAutoMerge: ({ trigger, result, waitedOut }) => {
         if (!this.plan) return;
         const taskId = trigger.kind === 'gate' ? trigger.taskId : undefined;
         // Saved either way: the run record changed with the merge.
@@ -1863,15 +1913,26 @@ export class Session {
         // No confirmation was asked of an automatic merge, so the trailer is disclosed beside it (ADR-0030).
         if (result.outcome === 'merged' && claimTrailerDisclosure({ trailerOn: this.plannedWithTrailer() })) this.notice('info', TRAILER_DISCLOSURE);
         this.announceClosed();
-        if (result.outcome !== 'merged') this.supervision.observe({ kind: 'auto_merge_stopped', ...(taskId === undefined ? {} : { taskId }), detail: mergeStopped(result) });
+        // One the user's checkout alone stopped is looked at again by itself: nothing for the supervisor to do.
+        if (result.outcome !== 'merged' && !waitedOut) this.supervision.observe({ kind: 'auto_merge_stopped', ...(taskId === undefined ? {} : { taskId }), detail: mergeStopped(result) });
       },
       onCheckpoint: (data) => {
         // A child that asks pays first for the answer (ADR-0056 M5).
         this.funds.woken(this.runs.childSession(data.taskId) ?? '');
         relay.onCheckpoint(data);
       },
-      onUsageLimitWait: ({ taskId, runner, resumeAt, cancelled }) => {
-        if (!cancelled) this.supervision.observe({ kind: 'usage_limit', taskId, runner, resumeAt });
+      onUsageLimitWait: ({ taskId, runner, resumeAt, cancelled, retried }) => {
+        // A later try of a wait the supervisor heard of as it began is no news to it.
+        if (!cancelled && !retried) this.supervision.observe({ kind: 'usage_limit', taskId, runner, resumeAt });
+      },
+      onRetryWait: ({ taskId, kind, resumeAt, why }) => {
+        // Nobody may be watching, so the notify command hears of the wait once, however many tries follow.
+        const task = this.store.get(taskId);
+        const ref = task ? taskRefOf(this.store.planTasks, taskId) ?? `#${task.order}` : undefined;
+        const reason = `It stopped: ${why}. It retries on its own from its saved session, first at ${resumeAt}, and goes on retrying until it gets through.`;
+        this.escalationNotifier.announce({ id: `turn-retry:${taskId}:${resumeAt}`, kind: 'turn-retrying', reason, ...(task && ref ? { task: { id: taskId, ref, title: task.title } } : {}) });
+        // The limit's own wait tells the supervisor of a usage limit.
+        if (kind !== 'usage-limit') this.supervision.observe({ kind: 'turn_retry', taskId, resumeAt, detail: why });
       },
       onModelSwitched: (switched) => { void this.followRunnerModel(switched); },
       onTaskIdle: ({ taskId, idleSince }) => {
@@ -2107,6 +2168,7 @@ export class Session {
    * {@link TaskOrchestrator.hasLiveWork}: a spawned runner, not merely an armed scheduler.
    */
   get isExecuting(): boolean { return this.orchestrator.hasLiveWork; }
+
   /**
    * The run has not settled: an attempt at work, a start pending, or a landing
    * or Merge all under way. While it holds, so does its landing branch (ADR-0062 G7).
@@ -2718,6 +2780,10 @@ export class Session {
     // This session's copy first: with no run yet, it is what the next run starts from.
     this.mergeRunSettings(changes);
     this.supervision.apply(changes);
+    if (changes.supervisorLevel !== undefined) {
+      this.runnerApprovals.delegationChanged();
+      this.orchestrator.delegationChanged();
+    }
     // The scheduler reads the setting as it decides; a gate already reached merges now, not at the next event.
     if (changes.mergeAtGatesAutomatically) this.orchestrator.runSettingsChanged();
   }
@@ -3040,6 +3106,12 @@ export class Session {
     this.broadcast({ type: 'execution_stopped' });
   }
 
+  /** The supervisor acts for the user now: at Act, neither lowered nor failed since the run began. */
+  get supervisorActs(): boolean { return actsForUser(this.supervision.level); }
+
+  /** Until when the Act supervisor's wake-ups are held, by its rate guard's pause or a failed turn's next try. */
+  get supervisorAwayUntil(): number | undefined { return this.supervision.pausedUntil ?? this.supervision.retryAt; }
+
   /** Something will start without being asked again; see {@link TaskOrchestrator.startsPending}. */
   get startsPending(): boolean { return this.orchestrator.startsPending; }
 
@@ -3319,4 +3391,23 @@ function noRunnerEnabled(enabled: readonly RunnerId[], withheld: readonly string
   const names = enabled.map((id) => RUNNER_LABELS[id] ?? id);
   const listed = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
   return `${lead} Send the goal again to plan for the enabled ${names.length === 1 ? 'one' : 'ones'} (${listed}), or turn on another ${switchOn}.`;
+}
+
+/**
+ * The change task for what an ops task changed and had put back (ADR-0020):
+ * on the ops task's runner and model where it has one, after what it waited
+ * on, with the kept diff to start from.
+ */
+export function opsChangeTask(task: Readonly<Task>, reverted: OpsReverted): Partial<Task> {
+  return {
+    title: `Change for ${task.title}`,
+    type: 'ai',
+    prompt: [
+      `Ops task "${task.title}" changed tracked files its brief does not name: ${reverted.files.join(', ')}.`,
+      `An ops task changes no repository files, so Ordewell put them back and kept the diff in ${reverted.patch}.`,
+      'Make that change here, where it is committed and reviewed: read the diff, apply what the change needs (git apply works where it still applies), and change nothing else.',
+    ].join(' '),
+    ...(task.type === 'ai' ? { assignedRunner: task.assignedRunner, ...(task.assignedModel ? { assignedModel: task.assignedModel } : {}) } : {}),
+    dependencies: [...task.dependencies],
+  };
 }

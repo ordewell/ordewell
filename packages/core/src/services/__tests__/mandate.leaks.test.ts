@@ -325,23 +325,41 @@ describe('the root\'s mandate is read afresh, never saved (ADR-0056 M1)', () => 
     vi.useRealTimers();
   });
 
-  it('reads Watch at the next check once a guard lowers an Act run, and the seam refuses with it', async () => {
+  // The wake-up rate guard pauses an Act supervisor and lowers nothing, so the next check still reads the run's Act.
+  it('reads Act at the next check while the wake-up rate guard pauses an Act run, since a pause lowers nothing', async () => {
     const env = await supervised([task('t1', 1)], { settings: { supervisorLevel: 'act' } });
-    expect(env.session.mandate().grants.has('control')).toBe(true);
     for (let i = 0; i < WAKE_UP_RATE.max + 1; i++) {
       waitForInput(env.run.of('t1'));
       await settled();
       await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
-      await until(() => env.planner.calls.length === i + 1);
       if (i === WAKE_UP_RATE.max) break;
+      await until(() => env.planner.calls.length === i + 1);
       env.planner.calls[i].finish(prose('Answered task 1.'));
       await settled();
       await env.session.execute({ command: 'message_task', task: 't1', text: 'carry on' }, { kind: 'user' });
     }
 
-    expect(env.session.planState!.runSettings!.supervisorLevel).toBe('watch');
+    expect(env.planner.calls).toHaveLength(WAKE_UP_RATE.max);
+    expect(env.session.planState!.runSettings!.supervisorLevel).toBe('act');
+    expect(env.session.mandate().grants.has('control')).toBe(true);
+  });
+
+  // A failed supervisor is the guard that still lowers a run: its next check reads Off, never a saved Act.
+  it('reads Off at the next check once a failed supervisor lowers an Act run, and the seam refuses with it', async () => {
+    const env = await supervised([task('t1', 1)], { settings: { supervisorLevel: 'act' } });
+    expect(env.session.mandate().grants.has('control')).toBe(true);
+    waitForInput(env.run.of('t1'));
+    await settled();
+    await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+    await until(() => env.planner.calls.length === 1);
+
+    // A planner that cannot be restarted ends supervision at Act too; a failed turn alone is tried again there.
+    env.planner.aiService.restart.mockImplementationOnce(() => { throw new Error('the planner binary is gone'); });
+    env.planner.calls[0].fail(new Error('planner exited with code 1'));
+    await settled();
+
+    expect(env.session.planState!.runSettings!.unsupervised).toBeDefined();
     expect(env.session.mandate().grants.has('control')).toBe(false);
-    expect(env.session.mandate().grants.has('observe')).toBe(true);
     expect((await env.planner.tools().stopTask!({ task: 't1' }, ctx)).isError).toBe(true);
   });
 

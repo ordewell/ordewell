@@ -85,6 +85,31 @@ describe('reduceUpdate', () => {
       expect(events).toEqual([{ type: 'tool_call', id: 't1', name: 'Read package.json', args: { path: 'package.json' } }]);
     });
 
+    // Gemini CLI 0.66, as recorded (fixtures/acp/gemini-cli/allow-all.jsonl):
+    // a write names its file only in its locations, under a title and no input.
+    it('carries the files an edit, deletion or move locates as the ones it changes, and a read\'s as none', () => {
+      const { events } = feed([
+        { sessionUpdate: 'tool_call', toolCallId: 'w1', status: 'in_progress', title: 'Writing to hello.txt', locations: [{ path: '/repo/hello.txt' }], kind: 'edit' },
+        { sessionUpdate: 'tool_call', toolCallId: 'd1', status: 'pending', title: 'Delete', kind: 'delete' },
+        { sessionUpdate: 'tool_call_update', toolCallId: 'd1', status: 'in_progress', locations: [{ path: '/repo/old.txt' }] },
+        { sessionUpdate: 'tool_call', toolCallId: 'r1', status: 'in_progress', title: 'Reading hello.txt', locations: [{ path: '/repo/hello.txt' }], kind: 'read' },
+      ]);
+      expect(events).toEqual([
+        { type: 'tool_call', id: 'w1', name: 'Writing to hello.txt', args: {}, edits: ['/repo/hello.txt'] },
+        { type: 'tool_call', id: 'd1', name: 'Delete', args: {}, edits: ['/repo/old.txt'] },
+        { type: 'tool_call', id: 'r1', name: 'Reading hello.txt', args: {} },
+      ]);
+    });
+
+    // GitHub Copilot CLI, as recorded (fixtures/acp/copilot-cli/allow-all.jsonl): its title is the command's description.
+    it('marks a call of kind execute as a shell command, whatever its title', () => {
+      const { events } = feed([
+        { sessionUpdate: 'tool_call', toolCallId: 'x1', title: 'Display the contents of hello.txt', kind: 'execute', status: 'pending', rawInput: { command: 'cat hello.txt' } },
+        { sessionUpdate: 'tool_call_update', toolCallId: 'x1', status: 'in_progress' },
+      ]);
+      expect(events).toEqual([{ type: 'tool_call', id: 'x1', name: 'Display the contents of hello.txt', args: { command: 'cat hello.txt' }, shell: true }]);
+    });
+
     // OpenCode 2.2.5 under `opencode acp`, as recorded live: the pending call
     // holds only its cwd, and the command arrives with the update after it.
     it('holds a pending call until its input is in, then reports that input', () => {
@@ -93,7 +118,7 @@ describe('reduceUpdate', () => {
         { sessionUpdate: 'tool_call_update', toolCallId: 'c1', title: 'sleep 60', kind: 'execute', status: 'in_progress', rawInput: { command: 'sleep 60', cwd: '/repo' } },
         { sessionUpdate: 'tool_call_update', toolCallId: 'c1', title: 'sleep 60', status: 'in_progress', rawInput: { command: 'sleep 60', cwd: '/repo' } },
       ]);
-      expect(events).toEqual([{ type: 'tool_call', id: 'c1', name: 'shell', args: { command: 'sleep 60', cwd: '/repo' } }]);
+      expect(events).toEqual([{ type: 'tool_call', id: 'c1', name: 'shell', args: { command: 'sleep 60', cwd: '/repo' }, shell: true }]);
     });
 
     it('keeps a call pending through an update that leaves its status unchanged', () => {

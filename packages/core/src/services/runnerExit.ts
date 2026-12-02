@@ -69,6 +69,57 @@ const THROTTLE_RE = /\brate[- ]?limit|\btoo many requests\b|\b429\b/i;
  */
 export const PROVIDER_RETRY_DELAYS_MS: readonly number[] = [30_000, 60_000, 120_000];
 
+/**
+ * The delay before each try of a turn that failed on its provider, its
+ * account's balance or its login, or on a usage limit whose reset nobody
+ * knows, at Act: a minute, doubling, at most half an hour, and never given up,
+ * since such a failure ends by itself or by a top-up or login nobody tells
+ * Ordewell of. `tries` is how many came before this one.
+ */
+export function retryDelayMs(tries: number): number {
+  return Math.min(RETRY_FIRST_MS * 2 ** Math.max(0, tries), RETRY_MAX_MS);
+}
+
+const RETRY_FIRST_MS = 60_000;
+const RETRY_MAX_MS = 30 * 60_000;
+
+/**
+ * How a structured turn that ended without a `task_complete` call failed, as
+ * its retry reads it: its provider or the network (`transient`), its
+ * account's balance (`funds`), its login (`auth`), its usage limit, or
+ * anything else, which no wait fixes.
+ */
+export type TurnFailureKind = 'transient' | 'funds' | 'auth' | 'usage-limit' | 'other';
+
+/**
+ * What a runner says when its account has no money left to spend: Anthropic's
+ * "Credit balance is too low", OpenAI's `insufficient_quota` and its "check
+ * your plan and billing details", a 402. Narrow, as the limit's words are.
+ */
+const FUNDS_RE = /\bcredit balance is too low\b|\binsufficient[ _](?:funds|credits?|balance|quota)\b|\bcheck your plan and billing\b|\bpayment required\b|\b(?:API Error:|HTTP|status(?: code)?)[ :]*402\b|\bout of credits\b/i;
+
+/**
+ * What a runner or a tool it relies on says when it is not signed in: a key
+ * refused, a login asked for (Claude Code's "/login", `gh auth login`), a 401.
+ * A runner's manifest knows its own signed-out line too, which the caller
+ * passes in as `signedOut`.
+ */
+const AUTH_RE = /\binvalid (?:API|x-api|access) key\b|\bplease run \/login\b|\bnot logged in\b|\bgh auth login\b|\bauthentication(?:[ _](?:failed|required|error))\b|\bbad credentials\b|\b(?:API Error:|HTTP|status(?: code)?)[ :]*401\b|\b(?:OAuth )?token (?:has )?(?:expired|been revoked)\b/i;
+
+/**
+ * Classify a failed turn's error for its retry. The usage limit outranks the
+ * rest, as in {@link classifyRunnerStop}; a balance or a login outranks a
+ * transient error, since a provider's 4xx for them can read as its own failure.
+ */
+export function classifyTurnFailure(failure: TurnFailure, signedOut = false): TurnFailureKind {
+  const stop = classifyRunnerStop(failure);
+  if (stop === 'usage-limit') return 'usage-limit';
+  const tail = failure.message.slice(-USAGE_LIMIT_TAIL);
+  if (FUNDS_RE.test(tail)) return 'funds';
+  if (signedOut || AUTH_RE.test(tail)) return 'auth';
+  return stop === 'transient' ? 'transient' : 'other';
+}
+
 /** How much of a stopped runner's tail is read for the limit signature: the error is the last thing it prints. */
 const USAGE_LIMIT_TAIL = 4096;
 
@@ -105,8 +156,8 @@ function wordsOf(said: string | TurnFailure): string {
   return typeof said === 'string' ? said : said.message;
 }
 
-/** Every way an attempt ends: a verdict, a usage limit, cancel, release, Mark complete, retry, a failed spawn, stop, plan load. */
-export type AttemptEnd = 'verdict' | 'usage-limit' | 'park' | 'cancel' | 'release' | 'complete' | 'skip' | 'retry' | 'spawn-failed' | 'stop' | 'load';
+/** Every way an attempt ends: a verdict, a usage limit, a failed turn's retry wait, cancel, release, Mark complete, retry, a failed spawn, stop, plan load. */
+export type AttemptEnd = 'verdict' | 'usage-limit' | 'turn-failed' | 'park' | 'cancel' | 'release' | 'complete' | 'skip' | 'retry' | 'spawn-failed' | 'stop' | 'load';
 
 /**
  * Whether ending an attempt with this reason has to stop its own runner now.

@@ -1,6 +1,6 @@
 {
   "name": "@ordewell/cli",
-  "version": "0.14.19",
+  "version": "0.15.0",
   "description": "Ordewell CLI and TUI — plan, run and verify coding-agent tasks from the terminal.",
   "license": "Apache-2.0",
   "author": "Alessandro Costanzo Ciano",
@@ -60,8 +60,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@ordewell/core": "^0.14.19",
-    "@ordewell/web": "^0.14.19",
+    "@ordewell/core": "^0.15.0",
+    "@ordewell/web": "^0.15.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {

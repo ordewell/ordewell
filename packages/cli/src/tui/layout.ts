@@ -448,8 +448,9 @@ export function chatActivity(state: TuiState): ChatActivity | null {
     if (!activity) return null;
     return activity.busy ? activity : { ...activity, quiet: true };
   }
-  const at = task.status === 'awaiting_user' && task.awaitingReason === 'usage-limit' && task.resumeAt ? new Date(task.resumeAt) : null;
-  if (at && !Number.isNaN(at.getTime())) return { label: `paused · resumes ${resumeTime(at)}`, busy: false };
+  const retrying = task.awaitingReason === 'turn-failed';
+  const at = task.status === 'awaiting_user' && (task.awaitingReason === 'usage-limit' || retrying) && task.resumeAt ? new Date(task.resumeAt) : null;
+  if (at && !Number.isNaN(at.getTime())) return { label: retrying ? `turn failed · retrying ${resumeTime(at)}` : `paused · resumes ${resumeTime(at)}`, busy: false };
   return null;
 }
 
@@ -1739,9 +1740,10 @@ function taskLines(state: PlanInputs, planRow: PlanRow, index: number, cols: num
   }
   const resumable = row.actions.includes('resume-now');
   if (row.resumes) {
-    lines.push(...statusLines(style.yellow, '⏸', `${inRow(row.resumes)}, once the usage limit resets: ${resumable ? 'r resume now · ' : ''}c don't resume`, cols, bodyPad));
+    const until = task.awaitingReason === 'turn-failed' ? 'after a failed turn' : 'once the usage limit resets';
+    lines.push(...statusLines(style.yellow, '⏸', `${inRow(row.resumes)}, ${until}: ${resumable ? 'r resume now · ' : ''}c don't resume`, cols, bodyPad));
   } else if (resumable) {
-    lines.push(...statusLines(style.yellow, '⏸', 'waits for the usage limit to reset: r resume now', cols, bodyPad));
+    lines.push(...statusLines(style.yellow, '⏸', task.awaitingReason === 'turn-failed' ? 'its turn failed, with no retry scheduled: r resume now' : 'waits for the usage limit to reset: r resume now', cols, bodyPad));
   }
   if (row.opsChangedFiles) {
     lines.push(...statusLines(style.yellow, '⚠', 'an ops task changed tracked files: check them, then m done or /retry', cols, bodyPad));

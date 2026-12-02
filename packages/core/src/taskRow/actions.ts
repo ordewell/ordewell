@@ -29,7 +29,8 @@ const UNSTARTED_AI = (t: ActionSubject): boolean => t.type === 'ai' && NOT_START
 /** Not started, and run by Ordewell rather than by hand: an AI task, or a script task (ADR-0035). */
 const UNSTARTED_RUN = (t: ActionSubject): boolean => t.type !== 'user' && NOT_STARTED.has(t.status);
 const QUEUED = (t: ActionSubject): boolean => t.status === 'pending' || t.status === 'approved';
-const PAUSED = (t: ActionSubject): boolean => t.status === 'awaiting_user' && t.awaitingReason === 'usage-limit';
+/** Paused on a usage limit, or after a failed turn: either goes on from its saved session. */
+const PAUSED = (t: ActionSubject): boolean => t.status === 'awaiting_user' && (t.awaitingReason === 'usage-limit' || t.awaitingReason === 'turn-failed');
 const RESUMES = (t: ActionSubject): boolean => PAUSED(t) && !!t.resumeAt;
 const RESUMABLE = (t: ActionSubject): boolean => PAUSED(t) && t.continuable === true;
 /** Work that holds up what depends on it until someone acts: Skip lets the run go on without it. */

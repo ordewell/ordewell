@@ -25,13 +25,24 @@ async function all(store: EventStore, after = 0, node?: string): Promise<TreeEve
 const tokensOf = (events: readonly TreeEvent[]) => events.map((e) => (e.kind === 'tokens_spent' ? e.tokens : -1));
 
 let dir: string;
+/** Every JSONL store a test opened: one left open holds a file handle, and Node fails the run when collection closes it. */
+let opened: EventStore[] = [];
+function jsonlStore(file: string): EventStore {
+  const store = jsonlEventStore(file);
+  opened.push(store);
+  return store;
+}
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-tree-log-')); });
-afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+afterEach(async () => {
+  await Promise.all(opened.map((store) => store.close()));
+  opened = [];
+  fs.rmSync(dir, { recursive: true, force: true });
+});
 
 /** ADR-0058's testing decision: the fake and the backend answer to one suite. */
 describe.each<[string, () => EventStore]>([
   ['the in-memory fake', () => new FakeEventStore()],
-  ['the JSONL backend', () => jsonlEventStore(path.join(dir, 'nested', 'tree.jsonl'))],
+  ['the JSONL backend', () => jsonlStore(path.join(dir, 'nested', 'tree.jsonl'))],
 ])('%s', (_name, open) => {
   it('reads nothing before anything is appended', async () => {
     expect(await all(open())).toEqual([]);
@@ -85,14 +96,14 @@ describe('the JSONL backend across a crash', () => {
 
   /** Two batches on disk, as a process that has gone left them. */
   async function written(): Promise<void> {
-    const store = jsonlEventStore(file());
+    const store = jsonlStore(file());
     await store.append([spent('root/1', 10), spent('root/1', 20)]);
     await store.append([spent('root/1', 30)]);
     await store.close();
   }
 
   it('makes no file for a store nothing was appended to', async () => {
-    const store = jsonlEventStore(file());
+    const store = jsonlStore(file());
     await all(store);
     await store.append([]);
     await store.close();
@@ -101,7 +112,7 @@ describe('the JSONL backend across a crash', () => {
 
   it('carries the numbering on across a reopen', async () => {
     await written();
-    const store = jsonlEventStore(file());
+    const store = jsonlStore(file());
     await store.append([spent('root/1', 40)]);
     expect((await all(store)).map((e) => e.seq)).toEqual([1, 2, 3, 4]);
   });
@@ -109,40 +120,40 @@ describe('the JSONL backend across a crash', () => {
   it('drops a torn last line on read and keeps all that came before it', async () => {
     await written();
     fs.appendFileSync(file(), '[{"seq":4,"kind":"tokens_sp');
-    expect(tokensOf(await all(jsonlEventStore(file())))).toEqual([10, 20, 30]);
+    expect(tokensOf(await all(jsonlStore(file())))).toEqual([10, 20, 30]);
   });
 
   it('never changes the file on a read: only the writer, which holds the session, repairs it', async () => {
     await written();
     fs.appendFileSync(file(), '[{"seq":4');
     const before = fs.readFileSync(file(), 'utf-8');
-    await all(jsonlEventStore(file()));
+    await all(jsonlStore(file()));
     expect(fs.readFileSync(file(), 'utf-8')).toBe(before);
   });
 
   it('takes a batch whole or not at all: a batch torn after its first event leaves none of it', async () => {
     await written();
-    const store = jsonlEventStore(file());
+    const store = jsonlStore(file());
     await store.append([spent('root/1', 40), spent('root/1', 50), spent('root/1', 60)]);
     await store.close();
     // Past the first two of the batch's three events, short of its end.
     fs.truncateSync(file(), fs.statSync(file()).size - 20);
-    expect(tokensOf(await all(jsonlEventStore(file())))).toEqual([10, 20, 30]);
+    expect(tokensOf(await all(jsonlStore(file())))).toEqual([10, 20, 30]);
   });
 
   it('takes a last line with no newline as torn even where it parses: the newline is what says it landed', async () => {
     await written();
     fs.appendFileSync(file(), `[${JSON.stringify({ seq: 4, ...spent('root/1', 40) })}]`);
-    expect(tokensOf(await all(jsonlEventStore(file())))).toEqual([10, 20, 30]);
+    expect(tokensOf(await all(jsonlStore(file())))).toEqual([10, 20, 30]);
   });
 
   it('appends after a torn line onto a clean end, so what comes next is not lost with it', async () => {
     await written();
     fs.appendFileSync(file(), '[{"seq":4,"kind":"tokens_sp');
-    const reopened = jsonlEventStore(file());
+    const reopened = jsonlStore(file());
     await reopened.append([spent('root/1', 40)]);
     await reopened.close();
-    const events = await all(jsonlEventStore(file()));
+    const events = await all(jsonlStore(file()));
     expect(events.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
     expect(tokensOf(events)).toEqual([10, 20, 30, 40]);
   });
@@ -150,7 +161,7 @@ describe('the JSONL backend across a crash', () => {
   it('drops a last line of garbage that does end in a newline', async () => {
     await written();
     fs.appendFileSync(file(), 'not json\n');
-    const reopened = jsonlEventStore(file());
+    const reopened = jsonlStore(file());
     await reopened.append([spent('root/1', 40)]);
     expect(tokensOf(await all(reopened))).toEqual([10, 20, 30, 40]);
   });
@@ -159,21 +170,21 @@ describe('the JSONL backend across a crash', () => {
     await written();
     const [first, second] = fs.readFileSync(file(), 'utf-8').split('\n');
     fs.writeFileSync(file(), `${first}\nnot json\n${second}\n`);
-    await expect(all(jsonlEventStore(file()))).rejects.toThrow(CorruptEventLogError);
+    await expect(all(jsonlStore(file()))).rejects.toThrow(CorruptEventLogError);
   });
 
   it('reads a batch larger than one read of the file', async () => {
-    const store = jsonlEventStore(file());
+    const store = jsonlStore(file());
     const big = Array.from({ length: 5000 }, (_, i) => spent('root/1', i));
     await store.append(big);
     expect(await all(store)).toHaveLength(5000);
   });
 
   it('keeps bytes whole across a read: a name with accents does not break a line', async () => {
-    const store = jsonlEventStore(file());
+    const store = jsonlStore(file());
     const named: TreeFact = { kind: 'node_opened', at: AT, node: 'root/1', sessionId: 'é'.repeat(70_000), limit: 10, kept: 0 };
     await store.append([named]);
-    const [event] = await all(jsonlEventStore(file()));
+    const [event] = await all(jsonlStore(file()));
     expect(event.kind === 'node_opened' && event.sessionId).toBe(named.sessionId);
   });
 
@@ -188,11 +199,11 @@ describe('the JSONL backend across a crash', () => {
       };
       return handle;
     });
-    const store = jsonlEventStore(file());
+    const store = jsonlStore(file());
     await expect(store.append([spent('root/1', 40)])).rejects.toThrow('disk full');
     await store.append([spent('root/1', 50)]);
     await store.close();
-    const events = await all(jsonlEventStore(file()));
+    const events = await all(jsonlStore(file()));
     expect(events.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
     expect(tokensOf(events)).toEqual([10, 20, 30, 50]);
   });
@@ -208,14 +219,14 @@ describe('the JSONL backend across a crash', () => {
       };
       return handle;
     });
-    const store = jsonlEventStore(file());
+    const store = jsonlStore(file());
     const lost = spent('root/1', 40);
     await expect(store.append([lost])).rejects.toThrow('the share went away');
 
     await store.append([lost, spent('root/1', 50)]);
     await store.close();
 
-    const events = await all(jsonlEventStore(file()));
+    const events = await all(jsonlStore(file()));
     expect(events.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5]);
     expect(tokensOf(events)).toEqual([10, 20, 30, 40, 50]);
   });
@@ -230,10 +241,10 @@ describe('where a tree keeps its log', () => {
 describe('appending to a log just read', () => {
   it('does not read the file again for where it ends', async () => {
     const file = path.join(dir, 'tree.jsonl');
-    const first = jsonlEventStore(file);
+    const first = jsonlStore(file);
     await first.append([spent('root/1', 10), spent('root/1', 20)]);
     await first.close();
-    const store = jsonlEventStore(file);
+    const store = jsonlStore(file);
     await all(store);
     vi.mocked(fs.createReadStream).mockClear();
     await store.append([spent('root/1', 30)]);
@@ -244,8 +255,8 @@ describe('appending to a log just read', () => {
 
   it('reads it again when the file moved since', async () => {
     const file = path.join(dir, 'tree.jsonl');
-    const reader = jsonlEventStore(file);
-    const writer = jsonlEventStore(file);
+    const reader = jsonlStore(file);
+    const writer = jsonlStore(file);
     await writer.append([spent('root/1', 10)]);
     await all(reader);
     await writer.append([spent('root/1', 20)]);
@@ -257,11 +268,11 @@ describe('appending to a log just read', () => {
 
   it('cuts a torn line the read left behind', async () => {
     const file = path.join(dir, 'tree.jsonl');
-    const first = jsonlEventStore(file);
+    const first = jsonlStore(file);
     await first.append([spent('root/1', 10)]);
     await first.close();
     fs.appendFileSync(file, '[{"kind":"tokens');
-    const store = jsonlEventStore(file);
+    const store = jsonlStore(file);
     await all(store);
     await store.append([spent('root/1', 20)]);
     expect(tokensOf(await all(store))).toEqual([10, 20]);
@@ -270,11 +281,11 @@ describe('appending to a log just read', () => {
 
   it('leaves a read abandoned part way out of it', async () => {
     const file = path.join(dir, 'tree.jsonl');
-    const first = jsonlEventStore(file);
+    const first = jsonlStore(file);
     await first.append([spent('root/1', 10)]);
     await first.append([spent('root/1', 20)]);
     await first.close();
-    const store = jsonlEventStore(file);
+    const store = jsonlStore(file);
     for await (const event of store.read(0)) { expect(event.seq).toBe(1); break; }
     await store.append([spent('root/1', 30)]);
     expect((await all(store)).map((e) => e.seq)).toEqual([1, 2, 3]);

@@ -118,30 +118,33 @@ describe('the Planned-with line', () => {
 });
 
 describe('the user\'s command after an automatic lowering', () => {
-  it('raises a run a loop guard dropped to Watch back to Act, and the next wake-up may act', async () => {
+  // The wake-up rate guard pauses an Act supervisor, its level kept, rather than dropping the run to Watch: the user's own command is their answer to the pause.
+  it('ends a pause the wake-up rate guard began when the user sets Act, and the held wake-up goes out at once, at Act', async () => {
     const env = await supervised([task('t1', 1)], { settings: { supervisorLevel: 'act' } });
     for (let i = 0; i <= WAKE_UP_RATE.max; i++) {
       waitForInput(env.run.of('t1'));
       await settled();
       await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+      if (i === WAKE_UP_RATE.max) break;
       await until(() => env.planner.calls.length === i + 1);
       env.planner.calls[i].finish(prose('Answered task 1.'));
       await settled();
-      if (i < WAKE_UP_RATE.max) await env.session.execute({ command: 'message_task', task: 't1', text: 'carry on' }, { kind: 'user' });
+      await env.session.execute({ command: 'message_task', task: 't1', text: 'carry on' }, { kind: 'user' });
     }
-    expect(env.session.planState!.runSettings!.supervisorLevel).toBe('watch');
+    expect(env.planner.calls).toHaveLength(WAKE_UP_RATE.max);
+    expect(env.session.planState!.runSettings!.supervisorLevel).toBe('act');
+    expect(env.notices).toContainEqual(expect.objectContaining({ level: 'warn', message: expect.stringMatching(/^Loop guard, wake-up rate: .*pausing for 30 minutes/) }));
 
     changeSettings(env, { supervisorLevel: 'act' });
-    await env.session.execute({ command: 'message_task', task: 't1', text: 'carry on' }, { kind: 'user' });
-    waitForInput(env.run.of('t1'));
     await settled();
     await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
-    await until(() => env.planner.calls.length === WAKE_UP_RATE.max + 2);
+    await until(() => env.planner.calls.length === WAKE_UP_RATE.max + 1);
 
-    // Back at a level its context holds the rules of: a line (ADR-0057 R5).
-    expect(env.planner.calls.at(-1)!.message).toMatch(/You are the supervisor at Act now/);
-    expect(env.planner.calls.at(-1)!.message).not.toMatch(/At Act you may act/);
+    // The wake-up the guard held, before the pause would have ended by itself, and at a level that may act.
+    expect(env.planner.calls.at(-1)!.message).toMatch(/task #1 "Task t1" is waiting for input/);
+    expect(env.planner.calls.at(-1)!.message).not.toMatch(/At Watch you only suggest/);
     expect(env.session.planState!.runSettings!.supervisorLevel).toBe('act');
+    expect(env.session.mandate().grants.has('control')).toBe(true);
   });
 
   it('brings back a supervisor that failed, and the next event wakes it', async () => {

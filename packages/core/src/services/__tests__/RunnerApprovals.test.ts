@@ -1,11 +1,14 @@
 import { describe, it, expect, vi } from 'vitest';
-import { RunnerApprovals } from '../RunnerApprovals';
+import { ACT_DECISION_MS, RunnerApprovals } from '../RunnerApprovals';
 import { PendingApprovals } from '../PendingApprovals';
 import type { SessionMessage } from '../SessionMessage';
 import type { RunnerSpawnOptions } from '../AbstractRunner';
 import type { IRunner, IRunnerSession } from '../../interfaces/IRunner';
 import { createTask, type LegacyPlanState } from '../../models/Task';
-import { FakeRunnerSession } from '../../testing';
+import { mkdtempSync, realpathSync } from 'fs';
+import { tmpdir } from 'os';
+import { join, sep } from 'path';
+import { FakeRunnerSession, removeDir } from '../../testing';
 import { makeSession, taskOf } from './sessionTestKit';
 import { StructuredRunner } from '../StructuredRunner';
 import { TaskLogRecorder } from '../TaskLogRecorder';
@@ -250,3 +253,108 @@ describe('a runner approval through the real Claude adapter', () => {
     await vi.waitFor(() => expect(view().blocks.filter((b) => b.type === 'approval').map((b) => b.type === 'approval' && b.status)).toEqual(['granted', 'denied']));
   });
 });
+
+describe('RunnerApprovals at Act (ADR-0029)', () => {
+  const TEN_MINUTES = 10 * 60_000;
+
+  async function atLevel(acts: { now: boolean }, worktree: string | null = null) {
+    const approvals = new PendingApprovals();
+    const bridge = new RunnerApprovals(approvals, { actsForUser: () => acts.now, worktreeOf: () => worktree });
+    const task = new FakeRunnerSession('s1', 't1');
+    await bridge.wrap(handing(task)).spawn(spawnOpts);
+    return { approvals, bridge, task };
+  }
+
+  it('waits ten minutes, a fixed constant', () => {
+    expect(ACT_DECISION_MS).toBe(TEN_MINUTES);
+  });
+
+  it('lets an answer that comes inside the ten minutes win', async () => {
+    vi.useFakeTimers();
+    try {
+      const { approvals, task } = await atLevel({ now: true });
+      task.requestPermission('p1', 'Bash', { command: 'npm test' });
+      await vi.advanceTimersByTimeAsync(TEN_MINUTES - 1);
+      expect(approvals.resolve('p1', { decision: 'allow' })).toBe(true);
+      await vi.advanceTimersByTimeAsync(TEN_MINUTES);
+
+      expect(task.answers).toEqual([{ id: 'p1', decision: { decision: 'allow' } }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('denies at ten minutes, with the classifier\'s hint when it denies the request too', async () => {
+    vi.useFakeTimers();
+    try {
+      const { approvals, task } = await atLevel({ now: true });
+      task.requestPermission('p1', 'Bash', { command: 'sudo sysctl -w a=1' });
+      await vi.advanceTimersByTimeAsync(TEN_MINUTES - 1);
+      expect(approvals.outstanding()).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(approvals.outstanding()).toEqual([]);
+      expect(task.answers).toEqual([{ id: 'p1', decision: { decision: 'deny', note: 'no decision in time, retry in a simpler form: run privileged and system-level work (docker --privileged, sysctl, bind mounts) as a script task' } }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves a request to a person when the run is not at Act, or the user took it back before the deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      const acts = { now: false };
+      const { approvals, bridge, task } = await atLevel(acts);
+      task.requestPermission('p1', 'Bash', { command: 'npm test' });
+      await vi.advanceTimersByTimeAsync(3 * TEN_MINUTES);
+      expect(approvals.outstanding()).toHaveLength(1);
+
+      // Turned to Act: what waits is held to the deadline from now.
+      acts.now = true;
+      bridge.delegationChanged();
+      // Taken back before it falls due: a person answers it.
+      await vi.advanceTimersByTimeAsync(TEN_MINUTES / 2);
+      acts.now = false;
+      await vi.advanceTimersByTimeAsync(TEN_MINUTES);
+      expect(approvals.outstanding()).toHaveLength(1);
+
+      acts.now = true;
+      bridge.delegationChanged();
+      await vi.advanceTimersByTimeAsync(TEN_MINUTES);
+      expect(task.answers).toEqual([{ id: 'p1', decision: { decision: 'deny', note: expect.stringMatching(/^no decision in time/) } }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reads a request against the task\'s worktree, and a relative path only where the runner named its cwd', async () => {
+    const worktree = realpathSync.native(mkdtempSync(join(tmpdir(), 'ordewell-approvals-')));
+    const elsewhere = realpathSync.native(mkdtempSync(join(tmpdir(), 'ordewell-approvals-')));
+    try {
+      const approvals = new PendingApprovals();
+      const bridge = new RunnerApprovals(approvals, { actsForUser: () => true, worktreeOf: () => worktree });
+      const task = new FakeRunnerSession('s1', 't1');
+      await bridge.wrap(handing(task)).spawn({ ...spawnOpts, cwd: worktree });
+      task.requestPermission('p1', 'Bash', { command: 'rm -rf build' });
+      task.requestPermission('p2', 'Bash', { command: 'rm -rf build', cwd: elsewhere });
+      task.requestPermission('p3', 'Write', WRITE);
+      task.requestPermission('p4', 'Bash', { command: 'rm -rf build', cwd: worktree });
+      // Forward slashes: the classifier denies a backslash, which a shell reads as an escape (Windows paths).
+      task.requestPermission('p5', 'Bash', { command: `rm -rf ${join(worktree, 'build').split(sep).join('/')}` });
+
+      // Claude Code names no cwd and keeps a `cd sub` between calls: the spawn
+      // folder says nothing of where a relative path lands.
+      expect(bridge.shapeOf('p1')).toMatchObject({ verdict: 'deny', hint: expect.stringMatching(/absolute/) });
+      expect(bridge.shapeOf('p4')).toMatchObject({ verdict: 'allow', shape: 'remove' });
+      expect(bridge.shapeOf('p5')).toMatchObject({ verdict: 'allow', shape: 'remove' });
+      expect(bridge.shapeOf('p2')).toMatchObject({ verdict: 'deny' });
+      expect(bridge.shapeOf('p3')).toMatchObject({ verdict: 'deny', hint: expect.stringMatching(/shell command/) });
+      expect(bridge.shapeOf('nope')).toBeUndefined();
+      approvals.clear();
+      expect(bridge.shapeOf('p1')).toBeUndefined();
+    } finally {
+      await Promise.all([removeDir(worktree), removeDir(elsewhere)]);
+    }
+  });
+});
+

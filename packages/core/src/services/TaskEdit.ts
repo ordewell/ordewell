@@ -160,6 +160,7 @@ export function prepareTaskEdit(
       if (!resolved.ok) return { ok: false, error: resolved.error };
       if (resolved.task.assignedModel !== written.assignedModel) landed.assignedModel = resolved.task.assignedModel;
       if (resolved.task.taskMode !== written.taskMode) landed.taskMode = resolved.task.taskMode;
+      if (resolved.task.taskModeSource !== written.taskModeSource) landed.taskModeSource = resolved.task.taskModeSource;
       adjustments.push(...resolved.adjustments);
     }
   }

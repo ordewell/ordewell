@@ -74,6 +74,25 @@ describe('answerEscalation', () => {
     expect(run.mock.calls).toEqual([[{ command: 'retry_task', task: 't1', from: 'fresh' }, { kind: 'user' }]]);
   });
 
+  it('moves an ops task\'s put-back change into a change task, then puts the ops task back in the run behind it, as the user', async () => {
+    const moveOpsChange = vi.fn(async () => 'Change for Task t1');
+    const retryTask = vi.fn(async () => {});
+    const host = { escalations: () => [live({ kind: 'files-changed', options: [{ id: 'move-change', label: 'Move the change into a change task' }] })], moveOpsChange } as unknown as ExecutionHost;
+    const commands = new ExecutionCommands({ orchestrator: {} as RunReads, controls: { retryTask } as unknown as RunControls, approvals: {} as ApprovalReads, host, consent: { request: vi.fn() } });
+
+    expect(await commands.answerEscalation('e1', 'move-change')).toEqual({ ok: true, message: 'Added "Change for Task t1" for the change, and task #1 "Task t1" runs again once it lands.' });
+
+    expect(moveOpsChange).toHaveBeenCalledWith('t1');
+    expect(retryTask).toHaveBeenCalledWith('t1', 'user');
+  });
+
+  it('moves nothing and retries nothing when no reverted change is left', async () => {
+    const { commands, run } = setup([live({ kind: 'files-changed', options: [{ id: 'move-change', label: 'Move the change into a change task' }] })], { moveOpsChange: async () => null });
+
+    expect(await commands.answerEscalation('e1', 'move-change')).toEqual({ ok: false, outcome: 'refused', message: 'Task #1 "Task t1" has no reverted change left to move. Nothing was changed.' });
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('switches nothing and retries nothing when the refusal has gone', async () => {
     const { commands, run } = setup([live({ options: [{ id: 'switch-mode', label: 'Use Ask before edits and retry' }] })], { switchMode: async () => null });
 

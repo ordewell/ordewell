@@ -123,6 +123,14 @@ export interface IApproval {
   peek?(req: ApprovalRequest): StandingDecision;
   /** Whether `request` would grant this scope now without asking anyone. Nothing is asked or recorded. */
   grantsUnasked?(req: Pick<ApprovalRequest, 'kind' | 'scope'>): boolean;
+  /** Why nobody may be asked now, when nobody may: a request that would ask is denied at once, and a refusal carries this note. */
+  unattended?(): string | undefined;
+}
+
+/** A refusal's words, and why nobody was asked when nobody could be, so the model reading it knows a person never saw it. */
+export function withUnattendedNote(refusal: string, approval: IApproval | undefined): string {
+  const note = approval?.unattended?.();
+  return note ? `${refusal}\n${note}` : refusal;
 }
 
 /** Denies everything. The safe default when a surface wires no approval channel. */

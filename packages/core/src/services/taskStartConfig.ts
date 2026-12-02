@@ -1,22 +1,27 @@
 import * as path from 'path';
 import { createHash } from 'crypto';
-import { existsSync, lstatSync, readdirSync, readFileSync, statSync, type BigIntStats } from 'fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type BigIntStats } from 'fs';
 import type { IsolationRunController } from './IsolationRunController';
 import { defaultExecFile, tryGit } from './gitExec';
 import { repositoryRunnerConfigPaths, RUNNER_CONFIG_ROOTS } from './repositoryRunnerConfig';
 import { augmentedPath } from '../utils/shellPath';
 import { realPathOf } from '../utils/realPath';
+import { throughLinks } from './callWrites';
+import type { Task } from '../models/Task';
+import { briefNamesPaths } from './briefNames';
+import { ABSENT, BASELINE_COPY_CAP, BaselineCopy, type FileState, type NotKept } from './configBaselineCopy';
 
 const MAX_FILES = 2000;
 const MAX_DEPTH = 8;
 
 /**
- * Content hash of every runner-configuration file under `dir`; a missing
+ * Content hash of every runner-configuration file under `dir`, with its bytes
+ * up to {@link BASELINE_COPY_CAP}, the copy a restore puts back; a missing
  * directory holds none. Read synchronously: the few small files are cheaper
  * than the turns an async walk would add before the spawn.
  */
-function liveConfig(dir: string): Map<string, string> {
-  const found = new Map<string, string>();
+function liveConfig(dir: string): Map<string, FileState> {
+  const found = new Map<string, FileState>();
   const visit = (rel: string, depth: number): void => {
     if (found.size >= MAX_FILES || depth > MAX_DEPTH) return;
     const full = path.join(dir, rel);
@@ -26,15 +31,39 @@ function liveConfig(dir: string): Map<string, string> {
       // through one. The depth bound ends a cycle.
       const info = statSync(full);
       if (info.isFile()) {
-        found.set(rel, createHash('sha1').update(readFileSync(full)).digest('hex'));
+        found.set(rel, fileState(full, info.size));
       } else if (info.isDirectory() && path.basename(rel) !== 'node_modules') {
         for (const name of readdirSync(full)) visit(path.posix.join(rel, name), depth + 1);
       }
-    } catch { /* gone or unreadable: nothing for the runner to read either */ }
+    } catch { /* gone: nothing for the runner to read either */ }
   };
   for (const root of RUNNER_CONFIG_ROOTS) visit(root, 0);
   const selected = new Set(repositoryRunnerConfigPaths([...found.keys()]));
   return new Map([...found].filter(([name]) => selected.has(name)));
+}
+
+/** A file that is there but cannot be read compares equal to itself only while it stays so, and has no copy. */
+const UNREADABLE = 'unreadable';
+
+function fileState(full: string, size: number): FileState {
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(full);
+  } catch {
+    return { hash: UNREADABLE, notKept: 'unreadable' };
+  }
+  const hash = createHash('sha1').update(bytes).digest('hex');
+  return size > BASELINE_COPY_CAP || bytes.length > BASELINE_COPY_CAP ? { hash, notKept: 'size' } : { hash, bytes };
+}
+
+/** `file` as {@link liveConfig} would read it; undefined where nothing is. */
+function stateOf(full: string): FileState | undefined {
+  try {
+    const info = statSync(full);
+    return info.isFile() ? fileState(full, info.size) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -94,6 +123,8 @@ function readDirs(root: string): Array<{ dir: string; prefix: string }> {
 const HELD_FOR = 'repository configuration ';
 /** What a hold for configuration with no base commit says, as it did before a spent run could be replaced: see {@link configHoldReason}. */
 const FROM_CHECKOUT = '; remove it to continue, or start a new run once your branch holds it';
+/** What a hold in a folder that is no repository says: it has no branch, and a new run takes the folder as it then is. */
+const FROM_FOLDER = '; this folder is no git repository, so no branch or base commit releases it: remove the change or put back what was there to continue, or stop this run and start a new one, which takes the folder as it then is for its baseline';
 /** What a subplanner can do of its own with a task held for configuration (ADR-0055 D20). */
 const IN_CHILD_PLAN = 'The subplanner can make this task read-only, which loads no project configuration, and start it, or take it out of the plan and say why in its report; a person can ask it to with a message';
 
@@ -107,6 +138,8 @@ const IN_CHILD_PLAN = 'The subplanner can make this task read-only, which loads 
 export interface StartConfigFound {
   base: readonly string[];
   live: readonly string[];
+  /** The task starts in a folder that is no repository (ADR-0071): there is no branch for a run to start from. */
+  folder?: boolean;
 }
 
 /**
@@ -120,11 +153,14 @@ export interface StartConfigFound {
  * run's, and the next run takes its own (ADR-0028). In a child plan the
  * subplanner starts the tasks (ADR-0055 D20), and a read-only task loads no
  * project configuration (ADR-0046), so the hold says it can make the task
- * one. Read after "is on hold: ", so it opens in lower case.
+ * one. In a folder that is no repository there is no branch to hold it, so
+ * the hold says what does release it there. Read after "is on hold: ", so it
+ * opens in lower case.
  */
-export function configHoldReason({ base, live }: StartConfigFound, inChildPlan = false): string {
+export function configHoldReason({ base, live, folder }: StartConfigFound, inChildPlan = false): string {
   const paths = [...new Set([...base, ...live])].sort();
   const held = `${HELD_FOR}${quoted(paths)} differs from where this run started`;
+  if (folder) return inChildPlan ? `${held}${FROM_FOLDER}. ${IN_CHILD_PLAN}` : `${held}${FROM_FOLDER}`;
   if (base.length === 0) return inChildPlan ? `${held}${FROM_CHECKOUT}. ${IN_CHILD_PLAN}` : `${held}${FROM_CHECKOUT}`;
   if (inChildPlan) return `${held}. ${IN_CHILD_PLAN}`;
   return `${held}; remove it to continue, or merge everything this run landed into your branch, with Merge all or a merge of your own (a squash or a rebase does not count), stop the run and start this task yourself: your own start of a task that works in a worktree then begins a new run from your branch, whose base holds this configuration, provided nothing of this run is left: no task running, and no work that never landed, this task's own included, no kept attempt and no delegated task's child plan. Where this task holds such work of its own, a Continue keeps it, and the run with it, so it is held again there; a fresh start (Start now, Retry or Run) discards that work and is held once more, and your next start then begins the new run`;
@@ -155,6 +191,55 @@ export function landedConfigNotice(title: string, paths: readonly string[]): str
   return `Task "${title}" landed a change to ${HELD_FOR}${quoted(paths)}, which a runner loads as it starts.`;
 }
 
+/**
+ * Of `paths`, which a brief of a task of the run names (see briefNamesPaths),
+ * each with the titles of the tasks whose briefs do: what the user asked the
+ * run for, which a run at Act takes as its own.
+ */
+export function namedInBriefs(tasks: readonly Readonly<Pick<Task, 'title' | 'description' | 'prompt'>>[], paths: readonly string[]): Map<string, string[]> {
+  const named = new Map<string, string[]>();
+  for (const task of tasks) {
+    for (const name of briefNamesPaths({ title: task.title, description: task.description, prompt: task.prompt ?? '' }, paths).named) {
+      named.set(name, [...(named.get(name) ?? []), task.title]);
+    }
+  }
+  return named;
+}
+
+/** What a launch at Act says of configuration a brief named, which the run takes as its baseline. */
+export function acceptedConfigNotice(title: string, named: ReadonlyMap<string, readonly string[]>): string {
+  const which = [...named].map(([name, by]) => `${JSON.stringify(name)} (named by ${by.map((t) => `"${t}"`).join(', ')})`).join(', ');
+  return `Task "${title}" starts with ${HELD_FOR}${which}, which differs from where this run started. A brief of this run names it, so the run keeps it as it is now and later tasks start with it unheld.`;
+}
+
+/**
+ * Why a launch at Act failed on configuration no brief of the run names
+ * (ADR-0028): a runner loads it as it starts, so what a task planted there
+ * would run in every later one. What could be put back was; what could not
+ * is said with why. `landedBy` names the tasks whose landing brought what a
+ * worktree's tree holds, which the integration branch keeps.
+ */
+export function restoredConfigReason(found: ConfigRestore, base: readonly string[], landedBy: readonly string[], displacedTo?: string): string {
+  const onBranch = found.landed ?? [];
+  const all = [...found.restored, ...onBranch, ...found.unrestored.map((u) => u.path)];
+  const parts = [`${HELD_FOR}${quoted(all)} differs from where this run started, and no brief of a task of this run names it: a runner loads it as it starts, so it would reach this task and every later one.`];
+  const live = found.restored.filter((name) => !base.includes(name));
+  const tree = found.restored.filter((name) => base.includes(name));
+  if (live.length) parts.push(`Ordewell put ${quoted(live)} back as the run found ${live.length === 1 ? 'it' : 'them'}${displacedTo ? `, and kept what it replaced in ${displacedTo}` : ''}.`);
+  const from = landedBy.length ? `, which ${landedBy.map((t) => `"${t}"`).join(', ')} landed` : '';
+  if (onBranch.length) {
+    const it = onBranch.length === 1 ? 'it' : 'them';
+    parts.push(`The run's integration branch holds ${quoted(onBranch)}${from}, and so does every worktree cut from it: a task that starts in a worktree meets ${it} again until a task whose brief names ${onBranch.length === 1 ? 'its path' : 'their paths'} changes ${it} back, or keeps ${it}.`);
+  }
+  if (tree.length) {
+    const it = tree.length === 1 ? 'it' : 'them';
+    parts.push(`Ordewell put ${quoted(tree)} back in this task's worktree from the run's base commit, but the run's integration branch still holds ${it}${from}: a task that starts in a worktree meets ${it} again until a task whose brief names ${tree.length === 1 ? 'its path' : 'their paths'} changes ${it} back, or keeps ${it}.`);
+  }
+  for (const { path: name, why } of found.unrestored) parts.push(`Ordewell could not put ${JSON.stringify(name)} back: ${why}. It is still there, so a later task that starts there meets it again until it is removed or a brief of this run names it.`);
+  parts.push('Retry this task to start it again; to keep such a change, name its path in the brief of the task that makes it.');
+  return parts.join(' ');
+}
+
 /** Whether a hold is {@link configHoldReason}'s. */
 export function isConfigHold(reason: string | undefined): boolean {
   return reason?.startsWith(HELD_FOR) === true;
@@ -168,6 +253,11 @@ export function isChildPlanConfigHold(reason: string | undefined): boolean {
 /** Whether a hold is {@link configHoldReason}'s for configuration with no base commit alone, whose release is the next run's. */
 export function isCheckoutConfigHold(reason: string | undefined): boolean {
   return isConfigHold(reason) && reason!.includes(FROM_CHECKOUT);
+}
+
+/** Whether a hold is {@link configHoldReason}'s in a folder that is no repository, whose release is the user's or the next run's. */
+export function isFolderConfigHold(reason: string | undefined): boolean {
+  return isConfigHold(reason) && reason!.includes(FROM_FOLDER);
 }
 
 /** What a check reads of the run: where a task's worktrees are and the base each one started from. */
@@ -189,11 +279,34 @@ export type StartConfigRuns = Pick<IsolationRunController, 'taskRepos' | 'worksp
  * is a difference in the checkout, never a first state of the worktree's own.
  */
 export class TaskStartConfig {
-  private readonly live = new Map<string, Map<string, string>>();
+  private readonly live = new Map<string, Map<string, FileState>>();
   /** What a notice has said, by run, by where it said it and by path. */
   private readonly told = new Set<string>();
   /** What each {@link check} found against the run's base, by the paths it answered. */
   private readonly againstBase = new WeakMap<readonly string[], readonly string[]>();
+  /** Where each path of a {@link check}'s answer was found, which says how to keep it or put it back. */
+  private readonly origins = new WeakMap<readonly string[], Map<string, Origin[]>>();
+  /** Each {@link check}'s answer found in a folder that is no repository. */
+  private readonly inFolder = new WeakSet<readonly string[]>();
+  /** What a brief named that a worktree's base commit lacks, by run and repository, by path: its hash as it was kept. */
+  private readonly accepted = new Map<string, Map<string, string>>();
+  /**
+   * What this process has looked at: only a first look in a process reads the
+   * copy on disk, which is how a run outlives a restart; a later run in the
+   * same process takes its own baseline, as ADR-0028 says.
+   */
+  private readonly looked = new Set<string>();
+  /** What a task's call of each run wrote, by run, as `callWrites` places it, each with its hash as that call left it: what tells a task's write from the user's. */
+  private readonly written = new Map<string, Map<string, string>>();
+  private readonly copy: BaselineCopy;
+
+  /**
+   * `copyFile` is where the checkout's baseline is kept on disk ({@link BaselineCopy}); undefined keeps it in memory only.
+   * `persists` is whether the run acts for the user, the only run that puts configuration back from it.
+   */
+  constructor(copyFile: () => string | undefined = () => undefined, private readonly persists: () => boolean = () => true) {
+    this.copy = new BaselineCopy(copyFile, persists);
+  }
 
   /**
    * `epoch` names the run the check belongs to; a new run takes a new
@@ -202,28 +315,98 @@ export class TaskStartConfig {
    * worktree prepared for it.
    */
   async check(runs: StartConfigRuns, taskId: string, where: { epoch: number; root: string; cwd: string | null; worktree: boolean }): Promise<string[]> {
-    const base = where.worktree ? await this.gitDifferences(runs, taskId) : [];
-    const found = [...base];
     const id = String(where.epoch);
-    const checkout = readDirs(where.root).flatMap(({ dir, prefix }) =>
-      this.liveDifferences(`${id}:checkout:${dir}`, dir).map((name) => `${prefix}${name}`));
+    const origins = new Map<string, Origin[]>();
+    const from = (name: string, origin: Origin): string => {
+      origins.set(name, [...(origins.get(name) ?? []), origin]);
+      return name;
+    };
+    const base = where.worktree ? await this.gitDifferences(id, runs, taskId, from) : [];
+    const found = [...base];
+    const checkout = readDirs(where.root).flatMap(({ dir, prefix }) => {
+      const key = `${id}:checkout:${dir}`;
+      return this.liveDifferences(key, dir, true).map((name) => (where.worktree ? `${prefix}${name}` : from(`${prefix}${name}`, { kind: 'live', epoch: id, key, dir, name, kept: true })));
+    });
     if (!where.worktree) found.push(...checkout);
     else {
       // The runner's own directory, where the checkout's links land; the
       // worktree root only stands in for a repair, which starts before its
       // directory is resolved.
       const cwd = where.cwd ?? runs.workspaceOf(taskId);
-      if (cwd) found.push(...this.worktreeDifferences(id, cwd, where.root));
+      if (cwd) found.push(...this.worktreeDifferences(id, cwd, where.root, from));
     }
     const paths = [...new Set(found)].sort();
     this.againstBase.set(paths, [...new Set(base)].sort());
+    this.origins.set(paths, origins);
+    if (!where.worktree && !inRepository(where.root)) this.inFolder.add(paths);
+    // A run raised to Act since its first look has a copy only in memory: on disk now, before a restore needs it.
+    this.copy.persist();
     return paths;
   }
 
   /** What a {@link check} answered, by what each path was compared with ({@link StartConfigFound}). */
   found(paths: readonly string[]): StartConfigFound {
     const base = this.againstBase.get(paths) ?? [];
-    return { base, live: paths.filter((name) => !base.includes(name)) };
+    return { base, live: paths.filter((name) => !base.includes(name)), ...(this.inFolder.has(paths) ? { folder: true } : {}) };
+  }
+
+  /**
+   * Take `names`, of what a {@link check} answered as `paths`, into the run's
+   * baseline as they are now: a later start is not held for them, unless they
+   * change again. Kept on disk with the rest of the baseline.
+   */
+  accept(paths: readonly string[], names: readonly string[]): void {
+    const origins = this.origins.get(paths);
+    for (const name of names) {
+      for (const origin of origins?.get(name) ?? []) {
+        if (origin.kind === 'live') {
+          const baseline = this.live.get(origin.key);
+          if (!baseline) continue;
+          const now = stateOf(path.join(origin.dir, origin.name));
+          if (now) baseline.set(origin.name, now);
+          else baseline.delete(origin.name);
+          if (origin.kept) {
+            this.copy.keepDir(origin.dir, baseline);
+            this.copy.refuse(origin.dir, origin.name, undefined);
+          }
+        } else {
+          const accepted = this.acceptedIn(origin.epoch, origin.repo);
+          accepted.set(origin.name, hashAt(path.join(origin.cwd, origin.name)));
+          this.copy.keepAccepted(origin.repo, accepted);
+        }
+      }
+    }
+  }
+
+  /**
+   * Put `names`, of what a {@link check} answered as `paths`, back as the run
+   * found them: a directory with no base commit from the baseline's copy, the
+   * bytes it takes away kept beside the copy first; a worktree's tree from the
+   * run's base commit. A file whose copy was not kept, as one past
+   * {@link BASELINE_COPY_CAP} or one that could not be read, cannot be put back,
+   * and is said with why rather than taken as it is.
+   */
+  async restore(paths: readonly string[], names: readonly string[], at = new Date()): Promise<ConfigRestore> {
+    const origins = this.origins.get(paths);
+    const restored: string[] = [];
+    const landed: string[] = [];
+    const unrestored: { path: string; why: string }[] = [];
+    let displacedTo: string | undefined;
+    const displaced = (): string | undefined => (displacedTo ??= this.copy.displaced(at));
+    for (const name of names) {
+      const from = origins?.get(name) ?? [];
+      let why = from.length ? undefined : 'Ordewell cannot tell where it was found';
+      let fromBranch = false;
+      for (const origin of from) {
+        if (why) break;
+        const put = origin.kind === 'live' ? this.restoreLive(origin, name, displaced) : await restoreFromBase(origin);
+        if (put === LANDED) fromBranch = true;
+        else why = put;
+      }
+      if (why) unrestored.push({ path: name, why });
+      else (fromBranch ? landed : restored).push(name);
+    }
+    return { restored, ...(landed.length ? { landed } : {}), unrestored, ...(displacedTo ? { displacedTo } : {}) };
   }
 
   /**
@@ -250,10 +433,50 @@ export class TaskStartConfig {
     return fresh;
   }
 
+  /**
+   * Files a task's call in run `epoch` wrote, as `callWrites` reads them,
+   * once that call settled: a restore puts such a file back in the user's
+   * folder or checkout while it still holds what the call left, and leaves
+   * anything else there as it is, the user's later edit of the same file
+   * included. Only runner configuration is kept, beside the baseline's copy,
+   * so a restart still knows it: a file whose own path names it, or one that
+   * a directory the run keeps a baseline of reaches through a link below a
+   * configuration root, which is how a `.claude` the user links to a
+   * directory of another name holds its settings.
+   *
+   * The hash is taken as the call's result arrives, and a restore puts back
+   * only a file that still holds it, which fails closed on purpose: whatever
+   * no settled call is shown to have left stays where it is, and the restore
+   * says why, since it may be the user's own edit. So a task's change is left
+   * in place and said, never put back, where it was written after its call
+   * returned, as a backgrounded `(sleep 2; echo … > .claude/settings.json) &`
+   * writes, which reads as changed after the task wrote it; in a shape
+   * `callWrites` does not read, as `python3 -c`, `node -e`, `curl -o` or a
+   * script a shell reads from a heredoc writes, which is no task's at all; by
+   * a call that never settled, killed before its result; or through a link
+   * deeper than {@link MAX_DEPTH} below a configuration root.
+   */
+  noteWritten(epoch: number, files: readonly string[]): void {
+    let links: readonly ConfigLink[] | undefined;
+    const config = files.filter((file) => mayBeRunnerConfig(file) || reachedAsConfig(file, links ??= this.copy.dirs().flatMap((dir) => configLinks(dir))));
+    if (!config.length) return;
+    const run = this.writtenIn(String(epoch));
+    for (const file of config) run.set(file, hashAt(file));
+    this.copy.keepWritten(run);
+  }
+
   /** The baselines go with the plan they belong to, and what was said with them. */
   clear(): void {
     this.live.clear();
     this.told.clear();
+    this.accepted.clear();
+    this.written.clear();
+  }
+
+  /** The run ended, by its close or the user's Stop: its copy on disk goes, and the next run takes its own baseline. */
+  runEnded(): void {
+    this.copy.drop();
+    this.written.clear();
   }
 
   /**
@@ -264,7 +487,7 @@ export class TaskStartConfig {
    * worktree's, and is compared with its own first state: a setup command's
    * files are trusted, and a task's later write is not.
    */
-  private worktreeDifferences(id: string, dir: string, root: string): string[] {
+  private worktreeDifferences(id: string, dir: string, root: string, from: (name: string, origin: Origin) => string): string[] {
     const now = liveConfig(dir);
     const linked = linkedRoots(dir, root);
     const fromCheckout = (name: string) => linked.has(name.split('/')[0]);
@@ -274,28 +497,134 @@ export class TaskStartConfig {
       local = new Map([...now].filter(([name]) => !fromCheckout(name)));
       this.live.set(key, local);
     }
-    const checkout = this.live.get(`${id}:checkout:${root}`);
+    const checkoutKey = `${id}:checkout:${root}`;
+    const checkout = this.live.get(checkoutKey);
     return [...now]
-      .filter(([name, hash]) => (fromCheckout(name) ? checkout?.get(name) !== hash : local.get(name) !== hash))
-      .map(([name]) => name);
+      .filter(([name, state]) => (fromCheckout(name) ? checkout?.get(name)?.hash !== state.hash : local.get(name)?.hash !== state.hash))
+      .map(([name]) => from(name, fromCheckout(name) ? { kind: 'live', epoch: id, key: checkoutKey, dir: root, name, kept: true } : { kind: 'live', epoch: id, key, dir, name, kept: false }));
   }
 
-  private liveDifferences(key: string, dir: string): string[] {
+  private liveDifferences(key: string, dir: string, kept: boolean): string[] {
     if (!this.live.has(key)) {
-      this.live.set(key, liveConfig(dir));
-      return [];
+      const reloaded = kept && !this.looked.has(dir) ? this.copy.dir(dir) : undefined;
+      this.looked.add(dir);
+      if (reloaded) {
+        this.live.set(key, reloaded);
+        return this.sinceBaseline(key, dir);
+      }
+      const now = liveConfig(dir);
+      const baseline = kept ? this.withRefused(dir, now) : now;
+      this.live.set(key, baseline);
+      if (kept) this.copy.keepDir(dir, baseline);
+      return baseline === now ? [] : this.sinceBaseline(key, dir);
     }
     return this.sinceBaseline(key, dir);
+  }
+
+  /**
+   * A new look at `dir`, less what a restore of an earlier run could not put
+   * back: at Act that stays as the baseline held it, so a change a run refused
+   * is never taken in by the next one. A file back as it was lifts its
+   * refusal, and so does a run below Act: a person answers its holds, and it
+   * takes the folder as it then is.
+   */
+  private withRefused(dir: string, now: Map<string, FileState>): Map<string, FileState> {
+    const refused = this.copy.refused(dir);
+    if (!refused.size) return now;
+    if (!this.persists()) {
+      for (const name of refused.keys()) this.copy.refuse(dir, name, undefined);
+      return now;
+    }
+    const baseline = new Map(now);
+    for (const [name, was] of refused) {
+      if ((now.get(name)?.hash ?? ABSENT) === was.hash) {
+        this.copy.refuse(dir, name, undefined);
+        continue;
+      }
+      if (was.hash === ABSENT) baseline.delete(name);
+      else baseline.set(name, was);
+    }
+    return baseline;
   }
 
   /** What `dir` holds that differs from the baseline under `key`; nothing where none was taken. */
   private sinceBaseline(key: string, dir: string): string[] {
     const before = this.live.get(key);
     if (!before) return [];
-    return [...liveConfig(dir)].filter(([name, hash]) => before.get(name) !== hash).map(([name]) => name);
+    return [...liveConfig(dir)].filter(([name, state]) => before.get(name)?.hash !== state.hash).map(([name]) => name);
   }
 
-  private async gitDifferences(runs: StartConfigRuns, taskId: string): Promise<string[]> {
+  /**
+   * Put one file of a directory with no base commit back from the baseline;
+   * why not, where it cannot be. In the user's folder or checkout only a file
+   * a task's call of the run wrote goes back: any other change there may be
+   * the user's own, so it is refused as it stands, and stays the baseline's
+   * as far as the run is concerned.
+   */
+  private restoreLive(origin: LiveOrigin, said: string, displaced: () => string | undefined): string | undefined {
+    const baseline = this.live.get(origin.key);
+    if (!baseline) return 'the run took no baseline of it';
+    const was = baseline.get(origin.name);
+    const full = path.join(origin.dir, origin.name);
+    const left = origin.kept ? this.writtenIn(origin.epoch).get(throughLinks(full)) : undefined;
+    if (origin.kept && left !== hashAt(full)) {
+      this.copy.refuse(origin.dir, origin.name, was ?? { hash: ABSENT });
+      const own = `it is in your own ${inRepository(origin.dir) ? 'checkout' : 'folder'}`;
+      return left === undefined
+        ? `${own}, and no task of this run is shown to have written it, so Ordewell leaves it as it is`
+        : `${own}, and it changed after the task of this run that wrote it, so Ordewell leaves it as it is`;
+    }
+    const why = this.putBack(origin, was, said, displaced);
+    if (why && origin.kept) this.copy.refuse(origin.dir, origin.name, was ?? { hash: ABSENT });
+    return why;
+  }
+
+  private putBack(origin: LiveOrigin, was: FileState | undefined, said: string, displaced: () => string | undefined): string | undefined {
+    if (was && !was.bytes) return notKeptWhy(was.notKept);
+    const full = path.join(origin.dir, origin.name);
+    try {
+      const away = displaced();
+      if (away && stateOf(full)) {
+        const keep = path.join(away, ...said.split('/').map((part) => (part === '..' ? '_up' : part)));
+        mkdirSync(path.dirname(keep), { recursive: true });
+        copyFileSync(full, keep);
+      }
+      if (!was) rmSync(full, { force: true });
+      else {
+        mkdirSync(path.dirname(full), { recursive: true });
+        writeFileSync(full, was.bytes!);
+      }
+    } catch (err) {
+      return `it could not be written back (${err instanceof Error ? err.message : String(err)})`;
+    }
+    return stateOf(full)?.hash === was?.hash ? undefined : 'it still differs after it was written back';
+  }
+
+  /** What the run's tasks wrote, seeded from the copy on disk at this process's first look, as the baseline is. */
+  private writtenIn(epoch: string): Map<string, string> {
+    let run = this.written.get(epoch);
+    if (!run) {
+      run = this.looked.has(WRITTEN) ? new Map<string, string>() : this.copy.written();
+      this.looked.add(WRITTEN);
+      this.written.set(epoch, run);
+    }
+    return run;
+  }
+
+  /** The run's accepted configuration of a repository, seeded from the copy on disk at this process's first look. */
+  private acceptedIn(epoch: string, repo: string): Map<string, string> {
+    const key = `${epoch}:${repo}`;
+    let accepted = this.accepted.get(key);
+    if (!accepted) {
+      const look = `accepted:${repo}`;
+      accepted = this.looked.has(look) ? new Map<string, string>() : this.copy.accepted(repo);
+      this.looked.add(look);
+      this.accepted.set(key, accepted);
+    }
+    return accepted;
+  }
+
+  private async gitDifferences(epoch: string, runs: StartConfigRuns, taskId: string, from: (name: string, origin: Origin) => string): Promise<string[]> {
     const invoker = { exec: defaultExecFile, resolvePath: augmentedPath };
     const found: string[] = [];
     for (const repo of runs.taskRepos(taskId)) {
@@ -318,14 +647,124 @@ export class TaskStartConfig {
       // Old restored runs and test doubles may have no reachable base or diff;
       // without evidence of a difference there is no reason to hold the start.
       if (!diff.ok || !untracked.ok) continue;
+      const accepted = this.acceptedIn(epoch, repo.root);
       for (const name of [...diff.stdout.split('\0'), ...untracked.stdout.split('\0')]) {
         if (linked.some((root) => name.startsWith(root))) continue;
         const here = prefix && name.startsWith(prefix) ? name.slice(prefix.length) : undefined;
         if (repositoryRunnerConfigPaths([name]).length || (here !== undefined && repositoryRunnerConfigPaths([here]).length)) {
-          found.push(repo.path === '.' ? name : path.posix.join(repo.path, name));
+          // What a brief named is the run's now, as long as it stays as it was taken.
+          if (accepted.has(name) && accepted.get(name) === hashAt(path.join(cwd, name))) continue;
+          found.push(from(repo.path === '.' ? name : path.posix.join(repo.path, name), { kind: 'base', epoch, repo: repo.root, cwd, baseRef: repo.baseRef, name }));
         }
       }
     }
     return found;
   }
+}
+
+/** A file found against a first look at a directory: `kept` where that look is kept on disk, as the checkout's is. */
+interface LiveOrigin { kind: 'live'; epoch: string; key: string; dir: string; name: string; kept: boolean }
+/** A file of a worktree's tree that its run's base commit lacks or holds otherwise. */
+interface BaseOrigin { kind: 'base'; epoch: string; repo: string; cwd: string; baseRef: string; name: string }
+type Origin = LiveOrigin | BaseOrigin;
+
+/** What {@link TaskStartConfig.restore} put back, and what it could not. */
+export interface ConfigRestore {
+  restored: string[];
+  /**
+   * Left as the task's worktree holds them: the branch it was cut from, the
+   * run's integration branch, holds them so, and a put-back there would only
+   * leave the never-run worktree with work to keep.
+   */
+  landed?: string[];
+  unrestored: { path: string; why: string }[];
+  /** Where the bytes it took away from a directory with no base commit were kept. */
+  displacedTo?: string;
+}
+
+const hashAt = (full: string): string => stateOf(full)?.hash ?? ABSENT;
+
+/** What {@link TaskStartConfig.looked} holds once this process has read the written set from the copy. */
+const WRITTEN = 'written';
+
+/**
+ * Whether `abs` is runner configuration below some directory on its way up,
+ * as a restore can be asked to put it back: the rest of what a task writes is
+ * neither hashed nor kept.
+ */
+function mayBeRunnerConfig(abs: string): boolean {
+  for (let dir = path.dirname(abs); ; dir = path.dirname(dir)) {
+    if (repositoryRunnerConfigPaths([path.relative(dir, abs).split(path.sep).join('/')]).length) return true;
+    if (path.dirname(dir) === dir) return false;
+  }
+}
+
+/** A link {@link liveConfig} reads through: what it reaches, links resolved, and its name below the directory it is in. */
+interface ConfigLink { to: string; name: string }
+
+/**
+ * Each link at or below a configuration root of `dir`, which a check reads
+ * through: a file a task wrote through one is the configuration its name
+ * says, whatever the path it reaches is called.
+ */
+function configLinks(dir: string): ConfigLink[] {
+  const links: ConfigLink[] = [];
+  let visited = 0;
+  const visit = (rel: string, depth: number): void => {
+    if (visited++ >= MAX_FILES || depth > MAX_DEPTH) return;
+    const full = path.join(dir, rel);
+    try {
+      // Resolved as `callWrites` resolves what it writes, so the two compare.
+      if (lstatSync(full).isSymbolicLink()) links.push({ to: throughLinks(full), name: rel });
+      if (statSync(full).isDirectory() && path.basename(rel) !== 'node_modules') {
+        for (const name of readdirSync(full)) visit(path.posix.join(rel, name), depth + 1);
+      }
+    } catch { /* gone, or a link to nothing: there is no file of it for a runner to read */ }
+  };
+  for (const root of RUNNER_CONFIG_ROOTS) visit(root, 0);
+  return links;
+}
+
+/** Whether `file`, links resolved, is runner configuration by the name one of `links` gives it. */
+function reachedAsConfig(file: string, links: readonly ConfigLink[]): boolean {
+  return links.some(({ to, name }) => {
+    const rel = path.relative(to, file);
+    if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return false;
+    return repositoryRunnerConfigPaths([rel ? path.posix.join(name, ...rel.split(path.sep)) : name]).length > 0;
+  });
+}
+
+function notKeptWhy(notKept: NotKept | undefined): string {
+  return notKept === 'size'
+    ? `the run kept no copy of it: it was over ${BASELINE_COPY_CAP / 1024} KB when the run started`
+    : 'the run kept no copy of it: it could not be read when the run started';
+}
+
+/** Whether `root` is in a git repository, found by walking up as {@link readDirs} does. */
+function inRepository(root: string): boolean {
+  for (let dir = root; ; dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, '.git'))) return true;
+    if (path.dirname(dir) === dir) return false;
+  }
+}
+
+/** What {@link restoreFromBase} answers for a file the worktree's own branch holds as it is. */
+const LANDED = Symbol('landed');
+
+/**
+ * Put one file of a worktree back as the run's base commit holds it, or take
+ * it out where the base has none; {@link LANDED}, touching nothing, where the
+ * worktree holds it as its own HEAD does.
+ */
+async function restoreFromBase(origin: BaseOrigin): Promise<string | undefined | typeof LANDED> {
+  const invoker = { exec: defaultExecFile, resolvePath: augmentedPath };
+  const inHead = await tryGit(invoker, origin.cwd, ['cat-file', '-e', `HEAD:${origin.name}`]);
+  if (inHead.ok && (await tryGit(invoker, origin.cwd, ['diff', '--quiet', 'HEAD', '--', origin.name])).ok) return LANDED;
+  const inBase = await tryGit(invoker, origin.cwd, ['cat-file', '-e', `${origin.baseRef}:${origin.name}`]);
+  const put = inBase.ok
+    ? await tryGit(invoker, origin.cwd, ['restore', `--source=${origin.baseRef}`, '--staged', '--worktree', '--', origin.name])
+    : await tryGit(invoker, origin.cwd, ['rm', '-q', '-f', '--ignore-unmatch', '--', origin.name]);
+  if (!put.ok) return `git could not put it back (${put.stderr.trim() || 'no reason given'})`;
+  if (!inBase.ok) rmSync(path.join(origin.cwd, origin.name), { force: true });
+  return undefined;
 }

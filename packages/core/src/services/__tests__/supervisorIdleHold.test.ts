@@ -102,9 +102,10 @@ describe('a run left idle behind a task the supervisor stopped, at Act', () => {
 
     await stopsWithoutRetry(env, WAKE_UP_RATE.max - 1);
     await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
-    await until(() => env.planner.calls.length === WAKE_UP_RATE.max + 1);
+    await until(() => env.notices.some((n) => /^Loop guard, wake-up rate: .*pausing for 30 minutes/.test(n.message)));
 
-    expect(env.session.planState!.runSettings!.supervisorLevel).toBe('watch');
+    expect(env.planner.calls).toHaveLength(WAKE_UP_RATE.max);
+    expect(env.session.planState!.runSettings!.supervisorLevel).toBe('act');
   });
 });
 

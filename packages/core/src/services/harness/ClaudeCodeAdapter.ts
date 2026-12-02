@@ -322,6 +322,25 @@ interface ClaudeAskHandle {
 }
 
 /**
+ * How Ordewell answers a control request that is not a permission request. It
+ * hosts no hook callback, in-process MCP server, MCP elicitation form or
+ * dialog, so each gets the refusal the CLI's own SDK gives one nobody handles
+ * (`elicitation` declined, a dialog cancelled); a hook gets the empty output
+ * that decides nothing. None of them can grant a tool: only `can_use_tool` can.
+ * Left unanswered, the CLI waits on the reply and the turn waits with it.
+ */
+function unservedControlAnswer(request: NonNullable<ClaudeLine['request']> | undefined): { success: Record<string, unknown> } | { error: string } {
+  const subtype = request?.subtype ?? 'unknown';
+  switch (subtype) {
+    case 'hook_callback': return { success: {} };
+    case 'elicitation': return { success: { action: 'decline' } };
+    case 'request_user_dialog': return { success: { behavior: 'cancelled' } };
+    case 'mcp_message': return { error: `Unsupported control request subtype: ${subtype}. Ordewell serves no in-process MCP server (${request?.server_name ?? 'unnamed'}).` };
+    default: return { error: `Unsupported control request subtype: ${subtype}` };
+  }
+}
+
+/**
  * The answer in the shape the CLI validates: an allow echoes the call's own
  * input (an absent one is warned about and replaced), and "for this task"
  * hands back Claude's own suggestions — never a grant of Ordewell's making.
@@ -432,6 +451,8 @@ interface ClaudeLine {
     /** Set only when a subagent's call asks (2.1.325): the main thread's carries none. */
     agent_id?: string;
     mcp_server?: { name?: string };
+    /** `mcp_message`: the in-process MCP server the message is for. */
+    server_name?: string;
   };
   /** `control_response`: the answer to a request Ordewell sent, such as an interrupt. */
   response?: ControlResponse;
@@ -1060,6 +1081,22 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     emit({ type: 'message_delivered', id });
   }
 
+  /** Answers, in the tick it arrived, a control request Ordewell does not serve, and puts a notice in the task log. */
+  private answerUnservedRequest(msg: ClaudeLine, emit: (event: AgentEvent) => void): void {
+    const subtype = msg.request?.subtype ?? 'unknown';
+    const answer = unservedControlAnswer(msg.request);
+    if (msg.request_id) {
+      this.writeLine({
+        type: 'control_response',
+        response: { request_id: msg.request_id, ...('error' in answer ? { subtype: 'error', error: answer.error } : { subtype: 'success', response: answer.success }) },
+      });
+    }
+    emit({
+      type: 'command_output',
+      text: `Claude Code sent a "${subtype}" control request, which Ordewell does not handle. ${msg.request_id ? ('error' in answer ? 'Answered with an error' : 'Answered with a reply that decides nothing') : 'It carried no request id, so nothing could answer it'}; no permission was granted.`,
+    });
+  }
+
   protected handleLine(line: string, emit: (event: AgentEvent) => void): void {
     const msg = StdioAgentAdapter.parse<ClaudeLine>(line);
     if (!msg) return;
@@ -1086,7 +1123,10 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
       // to answer (ADR-0018, A1), a planner's for its envelope (ADR-0026) —
       // and must be answered, because an unacknowledged request stalls the turn.
       case 'control_request': {
-        if (msg.request?.subtype !== 'can_use_tool') return;
+        if (msg.request?.subtype !== 'can_use_tool') {
+          this.answerUnservedRequest(msg, emit);
+          return;
+        }
         const input = msg.request.input ?? {};
         const id = msg.request_id ?? '';
         const name = msg.request.tool_name ?? 'unknown';

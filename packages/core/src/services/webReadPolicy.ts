@@ -1,4 +1,4 @@
-import type { IApproval, ApprovalRequest } from '../interfaces/IApproval';
+import { withUnattendedNote, type IApproval, type ApprovalRequest } from '../interfaces/IApproval';
 import { resolveAll, vetEgress, vetEgressUnresolved, type ResolveAll } from './egressGuard';
 import { scopeExcluded } from './plannerAllowlist';
 import type { ApprovalSource } from './ApprovalPolicy';
@@ -156,9 +156,9 @@ export class WebReadPolicy {
     }
     if (await this.approval.request(request)) return this.resolved(record, target, spent.turn);
     this.refund(spent.turn);
-    return { allowed: false, reason: read.kind === 'fetch'
+    return { allowed: false, reason: withUnattendedNote(read.kind === 'fetch'
       ? `Fetch not approved: ${request.scope}. Continue without it, or ask the user to approve this origin or add it to the planner allowlist.`
-      : 'Web search not approved. Continue without it, or fetch a documentation URL you already know.' };
+      : 'Web search not approved. Continue without it, or fetch a documentation URL you already know.', this.approval) };
   }
 
   private subagentRefusal(record: DecisionRecord | undefined, read: WebRead, request: ApprovalRequest, source: ApprovalSource): WebReadDecision {

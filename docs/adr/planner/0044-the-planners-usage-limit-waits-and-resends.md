@@ -37,7 +37,11 @@ ended a turn Ordewell started.**
 - The wait is saved with the plan. Loading a session clears its scheduled
   resend time and holds the inputs for a new message, whether that time is
   still ahead or already passed. Loading alone never calls the planner.
-- **Nothing is sent that no one asked for since** when no time is known: the
+- **At Act a limit with no reset time is tried again.** With the supervisor
+  at Act (the root's) nobody may send the next message, so the resend gets a
+  time on a growing delay, a minute, doubling, at most half an hour, and goes
+  again for as long as it takes ([ADR-0029](../supervision/0029-the-supervisor.md)).
+- **Otherwise nothing is sent that no one asked for since** when no time is known: the
   reset could not be read, the resend hit the limit again within five minutes,
   the user cancelled, or the planner moved to another runner, whose account the
   limit is not. What waits is then **held** for the next input, the user's
@@ -86,9 +90,9 @@ ended a turn Ordewell started.**
   lost, and a supervised run lost its supervisor.
 - **Resend at once, or on a timer shorter than the reset.** Rejected: it spends
   the exhausted limit again, and a relapse within five minutes holds instead.
-- **Resend without being told when no reset is known.** Rejected: an unattended
-  guess could resend into the limit repeatedly; the next input is a signal that
-  someone is there.
+- **Resend without being told when no reset is known.** Rejected below Act: an
+  unattended guess could resend into the limit repeatedly; the next input is a
+  signal that someone is there. At Act the user has said nobody will be.
 - **Re-arm saved timers on load.** Rejected: opening an old session is not
   consent to spend tokens. The inputs survive, but wait for a new message.
 - **Keep the user's message pending without answering it.** Rejected: the send
@@ -102,3 +106,4 @@ ended a turn Ordewell started.**
 - 2026-10-18 — loading a session holds saved inputs for a new message instead of rearming its resend timer.
 - 2026-11-14 — an API planner's turn ends on a usage-limit error from its `ModelClient` and waits for the reset that error states. Before it, an API planner's limit stated no reset to wait for.
 - 2026-11-22 — a limit after the turn's change, with its reset known, arms an empty wait, so what arrives meanwhile goes at the reset and supervision goes on (ADR-0029); before, the run went unsupervised.
+- 2026-12-02 — at Act a limit with no reset time is resent on a growing delay ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).

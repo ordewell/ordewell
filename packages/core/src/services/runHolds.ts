@@ -1,9 +1,9 @@
-import { flattenTasks, type AwaitingReason, type ConversationMessage, type Task } from '../models/Task';
+import { flattenTasks, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type Task } from '../models/Task';
 import type { ExecutionCommandName, ExecutionRecord } from '../models/Execution';
 import { repeatingChecks } from './blocking';
 import { afterAllReader } from './AfterAll';
 import type { StartWait } from './readiness';
-import { isCheckoutConfigHold, isChildPlanConfigHold, isConfigHold } from './taskStartConfig';
+import { isCheckoutConfigHold, isChildPlanConfigHold, isConfigHold, isFolderConfigHold } from './taskStartConfig';
 
 /**
  * What a supervisor is told of a start held for configuration in a
@@ -16,6 +16,9 @@ const CONFIG_RELEASE = 'Leave this hold to the user: once their branch holds eve
 /** Of one held for configuration in the checkout, or linked into a worktree from it, whose release is the next run's: leave it to the user. */
 const CHECKOUT_RELEASE = 'Leave this hold to the user, who can remove the configuration or start a new run once their branch holds it. Tell the user what it is held for.';
 
+/** Of one held in a folder that is no repository (ADR-0071): no branch releases it there, and a new run takes the folder as it then is. */
+const FOLDER_RELEASE = 'Leave this hold to the user, who can remove the configuration or put back what it held, or stop the run and start a new one, which takes the folder as it then is. Tell the user what it is held for.';
+
 /**
  * In a child plan the subplanner starts the tasks (ADR-0055 D20), and a
  * read-only task loads no project configuration (ADR-0046), so the task can
@@ -24,7 +27,10 @@ const CHECKOUT_RELEASE = 'Leave this hold to the user, who can remove the config
 const CHILD_CONFIG_RELEASE = 'If its work allows, make it read-only with edit_plan, which loads no project configuration, and start it with run_task; otherwise take it out with edit_plan and say why in your report.';
 
 /** What releases a hold for configuration, where it was held and by what. */
-const configRelease = (reason: string | undefined): string => (isChildPlanConfigHold(reason) ? CHILD_CONFIG_RELEASE : isCheckoutConfigHold(reason) ? CHECKOUT_RELEASE : CONFIG_RELEASE);
+const configRelease = (reason: string | undefined): string => (isChildPlanConfigHold(reason) ? CHILD_CONFIG_RELEASE
+  : isFolderConfigHold(reason) ? FOLDER_RELEASE
+  : isCheckoutConfigHold(reason) ? CHECKOUT_RELEASE
+  : CONFIG_RELEASE);
 
 /**
  * A task that holds a run idle (ADR-0057 R4): pulled out of the scheduler, or
@@ -52,10 +58,10 @@ export function runHolds(plan: readonly Task[], waits: ReadonlyMap<string, reado
   });
 }
 
-/** A task's hold, if it has one: on hold, or waiting on a person for anything but a usage limit's reset. */
+/** A task's hold, if it has one: on hold, or waiting on a person for anything but a usage limit's reset or a failed turn's try. */
 function holdOf(task: Readonly<Task>, waits: ReadonlyMap<string, readonly StartWait[]>): RunHold['hold'] | undefined {
   if (task.status === 'awaiting_user') {
-    return task.awaitingReason === 'usage-limit' ? undefined : { kind: 'waiting', ...(task.awaitingReason ? { reason: task.awaitingReason } : {}) };
+    return task.awaitingReason === 'usage-limit' || resumesOnItsOwn(task) ? undefined : { kind: 'waiting', ...(task.awaitingReason ? { reason: task.awaitingReason } : {}) };
   }
   const onHold = (waits.get(task.id) ?? []).find((w): w is Extract<StartWait, { kind: 'on-hold' }> => w.kind === 'on-hold');
   return onHold ? { kind: 'on-hold', ...(onHold.reason ? { reason: onHold.reason } : {}) } : undefined;
@@ -191,6 +197,7 @@ const WAITING_WORDS: Record<AwaitingReason, string> = {
   'landing-failed': 'waiting on a landing git refused',
   'files-changed': 'waiting on the user, having changed tracked files in their checkout',
   'usage-limit': 'waiting on its runner\'s usage limit',
+  'turn-failed': 'waiting after a failed turn, with no retry scheduled',
 };
 
 /**

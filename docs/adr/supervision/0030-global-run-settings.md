@@ -85,8 +85,8 @@ There is no per-plan value and no per-workspace override.
   a non-default `ordewell.autonomousMode` is copied into `settings.json` once,
   so nobody's level flips; the VS Code setting is removed from the extension.
   `ORDEWELL_AUTONOMOUS_MODE` stays as an override from the environment, but
-  Ordewell no longer writes it. Its meaning is unchanged: read at generation,
-  never at spawn (ADR-0001).
+  Ordewell no longer writes it. Its meaning is ADR-0001's: read at generation,
+  and at launch for a mode the level chose.
 - **No new environment variables.** A script or CI run that needs its own
   values points `ORDEWELL_SETTINGS_PATH` at its own file.
 
@@ -282,14 +282,15 @@ in its session, or by stopping it.
 
 ### The user's change beats an automatic lowering
 
-ADR-0029 lowers a run for its rest when a loop guard trips (Act to Watch) or
-the supervisor fails (unsupervised). A user's change after either sets the run
-to the level chosen:
+ADR-0029 pauses an Act supervisor whose wake-up rate guard trips, and lowers a
+run for its rest when a supervisor below Act fails (unsupervised). A user's
+change after either sets the run to the level chosen, the level it was paused
+at included:
 
 - **After a guard**, the loop guards keep their memory — retries, failed-attempt
   shapes, the supervisor's edits — so raising the level never resets a limit.
-  Only the wake-up rate window is cleared; kept, it would trip again at the next
-  wake-up.
+  The pause ends, and the wake-up rate window and its count of trips are
+  cleared; kept, the window would trip again at the next wake-up.
 - **After a failure**, the change restarts supervision. Wake-ups not delivered,
   what happened while it was stopped included, go at once: the change opens a
   turn on them, as a user message would.
@@ -616,3 +617,4 @@ the daemon reads it from there at generation.
 - 2026-11-22 — the user's level after a failure catches the supervisor up: a task failed or held with work waiting that it was never told of is named in one wake as the level becomes Act, or as a run starts or continues at Act, and a level set between runs lifts the last run's stop. Seen live: after an outage stopped supervision, a loop's check failed with four tasks waiting, the user set Act again, and nothing told the supervisor.
 - 2026-11-24 — the Planned-with line is disclosed once per machine, in the first merge confirmation that would write it (or as a notice beside an automatic merge), with the way to turn it off.
 - 2026-11-24 — one gate with autorun off: the planner submits the plan with its outline in one reply and says it waits for the user's run, naming the surface's run control; starting a plan has one control, run, on every surface, `/approve` and `ordewell approve` kept as unlisted aliases; a run on a plan already running records no second start. A first-time user confirmed the outline, was told to approve and then run, and saw "You started the plan." twice.
+- 2026-12-02 — a tripped wake-up rate pauses rather than lowers, and the level is read at launch for default modes ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).

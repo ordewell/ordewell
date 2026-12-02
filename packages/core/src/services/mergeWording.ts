@@ -37,7 +37,7 @@ export function checkoutRule(handoff: MergeWordingHandoff): string {
   const named = handoff.repos.filter((r) => r.baseBranch);
   if (named.length === 0) return '';
   if (!isRepoGroup(handoff)) return ` Nothing is merged unless ${named[0]!.baseBranch} is checked out.`;
-  return ' Nothing is merged unless each repository is on the branch it started on.';
+  return ' Nothing is merged unless each repository it merges into is on the branch it started on.';
 }
 
 /**

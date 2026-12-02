@@ -36,7 +36,8 @@ describe('a held event comes back on a reload (ADR-0057 R4, ADR-0029)', () => {
       abandonTurn: () => undefined,
       goUnsupervised: () => undefined,
       wakeUpEnded: () => undefined,
-      dropToWatch: () => undefined,
+      paused: () => undefined,
+      resumed: () => undefined,
       notice: () => undefined,
     } as unknown as SupervisorHost;
     return { deliver, sup: new Supervisor(host, { debounceMs: 5 }) };

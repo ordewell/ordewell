@@ -58,8 +58,9 @@ and completion evidence.
   is deliberately lossy; nothing that needs fidelity reads it.
 - **A turn without a completion call is "waiting for input" (W1).** A turn that ends
   without a `task_complete` call makes the task `awaiting_user` with a saved reason:
-  `input | checkpoint | conflict | files-changed`, or `usage-limit` for a turn
-  whose error is the runner's usage limit (U1). A checkpoint wins over input. No
+  `input | checkpoint | conflict | files-changed`, `usage-limit` for a turn
+  whose error is the runner's usage limit (U1), or at Act `turn-failed` for one
+  a wait fixes (E1). A checkpoint wins over input. No
   verdict is guessed. Weaker models often finish, report in prose and stop
   without the call (#105), so the first turn of an attempt that ends cleanly
   this way gets one **completion reminder** first: a message from Ordewell
@@ -520,7 +521,9 @@ and completion evidence.
   apply, though it counts against its retry limit. A task with no saved session
   is not resumed this way; a fresh retry starts it over. A resumed attempt,
   automatic or asked for, that hits the limit again within five minutes waits
-  for a manual retry, and says so. Loading a saved session clears its scheduled
+  for a manual retry, and says so. At Act no limit waits for a person: one with
+  no readable reset, or hit again at once, gets the next step of E1's retry
+  delay as its resume time and is tried again for as long as it takes. Loading a saved session clears its scheduled
   resume times, whether still ahead or already passed, and leaves the tasks paused for the user to resume
   explicitly. The hold lives with the run, not the plan: opening an old session
   never starts a task or spends tokens. Cancelling
@@ -571,6 +574,22 @@ and completion evidence.
   the reason carry it redacted, as the rest of its text is. The planner's turn follows the same rule in `settleReply`,
   each call its provider failed resent in the same conversation; a stop during
   the wait ends it, and the turn settles on the error.
+  - **At Act a task's failed turn is retried, never handed to a person.** A
+    turn that failed on its provider or the network, its account's funds
+    ("Credit balance is too low", a 402), a login (the runner's or a tool's) or
+    a limit with no reset time ends its attempt, keeping its worktree and
+    freeing its slot, and the task waits (`turn-failed`, or `usage-limit`) for
+    its next try, which continues the saved session: a minute, doubling, at most
+    half an hour, with no last try (`TurnRetries`). This replaces the
+    30/60/120-second tries for the task. The first of a run of failures is told
+    to the user, the supervisor and the notify command; a turn that goes through
+    starts the delay over; the user may resume at once or cancel. A failure no
+    wait fixes, a repair's turn and a delegated task's wait as before. The tries
+    are in memory, so a reload leaves the task for the user.
+- **Unserved control requests are answered.** Claude Code asks more over its
+  control channel than permission. `ClaudeCodeAdapter` answers each other one
+  at once with a refusal or a reply that decides nothing, and logs it, since the
+  turn waits on every request left unanswered. None can grant a tool.
 - **Task log persistence (P1).** Append-only, per attempt, at
   `.ordewell/sessions/<session>/tasks/<task>/<attempt>.jsonl`, holding
   normalized events with long tool output trimmed; a run's text events carry
@@ -589,8 +608,9 @@ and completion evidence.
   and the log is deleted with the session.
 - **Approvals (A1, #56).** A runner's tool request goes through `IApproval` /
   `PendingApprovals` / `resolveApproval` as a new kind, `runner_tool`, carrying
-  the task id, with **no timeout** (the planner keeps its five-minute
-  auto-deny; a task's request waits for a person). The answers are *Allow*,
+  the task id, with **no timeout** below a supervisor at Act (the planner keeps
+  its five-minute auto-deny; a task's request waits for a person). At Act it is
+  denied after ten minutes ([ADR-0029](../supervision/0029-the-supervisor.md)). The answers are *Allow*,
   *Allow for this task* (Claude's own session-scoped permission suggestions,
   offered only when Claude provides them) and *Deny* with an optional note
   back to the agent. The card appears in the task log, with a notice line in
@@ -703,6 +723,9 @@ transport is retained for take-over.
 - **The adapter keeping its own mode table.** A second definition of what a
   mode means, against ADR-0001; the manifest owns it.
 - **Live-only task logs.** A reload would lose what the task did.
+- **At Act, hand a failed turn or an unknown reset to the user.** The design
+  until 2026-12-02: an unattended run stood still over an empty account or a
+  provider outage longer than three tries.
 - **A usage limit fails the task, or waits for a manual retry only.** The
   first paints a red X on work that only has to wait; the second, the
   behaviour before #84, leaves a run started overnight idle from the first
@@ -823,3 +846,4 @@ transport is retained for take-over.
 - 2026-11-22 — E1: the network to the provider failing (its error codes, `Can't reach the API server`, `Connection error`, `fetch failed`) is transient too, so an outage is waited out on the backoff, a task's turn and the planner's alike. Seen live: two supervisor wake-up turns failed on `EAI_AGAIN` within seconds and supervision stopped.
 - 2026-11-23 — K1: a task stopped mid-attempt, by its own Stop or the run's, with its session saved is continued as a failed one is, its kept worktree restored. Seen live: a supervisor's continue of a task stopped after 81 minutes was refused, and the fresh retry lost sight of its commits.
 - 2026-11-23 — K1: a stopped task whose attempt saved no session is refused as that — its stopped attempt left no saved session, and a fresh retry starts it over — not by the general list of statuses that can be continued, which named stopped among them.
+- 2026-12-02 — at Act a failed turn a wait fixes and a limit with no reset time retry from the saved session on a growing delay, requests have a ten-minute deadline, and Claude's other control requests are answered ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).

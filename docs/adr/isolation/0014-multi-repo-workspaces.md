@@ -191,7 +191,10 @@ error. A per-repo setup command would be the structural fix.
 
 If any repo in the group has uncommitted changes to tracked files, the run's
 first change task is held (`dirty`) and the notice names those repos; ops tasks
-are not held (ADR-0020). "Stash" stashes every dirty
+are not held (ADR-0020). With the supervisor at Act nothing is held: the whole
+group isolates from each repo's committed HEAD, one notice names the dirty
+repos and how many tracked files each has uncommitted, and the user's edits stay
+as they are ([ADR-0013](0013-worktree-isolation.md)). Below Act, "Stash" stashes every dirty
 repo through one call; there is no per-repo stash. "Run without isolation" turns
 isolation off for the whole group. A group whose repos all lack commits reports
 `no-commits` naming them; `not-git` is left for a folder with no repository in
@@ -210,8 +213,8 @@ progress in a repo the run never touched is none of its business:
   merge needs a merge commit rather than a fast-forward, nothing staged at all,
   which git refuses to merge over.
 
-Before any of that, every repo of the group, with work or not, must be on the
-branch the run started on, or the answer is `blocked` with `wrong-branch`
+Before any of that, every repo with work must be on the branch the run started
+on, or the answer is `blocked` with `wrong-branch`
 ([ADR-0042](0042-merge-all-lands-only-on-the-branch-the-run-started-on.md)).
 
 It merges all repos only if every repo passes; otherwise it merges none and
@@ -345,9 +348,14 @@ Core, daemon, TUI, CLI and VS Code.
 - **Isolating per repo.** Rejected: isolating the clean repos and running in the
   dirty ones brings back exactly the collision isolation exists to prevent, in a
   group where tasks span repos.
-- **Isolating from HEAD anyway.** Rejected: tasks would start from a tree that
-  omits the user's uncommitted work, so the agents would build on code the user
-  is no longer looking at, and the handoff would land against edits it never saw.
+- **Isolating from HEAD anyway, below Act.** Rejected: tasks would start from a
+  tree that omits the user's uncommitted work, so the agents would build on
+  code the user is no longer looking at, and the handoff would land against
+  edits it never saw. At Act this is what happens, because the other choice is
+  a run that waits for someone who has left: the notice names the dirty repos,
+  a landing that brings a file the user is editing says so, and Merge all still
+  refuses to merge over those edits
+  ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
 - **Per-repo merge buttons.** Rejected: they put the atomicity this ADR keeps for
   integration back in the user's hands at the one step where a mistake is
   hardest to undo. They stay available as a later option if the all-or-nothing
@@ -395,3 +403,4 @@ Core, daemon, TUI, CLI and VS Code.
 - 2026-10-17 — Merge all refuses unless every repo is on the branch the run started on ([ADR-0042](0042-merge-all-lands-only-on-the-branch-the-run-started-on.md)).
 - 2026-10-24 — Merge all's preflight also refuses over untracked collisions and staged changes, a failed merge says what git said, and a task workspace is cut between landings.
 - 2026-11-03 — *never resets a user branch* is about Ordewell's own account: a person's switch, commit or discard in their own branch through a host is ADR-0062's.
+- 2026-12-02 — at Act a dirty group starts from committed HEAD, and Merge all checks the branch only of repos with work (ADR-0078, ADR-0042).

@@ -60,6 +60,7 @@ function setup(opts: { tasks?: Task[]; runners?: string[]; spawn?: Spawn; repair
     workspaceCwd: async () => ({ cwd: '/repo', worktree: false }),
     snapshotWorkspace: async () => null,
     filesChangedSince: async () => [],
+    revertSince: async () => null,
     release: vi.fn(async () => undefined),
     openWorktreesOf: () => [],
     taskRepos: () => [],
@@ -72,6 +73,7 @@ function setup(opts: { tasks?: Task[]; runners?: string[]; spawn?: Spawn; repair
     inChildPlan: false,
     epoch: 1,
     stillToLetGo: async () => undefined,
+    landedConfigOf: () => [],
   };
   const landing: AttemptsDeps['landing'] = {
     nextRepair: (taskId) => (repairs.has(taskId) ? { n: 1, limit: 2 } : null),

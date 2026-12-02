@@ -1,4 +1,4 @@
-import { pausedOnLimit, type Task } from '../models/Task';
+import { pausedOnLimit, waitsOnFailedTurn, type Task } from '../models/Task';
 
 /** Whether a task can be continued in its saved runner session (ADR-0018, K1), and in which. */
 export type Continuability = { ok: true; sessionId: string } | { ok: false; reason: string };
@@ -36,7 +36,7 @@ export function continuability(task: Task): Continuability {
   if (!delegated && task.status === 'pending' && !task.runnerSessionId && task.attemptUsage?.at(-1)?.outcome === 'stopped') {
     return refuse('its stopped attempt left no saved session to resume. Use Retry instead.');
   }
-  if (!finished && !pausedOnLimit(task)) return refuse('only a completed, failed, stopped or skipped task, or one paused on a usage limit, can be.');
+  if (!finished && !pausedOnLimit(task) && !waitsOnFailedTurn(task)) return refuse('only a completed, failed, stopped or skipped task, or one paused on a usage limit, can be.');
   if (!task.runnerSessionId) return refuse(delegated ? 'it has no child to reopen. Use Retry instead, which starts one.' : 'its runner left no saved session to resume. Use Retry instead.');
   const owner = sessionOwner(task);
   if (owner && owner !== task.assignedRunner) {

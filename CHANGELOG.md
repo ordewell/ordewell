@@ -8,6 +8,18 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-02
+
+### Changed
+
+- **A run at supervisor level Act no longer stops to wait for you.** Requests
+  and checkpoints get a safe answer or a no, failed turns and usage limits retry
+  by themselves, a dirty checkout starts from the last commit, and config or
+  ops changes nobody asked for are put back where Ordewell can tell a task made
+  them. Switching between Full and Guarded now reaches tasks that have not
+  started. What still needs you is in
+  [A run waits for me](docs/troubleshooting.md#a-run-waits-for-me).
+
 ## [0.14.19] - 2026-12-02
 
 ### Added

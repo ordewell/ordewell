@@ -86,19 +86,24 @@ export type TaskType = 'ai' | 'user' | 'script' | 'delegated';
  */
 export type TaskStatus = 'pending' | 'approved' | 'in_progress' | 'completed' | 'failed' | 'awaiting_user' | 'skipped';
 export type TaskMode = string;
+/** How a task's mode was chosen (`Task.taskModeSource`). */
+export type TaskModeSource = 'default' | 'explicit';
 
 /**
  * Why an `awaiting_user` task waits (ADR-0018, W1): a structured turn that
  * ended without a `task_complete` call, a checkpoint question, work that did not
  * land because it conflicts (`conflict`) or because git refused to commit or
  * merge it for some other reason, such as no author identity (`landing-failed`),
- * an ops task that changed tracked files (ADR-0020), or its runner's usage
- * limit. Saved, so no surface has to guess it from whether an attempt is live.
+ * an ops task that changed tracked files (ADR-0020), its runner's usage
+ * limit, or a turn that failed on what a wait fixes (`turn-failed`: its
+ * provider, its account's balance or its login), which at Act retries from
+ * its saved session by itself. Saved, so no surface has to guess it from
+ * whether an attempt is live.
  */
-export type AwaitingReason = 'input' | 'checkpoint' | 'question-lost' | 'conflict' | 'landing-failed' | 'files-changed' | 'usage-limit';
+export type AwaitingReason = 'input' | 'checkpoint' | 'question-lost' | 'conflict' | 'landing-failed' | 'files-changed' | 'usage-limit' | 'turn-failed';
 
 export function isAwaitingReason(value: unknown): value is AwaitingReason {
-  return value === 'input' || value === 'checkpoint' || value === 'question-lost' || value === 'conflict' || value === 'landing-failed' || value === 'files-changed' || value === 'usage-limit';
+  return value === 'input' || value === 'checkpoint' || value === 'question-lost' || value === 'conflict' || value === 'landing-failed' || value === 'files-changed' || value === 'usage-limit' || value === 'turn-failed';
 }
 
 export interface TaskModelAssignment {
@@ -126,6 +131,12 @@ export interface Parked {
   added: string[];
   /** Times it has parked since its last fresh attempt, this one included. */
   count: number;
+}
+
+/** What an ops attempt's revert took back, and where its diff was kept: see {@link Task.opsReverted}. */
+export interface OpsReverted {
+  files: string[];
+  patch: string;
 }
 
 /** A model's note for one fresh attempt: `by` is whose turn wrote it, the supervisor's or the planner's in the user's turn. */
@@ -156,6 +167,7 @@ export function migrateLoadedTasks(tasks: readonly Task[]): void {
     if (typeof task.carriedFrom !== 'string') delete task.carriedFrom;
     if (!isParked(task.parked)) delete task.parked;
     if (typeof task.retryNote?.text !== 'string') delete task.retryNote;
+    if (task.opsReverted && (!isIds(task.opsReverted.files) || typeof task.opsReverted.patch !== 'string')) delete task.opsReverted;
     if (typeof task.runnerSessionOwner !== 'string') delete task.runnerSessionOwner;
     const legacy = task as Task & { transport?: { kind?: unknown; nativeSessionId?: unknown } };
     if (!task.runnerSessionId && legacy.transport?.kind === 'structured' && typeof legacy.transport.nativeSessionId === 'string') {
@@ -360,6 +372,13 @@ export interface Task {
   assignedModel?: TaskModelAssignment;
   assignedRunner: RunnerId;
   taskMode?: TaskMode;
+  /**
+   * How {@link taskMode} was chosen: `default`, by the autonomy level, so a
+   * launch takes the level's mode as the user has it then; `explicit`, on
+   * purpose (a user's pick, a read-only answer), so it stays. Absent on a task
+   * saved before this was recorded: see `launchMode` in ModeResolver.
+   */
+  taskModeSource?: TaskModeSource;
   autonomy?: 'AFK' | 'HITL';
   sliceType?: 'HITL' | 'AFK';
   userStoriesCovered?: string[];
@@ -395,9 +414,11 @@ export interface Task {
   waitsEnded?: number;
   /**
    * When a task paused on its runner's usage limit is resumed on its own (ISO
-   * time): the reset the runner announced, plus a short margin. Absent when no
+   * time): the reset the runner announced, plus a short margin, or at Act the
+   * next step of the retry delay when none was announced. Absent when no
    * reset time could be read or the user cancelled the resume — the task then
-   * waits for a manual retry. Set only with `awaitingReason` `usage-limit`.
+   * waits for a manual retry. A `turn-failed` task's next try, likewise. Set
+   * only with `awaitingReason` `usage-limit` or `turn-failed`.
    */
   resumeAt?: string;
   /**
@@ -420,6 +441,13 @@ export interface Task {
    * a change. Cleared by the next fresh attempt; a user's retry never sets one.
    */
   retryNote?: RetryNote;
+  /**
+   * At Act, its ops attempt changed tracked files its brief does not name, and
+   * Ordewell put them back as they were before it (ADR-0020): `files` from the
+   * workspace root, and `patch` the absolute path of the diff kept first. Set
+   * only while it waits with `awaitingReason` `files-changed`.
+   */
+  opsReverted?: OpsReverted;
   /** Why the task was skipped, as whoever skipped it put it; set only while `status` is `skipped`, and not always then. */
   skipReason?: string;
   /**
@@ -1279,6 +1307,7 @@ export function createTask(overrides: Partial<Task> = {}): Task {
     assignedRunner: overrides.assignedRunner ?? DEFAULT_RUNNERS[0],
     // Keep the legacy manual-task default in saved rows, though a manual task runs in no mode.
     taskMode: overrides.taskMode ?? (TASK_KINDS[type].runsInMode || type === 'user' ? 'build' : undefined),
+    ...(overrides.taskModeSource ? { taskModeSource: overrides.taskModeSource } : {}),
     autonomy: overrides.autonomy,
     sliceType: overrides.sliceType,
     userStoriesCovered: overrides.userStoriesCovered,
@@ -1476,6 +1505,16 @@ export function pausedOnLimit(task: Readonly<Task>): boolean {
 /** A task paused on a usage limit that resumes on its own when the limit resets (#84). */
 export function waitsForReset(task: Readonly<Task>): boolean {
   return pausedOnLimit(task) && !!task.resumeAt;
+}
+
+/** A task whose turn failed on what a wait fixes, whether it retries on its own or waits for the user. */
+export function waitsOnFailedTurn(task: Readonly<Pick<Task, 'status' | 'awaitingReason'>>): boolean {
+  return task.status === 'awaiting_user' && task.awaitingReason === 'turn-failed';
+}
+
+/** A task that goes on by itself at its `resumeAt`, nobody asked: a usage limit's reset or a failed turn's retry. */
+export function resumesOnItsOwn(task: Readonly<Pick<Task, 'status' | 'awaitingReason' | 'resumeAt'>>): boolean {
+  return task.status === 'awaiting_user' && (task.awaitingReason === 'usage-limit' || task.awaitingReason === 'turn-failed') && !!task.resumeAt;
 }
 
 /** The user's approval record, as a plan carries it (ADR-0029). */

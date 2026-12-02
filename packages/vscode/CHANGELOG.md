@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-02
+
+### Changed
+
+- A run at supervisor level Act no longer stops to wait for you: requests and checkpoints get a safe answer or a no, and failed turns and usage limits retry by themselves. Switching between Full and Guarded now reaches tasks that have not started.
+
 ## [0.14.19] - 2026-12-02
 
 ### Added

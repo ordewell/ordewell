@@ -130,7 +130,8 @@ describe('WorktreeIsolation.isActive', () => {
       const root = repo();
       writeFileSync(join(root, 'README.md'), 'changed\n');
       const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
-      expect(await iso.isActive(root)).toEqual({ active: false, reason: 'dirty' });
+      // With how a run from committed HEAD would isolate it, which a run at Act starts.
+      expect(await iso.isActive(root)).toEqual({ active: false, reason: 'dirty', fromHead: { layout: { repos: ['.'], shared: [] }, dirtyFiles: { '.': 1 } } });
     });
 
     it('reports dirty for a staged change too', async () => {
@@ -138,7 +139,7 @@ describe('WorktreeIsolation.isActive', () => {
       writeFileSync(join(root, 'README.md'), 'staged\n');
       git(root, 'add', 'README.md');
       const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
-      expect(await iso.isActive(root)).toEqual({ active: false, reason: 'dirty' });
+      expect(await iso.isActive(root)).toEqual({ active: false, reason: 'dirty', fromHead: { layout: { repos: ['.'], shared: [] }, dirtyFiles: { '.': 1 } } });
     });
 
     it('stashes tracked changes so the tree isolates, leaving untracked files where they are', async () => {

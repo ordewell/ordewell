@@ -68,8 +68,13 @@ export type AgentEvent =
    */
   | { type: 'thinking'; text: string; subagentId?: string }
   | { type: 'thinking_delta'; text: string; subagentId?: string }
-  /** `subagentId` marks a call made inside a subagent rather than by the planner itself. */
-  | { type: 'tool_call'; id: string; name: string; args: Record<string, unknown>; subagentId?: string }
+  /**
+   * `subagentId` marks a call made inside a subagent rather than by the planner itself.
+   * `edits` are the files the agent itself says the call changes where neither
+   * its name nor its arguments do: an ACP call of kind edit, delete or move.
+   * `shell` marks a call the agent says runs a command, whatever its name: an ACP call of kind execute.
+   */
+  | { type: 'tool_call'; id: string; name: string; args: Record<string, unknown>; edits?: string[]; shell?: true; subagentId?: string }
   /**
    * `unaskedRead` marks a read-class call the agent ran without asking: the
    * planner's read limit counts it from its result, since there was no

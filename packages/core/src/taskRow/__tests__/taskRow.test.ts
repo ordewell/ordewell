@@ -41,6 +41,7 @@ describe('labels', () => {
     ['conflict', 'Merge conflict'],
     ['files-changed', 'Changed tracked files'],
     ['usage-limit', 'Paused on a usage limit'],
+    ['turn-failed', 'Its turn failed'],
   ] as const)('an awaiting task waiting on %s reads "%s"', (awaitingReason, label) => {
     expect(awaitingLabel({ status: 'awaiting_user', awaitingReason })).toBe(label);
   });
@@ -153,6 +154,15 @@ describe('a task paused on a usage limit', () => {
     expect(taskRowActions({ ...paused, resumeAt, continuable: true }, 'subtask')).toEqual(['resume-now', 'cancel-resume', 'complete']);
     expect(taskRowActions({ status: 'failed', type: 'ai', continuable: true })).not.toContain('resume-now');
     expect(taskRowActions({ status: 'awaiting_user', type: 'ai', awaitingReason: 'input', continuable: true })).not.toContain('resume-now');
+  });
+
+  it('reads a failed turn tried again on its own as a retry, and offers what a usage-limit pause does', () => {
+    const resumeAt = new Date(2026, 9, 11, 20, 10).toISOString();
+    const retrying = { ...paused, awaitingReason: 'turn-failed' as const, resumeAt };
+    expect(resumeLabel(retrying, now)).toBe('Retrying at 8:10pm');
+    expect(resumeLabel({ ...retrying, resumeAt: 'not a date' }, now)).toBeNull();
+    expect(taskRowView(subject(retrying), { now }).resumes).toBe('Retrying at 8:10pm');
+    expect(taskRowActions({ ...retrying, continuable: true })).toEqual(['resume-now', 'cancel-resume', 'skip', 'complete']);
   });
 
   it('says nothing of a resume time left on a task in any other state', () => {

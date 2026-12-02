@@ -528,7 +528,8 @@ describe('the Ordewell task tools (ADR-0022)', () => {
   }
 
   it('gives a Claude Code task the server, and its task_complete call reaches the session', async () => {
-    const { runner, adapters } = served();
+    // A grace no loaded run outlasts: the report must wait for the turn's close, not the fallback timer.
+    const { runner, adapters } = served(() => {}, 1_000);
     const session = await runner.spawn(options({ attempt: 2 }));
 
     const reports: unknown[] = [];

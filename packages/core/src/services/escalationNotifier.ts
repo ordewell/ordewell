@@ -39,7 +39,7 @@ function plainText(text: string): string {
 }
 
 /** Every variable is always set, so a script reading one under `set -u` still runs on a wait of the run itself. */
-function notifyEnv({ id, kind, task, reason }: Escalation): Record<string, string> {
+function notifyEnv({ id, kind, task, reason }: Announcement): Record<string, string> {
   return {
     ORDEWELL_ESCALATION_ID: plainText(id),
     ORDEWELL_ESCALATION_KIND: kind,
@@ -47,6 +47,13 @@ function notifyEnv({ id, kind, task, reason }: Escalation): Record<string, strin
     ORDEWELL_ESCALATION_REASON: plainText(reason),
   };
 }
+
+/**
+ * What the command is told: an escalation, or something the run did that no
+ * escalation lists, under a kind of its own: a supervisor paused by its guard,
+ * with no task, or a task whose failed turn retries by itself at Act.
+ */
+export type Announcement = Pick<Escalation, 'id' | 'reason' | 'task'> & { kind: Escalation['kind'] | 'supervisor-paused' | 'turn-retrying' };
 
 /** One telling, read as its escalation appeared, whenever its turn comes. */
 interface NotifySend {
@@ -83,6 +90,14 @@ export class EscalationNotifier {
     }
   }
 
+  /** Tell of something the run did that is no wait, once for its id: nobody may be watching (see {@link Announcement}). */
+  announce(announcement: Announcement): void {
+    const { told } = this;
+    if (!told || told.has(announcement.id)) return;
+    told.add(announcement.id);
+    this.tell(announcement);
+  }
+
   /**
    * A plan is on its way out, and nothing it says now is news: a run stopped
    * by leaving its session raises waits nobody is there for. Lasts until the
@@ -97,7 +112,7 @@ export class EscalationNotifier {
     this.told = new Set(list.map(({ id }) => id));
   }
 
-  private tell(escalation: Escalation): void {
+  private tell(escalation: Announcement): void {
     let send: NotifySend;
     try {
       send = { command: this.deps.command(), env: notifyEnv(escalation) };

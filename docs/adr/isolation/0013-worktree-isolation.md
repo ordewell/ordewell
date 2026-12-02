@@ -251,7 +251,8 @@ everything below applies per repo of the group.
   nothing running, and decides whether it isolates when its first change task
   starts, by asking `isActive` (ADR-0020): an ops task needs no worktree, so a
   run of only ops tasks never asks. `not-git`, `git-missing`, `no-commits` and
-  `disabled` run in the workspace root with one notice. `dirty` starts no change
+  `disabled` run in the workspace root with one notice. Below a supervisor at
+  Act, `dirty` starts no change
   task: an `isolation_blocked` message names the dirty repos, and the start is
   parked until `Session.continueWithStash` (a `git stash push` in every dirty
   repo, through the module like every other git operation) or
@@ -261,6 +262,13 @@ everything below applies per repo of the group.
   Ops tasks already running carry on meanwhile. Continuing a run on a dirty tree
   is not blocked — its base is already fixed, so the user's edits could not
   reach it either way.
+- **At Act a dirty tree does not block.** The run isolates from each repo's
+  committed HEAD, as `isActive` reports it would (`fromHead`), with one notice
+  naming each dirty repo and its count of uncommitted tracked files; nothing is
+  stashed. At each landing, files it brought that the user's checkout holds
+  uncommitted edits to are said, once per repo and run. That is advice only:
+  Merge all's own preflight, which aborts on such an overlap, stays the hard
+  stop ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
 - **Bootstrap makes a worktree runnable.** Ignored artifacts — `node_modules`,
   `vendor`, `.venv`, `.env*`, `.envrc`, `.claude`, `.opencode`, `.codegraph` —
   are linked from the main worktree per repo, only where the checkout does not
@@ -337,7 +345,9 @@ everything below applies per repo of the group.
   the supervisor at Act, the handoff is sent marked as deferred to the
   supervisor, who may merge it. Every automatic merge goes through the same
   queue and preflight as the user's: a conflict or a dirty overlap aborts with
-  the user's tree untouched, and the gate, or the handoff, waits for the user.
+  the user's tree untouched, and the gate, or the handoff, waits for the user,
+  or, at Act, is looked at again by itself where the user's checkout alone
+  stopped it (ADR-0029).
   Merge all is available whenever a run has unmerged landings, including to open
   a merge gate during a run (ADR-0020); it takes turns with the landing queue,
   so it never reads an integration branch mid-landing. Preparing a task
@@ -459,9 +469,9 @@ everything below applies per repo of the group.
   mid-run edits) and `ConversationVariant.isolatedExecution` (the conversation)
   swap the overlap-avoidance rule for one that allows same-file parallelism and
   keeps dependencies for genuine ordering. The shared-workspace text is the
-  original, word for word. A dirty tree counts as *not* isolating: the user may
-  still choose to run without isolation, and the ordering rule is the safe one
-  then. The planner and its research subagents never execute in a worktree: they
+  original, word for word. Below Act a dirty tree counts as *not* isolating:
+  the user may still choose to run without isolation, and the ordering rule is
+  the safe one then. At Act it counts as the isolated run it starts. The planner and its research subagents never execute in a worktree: they
   start at the workspace root, and read-only planning keeps its existing envelope
   ([ADR-0008](../planner-envelope/0008-planner-exploration-envelope.md)).
 - **Output belongs to the attempt.** The completion call supplies the durable
@@ -706,3 +716,4 @@ literal git command lines or private fields.
 - 2026-11-24 — the generated `.ordewell/.gitignore` ignores itself, so it is no longer swept into a landing (the hazard ADR-0055 recorded) or listed by `git status`.
 - 2026-11-24 — a run git finds wholly in the user's branch, with nothing live, unlanded, kept or seating a child left in it, the held task's own work included, is replaced rather than continued when a person's own start of a task in a worktree decides the next run, reverted or not; the planner's, the supervisor's and autorun's starts continue it, as they do a run whose ledger names a landing no record speaks for, and a merged run a held start is in stays at its clear-up; a hold for configuration in the checkout or linked from it, and the other ways configuration reaches a task with no person's start, are as they were (ADR-0028).
 - 2026-11-25 — a start is held for configuration where ADR-0028 still checks it, in Guarded and in Full outside a runner's Full mode; a start in Full in that mode goes ahead and says so; who replaces a spent run is as it was.
+- 2026-12-02 — at Act a dirty tree starts the run from committed HEAD, with a notice and an overlap advisory at each landing ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).

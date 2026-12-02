@@ -156,7 +156,8 @@ interface Unread { registry?: null; noMode?: true; autonomous?: () => boolean; r
 
 function taskOf(c: Case, unread: Unread): Task {
   const other = c.runner === 'claude-code' ? 'codex' : 'claude-code';
-  const common = { id: 't1', order: 2, title: TITLE, assignedRunner: c.runner, ...(unread.noMode ? {} : { taskMode: c.mode }) };
+  // Set on purpose, so the launch keeps it at either level (launchMode): each case is the hold's for the mode as given.
+  const common = { id: 't1', order: 2, title: TITLE, assignedRunner: c.runner, ...(unread.noMode ? {} : { taskMode: c.mode, taskModeSource: 'explicit' as const }) };
   if (delegatedTask(c.kind)) return createTask({ ...common, type: 'delegated', goal: 'Use the settings', budget: { tokens: 100_000 } });
   return createTask({ ...common, prompt: 'use them', ...(inCheckout(c.kind) ? { ops: true } : {}), ...(c.kind === 'carryOver' ? { carriedFrom: other } : {}) });
 }
@@ -196,6 +197,7 @@ async function decideIn(c: Case, unread: Unread, where: ReturnType<typeof places
     workspaceCwd: async () => ({ cwd: where.root, worktree: false }),
     snapshotWorkspace: async () => null,
     filesChangedSince: async () => [],
+    revertSince: async () => null,
     release: vi.fn(async () => undefined),
     openWorktreesOf: () => [],
     taskRepos: (taskId) => (taskId === 't1' ? where.repos : []),
@@ -208,6 +210,7 @@ async function decideIn(c: Case, unread: Unread, where: ReturnType<typeof places
     inChildPlan: false,
     epoch: 1,
     stillToLetGo: async () => undefined,
+    landedConfigOf: () => [],
   };
   const repairs = c.kind === 'repair' || c.kind === 'delegatedRepair';
   const landing: AttemptsDeps['landing'] = {

@@ -159,6 +159,8 @@ export interface ComposeOptions {
   loop?: { round: number; previousHandoff?: StoredHandoff; previousReport?: string };
   /** A change task in an isolated run with work that may land beside it: where that lands and how it is taken in (ADR-0013). */
   beside?: LandingBeside;
+  /** The run is at Act: a request its runner makes is decided with nobody asked (ADR-0029), so it is told what will be allowed. */
+  actsForUser?: boolean;
 }
 
 /** Where a change task in an isolated run finds what lands beside it, read from the run's record as its attempt is spawned. */
@@ -367,6 +369,13 @@ const CHECKPOINT_INSTRUCTION = [
  * completion contract. A checkpoint nobody is there to answer held a headless
  * run's task, and the tasks behind it, for hours.
  */
+/**
+ * What an AFK task is told when the run is at Act (ADR-0029): a command its
+ * runner has to ask about is allowed only in a few plain shapes, and denied
+ * otherwise, so it is told those shapes rather than left to find them out.
+ */
+export const ACT_REQUEST_INSTRUCTION = 'A command your runner has to ask about is decided with no person asked: allowed only in a few plain shapes, denied otherwise. So write a script to a file and run it, instead of a here-document or an inline interpreter (python -c, node -e); delete only inside your own worktree or a folder you made with `mktemp -d`, spelling each path out literally; never touch the git index in the user\'s own checkout; and never ask for privileged or system-level work (docker --privileged, sysctl, mounts, sudo): it belongs in a script task, so report blocked and say what it needs.';
+
 export const UNATTENDED_INSTRUCTION = 'Nobody is watching this task as it runs, and a `checkpoint` call stops it, and every task waiting on it, until someone answers, which can take hours. So decide yourself whatever your brief and the repository let you decide, and record each such decision under the assumptions in your handoff. Call `checkpoint` only before an effect your brief did not authorise that cannot be undone or that reaches outside the workspace, or when you cannot go on without something only a person has: a credential, or a choice your brief leaves open that changes the outcome. Never ask whether to keep waiting, or to confirm what your brief says.';
 
 function isHitlTask(task: Task): boolean {
@@ -385,7 +394,8 @@ export function composeAugmentedPrompt(task: Task, allTasks: readonly Task[], op
 /** {@link composeAugmentedPrompt}'s message as the parts it is joined from, in the order it joins them. */
 export function composePromptParts(task: Task, allTasks: readonly Task[], opts?: ComposeOptions): PromptPart[] {
   // First, as how the whole task is to be read: the dependencies' handoffs stay against the brief they inform.
-  const parts: PromptPart[] = isHitlTask(task) ? [] : [{ kind: 'unattended', title: 'Unattended run', text: UNATTENDED_INSTRUCTION }];
+  const unattended = opts?.actsForUser ? `${UNATTENDED_INSTRUCTION} ${ACT_REQUEST_INSTRUCTION}` : UNATTENDED_INSTRUCTION;
+  const parts: PromptPart[] = isHitlTask(task) ? [] : [{ kind: 'unattended', title: 'Unattended run', text: unattended }];
 
   if (opts?.loop && task.type === 'ai' && task.loop && opts.loop.round > 1) {
     parts.push({ kind: 'sinceLastRound', title: 'Since your last round', text: renderSinceLastRound(task, allTasks, opts.loop) });
