@@ -55,8 +55,8 @@ export { DEFAULT_RUNNERS, pausedOnLimit } from './models/Task';
 // its install page without the manifests' Node-only readers.
 export { RUNNER_CATALOG, RUNNER_IDS, RUNNER_LABELS, RUNNER_INSTALL_DOCS, type RunnerCatalogEntry } from './services/runnerCatalog';
 export { builtinPlannerBackends, HARNESS_PLANNER_REASON, HARNESS_PLANNER_UNAVAILABLE_REASON, type PlannerBackendEntry, type PlannerUsability } from './services/plannerBackends';
-// The model a task's log last served, for a task log host that runs in a
-// renderer the way TaskLogPanel runs in the extension: its account limits are that model's.
+// The model a task's log last served, for ui's TaskLogViewHost, which the
+// desktop renderer runs as the extension does: its account limits are that model's.
 export { lastServedModel } from './models/TaskLog';
 // A script task's body as its card and the approval card show it (ADR-0035).
 export { scriptTaskText } from './models/ScriptTask';
