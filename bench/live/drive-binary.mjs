@@ -34,6 +34,8 @@
  *      - mock/goal-build commits a 3-task plan without asking anything
  *      and `status --json` shows the daemon holds both sessions with those tasks
  *   4. `<bin> stop --server --port N` stops it and the port is free again
+ *   5. `<bin> demo`, in a pseudo-terminal from `script` (not on Windows, which
+ *      has no binary), plays the scripted run to the end and leaves nothing
  *
  * The daemon, the mock and the temp folder are cleaned up on every path.
  */
@@ -96,11 +98,12 @@ function findOnPath(name, dirs) {
 }
 
 // ---------- running the binary ----------
-function run(command, args, { env, cwd, input, timeoutMs = 90_000 }) {
+/** `noInput` gives the command /dev/null for stdin, which BSD `script` needs: it refuses a pipe. */
+function run(command, args, { env, cwd, input, noInput = false, timeoutMs = 90_000 }) {
   return new Promise((resolve) => {
     // A .cmd/.bat shim can only be started through a shell on Windows.
     const viaShell = WIN && /\.(cmd|bat)$/i.test(command);
-    const child = spawn(command, args, { env, cwd, shell: viaShell, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(command, args, { env, cwd, shell: viaShell, stdio: [noInput ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true });
     let stdout = '';
     let stderr = '';
     let timedOut = false;
@@ -109,6 +112,7 @@ function run(command, args, { env, cwd, input, timeoutMs = 90_000 }) {
     child.stderr.on('data', (c) => (stderr += c));
     child.on('error', (err) => { clearTimeout(timer); resolve({ code: null, stdout, stderr: stderr + String(err), timedOut }); });
     child.on('close', (code) => { clearTimeout(timer); resolve({ code, stdout, stderr, timedOut }); });
+    if (noInput) return;
     child.stdin.on('error', () => {});
     child.stdin.end(input ?? '');
   });
@@ -280,6 +284,24 @@ async function main() {
   daemonStarted = false;
   await until(`port ${daemonPort} to be free`, 15_000, () => portFree(daemonPort));
   pass(`daemon stopped, port ${daemonPort} is free`);
+
+  // 5. demo: it plays only to a terminal, so `script` gives it one (ADR-0079).
+  // Its check runs the tests in the binary's own process, with no node to spawn.
+  where = '5';
+  if (WIN) return; // no Windows binary is built
+  const script = findOnPath('script', originalDirs);
+  if (!script) fail('`script` is not on PATH to give `demo` a terminal');
+  // util-linux takes the command as one string to -c; BSD script takes it as arguments.
+  const ptyArgs = process.platform === 'darwin' ? ['-q', '/dev/null', bin, 'demo'] : ['-qec', `'${bin.replace(/'/g, "'\\''")}' demo`, '/dev/null'];
+  const demo = await run(path.join(script, 'script'), ptyArgs, { env, cwd: workspace, noInput: true, timeoutMs: 180_000 });
+  const shown = demo.stdout.replace(/\x1b\[[0-9;]*m/g, '');
+  if (demo.code !== 0) fail(describe('`demo`', demo));
+  for (const text of ['Scripted demo: no real agent ran.', 'round 1 of 3 failed', 'round 2 of 3 passed', 'Done on evidence: 6 of 6 tasks passed', 'The throwaway repository is deleted.']) {
+    if (!shown.includes(text)) fail(`\`demo\` did not print ${JSON.stringify(text)}\n${describe('`demo`', demo)}`);
+  }
+  const left = fs.readdirSync(root).filter((name) => name.startsWith('ordewell-demo-'));
+  if (left.length) fail(`\`demo\` left ${left.join(', ')} behind in the temp folder`);
+  pass('`demo` plays to the end under a terminal: the check fails once, passes after its fix, and nothing is left behind');
 }
 
 let code = 0;

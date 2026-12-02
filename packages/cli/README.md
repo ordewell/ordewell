@@ -45,6 +45,25 @@ on Windows, install with npm, the planner's research commands run in Git for
 Windows' shell (required), and the terminal UI's mouse and paste need Node.js
 22.17 or newer.
 
+## See it first
+
+```bash
+npx ordewell demo
+```
+
+Watch a whole run in about a minute, before installing a coding agent. It
+says plainly at the start and the end: **Scripted demo: no real agent ran.**
+Scripted stand-in runners, named Ada, Bo, Cy and Dee, work through a plan of
+six tasks on Ordewell's real plan engine, scheduler and git worktrees: three
+start at once on their own branches, a check fails on a planted bug, its fix
+lands and the check passes in its second round, and the work merges from the
+integration branch into `main`. It needs Node and git 2.38 or newer and an
+interactive terminal, runs in a temporary repository that is deleted at the
+end (Ctrl-C included), and uses no agent, sign-in, API key or network. It
+reads none of your settings, touches none of your repositories, and starts no
+version check. To run for real, install a coding agent and run `ordewell` in
+your project.
+
 ## Usage
 
 Run `ordewell` in your project to open the terminal UI: the conversation on the
