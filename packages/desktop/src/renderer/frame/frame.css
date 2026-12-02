@@ -404,9 +404,11 @@ kbd.frame-menu-hint { font-family: inherit; }
 /*
  * The fade is wide enough to read as "more this way" rather than a tab cut
  * short, and the scroll padding keeps a tab brought into view (TabStrip's
- * reveal) clear of it, so the active tab is never the one half faded.
+ * reveal) clear of it, so the active tab is never the one half faded. A
+ * strip with less room than that around its active tab (a split group) has
+ * its fade narrowed by TabStrip to what room there is.
  */
-.frame-tabs { --frame-tabs-fade: var(--ow-space-12); display: flex; align-self: stretch; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--frame-tabs-fade); }
+.frame-tabs { --frame-tabs-fade-max: var(--ow-space-12); --frame-tabs-fade: var(--frame-tabs-fade-max); display: flex; align-self: stretch; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--frame-tabs-fade); }
 /* The cue that tabs lie past an edge, where the hidden scrollbar would have said so. */
 .frame-tabs-past-start { mask-image: linear-gradient(to right, transparent, #000 var(--frame-tabs-fade)); }
 .frame-tabs-past-end { mask-image: linear-gradient(to left, transparent, #000 var(--frame-tabs-fade)); }

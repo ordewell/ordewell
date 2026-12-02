@@ -69,6 +69,20 @@ describe('Esc with a task card expanded', () => {
     }
   });
 
+  it('leaves the card and the key alone while a host hides the app', () => {
+    // The desktop keeps its plan panel mounted behind [hidden] at narrow widths;
+    // an Esc meant for a drawer must reach the drawer, and the unseen card stays open.
+    const host = document.querySelector('.task-card')!.closest('body > div') as HTMLElement;
+    host.hidden = true;
+    try {
+      const unhandled = fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(unhandled).toBe(true);
+      expect(expandedCards()).toBe(1);
+    } finally {
+      host.hidden = false;
+    }
+  });
+
   it('collapses from a card header outside a turn, keeping the input text', () => {
     type('draft');
 

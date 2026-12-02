@@ -731,12 +731,15 @@ export default function App({ layout = 'chat', selection, goal }: {
   // Esc closes an open card first, wherever in this app focus is. Inner
   // handlers (card editors, pickers, the input) mark theirs with
   // preventDefault, so one Esc does one thing. A host that draws other layers
-  // beside the app (the desktop's drawers and dialogs) keeps their Esc theirs.
+  // beside the app (the desktop's drawers and dialogs) keeps their Esc theirs,
+  // and an app the host keeps mounted but hidden takes no Esc at all.
   useEffect(() => {
     if (expandedTaskId === null) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       const root = (chatContainerRef.current ?? planListRef.current)?.parentElement;
+      // Not checkVisibility(): the root may be display: contents.
+      if (root?.closest('[hidden]')) return;
       const target = e.target instanceof Node ? e.target : null;
       if (root && target && target !== document.body && !root.contains(target)) return;
       e.preventDefault();

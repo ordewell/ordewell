@@ -15,7 +15,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { sessionsSidebar, startFirstRun, type FirstRun } from './firstRunHarness';
 
 const GOAL = 'Add greeting and farewell modules';
@@ -110,6 +110,29 @@ async function easesIn(win: Page, selector: string, open: () => Promise<void>): 
     w.__easedOff?.();
     return w.__eased === true;
   });
+}
+
+/** Selects each tab of `strip` in turn, and names those drawn under its edge fade or past its edge. */
+async function cutTabs(win: Page, strip: Locator): Promise<string[]> {
+  const tabs = strip.getByRole('tab');
+  await tabs.first().click();
+  const cut: string[] = [];
+  const count = await tabs.count();
+  for (let at = 0; at < count; at += 1) {
+    if (at > 0) await win.keyboard.press('ArrowRight');
+    await win.waitForTimeout(150);
+    const fit = await strip.evaluate((element) => {
+      const active = element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')!;
+      const fade = parseFloat(getComputedStyle(element).getPropertyValue('--frame-tabs-fade')) || 0;
+      const box = element.getBoundingClientRect();
+      const tab = active.getBoundingClientRect();
+      const left = box.left + (element.classList.contains('frame-tabs-past-start') ? fade : 0);
+      const right = box.right - (element.classList.contains('frame-tabs-past-end') ? fade : 0);
+      return { title: active.textContent ?? '', inView: tab.left >= left - 1 && tab.right <= right + 1 };
+    });
+    if (!fit.inView) cut.push(fit.title);
+  }
+  return cut;
 }
 
 test('widening past the dock shows the sessions and the plan as they were, with no wait or empty plan between', async () => {
@@ -260,22 +283,52 @@ test('the active editor tab is fully in view, clear of the edge fade, as each of
   const overflows = await strip.evaluate((element) => element.scrollWidth > element.clientWidth);
   expect(overflows, 'the tabs overflow the strip, or there is nothing to prove').toBe(true);
 
-  await tabs.first().click();
-  const cut: string[] = [];
-  const count = await tabs.count();
-  for (let at = 0; at < count; at += 1) {
-    if (at > 0) await win.keyboard.press('ArrowRight');
-    await win.waitForTimeout(150);
-    const fit = await strip.evaluate((element) => {
-      const active = element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')!;
-      const fade = parseFloat(getComputedStyle(element).getPropertyValue('--frame-tabs-fade')) || 24;
-      const box = element.getBoundingClientRect();
-      const tab = active.getBoundingClientRect();
-      const left = box.left + (element.classList.contains('frame-tabs-past-start') ? fade : 0);
-      const right = box.right - (element.classList.contains('frame-tabs-past-end') ? fade : 0);
-      return { title: active.textContent ?? '', inView: tab.left >= left - 1 && tab.right <= right + 1 };
-    });
-    if (!fit.inView) cut.push(fit.title);
-  }
+  const cut = await cutTabs(win, strip);
   expect(cut, 'active tabs drawn under the edge fade or past the edge').toEqual([]);
+});
+
+test('in a split view each group\'s active tab is fully in view, though the strip is too narrow for two full fades', async () => {
+  const { win, editor } = started();
+  await setSize(1280, 800);
+  await win.getByRole('button', { name: 'Split right' }).first().click();
+  const strips = editor.getByRole('tablist', { name: /^Editor tabs/ });
+  await expect(strips).toHaveCount(2);
+  for (let g = 0; g < 2; g += 1) {
+    const strip = strips.nth(g);
+    const narrow = await strip.evaluate((element) => {
+      const widest = Math.max(...[...element.querySelectorAll<HTMLElement>('[role="tab"]')].map((tab) => tab.offsetWidth));
+      return element.clientWidth - widest < 2 * (parseFloat(getComputedStyle(element).getPropertyValue('--ow-space-12')) || 0);
+    });
+    if (g === 0) expect(narrow, 'the left group is narrower than its widest tab and two full (48px) fades, or there is nothing to prove').toBe(true);
+    expect(await cutTabs(win, strip), `active tabs of group ${g + 1} drawn under the edge fade or past the edge`).toEqual([]);
+  }
+});
+
+test('Esc with the plan panel hidden reaches what is shown, and leaves the unseen task card open', async () => {
+  const { win } = started();
+  const planPanel = win.getByRole('complementary', { name: 'Plan', exact: true });
+  const card = planPanel.getByRole('button', { name: new RegExp(PLANNED) }).first();
+  const expanded = () => win.locator('.task-card-body').count();
+  await setSize(1280, 800);
+  await expect(card).toBeVisible();
+  if (await expanded() === 0) await card.click();
+  await expect.poll(expanded).toBe(1);
+
+  // A drawer over a window too narrow to dock the plan: one Esc, with focus on the page, closes it.
+  await setSize(900, 700);
+  await win.getByRole('navigation', { name: 'Views' }).getByRole('tab', { name: /^Sessions/ }).click();
+  const drawer = win.locator('.frame-sidebar.frame-drawer');
+  await expect(drawer).toBeVisible();
+  await win.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+  await win.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+
+  // The plan panel collapsed by hand: an Esc pressed meanwhile leaves its card as it was.
+  await setSize(1280, 800);
+  await win.getByRole('button', { name: 'Collapse the plan panel' }).click();
+  await win.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+  await win.keyboard.press('Escape');
+  await win.getByRole('button', { name: 'Expand the plan panel' }).click();
+  await expect(card).toBeVisible();
+  expect(await expanded(), 'task cards still open after the Esc').toBe(1);
 });
