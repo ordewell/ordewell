@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createTask, type Task, type TaskSkillSnapshot } from '../../models/Task';
 import type { HandoffDigest, HandoffFinding } from '../../models/Handoff';
 import { TASK_COMPLETION_CONTRACT, taskCompletionContract } from '../mcp';
-import { augmentPromptWithPriorOutputs, composeAugmentedPrompt, composeCompactionNudge, composeContinuationPrompt, READ_ONLY_PATCH_NOTE, READ_ONLY_WEB_NOTE, summarizeOutput, UNATTENDED_INSTRUCTION } from '../promptAugment';
+import { augmentPromptWithPriorOutputs, composeAugmentedPrompt, composeCompactionNudge, composeContinuationPrompt, READ_ONLY_PATCH_NOTE, READ_ONLY_WEB_NOTE, summarizeOutput, UNATTENDED_INSTRUCTION, ACT_REQUEST_INSTRUCTION } from '../promptAugment';
 
 describe('summarizeOutput', () => {
   it('clips output to last 500 chars', () => {
@@ -461,6 +461,19 @@ describe('composeAugmentedPrompt', () => {
     // No deps → no prior outputs.
     const out = composeAugmentedPrompt(a, [a, b]);
     expect(out).toBe(`${UNATTENDED_INSTRUCTION}\n\nsolo`);
+  });
+
+  // ADR-0029: at Act a runner's request is decided with nobody asked, so the task is told the shapes that get through.
+  it('tells an AFK task at Act how to need no request a person would answer, and only at Act', () => {
+    const a = createTask({ id: 'a', order: 1, title: 'A', prompt: 'solo' });
+    expect(composeAugmentedPrompt(a, [a], { actsForUser: true })).toBe(`${UNATTENDED_INSTRUCTION} ${ACT_REQUEST_INSTRUCTION}\n\nsolo`);
+    expect(ACT_REQUEST_INSTRUCTION).toMatch(/write a script to a file and run it, instead of a here-document or an inline interpreter/);
+    expect(ACT_REQUEST_INSTRUCTION).toMatch(/delete only inside your own worktree or a folder you made with `mktemp -d`, spelling each path out literally/);
+    expect(ACT_REQUEST_INSTRUCTION).toMatch(/never touch the git index in the user's own checkout/);
+    expect(ACT_REQUEST_INSTRUCTION).toMatch(/privileged or system-level work .* belongs in a script task, so report blocked/);
+    // A task a person works through is not unattended, at Act or not.
+    const hitl = createTask({ id: 'h', order: 1, title: 'H', prompt: 'by hand', autonomy: 'HITL' });
+    expect(composeAugmentedPrompt(hitl, [hitl], { actsForUser: true })).not.toContain(ACT_REQUEST_INSTRUCTION);
   });
 
   // The runner summarises its first message when it compacts; its instructions it re-applies whole.

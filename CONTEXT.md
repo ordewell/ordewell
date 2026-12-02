@@ -1270,7 +1270,9 @@ it is neither handed over nor merged at its end, and sends no
 `execution_complete`. Loading a session cancels its saved resume times and
 leaves its tasks paused for the user; loading never starts work. Without a time,
 after a cancel or a stop, or when the resumed attempt hits the limit again at once, the
-task waits for a manual retry. *Resume now* (`resumeNow`) resumes it early, in
+task waits for a manual retry; at Act, instead of waiting for a person, one with
+no time or hit again is retried on the growing delay, as is a turn that failed on
+its provider, funds or login (`turn-failed`, `TurnRetries`). *Resume now* (`resumeNow`) resumes it early, in
 its saved session, once the user says the limit has reset — from the task row,
 a message sent to it (after the reset notice), or `retry_task` from `session` —
 with every task waiting on that runner's reset. One the asked task cannot take
@@ -1373,8 +1375,12 @@ fidelity reads it), and reading a verdict from the log.
 **Runner approval** (`runner_tool`, `RunnerApprovals`) — a structured task's
 runner asking to use a tool its mode does not cover (ADR-0018, A1). It rides
 the planner's approval seam (`PendingApprovals`, `resolveApproval`) carrying
-the task id, with no timeout, and shows as a card in the task log — never in
-the planner conversation. The answers are *Allow*, *Allow for this task* (the
+the task id, and shows as a card in the task log — never in
+the planner conversation. Below a supervisor at Act it has no timeout. At Act
+the supervisor may allow it only where the *request classifier*
+(`classifyRunnerRequest`) allows its shape: removing literal paths, writing a
+file from a quoted here-document or staging, inside the task's own worktree;
+one nobody answers is denied after ten minutes. The answers are *Allow*, *Allow for this task* (the
 runner's own session-scoped grant, offered only when it proposed one) and
 *Deny* with an optional note the agent reads; `resolveApproval` takes the
 whole decision from any answerer, a person or later the supervisor (#28). The
@@ -1524,7 +1530,8 @@ answer to its subplanner's question and a raise — or reject with a reason: the
 TUI task view's *checkpoint card* (`enter` replies with the composer text as
 the reason and the task goes on in the same session following it; `ctrl-y`
 approves; `ctrl-g` rejects, with nothing typed a plain no), `/checkpoint <id> approve|reject [reason]`, `ordewell checkpoint`,
-or the VS Code card; the supervisor at Act answers with `answer_checkpoint`,
+or the VS Code card; the supervisor at Act answers with `answer_checkpoint`
+(one nobody answers there in ten minutes is rejected),
 and a planner turn in the user's own turn does not, since they answer. A runner
 approval waiting in the same task is answered first. The turn that asked it
 ending — an interrupt, a force send — withdraws it, and the task goes back to
@@ -1629,7 +1636,10 @@ change or ops task loads it as its runner does, so a start whose runner
 directory differs from where the run started in one of these paths is held
 for the user's consent: in Guarded, and in Full for a task outside its
 runner's Full mode. In Full a start in that mode goes ahead and the user is
-told, once per path in the run; a landing that changes such a path says so
+told, once per path in the run. With the supervisor at Act nothing is held at
+the root: a change a task brief of the run names joins the run's baseline, and
+any other is put back where a task is shown to have written it and the start
+fails. A landing that changes such a path says so
 at either level. A read-only task withholds it and is never held.
 *Avoid:* "project settings" (it names one file, not hooks, plugins and servers
 together), "trusted config" (no runner's trust dialog decides it).
@@ -2049,7 +2059,7 @@ the *Merge gate*.
 `services/escalations.ts`; ADR-0053) — one thing that will not move without a
 person, derived and never stored: a *Runner approval*, a *Checkpoint*, a task
 *waiting for input*, a landing conflict, an ops task that changed tracked
-files, a usage-limit pause with no resume scheduled, a failed task, a *Loop*
+files, a usage-limit pause or a failed turn with no retry scheduled, a failed task, a *Loop*
 out of rounds, or, in an open run, a task that nothing but a person holds back
 (its *Merge gate*, a hold, its approval, nothing to run, a user task), or a
 reverted task in any run; and of the run itself, landed work with nothing left
@@ -2062,7 +2072,8 @@ many times, so a later wait is another escalation; the task it belongs to, which
 links to the
 evidence; a reason in plain words; and the options that wait's own card or
 command offers, each with the question its card asks first where it has one.
-It has no deadline and no default answer. What resolves itself is left out, and
+It has no deadline and no default answer; at Act a runner approval and a
+checkpoint have a ten-minute deadline of their own, which only refuses. What resolves itself is left out, and
 a task whose cause is listed: a blocked task's failure is listed once, not its
 dependents, and a task held behind a *Mode refusal* is listed in the refused
 task's entry, not its own. Answered only by the user, through `answerEscalation` on the
@@ -2092,7 +2103,8 @@ it starts and switched along with it, and the run is told once.
 **Notify command** (`IConfig.notifyCommand`, `ORDEWELL_NOTIFY_COMMAND`,
 `ordewell.notifyCommand`, `EscalationNotifier`, `services/escalationNotifier.ts`;
 ADR-0053) — the user's optional command, an argument vector, run once for each
-new *Escalation* id. It runs in core, with no surface attached and no shell, and
+new *Escalation* id, and once for a paused supervisor and for a task's first
+retry of a failed turn, which no escalation lists. It runs in core, with no surface attached and no shell, and
 the escalation reaches it only in sanitized `ORDEWELL_ESCALATION_*` environment
 variables. Nothing Ordewell reads for a workspace sets it: its environment files
 and settings cannot. The environment Ordewell started in is read as the user's,
@@ -2477,7 +2489,7 @@ fast-forward); "resolver" (that names `resolveConflictAsTask`, the explicit
 **Merge all** — the handoff's one merge, `merge_all` at the command seam
 (`TaskOrchestrator.mergeRun`): every repo's integration
 branch into what the user has checked out there, all or nothing, and only when
-every repo of the run, with work or not, is on its *base branch* (else
+every repo with work to merge is on its *base branch* (else
 `blocked`, reason `wrong-branch`, nothing merged; a repo mid-rebase is named as
 such). Each repo with
 work (commits ahead of its base ref) is preflighted without touching its tree —
@@ -2516,7 +2528,10 @@ user's branch (push, tag, reword). It runs at the workspace root, never in a
 worktree, in the session's mode, and in parallel as its dependencies allow;
 never while a Merge all runs (the flag is read through `opsFlag`). If it leaves a new tracked change in any repo of
 the group, it waits on the user (`awaitingReason: 'files-changed'`) rather than
-completing. A retry is told what the attempt before it did, since its effects
+completing. At Act the changes are first sorted: what is not shown to be the
+task's is left, what its brief names is kept, and its other changes are reverted
+after a patch is saved under `.ordewell/reverted/`; only a revert leaves it
+waiting, for a change task (git only). A retry is told what the attempt before it did, since its effects
 are never rolled back. The planner sets the mark and splits a mixed request into
 a change task and an ops task; the user can flip it until the task starts. A
 subtask runs with its top-level task. A *Script task* is an ops task too, by
@@ -2607,8 +2622,10 @@ off by default, set in `/settings` (or `ordewell automerge` headless) and indepe
 *Start rule* gives no other reason — Ordewell runs Merge all
 itself through the same queue and preflight. A conflict or a dirty overlap
 aborts with the user's tree untouched, and the gate waits for the user with a
-notice. The orchestrator's `onAutoMerge` observer event carries the gated task
-and merge result for a supervisor's wake-up; a failed automatic merge waits for
+notice. At Act a merge only the checkout stopped (wrong branch, merge in
+progress, uncommitted overlap) is looked at again until it can go ahead, and
+none runs while landed runner configuration no brief names is held outside Full. The orchestrator's `onAutoMerge` observer event carries the gated task
+and merge result for a supervisor's wake-up; otherwise a failed automatic merge waits for
 a user merge or the next run before automatic merging resumes. The run's copy
 is in `runSettings`, which the scheduler reads as it decides each merge (it
 holds no copy of its own); a change applies to it at once in the session it is
@@ -2756,7 +2773,8 @@ the handoff differently. The run is closed only on the Session's `run_closed`. A
 every other isolation state stays out of the row and appears, with the task's
 branch, only in the expanded detail.
 
-**Blocked run** — a run `isolation_blocked` turned away because tracked files are
+**Blocked run** — a run `isolation_blocked` turned away, below a supervisor at
+Act, because tracked files are
 modified (in any repo of the group, under ADR-0014, which the notice names). The daemon parks the start until it hears `continueWithStash` or
 `continueWithoutIsolation`, so the run's execution stream stays open through the block, showing the ops
 tasks still running, and the choice's own stream replaces it. Cancelling is `stopExecution`, not a dismissal: a
@@ -2766,7 +2784,8 @@ continue / Run without isolation / Cancel); `ordewell run` takes `--stash` and
 `--without-isolation`, and without either releases the run and says so. The block
 is broadcast from inside the call that starts the run, so every surface opens its
 execution stream before making that call — one opened after it never hears the
-block.
+block. At Act there is none: the run isolates from committed HEAD with a notice
+naming the dirty repos.
 
 **User's checkout** — a repository of the workspace in its own working tree,
 on whatever branch the user has checked out: the one place a person edits files
@@ -3338,7 +3357,9 @@ level's mode for a runner), `readOnlyMode` (the runner's `readOnly`-tagged
 mode, if any) and `plannedMode` (the mode a planned task lands on — the plan
 parser and the planner's edits both call it). The planner never names a mode;
 the user's per-task choice is never checked against the level, and nothing is
-rewritten at spawn: what the plan says is what runs.
+rewritten silently: what the plan says is what runs. A mode the level chose
+(`taskModeSource: 'default'`) is read again at launch (`launchMode`), written to
+the plan and said; one set on purpose (`explicit`) stays.
 *Avoid:* "mode service", "mode manager", "auto mode" for either level, and "Full auto" /
 "Auto" (the levels' old names) — Claude Code has a real `auto` permission mode
 (its classifier), which is Ordewell's *Guarded* level on that runner, not a
@@ -3846,9 +3867,10 @@ events by **Run supervision** and batching them through `WakePolicy`. What it
 may do is set by the run's **Supervisor level** and checked at the **Command
 seam**.
 It decides what to do next, never whether a task passed — verdicts come from
-evidence. The run never depends on it: a wake-up turn that still fails after one
-restart, each attempt having waited out a network or provider failure on the
-backoff, leaves the run *unsupervised* (carrying on as Off, with a notice and a
+evidence. The run never depends on it: below Act a wake-up turn that still fails
+after one restart, each attempt having waited out a network or provider failure
+on the backoff (at the root's Act it is retried for as long as it takes),
+leaves the run *unsupervised* (carrying on as Off, with a notice and a
 note in the transcript; `runSettings.unsupervised` says why). What happens then
 is kept on the plan, and the user's level set again lifts the stop and catches
 the supervisor up on what it was never told. The user's Stop
@@ -3866,14 +3888,19 @@ and suggest;
 execution tools and plan edits are refused, with a note telling it to suggest
 the action to the user. Act: wake-up turns may also run, stop, retry and skip
 tasks (`skip_task`, with a reason; never Mark complete), message runners, deny
-approvals, edit the plan task by task (a whole new plan is refused) and merge
+approvals or allow one the request classifier allows, answer checkpoints (never
+approving an irreversible or outward effect), edit the plan task by task (a whole new plan is refused) and merge
 (`merge_all`), without asking, inside the **Loop
 guards**; a task it adds is approved to run, ops tasks included
 (`addedBy: 'supervisor'`, with its origin recorded in the planner
 conversation). A run holds its own copy,
 `runSettings.supervisorLevel`, which the Command seam reads at each call. A
-tripped wake-up-rate guard or a failed supervisor lowers it for the rest of the
-run; the user's `/settings` sets it, up or down, at once in the session it is
+Act is the one setting that delegates (`actsForUser`, ADR-0078): autonomy picks
+runner modes and **Autorun** whether a plan starts unreviewed. At Act no wait
+is left for an absent person: it is settled in code, retried on a delay of a
+minute doubling to half an hour, or refused. A tripped wake-up-rate guard pauses
+the supervisor and it comes back at the same level; a failed supervisor below Act
+lowers the level for the rest of the run. The user's `/settings` sets it, up or down, at once in the session it is
 changed in, lifting such a lowering with the guards' memory kept. A run the
 supervisor restarts itself, or a usage-limit reset resumes, keeps the level the
 run had; a start of the user's copies the session's value afresh (see **Run
@@ -4032,8 +4059,8 @@ Full/Guarded level only, shown on its own Setup row; *Avoid:* "plan settings"
 module owning one plan's run supervision (ADR-0029, ADR-0030): the run's own
 **Run settings** (`runSettings`), whether a run starts afresh or continues the
 last (by its **Run origin**), the user's change applied to the run at once
-(`apply`), the lowerings — a tripped wake-up-rate guard to Watch, a failed
-supervisor to unsupervised — the **Loop guards**' memory, the end-of-run
+(`apply`), the pause of a tripped wake-up-rate guard, the lowering of a failed
+supervisor to unsupervised, the **Loop guards**' memory, the end-of-run
 handoff an Act supervisor has first, and when that end stands for a follower
 that cannot answer it (`run_concluded`, derived in `settle()` from state and
 judged again on every change to it: below Act at once, at Act once the run has
@@ -4116,7 +4143,8 @@ It has a timeout
 (`wakeUpReadBudget`, default 12, in place of a user turn's per-message read
 cap), and the consent of the Supervisor level rather than the user's. A
 crashed or hung one is retried once with the planner restarted from its saved
-session id; a planner usage limit is waited out. Undelivered batches are
+session id, and at the root's Act again after that on a growing delay; a planner
+usage limit is waited out. Undelivered batches are
 pending turns (`source: 'supervisor'`): a failed turn leaves them, a reload
 replays them, and while the supervisor may not wake — unsupervised, stopped by
 the user, or waiting on a limit — they ride with the user's next message instead.
@@ -4231,10 +4259,12 @@ the run waits for the turn's start hold. `merge_all` is refused in a
 user-started turn — the user presses Merge all — and allowed to the supervisor
 only at Act; so are `skip_task`, which needs a reason from anyone but the
 user, and `answer_checkpoint`, which needs one to reject; a checkpoint that asks
-for the user's judgement on an irreversible or outward effect is escalated to
-them, not approved. The user's Skip, Merge all and checkpoint answers reach the
+for the user's judgement on an irreversible or outward effect is never approved
+by the supervisor, which rejects it and tells them. The user's Skip, Merge all and checkpoint answers reach the
 seam as the user.
-`answer_approval` denies or escalates, never allows, for anyone but the user:
+`answer_approval` denies or escalates for anyone but the user, except that the
+supervisor at Act may allow what the request classifier allows (its escalate
+denies):
 allowing would widen the mode the plan gave the task. The user's may allow,
 allow for the task, or deny with a note.
 *Avoid:* "command surface" — that is the set of user commands by name (slash
@@ -4281,7 +4311,8 @@ retry however it is asked for, and a skip of a task it retried counts against
 the same limit; no skip of a task its own edit adds in the same reply; no run,
 retry or re-arming edit of a skipped task; no re-adding a task it removed or
 reverting its own edit, on the edit path; and a wake-up-rate limit (`WAKE_UP_RATE`) in the
-`Supervisor`, which drops the run to Watch. What they remember
+`Supervisor`, which pauses an Act supervisor for 30 minutes, doubling to four
+hours while no task passes, and resumes it at its level. What they remember
 (`SupervisionMemory`, kept by **Run supervision**) lasts from the user's start
 of a run to their next, and is saved on the plan (`supervision`, beside the
 wake policy's undelivered events) so a daemon restart picks it up where it

@@ -10,6 +10,7 @@ import type { AttemptKind } from './attemptKind';
  * - `cancelled`: the task's Stop. `released`: the task left the plan.
  * - `failed`: a failed verdict. `unsettled`: settling its verdict threw.
  * - `usage-limit`: its runner's limit paused it (ADR-0018, U1).
+ * - `turn-failed`: its turn failed on what a wait fixes, and it retries from its saved session.
  * - `parked`: it waits for a sibling's work with `wait_for` (ADR-0074).
  * - `skipped`, `retried`: the user's Skip and Retry of the task.
  * - `abandoned`: a spawn whose ender left its task in progress, as a load does.
@@ -18,7 +19,7 @@ import type { AttemptKind } from './attemptKind';
  * (`SpawnFailure`), not by the end alone.
  */
 export type AttemptEnding =
-  | 'stopped' | 'loaded' | 'cancelled' | 'released' | 'failed' | 'unsettled' | 'usage-limit' | 'parked' | 'skipped' | 'retried' | 'abandoned';
+  | 'stopped' | 'loaded' | 'cancelled' | 'released' | 'failed' | 'unsettled' | 'usage-limit' | 'turn-failed' | 'parked' | 'skipped' | 'retried' | 'abandoned';
 
 /** The start hold a cancelled task is put on, so the scheduler does not start it again at once. */
 export const CANCELLED_HOLD = 'cancelled; retry or force start to run it again';
@@ -98,6 +99,8 @@ export function attemptLeaves(ending: AttemptEnding, kind: AttemptKind | null): 
       return left(repair ? 'conflict' : 'failed', 'keep', 'attempt', false, 'unsettled');
     case 'usage-limit':
       return left(null, 'keep', 'attempt', false, 'usage limit');
+    case 'turn-failed':
+      return left(null, 'keep', 'attempt', false, 'turn failed');
     case 'parked':
       return left('pending', 'keep', 'attempt', false, 'parked');
     case 'skipped':

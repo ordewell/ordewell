@@ -32,6 +32,27 @@ describe('ApprovalPolicy', () => {
     }
   });
 
+  describe('with nobody to ask (a wake-up turn at Act)', () => {
+    it('denies at once what would ask, remembers no denial, and still grants what stands', async () => {
+      const ask = vi.fn().mockResolvedValue(true);
+      const onDecision = vi.fn();
+      let nobody: string | undefined = 'nobody here';
+      const policy = new ApprovalPolicy({ mode: 'ask', ask, onDecision, preApproved: ['ls'], unattended: () => nobody });
+
+      expect(await policy.request(req())).toBe(false);
+      expect(await policy.request(req({ perInvocation: true }))).toBe(false);
+      expect(onDecision).toHaveBeenLastCalledWith(expect.anything(), false, 'unattended');
+      expect(await policy.request(req({ subject: 'ls', scope: 'ls' }))).toBe(true);
+      expect(ask).not.toHaveBeenCalled();
+      expect(policy.unattended()).toBe('nobody here');
+
+      // Nobody said no: once someone may be asked, they are.
+      nobody = undefined;
+      expect(await policy.request(req())).toBe(true);
+      expect(ask).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('a withdrawn request', () => {
     function viaPending() {
       const settled: Array<[string, boolean]> = [];

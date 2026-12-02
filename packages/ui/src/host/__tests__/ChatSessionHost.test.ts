@@ -723,7 +723,7 @@ describe('ChatSessionHost Merge all (ADR-0020, ADR-0055 D9)', () => {
     await h.chat.mergeAll();
 
     expect(h.asked[0]!.message).toContain('into main in each of api, web.');
-    expect(h.asked[0]!.message).toContain('each repository is on the branch it started on');
+    expect(h.asked[0]!.message).toContain('each repository it merges into is on the branch it started on');
   });
 
   describe('what the seam holds the merge for', () => {

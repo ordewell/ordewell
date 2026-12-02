@@ -1,13 +1,14 @@
 import type { SupervisorLevel } from '../models/Execution';
 import type { TurnAuthority } from '../models/Task';
 import { createWakePolicy, cut, isHeldEvent, LEFT_OUT_ROOM, REPORT_LEAD, RIDE_ALONG_CHARS, SINCE_LAST, WAKE_MAX_CHARS, type RunEvent, type RunEventKind, type WakeBatch, type WakeHostFacts, type WakePolicy, type WakePolicySnapshot } from './WakePolicy';
-import { classifyRunnerStop } from './runnerExit';
+import { classifyRunnerStop, retryDelayMs } from './runnerExit';
 import { IDENTITY_FIX, lacksIdentity } from './gitIdentity';
 import { LAND_KEPT_HINT } from './taskReport';
 import type { LandedBlockerFacts } from './LandedBlockers';
 import { CONTEXT_FLOOR_TOKENS, CONTEXT_SHARE, RUNNING_LONG_FACTOR, RUNNING_LONG_FLOOR_MS, RUNNING_LONG_MEDIAN_FACTOR, RUNNING_LONG_MEDIAN_FLOOR_MS, contextThresholdOf, type RunningLongEvent } from './RunningLong';
 import { formatElapsed } from '../conversation/elapsed';
-import { WAKE_UP_RATE, wakeUpRateTripped, type WakeUpRate } from './LoopGuards';
+import { runawayPauseMs, WAKE_UP_RATE, wakeUpRateTripped, type WakeUpRate } from './LoopGuards';
+import { isSelfResolvingWait } from './selfResolvingWaits';
 import { PlannerContextPausedError, PlannerTurnDiscardedError, PlannerTurnFailedError, PlannerTurnStoppedError, PlannerUsageLimitError, type PlanChange, type WakeBrief, type WakeUpTurn } from './PlannerConversation';
 
 /** How long an event due at once waits for others to join its wake-up: what "at once" means (ADR-0057 R4). */
@@ -119,8 +120,16 @@ export interface SupervisorHost {
   wakeUpEnded(tasks?: readonly string[], runEnd?: boolean, stopped?: boolean): void;
   /** Whether an input of the supervisor's that opens a turn still waits on the plan: what a retry would take. */
   inputsWait(): boolean;
-  /** An Act supervisor tripped the wake-up rate: the run carries on at Watch. `reason` says what it did. */
-  dropToWatch(reason: string): void;
+  /**
+   * An Act supervisor tripped the wake-up rate: it is paused for `pauseMs`,
+   * the run's level untouched, and acts again by itself once it is over.
+   * `reason` says what it did.
+   */
+  paused(reason: string, pauseMs: number): void;
+  /** A pause the wake-up rate guard began is over by itself: what it held goes out. */
+  resumed(): void;
+  /** A failed wake-up turn's try at Act is due: what it was woken on may open a turn again. */
+  retryDue(): void;
   notice(level: 'info' | 'warn', message: string): void;
 }
 
@@ -186,6 +195,15 @@ export class Supervisor {
   private discardTurn: (() => void) | null = null;
   /** When each wake-up since the last pass was delivered, for the wake-up rate guard. */
   private wakeUps: number[] = [];
+  /** How often the wake-up rate guard tripped since the last pass: each pause is longer than the one before. */
+  private trips = 0;
+  /** The pause the wake-up rate guard began, in memory only: a restart ends it. */
+  private pause: { until: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  /**
+   * At Act, the next try of a wake-up turn that failed {@link WAKE_UP_ATTEMPTS}
+   * times or more in a row, in memory only: until it is due no turn opens.
+   */
+  private retryWait: { until: number; timer: ReturnType<typeof setTimeout> } | null = null;
   /** What it holds came back with a load, and no run event has joined it: going out, it wakes nobody (ADR-0029). */
   private loaded = false;
   /** The user's Stop stands until they start work again: what it gathers waits for them (ADR-0029). */
@@ -255,12 +273,20 @@ export class Supervisor {
    * again, as after a turn that landed.
    */
   settled(): void {
-    if (this.failures > 0 && !this.turning && !this.host.inputsWait()) this.failures = 0;
+    if (this.failures > 0 && !this.turning && !this.host.inputsWait()) {
+      this.failures = 0;
+      this.endRetryWait();
+    }
   }
 
   /** Whether wake-ups alone may open a turn now: the supervisor watches. A usage limit holds every turn, and is the planner turns' to wait out. */
   mayWake(): boolean {
-    return this.watching;
+    return this.watching && !this.retryWait;
+  }
+
+  /** When the pause the wake-up rate guard began ends; undefined while none is under way. */
+  get pausedUntil(): number | undefined {
+    return this.pause?.until;
   }
 
   /** Something is gathered that a wake-up will deliver by itself, with a turn behind it. */
@@ -276,7 +302,13 @@ export class Supervisor {
    * undelivered wake-ups do.
    */
   mayReport(): boolean {
-    return !this.stopped && this.failures < WAKE_UP_ATTEMPTS && this.host.run()?.unsupervised === undefined;
+    if (this.stopped || this.retryWait || this.host.run()?.unsupervised !== undefined) return false;
+    return this.failures < WAKE_UP_ATTEMPTS || this.retriesAtAct;
+  }
+
+  /** When a failed wake-up turn is next tried at Act; undefined while no try waits. */
+  get retryAt(): number | undefined {
+    return this.retryWait?.until;
   }
 
   /**
@@ -332,7 +364,10 @@ export class Supervisor {
     }
     // The closing turn's backstop holds the run's end as the closing turn did (ADR-0057 R4).
     if (event.closing) this.runEndPending = true;
-    if (event.kind === 'task_passed' || event.report?.passed) this.wakeUps = [];
+    if (event.kind === 'task_passed' || event.report?.passed) {
+      this.wakeUps = [];
+      this.trips = 0;
+    }
     if (event.kind !== 'task_passed') this.loaded = false;
     this.policy.push({ ...event, at: this.now() });
     if (this.stopped || failed) this.standDown();
@@ -362,6 +397,7 @@ export class Supervisor {
    */
   restore(snapshot: SupervisorSnapshot | undefined): void {
     this.disarm();
+    this.endPause();
     this.policy.restore(snapshot?.policy);
     this.wakeUps = [...(snapshot?.wakeUps ?? [])];
     this.stopped = snapshot?.stopped === true;
@@ -385,7 +421,10 @@ export class Supervisor {
     if (continues) return;
     this.endTold = undefined;
     this.failures = 0;
+    this.endRetryWait();
     this.wakeUps = [];
+    this.trips = 0;
+    this.endPause();
     // A new run gathers its own events: what the previous one left undelivered
     // was already handed to the user's next turn, and must not wake this one.
     // A report is the planner's answer, whichever run it ended in.
@@ -398,12 +437,18 @@ export class Supervisor {
 
   /**
    * The user set the run's level (ADR-0030). Their fresh consent starts the
-   * wake-up rate window and the failure count again; the loop guards' own
+   * wake-up rate window and the failure count again, and ends a pause the
+   * guard began: the level they set holds from now. The loop guards' own
    * memory is not the supervisor's, and stays.
    */
   setByUser(): void {
     this.failures = 0;
+    this.endRetryWait();
     this.wakeUps = [];
+    this.trips = 0;
+    if (!this.pause) return;
+    this.endPause();
+    this.arm();
   }
 
   /**
@@ -414,6 +459,8 @@ export class Supervisor {
    */
   userStopped(): void {
     this.stopped = true;
+    this.endPause();
+    this.endRetryWait();
     this.standDown();
   }
 
@@ -427,11 +474,14 @@ export class Supervisor {
     this.disarm();
     this.discardTurn?.();
     this.failures = 0;
+    this.endRetryWait();
     this.stopped = false;
     this.finished = false;
     this.endTold = undefined;
     this.runEndPending = false;
     this.wakeUps = [];
+    this.trips = 0;
+    this.endPause();
     this.loaded = false;
     this.policy = this.newPolicy();
   }
@@ -508,6 +558,11 @@ export class Supervisor {
     // A turn that said its failure was classified as it settled, by the runner's
     // own field where it has one, and its words are not read again here.
     if (!(err instanceof WakeUpTimeoutError) && !(err instanceof PlannerTurnFailedError) && classifyRunnerStop(reason) === 'usage-limit') {
+      if (this.retriesAtAct) {
+        this.failures = Math.max(this.failures + 1, WAKE_UP_ATTEMPTS);
+        this.tryLater('the planner hit its usage limit and did not say when it resets');
+        return;
+      }
       this.giveUp('the planner hit its usage limit and did not say when it resets');
       return;
     }
@@ -528,7 +583,45 @@ export class Supervisor {
       this.host.notice('warn', `${report ? 'The planner\'s report turn' : 'The supervisor\'s wake-up turn'} failed (${brief(reason)}). Retrying once with the planner restarted.`);
       return;
     }
+    // At Act nobody is there to turn it back on: it keeps trying, as a task's failed turn does (ADR-0029).
+    if (this.retriesAtAct) {
+      this.tryLater(`${turnName} failed again (${brief(reason)})`);
+      return;
+    }
     this.giveUp(`${turnName} failed twice (${brief(reason)})`);
+  }
+
+  /**
+   * At the root's Act a supervisor whose turns keep failing is not given up
+   * on. A subplanner's is: its child then ends failed, which its parent's
+   * supervisor answers (ADR-0056 M8).
+   */
+  private get retriesAtAct(): boolean {
+    return this.level === 'act' && this.host.subplanner?.() !== true;
+  }
+
+  /**
+   * At Act, a turn that keeps failing is tried again after {@link retryDelayMs}
+   * — a minute, doubling, at most half an hour — for as long as the run is at
+   * Act: a provider back up, or a limit reset, is nothing Ordewell hears of.
+   */
+  private tryLater(reason: string): void {
+    this.endRetryWait();
+    const delay = retryDelayMs(this.failures - WAKE_UP_ATTEMPTS);
+    const until = this.now() + delay;
+    this.retryWait = {
+      until,
+      timer: setTimeout(() => {
+        this.retryWait = null;
+        this.host.retryDue();
+      }, delay),
+    };
+    this.host.notice('warn', `The supervisor at Act: ${reason}. It tries again in ${Math.round(delay / 60_000)} minute${delay === 60_000 ? '' : 's'}, and keeps trying while the run is at Act; what happens meanwhile waits for it.`);
+  }
+
+  private endRetryWait(): void {
+    if (this.retryWait) clearTimeout(this.retryWait.timer);
+    this.retryWait = null;
   }
 
   /**
@@ -537,6 +630,7 @@ export class Supervisor {
    */
   carried(): void {
     this.failures = 0;
+    this.endRetryWait();
   }
 
   /**
@@ -570,8 +664,9 @@ export class Supervisor {
     if (held) this.deliver(held);
   }
 
-  /** Deliver what is gathered once due. */
+  /** Deliver what is gathered once due; in a pause, once it is over. */
   private arm(): void {
+    if (this.pause) return;
     const due = this.policy.nextLookAt(this.now());
     if (due === null) return;
     this.disarm();
@@ -582,27 +677,50 @@ export class Supervisor {
         this.arm();
         return;
       }
-      // A report owed to the user's turn is not the supervisor waking itself, nor is an update that opens no turn.
+      // A report owed to the user's turn is not the supervisor waking itself, nor is an update that opens no turn, nor one on waits that end by themselves.
       const { own } = turnsOf(batch);
-      if (own.length > 0 && !this.idle(own) && !this.host.stoppedByUser(tasksOf(own))) this.countWakeUp();
+      if (own.length > 0 && !this.idle(own) && !this.host.stoppedByUser(tasksOf(own)) && !own.every(isSelfResolvingWait) && this.tripped()) {
+        // What tipped it waits out the pause with what comes in it.
+        this.policy.restore(batch);
+        this.host.saveState();
+        return;
+      }
       this.deliver(batch);
     }, Math.max(0, due - this.now()));
   }
 
   /**
    * The wake-up rate guard (ADR-0029): an Act supervisor woken more often than
-   * the rate allows, with no task passing in between, is spinning, and is
-   * lowered to Watch before the wake-up that tipped it is delivered.
+   * the rate allows, with no task passing in between, is spinning. It is
+   * paused before the wake-up that tipped it is delivered, its level kept,
+   * and acts again by itself once the pause is over: a run lowered for good
+   * would go unmanaged for hours. True when it tripped.
    */
-  private countWakeUp(): void {
-    if (this.level !== 'act') return;
+  private tripped(): boolean {
+    if (this.level !== 'act') return false;
     const now = this.now();
     this.wakeUps.push(now);
-    if (!wakeUpRateTripped(this.wakeUps, now, this.wakeUpRate)) return;
+    if (!wakeUpRateTripped(this.wakeUps, now, this.wakeUpRate)) return false;
     const count = this.wakeUps.length;
     const minutes = Math.max(1, Math.round((now - this.wakeUps[0]) / 60_000));
     this.wakeUps = [];
-    this.host.dropToWatch(`woke ${count} times in ${minutes} minute${minutes === 1 ? '' : 's'} with no task passing in between`);
+    this.trips += 1;
+    const pauseMs = runawayPauseMs(this.trips);
+    this.pause = { until: now + pauseMs, timer: setTimeout(() => this.resume(), pauseMs) };
+    this.host.paused(`woke ${count} times in ${minutes} minute${minutes === 1 ? '' : 's'} with no task passing in between`, pauseMs);
+    return true;
+  }
+
+  /** The pause is over by itself: what it held goes out at the run's level. */
+  private resume(): void {
+    this.pause = null;
+    if (this.level === 'act') this.host.resumed();
+    this.arm();
+  }
+
+  private endPause(): void {
+    if (this.pause) clearTimeout(this.pause.timer);
+    this.pause = null;
   }
 
   /** The supervisor's own events are what a load gave back, with no report to ask for a turn. */
@@ -721,9 +839,10 @@ function actBrief(readBudget: number, retryLimit: number): WakeBrief {
     key: 'act',
     whole: [
       'You are this plan\'s supervisor, woken by the run update above; the user did not write to you.',
-      'At Act you may act on it yourself: run, stop and retry tasks, message their runners, deny or escalate approvals, approve or reject checkpoints, change tasks with edit_plan, and merge_all. Nobody is asked first. A task you add is approved to run, an ops task included.',
+      'At Act you may act on it yourself: run, stop and retry tasks, message their runners, allow or deny their requests, approve or reject checkpoints, change tasks with edit_plan, and merge_all. Nobody is asked first. A task you add is approved to run, an ops task included. Outside Full, merge_all is the user\'s while the run\'s integration branch holds runner configuration no brief of this run names: it is refused, saying which, and you tell the user.',
       'When a task that failed, is blocked or waits for input should not hold up the rest, skip_task it with your reason: none of its work lands, and its dependents go ahead once the work it waited on is done, told why. You never mark work complete; only the user vouches for it.',
-      'A task waiting at a checkpoint is answered with answer_checkpoint: approve and it goes on, or reject with a reason, which the runner reads and acts on. A checkpoint that asks for the user\'s judgement on an irreversible or outward effect (a deletion, a push, a payment, a message to someone) is theirs: escalate it to the user rather than approving it. Leave it waiting and tell them what it asks and why you did not answer. When you reject, give the reason the runner should act on.',
+      'A task waiting at a checkpoint is answered with answer_checkpoint: approve and it goes on, or reject with a reason, which the runner reads and acts on. A checkpoint that asks for the user\'s judgement on an irreversible or outward effect (a deletion, a push, a payment, a message to someone) is theirs: never approve it. Reject it, telling the runner not to take that step and to go on without it or end the task blocked, and say in your reply what it asked, for the user. A checkpoint nobody answers in ten minutes is rejected so. When you reject, give the reason the runner should act on.',
+      'A runner\'s request waiting on you is answered with answer_approval. Allow it only when it fits the user\'s request and the task\'s brief: Ordewell lets an allow through only when its request classifier allows that request too (removing, writing or staging files inside the task\'s own worktree), and otherwise refuses it and says why. Deny anything else with a note saying what to do instead; privileged and system-level work (docker, sysctl, mounts) belongs in a script task, which you can add. An escalate denies, since nobody is there to hand it to, and a request nobody answers in ten minutes is denied.',
       readsLine(readBudget),
       'To run a failed or stopped task again with a change, call retry_task from "fresh" with a message: your note for the new attempt, saying what to do differently, which its runner reads with its brief. To change the task itself, call edit_plan and then retry_task in the same reply: the edit is in the plan as edit_plan answers, so the retry runs it as edited, and an edit alone starts nothing.',
       'When a failed task\'s report shows part of its brief working and committed, with evidence that the rest cannot be done from what the workspace holds, do not retry the same goal: edit_plan it so its done criterion is what works, then retry it. A rest the report shows cannot be done gets no task: record it as a known gap in the brief of the task that checks the whole and in your message to the user. A follow-up task is only for a rest that can be done, and gets only that scope. Once the run\'s last task has ended, add no task for a rest shown undoable unless new evidence makes it reachable. Never give a retry a done criterion its own limits cannot meet, nor call the rest solvable without evidence from the report. The verdict is still its runner\'s task_complete, and nothing lands without a pass.',
@@ -812,6 +931,7 @@ const OVERFLOW_WORDS: Record<RunEventKind, string> = {
   landing_conflict: 'in conflict',
   landing_failed: 'with a landing git refused',
   usage_limit: 'at a usage limit',
+  turn_retry: 'retrying a failed turn',
   auto_merge_stopped: 'with a merge stopped',
   start_refused: 'refused a start',
   run_finished: 'ended',
@@ -950,6 +1070,8 @@ function attentionLine(event: RunEvent, describe: (taskId: string) => string, bl
     case 'task_report': return `${task}${REPORT_LEAD} ${(event.report?.text ?? '').split('\n').join('\n  ')}`;
     case 'task_passed': return `${task} passed`;
     case 'landed_blocker': return landedBlockerLine(task, event.landedBlocker, describe);
+    // What it does about it first: the cause is the part that grows.
+    case 'turn_retry': return `${task} retries a failed turn on its own from its saved session, first at ${event.resumeAt ?? 'a later time'}${event.detail ? `: ${event.detail}` : ''}`;
     case 'usage_limit': {
       const ids = event.taskIds ?? (event.taskId === undefined ? [] : [event.taskId]);
       const many = ids.length > 1;

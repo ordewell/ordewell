@@ -1,4 +1,6 @@
-import { flattenTasks, flattenTasksWithParents, type LegacyPlanState, type RunSettings, type SupervisionSnapshot, type Task, type TaskReportTo, type TurnAuthority } from '../models/Task';
+import * as path from 'path';
+import { STATE_DIR } from '../utils/fsHelpers';
+import { flattenTasks, flattenTasksWithParents, type LegacyPlanState, type OpsReverted, type RunSettings, type SupervisionSnapshot, type Task, type TaskReportTo, type TurnAuthority } from '../models/Task';
 import { actorAuthority, type ExecutionActor, type ExecutionCommandName, type ExecutionRecord, type SupervisorLevel } from '../models/Execution';
 import type { IsolationHandoff } from '../interfaces/IWorktreeIsolation';
 import type { GlobalRunSettings } from './SettingsService';
@@ -20,8 +22,13 @@ import { taskRefOf } from './TaskRefs';
 import { landedBlockers } from './LandedBlockers';
 import { FAN_OUT_ROLE_WORDS, notedRole } from './PlanFanOut';
 
-/** Supervisor levels, lowest first: an automatic lowering only ever goes down. */
-const LEVEL_RANK: Record<SupervisorLevel, number> = { off: 0, watch: 1, act: 2 };
+/** A pause as the user reads it: `30 minutes`, `1 hour`, `4 hours`. */
+function pauseWords(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+  const hours = Math.round(minutes / 60);
+  return `${hours} hour${hours === 1 ? '' : 's'}`;
+}
 
 /**
  * A run the supervisor or a subplanner opens continues the last; every other
@@ -121,13 +128,15 @@ export interface RunSupervisionHost extends Pick<SupervisorHost, 'deliver' | 'pu
    * broken file and never the task. Rejects where the run cannot say.
    */
   landedPaths?(taskId: string): Promise<readonly string[]>;
+  /** Tell the user's notify command of something the run did that no escalation lists, once for each `id`. */
+  notify?(id: string, reason: string): void;
 }
 
 /**
  * One plan's run supervision (ADR-0029, ADR-0030): the one owner of the run's
  * settings (`runSettings` on the plan) and of everything that reads or lowers
  * them — whether a run starts afresh or continues the last, the user's change
- * applied at once, a failed supervisor or a tripped guard lowering the run,
+ * applied at once, a failed supervisor lowering the run, a tripped guard pausing it,
  * the loop guards' memory, and the end-of-run handoff an Act supervisor has
  * first. It feeds the {@link Supervisor}, which decides when the planner
  * wakes. The session's observer forwards run events here and reads nothing
@@ -204,7 +213,12 @@ export class RunSupervision {
         this.runIdle();
       },
       inputsWait: () => (host.plan()?.pendingTurns ?? []).some((t) => t.source === 'supervisor' && !t.rides),
-      dropToWatch: (reason) => this.dropToWatch(reason),
+      paused: (reason, pauseMs) => this.paused(reason, pauseMs),
+      resumed: () => this.resumed(),
+      retryDue: () => {
+        this.host.pump();
+        this.settle();
+      },
       notice: (level, message) => host.notice(level, message),
     }, options);
   }
@@ -212,6 +226,16 @@ export class RunSupervision {
   /** The level the supervisor acts at now: the run's, lowered during it perhaps, and Off once it failed. */
   get level(): SupervisorLevel {
     return this.supervisor.level;
+  }
+
+  /** When the pause the wake-up rate guard began ends; undefined while none is under way. */
+  get pausedUntil(): number | undefined {
+    return this.supervisor.pausedUntil;
+  }
+
+  /** When a failed wake-up turn is next tried at Act; undefined while no try waits. */
+  get retryAt(): number | undefined {
+    return this.supervisor.retryAt;
   }
 
   /**
@@ -287,7 +311,8 @@ export class RunSupervision {
       return;
     }
     let raised = false;
-    if (level !== undefined && (level !== (settings.supervisorLevel ?? 'off') || settings.unsupervised !== undefined)) {
+    // In a pause the guard began, any level the user sets is their answer to it, the one it paused at included.
+    if (level !== undefined && (level !== (settings.supervisorLevel ?? 'off') || settings.unsupervised !== undefined || this.pausedUntil !== undefined)) {
       settings.supervisorLevel = level;
       delete settings.unsupervised;
       this.host.systemNote(`You set the supervisor to ${SUPERVISOR_LEVEL_LABEL[level]}.`);
@@ -767,16 +792,24 @@ export class RunSupervision {
     this.settle();
   }
 
-  /** The wake-up rate guard tripped: the run carries on at Watch, and the user is told in the supervisor's voice. */
-  private dropToWatch(reason: string): void {
-    const settings = this.settings();
-    if (!settings || LEVEL_RANK[settings.supervisorLevel ?? 'off'] <= LEVEL_RANK.watch) return;
-    settings.supervisorLevel = 'watch';
-    this.host.changed();
-    this.handOver();
-    const text = `Loop guard, wake-up rate: I ${reason}, so I am at Watch for the rest of this run: I tell you what needs you and suggest, and act only when you say so.`;
+  /**
+   * The wake-up rate guard tripped: the supervisor pauses at the run's level,
+   * which stays as the user set it, and acts again by itself once the pause
+   * is over. The user is told in the supervisor's voice, and their notify
+   * command once, since nobody may be watching.
+   */
+  private paused(reason: string, pauseMs: number): void {
+    const text = `Loop guard, wake-up rate: I ${reason}, so I am pausing for ${pauseWords(pauseMs)} and then I am back at Act by myself. What happens meanwhile waits for me then. To take over sooner, set the supervisor level in /settings.`;
     this.host.supervisorNote(text);
     this.host.notice('warn', text);
+    this.host.notify?.(`supervisor-paused:${this.pausedUntil ?? ''}`, text);
+    this.settle();
+  }
+
+  /** The pause is over by itself: the supervisor acts again, on what it held. */
+  private resumed(): void {
+    this.host.supervisorNote('Loop guard, wake-up rate: my pause is over, and I am back at Act.');
+    this.host.pump();
     this.settle();
   }
 
@@ -827,6 +860,9 @@ export class RunSupervision {
     if (plan?.plannerContextPause) return 'the planner is paused on its context, and waits for you to retry its compaction or stop it';
     if (plan?.plannerResend?.at) return 'the planner hit its usage limit, and its turn goes again once the limit resets';
     if (plan?.plannerResend) return 'the planner hit its usage limit, and its turn waits for your next message';
+    if (this.pausedUntil !== undefined) return `the supervisor paused on its wake-up rate guard, and its turn goes once the pause is over, at ${new Date(this.pausedUntil).toISOString()}`;
+    const retryAt = this.supervisor.retryAt;
+    if (retryAt !== undefined) return `the supervisor's wake-up turn keeps failing, and it tries again by itself at ${new Date(retryAt).toISOString()}`;
     // A wake still gathering unparks them as it is delivered (a Stop earlier in the run parked them), and its turn takes them along.
     if (this.host.wakeUpsParked() && !this.supervisor.wakeOwed) return 'you stopped the planner\'s turn it waited behind, and it goes with your next message';
     return undefined;
@@ -890,13 +926,29 @@ export class RunSupervision {
         return { kind: 'landing_failed', taskId, ...(refused ? { detail: refused } : {}) };
       }
       case 'files-changed':
-        return { kind: 'waiting_input', taskId, detail: 'the ops task changed tracked files in the user\'s checkout; nothing was committed, and the user marks it complete or retries it' };
+        return task.opsReverted
+          ? { kind: 'waiting_input', taskId, detail: opsRevertedNote(task.opsReverted) }
+          : { kind: 'waiting_input', taskId, detail: 'the ops task changed tracked files in the user\'s checkout; nothing was committed, and the user marks it complete or retries it' };
       // Heard from the orchestrator's wait, with the runner and its reset.
       case 'usage-limit': return null;
+      // Heard from the orchestrator's retry wait once, as it began (`turn_retry`): each try's end is no news.
+      case 'turn-failed': return null;
       default: {
         const said = this.host.recentOutput(taskId);
         return { kind: 'waiting_input', taskId, ...(said ? { detail: said } : {}) };
       }
     }
   }
+}
+
+/**
+ * What the supervisor is told of an ops task whose unrequested changes were
+ * put back (ADR-0020): the change itself was work, so it moves into a change
+ * task this one depends on; a retry alone is for a change nobody needed. A
+ * digest cuts a detail short, so what to do comes first and the files last,
+ * and the diff is named where it sits under the workspace's state folder.
+ */
+export function opsRevertedNote(reverted: OpsReverted): string {
+  const patch = [STATE_DIR, 'reverted', path.basename(reverted.patch)].join('/');
+  return `changes outside its brief were put back, diff in ${patch}. In one edit_plan, add an AI change task for them and rearm this task with it as a dependency; retry_task if unneeded. Files: ${reverted.files.join(', ')}`;
 }

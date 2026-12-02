@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { execFileSync } from 'child_process';
 import { mkdtempSync, realpathSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -278,7 +279,11 @@ async function world(c: Case, { readOnlyFirst = false, every = false } = {}) {
   const r = runners();
   // A checkout of its own, whose configuration the check reads; a fake worktree's directory is never there.
   const root = c.config === 'checkout' ? realpathSync.native(mkdtempSync(join(tmpdir(), 'ordewell-held-checkout-'))) : testWorkspace;
-  if (c.config === 'checkout') checkouts.push(root);
+  if (c.config === 'checkout') {
+    checkouts.push(root);
+    // A checkout is a repository: a bare folder's hold says to start a new run, not to wait on the branch.
+    execFileSync('git', ['init', '-q'], { cwd: root });
+  }
   const notifications = fakeNotification();
   const session = makeSession({
     notifications,

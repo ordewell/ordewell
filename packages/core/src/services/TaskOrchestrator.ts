@@ -1,5 +1,6 @@
 import { actorAuthority } from '../models/Execution';
-import { Task, TaskSnapshot, Verdict, RunnerId, DEFAULT_RUNNERS, flattenTasks, flattenTasksWithParents, pausedOnLimit, waitsForReset, waitsMidAttempt, type RetryNote, type RunSettings, type TurnAuthority } from '../models/Task';
+import { baselineCopyFile } from './configBaselineCopy';
+import { Task, TaskSnapshot, Verdict, RunnerId, DEFAULT_RUNNERS, flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, waitsMidAttempt, waitsOnFailedTurn, type RetryNote, type RunSettings, type TurnAuthority } from '../models/Task';
 import { IConfig } from '../interfaces/IConfig';
 import { INotification } from '../interfaces/INotification';
 import type { IRunner, QueuedTaskMessage } from '../interfaces/IRunner';
@@ -14,6 +15,7 @@ import { PlanStore, assertAssignedRunners } from './PlanStore';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
 import type {
   IsolationHandoff,
+  IsolationMergeBlock,
   IsolationMergeResult,
   IsolationRevertResult,
   IsolationRun,
@@ -31,6 +33,9 @@ import { lostWaits, owedPark, parkPastUnrun, waitsOnTask } from './Parking';
 import { IsolationRunController, isRefused, type IsolationDecision, type IsolationStart } from './IsolationRunController';
 import { completesTask, Landing, type LandingMessage, type LandingOutcome, type UnlandedOutcome } from './Landing';
 import { LimitPauses, type LimitWait, type ResumeNow } from './LimitPauses';
+import { TurnRetries, type RetryWait } from './TurnRetries';
+import { MergeBlockWait, blocksThatClear } from './MergeBlockWait';
+import { blockNotices } from './mergeResultNotice';
 import { IDLE_RUN, heldFrom, nextRunState, type RunEvent, type RunState } from './runState';
 import { Attempts, type Admitted, type AttemptEnvironment, type AttemptEnded, type EndedAttempt, type TaskAttemptSnapshot } from './Attempts';
 import { TaskControlError } from './TaskControlError';
@@ -48,6 +53,8 @@ import { capConflictFiles } from './conflictFiles';
 import { resolveWorkspaceEnv, type WorkspaceEnv } from './workspaceEnv';
 import { continuability, reopenMessage, sessionOwner } from './continuation';
 import { quotedList } from '../utils/quotedList';
+import { namedInBriefs } from './taskStartConfig';
+import { sessionDataDir } from '../utils/sessionStore';
 import { landedOnOf } from './LandingLedger';
 import { inBranchRefusal, type RevertScope, type TaskRevertPreview } from './taskRevert';
 import type { RunMergeView, RunActivity } from './SessionMessage';
@@ -141,8 +148,12 @@ export interface OrchestratorObserver {
    */
   onTaskSettled?(data: { taskId: string }): void;
   onRunStarted?(data: { origin: RunOrigin }): void;
-  /** An automatic Merge all settled, at a gate or at the run's end; failures are attention events for a supervisor. */
-  onAutoMerge?(data: { trigger: AutoMergeTrigger; result: IsolationMergeResult }): void;
+  /**
+   * An automatic Merge all settled, at a gate or at the run's end; failures are
+   * attention events for a supervisor, but for one `waitedOut`: it stopped on
+   * the user's checkout alone, and Ordewell looks again by itself.
+   */
+  onAutoMerge?(data: { trigger: AutoMergeTrigger; result: IsolationMergeResult; waitedOut?: true }): void;
   onTick?(): void;
   onUsageChanged?(): void;
   onExecutionComplete?(): void;
@@ -156,6 +167,8 @@ export interface OrchestratorObserver {
    * `cancelled` marks the resume being cancelled, which is no new pause.
    */
   onUsageLimitWait?(data: LimitWait): void;
+  /** At Act, a task's tries of a failed turn began, its usage limit's among them: told once however many tries follow. */
+  onRetryWait?(data: RetryWait): void;
   /**
    * A task's runner now answers on another model (#106). `asked` when a model
    * command sent through its chat chose it: the user's own choice, which the
@@ -242,6 +255,12 @@ export interface TaskOrchestratorDeps {
   isApproved: (taskId: string) => boolean;
   /** Read beside the run's setting at each automatic merge, which passes no command (ADR-0056 M6). */
   mayMergeUnasked: () => boolean;
+  /**
+   * The run's supervisor acts for the user now: an automatic merge the user's
+   * checkout stopped is then looked at again until it can go ahead, and a turn
+   * that failed on what a wait fixes is retried, not handed to a person.
+   */
+  actsForUser: () => boolean;
   /** The run's changes to git in flight; absent where no session's lease stands behind them. */
   runChanges?: RunChanges;
   /** What a landing owes the tasks beside it (ADR-0057 R6); undefined where it owes nothing, as on a flat plan. */
@@ -348,6 +367,10 @@ export interface TaskOrchestratorOptions {
   nodeRefusal?: () => string | null;
   /** See {@link TaskOrchestratorDeps.discardChild}. */
   discardChild?: (task: Readonly<Task>) => Promise<void>;
+  /** The run's supervisor acts for the user now (ADR-0020): see {@link AttemptsDeps.actsForUser}. */
+  actsForUser?: () => boolean;
+  /** See {@link AttemptsDeps.supervisorAwayUntil}. */
+  supervisorAwayUntil?: () => number | undefined;
 }
 
 /**
@@ -382,6 +405,12 @@ export class TaskOrchestrator {
   private admissions = 0;
   private reviewApproved = false;
   private autoMergeBlocked = false;
+  /** An automatic merge the user's checkout stopped, looked at again until it can go ahead. */
+  private readonly mergeBlockWait = new MergeBlockWait({
+    blocks: () => this.runs.mergeBlocks(),
+    cleared: () => this.mergeBlocksCleared(),
+    failed: (err) => console.warn(`[TaskOrchestrator] Could not look at what keeps the automatic Merge all back: ${err instanceof Error ? err.message : String(err)}`),
+  });
   /** Ticks and attempt ends under way; see {@link deciding}. */
   private decisions = 0;
   /** The run closed with its merge held, which it would otherwise have made itself. */
@@ -425,6 +454,8 @@ export class TaskOrchestrator {
   private releasing = new Set<string>();
   /** Tasks paused on a usage limit, the run's hold on them, and each runner's wait for its reset (ADR-0018, U1). */
   private readonly limitPauses: LimitPauses;
+  /** Tasks whose failed turn retries from its saved session at Act, and each one's delay. */
+  private readonly turnRetries: TurnRetries;
   /** What a close waits out past the runners: ticks, attempt ends, and work nothing awaits, a Stop's release of a worktree chiefly. */
   private readonly loose = new Set<Promise<unknown>>();
 
@@ -488,7 +519,19 @@ export class TaskOrchestrator {
         emit: (event, ...args) => this.emit(event, ...args),
         tell: (level, message) => this.tell(level, message),
         unawaited: (work, failure) => this.unawaited(work, failure),
+        retriesFailedTurns: () => this.retriesFailedTurns(),
+        turnPassed: (taskId) => this.turnRetries.passed(taskId),
       },
+    });
+    this.turnRetries = new TurnRetries({
+      store: this.store,
+      tell: (level, message) => this.tell(level, message),
+      waitStarted: (wait) => this.emit('onRetryWait', wait),
+      changed: () => this.emit('onTaskChanged'),
+      unawaited: (work, failure) => this.unawaited(work, failure),
+      leaveWorktree: (taskId, attempt) => this.leave(taskId, 'turn-failed', attempt),
+      settled: (taskId) => this.afterVerdict(taskId),
+      resume: (taskId) => this.resumeTask(taskId),
     });
     this.limitPauses = new LimitPauses({
       store: this.store,
@@ -505,6 +548,7 @@ export class TaskOrchestrator {
       settled: (taskId) => this.afterVerdict(taskId),
       resume: (taskId, now) => this.resumeTask(taskId, now),
       limitFound: (runner, at) => deps.limitFound(runner, at),
+      retryAt: (taskId, why) => (this.retriesFailedTurns() ? this.turnRetries.nextTry(taskId, 'usage-limit', why) : null),
     });
 
     this.store.onMutate = () => this.emit('onTaskChanged');
@@ -546,6 +590,7 @@ export class TaskOrchestrator {
       liveTasks: (): ReadonlySet<string> => orchestrator.liveTaskIds(),
       landedOn: (taskId) => landedOnOf(taskId, store.allTasks),
       ...(options.sessionId ? { sessionId: options.sessionId } : {}),
+      ...(options.actsForUser ? { actsForUser: options.actsForUser } : {}),
     });
     const landing = new Landing({ runs, config: options.config, tasks: store, ...(options.plannedWith ? { plannedWith: options.plannedWith } : {}), ...(options.inheritedProtectedPaths ? { inheritedProtectedPaths: options.inheritedProtectedPaths } : {}) });
     const pool = options.pool ?? new SlotPool(() => options.config.maxParallelSessions);
@@ -584,6 +629,14 @@ export class TaskOrchestrator {
         autonomous: options.autonomous ?? (() => options.config.autonomousMode),
         // A child's config is made from its parent's, its level left to the root's (subplannerConfig), so this reads the user's level.
         rootAutonomous: () => options.config.autonomousMode,
+        // In the session's own directory, so a run that outlives a restart keeps the look it began with (ADR-0028),
+        // and a flat session's files stay as ADR-0055 D11 holds them: no path of its own.
+        configBaselineFile: () => {
+          const id = options.sessionId?.();
+          if (!id) return undefined;
+          const tree = options.treeId?.();
+          return baselineCopyFile(sessionDataDir(id, options.stateRoot ?? workspaceRoot(), tree && tree !== id ? tree : undefined));
+        },
         ...(options.research ? { research: options.research } : {}),
         ...(options.taskShell ? { taskShell: options.taskShell } : {}),
         ...(options.unsealedRefusal ? { unsealedRefusal: options.unsealedRefusal } : {}),
@@ -594,10 +647,13 @@ export class TaskOrchestrator {
         ...(options.board ? { board: options.board } : {}),
         ...(options.budget ? { budget: options.budget } : {}),
         ...(options.discardChild ? { discardChild: options.discardChild } : {}),
+        ...(options.actsForUser ? { actsForUser: options.actsForUser } : {}),
+        ...(options.supervisorAwayUntil ? { supervisorAwayUntil: options.supervisorAwayUntil } : {}),
       },
       runSettings: options.runSettings ?? (() => undefined),
       isApproved: options.isApproved ?? (() => true),
       mayMergeUnasked: options.mayMergeUnasked ?? (() => true),
+      actsForUser: options.actsForUser ?? (() => false),
       ...(options.landed ? { landed: options.landed } : {}),
       pool,
       sessionId: options.sessionId ?? (() => ''),
@@ -645,6 +701,11 @@ export class TaskOrchestrator {
 
   rejectCheckpoint(taskId: string, reason?: string, by?: TurnAuthority): void {
     this.attempts.rejectCheckpoint(taskId, reason, by);
+  }
+
+  /** The run was just delegated to Act: a checkpoint already waiting is held to Act's deadline from now. */
+  delegationChanged(): void {
+    this.attempts.delegationChanged();
   }
 
   /** What the task's waiting checkpoint asks, whole; undefined once it settles or when none waits. */
@@ -837,7 +898,7 @@ export class TaskOrchestrator {
    * {@link loopCarried}.
    */
   get startsPending(): boolean {
-    return this.admissions > 0 || this.starts.pendingUnasked() || this.runs.blocked || this.store.allTasks.some(waitsForReset) || this.carriedOn().length > 0;
+    return this.admissions > 0 || this.starts.pendingUnasked() || this.runs.blocked || this.store.allTasks.some(resumesOnItsOwn) || this.carriedOn().length > 0;
   }
 
   /**
@@ -962,13 +1023,19 @@ export class TaskOrchestrator {
       throw refused.error;
     }
     if (!trigger && result.outcome === 'merged') this.autoMergeBlocked = false;
+    if (!this.autoMergeBlocked) this.mergeBlockWait.end();
     if (trigger) {
       this.autoMergeBlocked = result.outcome !== 'merged';
-      this.emit('onAutoMerge', { trigger, result });
-      if (this.autoMergeBlocked) {
+      const waited = this.autoMergeBlocked && this.waitsOutMergeBlocks() ? blocksThatClear(result) : null;
+      if (waited) this.mergeBlockWait.begin(waited);
+      else this.mergeBlockWait.end();
+      this.emit('onAutoMerge', { trigger, result, ...(waited ? { waitedOut: true as const } : {}) });
+      const what = trigger.kind === 'gate' ? `Automatic Merge all for task ${this.store.get(trigger.taskId)?.order ?? trigger.taskId}` : 'Automatic Merge all at the end of the run';
+      if (waited) this.tell('warn', `${what} is held back: ${blockNotices(waited).join('; ')}. Ordewell looks again by itself, changing nothing in your checkout, and merges once that clears.`);
+      else if (this.autoMergeBlocked) {
         this.tell('warn', trigger.kind === 'gate'
-          ? `Automatic Merge all for task ${this.store.get(trigger.taskId)?.order ?? trigger.taskId} stopped. The merge gate is waiting for you.`
-          : 'Automatic Merge all at the end of the run stopped. The run is handed over to you to merge.');
+          ? `${what} stopped. The merge gate is waiting for you.`
+          : `${what} stopped. The run is handed over to you to merge.`);
       }
     }
     // The run's end closes the run itself, straight after.
@@ -991,6 +1058,11 @@ export class TaskOrchestrator {
     this.mergeOwedAtClose = false;
     if (this.mergesAtClose) await this.mergeLanded({ kind: 'run_end' });
     else this.mergeOwedAtClose = this.mergesAutomatically() && !this.autoMergeBlocked && this.mergeHold.length > 0;
+    const unasked = this.runSettings()?.mergeAtGatesAutomatically && this.mayMergeUnasked() && this.runMergeView() !== null ? this.unaskedLandedConfig() : [];
+    if (unasked.length > 0) {
+      this.tell('warn', `Automatic Merge all was not done: the run's integration branch holds runner configuration no brief of this run names (${quotedList(unasked)}), which a runner loads as it starts. Look at it, then Merge all yourself, or revert the task that landed it.`);
+    }
+    this.attempts.runEnded();
     await this.runs.close();
   }
 
@@ -1224,6 +1296,7 @@ export class TaskOrchestrator {
     this.recoverOrphans();
     // Whatever the plan left behind for a slot, the ledger dropped: a resume past its time is armed again here.
     this.limitPauses.rearm();
+    this.turnRetries.rearm();
   }
 
   /**
@@ -1309,6 +1382,7 @@ export class TaskOrchestrator {
     }
     // An edit may have taken the last task waiting on a reset out of the plan, or ended its pause.
     this.limitPauses.recount();
+    this.turnRetries.recount();
   }
 
   /**
@@ -1427,12 +1501,16 @@ export class TaskOrchestrator {
       this.unawaited(this.leave(a.taskId, 'stopped', a), `Could not keep the worktree of task "${this.store.get(a.taskId)?.title ?? a.taskId}"`);
     }
     this.runs.interrupt();
+    // A restart keeps the run's configuration baseline on disk for the run it resumes; the user's Stop ends the run (ADR-0028).
+    if (reason === 'user') this.attempts.runEnded();
     this.starts.stopped(reason);
     this.loops.runEnded();
     this.withdrawRepairs();
     this.loopNotice = '';
     if (reason === 'user') this.reholdReverted();
     this.limitPauses.cancelAll();
+    this.turnRetries.cancelAll();
+    this.mergeBlockWait.end();
     this.sayStopped(stopped);
     this.recoverOrphans();
     this.emit('onTaskChanged');
@@ -1520,10 +1598,14 @@ export class TaskOrchestrator {
    * and settles the run or ticks.
    */
   private async settle(ended: AttemptEnded): Promise<void> {
+    // Anything but another wait ends a run of failed turns: the next one starts the delay over.
+    if (ended.kind !== 'usage-limited' && ended.kind !== 'turn-failed') this.turnRetries.passed('task' in ended ? ended.task.id : ended.taskId);
     switch (ended.kind) {
       case 'usage-limited':
         // A pause is no verdict, however the limit arrived (ADR-0018, U1).
         return this.limitPauses.pause(ended.taskId, ended.attempt, ended.said, ended.output);
+      case 'turn-failed':
+        return this.turnRetries.wait(ended.taskId, ended.attempt, ended.failure, ended.failed, ended.output);
       case 'parked':
         return this.settleParked(ended);
       case 'spawn-failed':
@@ -1540,15 +1622,26 @@ export class TaskOrchestrator {
       case 'passed': {
         const { task } = ended;
         await this.applyLanding(task, ended.landing, ended.attempt.admission, () => this.notifications.info(`Task "${task.title}" completed.`));
+        if (ended.ops) this.tellOpsChanges(task, ended.ops);
         this.logAndArchive(task, ended.verdict);
         break;
       }
       case 'files-changed':
         // Nothing is committed, and nothing fails.
         this.store.markAwaitingUser(ended.task.id, 'files-changed');
-        this.tell('warn', `Ops task "${ended.task.title}" finished, but changed tracked files in your checkout: ${capConflictFiles(ended.files)}. An ops task must not change repository files, so nothing was committed: look at the changes, then mark it complete or retry it.`);
+        this.tell('warn', `Ops task "${ended.task.title}" finished, but changed tracked files in your checkout: ${capConflictFiles(ended.files)}. An ops task must not change repository files, so nothing was committed${ended.patch ? `, and putting them back did not succeed whole; their diff is kept in ${ended.patch}` : ''}: look at the changes, then mark it complete or retry it.`);
         this.logAndArchive(ended.task, ended.verdict);
         break;
+      case 'files-reverted': {
+        // Still nothing committed and nothing failed: the supervisor moves the change where it belongs (ADR-0020).
+        const { task } = ended;
+        this.store.markAwaitingUser(task.id, 'files-changed');
+        this.store.markOpsReverted(task.id, { files: ended.unrequested, patch: ended.patch });
+        this.tell('warn', `Ops task "${task.title}" changed tracked files its brief does not name: ${capConflictFiles(ended.unrequested)}. An ops task must not change repository files, so they were put back as they were before it, and their diff is kept in ${ended.patch}. The change belongs in a change task that this one depends on.`);
+        this.tellOpsChanges(task, { kept: ended.named, foreign: ended.foreign });
+        this.logAndArchive(task, ended.verdict);
+        break;
+      }
       case 'failed': {
         const { task, verdict } = ended;
         // Missing completion evidence is a hard boundary for what depends on
@@ -1745,6 +1838,7 @@ export class TaskOrchestrator {
     this.store.releaseMadeManual((id) => this.attempts.has(id));
     // A paused task a direct edit made manual goes with it, and it may be the last wait on a reset.
     this.limitPauses.recount();
+    this.turnRetries.recount();
     // A conflict owed a repair is back in progress: nothing has settled yet.
     const status = this.store.get(taskId)?.status;
     if (status === 'completed' || status === 'failed' || status === 'awaiting_user') this.emit('onTaskSettled', { taskId });
@@ -1757,6 +1851,12 @@ export class TaskOrchestrator {
     // so what was queued behind this task starts here too.
     await this.starts.offer(this.admittedNow());
     await this.settleRun('verdict');
+  }
+
+  /** What an ops attempt at Act kept of its own tracked changes, and what changed beside it that it is not shown to have touched (ADR-0020). */
+  private tellOpsChanges(task: Readonly<Task>, ops: { kept: readonly string[]; foreign: readonly string[] }): void {
+    if (ops.kept.length > 0) this.tell('info', `Ops task "${task.title}" changed tracked files its brief names: ${capConflictFiles([...ops.kept])}. They are kept in your checkout, uncommitted.`);
+    if (ops.foreign.length > 0) this.tell('warn', `While ops task "${task.title}" ran, tracked files changed that it is not shown to have touched: ${capConflictFiles([...ops.foreign])}. You, another session or a process may have changed them, so they are left as they are.`);
   }
 
   /**
@@ -1936,7 +2036,43 @@ export class TaskOrchestrator {
   }
 
   private mergesAutomatically(): boolean {
-    return (this.runSettings()?.mergeAtGatesAutomatically ?? false) && this.mayMergeUnasked();
+    return (this.runSettings()?.mergeAtGatesAutomatically ?? false) && this.mayMergeUnasked() && this.unaskedLandedConfig().length === 0;
+  }
+
+  /**
+   * At Act, the runner configuration the run's landings brought that no brief
+   * of the run names (ADR-0028): nobody looked at it, so no automatic merge
+   * carries it into the user's branch, where their own sessions would load it.
+   * In Full the user let such a change through unasked, as a launch does.
+   */
+  unaskedLandedConfig(): string[] {
+    if (!this.deps.actsForUser() || this.config.autonomousMode) return [];
+    const landed = [...new Set(this.store.allTasks.flatMap((t) => this.runs.landedConfigOf(t.id)))];
+    if (landed.length === 0) return [];
+    const named = namedInBriefs(this.store.allTasks, landed);
+    return landed.filter((name) => !named.has(name));
+  }
+
+  private waitsOutMergeBlocks(): boolean {
+    return this.mergesAutomatically() && this.deps.actsForUser();
+  }
+
+  /** What a stopped automatic merge waits on, and when it is next looked at; null when nothing is waited out. */
+  get autoMergeWait(): { blocked: readonly IsolationMergeBlock[]; nextLookAt: number } | null {
+    return this.autoMergeBlocked ? this.mergeBlockWait.waiting : null;
+  }
+
+  /**
+   * What kept an automatic merge back has gone, or is no longer the user's
+   * checkout alone: merge again, at the gate the tick finds or, for a run that
+   * settled meanwhile, as its close would have. A merge that stops again says
+   * why as the first did. Unless the user has since taken merging back.
+   */
+  private async mergeBlocksCleared(): Promise<void> {
+    if (!this.autoMergeBlocked || !this.waitsOutMergeBlocks()) return;
+    this.autoMergeBlocked = false;
+    if (!this.startsOnTick) this.mergeOwedAtClose = true;
+    await this.tick().catch((err: unknown) => this.tell('error', `Automatic Merge all could not finish: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   /** A Merge all is under way. */
@@ -1978,6 +2114,7 @@ export class TaskOrchestrator {
     this.runs.open();
     if (!opening) return;
     this.autoMergeBlocked = false;
+    this.mergeBlockWait.end();
     this.emit('onRunStarted', { origin });
   }
 
@@ -2086,6 +2223,7 @@ export class TaskOrchestrator {
    */
   async releaseTask(taskId: string): Promise<void> {
     this.limitPauses.cancel(taskId);
+    this.turnRetries.cancel(taskId);
     // Every landing holding it, including one begun while an earlier one
     // settled; a failure of one is its own path's to report.
     for (let holds = this.completing.get(taskId); holds; holds = this.completing.get(taskId)) await Promise.allSettled(holds);
@@ -2150,6 +2288,7 @@ export class TaskOrchestrator {
 
     // A task paused on a usage limit no longer waits on its reset.
     this.limitPauses.recount();
+    this.turnRetries.recount();
     this.emit('onTaskChanged');
     // Vouched for, the task releases its dependents as a retry that passes would, so a run that
     // ended on a failure goes on for them; a Stop since leaves the run stopped.
@@ -2303,6 +2442,7 @@ export class TaskOrchestrator {
     await this.whileAdmitted(async (admission) => {
       // Dropping its resume may release a held run, which the tick below then schedules.
       this.limitPauses.cancel(taskId);
+      this.turnRetries.cancel(taskId);
       const ended = this.attempts.end(taskId, 'skip');
       this.attempts.clear(task);
       this.store.markSkipped(taskId, origin === 'supervisor' ? 'supervisor' : 'user', reason?.trim() || undefined);
@@ -2345,6 +2485,7 @@ export class TaskOrchestrator {
       // A retried task's own pause ends with it; that may release a held run,
       // which the tick below then schedules (ADR-0018, U1).
       this.limitPauses.cancel(taskId);
+      this.turnRetries.cancel(taskId);
       this.retryCounts.set(taskId, (this.retryCounts.get(taskId) ?? 0) + 1);
       const ended = this.attempts.end(taskId, 'retry');
       const movedFrom = this.movedFrom(task);
@@ -2387,7 +2528,7 @@ export class TaskOrchestrator {
     if (!task) throw new TaskControlError(`No task ${taskId} in this plan.`);
     const eligible = continuability(task);
     if (!eligible.ok) throw new TaskControlError(eligible.reason);
-    if (pausedOnLimit(task)) return this.resumeNow(taskId, origin, text);
+    if (pausedOnLimit(task) || waitsOnFailedTurn(task)) return this.resumeNow(taskId, origin, text);
     this.refuseBesideLiveCheck(taskId);
     await this.whileAdmitted(async (admission) => {
       const decision = await this.openForAdmitted(taskId, origin, () => this.continueTask(taskId, message, origin, revives), admission, revives);
@@ -2426,6 +2567,11 @@ export class TaskOrchestrator {
     return { integrationBranch, kept: this.runs.keptWorkOf(taskId), keptWorktree: this.runs.taskIsolation(taskId)?.state === 'kept' };
   }
 
+  /** Whether a turn that fails on what a wait fixes retries by itself, as it does at Act. */
+  private retriesFailedTurns(): boolean {
+    return this.deps.actsForUser();
+  }
+
   /**
    * Keep a task paused on its runner's usage limit from resuming on its own:
    * it waits for a manual retry, as one whose reset time could not be read
@@ -2433,7 +2579,7 @@ export class TaskOrchestrator {
    * nothing else waits on a reset. False when no resume was scheduled for it.
    */
   async cancelScheduledResume(taskId: string): Promise<boolean> {
-    if (!this.limitPauses.cancel(taskId)) return false;
+    if (!this.limitPauses.cancel(taskId) && !this.turnRetries.cancel(taskId)) return false;
     await this.tick();
     return true;
   }
@@ -2487,9 +2633,11 @@ export class TaskOrchestrator {
   async resumeNow(taskId: string, origin: RunOrigin = 'user', message?: string): Promise<void> {
     const task = this.store.get(taskId);
     if (!task) throw new TaskControlError(`No task ${taskId} in this plan.`);
-    if (!pausedOnLimit(task)) throw new TaskControlError(`Task "${task.title}" is not paused on a usage limit.`);
+    if (!pausedOnLimit(task) && !waitsOnFailedTurn(task)) throw new TaskControlError(`Task "${task.title}" is not paused on a usage limit.`);
     const eligible = continuability(task);
     if (!eligible.ok) throw new TaskControlError(eligible.reason);
+    // A failed turn's wait is the task's own, so nothing else is swept along with it.
+    if (waitsOnFailedTurn(task)) return this.resumeTask(taskId, { taskId, origin, message: message?.trim() || undefined });
     // Refused before the runner's wait is disarmed, so a refusal leaves every
     // resume at the reset as it was.
     this.refuseClaim(taskId, this.admittedNow());
@@ -2528,13 +2676,15 @@ export class TaskOrchestrator {
       if (opened === 'blocked' || opened === 'interrupted' || opened === 'closed') return;
       const task = this.store.get(taskId);
       // One asked for now resumes without a resume time; any other cancelled meanwhile stays put.
-      if (!task || !(asked ? pausedOnLimit(task) : waitsForReset(task)) || this.attempts.has(taskId)) return;
+      if (!task || !(asked ? pausedOnLimit(task) || waitsOnFailedTurn(task) : resumesOnItsOwn(task)) || this.attempts.has(taskId)) return;
       // An edit releases a task it made manual as it lands, so this is only the
       // last line: no runner is spawned for one (CONTEXT.md, "Start rule").
       if (task.type !== 'ai') {
         this.limitPauses.cancel(taskId);
+        this.turnRetries.cancel(taskId);
         return;
       }
+      const failedTurn = waitsOnFailedTurn(task);
       if (asked) this.refuseClaim(taskId, admission);
       else if (!this.mayResume(task, admission, now !== undefined)) return;
       const resumeSessionId = task.runnerSessionId;
@@ -2542,16 +2692,17 @@ export class TaskOrchestrator {
       // The attempt the limit cut short goes on, in the round it was in.
       this.store.retry(taskId, { sameRound: true });
       this.starts.retried(taskId);
-      const message = asked && now?.message ? `${LIMIT_RESET_MESSAGE}\n\n${now.message}` : LIMIT_RESET_MESSAGE;
+      const resumed = failedTurn ? FAILED_TURN_RETRY_MESSAGE : LIMIT_RESET_MESSAGE;
+      const message = asked && now?.message ? `${resumed}\n\n${now.message}` : resumed;
       const continuation = resumeSessionId ? { message, resumeSessionId } : null;
       const started = this.claimed(taskId, admission, continuation, { autoResumed: true, decision: opened });
-      const resumed = this.limitPauses.resumed() ? this.start(origin) : Promise.resolve();
+      const restarted = !failedTurn && this.limitPauses.resumed() ? this.start(origin) : Promise.resolve();
       // No tick follows a task started alone, and what the limit held — a
       // repair, a start asked for under the rule — is owed its start now.
       const offered = this.starts.offer(admission);
       // All are awaited even if one fails: the claimed attempt's start must not
       // be left unhandled because restarting the run threw.
-      await Promise.all([resumed, started, offered]);
+      await Promise.all([restarted, started, offered]);
     });
   }
 
@@ -2572,7 +2723,11 @@ export class TaskOrchestrator {
       this.leases.reserve(this.leaseRequest('task', task.id));
       return false;
     }
-    if (swept) {
+    if (waitsOnFailedTurn(task)) {
+      // At Act nobody is asked: the try goes again later, as a failure's would.
+      this.turnRetries.later(task.id);
+      this.tell('info', `Task "${task.title}" did not retry now: ${refused} It tries again on its own later.`);
+    } else if (swept) {
       this.tell('info', `Task "${task.title}" did not resume now: ${refused} It still resumes on its own at its usage limit's reset.`);
     } else {
       this.limitPauses.cancel(task.id);
@@ -2667,6 +2822,7 @@ export class TaskOrchestrator {
       // A force start is the user's own act, so it ends the task's pause: its
       // resume goes, and the hold with it once nothing else waits (U1).
       this.limitPauses.cancel(taskId);
+      this.turnRetries.cancel(taskId);
       this.starts.forced(taskId);
       this.notePastGate(taskId);
       await this.claimed(taskId, admission, null, { revives, decision });
@@ -2771,7 +2927,7 @@ export class TaskOrchestrator {
   /** A kept resume, once the tree has room for it. One a cancel since left not waiting for its reset is owed nothing. */
   private offerResume(id: string): Offer<() => void> {
     const task = this.store.get(id);
-    if (!task || !waitsForReset(task)) return 'ends';
+    if (!task || !resumesOnItsOwn(task)) return 'ends';
     if (this.slotsFull(task)) return 'full';
     return { start: () => this.unawaited(this.resumeTask(id), `Could not resume task "${task.title}"`) };
   }
@@ -2962,6 +3118,7 @@ export class TaskOrchestrator {
     // A user task's gate counts too, though the scheduler never starts one.
     if (readiness.gated.length > 0 && (await this.runs.refreshInHead())) {
       this.autoMergeBlocked = false;
+      this.mergeBlockWait.end();
       readiness = this.readiness();
     }
     if (!this.startsOnTick) return;
@@ -3005,7 +3162,7 @@ export class TaskOrchestrator {
    * tells a child that sits on nothing from one that waits (ADR-0056 M8).
    */
   get movesUnasked(): boolean {
-    if (this.decisions > 0 || this.attempts.size > 0 || this.runHeld || this.owesUnasked || this.store.allTasks.some(waitsForReset)) return true;
+    if (this.decisions > 0 || this.attempts.size > 0 || this.runHeld || this.owesUnasked || this.store.allTasks.some(resumesOnItsOwn)) return true;
     if (!this.isScheduling) return false;
     return this.waitsOnTree() || (this.refusedStart === null && !this.deps.nodeRefusal?.() && this.readyNow().length > 0);
   }
@@ -3084,6 +3241,8 @@ export class TaskOrchestrator {
     // A task on a usage limit keeps the run open: closed, it would be handed
     // over or merged before the work the reset resumes.
     if (this.runState.kind === 'held') return;
+    // So does a failed turn's try, which comes by itself; independent work has started before this.
+    if (this.turnRetries.waiting()) return;
     if (this.waitsOnTree()) return;
     if (this.runState.kind !== 'scheduling') {
       if (this.carriedOn().length > 0) return this.waitOnUser();
@@ -3382,6 +3541,8 @@ const NO_CHILD_PLANS: IRunner = {
 };
 
 const LIMIT_RESET_MESSAGE = 'Your usage limit has reset. Carry on with the task from where you stopped.';
+
+const FAILED_TURN_RETRY_MESSAGE = 'Your last turn failed on an error outside the task (the provider, the network, the account or a login), and some time has passed. Carry on with the task from where you stopped.';
 
 const REVERTED_HOLD = 'reverted; retry or force start to run it again';
 

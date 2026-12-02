@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { classifyRunnerStop, readUsageLimitReset, stopsRunner, type AttemptEnd } from '../runnerExit';
+import { classifyRunnerStop, classifyTurnFailure, readUsageLimitReset, retryDelayMs, stopsRunner, type AttemptEnd } from '../runnerExit';
 
 describe('classifyRunnerStop', () => {
   it.each([
@@ -229,5 +229,39 @@ describe('attempt-end disposition', () => {
   it('leaves stop and load to the whole-run reset', () => {
     expect(stopsRunner('stop')).toBe(false);
     expect(stopsRunner('load')).toBe(false);
+  });
+});
+
+describe('classifyTurnFailure', () => {
+  it.each([
+    ['API Error: 502 Bad Gateway', 'transient'],
+    ['Overloaded', 'transient'],
+    ['Connection error.', 'transient'],
+    ['getaddrinfo EAI_AGAIN api.anthropic.com', 'transient'],
+    ['Credit balance is too low', 'funds'],
+    ['Error code: 429 - insufficient_quota: You exceeded your current quota, please check your plan and billing details', 'funds'],
+    ['API Error: 402 Payment Required', 'funds'],
+    ['Invalid API key · Please run /login', 'auth'],
+    ['gh: To get started with GitHub CLI, please run:  gh auth login', 'auth'],
+    ['API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token has expired"}}', 'auth'],
+    ["You've hit your usage limit", 'usage-limit'],
+    ['API Error: 400 prompt is too long', 'other'],
+    ['The tests failed with exit code 1', 'other'],
+  ] as const)('reads %j as %s', (message, kind) => {
+    expect(classifyTurnFailure({ message })).toBe(kind);
+  });
+
+  it('takes the manifest\'s word that the runner is signed out', () => {
+    expect(classifyTurnFailure({ message: 'Not authenticated with the provider' }, true)).toBe('auth');
+  });
+
+  it('believes a runner\'s own field that a throttle was its usage limit', () => {
+    expect(classifyTurnFailure({ message: 'Too many requests', usageLimit: {} })).toBe('usage-limit');
+  });
+});
+
+describe('retryDelayMs', () => {
+  it('is a minute, doubling, at most half an hour, however many tries came before', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 50, 5000].map((n) => retryDelayMs(n) / 60_000)).toEqual([1, 2, 4, 8, 16, 30, 30, 30, 30]);
   });
 });

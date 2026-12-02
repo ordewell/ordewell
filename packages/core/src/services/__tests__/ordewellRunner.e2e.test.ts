@@ -64,7 +64,7 @@ function repo(files: Record<string, string> = {}): string {
   return root;
 }
 
-/** A session on a real worktree whose one task, "Fix add", the mock's `persona` drives in `taskMode`. */
+/** A session on a real worktree whose one task, "Fix add", the mock's `persona` drives in `taskMode`, set on purpose so the launch keeps it at either level. */
 async function fixAdd(root: string, persona: string, taskMode: string) {
   const { startMock } = (await import(START_MOCK)) as { startMock: StartMock };
   const { port, child } = await startMock();
@@ -73,7 +73,7 @@ async function fixAdd(root: string, persona: string, taskMode: string) {
   const tasks: Task[] = [
     createTask({
       id: 't', order: 1, title: 'Fix add', prompt: 'add() in src/add.mjs subtracts; make `node test.mjs` pass.',
-      assignedRunner: 'openrouter', assignedModel: { modelId: `openrouter:mock/${persona}`, modelLabel: 'mock' }, taskMode,
+      assignedRunner: 'openrouter', assignedModel: { modelId: `openrouter:mock/${persona}`, modelLabel: 'mock' }, taskMode, taskModeSource: 'explicit',
     }),
   ];
   const session = makeSession({

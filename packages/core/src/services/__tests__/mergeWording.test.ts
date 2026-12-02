@@ -81,6 +81,6 @@ describe('where Merge all lands, for a confirmation', () => {
     const handoff = { repos: [withBranch('api', 'main'), withBranch('web', 'develop'), withBranch('docs', undefined)] };
 
     expect(mergeTarget(handoff)).toBe('each of api (main), web (develop), docs (as checked out)');
-    expect(checkoutRule(handoff)).toBe(' Nothing is merged unless each repository is on the branch it started on.');
+    expect(checkoutRule(handoff)).toBe(' Nothing is merged unless each repository it merges into is on the branch it started on.');
   });
 });

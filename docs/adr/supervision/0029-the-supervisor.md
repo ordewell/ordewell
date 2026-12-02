@@ -65,7 +65,7 @@ The level is a global user setting, Watch by default, set in `/settings` (or
 with `ordewell supervisor` headless)
 ([ADR-0030](0030-global-run-settings.md)). A change applies at once, in either
 direction, to the session it is made in, and to other sessions from their next
-run. A tripped wake-up-rate guard or a failed supervisor also lowers the level
+run. Below Act, and in a child plan, a failed supervisor also lowers the level
 for the rest of the run, with a notice; the user's change lifts that lowering,
 the guards' memory kept. A lowering takes effect at once, in the wake-up turn
 under way too: what that turn calls or edits next is checked against the lowered
@@ -106,9 +106,12 @@ attention events are:
 - an automatic Merge all at a merge gate that stopped;
 - the run finished;
 - **new:** a task paused on a usage limit, with the time it resumes (#84).
-  Every task one runner's limit pauses is one entry.
+  Every task one runner's limit pauses is one entry;
+- at Act, a task whose failed turn began retrying by itself, with its first try
+  (ADR-0018). It is told once, however many tries follow.
 
-A failure, a task gone idle, one running long and a blocker reported in landed
+A failure, a task gone idle, one running long, a retrying task and a blocker
+reported in landed
 work ([ADR-0073](0073-a-blocker-found-in-landed-work-reaches-the-supervisor-while-the-run-can-still-land-a-fix.md))
 need nobody yet, so they are held until the plan says it is time or the
 planner's prompt cache would go cold (ADR-0057 R4). Every other event wakes it
@@ -272,7 +275,7 @@ the same seam through its own tool definitions.
 | `stop_run` | stop every running task, keep the plan |
 | `retry_task` | retry, continuing the saved session (ADR-0018, K1) or fresh; a model's fresh retry may carry a `message`, its note for that attempt, stored with the attempt and given to the runner with its brief; an amended prompt goes through `edit_plan` first, so the plan holds what runs |
 | `message_task` | send a task message (ADR-0023) |
-| `answer_approval` | deny a runner approval with a note, or escalate it to the user — never allow |
+| `answer_approval` | deny a runner approval with a note, or escalate it to the user; at Act also allow one the request classifier allows, where an escalate denies |
 | `answer_checkpoint` | approve the checkpoint a task waits at, or reject it with a required reason the runner acts on. In Act wake-up turns only |
 | `merge_all` | Merge all, in Act wake-up turns only, and not while landed work of a delegated task waits on its check (ADR-0055 D9) |
 | `skip_task` | end a task that failed, is blocked or is waiting for input as *skipped*, with a required reason; nothing of it lands, and its dependents go ahead, told the reason. In Act wake-up turns only |
@@ -346,10 +349,31 @@ with the reason optional. The supervisor skips only a task that already needs
 someone — failed, blocked, or waiting for input — never one that is running,
 completed, or has not started with nothing blocking it.
 
-**`answer_approval` never allows.** A runner asks because its mode did not
-cover the request. Allowing it would widen the mode the plan gave that task,
-which ADR-0001 forbids at spawn and #92 forbids down the tree. A supervisor can
-narrow (deny), or hand the decision to a person.
+**Below Act, `answer_approval` never allows; at Act it allows one request, and
+only one the code allows too.** A runner asks because its mode did not cover
+the request, and allowing it widens what that call may do. At Act nobody else
+is there to say yes, and denying everything leaves a task unable to remove a
+build folder in its own worktree. So the supervisor allows a request only when
+both hold: it judges that the request fits the user's request and the task's
+brief, and `classifyRunnerRequest` allows its shape. The classifier reads shell
+requests alone and fails closed; it allows `rm`/`rmdir` of literal paths, a
+write from a here-document with a quoted delimiter, and `git add`,
+`git rm --cached` and `git restore --staged`, each only inside the task's own
+worktree (no temporary folder is a task's own yet, so a task with no worktree
+is allowed nothing). Anything it does not allow is refused to the supervisor
+with a hint, and a denial carries that hint to the runner: write a script to a
+file, spell paths out, or put privileged and system-level work (`docker
+--privileged`, `sysctl`, bind mounts) in a script task. Never *Allow for this
+task*. An `escalate` denies, since there is nobody to hand it to. Below the
+root nobody allows anything (ADR-0056 M8).
+
+**At Act no request waits longer than ten minutes.** One nobody answered is
+denied with "no decision in time, retry in a simpler form" and the hint
+(`RunnerApprovals`, `ACT_DECISION_MS`): the supervisor may be down,
+usage-limited or paused, and the task would hold its slot for good. Raising the
+level to Act starts the deadline for what already waits. The planner's own
+requests in a wake-up turn at Act are denied at once with a note instead of
+raising a card nobody would see.
 
 **`answer_checkpoint` is the supervisor's at Act, and the user's.** A runner at
 a checkpoint asks a person to approve its work before it goes on, and the
@@ -369,8 +393,11 @@ asked — the checkpoint tool to the supervisor at Act, the user's own answer
 and their surface's control for it to a planner turn, Approve or Reject to the
 user. **A checkpoint that asks for the user's
 judgement on an irreversible or outward effect — a deletion, a push, a payment,
-a message to someone — is escalated to the user, not approved.** The supervisor
-leaves it waiting and tells the user what it asks and why it did not answer.
+a message to someone — is never approved by the supervisor.** It rejects it,
+telling the runner not to take that step and to go on without it or end the
+task blocked, and says in its reply what was asked. A checkpoint nobody answers
+within ten minutes at Act is rejected the same way; while the supervisor is
+paused or waiting to retry its own turn, the ten minutes run from its return.
 This is the escalation rule the mandate (#23) will enforce; until then it is
 the Act brief's guidance, and Act is the user's statement that they accept the
 supervisor's judgement on the rest.
@@ -465,7 +492,8 @@ conversation and does it themselves, and the refusal names the action and their
 surface's control for it. The checkpoint answer, `answer_checkpoint`, is
 the user's control too, and the one the supervisor at Act may also press (above). The supervisor never Mark completes,
 at any level. The user's `answer_approval` may allow, allow for the task, or
-deny with a note; everyone else's still only denies or escalates. Each command
+deny with a note; the supervisor at Act may allow what the request classifier
+allows (above), and everyone else's only denies or escalates. Each command
 is checked, claimed and recorded as the shared ones are, and saved before any
 surface hears of it. What a command answers besides its line is a typed
 payload: the id of a queued message, the line saying a force start waits for
@@ -528,8 +556,14 @@ Checked at the seam, where the action executes:
   not by `retry_task`, `run_task`, `run_plan` or an edit that re-arms it.
   Whether it runs again is the user's to decide.
 - **Wake-up rate**: more than six wake-ups within 30 minutes with no pass in
-  between drops the run to Watch, with a notice. A supervisor that keeps waking
-  and nothing passes is spinning.
+  between pauses the supervisor, with a notice and a call of the notify
+  command, and it comes back at Act by itself: after 30 minutes, then 1 hour,
+  2 hours and at most 4 hours for each further trip with no pass between. The
+  run's level is unchanged, what happens in the pause waits for it, and the
+  user setting any level ends it. A wake-up only for waits that end by
+  themselves (a usage limit with a resume time, a request with its deadline, a
+  scheduled retry) is not counted. The pause is in memory. A supervisor that
+  keeps waking and nothing passes is spinning.
 - **A loop's rounds are no retries**: the loop runs its check again itself, so
   neither the retry limit nor the identical-retry guard counts a round. While
   something will run a check between rounds, a supervisor's start or skip of it
@@ -618,7 +652,12 @@ the same search was added after the run had ended.
   failed, and the retry with the planner restarted waits the same again. The
   bound is the two attempts, about seven minutes of backoff; an outage longer
   than that leaves the run unsupervised.
-- **Then the run goes unsupervised**: it carries on as Off, with a notice
+- **At the root's Act it keeps trying.** Nobody is there to turn it back on,
+  so after the two attempts the turn is tried again after a minute, doubling,
+  at most half an hour, for as long as the run is at Act, and a planner limit
+  with no reset time is waited out the same way. What happens meanwhile waits
+  for it. A Stop, a level change or a turn that lands ends the wait.
+- **Otherwise the run goes unsupervised**: it carries on as Off, with a notice
   that says so, that the setting reads Off for this run, and that setting the
   level again in `/settings` turns it back on. Wake-ups not delivered are
   persisted, and what happens from then on is kept with them as it happens, a
@@ -629,15 +668,15 @@ the same search was added after the run had ended.
   work back that the supervisor was never told
   ([ADR-0030](0030-global-run-settings.md)). At an Off the user chose nothing
   is gathered. A child has nobody else, so there it ends `failed`, its tasks
-  stopped first, and a guard that would lower a root ends it `blocked`
-  (ADR-0056 M8). A child's questions go to its parent, not to a person.
+  stopped first (ADR-0056 M8). A child's questions go to its parent, not to a
+  person.
 - **A planner usage limit waits for its reset** as a runner's does (#84): the
   turn's wake-ups wait with its other inputs and go again in the planner's
   resend ([ADR-0044](../planner/0044-the-planners-usage-limit-waits-and-resends.md)).
   A turn whose change took its inputs as answered (ADR-0022 P2) has nothing to
   resend, but with the reset known the wait is armed all the same, so what
-  arrives meanwhile goes at the reset and supervision goes on. Only a limit
-  whose reset cannot be read leaves the run unsupervised.
+  arrives meanwhile goes at the reset and supervision goes on. Below the root's
+  Act, a limit whose reset cannot be read leaves the run unsupervised.
 - **Loading a session never opens a planner turn or starts execution.**
   Undelivered wake-up batches and user inputs are preserved for a new input.
   What the wake policy saved goes out once due and joins them, opening no turn,
@@ -658,7 +697,8 @@ Once the user says the limit has reset early, it may resume the task in its
 saved session with `retry_task` from `session` (ADR-0018, U1). A pause is not
 a failure, so no prompt or model change is asked of it, but the resume counts
 against the task's retry limit; one that hits the limit again at once waits
-for the user.
+for the user below Act, and is retried on the growing delay at Act
+(ADR-0018).
 
 ### Merge at gates automatically
 
@@ -671,6 +711,19 @@ all. A conflict, or a dirty overlap in the user's tree, aborts it with the tree
 untouched (ADR-0014's preflight, unchanged); the gate then waits for the user,
 with a notice and, if a supervisor is on, a wake-up. The timeline records
 "auto-merged for task N".
+
+**At Act a merge only the user's checkout stopped is looked at again.** Where
+every block is a wrong branch, a merge in progress or uncommitted changes to
+the same files, `MergeBlockWait` reads git again after a minute, doubling, at
+most half an hour, changing nothing, and merges once it clears; the supervisor
+is not woken for it. A conflict, a partial landing or a git error still waits
+for someone.
+
+**At Act outside Full, nothing merges runner configuration nobody asked for.**
+While the integration branch holds a runner configuration path that landed and
+no brief of the run names (ADR-0028), no automatic merge runs, the supervisor's
+`merge_all` is refused naming it, and a notice at the run's end says so. The
+user's own Merge all is not held.
 
 This is a second, opt-in exit from ADR-0013's "never merged for the user",
 beside `merge_all` under Act. Both are switched on by the user, once; without
@@ -703,8 +756,8 @@ either:
 
 Spending limits and harness distribution (a separate design), delegation and
 delegated tasks (#33), mandate inheritance (#23, #92), the escalation inbox
-(#30). An escalated approval goes to the user through today's approval card
-until #30 exists.
+(#30). Below Act an escalated approval goes to the user through today's
+approval card.
 
 ## Considered options
 
@@ -746,9 +799,17 @@ until #30 exists.
   not needed" and "this is done" were one action with one effect.
 - **Rejected: let any planner turn skip.** A plain planner turn the user did
   not let act would decide on its own that work need not be waited for.
-- **Rejected: let `answer_approval` allow.** It widens a task's mode after
-  the plan set it (ADR-0001, #92). Deny or escalate keeps the plan the source
-  of truth.
+- **Rejected: let `answer_approval` allow on the model's judgement.** It
+  widens a task's mode after the plan set it (ADR-0001, #92), on a request whose
+  text a runner wrote after reading untrusted material.
+- **The supervisor never allows, at any level.** The design until 2026-12-02:
+  safe, but at Act a request for `rm` of a build folder waited for a person who
+  had left, with no time limit. The classifier is the narrow exception.
+- **Rejected: a rate guard that lowers the run to Watch.** The design until
+  2026-12-02: a run lowered overnight went unmanaged for the rest of it.
+- **Rejected: escalate a checkpoint about an irreversible effect and leave it
+  waiting.** The design until 2026-12-02: the supervisor still approves none,
+  but at Act a rejection lets the task go on or end instead of holding a slot.
 - **Dropped: the supervisor stays within what the user approved under Full
   with autorun too.** It was the rule until 2026-10-31. A task started by hand on
   a first plan that then failed woke a supervisor at Act which could do nothing
@@ -911,3 +972,4 @@ until #30 exists.
 - 2026-11-23 — a fresh retry's answer names the integration tip it starts from and the branch holding the earlier attempt's unlanded work, and a stop's answer names the continue that keeps that work (ADR-0018, K1). Seen live: a fresh retry's note told the new attempt to build on commits that were on a preserved branch.
 - 2026-11-23 — a run end that follows the one the supervisor was just told, from a run its own turn continued (a skip or retry) with nothing gathered in between and the same summary, is not told again: it woke the supervisor twice in a row with the same line. A retried task failing or passing again is gathered, so its end is told. A reload keeps the wake policy as decided: it is restored, and what it held goes out into the waiting inputs, so the saved policy is empty after it.
 - 2026-11-24 — the opening's goal waits on the plan from its admission, so a session is saved and listed while its first turn runs, and one whose first turn fails or is stopped keeps its goal and the failure. Before it, the file was first written when that turn landed, and a first turn that failed saved nothing.
+- 2026-12-02 — at Act the supervisor may allow what the request classifier allows, requests and checkpoints are denied after ten minutes, the wake-up rate pauses instead of lowering, failed wake-ups retry, and a blocked automatic merge is looked at again ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).

@@ -461,9 +461,9 @@ describe('a task its runner started in another mode (ADR-0018 B2)', () => {
   it('lists one wait for the run, and switches every task held behind it only once the user picks the switch', async () => {
     const env = setup();
     env.load([
-      task('t1', 1, { taskMode: 'auto' }),
-      task('t2', 2, { taskMode: 'auto', dependencies: ['t1'] }),
-      task('t3', 3, { taskMode: 'auto', dependencies: ['t1'] }),
+      task('t1', 1, { taskMode: 'auto', taskModeSource: 'explicit' }),
+      task('t2', 2, { taskMode: 'auto', taskModeSource: 'explicit', dependencies: ['t1'] }),
+      task('t3', 3, { taskMode: 'auto', taskModeSource: 'explicit', dependencies: ['t1'] }),
     ]);
     await env.start();
     refuse(env.latest('t1'));

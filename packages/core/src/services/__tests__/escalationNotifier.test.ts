@@ -54,6 +54,20 @@ describe('EscalationNotifier', () => {
     ]);
   });
 
+  it('tells of what the run did that no escalation lists once for each id, in the same variables, and not while hushed', async () => {
+    const { subject, run } = notifier();
+
+    subject.announce({ id: 'supervisor-paused:1', kind: 'supervisor-paused', reason: 'Loop guard, wake-up rate: I am pausing.' });
+    subject.announce({ id: 'supervisor-paused:1', kind: 'supervisor-paused', reason: 'Loop guard, wake-up rate: I am pausing.' });
+    subject.hush();
+    subject.announce({ id: 'supervisor-paused:2', kind: 'supervisor-paused', reason: 'Loop guard, wake-up rate: I am pausing.' });
+    await settled();
+
+    expect(run.mock.calls.map(([, env]) => env)).toEqual([
+      { ORDEWELL_ESCALATION_ID: 'supervisor-paused:1', ORDEWELL_ESCALATION_KIND: 'supervisor-paused', ORDEWELL_ESCALATION_TASK: '', ORDEWELL_ESCALATION_REASON: 'Loop guard, wake-up rate: I am pausing.' },
+    ]);
+  });
+
   it('takes control characters out of what a runner wrote, and caps its length', async () => {
     const { subject, run } = notifier();
 

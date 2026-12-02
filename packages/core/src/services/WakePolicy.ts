@@ -29,6 +29,7 @@ export type RunEventKind =
   | 'landing_conflict'
   | 'landing_failed'
   | 'usage_limit'
+  | 'turn_retry'
   | 'auto_merge_stopped'
   | 'start_refused'
   | 'run_finished'
@@ -45,7 +46,7 @@ export type RunEvent = {
   detail?: string;
   /** `usage_limit` only: the runner whose limit paused the task. */
   runner?: string;
-  /** `usage_limit` only: when its tasks resume on their own (ISO time); null when they wait for a manual retry. */
+  /** `usage_limit`: when its tasks resume on their own (ISO time), null when they wait for a manual retry; `turn_retry`: the task's first try. */
   resumeAt?: string | null;
   /** `usage_limit` in a batch: every task the runner's limit paused in it, in arrival order. */
   taskIds?: string[];
@@ -79,7 +80,7 @@ export interface WakeBatch {
 }
 
 /** The events no one is waiting on: held until the plan or the cache says it is time, or an Act supervisor can retry a failure (ADR-0057 R4). */
-const HELD_KINDS: ReadonlySet<RunEventKind> = new Set<RunEventKind>(['task_failed', 'task_idle', 'running_long', 'landed_blocker']);
+const HELD_KINDS: ReadonlySet<RunEventKind> = new Set<RunEventKind>(['task_failed', 'task_idle', 'running_long', 'landed_blocker', 'turn_retry']);
 
 /**
  * What a task's end makes moot: a running-long flag is advice about an attempt

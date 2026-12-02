@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, expect, it } from 'vitest';
-import { TaskStartConfig, type StartConfigRuns } from '../taskStartConfig';
+import { namedInBriefs, TaskStartConfig, type StartConfigRuns } from '../taskStartConfig';
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -159,4 +159,13 @@ it('says each path once per run at a launch, and at an end only what no notice h
   expect(guard.untold(2, 'launch', ['.mcp.json'])).toEqual(['.mcp.json']);
   guard.clear();
   expect(guard.untold(1, 'launch', ['.mcp.json'])).toEqual(['.mcp.json']);
+});
+
+it('takes a bare root config file a brief names as asked for, and never a nested one of that name', () => {
+  const tasks = [
+    { title: 'MCP', description: '', prompt: 'Add the docs server to .mcp.json.' },
+    { title: 'Models', description: '', prompt: 'Write opencode.json with the model list.' },
+  ];
+  const named = namedInBriefs(tasks, ['.mcp.json', 'opencode.json', 'packages/x/.mcp.json']);
+  expect([...named]).toEqual([['.mcp.json', ['MCP']], ['opencode.json', ['Models']]]);
 });

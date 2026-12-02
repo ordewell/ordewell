@@ -1,5 +1,5 @@
 import { realpathSync } from 'fs';
-import type { ApprovalDecision, IApproval } from '../../interfaces/IApproval';
+import { withUnattendedNote, type ApprovalDecision, type IApproval } from '../../interfaces/IApproval';
 import type { IWebFetcher } from '../../interfaces/IWebFetcher';
 import { grantScopeFor, resolveWithin } from '../pathScope';
 import type { AgentStartOptions, PlannerAsk, TaskStartOptions } from './AgentAdapter';
@@ -105,7 +105,7 @@ export async function decidePlannerPermission(
         tool: ask.tool,
         detail: `The planner wants to use "${ask.tool}"${ask.server ? ` from ${ask.server}` : ''}. It may change things outside the repository.`,
       }, { signal });
-      return granted ? ALLOW : deny(`Not approved: ${ask.scope}. ${NOT_APPROVED_HINT}`);
+      return granted ? ALLOW : deny(withUnattendedNote(`Not approved: ${ask.scope}. ${NOT_APPROVED_HINT}`, approval));
     }
     case 'fetch': {
       if (!gate.fetcher) return deny('This fetch cannot be approved here.');
@@ -139,5 +139,5 @@ async function decideRead(ask: Extract<PlannerAsk, { kind: 'path' }>, gate: Plan
     scope: grantScopeFor(abs, ask.directory ? 'directory' : 'file'),
     detail: `Planner research wants to read ${abs}, outside the workspace (${gate.workspaceRoot}).`,
   }, { signal });
-  return granted ? ALLOW : deny(`Access denied: "${abs}" is outside the workspace and was not approved.`);
+  return granted ? ALLOW : deny(withUnattendedNote(`Access denied: "${abs}" is outside the workspace and was not approved.`, gate.approval));
 }

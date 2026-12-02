@@ -156,7 +156,7 @@ recorded data is committed, and fixtures are synthetic.
   attempt fails every one of them is blocked (ADR-0034). In a fan-out that is
   the whole plan behind one retry.
 - **Wake at once on every report.** Rejected: 20 wakes for one defect, each a
-  turn, and the wake-up rate guard would drop an Act supervisor to Watch.
+  turn, and the wake-up rate guard would pause an Act supervisor.
 - **List every handoff's findings in each wake.** Rejected: 210 findings in one
   run; the cap (ADR-0057 R5) would cut them to counts, and the two that mattered
   would read as two of many.
@@ -224,3 +224,4 @@ recorded data is committed, and fixtures are synthetic.
 - 2026-11-21 — only a defect in landed work: a citation of work still to come is a wait notice, work counts from the reporting attempt's start, a file a later landing changed names no one, and the slice note and contract ask for a wait as `info`.
 - 2026-11-21 — a task reference counts work landed by the report, a file's report is overtaken by a landing after its attempt started, and no task that depends on the reporter, or skipped or failed, is a wait.
 - 2026-11-21 — a consequence recorded: a task reference to a sibling that landed mid-attempt is raised against it.
+- 2026-12-02 — the rate guard pauses rather than lowers ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { carryPlannedModes, offeredForFull, plannedMode, readOnlyMode, type RunnerModeInfo } from '../ModeResolver';
+import { carryPlannedModes, launchMode, offeredForFull, plannedMode, readOnlyMode, type RunnerModeInfo } from '../ModeResolver';
 import { createTask } from '../../models/Task';
 import { ordewellManifest } from '../../plugins/builtin/ordewell.manifest';
 import { resolveTaskRunnerFlags } from '../../plugins/resolveArgs';
@@ -108,9 +108,44 @@ describe('carryPlannedModes', () => {
     expect([added.taskMode, kept.taskMode, moved.taskMode]).toEqual(['bypassPermissions', undefined, 'build']);
   });
 
+  it('carries how a kept mode was chosen', () => {
+    const picked = { ...task('a', 'auto'), taskModeSource: 'explicit' as const };
+    expect(carryPlannedModes([picked], [{ ...task('a', 'bypassPermissions'), taskModeSource: 'default' }], catalog)[0]).toMatchObject({ taskMode: 'auto', taskModeSource: 'explicit' });
+  });
+
   it('reaches subtasks', () => {
     const parent = (child: string) => ({ ...task('p', 'auto'), subtasks: [task('s', child)] });
     expect(carryPlannedModes([parent('acceptEdits')], [parent('bypassPermissions')], catalog)[0].subtasks[0].taskMode).toBe('acceptEdits');
+  });
+});
+
+describe('launchMode: the mode a task launches in', () => {
+  it('takes the level\'s mode now for a mode the level chose, either way', () => {
+    expect(launchMode({ taskMode: 'auto', taskModeSource: 'default' }, claude, true)).toBe('bypassPermissions');
+    expect(launchMode({ taskMode: 'bypassPermissions', taskModeSource: 'default' }, claude, false)).toBe('auto');
+    expect(launchMode({ taskMode: 'auto', taskModeSource: 'default' }, claude, false)).toBe('auto');
+  });
+
+  it('keeps a mode set on purpose, even one a level resolves to', () => {
+    expect(launchMode({ taskMode: 'auto', taskModeSource: 'explicit' }, claude, true)).toBe('auto');
+    expect(launchMode({ taskMode: 'bypassPermissions', taskModeSource: 'explicit' }, claude, false)).toBe('bypassPermissions');
+  });
+
+  it('never replaces the read-only mode', () => {
+    expect(launchMode({ taskMode: 'plan', taskModeSource: 'default' }, claude, true)).toBe('plan');
+    expect(launchMode({ taskMode: 'plan' }, claude, true)).toBe('plan');
+  });
+
+  it('reads a task saved without a source as the level\'s only where its mode is one a level resolves to', () => {
+    expect(launchMode({ taskMode: 'auto' }, claude, true)).toBe('bypassPermissions');
+    expect(launchMode({ taskMode: 'bypassPermissions' }, claude, false)).toBe('auto');
+    expect(launchMode({ taskMode: 'acceptEdits' }, claude, true)).toBe('acceptEdits');
+    expect(launchMode({ taskMode: 'default' }, claude, false)).toBe('default');
+  });
+
+  it('leaves a mode alone where the runner\'s modes are unknown', () => {
+    expect(launchMode({ taskMode: 'auto', taskModeSource: 'default' }, undefined, true)).toBe('auto');
+    expect(launchMode({}, claude, true)).toBeUndefined();
   });
 });
 

@@ -1,4 +1,4 @@
-import type { DiscoveredModel, RunnerId, Task, TaskModelAssignment } from '../models/Task';
+import type { DiscoveredModel, RunnerId, Task, TaskModeSource, TaskModelAssignment } from '../models/Task';
 import { clampThinkingEffort, effectiveAllowlist } from './ModelAllowlistResolver';
 import { plannedMode, readOnlyMode, readOnlyRunners, taggedReadOnlyMode, unavailableModeReason, type RunnerModeInfo } from './ModeResolver';
 
@@ -114,10 +114,19 @@ function sameAssignment(a: TaskModelAssignment | undefined, b: TaskModelAssignme
   return a?.modelId === b?.modelId && a?.thinkingEffort === b?.thinkingEffort;
 }
 
+/** `task` with `source` as its mode's source, the key dropped when there is none. */
+function withModeSource(task: Task, source: TaskModeSource | undefined): Task {
+  const next: Task = { ...task, taskModeSource: source };
+  if (source === undefined) delete next.taskModeSource;
+  return next;
+}
+
 /** Whether `mode` selects Ordewell's read-only profile on this runner (ADR-0046). */
 function readOnlyOn(mode: string | undefined, runner: RunnerId, catalog: AssignmentCatalog): boolean {
   return mode !== undefined && mode === taggedReadOnlyMode(catalog.runnerModes?.[runner]);
 }
+
+type ModeResult = { ok: true; mode: string | undefined; source: TaskModeSource | undefined } | { ok: false; error: string };
 
 /**
  * The task's mode as written. The writer's own pick stands where the runner
@@ -127,7 +136,7 @@ function readOnlyOn(mode: string | undefined, runner: RunnerId, catalog: Assignm
  * the runner offers it, else the runner's mode for the level. Silence keeps
  * what is, so a mode the user picked by hand survives every other edit.
  */
-function modeFor(write: AssignmentWrite, task: Task, moved: boolean): { ok: true; mode: string | undefined } | { ok: false; error: string } {
+function modeFor(write: AssignmentWrite, task: Task, moved: boolean): ModeResult {
   const { writer, before, catalog } = write;
   const prior = before ?? write.from;
   const runner = task.assignedRunner;
@@ -139,10 +148,10 @@ function modeFor(write: AssignmentWrite, task: Task, moved: boolean): { ok: true
     }
     const unavailable = unavailableModeReason(modes, task.taskMode);
     if (unavailable) return { ok: false, error: `Mode "${task.taskMode}" of runner "${runner}" is unavailable on this host: ${unavailable}` };
-    return { ok: true, mode: task.taskMode };
+    return { ok: true, mode: task.taskMode, source: 'explicit' };
   }
   const becameAi = before !== undefined && before.type !== 'ai';
-  if (writer === 'runner' || !catalog.runnerModes || (before && !moved && !becameAi && write.readOnly === undefined)) return { ok: true, mode: task.taskMode };
+  if (writer === 'runner' || !catalog.runnerModes || (before && !moved && !becameAi && write.readOnly === undefined)) return { ok: true, mode: task.taskMode, source: task.taskModeSource };
   // A move carries the old runner's mode id, which says read-only only on that runner.
   const carried = prior !== undefined && task.taskMode === prior.taskMode && readOnlyOn(prior.taskMode, prior.assignedRunner, catalog);
   const readOnly = write.readOnly ?? (carried || readOnlyOn(task.taskMode, runner, catalog));
@@ -155,7 +164,12 @@ function modeFor(write: AssignmentWrite, task: Task, moved: boolean): { ok: true
     };
   }
   const mode = plannedMode(runner, catalog.runnerModes, { readOnly, current: task.taskMode }, catalog.autonomousDefault ?? false);
-  return mode.ok ? { ok: true, mode: mode.mode ?? task.taskMode } : mode;
+  if (!mode.ok) return mode;
+  const landed = mode.mode ?? task.taskMode;
+  // A read-only answer is on purpose; a mode kept as it was keeps how it was
+  // chosen; any other is the level's, which a launch reads afresh (launchMode).
+  const source = readOnly ? 'explicit' : landed === task.taskMode ? task.taskModeSource : 'default';
+  return { ok: true, mode: landed, source };
 }
 
 /**
@@ -207,16 +221,16 @@ export function resolveAssignment(write: AssignmentWrite): AssignmentOutcome {
   if (written.type !== 'ai' && written.type !== 'delegated') return { ok: true, task: written, adjustments: [] };
 
   // A delegated task's runner runs a planner, in no mode the plan holds (ADR-0055 D14).
-  const mode = written.type === 'delegated' ? { ok: true as const, mode: undefined } : modeFor(write, written, moved);
+  const mode: ModeResult = written.type === 'delegated' ? { ok: true, mode: undefined, source: undefined } : modeFor(write, written, moved);
   if (!mode.ok) return { ok: false, field: 'taskMode', error: mode.error };
 
   // A live runner holds its model and effort as they are, even where its model's levels have changed since.
   const model: ModelResult = live ? { ok: true, assignment: written.assignedModel } : modelFor(write, moved);
   if (!model.ok) return { ok: false, field: 'assignedModel', error: model.error };
 
-  const task = model.assignment === written.assignedModel && mode.mode === written.taskMode
+  const task = model.assignment === written.assignedModel && mode.mode === written.taskMode && mode.source === written.taskModeSource
     ? written
-    : { ...written, assignedModel: model.assignment, taskMode: mode.mode };
+    : withModeSource({ ...written, assignedModel: model.assignment, taskMode: mode.mode }, mode.source);
   const adjustments: AssignmentAdjustment[] = [];
   const note = (field: AssignmentAdjustment['field'], from: string | undefined, to: string | undefined) => {
     if ((from ?? null) !== (to ?? null)) adjustments.push({ taskId: written.id, title: written.title, field, from: from ?? null, to: to ?? null });

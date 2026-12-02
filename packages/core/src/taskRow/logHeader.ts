@@ -147,12 +147,12 @@ export function logContinues(task: Pick<TaskLogHeaderTask, 'type' | 'status' | '
   const finished = task.status === 'completed' || task.status === 'failed' || task.status === 'skipped';
   // A Stop or a restart leaves a delegated task's child there to reopen, and every other start discards it (ADR-0055 D15, D17).
   const childLeft = task.type === 'delegated' && (task.status === 'pending' || task.awaitingReason === 'question-lost');
-  return task.continuable === true && (finished || childLeft || task.status === 'awaiting_user' && task.awaitingReason === 'usage-limit');
+  return task.continuable === true && (finished || childLeft || logResumes(task));
 }
 
-/** Whether the composer resumes it now, once the user says the limit has reset; a subset of `logContinues`. */
+/** Whether the composer resumes it now, once the user says the limit has reset or the failed turn's cause is fixed; a subset of `logContinues`. */
 export function logResumes(task: Pick<TaskLogHeaderTask, 'status' | 'awaitingReason' | 'continuable'>): boolean {
-  return task.continuable === true && task.status === 'awaiting_user' && task.awaitingReason === 'usage-limit';
+  return task.continuable === true && task.status === 'awaiting_user' && (task.awaitingReason === 'usage-limit' || task.awaitingReason === 'turn-failed');
 }
 
 /**

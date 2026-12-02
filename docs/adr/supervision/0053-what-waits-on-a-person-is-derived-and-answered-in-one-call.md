@@ -39,8 +39,11 @@ existing command for that wait.**
   it belongs to, which is the link to the evidence; a reason
   in plain words; and the options a user may choose, which are what that wait's
   own card or command offers, as the seam would take them now. An option carries
-  the question its card asks first, where there is one. There is no deadline
-  and no default answer.
+  the question its card asks first, where there is one. The list gives no
+  deadline and no default answer. With the supervisor at Act two of its waits
+  have one of their own, and only to say no: a runner's request is denied and a
+  checkpoint rejected after ten minutes
+  ([ADR-0029](0029-the-supervisor.md)).
 - **One answering call.** `answerEscalation(id, option, note?, confirmed?)` on
   the command seam (`ExecutionCommands`) derives the list afresh, refuses an id
   that is no longer live in plain words, and dispatches to the existing command
@@ -71,7 +74,8 @@ it on, since the seam refuses it otherwise
 | `input` | The same, no runner left to read a reply | Retry, Skip, Mark complete | as above |
 | `conflict` | `awaiting_user`, `conflict`, no resolver out to it | Add a resolver task, Retry, Skip, Mark complete | `Session.resolveConflictAsTask`, then as above |
 | `conflict` | The same, with a resolver nothing will start | Start its resolver task, Retry, Skip, Mark complete | `run_task` on the resolver, then as above |
-| `files-changed` | `awaiting_user`, `files-changed` | Retry, Skip, Mark complete | as above |
+| `files-changed` | `awaiting_user`, `files-changed` | Retry, Skip, Mark complete; where Ordewell reverted the change at Act (ADR-0020), Move the change into a change task first | as above; a plan edit and a retry |
+| `input` | `awaiting_user`, `turn-failed`, no `resumeAt` | Resume now, or Retry with no session to resume; Skip, Mark complete | `retry_task`, as above |
 | `usage-limit` | `awaiting_user`, `usage-limit`, no `resumeAt` | Resume now, or Retry with no session to resume; Skip, Mark complete | `retry_task`, as above |
 | `failed` | `failed`, no loop going on | Retry, Continue, Skip, Mark complete | as above |
 | `failed` | A loop's check between rounds nothing will run ([ADR-0045](0045-a-check-repeats-with-its-fix-until-it-passes.md) L5), its body landed | Start its next round, Retry, Continue, Skip, Mark complete; while a dependency holds any start of it, that wait is named and none of Start, Retry and Continue is offered, with its body landed or not | `run_task`, then as above |
@@ -82,7 +86,7 @@ it on, since the seam refuses it otherwise
 | `no-prompt` | Not started, nothing to run | Skip | `skip_task` |
 | `by-hand` | A user task nothing else holds | Mark complete | `mark_complete` |
 | `merge-all` | Landed work, nothing moving and no gate listed | Merge all | `merge_all` |
-| `blocked-run` | A run a dirty checkout turned away | Stash and continue, Run without isolation | `Session.continueWithStash`, `continueWithoutIsolation` |
+| `blocked-run` | A run a dirty checkout turned away, below Act (ADR-0013) | Stash and continue, Run without isolation | `Session.continueWithStash`, `continueWithoutIsolation` |
 | `planner` | Below Act, the planner's latest reply answers wake-ups alone ([ADR-0029](0029-the-supervisor.md)), none of them the end-of-run wake-up alone (its reply is the wrap-up and asks nothing), and nothing is left to follow it: no run advancing, no planner turn, queued input, owed wake-up or resend, and no act of the user's on the run since (an `execution` entry of theirs: merge, run, retry, skip); a run left open by a failure still lists it, beside the failed task; never a subplanner's | None: the user answers by writing to the planner or by acting on the run, which ends it | the conversation |
 
 A task whose attempt ended, listed as `failed`, `out-of-rounds`, `conflict`,
@@ -123,7 +127,8 @@ would be after, Retry and Force start included.
 
 | Left out | Why |
 |---|---|
-| A usage-limit pause with `resumeAt` | It resumes by itself at the reset. |
+| A usage-limit pause with `resumeAt` | It resumes by itself at the reset, or at Act at its next try (ADR-0018). |
+| A failed turn waiting with `resumeAt` | It retries by itself at Act. |
 | A conflict repair that will start by itself | It waits for a slot, a planner's turn or a usage limit ([ADR-0015](../isolation/0015-conflict-repair.md)). A Stop or a reload leaves its conflict waiting, which is listed. |
 | A conflict with a resolver out to it | The resolver moves it on, or is listed in its place. |
 | A loop's check between rounds whose loop goes on | Something will run it again: a scheduler, the one a usage-limit reset gives back, or its carried loop ([ADR-0045](0045-a-check-repeats-with-its-fix-until-it-passes.md) L3, L5). After a Stop or a reload nothing will, so it is listed as `failed`, and its row says so. |
@@ -294,7 +299,10 @@ default answer.
 ## Telling a person
 
 **The user may name one command, and Ordewell runs it once for each new
-escalation.** It covers a desktop notification, a chat message or a webhook,
+escalation,** and once for each of two things Act does that nothing lists: a
+supervisor its wake-up guard paused (`supervisor-paused`) and a task whose
+failed turn began retrying by itself (`turn-retrying`). It covers a desktop
+notification, a chat message or a webhook,
 whichever they want, and core sends nothing out by itself. A surface answers the
 list; this reaches someone who is not looking at one.
 
@@ -385,8 +393,10 @@ reader takes it (`workspaceEnv.test.ts`, `VsCodeConfig.test.ts`).
 - **A stored `Escalation` record, as #30 first proposed.** Rejected for the
   reason ADR-0034 rejected a stored `blocked`: it has to be set and cleared on
   every path, and the two would drift from the waits they describe.
-- **A deadline or a default answer.** Rejected: answering for the user on a
-  timer is a consent decision, and belongs to the mandate (#23).
+- **A deadline or a default answer on the list.** Rejected: answering for the
+  user on a timer is a consent decision, and belongs to the mandate (#23). At
+  Act the user has made it by delegating, and the timers there only deny
+  ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).
 - **An `answer_escalation` command at the seam.** Rejected: a name any actor can
   ask for, needing its own refusal for each, and a second timeline record beside
   the command it dispatches to.
@@ -529,3 +539,4 @@ reader takes it (`workspaceEnv.test.ts`, `VsCodeConfig.test.ts`).
 - 2026-11-24 — `ordewell run` names a manual task, and `--unattended` returns on one, or on another wait that alone keeps a task from starting, once the run waits on the user.
 - 2026-11-24 — the planner's reply to the end-of-run wake-up alone is no wait, a reply to a failure's still is, and the user's own act on the run clears it as a message does.
 - 2026-11-24 — `--unattended` returns on a landing conflict, a landing git refused, an ops task that changed tracked files and a usage limit with no reset time, and the CLI classes every escalation kind in one table.
+- 2026-12-02 — at Act a request and a checkpoint have a deadline that only denies, ops reverts and failed turns have their own entries, and the notify command also hears a paused supervisor and a first retry ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).

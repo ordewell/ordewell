@@ -248,7 +248,7 @@ const runScriptInput = z.object({
 const answerApprovalInput = z.object({
   task: taskRef,
   approval: z.string().optional().describe('Which request, when the task has more than one waiting; a refusal lists them.'),
-  answer: z.string().min(1).describe('"deny" or "escalate". Never "allow": that would widen the mode the plan gave the task.'),
+  answer: z.string().min(1).describe('"deny" or "escalate"; at Act also "allow", which the classifier gates.'),
   note: z.string().optional().describe('With "deny": what the runner should do instead. It reads this.'),
 });
 
@@ -719,9 +719,9 @@ const PLANNER_EXECUTES = { readOnlyHint: false };
  * one, and records it. The API planner offers the same tools as its own.
  */
 export const PLANNER_EXECUTION_TOOLS: readonly McpTool<PlannerToolHandler>[] = [
-  tool('run_plan', 'Start the whole plan, as the user\'s own run of it does, or make the tasks already running one scheduled run, so their dependents start. What failed stays failed and blocks its dependents: retry_task gives it a new attempt. Only a plan the user has approved, and in Guarded the user is asked first; with autorun on in Full nobody is asked, on a first plan too.',
+  tool('run_plan', 'Start the whole plan, as the user\'s own run of it does, or make the tasks already running one scheduled run, so their dependents start. What failed stays failed and blocks its dependents: retry_task gives it a new attempt. Only a plan the user has approved, or any with autorun on in Full, when nobody is asked; the user is asked first in Guarded, and in Full for tasks not yet approved.',
     runPlanInput, (h) => h.runPlan?.bind(h), PLANNER_EXECUTES),
-  tool('run_task', 'Start one task now. Refused, with the reason, for a task whose dependencies are unfinished, one waiting at its merge gate, or one the user has not approved; in Guarded the user is asked first, and with autorun on in Full nobody is. Nothing starts after it on its own: run_plan is what starts the rest. A task this reply\'s edit_plan added is in the plan already: name it by that call\'s id or handle, or its title.',
+  tool('run_task', 'Start one task now. Refused for a task whose dependencies are unfinished, one waiting at its merge gate, or one the user has not approved; the user is asked first in Guarded, and in Full for one not yet approved unless autorun is on. Nothing starts after it on its own: run_plan is what starts the rest. A task this reply\'s edit_plan added is in the plan already: name it by that call\'s id or handle, or its title.',
     oneTaskInput, (h) => h.runTask?.bind(h), PLANNER_EXECUTES),
   tool('stop_task', 'Stop one running task: its open approvals are denied, and it goes back to not started and stays held, through a run_plan too, blocking every task that depends on it, until it is retried, force started or skipped. After changing its prompt with edit_plan, retry it in the same reply.',
     oneTaskInput, (h) => h.stopTask?.bind(h), PLANNER_EXECUTES),
@@ -733,7 +733,7 @@ export const PLANNER_EXECUTION_TOOLS: readonly McpTool<PlannerToolHandler>[] = [
     skipTaskInput, (h) => h.skipTask?.bind(h), PLANNER_EXECUTES),
   tool('message_task', 'Send a message to a running task, or answer one waiting for input. A message to a task paused on a usage limit resumes it in its saved session. A task waiting at a checkpoint is answered with answer_checkpoint, not a message.',
     messageTaskInput, (h) => h.messageTask?.bind(h), PLANNER_EXECUTES),
-  tool('answer_approval', 'Answer a request a task\'s runner is waiting on: deny it with a note, or escalate it to the user. It never allows. It does not cover a checkpoint: that is answer_checkpoint.',
+  tool('answer_approval', 'Answer a request a task\'s runner is waiting on: deny it with a note, or escalate it to the user. It does not cover a checkpoint: that is answer_checkpoint.',
     answerApprovalInput, (h) => h.answerApproval?.bind(h), PLANNER_EXECUTES),
   tool('answer_checkpoint', 'Answer the checkpoint a task\'s runner waits at, as the user does: approve it and the task goes on, or reject it with a reason the runner acts on. Only the supervisor at Act may, in a wake-up turn; in the user\'s own turn they answer it themselves, so tell them what it asks. A checkpoint that asks for the user\'s judgement on an irreversible or outward effect is not yours to approve: leave it for the user and say why.',
     answerCheckpointInput, (h) => h.answerCheckpoint?.bind(h), PLANNER_EXECUTES),

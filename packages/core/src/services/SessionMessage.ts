@@ -1,6 +1,6 @@
 import type { AccountLimitSnapshot } from '../models/AccountLimits';
 import type { RunnerSignIn } from './signInHint';
-import type { AwaitingReason, ConversationMessage, LegacyPlanState, PlanState, PendingPlanTurn, PlannerCompaction, ReplyRun, ResearchStep, RunnerId, RunSettings, SkillLoadNotice, SubagentOutcome, Task, TaskSkillNotice, TaskSnapshot, Verdict } from '../models/Task';
+import { resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type LegacyPlanState, type PlanState, type PendingPlanTurn, type PlannerCompaction, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
 import type { SessionBilling, AttemptUsage, ContextFill, ModelUsage, PlanUsage, UsageTotals } from '../models/Usage';
 import type { ExecutionRecord } from '../models/Execution';
 import type { TaskLoop } from '../models/Loop';
@@ -52,7 +52,7 @@ export type SerializedTaskStatus = {
   isolation?: TaskIsolation;
   /** What an `awaiting_user` task waits on, when it was saved (ADR-0018, W1). */
   awaitingReason?: AwaitingReason;
-  /** When a task paused on a usage limit resumes on its own (ISO time); absent when it waits for a manual retry. */
+  /** When a task paused on a usage limit, or on a failed turn, resumes on its own (ISO time); absent when it waits for a manual retry. */
   resumeAt?: string;
   /** Why a `skipped` task was skipped; absent when no reason was given, and on any other status. */
   skipReason?: string;
@@ -524,7 +524,7 @@ export function serializeTask(t: SurfaceTask): SerializedTask {
     sliceType: t.sliceType || undefined,
     userStoriesCovered: t.userStoriesCovered || undefined,
     ...(t.status === 'awaiting_user' && t.awaitingReason ? { awaitingReason: t.awaitingReason } : {}),
-    ...(t.status === 'awaiting_user' && t.awaitingReason === 'usage-limit' && t.resumeAt ? { resumeAt: t.resumeAt } : {}),
+    ...(resumesOnItsOwn(t) && t.resumeAt ? { resumeAt: t.resumeAt } : {}),
     ...(t.status === 'skipped' && t.skipReason ? { skipReason: t.skipReason } : {}),
     ...(t.status === 'skipped' && t.skipOrigin ? { skipOrigin: t.skipOrigin } : {}),
     ...(t.ops ? { ops: true as const } : {}),
@@ -610,7 +610,7 @@ export function serializeTaskStatus(
     ...(t.attemptUsage ? { attemptUsage: structuredClone(t.attemptUsage) } : {}),
     ...(isolation ? { isolation } : {}),
     ...(t.status === 'awaiting_user' && t.awaitingReason ? { awaitingReason: t.awaitingReason } : {}),
-    ...(t.status === 'awaiting_user' && t.awaitingReason === 'usage-limit' && t.resumeAt ? { resumeAt: t.resumeAt } : {}),
+    ...(resumesOnItsOwn(t) && t.resumeAt ? { resumeAt: t.resumeAt } : {}),
     ...(t.status === 'awaiting_user' && t.awaitingReason === 'checkpoint' && checkpoint ? { checkpoint } : {}),
     ...(t.status === 'skipped' && t.skipReason ? { skipReason: t.skipReason } : {}),
     ...(t.status === 'skipped' && t.skipOrigin ? { skipOrigin: t.skipOrigin } : {}),

@@ -42,6 +42,7 @@ function harness(user: Partial<GlobalRunSettings> = {}, options: SupervisorOptio
     abandonTurn: vi.fn(),
     startWaits: () => new Map(),
     plannerCache: () => ({ requestAt: null }),
+    notify: vi.fn(),
     ...extra,
   } satisfies RunSupervisionHost;
   const supervision = new RunSupervision(host, { debounceMs: 10, ...options });
@@ -191,25 +192,61 @@ describe('the user\'s change', () => {
 });
 
 describe('an automatic lowering', () => {
-  it('drops a spinning Act supervisor to Watch, tells the user in its voice, and the user\'s command raises it again with the guards\' memory kept', async () => {
+  it('pauses a spinning Act supervisor at Act, tells the user in its voice and through the notify command once, and resumes it by itself', async () => {
     vi.useFakeTimers();
     const { supervision, plan, host, transcript } = harness({ supervisorLevel: 'act' }, { wakeUpRate: { max: 1, windowMs: 60_000 } });
     supervision.runStarted('user');
-    supervision.executed(SUPERVISOR_RETRY);
 
     for (let i = 0; i < 2; i++) {
       supervision.observe({ kind: 'waiting_input', taskId: 't1' });
       await vi.advanceTimersByTimeAsync(10);
     }
 
-    expect(plan.runSettings!.supervisorLevel).toBe('watch');
-    expect(transcript.at(-1)).toEqual({ voice: 'supervisor', text: expect.stringMatching(/^Loop guard, wake-up rate: I woke 2 times/) });
+    expect(plan.runSettings!.supervisorLevel).toBe('act');
+    expect(supervision.level).toBe('act');
+    expect(supervision.pausedUntil).toBeGreaterThan(Date.now());
+    expect(transcript.at(-1)).toEqual({ voice: 'supervisor', text: expect.stringMatching(/^Loop guard, wake-up rate: I woke 2 times .*, so I am pausing for 30 minutes.*back at Act by myself/) });
     expect(host.notice).toHaveBeenCalledWith('warn', expect.stringMatching(/^Loop guard, wake-up rate/));
+    expect(host.notify).toHaveBeenCalledTimes(1);
+    expect(host.notify).toHaveBeenCalledWith(expect.stringMatching(/^supervisor-paused:/), expect.stringMatching(/pausing for 30 minutes/));
+    expect(host.deliver).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(30 * 60_000 + 10);
+
+    expect(supervision.pausedUntil).toBeUndefined();
+    expect(transcript.at(-1)).toEqual({ voice: 'supervisor', text: expect.stringMatching(/^Loop guard, wake-up rate: my pause is over, and I am back at Act/) });
+    expect(host.deliver).toHaveBeenCalledTimes(2);
+    expect(host.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the user\'s level set in a pause win, even to the Act it was already at, and keeps the guards\' memory', async () => {
+    vi.useFakeTimers();
+    const { supervision, plan, host } = harness({ supervisorLevel: 'act' }, { wakeUpRate: { max: 1, windowMs: 60_000 } });
+    supervision.runStarted('user');
+    supervision.executed(SUPERVISOR_RETRY);
+    for (let i = 0; i < 2; i++) {
+      supervision.observe({ kind: 'waiting_input', taskId: 't1' });
+      await vi.advanceTimersByTimeAsync(10);
+    }
 
     supervision.apply({ supervisorLevel: 'act' });
+    await vi.advanceTimersByTimeAsync(10);
 
-    expect(supervision.level).toBe('act');
+    expect(supervision.pausedUntil).toBeUndefined();
+    expect(host.deliver).toHaveBeenCalledTimes(2);
+    expect(host.systemNote).toHaveBeenLastCalledWith('You set the supervisor to Act.');
     expect(supervision.snapshot().guards?.retries).toEqual({ t1: 1 });
+
+    supervision.observe({ kind: 'waiting_input', taskId: 't1' });
+    await vi.advanceTimersByTimeAsync(10);
+    supervision.observe({ kind: 'waiting_input', taskId: 't1' });
+    await vi.advanceTimersByTimeAsync(10);
+    supervision.apply({ supervisorLevel: 'watch' });
+    await vi.advanceTimersByTimeAsync(4 * 60 * 60_000);
+
+    expect(plan.runSettings!.supervisorLevel).toBe('watch');
+    expect(supervision.level).toBe('watch');
+    expect(host.notify).toHaveBeenCalledTimes(2);
   });
 
   it('leaves the run unsupervised when the supervisor fails twice, and the user\'s command brings it back', async () => {
@@ -339,7 +376,7 @@ describe('a run concluded for a follower that cannot answer it', () => {
     expect(host.runConcluded).toHaveBeenCalledTimes(1);
   });
 
-  it('concludes once the supervisor is given up on: its closing turn failed twice', async () => {
+  it('concludes once its closing turn failed twice, the supervisor still at Act and trying again later', async () => {
     vi.useFakeTimers();
     const { supervision, host, plan } = harness({ supervisorLevel: 'act' });
     turnsThrough(supervision, host, failsKeepingInput(plan));
@@ -349,7 +386,8 @@ describe('a run concluded for a follower that cannot answer it', () => {
     await vi.advanceTimersByTimeAsync(10);
     await expect(supervision.wakeUp(failsKeepingInput(plan))).rejects.toThrow('planner exited');
 
-    expect(supervision.level).toBe('off');
+    expect(supervision.level).toBe('act');
+    expect(supervision.retryAt).toBe(Date.now() + 60_000);
     expect(host.runConcluded).toHaveBeenCalledTimes(1);
   });
 
@@ -805,6 +843,8 @@ describe('the user setting a level between runs (ADR-0030)', () => {
     supervision.runStarted('user');
     const fail = () => supervision.wakeUp(failsKeepingInput(plan));
     await expect(fail()).rejects.toThrow('planner exited');
+    // At Act a failed turn alone is tried again; a planner that cannot be restarted stops supervision.
+    host.restartPlanner.mockImplementationOnce(() => { throw new Error('the planner binary is gone'); });
     await expect(fail()).rejects.toThrow('planner exited');
     // Failed with nobody told, as after a reload.
     tasks[0] = { ...tasks[0], status: 'failed' };
@@ -827,10 +867,11 @@ describe('the user setting a level between runs (ADR-0030)', () => {
   });
 
   it('lifts a stop to the level the user chose, Off included', async () => {
-    const { supervision, plan } = harness({ supervisorLevel: 'act' });
+    const { supervision, plan, host } = harness({ supervisorLevel: 'act' });
     supervision.runStarted('user');
     const fail = () => supervision.wakeUp(failsKeepingInput(plan));
     await expect(fail()).rejects.toThrow('planner exited');
+    host.restartPlanner.mockImplementationOnce(() => { throw new Error('the planner binary is gone'); });
     await expect(fail()).rejects.toThrow('planner exited');
     supervision.runFinished();
 
@@ -878,7 +919,8 @@ describe('a run idle behind a failure no wake was delivered about (ADR-0057 R4)'
     supervision.runIdle();
     await vi.advanceTimersByTimeAsync(50);
 
-    expect(plan.runSettings!.supervisorLevel).toBe('watch');
-    expect(host.deliver).toHaveBeenCalledTimes(2);
+    expect(supervision.pausedUntil).toBeDefined();
+    expect(plan.runSettings!.supervisorLevel).toBe('act');
+    expect(host.deliver).toHaveBeenCalledTimes(1);
   });
 });

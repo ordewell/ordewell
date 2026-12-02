@@ -429,17 +429,31 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group', () => {
       expect(readFileSync(join(dir, 'api', 'api.txt'), 'utf8')).toBe('api\n');
     });
 
-    it('refuses when a repository with nothing to merge is on another branch than the run started on', async () => {
-      const { dir, iso, run, heads } = await handedOff({}, { idleRepo: 'docs' });
+    it('merges when a repository with nothing to merge is on another branch, with commits and edits of its own, and leaves it as it is', async () => {
+      const { dir, iso, run } = await handedOff({}, { idleRepo: 'docs' });
+      const docs = join(dir, 'docs');
+      git(docs, 'checkout', '-q', '-b', 'feature-x');
+      commitIn(docs, 'idle.txt', 'user commit\n');
+      writeFileSync(join(docs, 'idle.txt'), 'user edit\n');
+      const docsHead = git(docs, 'rev-parse', 'HEAD');
+
+      expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'merged' });
+
+      expect(readFileSync(join(dir, 'api', 'api.txt'), 'utf8')).toBe('run api\n');
+      expect(git(docs, 'branch', '--show-current')).toBe('feature-x');
+      expect(git(docs, 'rev-parse', 'HEAD')).toBe(docsHead);
+      expect(readFileSync(join(docs, 'idle.txt'), 'utf8')).toBe('user edit\n');
+    });
+
+    it('still refuses when a repository with work is off its branch, naming only that one', async () => {
+      const { dir, iso, run } = await handedOff({}, { idleRepo: 'docs' });
       git(join(dir, 'docs'), 'checkout', '-q', '-b', 'feature-x');
-      const before = heads();
+      git(join(dir, 'api'), 'checkout', '-q', '-b', 'feature-y');
 
       expect(await iso.mergeIntoCheckedOut(run)).toEqual({
         outcome: 'blocked',
-        blocked: [{ repo: 'docs', reason: 'wrong-branch', files: [], expected: 'main', actual: 'feature-x' }],
+        blocked: [{ repo: 'api', reason: 'wrong-branch', files: [], expected: 'main', actual: 'feature-y' }],
       });
-
-      expect(heads()).toEqual(before);
     });
 
     it('merges nothing anywhere when a commit of the user\'s would conflict in one repository', async () => {

@@ -33,6 +33,7 @@ export const TASK_FIELDS = {
   assignedModel: 'plan',
   assignedRunner: 'plan',
   taskMode: 'plan',
+  taskModeSource: 'plan',
   autonomy: 'plan',
   sliceType: 'plan',
   userStoriesCovered: 'plan',
@@ -51,6 +52,7 @@ export const TASK_FIELDS = {
   skipReason: 'attempt',
   skipOrigin: 'attempt',
   reverted: 'attempt',
+  opsReverted: 'attempt',
   // A plan field, but where a failed task ran is fixed once it has run (ADR-0020): see `keepExecutionState`.
   ops: 'plan',
   research: 'plan',

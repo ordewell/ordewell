@@ -274,7 +274,8 @@ planner tools are recorded here as an explicit entry against both:
   refused while tasks run.
 - **Execution tools are a further explicit entry (P5).** `run_plan`, `run_task`,
   `stop_task`, `stop_run`, `retry_task`, `message_task`, `answer_approval` (deny
-  or escalate, never allow), `answer_checkpoint` (the supervisor at Act's, or the
+  or escalate; the supervisor at Act also allows what the request classifier
+  allows), `answer_checkpoint` (the supervisor at Act's, or the
   user's), `merge_all`, `skip_task` (lands nothing, never
   marks work complete) and `run_script` change what runs, not files
   ([ADR-0029](../supervision/0029-the-supervisor.md)). `run_script` adds a
@@ -455,3 +456,4 @@ planner tools are recorded here as an explicit entry against both:
 - 2026-11-24 — L4: `list_runners` waits on no discovery and `list_models` on its runner's alone; any other read, and planning's start, waits at most 10s and answers with what is known. T5's figure follows.
 - 2026-11-24 — T4: a `run_command` whose command exited non-zero is not a failed call; the notice names both logs and the planner picker.
 - 2026-11-24 — T4: no notice for a turn that ends with the session holding a plan.
+- 2026-12-02 — `answer_approval` takes an allow from the supervisor at Act, gated by the request classifier ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).

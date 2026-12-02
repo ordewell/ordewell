@@ -41,7 +41,7 @@ user's own git (G5). An action that touches a live run's landing branch is
 recorded in that session's timeline (G6). A live run refuses only switching
 away from, or deleting, its landing branch (G7). Merge all is preceded by a
 preflight that offers to set aside the user's overlapping edits (G8). A dirty
-start stays the existing escalation (G9). Editing is confined to the checkout
+start below Act stays the existing escalation (G9). Editing is confined to the checkout
 (G10), and a terminal is a person's own shell, outside the interlock (G11).**
 
 - The v1 action set: save a file; stage and unstage files and hunks; commit, and
@@ -120,8 +120,10 @@ start stays the existing escalation (G9). Editing is confined to the checkout
   `ordewell: before Merge all of <run>`, and offers to pop them after the
   merge. *Cancel* does nothing. ADR-0013's abort on a dirty overlap stays the
   backstop for anything that changes between the preflight and the merge.
-- **A dirty start is an escalation (G9).** A run that cannot start isolated on
-  a dirty tree is the existing `blocked-run` escalation
+- **A dirty start below Act is an escalation (G9).** With the supervisor at Act
+  the run starts from committed HEAD and nothing waits
+  ([ADR-0013](0013-worktree-isolation.md)). Otherwise a run that cannot start
+  isolated on a dirty tree is the existing `blocked-run` escalation
   ([ADR-0053](../supervision/0053-what-waits-on-a-person-is-derived-and-answered-in-one-call.md)),
   answered with Stash and continue or Run without isolation. A host shows it as
   any other escalation and adds no action of its own.
@@ -245,3 +247,4 @@ a stash that has moved is refused `stale` rather than taking another's changes.
 - 2026-11-03 — G7 reads a run's liveness from its holder's lease record: a non-holder judging by the saved plan missed a start pending and a Merge all.
 - 2026-11-03 — G7 counts the runs of enclosing workspaces that land in the same checkout: a checkout opened on its own missed them.
 - 2026-11-03 — implemented in full: the routes, interlock, preflight, save and terminal above are built, and dropping a stash is in the action set and the route table.
+- 2026-12-02 — G9 holds below Act; at Act a dirty tree does not block a start ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).

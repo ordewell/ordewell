@@ -1,5 +1,5 @@
 import * as path from 'path';
-import { offeredForFull, resolveDefaultMode, taggedReadOnlyMode, unavailableTaskModeMessage } from './ModeResolver';
+import { autonomyLevelLabel, launchMode, offeredForFull, resolveDefaultMode, taggedReadOnlyMode, unavailableTaskModeMessage } from './ModeResolver';
 import { McpAttachError, McpAttachTimeout, RunnerStartupExit, SessionNotResumable } from './harness/ordewellBinding';
 import type { Parked, RunnerId, Task, TaskOutputSummary, TaskSkillSnapshot, TurnAuthority, Verdict } from '../models/Task';
 import type { INotification } from '../interfaces/INotification';
@@ -15,9 +15,10 @@ import type { PlanStore } from './PlanStore';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
 import type { IsolationDecision, IsolationRunController } from './IsolationRunController';
 import type { Landing, LandingOutcome } from './Landing';
-import { checkoutConfigNotice, configHoldReason, TaskStartConfig, unheldConfigNotice, type StartConfigFound } from './taskStartConfig';
+import { ACT_DECISION_MS } from './RunnerApprovals';
+import { acceptedConfigNotice, checkoutConfigNotice, configHoldReason, namedInBriefs, restoredConfigReason, TaskStartConfig, unheldConfigNotice, type StartConfigFound } from './taskStartConfig';
 import { taskRefOf } from './TaskRefs';
-import { classifyRunnerStop, PROVIDER_RETRY_DELAYS_MS, stopsRunner, type AttemptEnd, type TurnFailure } from './runnerExit';
+import { classifyRunnerStop, classifyTurnFailure, PROVIDER_RETRY_DELAYS_MS, stopsRunner, type AttemptEnd, type TurnFailure, type TurnFailureKind } from './runnerExit';
 import type { ResearchTasks } from './ResearchTasks';
 import {
   composeAttemptPrompt, attemptWorkspace, checksConfig, checksTree, classifyAttempt, handoffKept, landsNothing, mergeExcludes, repairsChild, takesSkills, writesCommit,
@@ -29,6 +30,8 @@ import type { WorkspaceEnv } from './workspaceEnv';
 import { supportsTaskMode } from './harness/connectors';
 import { quotedList } from '../utils/quotedList';
 import { scriptBodyOf } from '../models/ScriptTask';
+import { sortOpsChanges, type OpsChanges } from './opsFileChanges';
+import { WriteLedger, type CallEvent } from './callWrites';
 import { SCRIPT_RUNNER } from './ScriptRunner';
 import { checkHandoff, heldHandoff, readableTaskIds, withChange, withPatch, type HandoffPatch, type StoredHandoff } from '../models/Handoff';
 import { applySavedPatch, capturePatch, patchArtifact, patchReply } from './PatchCapture';
@@ -60,6 +63,9 @@ class TaskStartConfigError extends Error {
     super(configHoldReason(found, inChildPlan));
   }
 }
+
+/** A launch at Act that found configuration no brief of its run names, put back what it could, and fails (ADR-0028). */
+class ConfigRestoredError extends Error {}
 
 /** A child's script past the effect rules: starting it again changes nothing until they do, so it fails rather than waits (ADR-0056 M9). */
 class UnsealedScriptError extends Error {}
@@ -116,6 +122,12 @@ interface TaskAttempt extends EndedAttempt {
   integration: Promise<LandingOutcome> | null;
   /** The workspace's tracked state as the attempt started, when its tree is checked; what that check compares with. */
   snapshot: TreeSnapshot | null;
+  /** What it asked to run, when its tree is checked: each tool call's and request's arguments, which tell where it reached (ADR-0020). */
+  calls: string[];
+  /** What those calls are shown to write (`callWrites`), when its tree is checked: the files a revert may take as its own. */
+  writes: string[];
+  /** Its calls' writes until each settles: only a call that ran, or a request that was allowed, is shown to write. */
+  readonly ledger: WriteLedger;
   /**
    * Set as its verdict arrives, before the verdict is applied: the turn that
    * called `task_complete` ends while the verdict is still settling, and must
@@ -151,6 +163,8 @@ interface TaskAttempt extends EndedAttempt {
   readonly script: boolean;
   /** A delegated task's attempt (ADR-0055 D3): a child plan, behind the runner seam. */
   readonly delegated: boolean;
+  /** The mode its runner starts in, settled as it is claimed ({@link Attempts.launchModeOf}); none for a script or a delegated task. */
+  readonly mode: string | undefined;
   /** A read-only attempt's `run_command` (ADR-0046), ended with the attempt. */
   shell: TaskShell | null;
   /** A read-only attempt's `fetch` and `web_search` (ADR-0046), ended with the attempt. */
@@ -195,6 +209,9 @@ interface TaskAttempt extends EndedAttempt {
    */
   endKeeps: boolean;
 }
+
+/** What a checkpoint nobody answered at Act is rejected with: the runner reads it and goes on without that step. */
+const CHECKPOINT_NO_DECISION = 'no decision in time: nobody answered this checkpoint while the run acts for the user, so do not take that step. Go on without it, or end the task blocked, saying what it needs a person for.';
 
 const DEFAULT_GIT: GitInvoker = { exec: defaultExecFile, resolvePath: () => augmentedPath() };
 
@@ -245,7 +262,14 @@ export type SpawnFailure =
  *
  * - `passed`: its verdict passed and Landing settled its work.
  * - `files-changed`: an ops attempt passed but changed tracked files in the
- *   checkout (ADR-0020), so nothing of it is committed.
+ *   checkout (ADR-0020), so nothing of it is committed. At Act only the
+ *   attempt's own files, whose revert did not happen whole; `patch` is the
+ *   diff saved before it, if it was.
+ * - `files-reverted`: at Act, an ops attempt passed having changed files of
+ *   its own its brief does not name: those went back to what they held before
+ *   it, their diff saved as `patch` (an absolute path). `named` were kept,
+ *   `foreign` (made by something else) left alone. A `passed` one at Act
+ *   carries in `ops` what it kept and what it left.
  * - `failed`: its verdict did not pass; `unresumed` when it was a continue
  *   whose runner never found the session it was told to resume.
  * - `repaired`: a conflict repair's verdict, settled by Landing; the task
@@ -254,6 +278,9 @@ export type SpawnFailure =
  *   error, or by refusing its start — which is a pause, not a verdict
  *   (ADR-0018, U1). `said` is what the runner reported; `output` what the
  *   attempt printed.
+ * - `turn-failed`: at Act, its turn failed on what a wait fixes (`failed`: its
+ *   provider, its account's funds, its login), and it retries from its saved
+ *   session; no verdict either. `failure` is the turn's error.
  * - `parked`: its `wait_for` was granted and its turn ended (ADR-0074): no
  *   verdict, and `parked` is what the task saves for the start that goes on.
  * - `spawn-failed`: it never ran; see {@link SpawnFailure}.
@@ -261,14 +288,22 @@ export type SpawnFailure =
  *   and has been ended for it; null when it had settled and what followed threw.
  */
 export type AttemptEnded =
-  | { kind: 'passed'; task: Task; attempt: EndedAttempt; verdict: Verdict; landing: LandingOutcome }
-  | { kind: 'files-changed'; task: Task; attempt: EndedAttempt; verdict: Verdict; files: string[] }
+  | { kind: 'passed'; task: Task; attempt: EndedAttempt; verdict: Verdict; landing: LandingOutcome; ops?: { kept: string[]; foreign: string[] } }
+  | { kind: 'files-changed'; task: Task; attempt: EndedAttempt; verdict: Verdict; files: string[]; patch?: string }
+  | ({ kind: 'files-reverted'; task: Task; attempt: EndedAttempt; verdict: Verdict; patch: string } & OpsChanges)
   | { kind: 'failed'; task: Task; attempt: EndedAttempt; verdict: Verdict; unresumed: string | null; signedOut: string | null }
   | { kind: 'repaired'; task: Task; attempt: EndedAttempt; verdict: Verdict; landing: LandingOutcome }
   | { kind: 'usage-limited'; taskId: string; attempt: EndedAttempt; said: string | TurnFailure; output: string }
+  | { kind: 'turn-failed'; taskId: string; attempt: EndedAttempt; failure: TurnFailure; failed: Exclude<TurnFailureKind, 'usage-limit' | 'other'>; output: string }
   | { kind: 'parked'; taskId: string; attempt: EndedAttempt; parked: Parked; reason: string }
   | { kind: 'spawn-failed'; task: Task; attempt: EndedAttempt; failure: SpawnFailure }
   | { kind: 'unsettled'; taskId: string; attempt: EndedAttempt | null; reason: string };
+
+/** What became of an ops attempt's tracked changes at Act: see {@link Attempts.opsChangesAtAct}. */
+type OpsSettled =
+  | { kind: 'kept'; changes: OpsChanges }
+  | { kind: 'reverted'; changes: OpsChanges; patch: string }
+  | { kind: 'held'; files: string[]; patch?: string };
 
 /** The claim a start took, as the scheduler granted it. */
 export interface AttemptClaim {
@@ -298,6 +333,10 @@ export interface AttemptsHost {
   tell(level: 'info' | 'warn' | 'error', message: string): void;
   /** Work nothing awaits: a rejection is said, not left unhandled. */
   unawaited(work: Promise<unknown>, failure: string): void;
+  /** The run's supervisor acts for the user (Act): a turn that failed on what a wait fixes retries from its saved session by itself. */
+  retriesFailedTurns?(): boolean;
+  /** A turn of the task ended with no error: the delay before its next failed turn's retry starts over. */
+  turnPassed?(taskId: string): void;
 }
 
 /**
@@ -317,7 +356,7 @@ export interface AttemptsDeps {
   store: PlanStore;
   output: TaskOutputSource;
   /** The run an attempt works in. */
-  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'openWorktreesOf' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan'>;
+  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'landedConfigOf'>;
   /** What becomes of a workspace an attempt ended while opening, and how work kept elsewhere comes back to one. */
   leases: Pick<ExecutionBackend, 'letGo' | 'collect'>;
   /** This node's side of the tree's ledger; absent at the root, and on a flat run, which has none (ADR-0056 M5). */
@@ -327,6 +366,18 @@ export interface AttemptsDeps {
   /** A passed attempt's work, or a repair's, onto the integration branch, while the attempt stays live. */
   landing: Pick<Landing, 'landPassed' | 'settleRepair' | 'nextRepair' | 'repairPrompt' | 'takeInMessage'>;
   registry: RunnerRegistry | null;
+  /**
+   * The run's supervisor acts for the user (`actsForUser`): an ops attempt's tracked changes are then sorted, not held (ADR-0020),
+   * each attempt's runner is told what a request decided with nobody asked allows (ADR-0029), and a launch's
+   * configuration hold waits on nobody: what a brief names is kept, the rest put back (ADR-0028). Absent, it does not.
+   */
+  actsForUser?: () => boolean;
+  /**
+   * Until when the Act supervisor cannot answer, its wake-ups held by its
+   * rate guard's pause or a failed turn's next try; undefined while it can.
+   * A checkpoint's deadline runs from then.
+   */
+  supervisorAwayUntil?: () => number | undefined;
   /** The workspace root, read at call time — VS Code can change it. */
   workspaceRoot: () => string;
   /** The workspace's own variables for a task's cwd (ADR-0016). */
@@ -381,6 +432,8 @@ export interface AttemptsDeps {
    * still hold that child's launches for configuration (ADR-0028).
    */
   rootAutonomous: () => boolean;
+  /** Where the run's first look at the checkout's configuration is kept on disk, so it outlives a restart; absent, in memory only. */
+  configBaselineFile?: () => string | undefined;
   /** Why a script that would land its work may not run unsealed now; absent at a root, whose scripts ADR-0035 answers for. */
   unsealedRefusal?: (task: Readonly<Task>) => string | null;
   host: AttemptsHost;
@@ -407,7 +460,7 @@ export class Attempts {
   private readonly unspawned = new Map<string, TaskAttempt>();
   /** Bumped by every plan load: an ended attempt's wind-down belongs to the scope before it. */
   private planScope = 0;
-  private readonly startConfig = new TaskStartConfig();
+  private readonly startConfig: TaskStartConfig;
   /** Each task's runners still winding down once stopped: a continue waits for them (ADR-0018, L1). */
   private readonly windDowns = new Map<string, Promise<void>>();
   /**
@@ -427,9 +480,13 @@ export class Attempts {
   /** What the workspace env has already warned about, so a run says it once, not per task. */
   private readonly envWarnings = new Set<string>();
   private readonly host: AttemptsHost;
+  /** At Act, when each waiting checkpoint is rejected if nobody has answered it (ADR-0029); in memory only. */
+  private readonly checkpointDeadlines = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(private readonly deps: AttemptsDeps) {
     this.host = deps.host;
+    // Only what configDiffers puts back reads the copy, so only such a run keeps it on disk.
+    this.startConfig = new TaskStartConfig(deps.configBaselineFile, () => !deps.runs.inChildPlan && deps.actsForUser?.() === true);
     this.verifier.onVerdict((taskId, verdict) => { void this.deliver(taskId, verdict); });
     this.verifier.onCheckpoint((taskId, summary) => {
       const task = this.deps.store.get(taskId);
@@ -438,11 +495,13 @@ export class Attempts {
       // A repair's too: a restart loses it the same way, and the child is what is left to Continue (ADR-0055 D17).
       if (task.type === 'delegated') this.deps.store.parkQuestion(taskId, summary);
       this.verifier.pauseIdle(taskId);
+      this.armCheckpointDeadline(taskId);
       this.host.emit('onTaskSettled', { taskId });
       this.host.emit('onTaskChanged');
       this.host.emit('onCheckpoint', { taskId, taskTitle: task.title, summary });
     });
     this.verifier.onCheckpointWithdrawn((taskId) => {
+      this.endCheckpointDeadline(taskId);
       if (!this.awaitsCheckpoint(taskId)) return;
       this.deps.store.markInProgress(taskId);
       this.host.emit('onTaskChanged');
@@ -564,12 +623,15 @@ export class Attempts {
     const kind = classifyAttempt(work, { repair: this.deps.landing.nextRepair(task.id), continuation, carriedFrom: task.carriedFrom, parked });
     // A repair edits files, which a subplanner never does: it is a plain runner's (ADR-0055 D14).
     const delegated = task.type === 'delegated' && kind.kind !== 'repair';
+    const runner = script ? SCRIPT_RUNNER : store.resolveTaskRunner(task);
+    const mode = script || task.type === 'delegated' ? undefined : this.launchModeOf(task, runner);
     const attempt: TaskAttempt = {
       taskId: task.id,
       attempt: Math.max(this.spawnCounts.get(task.id) ?? 0, this.deps.lastLoggedAttempt(task.id), ...task.attemptUsage?.map((u) => u.attempt) ?? []) + 1,
       phase: 'starting',
       session: null,
-      runner: script ? SCRIPT_RUNNER : store.resolveTaskRunner(task),
+      runner,
+      mode,
       cwd: null,
       worktree: false,
       integration: null,
@@ -577,6 +639,9 @@ export class Attempts {
       // Its own copy, even of a decision another claim was handed: it is what tells its workspace's record from a newer start's.
       isolationDecision: claim.isolationDecision && { ...claim.isolationDecision },
       snapshot: null,
+      calls: [],
+      writes: [],
+      ledger: new WriteLedger(),
       startedAt: new Date().toISOString(),
       decided: false,
       skills: [],
@@ -609,6 +674,7 @@ export class Attempts {
     };
     this.spawnCounts.set(task.id, attempt.attempt);
     this.live.set(task.id, attempt);
+    if (task.type === 'ai' && mode !== undefined && mode !== task.taskMode) this.relaunchedMode(task, runner, mode);
     this.deps.research?.started(task);
     // Before the status leaves: a surface may show its chat from the first
     // status of the attempt, with no output or usage required yet.
@@ -714,6 +780,11 @@ export class Attempts {
     return ended;
   }
 
+  /** The run ended, closed or stopped by the user: the next run takes its own configuration baseline (ADR-0028). */
+  runEnded(): void {
+    this.startConfig.runEnded();
+  }
+
   /** A task leaving the plan: no later attempt of it is numbered from its runs. */
   forget(taskId: string): void {
     this.spawnCounts.delete(taskId);
@@ -763,6 +834,7 @@ export class Attempts {
   }
 
   approveCheckpoint(taskId: string, note?: string, by?: TurnAuthority): void {
+    this.endCheckpointDeadline(taskId);
     if (!this.awaitsCheckpoint(taskId)) return;
     this.verifier.approveCheckpoint(taskId, note, by);
     this.deps.store.markInProgress(taskId);
@@ -770,10 +842,50 @@ export class Attempts {
   }
 
   rejectCheckpoint(taskId: string, reason?: string, by?: TurnAuthority): void {
+    this.endCheckpointDeadline(taskId);
     if (!this.awaitsCheckpoint(taskId)) return;
     this.verifier.rejectCheckpoint(taskId, reason ?? 'they gave no reason', by);
     this.deps.store.markInProgress(taskId);
     this.host.emit('onTaskChanged');
+  }
+
+  /** The run was just delegated to Act: a checkpoint already waiting is held to the same deadline from now. */
+  delegationChanged(): void {
+    for (const taskId of this.live.keys()) if (this.awaitsCheckpoint(taskId)) this.armCheckpointDeadline(taskId);
+  }
+
+  /**
+   * At Act nobody may come to answer a checkpoint: one the supervisor left
+   * is rejected after {@link ACT_DECISION_MS}, as a runner's request is
+   * denied, so the runner goes on without that step or ends the task blocked.
+   */
+  private armCheckpointDeadline(taskId: string): void {
+    if (!this.deps.actsForUser?.() || this.checkpointDeadlines.has(taskId)) return;
+    this.checkpointDeadlines.set(taskId, this.checkpointTimer(taskId, ACT_DECISION_MS));
+  }
+
+  private checkpointTimer(taskId: string, ms: number): ReturnType<typeof setTimeout> {
+    const timer = setTimeout(() => {
+      this.checkpointDeadlines.delete(taskId);
+      // The user took the run back meanwhile: a person answers it.
+      if (!this.deps.actsForUser?.()) return;
+      // What happens while the supervisor is away waits for it, and the deadline runs from its return.
+      const away = this.deps.supervisorAwayUntil?.();
+      if (away !== undefined && away > Date.now()) {
+        this.checkpointDeadlines.set(taskId, this.checkpointTimer(taskId, away - Date.now() + ACT_DECISION_MS));
+        return;
+      }
+      this.rejectCheckpoint(taskId, CHECKPOINT_NO_DECISION, 'supervisor');
+    }, ms);
+    // Never hold the process open on it.
+    (timer as unknown as { unref?: () => void }).unref?.();
+    return timer;
+  }
+
+  private endCheckpointDeadline(taskId: string): void {
+    const timer = this.checkpointDeadlines.get(taskId);
+    if (timer) clearTimeout(timer);
+    this.checkpointDeadlines.delete(taskId);
   }
 
   /** What the task's waiting checkpoint asks, whole; undefined once it settles or when none waits. */
@@ -883,9 +995,9 @@ export class Attempts {
           const name = this.deps.registry?.get(attempt.runner)?.manifest.displayName ?? attempt.runner;
           throw new Error(`${name} has no structured connector, so Ordewell cannot run its tasks. Assign the task to another runner.`);
         }
-        // The plan fixed this mode when it was made and ADR-0001 forbids
-        // swapping it here, so a host that cannot run it ends the attempt
-        // before a worktree is made for it.
+        // The mode was settled as the attempt was claimed, and ADR-0001
+        // forbids swapping it for another, so a host that cannot run it ends
+        // the attempt before a worktree is made for it.
         const manifest = this.deps.registry?.get(attempt.runner)?.manifest;
         const unavailable = manifest && unavailableTaskModeMessage(manifest, this.modeOf(task, attempt));
         if (unavailable) throw new Error(unavailable);
@@ -898,7 +1010,7 @@ export class Attempts {
       if (kind.kind === 'delegated') await this.deps.discardChild?.(task);
       if (kind.kind === 'repair' && checksConfig(kind, attempt.script)) {
         const paths = await this.startConfig.check(runs, task.id, { epoch: runs.epoch, root: this.deps.workspaceRoot(), cwd: null, worktree: true });
-        if (paths.length) this.configDiffers(task, attempt, paths);
+        if (paths.length) await this.configDiffers(task, attempt, paths);
       }
       const intent = attemptWorkspace(kind);
       if (intent.kind === 'worktree' && !attempt.isolationDecision) throw new Error('No isolation decision was taken for this attempt.');
@@ -916,7 +1028,7 @@ export class Attempts {
       attempt.worktree = worktree;
       if (kind.kind !== 'repair' && checksConfig(kind, attempt.script)) {
         const paths = await this.startConfig.check(runs, task.id, { epoch: runs.epoch, root: this.deps.workspaceRoot(), cwd, worktree });
-        if (paths.length) this.configDiffers(task, attempt, paths);
+        if (paths.length) await this.configDiffers(task, attempt, paths);
       }
       if (checksTree(kind)) attempt.snapshot = await runs.snapshotWorkspace();
       if (this.live.get(task.id) !== attempt) return await this.leaveEnded(task, attempt);
@@ -954,15 +1066,35 @@ export class Attempts {
 
   /**
    * A launch whose runner would read configuration that differs from where its
-   * run started (ADR-0028). It is held, as the check's own rule says, unless
-   * it {@link launchesUnasked}: then it goes ahead, and the user is told,
-   * once per path in the run, through the channel a hold's notice takes.
+   * run started (ADR-0028). It goes ahead where it {@link launchesUnasked},
+   * and the user is told, once per path in the run, through the channel a
+   * hold's notice takes. Otherwise it is held, as the check's own rule says,
+   * unless the run's supervisor acts for the user, outside a child plan: then
+   * nobody is left to wait on. What a brief of the run names becomes the run's baseline, and
+   * the launch goes on; anything else is put back as the run found it and
+   * the launch fails, saying what and why, for the supervisor to replan.
    */
-  private configDiffers(task: Task, attempt: TaskAttempt, paths: string[]): void {
+  private async configDiffers(task: Task, attempt: TaskAttempt, paths: string[]): Promise<void> {
     const { runs } = this.deps;
-    if (!this.launchesUnasked(task, attempt)) throw new TaskStartConfigError(this.startConfig.found(paths), runs.inChildPlan);
-    const untold = this.startConfig.untold(runs.epoch, 'launch', paths);
-    if (untold.length) this.host.tell('warn', unheldConfigNotice(task.title, untold));
+    if (this.launchesUnasked(task, attempt)) {
+      const untold = this.startConfig.untold(runs.epoch, 'launch', paths);
+      if (untold.length) this.host.tell('warn', unheldConfigNotice(task.title, untold));
+      return;
+    }
+    const found = this.startConfig.found(paths);
+    // In a child plan the hold is the subplanner's own to release (ADR-0055 D20), so it stays a hold there.
+    if (runs.inChildPlan || !this.deps.actsForUser?.()) throw new TaskStartConfigError(found, runs.inChildPlan);
+    const named = namedInBriefs(this.deps.store.allTasks, paths);
+    if (named.size) {
+      this.startConfig.accept(paths, [...named.keys()]);
+      this.host.tell('info', acceptedConfigNotice(task.title, named));
+    }
+    const unnamed = paths.filter((name) => !named.has(name));
+    if (!unnamed.length) return;
+    const restored = await this.startConfig.restore(paths, unnamed);
+    const tree = unnamed.filter((name) => found.base.includes(name));
+    const landedBy = tree.length ? this.deps.store.allTasks.filter((t) => runs.landedConfigOf(t.id).some((name) => tree.includes(name))).map((t) => t.title) : [];
+    throw new ConfigRestoredError(restoredConfigReason(restored, found.base, landedBy, restored.displacedTo));
   }
 
   /**
@@ -1041,6 +1173,7 @@ export class Attempts {
         attempt.turnError = null;
         attempt.turnOutputFrom = session.getOutput().length;
       } else if (event.type === 'error') attempt.turnError = event;
+      else if (event.type === 'tool_call' || event.type === 'tool_result' || event.type === 'permission_request' || event.type === 'permission_decided' || event.type === 'permission_withdrawn') this.noteCall(attempt, event);
       else if (event.type === 'model_switched' || event.type === 'model_drifted') {
         this.host.emit('onModelSwitched', {
           taskId: task.id, sessionId: session.id, from: event.from, model: event.to,
@@ -1055,6 +1188,22 @@ export class Attempts {
     session.onTurnEnd((reason) => this.turnEnded(task.id, attempt, session, reason));
     // The runner names its session once it has begun, and no event says when.
     if (task.type !== 'delegated') session.onEvent(() => this.noteNativeSession(task, attempt, session));
+  }
+
+  /**
+   * What a call of the attempt reaches and writes: the run's configuration
+   * check puts back what a task wrote in the user's folder or checkout
+   * (ADR-0028), and an attempt whose tree is checked keeps each call for the
+   * ops rule (ADR-0020).
+   */
+  private noteCall(attempt: TaskAttempt, event: CallEvent): void {
+    const tree = checksTree(attempt.kind);
+    if (tree && event.type === 'tool_call') attempt.calls.push(JSON.stringify(event.args));
+    else if (tree && event.type === 'permission_request') attempt.calls.push(event.detail);
+    const writes = attempt.ledger.note(event, attempt.cwd);
+    if (!writes.length) return;
+    this.startConfig.noteWritten(this.deps.runs.epoch, writes);
+    if (tree) attempt.writes.push(...writes);
   }
 
   /**
@@ -1140,6 +1289,11 @@ export class Attempts {
       return { kind: 'usage-limited', taskId: task.id, attempt, said: { message }, output: '' };
     }
     const failed = (failure: SpawnFailure): AttemptEnded => ({ kind: 'spawn-failed', task, attempt, failure });
+    // A repair that cannot start stays its conflict's, as below.
+    if (err instanceof ConfigRestoredError && attempt.kind.kind !== 'repair') {
+      const reason = `Task "${task.title}" did not start: ${message}`;
+      return failed({ leaves: 'failed', summary: summarizeOutput(reason, ''), keepWorktree: false, notice: { level: 'warn', text: reason } });
+    }
     if (err instanceof TaskStartConfigError) {
       return failed({ leaves: 'held', hold: err.message, preserveWorktree: true, settles: false, notice: { level: 'warn', text: `Task "${task.title}" is on hold: ${err.message}` } });
     }
@@ -1237,6 +1391,7 @@ export class Attempts {
       previousHandoff: this.deps.previousHandoffFromLog,
       previousRound: this.host.previousRound(task.id),
       ...(worktree && (kind.kind === 'change' || kind.kind === 'carryOver') ? this.landingBeside(task) : {}),
+      ...(this.deps.actsForUser?.() ? { actsForUser: true } : {}),
     });
     // The one push down a tree, and only to an attempt its plan's prompt starts: a continuing one was told at its start (ADR-0057 R10).
     const { prompt, parts } = withBoardPins(composed, board && takesSkills(kind) ? board.pins() : []);
@@ -1438,15 +1593,46 @@ export class Attempts {
   }
 
   /**
-   * The mode a runner of `task` runs in. A delegated task has none on the plan,
-   * so its repair, the one runner it ever has, takes the mode its node's
-   * autonomy resolves to, for that one use: a child's mandate holds its
-   * parent's, and the spawn's `build` is wider than a Guarded run's mode on one
-   * runner and no mode at all on another (ADR-0055 D14).
+   * The mode a task's runner starts in, read under this node's autonomy as
+   * the attempt is claimed: a child's mandate holds the autonomy it opened
+   * with (ADR-0056), a root's is the user's level now. A mode the level chose
+   * is that level's mode now, one set on purpose stays ({@link launchMode}).
+   * A level that cannot be read changes nothing: the mode stays as planned,
+   * and the configuration check holds the launch on the same unread level.
+   */
+  private launchModeOf(task: Task, runner: RunnerId): string | undefined {
+    let autonomous: boolean;
+    try {
+      autonomous = this.deps.autonomous();
+    } catch {
+      return task.taskMode;
+    }
+    return launchMode(task, this.deps.registry?.get(runner)?.manifest.modes, autonomous);
+  }
+
+  /**
+   * The mode a runner of `task` runs in: what the attempt settled as it was
+   * claimed, so a level switched mid-spawn reaches the next launch. A
+   * delegated task has none on the plan, so its repair, the one runner it
+   * ever has, takes the mode its node's autonomy resolves to, for that one
+   * use: a child's mandate holds its parent's, and the spawn's `build` is
+   * wider than a Guarded run's mode on one runner and no mode at all on
+   * another (ADR-0055 D14).
    */
   private modeOf(task: Task, attempt: TaskAttempt): string | undefined {
-    if (task.type !== 'delegated') return task.taskMode;
+    if (task.type !== 'delegated') return attempt.mode;
     return resolveDefaultMode(this.deps.registry?.get(attempt.runner)?.manifest.modes, this.deps.autonomous());
+  }
+
+  /**
+   * A mode the level chose, changed since by a switch of level: the plan
+   * takes the mode the task launches in, so it says what ran, and what a
+   * refusal of that mode names (ADR-0018 B2), and the user is told.
+   */
+  private relaunchedMode(task: Task, runner: RunnerId, mode: string): void {
+    this.deps.store.update(task.id, { taskMode: mode, taskModeSource: 'default' });
+    const label = this.deps.registry?.get(runner)?.manifest.modes?.find((m) => m.id === mode)?.label ?? mode;
+    this.host.tell('info', `Task "${task.title}" starts in ${label} mode, its runner's mode for ${autonomyLevelLabel(this.deps.autonomous())} autonomy now.`);
   }
 
   /**
@@ -1585,6 +1771,13 @@ export class Attempts {
       this.host.unawaited(this.stopOnLimit(taskId, attempt), `Could not pause task "${store.get(taskId)?.title ?? taskId}" on its usage limit`);
       return;
     }
+    if (reason === 'completed') this.host.turnPassed?.(taskId);
+    const failed = reason === 'failed' && attempt.turnError !== null && this.host.retriesFailedTurns?.() ? this.waitFixes(attempt, attempt.turnError) : null;
+    if (failed) {
+      // At Act a person is not waited for: the attempt ends, its slot goes to other work, and a later try continues its session.
+      this.host.unawaited(this.stopOnFailedTurn(taskId, attempt, attempt.turnError!, failed), `Could not set task "${store.get(taskId)?.title ?? taskId}" to retry its failed turn`);
+      return;
+    }
     if (stop !== 'transient') attempt.providerRetries = 0;
     else if (attempt.providerRetries < PROVIDER_RETRY_DELAYS_MS.length) {
       this.retryTurn(taskId, attempt, session);
@@ -1685,6 +1878,24 @@ export class Attempts {
     await this.host.settle({ kind: 'usage-limited', taskId, attempt, said: attempt.turnError ?? '', output });
   }
 
+  /** What a failed turn's retry waits out, or null for a failure no wait fixes, which waits for input as before. */
+  private waitFixes(attempt: TaskAttempt, failure: TurnFailure): Exclude<TurnFailureKind, 'usage-limit' | 'other'> | null {
+    // A repair's wait is its conflict's, which a retry wait would hide; a child plan's turn is its subplanner's.
+    if (attempt.kind.kind === 'repair' || attempt.delegated) return null;
+    // A login is the manifest's to judge first, as its sign-in hint is; recorded, so the agent shows signed out meanwhile (ADR-0052).
+    const kind = classifyTurnFailure(failure, this.signedOut(attempt, failure.message) !== null);
+    return kind === 'usage-limit' || kind === 'other' ? null : kind;
+  }
+
+  /** A failed turn's attempt ends as a usage limit's does, its runner up but with nothing to run until the try. */
+  private async stopOnFailedTurn(taskId: string, attempt: TaskAttempt, failure: TurnFailure, failed: Exclude<TurnFailureKind, 'usage-limit' | 'other'>): Promise<void> {
+    if (!this.deps.store.get(taskId)) return;
+    attempt.decided = true;
+    const output = this.deps.output.finalText(taskId);
+    this.end(taskId, 'turn-failed');
+    await this.host.settle({ kind: 'turn-failed', taskId, attempt, failure, failed, output });
+  }
+
   /**
    * The boundary a verdict crosses: nothing awaits the verifier's listener, so
    * a throw from reading the output, landing, releasing a worktree or what the
@@ -1751,6 +1962,7 @@ export class Attempts {
     const handoff = attempt.patch ? withPatch(authored, attempt.patch) : authored;
     const landing = verdict.outcome === 'pass' ? await this.land(attempt, () => this.deps.landing.landPassed(task, attempt, handoff?.commit)) : null;
     const changedFiles = landing && checksTree(attempt.kind) ? await runs.filesChangedSince(attempt.snapshot) : [];
+    const opsChanges = changedFiles.length > 0 && attempt.snapshot && this.deps.actsForUser?.() ? await this.opsChangesAtAct(task, attempt, attempt.snapshot, changedFiles) : null;
     const unresumed = this.unresumed(attempt) ? unresumedMessage(task, `${attempt.runner} could not find its saved session`) : null;
     const signedOut = landing ? null : this.signedOut(attempt, lastWords(attempt, verdict, summary));
     if (this.live.get(taskId) !== attempt) return;
@@ -1766,10 +1978,37 @@ export class Attempts {
     console.error(`[Attempts] Output summary:\n${summary || '(empty: no output captured)'}`);
     // The evidence the ops rule rests on: a runner cannot be kept from
     // writing, only caught.
-    if (changedFiles.length > 0) return this.host.settle({ kind: 'files-changed', task, attempt, verdict, files: changedFiles });
-    if (landing) return this.host.settle({ kind: 'passed', task, attempt, verdict, landing });
+    if (opsChanges?.kind === 'reverted') return this.host.settle({ kind: 'files-reverted', task, attempt, verdict, ...opsChanges.changes, patch: opsChanges.patch });
+    if (opsChanges?.kind === 'held') return this.host.settle({ kind: 'files-changed', task, attempt, verdict, files: opsChanges.files, ...(opsChanges.patch ? { patch: opsChanges.patch } : {}) });
+    if (changedFiles.length > 0 && !opsChanges) return this.host.settle({ kind: 'files-changed', task, attempt, verdict, files: changedFiles });
+    if (landing) return this.host.settle({ kind: 'passed', task, attempt, verdict, landing, ...(opsChanges ? { ops: { kept: opsChanges.changes.named, foreign: opsChanges.changes.foreign } } : {}) });
     store.setAttemptOutcome(taskId, attempt.attempt, 'failed');
     return this.host.settle({ kind: 'failed', task, attempt, verdict, unresumed, signedOut });
+  }
+
+  /**
+   * An ops attempt's tracked changes at Act, where nobody is there to look at
+   * them (ADR-0020): what it cannot have made is foreign and left alone, what
+   * its brief names is kept, and the rest goes back to what it held when the
+   * attempt started, its diff kept first. Held for the user only when that
+   * revert did not happen whole.
+   */
+  private async opsChangesAtAct(task: Task, attempt: TaskAttempt, snapshot: TreeSnapshot, files: string[]): Promise<OpsSettled> {
+    const script = task.type === 'script' ? scriptBodyOf(task) : '';
+    const changes = sortOpsChanges({
+      changed: files,
+      repos: Object.keys(snapshot),
+      workspaceRoot: this.deps.workspaceRoot(),
+      cwd: attempt.cwd,
+      brief: { title: task.title, description: task.description ?? '', prompt: [task.prompt ?? '', script].join('\n') },
+      calls: attempt.calls,
+      writes: attempt.writes,
+    });
+    if (changes.unrequested.length === 0) return { kind: 'kept', changes };
+    const reverted = await this.deps.runs.revertSince(snapshot, changes.unrequested, `${task.id.replace(/[^\w.-]/g, '_')}-${attempt.attempt}`);
+    const own = [...changes.named, ...changes.unrequested].sort();
+    if (!reverted || reverted.left.length > 0) return { kind: 'held', files: own, ...(reverted ? { patch: reverted.patch } : {}) };
+    return { kind: 'reverted', changes, patch: reverted.patch };
   }
 
   /**

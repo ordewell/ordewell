@@ -104,7 +104,7 @@ function runTaskToView(t: RunTask, subtasks: TaskView[] | undefined): TaskView {
       : undefined,
     isolation: t.isolation,
     awaitingReason: t.status === 'awaiting_user' && isAwaitingReason(t.awaitingReason) ? t.awaitingReason : undefined,
-    ...(t.status === 'awaiting_user' && t.awaitingReason === 'usage-limit' && typeof t.resumeAt === 'string' ? { resumeAt: t.resumeAt } : {}),
+    ...(t.status === 'awaiting_user' && (t.awaitingReason === 'usage-limit' || t.awaitingReason === 'turn-failed') && typeof t.resumeAt === 'string' ? { resumeAt: t.resumeAt } : {}),
     ...(t.status === 'skipped' && typeof t.skipReason === 'string' ? { skipReason: sanitize(t.skipReason) } : {}),
     ...(t.status === 'skipped' && t.skipOrigin ? { skipOrigin: t.skipOrigin } : {}),
     checkpoint: typeof t.checkpoint === 'string' ? sanitize(t.checkpoint) : undefined,

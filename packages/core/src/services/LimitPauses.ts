@@ -23,6 +23,8 @@ export interface LimitWait {
   resumeAt: string | null;
   /** The resume was cancelled, which is no new pause. */
   cancelled?: true;
+  /** A later try of a wait at Act whose reset nobody knew: the same wait going on, told of when it began. */
+  retried?: true;
 }
 
 /**
@@ -72,6 +74,13 @@ export interface LimitPausesHost {
   resume(taskId: string, now?: ResumeNow): Promise<void>;
   /** The reset of a limit this Session found, as its tree has it: a runner's limit is the account's, not one Session's (ADR-0055 D18). */
   limitFound?(runner: string, at: Date): Date;
+  /**
+   * At Act, when to try a task whose reset could not be read, or that hit
+   * the limit again right after its resume, counting the try (`first` for the
+   * first of a run of them); null below Act, where it waits for the user.
+   * `why` says what failed, without the task.
+   */
+  retryAt?(taskId: string, why: string): { at: Date; first: boolean } | null;
 }
 
 /**
@@ -213,7 +222,10 @@ export class LimitPauses {
     const kept = attempt.worktree ? ': its worktree is kept' : '';
     const reset = readUsageLimitReset(attempt.runner, said);
     const relapsed = attempt.autoResumed && Date.now() - Date.parse(attempt.startedAt) < RELAPSE_MS;
-    if (!reset || relapsed) {
+    // At Act a reset nobody knows is waited out on the retry delay instead, and never given up.
+    const retry = !reset || relapsed ? this.host.retryAt?.(task.id, `${attempt.runner} hit its usage limit, and no reset time could be read`) ?? null : null;
+    const resumes = retry?.at ?? (reset && !relapsed ? new Date(reset.getTime() + RESUME_MARGIN_MS) : null);
+    if (!resumes) {
       const why = relapsed
         ? 'hit its usage limit again right after it was resumed, so it is not resumed on its own again'
         : 'hit its usage limit';
@@ -221,15 +233,16 @@ export class LimitPauses {
       this.host.waitChanged({ taskId: task.id, runner: attempt.runner, resumeAt: null });
       return;
     }
-    this.host.store.setTaskResumeAt(task.id, new Date(reset.getTime() + RESUME_MARGIN_MS).toISOString());
+    this.host.store.setTaskResumeAt(task.id, resumes.toISOString());
     // Spawning more would spend the same exhausted limit, and the run stays
     // open — neither handed over nor merged at its end — however it was
     // started. A pause no reset resumes holds nothing: it keeps only its own
     // runner's tasks from starting (`readiness.usage-limit`).
     this.host.run.hold();
     const resumeAt = this.arm(attempt.runner);
-    this.host.tell('info', `Task "${task.title}" paused: ${attempt.runner} hit its usage limit. It resumes on its own at ${resumeTime(resumeAt)}${kept}.`);
-    this.host.waitChanged({ taskId: task.id, runner: attempt.runner, resumeAt: resumeAt.toISOString() });
+    const when = retry ? `, and no reset time could be read. It tries again on its own at ${resumeTime(resumeAt)}` : `. It resumes on its own at ${resumeTime(resumeAt)}`;
+    this.host.tell('info', `Task "${task.title}" paused: ${attempt.runner} hit its usage limit${when}${kept}.`);
+    this.host.waitChanged({ taskId: task.id, runner: attempt.runner, resumeAt: resumeAt.toISOString(), ...(retry && !retry.first ? { retried: true as const } : {}) });
   }
 
   /** Another Session of the tree found `runner`'s limit: what waits on it here resumes at that reset too (ADR-0055 D18). */

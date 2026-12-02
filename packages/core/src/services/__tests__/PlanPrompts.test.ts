@@ -650,25 +650,26 @@ describe('the coordinator role and its defaults (#5)', () => {
   // Every line of the system prompt is paid for on each turn; the rewrite had to fit in what was there.
   // Raised by 50 for WORKFLOW step 2's "no question tool" and READ-ONLY TASKS' limits: planners called a refused question tool, and routed listeners and multi-repo prototypes to read-only tasks that could not run them.
   // Raised by 85 for LOOPS' later rounds and non-converging check, and READ-ONLY TASKS' sealed time limit: review loops re-audited the whole change for up to 13 rounds, and full suites ran out a read-only task's clock.
+  // ADR-0029's narrow allow took 21 more: who may allow a request, and what goes in a script task because a runner would ask.
   it('keeps the harness prompt within its word budget', () => {
     const p = buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, {
       harness: true, runner: 'claude-code', autorun: true, execution: true, isolatedExecution: { repos: ['.'], shared: [] },
     });
-    expect(words(p)).toBeLessThanOrEqual(5345);
+    expect(words(p)).toBeLessThanOrEqual(5366);
   });
 
   it('keeps a Codex planner, named its spawn_agent tool, within the same budget', () => {
     const p = buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, {
       harness: true, runner: 'codex', autorun: true, execution: true, isolatedExecution: { repos: ['.'], shared: [] },
     });
-    expect(words(p)).toBeLessThanOrEqual(5345);
+    expect(words(p)).toBeLessThanOrEqual(5366);
   });
 
   it('keeps an OpenCode planner with the research agent within the same budget (ADR-0066)', () => {
     const p = buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, {
       harness: true, runner: 'opencode', researchAgent: true, autorun: true, execution: true, isolatedExecution: { repos: ['.'], shared: [] },
     });
-    expect(words(p)).toBeLessThanOrEqual(5345);
+    expect(words(p)).toBeLessThanOrEqual(5366);
   });
 });
 
@@ -1070,6 +1071,8 @@ describe('script tasks in the conversation prompt (ADR-0035)', () => {
     expect(p).toMatch(/give "script" instead: one script, run by the shell your own commands use unless its first line is a #! line naming another shell \(bash, zsh\)\. Give exactly one of the two/);
     // A probe that exits non-zero by design would read as a failed task.
     expect(p).toMatch(/- A script task is an effect or a check, never a probe: its verdict is its exit status, so one that exits non-zero by design fails\. Research is for your own reads, agents and research tasks \(WHO EXPLORES\)\./);
+    // A runner asks for such a command, and at Act nobody is there to allow it.
+    expect(p).toContain('A script task runs its body with no model and nobody to ask, so full test suites and privileged work (container or sandbox e2e, docker, sysctl, mounts) go in one. Its shape:');
     expect(p).toMatch(/"timeoutMs" is its time limit in milliseconds; ten minutes when left out/);
     expect(p).toContain('Only a top-level task can be one. Leave out ' + forbiddenFields('script').map((f) => `"${f}"`).join(', ') + '.');
   });

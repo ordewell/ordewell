@@ -2,9 +2,11 @@ import { changeNames, landedFiles, readTaskDiff, type TaskDiffRead, type TaskDif
 import { randomBytes } from 'crypto';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import type { IConfig } from '../interfaces/IConfig';
 import type {
+  DirtyGroup,
   IsolationAvailability,
   IIsolationPreview,
   IsolationHandoff,
@@ -30,6 +32,7 @@ import type {
   PreparedTask,
   PrepareIntent,
   PreviewRepo,
+  RepoGroupLayout,
   RepoHead,
   PreservedWork,
   RefusedRemoval,
@@ -38,16 +41,17 @@ import type {
   RevertWatch,
   SetupFailure,
   TreeSnapshot,
+  UncommittedOverlap,
 } from '../interfaces/IWorktreeIsolation';
 import type { Task } from '../models/Task';
 import type { HandoffChange, HandoffCommit } from '../models/Handoff';
 import { shellQuoted } from '../utils/shell';
-import { augmentedPath } from '../utils/shellPath';
+import { augmentedPath, withPath } from '../utils/shellPath';
 import { ensureStateDirIgnored, STATE_DIR } from '../utils/fsHelpers';
 import { sanitizeSlug } from '../utils/prdStore';
 import { absorbRemoval, handoffOf, integrationBranchFor, noRemoval, PrepareFailedError, repoRootOf, SELF_REPO } from './isolationRecord';
 import { isTaskWorkspaceOf, refuseUsersCheckout, stateRootOf, worktreesDirOf } from './stateRoot';
-import { defaultExecFile, git, inEnglish, isAncestor, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
+import { cleanEnv, defaultExecFile, git, inEnglish, isAncestor, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
 import { IsolationLocks } from './isolationLocks';
 import { IDENTITY_FIX, identityRefusal, lacksIdentity } from './gitIdentity';
 import { bootstrap, installDirs, isEnvFile, lexists, LINKED_ARTIFACTS, listDir, SetupCommandError } from './worktreeBootstrap';
@@ -231,6 +235,18 @@ function rawDiffStates(raw: string): Record<string, string> {
   return states;
 }
 
+/** `paths`, from the workspace root, by the snapshot's repo that holds each (the deepest), relative to it. */
+function byRepo(snapshot: TreeSnapshot, paths: readonly string[]): Map<string, string[]> {
+  const repos = Object.keys(snapshot).sort((a, b) => b.length - a.length);
+  const out = new Map<string, string[]>();
+  for (const p of paths) {
+    const repo = repos.find((r) => r === SELF_REPO || p.startsWith(`${r}/`));
+    if (repo === undefined) continue;
+    out.set(repo, [...(out.get(repo) ?? []), repo === SELF_REPO ? p : p.slice(repo.length + 1)]);
+  }
+  return out;
+}
+
 /** One merge that landed a task in a repo. */
 interface RepoLanding {
   record: LandedTask;
@@ -305,9 +321,9 @@ function resolves(target: string): boolean {
 }
 
 /** An inactive availability naming `repos`; `.` is not a name, so a group of one names none. */
-function inactive(reason: IsolationInactiveReason, repos: string[]): IsolationAvailability {
+function inactive(reason: IsolationInactiveReason, repos: string[], fromHead?: DirtyGroup): IsolationAvailability {
   const named = repos.filter((r) => r !== SELF_REPO);
-  return named.length > 0 ? { active: false, reason, repos: named } : { active: false, reason };
+  return { active: false, reason, ...(named.length > 0 ? { repos: named } : {}), ...(fromHead ? { fromHead } : {}) };
 }
 
 /**
@@ -377,15 +393,19 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const committed = await this.committedRepos(workspaceRoot, scan.paths);
     if (committed.length === 0) return inactive('no-commits', scan.paths);
 
-    const dirty: string[] = [];
+    const dirtyFiles: Record<string, number> = {};
     for (const repoPath of committed) {
-      const tracked = await this.trackedChanges(repoRootOf(workspaceRoot, repoPath));
+      const tracked = await this.uncommittedPaths(repoRootOf(workspaceRoot, repoPath));
       if (tracked === null) return { active: false, reason: 'not-git' };
-      if (tracked) dirty.push(repoPath);
+      if (tracked.length > 0) dirtyFiles[repoPath] = tracked.length;
     }
-    if (dirty.length > 0) return inactive('dirty', dirty);
-    if (committed.includes(SELF_REPO)) return scan.nested.length > 0 ? { active: true, shared: scan.nested } : { active: true };
-    return { active: true, repos: committed, shared: this.sharedPaths(workspaceRoot, committed) };
+    const layout: RepoGroupLayout = committed.includes(SELF_REPO)
+      ? { repos: [SELF_REPO], shared: scan.nested }
+      : { repos: committed, shared: this.sharedPaths(workspaceRoot, committed) };
+    const dirty = Object.keys(dirtyFiles);
+    if (dirty.length > 0) return inactive('dirty', dirty, { layout, dirtyFiles });
+    if (committed.includes(SELF_REPO)) return layout.shared.length > 0 ? { active: true, shared: layout.shared } : { active: true };
+    return { active: true, ...layout };
   }
 
   /**
@@ -473,6 +493,12 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   private async trackedChanges(root: string, opts: { readOnly?: boolean } = {}): Promise<boolean | null> {
     const status = await this.tryGit(root, [...(opts.readOnly ? READ_ONLY : []), 'status', '--porcelain', '--untracked-files=no']);
     return status.ok ? status.stdout.trim() !== '' : null;
+  }
+
+  /** The tracked files with uncommitted changes, a rename's two paths each counted; null where git cannot say. */
+  private async uncommittedPaths(root: string): Promise<string[] | null> {
+    const status = await this.tryGit(root, [...READ_ONLY, 'status', '--porcelain', '-z', '--untracked-files=no']);
+    return status.ok ? statusPaths(status.stdout) : null;
   }
 
   /**
@@ -1198,6 +1224,71 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     return changed.sort();
   }
 
+  async diffSince(workspaceRoot: string, snapshot: TreeSnapshot, paths: readonly string[]): Promise<string | null> {
+    let patch = '';
+    for (const [repoPath, files] of byRepo(snapshot, paths)) {
+      const root = repoRootOf(workspaceRoot, repoPath);
+      const tree = await this.snapshotTreeOf(root, snapshot[repoPath], files);
+      if (!tree) return null;
+      const prefixes = repoPath === SELF_REPO ? [] : [`--src-prefix=a/${repoPath}/`, `--dst-prefix=b/${repoPath}/`];
+      // Against the working tree, which is what a revert takes back.
+      const diff = await this.tryGit(root, ['--literal-pathspecs', 'diff', '--binary', '--no-renames', '--no-ext-diff', '--no-color', ...prefixes, tree, '--', ...files]);
+      if (!diff.ok) return null;
+      patch += diff.stdout;
+    }
+    return patch;
+  }
+
+  async restoreSince(workspaceRoot: string, snapshot: TreeSnapshot, paths: readonly string[]): Promise<string[]> {
+    const left: string[] = [];
+    for (const [repoPath, files] of byRepo(snapshot, paths)) {
+      const root = repoRootOf(workspaceRoot, repoPath);
+      const before = snapshot[repoPath];
+      const named = (fs: readonly string[]) => fs.map((f) => (repoPath === SELF_REPO ? f : `${repoPath}/${f}`));
+      const tree = await this.snapshotTreeOf(root, before, files);
+      if (!tree || !(await this.tryGit(root, ['--literal-pathspecs', 'restore', `--source=${tree}`, '--worktree', '--', ...files])).ok) {
+        left.push(...named(files));
+        continue;
+      }
+      // A file clean when the attempt started had nothing staged either: what the attempt staged goes too.
+      const clean = files.filter((f) => before[f] === undefined);
+      if (clean.length > 0) await this.tryGit(root, ['--literal-pathspecs', 'reset', '-q', 'HEAD', '--', ...clean]);
+      const now = await this.trackedStates(root);
+      left.push(...named(now ? files.filter((f) => now[f] !== before[f]) : files));
+    }
+    return left.sort();
+  }
+
+  /**
+   * HEAD's tree with `files` as `before` recorded them: a scratch index, so
+   * the user's own is never touched. Null when git cannot build it.
+   */
+  private async snapshotTreeOf(root: string, before: Record<string, string>, files: readonly string[]): Promise<string | null> {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-snapshot-index-'));
+    try {
+      const env = { ...withPath(cleanEnv(), await this.resolvePath()), GIT_INDEX_FILE: path.join(dir, 'index') };
+      const run = async (args: string[], input?: string): Promise<string | null> => {
+        try {
+          return (await this.gitInvoker.exec('git', args, { cwd: root, env, ...(input === undefined ? {} : { input }) })).stdout;
+        } catch {
+          return null;
+        }
+      };
+      if ((await run(['read-tree', 'HEAD'])) === null) return null;
+      const entries = files.flatMap((f) => {
+        const state = before[f];
+        if (state === undefined) return [];
+        const [mode, blob] = state.split(':');
+        // A file deleted then leaves the index; one changed then takes the content it had.
+        return [/^0+$/.test(blob) ? `0 ${'0'.repeat(blob.length)}\t${f}\0` : `${mode} ${blob}\t${f}\0`];
+      });
+      if (entries.length > 0 && (await run(['update-index', '-z', '--index-info'], entries.join(''))) === null) return null;
+      return (await run(['write-tree']))?.trim() || null;
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
   /**
    * Each tracked file that differs from HEAD, with what it holds. `git stash
    * create` records the working tree as a commit without touching the tree,
@@ -1241,18 +1332,46 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     if (stray) return { outcome: 'failed', repo: stray.path, error: `A child plan runs in its delegated task's worktree, never in the user's checkout: ${stray.root} takes no merge from it.` };
     const partial = await this.settleLanding(run);
     if (partial.length > 0) return { outcome: 'blocked', blocked: partial.map((repo) => ({ repo, reason: 'partial-landing', files: [] })) };
-    // Every repo, not only those with work: the confirmations promise each is on its starting branch.
-    const misplaced = await this.offBaseBranch(run.repos);
     const repos = await this.reposWithWork(run);
-    if (misplaced.length > 0) return { outcome: 'blocked', blocked: misplaced };
+    const blocked = await this.blocksOf(run, repos);
+    return blocked.length > 0 ? { outcome: 'blocked', blocked } : this.mergeInTurn(run, repos);
+  }
+
+  mergeBlocks(run: IsolationRun): Promise<IsolationMergeBlock[]> {
+    // In turn, so the integration branches it reads are between two landings, as a merge's are.
+    return this.inTurn(async () => this.blocksOf(run, await this.reposWithWork(run)));
+  }
+
+  async uncommittedOverlap(run: IsolationRun, taskId: string): Promise<UncommittedOverlap[]> {
+    const record = run.tasks[taskId];
+    if (!record) return [];
+    const found: UncommittedOverlap[] = [];
+    for (const repo of run.repos) {
+      const tip = record.repos[repo.path]?.landedTip;
+      if (!tip) continue;
+      // Read now, not at the run's start: the user goes on editing while it runs.
+      const editing = await this.uncommittedPaths(repo.root);
+      if (!editing || editing.length === 0) continue;
+      const landed = await landedFiles(this.gitInvoker, repo.root, tip).catch(() => undefined);
+      const files = landed?.paths.filter((file) => editing.includes(file)) ?? [];
+      if (files.length > 0) found.push({ repo: repo.path, files });
+    }
+    return found;
+  }
+
+  /** What keeps `repos`, those with work, from their merge now; read-only, as a preflight is. */
+  private async blocksOf(run: IsolationRun, repos: IsolationRepo[]): Promise<IsolationMergeBlock[]> {
+    // Only where a merge lands: one the run never touched takes nothing, whatever its user has checked out there (ADR-0042).
+    const misplaced = await this.offBaseBranch(repos);
+    if (misplaced.length > 0) return misplaced;
     // One repo needs no preflight: its merge lands or is aborted whole, as it always has.
-    if (run.repos.length === 1 || !(await this.canPreflight())) return this.mergeInTurn(run, repos);
+    if (run.repos.length === 1 || !(await this.canPreflight())) return [];
     const blocked: IsolationMergeBlock[] = [];
     for (const repo of repos) {
       const block = await this.preflight(repo);
       if (block) blocked.push(block);
     }
-    return blocked.length > 0 ? { outcome: 'blocked', blocked } : this.mergeInTurn(run, repos);
+    return blocked;
   }
 
   /** Repos whose integration branch holds commits their base does not; one git cannot tell about is kept, so its merge says what is wrong. */

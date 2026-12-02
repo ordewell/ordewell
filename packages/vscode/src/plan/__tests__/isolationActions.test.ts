@@ -277,7 +277,7 @@ describe('handoff actions (ADR-0013)', () => {
 
     const [message] = showWarningMessage.mock.calls[0] as unknown as [string];
     expect(message).toContain('into each of api (main), web (develop).');
-    expect(message).toContain('Nothing is merged unless each repository is on the branch it started on.');
+    expect(message).toContain('Nothing is merged unless each repository it merges into is on the branch it started on.');
   });
 
   it('keeps saying the checked-out branch when the run holds no handoff to read it from', async () => {

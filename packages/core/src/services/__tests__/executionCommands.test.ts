@@ -861,7 +861,8 @@ describe('the command seam: a supervisor at Act', () => {
     ['retry_task', failed, { command: 'retry_task', task: 't1', from: 'session', message: 'fix the import' }, 'Continued task #1 "Task t1" in its saved session: by supervisor: "fix the import"'],
     ['message_task', guarded, { command: 'message_task', task: 't1', text: 'use the cache' }, 'Sent task #1 "Task t1" a message: by supervisor: "use the cache"'],
     ['answer_approval (deny)', asking, { command: 'answer_approval', task: 't1', answer: 'deny', note: 'push without --force' }, 'Denied a request of task #1 "Task t1": by supervisor, with the note "push without --force".'],
-    ['answer_approval (escalate)', asking, { command: 'answer_approval', task: 't1', answer: 'escalate' }, 'Left a request of task #1 "Task t1" for you to answer: by supervisor.'],
+    // At Act nobody is there to escalate to: an escalate denies (ADR-0029).
+    ['answer_approval (escalate)', asking, { command: 'answer_approval', task: 't1', answer: 'escalate' }, 'Denied a request of task #1 "Task t1": by supervisor.'],
   ] as const)('runs %s without asking anyone, even in Guarded, and the timeline reads like the button press, by supervisor', async (_name, arrange, command, line) => {
     const env = await arrange();
 
@@ -872,10 +873,27 @@ describe('the command seam: a supervisor at Act', () => {
     expect(env.timeline().at(-1)).toMatchObject({ record: { actor: 'supervisor', level: 'act', outcome: 'done' }, text: line });
   });
 
-  it('still never allows an approval', async () => {
+  it('allows only what the request classifier allows, and never for the rest of the task', async () => {
     const env = await asking();
 
-    expect(await env.run({ command: 'answer_approval', task: 't1', answer: 'allow' }, ACT)).toMatchObject({ ok: false, message: expect.stringContaining('answer_approval never allows') });
+    expect(await env.run({ command: 'answer_approval', task: 't1', answer: 'allow' }, ACT)).toMatchObject({ ok: false, message: expect.stringContaining('the request classifier does not allow this request') });
+    expect(await env.run({ command: 'answer_approval', task: 't1', answer: 'allowForTask' }, ACT)).toMatchObject({ ok: false, message: expect.stringContaining('never "allowForTask"') });
+    expect(env.session.outstandingApprovals()).toHaveLength(1);
+    expect(env.latest('t1').answers).toEqual([]);
+  });
+
+  it('denies an escalate at Act with the classifier\'s hint, and leaves nothing for the user', async () => {
+    const env = await asking();
+
+    expect(await env.run({ command: 'answer_approval', task: 't1', answer: 'escalate' }, ACT)).toMatchObject({ ok: true, message: expect.stringContaining('nobody is there to escalate to') });
+    expect(env.session.outstandingApprovals()).toHaveLength(0);
+    expect(env.latest('t1').answers).toEqual([{ id: 'p1', decision: { decision: 'deny', note: expect.stringContaining('git index operations') } }]);
+  });
+
+  it.each(['watch', 'off'] as const)('never allows at %s', async (level) => {
+    const env = await asking();
+
+    expect(await env.run({ command: 'answer_approval', task: 't1', answer: 'allow' }, { kind: 'supervisor', level })).toMatchObject({ ok: false });
     expect(env.session.outstandingApprovals()).toHaveLength(1);
   });
 
@@ -1113,9 +1131,9 @@ describe('the command seam\'s extension points', () => {
       tasks: () => tasks, autonomous: () => true, userControls: () => SURFACE_CONTROLS.tui, mergesByThemselves: () => false, autorun: () => false,
       submittedStartWaits: () => false, maxParallel: () => 3, runBlocked: () => false, heldRefusal: () => null, waitingRequests: () => [],
       runPlan: vi.fn(), joinRun: vi.fn(async () => ''), startTask: vi.fn(), stopTask: vi.fn(async () => {}), stopRun: vi.fn(), stopAsked: vi.fn(), startAsked: vi.fn(),
-      answerRequest: vi.fn(), mergeAll: vi.fn(), runMerged: () => false, record: vi.fn(), guardTripped: vi.fn(), turnHandle: () => undefined,
+      requestShape: () => undefined, answerRequest: vi.fn(), mergeAll: vi.fn(), runMerged: () => false, record: vi.fn(), guardTripped: vi.fn(), turnHandle: () => undefined,
       draftScript: () => ({ ok: false, errors: ['not here'] }), addScript: vi.fn(), awaitEnd: vi.fn(async () => {}), owe: vi.fn(), reportTail: () => undefined,
-      escalations: () => [], resolveConflict: vi.fn(), continueRun: vi.fn(), switchMode: async () => null, checksDelegatedTask: () => false, raiseChild: async () => null, mergeHold: () => [], opsInCheckout: () => [],
+      escalations: () => [], resolveConflict: vi.fn(), continueRun: vi.fn(), switchMode: async () => null, moveOpsChange: async () => null, checksDelegatedTask: () => false, raiseChild: async () => null, mergeHold: () => [], opsInCheckout: () => [], unaskedLandedConfig: () => [],
       ...over.host,
     };
     const orchestrator: RunReads = {

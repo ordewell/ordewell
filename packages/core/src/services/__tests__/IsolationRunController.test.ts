@@ -7,7 +7,7 @@ import { PlanEditError } from '../PlanEditError';
 import { PrepareFailedError } from '../isolationRecord';
 import { fakeNotification } from './sessionTestKit';
 
-function setup(isolation = new FakeWorktreeIsolation(), sessionId?: string) {
+function setup(isolation = new FakeWorktreeIsolation(), sessionId?: string, actsForUser?: () => boolean) {
   const listener: IsolationRunListener = {
     changed: vi.fn(),
     blocked: vi.fn(),
@@ -19,7 +19,7 @@ function setup(isolation = new FakeWorktreeIsolation(), sessionId?: string) {
   const notifications = fakeNotification();
   /** Tasks the plan has live: an attempt running, or in progress or waiting on the user. */
   const live = new Set<string>();
-  const runs = new IsolationRunController({ isolation, config: fakeConfig(), notifications, workspaceRoot: () => '/repo', listener, liveTasks: () => live, landedOn: () => [], ...(sessionId ? { sessionId: () => sessionId } : {}) });
+  const runs = new IsolationRunController({ isolation, config: fakeConfig(), notifications, workspaceRoot: () => '/repo', listener, liveTasks: () => live, landedOn: () => [], ...(sessionId ? { sessionId: () => sessionId } : {}), ...(actsForUser ? { actsForUser } : {}) });
   return { runs, isolation, listener, notifications, live };
 }
 
@@ -383,6 +383,52 @@ describe('IsolationRunController', () => {
 
       expect(await continuing).toBeNull();
       expect(listener.notice).toHaveBeenCalledWith('info', expect.stringContaining('`git stash pop` in each brings them back'));
+    });
+
+    describe('at Act', () => {
+      const dirtyGroup = (): FakeWorktreeIsolation => {
+        const isolation = new FakeWorktreeIsolation();
+        isolation.availability = {
+          active: false, reason: 'dirty', repos: ['api', 'web'],
+          fromHead: { layout: { repos: ['api', 'web'], shared: ['notes.md'] }, dirtyFiles: { api: 2, web: 1 } },
+        };
+        return isolation;
+      };
+
+      it('starts isolated from committed HEAD instead of parking, saying once which repos were dirty', async () => {
+        const { runs, isolation, listener } = setup(dirtyGroup(), undefined, () => true);
+        const resume = vi.fn(async () => undefined);
+
+        expect(await runs.decide(resume)).toEqual({ epoch: 1, mode: 'isolated' });
+        expect(runs.isolating).toBe(true);
+        expect(runs.blocked).toBe(false);
+        expect(listener.blocked).not.toHaveBeenCalled();
+        expect(ops(isolation)).toContain('startRun');
+        expect(ops(isolation)).not.toContain('stash');
+        const said = vi.mocked(listener.notice).mock.calls.filter(([, m]) => m.includes('committed HEAD'));
+        expect(said).toEqual([['info', expect.stringContaining('uncommitted changes in api (2 tracked files), web (1 tracked file)')]]);
+      });
+
+      it('tells the planner the run isolates, in the layout a run from HEAD has', async () => {
+        const { runs } = setup(dirtyGroup(), undefined, () => true);
+        expect(await runs.plannerLayout()).toEqual({ repos: ['api', 'web'], shared: ['notes.md'] });
+      });
+
+      it('below Act parks the start and tells the planner the run does not isolate, as before', async () => {
+        const { runs, listener } = setup(dirtyGroup(), undefined, () => false);
+        expect(await runs.plannerLayout()).toBe(false);
+        expect(await runs.decide(async () => undefined)).toBe('blocked');
+        expect(listener.blocked).toHaveBeenCalledWith(['api', 'web']);
+        expect(vi.mocked(listener.notice).mock.calls.filter(([, m]) => m.includes('committed HEAD'))).toEqual([]);
+      });
+
+      it('a git status that failed in any repo still shares the root', async () => {
+        const isolation = new FakeWorktreeIsolation();
+        isolation.availability = { active: false, reason: 'not-git' };
+        const { runs } = setup(isolation, undefined, () => true);
+        expect(await runs.decide(async () => undefined)).toEqual({ epoch: 1, mode: 'shared' });
+        expect(await runs.plannerLayout()).toBe(false);
+      });
     });
 
     it('drops the parked start on an interrupt', async () => {

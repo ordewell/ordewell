@@ -203,7 +203,7 @@ describe('the closing turn\'s wait at Act ends on every path', () => {
     expect(ends(env)).toEqual(['execution_complete', 'run_concluded']);
   });
 
-  it('concludes, unsupervised, when the retry fails too', async () => {
+  it('concludes when the retry fails too, and the supervisor tries again by itself a minute later', async () => {
     const env = await closing();
     env.planner.calls[0].fail(new Error('planner exited with code 1'));
     await until(() => env.planner.calls.length === 2);
@@ -212,8 +212,10 @@ describe('the closing turn\'s wait at Act ends on every path', () => {
     env.planner.calls[1].fail(new Error('planner exited with code 1'));
     await until(() => concluded(env).length > 0);
 
-    expect(env.session.planState!.runSettings?.unsupervised).toMatch(/failed twice/);
+    expect(env.session.planState!.runSettings?.unsupervised).toBeUndefined();
     expect(ends(env)).toEqual(['execution_complete', 'run_concluded']);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await until(() => env.planner.calls.length === 3);
   });
 
   it('concludes within the bound when the planner backend never answers, even a Stop', async () => {
@@ -224,7 +226,8 @@ describe('the closing turn\'s wait at Act ends on every path', () => {
 
     expect(env.planner.calls).toHaveLength(2);
     expect(ends(env)).toEqual(['execution_complete', 'run_concluded']);
-    expect(env.session.planState!.runSettings?.unsupervised).toMatch(/failed twice/);
+    // At Act it is not given up on: its next try waits on a growing delay.
+    expect(env.session.planState!.runSettings?.unsupervised).toBeUndefined();
   });
 
   // The finished run keeps the level it ran at (ADR-0030): the turn already
@@ -278,7 +281,7 @@ describe('the closing turn\'s wait at Act ends on every path', () => {
     expect(concluded(env)).toHaveLength(1);
   });
 
-  it('concludes when the wake-up rate guard drops the closing turn to Watch', async () => {
+  it('concludes, saying why, when the wake-up rate guard pauses the closing turn, which goes once the pause is over', async () => {
     const env = await supervised([task('t1', 1)], { settings: { supervisorLevel: 'act' } });
     for (let i = 0; i < WAKE_UP_RATE.max; i++) {
       waitForInput(env.run.of('t1'));
@@ -291,10 +294,16 @@ describe('the closing turn\'s wait at Act ends on every path', () => {
     }
 
     env.run.of('t1').reportComplete({ status: 'failed', summary: '', reason: 'the import is wrong' });
-    await until(() => env.planner.calls.length === WAKE_UP_RATE.max + 1);
+    await until(() => concluded(env).length > 0);
 
-    expect(env.session.planState!.runSettings!.supervisorLevel).toBe('watch');
+    expect(env.planner.calls).toHaveLength(WAKE_UP_RATE.max);
+    expect(env.session.planState!.runSettings!.supervisorLevel).toBe('act');
     expect(ends(env)).toEqual(['execution_complete', 'run_concluded']);
+    expect(concluded(env)[0].supervisorHeld).toMatch(/^the supervisor paused on its wake-up rate guard, and its turn goes once the pause is over/);
+
+    await vi.advanceTimersByTimeAsync(30 * 60_000 + WAKE_DEBOUNCE_MS);
+    await until(() => env.planner.calls.length === WAKE_UP_RATE.max + 1);
+    expect(env.planner.calls.at(-1)!.message).toMatch(/the run finished/);
   });
 });
 
@@ -446,7 +455,7 @@ describe('a closing turn at Act that left a blocking failure standing', () => {
     expect(concluded(env)[0].summary).toMatchObject({ total: 2, completed: 2, failed: 0, blocked: 0 });
   });
 
-  it('concludes, unsupervised, when that turn fails and its retry fails too', async () => {
+  it('concludes when that turn fails and its retry fails too, the supervisor still at Act', async () => {
     const env = await leftStanding();
 
     env.planner.calls[1].fail(new Error('planner exited with code 1'));
@@ -455,7 +464,7 @@ describe('a closing turn at Act that left a blocking failure standing', () => {
     env.planner.calls[2].fail(new Error('planner exited with code 1'));
     await until(() => concluded(env).length > 0);
 
-    expect(env.session.planState!.runSettings?.unsupervised).toMatch(/failed twice/);
+    expect(env.session.planState!.runSettings?.unsupervised).toBeUndefined();
     expect(ends(env)).toEqual(['execution_complete', 'run_concluded']);
   });
 
@@ -576,6 +585,8 @@ describe('a run whose supervisor stopped on failed wake-up turns (ADR-0029, ADR-
     await until(() => env.planner.calls.length === 1);
     env.planner.calls[0].fail(new Error('API Error: Can\'t reach the API server (EAI_AGAIN)'));
     await until(() => env.planner.calls.length === 2);
+    // At Act a failed turn alone is tried again; a planner that cannot be restarted ends supervision.
+    env.planner.aiService.restart.mockImplementationOnce(() => { throw new Error('the planner binary is gone'); });
     env.planner.calls[1].fail(new Error('API Error: Can\'t reach the API server (EAI_AGAIN)'));
     await settled();
     expect(env.session.planState!.runSettings!.unsupervised).toBeDefined();

@@ -51,6 +51,27 @@ export function resolveDefaultMode(
 }
 
 /**
+ * The mode a task launches in, under the autonomy its node has as it
+ * launches. A mode the level chose (`default`) is the level's mode now, so a
+ * switch between Full and Guarded after planning reaches the next launch; one
+ * set on purpose (`explicit`) stays. A task saved before the source was
+ * recorded is read as `default` only where its mode is one a level resolves
+ * to on its runner. A read-only mode is never replaced, nor is a mode no
+ * level resolves to. ADR-0001's spawn rule otherwise stands.
+ */
+export function launchMode(
+  task: { taskMode?: string; taskModeSource?: 'default' | 'explicit' },
+  modes: readonly RunnerModeInfo[] | undefined,
+  autonomous: boolean,
+): string | undefined {
+  const stored = task.taskMode;
+  if (task.taskModeSource === 'explicit' || stored === undefined || stored === taggedReadOnlyMode(modes)) return stored;
+  const levels = [resolveDefaultMode(modes, true), resolveDefaultMode(modes, false)];
+  if (task.taskModeSource === undefined && !levels.includes(stored)) return stored;
+  return resolveDefaultMode(modes, autonomous) ?? stored;
+}
+
+/**
  * Whether `id` is a mode `modes` tags for Full (`autonomous`). Only the tag
  * counts: the positional fallback {@link resolveDefaultMode} takes on an
  * untagged manifest says nothing of what the mode asks before it acts.
@@ -182,7 +203,10 @@ export function carryPlannedModes(
     const was = prior.get(t.id);
     if (t.type !== 'ai' || !was || was.type !== 'ai' || t.taskMode === taggedReadOnlyMode(catalog.runnerModes[t.assignedRunner])) return { ...t, subtasks };
     const mode = plannedMode(t.assignedRunner, catalog.runnerModes, { readOnly: false, current: was.taskMode }, catalog.autonomousDefault ?? false);
-    return { ...t, subtasks, ...(mode.ok && mode.mode !== undefined ? { taskMode: mode.mode } : {}) };
+    if (!mode.ok || mode.mode === undefined) return { ...t, subtasks };
+    // A mode carried from the earlier plan carries how it was chosen.
+    const source = mode.mode === was.taskMode ? was.taskModeSource : 'default';
+    return { ...t, subtasks, taskMode: mode.mode, ...(source ? { taskModeSource: source } : {}) };
   };
   return rewrite.map(carry);
 }

@@ -36,6 +36,7 @@ const APPROVAL_SOURCE_TEXT: Record<Exclude<ApprovalSource, 'asked'>, string> = {
   remembered: 'remembered',
   mode: 'policy',
   'no-channel': 'no approval channel',
+  unattended: 'nobody to ask',
   excluded: 'excluded',
   guard: 'blocked address',
   secret: 'secret check',

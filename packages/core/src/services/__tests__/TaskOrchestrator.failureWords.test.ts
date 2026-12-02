@@ -58,7 +58,8 @@ async function until(condition: () => boolean): Promise<void> {
   expect(condition()).toBe(true);
 }
 
-const claudeTask = (overrides: Partial<Task>): Task => createTask({ assignedRunner: 'claude-code', taskMode: 'auto', prompt: 'do it', ...overrides });
+// Picked by hand: under the fixture's Full a level would give Bypass permissions, which a launch would take instead.
+const claudeTask = (overrides: Partial<Task>): Task => createTask({ assignedRunner: 'claude-code', taskMode: 'auto', taskModeSource: 'explicit', prompt: 'do it', ...overrides });
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-11-21T10:00:00Z') });

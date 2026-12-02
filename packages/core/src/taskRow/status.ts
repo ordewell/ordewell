@@ -39,6 +39,7 @@ const AWAITING_LABELS: Record<AwaitingReason, string> = {
   'landing-failed': 'Work could not land',
   'files-changed': 'Changed tracked files',
   'usage-limit': 'Paused on a usage limit',
+  'turn-failed': 'Its turn failed',
 };
 
 /** What an awaiting_user task waits on (ADR-0018, W1); null when no reason was saved. */
@@ -134,9 +135,14 @@ export function resumeTime(at: Date, now: Date = new Date()): string {
   return `${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${clock}`;
 }
 
-/** "Resumes at 8:10pm" for a task paused on a usage limit that resumes on its own; null for any other. */
+/**
+ * "Resumes at 8:10pm" for a task paused on a usage limit that resumes on its
+ * own, "Retrying at 8:10pm" for one whose failed turn is tried again on its
+ * own; null for any other.
+ */
 export function resumeLabel(task: { status: string; awaitingReason?: AwaitingReason; resumeAt?: string | null }, now: Date = new Date()): string | null {
-  if (task.status !== 'awaiting_user' || task.awaitingReason !== 'usage-limit' || !task.resumeAt) return null;
+  if (task.status !== 'awaiting_user' || (task.awaitingReason !== 'usage-limit' && task.awaitingReason !== 'turn-failed') || !task.resumeAt) return null;
   const at = new Date(task.resumeAt);
-  return Number.isNaN(at.getTime()) ? null : `Resumes at ${resumeTime(at, now)}`;
+  if (Number.isNaN(at.getTime())) return null;
+  return `${task.awaitingReason === 'turn-failed' ? 'Retrying' : 'Resumes'} at ${resumeTime(at, now)}`;
 }

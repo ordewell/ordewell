@@ -17,17 +17,22 @@ would change.
 
 ## Decision
 
-**Merge all refuses unless every repo of the run is on the branch it started on,
-and every surface names that branch.**
+**Merge all refuses unless every repo it merges into is on the branch it
+started on, and every surface names that branch.**
 
 - The run record keeps, per repo, the branch it started on (`baseBranch`) or
   that it started on a detached HEAD (`startedDetached`). A record saved before
   the branch was noted has neither and is not checked.
-- The check runs first, for **every repo of the group, not only those with
-  work**, because the confirmation promises each is on its starting branch. A
-  repo on another branch answers `blocked` with the reason `wrong-branch`, the
-  branch expected and the one checked out, and nothing is merged anywhere. A
-  group of one is blocked by this and by a partial landing alone.
+- The check runs first, for **the repos with work**, those whose integration
+  branch holds commits their base does not, which are the ones the merge
+  changes. One on another branch answers `blocked` with the reason
+  `wrong-branch`, the branch expected and the one checked out, and nothing is
+  merged anywhere. A repo the run never landed in takes nothing, whatever is
+  checked out there, and the confirmation says "each repository it merges
+  into". A group of one is blocked by this and by a partial landing alone.
+- With automatic merging on and the supervisor at Act, a merge stopped by this
+  check is looked at again by itself ([ADR-0029](../supervision/0029-the-supervisor.md));
+  nothing switches a branch.
 - A repo in the middle of a rebase is told apart from one the user detached on
   purpose (`rebasing`): the notice says to finish or abort the rebase. A run
   that started detached names no branch, so any checkout is as good as it was;
@@ -42,8 +47,8 @@ and every surface names that branch.**
 ## Key properties
 
 - A merge never lands on a branch the run did not fork from.
-- A group is all or nothing here as everywhere else (ADR-0014): one repo on the
-  wrong branch keeps the others from merging.
+- A group is all or nothing here as everywhere else (ADR-0014): one repo with
+  work on the wrong branch keeps the others from merging.
 - The base ref is still the commit the review diff is taken against; the branch
   is only where the merge goes.
 - A live run keeps its repositories where it lands them
@@ -66,8 +71,11 @@ and every surface names that branch.**
 - **Check out the base branch for the user.** Rejected: Ordewell never moves a
   user's checkout or resets their branch (ADR-0014), and they may have
   uncommitted work there.
-- **Check only repos with work.** Rejected: the confirmation says every
-  repository is on its branch, so a repo with no work still has to be.
+- **Check every repo of the group.** The design until 2026-12-02, because the
+  confirmation promised each was on its starting branch. Dropped: a repo the
+  run never touched, left on another branch, stopped every merge of the run
+  for a change that could not reach it. The confirmation's words changed
+  instead.
 - **Warn and merge anyway.** Rejected: a merge is hard to take back, and the
   user may not see the warning before pressing.
 
@@ -76,3 +84,4 @@ and every surface names that branch.**
 - 2026-10-17 — accepted and implemented: the `wrong-branch` block, the rebase case, and the branch named in the handoff, the confirmations, `ordewell status` and VS Code.
 - 2026-10-31 — a run with no base branch merges with a merge commit, never a fast-forward (ADR-0054).
 - 2026-11-03 — a live run holds its landing branch against a host's switch, detach or delete, and Merge all is preceded by a preflight over overlapping uncommitted work (ADR-0062 G7, G8).
+- 2026-12-02 — the branch check covers the repos with work, not every repo of the group.

@@ -26,16 +26,20 @@ own set. Three things made that hard to just ask the planner to do:
 
 ## Decision
 
-Mode resolution is **decided at planning, never runtime-overridden**, driven by **manifest tags** (`autonomous` / `safe` / `readOnly`), the planner's one per-task answer — **read-only or not** — and a **global user setting with two named levels**, *Full* and *Guarded*.
+Mode resolution is **decided at planning; a mode set on purpose is never overridden, and a mode the level chose is read again as the task launches**, driven by **manifest tags** (`autonomous` / `safe` / `readOnly`), the planner's one per-task answer — **read-only or not** — and a **global user setting with two named levels**, *Full* and *Guarded*.
 
 Concretely:
 
-- **The plan is the source of truth.** The level is read only when a task is
-  planned — a generated plan or a planner edit; the orchestrator never replaces
-  `task.taskMode` at spawn. A user who changes the level after generating sees
-  no change to planned tasks until they regenerate. That
-  is deliberate: it is the same rule a planner model switch follows, and the plan
-  keeps the model it was planned with.
+- **The plan is the source of truth, and records how each mode was chosen.**
+  `Task.taskModeSource` is `explicit` for a mode set on purpose (the user's
+  pick, a read-only answer) and `default` for one the level chose. At launch
+  `launchMode` leaves an explicit mode and a read-only mode as they are, and
+  takes the level's mode as the user has it then for a default one. So a switch
+  between Full and Guarded after planning reaches every task not yet started,
+  at every supervisor level: the level is how much the user wants asked now,
+  and a plan made before the switch should not keep asking, or keep not asking.
+  Where the mode changes, the plan takes the new one and the user is told, so
+  what the plan says is what runs. A child plan reads its mandate's autonomy.
 - **Two levels, one boolean.** The setting is a boolean (`autonomousMode`,
   `autonomousDefault`, TUI `autonomous`; Guarded until the user chooses), saved
   machine-wide in `settings.json` ([ADR-0030](../supervision/0030-global-run-settings.md));
@@ -44,8 +48,8 @@ Concretely:
   **Guarded** is off: each runner's `safe`-tagged mode. `/settings` selects them
   in the TUI and VS Code (`ordewell auto full|guarded` headless); `on`, `off`
   and `auto` stay aliases the headless command accepts, and the settings panel
-  shows the level in force rather than flipping it. Read at generation, never
-  at spawn.
+  shows the level in force rather than flipping it. Read at generation, and at
+  launch for a mode the level chose.
 - **Manifests declare what autonomy means for that runner.** Core never
   hardcodes mode IDs. Each manifest tags one mode `autonomous: true` and one
   `safe: true`, and its Ordewell read-only profile `readOnly: true` (the built-ins keep
@@ -172,7 +176,10 @@ writing.
   hold for the user's edits too: one that would put an ops task on its runner's
   read-only mode is refused.
 - **Saved plans load as they are.** Their tasks already carry concrete modes,
-  including modes the planner chose under the old rule. Nothing is migrated.
+  including modes the planner chose under the old rule. Nothing is migrated. A
+  task saved with no `taskModeSource` is read as `default` only where its mode
+  is one a level resolves to on its runner, so a hand pick of such a mode made
+  before the source was recorded follows the level.
 
 ## Considered options
 
@@ -194,10 +201,12 @@ writing.
   Meanwhile the user thinks in two settings, Full and Guarded, and the planner's
   other picks — Claude's `acceptEdits` or `default` over the level's mode — were
   rare and rarely wanted. The portfolio judgment it kept was rarely used.
-- **The mode is decided when the task starts.** Rejected: a one-value autonomy
-  command would then reach tasks already planned, as ADR-0030's run settings do.
-  The user chose the plan as the record of what runs: a plan read under Guarded
-  would run under Full after a later switch.
+- **Every mode is decided when the task starts.** Rejected: it would drop the
+  user's picks and the read-only answer. Only a mode the level chose is read
+  again.
+- **A level-chosen mode is fixed at planning.** The design until 2026-12-02: a
+  plan read under Guarded kept asking after the user switched to Full to walk
+  away, and the only remedy was to regenerate it.
 - **Dropping the per-task choice altogether.** Rejected: read-only work would
   either run with write access or need a separate task type.
 - **Replacing the dropdown with a read-only toggle.** Rejected: it would take
@@ -208,10 +217,11 @@ writing.
 - **A read-only task on a runner without a read-only mode falls back to the
   level's mode.** Rejected: the task would run with write access the planner said
   it must not have.
-- **Runtime override** — the setting rewrites modes at spawn, including on
-  already-generated plans. Rejected: it makes "what the plan says" differ from
-  "what runs", which is the exact silent state this project refuses to create.
-  It also erases the planner's per-task judgment.
+- **Runtime override** — the setting rewrites every mode at spawn, saying
+  nothing. Rejected: it makes "what the plan says" differ from "what runs",
+  which is the exact silent state this project refuses to create, and it erases
+  the per-task choices. Reading a default again writes it to the plan and says
+  so.
 - **Hard parser override** — the setting forces every non-plan AI task to the
   autonomous mode at parse time, ignoring what the planner emitted. Rejected
   for the same reason plus a concrete artifact: the plan JSON would show a mode
@@ -239,8 +249,8 @@ writing.
 
 ## Consequences
 
-- The level is generation-time only. Already stated above; worth repeating
-  because it is the property users ask about.
+- The level reaches a planned task only where the level chose its mode. Worth
+  repeating because it is the property users ask about.
 - Manifest authors must tag at least one mode `autonomous` and one `safe`, or
   the level's mode falls back to the last non-`plan` mode. A runner without a
   `readOnly` mode takes no read-only task from the planner. The builtin
@@ -308,3 +318,4 @@ writing.
 - 2026-10-25 — the level starts Guarded on a fresh install rather than Full; a
   saved or environment-selected level still decides.
 - 2026-11-21 — a runner that starts in another mode fails the task, and the mode it started in is offered as the user's switch, never applied for them (ADR-0018 B2).
+- 2026-12-02 — a mode the level chose is resolved again at launch, an explicit one stays ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).

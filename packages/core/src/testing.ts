@@ -9,6 +9,7 @@ import type { CheckpointAnswer, TaskCompleteArgs } from './services/mcp/tools';
 import type {
   IsolationAvailability,
   IsolationHandoff,
+  IsolationMergeBlock,
   IsolationMergeResult,
   IsolationOutcome,
   IsolationPruneResult,
@@ -482,7 +483,8 @@ export type FakeIsolationCall =
   | { op: 'prepare' | 'reopen' | 'verifyRepair'; taskId: string }
   | { op: 'integrate'; taskId: string }
   | { op: 'release'; taskId: string; keep: boolean }
-  | { op: 'handoff' | 'pruneOrphans' | 'reviewDiff' | 'mergeIntoCheckedOut' | 'sweep' | 'findInHead' | 'snapshotTree' | 'changedSince' | 'userBranchHolds' }
+  | { op: 'handoff' | 'pruneOrphans' | 'reviewDiff' | 'mergeIntoCheckedOut' | 'mergeBlocks' | 'sweep' | 'findInHead' | 'snapshotTree' | 'changedSince' | 'userBranchHolds' }
+  | { op: 'diffSince' | 'restoreSince'; paths: string[] }
   | { op: 'discard'; integration: IntegrationDisposal }
   | { op: 'readLanded' | 'revert'; taskIds: readonly string[] };
 
@@ -757,6 +759,11 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
     }
     return this.mergeResult;
   }
+  /** What {@link mergeResult} blocks on, read as a merge would read it, merging nothing. */
+  async mergeBlocks(): Promise<IsolationMergeBlock[]> {
+    this.log({ op: 'mergeBlocks' });
+    return this.mergeResult.outcome === 'blocked' ? this.mergeResult.blocked : [];
+  }
   async findInHead(run: IsolationRun): Promise<string[]> {
     this.log({ op: 'findInHead' });
     const changed: string[] = [];
@@ -772,6 +779,15 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
   }
   async snapshotTree(): Promise<TreeSnapshot | null> { this.log({ op: 'snapshotTree' }); return this.treeSnapshot; }
   async changedSince(): Promise<string[]> { this.log({ op: 'changedSince' }); return [...this.changedFiles]; }
+  async diffSince(_root: string, _snapshot: TreeSnapshot, paths: readonly string[]): Promise<string | null> {
+    this.log({ op: 'diffSince', paths: [...paths] });
+    return paths.map((p) => `diff --git a/${p} b/${p}\n`).join('');
+  }
+  async restoreSince(_root: string, _snapshot: TreeSnapshot, paths: readonly string[]): Promise<string[]> {
+    this.log({ op: 'restoreSince', paths: [...paths] });
+    this.changedFiles = this.changedFiles.filter((f) => !paths.includes(f));
+    return [];
+  }
   async discard(_run: IsolationRun, opts: { integration: IntegrationDisposal }): Promise<IsolationRemoval> {
     this.log({ op: 'discard', integration: opts.integration });
     if (this.discardError) throw this.discardError;

@@ -23,11 +23,16 @@ afterEach(() => {
 
 const fail = (env: Env, id: string) => env.run.of(id).reportComplete({ status: 'failed', summary: '', reason: 'the review found two bugs' });
 
-/** A run whose supervisor stopped: its wake-up turn on task 1 waiting for input failed twice. */
+/**
+ * A run whose supervisor stopped: its wake-up turn on task 1 waiting for
+ * input failed twice, and the planner could not be restarted after the
+ * second, which at Act too ends supervision (a failed turn alone is tried again there).
+ */
 async function stopped(settings: Parameters<typeof wokenUp>[0] = {}): Promise<Env> {
   const env = await wokenUp(settings, [task('t1', 1), task('t2', 2), task('t3', 3, { dependencies: ['t2'] }), task('t4', 4, { dependencies: ['t2'] })]);
   env.planner.calls[0].fail(new Error('API Error: Can\'t reach the API server (EAI_AGAIN)'));
   await until(() => env.planner.calls.length === 2);
+  env.planner.aiService.restart.mockImplementationOnce(() => { throw new Error('the planner binary is gone'); });
   env.planner.calls[1].fail(new Error('API Error: Can\'t reach the API server (EAI_AGAIN)'));
   await settled();
   expect(env.session.planState!.runSettings!.unsupervised).toBeDefined();

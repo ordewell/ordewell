@@ -142,3 +142,11 @@ describe('a task paused on a usage limit in the TUI', () => {
     expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'notice' }));
   });
 });
+
+describe('a task whose failed turn retries on its own in the TUI', () => {
+  it('says on its row when it retries, and how to retry it now or keep it from retrying', () => {
+    const shown = frame([task({ awaitingReason: 'turn-failed' })]);
+    expect(shown).toContain('⏸ retrying at 8:10pm, after a failed turn: r resume now · c don\'t resume');
+    expect(shown).not.toContain('usage limit');
+  });
+});

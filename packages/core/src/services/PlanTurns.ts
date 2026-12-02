@@ -61,6 +61,8 @@ export interface PlanTurnsHost {
   mayWake(): boolean;
   /** Whether a report the planner asked for may open a turn now, whatever the supervisor's level (ADR-0037, R2). */
   mayReport(): boolean;
+  /** The run's supervisor acts for the user now (ADR-0029); absent reads as not. */
+  actsForUser?(): boolean;
   /** Whether the user stopped every one of these tasks: an input about them alone rides with a turn, and opens none (ADR-0029). */
   stoppedByUser(tasks: readonly string[] | undefined): boolean;
   /** Save the pending list. */
@@ -200,6 +202,7 @@ export class PlanTurns {
       },
       changed: () => host.announce(),
       notice: (message) => host.notice(message),
+      actsForUser: () => host.actsForUser?.() ?? false,
     });
   }
 

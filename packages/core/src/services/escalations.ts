@@ -13,6 +13,8 @@ import type { PendingApproval } from './PendingApprovals';
 import type { RunMergeView } from './SessionMessage';
 import { redactAgentText } from '../utils/redactSecrets';
 import { andList, heldBehindRefusal, type ModeRefusal } from './modeRefusal';
+import { blockNotices } from './mergeResultNotice';
+import type { IsolationMergeBlock } from '../interfaces/IWorktreeIsolation';
 
 /**
  * What an escalation waits on (ADR-0053). `approval`, `checkpoint`, `input`,
@@ -60,7 +62,8 @@ export type EscalationOptionId =
   | 'start-resolver'
   | 'stash'
   | 'run-without-isolation'
-  | 'switch-mode';
+  | 'switch-mode'
+  | 'move-change';
 
 /** One answer the user may give: what the wait's own card or command offers. */
 export interface EscalationOption {
@@ -116,6 +119,12 @@ export interface EscalationRun {
   autoMerges: boolean;
   /** The run's close merges what landed by itself, so nobody has to; a Stop or a merge that stopped ends this, and the wait is real. */
   mergesAtClose: boolean;
+  /**
+   * What the user's checkout holds an automatic merge back with, which
+   * Ordewell looks at again by itself and merges past once it clears; null
+   * (or absent) when no stopped merge is waited out.
+   */
+  mergeWait?: readonly IsolationMergeBlock[] | null;
   /** What Merge all would merge now. */
   merge: RunMergeView | null;
   /** The checks that have not passed work Merge all would merge (ADR-0055 D9): the user's is not held, and its confirmation names them. */
@@ -207,6 +216,8 @@ const label = ({ task, ref }: Pick<TaskWithParent, 'task' | 'ref'>): string => `
 const RETRY: EscalationOption = { id: 'retry', label: 'Retry' };
 const SKIP: EscalationOption = { id: 'skip', label: 'Skip', note: 'optional' };
 const MERGE_ALL: EscalationOption = { id: 'merge-all', label: 'Merge all' };
+/** An ops task's reverted change into a change task it then depends on, and the ops task retried behind it (ADR-0020). */
+const MOVE_CHANGE: EscalationOption = { id: 'move-change', label: 'Move the change into a change task' };
 
 const BY_HAND = 'A manual task: it is yours to do, and to mark complete.';
 
@@ -286,7 +297,7 @@ function conflictWithResolver(row: TaskWithParent, resolverId: string, input: Es
   };
 }
 
-/** An `awaiting_user` task, but for one that resumes by itself at its usage limit's reset. */
+/** An `awaiting_user` task, but for one that resumes by itself at its usage limit's reset or its failed turn's try. */
 function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait | null {
   const { task } = row;
   const live = input.live(task.id);
@@ -297,6 +308,13 @@ function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait
       // A resume goes on with the attempt the limit cut short, so what holds a new start does not hold it.
       if (canContinue(task)) return { kind: 'usage-limit', reason, options: [{ id: 'resume', label: 'Resume now', note: 'optional' }, SKIP, ...completeOption(row, input.run)] };
       return { kind: 'usage-limit', reason: naming(row, reason, input, rows), options: [...retry(row, input), SKIP, ...completeOption(row, input.run)] };
+    }
+    case 'turn-failed': {
+      // Tried again by itself at Act; one whose try was cancelled is the user's to resume.
+      if (task.resumeAt) return null;
+      const reason = 'Its turn failed on an error outside the task (its provider, the network, its account or a login), with no retry scheduled.';
+      if (canContinue(task)) return { kind: 'input', reason, options: [{ id: 'resume', label: 'Resume now', note: 'optional' }, SKIP, ...completeOption(row, input.run)] };
+      return { kind: 'input', reason: naming(row, reason, input, rows), options: [...retry(row, input), SKIP, ...completeOption(row, input.run)] };
     }
     case 'checkpoint': {
       if (!live) return { kind: 'checkpoint', ...ended(row, 'It stopped at a checkpoint, and no runner is left to hear an answer.', input, rows) };
@@ -327,6 +345,15 @@ function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait
         options: [{ id: 'land', label: 'Land its work' }, ...retry(row, input), SKIP, ...completeOption(row, input.run)],
       };
     case 'files-changed':
+      // At Act what its brief did not name was put back, and that change is work for a change task (ADR-0020).
+      if (task.opsReverted) {
+        const reverted = task.opsReverted;
+        return {
+          kind: 'files-changed',
+          reason: naming(row, `It changed tracked files its brief does not name (${reverted.files.join(', ')}), which were put back as they were before it; their diff is kept in ${reverted.patch}. That change belongs in a change task this one depends on.`, input, rows),
+          options: [MOVE_CHANGE, ...retry(row, input), SKIP, ...completeOption(row, input.run)],
+        };
+      }
       return { kind: 'files-changed', reason: naming(row, 'It changed tracked files in your checkout, and nothing was committed.', input, rows), options: [...retry(row, input), SKIP, ...completeOption(row, input.run)] };
     case 'input':
     case undefined:
@@ -474,7 +501,7 @@ function unstarted(row: TaskWithParent, input: EscalationInput, rows: Rows): Wai
     return {
       kind: 'merge-gate',
       on: attemptsDigest(gate.unmerged, input, rows),
-      reason: `Waits for Merge all: the work of ${refs.join(', ')} is not merged into your branch yet.`,
+      reason: `Waits for Merge all: the work of ${refs.join(', ')} is not merged into your branch yet.${mergeWaitNote(input.run)}`,
       options: [
         mergeOption(input),
         ...(task.type === 'user' ? completeOption(row, input.run) : [{ id: 'force-start' as const, label: 'Force start', confirm: pastGateConfirmation(refs, 'It') }]),
@@ -556,7 +583,7 @@ export function escalations(input: EscalationInput): Escalation[] {
   const merge: Escalation[] = !mergeOwed ? [] : [{
     id: `merge-all:${run.id ?? ''}:${attemptsDigest(run.merge?.landed.map((t) => t.taskId) ?? [], input, rows)}`,
     kind: 'merge-all',
-    reason: `The run's landed work waits for Merge all: ${run.merge?.landed.map((t) => rows.get(t.taskId)?.ref ?? t.taskId).join(', ')}.`,
+    reason: `The run's landed work waits for Merge all: ${run.merge?.landed.map((t) => rows.get(t.taskId)?.ref ?? t.taskId).join(', ')}.${mergeWaitNote(run)}`,
     options: [mergeOption(input)],
   }];
   // Below Act no one but the user answers the planner, so a run with nothing left to move ends on its reply (ADR-0029).
@@ -569,12 +596,19 @@ export function escalations(input: EscalationInput): Escalation[] {
   return [...blocked, ...tasks, ...merge, ...planner];
 }
 
+/** Why the automatic merge is held back and that it goes ahead by itself, as a sentence to append; empty when it is not waited out. */
+function mergeWaitNote(run: EscalationRun): string {
+  if (!run.mergeWait?.length) return '';
+  return ` It is held back because ${blockNotices(run.mergeWait).join('; ')}; Ordewell looks again by itself and merges once that clears.`;
+}
+
 /** What a chosen option comes to: a command at the seam, or a Session operation that has none. */
 export type EscalationAct =
   | { kind: 'command'; command: ExecutionCommand }
   | { kind: 'resolve-conflict'; task: string }
   | { kind: 'continue-run'; how: 'stash' | 'shared' }
-  | { kind: 'switch-mode'; task: string };
+  | { kind: 'switch-mode'; task: string }
+  | { kind: 'move-change'; task: string };
 
 /**
  * The existing command behind an option, so each check it has still applies.
@@ -609,5 +643,6 @@ export function escalationAct(escalation: Escalation, option: EscalationOptionId
     case 'run-without-isolation': return { kind: 'continue-run', how: 'shared' };
     // A plan edit and retries, with no one command behind them: the Session carries it out as the user's.
     case 'switch-mode': return { kind: 'switch-mode', task };
+    case 'move-change': return { kind: 'move-change', task };
   }
 }

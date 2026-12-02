@@ -159,10 +159,11 @@ that depends on.**
   operation in progress either way: the preflight refuses one with a merge
   under way, ADR-0042 one mid-rebase, and git itself one over a cherry-pick or
   an index lock.
-- **An ops task that changed files waits on the user.** When it ends, the
-  workspace's tracked files in every repo of the group are compared with a
-  snapshot taken when it started; a new tracked change makes the task
-  `awaiting_user` with a notice naming the files, and nothing is committed.
+- **An ops task that changed files waits on the user, below Act.** When it
+  ends, the workspace's tracked files in every repo of the group are compared
+  with a snapshot taken when it started; below a supervisor at Act a new tracked
+  change makes the task `awaiting_user` with a notice naming the files, and
+  nothing is committed. At Act the changes are sorted instead (below).
   Untracked and ignored output (logs, build artifacts) does not count, nor does
   history the task rewrites (a reword, a rebase): a tracked change is one not
   committed. The snapshot comes from `git stash create`, which records the
@@ -171,7 +172,26 @@ that depends on.**
   caught. It never runs in a run that shares the workspace root, where every
   task's edits land in it and a change task's would trip it; a run that has not
   yet decided, having started only ops tasks, checks wherever its workspace
-  could isolate.
+  could isolate. It is a git check: in a folder that is no repository there is
+  none.
+- **At Act the changes are sorted, attribution first.** A repo is the
+  attempt's only where it ran inside it, or a path into it is spelled in its
+  calls, its script or its brief; a change anywhere else is *foreign*, left as
+  it is with a notice. In its own repos a file the brief names (`briefNamesPaths`
+  over title, description, prompt and script) is *named* and kept. Any other is
+  *unrequested* only where a call of the attempt that ran, or a request that was
+  allowed, is shaped as writing it (`callWrites`, `WriteLedger`); anything less
+  is doubt, and doubt is foreign. With nothing unrequested the task passes,
+  uncommitted changes and all. Otherwise the diff is saved under
+  `.ordewell/reverted/` first, those files alone go back to what they held
+  when the attempt started, and the task waits (`files-changed`) with them and
+  the patch (`Task.opsReverted`). The supervisor is told to add a change task
+  for the change and rerun the ops task behind it, and the inbox offers that as
+  one answer (`move-change`). Where the diff cannot be saved or a file still
+  differs, nothing more is touched and the task waits as below Act. Shapes
+  `callWrites` does not read are never attributed
+  ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)), and a
+  script task makes no call, so none of its changes is reverted.
 - **Retry carries the attempt before.** An ops task's effects are outside
   Ordewell and cannot be rolled back, and a half-done one may have created what
   it was making. A retry's prompt carries what the previous attempt did and asks
@@ -196,6 +216,13 @@ it.
 
 ## Considered options
 
+- **Hold every ops change for the user, at every level.** The design until
+  2026-12-02: at Act the run stood behind a changed file nobody was there to
+  look at, one another session had written included.
+- **Rejected: revert everything the tree check lists.** It compares every repo
+  of the group, so it would take back the user's or another session's edits.
+- **Rejected: attribute by mention.** A file an ops task only reads
+  (`cat package.json`) is one the user may well be editing.
 - **Rejected: keep every task isolated (ADR-0014's position).** It is the
   context above: operations run on unmerged code, in the wrong order, or not at
   all.
@@ -273,3 +300,4 @@ it.
 - 2026-10-22: merge automatically is set in `/settings`; `ordewell automerge` stays headless.
 - 2026-11-01 — no ops task runs below the root, and a read-only script task passes no gate (ADR-0055 D2, D8).
 - 2026-11-12 — the user's own Merge all may go beside a running ops task after a confirmation naming it; every other merge keeps the hold, and the desktop preflight offers no Stash beside one (#113).
+- 2026-12-02 — at Act an ops task's tracked changes are attributed, the named kept and its own unrequested ones reverted after a patch is saved ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
