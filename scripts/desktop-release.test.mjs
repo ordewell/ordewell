@@ -75,7 +75,8 @@ describe('desktop-build.yml', () => {
   });
 
   it('builds on macOS, Windows and Linux, and lets one OS fail without cancelling the others', () => {
-    assert.match(builds, /os: \[macos-latest, windows-latest, ubuntu-latest\]/);
+    for (const os of ['macos-latest', 'windows-latest', 'ubuntu-latest']) assert.ok(job(build, 'legs').includes(`"os": "${os}"`), os);
+    assert.match(builds, /include: \$\{\{ fromJSON\(needs\.legs\.outputs\.matrix\) \}\}/);
     assert.match(builds, /fail-fast: false/);
     assert.match(builds, /runs-on: \$\{\{ matrix\.os \}\}/);
   });
