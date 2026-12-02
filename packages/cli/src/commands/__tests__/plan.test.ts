@@ -110,7 +110,8 @@ describe('handlePlan — nothing installed to plan with', () => {
     expect(stdout).toBe('');
     expect(stderr).toContain('No runner is enabled.');
     expect(stderr).toContain('No supported coding agent is installed or on PATH.');
-    expect(stderr).toContain('https://claude.ai/install.sh');
+    // The install route is the platform's own: a PowerShell one-liner on Windows.
+    expect(stderr).toContain(process.platform === 'win32' ? 'https://claude.ai/install.ps1' : 'https://claude.ai/install.sh');
     expect(stderr).toContain('Signing in happens in the agent itself');
     expect(stderr).toContain('ordewell key set <provider> <key>');
   });
