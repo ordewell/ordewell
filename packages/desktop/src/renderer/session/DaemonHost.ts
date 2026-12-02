@@ -9,7 +9,7 @@ import {
 } from '@ordewell/core/plan-utils';
 import { INITIAL_HOST_STATE, reduceHost, type ChatBridge, type HostState } from '@ordewell/ui';
 import {
-  ChatSessionHost, DaemonSessionStream, SessionView, discardRunConfirmation, removeTaskConfirmation, runSettingRiskConfirmations,
+  ChatSessionHost, DaemonSessionStream, SessionView, TaskLogViewHost, discardRunConfirmation, removeTaskConfirmation, runSettingRiskConfirmations,
   type ConfirmationRequest, type DaemonFrame, type DaemonSessionState, type MergeCall, type SessionCue, type TurnOutcome,
 } from '@ordewell/ui/host';
 import {
@@ -25,7 +25,6 @@ import { takeOverRefusal } from './holder';
 import { openLoginTerminal, type OpenLoginTerminal } from './loginTerminal';
 import { revealTask as revealInPlan } from './selection';
 import { SIGN_IN_TIMEOUT, waitForSignIn } from './signInWait';
-import { TaskLogHost } from './TaskLogHost';
 import type { HolderView, JoinRefusal, JoinResult } from '../../shared/bridge';
 
 /** What the frame shows of the session; the chat instances read their own state off the messages instead. */
@@ -264,7 +263,7 @@ export class DaemonHost {
   private readonly chat: ChatSessionHost;
   private readonly ports = new Set<(msg: HostToWebview) => void>();
   private readonly sticky = new Map<HostToWebview['type'], HostToWebview>();
-  private readonly taskLogs = new Map<string, TaskLogHost>();
+  private readonly taskLogs = new Map<string, TaskLogViewHost>();
   private readonly storeListeners = new Set<() => void>();
   private readonly passedListeners = new Set<(summary: ExecutionSummary) => void>();
   private readonly reread = new Coalesced(() => this.readPlan());
@@ -561,15 +560,34 @@ export class DaemonHost {
     };
   }
 
-  /** A task's log, kept for as long as the session: a tab that closes and comes back finds its place. */
-  taskLog(taskId: string): TaskLogHost {
+  /**
+   * A task's log (ADR-0018, V1), kept for as long as the session: a tab that
+   * closes and comes back finds its place. Its saved attempt is read over REST
+   * and the socket's `task_log` batches are joined after it by the stream
+   * position the daemon stamps on both.
+   */
+  taskLog(taskId: string): TaskLogViewHost {
     let log = this.taskLogs.get(taskId);
     if (!log) {
-      log = new TaskLogHost(taskId, {
-        sessionId: this.sessionId,
-        workspace: this.workspace,
-        task: (id) => this.task(id),
+      const { sessionId, workspace } = this;
+      const params = { id: sessionId, workspace, taskId };
+      log = new TaskLogViewHost(taskId, {
+        subject: () => {
+          const found = this.task(taskId);
+          const task = found?.task;
+          return {
+            ...(found ? { task: found.task, label: found.label } : {}),
+            idleSince: task?.idleSince ?? null,
+            continuable: task?.continuable === true,
+            approvals: task?.awaitingApproval ?? 0,
+            ...(task?.isolation?.state === 'conflict' && task.isolation.repairWaits ? { repairWaits: task.isolation.repairWaits } : {}),
+          };
+        },
         accountLimits: () => this.snapshot.state.accountLimits,
+        attempts: () => callDaemon('sessions.taskLog', params),
+        readAttempt: (attempt) => callDaemon('sessions.taskLogAttempt', { ...params, attempt: String(attempt) }),
+        execute: async (command) => { await callDaemon('plans.executeCommand', { sessionId }, command); },
+        invokeTaskCommand: (name, args) => callDaemon('plans.taskCommands', { sessionId, taskId }, { name, args }),
         openFile: (path) => this.navigator?.openFile(path),
       });
       this.taskLogs.set(taskId, log);

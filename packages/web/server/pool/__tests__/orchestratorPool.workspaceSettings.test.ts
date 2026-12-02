@@ -94,7 +94,7 @@ describe.skipIf(MANAGED_SETTINGS.some((dir) => fs.existsSync(dir)))('Orchestrato
     lineup('workspace-b', 'gproxy/b-later');
     expect(ids((await pool.getProviderModels(workspaceB)).modelsByRunner['claude-code'])).not.toContain('gproxy/b-later');
 
-    pool.updateSettings({ env: { OPENROUTER_API_KEY: 'sk-or-synthetic' } });
+    await pool.writeSettings({ env: { OPENROUTER_API_KEY: 'sk-or-synthetic' } });
 
     const [a, b] = await Promise.all([pool.getProviderModels(workspaceA), pool.getProviderModels(workspaceB)]);
     expect(ids(a.modelsByRunner['claude-code'])).toContain('gproxy/a-later');
@@ -103,22 +103,22 @@ describe.skipIf(MANAGED_SETTINGS.some((dir) => fs.existsSync(dir)))('Orchestrato
     expect(ids(b.modelsByRunner['claude-code'])).not.toContain('gproxy/a-later');
   });
 
-  it('restores B\'s remembered Claude model on a switch made from B', () => {
+  it('restores B\'s remembered Claude model on a switch made from B', async () => {
     process.env.AI_PROVIDER = 'codex';
     new SettingsService().setPlannerModel('claude-code', { model: 'gproxy/b-only' });
 
-    const fromB = pool.updateSettings({ env: { AI_PROVIDER: 'claude-code' } }, undefined, workspaceB);
+    const fromB = await pool.writeSettings({ env: { AI_PROVIDER: 'claude-code' } }, undefined, workspaceB);
 
     expect(fromB.switchRecall).toMatchObject({ model: 'gproxy/b-only', source: 'remembered' });
     expect(fromB.orchestratorModel).toBe('gproxy/b-only');
     expect(process.env.ORCHESTRATOR_MODEL).toBe('gproxy/b-only');
   });
 
-  it('does not restore B\'s model on a switch made from A, whose account does not serve it', () => {
+  it('does not restore B\'s model on a switch made from A, whose account does not serve it', async () => {
     process.env.AI_PROVIDER = 'codex';
     new SettingsService().setPlannerModel('claude-code', { model: 'gproxy/b-only' });
 
-    const fromA = pool.updateSettings({ env: { AI_PROVIDER: 'claude-code' } }, undefined, workspaceA);
+    const fromA = await pool.writeSettings({ env: { AI_PROVIDER: 'claude-code' } }, undefined, workspaceA);
 
     expect(fromA.switchRecall?.source).toBe('catalog-default');
     expect(fromA.switchRecall?.model).not.toBe('gproxy/b-only');
@@ -139,10 +139,10 @@ describe.skipIf(MANAGED_SETTINGS.some((dir) => fs.existsSync(dir)))('Orchestrato
 
   // A pick made in B is B's: A's account does not serve it, so A plans with
   // its own default rather than a model its planner cannot be spawned with.
-  it('keeps a model picked in B to B', () => {
+  it('keeps a model picked in B to B', async () => {
     process.env.AI_PROVIDER = 'claude-code';
 
-    expect(pool.updateSettings({ env: { ORCHESTRATOR_MODEL: 'gproxy/b-only' } }, undefined, workspaceB).orchestratorModel).toBe('gproxy/b-only');
+    expect((await pool.writeSettings({ env: { ORCHESTRATOR_MODEL: 'gproxy/b-only' } }, undefined, workspaceB)).orchestratorModel).toBe('gproxy/b-only');
 
     expect(pool.getSettings(undefined, workspaceB).orchestratorModel).toBe('gproxy/b-only');
     expect(pool.getSettings(undefined, workspaceA).orchestratorModel).toBe('');

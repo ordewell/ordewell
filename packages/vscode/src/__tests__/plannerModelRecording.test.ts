@@ -26,7 +26,7 @@ describe('a planner pick is remembered under the live config.aiProvider', () => 
     config = new VsCodeConfig();
     const selection = new PlannerSelection({
       config,
-      modelResolver: { getRunnerUnlisted: () => ({}), plannerCatalog: async () => [] } as never,
+      modelResolver: { getRunnerUnlisted: () => ({}), plannerCatalog: async () => [], cachedPlannerCatalog: () => [] } as never,
       plannerModelMemory: memory,
       runnerInstallation: { plannerUsability: async () => ({ usable: true }) } as never,
       chatProvider: { setPlannerBackends: () => {} } as never,

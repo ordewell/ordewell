@@ -161,6 +161,23 @@ found the saved session; a session Pi no longer has, or whose file it cannot
 read, fails the Continue, and the planner picks the conversation up from its
 transcript.
 
+## goose
+
+[goose](https://goose-docs.ai/docs/getting-started/installation) 1.57.0 or later
+runs writable tasks over its own ACP server (`goose acp`). It does not plan, and
+it has no read-only mode, so a plan never gives it a read-only task
+([ADR-0060](adr/runners/0060-acp-runners-are-data-on-one-connector.md), R3).
+
+goose uses the provider you set up with `goose configure`, or the one
+`GOOSE_PROVIDER` names with that provider's key in its own variable, such as
+`OPENROUTER_API_KEY`. Ordewell hands it no key. Its models are the ones goose
+lists for that provider, and the plan's model is set on each session.
+
+A task in `approve` asks you before every call of goose's own tools, its file
+writes and shell included; one in `auto` runs them without asking. Ordewell's
+own tools are allowed without asking in both. goose's `smart_approve` mode,
+where a model decides which calls are sensitive, is not offered.
+
 ## When a task's context compacts
 
 Compaction is a capacity guard, not a quality tool: a runner replaces its

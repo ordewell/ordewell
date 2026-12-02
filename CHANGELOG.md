@@ -27,6 +27,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - On macOS and Linux, an agent check whose helper leaves processes behind now
   answers instead of waiting for its timeout, and those processes are ended
   with it, even if Ordewell itself is killed.
+### Added
+
+- Mistyped CLI command names suggest the closest registered command when the match
+  is clear, without running it or changing the exit status.
 
 ## [0.15.1] - 2026-12-02
 

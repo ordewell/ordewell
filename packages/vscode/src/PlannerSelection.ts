@@ -1,9 +1,10 @@
 import {
-  CLI_PROVIDERS, getProviderMeta, isAgentPick, plannerBackendEntries, runnerForProvider, runnerReadiness, selectPlanner,
-  type PlannerBackendId, type ModelResolver, type PlannerModelMemory,
+  CLI_PROVIDERS, getProviderMeta, PlannerChangeApplier, plannerBackendEntries, runnerForProvider, runnerReadiness,
+  type PlannerBackendId, type PlannerChangeHost, type ModelResolver, type PlannerModelMemory,
   type PlannerSelectionChange, type PlannerSelectionResult, type PlannerUsability, type RunnerInstallation,
 } from '@ordewell/core';
 import type { VsCodeConfig } from './adapters/VsCodeConfig';
+import { vsCodePlannerChoice } from './adapters/vsCodePlannerChoice';
 import type { ChatViewProvider, PlannerBackend } from './providers/ChatViewProvider';
 
 export interface PlannerSelectionDeps {
@@ -24,13 +25,22 @@ export interface PlannerSelectionDeps {
  * the webview pills and the `/planner` command, so neither can half-apply it.
  */
 export class PlannerSelection {
+  private readonly applier = new PlannerChangeApplier();
+  private readonly host: PlannerChangeHost;
   /**
-   * Changes run one after another: each reads the configuration the last one
-   * wrote, so two quick picks land as the later one, never interleaved.
+   * Each change and the state it publishes, one after another: the applier
+   * orders the writes, but a publication still awaiting readiness could
+   * otherwise reach the webview after a later pick's.
    */
   private changes: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly deps: PlannerSelectionDeps) {}
+  constructor(private readonly deps: PlannerSelectionDeps) {
+    this.host = {
+      store: vsCodePlannerChoice(deps.config, deps.plannerModelMemory),
+      catalogs: deps.modelResolver,
+      ...(deps.refuseBlockedRunner ? { refuseBlockedRunner: deps.refuseBlockedRunner } : {}),
+    };
+  }
 
   private inOrder<T>(work: () => Promise<T>): Promise<T> {
     const next = this.changes.then(work);
@@ -105,50 +115,10 @@ export class PlannerSelection {
     });
   }
 
-  /**
-   * Core decides (`selectPlanner`); this is only the storage — the extension's
-   * configuration and the shared settings file's memory.
-   */
-  private async change(change: PlannerSelectionChange): Promise<PlannerSelectionResult> {
-    const { config, plannerModelMemory } = this.deps;
-    // The model as the extension reads it, a Gemini id normalized.
-    const current = { ...config.planner, model: config.orchestratorModel };
-    // A switch to a coding agent is a new pick; staying on the planner in
-    // effect, whatever has become of it since, is not (ADR-0052).
-    const incoming = change.provider !== undefined && change.provider !== current.provider ? runnerForProvider(change.provider) : undefined;
-    if (incoming) await this.deps.refuseBlockedRunner?.(incoming);
-    const catalog = await this.deps.modelResolver.plannerCatalog(change.provider ?? current.provider);
-    const result = selectPlanner(current, change, plannerModelMemory, catalog);
-    const { next } = result;
-    // The effective provider can be a detected default, which is never saved; a
-    // provider the user named is a choice, so it is saved even when it equals
-    // the default, or the next detection could move the planner off it.
-    const saveProvider = next.provider !== current.provider || (change.provider !== undefined && config.rawAiProvider !== next.provider);
-    // An effort on its own leaves the configured model as it was: a detected
-    // agent's model in effect can be its remembered one, which a key added
-    // later must not find written over `orchestratorModel`.
-    const saveModel = saveProvider || change.model !== undefined;
-    if (!result.remember && !result.recall && !saveModel && change.effort === undefined) return result;
-    // A pick with no switch is the agent's own when it plans now, and is
-    // remembered for it before the model is written: routing reads that memory,
-    // and a found key would otherwise claim a bare id its vendor also names.
-    const remember = result.remember;
-    const agentPick = remember && remember.provider === current.provider && isAgentPick(current.provider, remember.model);
-    if (agentPick) plannerModelMemory.remember(remember.provider, remember.model, remember.effort);
-    if (saveProvider) await config.update('aiProvider', next.provider);
-    if (saveModel) await config.update('orchestratorModel', next.model);
-    // Read after the writes above: the pick is for whoever they route to.
-    if (change.model !== undefined) config.notePlannerPick(next.model, config.aiProvider);
-    await config.update('plannerThinkingEffort', next.effort);
-    if (remember && !agentPick) {
-      const { provider, model, effort } = remember;
-      // A vendor planner is resolved from its model id, so without a switch the
-      // pick is keyed by the provider that model now resolves to.
-      plannerModelMemory.remember(provider !== current.provider ? provider : config.aiProvider, model, effort);
-    }
-    return result;
+  /** Core decides and applies; this host supplies only its storage (`vsCodePlannerChoice`). */
+  private change(change: PlannerSelectionChange): Promise<PlannerSelectionResult> {
+    return this.applier.apply(change, this.host);
   }
-
 
   private async publish(logLine: string): Promise<void> {
     this.deps.sendModelConfig();
@@ -157,9 +127,12 @@ export class PlannerSelection {
   }
 
   async sendState(): Promise<void> {
+    const backends = await this.backends();
+    // Read the choice only once readiness has answered: a refresh started
+    // before a pick, unqueued, must not publish the planner it began with.
     const provider = this.deps.config.aiProvider;
     this.deps.chatProvider.setPlannerBackends(
-      await this.backends(),
+      backends,
       provider,
       runnerForProvider(provider) ?? undefined,
       this.deps.config.plannerThinkingEffort,

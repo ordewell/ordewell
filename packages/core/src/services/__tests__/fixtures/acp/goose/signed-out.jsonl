@@ -1,0 +1,6 @@
+{"dir":"note","ms":0,"event":"spawn","args":["acp"]}
+{"dir":"out","ms":2,"line":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"ordewell","title":"Ordewell","version":"0.1.0"}}}}
+{"dir":"in","ms":84,"line":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true,"audio":false,"embeddedContext":true},"mcpCapabilities":{"http":true,"sse":false},"sessionCapabilities":{"list":{},"delete":{},"close":{}},"auth":{},"_meta":{"goose":{"recipeParameterScopes":{},"localInference":{}}}},"authMethods":[{"id":"goose-provider","name":"Configure Provider","description":"Run `goose configure` to set up your AI provider and API key"}],"agentInfo":{"name":"goose","version":"1.57.0"}}}}
+{"dir":"out","ms":84,"line":{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"{{CWD}}","mcpServers":[]}}}
+{"dir":"in","ms":86,"line":{"jsonrpc":"2.0","id":2,"error":{"code":-32603,"message":"Internal error","data":"Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER"}}}
+{"dir":"note","ms":89,"event":"exit","code":0,"signal":null}
