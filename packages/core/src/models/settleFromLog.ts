@@ -80,7 +80,7 @@ function reachedIn(events: readonly TaskLogEvent[]): Reached | undefined {
  * no longer stands, as the runner drops it then (ADR-0023 D6). Counted
  * whoever sent it, as the runner counts it.
  */
-function voidsReport(event: TaskLogEvent): boolean {
+export function voidsReport(event: TaskLogEvent): boolean {
   return event.type === 'turn_start' || event.type === 'command' || event.type === 'message_delivered';
 }
 

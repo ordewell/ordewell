@@ -1,5 +1,6 @@
 import { flattenTasks, type Task } from '../models/Task';
 import type { TaskLogEvent } from '../models/TaskLog';
+import { voidsReport } from '../models/settleFromLog';
 import { handoffLines, nodeText, parseListingPage, parsePlanPath, readableTaskIds, removedAttempt, resolveWrittenRef, wordsFrom, type HandoffDigest, type HandoffLogs, type HandoffTaskName, type StoredHandoff } from '../models/Handoff';
 import type { McpToolReply, ReadTaskArgs } from './mcp/tools';
 import { listed } from './harness/ordewellBinding';
@@ -153,9 +154,20 @@ function listingPage(handoff: StoredHandoff | undefined, of: string, at: string,
   return { text: [wordsFrom('Handoff', of), ...subtreeListing(handoff.subtree, subtree, at, from)].join('\n') };
 }
 
-/** The handoff an attempt ended with: the last one its log holds. */
+/**
+ * The handoff an attempt ended with: the last one its log holds, or, where its
+ * turn never closed, the one a report it was told was recorded carries, if no
+ * later turn or message voided it (ADR-0081).
+ */
 export function loggedHandoff(events: readonly TaskLogEvent[]): StoredHandoff | undefined {
-  return events.filter((e): e is Extract<TaskLogEvent, { type: 'handoff' }> => e.type === 'handoff').at(-1)?.handoff;
+  let handoff: StoredHandoff | undefined;
+  let reported: StoredHandoff | undefined;
+  for (const event of events) {
+    if (event.type === 'handoff') handoff = event.handoff;
+    else if (event.type === 'reported') reported = event.handoff;
+    else if (voidsReport(event)) reported = undefined;
+  }
+  return handoff ?? reported;
 }
 
 /** A logged handoff whole, its report only when asked for and otherwise named, so the reader knows to ask. */
