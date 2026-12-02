@@ -31,7 +31,7 @@
 
 **你需要**：一个你已经在用的编程 Agent（例如 Claude Code 或 Codex），并已安装和登录；或者一个服务商 API Key。不需要 Ordewell 账号或密钥。
 
-还没有编程 Agent？`npx ordewell demo` 会播放一次脚本化的运行，让你先看看效果。
+还没有编程 Agent？`npx ordewell demo` 会在你的终端里播放一次完整的 Ordewell 运行，无需 Agent，也无需登录。
 
 ## 首次运行时会发生什么
 
