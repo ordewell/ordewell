@@ -343,7 +343,7 @@ export interface TaskOrchestratorOptions {
   taskWebFetcher?: (task: string) => IWebFetcher | undefined;
   keepPatch?: (taskId: string, attempt: number, patch: Buffer) => string;
   recordHandoff?: (sessionId: string | undefined, taskId: string, handoff: StoredHandoff) => void;
-  recordVerdict?: (sessionId: string | undefined, taskId: string, reached: ReachedVerdict | ReportedCompletion, handoff?: StoredHandoff) => void;
+  recordVerdict?: (sessionId: string | undefined, taskId: string, reached: ReachedVerdict | ReportedCompletion, handoff?: StoredHandoff) => boolean;
   taskLog?: TaskLogReader;
   /**
    * Who holds the session when it is not this host, read before each change

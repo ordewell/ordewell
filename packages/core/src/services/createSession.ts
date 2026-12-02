@@ -2903,7 +2903,7 @@ export class Session {
   private async followRunnerModel({ taskId, sessionId, from, model, effort, asked, attemptEnded }: Parameters<NonNullable<OrchestratorObserver['onModelSwitched']>>[0]): Promise<void> {
     let kept: string | undefined = asked ? undefined : 'no model command in the chat asked for it';
     const live = () => this.orchestrator.activeSessionMap.get(taskId) === sessionId;
-    const ended = () => this.taskLogs.note(sessionId, taskId, { type: 'model_switched', from, to: model, kept: kept ?? 'its attempt had already ended' });
+    const ended = (): void => { this.taskLogs.note(sessionId, taskId, { type: 'model_switched', from, to: model, kept: kept ?? 'its attempt had already ended' }); };
     if (attemptEnded) return ended();
     if (asked) {
       try {

@@ -42,9 +42,11 @@ export function settleReachedVerdicts(plan: LegacyPlanState, latestLog: (taskId:
  * A log belongs to the attempt the task was saved running only when it is
  * that attempt's: a host that died before the attempt opened its log leaves
  * the one before it latest, whose verdict is no verdict of this attempt. A
- * script's attempt has no ledger to say, so its latest log stands.
+ * script's attempt has no ledger: the number saved as it started says, and a
+ * script saved with none settles nothing.
  */
 function ofCurrentAttempt(task: Task, log: AttemptLog): boolean {
+  if (task.type === 'script') return task.scriptAttempt === log.attempt;
   const ledger = task.attemptUsage?.at(-1)?.attempt;
   return ledger === undefined || ledger === log.attempt;
 }
@@ -78,11 +80,17 @@ function reachedIn(events: readonly TaskLogEvent[]): Reached | undefined {
 /**
  * A turn the runner opens, or a message it reads, after a report: the report
  * no longer stands, as the runner drops it then (ADR-0023 D6). Counted
- * whoever sent it, as the runner counts it.
+ * whoever sent it, as the runner counts it. So does a tool it calls after
+ * reporting, in the same turn, other than a report of its own: what that call
+ * did, no verdict covers, so a reload settles nothing by the report before it.
  */
 export function voidsReport(event: TaskLogEvent): boolean {
+  if (event.type === 'tool_call') return !REPORT_CALL.test(event.name);
   return event.type === 'turn_start' || event.type === 'command' || event.type === 'message_delivered';
 }
+
+/** `task_complete` as a runner names it: bare, or behind its MCP server's prefix. */
+const REPORT_CALL = /(?:^|[^A-Za-z0-9])task_complete$/;
 
 /**
  * A script that ended before its verdict was written: the first step that

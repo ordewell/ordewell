@@ -110,6 +110,25 @@ describe('TaskLogRecorder', () => {
     expect(second.saved).toEqual([]);
   });
 
+  it('says whether a note reached the disk, so a verdict it could not save lands nothing (#31 review F3)', async () => {
+    const file = memoryFile();
+    let full = false;
+    const recorder = new TaskLogRecorder({
+      broadcast: () => {}, location: () => ({ baseDir: '/ws', sessionId: 'sess' }), logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never,
+      open: () => ({ attempt: 1, append: (events) => { if (full) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }); file.append(events); } }),
+    });
+    const note: TaskLogEvent = { type: 'reported', verdict: { outcome: 'pass', reason: 'done', checks: [], decidedAt: 'now' }, owes: 'nothing' };
+    await recorder.wrap(handing(new FakeRunnerSession('s1', 't1'))).spawn(spawnOpts);
+
+    expect(recorder.note('s1', 't1', note)).toBe(true);
+    full = true;
+    expect(recorder.note('s1', 't1', note)).toBe(false);
+    full = false;
+    // Once a write failed the log has a gap: what follows is not counted as saved either.
+    expect(recorder.note('s1', 't1', note)).toBe(false);
+    expect(recorder.note('s2', 't1', note)).toBe(false);
+  });
+
   it('opens a log of its own for a note made with no session, as a user task\'s completion is, and sends it', () => {
     const file = memoryFile(3);
     const open = vi.fn(() => file);

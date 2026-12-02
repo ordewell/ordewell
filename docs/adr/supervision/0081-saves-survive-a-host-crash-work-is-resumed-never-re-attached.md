@@ -46,19 +46,27 @@ commands a person already has, and never re-attaches to a runner.**
   verdict, its output summary and what still followed it (`owes`): the
   landing of its work, the check of the checkout an ops attempt worked in, or
   nothing. Once the task settles, the handoff is written again only if
-  settling changed it (what landed).
+  settling changed it (what landed). A passed verdict owed a landing that
+  the log could not keep is not landed: its work waits on the user as a
+  landing git refused does, since a crash during that landing would leave
+  nothing to settle the task by.
 - **A report accepted is written as accepted.** A runner's `task_complete`
   call is told "Recorded" before its turn closes and its verdict is reached.
   As the call is accepted, the attempt writes a `reported` entry: the verdict
   that report reaches, what would follow it, and its handoff. A turn the
   runner opens or a message it reads after it voids it, as it voids the report
-  (ADR-0023 D6), so those two are written at once rather than batched. A load
+  (ADR-0023 D6), and so does a tool other than `task_complete` it calls after
+  it in the same turn, whose effects no verdict covers; these are written at
+  once rather than batched. A load
   with no `verdict` entry settles by a `reported` one still standing. A
   delegated task's report, checked again as it is published, is not written.
 - **A load settles by it.** `settleReachedVerdicts` runs before
   `failInterruptedTasks`, on each task saved in progress, reading the latest
   attempt's log, and only when that log is the attempt's the ledger names (an
   attempt that died before its log opened leaves the one before it latest). A
+  script keeps no ledger: the attempt number saved with its claim
+  (`scriptAttempt`) names its log, and a script saved without one settles
+  nothing. A
   failed verdict fails the task with that verdict. A passed one that owed
   nothing completes it. A passed one that owed its landing waits on the user as
   a landing git refused does (`awaiting_user`, `landing-failed`), its verdict
@@ -161,3 +169,6 @@ waits for an explicit decision; neither ADR carries a *Pending* line until then.
 - 2026-12-02 — amended after review: a report accepted is written as accepted,
   a verdict and its handoff in one append, a restore snapshot settled from its
   session's logs, and an owed landing said as Ordewell's stop (#31).
+- 2026-12-02 — amended after the second review: a tool call after a report
+  voids it, a script settles only by the log of the attempt saved with its
+  claim, and a verdict its log could not keep lands nothing (#31).

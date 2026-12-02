@@ -94,8 +94,32 @@ describe('settleReachedVerdicts', () => {
     expect(superseded).toMatchObject({ status: 'failed', verdict: FAILED });
   });
 
+  it('leaves a report that a tool call after it in the same turn voided, but not one its own call and result surround (#31 review F1)', () => {
+    const report: TaskLogEvent = { type: 'reported', verdict: PASSED, owes: 'nothing' };
+    const own: TaskLogEvent[] = [{ type: 'tool_call', id: 'c1', name: 'mcp__ordewell__task_complete', args: '{}' }, report, { type: 'tool_result', id: 'c1', output: 'Recorded. End your turn now.', success: true }];
+    const voided = settled(planOf(running()), {
+      attempt: 2,
+      events: [...own, { type: 'tool_call', id: 'c2', name: 'mcp__ordewell__apply_patch', args: '{"task":"#3"}' }, { type: 'tool_result', id: 'c2', output: 'applied', success: true }],
+    });
+    const stands = settled(planOf(running()), { attempt: 2, events: own });
+
+    expect(voided.status).toBe('in_progress');
+    expect(stands).toMatchObject({ status: 'completed', verdict: PASSED });
+  });
+
+  it('leaves a script whose saved attempt is not its latest log\'s: the new attempt died before its log opened (#31 review F2)', () => {
+    const earlier = settled(planOf(running({ type: 'script', commands: [['echo', 'new']], scriptAttempt: 2 })), { attempt: 1, events: reached(PASSED, 'nothing') });
+    const unsaid = settled(planOf(running({ type: 'script', commands: [['echo', 'new']] })), { attempt: 1, events: reached(PASSED, 'nothing') });
+    const own = settled(planOf(running({ type: 'script', commands: [['echo', 'new']], scriptAttempt: 1 })), { attempt: 1, events: reached(PASSED, 'nothing') });
+
+    expect(earlier.status).toBe('in_progress');
+    expect(earlier.verdict).toBeUndefined();
+    expect(unsaid.status).toBe('in_progress');
+    expect(own).toMatchObject({ status: 'completed', verdict: PASSED });
+  });
+
   it('times out a script whose step ran out of time, from its exit alone', () => {
-    const task = settled(planOf(running({ type: 'script', commands: [['make', 'test']], timeoutMs: 60_000 })), {
+    const task = settled(planOf(running({ type: 'script', commands: [['make', 'test']], timeoutMs: 60_000, scriptAttempt: 1 })), {
       attempt: 1,
       events: [{ type: 'script_run', argv: ['make', 'test'] }, { type: 'script_exit', durationMs: 60_000, code: null, signal: 'SIGTERM', timedOut: true }],
     });

@@ -509,6 +509,12 @@ export interface Task {
   attempted?: true;
   attemptUsage?: AttemptUsage[];
   /**
+   * The number of a script task's latest attempt, saved as it starts: a script
+   * keeps no usage ledger, and a reload settles it only by that attempt's own
+   * log, never by an earlier one's (ADR-0081).
+   */
+  scriptAttempt?: number;
+  /**
    * A script task's body (ADR-0035), exactly one of these two: argument
    * vectors run in order with no shell, stopping at the first that fails, or
    * one script run by the research shell's interpreter.
@@ -1309,6 +1315,7 @@ export function createTask(overrides: Partial<Task> = {}): Task {
     ...(overrides.handoff ? { handoff: structuredClone(overrides.handoff) } : {}),
     ...(overrides.attempted ? { attempted: true as const } : {}),
     ...(overrides.attemptUsage ? { attemptUsage: structuredClone(overrides.attemptUsage) } : {}),
+    ...(overrides.scriptAttempt !== undefined ? { scriptAttempt: overrides.scriptAttempt } : {}),
     assignedModel: overrides.assignedModel,
     assignedRunner: overrides.assignedRunner ?? DEFAULT_RUNNERS[0],
     // Keep the legacy manual-task default in saved rows, though a manual task runs in no mode.

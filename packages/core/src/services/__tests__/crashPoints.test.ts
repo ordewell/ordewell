@@ -45,7 +45,7 @@ function plan(tasks: Task[]): LegacyPlanState {
 }
 
 /** A host whose saves and task logs reach the real disk until it {@link crash}es. */
-function host(isolation: FakeWorktreeIsolation, sessionId?: string) {
+function host(isolation: FakeWorktreeIsolation, sessionId?: string, opts: { failVerdictAppend?: true } = {}) {
   let dead = false;
   const sessions: FakeRunnerSession[] = [];
   /** The entry types of each append that reached the disk, one array per write. */
@@ -71,7 +71,13 @@ function host(isolation: FakeWorktreeIsolation, sessionId?: string) {
     openTaskLog: (location, taskId, attempt): TaskLogFile => {
       if (dead) return { attempt: attempt ?? 0, append: () => undefined };
       const file = openTaskLog(location, taskId, attempt);
-      return { attempt: file.attempt, append: (events) => { if (!dead) { appended.push(events.map((e) => e.type)); file.append(events); } } };
+      return {
+        attempt: file.attempt,
+        append: (events) => {
+          if (opts.failVerdictAppend && events.some((e) => e.type === 'verdict')) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+          if (!dead) { appended.push(events.map((e) => e.type)); file.append(events); }
+        },
+      };
     },
   });
   const latest = (taskId: string) => sessions.filter((s) => s.taskId === taskId).at(-1)!;
@@ -98,8 +104,8 @@ function restarted(before: ReturnType<typeof host>, isolation: FakeWorktreeIsola
   return env;
 }
 
-async function running(tasks: Task[], isolation: FakeWorktreeIsolation) {
-  const env = host(isolation);
+async function running(tasks: Task[], isolation: FakeWorktreeIsolation, opts: { failVerdictAppend?: true } = {}) {
+  const env = host(isolation, undefined, opts);
   env.session.loadPlan(plan(tasks), 'goal', workspace, { persist: true });
   await env.start();
   await vi.waitFor(() => expect(env.spawned()).toHaveLength(1));
@@ -239,6 +245,23 @@ describe('a verdict reached with a handoff', () => {
     const withVerdict = before.appended.find((types) => types.includes('verdict'));
     expect(withVerdict?.slice(-2)).toEqual(['handoff', 'verdict']);
     before.session.destroy();
+  });
+});
+
+describe('a verdict whose log write failed', () => {
+  it('lands nothing and keeps the work for the user, so no crash can lose a pass that landed (#31 review F3)', async () => {
+    const isolation = new Isolation();
+    const before = await running([task('t1', 1)], isolation, { failVerdictAppend: true });
+    before.latest('t1').reportComplete(DONE);
+
+    await vi.waitFor(() => expect(taskOf(before.session, 't1')?.status).toBe('awaiting_user'));
+    expect(isolation.taskIdsFor('integrate')).toEqual([]);
+    expect(taskOf(before.session, 't1')).toMatchObject({ awaitingReason: 'landing-failed', verdict: { outcome: 'pass' } });
+    before.crash();
+
+    const after = restarted(before, new Isolation());
+    expect(taskOf(after.session, 't1')).toMatchObject({ status: 'awaiting_user', awaitingReason: 'landing-failed', verdict: { outcome: 'pass' } });
+    after.session.destroy();
   });
 });
 

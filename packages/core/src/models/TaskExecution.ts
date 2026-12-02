@@ -65,6 +65,7 @@ export const TASK_FIELDS = {
   addedBy: 'execution',
   attempted: 'execution',
   attemptUsage: 'execution',
+  scriptAttempt: 'execution',
   commands: 'plan',
   script: 'plan',
   timeoutMs: 'plan',

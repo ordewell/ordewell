@@ -424,7 +424,8 @@ export interface AttemptsDeps {
    * what a reload settles the task by (ADR-0081). An accepted `task_complete`
    * report is written the same way, as the call returns.
    */
-  recordVerdict?: (sessionId: string | undefined, taskId: string, reached: ReachedVerdict | ReportedCompletion, handoff?: StoredHandoff) => void;
+  /** False when the entry did not reach the attempt's log: a verdict a reload cannot settle by is landed by nobody unasked (ADR-0081). */
+  recordVerdict?: (sessionId: string | undefined, taskId: string, reached: ReachedVerdict | ReportedCompletion, handoff?: StoredHandoff) => boolean;
   /** The session's saved task logs, which a task's `read` reads handoffs from (ADR-0047). */
   taskLog: TaskLogReader;
   /** The plans below this one (ADR-0057 R1); absent or null with nothing delegated. */
@@ -693,6 +694,8 @@ export class Attempts {
     store.markAttempted(task.id);
     // A script spends nothing a ledger counts: no model, no tokens (ADR-0035).
     if (!script) store.startAttemptUsage(task.id, attempt.attempt, attempt.runner, attempt.startedAt);
+    // Saved with the claim, before its log opens: a reload must not take the last attempt's log for its (ADR-0081).
+    else store.startScriptAttempt(task.id, attempt.attempt);
     store.setTaskOutputSummary(task.id, undefined, handoffKept(task, kind));
     store.markAttemptStarted(task.id);
     if (script) this.host.emit('onScriptClaimed');
@@ -1973,8 +1976,10 @@ export class Attempts {
     const authored = output.handoff(taskId);
     // Whatever the verdict: a prototype is worth reading even from a task that failed (ADR-0050).
     const handoff = attempt.patch ? withPatch(authored, attempt.patch) : authored;
-    this.recordReached(task, attempt, verdict, handoff, summarizeOutput(verdict.reason, authored ? '' : summary));
-    const landing = verdict.outcome === 'pass' ? await this.land(attempt, () => this.deps.landing.landPassed(task, attempt, handoff?.commit)) : null;
+    const recorded = this.recordReached(task, attempt, verdict, handoff, summarizeOutput(verdict.reason, authored ? '' : summary));
+    const landing = verdict.outcome !== 'pass' ? null
+      : recorded || owedAfter(attempt) !== 'landing' ? await this.land(attempt, () => this.deps.landing.landPassed(task, attempt, handoff?.commit))
+        : unrecordedLanding();
     const changedFiles = landing && checksTree(attempt.kind) ? await runs.filesChangedSince(attempt.snapshot) : [];
     const opsChanges = changedFiles.length > 0 && attempt.snapshot && this.deps.actsForUser?.() ? await this.opsChangesAtAct(task, attempt, attempt.snapshot, changedFiles) : null;
     const unresumed = this.unresumed(attempt) ? unresumedMessage(task, `${attempt.runner} could not find its saved session`) : null;
@@ -2031,7 +2036,7 @@ export class Attempts {
    * settle the task by on reload, so a passed verdict is never lost and never
    * earned twice (ADR-0081). Each line is appended as it is noted.
    */
-  private recordReached(task: Task, attempt: TaskAttempt, verdict: Verdict, handoff: StoredHandoff | undefined, summary: TaskOutputSummary): void {
+  private recordReached(task: Task, attempt: TaskAttempt, verdict: Verdict, handoff: StoredHandoff | undefined, summary: TaskOutputSummary): boolean {
     const sessionId = attempt.session?.id;
     const told = toldHandoff(task, handoff, attempt);
     attempt.reachedHandoff = told ?? null;
@@ -2039,6 +2044,7 @@ export class Attempts {
     // One append: a host that dies between two would keep the handoff and lose the verdict.
     if (this.deps.recordVerdict) return this.deps.recordVerdict(sessionId, task.id, reached, told);
     if (told) this.deps.recordHandoff(sessionId, task.id, told);
+    return true;
   }
 
   /**
@@ -2207,6 +2213,19 @@ function toldHandoff(task: Readonly<Task> | undefined, handoff: StoredHandoff | 
 }
 
 /** What follows a verdict this attempt reaches, before the task is settled (ADR-0081). */
+/**
+ * A passed verdict owed a landing that its log could not keep: landed now, a
+ * host that died during the landing would leave nothing to settle the task by
+ * on reload. Its work is kept and waits on the user, as one git refused does.
+ */
+function unrecordedLanding(): LandingOutcome {
+  return {
+    kind: 'awaiting_user',
+    reason: 'landing-failed',
+    messages: [{ level: 'error', text: 'Ordewell could not save this verdict to the task\'s log, so it did not land the work, which is kept: once its log can be written again, land it.' }],
+  };
+}
+
 function owedAfter(attempt: Pick<TaskAttempt, 'kind' | 'worktree'>): VerdictOwes {
   if (landsNothing(attempt.kind)) return 'nothing';
   if (checksTree(attempt.kind)) return 'check';
