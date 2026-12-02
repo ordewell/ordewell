@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-02
+
+### Changed
+
+- With reduced motion on in your system, spinners and pulsing dots hold still and transitions land at once.
+
+### Fixed
+
+- The chat box no longer flickers between one and two rows when a line is exactly full, and the slash-command highlight stays on the right row once it scrolls.
+
 ## [0.15.1] - 2026-12-02
 
 ### Changed

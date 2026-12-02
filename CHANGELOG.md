@@ -8,6 +8,26 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-02
+
+### Changed
+
+- **Ordewell respects reduced motion.** With reduced motion on in your system,
+  spinners and pulsing dots hold still and transitions land at once.
+- In the desktop app, the setup panel closes on your first message without a
+  blank flash, and a short window starts with it closed. An opened task card
+  slides open, and the cards below move with it instead of jumping.
+
+### Fixed
+
+- **The chat box no longer flickers when a line is exactly full.** At some
+  zoom levels it jumped between one and two rows as you typed. It now keeps
+  its height and shows a scrollbar only once the text passes its cap, and the
+  slash-command highlight stays on the right row when it scrolls.
+- On macOS and Linux, an agent check whose helper leaves processes behind now
+  answers instead of waiting for its timeout, and those processes are ended
+  with it, even if Ordewell itself is killed.
+
 ## [0.15.1] - 2026-12-02
 
 ### Added
