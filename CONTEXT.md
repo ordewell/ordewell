@@ -1368,7 +1368,10 @@ one, and ignore late batches from older attempts. The file goes with its session
 Every task attempt uses this log. Its `verdict` entry is the verdict Ordewell
 reached for the attempt, with what still followed it (`owes`), written with its
 handoff before anything acts on it: a load settles a task the host died running
-by it (`settleReachedVerdicts`, ADR-0081). The planner reads
+by it (`settleReachedVerdicts`, ADR-0081). Its `reported` entry is a
+`task_complete` report written as the call is accepted, before its turn closes:
+a load settles by it when no verdict follows and no later turn or message
+voided it. The planner reads
 a saved attempt with `task_output` (optional `attempt` and event-type `kinds`),
 through bounded text pages and its shared task read budget.
 *Avoid:* "transcript" (the planner conversation's saved record), "output"

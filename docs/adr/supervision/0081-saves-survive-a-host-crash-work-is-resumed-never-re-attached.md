@@ -40,24 +40,38 @@ load settles the task by it; a host that comes back resumes work through the
 commands a person already has, and never re-attaches to a runner.**
 
 - **The verdict reached.** `Attempts.decide` writes the attempt's handoff
-  and then a `verdict` entry into its task log, each line appended at once,
-  before Landing or the plan's save acts on the verdict. The entry holds the
+  and then a `verdict` entry into its task log, both in one append, before
+  Landing or the plan's save acts on the verdict: no crash keeps the one and
+  loses the other. The entry holds the
   verdict, its output summary and what still followed it (`owes`): the
   landing of its work, the check of the checkout an ops attempt worked in, or
   nothing. Once the task settles, the handoff is written again only if
   settling changed it (what landed).
+- **A report accepted is written as accepted.** A runner's `task_complete`
+  call is told "Recorded" before its turn closes and its verdict is reached.
+  As the call is accepted, the attempt writes a `reported` entry: the verdict
+  that report reaches, what would follow it, and its handoff. A turn the
+  runner opens or a message it reads after it voids it, as it voids the report
+  (ADR-0023 D6), so those two are written at once rather than batched. A load
+  with no `verdict` entry settles by a `reported` one still standing. A
+  delegated task's report, checked again as it is published, is not written.
 - **A load settles by it.** `settleReachedVerdicts` runs before
   `failInterruptedTasks`, on each task saved in progress, reading the latest
   attempt's log, and only when that log is the attempt's the ledger names (an
   attempt that died before its log opened leaves the one before it latest). A
   failed verdict fails the task with that verdict. A passed one that owed
   nothing completes it. A passed one that owed its landing waits on the user as
-  a landing git refused does (`awaiting_user`, `landing-failed`), its work kept
+  a landing git refused does (`awaiting_user`, `landing-failed`), its verdict
+  marked `landingCutShort` so the inbox, its report and the supervisor say
+  Ordewell stopped before it landed rather than that git refused (the mark is
+  dropped once the landing is tried again), its work kept
   by the load's sweep, so `retry_task` from `session` lands it with no model
   turn; one whose run record was saved merged completes. A passed ops attempt
   is failed with a reason that says the check never ran: what it did to the
   user's checkout is theirs to look at. Its verdict's reason stays in its
-  output summary.
+  output summary. A surface's restore snapshot is settled the same way, from
+  the logs of the session it names, so a snapshot written after the verdict
+  cannot fail the task.
 - **A script settles by its exits.** A script task with no `verdict`
   entry is settled from its `script_exit` entries: the first step that failed
   fails it with that step, and every step exiting 0 passes it, then owes as
@@ -106,8 +120,7 @@ waits for an explicit decision; neither ADR carries a *Pending* line until then.
 
 - A typed field naming why a task was interrupted. ADR-0053 rejected a status
   or field of its own for an interrupted task, and settling needs none: the
-  verdict and the waits that exist say it. The inbox words an owed landing as
-  one git refused.
+  verdict and the waits that exist say it.
 - Syncing task-log appends. A process crash keeps every appended line; only a
   power loss can take the last ones, which then fall back to interrupted.
 - A repair attempt's verdict, which decides only whether work may land
@@ -145,3 +158,6 @@ waits for an explicit decision; neither ADR carries a *Pending* line until then.
 
 - 2026-12-02 — accepted: the durable saves built, Resume run accepted and
   not built, recovery at host start proposed (#31).
+- 2026-12-02 — amended after review: a report accepted is written as accepted,
+  a verdict and its handoff in one append, a restore snapshot settled from its
+  session's logs, and an owed landing said as Ordewell's stop (#31).
