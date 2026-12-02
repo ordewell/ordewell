@@ -5,6 +5,8 @@
   </picture>
 </p>
 
+[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+
 <p align="center">
   Ordewell is an open-source tool that turns one goal into a plan of tasks that
   your coding agents run in parallel, for you to review and merge.
