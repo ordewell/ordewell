@@ -1122,7 +1122,7 @@ server qualifies. Ordewell offers it no file system or terminal, so it works in
 the worktree with its own tools and reaches Ordewell only through the Ordewell
 MCP server, given over HTTP in `session/new` or in a settings file of the
 agent's own (ADR-0060 R4). It has no mid-turn steer: a
-message waits for the turn's end. Five are admitted so far. GitHub Copilot CLI
+message waits for the turn's end. Six are admitted so far. GitHub Copilot CLI
 (`copilot-cli`), Qwen Code (`qwen-code`), Cline (`cline`), Gemini CLI
 (`gemini-cli`) and Cursor (`cursor-agent`) run tasks, read-only ones included,
 and plan, and on a planner or read-only start each begins in a private
@@ -1143,7 +1143,8 @@ Cline its own stored key where Ordewell holds none it can use (ADR-0060 R9).
 Gemini CLI is started trusting the task's worktree, since it connects no MCP
 server in a folder it does not trust (ADR-0060, Gemini CLI). A writable Cursor writes a file edit without
 asking in its default mode, and keeps a model the plan sets as the user's own
-default (ADR-0060, Cursor).
+default (ADR-0060, Cursor). goose (`goose`) runs writable tasks only: it
+neither plans nor runs a read-only task (ADR-0060, goose).
 *Avoid:* "ACP shim" or "ACP bridge" for it (a third-party adapter in front of an
 agent does not qualify); "ACP backend", "ACP provider".
 

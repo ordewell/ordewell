@@ -5,6 +5,7 @@ import { RUNNER_CATALOG, RUNNER_INSTALL_DOCS, RUNNER_LABELS } from '../../servic
 import { builtinPlannerBackends } from '../../services/plannerBackends';
 import { PROVIDER_RUNNER_IDS, isProviderRunner, providerRunnerLabel } from '../../plan-utils';
 import { inProcessProvider } from '../types';
+import { connectorFor } from '../../services/harness/connectors';
 
 // The catalog a renderer can read (the manifests carry Node-only readers) must
 // say what every built-in manifest says, or a surface would offer a runner the
@@ -12,7 +13,7 @@ import { inProcessProvider } from '../types';
 describe('the built-in runner catalog', () => {
   it('names every harness planner, with its label and an https install page', () => {
     expect(CLI_PROVIDERS).toHaveLength(9);
-    expect(RUNNER_CATALOG.map((runner) => runner.id)).toEqual(CLI_PROVIDERS);
+    expect(RUNNER_CATALOG.filter((runner) => runner.plans).map((runner) => runner.id)).toEqual(CLI_PROVIDERS);
     for (const id of CLI_PROVIDERS) {
       expect(RUNNER_LABELS[id]).toBe(PROVIDER_LABEL[id]);
       expect(RUNNER_INSTALL_DOCS[id]).toMatch(/^https:\/\/\S+$/);
@@ -34,6 +35,8 @@ describe('the built-in runner catalog', () => {
       const entry = RUNNER_CATALOG.find((runner) => runner.id === manifest.name);
       expect(entry?.label, manifest.name).toBe(manifest.displayName);
       expect(entry?.installDocs, manifest.name).toMatch(/^https:\/\//);
+      // A task-only runner is listed, and never offered as a planner (ADR-0060, R3).
+      expect(entry?.plans, manifest.name).toBe(connectorFor(manifest.name)?.plans === true);
       expect(isProviderRunner(manifest.name), manifest.name).toBe(false);
     }
   });
