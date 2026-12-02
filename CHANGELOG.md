@@ -8,6 +8,11 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- Mistyped CLI command names suggest the closest registered command when the match
+  is clear, without running it or changing the exit status.
+
 ## [0.15.0] - 2026-12-02
 
 ### Changed
