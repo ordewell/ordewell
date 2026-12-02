@@ -19,22 +19,31 @@ export function PlanList({ host }: { host: DaemonHost }): JSX.Element {
     if (!reveal) return undefined;
     let frame = 0;
     let tries = 0;
+    let gone = false;
+    const land = (card: HTMLElement): void => {
+      if (gone) return;
+      const scroller = card.closest('.frame-plan-body');
+      card.scrollIntoView({ block: scroller && card.offsetHeight > scroller.clientHeight ? 'start' : 'nearest' });
+      settleReveal(host, reveal.serial);
+    };
     const seek = (): void => {
       const card = [...root.current?.querySelectorAll<HTMLElement>('[data-task-id]') ?? []]
         .find((el) => el.dataset.taskId === reveal.taskId);
       // An opening card grows: scrolling before its body is drawn would leave that body below the fold.
-      const ready = card && (card.querySelector('.task-card-body') || tries >= REVEAL_FRAMES);
-      if (card && ready) {
-        const scroller = card.closest('.frame-plan-body');
-        card.scrollIntoView({ block: scroller && card.offsetHeight > scroller.clientHeight ? 'start' : 'nearest' });
-        settleReveal(host, reveal.serial);
+      const body = card?.querySelector<HTMLElement>('.task-card-body');
+      if (card && (body || tries >= REVEAL_FRAMES)) {
+        // The body grows from no height (styles.css, .task-card-reveal): scroll once it has its own,
+        // at once where it does not move (reduced motion, no animation support).
+        const growing = body?.parentElement?.getAnimations?.().filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime)) ?? [];
+        if (growing.length === 0) land(card);
+        else void Promise.all(growing.map((a) => a.finished.catch(() => undefined))).then(() => land(card));
         return;
       }
       if (tries++ < REVEAL_FRAMES) frame = requestAnimationFrame(seek);
       else settleReveal(host, reveal.serial);
     };
     seek();
-    return () => cancelAnimationFrame(frame);
+    return () => { gone = true; cancelAnimationFrame(frame); };
   }, [host, reveal]);
   return (
     // Drawn as if absent, so the chat keeps its place in the panel's column.

@@ -1346,6 +1346,21 @@ describe('settings', () => {
     expect(messageOf(keyless.actions, 'notice')).toBe("Custom endpoint saved to OPENAI_COMPATIBLE_BASE_URL, with no key: the OPENAI_COMPATIBLE_API_KEY Ordewell saved is cleared (one set in your shell or the workspace's env still applies).");
   });
 
+  it('stores the web-search backend with its key, on the daemon and in .env, and never says the key (ADR-0027)', async () => {
+    const h = harness();
+    await runEffect({ type: 'setSearchBackend', backend: 'brave', key: 'BSA-secret-1' }, h.deps);
+    expect(h.api.updateSettings).toHaveBeenLastCalledWith({ env: { ORDEWELL_WEB_SEARCH: 'brave', ORDEWELL_WEB_SEARCH_KEY: 'BSA-secret-1' } });
+    expect(h.env).toMatchObject({ ORDEWELL_WEB_SEARCH: 'brave', ORDEWELL_WEB_SEARCH_KEY: 'BSA-secret-1' });
+    expect(messageOf(h.actions, 'notice')).toBe('Web search now goes to Brave Search; saved to ORDEWELL_WEB_SEARCH and ORDEWELL_WEB_SEARCH_KEY.');
+  });
+
+  it('stores a SearXNG instance, clearing an earlier key when it is given none', async () => {
+    const h = harness();
+    await runEffect({ type: 'setSearchBackend', backend: 'searxng', url: 'http://localhost:8888', key: '' }, h.deps);
+    expect(h.api.updateSettings).toHaveBeenLastCalledWith({ env: { ORDEWELL_WEB_SEARCH: 'searxng', ORDEWELL_WEB_SEARCH_URL: 'http://localhost:8888', ORDEWELL_WEB_SEARCH_KEY: '' } });
+    expect(messageOf(h.actions, 'notice')).toBe('Web search now goes to SearXNG at http://localhost:8888; saved to ORDEWELL_WEB_SEARCH and ORDEWELL_WEB_SEARCH_URL, with no key.');
+  });
+
   it('asks for the runner list again once a key is stored, since the key lists that provider\'s runner', async () => {
     const h = harness();
     h.api.getRunners.mockResolvedValue({

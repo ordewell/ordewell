@@ -12,9 +12,33 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 - The open session's row in the Sessions sidebar reads Planning, with a pulsing ring, whenever the planner is working on it (a reply, a compaction, plan generation), not only before the first task is drafted. A live run still shows Running.
 
+## [0.15.1] - 2026-12-02
+
+### Added
+
+- **API planners can search the web through their own provider, Brave or
+  SearXNG.** Set `ORDEWELL_WEB_SEARCH` to `native`, `brave` or `searxng`
+  (with `/key-set brave <key>` or `/key-set searxng <url>`). DuckDuckGo stays
+  the default. A failed search is reported to the planner and never sent to
+  another backend. See
+  [Where web searches go](docs/planners-and-runners.md#where-web-searches-go).
+- The README is now also in Simplified Chinese, Japanese and Korean. The
+  English README stays the one to trust when they differ.
+
 ### Changed
 
-- **Gemini CLI is described as needing a paid key.** Google stopped serving free, AI Pro and AI Ultra accounts in it on 2026-06-18; the sign-in hint and docs now say so.
+- **Gemini CLI is described as needing a paid key.** Google stopped serving
+  free, AI Pro and AI Ultra accounts in it on 2026-06-18, and the sign-in hint
+  and docs now say so.
+- The READMEs say what `ordewell demo` shows and what it needs.
+
+### Fixed
+
+- **A slow first start on Windows no longer hides your installed agents.** The
+  timeout for each agent check now starts once its helper is ready, so a cold
+  PowerShell start no longer makes every check time out.
+- The VS Code extension's Marketplace and Open VSX pages no longer show
+  "retired badge".
 
 ## [0.15.0] - 2026-12-02
 

@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { STATE_DIR } from '../utils/fsHelpers';
-import { SETTINGS_ENV_REFUSED } from './settingsEnvAllowlist';
+import { WORKSPACE_ENV_REFUSED } from './settingsEnvAllowlist';
 
 /** `.ordewell/env`: the workspace's own variables for its planner and agents, never committed. */
 export const WORKSPACE_ENV_FILE = 'env';
@@ -27,7 +27,7 @@ export interface WorkspaceEnv {
   env: Record<string, string>;
   /** An `.envrc` direnv refuses to load until the user allows it. */
   blockedEnvrc: string | null;
-  /** Keys dropped because they would change how processes load or where Ordewell's own settings live. */
+  /** Keys dropped because they would change how processes load, where Ordewell's own settings live, or where web search sends queries. */
   refused: string[];
   /** An `.ordewell/env` ignored because git tracks it — a cloned repository must not choose these. */
   trackedEnvFile: string | null;
@@ -61,7 +61,7 @@ export function defaultDeps(): WorkspaceEnvDeps {
   };
 }
 
-const REFUSED = new Set(SETTINGS_ENV_REFUSED);
+const REFUSED = new Set(WORKSPACE_ENV_REFUSED);
 
 export async function resolveWorkspaceEnv(cwd: string, overrides: Partial<WorkspaceEnvDeps> = {}): Promise<WorkspaceEnv> {
   const deps = { ...defaultDeps(), ...overrides };

@@ -679,8 +679,9 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
           </div>
         )}
 
+        {/* Mounted only while open; the reveal grid grows it in so the cards below slide (styles.css). */}
         {expanded && (
-          <div className="task-card-body">
+          <div className="task-card-reveal"><div className="task-card-body">
             <p className="task-description">{task.description}</p>
             {delegated?.goal && <div className="task-delegated-goal"><span className="task-isolation-label">Goal</span> {delegated.goal}</div>}
 
@@ -915,7 +916,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
               onMarkComplete={onMarkComplete} onMarkIncomplete={onMarkIncomplete} />
 
             <TaskRevertControl taskId={task.id} title={task.title} row={row} onRevert={onRevert} />
-          </div>
+          </div></div>
         )}
         {/* A collapsed row keeps its descendants in the card, so the frame's
             status filter can find a counted nested task with :has(). CSS folds
