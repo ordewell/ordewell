@@ -11,8 +11,12 @@ import { carriesSecret, sensitiveEnvValues } from './outboundSecrets';
  */
 export type WebRead =
   | { kind: 'fetch'; url: string }
-  /** `provider` keys the grant; `providerLabel`, when given, names it to the person asked. */
-  | { kind: 'search'; query: string; provider: string; providerLabel?: string; note?: string };
+  /**
+   * `provider` keys the grant. `providerName` names one of Ordewell's own
+   * backends to the person asked; `providerLabel` names a runner's native
+   * search, whose own request `note` explains.
+   */
+  | { kind: 'search'; query: string; provider: string; providerName?: string; providerLabel?: string; note?: string };
 
 /** A refusal's `reason` is written for the planner: it says what to do next. */
 export type WebReadDecision = { allowed: true } | { allowed: false; reason: string };
@@ -190,6 +194,22 @@ export class WebReadPolicy {
     return this.approval.grantsUnasked?.({ kind: 'web_search', scope }) ?? false;
   }
 
+  /**
+   * Whether an `!` exclusion would refuse a fetch of `url`, whatever the
+   * mode: what a search's hits are judged by once they return, since the
+   * backend, not the planner, chose them.
+   */
+  excluded(url: string): boolean {
+    let origin: string;
+    try {
+      origin = new URL(url).origin;
+    } catch {
+      return true;
+    }
+    const list = this.approval.allowlist?.();
+    return !!list && scopeExcluded(list, `${origin}/*`);
+  }
+
   /** The last check, the one that leaves the machine: every DNS answer for the host must be public. */
   private async resolved(record: DecisionRecord | undefined, target: Target, turn: string | undefined): Promise<WebReadDecision> {
     if (!target.resolve) return ALLOWED;
@@ -243,12 +263,12 @@ export class WebReadPolicy {
     return { label, request: fetchRequest, ...(egress ? {} : { resolve: { hostname: url.hostname, port: url.port } }) };
   }
 
-  private vetSearch({ query, provider, providerLabel, note }: Extract<WebRead, { kind: 'search' }>): Target {
+  private vetSearch({ query, provider, providerName, providerLabel, note }: Extract<WebRead, { kind: 'search' }>): Target {
     const label = 'Web search';
     // A bare id is one of Ordewell's own backends, so the prompt says plainly
     // that the query leaves for a third party; a labelled runner-native search
     // points at the provider's own request instead, where `note` explains it.
-    const detail = `${this.reader.who} wants to search the web with ${providerLabel ?? provider}${providerLabel ? '' : ', a third party that receives the query'}${note ? `. ${note}` : ''}`;
+    const detail = `${this.reader.who} wants to search the web with ${providerLabel ?? providerName ?? provider}${providerLabel ? '' : ', a third party that receives the query'}${note ? `. ${note}` : ''}`;
     const request = (subject: string): ApprovalRequest =>
       ({ kind: 'web_search', subject, scope: searchScope(provider), detail });
     if (this.carriesSecret([query])) {

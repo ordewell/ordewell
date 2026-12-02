@@ -87,6 +87,11 @@ supervisor's own end, ends every process the probe started.**
   supervisor itself is spawned with `windowsHide`. The host keeps the same
   timeout, `maxBuffer`, `killed: true` on a timeout, error fields and exit
   code as before.
+- **The timeout is the command's.** A probe's timeout starts when the
+  supervisor is ready, not while it starts: a cold Windows PowerShell can take
+  longer to start than the probes a host runs at startup allow, and every
+  installed agent then read as not found. A supervisor not ready within 60 s is
+  ended, and its probes fail as one that cannot start.
 - **How it ends.** A timeout, a cancellation (`dispose()`) and an output
   overflow send `kill`, and the supervisor closes that probe's job. When the
   shell exits the supervisor reports its exit code and closes the job too, so
@@ -163,8 +168,8 @@ details a command sees under the supervisor with what it sees under `exec`.
 
 ## Consequences
 
-- A host's first Windows probe also waits for Windows PowerShell to start;
-  later ones reuse it, and an idle host keeps one PowerShell process for two
+- A host's first Windows probe also waits for Windows PowerShell to start,
+  outside its own timeout; later ones reuse it, and an idle host keeps one PowerShell process for two
   minutes after its last probe.
 - Where Windows PowerShell is missing or locked down (Constrained Language
   Mode under WDAC or AppLocker), Windows discovery fails with an explicit
@@ -180,3 +185,4 @@ details a command sees under the supervisor with what it sees under `exec`.
 - 2026-11-27 — accepted (#243).
 - 2026-11-28 — one long-lived supervisor per host, a job and two named pipes per probe, replacing one supervisor per probe.
 - 2026-12-02 — the POSIX comparison follows ADR-0080: a child left in the probe's group ends there too.
+- 2026-12-02 — a probe's timeout starts when the supervisor is ready; the start has its own bound.
