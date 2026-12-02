@@ -150,7 +150,7 @@ describe('describePlannerNotReady', () => {
     'cursor-agent': 'Cursor is not signed in. Sign in with /login cursor-agent, or run cursor-agent login. Then try again.',
     cline: 'Cline is not signed in. Sign in with /login cline, or run cline auth. Then try again.',
     'qwen-code': 'Qwen Code is not signed in. Run /key-set and choose OpenRouter (or any OpenAI-compatible provider) to hand it a key, or run qwen and sign in there. Then try again.',
-    'gemini-cli': 'Gemini CLI is not signed in. Run /key-set and choose Google Gemini to hand it a key, or run gemini and choose how it signs in. Then try again.',
+    'gemini-cli': 'Gemini CLI is not signed in. Run /key-set and choose Google Gemini to hand it a paid key, or run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; if one is saved there, run /auth inside gemini and switch to the API key). Then try again.',
   };
 
   it.each(Object.keys(PLANNER_TERMINAL))('gives signed-out %s every way back in, in the chat\'s spelling', (runner) => {

@@ -42,8 +42,7 @@
     "parallel",
     "git worktree",
     "agentic",
-    "orchestrator",
-    "gemini cli"
+    "orchestrator"
   ],
   "activationEvents": [
     "onStartupFinished",

@@ -68,6 +68,7 @@ versions you can install and their release notes.
    and a signed-in agent needs no extra API key. A provider API key adds the
    built-in runner, which needs no coding agent installed
    ([planners and runners](docs/planners-and-runners.md#the-built-in-runner)).
+   Gemini CLI needs a paid Gemini API key, Vertex AI or a Gemini Code Assist Standard or Enterprise licence; Google stopped serving free, AI Pro and AI Ultra accounts on 2026-06-18.
 3. **Parallel, without the pile-up.** Dependent tasks wait for the work they
    need, and a merge conflict gets a repair attempt before you are asked.
    Without a git repository, tasks share your folder.
