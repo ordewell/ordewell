@@ -29,7 +29,7 @@
 **You need** a coding agent you already use, such as Claude Code or Codex,
 installed and signed in, or a provider API key. No Ordewell account or key.
 
-No coding agent yet? `npx ordewell demo` plays a scripted run so you can see it first.
+No coding agent yet? `npx ordewell demo` plays a full Ordewell run in your terminal, no agent or sign-in needed.
 
 ## What happens on your first run
 
