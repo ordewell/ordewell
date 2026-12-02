@@ -1371,13 +1371,14 @@ describe('ci.yml', () => {
     const gate = jobBlock('required-checks');
     assert.match(gate, /name: Required checks\n/);
     // A status function drops the implicit success(), so no need that failed or
-    // was skipped can skip the gate, which GitHub would read as a pass.
+    // was skipped can skip the gate, which GitHub would read as a pass. A gate
+    // that stands down for a cancelled run is ended as cancelled, never skipped.
     const condition = gate.match(/^ {4}if: \$\{\{ (.+) \}\}$/m)[1];
     assert.equal(condition, "!cancelled() || github.event_name != 'pull_request'");
     const runs = (event, cancelled) => new Function('cancelled', 'github', `return ${condition};`)(() => cancelled, { event_name: event });
     for (const event of ['pull_request', 'merge_group', 'push', 'schedule', 'workflow_dispatch']) assert.equal(runs(event, false), true, event);
     assert.equal(runs('pull_request', true), false, 'a superseded run would post a failed status');
-    for (const event of ['merge_group', 'push', 'schedule', 'workflow_dispatch']) assert.equal(runs(event, true), true, `a cancelled ${event} run would read as a pass`);
+    for (const event of ['merge_group', 'push', 'schedule', 'workflow_dispatch']) assert.equal(runs(event, true), true, `a cancelled ${event} run would go unjudged`);
     const jobs = ['scope', ...Object.keys(STEPS_BY_JOB), 'real-engine', ...Object.keys(WINDOWS_JOBS)];
     assert.ok(gate.includes(`needs: [${jobs.join(', ')}]`), 'the gate does not need every job');
     const declared = [...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/^  ([\w-]+):$/gm)].map((m) => m[1]).filter((job) => job !== 'required-checks');

@@ -912,11 +912,10 @@ jobs:
   # The status to require on main. A job that is itself skipped reads as a pass,
   # so a failed or skipped need must never skip this one: a status function in
   # `if` drops the implicit success(). The one run it stands down for is a
-  # cancelled pull-request run, which a newer push has superseded; failing there
-  # put a red mark on a commit nothing had failed. A cancelled run of any other
-  # event, the merge queue's above all, is still judged, and fails. Cancelling a
-  # pull request's run by hand skips this too: the queue's own run judges that
-  # change again before it lands.
+  # cancelled pull-request run, most often one a newer push superseded; failing
+  # there put a failed gate on a commit nothing had failed. GitHub ends it as
+  # cancelled, which is no pass either. A cancelled run of any other event, the
+  # merge queue's above all, is still judged, and fails.
   required-checks:
     name: Required checks
     if: ${{ !cancelled() || github.event_name != 'pull_request' }}

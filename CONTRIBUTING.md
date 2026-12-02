@@ -173,7 +173,7 @@ behind a cache, with retries.
 | `typecheck`, `lint`, `package` | The type check, lint (it builds nothing), and the npm tarballs, VSIX and Linux installers, each checked as it ships |
 | `real-engine` | The container suites against a real engine |
 | `windows (n/12)`, `windows-harness` | The core, CLI, web and VS Code suites on Windows in twelve shards packed by each file's measured duration, and the harnesses beside them |
-| `Required checks` | The one status a branch rule requires: it fails if a job failed, or skipped what the change owed it. A cancelled pull-request run, such as one a newer push superseded, shows it as skipped, which GitHub counts as passed: re-run a run you cancelled by hand |
+| `Required checks` | The one status a branch rule requires: it fails if a job failed, or skipped what the change owed it. A cancelled pull-request run, such as one a newer push superseded, leaves it cancelled rather than failed |
 
 The bench harness tests (`node:test`) run under
 `scripts/node-test-annotations.mjs` in CI, which writes each failing test as a
