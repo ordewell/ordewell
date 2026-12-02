@@ -2,7 +2,7 @@
   "name": "ordewell",
   "displayName": "Ordewell",
   "description": "Open source agent orchestrator: turn one goal into an editable plan that runs on Claude Code, Codex, OpenCode and more, each task on its own git branch.",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "private": true,
   "publisher": "ordewell",
   "license": "Apache-2.0",
@@ -395,8 +395,8 @@
     }
   },
   "dependencies": {
-    "@ordewell/core": "^0.15.0",
-    "@ordewell/ui": "^0.15.0"
+    "@ordewell/core": "^0.15.1",
+    "@ordewell/ui": "^0.15.1"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.1",

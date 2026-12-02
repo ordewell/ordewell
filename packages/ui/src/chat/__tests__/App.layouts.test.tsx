@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, fireEvent, screen, within } from '@testing-library/react';
+import { render, fireEvent, screen, within, act } from '@testing-library/react';
 import type { DisplayBlock } from '@ordewell/core';
 import App, { type ChatLayout, type TaskSelection } from '../App';
 import { ChatBridgeContext } from '../../bridge';
@@ -58,6 +58,70 @@ describe('App — the desktop planner tab (docs/desktop/design.md, W2/W3)', () =
     // The open setup was chosen in the last session: this one closes it once it converses.
     converse();
     expect(settings().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  describe('in a window too short for the setup and the empty conversation both', () => {
+    let listeners: ((event: { matches: boolean }) => void)[] = [];
+    let short = true;
+    beforeEach(() => {
+      listeners = [];
+      short = true;
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        // Only the height query is short; any other the app asks is not.
+        get matches() { return /max-height/.test(query) && short; },
+        media: query,
+        addEventListener: (_type: string, listener: (event: { matches: boolean }) => void) => { listeners.push(listener); },
+        removeEventListener: (_type: string, listener: (event: { matches: boolean }) => void) => { listeners = listeners.filter((l) => l !== listener); },
+      }));
+      return () => { vi.unstubAllGlobals(); };
+    });
+    const settings = () => screen.getByRole('button', { name: /Settings/ });
+    const resize = (to: boolean) => { short = to; act(() => { for (const listener of [...listeners]) listener({ matches: to }); }); };
+
+    it('starts with the setup closed, a click away, and leaves the empty state the room', () => {
+      mount('conversation');
+      expect(settings().getAttribute('aria-expanded')).toBe('false');
+      expect(document.querySelector('.setup-panel-body')).toHaveClass('collapsed');
+      fireEvent.click(settings());
+      expect(settings().getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('follows the window until the person chooses, and never after', () => {
+      mount('conversation');
+      resize(false);
+      expect(settings().getAttribute('aria-expanded')).toBe('true');
+      resize(true);
+      expect(settings().getAttribute('aria-expanded')).toBe('false');
+      fireEvent.click(settings());
+      resize(false);
+      resize(true);
+      expect(settings().getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('starts the next session closed too', () => {
+      mount('conversation');
+      fireEvent.click(settings());
+      post({ type: 'restoreChat' });
+      post({ type: 'conversationPatch', order: [], changed: [] });
+      expect(settings().getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('leaves VS Code’s sidebar setup open, as it was', () => {
+      mount('chat');
+      expect(settings().getAttribute('aria-expanded')).toBe('true');
+    });
+  });
+
+  it('closes the setup at once when the conversation takes the room, and slides it only for a click', () => {
+    mount('conversation');
+    const body = () => document.querySelector('.setup-panel-body');
+    converse();
+    expect(body()).toHaveClass('collapsed');
+    // The automatic close lands in one frame: no emptied panel over the first message (F3).
+    expect(body()).toHaveClass('instant');
+    fireEvent.click(screen.getByRole('button', { name: /Settings/ }));
+    expect(body()).not.toHaveClass('collapsed');
+    expect(body()).not.toHaveClass('instant');
   });
 
   it('answers a draft at the foot of the conversation: run starts it, ask for changes goes to the composer', () => {
