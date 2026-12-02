@@ -1617,13 +1617,24 @@ exception: `auto` allows them at both levels (ADR-0027).
 **Web-read policy** — the one decision every planner fetch and search goes
 through, on every runner, whichever path carries the bytes (ADR-0027,
 `webReadPolicy.ts`). A fetch is scoped by origin, a search by the provider
-that receives the query (`web_search:anthropic`, `openai`, `opencode`,
-`duckduckgo`). It runs the secret check, the *planner allowlist*'s
+that receives the query (`web_search:anthropic`, `openai`, `opencode`, or
+Ordewell's *search backend*: `duckduckgo`, `openrouter`, `google`, `brave`,
+`searxng`). It runs the secret check, the *planner allowlist*'s
 exclusions, the *web-read budget* and the *approval mode*, and resolves a
 fetch's host only after all of them. Besides the planner's reads, it decides
 a *read-only task*'s `fetch` and `web_search`, which never ask anyone; change
 and ops tasks never pass through it.
 *Avoid:* "SSRF check" for the whole decision (the guard is its last step).
+
+**Search backend** — where Ordewell's own `web_search` sends a query, chosen
+by the user alone (`ORDEWELL_WEB_SEARCH`, ADR-0027): DuckDuckGo by default,
+`native` for the API planner's provider's own search (OpenAI, OpenRouter,
+Gemini) on its key, or a keyed backend (`brave`, `searxng`) set with
+`/key-set`. A workspace cannot set it, no runner inherits its key, and every
+query to it passes the *web-read policy* first.
+*Avoid:* "search provider" for a harness planner's own search (that is the
+runner's, not a backend Ordewell chose), "search engine" (a backend may be an
+LLM call).
 
 **Repository runner configuration** — the files in a repository that its
 runner loads at launch and that can run code or redirect its traffic: Claude

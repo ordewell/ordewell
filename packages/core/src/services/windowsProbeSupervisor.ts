@@ -207,6 +207,8 @@ const SUPERVISOR = [
 
 /** How long an idle supervisor is kept for the next probe. */
 const IDLE_MS = 2 * 60_000;
+/** How long a supervisor may take to start, so one that hangs fails its probes instead of holding them. */
+const START_MS = 60_000;
 
 interface ProbeListener {
   message(kind: string, args: string[]): void;
@@ -235,6 +237,11 @@ class Supervisor {
     // kill-on-close job.
     process.once('exit', this.stopOnExit);
     this.ready = new Promise((resolve, reject) => {
+      const starting = setTimeout(() => {
+        this.child.kill();
+        end(`PowerShell was not ready after ${START_MS}ms`);
+      }, START_MS);
+      starting.unref();
       this.child.stdout?.setEncoding('utf8');
       this.child.stdout?.on('data', (data: string) => {
         this.buffer += data;
@@ -242,7 +249,7 @@ class Supervisor {
         while ((at = this.buffer.indexOf('\n')) >= 0) {
           const line = this.buffer.slice(0, at).trim();
           this.buffer = this.buffer.slice(at + 1);
-          if (line === 'ready') { this.isReady = true; resolve(); continue; }
+          if (line === 'ready') { this.isReady = true; clearTimeout(starting); resolve(); continue; }
           const [kind, id, ...args] = line.split(' ');
           if (id !== undefined) this.probes.get(id)?.message(kind, args);
         }
@@ -252,6 +259,7 @@ class Supervisor {
       const end = (reason: string) => {
         if (this.ended) return;
         this.ended = true;
+        clearTimeout(starting);
         process.removeListener('exit', this.stopOnExit);
         if (this.idle) clearTimeout(this.idle);
         this.forget(this);
@@ -443,11 +451,16 @@ export function runWindowsProbe(command: string, options: WindowsProbeOptions, h
       gone(error) { settle(() => reject(error)); },
     });
     options.signal?.addEventListener('abort', cancel, { once: true });
-    if (options.timeout) timer = setTimeout(() => {
-      stop(Object.assign(new Error(`Discovery command timed out after ${options.timeout}ms`), { killed: true, signal: 'SIGTERM' }));
-    }, options.timeout);
     supervisor.ready.then(
-      () => { if (!settled) supervisor.send(`start ${id} ${wide(`${pipe}-out`)} ${wide(`${pipe}-err`)}`); },
+      () => {
+        if (settled) return;
+        // The timeout is the command's: a cold PowerShell start can outlast it,
+        // and an installed agent would read as missing (ADR-0078).
+        if (options.timeout) timer = setTimeout(() => {
+          stop(Object.assign(new Error(`Discovery command timed out after ${options.timeout}ms`), { killed: true, signal: 'SIGTERM' }));
+        }, options.timeout);
+        supervisor.send(`start ${id} ${wide(`${pipe}-out`)} ${wide(`${pipe}-err`)}`);
+      },
       (error: Error) => settle(() => reject(error)),
     );
   });

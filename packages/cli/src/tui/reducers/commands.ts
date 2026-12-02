@@ -298,6 +298,8 @@ const CUSTOM = 'openai_compatible' satisfies AiProvider;
  */
 function setKey(state: TuiState, args: string[]): Step {
   const [named, ...key] = args[0]?.toLowerCase() === 'set' ? args.slice(1) : args;
+  const search = named?.toLowerCase();
+  if (search === 'brave' || search === 'searxng') return setSearchKey(state, search, key);
   if (named) {
     const provider = named.toLowerCase();
     if (!isApiProvider(provider)) {
@@ -323,6 +325,23 @@ function setKey(state: TuiState, args: string[]): Step {
     };
   });
   return step({ ...state, overlay: { kind: 'picker', picker: picker('API provider key', items, { kind: 'set-key' }) } });
+}
+
+/**
+ * `/key-set brave <key>` and `/key-set searxng <url> [<key>]`: the keyed
+ * web-search backends, which only the user sets (ADR-0027). Saving one sends
+ * the planners' `web_search` there; a bare `/key-set brave` asks for its key.
+ */
+function setSearchKey(state: TuiState, backend: 'brave' | 'searxng', args: string[]): Step {
+  if (backend === 'brave') {
+    if (args.length === 0) {
+      return step({ ...state, overlay: { kind: 'prompt', title: 'Brave Search API key', hint: 'Stored as ORDEWELL_WEB_SEARCH_KEY in your .env; web searches then go to Brave', value: '', action: { kind: 'search-key', backend } } });
+    }
+    return step(state, [{ type: 'setSearchBackend', backend, key: args.join(' ') }]);
+  }
+  const [url = '', ...key] = args;
+  if (endpointUrlProblem(url)) return fail(state, 'Usage: /key-set searxng <url> [<key>]');
+  return step(state, [{ type: 'setSearchBackend', backend, url, key: key.join(' ') }]);
 }
 
 /**

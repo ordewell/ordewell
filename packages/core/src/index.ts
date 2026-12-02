@@ -72,6 +72,9 @@ export { DEFAULT_WEB_READ_BUDGET } from './services/webReadPolicy';
 export type { WebRead, WebReadDecision, DecideOptions } from './services/webReadPolicy';
 export type { ISearchProvider, SearchHit, SearchOutcome, SearchPage, SearchTransport } from './interfaces/ISearchProvider';
 export { DuckDuckGoSearchProvider, sharedSearchProvider, parseSearchHits, looksLikeChallenge } from './services/DuckDuckGoSearchProvider';
+export { BraveSearch, GeminiNativeSearch, OpenAiNativeSearch, OpenRouterNativeSearch, SearxngSearch } from './services/apiSearchProviders';
+export { SearchBackends, sharedSearchBackends, WEB_SEARCH_BACKENDS, type SearchConfig, type WebSearchBackend } from './services/searchBackend';
+export { WEB_SEARCH_ENV, WEB_SEARCH_KEY_ENV, WEB_SEARCH_URL_ENV, WEB_SEARCH_SETTINGS_ENV, WEB_SEARCH_CREDENTIAL_ENV } from './services/webSearchEnv';
 export { WebResponseCache, sharedWebResponseCache } from './services/WebResponseCache';
 export type { CachedPage, WebResponseCacheOptions } from './services/WebResponseCache';
 export { HttpWebFetcher } from './services/HttpWebFetcher';
@@ -163,6 +166,7 @@ export {
   SETTINGS_ENV_ALLOWLIST,
   PROVIDER_CREDENTIAL_ENV,
   SETTINGS_ENV_REFUSED,
+  WORKSPACE_ENV_REFUSED,
   ORDEWELL_SETTABLE_ENV,
   removesCredential,
 } from './services/settingsEnvAllowlist';

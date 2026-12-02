@@ -4,6 +4,7 @@ import { WebReadPolicy, type WebReadPolicyOptions } from '../webReadPolicy';
 import { ApprovalPolicy } from '../ApprovalPolicy';
 import { WebResponseCache } from '../WebResponseCache';
 import type { IApproval } from '../../interfaces/IApproval';
+import { BraveSearch, SearxngSearch } from '../apiSearchProviders';
 
 const PUBLIC_IP = '93.184.215.14';
 
@@ -57,6 +58,41 @@ describe('shared web-response cache', () => {
     expect(first.output).toContain('Hono Routing');
     expect(second.output).toContain('Hono Routing');
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  // A SearXNG instance is the user's own endpoint, possibly behind a key and
+  // indexing private pages: its results are not public, so they stay out of
+  // the cache every session shares, and a changed endpoint is asked afresh.
+  it('keeps a credentialed SearXNG endpoint\'s results out of the shared cache', async () => {
+    const cache = new WebResponseCache();
+    const hits = (title: string) => new Response(JSON.stringify({ results: [{ url: 'https://hr.internal.example/doc', title, content: title }] }), { status: 200 });
+    const firstFetch = vi.fn().mockImplementation(async () => hits('confidential from first endpoint'));
+    const secondFetch = vi.fn().mockImplementation(async () => hits('from second endpoint'));
+    const first = makeFetcher({ approval: allow, cache, searchProvider: new SearxngSearch({ apiKey: 'key-one', baseUrl: 'https://one.example', fetch: firstFetch }) });
+    const second = makeFetcher({ approval: allow, cache, searchProvider: new SearxngSearch({ apiKey: 'key-two', baseUrl: 'https://two.example', fetch: secondFetch }) });
+
+    expect((await first.search('salary bands')).output).toContain('confidential from first endpoint');
+    const other = await second.search('salary bands');
+
+    expect(secondFetch).toHaveBeenCalledTimes(1);
+    expect(other.output).toContain('from second endpoint');
+    expect(other.output).not.toContain('confidential from first endpoint');
+  });
+
+  it('shares a public keyed backend\'s results only with the same endpoint', async () => {
+    const cache = new WebResponseCache();
+    const answer = (title: string) => new Response(JSON.stringify({ web: { results: [{ url: 'https://hono.dev/docs', title, description: title }] } }), { status: 200 });
+    const oneFetch = vi.fn().mockImplementation(async () => answer('via one'));
+    const twoFetch = vi.fn().mockImplementation(async () => answer('via two'));
+    const one = makeFetcher({ approval: allow, cache, searchProvider: new BraveSearch({ apiKey: 'k1', baseUrl: 'https://one.example', fetch: oneFetch }) });
+    const oneAgain = makeFetcher({ approval: allow, cache, searchProvider: new BraveSearch({ apiKey: 'k1', baseUrl: 'https://one.example', fetch: oneFetch }) });
+    const two = makeFetcher({ approval: allow, cache, searchProvider: new BraveSearch({ apiKey: 'k2', baseUrl: 'https://two.example', fetch: twoFetch }) });
+
+    await one.search('hono');
+    await oneAgain.search('hono');
+    expect(oneFetch).toHaveBeenCalledTimes(1);
+    expect((await two.search('hono')).output).toContain('via two');
+    expect(twoFetch).toHaveBeenCalledTimes(1);
   });
 
   it('still refuses a cached page once an exclusion added later covers it', async () => {
