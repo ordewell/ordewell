@@ -2,9 +2,15 @@
 
 ## [Unreleased]
 
+## [0.14.19] - 2026-12-02
+
 ### Added
 
 - With no folder open, the Ordewell view says Ordewell works on a folder and offers an Open Folder button.
+
+### Changed
+
+- The Marketplace and Open VSX listing starts with a one-sentence summary, an animation of the panel and badges, and is listed under Chat too.
 
 ## [0.14.18] - 2026-11-28
 

@@ -8,6 +8,8 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.14.19] - 2026-12-02
+
 ### Added
 
 - **`ordewell demo` (and `npx ordewell demo`) shows a whole run in about a
@@ -24,6 +26,13 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   before the extension activates. The untrusted-workspace (Restricted Mode)
   state is not covered: the extension is disabled there, so it cannot
   contribute welcome content.
+
+### Changed
+
+- **The VS Code extension's listing opens with what Ordewell does.** On the
+  Marketplace and Open VSX it starts with a one-sentence summary, an animation
+  of the panel and version, install and license badges. Its description names
+  what it orchestrates, and it is listed under Chat too.
 
 ### Fixed
 
@@ -60,6 +69,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - The supervisor is told to retry a task that gave up fast on a cheaper model on a stronger model, or split it, rather than retry it unchanged.
 - The planner prompt says a read-only task's sealed command is stopped after 10 minutes, so full test suites go in a script task.
 - On Claude Code, Pi, GitHub Copilot CLI, Qwen Code and Cline, a read-only task's own reads can open files in its attempt's sealed scratch directory, where its commands write. Writes there, and other attempts' scratch, stay refused. Other runners read it through `run_command`.
+- A release no longer opens a new winget submission while the package's first
+  one is still waiting for review. Each new one superseded the last and sent it
+  back to the end of the moderators' queue.
 
 ## [0.14.18] - 2026-11-28
 
