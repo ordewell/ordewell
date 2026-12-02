@@ -643,6 +643,23 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
     }
 
+    case 'setSearchBackend': {
+      // The backend and its key are the user's alone (ADR-0027): set here,
+      // where the user types, and never from a workspace's env files. An
+      // empty key takes away the one saved before (`removesCredential`).
+      const env: Record<string, string> = effect.backend === 'brave'
+        ? { ORDEWELL_WEB_SEARCH: 'brave', ORDEWELL_WEB_SEARCH_KEY: effect.key }
+        : { ORDEWELL_WEB_SEARCH: 'searxng', ORDEWELL_WEB_SEARCH_URL: effect.url, ORDEWELL_WEB_SEARCH_KEY: effect.key };
+      dispatchSettings(deps, await api.updateSettings({ env }));
+      for (const [name, value] of Object.entries(env)) deps.setEnvVar(name, value);
+      // Names the variables, never the key: this line is on screen.
+      const saved = Object.keys(env).filter((name) => env[name] !== '');
+      const where = effect.backend === 'brave' ? 'Brave Search' : `SearXNG at ${effect.url}`;
+      const noKey = effect.backend === 'searxng' && !effect.key ? ', with no key' : '';
+      dispatch({ type: 'notice', message: `Web search now goes to ${where}; saved to ${saved.join(' and ')}${noKey}.` });
+      return;
+    }
+
     case 'setAllowlist': {
       // null deletes the runner's entry server-side; [] would sit in
       // settings.json as a lingering no-op restriction.

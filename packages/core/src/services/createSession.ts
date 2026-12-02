@@ -50,7 +50,8 @@ import type { ISearchProvider } from '../interfaces/ISearchProvider';
 import { WebReadPolicy } from './webReadPolicy';
 import { PlannerReadLimit, plannerReadLimitOf } from './plannerReadLimit';
 import { sharedWebResponseCache, type WebResponseCache } from './WebResponseCache';
-import { sharedSearchProvider } from './DuckDuckGoSearchProvider';
+import { sharedSearchBackends } from './searchBackend';
+import { WEB_SEARCH_KEY_ENV } from './webSearchEnv';
 import { PROVIDER_PRIORITY, runnerForProvider } from './ProviderRegistry';
 import { RUNNER_LABELS } from './runnerCatalog';
 import { VENDORS } from './apiProviders';
@@ -563,13 +564,14 @@ export function createSession(deps: SessionDeps): Session {
   // Every planner's web reads, carried here or natively, and every read-only
   // task's, are decided by the one policy, which asks through the same channel
   // as paths and commands. A task's decisions go to its attempt's log, never
-  // to this channel (ADR-0046). The response cache and search provider are
+  // to this channel (ADR-0046). The response cache and search backends are
   // process-wide, so parallel sessions, their subagents and their tasks share
-  // bytes and the search cooldown.
+  // bytes and the search cooldown. The backend is chosen at each search, from
+  // the user's setting and the planner then in use (ADR-0027).
   const fetcher = new HttpWebFetcher({
     policy: webReads,
     cache: deps.web?.cache ?? sharedWebResponseCache,
-    searchProvider: deps.web?.searchProvider ?? sharedSearchProvider,
+    searchProvider: deps.web?.searchProvider ?? (() => sharedSearchBackends.providerFor(deps.config, process.env)),
     ...(deps.web?.transport ? { fetchImpl: deps.web.transport } : {}),
     ...(deps.web?.resolveHost ? { resolveHost: deps.web.resolveHost } : {}),
   });
@@ -643,6 +645,7 @@ function configSecrets(config: IConfig): string[] {
   return [
     config.apiKey, config.openAiApiKey, config.openrouterKey, config.geminiKey, config.openaiCompatibleApiKey,
     ...PROVIDER_PRIORITY.map((provider) => config.getProviderApiKey(provider)),
+    process.env[WEB_SEARCH_KEY_ENV] ?? '',
   ];
 }
 

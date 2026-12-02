@@ -15,6 +15,7 @@
  */
 
 import { PROVIDER_PRIORITY, VENDORS } from './apiProviders';
+import { WEB_SEARCH_SETTINGS_ENV } from './webSearchEnv';
 
 /**
  * Ordewell's own settable configuration. Deliberately short: a variable earns a
@@ -31,6 +32,9 @@ export const ORDEWELL_SETTABLE_ENV: readonly string[] = [
   'ORDEWELL_RESEARCH_ENABLED',
   'ORDEWELL_MAX_PARALLEL',
   'ORDEWELL_CONFLICT_REPAIR_ATTEMPTS',
+  // Where `web_search` sends queries, and a keyed backend's key and URL: the
+  // user's, set with `/key-set`, and refused from a workspace (`WORKSPACE_ENV_REFUSED`).
+  ...WEB_SEARCH_SETTINGS_ENV,
 ];
 
 /**
@@ -88,6 +92,14 @@ export const SETTINGS_ENV_REFUSED: readonly string[] = [
 
 const REFUSED = new Set(SETTINGS_ENV_REFUSED);
 
+/**
+ * What a workspace's `.envrc` and `.ordewell/env` may never set: everything a
+ * settings write may not, and the web-search settings, which a settings write
+ * from the user's own surface may (ADR-0027). Workspace files are content an
+ * attacker can reach; where search results come from must not be.
+ */
+export const WORKSPACE_ENV_REFUSED: readonly string[] = [...SETTINGS_ENV_REFUSED, ...WEB_SEARCH_SETTINGS_ENV];
+
 /** The provider credential and base-URL families, straight from the registry; only vendors have any. */
 function providerEnvKeys(): string[] {
   const keys: string[] = [];
@@ -116,13 +128,13 @@ export const SETTINGS_ENV_ALLOWLIST: ReadonlySet<string> = new Set(
 
 /**
  * Whether a settings write's `value` takes `key` away rather than setting it:
- * an empty provider key or endpoint. Custom's key is optional, and one saved
+ * an empty provider key or endpoint, or an empty web-search setting. Custom's key is optional, and one saved
  * for an earlier endpoint would otherwise be sent to the next, which a surface
  * had said takes none; so its absence has to be something a write can say.
  * The daemon, `~/.ordewell/.env` and the CLI's own environment all drop it.
  */
 export function removesCredential(key: string, value: string): boolean {
-  return value === '' && PROVIDER_CREDENTIAL_ENV.has(key);
+  return value === '' && (PROVIDER_CREDENTIAL_ENV.has(key) || WEB_SEARCH_SETTINGS_ENV.includes(key));
 }
 
 export interface EnvAdmission {
