@@ -38,6 +38,7 @@ import type { SeaModule } from './utils/seaRuntime';
 import { glued } from './conversation/promptHold';
 
 export { homeEnv, patient, pathWithFake, removeDir, setEnv, writeStandIn } from './testEnv';
+export { InMemoryPlannerChoiceStore } from './services/inMemoryPlannerChoice';
 
 /**
  * An in-memory `node:sea` for the standalone binary, holding what its build

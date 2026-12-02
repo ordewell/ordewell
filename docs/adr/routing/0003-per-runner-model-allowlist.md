@@ -64,7 +64,7 @@ We decided to add a per-**RunnerId** model-id allowlist (stored on `UserSettings
 
 ## Consequences
 
-- `UserSettings` has a nested, non-boolean ﬁeld (`modelAllowlist?: Partial<Record<RunnerId, string[]>>`); `SettingsService.load`/`persist` and `OrchestratorPool.updateSettings` handle that shape. The in-memory settings cache stays (S1-cache) — cross-process staleness is the documented, pre-existing trade-oﬀ shared by every setting.
+- `UserSettings` has a nested, non-boolean ﬁeld (`modelAllowlist?: Partial<Record<RunnerId, string[]>>`); `SettingsService.load`/`persist` and `OrchestratorPool.writeSettings` handle that shape. The in-memory settings cache stays (S1-cache) — cross-process staleness is the documented, pre-existing trade-oﬀ shared by every setting.
 - `ModelAllowlistResolver` sits next to `ModeResolver`: `ﬁlterModelsForPrompt(modelsByRunner, runners)`, `effectiveAllowlist` and `clampThinkingEffort`, pure functions, injected allowlist. The nudge is called by every emit-path before building the prompt block. `TaskAssignment.resolveAssignment` is called by every writer as it writes, and `resolveAssignments(tasks, planned, catalog) → { tasks, adjustments }` runs on every freshly-emitted task array before the tasks land on the plan.
 - `Planner` / `AiService` / `Session` threads the resolver through `PlanRequest` and `IAiService.startConversation`'s `modelsByRunner`. `loadPlan` and `TaskOrchestrator.startTask` are unchanged.
 - VS Code has an `ordewell.conﬁgureModelAllowlist` command (QuickPick runner → `withProgress` discover → `showQuickPick({ canPickMany: true })` over that runner's discovered models, pre-checked with the current allowlist; empty discovery aborts with a message). The per-task dropdown in `PlanCardGroup.tsx` is unchanged.
@@ -85,3 +85,4 @@ We decided to add a per-**RunnerId** model-id allowlist (stored on `UserSettings
 - 2026-10-18 — one assignment resolver decides every writer's outcome (P1): a user's model edit off the allowlist stays refused, a task the user adds has it replaced and is told so; a replacement prefers an allowlisted model the runner lists (B1); its effort is carried to the nearest level, not wiped (T2); a model only another runner lists is refilled from the task's runner (V1); L3 splits the reading from the resolving.
 - 2026-10-26 — V1: a planner edit may put new work only on the runners enabled now, no longer the plan's own as well; a task an edit leaves on a runner switched off stands, and split parts and merged tasks are new.
 - 2026-11-08 — the settings route is named against the daemon's route table, not a command list.
+- 2026-12-02 — the settings write is named for the daemon's `writeSettings`, the one way a write lands.

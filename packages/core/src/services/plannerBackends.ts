@@ -105,7 +105,7 @@ export function builtinPlannerBackends(
   configured: readonly AiProvider[],
 ): PlannerBackendEntry[] {
   return plannerBackendEntriesFor(
-    RUNNER_CATALOG.map((runner) => ({ id: runner.id, label: runner.label, runner: runner.id })),
+    RUNNER_CATALOG.filter((runner) => runner.plans).map((runner) => ({ id: runner.id, label: runner.label, runner: runner.id })),
     usability,
     configured,
   );
