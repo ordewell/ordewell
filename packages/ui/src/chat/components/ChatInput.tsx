@@ -308,6 +308,7 @@ export default function ChatInput({
   // fractional zoom the rounded scrollHeight leaves the field a fraction of a
   // pixel short, which showed that scrollbar, and each re-measure flipped the
   // height. Only content past the cap needs a scrollbar, so only it gets one.
+  // The highlight backdrop then reserves the same one, to keep wrapping alike.
   const autoResize = () => {
     const el = textareaRef.current;
     if (!el) return;
@@ -315,7 +316,9 @@ export default function ChatInput({
     el.style.height = 'auto';
     const content = el.scrollHeight;
     el.style.height = `${Math.min(content, MAX_HEIGHT_PX)}px`;
-    if (content > MAX_HEIGHT_PX) el.style.overflowY = 'auto';
+    const scrolls = content > MAX_HEIGHT_PX;
+    if (scrolls) el.style.overflowY = 'auto';
+    if (backdropRef.current) backdropRef.current.style.overflowY = scrolls ? 'scroll' : '';
   };
 
   // Keeps the highlight backdrop's scroll position glued to the textarea's own

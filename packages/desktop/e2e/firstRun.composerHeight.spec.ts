@@ -72,3 +72,24 @@ test('the composer holds one height, with no scrollbar, while text grows past ea
   // The message stays under the composer's cap, so nothing in it needs scrolling.
   expect(scrolled, 'lengths at which the composer showed a scrollbar').toEqual([]);
 });
+
+test('past its cap the composer and its highlight backdrop wrap text at one width', async () => {
+  run = await startFirstRun('ordewell-firstrun-composer-');
+  const { composer } = run;
+  await expect(composer).toBeEditable();
+  // The slash token sits where only the scrollbar's few pixels decide its row.
+  await composer.fill(`${'x'.repeat(100)} /grilling\n${'filler row\n'.repeat(20)}last row`);
+
+  const seen = await composer.evaluate((field) => {
+    const box = field as HTMLTextAreaElement;
+    const backdrop = box.previousElementSibling as HTMLElement;
+    return {
+      scrollbar: box.offsetWidth - box.clientWidth,
+      field: { width: box.clientWidth, height: box.scrollHeight },
+      backdrop: { width: backdrop.clientWidth, height: backdrop.scrollHeight },
+    };
+  });
+
+  expect(seen.scrollbar, 'the composer scrolls').toBeGreaterThan(0);
+  expect(seen.backdrop).toEqual(seen.field);
+});

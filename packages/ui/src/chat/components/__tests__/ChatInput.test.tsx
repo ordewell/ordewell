@@ -507,4 +507,16 @@ describe('the composer measures itself without a scrollbar', () => {
     type('two rows again');
     expect([field.style.height, field.style.overflowY]).toEqual(['58px', 'hidden']);
   });
+
+  // The backdrop wraps the same text, so it must give up the same width.
+  it('reserves a scrollbar in the highlight backdrop only while the field scrolls', () => {
+    const { container } = renderInput();
+    const backdrop = container.querySelector('.chat-input-highlight-backdrop') as HTMLDivElement;
+    rows = 20;
+    type('more rows than the composer shows');
+    expect(backdrop.style.overflowY).toBe('scroll');
+    rows = 2;
+    type('two rows again');
+    expect(backdrop.style.overflowY).toBe('');
+  });
 });
