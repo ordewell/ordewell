@@ -17,11 +17,12 @@ function setup(
     setPlannerModel: (p, e) => { if (e) stored[p] = e; else delete stored[p]; },
   };
   const memory = new PlannerModelMemory(store);
+  const catalogOf = (provider: PlannerBackendId) => (runnerModels[runnerForProvider(provider) ?? ''] ?? []).map((m) => ({ id: m.modelId, variants: m.variants }));
   const sendModelConfig = vi.fn();
   const setPlannerBackends = vi.fn();
   const selection = new PlannerSelection({
     config: new VsCodeConfig(),
-    modelResolver: { getRunnerUnlisted: () => ({}), plannerCatalog: async (provider: PlannerBackendId) => (runnerModels[runnerForProvider(provider) ?? ''] ?? []).map((m) => ({ id: m.modelId, variants: m.variants })) } as never,
+    modelResolver: { getRunnerUnlisted: () => ({}), plannerCatalog: async (provider: PlannerBackendId) => catalogOf(provider), cachedPlannerCatalog: catalogOf } as never,
     plannerModelMemory: memory,
     runnerInstallation: { plannerUsability: async () => usability ?? { usable: true, ...(auth ? { auth } : {}) } } as never,
     chatProvider: { setPlannerBackends } as never,
@@ -125,6 +126,60 @@ describe('PlannerSelection.apply', () => {
     await Promise.all([first, second]);
 
     expect(new VsCodeConfig().aiProvider).toBe('claude-code');
+  });
+
+  it('leaves the webview on the later of two quick picks when the first one\'s state answers last', async () => {
+    const { selection, setPlannerBackends } = setup({ codex: [{ modelId: 'gpt-5-codex', variants: [] }], 'claude-code': [{ modelId: 'claude-a', variants: [] }] });
+    const resolver = (selection as unknown as { deps: { modelResolver: { plannerCatalog: (p: PlannerBackendId) => Promise<unknown> } } }).deps.modelResolver;
+    const catalog = resolver.plannerCatalog.bind(resolver);
+    let releaseCodex!: () => void;
+    const codexHeld = new Promise<void>((resolve) => { releaseCodex = resolve; });
+    resolver.plannerCatalog = async (provider) => {
+      if (provider === 'codex') await codexHeld;
+      return catalog(provider);
+    };
+    // The first publication's readiness checks answer only after the second pick has had every chance to publish.
+    const backends = selection.backends.bind(selection);
+    let releaseFirstState!: () => void;
+    const firstStateHeld = new Promise<void>((resolve) => { releaseFirstState = resolve; });
+    let calls = 0;
+    selection.backends = async () => {
+      if (calls++ === 0) await firstStateHeld;
+      return backends();
+    };
+
+    const first = selection.apply('codex');
+    const second = selection.apply('claude-code');
+    await Promise.resolve();
+    releaseCodex();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    releaseFirstState();
+    await Promise.all([first, second]);
+
+    expect(new VsCodeConfig().aiProvider).toBe('claude-code');
+    expect(setPlannerBackends.mock.calls.at(-1)?.[1]).toBe('claude-code');
+  });
+
+  it('leaves the webview on a completed pick when an older state refresh answers last', async () => {
+    __setConfig({ aiProvider: 'codex', orchestratorModel: 'gpt-5-codex', plannerThinkingEffort: '' });
+    const { selection, setPlannerBackends } = setup({ 'claude-code': [{ modelId: 'claude-a', variants: [] }] });
+    // The refresh's readiness checks answer only after the pick has applied and published.
+    const backends = selection.backends.bind(selection);
+    let releaseRefresh!: () => void;
+    const refreshHeld = new Promise<void>((resolve) => { releaseRefresh = resolve; });
+    let calls = 0;
+    selection.backends = async () => {
+      if (calls++ === 0) await refreshHeld;
+      return backends();
+    };
+
+    const refresh = selection.sendState();
+    await selection.apply('claude-code');
+    releaseRefresh();
+    await refresh;
+
+    expect(new VsCodeConfig().aiProvider).toBe('claude-code');
+    expect(setPlannerBackends.mock.calls.at(-1)?.slice(1, 3)).toEqual(['claude-code', 'claude-code']);
   });
 
   it('keeps the model of the planner already in use rather than re-recalling it', async () => {

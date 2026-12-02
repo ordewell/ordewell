@@ -31,6 +31,7 @@ const RUNNER_NAME: Record<string, (tool: string) => string> = {
   cline: (tool) => `ordewell__${tool}`,
   'gemini-cli': (tool) => `mcp_ordewell_${tool}`,
   'cursor-agent': (tool) => tool,
+  goose: (tool) => `ordewell__${tool}`,
 };
 
 /**
@@ -41,13 +42,16 @@ const RUNNER_NAME: Record<string, (tool: string) => string> = {
  * title is the name and then a summary of the model's arguments. Gemini's is
  * the call as the model wrote it, and with no arguments the tool's display
  * name; its call id carries the real name. Cursor reports every MCP call
- * first as "MCP: tool", and names the tool only in a later update.
+ * first as "MCP: tool", and names the tool only in a later update. goose
+ * titles a call in its own words, the server and then the tool's name spaced
+ * out, and names the tool only in the report's `_meta`.
  */
 const REPORTED_AS: Record<string, (tool: string) => string> = {
   'qwen-code': () => 'ToolCall',
   cline: (tool) => `ordewell__${tool}: {}`,
   'gemini-cli': (tool) => `${tool} (ordewell MCP Server)`,
   'cursor-agent': () => 'MCP: tool',
+  goose: (tool) => `ordewell: ${tool.replaceAll('_', ' ')}`,
 };
 
 /**
@@ -64,6 +68,7 @@ const NATIVE_INSTEAD: Record<string, string[]> = {
   cline: [],
   'gemini-cli': [],
   'cursor-agent': [],
+  goose: [],
 };
 
 /**

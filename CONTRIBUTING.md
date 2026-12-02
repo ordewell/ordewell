@@ -173,7 +173,7 @@ behind a cache, with retries.
 | `typecheck`, `lint`, `package` | The type check, lint (it builds nothing), and the npm tarballs, VSIX and Linux installers, each checked as it ships |
 | `real-engine` | The container suites against a real engine |
 | `windows (n/12)`, `windows-harness` | The core, CLI, web and VS Code suites on Windows in twelve shards packed by each file's measured duration, and the harnesses beside them |
-| `Required checks` | The one status a branch rule requires: it fails if a job failed, or skipped what the change owed it |
+| `Required checks` | The one status a branch rule requires: it fails if a job failed, or skipped what the change owed it. A cancelled pull-request run, such as one a newer push superseded, leaves it cancelled rather than failed |
 
 The bench harness tests (`node:test`) run under
 `scripts/node-test-annotations.mjs` in CI, which writes each failing test as a
@@ -212,12 +212,21 @@ checks` and the steps of `build-and-test` every change owes (building core,
 the verify scripts and the repository-wide guards). The scope
 job's summary names what it left out.
 
-A push to `main`, a release, the nightly run (03:17 UTC) and a run started by
-hand from the Actions tab always run everything, and none of them is cancelled
-by a later one. The one exception is a release of a commit that `main`'s own
-push run of `ci.yml` already passed: `release.yml` passes `reuse-main-proof`,
-the scope job finds that run, selects nothing and names it in its summary, and
-anything short of finding it, a failed lookup included, runs everything.
+A merge-queue run, a push to `main`, a release, the nightly run (03:17 UTC) and
+a run started by hand from the Actions tab always run everything, and none of
+them is cancelled by a later one. The one exception is a release of a commit
+that `main`'s own push run of `ci.yml` already passed: `release.yml` passes
+`reuse-main-proof`, the scope job finds that run, selects nothing and names it
+in its summary, and anything short of finding it, a failed lookup included, runs
+everything.
+
+Beside `ci.yml`, `desktop-build.yml` and `cli-build.yml` build the desktop
+installers and the standalone binary on each OS. Neither is required. A pull
+request that touches what the artifact is built from builds Windows and Linux;
+it builds macOS too when it touches how the artifact is packaged
+(`scripts/build-legs.mjs`) or carries the `build-all` label. The merge queue and
+a push to `main` build macOS; a release and a run started by hand build every
+OS.
 
 `npm run ci` runs the same steps, once each, in the workflow's order; a build
 several jobs share runs once. `node scripts/ci.mjs --list` prints them without
@@ -375,9 +384,10 @@ planner must fail before the goal is typed when the agent is unusable.
 
 An agent that ships its own Agent Client Protocol server needs no adapter:
 `AcpAdapter` drives every ACP runner, and what differs between agents is an
-`AcpProfile` (ADR-0060). Five are admitted: GitHub Copilot CLI
+`AcpProfile` (ADR-0060). Six are admitted: GitHub Copilot CLI
 (`copilot-cli`), Qwen Code (`qwen-code`), Cline (`cline`), Gemini CLI
-(`gemini-cli`) and Cursor (`cursor-agent`). Copilot CLI is the reference: read
+(`gemini-cli`), Cursor (`cursor-agent`) and goose (`goose`), the last for
+writable tasks only. Copilot CLI is the reference: read
 `plugins/builtin/copilot-cli.manifest.ts` and
 `services/harness/copilotProfile.ts` before writing yours. Read
 `services/harness/clineProfile.ts` too if your agent takes MCP servers only
@@ -391,7 +401,8 @@ file of its own. Read
 name the tool, or it reports no version: a profile then sets no `minVersion`,
 since the check refuses an agent that does not say its version. Read it too if
 the only list that takes your agent's own tools away is a settings file in its
-home of configuration.
+home of configuration. Read `services/harness/gooseProfile.ts` if your agent's
+request names no tool and only its report of the call does, in `_meta`.
 
 - **Native servers only.** The agent's own maintainers must ship its ACP
   server. A third-party shim in front of an agent does not qualify
@@ -497,9 +508,15 @@ package to the same version (`cli-alias` pins `@ordewell/cli` exactly), move
 each changelog's `[Unreleased]` entries under the new version (`CHANGELOG.md`,
 and `packages/vscode/CHANGELOG.md`, which ships in the extension and keeps only
 what a VS Code user sees) and commit as `release: X.Y.Z`. Open a pull request,
-merge it once its required checks pass, and wait for `main`'s push CI to pass on
-the merge commit. Then put an annotated tag on that commit and push only the
-tag:
+and once its required checks pass, queue it with `gh pr merge <number> --merge
+--auto` (or "Merge when ready" on GitHub). That command returns before the pull
+request has merged, so wait until `gh pr view <number> --json state,mergeCommit`
+reports `MERGED`. A pull request queued ahead of the release lands before it, so
+check that the commits since the last tag are the ones the changelog describes.
+Then wait for `main`'s push CI to pass on the merge commit (if the queue landed
+later pull requests in the same push, that commit has only its own merge-queue
+run, which is the one to read), put an annotated tag on that commit and push
+only the tag:
 
 ```bash
 git tag -a vX.Y.Z <merge-sha> -F notes.md --cleanup=verbatim && git push origin vX.Y.Z
@@ -583,6 +600,10 @@ carefully, and keep all versions in lockstep.
   [docs/containers.md](docs/containers.md#checking-it-yourself) says what it reports.
 - Describe what you changed and why. If it changes behaviour a user can see, say
   what they'll notice.
+- `main` merges through a merge queue: choose "Merge when ready" on GitHub, or
+  run `gh pr merge --auto`. The queue runs the full CI on your change merged
+  with `main` and everything queued ahead of it, so your branch does not need
+  updating against `main`; merge `main` in only to resolve a conflict.
 
 By contributing, you agree that your contributions are licensed under the
 Apache License 2.0, the same as the rest of the project. Contributors are

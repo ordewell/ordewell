@@ -57,11 +57,13 @@ at once.**
 - **Retry only a timeout.** The cold-start retry runs only when a command was
   killed by its own timeout — the server was still starting. A non-zero exit or
   an empty answer is an answer, and repeating it only doubles the wait.
-- **The daemon waits only where the catalog decides.** A settings write waits
-  for a catalog only when it switches planners with no model of its own, the
-  one write `selectPlanner` judges by the incoming catalog. An explicit model,
-  a key, an allowlist or a run setting lands at once, and so does an effort
-  whose catalog is already held. A settings read waits only when the model it
+- **A planner change waits only where the catalog decides.** The daemon and
+  the extension apply a change through one applier in core
+  (`PlannerChangeApplier`), which waits for a catalog only when the change
+  switches planners with no model of its own, the one change `selectPlanner`
+  judges by the incoming catalog, or sets a coding agent's effort alone whose
+  catalog is not held. An explicit model, a key, an allowlist or a run setting
+  lands at once, and so does an effort whose catalog is already held. A settings read waits only when the model it
   reports is one only the catalog can place. Planner writes land in the order
   they were made, so a pick made while a switch waits is applied after it.
 
@@ -104,3 +106,4 @@ at once.**
   carries the same catalog with per-model variants, before the plain `models`.
 - 2026-10-29 — the web daemon's settings routes wait for a catalog only where
   it decides the answer, and land planner writes in order.
+- 2026-12-02 — the extension's planner changes go through the daemon's rule, in one applier in core: an explicit model no longer waits there on the target's discovery.

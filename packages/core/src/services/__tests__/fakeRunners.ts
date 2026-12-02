@@ -802,6 +802,109 @@ function cursorAgent(script: FakeRunnerScript): FakeRunner {
   };
 }
 
+/** goose's own answers to `initialize` and `session/new`, as recorded. */
+const GOOSE_RECORDING = readFileSync(join(__dirname, 'fixtures/acp/goose/ordewell-tool.jsonl'), 'utf8').split('\n').filter(Boolean).map((text) => JSON.parse(text) as { dir: string; line?: { id?: number; method?: string; result?: unknown } });
+const gooseAnswer = (id: number) => GOOSE_RECORDING.find((entry) => entry.dir === 'in' && entry.line?.id === id && entry.line.method === undefined)!.line!.result as { sessionId?: string; configOptions?: Array<{ id: string }> };
+const GOOSE_SESSION = gooseAnswer(2).sessionId!;
+
+/**
+ * goose over ACP, in the words its recordings show: it reports a call before
+ * it asks about it, titles both in its own words (`ordewell: task complete`,
+ * `write · a.txt`) with the kind `other`, and names the tool and its
+ * extension only in the report's `_meta.goose.toolCall`. Its mode is a config
+ * option: under `auto` it asks about nothing.
+ */
+function goose(script: FakeRunnerScript): FakeRunner {
+  const kit = fakeSpawn([]);
+  const agents: FakeAcpAgent[] = [];
+  let calls = 0;
+  let mode = 'auto';
+  // It answers a setting with the whole list, the new value in it. A task
+  // sets its mode and its model; a planner given no model sets nothing.
+  const setting = (): FakeAcpStep => ({
+    expect: 'session/set_config_option',
+    optional: true,
+    reply: (params: unknown) => {
+      const { configId, value } = params as { configId: string; value: string };
+      if (configId === 'mode') mode = value;
+      return { configOptions: gooseAnswer(2).configOptions!.map((option) => (option.id === configId ? { ...option, currentValue: value } : option)) };
+    },
+  });
+  const steps = (): FakeAcpStep[] => [
+    { expect: 'initialize', reply: gooseAnswer(1) },
+    { expect: 'session/new', reply: gooseAnswer(2) },
+    // goose contacts the server while the session is made, the only attach
+    // evidence ACP leaves (ADR-0060, R5).
+    ...(script.attach === 'connected' ? [{ run: (agent: FakeAcpAgent) => { void agent.listMcpTools().catch(() => undefined); } }] : []),
+    setting(),
+    setting(),
+    script.reply === undefined
+      ? { expect: 'session/prompt' }
+      : { expect: 'session/prompt', reply: (_params: unknown, agent: FakeAcpAgent) => { agent.send('session/update', update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: script.reply } })); return { stopReason: 'end_turn' }; } },
+  ];
+  const update = (body: Record<string, unknown>) => ({ sessionId: GOOSE_SESSION, update: body });
+  const spawn: SpawnFn = (cmd, argv, options) => {
+    mode = 'auto';
+    const proc = kit.spawn(cmd, argv, options);
+    const agent = new FakeAcpAgent(steps());
+    agent.attach(proc as unknown as FakeAgentProcess);
+    agents.push(agent);
+    return proc;
+  };
+  const agent = () => agents[agents.length - 1];
+  const report = (toolCallId: string, title: string, toolName: string) => {
+    const extensionName = toolName.startsWith('ordewell__') ? 'ordewell' : 'developer';
+    agent().send('session/update', update({ sessionUpdate: 'tool_call', toolCallId, title, rawInput: {}, _meta: { goose: { toolCall: { toolName, extensionName } } } }));
+  };
+  const ask = async (toolName: string, title: string): Promise<RunnerAnswer> => {
+    const toolCallId = `call_fake_${++calls}`;
+    report(toolCallId, title, toolName);
+    if (mode === 'auto') return 'allow';
+    let outcome: { outcome?: string; optionId?: string } | undefined;
+    void agent().ask('session/request_permission', {
+      sessionId: GOOSE_SESSION,
+      toolCall: { toolCallId, kind: 'other', status: 'pending', title, rawInput: {} },
+      options: [
+        { optionId: 'allow_always', name: 'allow_always', kind: 'allow_always' },
+        { optionId: 'allow_once', name: 'allow_once', kind: 'allow_once' },
+        { optionId: 'reject_once', name: 'reject_once', kind: 'reject_once' },
+        { optionId: 'reject_always', name: 'reject_always', kind: 'reject_always' },
+      ],
+    }).then((answer) => { outcome = (answer.result as { outcome?: { outcome?: string; optionId?: string } } | undefined)?.outcome ?? {}; });
+    const answer = await answered(() => outcome);
+    return answer === undefined ? 'open' : answer.optionId?.startsWith('allow') ? 'allow' : 'deny';
+  };
+  const spoken = (name: string) => `ordewell: ${name.replace(/^ordewell__/, '').replaceAll('_', ' ')}`;
+  return {
+    deps: baseDeps(spawn, noHttp),
+    launches: () => agents.length,
+    injectedUrl: (n = agents.length - 1) => agents[n]?.mcpServers.find((server) => server.name === 'ordewell')?.url ?? null,
+    commandLine: () => kit.lastArgs().join(' '),
+    launched: () => kit.launches(),
+    received: () => writtenStrings(kit.processes),
+    preAllows: async (name) => (await ask(name, spoken(name))) === 'allow',
+    // The contract rides in the first prompt: goose has no channel apart from it.
+    instructions: () => ((agent().requests('session/prompt')[0]?.params as { prompt?: Array<{ text?: string }> } | undefined)?.prompt ?? []).map((part) => part.text ?? '').join('\n'),
+    turnOpen: async () => { await answered(() => (agent().requests('session/prompt').length > 0 ? true : undefined)); },
+    callOrdewellTool: (tool) => {
+      const toolCallId = `call_fake_${++calls}`;
+      report(toolCallId, spoken(tool), `ordewell__${tool}`);
+      agent().send('session/update', update({ sessionUpdate: 'tool_call_update', toolCallId, status: 'in_progress' }));
+    },
+    askOrdewellTool: (tool) => ask(`ordewell__${tool}`, spoken(tool)),
+    askWrite: () => ask('write', 'write · a.txt'),
+    say: (text) => {
+      agent().send('session/update', update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }));
+    },
+    killed: (n) => kit.processes[n]?.killed ?? false,
+    withServer: (start) => {
+      if (!start.mcp) return start;
+      const used = script.attach === 'connected';
+      return { ...start, mcp: { ...start.mcp, contact: { contacted: () => used, whenContacted: async () => used } } };
+    },
+  };
+}
+
 /**
  * Pi over its RPC mode, as the recordings in `fixtures/pi/` show it: a
  * `prompt` opens a run that `agent_settled` ends, Ordewell's server comes
@@ -896,4 +999,5 @@ export const FAKE_RUNNERS: Record<string, (script: FakeRunnerScript) => FakeRunn
   cline,
   'gemini-cli': geminiCli,
   'cursor-agent': cursorAgent,
+  goose,
 };
