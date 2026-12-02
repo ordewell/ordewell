@@ -71,7 +71,7 @@ const STATE_LABEL: Record<TaskStatusKind, string> = {
 
 /**
  * A settled task wins over anything its log still shows, then a runner request
- * waiting for an answer, then a live turn, then what an `awaiting_user` task
+ * waiting for an answer, then a checkpoint, then a live turn, then what an `awaiting_user` task
  * waits on. Only then does the store's own status speak, and how the last turn
  * ended before it: a turn that failed or was stopped while the task stayed
  * `in_progress` is what the reader needs, not "Running".
@@ -82,6 +82,8 @@ function stateOf(task: TaskLogHeaderTask, follow: TaskLogFollow, approvals: numb
   if (task.status === 'skipped') return { kind: 'skipped', label: skippedLabel(task.skipReason ?? null) };
   const approval = approvalLabel(approvals);
   if (approval) return { kind: 'approval', label: approval };
+  // A checkpoint stops the run on the user while the runner's turn may still read as live.
+  if (task.status === 'awaiting_user' && task.awaitingReason === 'checkpoint') return { kind: 'checkpoint', label: awaitingLabel(task) ?? STATE_LABEL.awaiting };
   if (follow.view.working) return { kind: 'running', label: 'Working' };
   if (task.status === 'awaiting_user') {
     return { kind: task.awaitingReason === 'checkpoint' ? 'checkpoint' : 'awaiting', label: awaitingLabel(task) ?? STATE_LABEL.awaiting };

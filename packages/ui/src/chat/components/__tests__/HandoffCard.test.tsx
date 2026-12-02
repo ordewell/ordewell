@@ -43,6 +43,16 @@ describe('HandoffCard (ADR-0013)', () => {
     expect([...document.querySelectorAll('.isolation-handoff-landed li')].map((li) => li.textContent)).toEqual(['1Add rate limiting, 1 file, +1 -1', '1Add rate limiting, 1 file, +13 -0']);
   });
 
+  it('a run where nothing landed says it ended, offers no Merge, and points to Retry', () => {
+    render(<HandoffCard repos={[{ ...handoff.repos[0], landed: [] }]} landed={[]} failed={2} onAction={vi.fn()} />);
+
+    expect(document.querySelector('.isolation-handoff-title')?.textContent).toBe('Run ended: 2 failed');
+    expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Review diff' })).toBeNull();
+    expect(screen.getByText(/Retry/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Clean up' })).toBeTruthy();
+  });
+
   it('offers review, merge, clean up and discard', () => {
     render(<HandoffCard {...handoff} onAction={vi.fn()} />);
 

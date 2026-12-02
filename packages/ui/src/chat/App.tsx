@@ -1221,6 +1221,7 @@ export default function App({ layout = 'chat', selection, goal }: {
           landed={run.handoff.landed}
           deferredTo={run.handoff.deferredTo}
           mergeResult={run.mergeResult}
+          failed={liveTasks.filter((t) => t.status === 'failed').length}
           onAction={(action) => handleIsolationAction(action)}
         />
       )}

@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useId, useMemo, useState } from 'react';
+import React, { useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import MarkdownContent from './MarkdownContent';
 import ErrorSignIn from './ErrorSignIn';
 import TaskHandoff from './TaskHandoff';
@@ -86,7 +86,7 @@ export default function ChatMessage({ block }: { block: MessageBlock }) {
         <div className="chat-msg-bubble">
           {labelled && <span className="chat-msg-speaker">You</span>}
           {block.forced && <span className="chat-msg-forced" title="Sent now: it stopped the planner turn in flight">sent now</span>}
-          <div className="chat-msg-content">{block.skills ? <SkillMarkedText text={block.text} skills={block.skills} /> : block.text}</div>
+          <FoldedUserText text={block.text}>{block.skills ? <SkillMarkedText text={block.text} skills={block.skills} /> : block.text}</FoldedUserText>
         </div>
       </div>
     );
@@ -100,6 +100,38 @@ export default function ChatMessage({ block }: { block: MessageBlock }) {
         {block.streaming && <span className="chat-msg-cursor" aria-hidden="true" />}
       </div>
     </div>
+  );
+}
+
+/**
+ * A user's message, cut to its first lines (the stylesheet's clamp) with a
+ * Show more fold when it runs past them: a pasted brief would otherwise push
+ * the conversation off screen. Whether it runs past is measured, since only
+ * layout knows how its lines wrap.
+ */
+function FoldedUserText({ text, children }: { text: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || expanded) return;
+    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [expanded, text]);
+  return (
+    <>
+      <div ref={ref} className={`chat-msg-content${expanded ? '' : ' clamped'}`}>{children}</div>
+      {(overflows || expanded) && (
+        <button type="button" className="chat-msg-fold" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      )}
+    </>
   );
 }
 

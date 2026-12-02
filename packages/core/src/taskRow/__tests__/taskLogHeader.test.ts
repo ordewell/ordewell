@@ -45,6 +45,10 @@ describe('what a task log header says the task is doing (ADR-0018, V1)', () => {
     expect(header({ status: 'awaiting_user', awaitingReason: 'input' }, { working: true }).state.label).toBe('Working');
   });
 
+  it('a task waiting at a checkpoint reads Checkpoint though its turn is still live', () => {
+    expect(header({ status: 'awaiting_user', awaitingReason: 'checkpoint' }, { working: true }).state).toEqual({ kind: 'checkpoint', label: 'Checkpoint' });
+  });
+
   it('a settled task wins over a stale live turn and a waiting request', () => {
     expect(header({ status: 'completed' }, { working: true }, 2).state).toEqual({ kind: 'done', label: 'Done' });
     expect(header({ status: 'failed' }, { working: true }, 1).state).toEqual({ kind: 'failed', label: 'Failed' });

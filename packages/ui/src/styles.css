@@ -302,8 +302,10 @@ body {
 }
 
 .chat-msg-user .chat-msg-bubble {
-  background: var(--accent-emphasis);
-  color: var(--on-accent-emphasis);
+  /* A tint, not the emphasis fill: a long brief in a saturated block outshouts every reply in a dark theme. */
+  background: var(--accent-subtle);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--text-primary);
 }
 
 .chat-msg-planner .chat-msg-bubble,
@@ -430,7 +432,30 @@ body {
 }
 
 .chat-msg-user .chat-msg-content {
-  color: var(--on-accent-emphasis);
+  color: var(--text-primary);
+}
+
+/* About eight lines; the rest behind the fold under it. */
+.chat-msg-user .chat-msg-content.clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+  overflow: hidden;
+}
+
+.chat-msg-fold {
+  margin-top: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--slash-token-fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.chat-msg-fold:hover {
+  text-decoration: underline;
 }
 
 /* A force-sent line (ADR-0023, F5): it stopped the turn before it, so it is
@@ -444,7 +469,7 @@ body {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  background: color-mix(in srgb, var(--on-accent-emphasis) 25%, transparent);
+  background: var(--accent-emphasis);
   color: var(--on-accent-emphasis);
 }
 
@@ -504,8 +529,8 @@ body {
 }
 
 .chat-msg-user .chat-msg-content mark.skill-token {
-  background: color-mix(in srgb, var(--on-accent-emphasis) 22%, transparent);
-  color: inherit;
+  background: var(--slash-token-bg);
+  color: var(--slash-token-fg);
   font-weight: 600;
   border-radius: 4px;
   padding: 0 2px;
@@ -3865,11 +3890,8 @@ body.vscode-high-contrast-light .task-card.expanded {
 
 .task-deps {
   font-size: 11px;
-  color: var(--orange);
-  padding: 6px 12px;
-  background: var(--orange-subtle);
-  border-radius: var(--radius-sm);
-  font-weight: 500;
+  color: var(--text-secondary);
+  padding: 2px 0;
 }
 
 .task-prompt {
@@ -5545,13 +5567,10 @@ body.vscode-high-contrast-light .task-card.expanded {
 }
 
 .checkpoint-summary {
-  font-size: 12px;
-  color: var(--text-secondary);
+  /* The question the user answers: read as prose, not as a log line. */
+  font-size: 13px;
+  color: var(--text-primary);
   line-height: 1.5;
-  padding: 8px 12px;
-  background: rgba(0, 0, 0, 0.2);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
   white-space: pre-wrap;
   word-break: break-word;
   max-height: 200px;
@@ -6648,10 +6667,6 @@ body.vscode-high-contrast-light .pending-message {
   padding: 0 10px 6px;
 }
 
-.task-log-composer .send-key-hint {
-  margin-top: -4px;
-}
-
 .task-message-box .send-key-hint {
   margin-top: -2px;
 }
@@ -6971,15 +6986,6 @@ body.vscode-high-contrast-light .pending-message {
   background: var(--bg-secondary);
 }
 
-.task-log-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .task-log-runner {
   font-size: 11px;
   color: var(--text-muted);
@@ -7143,12 +7149,33 @@ body.vscode-high-contrast-light .pending-message {
 
 .task-log-composer {
   display: flex;
-  gap: 8px;
-  align-items: flex-end;
   flex-shrink: 0;
-  padding: 8px 14px;
+  padding: 10px 14px 12px;
   border-top: 1px solid var(--border-muted);
   background: var(--bg-primary);
+}
+
+/* The planner composer's box, with the runner command palette above it on its own row. */
+.task-log-composer > .chat-input-inner {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.task-log-checkpoint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--orange-subtle);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.task-log-checkpoint > span {
+  flex: 1;
 }
 
 .task-log-readonly {
@@ -7159,28 +7186,6 @@ body.vscode-high-contrast-light .pending-message {
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.5;
-}
-
-.task-log-input {
-  flex: 1;
-  resize: none;
-  font-family: inherit;
-  font-size: 12px;
-  line-height: 1.5;
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-color);
-  background: var(--bg-input);
-  color: var(--text-primary);
-}
-
-.task-log-input::placeholder {
-  color: var(--text-placeholder);
-}
-
-.task-log-input:focus {
-  outline: none;
-  border-color: var(--accent);
 }
 
 /* A task card's compact message box (ADR-0018, M1; ADR-0023, F1): the same
