@@ -111,6 +111,16 @@ describe('ChatRouter: the chat\'s prompts', () => {
     expect(h.userLines()).toEqual([]);
   });
 
+  it('sends text that only ends in a built-in\'s name to the planner, since a command starts with /', async () => {
+    const h = harness();
+    await h.route({ type: 'sendMessage', text: 'xhelp', typed: true });
+    expect(h.turns.map((t) => t.text)).toEqual(['xhelp']);
+    expect(h.calls).toEqual([]);
+    await h.route({ type: 'sendMessageNow', text: 'xsettings' });
+    expect(h.turns.map((t) => t.text)).toEqual(['xhelp', 'xsettings']);
+    expect(h.calls).toEqual([]);
+  });
+
   // The drift this router fixed: the desktop app refused a button's slash
   // command it did not answer itself ("not available in the desktop app yet"),
   // where VS Code sent it to the planner, which resolves a skill's `/name`.
