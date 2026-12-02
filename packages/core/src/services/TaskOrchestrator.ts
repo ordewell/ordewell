@@ -8,6 +8,7 @@ import type { TaskShell, TaskShellSite } from '../interfaces/IFileSystem';
 import type { IWebFetcher } from '../interfaces/IWebFetcher';
 import type { RunnerModelRef } from '../models/RunnerCommand';
 import { checksHoldingMerge, checksOf, type DelegationRules } from '../models/Delegation';
+import { claimRunnerFirstUseNotice } from './RunnerFirstUseNotice';
 import { summarizeOutput } from './promptAugment';
 import { BufferedTaskOutputSource } from './BufferedTaskOutputSource';
 import type { LiveTail, LiveTailOptions, TaskOutputSource } from '../interfaces/TaskOutputSource';
@@ -3505,6 +3506,8 @@ export class TaskOrchestrator {
     // The one point every start passes: Execute's fresh chance and a force start never call `retry` (ADR-0055 D8).
     if (continuing === null && !opts.autoResumed && !this.landing.nextRepair(taskId)) this.store.takeBackChecks(taskId);
     const decision = opts.decision ?? (this.runs.decided ? this.runs.decision : 'checkout');
+    const notice = task.type === 'script' ? undefined : claimRunnerFirstUseNotice(task.assignedRunner);
+    if (notice) this.tell('info', notice);
     return { spawned: this.attempts.start(task, { admission, continuation: continuing, autoResumed: opts.autoResumed === true, lease: reserved.lease, isolationDecision: decision === 'checkout' ? null : decision }) };
   }
 

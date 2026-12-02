@@ -802,6 +802,101 @@ function cursorAgent(script: FakeRunnerScript): FakeRunner {
   };
 }
 
+/** agy's own answers to `initialize` and `session/new`, as recorded. */
+const AGY_RECORDING = readFileSync(join(__dirname, 'fixtures/acp/antigravity-cli/ordewell-tool.jsonl'), 'utf8').split('\n').filter(Boolean).map((text) => JSON.parse(text) as { dir: string; line?: { id?: number; method?: string; result?: unknown } });
+const agyAnswer = (id: number) => AGY_RECORDING.find((entry) => entry.dir === 'in' && entry.line?.id === id && entry.line.method === undefined)!.line!.result as { sessionId?: string; configOptions?: Array<{ id: string }> };
+const AGY_SESSION = agyAnswer(2).sessionId!;
+
+/**
+ * Antigravity CLI over ACP, in the words its recordings show: it reports a
+ * call and asks about it under its own `name` for the tool (`write_file`,
+ * `mcp_ordewell_task_complete`), titles a call to an MCP tool `Run <name>`
+ * with the kind `other`, and offers `allow` and `deny`. Started with
+ * `--dangerously-skip-permissions` it asks about nothing.
+ */
+function antigravityCli(script: FakeRunnerScript): FakeRunner {
+  const kit = fakeSpawn([]);
+  const agents: FakeAcpAgent[] = [];
+  let calls = 0;
+  let asks = true;
+  // It answers a setting with the whole list, the new value in it: a task sets its model.
+  const setting = (): FakeAcpStep => ({
+    expect: 'session/set_config_option',
+    optional: true,
+    reply: (params: unknown) => {
+      const { configId, value } = params as { configId: string; value: string };
+      return { configOptions: agyAnswer(2).configOptions!.map((option) => (option.id === configId ? { ...option, currentValue: value } : option)) };
+    },
+  });
+  const steps = (): FakeAcpStep[] => [
+    { expect: 'initialize', reply: agyAnswer(1) },
+    { expect: 'session/new', reply: agyAnswer(2) },
+    // agy contacts the server while the session is made, the only attach
+    // evidence ACP leaves (ADR-0060, R5).
+    ...(script.attach === 'connected' ? [{ run: (agent: FakeAcpAgent) => { void agent.listMcpTools().catch(() => undefined); } }] : []),
+    setting(),
+    setting(),
+    script.reply === undefined
+      ? { expect: 'session/prompt' }
+      : { expect: 'session/prompt', reply: (_params: unknown, agent: FakeAcpAgent) => { agent.send('session/update', update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: script.reply } })); return { stopReason: 'end_turn' }; } },
+  ];
+  const update = (body: Record<string, unknown>) => ({ sessionId: AGY_SESSION, update: body });
+  const spawn: SpawnFn = (cmd, argv, options) => {
+    asks = !argv.includes('--dangerously-skip-permissions');
+    const proc = kit.spawn(cmd, argv, options);
+    const agent = new FakeAcpAgent(steps());
+    agent.attach(proc as unknown as FakeAgentProcess);
+    agents.push(agent);
+    return proc;
+  };
+  const agent = () => agents[agents.length - 1];
+  const call = (toolCallId: string, name: string, title: string, status: string) =>
+    ({ toolCallId, name, title, kind: name.startsWith('mcp_') ? 'other' : 'edit', status, rawInput: {} });
+  const ask = async (name: string, title: string): Promise<RunnerAnswer> => {
+    const toolCallId = `call_fake_${++calls}`;
+    agent().send('session/update', update({ sessionUpdate: 'tool_call', ...call(toolCallId, name, title, 'in_progress') }));
+    if (!asks) return 'allow';
+    let outcome: { outcome?: string; optionId?: string } | undefined;
+    void agent().ask('session/request_permission', {
+      sessionId: AGY_SESSION,
+      toolCall: { sessionUpdate: 'tool_call', ...call(toolCallId, name, title, 'pending') },
+      options: [
+        { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+        { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+      ],
+    }).then((answer) => { outcome = (answer.result as { outcome?: { outcome?: string; optionId?: string } } | undefined)?.outcome ?? {}; });
+    const answer = await answered(() => outcome);
+    return answer === undefined ? 'open' : answer.optionId === 'allow' ? 'allow' : 'deny';
+  };
+  return {
+    deps: baseDeps(spawn, noHttp),
+    launches: () => agents.length,
+    injectedUrl: (n = agents.length - 1) => agents[n]?.mcpServers.find((server) => server.name === 'ordewell')?.url ?? null,
+    commandLine: () => kit.lastArgs().join(' '),
+    launched: () => kit.launches(),
+    received: () => writtenStrings(kit.processes),
+    preAllows: async (name) => (await ask(name, `Run ${name}`)) === 'allow',
+    // The contract rides in the first prompt.
+    instructions: () => ((agent().requests('session/prompt')[0]?.params as { prompt?: Array<{ text?: string }> } | undefined)?.prompt ?? []).map((part) => part.text ?? '').join('\n'),
+    turnOpen: async () => { await answered(() => (agent().requests('session/prompt').length > 0 ? true : undefined)); },
+    callOrdewellTool: (tool) => {
+      const toolCallId = `call_fake_${++calls}`;
+      agent().send('session/update', update({ sessionUpdate: 'tool_call', ...call(toolCallId, `mcp_ordewell_${tool}`, `Run mcp_ordewell_${tool}`, 'in_progress') }));
+    },
+    askOrdewellTool: (tool) => ask(`mcp_ordewell_${tool}`, `Run mcp_ordewell_${tool}`),
+    askWrite: () => ask('write_file', 'File a.txt'),
+    say: (text) => {
+      agent().send('session/update', update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }));
+    },
+    killed: (n) => kit.processes[n]?.killed ?? false,
+    withServer: (start) => {
+      if (!start.mcp) return start;
+      const used = script.attach === 'connected';
+      return { ...start, mcp: { ...start.mcp, contact: { contacted: () => used, whenContacted: async () => used } } };
+    },
+  };
+}
+
 /**
  * Pi over its RPC mode, as the recordings in `fixtures/pi/` show it: a
  * `prompt` opens a run that `agent_settled` ends, Ordewell's server comes
@@ -896,4 +991,5 @@ export const FAKE_RUNNERS: Record<string, (script: FakeRunnerScript) => FakeRunn
   cline,
   'gemini-cli': geminiCli,
   'cursor-agent': cursorAgent,
+  'antigravity-cli': antigravityCli,
 };

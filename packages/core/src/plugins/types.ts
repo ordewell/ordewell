@@ -17,6 +17,12 @@ export interface RunnerManifest {
    * clause the signed-out hint ends with ("run qwen and sign in there").
    */
   signIn?: string;
+  /**
+   * Said once per machine, the first time a task starts on this runner: what
+   * a person should know before it runs on their account, such as the terms
+   * it was admitted under. Absent for a runner that needs none.
+   */
+  firstUseNotice?: string;
 }
 
 /**

@@ -12,20 +12,26 @@ import type { RunnerId } from '../models/Task';
 export interface RunnerCatalogEntry {
   id: RunnerId;
   label: string;
+  /**
+   * Whether it is a harness planner: its connector plans. A task-only runner
+   * runs tasks and is listed, but never offered as a planner (ADR-0060, R3).
+   */
+  plans: boolean;
   installDocs: string;
 }
 
 /** In manifest order, which is picker order on every surface. */
 export const RUNNER_CATALOG: readonly RunnerCatalogEntry[] = [
-  { id: 'claude-code', label: 'Claude Code', installDocs: 'https://code.claude.com/docs/en/setup' },
-  { id: 'codex', label: 'Codex', installDocs: 'https://github.com/openai/codex' },
-  { id: 'opencode', label: 'OpenCode', installDocs: 'https://opencode.ai/docs' },
-  { id: 'pi', label: 'Pi', installDocs: 'https://pi.dev/docs/latest' },
-  { id: 'copilot-cli', label: 'GitHub Copilot CLI', installDocs: 'https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli' },
-  { id: 'qwen-code', label: 'Qwen Code', installDocs: 'https://github.com/QwenLM/qwen-code' },
-  { id: 'cline', label: 'Cline', installDocs: 'https://docs.cline.bot/getting-started/installing-cline' },
-  { id: 'gemini-cli', label: 'Gemini CLI', installDocs: 'https://github.com/google-gemini/gemini-cli' },
-  { id: 'cursor-agent', label: 'Cursor', installDocs: 'https://cursor.com/docs/cli/installation' },
+  { id: 'claude-code', label: 'Claude Code', plans: true, installDocs: 'https://code.claude.com/docs/en/setup' },
+  { id: 'codex', label: 'Codex', plans: true, installDocs: 'https://github.com/openai/codex' },
+  { id: 'opencode', label: 'OpenCode', plans: true, installDocs: 'https://opencode.ai/docs' },
+  { id: 'pi', label: 'Pi', plans: true, installDocs: 'https://pi.dev/docs/latest' },
+  { id: 'copilot-cli', label: 'GitHub Copilot CLI', plans: true, installDocs: 'https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli' },
+  { id: 'qwen-code', label: 'Qwen Code', plans: true, installDocs: 'https://github.com/QwenLM/qwen-code' },
+  { id: 'cline', label: 'Cline', plans: true, installDocs: 'https://docs.cline.bot/getting-started/installing-cline' },
+  { id: 'gemini-cli', label: 'Gemini CLI', plans: true, installDocs: 'https://github.com/google-gemini/gemini-cli' },
+  { id: 'cursor-agent', label: 'Cursor', plans: true, installDocs: 'https://cursor.com/docs/cli/installation' },
+  { id: 'antigravity-cli', label: 'Antigravity CLI', plans: false, installDocs: 'https://antigravity.google/docs/cli' },
 ];
 
 export const RUNNER_IDS: readonly RunnerId[] = RUNNER_CATALOG.map((runner) => runner.id);

@@ -375,9 +375,10 @@ planner must fail before the goal is typed when the agent is unusable.
 
 An agent that ships its own Agent Client Protocol server needs no adapter:
 `AcpAdapter` drives every ACP runner, and what differs between agents is an
-`AcpProfile` (ADR-0060). Five are admitted: GitHub Copilot CLI
+`AcpProfile` (ADR-0060). Six are admitted: GitHub Copilot CLI
 (`copilot-cli`), Qwen Code (`qwen-code`), Cline (`cline`), Gemini CLI
-(`gemini-cli`) and Cursor (`cursor-agent`). Copilot CLI is the reference: read
+(`gemini-cli`), Cursor (`cursor-agent`) and Antigravity CLI
+(`antigravity-cli`), the last for writable tasks only. Copilot CLI is the reference: read
 `plugins/builtin/copilot-cli.manifest.ts` and
 `services/harness/copilotProfile.ts` before writing yours. Read
 `services/harness/clineProfile.ts` too if your agent takes MCP servers only
@@ -391,7 +392,10 @@ file of its own. Read
 name the tool, or it reports no version: a profile then sets no `minVersion`,
 since the check refuses an agent that does not say its version. Read it too if
 the only list that takes your agent's own tools away is a settings file in its
-home of configuration.
+home of configuration. Read
+`services/harness/antigravityProfile.ts` if it takes an HTTP MCP server only
+under a flag of its own, or if a person should be told something once before
+it first runs on their account (the manifest's `firstUseNotice`).
 
 - **Native servers only.** The agent's own maintainers must ship its ACP
   server. A third-party shim in front of an agent does not qualify
