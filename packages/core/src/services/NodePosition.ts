@@ -645,7 +645,8 @@ function subplannerSettings(settings: SessionRuntimeSettings): SessionRuntimeSet
  * What a child is built from: what its tree shares, and what is its own. It
  * takes its parent's isolation through its placement and never one of its own
  * (ADR-0055 D11), a broadcast only a surface that selected it hears (D20), and
- * a runner view that stops only what it started.
+ * a runner view that stops only what it started, and the host's sign-in probe,
+ * so its planner gate asks a signed-out agent again as the root's does.
  */
 export function childSessionDeps(deps: SessionDeps, { task, cwd, placement, authority, brief, link }: ChildSpec): SessionDeps {
   const given = deps.childDeps?.(task) ?? {};
@@ -660,6 +661,7 @@ export function childSessionDeps(deps: SessionDeps, { task, cwd, placement, auth
     ...(deps.execution ? { execution: deps.execution } : {}),
     ...(deps.delegationOffered !== undefined ? { delegationOffered: deps.delegationOffered } : {}),
     ...(deps.childDeps ? { childDeps: deps.childDeps } : {}),
+    ...(deps.signIn ? { signIn: deps.signIn } : {}),
     config: subplannerConfig(deps.config, task),
     notifications: SILENT,
     broadcast: (message) => {

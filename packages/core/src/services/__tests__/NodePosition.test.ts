@@ -7,12 +7,12 @@ import type { UsageRecord } from '../../models/Usage';
 import { FakeEventStore, FakeWorktreeIsolation, flushMicrotasks } from '../../testing';
 import { ChildDirectory } from '../ChildDirectory';
 import type { ChildNode, SubplannerLink } from '../ChildPlanRunner';
-import type { ChildPlacement, SessionRuntimeSettings } from '../createSession';
+import type { ChildPlacement, SessionDeps, SessionRuntimeSettings } from '../createSession';
 import { rootMandate, SCRIPT_PAST_THE_RULES, withheldPlannerTools, type Grant, type Mandate, type NodeAuthority, type RootSettings } from '../Mandate';
 import type { PlannerToolHandler } from '../mcp';
 import type { SubplannerBrief } from '../PlanPrompts';
 import { ChildFunding, RootFunding } from '../NodeFunding';
-import { ChildPosition, nodePosition, RootPosition, type BuiltChild, type NodeHost, type NodePosition, type SeatHost } from '../NodePosition';
+import { ChildPosition, childSessionDeps, nodePosition, RootPosition, type BuiltChild, type ChildSpec, type NodeHost, type NodePosition, type SeatHost } from '../NodePosition';
 import { ChildReading, RootReading } from '../NodeReading';
 import { ChildSeat, RootSeat } from '../NodeSeat';
 import { NODE_REPORTED } from '../plannerTools';
@@ -587,5 +587,22 @@ describe('what a node may do and whom it answers to', () => {
     expect([position.mayAskAPerson, position.answersToParent, position.turnsTakeTreeSlots]).toEqual([false, false, false]);
     expect(position.plannerActor()).toEqual({ kind: 'subplanner', depth: 1 });
     expect(position.plannerTools(undefined)).toEqual({ withheld: withheldPlannerTools(mandate), noSubagents: true });
+  });
+});
+
+describe('childSessionDeps', () => {
+  it('passes the host sign-in probe to the child Session', () => {
+    const signIn = { installation: { refresh: vi.fn(), runnerUsability: vi.fn() } };
+    const deps = {
+      config: { aiProvider: 'claude-code' }, fsAdapter: { rootedAt: () => ({}) },
+      registry: {}, modelResolver: {}, runner: {}, workspaceRoot: () => '/workspace',
+      settings: () => ({}), signIn,
+    } as unknown as SessionDeps;
+    const spec = {
+      task: { title: 'delegated task', assignedRunner: 'claude-code' },
+      cwd: '/workspace/.ordewell/worktrees/delegated', placement: {}, authority: {}, brief: {},
+      link: { changed() {} },
+    } as unknown as ChildSpec;
+    expect(childSessionDeps(deps, spec).signIn).toBe(signIn);
   });
 });
