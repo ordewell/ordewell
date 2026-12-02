@@ -287,24 +287,33 @@ say_others() {
   restore_split
 }
 
-# What the user must act on, last on screen so it does not scroll past: the
-# PATH line to add, then any other ordewell. A shell that ran an old copy keeps
-# its remembered path, and once that copy is removed fails with "No such file
-# or directory", so hash -r stays the step for this terminal either way.
-closing() {
+# Whether the install folder is on PATH, as this shell sees it.
+on_path() {
   case ":${PATH:-}:" in
-    *":$install_dir:"*) ;;
-    *)
-      say ""
-      say "$install_dir is not on your PATH. Add it for your shell, then open a new terminal:"
-      case $(basename "${SHELL:-sh}") in
-        fish) say "  ${bold}fish_add_path \"$install_dir\"${off}" ;;
-        zsh) say "  ${bold}echo 'export PATH=\"$install_dir:\$PATH\"' >> ~/.zshrc${off}" ;;
-        bash) say "  ${bold}echo 'export PATH=\"$install_dir:\$PATH\"' >> ~/.bashrc${off}" ;;
-        *) say "  ${bold}export PATH=\"$install_dir:\$PATH\"${off}    # add this line to your shell's startup file" ;;
-      esac
-      ;;
+    *":$install_dir:"*) return 0 ;;
   esac
+  return 1
+}
+
+# The PATH line to add, printed before "Next" so the first command can work.
+# The installer never edits shell profiles; the user adds the line.
+path_hint() {
+  on_path && return 0
+  say ""
+  say "$install_dir is not on your PATH. Add it for your shell, then open a new terminal:"
+  case $(basename "${SHELL:-sh}") in
+    fish) say "  ${bold}fish_add_path \"$install_dir\"${off}" ;;
+    zsh) say "  ${bold}echo 'export PATH=\"$install_dir:\$PATH\"' >> ~/.zshrc${off}" ;;
+    bash) say "  ${bold}echo 'export PATH=\"$install_dir:\$PATH\"' >> ~/.bashrc${off}" ;;
+    *) say "  ${bold}export PATH=\"$install_dir:\$PATH\"${off}    # add this line to your shell's startup file" ;;
+  esac
+}
+
+# What the user must act on, last on screen so it does not scroll past: any
+# other ordewell. A shell that ran an old copy keeps its remembered path, and
+# once that copy is removed fails with "No such file or directory", so hash -r
+# stays the step for this terminal either way.
+closing() {
   if [ -n "$resolved" ]; then
     say ""
     say "${red}Typing ordewell, even in a new terminal, runs another copy, not the one just installed.${off}"
@@ -610,9 +619,15 @@ EOF
     say "Or an API key: run /key-set inside ordewell, then pick the planner model."
   fi
 
+  path_hint
   say ""
-  say "Next: change to your project and run ordewell:"
-  say "  ${bold}cd /path/to/your-project && ordewell${off}"
+  if on_path; then
+    say "Next: change to your project and run ordewell:"
+    say "  ${bold}cd /path/to/your-project && ordewell${off}"
+  else
+    say "Next: change to your project and run ordewell by its full path (until $install_dir is on your PATH in a new terminal):"
+    say "  ${bold}cd /path/to/your-project && $bin_path${off}"
+  fi
 
   exit_status=0
   if [ "$want_desktop" = 1 ]; then

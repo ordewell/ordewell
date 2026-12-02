@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- With no folder open, the Ordewell view says Ordewell works on a folder and offers an Open Folder button.
+
 ## [0.14.18] - 2026-11-28
 
 No changes to the extension. This release fixes updating the desktop app from inside it.

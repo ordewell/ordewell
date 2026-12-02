@@ -22,7 +22,13 @@
     "opencode",
     "codex",
     "tui",
-    "cli"
+    "cli",
+    "multi-agent",
+    "parallel",
+    "git-worktree",
+    "agentic",
+    "orchestrator",
+    "gemini-cli"
   ],
   "engines": {
     "node": ">=20.3"

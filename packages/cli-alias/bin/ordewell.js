@@ -5,4 +5,5 @@
 // straight through — a spawn would break the TUI's raw-mode terminal.
 //
 // The dependency is pinned exact, so the two versions never drift.
+require('./node-guard').enforceNodeVersion(process.versions.node);
 require('@ordewell/cli');
