@@ -38,8 +38,8 @@ const configRelease = (reason: string | undefined): string => (isChildPlanConfig
  */
 export interface RunHold {
   taskId: string;
-  /** On hold with why, or waiting on a person for what. */
-  hold: { kind: 'on-hold'; reason?: string } | { kind: 'waiting'; reason?: AwaitingReason };
+  /** On hold with why, or waiting on a person for what: `cutShort` a landing Ordewell stopped before, which git never refused (ADR-0081). */
+  hold: { kind: 'on-hold'; reason?: string } | { kind: 'waiting'; reason?: AwaitingReason; cutShort?: true };
   /** The tasks not yet done that need it, however far down. */
   holdsBack: number;
 }
@@ -61,7 +61,9 @@ export function runHolds(plan: readonly Task[], waits: ReadonlyMap<string, reado
 /** A task's hold, if it has one: on hold, or waiting on a person for anything but a usage limit's reset or a failed turn's try. */
 function holdOf(task: Readonly<Task>, waits: ReadonlyMap<string, readonly StartWait[]>): RunHold['hold'] | undefined {
   if (task.status === 'awaiting_user') {
-    return task.awaitingReason === 'usage-limit' || resumesOnItsOwn(task) ? undefined : { kind: 'waiting', ...(task.awaitingReason ? { reason: task.awaitingReason } : {}) };
+    if (task.awaitingReason === 'usage-limit' || resumesOnItsOwn(task)) return undefined;
+    const cutShort = task.awaitingReason === 'landing-failed' && task.verdict?.landingCutShort;
+    return { kind: 'waiting', ...(task.awaitingReason ? { reason: task.awaitingReason } : {}), ...(cutShort ? { cutShort: true as const } : {}) };
   }
   const onHold = (waits.get(task.id) ?? []).find((w): w is Extract<StartWait, { kind: 'on-hold' }> => w.kind === 'on-hold');
   return onHold ? { kind: 'on-hold', ...(onHold.reason ? { reason: onHold.reason } : {}) } : undefined;
@@ -161,7 +163,7 @@ function releaseLine(block: StandingBlock['block']): string {
 
 /** One key per distinct set of holds: the same tasks, held the same way. */
 export function runHoldsKey(holds: readonly RunHold[]): string {
-  return holds.map((h) => `${h.taskId}:${h.hold.kind}:${h.hold.reason ?? ''}`).sort().join('\n');
+  return holds.map((h) => `${h.taskId}:${h.hold.kind}:${h.hold.reason ?? ''}${h.hold.kind === 'waiting' && h.hold.cutShort ? ':cut-short' : ''}`).sort().join('\n');
 }
 
 /** The commands that leave a task on hold, as an execution record names them. */
@@ -200,6 +202,9 @@ const WAITING_WORDS: Record<AwaitingReason, string> = {
   'turn-failed': 'waiting after a failed turn, with no retry scheduled',
 };
 
+/** A landing owed after Ordewell stopped, said as what it is: git refused nothing (ADR-0081). */
+const CUT_SHORT_WORDS = 'waiting on a landing Ordewell stopped before, its work kept';
+
 /**
  * The supervisor's line for a run idle behind its holds (ADR-0057 R4): one
  * sentence a hold, saying what holds it, who put it on hold, and how many
@@ -210,7 +215,7 @@ export function runHeldDetail(holds: readonly RunHold[], describe: (taskId: stri
     const back = holdsBack === 0 ? 'holds back no other task' : `holds back ${holdsBack} ${holdsBack === 1 ? 'task' : 'tasks'}`;
     const what = hold.kind === 'on-hold'
       ? `is on hold${hold.reason ? ` (${hold.reason})` : ''}, put there by ${by(taskId)},`
-      : `is ${WAITING_WORDS[hold.reason ?? 'input']},`;
+      : `is ${hold.cutShort ? CUT_SHORT_WORDS : WAITING_WORDS[hold.reason ?? 'input']},`;
     return `Task ${describe(taskId)} ${what} and ${back}.`;
   });
   const onHold = holds.filter((h) => h.hold.kind === 'on-hold');
