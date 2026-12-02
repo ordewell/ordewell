@@ -1,4 +1,4 @@
-import { readFileSync } from 'fs';
+import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONNECTORS } from '../harness/connectors';
@@ -382,6 +382,15 @@ describe('goose roles (ADR-0060, R3)', () => {
     expect(requests.map(({ title, kind }) => [title, kind])).toEqual([['write · probe.txt', 'other'], ['shell · touch probe-shell.txt', 'other']]);
     // Rejected, the two calls failed and left nothing behind.
     expect(note('restricted-attempt', 'summary')).toEqual(expect.objectContaining({ leftBehind: [], files: ['README.md'] }));
+  });
+});
+
+describe('goose recordings', () => {
+  it('keep none of the user\'s own slash commands: goose lists their recipes and prompts in available_commands_update', () => {
+    const names = readdirSync(FIXTURES).filter((f) => f.endsWith('.jsonl')).map((f) => f.replace(/\.jsonl$/, ''));
+    const listing = names.filter((name) => recording(name).some((entry) => entry.dir === 'in'
+      && (entry.line.params as { update?: { sessionUpdate?: string } } | undefined)?.update?.sessionUpdate === 'available_commands_update'));
+    expect(listing).toEqual([]);
   });
 });
 
