@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+import { join } from 'path';
 import { OpenCodeAdapter } from '../OpenCodeAdapter';
 import { REQUEST_TIMEOUT_MS } from '../openCodeTransport';
 import type { AgentEvent, AgentProcessDeps, AgentStartOptions, SpawnFn, TaskStartOptions, TaskModeAgentAdapter } from '../AgentAdapter';
@@ -6,7 +7,7 @@ import { mcpClientConfig, TASK_COMPLETION_CONTRACT, taskCompletionContract } fro
 import type { RunnerPlacement } from '../../executionLease';
 import { OPENCODE_PLANNER_PERMISSION } from '../openCodeOrdewell';
 import { OPENCODE_MANIFEST } from '../../../plugins/builtin/opencode.manifest';
-import { modeIds, fakeSpawn, sseResponse, type FakeEventStream } from '../../__tests__/harnessTestKit';
+import { ABSENT_REPO, fakeProcessDeps, modeIds, fakeSpawn, spawnedProcess, sseResponse, type FakeEventStream } from '../../__tests__/harnessTestKit';
 import type { StructuredEvent } from '../../../interfaces/IRunner';
 import { toTaskLogEvent } from '../../../models/TaskLog';
 import { replayTaskLog } from '../../../conversation/taskLog';
@@ -92,8 +93,7 @@ function fakeServer(routes: Record<string, (body: unknown) => Reply | Promise<Re
     status,
     /** The `n`th `/event` connection — one per turn — once the adapter has opened it. */
     async stream(n = 0): Promise<FakeEventStream> {
-      for (let i = 0; i < 200 && streams.length <= n; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      if (streams.length <= n) throw new Error(`event stream ${n} never opened`);
+      await vi.waitFor(() => { if (streams.length <= n) throw new Error(`event stream ${n} never opened`); }, { interval: 1 });
       return streams[n];
     },
     streams,
@@ -103,7 +103,7 @@ function fakeServer(routes: Record<string, (body: unknown) => Reply | Promise<Re
 function taskStart(overrides: Partial<TaskStartOptions> = {}): TaskStartOptions {
   return {
     kind: 'task',
-    cwd: '/repo/.ordewell/worktrees/run/1-task',
+    cwd: join(ABSENT_REPO, '.ordewell/worktrees/run/1-task'),
     mode: 'build',
     model: 'anthropic/claude-sonnet-4',
     flags: { permissionMode: 'build', modeSettings: { approvals: 'auto' } },
@@ -119,20 +119,10 @@ async function beginTask(server: ReturnType<typeof fakeServer>, opts: AgentStart
     envs.push(options.env);
     return spawned.spawn(cmd, argv, options);
   };
-  const deps: AgentProcessDeps = {
-    spawn,
-    fetch: server.fetch,
-    resolvePath: async () => '/usr/bin',
-    platform: 'linux',
-    isDirectory: () => true,
-    exists: () => true,
-    workspaceEnv: async () => workspaceEnv,
-    ...overrides,
-  };
+  const deps = fakeProcessDeps(spawn, { fetch: server.fetch, platform: 'linux', workspaceEnv: async () => workspaceEnv, ...overrides });
   const adapter = new OpenCodeAdapter(deps);
   const started = adapter.start(opts);
-  for (let i = 0; i < 50 && spawned.processes.length === 0; i++) await Promise.resolve();
-  spawned.processes[0].emitStdout(`opencode server listening on ${BASE}\n`);
+  (await spawnedProcess(spawned)).emitStdout(`opencode server listening on ${BASE}\n`);
   return { adapter, spawned, env: envs[0], started };
 }
 
@@ -145,8 +135,7 @@ async function startTask(server: ReturnType<typeof fakeServer>, opts: AgentStart
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 async function until(condition: () => boolean): Promise<void> {
-  for (let i = 0; i < 200 && !condition(); i++) await tick();
-  if (!condition()) throw new Error('condition never held');
+  await vi.waitFor(() => { if (!condition()) throw new Error('condition never held'); }, { interval: 1 });
 }
 
 function basic(password: string): string {
@@ -1115,7 +1104,7 @@ describe('OpenCodeAdapter planner — still read-only', () => {
     ['a task\'s mode and auto approvals', { mode: 'build', flags: { permissionMode: 'build', effort: 'max', modeSettings: { approvals: 'auto' } } }],
   ])('plans with the read-only agent, no shell and no subagents, and holds every request for the envelope whatever its start carries: %s', async (_label, extra) => {
     const { server, release } = plannerServer();
-    const { adapter, env } = await startTask(server, { kind: 'planner', cwd: '/repo', systemPrompt: 'PLAN', ...extra } as unknown as AgentStartOptions);
+    const { adapter, env } = await startTask(server, { kind: 'planner', cwd: ABSENT_REPO, systemPrompt: 'PLAN', ...extra } as unknown as AgentStartOptions);
     const events: AgentEvent[] = [];
     const turn = adapter.send('the goal', (e) => events.push(e));
     const stream = await server.stream();
@@ -1150,7 +1139,7 @@ describe('OpenCodeAdapter planner — still read-only', () => {
 
   it('denies on the deprecated path only when the new reply endpoint 404s', async () => {
     const { server, release } = plannerServer({ 'POST /permission/per_1/reply': () => ({ status: 404 }) });
-    const { adapter } = await startTask(server, { kind: 'planner', cwd: '/repo', systemPrompt: 'PLAN' });
+    const { adapter } = await startTask(server, { kind: 'planner', cwd: ABSENT_REPO, systemPrompt: 'PLAN' });
     const turn = adapter.send('the goal', (e) => {
       if (e.type === 'permission_request') adapter.answerPermission(e.id, { decision: 'deny' });
     });
@@ -1224,7 +1213,7 @@ describe('OpenCodeAdapter with the Ordewell MCP server (ADR-0022)', () => {
   });
 
   it('hands the planner the same, beside the read-only agent', async () => {
-    const { adapter, env } = await startTask(fakeServer(), { kind: 'planner', cwd: '/repo', systemPrompt: 'plan read-only', mcp });
+    const { adapter, env } = await startTask(fakeServer(), { kind: 'planner', cwd: ABSENT_REPO, systemPrompt: 'plan read-only', mcp });
 
     expect(configOf(env)).toEqual({ mcp: { ordewell }, lsp: false, ...unevicted, permission: { ...OPENCODE_PLANNER_PERMISSION, ...plannerAllow } });
     adapter.dispose();
@@ -1433,7 +1422,7 @@ describe('OpenCodeAdapter with the Ordewell MCP server (ADR-0022)', () => {
   it('answers the planner\'s Ordewell tool with an allow at once and holds everything else for the envelope', async () => {
     let settle: (reply: unknown) => void = () => {};
     const server = fakeServer({ 'POST /session/ses_task/message': () => new Promise((resolve) => { settle = resolve; }) });
-    const { adapter } = await startTask(server, { kind: 'planner', cwd: '/repo', systemPrompt: 'plan read-only', mcp });
+    const { adapter } = await startTask(server, { kind: 'planner', cwd: ABSENT_REPO, systemPrompt: 'plan read-only', mcp });
     const events: AgentEvent[] = [];
     const turn = adapter.send('the goal', (e) => events.push(e));
     const stream = await server.stream();
@@ -1723,7 +1712,7 @@ describe('OpenCodeAdapter 1.x task compaction point (taskCompactAt)', () => {
   });
 
   it('leaves a planner\'s launch as it is', async () => {
-    const planner = { kind: 'planner', cwd: '/repo', systemPrompt: 'PLAN', model: sonnet } as AgentStartOptions;
+    const planner = { kind: 'planner', cwd: ABSENT_REPO, systemPrompt: 'PLAN', model: sonnet } as AgentStartOptions;
     vi.stubEnv('ORDEWELL_TASK_COMPACT_AT', 'auto');
     const before = await startTask(fakeServer(), planner);
     vi.stubEnv('ORDEWELL_TASK_COMPACT_AT', '150000');

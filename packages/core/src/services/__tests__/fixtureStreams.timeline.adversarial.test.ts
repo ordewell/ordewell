@@ -13,7 +13,7 @@ import { fromTranscript } from '../../conversation/transcript';
 import { replayTaskLog, type TaskLogView } from '../../conversation/taskLog';
 import type { SessionMessage } from '../SessionMessage';
 import { fakeConfig } from '../../testing';
-import { fakeMcpServer, fakeSpawn, fixture, openCodeFixture, sseResponse, type ScriptedReply } from './harnessTestKit';
+import { ABSENT_REPO, fakeMcpServer, fakeProcessDeps, fakeSpawn, noWorkspaceEnv, spawnedProcess, fixture, openCodeFixture, sseResponse, type ScriptedReply } from './harnessTestKit';
 import { makeSession } from './sessionTestKit';
 
 /**
@@ -25,19 +25,11 @@ import { makeSession } from './sessionTestKit';
 
 function processDeps(replies: ScriptedReply[], fetch?: typeof globalThis.fetch): AgentProcessDeps {
   const spawned = fakeSpawn(replies);
-  return {
-    spawn: spawned.spawn,
-    fetch: fetch ?? (async () => { throw new Error('no HTTP in this test'); }) as unknown as typeof globalThis.fetch,
-    resolvePath: async () => '/usr/bin',
-    platform: 'linux',
-    isDirectory: () => true,
-    exists: () => true,
-    workspaceEnv: async () => ({}),
-  };
+  return fakeProcessDeps(spawned.spawn, { platform: 'linux', ...(fetch ? { fetch } : {}) });
 }
 
 async function turnOf(adapter: AgentAdapter, started: (start: Promise<void>) => Promise<void> = (start) => start): Promise<AgentEvent[]> {
-  await started(adapter.start({ kind: 'planner', cwd: '/repo', systemPrompt: 'Plan read-only.' }));
+  await started(adapter.start({ kind: 'planner', cwd: ABSENT_REPO, systemPrompt: 'Plan read-only.' }));
   const events: AgentEvent[] = [];
   await adapter.send('the goal', (event) => events.push(event));
   adapter.dispose();
@@ -70,18 +62,9 @@ function openCodeTurn(name: string): Promise<AgentEvent[]> {
     return { ok: true, status: 200, statusText: 'OK', json: async () => json } as unknown as Response;
   }) as unknown as typeof globalThis.fetch;
   const spawned = fakeSpawn([], undefined);
-  const deps: AgentProcessDeps = {
-    spawn: spawned.spawn,
-    fetch,
-    resolvePath: async () => '/usr/bin',
-    platform: 'linux',
-    isDirectory: () => true,
-    exists: () => true,
-    workspaceEnv: async () => ({}),
-  };
+  const deps = fakeProcessDeps(spawned.spawn, { fetch, platform: 'linux' });
   return turnOf(new OpenCodeAdapter(deps), async (start) => {
-    for (let i = 0; i < 50 && spawned.processes.length === 0; i++) await Promise.resolve();
-    spawned.processes[0].emitStdout('opencode server listening on http://127.0.0.1:4096\n');
+    (await spawnedProcess(spawned)).emitStdout('opencode server listening on http://127.0.0.1:4096\n');
     await start;
   });
 }
@@ -176,7 +159,7 @@ describe('every recorded task turn, folded live and reloaded', () => {
 // Session, live against the transcript it saves.
 // ---------------------------------------------------------------------------
 
-const deps = { resolvePath: async () => '/usr/bin', workspaceRoot: () => '/repo', isDirectory: () => true, exists: () => true, mcpServer: fakeMcpServer() };
+const deps = { resolvePath: async () => '/usr/bin', workspaceRoot: () => ABSENT_REPO, workspaceEnv: noWorkspaceEnv, isDirectory: () => true, exists: () => true, mcpServer: fakeMcpServer() };
 
 function harness(provider: IConfig['aiProvider'], replies: ScriptedReply[]): CliAgentAiService {
   return new CliAgentAiService(fakeConfig({ aiProvider: provider }), {

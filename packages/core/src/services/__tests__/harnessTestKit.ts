@@ -1,7 +1,10 @@
+import { randomUUID } from 'crypto';
 import { EventEmitter } from 'events';
 import { readFileSync, statSync } from 'fs';
+import { tmpdir } from 'os';
 import { basename, isAbsolute, join } from 'path';
 import type { ChildProcess } from 'child_process';
+import { vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { AgentAdapterFactory, AgentEvent, AgentProcessDeps, SpawnFn, TaskModeAgentAdapter } from '../harness/AgentAdapter';
@@ -143,6 +146,41 @@ export interface FakeSpawnOptions {
   exitOnSpawn?: { code: number; output: string };
   /** What a spawned agent does with the argv it was given before it answers anything, as a CLI refusing a `--resume` does. */
   beforeAnswering?: (proc: FakeAgentProcess, args: string[]) => void;
+}
+
+/**
+ * A workspace no file ever makes. A literal `/repo` is `\repo` on the drive of
+ * a Windows runner, where an earlier test file can leave a folder behind for
+ * the adapter to read.
+ */
+export const ABSENT_REPO = join(tmpdir(), `ordewell-absent-${randomUUID()}`, 'repo');
+
+/**
+ * A workspace that sets no variables. The real lookup reads the cwd from disk
+ * and runs direnv and git there: work a test would have to wait out, and that
+ * depends on what the host has at that path.
+ */
+export const noWorkspaceEnv = async (): Promise<Record<string, string>> => ({});
+
+/** The OS boundary an adapter is handed, all of it faked: a test names only what it is about. */
+export function fakeProcessDeps(spawn: SpawnFn, overrides: Partial<AgentProcessDeps> = {}): AgentProcessDeps {
+  return {
+    spawn,
+    fetch: async () => { throw new Error('no HTTP in this test'); },
+    resolvePath: async () => '/usr/bin',
+    isDirectory: () => true,
+    exists: () => true,
+    workspaceEnv: noWorkspaceEnv,
+    ...overrides,
+  };
+}
+
+/** The `n`th process spawned, once it is: a start may do real I/O first, which no count of ticks waits out. */
+export async function spawnedProcess(spawned: Pick<FakeSpawnResult, 'processes'>, n = 0): Promise<FakeAgentProcess> {
+  await vi.waitFor(() => {
+    if (spawned.processes.length <= n) throw new Error(`process ${n} was never spawned`);
+  }, { interval: 1 });
+  return spawned.processes[n];
 }
 
 function makeProcess(): FakeAgentProcess {

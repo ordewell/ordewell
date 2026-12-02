@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { OpenCodeAdapter } from '../OpenCodeAdapter';
-import type { AgentEvent, AgentProcessDeps, AgentStartOptions, SpawnFn, TaskStartOptions, TaskModeAgentAdapter } from '../AgentAdapter';
-import { fakeSpawn, sseResponse, type FakeEventStream } from '../../__tests__/harnessTestKit';
+import type { AgentEvent, AgentStartOptions, SpawnFn, TaskStartOptions, TaskModeAgentAdapter } from '../AgentAdapter';
+import { ABSENT_REPO, fakeProcessDeps, fakeSpawn, spawnedProcess, sseResponse, type FakeEventStream } from '../../__tests__/harnessTestKit';
 import { OPENCODE_ORDEWELL, OPENCODE_PLANNER_PERMISSION, OPENCODE_SEARCH_OFF } from '../openCodeOrdewell';
 import { PlannerShellSandbox, plannerShellProfile, sealedShellProfile, type SealedAvailability } from '../../sandbox/plannerSandbox';
 import type { SandboxBackend, SandboxProfile } from '../../sandbox/SandboxBackend';
@@ -89,8 +89,7 @@ function fakeServer(routes: Record<string, (body: unknown) => Reply | Promise<Re
     fetch: fetchImpl as unknown as typeof fetch,
     requests,
     async stream(n = 0): Promise<FakeEventStream> {
-      for (let i = 0; i < 200 && streams.length <= n; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      if (streams.length <= n) throw new Error(`event stream ${n} never opened`);
+      await vi.waitFor(() => { if (streams.length <= n) throw new Error(`event stream ${n} never opened`); }, { interval: 1 });
       return streams[n];
     },
   };
@@ -99,7 +98,7 @@ function fakeServer(routes: Record<string, (body: unknown) => Reply | Promise<Re
 function taskStart(overrides: Partial<TaskStartOptions> = {}): TaskStartOptions {
   return {
     kind: 'task',
-    cwd: '/repo/.ordewell/worktrees/run/1-task',
+    cwd: join(ABSENT_REPO, '.ordewell/worktrees/run/1-task'),
     mode: 'build',
     model: 'opencode-go/deepseek-v4.1-flash',
     flags: { permissionMode: 'build', modeSettings: { approvals: 'auto' } },
@@ -108,7 +107,7 @@ function taskStart(overrides: Partial<TaskStartOptions> = {}): TaskStartOptions 
 }
 
 function plannerStart(overrides: Record<string, unknown> = {}): AgentStartOptions {
-  return { kind: 'planner', cwd: '/repo', systemPrompt: 'PLAN', model: 'opencode-go/deepseek-v4.1-flash', ...overrides } as AgentStartOptions;
+  return { kind: 'planner', cwd: ABSENT_REPO, systemPrompt: 'PLAN', model: 'opencode-go/deepseek-v4.1-flash', ...overrides } as AgentStartOptions;
 }
 
 async function start(server: ReturnType<typeof fakeServer>, opts: AgentStartOptions = taskStart(), sandbox?: () => PlannerShellSandbox) {
@@ -118,29 +117,16 @@ async function start(server: ReturnType<typeof fakeServer>, opts: AgentStartOpti
     envs.push(options.env);
     return spawned.spawn(cmd, argv, options);
   };
-  const deps: AgentProcessDeps = {
-    spawn,
-    fetch: server.fetch,
-    resolvePath: async () => '/usr/bin',
-    platform: 'linux',
-    isDirectory: () => true,
-    exists: () => true,
-    workspaceEnv: async () => ({}),
-    ...(sandbox ? { nativeShellSandbox: sandbox } : {}),
-  };
+  const deps = fakeProcessDeps(spawn, { fetch: server.fetch, platform: 'linux', ...(sandbox ? { nativeShellSandbox: sandbox } : {}) });
   const adapter = new OpenCodeAdapter(deps);
   const started = adapter.start(opts);
-  for (let i = 0; i < 50 && spawned.processes.length === 0; i++) await Promise.resolve();
-  spawned.processes[0].emitStdout(`server listening on ${BASE}\n`);
+  (await spawnedProcess(spawned)).emitStdout(`server listening on ${BASE}\n`);
   await started;
   return { adapter, spawned, env: envs[0] };
 }
 
-const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
 async function until(condition: () => boolean): Promise<void> {
-  for (let i = 0; i < 200 && !condition(); i++) await tick();
-  if (!condition()) throw new Error('condition never held');
+  await vi.waitFor(() => { if (!condition()) throw new Error('condition never held'); }, { interval: 1 });
 }
 
 function basic(password: string): string {
@@ -1662,7 +1648,7 @@ describe('OpenCode 2.x task compaction point (taskCompactAt)', () => {
   });
 
   it('leaves a planner\'s launch as it is', async () => {
-    const planner = { kind: 'planner', cwd: '/repo', systemPrompt: 'PLAN', model: sonnet } as AgentStartOptions;
+    const planner = { kind: 'planner', cwd: ABSENT_REPO, systemPrompt: 'PLAN', model: sonnet } as AgentStartOptions;
     const before = await on2x('auto', planner);
     const after = await on2x('150000', planner);
     expect(configOf(after.env)).toEqual(configOf(before.env));
