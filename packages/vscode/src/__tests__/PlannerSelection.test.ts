@@ -128,6 +128,38 @@ describe('PlannerSelection.apply', () => {
     expect(new VsCodeConfig().aiProvider).toBe('claude-code');
   });
 
+  it('leaves the webview on the later of two quick picks when the first one\'s state answers last', async () => {
+    const { selection, setPlannerBackends } = setup({ codex: [{ modelId: 'gpt-5-codex', variants: [] }], 'claude-code': [{ modelId: 'claude-a', variants: [] }] });
+    const resolver = (selection as unknown as { deps: { modelResolver: { plannerCatalog: (p: PlannerBackendId) => Promise<unknown> } } }).deps.modelResolver;
+    const catalog = resolver.plannerCatalog.bind(resolver);
+    let releaseCodex!: () => void;
+    const codexHeld = new Promise<void>((resolve) => { releaseCodex = resolve; });
+    resolver.plannerCatalog = async (provider) => {
+      if (provider === 'codex') await codexHeld;
+      return catalog(provider);
+    };
+    // The first publication's readiness checks answer only after the second pick has had every chance to publish.
+    const backends = selection.backends.bind(selection);
+    let releaseFirstState!: () => void;
+    const firstStateHeld = new Promise<void>((resolve) => { releaseFirstState = resolve; });
+    let calls = 0;
+    selection.backends = async () => {
+      if (calls++ === 0) await firstStateHeld;
+      return backends();
+    };
+
+    const first = selection.apply('codex');
+    const second = selection.apply('claude-code');
+    await Promise.resolve();
+    releaseCodex();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    releaseFirstState();
+    await Promise.all([first, second]);
+
+    expect(new VsCodeConfig().aiProvider).toBe('claude-code');
+    expect(setPlannerBackends.mock.calls.at(-1)?.[1]).toBe('claude-code');
+  });
+
   it('keeps the model of the planner already in use rather than re-recalling it', async () => {
     const { selection, memory } = setup({ 'claude-code': [{ modelId: 'claude-b', variants: [] }] });
     memory.remember('claude-code', 'claude-b');
