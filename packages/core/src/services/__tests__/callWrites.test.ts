@@ -40,7 +40,8 @@ describe('callWrites', () => {
   it('places a relative path where a cd before it left the shell, and an absolute one where it says', () => {
     expect(bash('cd app && sed -i s/1/2/ package.json')).toEqual(expect.arrayContaining([at('app', 'package.json')]));
     expect(callWrites({ name: 'Bash', args: { command: 'rm x' } }, null)).toEqual([]);
-    expect(callWrites({ name: 'Bash', args: { command: `rm ${at('x')}` } }, null)).toEqual([at('x')]);
+    // Quoted, as a shell needs a Windows path's backslashes to be.
+    expect(callWrites({ name: 'Bash', args: { command: `rm '${at('x')}'` } }, null)).toEqual([at('x')]);
     expect(callWrites({ name: 'Bash', args: { command: 'rm x', cwd: at('app') } }, null)).toEqual([at('app', 'x')]);
   });
 

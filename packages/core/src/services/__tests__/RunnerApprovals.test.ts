@@ -7,7 +7,7 @@ import type { IRunner, IRunnerSession } from '../../interfaces/IRunner';
 import { createTask, type LegacyPlanState } from '../../models/Task';
 import { mkdtempSync, realpathSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { join, sep } from 'path';
 import { FakeRunnerSession, removeDir } from '../../testing';
 import { makeSession, taskOf } from './sessionTestKit';
 import { StructuredRunner } from '../StructuredRunner';
@@ -339,7 +339,8 @@ describe('RunnerApprovals at Act (ADR-0029)', () => {
       task.requestPermission('p2', 'Bash', { command: 'rm -rf build', cwd: elsewhere });
       task.requestPermission('p3', 'Write', WRITE);
       task.requestPermission('p4', 'Bash', { command: 'rm -rf build', cwd: worktree });
-      task.requestPermission('p5', 'Bash', { command: `rm -rf ${join(worktree, 'build')}` });
+      // Forward slashes: the classifier denies a backslash, which a shell reads as an escape (Windows paths).
+      task.requestPermission('p5', 'Bash', { command: `rm -rf ${join(worktree, 'build').split(sep).join('/')}` });
 
       // Claude Code names no cwd and keeps a `cd sub` between calls: the spawn
       // folder says nothing of where a relative path lands.

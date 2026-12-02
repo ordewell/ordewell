@@ -9,6 +9,13 @@ import { classifyRunnerRequest, realpathOnDisk, type Realpath, type RunnerReques
 const abs = (p: string) => path.resolve(p);
 const WT = abs('/wt');
 const TMP = abs('/tmp/task/t1');
+/**
+ * An absolute fixture path as a command spells it. On Windows Git Bash reads a
+ * `/`-leading word by its own mounts and a backslash as an escape, so the
+ * classifier denies both (fail closed); a drive path with forward slashes
+ * (`D:/wt/build`) is the absolute spelling it can place. On POSIX it is `p`.
+ */
+const sh = (p: string) => abs(p).split(path.sep).join('/');
 
 /**
  * A file system made of symlinks alone: every other path exists as spelled.
@@ -57,13 +64,13 @@ describe('classifyRunnerRequest: removing literal paths', () => {
     ['rm -rf -- build'],
     ['rm -rf ./build/'],
     ['rm --recursive --force build'],
-    ['rm -rf /wt/build'],
-    ['rm -rf /alias/wt/build'],
-    ["rm -rf '/wt/name with spaces'"],
-    ['rm -rf "/wt/name with spaces"'],
+    [`rm -rf ${sh('/wt/build')}`],
+    [`rm -rf ${sh('/alias/wt/build')}`],
+    [`rm -rf '${sh('/wt/name with spaces')}'`],
+    [`rm -rf "${sh('/wt/name with spaces')}"`],
     ['rm -rf in-link'],
-    ['rm -rf /tmp/task/t1/scratch'],
-    ['rm -rf /tmp/task/t1'],
+    [`rm -rf ${sh('/tmp/task/t1/scratch')}`],
+    [`rm -rf ${sh('/tmp/task/t1')}`],
     ['rmdir empty'],
     ['rmdir -- empty other'],
   ])('allows %s', (command) => {
@@ -117,17 +124,17 @@ describe('classifyRunnerRequest: removing literal paths', () => {
   it('allows a removal only inside the temp roots when there is no worktree', () => {
     const none = { worktreeRoot: null, cwd: WT };
     expect(verdict('rm -rf build', none).verdict).toBe('deny');
-    expect(verdict('rm -rf /wt/build', none).verdict).toBe('deny');
-    expect(verdict('rm -rf /tmp/task/t1/x', none)).toMatchObject({ verdict: 'allow', shape: 'remove' });
+    expect(verdict(`rm -rf ${sh('/wt/build')}`, none).verdict).toBe('deny');
+    expect(verdict(`rm -rf ${sh('/tmp/task/t1/x')}`, none)).toMatchObject({ verdict: 'allow', shape: 'remove' });
   });
 
   it('judges the roots by where they really are', () => {
     const real = linkedFs({ '/var': '/private/var' });
     const temp = abs('/var/folders/t/x');
     const r = (command: string) => classifyRunnerRequest(req(command, { worktreeRoot: null, tempRoots: [temp] }), real);
-    expect(r('rm -rf /var/folders/t/x/a').verdict).toBe('allow');
-    expect(r('rm -rf /private/var/folders/t/x/a').verdict).toBe('allow');
-    expect(r('rm -rf /private/var/folders/t/y').verdict).toBe('deny');
+    expect(r(`rm -rf ${sh('/var/folders/t/x/a')}`).verdict).toBe('allow');
+    expect(r(`rm -rf ${sh('/private/var/folders/t/x/a')}`).verdict).toBe('allow');
+    expect(r(`rm -rf ${sh('/private/var/folders/t/y')}`).verdict).toBe('deny');
   });
 
   it('denies when a path cannot be resolved', () => {
@@ -144,10 +151,10 @@ describe('classifyRunnerRequest: removing literal paths', () => {
     expect(verdict("cat > link/pwned <<'EOF'\nhello\nEOF", unknown).verdict).toBe('deny');
     expect(verdict('git add src/a.ts', unknown).verdict).toBe('deny');
     expect(verdict('git add -A', unknown).verdict).toBe('deny');
-    expect(verdict('rm -rf /wt/build', unknown)).toMatchObject({ verdict: 'allow', shape: 'remove' });
-    expect(verdict("cat > /wt/src/a.ts <<'EOF'\nx\nEOF", unknown)).toMatchObject({ verdict: 'allow', shape: 'write-file' });
-    expect(verdict('git add /wt/src/a.ts', unknown)).toMatchObject({ verdict: 'allow', shape: 'git-index' });
-    expect(verdict('rm -rf /wt/out-link/x', unknown).verdict).toBe('deny');
+    expect(verdict(`rm -rf ${sh('/wt/build')}`, unknown)).toMatchObject({ verdict: 'allow', shape: 'remove' });
+    expect(verdict(`cat > ${sh('/wt/src/a.ts')} <<'EOF'\nx\nEOF`, unknown)).toMatchObject({ verdict: 'allow', shape: 'write-file' });
+    expect(verdict(`git add ${sh('/wt/src/a.ts')}`, unknown)).toMatchObject({ verdict: 'allow', shape: 'git-index' });
+    expect(verdict(`rm -rf ${sh('/wt/out-link/x')}`, unknown).verdict).toBe('deny');
   });
 
   it('denies a relative cwd, or one that cannot be resolved', () => {
@@ -163,8 +170,21 @@ describe('classifyRunnerRequest: removing literal paths', () => {
   });
 
   it('hints at the folders a removal may reach', () => {
-    expect(verdict('rm -rf /outside/x').hint).toMatch(/worktree/);
+    expect(verdict(`rm -rf ${sh('/outside/x')}`).hint).toMatch(/worktree/);
     expect(verdict('rm -rf build', { worktreeRoot: null }).hint).toMatch(/temp/);
+  });
+
+  it.runIf(process.platform === 'win32')('denies on Windows a path Git Bash would read by its own rules: `/`-leading, or with backslashes', () => {
+    for (const command of [
+      'rm -rf /wt/build',
+      'rm -rf /tmp/task/t1/x',
+      `rm -rf ${abs('/wt/build')}`,
+      "cat > /wt/src/a.ts <<'EOF'\nx\nEOF",
+      `cat > ${abs('/wt/src/a.ts')} <<'EOF'\nx\nEOF`,
+      'git add /wt/src/a.ts',
+    ]) {
+      expect(verdict(command)).toMatchObject({ verdict: 'deny', hint: expect.stringMatching(/literal/) });
+    }
   });
 });
 
@@ -174,7 +194,7 @@ describe('classifyRunnerRequest: writing a file from a here-document', () => {
     ["cat > notes.md <<'EOF'\nbody\nEOF\n"],
     ['cat >notes.md <<"END_OF_FILE"\nbody\nEND_OF_FILE'],
     ["cat <<'EOF' > src/gen.ts\nexport const x = 1;\nEOF"],
-    ["cat >> /tmp/task/t1/log.txt <<'EOF'\nline\nEOF"],
+    [`cat >> ${sh('/tmp/task/t1/log.txt')} <<'EOF'\nline\nEOF`],
     ["tee src/a.txt <<'EOF'\nbody\nEOF"],
     ["tee -a -- src/a.txt <<'EOF'\nbody\nEOF"],
     ["cat > new/dir/file.txt <<'EOF'\nEOF"],
@@ -220,7 +240,7 @@ describe('classifyRunnerRequest: writing a file from a here-document', () => {
 
   it('writes only inside the temp roots when there is no worktree', () => {
     expect(verdict("cat > notes.md <<'EOF'\nbody\nEOF", { worktreeRoot: null }).verdict).toBe('deny');
-    expect(verdict("cat > /tmp/task/t1/notes.md <<'EOF'\nbody\nEOF", { worktreeRoot: null })).toMatchObject({ verdict: 'allow', shape: 'write-file' });
+    expect(verdict(`cat > ${sh('/tmp/task/t1/notes.md')} <<'EOF'\nbody\nEOF`, { worktreeRoot: null })).toMatchObject({ verdict: 'allow', shape: 'write-file' });
   });
 
   it('hints at quoting an unquoted delimiter', () => {
