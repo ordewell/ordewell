@@ -403,7 +403,7 @@ describe('gemini-cli, replayed from Gemini CLI 0.66.0', () => {
     const { mcp } = await taskToken();
     const { adapter } = gemini(replay('signed-out'));
 
-    const hint = 'Gemini CLI is not signed in. Run /key-set and choose Google Gemini to hand it a key, or run gemini and choose how it signs in.';
+    const hint = 'Gemini CLI is not signed in. Run /key-set and choose Google Gemini to hand it a paid key, or run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; if one is saved there, run /auth inside gemini and switch to the API key).';
     await expect(adapter.start(taskStart(mcp))).rejects.toThrow(hint);
     const refusal = recording('signed-out').find((e) => e.dir === 'in' && e.line.error);
     expect(refusal?.dir === 'in' && refusal.line.error?.message).toMatch(GEMINI_CLI_MANIFEST.auth?.signedOut ?? /^$/);
@@ -476,7 +476,7 @@ describe('gemini-cli signed in by a Google key saved in Ordewell (ADR-0060 R9)',
   it('asks Gemini\'s model list with the same hook its tasks use', () => {
     expect(GEMINI_CLI_PROFILE.credentials).toBeDefined();
     expect(GEMINI_CLI_PROFILE.credentials).toBe(GEMINI_CLI_MANIFEST.modelDiscovery.acp?.credentials);
-    expect(GEMINI_CLI_PROFILE.signInRoute).toEqual({ provider: 'google' });
+    expect(GEMINI_CLI_PROFILE.signInRoute).toEqual({ provider: 'google', paid: true });
   });
 });
 

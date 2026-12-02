@@ -11,6 +11,8 @@ export interface KeySignInRoute {
   provider: AiProvider;
   /** A noun phrase for the other vendors that work, e.g. "any OpenAI-compatible provider". */
   others?: string;
+  /** The agent's vendor serves only a paid key, so the hint asks for one. */
+  paid?: true;
 }
 
 /**
@@ -24,7 +26,7 @@ export interface RunnerSignIn {
   label: string;
   /** The agent's own login, which Ordewell can run for the person. */
   login?: string[];
-  key?: { provider: AiProvider; label: string; others?: string };
+  key?: { provider: AiProvider; label: string; others?: string; paid?: true };
   /** How the agent signs in where Ordewell runs nothing for it, as a clause. */
   byHand?: string;
   /**
@@ -101,7 +103,7 @@ export function signInOf(manifest: RunnerManifest, keyRoute?: KeySignInRoute): R
   const command = runnerCommand(manifest);
   const login = command !== undefined && manifest.auth?.loginArgs.length ? [command, ...manifest.auth.loginArgs] : undefined;
   const key = keyRoute
-    ? { provider: keyRoute.provider, label: VENDORS[keyRoute.provider].label, ...(keyRoute.others ? { others: keyRoute.others } : {}) }
+    ? { provider: keyRoute.provider, label: VENDORS[keyRoute.provider].label, ...(keyRoute.others ? { others: keyRoute.others } : {}), ...(keyRoute.paid ? { paid: keyRoute.paid } : {}) }
     : undefined;
   return {
     runner: manifest.name,
@@ -160,7 +162,7 @@ export function describeSignInWays(signIn: RunnerSignIn, syntax: SignInSyntax): 
   }
   if (signIn.key) {
     const others = signIn.key.others ? ` (or ${signIn.key.others})` : '';
-    routes.push(`${syntax.keyVerb ?? 'run'} ${syntax.chooseKey(signIn.key.provider, signIn.key.label)}${others} to hand it a key`);
+    routes.push(`${syntax.keyVerb ?? 'run'} ${syntax.chooseKey(signIn.key.provider, signIn.key.label)}${others} to hand it a ${signIn.key.paid ? 'paid ' : ''}key`);
   }
   if (signIn.byHand) routes.push(signIn.byHand);
   if (routes.length === 0) return '';
