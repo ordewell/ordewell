@@ -127,9 +127,12 @@ export class PlannerSelection {
   }
 
   async sendState(): Promise<void> {
+    const backends = await this.backends();
+    // Read the choice only once readiness has answered: a refresh started
+    // before a pick, unqueued, must not publish the planner it began with.
     const provider = this.deps.config.aiProvider;
     this.deps.chatProvider.setPlannerBackends(
-      await this.backends(),
+      backends,
       provider,
       runnerForProvider(provider) ?? undefined,
       this.deps.config.plannerThinkingEffort,

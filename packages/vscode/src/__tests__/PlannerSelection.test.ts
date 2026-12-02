@@ -160,6 +160,28 @@ describe('PlannerSelection.apply', () => {
     expect(setPlannerBackends.mock.calls.at(-1)?.[1]).toBe('claude-code');
   });
 
+  it('leaves the webview on a completed pick when an older state refresh answers last', async () => {
+    __setConfig({ aiProvider: 'codex', orchestratorModel: 'gpt-5-codex', plannerThinkingEffort: '' });
+    const { selection, setPlannerBackends } = setup({ 'claude-code': [{ modelId: 'claude-a', variants: [] }] });
+    // The refresh's readiness checks answer only after the pick has applied and published.
+    const backends = selection.backends.bind(selection);
+    let releaseRefresh!: () => void;
+    const refreshHeld = new Promise<void>((resolve) => { releaseRefresh = resolve; });
+    let calls = 0;
+    selection.backends = async () => {
+      if (calls++ === 0) await refreshHeld;
+      return backends();
+    };
+
+    const refresh = selection.sendState();
+    await selection.apply('claude-code');
+    releaseRefresh();
+    await refresh;
+
+    expect(new VsCodeConfig().aiProvider).toBe('claude-code');
+    expect(setPlannerBackends.mock.calls.at(-1)?.slice(1, 3)).toEqual(['claude-code', 'claude-code']);
+  });
+
   it('keeps the model of the planner already in use rather than re-recalling it', async () => {
     const { selection, memory } = setup({ 'claude-code': [{ modelId: 'claude-b', variants: [] }] });
     memory.remember('claude-code', 'claude-b');
