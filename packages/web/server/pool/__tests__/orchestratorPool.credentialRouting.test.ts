@@ -82,7 +82,7 @@ describe('OrchestratorPool routing after a credential change', () => {
     await p.getProviderModels();
     expect(p.getSettings().aiProvider).toBe('openrouter');
 
-    const settings = p.updateSettings({ env: { OPENROUTER_API_KEY: '' } });
+    const settings = await p.writeSettings({ env: { OPENROUTER_API_KEY: '' } });
     expect(settings.aiProvider).toBe('claude-code');
 
     const start = vi.spyOn(Session.prototype, 'startPlanning').mockResolvedValue({} as LegacyPlanState);
@@ -99,7 +99,7 @@ describe('OrchestratorPool routing after a credential change', () => {
     await p.getProviderModels();
     const reached = transports();
 
-    const settings = p.updateSettings({ env: { OPENROUTER_API_KEY: '' } });
+    const settings = await p.writeSettings({ env: { OPENROUTER_API_KEY: '' } });
     await p.startPlanning('s1', 'ship it', ['claude-code'], workspace);
 
     expect(settings.aiProvider).toBe('google');
@@ -116,7 +116,7 @@ describe('OrchestratorPool routing after a credential change', () => {
     const reached = transports();
     await p.startPlanning('s1', 'ship it', ['claude-code'], workspace);
 
-    const settings = p.updateSettings({ env: { OPENROUTER_API_KEY: '' } });
+    const settings = await p.writeSettings({ env: { OPENROUTER_API_KEY: '' } });
     await p.continuePlanning('s1', 'go on', undefined);
 
     expect(settings.aiProvider).toBe('google');
@@ -131,7 +131,7 @@ describe('OrchestratorPool routing after a credential change', () => {
     await p.getProviderModels();
     const reached = transports();
 
-    const settings = p.updateSettings({ env: { GEMINI_API_KEY: 'sk-gem-test' } });
+    const settings = await p.writeSettings({ env: { GEMINI_API_KEY: 'sk-gem-test' } });
     await p.startPlanning('s1', 'ship it', ['claude-code'], workspace);
 
     expect(settings.aiProvider).toBe('openrouter');

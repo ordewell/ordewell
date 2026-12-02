@@ -43,7 +43,7 @@ describe('OrchestratorPool settings for a detected coding agent', () => {
 
   function pool(): OrchestratorPool {
     return new OrchestratorPool({
-      runnerInstallation: { plannerUsability: vi.fn(async () => ({ usable: true as const })), filterInstalled: vi.fn(async () => []) },
+      runnerInstallation: { plannerUsability: vi.fn(async () => ({ usable: true as const })), runnerUsability: vi.fn(async () => ({ usable: true as const })), filterInstalled: vi.fn(async () => []) },
       codexSandbox: { ensure: vi.fn(async () => undefined), refresh: vi.fn(async () => undefined) },
     } as unknown as ConstructorParameters<typeof OrchestratorPool>[0]);
   }
@@ -101,8 +101,8 @@ describe('OrchestratorPool settings for a detected coding agent', () => {
     expect(pool().getRunnerState().orchestratorModel).toBe('sonnet');
   });
 
-  it('an effort change does not save the leftover vendor model as the agent\'s pick', () => {
-    const response = pool().updateSettings({ env: { ORDEWELL_PLANNER_EFFORT: 'high' } });
+  it('an effort change does not save the leftover vendor model as the agent\'s pick', async () => {
+    const response = await pool().writeSettings({ env: { ORDEWELL_PLANNER_EFFORT: 'high' } });
 
     expect(new SettingsService().getPlannerModel('claude-code')?.model).not.toBe('openai/gpt-4o');
     expect(response.orchestratorModel).toBe('');
@@ -121,7 +121,7 @@ describe('OrchestratorPool settings for a detected coding agent', () => {
   it('an effort change for the remembered model is remembered, and leaves the configured model for a later key', async () => {
     new SettingsService().setPlannerModel('claude-code', { model: 'sonnet' });
 
-    const response = pool().updateSettings({ env: { ORDEWELL_PLANNER_EFFORT: 'high' } });
+    const response = await pool().writeSettings({ env: { ORDEWELL_PLANNER_EFFORT: 'high' } });
 
     expect({ model: response.orchestratorModel, effort: response.plannerThinkingEffort }).toEqual({ model: 'sonnet', effort: 'high' });
     expect(await spawned()).toEqual({ model: 'sonnet', effort: 'high' });
@@ -132,61 +132,61 @@ describe('OrchestratorPool settings for a detected coding agent', () => {
   it('an effort change for an inherited model of the agent\'s own applies without saving that model', async () => {
     process.env.ORCHESTRATOR_MODEL = 'opus';
 
-    const response = pool().updateSettings({ env: { ORDEWELL_PLANNER_EFFORT: 'high' } });
+    const response = await pool().writeSettings({ env: { ORDEWELL_PLANNER_EFFORT: 'high' } });
 
     expect({ model: response.orchestratorModel, effort: response.plannerThinkingEffort }).toEqual({ model: 'opus', effort: 'high' });
     expect(await spawned()).toEqual({ model: 'opus', effort: 'high' });
     expect(new SettingsService().getAll().plannerModels).toBeUndefined();
   });
 
-  it('an effort change does not forget a saved model the read set aside', () => {
+  it('an effort change does not forget a saved model the read set aside', async () => {
     new SettingsService().setPlannerModel('claude-code', { model: 'openai/gpt-4o' });
 
-    pool().updateSettings({ env: { ORDEWELL_PLANNER_EFFORT: 'high' } });
+    await pool().writeSettings({ env: { ORDEWELL_PLANNER_EFFORT: 'high' } });
 
     expect(new SettingsService().getPlannerModel('claude-code')).toEqual({ model: 'openai/gpt-4o' });
   });
 
   it('an inherited environment is applied as it stands and nothing in it is remembered', async () => {
-    const response = pool().updateSettings({ env: { ORCHESTRATOR_MODEL: 'opus', ORDEWELL_PLANNER_EFFORT: 'high' }, inherited: true });
+    const response = await pool().writeSettings({ env: { ORCHESTRATOR_MODEL: 'opus', ORDEWELL_PLANNER_EFFORT: 'high' }, inherited: true });
 
     expect({ model: response.orchestratorModel, effort: response.plannerThinkingEffort }).toEqual({ model: 'opus', effort: 'high' });
     expect(await spawned()).toEqual({ model: 'opus', effort: 'high' });
     expect(new SettingsService().getAll().plannerModels).toBeUndefined();
   });
 
-  it('a planner switch with its own model still remembers that pick', () => {
-    pool().updateSettings({ env: { AI_PROVIDER: 'claude-code', ORCHESTRATOR_MODEL: 'opus', ORDEWELL_PLANNER_EFFORT: 'high' } });
+  it('a planner switch with its own model still remembers that pick', async () => {
+    await pool().writeSettings({ env: { AI_PROVIDER: 'claude-code', ORCHESTRATOR_MODEL: 'opus', ORDEWELL_PLANNER_EFFORT: 'high' } });
 
     expect(new SettingsService().getPlannerModel('claude-code')).toEqual({ model: 'opus', effort: 'high' });
   });
 
-  it('a model picked in this daemon stays the planner\'s model when another surface remembers a different one', () => {
+  it('a model picked in this daemon stays the planner\'s model when another surface remembers a different one', async () => {
     const daemon = pool();
-    daemon.updateSettings({ orchestratorModel: 'claude-opus-5-5' });
+    await daemon.writeSettings({ orchestratorModel: 'claude-opus-5-5' });
     new SettingsService().setPlannerModel('claude-code', { model: 'sonnet', effort: 'low' });
 
     expect(daemon.getSettings()).toMatchObject({ orchestratorModel: 'claude-opus-5-5', plannerThinkingEffort: '' });
   });
 
-  it('reports a model typed for the detected agent as typed, so the turn fails on it rather than ignoring it', () => {
+  it('reports a model typed for the detected agent as typed, so the turn fails on it rather than ignoring it', async () => {
     const daemon = pool();
-    daemon.updateSettings({ orchestratorModel: 'gemini:gemini-2.5-pro' });
+    await daemon.writeSettings({ orchestratorModel: 'gemini:gemini-2.5-pro' });
 
     expect(daemon.getSettings().orchestratorModel).toBe('gemini:gemini-2.5-pro');
   });
 
-  it('an inherited model that later replaces a pick is judged as inherited', () => {
+  it('an inherited model that later replaces a pick is judged as inherited', async () => {
     const daemon = pool();
-    daemon.updateSettings({ orchestratorModel: 'claude-opus-5-5' });
-    daemon.updateSettings({ env: { ORCHESTRATOR_MODEL: 'openai/gpt-4o' }, inherited: true });
+    await daemon.writeSettings({ orchestratorModel: 'claude-opus-5-5' });
+    await daemon.writeSettings({ env: { ORCHESTRATOR_MODEL: 'openai/gpt-4o' }, inherited: true });
 
     expect(daemon.getSettings().orchestratorModel).toBe('claude-opus-5-5');
     expect(process.env.ORCHESTRATOR_MODEL).toBe('openai/gpt-4o');
   });
 
   it('a model picked for the detected agent is remembered and spawned', async () => {
-    const response = pool().updateSettings({ orchestratorModel: 'claude-opus-5-5', plannerThinkingEffort: 'max' });
+    const response = await pool().writeSettings({ orchestratorModel: 'claude-opus-5-5', plannerThinkingEffort: 'max' });
 
     expect(response.orchestratorModel).toBe('claude-opus-5-5');
     expect(await spawned()).toEqual({ model: 'claude-opus-5-5', effort: 'max' });
@@ -194,22 +194,22 @@ describe('OrchestratorPool settings for a detected coding agent', () => {
   });
 
   /** `ordewell plan` under AI_PROVIDER=<agent>: the switch, then the environment the CLI inherited. */
-  function forwardNamedPlanner(daemon: OrchestratorPool, provider: string, model: string) {
-    daemon.updateSettings({ env: { AI_PROVIDER: provider } });
-    return daemon.updateSettings({ env: { ORCHESTRATOR_MODEL: model }, inherited: true });
+  async function forwardNamedPlanner(daemon: OrchestratorPool, provider: string, model: string) {
+    await daemon.writeSettings({ env: { AI_PROVIDER: provider } });
+    return daemon.writeSettings({ env: { ORCHESTRATOR_MODEL: model }, inherited: true });
   }
 
   for (const leftover of ['openai/gpt-4o', 'deepseek/deepseek-v4-flash']) {
     it(`a named Claude Code is never spawned with the inherited vendor slug ${leftover}, nor saves it`, async () => {
-      const response = forwardNamedPlanner(pool(), 'claude-code', leftover);
+      const response = await forwardNamedPlanner(pool(), 'claude-code', leftover);
 
       expect(response).toMatchObject({ aiProvider: 'claude-code', orchestratorModel: '' });
       expect(await spawnedModel()).toBe('');
       expect(new SettingsService().getAll().plannerModels).toBeUndefined();
     });
 
-    it(`a named Codex reports no model for the inherited vendor slug ${leftover}`, () => {
-      const response = forwardNamedPlanner(pool(), 'codex', leftover);
+    it(`a named Codex reports no model for the inherited vendor slug ${leftover}`, async () => {
+      const response = await forwardNamedPlanner(pool(), 'codex', leftover);
 
       expect(response).toMatchObject({ aiProvider: 'codex', orchestratorModel: '' });
       expect(new SettingsService().getAll().plannerModels).toBeUndefined();
@@ -219,31 +219,30 @@ describe('OrchestratorPool settings for a detected coding agent', () => {
   it('a named Claude Code with an inherited vendor slug plans with its remembered model and effort', async () => {
     new SettingsService().setPlannerModel('claude-code', { model: 'sonnet', effort: 'high' });
 
-    forwardNamedPlanner(pool(), 'claude-code', 'openai/gpt-4o');
+    await forwardNamedPlanner(pool(), 'claude-code', 'openai/gpt-4o');
 
     expect(await spawned()).toEqual({ model: 'sonnet', effort: 'high' });
   });
 
   /** A daemon whose discovery has already listed OpenCode's own models. */
   function poolWithOpenCodeCatalog(ids: string[]): OrchestratorPool {
-    const modelResolver = {
-      cachedPlannerCatalog: (provider: string) => (provider === 'opencode' ? ids.map((id) => ({ id })) : []),
-    };
+    const catalog = (provider: string) => (provider === 'opencode' ? ids.map((id) => ({ id })) : []);
+    const modelResolver = { cachedPlannerCatalog: catalog, plannerCatalog: async (provider: string) => catalog(provider), getRunnerUnlisted: () => ({}) };
     return new OrchestratorPool({
       modelResolver,
-      runnerInstallation: { plannerUsability: vi.fn(async () => ({ usable: true as const })), filterInstalled: vi.fn(async () => []) },
+      runnerInstallation: { plannerUsability: vi.fn(async () => ({ usable: true as const })), runnerUsability: vi.fn(async () => ({ usable: true as const })), filterInstalled: vi.fn(async () => []) },
       codexSandbox: { ensure: vi.fn(async () => undefined), refresh: vi.fn(async () => undefined) },
     } as unknown as ConstructorParameters<typeof OrchestratorPool>[0]);
   }
 
-  it('a named OpenCode is not given an inherited slug its discovered catalog does not list', () => {
-    const response = forwardNamedPlanner(poolWithOpenCodeCatalog(['anthropic/claude-sonnet-4-5']), 'opencode', 'deepseek/deepseek-v4-flash');
+  it('a named OpenCode is not given an inherited slug its discovered catalog does not list', async () => {
+    const response = await forwardNamedPlanner(poolWithOpenCodeCatalog(['anthropic/claude-sonnet-4-5']), 'opencode', 'deepseek/deepseek-v4-flash');
 
     expect(response).toMatchObject({ aiProvider: 'opencode', orchestratorModel: '' });
   });
 
-  it('a named OpenCode keeps an inherited provider/model id its discovered catalog lists', () => {
-    const response = forwardNamedPlanner(poolWithOpenCodeCatalog(['anthropic/claude-sonnet-4-5', 'openai/gpt-4o']), 'opencode', 'openai/gpt-4o');
+  it('a named OpenCode keeps an inherited provider/model id its discovered catalog lists', async () => {
+    const response = await forwardNamedPlanner(poolWithOpenCodeCatalog(['anthropic/claude-sonnet-4-5', 'openai/gpt-4o']), 'opencode', 'openai/gpt-4o');
 
     expect(response).toMatchObject({ aiProvider: 'opencode', orchestratorModel: 'openai/gpt-4o' });
   });

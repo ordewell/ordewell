@@ -41,6 +41,8 @@ export default defineConfig({
         'src/services/LandingLedger.ts': floor(100, 94, 100),
         'src/services/PlanEditError.ts': floor(100, 100, 100),
         'src/services/PlanEditor.ts': floor(100, 92, 100),
+        'src/services/PlannerChangeApplier.ts': floor(100, 100, 100),
+        'src/services/inMemoryPlannerChoice.ts': floor(100, 100, 100),
         'src/services/StartLedger.ts': floor(100, 100, 100),
         'src/services/TaskAssignment.ts': floor(100, 97, 100),
         'src/services/TurnGate.ts': floor(100, 98, 100),

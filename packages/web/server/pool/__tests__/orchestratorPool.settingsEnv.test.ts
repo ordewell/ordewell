@@ -6,11 +6,11 @@ import { ModelResolver } from '@ordewell/core';
 import { OrchestratorPool } from '../orchestratorPool';
 
 /**
- * The environment write in `updateSettings` sets `process.env` on the daemon,
+ * The environment write in `writeSettings` sets `process.env` on the daemon,
  * which every runner it spawns inherits. These assert the admission decision
  * and what reached `process.env` — never how the allowlist is spelled.
  */
-describe('OrchestratorPool.updateSettings — environment allowlist', () => {
+describe('OrchestratorPool.writeSettings — environment allowlist', () => {
   let dir: string;
   let pool: OrchestratorPool;
   const watched = [
@@ -38,28 +38,40 @@ describe('OrchestratorPool.updateSettings — environment allowlist', () => {
     vi.restoreAllMocks();
   });
 
-  it('writes an allowlisted provider credential', () => {
-    pool.updateSettings({ env: { OPENROUTER_API_KEY: 'sk-or-new' } });
+  it('writes an allowlisted provider credential', async () => {
+    await pool.writeSettings({ env: { OPENROUTER_API_KEY: 'sk-or-new' } });
     expect(process.env.OPENROUTER_API_KEY).toBe('sk-or-new');
   });
 
-  it('applies a new parallel limit, reports it, and lets waiting runs use it at once', () => {
+  it('writes neither the provider nor the model of a change naming a planner Ordewell does not know', async () => {
+    process.env.AI_PROVIDER = 'openrouter';
+    process.env.ORCHESTRATOR_MODEL = 'z-ai/glm-4.6';
+
+    await pool.writeSettings({ env: { AI_PROVIDER: 'not-a-planner', ORCHESTRATOR_MODEL: 'some-model', OPENROUTER_API_KEY: 'sk-or-kept' } });
+
+    expect(process.env.AI_PROVIDER).toBe('openrouter');
+    expect(process.env.ORCHESTRATOR_MODEL).toBe('z-ai/glm-4.6');
+    // The rest of the write still lands.
+    expect(process.env.OPENROUTER_API_KEY).toBe('sk-or-kept');
+  });
+
+  it('applies a new parallel limit, reports it, and lets waiting runs use it at once', async () => {
     const reschedule = vi.fn(async () => undefined);
     (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { reschedule });
 
-    pool.updateSettings({ env: { ORDEWELL_MAX_PARALLEL: '5' } });
+    await pool.writeSettings({ env: { ORDEWELL_MAX_PARALLEL: '5' } });
 
     expect(pool.getSettings().maxParallel).toBe(5);
     expect(reschedule).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses the variables that disable approval prompting', () => {
+  it('refuses the variables that disable approval prompting', async () => {
     const before = process.env.ORDEWELL_AUTONOMOUS_MODE;
     // A runner's own environment may already carry these; a refusal leaves
     // each exactly as it was, which an `undefined` bet would misread.
     const beforeApprovalMode = process.env.ORDEWELL_APPROVAL_MODE;
     const beforeApprovalAllow = process.env.ORDEWELL_APPROVAL_ALLOW;
-    const result = pool.updateSettings({
+    const result = await pool.writeSettings({
       env: { ORDEWELL_AUTONOMOUS_MODE: 'true', ORDEWELL_APPROVAL_MODE: 'yolo', ORDEWELL_APPROVAL_ALLOW: 'rm' },
     });
 
@@ -70,24 +82,24 @@ describe('OrchestratorPool.updateSettings — environment allowlist', () => {
       .toEqual(['ORDEWELL_AUTONOMOUS_MODE', 'ORDEWELL_APPROVAL_MODE', 'ORDEWELL_APPROVAL_ALLOW']);
   });
 
-  it('refuses the native-shell opt-in, which a daemon write would turn on for every later planner (ADR-0036 N1)', () => {
-    const result = pool.updateSettings({ env: { ORDEWELL_PLANNER_NATIVE_SHELL: 'true' } });
+  it('refuses the native-shell opt-in, which a daemon write would turn on for every later planner (ADR-0036 N1)', async () => {
+    const result = await pool.writeSettings({ env: { ORDEWELL_PLANNER_NATIVE_SHELL: 'true' } });
 
     expect(process.env.ORDEWELL_PLANNER_NATIVE_SHELL).toBeUndefined();
     expect(result.rejectedEnvKeys).toEqual(['ORDEWELL_PLANNER_NATIVE_SHELL']);
   });
 
-  it('refuses the settings-path override, which would redirect a recursive mkdir', () => {
+  it('refuses the settings-path override, which would redirect a recursive mkdir', async () => {
     const settingsPath = process.env.ORDEWELL_SETTINGS_PATH;
-    const result = pool.updateSettings({ env: { ORDEWELL_SETTINGS_PATH: path.join(dir, 'evil', 'settings.json') } });
+    const result = await pool.writeSettings({ env: { ORDEWELL_SETTINGS_PATH: path.join(dir, 'evil', 'settings.json') } });
 
     expect(process.env.ORDEWELL_SETTINGS_PATH).toBe(settingsPath);
     expect(result.rejectedEnvKeys).toEqual(['ORDEWELL_SETTINGS_PATH']);
   });
 
-  it('refuses runtime-option, loader and executable-path variables', () => {
+  it('refuses runtime-option, loader and executable-path variables', async () => {
     const realPath = process.env.PATH;
-    const result = pool.updateSettings({
+    const result = await pool.writeSettings({
       env: {
         NODE_OPTIONS: `--require ${path.join(dir, 'pwn.js')}`,
         NODE_PATH: dir,
@@ -106,8 +118,8 @@ describe('OrchestratorPool.updateSettings — environment allowlist', () => {
       .toEqual(['NODE_OPTIONS', 'NODE_PATH', 'LD_PRELOAD', 'DYLD_INSERT_LIBRARIES', 'PATH']);
   });
 
-  it('applies the admitted keys of a mixed write and names only the refused ones', () => {
-    const result = pool.updateSettings({
+  it('applies the admitted keys of a mixed write and names only the refused ones', async () => {
+    const result = await pool.writeSettings({
       env: { OPENROUTER_API_KEY: 'sk-or-mixed', NODE_OPTIONS: '--require /tmp/pwn.js' },
     });
 
@@ -116,20 +128,20 @@ describe('OrchestratorPool.updateSettings — environment allowlist', () => {
     expect(result.rejectedEnvKeys).toEqual(['NODE_OPTIONS']);
   });
 
-  it('says nothing about rejections when every key was admitted', () => {
-    const result = pool.updateSettings({ env: { AI_PROVIDER: 'openrouter' } });
+  it('says nothing about rejections when every key was admitted', async () => {
+    const result = await pool.writeSettings({ env: { AI_PROVIDER: 'openrouter' } });
     expect(result.rejectedEnvKeys).toBeUndefined();
   });
 
-  it('saves the autonomy level where the next plan reads it, never through the environment', () => {
+  it('saves the autonomy level where the next plan reads it, never through the environment', async () => {
     delete process.env.ORDEWELL_AUTONOMOUS_MODE;
-    pool.updateSettings({ autonomousMode: true });
+    await pool.writeSettings({ autonomousMode: true });
 
     expect(pool.getSettings().autonomousMode).toBe(true);
     expect(process.env.ORDEWELL_AUTONOMOUS_MODE).toBeUndefined();
   });
 
-  it('invalidates the model catalog on a credential or endpoint change', () => {
+  it('invalidates the model catalog on a credential or endpoint change', async () => {
     const resolver = new ModelResolver(
       { getManifest: () => undefined } as never,
       { getProviderBaseUrl: () => '', getProviderApiKey: () => '', setProviderModelLists: () => {} } as never,
@@ -138,24 +150,24 @@ describe('OrchestratorPool.updateSettings — environment allowlist', () => {
     vi.spyOn(resolver, 'refreshRunnerModels').mockResolvedValue(undefined as never);
     const p = new OrchestratorPool({ modelResolver: resolver });
 
-    p.updateSettings({ env: { OPENROUTER_API_KEY: 'sk-or-1' } });
+    await p.writeSettings({ env: { OPENROUTER_API_KEY: 'sk-or-1' } });
     expect(invalidate).toHaveBeenCalledTimes(1);
 
-    p.updateSettings({ env: { OPENROUTER_BASE_URL: 'https://proxy/v1' } });
+    await p.writeSettings({ env: { OPENROUTER_BASE_URL: 'https://proxy/v1' } });
     expect(invalidate).toHaveBeenCalledTimes(2);
     p.destroyAll();
   });
 
-  it('does not invalidate the model catalog on a planner, model or effort switch', () => {
+  it('does not invalidate the model catalog on a planner, model or effort switch', async () => {
     const resolver = new ModelResolver(
       { getManifest: () => undefined } as never,
       { getProviderBaseUrl: () => '', getProviderApiKey: () => '', setProviderModelLists: () => {} } as never,
     );
     const invalidate = vi.spyOn(resolver, 'invalidate');
     vi.spyOn(resolver, 'refreshRunnerModels').mockResolvedValue(undefined as never);
-    const p = new OrchestratorPool({ modelResolver: resolver });
+    const p = new OrchestratorPool({ modelResolver: resolver, runnerInstallation: { plannerUsability: async () => ({ usable: true as const }), runnerUsability: async () => ({ usable: true as const }), filterInstalled: async () => [] } } as unknown as ConstructorParameters<typeof OrchestratorPool>[0]);
 
-    p.updateSettings({ env: { AI_PROVIDER: 'codex', ORCHESTRATOR_MODEL: '', ORDEWELL_PLANNER_EFFORT: 'high' } });
+    await p.writeSettings({ env: { AI_PROVIDER: 'codex', ORCHESTRATOR_MODEL: '', ORDEWELL_PLANNER_EFFORT: 'high' } });
 
     expect(invalidate).not.toHaveBeenCalled();
     p.destroyAll();
