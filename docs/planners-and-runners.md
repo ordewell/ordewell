@@ -384,6 +384,27 @@ and Gemini CLI there read the environment only. Claude Code and Codex can
 also sign in with `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`, so such a key saved for
 the Anthropic or OpenAI planner can change which account they use.
 
+## Where web searches go
+
+A coding-agent planner searches with its own tool (Claude Code's `WebSearch`,
+Codex's and OpenCode's search). An API planner searches through Ordewell's
+`web_search`, which sends the query to the backend `ORDEWELL_WEB_SEARCH` names:
+
+| Setting | Queries go to |
+| --- | --- |
+| unset or `duckduckgo` (default) | DuckDuckGo. Nothing to set up |
+| `native` | Your planner's provider: OpenAI's web search, OpenRouter's web plugin or Gemini's Google Search grounding, on the planner's key and the research model. Your provider bills these searches. Other planners use DuckDuckGo |
+| `brave` | The Brave Search API: `/key-set brave <key>` saves the key and picks it |
+| `searxng` | A SearXNG instance: `/key-set searxng <url> [<key>]` saves it and picks it; a key, when given, is sent as a bearer token |
+
+Set `ORDEWELL_WEB_SEARCH=native` in your shell or in `~/.ordewell/.env`. These
+settings are yours alone: a project's `.envrc` or `.ordewell/env` cannot set them,
+and no runner is given the search key. Each search still goes through the planner's
+web-read rules first, whatever the backend: the allowlist's exclusions
+(`!web_search:brave` turns one backend off, and a result on an excluded site is left
+out), the secret check and `ORDEWELL_WEB_READ_BUDGET`. A backend that fails says so to
+the planner; Ordewell does not send the query to another one instead.
+
 ## Get told when a run waits on you
 
 Ordewell can run a command of yours whenever something new waits on you, so a run

@@ -51,8 +51,12 @@ export interface HttpWebFetcherOptions {
   resolveHost?: ResolveAll;
   /** Shared across sessions in production; a fresh one per instance is the test default. */
   cache?: WebResponseCache;
-  /** Shared across sessions so the search cooldown is process-wide. */
-  searchProvider?: ISearchProvider;
+  /**
+   * Shared across sessions so the search cooldown is process-wide. A function
+   * is asked at each search, so the backend follows the user's setting and
+   * the planner in use (`SearchBackends`).
+   */
+  searchProvider?: ISearchProvider | (() => ISearchProvider);
   /** False for a research subagent or a read-only task, which must never prompt (see {@link forSubagent}, {@link forTask}). */
   prompting?: boolean;
 }
@@ -98,11 +102,17 @@ function htmlToText(html: string): string {
     .trim();
 }
 
-function formatHits(hits: SearchHit[]): ToolOutcome {
+function formatHits(hits: SearchHit[], withheld: number, query: string): ToolOutcome {
+  const note = withheld === 0 ? ''
+    : withheld === 1 ? '1 result withheld: its site is excluded by the planner allowlist.'
+      : `${withheld} results withheld: their sites are excluded by the planner allowlist.`;
+  if (hits.length === 0) {
+    return { success: false, output: `No results for "${query}" that the planner allowlist lets you read. ${note}`, truncated: false };
+  }
   const output = hits
     .map((hit, i) => `${i + 1}. ${hit.title}\n   ${hit.url}${hit.snippet ? `\n   ${hit.snippet}` : ''}`)
     .join('\n\n');
-  return { success: true, output, truncated: false };
+  return { success: true, output: note ? `${output}\n\n${note}` : output, truncated: false };
 }
 
 function sanitizeError(err: unknown): string {
@@ -130,7 +140,7 @@ function sharedLifetime(cacheControl: string, setCookie: string | null): number 
   return ages.length ? Math.min(...ages) : Infinity;
 }
 
-type WebReadDecider = Pick<WebReadPolicy, 'decide'> & Partial<Pick<WebReadPolicy, 'searchesUnasked' | 'remaining' | 'forTask'>>;
+type WebReadDecider = Pick<WebReadPolicy, 'decide'> & Partial<Pick<WebReadPolicy, 'searchesUnasked' | 'remaining' | 'forTask' | 'excluded'>>;
 
 export class HttpWebFetcher implements IWebFetcher {
   private readonly policy: WebReadDecider;
@@ -139,7 +149,7 @@ export class HttpWebFetcher implements IWebFetcher {
   private readonly timeoutMs: number;
   private readonly resolveHost: ResolveAll;
   private readonly cache: WebResponseCache;
-  private readonly searchProvider: ISearchProvider;
+  private readonly searchProvider: ISearchProvider | (() => ISearchProvider);
   private readonly prompting: boolean;
 
   constructor(opts: HttpWebFetcherOptions) {
@@ -214,15 +224,19 @@ export class HttpWebFetcher implements IWebFetcher {
   async search(query: string, opts: WebReadOptions = {}): Promise<ToolOutcome> {
     const { signal, record } = opts;
     if (signal?.aborted) return cancelled('Web search');
-    const provider = this.searchProvider;
+    // Chosen once per search, so the policy decides for the backend the query goes to.
+    const provider = typeof this.searchProvider === 'function' ? this.searchProvider() : this.searchProvider;
 
     // Before the policy: a search that would only answer "temporarily
-    // unavailable" must not prompt a Guarded user or spend a budgeted read. No
+    // unavailable", or that a backend the user has not finished setting up
+    // cannot run, must not prompt a Guarded user or spend a budgeted read. No
     // request goes out, and the planner is pointed at `fetch` for URLs it
     // already knows.
+    const unavailable = provider.unavailable?.();
+    if (unavailable) return { success: false, output: `Web search is unavailable. ${unavailable}`, truncated: false };
     if (provider.coolingDown()) return { success: false, output: SEARCH_COOLDOWN_OUTPUT, truncated: false };
 
-    const decision = await this.policy.decide({ kind: 'search', query, provider: provider.id }, this.optionsOf(record));
+    const decision = await this.policy.decide({ kind: 'search', query, provider: provider.id, providerName: provider.name }, this.optionsOf(record));
     if (!decision.allowed) return { success: false, output: decision.reason, truncated: false };
     if (signal?.aborted) return cancelled('Web search');
 
@@ -231,13 +245,13 @@ export class HttpWebFetcher implements IWebFetcher {
     // the budget exactly as a live search would be.
     const cacheKey = `${provider.id}\u0000${query}`;
     const cached = this.cache.getSearch(cacheKey);
-    if (cached) return formatHits(cached);
+    if (cached) return this.readable(cached, query);
 
-    const outcome = await provider.search(query, (url) => this.getSearchPage(url, opts));
+    const outcome = await provider.search(query, (url) => this.getSearchPage(url, opts), signal);
     switch (outcome.kind) {
       case 'hits':
         this.cache.setSearch(cacheKey, outcome.hits);
-        return formatHits(outcome.hits);
+        return this.readable(outcome.hits, query);
       case 'none':
         return {
           success: false,
@@ -249,6 +263,18 @@ export class HttpWebFetcher implements IWebFetcher {
       case 'error':
         return { success: false, output: `Web search failed: ${outcome.error}`, truncated: false };
     }
+  }
+
+  /**
+   * The hits a fetch could read, after the policy's exclusions: a backend
+   * picks its sources itself, so an excluded site, or one a redirect link
+   * stands for, is never put in front of the planner. Judged on every
+   * answer, a cached one too, since the allowlist may have changed.
+   */
+  private readable(hits: SearchHit[], query: string): ToolOutcome {
+    const excluded = (hit: SearchHit) => this.policy.excluded?.(hit.url) || (hit.site !== undefined && this.policy.excluded?.(`https://${hit.site}/`));
+    const kept = hits.filter((hit) => !excluded(hit));
+    return formatHits(kept, hits.length - kept.length, query);
   }
 
   private async get(url: string, label: string, opts: WebReadOptions): Promise<ToolOutcome> {

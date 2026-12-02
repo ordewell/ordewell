@@ -1,4 +1,9 @@
-import { PROVIDER_CREDENTIAL_ENV, globalEnvFile, readEnvFile, removesCredential, writeEnvFileVars } from '@ordewell/core';
+import { PROVIDER_CREDENTIAL_ENV, WEB_SEARCH_SETTINGS_ENV, globalEnvFile, readEnvFile, removesCredential, writeEnvFileVars } from '@ordewell/core';
+
+/** What a settings write saves to the file: provider keys and endpoints, and the user's web-search backend and key (ADR-0027). */
+export function isSavedCredential(key: string): boolean {
+  return PROVIDER_CREDENTIAL_ENV.has(key) || WEB_SEARCH_SETTINGS_ENV.includes(key);
+}
 
 /**
  * Provider keys and endpoints set through the daemon outlive it, in the file
@@ -19,7 +24,7 @@ import { PROVIDER_CREDENTIAL_ENV, globalEnvFile, readEnvFile, removesCredential,
  */
 export function saveCredentials(env: Readonly<Record<string, string>>, file: string = globalEnvFile()): string[] {
   const credentials = Object.fromEntries(Object.entries(env)
-    .filter(([key]) => PROVIDER_CREDENTIAL_ENV.has(key))
+    .filter(([key]) => isSavedCredential(key))
     .map(([key, value]) => [key, removesCredential(key, value) ? undefined : value]));
   if (Object.keys(credentials).length === 0) return [];
   try {
@@ -45,6 +50,6 @@ export function loadSavedCredentials(env: NodeJS.ProcessEnv = process.env, file:
     return;
   }
   for (const [key, value] of Object.entries(saved)) {
-    if (PROVIDER_CREDENTIAL_ENV.has(key) && env[key] === undefined) env[key] = value;
+    if (isSavedCredential(key) && env[key] === undefined) env[key] = value;
   }
 }

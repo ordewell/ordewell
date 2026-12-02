@@ -5,8 +5,9 @@
  * into the web-read policy's `search` decision, so an approval names the third
  * party that receives the query.
  *
- * One provider exists today (DuckDuckGo's lite endpoint, zero-configuration).
- * The seam exists so adding another is one class, not a refactor.
+ * DuckDuckGo's lite endpoint is the zero-configuration default; the planner
+ * provider's own search and the keyed backends a user configures are the
+ * others (`apiSearchProviders.ts`, chosen by `searchBackend.ts`).
  */
 
 /** One search result: a title, its URL, and an optional snippet. */
@@ -14,6 +15,11 @@ export interface SearchHit {
   title: string;
   url: string;
   snippet?: string;
+  /**
+   * The site a hit stands for when `url` is a provider's redirect to it
+   * (Gemini's grounding links): the web-read policy's exclusions judge it too.
+   */
+  site?: string;
 }
 
 /**
@@ -45,6 +51,16 @@ export interface ISearchProvider {
   readonly name: string;
   /** Whether a recent push-back has left the provider in cooldown; no request may go out. */
   coolingDown(): boolean;
-  /** Run one query through `get`, which fetches through the fetcher's pinned transport. */
-  search(query: string, get: SearchTransport): Promise<SearchOutcome>;
+  /**
+   * Why a backend the user chose cannot search at all (a key or URL not set),
+   * worded for the planner; undefined when it can. Like a cooldown, it answers
+   * before the policy, so it neither prompts nor spends a read.
+   */
+  unavailable?(): string | undefined;
+  /**
+   * Run one query. A scraped backend reads its page through `get`, the
+   * fetcher's pinned transport; an API backend calls its own endpoint, and
+   * stops once `signal` aborts.
+   */
+  search(query: string, get: SearchTransport, signal?: AbortSignal): Promise<SearchOutcome>;
 }
