@@ -11,7 +11,7 @@ import { homedir, tmpdir } from 'node:os';
 import path, { join } from 'node:path';
 
 /** Prose nothing executes. AUTHORS.md and NOTICE ship in every package, so they are not here. */
-const DOCS = /^(docs\/.+|(README|CHANGELOG|CONTEXT|CONTRIBUTING|AGENTS|CLAUDE|SECURITY|CODE_OF_CONDUCT)\.md)$/;
+const DOCS = /^(docs\/.+|(README(\.[^/]+)?|CHANGELOG|CONTEXT|CONTRIBUTING|AGENTS|CLAUDE|SECURITY|CODE_OF_CONDUCT)\.md)$/;
 
 /**
  * Each is a check a scope turns on or off; ci.yml reads them as job outputs.
