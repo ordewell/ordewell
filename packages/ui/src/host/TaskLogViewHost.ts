@@ -1,0 +1,370 @@
+import type {
+  AccountLimitSnapshot, AwaitingReason, AttemptUsage, DisplayBlock, ExecutionCommand, RepairWait, SessionMessage, StreamStamp, TaskLogEvent,
+} from '@ordewell/core';
+// The browser-safe entry: the desktop renderer runs this too.
+import {
+  accountLimitsOf, assignedRunnerOf, EMPTY_TASK_LOG_FOLLOW, followTaskLog, lastServedModel, taskActionCommand, taskLogHeaderView,
+  type TaskLogFollow,
+} from '@ordewell/core/plan-utils';
+import { diffConversation } from '../shared/conversationPatch';
+import type { HostToTaskLog, TaskLogRefund, TaskLogStatus, TaskLogToHost } from '../shared/taskLogProtocol';
+
+/** The plan fields a log's header and limits read, which a plan task and a run view's task both carry. */
+export interface TaskLogTask {
+  order: number;
+  title: string;
+  type: string;
+  status: string;
+  assignedRunner?: string;
+  assignedModel?: { modelId: string } | null;
+  awaitingReason?: AwaitingReason;
+  skipReason?: string;
+  resumeAt?: string | null;
+  attemptUsage?: readonly AttemptUsage[];
+}
+
+/**
+ * The task a log describes, as its host holds it now. What the run view
+ * carries ready-made (the desktop app's) an in-process session derives (VS
+ * Code's), so each host answers in its own terms.
+ */
+export interface TaskLogSubject {
+  /** Absent once the task has left the plan: the log still draws what it holds. */
+  task?: TaskLogTask;
+  /** The task's dotted reference ("2", "2.1"): a subtask's own order restarts at 1. */
+  label?: string;
+  /** When its runner went quiet, if it has. */
+  idleSince: string | null;
+  /** Its last attempt left a runner session the composer can continue (ADR-0018, K1). */
+  continuable: boolean;
+  /** Its runner's requests waiting on the user (ADR-0018, A1). */
+  approvals: number;
+  /** A conflict repair of it starts by itself once this clears (ADR-0015). */
+  repairWaits?: RepairWait;
+}
+
+/** Which attempts have a saved log, and the stream position the listing was read at. */
+export interface TaskLogListing {
+  attempts: number[];
+  position?: StreamStamp;
+}
+
+/** One attempt's saved log, and the stream position it was read at, which live batches are joined by. */
+export interface TaskLogRead {
+  events: TaskLogEvent[];
+  position?: StreamStamp;
+}
+
+/**
+ * What differs between the hosts that draw a task log: where its file and
+ * task are read, how a command reaches the seam, and how a file is opened.
+ * A read may answer at once (an in-process session) or later (a daemon's
+ * route); either way it carries the position its live batches are joined by.
+ */
+export interface TaskLogViewPort {
+  subject(): TaskLogSubject;
+  /** Every runner's account limits; the log shows only those of the runner its task is assigned to. */
+  accountLimits?(): readonly AccountLimitSnapshot[];
+  attempts(): TaskLogListing | Promise<TaskLogListing>;
+  readAttempt(attempt: number): TaskLogRead | Promise<TaskLogRead>;
+  /** One command at the seam as the user (ADR-0029). The seam's refusal is thrown, in its own words. */
+  execute(command: ExecutionCommand): Promise<void>;
+  /** Runs one of the runner's own commands (ADR-0018, R1). */
+  invokeTaskCommand(name: string, args: string): unknown;
+  /** Open a workspace-relative file the handoff saved, such as its patch (ADR-0050). */
+  openFile(path: string): void;
+  /** A child runner's log: which child it speaks to, and why it cannot now. Asked afresh with each status, as both move with the tree. */
+  child?(): NonNullable<TaskLogStatus['child']>;
+  /** Something the log showed as failed, for a host that also keeps a record of them. */
+  failed?(error: string): void;
+}
+
+const NO_LIMITS = JSON.stringify([]);
+
+// A child's seam takes a person's message and nothing that forces (ADR-0056 M8).
+const CHILD_MESSAGES: ReadonlySet<TaskLogToHost['type']> = new Set(['ready', 'selectAttempt', 'openFile', 'sendTaskMessage']);
+
+// A plan event that can change what the header says; anything else, a planner's text deltas included, costs the log nothing.
+const TASK_STATE_EVENTS: ReadonlySet<SessionMessage['type']> = new Set([
+  'status_update', 'task_updated', 'task_started', 'execution_complete', 'execution_stopped',
+]);
+
+/** A reassignment of runner or model is a new binding: what the old one was seen running on no longer speaks for it. */
+function assignmentKey(task: TaskLogTask): string {
+  return `${task.assignedRunner}\0${task.assignedModel?.modelId ?? ''}`;
+}
+
+function isThenable<T>(value: T | Promise<T>): value is Promise<T> {
+  return typeof (value as { then?: unknown } | null)?.then === 'function';
+}
+
+/**
+ * One task's log (ADR-0018, V1), on the host side, for the VS Code tab and the
+ * desktop app's Details alike: it reads the saved attempt, folds the live
+ * `task_log` batches after it by stream position so a batch the read already
+ * holds is never drawn twice, and answers the log view's messages. It never
+ * writes the log and never touches the task: messaging, taking back a queued
+ * message, interrupting and answering a request all go through the command
+ * seam as the user (ADR-0029), as the chat's controls do.
+ */
+export class TaskLogViewHost {
+  private follow: TaskLogFollow = followTaskLog(EMPTY_TASK_LOG_FOLLOW, { type: 'opened' });
+  private sent: readonly DisplayBlock[] = [];
+  private ready = false;
+  private lastStatus = '';
+  /** What the view holds; a new one starts with none. */
+  private lastLimits = NO_LIMITS;
+  /**
+   * The task's latest attempt, the model its own calls last ran on there, and
+   * the assignment that was current when it was seen: an account that meters
+   * one provider is drawn by what serves the task, not only by what was planned.
+   */
+  private served: { attempt: number; model?: string; assignment?: string } = { attempt: 0 };
+  private readonly listeners = new Set<(message: HostToTaskLog) => void>();
+  private saved: unknown;
+
+  constructor(private readonly taskId: string, private readonly port: TaskLogViewPort) {}
+
+  subscribe(listener: (message: HostToTaskLog) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+      // A view that comes back says ready again and is sent the whole log then.
+      if (this.listeners.size === 0) this.ready = false;
+    };
+  }
+
+  getState(): unknown { return this.saved; }
+  setState(state: unknown): void { this.saved = state; }
+
+  /**
+   * A session event, with the stamp its frame carried. Only this task's log
+   * changes the blocks; a task-bearing event refreshes the header either way.
+   */
+  receive(msg: SessionMessage & Partial<StreamStamp>): void {
+    if (msg.type === 'task_log') {
+      if (msg.taskId !== this.taskId) return;
+      if (this.observeServed(msg.attempt, msg.events)) this.pushAccountLimits();
+      const previous = this.follow.attempt;
+      const position = msg.stream !== undefined && msg.seq !== undefined ? { stream: msg.stream, seq: msg.seq } : undefined;
+      this.follow = followTaskLog(this.follow, { type: 'live', attempt: msg.attempt, events: msg.events, ...(position ? { position } : {}) });
+      // A new attempt's batch carries only its own events from here: the file holds what came before them.
+      if (this.ready && this.follow.attempt > previous) this.load(this.follow.attempt);
+      else this.push();
+      return;
+    }
+    if (TASK_STATE_EVENTS.has(msg.type)) this.refresh();
+  }
+
+  /** The task moved outside a `task_log` batch (a snapshot adopted, a child's tree changed, a reassignment): the header and limits are read again. */
+  refresh(): void {
+    this.pushStatus();
+    this.pushAccountLimits();
+  }
+
+  /**
+   * The limits of the account the task's runner uses now, when they differ
+   * from what the view was last sent. Never the planner's or another
+   * runner's, and never from the attempt on screen: they are the account's
+   * live state.
+   */
+  pushAccountLimits(): void {
+    if (!this.ready) return;
+    const task = this.port.subject().task;
+    const limits = accountLimitsOf(this.port.accountLimits?.() ?? [], task && assignedRunnerOf(task), task && this.servedModel(task));
+    const key = JSON.stringify(limits);
+    if (key === this.lastLimits) return;
+    this.lastLimits = key;
+    this.emit({ type: 'accountLimits', limits });
+  }
+
+  post(msg: TaskLogToHost): void {
+    if (this.port.child && !CHILD_MESSAGES.has(msg.type)) return;
+    switch (msg.type) {
+      case 'ready':
+        this.ready = true;
+        // The first attempt may not have existed when the host was built.
+        if (this.follow.attempt === 0) this.loadLatest();
+        else this.postInit();
+        // A reloaded view holds nothing, so it is sent them whatever was sent before.
+        this.lastLimits = NO_LIMITS;
+        this.pushAccountLimits();
+        return;
+      case 'selectAttempt':
+        if (this.follow.attempts.includes(msg.attempt)) this.load(msg.attempt);
+        return;
+      case 'invokeTaskCommand':
+        this.control(() => this.port.invokeTaskCommand(msg.name, msg.args));
+        return;
+      case 'sendTaskMessage':
+        this.control(() => this.port.execute({ command: 'message_task', task: this.taskId, text: msg.text }), { draft: msg.text });
+        return;
+      case 'removeQueuedTaskMessage':
+        this.control(() => this.port.execute({ command: 'remove_queued', task: this.taskId, id: msg.id }), { takeBack: msg.id });
+        return;
+      case 'sendTaskMessageNow':
+        this.control(() => this.port.execute({ command: 'message_task', task: this.taskId, text: msg.text, force: true }));
+        return;
+      case 'sendQueuedTaskMessageNow':
+        this.control(() => this.port.execute({ command: 'force_send_queued', task: this.taskId, id: msg.id }));
+        return;
+      case 'interruptTask':
+        this.control(() => this.port.execute({ command: 'interrupt_task', task: this.taskId }));
+        return;
+      case 'cancelResume':
+        this.control(() => this.port.execute(taskActionCommand('cancel-resume', this.taskId)));
+        return;
+      case 'resumeNow':
+        this.follow = { ...this.follow, followLatest: true };
+        this.control(() => this.port.execute(taskActionCommand('resume-now', this.taskId)));
+        return;
+      case 'continueTask':
+        // The continue is a new attempt: show it, even from an earlier one.
+        this.follow = { ...this.follow, followLatest: true };
+        this.control(() => this.port.execute({ command: 'retry_task', task: this.taskId, from: 'session', message: msg.text }));
+        return;
+      // The card settles when the task log reports the answer.
+      case 'answerApproval':
+        this.control(() => this.port.execute({
+          command: 'answer_approval',
+          task: this.taskId,
+          approval: msg.id,
+          answer: msg.decision.decision,
+          ...(msg.decision.decision === 'deny' && msg.decision.note ? { note: msg.decision.note } : {}),
+        }));
+        return;
+      case 'openFile':
+        this.port.openFile(msg.path);
+        return;
+    }
+  }
+
+  status(): TaskLogStatus {
+    const { task, label, idleSince, continuable, approvals, repairWaits } = this.port.subject();
+    return {
+      taskId: this.taskId,
+      order: task?.order ?? 0,
+      ...(label !== undefined ? { orderLabel: label } : {}),
+      title: task?.title ?? '',
+      runner: (task && assignedRunnerOf(task)) ?? '',
+      script: task?.type === 'script',
+      ...(this.port.child ? { child: this.port.child() } : {}),
+      header: taskLogHeaderView({
+        status: task?.status ?? '',
+        ...(task ? { type: task.type } : {}),
+        ...(task?.awaitingReason ? { awaitingReason: task.awaitingReason } : {}),
+        ...(task?.skipReason !== undefined ? { skipReason: task.skipReason } : {}),
+        resumeAt: task?.resumeAt ?? null,
+        idleSince,
+        continuable,
+        ...(repairWaits ? { repairWaits } : {}),
+        attemptUsage: task?.attemptUsage ?? [],
+      }, this.follow, approvals, this.follow.attempt),
+      taskStatus: task?.status ?? '',
+      idleSince,
+      turnStartedAt: this.follow.view.turnStartedAt ?? null,
+      lastTurnEnd: this.follow.view.lastTurnEnd ?? null,
+      queued: this.follow.view.queued,
+      attempts: this.follow.attempts,
+      attempt: this.follow.attempt,
+    };
+  }
+
+  private emit(message: HostToTaskLog): void {
+    for (const listener of [...this.listeners]) listener(message);
+  }
+
+  /** Whether the latest attempt's own calls now name another model than before. */
+  private observeServed(attempt: number, events: readonly TaskLogEvent[]): boolean {
+    const before = this.served;
+    if (attempt > this.served.attempt) this.served = { attempt };
+    const model = attempt === this.served.attempt ? lastServedModel(events) : undefined;
+    const task = model ? this.port.subject().task : undefined;
+    if (model && task) this.served = { attempt, model, assignment: assignmentKey(task) };
+    return this.served.model !== before.model || this.served.assignment !== before.assignment;
+  }
+
+  /** What serves the task now: its latest attempt's model, while the assignment it ran under stands; else the assignment's. */
+  private servedModel(task: TaskLogTask): string | undefined {
+    if (this.served.model && this.served.assignment === assignmentKey(task)) return this.served.model;
+    return task.assignedModel?.modelId;
+  }
+
+  private loadLatest(): void {
+    this.whenRead(() => this.port.attempts(), (listing) => {
+      this.follow = { ...this.follow, attempts: listing.attempts };
+      const latest = listing.attempts.at(-1) ?? 0;
+      // Nothing saved yet is no pick: the first attempt is followed when it starts.
+      if (latest === 0) this.settle(0, [], listing.position);
+      else this.load(latest);
+    });
+  }
+
+  private load(attempt: number): void {
+    this.follow = followTaskLog(this.follow, { type: 'picked', attempt });
+    this.whenRead(() => this.port.readAttempt(attempt), (read) => {
+      // What served a saved attempt the log did not hear live comes from this read, never from a second one.
+      this.observeServed(attempt, read.events);
+      this.settle(attempt, read.events, read.position);
+    });
+  }
+
+  /** A read answered at once settles at once, so nothing can land between them; a later one when it comes. A failed one is shown either way. */
+  private whenRead<T>(read: () => T | Promise<T>, then: (value: T) => void): void {
+    try {
+      const value = read();
+      if (isThenable(value)) value.then(then).catch((error: unknown) => this.showError(error));
+      else then(value);
+    } catch (error) {
+      this.showError(error);
+    }
+  }
+
+  private settle(attempt: number, events: TaskLogEvent[], position: StreamStamp | undefined): void {
+    const before = this.follow;
+    this.follow = followTaskLog(this.follow, { type: 'loaded', attempt, events, ...(position ? { position } : {}) });
+    // A read another pick overtook changes nothing, and draws nothing.
+    if (this.follow === before) return;
+    this.sent = [];
+    if (this.ready) this.postInit();
+  }
+
+  private postInit(): void {
+    const status = this.status();
+    this.sent = this.follow.view.blocks;
+    this.lastStatus = JSON.stringify(status);
+    this.emit({ type: 'init', status, blocks: this.follow.view.blocks });
+  }
+
+  private push(): void {
+    if (!this.ready) return;
+    const patch = diffConversation(this.sent, this.follow.view.blocks);
+    this.sent = this.follow.view.blocks;
+    if (patch) this.emit({ type: 'patch', order: patch.order, changed: patch.changed });
+    this.pushStatus();
+  }
+
+  private pushStatus(): void {
+    if (!this.ready) return;
+    const status = this.status();
+    const key = JSON.stringify(status);
+    if (key === this.lastStatus) return;
+    this.lastStatus = key;
+    this.emit({ type: 'status', status });
+  }
+
+  /** A refusal is the seam's answer, shown in the log rather than swallowed by an unhandled rejection. */
+  private control(run: () => unknown, refund: TaskLogRefund = {}): void {
+    try {
+      Promise.resolve(run()).catch((error: unknown) => this.showError(error, refund));
+    } catch (error) {
+      this.showError(error, refund);
+    }
+  }
+
+  private showError(err: unknown, { draft, takeBack }: TaskLogRefund = {}): void {
+    const error = err instanceof Error ? err.message : String(err);
+    this.port.failed?.(error);
+    this.emit({ type: 'showError', error, ...(draft ? { draft } : {}), ...(takeBack ? { takeBack } : {}) });
+  }
+}

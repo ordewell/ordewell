@@ -4,7 +4,11 @@ name: Desktop build
 # runs (Windows and macOS cannot be cross-built from Linux), and each runner
 # checks the app it just packaged. The build is proved here, before a release,
 # so a tag push is not the first time any OS packages the app:
-#   - a pull request to main that touches what can change an installer;
+#   - a pull request to main that touches what can change an installer, on
+#     Windows and Linux. macOS joins when it touches how the app is packaged
+#     (MACOS_PATHS in scripts/build-legs.mjs) or carries the `build-all` label:
+#     macOS runners are the slowest to get;
+#   - the merge queue and a push to main, on macOS;
 #   - workflow_dispatch, from the Actions tab once this file is on main;
 #   - release.yml, which calls it with `attach` and the tag to put the
 #     installers on the GitHub Release (ADR-0063). The fixed-name copies and
@@ -86,24 +90,65 @@ on:
       - 'scripts/generate-third-party-notices.mjs'
       - '.github/workflows/verify-release-tag.mjs'
       - '.github/workflows/desktop-build.yml'
+      - 'scripts/build-legs.mjs'
+    # labeled: adding `build-all` starts the build without a new push.
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [ "main" ]
+  merge_group:
+    types: [checks_requested]
 
 # Read-only unless a job below asks for more; only `attach` writes.
 permissions:
   contents: read
 
-# A new push to a PR makes the in-flight build obsolete. A release's build is
-# never cancelled: a second tag is a different release.
+# A new push to a PR makes the in-flight build obsolete. No other run is ever
+# cancelled or left waiting: each has a group of its own, and so does the run a
+# label other than `build-all` starts, which builds nothing.
 concurrency:
-  group: desktop-build-${{ github.ref }}
+  group: desktop-build-${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'build-all') && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Which of the legs below this event builds (scripts/build-legs.mjs). It reads
+  # the commit the workflow itself is from, never `inputs.tag`: it builds
+  # nothing, and an older tag has no such script.
+  legs:
+    if: github.event.action != 'labeled' || github.event.label.name == 'build-all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.legs.outputs.matrix }}
+    steps:
+      # Two commits: a pull request's merge, and the main it is read against.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # A leg's timeout is about twice its recent successful runs.
+      - name: Choose the legs
+        id: legs
+        env:
+          EVENT: ${{ github.event_name }}
+          ATTACH: ${{ inputs.attach }}
+          BUILD_ALL: ${{ contains(github.event.pull_request.labels.*.name, 'build-all') }}
+          LEGS: >-
+            [{"os": "macos-latest", "timeout": 30},
+             {"os": "windows-latest", "timeout": 20},
+             {"os": "ubuntu-latest", "timeout": 12}]
+        run: node scripts/build-legs.mjs desktop
+
   build:
+    name: build (${{ matrix.os }})
+    needs: legs
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        include: ${{ fromJSON(needs.legs.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
+    # A release signs and notarizes, which waits on Apple, so it has longer.
+    timeout-minutes: ${{ inputs.attach && 60 || matrix.timeout }}
     # Nothing here may reach ordewell.ai (ADR-0048); the daemon smoke starts.
     env:
       ORDEWELL_NO_VERSION_CHECK: '1'
@@ -269,6 +314,7 @@ jobs:
     if: inputs.attach
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: write
 

@@ -84,7 +84,7 @@ describe('the daemon\'s runner list', () => {
     p.setRunnerEnabled('claude-code', true);
     expect(await p.getInstalledRunners()).toEqual([]);
 
-    p.updateSettings({ env: { GEMINI_API_KEY: 'g-test' } });
+    await p.writeSettings({ env: { GEMINI_API_KEY: 'g-test' } });
 
     expect(await p.getInstalledRunners()).toEqual([expect.objectContaining({ id: 'google', name: 'Google Gemini', enabled: false, provider: 'google' })]);
     expect(p.getRunnerState().enabledRunners).toEqual(['claude-code']);
@@ -103,9 +103,9 @@ describe('the daemon\'s runner list', () => {
 });
 
 describe('a provider key set through the daemon', () => {
-  it('is saved to the global .env, so a daemon started again loads it', () => {
+  it('is saved to the global .env, so a daemon started again loads it', async () => {
     const p = pool();
-    const answered = p.updateSettings({ env: { OPENROUTER_API_KEY: 'sk-or-saved', OPENROUTER_BASE_URL: 'http://127.0.0.1:1/v1', ORDEWELL_MAX_PARALLEL: '2' } });
+    const answered = await p.writeSettings({ env: { OPENROUTER_API_KEY: 'sk-or-saved', OPENROUTER_BASE_URL: 'http://127.0.0.1:1/v1', ORDEWELL_MAX_PARALLEL: '2' } });
     p.destroyAll();
     expect(answered).not.toHaveProperty('unsavedEnvKeys');
 
@@ -121,11 +121,11 @@ describe('a provider key set through the daemon', () => {
     expect(restarted).toMatchObject({ OPENROUTER_API_KEY: 'sk-or-saved', OPENROUTER_BASE_URL: 'http://127.0.0.1:1/v1' });
   });
 
-  it('saves the web-search backend and key the user set as it saves a provider key, and loads them on the next start (ADR-0027)', () => {
+  it('saves the web-search backend and key the user set as it saves a provider key, and loads them on the next start (ADR-0027)', async () => {
     const restore = setEnv({ ORDEWELL_WEB_SEARCH: undefined, ORDEWELL_WEB_SEARCH_KEY: undefined, ORDEWELL_WEB_SEARCH_URL: undefined });
     try {
       const p = pool();
-      const answered = p.updateSettings({ env: { ORDEWELL_WEB_SEARCH: 'brave', ORDEWELL_WEB_SEARCH_KEY: 'BSA-saved' } });
+      const answered = await p.writeSettings({ env: { ORDEWELL_WEB_SEARCH: 'brave', ORDEWELL_WEB_SEARCH_KEY: 'BSA-saved' } });
       p.destroyAll();
       expect(answered).not.toHaveProperty('unsavedEnvKeys');
       expect(process.env.ORDEWELL_WEB_SEARCH_KEY).toBe('BSA-saved');
@@ -139,20 +139,20 @@ describe('a provider key set through the daemon', () => {
     }
   });
 
-  it('replaces the key it saved before, and keeps the file\'s other lines', () => {
+  it('replaces the key it saved before, and keeps the file\'s other lines', async () => {
     writeFileSync(globalEnvFile(), '# mine\nAI_PROVIDER=claude-code\nOPENROUTER_API_KEY=old\n');
     const p = pool();
-    p.updateSettings({ env: { OPENROUTER_API_KEY: 'new' } });
+    await p.writeSettings({ env: { OPENROUTER_API_KEY: 'new' } });
     p.destroyAll();
     expect(readFileSync(globalEnvFile(), 'utf8')).toBe('# mine\nAI_PROVIDER=claude-code\nOPENROUTER_API_KEY=new\n');
   });
 
   // Bug: Custom saved with no key kept the key set before, which was then sent to the new endpoint.
-  it('takes an emptied key away, from this daemon and from the file, and keeps the endpoint set with it', () => {
+  it('takes an emptied key away, from this daemon and from the file, and keeps the endpoint set with it', async () => {
     writeFileSync(globalEnvFile(), '# mine\nOPENAI_COMPATIBLE_API_KEY=sk-old\nOPENAI_COMPATIBLE_BASE_URL=http://old.example/v1\n');
     setEnv({ OPENAI_COMPATIBLE_API_KEY: 'sk-old', OPENAI_COMPATIBLE_BASE_URL: 'http://old.example/v1' });
     const p = pool();
-    const answered = p.updateSettings({ env: { OPENAI_COMPATIBLE_BASE_URL: 'http://localhost:11434/v1', OPENAI_COMPATIBLE_API_KEY: '' } });
+    const answered = await p.writeSettings({ env: { OPENAI_COMPATIBLE_BASE_URL: 'http://localhost:11434/v1', OPENAI_COMPATIBLE_API_KEY: '' } });
     p.destroyAll();
     expect(answered).not.toHaveProperty('unsavedEnvKeys');
     expect(process.env).not.toHaveProperty('OPENAI_COMPATIBLE_API_KEY');
@@ -165,21 +165,21 @@ describe('a provider key set through the daemon', () => {
   });
 
   // Bug: a failed write went to the daemon's log alone, and the response read as saved.
-  it('names the keys it could not save, and still uses them for this daemon\'s life', () => {
+  it('names the keys it could not save, and still uses them for this daemon\'s life', async () => {
     // A directory where the file should be: no write can land there.
     mkdirSync(globalEnvFile());
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     const p = pool();
-    const answered = p.updateSettings({ env: { OPENROUTER_API_KEY: 'sk-or-unsaved', ORDEWELL_MAX_PARALLEL: '2' } });
+    const answered = await p.writeSettings({ env: { OPENROUTER_API_KEY: 'sk-or-unsaved', ORDEWELL_MAX_PARALLEL: '2' } });
     p.destroyAll();
     expect(answered.unsavedEnvKeys).toEqual(['OPENROUTER_API_KEY']);
     expect(process.env.OPENROUTER_API_KEY).toBe('sk-or-unsaved');
     expect(errors).toHaveBeenCalledWith(expect.stringContaining('could not save the provider key'));
   });
 
-  it('is not saved from an inherited write: a key the client\'s shell exported stays that shell\'s', () => {
+  it('is not saved from an inherited write: a key the client\'s shell exported stays that shell\'s', async () => {
     const p = pool();
-    p.updateSettings({ env: { OPENROUTER_API_KEY: 'sk-or-shell' }, inherited: true });
+    await p.writeSettings({ env: { OPENROUTER_API_KEY: 'sk-or-shell' }, inherited: true });
     p.destroyAll();
     expect(() => readFileSync(globalEnvFile(), 'utf8')).toThrow();
   });

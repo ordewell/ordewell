@@ -33,8 +33,8 @@ profile. GitHub Copilot CLI (`copilot-cli`, `copilot --acp --stdio`) is the
 reference agent. Qwen Code (`qwen-code`, `qwen --acp`), Cline (`cline`,
 `cline --acp`), Gemini CLI (`gemini-cli`, `gemini --acp --skip-trust`) and
 Cursor (`cursor-agent`, `cursor-agent acp`) plan and run read-only tasks too.
-Antigravity CLI (`antigravity-cli`, `agy acp --process-per-session`) runs
-writable tasks only.
+goose (`goose`, `goose acp`) and Antigravity CLI (`antigravity-cli`,
+`agy acp --process-per-session`) run writable tasks only.
 
 Ordewell is the ACP client and does no I/O for the agent: it advertises no
 file-system and no terminal capability, so the agent works in the worktree
@@ -896,6 +896,63 @@ the private directory:
   CreatePlan, which Cursor did not offer the model, so it sent neither
   `cursor/ask_question` nor `cursor/create_plan`.
 
+## goose
+
+Checked against goose 1.57.0 (the official build; 1.61.1 is the latest
+release) and the recordings in
+`packages/core/src/services/__tests__/fixtures/acp/goose/`, made on
+2026-12-02 with `GOOSE_PROVIDER=openrouter` and OpenRouter
+`openai/gpt-4.1-mini`. goose's maintainers ship `goose acp`, so it qualifies
+under R2. It runs writable tasks only.
+
+| profile field | goose |
+|---|---|
+| instructions | the first prompt: goose loads its hints only from the directory it starts in, and has no `_meta` slot for them |
+| mode | the `mode` config option, set with `session/set_config_option`: `approve` asks before every tool call, `auto` asks about nothing. `smart_approve` lets a model judge which calls are sensitive and `chat` runs no tool, so no Ordewell mode names either |
+| model | the `model` config option, set after `session/new`; goose has no model flag |
+| Ordewell's tools | the turn's report of the call: `_meta.goose.toolCall` names the extension `ordewell` and the tool `ordewell__<tool>`. The request names neither: its title is goose's words for the call (`ordewell: task complete`) and its kind is `other` |
+| MCP server | `session/new`, over HTTP, which goose advertises; it contacts the server while `session/new` runs, which is the attach (R5) |
+| `minVersion` | 1.57.0 |
+| credentials | none: goose uses its own provider, from `goose configure` or `GOOSE_PROVIDER` and the provider's key variable |
+| roles | none: writable tasks only |
+
+`initialize` answers protocol 1, `mcpCapabilities.http`, `loadSession` and
+the auth method `goose-provider`. goose contacts Ordewell's server while
+`session/new` runs, and the Ordewell tools load beside its own extensions
+(`ordewell-tool.jsonl`): goose#11493, where one unreachable client MCP server
+stops every extension loading, did not occur, since Ordewell's server is
+reachable. In `approve` goose reports a call and then asks about it, with the
+options `allow_always`, `allow_once`, `reject_once` and `reject_always`, for
+every call, Ordewell's own included. Ordewell's tools are allowed by the
+report's extension and name (`ordewell-tool.jsonl`); a write
+(`edit.jsonl`) and a command (`execute.jsonl`) wait for the person; a refused
+write leaves nothing, and the model reports `blocked` (`deny.jsonl`). Under
+`auto` it asks about nothing (`allow-all.jsonl`). A cancel ends the turn
+`cancelled`, the pending request is answered `cancelled`, the command did not
+run and the session takes the next turn (`cancel.jsonl`). goose advertises
+`loadSession` and no resume, so a resume is `session/load`, which contacts
+the server again and first replays the session's history as updates outside
+a turn, which are dropped; the resumed session remembered the word from the
+first process (`load-first.jsonl`, `load.jsonl`). Usage arrives as
+`usage_update` with a cost, and the prompt's answer carries token counts.
+
+goose with no provider refuses `session/new` with ACP's internal error,
+"Configuration value not found: GOOSE_PROVIDER" (`signed-out.jsonl`); with a
+provider and no key it opens the session and fails the first turn with
+"Configuration value not found: OPENROUTER_API_KEY" (`signed-out-key.jsonl`).
+Neither is `-32000`, so the manifest's `signedOut` reads that phrase, and the
+sign-in is `goose configure`. Its models come from ACP discovery alone:
+`session/new` lists the configured provider's models in its `model` option
+(`discovery.jsonl`).
+
+No role is claimed (R3). In `approve` goose asks about its own write and
+shell, and a rejected write and command left nothing behind
+(`restricted-attempt.jsonl`), but goose names both requests `other`, not
+`edit` or `execute`, so the refusal by kind would not catch them, and no
+recording yet shows a restricted start: the repository's `.goosehints` and
+`AGENTS.md` kept out of a planner's start, its `summon` delegation and its
+extension manager withheld, and the live subagent probe passing.
+
 ## Antigravity CLI
 
 Checked against Antigravity CLI 1.5.22 (`agy`, the `antigravity-cli` Homebrew
@@ -1040,9 +1097,15 @@ kept out of a planner's start.
 - **A stdio-to-HTTP MCP bridge.** An agent that takes only stdio MCP servers
   would need a local process carrying the token; it is refused instead, until
   such an agent is worth the bridge.
-- **Agents beyond Copilot CLI, Qwen Code, Cline, Gemini CLI and Cursor.**
-  Goose waits for the same live probe those passed before it is admitted at
-  all.
+- **Agents beyond Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor and
+  goose.** Each waits for the same live probe those passed before it is
+  admitted at all.
+- **goose as a planner or a read-only runner.** It needs a restricted start
+  that refuses its writes and commands though goose names them `other`, keeps
+  the repository's hints out, withholds `summon` and its extension manager,
+  and passes the live subagent probe, each on a recording.
+- **goose handed the key configured in Ordewell.** goose reads its own
+  provider and key; no credential hook hands it Ordewell's (R9).
 - **Gemini CLI signed in with a Google account or Vertex AI.** The recordings
   use a Gemini API key. No recording shows a task run on another sign-in.
 - **A Gemini subagent under a restricted start.** Gemini checks a subagent's
@@ -1306,7 +1369,8 @@ kept out of a planner's start.
   `qwen-code`, because `qwen` is DashScope's; `cline` is no vendor's;
   `gemini-cli`, because `google` is the vendor whose models are Gemini, and a
   bare `gemini` would read as them; `cursor-agent`, Cursor's own command, so
-  the id is never read as a vendor's).
+  the id is never read as a vendor's; `goose`, its own command, is no
+  vendor's).
 - Cline's transcript names each call with its arguments' summary, Gemini's
   with the call as the model wrote it, and Cursor's MCP calls `MCP: tool`,
   since those are the titles they report their calls under.
@@ -1421,4 +1485,5 @@ kept out of a planner's start.
 - 2026-11-25 — R9: in VS Code, Cline's hook reads the keys saved in `~/.ordewell/.env`, each with its saved endpoint, for a vendor the spawn's variables lack; no other agent's hook reads them.
 - 2026-11-25 — R9: Cline's refusal names `cline auth` with a provider's key first, says a Cline or ClinePass account sign-in leaves no key it reads, and names `/key-set` only for the terminal and the Desktop app.
 - 2026-12-02 — R9: Gemini CLI's signed-out hint asks for a paid key and names no personal Google sign-in, which Google ended on 2026-06-18.
-- 2026-12-02 — Antigravity CLI (`antigravity-cli`) is admitted on its recordings of agy 1.5.22, for writable tasks only, started with `--process-per-session`, on Google's terms as rewritten on 2026-12-01; a manifest's `firstUseNotice` is said once per machine as the first task on it starts, and a task-only runner's catalog entry says it does not plan, so no surface offers it as a planner.
+- 2026-12-02 — goose (`goose`) is admitted on its recordings of goose 1.57.0, for writable tasks only; its Ordewell tools are read from the report's `_meta.goose.toolCall`, and a task-only runner's catalog entry says it does not plan.
+- 2026-12-02 — Antigravity CLI (`antigravity-cli`) is admitted on its recordings of agy 1.5.22, for writable tasks only, started with `--process-per-session`, on Google's terms as rewritten on 2026-12-01; a manifest's `firstUseNotice` is said once per machine as the first task on it starts.

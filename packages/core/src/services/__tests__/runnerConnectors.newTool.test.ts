@@ -33,6 +33,7 @@ const RUNNER_NAME: Record<string, string> = {
   cline: 'ordewell__board_post',
   'gemini-cli': 'mcp_ordewell_board_post',
   'cursor-agent': 'board_post',
+  goose: 'ordewell__board_post',
   'antigravity-cli': 'mcp_ordewell_board_post',
 };
 

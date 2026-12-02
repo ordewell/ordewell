@@ -404,6 +404,12 @@ export {
   type PlannerSelectionResult,
   type PlannerSelectionState,
 } from './services/selectPlanner';
+export {
+  PlannerChangeApplier,
+  type PlannerCatalogSource,
+  type PlannerChangeHost,
+  type PlannerChoiceStore,
+} from './services/PlannerChangeApplier';
 export { DEFAULT_MAX_PARALLEL, parseMaxParallel } from './utils/maxParallel';
 export { compareVersions, parseVersion } from './utils/version';
 

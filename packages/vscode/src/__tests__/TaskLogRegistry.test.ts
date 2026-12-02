@@ -265,6 +265,17 @@ describe('the task-log registry (ADR-0018, V1)', () => {
     expect(last).toMatchObject({ type: 'init', status: { attempt: 2 } });
   });
 
+  it('follows the first attempt of a tab opened before any was saved', () => {
+    const h = harness({});
+    h.registry.open('t1');
+    __panels[0].__receive({ type: 'ready' });
+    h.session.taskLog.mockImplementation((_taskId: string, attempt: number) => (attempt === 1 ? attemptOne : []));
+
+    h.registry.receive({ type: 'task_log', taskId: 't1', attempt: 1, events: [{ type: 'turn_start', message: 'do it' }] });
+
+    expect(posted(__panels[0]).filter((m) => m.type === 'init').at(-1)).toMatchObject({ status: { attempt: 1, attempts: [1] } });
+  });
+
   it('ignores a late batch from an older attempt while following the newest', () => {
     const h = harness({ 1: attemptOne, 2: attemptTwo });
     h.registry.open('t1');

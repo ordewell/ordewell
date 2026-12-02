@@ -22,6 +22,7 @@ describe('parseRunners', () => {
       { id: 'cline', name: 'Cline', state: 'missing' },
       { id: 'gemini-cli', name: 'Gemini CLI', state: 'missing' },
       { id: 'cursor-agent', name: 'Cursor', state: 'missing' },
+      { id: 'goose', name: 'goose', state: 'missing' },
       { id: 'antigravity-cli', name: 'Antigravity CLI', state: 'missing' },
       { id: 'aider', name: 'Aider', state: 'unknown' },
     ]);
@@ -66,7 +67,7 @@ describe('parseRunners', () => {
       { id: 'aider', name: 'Aider', enabled: true, provider: 'not-a-vendor' },
     ] };
     const lines = parseRunners(data) ?? [];
-    expect(lines.slice(10)).toEqual([
+    expect(lines.slice(11)).toEqual([
       { id: 'openrouter', name: 'OpenRouter', state: 'signed-in', provider: 'openrouter' },
       { id: 'aider', name: 'Aider', state: 'unknown' },
     ]);

@@ -4,7 +4,10 @@ name: CLI build
 # binary is the build host's own Node with the CLI injected (C1), so each target
 # is built where it runs, and each runner drives the binary it just built with
 # no Node on PATH. Proved here, before a release, as desktop-build.yml is:
-#   - a pull request to main that touches what can change the binary;
+#   - a pull request to main that touches what can change the binary, on Linux.
+#     The macOS targets join when it touches how the binary is made (MACOS_PATHS
+#     in scripts/build-legs.mjs) or carries the `build-all` label;
+#   - the merge queue and a push to main, on the macOS targets;
 #   - workflow_dispatch, from the Actions tab once this file is on main, and
 #     with `rehearse_signing` as a signing rehearsal (below);
 #   - release.yml, which calls it with `attach` and the tag to put the
@@ -70,15 +73,23 @@ on:
       - 'bench/live/mock-provider.mjs'
       - '.github/workflows/verify-release-tag.mjs'
       - '.github/workflows/cli-build.yml'
+      - 'scripts/build-legs.mjs'
+    # labeled: adding `build-all` starts the build without a new push.
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [ "main" ]
+  merge_group:
+    types: [checks_requested]
 
 # Read-only unless a job below asks for more; only `attach` writes.
 permissions:
   contents: read
 
-# A new push to a PR makes the in-flight build obsolete. A release's build is
-# never cancelled: a second tag is a different release.
+# A new push to a PR makes the in-flight build obsolete. No other run is ever
+# cancelled or left waiting: each has a group of its own, and so does the run a
+# label other than `build-all` starts, which builds nothing.
 concurrency:
-  group: cli-build-${{ github.ref }}
+  group: cli-build-${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'build-all') && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # On the release path the macOS jobs hold the signing certificate and the App
@@ -86,27 +97,53 @@ concurrency:
 # every action here is pinned to a commit SHA, as release.yml's package-manager
 # jobs are.
 jobs:
+  # Which of the targets this event builds (scripts/build-legs.mjs). It reads
+  # the commit the workflow itself is from, never `inputs.tag`: it builds
+  # nothing, and an older tag has no such script.
+  legs:
+    if: github.event.action != 'labeled' || github.event.label.name == 'build-all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.legs.outputs.matrix }}
+    steps:
+      # Two commits: a pull request's merge, and the main it is read against.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # Labels from GitHub's runner list (docs.github.com/en/actions/reference/
+      # runners/github-hosted-runners, read November 2026): `macos-15` is
+      # arm64; `macos-15-intel` is the Intel image (macos-13 and macos-14 are
+      # retired; `macos-26-intel` is the other Intel label offered);
+      # `ubuntu-24.04-arm` is the arm64 Linux runner for public repositories.
+      # The embedded Node is setup-node's official build, so the binary's
+      # glibc and macOS floors are Node's, not the runner image's.
+      # A target's timeout is about twice its recent successful runs.
+      - name: Choose the targets
+        id: legs
+        env:
+          EVENT: ${{ github.event_name }}
+          ATTACH: ${{ inputs.attach }}
+          BUILD_ALL: ${{ contains(github.event.pull_request.labels.*.name, 'build-all') }}
+          LEGS: >-
+            [{"target": "darwin-arm64", "os": "macos-15", "timeout": 10},
+             {"target": "darwin-x64", "os": "macos-15-intel", "timeout": 12},
+             {"target": "linux-x64", "os": "ubuntu-24.04", "timeout": 6},
+             {"target": "linux-arm64", "os": "ubuntu-24.04-arm", "timeout": 6}]
+        run: node scripts/build-legs.mjs cli
+
   build:
+    name: build (${{ matrix.target }}, ${{ matrix.os }})
+    needs: legs
     strategy:
       fail-fast: false
       matrix:
-        # Labels from GitHub's runner list (docs.github.com/en/actions/reference/
-        # runners/github-hosted-runners, read November 2026): `macos-15` is
-        # arm64; `macos-15-intel` is the Intel image (macos-13 and macos-14 are
-        # retired; `macos-26-intel` is the other Intel label offered);
-        # `ubuntu-24.04-arm` is the arm64 Linux runner for public repositories.
-        # The embedded Node is setup-node's official build, so the binary's
-        # glibc and macOS floors are Node's, not the runner image's.
-        include:
-          - target: darwin-arm64
-            os: macos-15
-          - target: darwin-x64
-            os: macos-15-intel
-          - target: linux-x64
-            os: ubuntu-24.04
-          - target: linux-arm64
-            os: ubuntu-24.04-arm
+        include: ${{ fromJSON(needs.legs.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
+    # A release and a rehearsal wait up to an hour on Apple's notary.
+    timeout-minutes: ${{ (inputs.attach || inputs.rehearse_signing) && 75 || matrix.timeout }}
     env:
       # Nothing here may reach ordewell.ai (ADR-0048).
       ORDEWELL_NO_VERSION_CHECK: '1'
@@ -316,6 +353,7 @@ jobs:
     if: inputs.attach
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: write
 

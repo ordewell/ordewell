@@ -1,11 +1,24 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { OpenCodeAdapter } from '../OpenCodeAdapter';
 import type { AgentEvent, AgentProcessDeps } from '../AgentAdapter';
 import { fakeSpawn, openCodeFixture, sseResponse } from '../../__tests__/harnessTestKit';
 
 // The real one reads `/repo` from disk and, where an earlier run left one, runs
-// direnv: more than the ticks below wait for. A Windows drive root is writable.
+// direnv. A Windows drive root is writable.
 const noWorkspaceEnv = async () => ({});
+
+/** A planner started against a fake server, whose banner is answered once the server is spawned. */
+async function startPlanner(fetchImpl: typeof fetch): Promise<OpenCodeAdapter> {
+  const spawned = fakeSpawn([]);
+  const deps: AgentProcessDeps = { spawn: spawned.spawn, fetch: fetchImpl, resolvePath: async () => '/usr/bin', isDirectory: () => true, exists: () => true, workspaceEnv: noWorkspaceEnv };
+  const adapter = new OpenCodeAdapter(deps);
+  const started = adapter.start({ kind: 'planner', cwd: '/repo', systemPrompt: 'plan read-only' });
+  // A start awaits before it spawns, for however many ticks or however much I/O that takes.
+  await vi.waitFor(() => expect(spawned.processes).toHaveLength(1));
+  spawned.processes[0].emitStdout('opencode server listening on http://127.0.0.1:4096\n');
+  await started;
+  return adapter;
+}
 
 /**
  * Replays turns recorded from `opencode serve` 1.18.32 (the fixtures under
@@ -33,13 +46,7 @@ async function replay(name: string): Promise<AgentEvent[]> {
     return { ok: true, status: 200, statusText: 'OK', json: async () => json } as unknown as Response;
   }) as unknown as typeof fetch;
 
-  const spawned = fakeSpawn([]);
-  const deps: AgentProcessDeps = { spawn: spawned.spawn, fetch: fetchImpl, resolvePath: async () => '/usr/bin', isDirectory: () => true, exists: () => true, workspaceEnv: noWorkspaceEnv };
-  const adapter = new OpenCodeAdapter(deps);
-  const started = adapter.start({ kind: 'planner', cwd: '/repo', systemPrompt: 'plan read-only' });
-  for (let i = 0; i < 50 && spawned.processes.length === 0; i++) await Promise.resolve();
-  spawned.processes[0].emitStdout('opencode server listening on http://127.0.0.1:4096\n');
-  await started;
+  const adapter = await startPlanner(fetchImpl);
 
   const events: AgentEvent[] = [];
   await adapter.send('the goal', (e) => events.push(e));
@@ -196,12 +203,7 @@ describe('OpenCodeAdapter — a planner consumer that throws', () => {
       const json = init?.method === 'POST' && path === '/session' ? { id: sessionId } : true;
       return { ok: true, status: 200, statusText: 'OK', json: async () => json } as unknown as Response;
     }) as unknown as typeof fetch;
-    const spawned = fakeSpawn([]);
-    const adapter = new OpenCodeAdapter({ spawn: spawned.spawn, fetch: fetchImpl, resolvePath: async () => '/usr/bin', isDirectory: () => true, exists: () => true, workspaceEnv: noWorkspaceEnv });
-    const started = adapter.start({ kind: 'planner', cwd: '/repo', systemPrompt: 'plan read-only' });
-    for (let i = 0; i < 50 && spawned.processes.length === 0; i++) await Promise.resolve();
-    spawned.processes[0].emitStdout('opencode server listening on http://127.0.0.1:4096\n');
-    await started;
+    const adapter = await startPlanner(fetchImpl);
 
     await expect(adapter.send('the goal', () => { throw new Error('consumer blew up'); })).rejects.toThrow('consumer blew up');
     adapter.dispose();

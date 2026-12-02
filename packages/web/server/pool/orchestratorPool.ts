@@ -61,8 +61,7 @@ import {
   assertWorkspaceExists,
   runnerForProvider,
   PlannerModelMemory,
-  selectPlanner,
-  isAgentPick,
+  PlannerChangeApplier,
   admitSettingsEnv,
   PROVIDER_CREDENTIAL_ENV,
   removesCredential,
@@ -74,8 +73,9 @@ import {
   type RunnerRecheck,
   type PlannerBackendId,
   type PlannerModelCandidate,
+  type PlannerChangeHost,
   type PlannerSelectionChange,
-  type PlannerSelectionCurrent,
+  type PlannerSelectionResult,
   StructuredRunner,
   CodexSandboxAvailability,
   detectInstalledPlanner,
@@ -98,6 +98,7 @@ import { ChildStreams } from './childStreams';
 import { StreamSequence } from './streamSequence';
 import { HeldOutput, SLOW_SOCKET_BYTES } from './heldOutput';
 import { WebConfig, type PlannerPick } from '../adapters/WebConfig';
+import { daemonPlannerChoice, PLANNER_CHOICE_ENV } from '../adapters/daemonPlannerChoice';
 import { scanWorkspaces as scanWorkspacesImpl } from '../utils/workspaceScanner';
 import { isSavedCredential, saveCredentials } from '../utils/savedCredentials';
 import { PoolFileSystem } from '../adapters/PoolFileSystem';
@@ -208,11 +209,12 @@ export class OrchestratorPool {
    */
   private pickedModel: (PlannerPick & { workspace: string }) | undefined;
   /**
-   * The last planner write a route made, so each lands after the ones made
-   * before it: a switch still waiting for its catalog must not write over a
-   * pick made while it waited (ADR-0040).
+   * Every planner change, in every workspace, lands after the ones made
+   * before it: the environment it writes is the daemon's one, and a switch
+   * still waiting for its catalog must not write over a pick made while it
+   * waited (ADR-0040).
    */
-  private plannerWrites: Promise<unknown> = Promise.resolve();
+  private readonly plannerChanges = new PlannerChangeApplier();
   private runner: IRunner;
   /** One probe per daemon, asked again whenever the runner list is refreshed (ADR-0033). */
   private codexSandbox: Pick<CodexSandboxAvailability, 'ensure' | 'refresh'>;
@@ -752,42 +754,30 @@ export class OrchestratorPool {
   }
 
   /**
-   * {@link updateSettings} as a route makes it. A write that changes who plans
-   * lands after the planner writes made before it and, where its judgement
-   * reads a catalog not yet held, waits for that one; every other write — a
-   * key, an allowlist, a limit — lands at once (ADR-0040).
+   * Save a settings write, as a route makes it. A write that changes who
+   * plans goes through the planner-change rule, after the planner changes
+   * made before it, waiting for a catalog only where it decides the answer;
+   * every other write (a key, an allowlist, a limit) lands at once (ADR-0040).
    */
   async writeSettings(changes: Record<string, unknown>, sessionId?: string, requestWorkspace?: string): Promise<SettingsUpdateResponse> {
     const change = plannerChangeOf(changes, admittedEnv(changes)?.accepted);
-    if (!changesPlanner(change)) return this.updateSettings(changes, sessionId, requestWorkspace);
-    const turn = this.plannerWrites.then(async () => {
-      // Judged once the writes before it have landed: one may have switched.
-      const workspace = this.settingsWorkspace(sessionId, requestWorkspace);
-      const judging = this.catalogJudging(change, workspace);
-      await this.discoverUnheld(workspace, judging ? [judging] : []);
-      // A switch to a coding agent is a new pick (ADR-0052); staying on the
-      // planner in effect, whatever has become of it since, is not.
-      const incoming = change.provider !== undefined && change.provider !== this.plannerProviderInEffect(workspace) ? runnerForProvider(change.provider) : undefined;
-      if (incoming) await this.refuseBlockedRunner(incoming, workspace);
-      return this.updateSettings(changes, sessionId, requestWorkspace);
-    });
-    this.plannerWrites = turn.catch(() => undefined);
-    return turn;
+    if (!changesPlanner(change)) return this.saveSettings(changes, sessionId, requestWorkspace);
+    const workspace = this.settingsWorkspace(sessionId, requestWorkspace);
+    const selection = await this.plannerChanges.apply(change, this.plannerChangeHost(workspace));
+    return this.saveSettings(changes, sessionId, requestWorkspace, selection);
   }
 
-  /**
-   * The provider whose catalog `selectPlanner` reads to judge `change`: a
-   * switch with no model of its own restores the remembered pick only from
-   * the incoming catalog, and an agent's effort alone survives only where its
-   * model in effect offers it. An explicit model is the user's word whatever
-   * the catalog lists, and a cold catalog refuses no effort, so it reads none.
-   */
-  private catalogJudging(change: PlannerSelectionChange, workspace: string | undefined): PlannerBackendId | undefined {
-    const current = this.plannerProviderInEffect(workspace);
-    const provider = change.provider ?? current;
-    const model = change.model?.trim();
-    if (provider !== current) return model ? undefined : provider;
-    return model === undefined && change.effort !== undefined && runnerForProvider(provider) ? provider : undefined;
+  /** Where a planner change in `workspace` reads its state and catalogs, and saves its answer. */
+  private plannerChangeHost(workspace: string | undefined): PlannerChangeHost {
+    return {
+      store: daemonPlannerChoice({
+        config: () => this.plannerConfig(undefined, workspace),
+        memory: this.plannerModelMemory,
+        notePick: (model, provider) => { this.pickedModel = { model, provider, workspace: workspaceKey(workspace) }; },
+      }),
+      catalogs: this.resolverFor(workspace),
+      refuseBlockedRunner: (runner) => this.refuseBlockedRunner(runner, workspace),
+    };
   }
 
   /**
@@ -801,21 +791,12 @@ export class OrchestratorPool {
   }
 
   /**
-   * The provider planning right now. A vendor planner is resolved from its
-   * model id, so this is read again after a write rather than carried over.
+   * Everything in a settings write but its planner change, which `selection`
+   * says was already applied: the planner's own variables are then the rule's
+   * to write, not the body's.
    */
-  private plannerProviderInEffect(workspace: string | undefined): PlannerBackendId {
-    return this.plannerConfig(undefined, workspace).aiProvider;
-  }
-
-  updateSettings(changes: Record<string, unknown>, sessionId?: string, requestWorkspace?: string): SettingsUpdateResponse {
+  private saveSettings(changes: Record<string, unknown>, sessionId: string | undefined, requestWorkspace: string | undefined, selection?: PlannerSelectionResult): SettingsUpdateResponse {
     const workspace = this.settingsWorkspace(sessionId, requestWorkspace);
-    // Read before any of this call's changes land, so a switch is judged
-    // against what was actually in effect a moment ago. The model and effort
-    // too, with where they came from: a detected agent does not plan with a
-    // vendor model left in the environment, and judging against it would
-    // remember that model as the agent's own pick.
-    const current: PlannerSelectionCurrent = this.plannerConfig(undefined, workspace).planner;
 
     // Only allowlisted keys reach `process.env`, and everything else comes back
     // to the caller by name — the daemon's environment is inherited by every
@@ -825,25 +806,12 @@ export class OrchestratorPool {
     const admission = admittedEnv(changes);
     const envChanges = admission ? admission.accepted : undefined;
 
-    const plannerChange = plannerChangeOf(changes, envChanges);
-    // Judged against the incoming provider's catalog as already discovered —
-    // before the credential refresh below clears the resolver's cache — so
-    // the write itself never waits on (async) discovery.
-    const selection = changesPlanner(plannerChange)
-      ? selectPlanner(current, plannerChange, this.plannerModelMemory, this.plannerCatalogFor(plannerChange.provider ?? current.provider, workspace))
-      : undefined;
-    // A pick with no switch is the agent's own when it plans now, and is
-    // remembered for it before the model is written: routing reads that memory,
-    // and a found key would otherwise claim a bare id its vendor also names.
-    const agentPick = selection?.remember && selection.remember.provider === current.provider
-      && isAgentPick(current.provider, selection.remember.model) ? selection.remember : undefined;
-    if (agentPick) this.plannerModelMemory.remember(agentPick.provider, agentPick.model, agentPick.effort);
-
     let unsavedEnvKeys: string[] = [];
     if (envChanges) {
       let touched = false;
       let saved = false;
       for (const [key, value] of Object.entries(envChanges)) {
+        if (selection && isPlannerChoiceEnv(key)) continue;
         if (removesCredential(key, value)) delete process.env[key];
         else process.env[key] = value;
         // Only a credential or endpoint change touches what a catalog
@@ -880,19 +848,6 @@ export class OrchestratorPool {
       }
     }
 
-    if (selection) {
-      // An effort on its own leaves the configured model as it was: a
-      // detected agent's model in effect can be its remembered one, which a
-      // key added later must not find written over the configured model.
-      if (plannerChange.provider !== undefined || plannerChange.model !== undefined) process.env.ORCHESTRATOR_MODEL = selection.next.model;
-      process.env.ORDEWELL_PLANNER_EFFORT = selection.next.effort;
-      // Read once the env above is written: the pick is for whoever that
-      // routes to, which a switch or the model's own catalog may have changed.
-      if (plannerChange.model !== undefined) {
-        this.pickedModel = { model: selection.next.model, provider: this.plannerProviderInEffect(workspace), workspace: workspaceKey(workspace) };
-      }
-    }
-
     if (changes.modelAllowlist && typeof changes.modelAllowlist === 'object') {
       const allowlist = changes.modelAllowlist as Record<string, unknown>;
       for (const [runner, ids] of Object.entries(allowlist)) {
@@ -911,14 +866,6 @@ export class OrchestratorPool {
     }
 
     if (envChanges) for (const monitor of this.accountLimits.values()) monitor.refresh();
-
-    if (selection?.remember && !agentPick) {
-      const { provider, model, effort } = selection.remember;
-      // Without a switch a vendor pick is keyed by the provider its model id
-      // resolves to now, which the env written above already reflects.
-      const switched = provider !== current.provider;
-      this.plannerModelMemory.remember(switched ? provider : this.plannerProviderInEffect(workspace), model, effort);
-    }
 
     // Refused keys are named back rather than dropped: a client that sent one
     // wrote it to `.env` on the strength of this response, and would otherwise
@@ -1486,6 +1433,10 @@ function plannerChangeOf(changes: Record<string, unknown>, envChanges: Record<st
 
 function changesPlanner(change: PlannerSelectionChange): boolean {
   return Object.values(change).some((v) => v !== undefined);
+}
+
+function isPlannerChoiceEnv(key: string): boolean {
+  return (PLANNER_CHOICE_ENV as readonly string[]).includes(key);
 }
 
 function stringField(value: unknown): string | undefined {

@@ -298,6 +298,24 @@ describe('slash token highlight', () => {
   });
 });
 
+// A textarea gives a final newline a row of its own; pre-wrapped text in a block
+// needs something on that row, or the backdrop scrolls one row short.
+describe('the highlight backdrop keeps a final empty row', () => {
+  const backdropText = (container: HTMLElement) => container.querySelector('.chat-input-highlight-backdrop')?.textContent;
+
+  it('fills the row a final newline opens', () => {
+    const { container } = renderInput();
+    type('one row\n');
+    expect(backdropText(container)).toBe('one row\n\u200b');
+  });
+
+  it('adds nothing to text that does not end in a newline', () => {
+    const { container } = renderInput();
+    type('one row\ntwo rows');
+    expect(backdropText(container)).toBe('one row\ntwo rows');
+  });
+});
+
 describe('the empty composer tip (#137)', () => {
   const ALLOWLIST_TIP = 'Tip: Use /allowlist to limit which models the planner assigns per runner.';
   const placeholder = () => (screen.getByRole('textbox') as HTMLTextAreaElement).placeholder;
@@ -454,5 +472,69 @@ describe('the composer heights itself to what it shows (#137)', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+// A scrollbar takes width from the text, so text measured beside one can wrap
+// where the shown field would not: at a fractional zoom that flipped the
+// height every frame at a line end. jsdom has no scrollbar, so these check
+// the overflow the field is measured and shown with.
+describe('the composer measures itself without a scrollbar', () => {
+  let rows = 1;
+  const overflowWhenRead: string[] = [];
+  const realScrollHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight');
+
+  beforeEach(() => {
+    rows = 1;
+    overflowWhenRead.length = 0;
+    Object.defineProperty(Element.prototype, 'scrollHeight', {
+      configurable: true,
+      get(this: Element) {
+        if (this.tagName !== 'TEXTAREA') return 0;
+        overflowWhenRead.push((this as HTMLTextAreaElement).style.overflowY);
+        return 18 + rows * 20;
+      },
+    });
+  });
+
+  afterEach(() => {
+    if (realScrollHeight) Object.defineProperty(Element.prototype, 'scrollHeight', realScrollHeight);
+    else delete (Element.prototype as { scrollHeight?: number }).scrollHeight;
+  });
+
+  it('hides overflow whenever it reads its scroll height', () => {
+    renderInput();
+    rows = 3;
+    type('three rows of text');
+    rows = 20;
+    type('more rows than the composer shows');
+    expect(overflowWhenRead.length).toBeGreaterThan(0);
+    expect(overflowWhenRead.every((overflow) => overflow === 'hidden')).toBe(true);
+  });
+
+  it('scrolls only text past its 180px cap', () => {
+    renderInput();
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    rows = 3;
+    type('three rows of text');
+    expect([field.style.height, field.style.overflowY]).toEqual(['78px', 'hidden']);
+    rows = 20;
+    type('more rows than the composer shows');
+    expect([field.style.height, field.style.overflowY]).toEqual(['180px', 'auto']);
+    rows = 2;
+    type('two rows again');
+    expect([field.style.height, field.style.overflowY]).toEqual(['58px', 'hidden']);
+  });
+
+  // The backdrop wraps the same text, so it must give up the same width.
+  it('reserves a scrollbar in the highlight backdrop only while the field scrolls', () => {
+    const { container } = renderInput();
+    const backdrop = container.querySelector('.chat-input-highlight-backdrop') as HTMLDivElement;
+    rows = 20;
+    type('more rows than the composer shows');
+    expect(backdrop.style.overflowY).toBe('scroll');
+    rows = 2;
+    type('two rows again');
+    expect(backdrop.style.overflowY).toBe('');
   });
 });

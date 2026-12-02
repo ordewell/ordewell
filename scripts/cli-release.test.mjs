@@ -165,7 +165,7 @@ describe('cli-build.yml', () => {
   });
 
   it('builds each of the four targets on its own native runner, and lets one fail without cancelling the others', () => {
-    const targets = [...builds.matchAll(/- target: (\S+)\n\s+os: (\S+)/g)].map(([, target, os]) => [target, os]);
+    const targets = [...job(cliBuild, 'legs').matchAll(/\{"target": "([^"]+)", "os": "([^"]+)"/g)].map(([, target, os]) => [target, os]);
     assert.deepEqual(targets, [['darwin-arm64', 'macos-15'], ['darwin-x64', 'macos-15-intel'], ['linux-x64', 'ubuntu-24.04'], ['linux-arm64', 'ubuntu-24.04-arm']]);
     assert.deepEqual(targets.map(([target]) => `ordewell-${target}.tar.gz`).sort(), [...CLI_FIXED_ASSETS].sort());
     assert.match(builds, /fail-fast: false/);

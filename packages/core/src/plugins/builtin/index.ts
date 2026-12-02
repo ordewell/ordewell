@@ -8,6 +8,7 @@ import { QWEN_CODE_MANIFEST } from './qwen.manifest';
 import { CLINE_MANIFEST } from './cline.manifest';
 import { GEMINI_CLI_MANIFEST } from './gemini-cli.manifest';
 import { CURSOR_AGENT_MANIFEST } from './cursor-agent.manifest';
+import { GOOSE_MANIFEST } from './goose.manifest';
 import { ANTIGRAVITY_CLI_MANIFEST } from './antigravity-cli.manifest';
 import { ORDEWELL_MANIFESTS } from './ordewell.manifest';
 
@@ -27,6 +28,7 @@ export const BUILTIN_MANIFESTS: readonly RunnerManifest[] = [
   CLINE_MANIFEST,
   GEMINI_CLI_MANIFEST,
   CURSOR_AGENT_MANIFEST,
+  GOOSE_MANIFEST,
   ANTIGRAVITY_CLI_MANIFEST,
   ...ORDEWELL_MANIFESTS,
 ];
