@@ -58,8 +58,12 @@ export type StructuredEvent =
    * the status it reported (ADR-0018, L1). A receipt, not evidence: the report
    * reaches {@link IRunnerSession.onTaskComplete} once its turn closes or the
    * interrupt grace runs out, and a turn or message the runner reads first voids it.
+   * `report` is the report as accepted, what Ordewell holds hidden kept hidden:
+   * the attempt writes it to its log at once, for a reload to settle the task
+   * by should the host die before the turn closes (ADR-0081). A runner whose
+   * report is checked again as it is published leaves it out.
    */
-  | { type: 'completion_received'; status: TaskCompleteArgs['status'] }
+  | { type: 'completion_received'; status: TaskCompleteArgs['status']; report?: TaskCompleteArgs }
   /** A script task's command as it starts (ADR-0035): its argument vector, or its script, once. */
   | ({ type: 'script_run' } & ScriptRun)
   /**

@@ -499,7 +499,7 @@ export function createSession(deps: SessionDeps): Session {
       },
     }),
     recordHandoff: (sessionId, taskId, handoff) => taskLogs.note(sessionId, taskId, { type: 'handoff', handoff }),
-    recordVerdict: (sessionId, taskId, reached) => taskLogs.note(sessionId, taskId, reached),
+    recordVerdict: (sessionId, taskId, reached, handoff) => taskLogs.note(sessionId, taskId, ...(handoff ? [{ type: 'handoff' as const, handoff }] : []), reached),
     taskLog: { attempts: (taskId) => session.taskLogAttempts(taskId), events: (taskId, attempt) => session.taskLog(taskId, attempt), patch: (taskId, attempt) => readTaskPatch(session.taskLogLocation, taskId, attempt) },
     sessionHeld: () => session.heldElsewhere(),
   });

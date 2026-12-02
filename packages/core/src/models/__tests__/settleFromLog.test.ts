@@ -77,6 +77,23 @@ describe('settleReachedVerdicts', () => {
     expect(done.verdict).toBeUndefined();
   });
 
+  it('settles by an accepted report whose turn never closed, with its handoff', () => {
+    const task = settled(planOf(running(), { status: 'active' }), {
+      attempt: 2,
+      events: [{ type: 'reported', verdict: PASSED, owes: 'landing', handoff: { summary: 'parser added', findings: [], findingCount: 0, attempt: 2 } }],
+    });
+
+    expect(task).toMatchObject({ status: 'awaiting_user', awaitingReason: 'landing-failed', verdict: PASSED, handoff: { summary: 'parser added' } });
+  });
+
+  it('leaves a report that a later turn or message voided, and lets a reached verdict supersede one', () => {
+    const voided = settled(planOf(running()), { attempt: 2, events: [{ type: 'reported', verdict: PASSED, owes: 'nothing' }, { type: 'message_delivered', messageId: 'm1', text: 'one more thing' }] });
+    const superseded = settled(planOf(running()), { attempt: 2, events: [{ type: 'reported', verdict: PASSED, owes: 'nothing' }, ...reached(FAILED, 'nothing')] });
+
+    expect(voided.status).toBe('in_progress');
+    expect(superseded).toMatchObject({ status: 'failed', verdict: FAILED });
+  });
+
   it('times out a script whose step ran out of time, from its exit alone', () => {
     const task = settled(planOf(running({ type: 'script', commands: [['make', 'test']], timeoutMs: 60_000 })), {
       attempt: 1,

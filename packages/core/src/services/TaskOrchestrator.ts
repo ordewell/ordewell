@@ -62,7 +62,7 @@ import { ScriptRunner } from './ScriptRunner';
 import { withChange, type StoredHandoff } from '../models/Handoff';
 import { userTaskHandoff } from '../models/DerivedHandoff';
 import type { TaskLogReader } from './readTask';
-import type { ReachedVerdict } from '../models/TaskLog';
+import type { ReachedVerdict, ReportedCompletion } from '../models/TaskLog';
 import type { Subtree } from './Subtree';
 import type { NodeBoard } from './Board';
 import { leasedIsolation, type RunChanges } from './leasedIsolation';
@@ -343,7 +343,7 @@ export interface TaskOrchestratorOptions {
   taskWebFetcher?: (task: string) => IWebFetcher | undefined;
   keepPatch?: (taskId: string, attempt: number, patch: Buffer) => string;
   recordHandoff?: (sessionId: string | undefined, taskId: string, handoff: StoredHandoff) => void;
-  recordVerdict?: (sessionId: string | undefined, taskId: string, reached: ReachedVerdict) => void;
+  recordVerdict?: (sessionId: string | undefined, taskId: string, reached: ReachedVerdict | ReportedCompletion, handoff?: StoredHandoff) => void;
   taskLog?: TaskLogReader;
   /**
    * Who holds the session when it is not this host, read before each change

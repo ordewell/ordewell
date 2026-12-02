@@ -64,15 +64,27 @@ describe('TaskLogRecorder', () => {
     const recorder = new TaskLogRecorder({ broadcast: (m) => sent.push(m), location: () => ({ baseDir: '/ws', sessionId: 'sess' }), open: () => file });
     await recorder.wrap(handing(session)).spawn(spawnOpts);
 
-    session.emitEvent({ type: 'turn_start', text: 'Do it' });
+    session.emitEvent({ type: 'assistant_text', runId: 'r0', text: 'Planning' });
     session.emitEvent({ type: 'assistant_text_delta', runId: 'r1', text: 'Hel' });
     session.emitEvent({ type: 'assistant_text_delta', runId: 'r1', text: 'lo' });
     expect(sent).toEqual([]);
     vi.advanceTimersByTime(60);
 
-    const expected: TaskLogEvent[] = [{ type: 'turn_start', message: 'Do it', startedAt: expect.any(String) }, { type: 'text_delta', runId: 'r1', text: 'Hello' }];
+    const expected: TaskLogEvent[] = [{ type: 'text', runId: 'r0', text: 'Planning' }, { type: 'text_delta', runId: 'r1', text: 'Hello' }];
     expect(sent).toEqual([{ type: 'task_log', taskId: 't1', attempt: 1, events: expected }]);
     expect(file.saved).toEqual(expected);
+  });
+
+  it('writes a turn\'s start and a message read at once: each voids a report noted before it (ADR-0081)', async () => {
+    const session = new FakeRunnerSession('s1', 't1');
+    const file = memoryFile();
+    const recorder = new TaskLogRecorder({ broadcast: () => undefined, location: () => ({ baseDir: '/ws', sessionId: 'sess' }), open: () => file });
+    await recorder.wrap(handing(session)).spawn(spawnOpts);
+
+    session.emitEvent({ type: 'turn_start', text: 'Do it' });
+    session.emitEvent({ type: 'message_delivered', messageId: 'm1', text: 'and the lexer' });
+
+    expect(file.saved.map((e) => e.type)).toEqual(['turn_start', 'message_delivered']);
   });
 
   it('writes a note into the log of the attempt that ran its session, at once and past its exit, never into a later attempt\'s', async () => {

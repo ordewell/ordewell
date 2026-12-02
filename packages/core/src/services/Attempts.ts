@@ -10,8 +10,8 @@ import type { LiveTail, LiveTailOptions, TaskOutputSource } from '../interfaces/
 import type { PreviousWork, TreeSnapshot } from '../interfaces/IWorktreeIsolation';
 import { countedSessionCost, resumedSessionWindow } from '../models/Usage';
 import { composeCompactionNudge, delegatedWorkNote, landsBeside, LOOP_VERDICT_REMINDER, summarizeOutput, withBoardPins, type LandingBeside } from './promptAugment';
-import { endedByExit, VerdictEngine } from './VerdictEngine';
-import type { ReachedVerdict, VerdictOwes } from '../models/TaskLog';
+import { endedByExit, reportedVerdict, VerdictEngine } from './VerdictEngine';
+import type { ReachedVerdict, ReportedCompletion, VerdictOwes } from '../models/TaskLog';
 import { runningLongThreshold, type RunningLongEvent } from './RunningLong';
 import type { PlanStore } from './PlanStore';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
@@ -35,7 +35,7 @@ import { scriptBodyOf } from '../models/ScriptTask';
 import { sortOpsChanges, type OpsChanges } from './opsFileChanges';
 import { WriteLedger, type CallEvent } from './callWrites';
 import { SCRIPT_RUNNER } from './ScriptRunner';
-import { checkHandoff, heldHandoff, readableTaskIds, withChange, withPatch, type HandoffPatch, type StoredHandoff } from '../models/Handoff';
+import { checkHandoff, heldHandoff, readableTaskIds, storedHandoff, withChange, withPatch, type HandoffPatch, type StoredHandoff } from '../models/Handoff';
 import { applySavedPatch, capturePatch, patchArtifact, patchReply } from './PatchCapture';
 import { handoffLogs, readTask, type TaskLogReader } from './readTask';
 import type { Subtree } from './Subtree';
@@ -44,7 +44,7 @@ import { isBoardRef } from '../models/Board';
 import { defaultExecFile, type GitInvoker } from './gitExec';
 import { augmentedPath } from '../utils/shellPath';
 import { redactAgentText } from '../utils/redactSecrets';
-import type { ApplyPatchArgs, McpToolReply, PostArgs, WaitForArgs } from './mcp/tools';
+import type { ApplyPatchArgs, McpToolReply, PostArgs, TaskCompleteArgs, WaitForArgs } from './mcp/tools';
 import { parkDecision, parkResume } from './Parking';
 import { sessionOwner } from './continuation';
 import { TaskControlError } from './TaskControlError';
@@ -419,10 +419,12 @@ export interface AttemptsDeps {
    */
   recordHandoff: (sessionId: string | undefined, taskId: string, handoff: StoredHandoff) => void;
   /**
-   * Write the verdict an attempt reached into its log, at once and before
-   * anything acts on it: what a reload settles the task by (ADR-0081).
+   * Write the verdict an attempt reached into its log, with the handoff it
+   * reached it with, in one append, at once and before anything acts on it:
+   * what a reload settles the task by (ADR-0081). An accepted `task_complete`
+   * report is written the same way, as the call returns.
    */
-  recordVerdict?: (sessionId: string | undefined, taskId: string, reached: ReachedVerdict) => void;
+  recordVerdict?: (sessionId: string | undefined, taskId: string, reached: ReachedVerdict | ReportedCompletion, handoff?: StoredHandoff) => void;
   /** The session's saved task logs, which a task's `read` reads handoffs from (ADR-0047). */
   taskLog: TaskLogReader;
   /** The plans below this one (ADR-0057 R1); absent or null with nothing delegated. */
@@ -1175,6 +1177,7 @@ export class Attempts {
       if (event.type === 'completion_received' || event.type === 'turn_start' || event.type === 'message_delivered') {
         this.noteReceipt(task.id, attempt, event.type === 'completion_received' ? event.status : null);
       }
+      if (event.type === 'completion_received' && event.report) this.recordReported(task, attempt, event.report);
       if (event.type === 'turn_start') {
         // A turn the user opened while a try waited is the try: one more would land on top of it.
         dropProviderRetry(attempt);
@@ -2031,9 +2034,29 @@ export class Attempts {
   private recordReached(task: Task, attempt: TaskAttempt, verdict: Verdict, handoff: StoredHandoff | undefined, summary: TaskOutputSummary): void {
     const sessionId = attempt.session?.id;
     const told = toldHandoff(task, handoff, attempt);
-    if (told) this.deps.recordHandoff(sessionId, task.id, told);
     attempt.reachedHandoff = told ?? null;
-    this.deps.recordVerdict?.(sessionId, task.id, { type: 'verdict', verdict, owes: owedAfter(attempt), summary });
+    const reached: ReachedVerdict = { type: 'verdict', verdict, owes: owedAfter(attempt), summary };
+    // One append: a host that dies between two would keep the handoff and lose the verdict.
+    if (this.deps.recordVerdict) return this.deps.recordVerdict(sessionId, task.id, reached, told);
+    if (told) this.deps.recordHandoff(sessionId, task.id, told);
+  }
+
+  /**
+   * An accepted `task_complete` report, in the attempt's log as its call
+   * returns "Recorded": its turn may not close before the host dies, and the
+   * runner was told its report stands. A reload settles the task by it unless
+   * a turn or message voided it first (ADR-0081). A repair's report decides
+   * no task's verdict (ADR-0015), and is left out.
+   */
+  private recordReported(task: Task, attempt: TaskAttempt, report: TaskCompleteArgs): void {
+    if (this.live.get(task.id) !== attempt || attempt.planScope !== this.planScope || attempt.decided || attempt.kind.kind === 'repair') return;
+    const verdict = reportedVerdict(report);
+    const { output } = this.deps;
+    const authored = output.reportedHandoff ? output.reportedHandoff(task.id, report) : storedHandoff(report);
+    const handoff = toldHandoff(task, attempt.patch ? withPatch(authored, attempt.patch) : authored, attempt);
+    this.deps.recordVerdict?.(attempt.session?.id, task.id, {
+      type: 'reported', verdict, owes: owedAfter(attempt), summary: summarizeOutput(verdict.reason, ''), ...(handoff ? { handoff } : {}),
+    });
   }
 
   /**

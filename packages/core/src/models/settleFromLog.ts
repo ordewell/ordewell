@@ -4,7 +4,7 @@ import { scriptVerdict } from '../services/VerdictEngine';
 import { handoffDigest, type StoredHandoff } from './Handoff';
 import { commandLine, DEFAULT_SCRIPT_TIMEOUT_MS } from './ScriptTask';
 import { flattenTasks, type LegacyPlanState, type Task, type Verdict } from './Task';
-import type { ReachedVerdict, TaskLogEvent, VerdictOwes } from './TaskLog';
+import type { ReachedVerdict, ReportedCompletion, TaskLogEvent, VerdictOwes } from './TaskLog';
 
 /*
  * A task saved in progress whose attempt reached its verdict before the host
@@ -54,14 +54,34 @@ interface Reached {
   handoff?: StoredHandoff;
 }
 
+/**
+ * The verdict the log reached, with its handoff; else the accepted report no
+ * turn or message has voided since, which reaches its verdict as its turn
+ * closes (ADR-0081).
+ */
 function reachedIn(events: readonly TaskLogEvent[]): Reached | undefined {
   let reached: ReachedVerdict | undefined;
   let handoff: StoredHandoff | undefined;
+  let reported: ReportedCompletion | undefined;
   for (const event of events) {
     if (event.type === 'handoff') handoff = event.handoff;
     else if (event.type === 'verdict') reached = event;
+    else if (event.type === 'reported') reported = event;
+    else if (voidsReport(event)) reported = undefined;
   }
-  return reached ? { reached, ...(handoff ? { handoff } : {}) } : undefined;
+  if (reached) return { reached, ...(handoff ? { handoff } : {}) };
+  if (!reported) return undefined;
+  const { verdict, owes, summary } = reported;
+  return { reached: { type: 'verdict', verdict, owes, ...(summary ? { summary } : {}) }, ...(reported.handoff ? { handoff: reported.handoff } : {}) };
+}
+
+/**
+ * A turn the runner opens, or a message it reads, after a report: the report
+ * no longer stands, as the runner drops it then (ADR-0023 D6). Counted
+ * whoever sent it, as the runner counts it.
+ */
+function voidsReport(event: TaskLogEvent): boolean {
+  return event.type === 'turn_start' || event.type === 'command' || event.type === 'message_delivered';
 }
 
 /**

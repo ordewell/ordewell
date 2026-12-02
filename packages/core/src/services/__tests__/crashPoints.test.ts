@@ -48,6 +48,8 @@ function plan(tasks: Task[]): LegacyPlanState {
 function host(isolation: FakeWorktreeIsolation, sessionId?: string) {
   let dead = false;
   const sessions: FakeRunnerSession[] = [];
+  /** The entry types of each append that reached the disk, one array per write. */
+  const appended: string[][] = [];
   const runner = (prefix: string): IRunner => ({
     spawn: vi.fn(async (opts: Parameters<IRunner['spawn']>[0]) => {
       // As a real runner does: its session id comes with its first event, after the spawn.
@@ -69,13 +71,14 @@ function host(isolation: FakeWorktreeIsolation, sessionId?: string) {
     openTaskLog: (location, taskId, attempt): TaskLogFile => {
       if (dead) return { attempt: attempt ?? 0, append: () => undefined };
       const file = openTaskLog(location, taskId, attempt);
-      return { attempt: file.attempt, append: (events) => { if (!dead) file.append(events); } };
+      return { attempt: file.attempt, append: (events) => { if (!dead) { appended.push(events.map((e) => e.type)); file.append(events); } } };
     },
   });
   const latest = (taskId: string) => sessions.filter((s) => s.taskId === taskId).at(-1)!;
   return {
     session,
     sessions,
+    appended,
     latest,
     spawned: () => sessions.map((s) => s.taskId),
     start: () => session.execute({ command: 'run_plan' }, { kind: 'user' }),
@@ -168,6 +171,70 @@ describe('a crash after task_complete(done), before its work lands', () => {
     expect(isolation.taskIdsFor('integrate')).toEqual(['t1']);
     expect(after.spawned()).toEqual([]);
     after.session.destroy();
+  });
+});
+
+/**
+ * The runner's `task_complete` was accepted and told "Recorded. End your turn
+ * now.", but its turn had not closed, so no verdict was reached yet (#31 F1).
+ */
+describe('a crash after task_complete was accepted, before its turn closed', () => {
+  it('settles the task by the accepted report: the landing is owed, not failed as interrupted', async () => {
+    const isolation = new Isolation();
+    const before = await running([task('t1', 1)], isolation);
+    before.latest('t1').emitEvent({ type: 'completion_received', status: 'done', report: DONE });
+    before.crash();
+
+    const after = restarted(before, new Isolation());
+
+    expect(taskOf(after.session, 't1')).toMatchObject({
+      status: 'awaiting_user',
+      awaitingReason: 'landing-failed',
+      verdict: { outcome: 'pass', reported: 'done' },
+      handoff: { summary: 'Added the parser', commit: { subject: 'Add the parser' } },
+    });
+    expect(after.spawned()).toEqual([]);
+    after.session.destroy();
+  });
+
+  it('fails one that reported failed with its own reason', async () => {
+    const isolation = new Isolation();
+    const before = await running([task('t1', 1)], isolation);
+    before.latest('t1').emitEvent({ type: 'completion_received', status: 'failed', report: { status: 'failed', summary: 'No parser.', reason: 'the grammar is missing' } });
+    before.crash();
+
+    const after = restarted(before, new Isolation());
+
+    expect(taskOf(after.session, 't1')).toMatchObject({ status: 'failed', verdict: { outcome: 'fail', reason: 'The runner reported the task failed: the grammar is missing' } });
+    after.session.destroy();
+  });
+
+  it('leaves one interrupted whose report a later message voided', async () => {
+    const isolation = new Isolation();
+    const before = await running([task('t1', 1)], isolation);
+    before.latest('t1').emitEvent({ type: 'completion_received', status: 'done', report: DONE });
+    before.latest('t1').emitEvent({ type: 'message_delivered', messageId: 'm1', text: 'also add the lexer' });
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    before.crash();
+
+    const after = restarted(before, new Isolation());
+
+    expect(taskOf(after.session, 't1')).toMatchObject({ status: 'failed', verdict: { reason: 'It was interrupted when Ordewell stopped, and nothing is running it now.' } });
+    after.session.destroy();
+  });
+});
+
+describe('a verdict reached with a handoff', () => {
+  it('appends the handoff and the verdict in one write, so no crash falls between them', async () => {
+    const isolation = new Isolation();
+    const before = await running([task('t1', 1)], isolation);
+    isolation.landingStarts = () => before.crash();
+    before.latest('t1').reportComplete(DONE);
+    await vi.waitFor(() => expect(isolation.taskIdsFor('integrate')).toEqual(['t1']));
+
+    const withVerdict = before.appended.find((types) => types.includes('verdict'));
+    expect(withVerdict?.slice(-2)).toEqual(['handoff', 'verdict']);
+    before.session.destroy();
   });
 });
 

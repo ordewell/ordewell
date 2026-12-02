@@ -123,7 +123,24 @@ export type TaskLogEvent =
    * a host that dies before the plan is saved leaves the task to be settled
    * by it on reload, never redone (ADR-0081). `owes` is what still followed.
    */
-  | ReachedVerdict;
+  | ReachedVerdict
+  /**
+   * A `task_complete` report its runner's call was told was recorded, written
+   * as the call is accepted, before its turn closes and its verdict is reached:
+   * the verdict that report reaches, what would follow it, and its handoff.
+   * A turn or a message the runner reads after it voids it, as it voids the
+   * report (ADR-0023 D6); a `verdict` entry after it supersedes it (ADR-0081).
+   */
+  | ReportedCompletion;
+
+/** See the `reported` entry of {@link TaskLogEvent}. */
+export interface ReportedCompletion {
+  type: 'reported';
+  verdict: Verdict;
+  owes: VerdictOwes;
+  summary?: TaskOutputSummary;
+  handoff?: StoredHandoff;
+}
 
 /** See the `verdict` entry of {@link TaskLogEvent}. */
 export interface ReachedVerdict {

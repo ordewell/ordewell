@@ -1,5 +1,5 @@
 import type { IRunnerSession } from './IRunner';
-import type { StoredHandoff } from '../models/Handoff';
+import type { Handoff, StoredHandoff } from '../models/Handoff';
 
 export interface LiveTailOptions {
   maxLines: number;
@@ -32,6 +32,12 @@ export interface TaskOutputSource {
   report(taskId: string): string | undefined;
   /** The handoff of that call, findings numbered (ADR-0047); undefined when the turn made none, or it handed nothing over. */
   handoff(taskId: string): StoredHandoff | undefined;
+  /**
+   * The handoff a `task_complete` report would hand over, redacted as that
+   * call's is once its turn closes: what is written to the log as the call is
+   * accepted (ADR-0081). Undefined when it hands nothing over.
+   */
+  reportedHandoff?(taskId: string, report: Handoff): StoredHandoff | undefined;
   /** Recent output of the task's latest capture, or null if it never had one. */
   liveTail(taskId: string, opts: LiveTailOptions): LiveTail | null;
 }

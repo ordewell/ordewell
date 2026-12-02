@@ -571,7 +571,7 @@ function durationText(ms: number): string {
  * delegated task's protected paths do (ADR-0055 D7): a `done` it refutes fails,
  * with what failed named, whatever the runner said.
  */
-function reportedVerdict(report: TaskCompleteArgs, refuted?: VerificationCheck): Verdict {
+export function reportedVerdict(report: TaskCompleteArgs, refuted?: VerificationCheck): Verdict {
   const checks: VerificationCheck[] = [
     {
       name: 'task_complete',
