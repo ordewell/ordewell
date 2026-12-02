@@ -56,7 +56,10 @@ class FakeProcess extends EventEmitter {
       final: (done) => { this.end(0); done(); },
     });
     this.stdin.on('error', () => {});
-    this.emitLine({ type: 'system', subtype: 'init', cwd, model: MODEL, permissionMode: 'bypassPermissions' });
+    // A real CLI starts in the mode it was asked for, and says so: the adapter
+    // ends a task whose runner reports another (`refuseOtherMode`).
+    const mode = args.indexOf('--permission-mode');
+    this.emitLine({ type: 'system', subtype: 'init', cwd, model: MODEL, permissionMode: mode >= 0 ? args[mode + 1] : 'default' });
   }
 
   kill() {
