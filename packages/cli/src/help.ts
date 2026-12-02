@@ -1,11 +1,32 @@
 import { DELEGATION_OFFERED, containersOffered } from '@ordewell/core';
 import { plannerIdList, runnerIdList } from './runnerNames';
+import { SCRIPTED } from './commands/demoView';
 
 /**
  * Usage for the commands that have text of their own; every other command's
  * `--help` prints the global help, which lists it and its options.
  */
 const COMMAND_HELP: Record<string, string> = {
+  demo: `Usage: ordewell demo
+
+${SCRIPTED} Watch a whole run in about a minute, with only
+Node and git: a goal becomes a plan of six tasks, scripted stand-in runners
+work in parallel in their own git worktrees, a check fails once and its fix
+loop makes it pass, and the work lands on an integration branch and merges.
+
+Ordewell's real plan engine, scheduler and worktrees run it, in a throwaway
+repository that is deleted at the end. It needs an interactive terminal and
+git 2.38 or newer. No coding agent, sign-in, API key or network is used, and
+your repositories and settings are not touched. Ctrl-C stops it and cleans up.
+
+To run for real: install a coding agent such as Claude Code or Codex, sign
+in, then run \`ordewell\` in your project.
+
+Exit status: 0 when the run passed, 1 when it could not run or did not pass,
+130 when stopped with Ctrl-C.
+
+Options:
+  -h, --help  Show this help`,
   update: `Usage: ordewell update [--dry-run]
 
 Update Ordewell the way it was installed: the installer for a standalone
@@ -35,6 +56,9 @@ Run "ordewell" with no arguments for the TUI. Where a command has a slash
 command, both take the same name. The headless run-setting and planner-step
 commands marked "(headless)" are set in /settings and /planner in the TUI and
 VS Code.
+
+Try it first:
+  ordewell demo                   Watch a scripted run in about a minute: no agent, sign-in, key or network
 
 Planning:
   ordewell                        Full-screen terminal UI (everything the VS Code extension does)
