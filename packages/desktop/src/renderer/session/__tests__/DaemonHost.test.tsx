@@ -1481,17 +1481,20 @@ describe('DaemonHost sign-in, keys and planner controls', () => {
     expect(openLogin).not.toHaveBeenCalled();
   });
 
-  it('never sends a button\'s unknown slash command to the planner as a goal', async () => {
-    const daemon = fakeDaemon();
+  // It was refused here as "not available in the desktop app yet", where the
+  // extension sent it on: a `/word` no built-in names is a skill the planner resolves.
+  it('sends a button\'s slash command it does not answer to the planner, as the extension does, and runs a built-in itself', async () => {
+    const daemon = fakeDaemon({ 'plans.converseStart': ok({ ok: true, sessionId: 'p1', turnId: 'turn-1' }) });
     const host = hostWithOptions({});
     watch(host);
     await act(() => host.handle({ type: 'ready' }));
 
-    await act(() => host.handle({ type: 'sendMessage', text: '/bogus now', typed: false }));
     await act(() => host.handle({ type: 'sendMessage', text: '/sessions', typed: false }));
-
     expect(daemon.calls('plans.converseStart')).toEqual([]);
-    expect(daemon.calls('plans.converseMessage')).toEqual([]);
+
+    await act(() => host.handle({ type: 'sendMessage', text: '/review-pr 42', typed: false }));
+    await waitFor(() => expect(daemon.calls('plans.converseStart')).toHaveLength(1));
+    expect(daemon.calls('plans.converseStart')[0]?.[1]).toMatchObject({ goal: '/review-pr 42', surface: 'desktop' });
   });
 
   it('saves a planner pick through the shared settings and re-detects', async () => {

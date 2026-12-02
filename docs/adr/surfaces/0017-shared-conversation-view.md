@@ -215,7 +215,12 @@ the same word.)
   unpassed checks, beside a running ops task), asked once each in the order the
   seam raises them, and a no at any of them leaves the run untouched. Each
   surface answers only the call itself, and a hold that comes back after its
-  yes is the seam's refusal, thrown for the surface to say. The host,
+  yes is the seam's refusal, thrown for the surface to say. Every message the
+  chat sends reaches that host through one `ChatRouter` in ui, which both chat
+  views use over a `ChatHostPort` of what each answers itself: a built-in
+  slash command is the host's to run, never held or drawn as the user's, and
+  releases what was held once it returns; any other `/word`, typed or a
+  button's, is a skill the planner resolves. The host,
   not the chat, decides what goes and what comes back, so a prompt already sent
   cannot also reappear in the input. A new or reloaded session drops the hold
   with the view.
@@ -325,3 +330,4 @@ the same word.)
 - 2026-11-13 — Q2: the plan cards' system commands and Mark complete / Mark not done, Revert and Force start are `ChatSessionHost`'s too, one copy for VS Code and the desktop app; a refusal is said by the surface, and a failed command no longer skips the release on the desktop.
 - 2026-11-13 — Q2: Merge all, its opening question and the questions it is held for (unpassed checks, beside a running ops task) are `ChatSessionHost`'s too, through ui's `MergeAll`; VS Code and the desktop app answer only the merge call. A hold repeated after its yes now throws the seam's words on both, where the desktop rethrew the daemon's refusal and VS Code fell through to its failed-outcome error.
 - 2026-11-24 — Q2: a message refused before any turn started (`planner_not_ready`) leaves the chat and goes back to the composer, with what was held behind it, in the TUI, the desktop app and VS Code. Seen live: a goal refused because the planner was signed out was gone from the composer, and the up arrow brought back `/planner`.
+- 2026-12-02 — Q2: one `ChatRouter` for the chat's messages in VS Code and the desktop app, over a `ChatHostPort`. The desktop app no longer refuses a button's slash command it does not answer; VS Code sends Try Again through `sendAgain` and no longer draws a typed built-in command as the user's.

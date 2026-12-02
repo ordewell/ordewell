@@ -149,7 +149,9 @@ describe.skipIf(skipOnWindows)('a VS Code window with no folder open (task #47)'
     await h.route({ type: 'sendMessage', text: 'again', typed: true, again: true } as WebviewToHost);
     expect(h.turnsStarted()).toBe(0);
     expect(h.noFolderWarnings()).toHaveLength(2);
-    expect(h.unsent()).toEqual(['right now', 'again']);
+    // Try Again's message is drawn already, as the failed turn's, so it stays
+    // there rather than going back to the composer (ChatSessionHost.sendAgain).
+    expect(h.unsent()).toEqual(['right now']);
     expect(fs.readdirSync(fakeRoot)).toEqual([]);
   });
 
