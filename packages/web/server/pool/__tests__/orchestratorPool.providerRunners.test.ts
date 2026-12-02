@@ -121,6 +121,24 @@ describe('a provider key set through the daemon', () => {
     expect(restarted).toMatchObject({ OPENROUTER_API_KEY: 'sk-or-saved', OPENROUTER_BASE_URL: 'http://127.0.0.1:1/v1' });
   });
 
+  it('saves the web-search backend and key the user set as it saves a provider key, and loads them on the next start (ADR-0027)', () => {
+    const restore = setEnv({ ORDEWELL_WEB_SEARCH: undefined, ORDEWELL_WEB_SEARCH_KEY: undefined, ORDEWELL_WEB_SEARCH_URL: undefined });
+    try {
+      const p = pool();
+      const answered = p.updateSettings({ env: { ORDEWELL_WEB_SEARCH: 'brave', ORDEWELL_WEB_SEARCH_KEY: 'BSA-saved' } });
+      p.destroyAll();
+      expect(answered).not.toHaveProperty('unsavedEnvKeys');
+      expect(process.env.ORDEWELL_WEB_SEARCH_KEY).toBe('BSA-saved');
+      expect(readFileSync(globalEnvFile(), 'utf8')).toBe('ORDEWELL_WEB_SEARCH=brave\nORDEWELL_WEB_SEARCH_KEY=BSA-saved\n');
+
+      const restarted: NodeJS.ProcessEnv = {};
+      loadSavedCredentials(restarted);
+      expect(restarted).toEqual({ ORDEWELL_WEB_SEARCH: 'brave', ORDEWELL_WEB_SEARCH_KEY: 'BSA-saved' });
+    } finally {
+      restore();
+    }
+  });
+
   it('replaces the key it saved before, and keeps the file\'s other lines', () => {
     writeFileSync(globalEnvFile(), '# mine\nAI_PROVIDER=claude-code\nOPENROUTER_API_KEY=old\n');
     const p = pool();

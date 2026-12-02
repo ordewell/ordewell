@@ -303,6 +303,14 @@ describe('PlanCardGroup — accordion expansion', () => {
     fireEvent.click(screen.getByText('First'));
     expect(document.querySelectorAll('.task-card-body')).toHaveLength(0);
   });
+
+  it('opens a body inside the one-row grid that grows it, so the cards below slide rather than jump', () => {
+    render(<PlanCardGroup run={EMPTY_RUN} tasks={tasks} models={emptyModels} isExecuting={false} />);
+    fireEvent.click(screen.getByText('First'));
+    const reveal = document.querySelector('.task-card-body')!.parentElement!;
+    expect(reveal).toHaveClass('task-card-reveal');
+    expect(reveal.children).toHaveLength(1);
+  });
 });
 
 describe('PlanCardGroup — the plan panel\'s rows', () => {

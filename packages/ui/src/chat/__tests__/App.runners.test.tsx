@@ -154,10 +154,10 @@ describe('the Runners block', () => {
     }
 
     // The scrolling lives in the rows: nothing between a row and the panel body
-    // may widen it, and the body itself never shows a horizontal scrollbar.
-    const body = document.querySelector<HTMLElement>('.setup-panel-body')!;
+    // may widen it, and the body's scroller never shows a horizontal scrollbar.
+    const body = document.querySelector<HTMLElement>('.setup-panel-content')!;
     expect(getComputedStyle(body).overflowX).toBe('hidden');
-    for (const selector of ['.setup-panel', '.setup-block']) {
+    for (const selector of ['.setup-panel', '.setup-panel-content', '.setup-block']) {
       expect(getComputedStyle(document.querySelector(selector)!).minWidth, selector).toMatch(/^0(px)?$/);
     }
     expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);

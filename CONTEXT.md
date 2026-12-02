@@ -1616,13 +1616,24 @@ exception: `auto` allows them at both levels (ADR-0027).
 **Web-read policy** — the one decision every planner fetch and search goes
 through, on every runner, whichever path carries the bytes (ADR-0027,
 `webReadPolicy.ts`). A fetch is scoped by origin, a search by the provider
-that receives the query (`web_search:anthropic`, `openai`, `opencode`,
-`duckduckgo`). It runs the secret check, the *planner allowlist*'s
+that receives the query (`web_search:anthropic`, `openai`, `opencode`, or
+Ordewell's *search backend*: `duckduckgo`, `openrouter`, `google`, `brave`,
+`searxng`). It runs the secret check, the *planner allowlist*'s
 exclusions, the *web-read budget* and the *approval mode*, and resolves a
 fetch's host only after all of them. Besides the planner's reads, it decides
 a *read-only task*'s `fetch` and `web_search`, which never ask anyone; change
 and ops tasks never pass through it.
 *Avoid:* "SSRF check" for the whole decision (the guard is its last step).
+
+**Search backend** — where Ordewell's own `web_search` sends a query, chosen
+by the user alone (`ORDEWELL_WEB_SEARCH`, ADR-0027): DuckDuckGo by default,
+`native` for the API planner's provider's own search (OpenAI, OpenRouter,
+Gemini) on its key, or a keyed backend (`brave`, `searxng`) set with
+`/key-set`. A workspace cannot set it, no runner inherits its key, and every
+query to it passes the *web-read policy* first.
+*Avoid:* "search provider" for a harness planner's own search (that is the
+runner's, not a backend Ordewell chose), "search engine" (a backend may be an
+LLM call).
 
 **Repository runner configuration** — the files in a repository that its
 runner loads at launch and that can run code or redirect its traffic: Claude
@@ -4737,6 +4748,17 @@ the SIGKILL follow-up is sent only while the group still has members, since an
 empty group's id may have been recycled.
 *Avoid:* `proc.kill('SIGTERM')` at a dispose site — or a bare `proc.kill()`,
 which was the last one left, in `ModelDiscovery`'s Codex app-server probe.
+
+**Probe supervisor** (`posixProbeSupervisor.ts`, `windowsProbeSupervisor.ts`) —
+what a discovery probe (`discoveryExec`) runs under, so that ending the probe
+ends what it started, the command's exit included. On POSIX it is a shell that
+leads the probe's process group and outlives the command, so its unreaped PID
+proves the group is the probe's, with a watcher in the group that ends it when
+the host's pipe closes, the host's death included (ADR-0080). A descendant that
+leaves the group is out of its reach. On Windows it is one long-lived
+PowerShell per host that holds a kill-on-close job for each probe (ADR-0078).
+*Avoid:* "supervisor" alone, which is the planner's role over a running plan
+(ADR-0029).
 
 **Platform support** — the VS Code extension, the TUI and the local daemon run
 on Linux, macOS, and native Windows. Runner execution needs no tmux or per-task terminal windows
