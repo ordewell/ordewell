@@ -7,7 +7,10 @@
  *   on screen and clear of the composer: the setup panel starts closed where
  *   both would not fit;
  * - the first message closes an open setup in one frame, with no emptied
- *   panel standing over the conversation while it shrinks.
+ *   panel standing over the conversation while it shrinks;
+ * - /settings with the setup closed opens it and moves focus to Run settings;
+ * - a card revealed from the plan graph grows open, ends in view, and is cut
+ *   off at neither edge.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { startFirstRun, type FirstRun } from './firstRunHarness';
@@ -103,4 +106,56 @@ test('the first message closes an open setup in one frame', async () => {
   // Every frame shows the panel open or closed, never part-way with its content faded out.
   expect(seen.filter((height) => height !== Math.round(open) && height !== closed)).toEqual([]);
   run.planner?.release();
+});
+
+test('/settings with the setup closed opens it and focuses Run settings', async () => {
+  run = await startFirstRun('ordewell-firstrun-settings-');
+  const { win, editor, composer } = run;
+  // Under 900px tall the setup starts closed.
+  await viewport(win, { width: 1280, height: 800 });
+  const toggle = editor.getByRole('button', { name: /^Settings/ });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+  await composer.fill('/settings');
+  await composer.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(editor.locator('section.setup-block.run-settings')).toBeFocused();
+  await expect(editor.locator('section.setup-block.run-settings')).toBeInViewport();
+});
+
+test('a card revealed from the plan graph ends in view, cut off at neither edge', async () => {
+  run = await startFirstRun('ordewell-firstrun-reveal-', { persona: 'desktop-tour' });
+  const { win, editor, composer } = run;
+  await viewport(win, { width: 1280, height: 800 });
+  await composer.fill('Add greeting and farewell modules');
+  await composer.press('Enter');
+  const panel = win.getByRole('complementary', { name: 'Plan', exact: true });
+  await expect(panel.getByRole('button', { name: 'Open the plan graph' })).toBeVisible({ timeout: 90_000 });
+  await panel.getByRole('button', { name: 'Open the plan graph' }).click();
+  const graph = editor.getByRole('grid', { name: 'Plan graph' });
+
+  // The later tasks sit low in the list: their opened cards are the ones that could end below the fold.
+  // Asked for less motion, the card opens at once, and the scroll must not wait on a growth that never plays.
+  for (const [n, motion] of [[4, 'no-preference'], [6, 'no-preference'], [6, 'reduce']] as const) {
+    await win.emulateMedia({ reducedMotion: motion });
+    await panel.locator('.frame-plan-body').first().evaluate((scroller) => { scroller.scrollTop = 0; });
+    await graph.getByRole('button', { name: new RegExp(`^#${n} `) }).first().click();
+    const card = panel.locator('.task-card.expanded').first();
+    await expect(card.locator('.task-card-body')).toBeVisible();
+    // The open body and all it draws end inside the card, which clips the rest.
+    const past = await card.evaluate((el) => {
+      const edge = el.getBoundingClientRect().right;
+      const body = el.querySelector('.task-card-body')!;
+      return Math.max(0, ...[body, ...body.querySelectorAll('*')].map((part) => Math.round(part.getBoundingClientRect().right - edge)));
+    });
+    expect(past, `#${n}'s opened card cuts off nothing at its right edge`).toBe(0);
+    // Past the reveal's growth, the opened card is within the plan's scroller.
+    await expect.poll(() => card.evaluate((el) => {
+      const scroller = el.closest('.frame-plan-body')!.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return Math.max(0, Math.round(box.bottom - scroller.bottom));
+    }), { message: `#${n}'s opened card ends above the scroller's bottom` }).toBe(0);
+    await card.locator('.task-card-header').first().click();
+    await expect(panel.locator('.task-card.expanded')).toHaveCount(0);
+  }
 });

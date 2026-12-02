@@ -318,20 +318,24 @@ export default function App({ layout = 'chat', selection, goal }: {
   }, []);
 
   const settingsAsked = settingsRequest + ownSettingsRequest;
+  /** The last request for the settings that the setup has rendered open for. */
+  const [settingsShown, setSettingsShown] = useState(0);
   useEffect(() => {
     if (settingsAsked === 0) return;
     setupChosen.current = true;
-    setSetupInstant(false);
+    // At once, not by the slide: a hidden, still-growing panel takes no focus and gives the scroll no height.
+    setSetupInstant(true);
     setSetupCollapsed(false);
     setRunExpanded(true);
+    setSettingsShown(settingsAsked);
   }, [settingsAsked]);
 
   // Focus after the section has rendered open, so the scroll lands on its full height.
   useEffect(() => {
-    if (settingsAsked === 0) return;
+    if (settingsShown === 0) return;
     runSettingsRef.current?.focus();
     runSettingsRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [settingsAsked, runExpanded]);
+  }, [settingsShown, runExpanded]);
 
   // The planner tab gives the conversation the room once there is one: the
   // setup is the step before it (docs/desktop/design.md, W2), a click away after.

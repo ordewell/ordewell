@@ -3697,9 +3697,12 @@ body.vscode-high-contrast-light .task-card.expanded {
 
 /* An opened card's body grows from no height to its own, one grid row from
    0fr to 1fr, so the cards below slide down instead of jumping. Clipped only
-   while it grows: an open body's popovers may reach past it. */
+   while it grows: an open body's popovers may reach past it. Its one column
+   is the card's width, not the body's min-content, so nothing is cut off at
+   the card's right edge. */
 .task-card-reveal {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
   animation: task-card-reveal var(--ow-motion-base) var(--ow-motion-easing);
 }
