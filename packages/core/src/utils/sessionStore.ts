@@ -345,15 +345,24 @@ function runOf(plan: unknown): { id?: unknown; session?: unknown } | undefined {
   return run && typeof run === 'object' ? run as { id?: unknown; session?: unknown } : undefined;
 }
 
-/** What every load does to a saved session before anyone reads it. */
-function settledOnLoad(session: SessionData, researchLog: string, logs: TaskLogLocation, logger: ILogger, savedBy: string | undefined): { meta: SessionMeta; plan: LegacyPlanState } {
-  const plan = session.plan as LegacyPlanState;
-  restoreResearchLog(plan, session.meta.id, researchLog, logger);
-  // A verdict its attempt reached before the host died settles the task; only the rest were interrupted (ADR-0081).
+/**
+ * A verdict its attempt reached before the host died settles the task, from
+ * the session's task logs; only the rest were interrupted (ADR-0081). Every
+ * load of a plan a session saved does this, its restore snapshot's too, so no
+ * copy of the plan undoes what another settled.
+ */
+export function settleFromTaskLogs(plan: LegacyPlanState, logs: TaskLogLocation): void {
   settleReachedVerdicts(plan, (taskId) => {
     const attempt = listTaskLogAttempts(logs, taskId).at(-1);
     return attempt === undefined ? undefined : { attempt, events: readTaskLog(logs, taskId, attempt) };
   });
+}
+
+/** What every load does to a saved session before anyone reads it. */
+function settledOnLoad(session: SessionData, researchLog: string, logs: TaskLogLocation, logger: ILogger, savedBy: string | undefined): { meta: SessionMeta; plan: LegacyPlanState } {
+  const plan = session.plan as LegacyPlanState;
+  restoreResearchLog(plan, session.meta.id, researchLog, logger);
+  settleFromTaskLogs(plan, logs);
   failInterruptedTasks(plan.tasks, new Date().toISOString());
   migratePlanStateIsolation(plan, savedBy);
   settleOwedRepairs(plan);
