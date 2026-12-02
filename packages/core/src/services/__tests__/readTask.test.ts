@@ -180,4 +180,17 @@ describe('a report accepted before a crash, its turn never closed (ADR-0081, the
     const read = readTask({ task: '#1', include_report: true }, 'next', settled, reported([{ type: 'message_delivered', messageId: 'm1', text: 'one more thing' }]));
     expect(read.text).not.toContain('THE FULL REPORT');
   });
+
+  it.each(['mcp__other__task_complete', 'foo__task_complete', 'task_complete', 'other_task_complete', 'other-task_complete'])(
+    'does not read a report that another server\'s %s, called after it, voided',
+    (name) => {
+      const read = readTask({ task: '#1', include_report: true }, 'next', settled, reported([{ type: 'tool_call', id: 'c2', name, args: '{}' }]));
+      expect(read.text).not.toContain('THE FULL REPORT');
+    },
+  );
+
+  it.each(['mcp__ordewell__task_complete', 'ordewell_task_complete', 'ordewell-task_complete'])('still reads one its own report tool, logged as %s after it, left standing', (name) => {
+    const read = readTask({ task: '#1', include_report: true }, 'next', settled, reported([{ type: 'tool_call', id: 'c2', name, args: '{}' }]));
+    expect(read.text).toContain('THE FULL REPORT');
+  });
 });

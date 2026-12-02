@@ -107,6 +107,46 @@ describe('settleReachedVerdicts', () => {
     expect(stands).toMatchObject({ status: 'completed', verdict: PASSED });
   });
 
+  /*
+   * Each runner's call as its task log keeps it, copied from that runner's
+   * recordings: Ordewell's own report tool, and another server's tool whose
+   * name ends the same way (the review of #31, F1).
+   */
+  const call = (name: string, id = 'c2', args = '{"status":"done","summary":"ok"}'): TaskLogEvent => ({ type: 'tool_call', id, name, args });
+  const RUNNERS: Array<{ runner: string; own: TaskLogEvent[]; foreign: TaskLogEvent[] }> = [
+    { runner: 'Claude Code, Codex and Pi', own: [call('mcp__ordewell__task_complete')], foreign: [call('mcp__other__task_complete'), call('foo__task_complete')] },
+    // Codex shows another server's tool by its bare name.
+    { runner: 'Codex, another server', own: [], foreign: [call('task_complete')] },
+    { runner: 'OpenCode', own: [call('ordewell_task_complete')], foreign: [call('other_task_complete')] },
+    { runner: 'Copilot', own: [call('ordewell-task_complete')], foreign: [call('other-task_complete')] },
+    { runner: 'Cline', own: [call('ordewell__task_complete: {"status":"done","summary":"auto"}'), call('ordewell__task_complete')], foreign: [call('other__task_complete: {"status":"done","summary":"auto"}'), call('other__task_complete')] },
+    {
+      runner: 'Cursor',
+      own: [call('MCP: tool', 'c2', '{"providerIdentifier":"ordewell","toolName":"task_complete","args":{"status":"done","summary":"ok"}}'), call('ordewell: task_complete')],
+      foreign: [call('MCP: tool', 'c2', '{"providerIdentifier":"other","toolName":"task_complete","args":{"status":"done","summary":"ok"}}'), call('other: task_complete')],
+    },
+    {
+      runner: 'Gemini',
+      own: [call('task_complete(summary: ok, status: done)', 'mcp_ordewell_task_complete__call_477917', '{}'), call('task_complete (ordewell MCP Server)', 'mcp_ordewell_task_complete__call_356588', '{}')],
+      foreign: [call('task_complete(summary: ok, status: done)', 'mcp_other_task_complete__call_477917', '{}')],
+    },
+  ];
+  const afterReport = (next: TaskLogEvent): AttemptLog => ({ attempt: 2, events: [{ type: 'reported', verdict: PASSED, owes: 'nothing' }, next] });
+
+  for (const { runner, foreign } of RUNNERS) {
+    it.each(foreign.map((c) => [c]))(`${runner}: another server's report-named tool, called after the report, voids it, so a reload completes nothing (%o)`, (next) => {
+      const task = settled(planOf(running()), afterReport(next));
+      expect(task.status).toBe('in_progress');
+      expect(task.verdict).toBeUndefined();
+    });
+  }
+
+  for (const { runner, own } of RUNNERS.filter((r) => r.own.length > 0)) {
+    it.each(own.map((c) => [c]))(`${runner}: Ordewell's own report tool, logged after the report, leaves it standing (%o)`, (next) => {
+      expect(settled(planOf(running()), afterReport(next))).toMatchObject({ status: 'completed', verdict: PASSED });
+    });
+  }
+
   it('leaves a script whose saved attempt is not its latest log\'s: the new attempt died before its log opened (#31 review F2)', () => {
     const earlier = settled(planOf(running({ type: 'script', commands: [['echo', 'new']], scriptAttempt: 2 })), { attempt: 1, events: reached(PASSED, 'nothing') });
     const unsaid = settled(planOf(running({ type: 'script', commands: [['echo', 'new']] })), { attempt: 1, events: reached(PASSED, 'nothing') });

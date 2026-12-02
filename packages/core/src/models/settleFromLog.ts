@@ -1,5 +1,6 @@
 import type { ScriptExit } from '../interfaces/IRunner';
 import type { IsolationTaskRecord } from '../interfaces/IWorktreeIsolation';
+import { isOrdewellReportCall } from '../services/harness/ordewellReportCall';
 import { scriptVerdict } from '../services/VerdictEngine';
 import { handoffDigest, type StoredHandoff } from './Handoff';
 import { commandLine, DEFAULT_SCRIPT_TIMEOUT_MS } from './ScriptTask';
@@ -81,16 +82,14 @@ function reachedIn(events: readonly TaskLogEvent[]): Reached | undefined {
  * A turn the runner opens, or a message it reads, after a report: the report
  * no longer stands, as the runner drops it then (ADR-0023 D6). Counted
  * whoever sent it, as the runner counts it. So does a tool it calls after
- * reporting, in the same turn, other than a report of its own: what that call
- * did, no verdict covers, so a reload settles nothing by the report before it.
+ * reporting, in the same turn, other than a call of Ordewell's own report
+ * tool, told by its server and name together: what that call did, no verdict
+ * covers, so a reload settles nothing by the report before it.
  */
 export function voidsReport(event: TaskLogEvent): boolean {
-  if (event.type === 'tool_call') return !REPORT_CALL.test(event.name);
+  if (event.type === 'tool_call') return !isOrdewellReportCall(event);
   return event.type === 'turn_start' || event.type === 'command' || event.type === 'message_delivered';
 }
-
-/** `task_complete` as a runner names it: bare, or behind its MCP server's prefix. */
-const REPORT_CALL = /(?:^|[^A-Za-z0-9])task_complete$/;
 
 /**
  * A script that ended before its verdict was written: the first step that

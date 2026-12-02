@@ -55,9 +55,12 @@ commands a person already has, and never re-attaches to a runner.**
   As the call is accepted, the attempt writes a `reported` entry: the verdict
   that report reaches, what would follow it, and its handoff. A turn the
   runner opens or a message it reads after it voids it, as it voids the report
-  (ADR-0023 D6), and so does a tool other than `task_complete` it calls after
-  it in the same turn, whose effects no verdict covers; these are written at
-  once rather than batched. A load
+  (ADR-0023 D6), and so does any other tool it calls after it in the same
+  turn, whose effects no verdict covers; these are written at once rather
+  than batched. Ordewell's own `task_complete` is told from another server's
+  tool of a like name by its server's name and the tool's together, in the
+  form each runner logs the call under (`isOrdewellReportCall`), never by how
+  the name ends. A load
   with no `verdict` entry settles by a `reported` one still standing. A
   delegated task's report, checked again as it is published, is not written.
 - **A load settles by it.** `settleReachedVerdicts` runs before
@@ -172,3 +175,5 @@ waits for an explicit decision; neither ADR carries a *Pending* line until then.
 - 2026-12-02 — amended after the second review: a tool call after a report
   voids it, a script settles only by the log of the attempt saved with its
   claim, and a verdict its log could not keep lands nothing (#31).
+- 2026-12-02 — amended after review: Ordewell's report tool is told by its
+  server and tool names together, not by a name's ending (#31).
