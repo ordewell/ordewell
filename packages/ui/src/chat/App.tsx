@@ -28,6 +28,7 @@ import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, Glob
 import { accountLimitsOf, AGENT_DEFAULT_MODEL, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, keyTipContext, orderByChoice, runnerChoice, runnerEntryChoice, setsUpKey, signInAction, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
+import { useShortWindow } from './shortWindow';
 import { planSummaryLabel, nextDock, withRunStatus } from './planDock';
 import { OpenPatchContext } from './openPatch';
 import { useFollowOutput } from './followOutput';
@@ -207,9 +208,13 @@ export default function App({ layout = 'chat', selection, goal }: {
   }, []);
   const [slashOutput, setSlashOutput] = useState('');
   const [showNewSessionConfirm, setShowNewSessionConfirm] = useState(false);
-  const [setupCollapsed, setSetupCollapsed] = useState(false);
+  /** The desktop's planner tab, in a window too short for an open setup and the empty conversation both. */
+  const shortWindow = useShortWindow() && layout === 'conversation';
+  const [setupCollapsed, setSetupCollapsed] = useState(shortWindow);
   /** The person opened or closed the setup themselves, or asked for its settings: theirs from then on. */
   const setupChosen = useRef(false);
+  /** The app moved the setup, not the person: it lands at once, since a slide would leave an emptied panel over the conversation. */
+  const [setupInstant, setSetupInstant] = useState(false);
   const [composerSession, setComposerSession] = useState(0);
   /** The approval card's Edit, which opens the run settings as the host's request does. */
   const [ownSettingsRequest, setOwnSettingsRequest] = useState(0);
@@ -313,19 +318,24 @@ export default function App({ layout = 'chat', selection, goal }: {
   }, []);
 
   const settingsAsked = settingsRequest + ownSettingsRequest;
+  /** The last request for the settings that the setup has rendered open for. */
+  const [settingsShown, setSettingsShown] = useState(0);
   useEffect(() => {
     if (settingsAsked === 0) return;
     setupChosen.current = true;
+    // At once, not by the slide: a hidden, still-growing panel takes no focus and gives the scroll no height.
+    setSetupInstant(true);
     setSetupCollapsed(false);
     setRunExpanded(true);
+    setSettingsShown(settingsAsked);
   }, [settingsAsked]);
 
   // Focus after the section has rendered open, so the scroll lands on its full height.
   useEffect(() => {
-    if (settingsAsked === 0) return;
+    if (settingsShown === 0) return;
     runSettingsRef.current?.focus();
     runSettingsRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [settingsAsked, runExpanded]);
+  }, [settingsShown, runExpanded]);
 
   // The planner tab gives the conversation the room once there is one: the
   // setup is the step before it (docs/desktop/design.md, W2), a click away after.
@@ -334,11 +344,17 @@ export default function App({ layout = 'chat', selection, goal }: {
   const epoch = host.conversationEpoch;
   useEffect(() => {
     setupChosen.current = false;
-    setSetupCollapsed(false);
   }, [epoch]);
+  // Until the person chooses, the setup opens only where the window has room for it and the empty conversation's heading.
+  useEffect(() => {
+    if (setupChosen.current) return;
+    setSetupInstant(true);
+    setSetupCollapsed(shortWindow);
+  }, [epoch, shortWindow]);
   useEffect(() => {
     if (layout !== 'conversation' || !conversing || setupChosen.current) return;
     setupChosen.current = true;
+    setSetupInstant(true);
     setSetupCollapsed(true);
   }, [layout, conversing, epoch]);
 
@@ -1366,7 +1382,7 @@ export default function App({ layout = 'chat', selection, goal }: {
           type="button"
           className={`setup-panel-toggle${setupCollapsed ? '' : ' open'}`}
           aria-expanded={!setupCollapsed}
-          onClick={() => { setupChosen.current = true; setSetupCollapsed((v) => !v); }}
+          onClick={() => { setupChosen.current = true; setSetupInstant(false); setSetupCollapsed((v) => !v); }}
           title={
             activeBackend?.auth?.state === 'signed-out'
               ? signInByRunner[activeBackend.runner ?? activeBackend.id]?.hint
@@ -1390,7 +1406,7 @@ export default function App({ layout = 'chat', selection, goal }: {
             </span>
           </span>
         </button>
-        <div className={`setup-panel-body${setupCollapsed ? ' collapsed' : ''}`}>
+        <div className={`setup-panel-body${setupCollapsed ? ' collapsed' : ''}${setupInstant ? ' instant' : ''}`}><div className="setup-panel-content">
         <section className="setup-block">
           <div className="setup-block-title">Planner</div>
           <div className="setup-block-hint">
@@ -1553,7 +1569,7 @@ export default function App({ layout = 'chat', selection, goal }: {
         </section>
 
         {host.runSettings && <RunSettingsBlock ref={runSettingsRef} value={host.runSettings} expanded={runExpanded} onToggle={() => setRunExpanded((v) => !v)} onChange={handleSettingsChange} />}
-        </div>
+        </div></div>
       </div>
 
       {slashOutput && (
