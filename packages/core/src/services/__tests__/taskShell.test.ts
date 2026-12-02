@@ -700,9 +700,11 @@ describe("a read-only task's shell (ADR-0046)", () => {
       const fs = session();
       const shell = fs.taskShell({ cwd: worktree, writable: worktree });
       let release!: () => void;
+      // Made before the work: 'stage' is on record before its run returns.
+      const released = new Promise<void>((resolve) => { release = resolve; });
       const held = shell.hold!(async (own) => {
         await own.run('stage', worktree);
-        await new Promise<void>((resolve) => { release = resolve; });
+        await released;
         return own.run('export', worktree);
       });
       const command = shell.run('cat a.md');
