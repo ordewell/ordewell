@@ -83,11 +83,11 @@ function stateOf(task: TaskLogHeaderTask, follow: TaskLogFollow, approvals: numb
   const approval = approvalLabel(approvals);
   if (approval) return { kind: 'approval', label: approval };
   // A checkpoint stops the run on the user while the runner's turn may still read as live.
-  if (task.status === 'awaiting_user' && task.awaitingReason === 'checkpoint') return { kind: 'checkpoint', label: awaitingLabel(task) ?? STATE_LABEL.awaiting };
-  if (follow.view.working) return { kind: 'running', label: 'Working' };
-  if (task.status === 'awaiting_user') {
-    return { kind: task.awaitingReason === 'checkpoint' ? 'checkpoint' : 'awaiting', label: awaitingLabel(task) ?? STATE_LABEL.awaiting };
+  const checkpoint = task.awaitingReason === 'checkpoint';
+  if (task.status === 'awaiting_user' && (checkpoint || !follow.view.working)) {
+    return { kind: checkpoint ? 'checkpoint' : 'awaiting', label: awaitingLabel(task) ?? STATE_LABEL.awaiting };
   }
+  if (follow.view.working) return { kind: 'running', label: 'Working' };
   if (task.status === 'blocked') return { kind: 'blocked', label: STATE_LABEL.blocked };
   if (task.repairWaits) return { kind: 'todo', label: repairWaitLabel(task.repairWaits) };
   if (follow.view.lastTurnEnd === 'failed') return { kind: 'failed', label: 'Turn failed' };
