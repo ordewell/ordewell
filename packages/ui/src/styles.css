@@ -194,7 +194,7 @@ body {
   padding: 10px 14px;
   background: var(--orange-subtle);
   border-bottom: 1px solid var(--border-subtle);
-  animation: fadeSlideIn var(--transition-normal);
+  animation: fadeSlideIn var(--ow-motion-base) var(--ow-motion-easing);
 }
 
 .new-session-confirm-text {
@@ -1049,7 +1049,7 @@ body.vscode-high-contrast-light .disclosure:hover {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  /* Only .setup-panel-body scrolls, so the Settings toggle stays reachable. */
+  /* Only .setup-panel-content scrolls, so the Settings toggle stays reachable. */
   overflow: hidden;
 }
 
@@ -1143,21 +1143,37 @@ body.vscode-high-contrast-light .disclosure:hover {
   display: block;
 }
 
+/* Opens and closes by its one grid row, 1fr to 0fr, so the panel's height
+   follows its content's: a max-height slide spent most of its time above the
+   content and left the faded panel standing empty over the chat. The content
+   stays opaque while it is clipped. Visibility flips after a close, so nothing
+   hidden takes a Tab. */
 .setup-panel-body {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: 1fr;
   min-height: 0;
   max-height: 70vh;
-  opacity: 1;
-  overflow-x: hidden;
-  overflow-y: auto;
-  transition: max-height var(--transition-fast), opacity var(--transition-fast);
+  transition: grid-template-rows var(--ow-motion-base) var(--ow-motion-easing), visibility var(--ow-motion-base);
 }
 
 .setup-panel-body.collapsed {
-  max-height: 0;
-  opacity: 0;
-  overflow: hidden;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+}
+
+/* The app's own open or close (the first message, the window's height) lands
+   at once; a click slides. */
+.setup-panel-body.instant {
+  transition: none;
+}
+
+.setup-panel-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .setup-block {
@@ -2367,6 +2383,12 @@ section.isolation-notice {
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* A bar that arrives from above (the new-session confirm) slides down into place. */
+@keyframes fadeSlideIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 /* ---- Research Stream ---- */
 .research-stream {
   flex: 1;
@@ -3322,7 +3344,7 @@ section.isolation-notice {
 
 .plan-research-log-chevron {
   font-size: 10px;
-  transition: transform 0.15s;
+  transition: transform var(--transition-fast);
   display: inline-block;
 }
 
@@ -3671,6 +3693,24 @@ body.vscode-high-contrast-light .task-card.expanded {
   flex-shrink: 0;
   font-size: 11px;
   font-weight: 600;
+}
+
+/* An opened card's body grows from no height to its own, one grid row from
+   0fr to 1fr, so the cards below slide down instead of jumping. Clipped only
+   while it grows: an open body's popovers may reach past it. */
+.task-card-reveal {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: task-card-reveal var(--ow-motion-base) var(--ow-motion-easing);
+}
+
+@keyframes task-card-reveal {
+  from { grid-template-rows: 0fr; overflow: hidden; }
+  to { grid-template-rows: 1fr; overflow: hidden; }
+}
+
+.task-card-reveal > .task-card-body {
+  min-height: 0;
 }
 
 .task-card-body {
@@ -4054,7 +4094,7 @@ body.vscode-high-contrast-light .task-card.expanded {
   font-family: inherit;
   cursor: pointer;
   outline: none;
-  transition: background 0.12s, color 0.12s, border-color 0.12s;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
 }
 
 .provider-pill:hover {
@@ -7498,6 +7538,48 @@ body.vscode-high-contrast-light .pending-message {
 /* What moves for progress — the activity disclosures' chevrons, the login
    spinner — holds still for a reader who asked for less motion. */
 @media (prefers-reduced-motion: reduce) {
+  /* The chat's own durations follow scale.css's --ow-motion-*: a change of
+     state lands at once. */
+  :root {
+    --transition-fast: 0ms;
+    --transition-normal: 0ms;
+  }
+
+  /* Nothing loops. Each indicator rests in a state that still says busy: a
+     spinner as its ring with the accent arc, a pulsing dot as the steady dot,
+     the reply's cursor as a solid block, a pending command's icon at full
+     strength, the timeout badge lit. The words beside them (Working…, the
+     elapsed time, Pending) carry the rest. */
+  .chat-msg-spinner,
+  .plan-action-spinner,
+  .pgt-icon.streaming,
+  .chat-msg-cursor,
+  .cmd-row[data-status='pending'] .cmd-row-icon,
+  .loading-pulse,
+  .rs-pulse,
+  .rs-loading-dot,
+  .plan-dot.active,
+  .queue-dot,
+  .checkpoint-timeout-badge {
+    animation: none;
+  }
+
+  /* One-shot entrances with fixed durations: shown in their final state. */
+  .failed-task-archive,
+  .slash-output,
+  .checkpoint-panel,
+  .prd-panel,
+  .new-session-confirm,
+  .task-card-highlight,
+  .task-check.done {
+    animation: none;
+  }
+
+  .task-check.done svg path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+
   .disclosure-chevron {
     transition: none;
   }
