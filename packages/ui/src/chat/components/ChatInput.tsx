@@ -80,6 +80,9 @@ export interface SlashToken {
   nameEnd: number;
 }
 
+/** The composer's tallest; past it the text scrolls. The one cap: styles.css sets none. */
+const MAX_HEIGHT_PX = 180;
+
 const TRAILING_PUNCT = /[,.!?;:]+$/;
 
 /**
@@ -299,11 +302,20 @@ export default function ChatInput({
     }
   }, [selectedIdx, showSuggestions]);
 
+  // Measured with overflow hidden, so always at the width the text is shown
+  // at: a scrollbar shown while measuring narrows the text, and near a line
+  // end it fits one row without the scrollbar and wraps with it. At a
+  // fractional zoom the rounded scrollHeight leaves the field a fraction of a
+  // pixel short, which showed that scrollbar, and each re-measure flipped the
+  // height. Only content past the cap needs a scrollbar, so only it gets one.
   const autoResize = () => {
     const el = textareaRef.current;
     if (!el) return;
+    el.style.overflowY = 'hidden';
     el.style.height = 'auto';
-    el.style.height = Math.min(el.scrollHeight, 200) + 'px';
+    const content = el.scrollHeight;
+    el.style.height = `${Math.min(content, MAX_HEIGHT_PX)}px`;
+    if (content > MAX_HEIGHT_PX) el.style.overflowY = 'auto';
   };
 
   // Keeps the highlight backdrop's scroll position glued to the textarea's own
