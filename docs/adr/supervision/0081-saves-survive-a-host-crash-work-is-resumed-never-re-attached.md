@@ -93,7 +93,10 @@ commands a person already has, and never re-attaches to a runner.**
   came in the last second. A burst of starts stays one write.
 - **A save reaches the disk.** `writeFileAtomic` syncs the temp file
   before the rename and the directory after it. Where a directory cannot be
-  opened to sync (Windows, some filesystems) the rename stands without it.
+  opened to sync (Windows, some filesystems) the rename stands without it. On
+  Windows it is not even tried, so there the save survives a crash of the
+  process but a crash of the machine just after it can leave the previous copy
+  in place; the new file's bytes are synced on every platform.
 - **Nothing is redone by itself.** No load, now or in the phases below,
   runs a script, an ops task, a merge into the user's checkout or a push again
   on its own: each goes to the user, or the supervisor, as a wait or a failure
@@ -125,7 +128,7 @@ waits for an explicit decision; neither ADR carries a *Pending* line until then.
   state and that nothing spawned. `sessionReload.test.ts` is the prior art.
 - `settleFromLog.test.ts` covers each settling over a hand-written plan and log.
 - `fsHelpers.durable.test.ts` checks the order of syncs and the rename by
-  spying on `fs`.
+  spying on `fs`, with the directory sync expected everywhere but Windows.
 
 ## Out of scope
 

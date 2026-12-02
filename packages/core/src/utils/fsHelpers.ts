@@ -50,9 +50,13 @@ export function writeFileAtomic(filePath: string, content: string): void {
 }
 
 /**
- * Make a rename in `dir` durable. Windows cannot open a directory to sync it,
- * and some filesystems refuse to: the rename has happened either way, and the
- * file's own bytes are already on disk, so a refusal costs only the entry.
+ * Make a rename in `dir` durable. Some filesystems refuse to sync a directory:
+ * the rename has happened either way, and the file's own bytes are already on
+ * disk, so a refusal costs only the entry.
+ *
+ * Windows cannot open a directory to sync it at all, so there it is not tried
+ * and the guarantee is weaker: a machine crash just after a save can leave the
+ * previous copy in place (ADR-0081). A process crash loses nothing.
  */
 function syncDirectory(dir: string): void {
   if (process.platform === 'win32') return;

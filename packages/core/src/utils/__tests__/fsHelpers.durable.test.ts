@@ -42,13 +42,25 @@ function order(): string[] {
 }
 
 describe('writeFileAtomic', () => {
-  it('syncs the new file before the rename and its directory after it', () => {
+  it.skipIf(process.platform === 'win32')('syncs the new file before the rename and its directory after it', () => {
     const file = path.join(dir, 'session.json');
 
     writeFileAtomic(file, '{"plan":1}');
 
     expect(fs.readFileSync(file, 'utf8')).toBe('{"plan":1}');
     expect(order()).toEqual(['fsync file', 'rename', 'fsync dir']);
+  });
+
+  // Windows cannot open a directory to sync it, so there the rename is not
+  // synced: a machine crash just after a save can leave the previous copy in
+  // place. The new file's bytes are still synced before it is swapped in.
+  it.runIf(process.platform === 'win32')('on Windows syncs the new file before the rename and never tries its directory', () => {
+    const file = path.join(dir, 'session.json');
+
+    writeFileAtomic(file, '{"plan":1}');
+
+    expect(fs.readFileSync(file, 'utf8')).toBe('{"plan":1}');
+    expect(order()).toEqual(['fsync file', 'rename']);
   });
 
   it('still saves where the directory cannot be synced, as on Windows', () => {
