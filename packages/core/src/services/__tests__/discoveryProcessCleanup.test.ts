@@ -65,20 +65,6 @@ it('stops an active installation process tree on disposal', async () => {
   } finally { service.dispose(); if (pid && alive(pid)) process.kill(pid, 'SIGKILL'); rmSync(dir, { recursive: true, force: true }); }
 }, 10000);
 
-it.skipIf(process.platform === 'win32')('does not signal a recycled group after its leader exits', async () => {
-  const { discoveryExec } = await import('../discoveryExec');
-  const dir = mkdtempSync(join(tmpdir(), 'probe-exited-'));
-  const script = join(dir, 'probe.js'); const pidfile = join(dir, 'pid');
-  writeFileSync(script, `const {spawn}=require('child_process'); const fs=require('fs'); const c=spawn(process.execPath,['-e',"setInterval(()=>process.stdout.write('.'),100)"],{stdio:'inherit'}); fs.writeFileSync(${JSON.stringify(pidfile)},String(c.pid)); c.unref();`);
-  let pid = 0;
-  try {
-    await expect(discoveryExec(`exec "${process.execPath}" "${script}"`, { env: process.env, timeout: 700 })).rejects.toMatchObject({ killed: true });
-    pid = Number(readFileSync(pidfile, 'utf8'));
-    await new Promise(r => setTimeout(r, 300));
-    expect(alive(pid)).toBe(true);
-  } finally { if (pid && alive(pid)) process.kill(pid, 'SIGKILL'); rmSync(dir, { recursive: true, force: true }); }
-}, 5000);
-
 // Windows keeps child_process.exec's shell semantics under its job supervisor
 // (ADR-0078). A finite command, so a regression cannot leave a long-lived
 // descendant.
@@ -254,5 +240,112 @@ setTimeout(() => {}, ${LIFETIME}); process.on('message', () => process.exit(0));
         .rejects.toThrow(/discovery cleanup could not be set up/);
     } finally { restore(); }
     expect(existsSync(ran)).toBe(false);
+  });
+});
+
+/**
+ * POSIX tree cleanup (ADR-0080), through `probe-tree`, a Node script that
+ * starts two children and writes their PIDs: `inGroup` stays in the probe's
+ * process group and holds its stdout, `escaped` calls setsid (`detached`) and
+ * leaves it. Every fixture process ends on its own within LIFETIME, so a
+ * cleanup that fails leaves nothing running for long, and no test kills by
+ * PID: a PID is only asked whether it is alive. A bystander the probe did not
+ * start must outlive every cleanup.
+ */
+describe.skipIf(process.platform === 'win32')('POSIX discovery probe lifetime', () => {
+  const LIFETIME = 20_000;
+  const TREE = `
+const { spawn } = require('child_process'); const fs = require('fs');
+const [mode, pidfile] = process.argv.slice(2);
+const sleeper = ['-e', 'setTimeout(() => {}, ${LIFETIME})'];
+const inGroup = spawn(process.execPath, sleeper, { stdio: ['ignore', 'inherit', 'inherit'] });
+const escaped = spawn(process.execPath, sleeper, { stdio: 'ignore', detached: true });
+fs.writeFileSync(pidfile, JSON.stringify({ self: process.pid, inGroup: inGroup.pid, escaped: escaped.pid }));
+if (mode === 'flood') process.stdout.write('x'.repeat(4096));
+if (mode === 'leave') { inGroup.unref(); escaped.unref(); process.stdout.write('answer'); } else setTimeout(() => {}, ${LIFETIME});
+`;
+  type Tree = { self: number; inGroup: number; escaped: number };
+  let dir = '';
+  let script = '';
+  let pidfile = '';
+  let bystander: ChildProcess | undefined;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'probe-posix-'));
+    script = join(dir, 'probe-tree.js');
+    pidfile = join(dir, 'pids.json');
+    writeFileSync(script, TREE);
+    bystander = spawn(process.execPath, ['-e', `setTimeout(() => {}, ${LIFETIME})`], { stdio: 'ignore' });
+  });
+  afterEach(async () => { bystander?.kill(); await removeDir(dir); });
+
+  const probe = (mode: string) => `"${process.execPath}" "${script}" ${mode} "${pidfile}"`;
+  const pids = async (): Promise<Tree> => {
+    await vi.waitFor(() => expect(existsSync(pidfile)).toBe(true));
+    return JSON.parse(readFileSync(pidfile, 'utf8')) as Tree;
+  };
+  // The escaped child is out of reach by design (ADR-0080): it is never signalled.
+  const expectGroupEnded = async (tree: Tree) => {
+    await vi.waitFor(() => { expect(alive(tree.self)).toBe(false); expect(alive(tree.inGroup)).toBe(false); });
+    expect(alive(tree.escaped)).toBe(true);
+    expect(alive(bystander?.pid ?? 0)).toBe(true);
+  };
+
+  it('answers a probe whose shell exits first, and ends the descendant it left in the group', async () => {
+    const { discoveryExec } = await import('../discoveryExec');
+    await expect(discoveryExec(probe('leave'), { env: process.env, timeout: 15_000 })).resolves.toEqual({ stdout: 'answer' });
+    await expectGroupEnded(await pids());
+  });
+
+  it('ends a timed-out probe and what it left in the group', async () => {
+    const { discoveryExec } = await import('../discoveryExec');
+    await expect(discoveryExec(probe('hold'), { env: process.env, timeout: 1500 })).rejects.toMatchObject({ killed: true });
+    await expectGroupEnded(await pids());
+  });
+
+  // The host is a Node process of its own that loads the supervisor's module
+  // with its types stripped, so the test can end it outright: SIGKILL runs
+  // none of the host's code, so only the supervisor's watcher is left to act.
+  it.each(['exits', 'is killed outright'])('ends a running probe group when its host %s', async (ending) => {
+    const module = join(dir, 'posixProbeSupervisor.mts');
+    copyFileSync(join(__dirname, '..', 'posixProbeSupervisor.ts'), module);
+    const hostScript = join(dir, 'host.mjs');
+    writeFileSync(hostScript, `const { runPosixProbe } = await import(${JSON.stringify(pathToFileURL(module).href)});
+runPosixProbe(process.env.PROBE, { env: process.env, maxBuffer: 1024 * 1024 }).catch(() => {});
+setTimeout(() => {}, ${LIFETIME}); process.on('message', () => process.exit(0));`);
+    const host = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', hostScript], { env: { ...process.env, PROBE: probe('hold') }, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+    try {
+      const tree = await pids();
+      if (ending === 'exits') host.send('exit'); else host.kill('SIGKILL');
+      await expectGroupEnded(tree);
+    } finally { host.kill('SIGKILL'); }
+  });
+
+  it('ends a cancelled probe and what it left in the group', async () => {
+    const { discoveryExec } = await import('../discoveryExec');
+    const abort = new AbortController();
+    const result = discoveryExec(probe('hold'), { env: process.env, timeout: 60_000, signal: abort.signal });
+    const tree = await pids();
+    abort.abort();
+    await expect(result).rejects.toThrow(/cancelled/i);
+    await expectGroupEnded(tree);
+  });
+
+  it('ends a probe whose output overflows, and what it left in the group', async () => {
+    const { discoveryExec } = await import('../discoveryExec');
+    await expect(discoveryExec(probe('flood'), { env: process.env, timeout: 60_000, maxBuffer: 1024 })).rejects.toThrow(/maxBuffer/i);
+    await expectGroupEnded(await pids());
+  });
+
+  // A supervisor someone else killed has been reaped, and its group's ID no
+  // longer proves anything to the host: the host signals nothing, and the
+  // watcher, still a member, ends its own group when its pipe closes.
+  it('sends the group no signal once its supervisor is gone', async () => {
+    const { discoveryExec } = await import('../discoveryExec');
+    const kill = vi.spyOn(process, 'kill');
+    try {
+      await expect(discoveryExec(`${probe('hold')} & kill -s KILL $PPID; wait`, { env: process.env, timeout: 1500 })).rejects.toMatchObject({ killed: true });
+      await expectGroupEnded(await pids());
+      expect(kill.mock.calls.filter(([pid]) => pid < 0)).toEqual([]);
+    } finally { kill.mockRestore(); }
   });
 });
