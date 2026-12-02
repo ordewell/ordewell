@@ -131,7 +131,9 @@ function settle(task: Task, { reached, handoff }: Reached, record: IsolationTask
         return;
       }
       // Its worktree is kept by the load's sweep; landing it is the user's or
-      // the supervisor's call, the same one a landing git refused waits on.
+      // the supervisor's call, the same one a landing git refused waits on,
+      // said as what it is: Ordewell stopped, git refused nothing.
+      task.verdict = { ...verdict, landingCutShort: true };
       task.status = 'awaiting_user';
       task.awaitingReason = 'landing-failed';
       return;

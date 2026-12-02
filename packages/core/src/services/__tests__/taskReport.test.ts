@@ -126,3 +126,21 @@ it('bounds a wake handoff with whole findings and its pull pointer inside 4000 c
   expect(payload).not.toContain('- F2 [major]');
   expect(payload).toContain('task_output');
 });
+
+describe('a landing Ordewell stopped before (ADR-0081)', () => {
+  const owed = (cutShort: boolean) => ({
+    status: 'awaiting_user' as const, awaitingReason: 'landing-failed' as const,
+    verdict: { outcome: 'pass' as const, reason: 'said so', checks: [], decidedAt: '', ...(cutShort ? { landingCutShort: true as const } : {}) },
+  });
+
+  it('says Ordewell stopped before the work landed, not that git refused it', () => {
+    const report = taskReport(owed(true), undefined);
+
+    expect(report).toContain('Ordewell stopped before its work landed');
+    expect(report).not.toContain('git refused');
+  });
+
+  it('still says git refused a landing git refused', () => {
+    expect(taskReport(owed(false), undefined)).toContain('git refused to land its work');
+  });
+});

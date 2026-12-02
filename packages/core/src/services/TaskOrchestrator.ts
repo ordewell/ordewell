@@ -2318,6 +2318,12 @@ export class TaskOrchestrator {
     this.refuseWhileCompleting(taskId);
     if (this.releasing.has(taskId)) return;
     const admission = this.admittedNow();
+    // Tried now, whatever stopped it before: a refusal from here on is git's.
+    if (task.verdict?.landingCutShort) {
+      const verdict = { ...task.verdict };
+      delete verdict.landingCutShort;
+      this.store.setTaskVerdict(taskId, verdict);
+    }
     const landing = await this.holdWhileLanding(taskId, this.landing.landKept(task));
     await this.applyLanding(task, landing, admission, () => {
       this.starts.completed(taskId);

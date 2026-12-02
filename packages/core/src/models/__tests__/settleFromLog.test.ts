@@ -45,7 +45,7 @@ describe('settleReachedVerdicts', () => {
   it('owes the landing of a passed attempt whose record has not merged', () => {
     const task = settled(planOf(running(), { status: 'active' }), { attempt: 2, events: reached(PASSED, 'landing') });
 
-    expect(task).toMatchObject({ status: 'awaiting_user', awaitingReason: 'landing-failed', verdict: PASSED });
+    expect(task).toMatchObject({ status: 'awaiting_user', awaitingReason: 'landing-failed', verdict: { ...PASSED, landingCutShort: true } });
   });
 
   it('completes one whose record was saved merged: its landing happened', () => {

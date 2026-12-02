@@ -61,6 +61,12 @@ export interface Verdict {
    * which only the user may switch the task to (ADR-0001).
    */
   modeRefusal?: ModeRefusal;
+  /**
+   * A pass whose landing Ordewell stopped before, settled on reload from the
+   * attempt's log (ADR-0081): its work is kept and owed its landing, and no
+   * git refused it. Dropped once its landing is tried again.
+   */
+  landingCutShort?: true;
 }
 
 export interface TaskOutputSummary {

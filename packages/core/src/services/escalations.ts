@@ -341,7 +341,9 @@ function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait
       // It passed and its work is kept: landing it starts nothing, so what holds a new start does not hold it.
       return {
         kind: 'landing-failed',
-        reason: naming(row, 'It passed, but git refused to land its work, which is kept. Fix what git said, then land it.', input, rows),
+        reason: naming(row, task.verdict?.landingCutShort
+          ? 'It passed, but Ordewell stopped before its work landed, and the work is kept. Land it now.'
+          : 'It passed, but git refused to land its work, which is kept. Fix what git said, then land it.', input, rows),
         options: [{ id: 'land', label: 'Land its work' }, ...retry(row, input), SKIP, ...completeOption(row, input.run)],
       };
     case 'files-changed':

@@ -157,6 +157,9 @@ describe('a crash after task_complete(done), before its work lands', () => {
       handoff: { summary: 'Added the parser', commit: { subject: 'Add the parser' } },
     });
     expect(waitOn(after, 't1')).toMatchObject({ kind: 'landing-failed' });
+    // Git refused nothing: the host stopped (#31 review F3).
+    expect(waitOn(after, 't1')?.reason).toContain('Ordewell stopped before its work landed');
+    expect(waitOn(after, 't1')?.reason).not.toContain('git');
     after.session.destroy();
   });
 
@@ -168,6 +171,7 @@ describe('a crash after task_complete(done), before its work lands', () => {
     expect(await after.session.answerEscalation(waitOn(after, 't1')!.id, 'land')).toMatchObject({ ok: true });
 
     await vi.waitFor(() => expect(taskOf(after.session, 't1')?.status).toBe('completed'));
+    expect(taskOf(after.session, 't1')?.verdict?.landingCutShort).toBeUndefined();
     expect(isolation.taskIdsFor('integrate')).toEqual(['t1']);
     expect(after.spawned()).toEqual([]);
     after.session.destroy();

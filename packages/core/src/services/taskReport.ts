@@ -37,6 +37,7 @@ function endedText(task: Reported): string {
     case 'failed': return `It failed${reasonLabel(task)}: ${heldReason(task, reason) || 'no reason was given.'}`;
     case 'changed-files':
       if (task.awaitingReason === 'conflict') return `It passed, but its work conflicts and could not land${task.type === 'delegated' ? '.' : ': it waits for the user.'}`;
+      if (task.awaitingReason === 'landing-failed' && task.verdict?.landingCutShort) return `It passed, but Ordewell stopped before its work landed, which is kept${task.type === 'delegated' ? '.' : `: ${LAND_KEPT_HINT}.`}`;
       if (task.awaitingReason === 'landing-failed') return `It passed, but git refused to land its work, which is kept${task.type === 'delegated' ? '.' : `: once what git refused is fixed, ${LAND_KEPT_HINT}.`}`;
       return 'It passed, but changed tracked files in the user\'s checkout: nothing was committed, and it waits for the user to look at the changes, then mark it complete or retry it.';
     default: return 'It was stopped before it ended, so it has no verdict.';
