@@ -91,8 +91,9 @@ supervisor's own end, ends every process the probe started.**
   overflow send `kill`, and the supervisor closes that probe's job. When the
   shell exits the supervisor reports its exit code and closes the job too, so
   **a probe that answers and leaves a child behind loses that child**, detached
-  or not. POSIX differs here, since it never signals a group whose leader has
-  exited.
+  or not. POSIX ends a child left in the probe's process group the same way,
+  but cannot reach one that left the group
+  ([ADR-0080](0080-a-posix-discovery-probe-group-is-held-by-its-supervisor-until-the-probe-ends.md)).
 - **The supervisor's end ends every probe.** Its exit closes every job handle
   it holds, so every probe tree in flight is terminated. The host's normal exit
   terminates it (an exit hook calls `ChildProcess.kill()`, `TerminateProcess` on
@@ -178,3 +179,4 @@ details a command sees under the supervisor with what it sees under `exec`.
 
 - 2026-11-27 — accepted (#243).
 - 2026-11-28 — one long-lived supervisor per host, a job and two named pipes per probe, replacing one supervisor per probe.
+- 2026-12-02 — the POSIX comparison follows ADR-0080: a child left in the probe's group ends there too.
