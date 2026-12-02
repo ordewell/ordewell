@@ -42,6 +42,7 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   before the extension activates. The untrusted-workspace (Restricted Mode)
   state is not covered: the extension is disabled there, so it cannot
   contribute welcome content.
+- The open session's row in the Sessions sidebar reads Planning, with a pulsing ring, whenever the planner is working on it (a reply, a compaction, plan generation), not only before the first task is drafted. A live run still shows Running.
 
 ### Changed
 

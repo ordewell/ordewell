@@ -11,6 +11,7 @@ import { Button } from '../Button';
 import { PullIcon, PushIcon } from '../arrows';
 import { Tabs } from '../Tabs';
 import TaskSummary from '../../chat/components/TaskSummary';
+import { StatusIndicator } from '../status';
 
 afterEach(cleanup);
 
@@ -118,6 +119,27 @@ describe('the task summary', () => {
     render(<TaskSummary task={task} row={{ ...row, chatAvailable: true }} onOpenChat={onOpenChat} />);
     fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
     expect(onOpenChat).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the planning status', () => {
+  it('draws a hollow ring that pulses without turning, named Planning, and holds it still under reduced motion', () => {
+    render(<><StatusIndicator status="planning" /><StatusIndicator status="running" /></>);
+    const planning = screen.getByRole('img', { name: 'Planning' });
+    expect(planning).toHaveClass('ow-status-pulsing', 'ow-status-running');
+    expect(planning).not.toHaveClass('ow-status-turning');
+    // A ring only: no half fill, so it is never mistaken for a run.
+    expect(planning.querySelectorAll('svg > *')).toHaveLength(1);
+    expect(planning.querySelector('svg > circle')).not.toHaveAttribute('fill');
+    expect(screen.getByRole('img', { name: 'Running' })).not.toHaveClass('ow-status-pulsing');
+
+    const rules = readFileSync(resolve(__dirname, '../../design.css'), 'utf8');
+    const keyframes = rules.match(/@keyframes ow-pulse \{[^\n]*\}/)![0];
+    expect(keyframes).toMatch(/opacity/);
+    expect(keyframes).not.toMatch(/rotate|transform/);
+    expect(rules).toMatch(/\.ow-status-pulsing > svg \{ animation: ow-pulse /);
+    // The guard is the media block that holds the rule, not any later one.
+    expect(rules).toMatch(/prefers-reduced-motion: reduce\) \{[^@]*?\.ow-status-pulsing > svg \{ animation: none; \}/);
   });
 });
 

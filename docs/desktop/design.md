@@ -1707,6 +1707,7 @@ Compact card) carries the word in its accessible name and its tooltip.
 | Word | Shape | Colour token | From core |
 |---|---|---|---|
 | Not started | ○ hollow circle | `--ow-status-idle` | `todo` |
+| Planning | ○ hollow circle, pulsing, never turning | `--ow-status-running` | not a task status: the open session's row in the Sessions sidebar while the planner works on it |
 | Running | ◐ half-filled circle, turning | `--ow-status-running` | `running`; `quiet` adds "quiet for 4m" (core's *Stalled*) |
 | Needs you | ◆ the *Needs you* glyph | `--ow-status-attention` | `awaiting`, or any task with an escalation |
 | Passed | ✓ filled circle with check | `--ow-status-passed` | `done` with its verdict |

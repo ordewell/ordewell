@@ -61,6 +61,10 @@
 .ow-status-turning > svg { animation: ow-turn 1.6s linear infinite; }
 .ow-spin { animation: ow-turn 1.2s linear infinite; }
 
+/* The planner at work: the ring fades and returns in place, so it never reads as a turning run. */
+@keyframes ow-pulse { 50% { opacity: 0.35; } }
+.ow-status-pulsing > svg { animation: ow-pulse 1.8s ease-in-out infinite; }
+
 /*
  * A busy Pull or Push: the arrow glides along its own way and the line stays
  * still. Translate only, never rotate, so the strokes stay crisp. It eases in,
@@ -84,11 +88,13 @@
 
 /*
  * The running shape stops turning; it still reads as running by its half fill.
+ * The planning ring holds still beside its word.
  * A busy button's icon holds still, at rest, and the button reads as working by
  * its full strength and its busy cursor.
  */
 @media (prefers-reduced-motion: reduce) {
   .ow-status-turning > svg { animation: none; }
+  .ow-status-pulsing > svg { animation: none; }
   .ow-spin { animation: none; }
   .ow-glide .ow-glide-down, .ow-glide .ow-glide-up { animation: none; }
 }
