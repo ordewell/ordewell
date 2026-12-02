@@ -69,15 +69,18 @@ type Request = { url: string; init: RequestInit };
 /**
  * One JSON request and its answer's mapping, with every failure turned into
  * an outcome the fetcher already words for the planner. A provider's error
- * body is never echoed whole: only its message, short and with URLs removed.
+ * body is never echoed whole: only its message, short, with URLs removed and
+ * the held key redacted, since the planner and a task model read it.
  */
 abstract class ApiSearchProvider implements ISearchProvider {
   abstract readonly id: string;
   abstract readonly name: string;
   protected readonly fetchImpl: Fetch;
   private readonly cooldown: Cooldown;
+  private readonly apiKey: string;
 
-  constructor(options: { fetch?: Fetch; now?: () => number }) {
+  constructor(options: { apiKey?: string; fetch?: Fetch; now?: () => number }) {
+    this.apiKey = options.apiKey ?? '';
     // Read at each call, and never as a method of this object, which a platform `fetch` refuses.
     this.fetchImpl = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.cooldown = new Cooldown(options.now ?? Date.now);
@@ -85,6 +88,16 @@ abstract class ApiSearchProvider implements ISearchProvider {
 
   coolingDown(): boolean {
     return this.cooldown.active();
+  }
+
+  /**
+   * Results answer from a public web index, so they may be shared, but only
+   * with a fetcher reaching the same endpoint: a changed backend URL is asked
+   * afresh. The key is no part of it, nor ever put in the cache.
+   */
+  cacheScope(): string | undefined {
+    const endpoint = new URL(this.request('').url);
+    return `${this.id}\u0000${endpoint.origin}${endpoint.pathname}`;
   }
 
   protected abstract request(query: string): Request;
@@ -109,7 +122,7 @@ abstract class ApiSearchProvider implements ISearchProvider {
     } catch {
       return { kind: 'error', error: res.ok ? `${this.name} answered with something other than JSON` : `HTTP ${res.status}` };
     }
-    if (!res.ok) return { kind: 'error', error: httpError(this.name, res.status, body) };
+    if (!res.ok) return { kind: 'error', error: httpError(this.name, res.status, body, this.apiKey) };
     const hits = dedupe(this.hits(body)).slice(0, MAX_HITS);
     if (hits.length === 0) return { kind: 'none' };
     this.cooldown.succeeded();
@@ -289,6 +302,11 @@ export class SearxngSearch extends ApiSearchProvider {
     return { url: `${trimSlash(this.options.baseUrl)}/search?q=${encodeURIComponent(query)}&format=json`, init: { method: 'GET', headers } };
   }
 
+  /** The user's own instance may index private pages: its results never enter the shared, public-only cache. */
+  override cacheScope(): undefined {
+    return undefined;
+  }
+
   protected hits(body: unknown): SearchHit[] {
     return listedHits(arrayAt(body, 'results'), 'content');
   }
@@ -379,9 +397,11 @@ function networkError(err: unknown): string {
   return 'the search endpoint could not be reached';
 }
 
-function httpError(name: string, status: number, body: unknown): string {
+function httpError(name: string, status: number, body: unknown, apiKey: string): string {
   const message = stringAt(field(body, 'error'), 'message') ?? stringAt(body, 'message') ?? stringAt(body, 'error');
-  const said = message ? `: ${clip(message.replace(/https?:\/\/\S+/g, '<url>'))}` : '';
+  // Redacted before the clip, so a key cut at the clip cannot leave its head behind.
+  const redacted = message && apiKey ? message.split(apiKey).join('<redacted>') : message;
+  const said = redacted ? `: ${clip(redacted.replace(/https?:\/\/\S+/g, '<url>'))}` : '';
   if (status === 401 || status === 403) return `${name} refused the API key (HTTP ${status})${said}; ask the user to check it`;
   return `${name} answered HTTP ${status}${said}`;
 }

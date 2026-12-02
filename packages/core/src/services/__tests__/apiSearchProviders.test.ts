@@ -170,6 +170,25 @@ describe('API search provider failures', () => {
     expect(native(fetch).coolingDown()).toBe(false);
   });
 
+  it('never repeats a held key that the provider echoes in its error message', async () => {
+    const key = 'BSA-review-secret-1234567890';
+    const fetch = vi.fn().mockResolvedValue(json({ message: `rejected credential ${key}` }, 500));
+
+    const outcome = await new BraveSearch({ apiKey: key, fetch }).search('q', unusedGet);
+
+    expect(outcome).toEqual({ kind: 'error', error: 'Brave Search answered HTTP 500: rejected credential <redacted>' });
+  });
+
+  it('redacts an echoed key even where the message is clipped', async () => {
+    const key = 'sk-proxy-secret-abcdefghijklmnop';
+    const fetch = vi.fn().mockResolvedValue(json({ error: { message: `${'x'.repeat(290)} ${key}` } }, 401));
+
+    const outcome = await new SearxngSearch({ apiKey: key, baseUrl: 'https://search.example', fetch }).search('q', unusedGet);
+
+    expect(outcome.kind).toBe('error');
+    expect(JSON.stringify(outcome)).not.toContain(key.slice(0, 8));
+  });
+
   it('names the status of any other failure, and does not cool down for it', async () => {
     const fetch = vi.fn().mockResolvedValue(json({ error: { message: 'Tool web_search is not supported with gpt-3.5-turbo.' } }, 400));
     const provider = native(fetch);

@@ -58,6 +58,13 @@ export interface ISearchProvider {
    */
   unavailable?(): string | undefined;
   /**
+   * What the shared, public-only response cache keys this backend's results
+   * under, besides the query: undefined keeps them out of it, as for a
+   * user's own endpoint that may answer with private results. Absent, the
+   * `id` alone.
+   */
+  cacheScope?(): string | undefined;
+  /**
    * Run one query. A scraped backend reads its page through `get`, the
    * fetcher's pinned transport; an API backend calls its own endpoint, and
    * stops once `signal` aborts.

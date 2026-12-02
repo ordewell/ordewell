@@ -243,14 +243,15 @@ export class HttpWebFetcher implements IWebFetcher {
     // The cache saves the network, never the decision: the policy ran first, so
     // a hit is refused by an exclusion, the secret check, a Guarded approval or
     // the budget exactly as a live search would be.
-    const cacheKey = `${provider.id}\u0000${query}`;
-    const cached = this.cache.getSearch(cacheKey);
+    const scope = provider.cacheScope ? provider.cacheScope() : provider.id;
+    const cacheKey = scope === undefined ? undefined : `${scope}\u0000${query}`;
+    const cached = cacheKey === undefined ? undefined : this.cache.getSearch(cacheKey);
     if (cached) return this.readable(cached, query);
 
     const outcome = await provider.search(query, (url) => this.getSearchPage(url, opts), signal);
     switch (outcome.kind) {
       case 'hits':
-        this.cache.setSearch(cacheKey, outcome.hits);
+        if (cacheKey !== undefined) this.cache.setSearch(cacheKey, outcome.hits);
         return this.readable(outcome.hits, query);
       case 'none':
         return {
