@@ -87,7 +87,7 @@ async function seededResolver(): Promise<ModelResolver> {
   return resolver;
 }
 
-describe('OrchestratorPool.updateSettings — planner model memory', () => {
+describe('OrchestratorPool.writeSettings — planner model memory', () => {
   let dir: string;
   let pool: OrchestratorPool;
   let resolver: ModelResolver;
@@ -106,7 +106,8 @@ describe('OrchestratorPool.updateSettings — planner model memory', () => {
     delete process.env.ORCHESTRATOR_MODEL;
     delete process.env.ORDEWELL_PLANNER_EFFORT;
     resolver = await seededResolver();
-    pool = new OrchestratorPool({ modelResolver: resolver });
+    // Every agent signed in: a switch is judged by its readiness first (ADR-0052).
+    pool = new OrchestratorPool({ modelResolver: resolver, runnerInstallation: { plannerUsability: async () => ({ usable: true as const }), runnerUsability: async () => ({ usable: true as const }), filterInstalled: async () => [] } } as unknown as ConstructorParameters<typeof OrchestratorPool>[0]);
   });
 
   afterEach(() => {
@@ -118,26 +119,26 @@ describe('OrchestratorPool.updateSettings — planner model memory', () => {
     vi.restoreAllMocks();
   });
 
-  it('restores the model remembered for a provider on switch', () => {
+  it('restores the model remembered for a provider on switch', async () => {
     process.env.AI_PROVIDER = 'opencode';
-    pool.updateSettings({ orchestratorModel: 'opencode/model-y' });
+    await pool.writeSettings({ orchestratorModel: 'opencode/model-y' });
 
     process.env.AI_PROVIDER = 'claude-code';
     process.env.ORCHESTRATOR_MODEL = 'claude-a';
 
-    const result = pool.updateSettings({
+    const result = await pool.writeSettings({
       env: { AI_PROVIDER: 'opencode', ORCHESTRATOR_MODEL: '', ORDEWELL_PLANNER_EFFORT: '' },
     });
 
     expect(result.orchestratorModel).toBe('opencode/model-y');
   });
 
-  it('replaces remembered model on a switch with an explicit env choice', () => {
+  it('replaces remembered model on a switch with an explicit env choice', async () => {
     new SettingsService().setPlannerModel('opencode', { model: 'opencode/model-x' });
     process.env.AI_PROVIDER = 'claude-code';
     process.env.ORDEWELL_PLANNER_EFFORT = 'high';
 
-    const result = pool.updateSettings({
+    const result = await pool.writeSettings({
       env: { AI_PROVIDER: 'opencode', ORCHESTRATOR_MODEL: 'opencode/model-y' },
     });
 
@@ -146,15 +147,15 @@ describe('OrchestratorPool.updateSettings — planner model memory', () => {
     expect(result.switchRecall).toBeUndefined();
     expect(new SettingsService().getPlannerModel('opencode')).toEqual({ model: 'opencode/model-y' });
 
-    pool.updateSettings({ env: { AI_PROVIDER: 'claude-code' } });
-    expect(pool.updateSettings({ env: { AI_PROVIDER: 'opencode' } }).orchestratorModel).toBe('opencode/model-y');
+    await pool.writeSettings({ env: { AI_PROVIDER: 'claude-code' } });
+    expect((await pool.writeSettings({ env: { AI_PROVIDER: 'opencode' } })).orchestratorModel).toBe('opencode/model-y');
   });
 
-  it("keeps and remembers an explicit model and effort sent with a switch (the TUI's /planner stepper)", () => {
+  it("keeps and remembers an explicit model and effort sent with a switch (the TUI's /planner stepper)", async () => {
     new SettingsService().setPlannerModel('opencode', { model: 'opencode/model-x' });
     process.env.AI_PROVIDER = 'claude-code';
 
-    const result = pool.updateSettings({
+    const result = await pool.writeSettings({
       env: { AI_PROVIDER: 'opencode', ORCHESTRATOR_MODEL: 'opencode/model-y', ORDEWELL_PLANNER_EFFORT: 'high' },
     });
 
@@ -164,49 +165,49 @@ describe('OrchestratorPool.updateSettings — planner model memory', () => {
     expect(result.plannerModels).toEqual({ opencode: { model: 'opencode/model-y', effort: 'high' } });
   });
 
-  it('selects the first catalog model when nothing is remembered for the provider', () => {
+  it('selects the first catalog model when nothing is remembered for the provider', async () => {
     process.env.AI_PROVIDER = 'claude-code';
     process.env.ORCHESTRATOR_MODEL = 'claude-a';
 
-    const result = pool.updateSettings({
+    const result = await pool.writeSettings({
       env: { AI_PROVIDER: 'opencode', ORCHESTRATOR_MODEL: '', ORDEWELL_PLANNER_EFFORT: '' },
     });
 
     expect(result.orchestratorModel).toBe('opencode/model-x');
   });
 
-  it('degrades a remembered id no longer in the catalog to the catalog default', () => {
+  it('degrades a remembered id no longer in the catalog to the catalog default', async () => {
     // Seed a stale memory entry directly — the id it names ('opencode/retired')
     // is not in the seeded catalog.
     new SettingsService().setPlannerModel('opencode', { model: 'opencode/retired' });
     process.env.AI_PROVIDER = 'claude-code';
 
-    const result = pool.updateSettings({
+    const result = await pool.writeSettings({
       env: { AI_PROVIDER: 'opencode', ORCHESTRATOR_MODEL: '', ORDEWELL_PLANNER_EFFORT: '' },
     });
 
     expect(result.orchestratorModel).toBe('opencode/model-x');
   });
 
-  it('leaves the model empty for a cold/empty catalog rather than inventing one', () => {
+  it('leaves the model empty for a cold/empty catalog rather than inventing one', async () => {
     process.env.AI_PROVIDER = 'claude-code';
 
     // 'codex' has no manifest in the seeded registry, so its cached catalog is empty.
-    const result = pool.updateSettings({
+    const result = await pool.writeSettings({
       env: { AI_PROVIDER: 'codex', ORCHESTRATOR_MODEL: '', ORDEWELL_PLANNER_EFFORT: '' },
     });
 
     expect(result.orchestratorModel).toBe('');
   });
 
-  it('carries the resolved model and a surviving effort in the response body', () => {
+  it('carries the resolved model and a surviving effort in the response body', async () => {
     process.env.AI_PROVIDER = 'opencode';
-    pool.updateSettings({ orchestratorModel: 'opencode/model-x', plannerThinkingEffort: 'high' });
+    await pool.writeSettings({ orchestratorModel: 'opencode/model-x', plannerThinkingEffort: 'high' });
 
     process.env.AI_PROVIDER = 'claude-code';
     process.env.ORCHESTRATOR_MODEL = 'claude-a';
 
-    const result = pool.updateSettings({
+    const result = await pool.writeSettings({
       env: { AI_PROVIDER: 'opencode', ORCHESTRATOR_MODEL: '', ORDEWELL_PLANNER_EFFORT: '' },
     });
 
@@ -214,62 +215,62 @@ describe('OrchestratorPool.updateSettings — planner model memory', () => {
     expect(result.plannerThinkingEffort).toBe('high');
   });
 
-  it('records a harness planner pick under its own provider id', () => {
+  it('records a harness planner pick under its own provider id', async () => {
     process.env.AI_PROVIDER = 'claude-code';
 
-    const result = pool.updateSettings({ orchestratorModel: 'claude-b' });
+    const result = await pool.writeSettings({ orchestratorModel: 'claude-b' });
 
     expect(result.plannerModels?.['claude-code']).toEqual({ model: 'claude-b' });
   });
 
-  it('records a vendor planner pick under its own provider id, not the harness one', () => {
+  it('records a vendor planner pick under its own provider id, not the harness one', async () => {
     // No CLI provider is set, so `config.aiProvider` resolves via the
     // detect-provider fallback, which also reads AI_PROVIDER — set here to a
     // vendor id, exercising the "vendor, not harness" branch of the keying.
     process.env.AI_PROVIDER = 'openrouter';
 
-    const result = pool.updateSettings({ orchestratorModel: 'vendor/model-a' });
+    const result = await pool.writeSettings({ orchestratorModel: 'vendor/model-a' });
 
     expect(result.plannerModels?.openrouter).toEqual({ model: 'vendor/model-a' });
     expect(result.plannerModels?.['claude-code']).toBeUndefined();
   });
 
-  it('keeps the effort across a model pick only where the new model offers it', () => {
+  it('keeps the effort across a model pick only where the new model offers it', async () => {
     process.env.AI_PROVIDER = 'opencode';
     process.env.ORCHESTRATOR_MODEL = 'opencode/model-x';
     process.env.ORDEWELL_PLANNER_EFFORT = 'high';
-    expect(pool.updateSettings({ orchestratorModel: 'opencode/model-y' }).plannerThinkingEffort).toBe('high');
+    expect((await pool.writeSettings({ orchestratorModel: 'opencode/model-y' })).plannerThinkingEffort).toBe('high');
 
     process.env.AI_PROVIDER = 'claude-code';
     process.env.ORCHESTRATOR_MODEL = 'claude-a';
     process.env.ORDEWELL_PLANNER_EFFORT = 'high';
-    const result = pool.updateSettings({ orchestratorModel: 'claude-b' });
+    const result = await pool.writeSettings({ orchestratorModel: 'claude-b' });
 
     expect(result.plannerThinkingEffort).toBe('');
     expect(result.plannerModels?.['claude-code']).toEqual({ model: 'claude-b' });
   });
 
-  it('records an effort-only change sent via env, the shape the CLI and TUI actually send', () => {
+  it('records an effort-only change sent via env, the shape the CLI and TUI actually send', async () => {
     // `ordewell planner-effort <level>` and the TUI's effort picker both go
-    // through `persistEnv`/`updateSettings({ env: { ORDEWELL_PLANNER_EFFORT } })`
+    // through `persistEnv`/`api.updateSettings({ env: { ORDEWELL_PLANNER_EFFORT } })`
     // — never the top-level `plannerThinkingEffort` field the other tests use.
     process.env.AI_PROVIDER = 'opencode';
-    pool.updateSettings({ orchestratorModel: 'opencode/model-y' });
+    await pool.writeSettings({ orchestratorModel: 'opencode/model-y' });
 
-    const result = pool.updateSettings({ env: { ORDEWELL_PLANNER_EFFORT: 'high' } });
+    const result = await pool.writeSettings({ env: { ORDEWELL_PLANNER_EFFORT: 'high' } });
 
     expect(result.plannerModels?.opencode).toEqual({ model: 'opencode/model-y', effort: 'high' });
   });
 
-  it('restores an env-only effort change after switching away and back', () => {
+  it('restores an env-only effort change after switching away and back', async () => {
     process.env.AI_PROVIDER = 'opencode';
-    pool.updateSettings({ orchestratorModel: 'opencode/model-y' });
-    pool.updateSettings({ env: { ORDEWELL_PLANNER_EFFORT: 'high' } });
+    await pool.writeSettings({ orchestratorModel: 'opencode/model-y' });
+    await pool.writeSettings({ env: { ORDEWELL_PLANNER_EFFORT: 'high' } });
 
     process.env.AI_PROVIDER = 'claude-code';
     process.env.ORCHESTRATOR_MODEL = 'claude-a';
 
-    const result = pool.updateSettings({
+    const result = await pool.writeSettings({
       env: { AI_PROVIDER: 'opencode', ORCHESTRATOR_MODEL: '', ORDEWELL_PLANNER_EFFORT: '' },
     });
 
@@ -277,18 +278,18 @@ describe('OrchestratorPool.updateSettings — planner model memory', () => {
     expect(result.plannerThinkingEffort).toBe('high');
   });
 
-  it('does not invalidate the model catalog cache for a planner/model/effort-only env change', () => {
-    pool.updateSettings({ env: { AI_PROVIDER: 'opencode' } });
-    pool.updateSettings({ env: { ORCHESTRATOR_MODEL: 'opencode/model-x' } });
-    pool.updateSettings({ env: { ORDEWELL_PLANNER_EFFORT: 'high' } });
+  it('does not invalidate the model catalog cache for a planner/model/effort-only env change', async () => {
+    await pool.writeSettings({ env: { AI_PROVIDER: 'opencode' } });
+    await pool.writeSettings({ env: { ORCHESTRATOR_MODEL: 'opencode/model-x' } });
+    await pool.writeSettings({ env: { ORDEWELL_PLANNER_EFFORT: 'high' } });
 
     // Still cached from `seededResolver` — none of the above should have
     // cleared it, or the next switch would read an empty catalog.
     expect(resolver.getCachedRunnerModels('opencode').map((m) => m.modelId)).toEqual(['opencode/model-x', 'opencode/model-y']);
   });
 
-  it('still invalidates the model catalog cache when a real provider credential changes', () => {
-    pool.updateSettings({ env: { OPENROUTER_API_KEY: 'sk-new-key' } });
+  it('still invalidates the model catalog cache when a real provider credential changes', async () => {
+    await pool.writeSettings({ env: { OPENROUTER_API_KEY: 'sk-new-key' } });
 
     expect(resolver.getCachedRunnerModels('opencode')).toEqual([]);
     expect(resolver.getCachedPickerOptions()).toEqual([]);

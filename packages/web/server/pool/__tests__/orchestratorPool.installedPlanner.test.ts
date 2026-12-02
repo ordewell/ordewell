@@ -334,12 +334,12 @@ describe('OrchestratorPool default planner', () => {
     await pool.detectInstalledPlanner();
     expect(pool.getSettings().unusedPlanningKey).toBeUndefined();
 
-    const saved = pool.updateSettings({ env: { OPENAI_API_KEY: 'sk-openai-test' } });
+    const saved = await pool.writeSettings({ env: { OPENAI_API_KEY: 'sk-openai-test' } });
 
     expect(saved.aiProvider).toBe('claude-code');
     expect(saved.unusedPlanningKey).toBe('openai');
     expect(pool.getSettings().unusedPlanningKey).toBe('openai');
-    pool.updateSettings({ env: { AI_PROVIDER: 'claude-code' } });
+    await pool.writeSettings({ env: { AI_PROVIDER: 'claude-code' } });
     expect(pool.getSettings().unusedPlanningKey).toBeUndefined();
     pool.destroyAll();
   });
@@ -362,7 +362,7 @@ describe('OrchestratorPool default planner', () => {
     await pool.detectInstalledPlanner();
     expect(pool.getSettings().aiProvider).toBe(agent);
 
-    const picked = pool.updateSettings({ orchestratorModel: model });
+    const picked = await pool.writeSettings({ orchestratorModel: model });
 
     expect(picked.aiProvider).toBe(agent);
     expect(picked.orchestratorModel).toBe(model);
@@ -381,7 +381,7 @@ describe('OrchestratorPool default planner', () => {
     answer();
     await pool.detectInstalledPlanner();
 
-    expect(pool.updateSettings({ orchestratorModel: 'openai:gpt-4o' }).aiProvider).toBe('openai');
+    expect((await pool.writeSettings({ orchestratorModel: 'openai:gpt-4o' })).aiProvider).toBe('openai');
     pool.destroyAll();
   });
 
@@ -411,7 +411,7 @@ describe('OrchestratorPool default planner', () => {
     answer();
     await pool.detectInstalledPlanner();
 
-    const result = pool.updateSettings({ env: { AI_PROVIDER: 'codex' } });
+    const result = await pool.writeSettings({ env: { AI_PROVIDER: 'codex' } });
 
     expect(result.aiProvider).toBe('codex');
     delete process.env.AI_PROVIDER;
@@ -737,18 +737,20 @@ describe('OrchestratorPool default planner', () => {
   // What the user did: Qwen Code picked as planner with no sign-in of its own,
   // a turn refused as signed out, then a key saved with `/key`. The key is
   // enough to sign Qwen in (ADR-0060 R9), so the refusal is no longer evidence.
-  it('forgets a signed-out verdict once a provider key is saved, which can sign an agent in', () => {
+  it('forgets a signed-out verdict once a provider key is saved, which can sign an agent in', async () => {
     const pool = new OrchestratorPool({
       codexSandbox: { ensure: async () => undefined, refresh: async () => undefined },
-    });
+      // Signed in when picked: the verdict below is recorded after the switch.
+      runnerInstallation: { plannerUsability: async () => ({ usable: true as const }), runnerUsability: async () => ({ usable: true as const }), filterInstalled: async () => [] },
+    } as unknown as ConstructorParameters<typeof OrchestratorPool>[0]);
     try {
       resetRunnerAuth();
-      pool.updateSettings({ env: { AI_PROVIDER: 'qwen-code' } });
+      await pool.writeSettings({ env: { AI_PROVIDER: 'qwen-code' } });
       recordRunnerAuth('qwen-code', { state: 'signed-out', loginCommand: ['qwen'], detail: 'not logged in' }, workspace);
-      pool.updateSettings({ env: { ORDEWELL_MAX_PARALLEL: '2' } });
+      await pool.writeSettings({ env: { ORDEWELL_MAX_PARALLEL: '2' } });
       expect(recordedRunnerAuth('qwen-code', workspace)?.state).toBe('signed-out');
 
-      pool.updateSettings({ env: { OPENROUTER_API_KEY: 'sk-or-v1-saved-by-key-command' } });
+      await pool.writeSettings({ env: { OPENROUTER_API_KEY: 'sk-or-v1-saved-by-key-command' } });
 
       expect(recordedRunnerAuth('qwen-code', workspace)?.state).not.toBe('signed-out');
     } finally {

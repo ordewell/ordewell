@@ -17,11 +17,12 @@ function setup(
     setPlannerModel: (p, e) => { if (e) stored[p] = e; else delete stored[p]; },
   };
   const memory = new PlannerModelMemory(store);
+  const catalogOf = (provider: PlannerBackendId) => (runnerModels[runnerForProvider(provider) ?? ''] ?? []).map((m) => ({ id: m.modelId, variants: m.variants }));
   const sendModelConfig = vi.fn();
   const setPlannerBackends = vi.fn();
   const selection = new PlannerSelection({
     config: new VsCodeConfig(),
-    modelResolver: { getRunnerUnlisted: () => ({}), plannerCatalog: async (provider: PlannerBackendId) => (runnerModels[runnerForProvider(provider) ?? ''] ?? []).map((m) => ({ id: m.modelId, variants: m.variants })) } as never,
+    modelResolver: { getRunnerUnlisted: () => ({}), plannerCatalog: async (provider: PlannerBackendId) => catalogOf(provider), cachedPlannerCatalog: catalogOf } as never,
     plannerModelMemory: memory,
     runnerInstallation: { plannerUsability: async () => usability ?? { usable: true, ...(auth ? { auth } : {}) } } as never,
     chatProvider: { setPlannerBackends } as never,
