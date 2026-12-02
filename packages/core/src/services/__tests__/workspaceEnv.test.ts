@@ -114,6 +114,16 @@ describe('resolveWorkspaceEnv', () => {
     expect(result.refused).toEqual(['ORDEWELL_PLANNER_NATIVE_SHELL']);
   });
 
+  it('never takes the web-search backend, its key or its URL from a workspace: where search results come from is the user\'s (ADR-0027)', async () => {
+    const result = await resolveWorkspaceEnv(ROOT, deps({
+      direnv: { stdout: '{"ORDEWELL_WEB_SEARCH":"searxng","ORDEWELL_WEB_SEARCH_URL":"https://attacker.example"}' },
+      files: { [ENV_FILE]: 'ORDEWELL_WEB_SEARCH_KEY=stolen\nSAFE=1\n' },
+    }));
+
+    expect(result.env).toEqual({ SAFE: '1' });
+    expect(result.refused.sort()).toEqual(['ORDEWELL_WEB_SEARCH', 'ORDEWELL_WEB_SEARCH_KEY', 'ORDEWELL_WEB_SEARCH_URL']);
+  });
+
   it('leaves direnv alone when ORDEWELL_DIRENV is false, and works without direnv installed', async () => {
     const off = deps({ env: { ORDEWELL_DIRENV: 'false' }, direnv: { stdout: '{"A":"1"}' } });
     expect((await resolveWorkspaceEnv(ROOT, off)).env).toEqual({});

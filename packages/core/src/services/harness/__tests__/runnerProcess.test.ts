@@ -167,6 +167,18 @@ describe('the environment a runner starts under', () => {
     adapter.dispose();
   });
 
+  it.each(adapters)('%s never hands a runner the web-search key or URL, from the host or the workspace (ADR-0027)', async (_label, start) => {
+    vi.stubEnv('ORDEWELL_WEB_SEARCH_KEY', 'BSA-synthetic');
+    vi.stubEnv('Ordewell_Web_Search_Url', 'https://user:pass@search.example');
+    vi.stubEnv('ORDEWELL_WEB_SEARCH', 'brave');
+    const spawned = fakeSpawn([]);
+    const envs: NodeJS.ProcessEnv[] = [];
+    const adapter = await start(spawned, deps(spawned, { ORDEWELL_WEB_SEARCH_KEY: 'workspace-synthetic' }, envs));
+    expect(Object.keys(envs[0]).filter((name) => /^ORDEWELL_WEB_SEARCH_(KEY|URL)$/i.test(name))).toEqual([]);
+    expect(envs[0].ORDEWELL_WEB_SEARCH).toBe('brave');
+    adapter.dispose();
+  });
+
   it.each(adapters)('%s leaves a parent Ordewell\'s OpenCode server behind, from the host and the workspace alike', async (label, start) => {
     const parent = { type: 'remote', url: 'http://127.0.0.1:4999/mcp', headers: { Authorization: 'Bearer parent-synthetic' } };
     vi.stubEnv('OPENCODE_CONFIG_CONTENT', JSON.stringify({ model: 'host/model', mcp: { ordewell: parent }, permission: { 'ordewell_*': 'allow' } }));
