@@ -75,7 +75,7 @@ tasks on them. An installed Qwen Code or Cline does run on that key, though, so 
 needs a login of its own: the key of the provider `AI_PROVIDER` names, else the first
 one configured, is handed to it at each start, its start as the planner included.
 Qwen Code takes any OpenAI-compatible provider's key; Cline takes the key of a
-provider it offers at the same address, such as OpenRouter. Gemini CLI can also use a Google Gemini key saved in Ordewell; it is handed
+provider it offers at the same address, such as OpenRouter. Gemini CLI can also use a paid Google Gemini key saved in Ordewell; it is handed
 to Gemini CLI as `GEMINI_API_KEY` unless an explicit Gemini credential route
 is already configured. Where Ordewell holds no applicable key, each agent uses
 its own sign-in.
