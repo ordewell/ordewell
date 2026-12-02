@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'util';
 import * as path from 'path';
 import { autonomyLevelLabel, launchMode, offeredForFull, resolveDefaultMode, taggedReadOnlyMode, unavailableTaskModeMessage } from './ModeResolver';
 import { McpAttachError, McpAttachTimeout, RunnerStartupExit, SessionNotResumable } from './harness/ordewellBinding';
@@ -9,7 +10,8 @@ import type { LiveTail, LiveTailOptions, TaskOutputSource } from '../interfaces/
 import type { PreviousWork, TreeSnapshot } from '../interfaces/IWorktreeIsolation';
 import { countedSessionCost, resumedSessionWindow } from '../models/Usage';
 import { composeCompactionNudge, delegatedWorkNote, landsBeside, LOOP_VERDICT_REMINDER, summarizeOutput, withBoardPins, type LandingBeside } from './promptAugment';
-import { endedByExit, VerdictEngine } from './VerdictEngine';
+import { endedByExit, reportedVerdict, VerdictEngine } from './VerdictEngine';
+import type { ReachedVerdict, ReportedCompletion, VerdictOwes } from '../models/TaskLog';
 import { runningLongThreshold, type RunningLongEvent } from './RunningLong';
 import type { PlanStore } from './PlanStore';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
@@ -33,7 +35,7 @@ import { scriptBodyOf } from '../models/ScriptTask';
 import { sortOpsChanges, type OpsChanges } from './opsFileChanges';
 import { WriteLedger, type CallEvent } from './callWrites';
 import { SCRIPT_RUNNER } from './ScriptRunner';
-import { checkHandoff, heldHandoff, readableTaskIds, withChange, withPatch, type HandoffPatch, type StoredHandoff } from '../models/Handoff';
+import { checkHandoff, heldHandoff, readableTaskIds, storedHandoff, withChange, withPatch, type HandoffPatch, type StoredHandoff } from '../models/Handoff';
 import { applySavedPatch, capturePatch, patchArtifact, patchReply } from './PatchCapture';
 import { handoffLogs, readTask, type TaskLogReader } from './readTask';
 import type { Subtree } from './Subtree';
@@ -42,7 +44,7 @@ import { isBoardRef } from '../models/Board';
 import { defaultExecFile, type GitInvoker } from './gitExec';
 import { augmentedPath } from '../utils/shellPath';
 import { redactAgentText } from '../utils/redactSecrets';
-import type { ApplyPatchArgs, McpToolReply, PostArgs, WaitForArgs } from './mcp/tools';
+import type { ApplyPatchArgs, McpToolReply, PostArgs, TaskCompleteArgs, WaitForArgs } from './mcp/tools';
 import { parkDecision, parkResume } from './Parking';
 import { sessionOwner } from './continuation';
 import { TaskControlError } from './TaskControlError';
@@ -171,6 +173,8 @@ interface TaskAttempt extends EndedAttempt {
   web: TaskWebReader | null;
   /** The patch it last saved (ADR-0050), which its handoff names. */
   patch: HandoffPatch | null;
+  /** The handoff written into its log with the verdict it reached (ADR-0081), which its settling does not write again. */
+  reachedHandoff: StoredHandoff | null;
   /**
    * What its runner's accepted `task_complete` call reported, while the report
    * still stands (ADR-0018, L1): a receipt for surfaces, never a verdict. A new
@@ -414,6 +418,14 @@ export interface AttemptsDeps {
    * ran (ADR-0047). A task that ran no session, a user task, gets a log of its own.
    */
   recordHandoff: (sessionId: string | undefined, taskId: string, handoff: StoredHandoff) => void;
+  /**
+   * Write the verdict an attempt reached into its log, with the handoff it
+   * reached it with, in one append, at once and before anything acts on it:
+   * what a reload settles the task by (ADR-0081). An accepted `task_complete`
+   * report is written the same way, as the call returns.
+   */
+  /** False when the entry did not reach the attempt's log: a verdict a reload cannot settle by is landed by nobody unasked (ADR-0081). */
+  recordVerdict?: (sessionId: string | undefined, taskId: string, reached: ReachedVerdict | ReportedCompletion, handoff?: StoredHandoff) => boolean;
   /** The session's saved task logs, which a task's `read` reads handoffs from (ADR-0047). */
   taskLog: TaskLogReader;
   /** The plans below this one (ADR-0057 R1); absent or null with nothing delegated. */
@@ -660,6 +672,7 @@ export class Attempts {
       shell: null,
       web: null,
       patch: null,
+      reachedHandoff: null,
       receipt: null,
       attaching: null,
       runningLong: null,
@@ -681,6 +694,8 @@ export class Attempts {
     store.markAttempted(task.id);
     // A script spends nothing a ledger counts: no model, no tokens (ADR-0035).
     if (!script) store.startAttemptUsage(task.id, attempt.attempt, attempt.runner, attempt.startedAt);
+    // Saved with the claim, before its log opens: a reload must not take the last attempt's log for its (ADR-0081).
+    else store.startScriptAttempt(task.id, attempt.attempt);
     store.setTaskOutputSummary(task.id, undefined, handoffKept(task, kind));
     store.markAttemptStarted(task.id);
     if (script) this.host.emit('onScriptClaimed');
@@ -805,14 +820,12 @@ export class Attempts {
    * plan keeps the digest and the attempt's log the whole of it. One path for
    * an attempt a runner or a script ran, and for the completion a user marked.
    */
-  handOver(taskId: string, summary: Task['outputSummary'], handoff: StoredHandoff | undefined, from?: Pick<TaskAttempt, 'attempt' | 'session' | 'kind'>): void {
+  handOver(taskId: string, summary: Task['outputSummary'], handoff: StoredHandoff | undefined, from?: Pick<TaskAttempt, 'attempt' | 'session' | 'kind'> & Partial<Pick<TaskAttempt, 'reachedHandoff'>>): void {
     const task = this.deps.store.get(taskId);
-    const held = handoff && task ? heldHandoff(task, handoff) : handoff;
-    // The digest says whose it is: a reference to it is pinned to that attempt (ADR-0057 R1).
-    const told = held && from ? { ...held, attempt: from.attempt } : held;
+    const told = toldHandoff(task, handoff, from);
     // A repair's own goes to its attempt's log, where a read of that attempt finds it; the plan keeps the report (ADR-0057 R2).
     this.deps.store.setTaskOutputSummary(taskId, summary, from && repairsChild(task, from.kind) ? task?.handoff : told);
-    if (told) this.deps.recordHandoff(from?.session?.id, taskId, told);
+    if (told && !isDeepStrictEqual(told, from?.reachedHandoff)) this.deps.recordHandoff(from?.session?.id, taskId, told);
   }
 
   /**
@@ -1167,6 +1180,7 @@ export class Attempts {
       if (event.type === 'completion_received' || event.type === 'turn_start' || event.type === 'message_delivered') {
         this.noteReceipt(task.id, attempt, event.type === 'completion_received' ? event.status : null);
       }
+      if (event.type === 'completion_received' && event.report) this.recordReported(task, attempt, event.report);
       if (event.type === 'turn_start') {
         // A turn the user opened while a try waited is the try: one more would land on top of it.
         dropProviderRetry(attempt);
@@ -1223,7 +1237,8 @@ export class Attempts {
    * The runner's session is saved on the task as soon as it reports one, not
    * only as the attempt ends: an Ordewell that dies unasked ends no attempt,
    * and a restart reads only what was saved (ADR-0018 K1). What is saved is
-   * what the lease exports, as at the end (ADR-0059 L2).
+   * what the lease exports, as at the end (ADR-0059 L2), and it is written as
+   * a changed status is, though no status changed (ADR-0081).
    */
   private noteNativeSession(task: Task, attempt: TaskAttempt, session: IRunnerSession): void {
     if (attempt.planScope !== this.planScope || this.live.get(task.id) !== attempt) return;
@@ -1232,6 +1247,7 @@ export class Attempts {
     attempt.noted = reported;
     const nativeSessionId = reported && attempt.opened ? attempt.opened.exportResult({ runner: attempt.runner, nativeSessionId: reported }).sessionState.nativeSessionId : reported;
     this.deps.store.setTaskRunnerSessionId(task.id, nativeSessionId ?? undefined, attempt.runner);
+    this.host.emit('onRunnerSessionNoted');
     this.host.emit('onTaskChanged');
   }
 
@@ -1960,7 +1976,10 @@ export class Attempts {
     const authored = output.handoff(taskId);
     // Whatever the verdict: a prototype is worth reading even from a task that failed (ADR-0050).
     const handoff = attempt.patch ? withPatch(authored, attempt.patch) : authored;
-    const landing = verdict.outcome === 'pass' ? await this.land(attempt, () => this.deps.landing.landPassed(task, attempt, handoff?.commit)) : null;
+    const recorded = this.recordReached(task, attempt, verdict, handoff, summarizeOutput(verdict.reason, authored ? '' : summary));
+    const landing = verdict.outcome !== 'pass' ? null
+      : recorded || owedAfter(attempt) !== 'landing' ? await this.land(attempt, () => this.deps.landing.landPassed(task, attempt, handoff?.commit))
+        : unrecordedLanding();
     const changedFiles = landing && checksTree(attempt.kind) ? await runs.filesChangedSince(attempt.snapshot) : [];
     const opsChanges = changedFiles.length > 0 && attempt.snapshot && this.deps.actsForUser?.() ? await this.opsChangesAtAct(task, attempt, attempt.snapshot, changedFiles) : null;
     const unresumed = this.unresumed(attempt) ? unresumedMessage(task, `${attempt.runner} could not find its saved session`) : null;
@@ -2009,6 +2028,41 @@ export class Attempts {
     const own = [...changes.named, ...changes.unrequested].sort();
     if (!reverted || reverted.left.length > 0) return { kind: 'held', files: own, ...(reverted ? { patch: reverted.patch } : {}) };
     return { kind: 'reverted', changes, patch: reverted.patch };
+  }
+
+  /**
+   * The verdict in the attempt's log, with its handoff, before Landing or the
+   * plan's save acts on it: a host that dies from here on leaves them to
+   * settle the task by on reload, so a passed verdict is never lost and never
+   * earned twice (ADR-0081). Each line is appended as it is noted.
+   */
+  private recordReached(task: Task, attempt: TaskAttempt, verdict: Verdict, handoff: StoredHandoff | undefined, summary: TaskOutputSummary): boolean {
+    const sessionId = attempt.session?.id;
+    const told = toldHandoff(task, handoff, attempt);
+    attempt.reachedHandoff = told ?? null;
+    const reached: ReachedVerdict = { type: 'verdict', verdict, owes: owedAfter(attempt), summary };
+    // One append: a host that dies between two would keep the handoff and lose the verdict.
+    if (this.deps.recordVerdict) return this.deps.recordVerdict(sessionId, task.id, reached, told);
+    if (told) this.deps.recordHandoff(sessionId, task.id, told);
+    return true;
+  }
+
+  /**
+   * An accepted `task_complete` report, in the attempt's log as its call
+   * returns "Recorded": its turn may not close before the host dies, and the
+   * runner was told its report stands. A reload settles the task by it unless
+   * a turn or message voided it first (ADR-0081). A repair's report decides
+   * no task's verdict (ADR-0015), and is left out.
+   */
+  private recordReported(task: Task, attempt: TaskAttempt, report: TaskCompleteArgs): void {
+    if (this.live.get(task.id) !== attempt || attempt.planScope !== this.planScope || attempt.decided || attempt.kind.kind === 'repair') return;
+    const verdict = reportedVerdict(report);
+    const { output } = this.deps;
+    const authored = output.reportedHandoff ? output.reportedHandoff(task.id, report) : storedHandoff(report);
+    const handoff = toldHandoff(task, attempt.patch ? withPatch(authored, attempt.patch) : authored, attempt);
+    this.deps.recordVerdict?.(attempt.session?.id, task.id, {
+      type: 'reported', verdict, owes: owedAfter(attempt), summary: summarizeOutput(verdict.reason, ''), ...(handoff ? { handoff } : {}),
+    });
   }
 
   /**
@@ -2150,6 +2204,32 @@ const clip = (text: string): string => (text.length > PROVIDER_ERROR_CLIP ? `${t
 
 function providerRetryMessage(error: string): string {
   return `Your last turn failed on a provider error, not on the task: ${error}. Continue the task from where you left off.`;
+}
+
+/** The handoff as the plan and the log keep it: held where a delegated task's is, and pinned to its attempt (ADR-0057 R1). */
+function toldHandoff(task: Readonly<Task> | undefined, handoff: StoredHandoff | undefined, from?: Pick<TaskAttempt, 'attempt'>): StoredHandoff | undefined {
+  const held = handoff && task ? heldHandoff(task, handoff) : handoff;
+  return held && from ? { ...held, attempt: from.attempt } : held;
+}
+
+/** What follows a verdict this attempt reaches, before the task is settled (ADR-0081). */
+/**
+ * A passed verdict owed a landing that its log could not keep: landed now, a
+ * host that died during the landing would leave nothing to settle the task by
+ * on reload. Its work is kept and waits on the user, as one git refused does.
+ */
+function unrecordedLanding(): LandingOutcome {
+  return {
+    kind: 'awaiting_user',
+    reason: 'landing-failed',
+    messages: [{ level: 'error', text: 'Ordewell could not save this verdict to the task\'s log, so it did not land the work, which is kept: once its log can be written again, land it.' }],
+  };
+}
+
+function owedAfter(attempt: Pick<TaskAttempt, 'kind' | 'worktree'>): VerdictOwes {
+  if (landsNothing(attempt.kind)) return 'nothing';
+  if (checksTree(attempt.kind)) return 'check';
+  return attempt.worktree ? 'landing' : 'nothing';
 }
 
 function dropParkTimer(attempt: TaskAttempt): void {

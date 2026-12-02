@@ -9,7 +9,12 @@ import type { SessionBroadcaster } from './SessionMessage';
 /** Long enough to gather a burst of deltas into one message, short enough to read as live. */
 const DEFAULT_FLUSH_MS = 50;
 
-const FLUSHED_AT_ONCE: ReadonlySet<TaskLogEvent['type']> = new Set(['turn_end', 'approval_requested', 'approval_decided', 'approval_withdrawn', 'message_undelivered', 'script_exit']);
+/*
+ * A turn's start, a message read and a tool called are what void a report
+ * noted before them (ADR-0081): held back for the batch, a host that died in
+ * that window would leave the report standing on reload.
+ */
+const FLUSHED_AT_ONCE: ReadonlySet<TaskLogEvent['type']> = new Set(['turn_end', 'approval_requested', 'approval_decided', 'approval_withdrawn', 'message_undelivered', 'script_exit', 'turn_start', 'command', 'message_delivered', 'tool_call']);
 
 export interface TaskLogRecorderDeps {
   broadcast: SessionBroadcaster;
@@ -34,7 +39,7 @@ export class TaskLogRecorder {
   private readonly flushMs: number;
   private readonly logger: ILogger;
   /** Each task's latest attempt, by the session it records: its log takes a {@link note} until the next attempt starts. */
-  private readonly latest = new Map<string, { sessionId: string; note: (entry: TaskLogEvent) => void }>();
+  private readonly latest = new Map<string, { sessionId: string; note: (entries: TaskLogEvent[]) => boolean }>();
 
   constructor(private readonly deps: TaskLogRecorderDeps) {
     this.open = deps.open ?? openTaskLog;
@@ -63,25 +68,29 @@ export class TaskLogRecorder {
    * events once that settled. Dropped once the task's next attempt started.
    * With no session — a user task's completion has none — the entry opens an
    * attempt log of its own, so a reader of the task's logs finds it like any other.
+   *
+   * True only once the entries are in the file: a verdict that is not, a
+   * reload cannot settle by, so nothing may act on it as if it could (ADR-0081).
    */
-  note(sessionId: string | undefined, taskId: string, entry: TaskLogEvent): void {
-    if (sessionId === undefined) {
-      this.writeAlone(taskId, entry);
-      return;
-    }
+  note(sessionId: string | undefined, taskId: string, ...entries: TaskLogEvent[]): boolean {
+    if (sessionId === undefined) return this.writeAlone(taskId, entries);
     const attempt = this.latest.get(taskId);
-    if (attempt?.sessionId === sessionId) attempt.note(entry);
+    return attempt?.sessionId === sessionId ? attempt.note(entries) : false;
   }
 
-  private writeAlone(taskId: string, entry: TaskLogEvent): void {
+  /** Several entries noted together are appended in one write: a host that dies cannot keep some and lose the rest. */
+  private writeAlone(taskId: string, entries: TaskLogEvent[]): boolean {
     let file: TaskLogFile | null = null;
+    let saved = false;
     try {
       file = this.open(this.deps.location(), taskId, undefined);
-      file.append([entry]);
+      file.append(entries);
+      saved = true;
     } catch (err: unknown) {
       this.logger.warn('taskLog', `could not write the log of task ${taskId}; the entry is sent but not saved`, err);
     }
-    this.deps.broadcast({ type: 'task_log', taskId, attempt: file?.attempt ?? 0, events: taskLogForSurface([entry]) });
+    this.deps.broadcast({ type: 'task_log', taskId, attempt: file?.attempt ?? 0, events: taskLogForSurface(entries) });
+    return saved;
   }
 
   /**
@@ -105,9 +114,10 @@ export class TaskLogRecorder {
     // Matched by the text, not by being first: a runner may open a turn of its own before it delivers the message.
     let firstMessage = first;
 
-    const flush = (): void => {
+    /** Whether what was pending reached the file; once a write failed, the log has a gap and nothing after it counts as saved. */
+    const flush = (): boolean => {
       if (timer) { clearTimeout(timer); timer = null; }
-      if (pending.length === 0) return;
+      if (pending.length === 0) return file !== null && !writeFailed;
       const events = coalesceTaskLog(pending);
       pending = [];
       if (file && !writeFailed) {
@@ -120,10 +130,11 @@ export class TaskLogRecorder {
         }
       }
       this.deps.broadcast({ type: 'task_log', taskId, attempt, events: taskLogForSurface(events) });
+      return file !== null && !writeFailed;
     };
 
     // Past the session's exit too: a note can settle after the process ended.
-    this.latest.set(taskId, { sessionId: session.id, note: (entry) => { pending.push(entry); flush(); } });
+    this.latest.set(taskId, { sessionId: session.id, note: (entries) => { pending.push(...entries); return flush(); } });
 
     session.onEvent((event) => {
       const logged = toTaskLogEvent(event);

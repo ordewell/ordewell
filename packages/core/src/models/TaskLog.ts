@@ -1,7 +1,7 @@
 import type { ApprovalDecision } from '../interfaces/IApproval';
 import type { ScriptRun, ScriptStatus, StructuredEvent, StructuredTurnEnd, TaskMessageFrom } from '../interfaces/IRunner';
 import { commandLine } from './ScriptTask';
-import type { SubagentOutcome, TaskSkillNotice, TaskSkillSnapshot } from './Task';
+import type { SubagentOutcome, TaskOutputSummary, TaskSkillNotice, TaskSkillSnapshot, Verdict } from './Task';
 import type { UsageRecord } from './Usage';
 import type { RunnerCommand, RunnerMcpServer, RunnerModelRef } from './RunnerCommand';
 import type { StoredHandoff } from './Handoff';
@@ -113,10 +113,48 @@ export type TaskLogEvent =
   | ({ type: 'script_exit'; durationMs: number; timedOut?: true } & ScriptStatus)
   /**
    * The handoff the attempt ended with (ADR-0047), whole: every finding and
-   * the report, which the plan's digest leaves out. Written once, as its
-   * verdict settles.
+   * the report, which the plan's digest leaves out. Written as its verdict is
+   * reached, and again with what landed once that settles: the last one
+   * stands.
    */
-  | { type: 'handoff'; handoff: StoredHandoff };
+  | { type: 'handoff'; handoff: StoredHandoff }
+  /**
+   * The verdict the attempt reached, written before anything acts on it, so
+   * a host that dies before the plan is saved leaves the task to be settled
+   * by it on reload, never redone (ADR-0081). `owes` is what still followed.
+   */
+  | ReachedVerdict
+  /**
+   * A `task_complete` report its runner's call was told was recorded, written
+   * as the call is accepted, before its turn closes and its verdict is reached:
+   * the verdict that report reaches, what would follow it, and its handoff.
+   * A turn or a message the runner reads after it voids it, as it voids the
+   * report (ADR-0023 D6); a `verdict` entry after it supersedes it (ADR-0081).
+   */
+  | ReportedCompletion;
+
+/** See the `reported` entry of {@link TaskLogEvent}. */
+export interface ReportedCompletion {
+  type: 'reported';
+  verdict: Verdict;
+  owes: VerdictOwes;
+  summary?: TaskOutputSummary;
+  handoff?: StoredHandoff;
+}
+
+/** See the `verdict` entry of {@link TaskLogEvent}. */
+export interface ReachedVerdict {
+  type: 'verdict';
+  verdict: Verdict;
+  owes: VerdictOwes;
+  summary?: TaskOutputSummary;
+}
+
+/**
+ * What a reached verdict still owed: its work to land on the integration
+ * branch, the check of the checkout an ops attempt worked in, or nothing.
+ */
+export type VerdictOwes = 'landing' | 'check' | 'nothing';
 
 const HEAD_LINES = 60;
 const TAIL_LINES = 40;

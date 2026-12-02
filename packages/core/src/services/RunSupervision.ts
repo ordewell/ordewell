@@ -922,6 +922,7 @@ export class RunSupervision {
       }
       case 'conflict': return { kind: 'landing_conflict', taskId };
       case 'landing-failed': {
+        if (task.verdict?.landingCutShort) return { kind: 'landing_failed', taskId, cutShort: true };
         const refused = this.host.landingError?.(taskId);
         return { kind: 'landing_failed', taskId, ...(refused ? { detail: refused } : {}) };
       }

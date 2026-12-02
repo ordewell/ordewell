@@ -155,3 +155,42 @@ describe('a citation of a task the producer may not read, once that task leaves 
     }
   });
 });
+
+describe('a report accepted before a crash, its turn never closed (ADR-0081, the review of #31, F1)', () => {
+  const accepted: StoredHandoff = { ...storedHandoff({ summary: 'Added the parser.', report: 'THE FULL REPORT', findings: [] })!, attempt: 1 };
+  const reported = (after: TaskLogEvent[] = []) => ({
+    attempts: (id: string) => (id === 'parser' ? [1] : []),
+    events: (id: string): TaskLogEvent[] => (id === 'parser'
+      ? [{ type: 'reported', verdict: { outcome: 'pass', reason: 'done', checks: [], decidedAt: '2026-12-01T00:00:00Z', reported: 'done' }, owes: 'landing', handoff: accepted }, ...after]
+      : []),
+  });
+  const settled = [
+    createTask({ id: 'parser', order: 1, title: 'Parser', status: 'awaiting_user', awaitingReason: 'landing-failed', handoff: { summary: 'Added the parser.', findings: [], findingCount: 0, attempt: 1 } }),
+    createTask({ id: 'next', order: 2, title: 'Next', dependencies: ['parser'] }),
+  ];
+
+  it('reads its whole handoff, report included, from the logged report', () => {
+    const read = readTask({ task: '#1', include_report: true }, 'next', settled, reported());
+    expect(read.isError).toBeUndefined();
+    expect(read.text).toContain('THE FULL REPORT');
+    expect(read.text).not.toContain('no saved log of this session holds its handoff');
+  });
+
+  it('does not read a report a later message voided as the attempt\'s handoff', () => {
+    const read = readTask({ task: '#1', include_report: true }, 'next', settled, reported([{ type: 'message_delivered', messageId: 'm1', text: 'one more thing' }]));
+    expect(read.text).not.toContain('THE FULL REPORT');
+  });
+
+  it.each(['mcp__other__task_complete', 'foo__task_complete', 'task_complete', 'other_task_complete', 'other-task_complete'])(
+    'does not read a report that another server\'s %s, called after it, voided',
+    (name) => {
+      const read = readTask({ task: '#1', include_report: true }, 'next', settled, reported([{ type: 'tool_call', id: 'c2', name, args: '{}' }]));
+      expect(read.text).not.toContain('THE FULL REPORT');
+    },
+  );
+
+  it.each(['mcp__ordewell__task_complete', 'ordewell_task_complete', 'ordewell-task_complete'])('still reads one its own report tool, logged as %s after it, left standing', (name) => {
+    const read = readTask({ task: '#1', include_report: true }, 'next', settled, reported([{ type: 'tool_call', id: 'c2', name, args: '{}' }]));
+    expect(read.text).toContain('THE FULL REPORT');
+  });
+});

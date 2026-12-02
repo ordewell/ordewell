@@ -500,6 +500,7 @@ export function createSession(deps: SessionDeps): Session {
       },
     }),
     recordHandoff: (sessionId, taskId, handoff) => taskLogs.note(sessionId, taskId, { type: 'handoff', handoff }),
+    recordVerdict: (sessionId, taskId, reached, handoff) => taskLogs.note(sessionId, taskId, ...(handoff ? [{ type: 'handoff' as const, handoff }] : []), reached),
     taskLog: { attempts: (taskId) => session.taskLogAttempts(taskId), events: (taskId, attempt) => session.taskLog(taskId, attempt), patch: (taskId, attempt) => readTaskPatch(session.taskLogLocation, taskId, attempt) },
     sessionHeld: () => session.heldElsewhere(),
   });
@@ -2905,7 +2906,7 @@ export class Session {
   private async followRunnerModel({ taskId, sessionId, from, model, effort, asked, attemptEnded }: Parameters<NonNullable<OrchestratorObserver['onModelSwitched']>>[0]): Promise<void> {
     let kept: string | undefined = asked ? undefined : 'no model command in the chat asked for it';
     const live = () => this.orchestrator.activeSessionMap.get(taskId) === sessionId;
-    const ended = () => this.taskLogs.note(sessionId, taskId, { type: 'model_switched', from, to: model, kept: kept ?? 'its attempt had already ended' });
+    const ended = (): void => { this.taskLogs.note(sessionId, taskId, { type: 'model_switched', from, to: model, kept: kept ?? 'its attempt had already ended' }); };
     if (attemptEnded) return ended();
     if (asked) {
       try {

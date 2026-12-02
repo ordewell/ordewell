@@ -423,14 +423,15 @@ export class StructuredSession extends AbstractRunnerSession {
           if (!checked.ok) return { text: checked.refusal, isError: true };
           // Checked as the runner sent it, kept with what Ordewell holds hidden:
           // a report that quotes the attempt's own token hands it to the planner.
-          this.completionReport = this.secrets.hideIn(checked.handoff);
+          const accepted = this.secrets.hideIn(checked.handoff);
+          this.completionReport = accepted;
           if (this.turn) this.turn.reported = true;
           // The runner ends its turn on this reply. One that keeps it open has
           // its report published at the same grace; the verdict then stops it.
           if (this.completionTimer) clearTimeout(this.completionTimer);
           this.completionTimer = setTimeout(() => this.flushCompletion(), this.launch.interruptGraceMs);
           // Said at once, so the task shows the report arrived while the turn winds down.
-          this.emitEvent({ type: 'completion_received', status: checked.handoff.status });
+          this.emitEvent({ type: 'completion_received', status: checked.handoff.status, report: accepted });
           return { text: 'Recorded. End your turn now.' };
         },
         checkpoint: async ({ question }, { signal }) => {

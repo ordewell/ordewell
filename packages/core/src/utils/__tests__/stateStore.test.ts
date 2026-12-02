@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { loadState, saveState } from '../stateStore';
 import { saveSession } from '../sessionStore';
+import { openTaskLog } from '../taskLogStore';
 import { createTask, type LegacyPlanState } from '../../models/Task';
 
 describe('loadState', () => {
@@ -46,6 +47,19 @@ describe('loadState', () => {
     expect(tasks[0].subtasks[0]).toMatchObject({ status: 'failed', attempted: true, verdict: { outcome: 'fail', reason } });
     expect(tasks[1].status).toBe('approved');
     expect(tasks[1].verdict).toBeUndefined();
+  });
+
+  it('settles a task by the verdict its session\'s log reached, as a load of that session does (ADR-0081)', () => {
+    // The verdict reached the log; the restore snapshot written after it still says the task runs (#31 review F2).
+    const at = '2026-12-02T13:52:48.799Z';
+    openTaskLog({ baseDir: tmpDir, sessionId: 's1' }, 't1', 1).append([
+      { type: 'verdict', verdict: { outcome: 'pass', reason: 'Verified.', checks: [], decidedAt: at, reported: 'done' }, owes: 'nothing' },
+    ]);
+    saveState({ ...plan(), tasks: [createTask({ id: 't1', title: 'Review', status: 'in_progress' })] }, tmpDir, 's1');
+
+    const [task] = loadState(tmpDir)!.plan.tasks;
+
+    expect(task).toMatchObject({ status: 'completed', verdict: { outcome: 'pass', reason: 'Verified.' } });
   });
 
   it('releases a task an edit made manual from a wait no runner is left to answer', () => {

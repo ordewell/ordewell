@@ -44,23 +44,38 @@ const plan = {
 /**
  * Refuses every write under `workspace` once a session file has landed in its
  * sessions directory: a load's own save goes through, and the save after it is
- * the disk refusing. Core reads `fs` through its ESM exports, which only
- * `syncBuiltinESMExports` carries a patch into.
+ * the disk refusing. A save writes by path or, to sync it, through a descriptor
+ * it opened, so both are refused. Core reads `fs` through its ESM exports, which
+ * only `syncBuiltinESMExports` carries a patch into.
  */
 function refuseSavesAfterTheFirst(workspace: string): () => void {
   const sessions = join(workspace, '.ordewell', 'sessions');
-  const { renameSync, writeFileSync } = fs;
+  const { closeSync, openSync, renameSync, writeFileSync } = fs;
+  const underWorkspace = new Set<number>();
   let landed = false;
+  fs.openSync = (...args: Parameters<typeof openSync>) => {
+    const fd = openSync(...args);
+    if (String(args[0]).startsWith(workspace)) underWorkspace.add(fd);
+    return fd;
+  };
+  fs.closeSync = (fd) => {
+    underWorkspace.delete(fd);
+    closeSync(fd);
+  };
   fs.renameSync = (from, to) => {
     renameSync(from, to);
     if (dirname(String(to)) === sessions && String(to).endsWith('.json')) landed = true;
   };
   fs.writeFileSync = (...args: Parameters<typeof writeFileSync>) => {
-    if (landed && String(args[0]).startsWith(workspace)) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+    const [target] = args;
+    const refused = typeof target === 'number' ? underWorkspace.has(target) : String(target).startsWith(workspace);
+    if (landed && refused) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
     writeFileSync(...args);
   };
   syncBuiltinESMExports();
   return () => {
+    fs.closeSync = closeSync;
+    fs.openSync = openSync;
     fs.renameSync = renameSync;
     fs.writeFileSync = writeFileSync;
     syncBuiltinESMExports();

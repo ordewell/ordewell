@@ -56,6 +56,8 @@ export type RunEvent = {
   runningLong?: RunningLongEvent;
   /** `landed_blocker` only: whose landed work tasks report a blocker in, how many, and the first few reports. */
   landedBlocker?: LandedBlockerFacts;
+  /** `landing_failed` only: Ordewell stopped before the landing, and git refused nothing (ADR-0081). */
+  cutShort?: true;
   /** `failure_standing` only: owed by the turn on the run's end, so that end stands only once this one's turn is over (ADR-0029). */
   closing?: true;
 };

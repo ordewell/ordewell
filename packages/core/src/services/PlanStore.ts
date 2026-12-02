@@ -505,6 +505,12 @@ export class PlanStore {
     if (task) delete task.carriedFrom;
   }
 
+  /** See {@link Task.scriptAttempt}. */
+  startScriptAttempt(id: string, attempt: number): void {
+    const task = this.edit(id);
+    if (task) task.scriptAttempt = attempt;
+  }
+
   startAttemptUsage(id: string, attempt: number, runner: string, startedAt: string): void {
     const task = this.edit(id);
     if (task) task.attemptUsage = [...task.attemptUsage ?? [], startAttemptUsage(attempt, runner, startedAt)];

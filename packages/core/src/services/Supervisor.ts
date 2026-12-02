@@ -1054,6 +1054,7 @@ function attentionLine(event: RunEvent, describe: (taskId: string) => string, bl
     case 'landing_conflict': return `${task} finished, but its work conflicts and could not land${colon}`;
     // Not a conflict: no repair lands it, only fixing what git refused. The fix is said whole, outside the cut detail.
     case 'landing_failed': {
+      if (event.cutShort) return `${task} passed, but Ordewell stopped before its work landed, which is kept: ${LAND_KEPT_HINT}`;
       const cause = lacksIdentity(event.detail) ? ` ${IDENTITY_FIX}. That is the user's to set: never invent one.` : '';
       return `${task} passed, but git refused to land its work, which is kept${detail ? ` (${detail})` : ''}.${cause} Once that is fixed, ${LAND_KEPT_HINT}`;
     }

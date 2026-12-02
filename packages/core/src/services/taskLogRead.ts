@@ -34,6 +34,8 @@ const LOG_KINDS = {
   script_output: true,
   script_exit: true,
   handoff: true,
+  verdict: true,
+  reported: true,
 } satisfies Record<TaskLogEvent['type'], true>;
 
 export const TASK_LOG_KINDS = Object.keys(LOG_KINDS) as [TaskLogEvent['type'], ...TaskLogEvent['type'][]];
@@ -84,6 +86,8 @@ function eventText(event: TaskLogEvent): string {
     case 'script_output': return event.omittedChars ? `… ${event.omittedChars} characters omitted …\n${event.text}` : event.text;
     case 'script_exit': return scriptExitText(event);
     case 'handoff': return handoffLines(event.handoff).join('\n');
+    case 'verdict': return `${event.verdict.outcome}, owes ${event.owes}: ${event.verdict.reason}`;
+    case 'reported': return `reported ${event.verdict.reported ?? event.verdict.outcome}, owes ${event.owes}: ${event.verdict.reason}`;
   }
 }
 

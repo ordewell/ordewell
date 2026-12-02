@@ -1,7 +1,7 @@
 import type { IRunnerSession } from '../interfaces/IRunner';
 import type { LiveTail, LiveTailOptions, TaskOutputSource } from '../interfaces/TaskOutputSource';
 import { outputLines } from '../conversation/format';
-import { storedHandoff, type StoredHandoff } from '../models/Handoff';
+import { storedHandoff, type Handoff, type StoredHandoff } from '../models/Handoff';
 import { scriptHandoff } from '../models/DerivedHandoff';
 import type { ScriptExit } from '../interfaces/IRunner';
 import type { TaskCompleteArgs } from './mcp/tools';
@@ -130,6 +130,10 @@ export class BufferedTaskOutputSource implements TaskOutputSource {
     const capture = this.captures.get(taskId);
     if (capture?.script) return scriptHandoff(capture.script.exit, capture.script.durationMs, this.readFrom(capture, 0));
     return capture?.completion && storedHandoff(capture.completion, capture.redact);
+  }
+
+  reportedHandoff(taskId: string, report: Handoff): StoredHandoff | undefined {
+    return storedHandoff(report, this.captures.get(taskId)?.redact);
   }
 
   liveTail(taskId: string, opts: LiveTailOptions): LiveTail | null {

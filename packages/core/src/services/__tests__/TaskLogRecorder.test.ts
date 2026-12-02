@@ -64,15 +64,27 @@ describe('TaskLogRecorder', () => {
     const recorder = new TaskLogRecorder({ broadcast: (m) => sent.push(m), location: () => ({ baseDir: '/ws', sessionId: 'sess' }), open: () => file });
     await recorder.wrap(handing(session)).spawn(spawnOpts);
 
-    session.emitEvent({ type: 'turn_start', text: 'Do it' });
+    session.emitEvent({ type: 'assistant_text', runId: 'r0', text: 'Planning' });
     session.emitEvent({ type: 'assistant_text_delta', runId: 'r1', text: 'Hel' });
     session.emitEvent({ type: 'assistant_text_delta', runId: 'r1', text: 'lo' });
     expect(sent).toEqual([]);
     vi.advanceTimersByTime(60);
 
-    const expected: TaskLogEvent[] = [{ type: 'turn_start', message: 'Do it', startedAt: expect.any(String) }, { type: 'text_delta', runId: 'r1', text: 'Hello' }];
+    const expected: TaskLogEvent[] = [{ type: 'text', runId: 'r0', text: 'Planning' }, { type: 'text_delta', runId: 'r1', text: 'Hello' }];
     expect(sent).toEqual([{ type: 'task_log', taskId: 't1', attempt: 1, events: expected }]);
     expect(file.saved).toEqual(expected);
+  });
+
+  it('writes a turn\'s start and a message read at once: each voids a report noted before it (ADR-0081)', async () => {
+    const session = new FakeRunnerSession('s1', 't1');
+    const file = memoryFile();
+    const recorder = new TaskLogRecorder({ broadcast: () => undefined, location: () => ({ baseDir: '/ws', sessionId: 'sess' }), open: () => file });
+    await recorder.wrap(handing(session)).spawn(spawnOpts);
+
+    session.emitEvent({ type: 'turn_start', text: 'Do it' });
+    session.emitEvent({ type: 'message_delivered', messageId: 'm1', text: 'and the lexer' });
+
+    expect(file.saved.map((e) => e.type)).toEqual(['turn_start', 'message_delivered']);
   });
 
   it('writes a note into the log of the attempt that ran its session, at once and past its exit, never into a later attempt\'s', async () => {
@@ -96,6 +108,25 @@ describe('TaskLogRecorder', () => {
     recorder.note('s1', 't1', note);
     expect(first.saved).toHaveLength(4);
     expect(second.saved).toEqual([]);
+  });
+
+  it('says whether a note reached the disk, so a verdict it could not save lands nothing (#31 review F3)', async () => {
+    const file = memoryFile();
+    let full = false;
+    const recorder = new TaskLogRecorder({
+      broadcast: () => {}, location: () => ({ baseDir: '/ws', sessionId: 'sess' }), logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never,
+      open: () => ({ attempt: 1, append: (events) => { if (full) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }); file.append(events); } }),
+    });
+    const note: TaskLogEvent = { type: 'reported', verdict: { outcome: 'pass', reason: 'done', checks: [], decidedAt: 'now' }, owes: 'nothing' };
+    await recorder.wrap(handing(new FakeRunnerSession('s1', 't1'))).spawn(spawnOpts);
+
+    expect(recorder.note('s1', 't1', note)).toBe(true);
+    full = true;
+    expect(recorder.note('s1', 't1', note)).toBe(false);
+    full = false;
+    // Once a write failed the log has a gap: what follows is not counted as saved either.
+    expect(recorder.note('s1', 't1', note)).toBe(false);
+    expect(recorder.note('s2', 't1', note)).toBe(false);
   });
 
   it('opens a log of its own for a note made with no session, as a user task\'s completion is, and sends it', () => {
@@ -429,7 +460,7 @@ describe('a session’s task logs', () => {
     expect(taskOf(session, 'u1')?.handoff).toEqual({ summary: 'Completed by the user', findings: [], findingCount: 0 });
   });
 
-  it('writes the handoff of a script task into the log of the attempt that ran it, once it has settled', async () => {
+  it('writes the handoff of a script task into the log of the attempt that ran it, with the verdict it reached (ADR-0081)', async () => {
     const files = memoryTaskLogs();
     const scripts: FakeRunnerSession[] = [];
     const scriptRunner: IRunner = {
@@ -452,8 +483,9 @@ describe('a session’s task logs', () => {
 
     await vi.waitFor(() => expect(taskOf(session, 's1')?.status).toBe('completed'));
     const logged = files.files.get('s1')!.flat();
-    expect(logged.map((e) => e.type)).toEqual(['script_run', 'script_exit', 'runner_ended', 'handoff']);
+    expect(logged.map((e) => e.type)).toEqual(['script_run', 'script_exit', 'runner_ended', 'handoff', 'verdict']);
     expect(logged[3]).toEqual({ type: 'handoff', handoff: { summary: 'exited 0 in 2.5 s\nbuilt', findings: [], findingCount: 0, report: 'built', attempt: 1 } });
+    expect(logged[4]).toMatchObject({ type: 'verdict', owes: 'check', verdict: { outcome: 'pass', reason: 'Verified: every step of the script exited 0.' } });
   });
 
   it('opens an attempt log even when the runner emits only plain output', async () => {

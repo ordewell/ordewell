@@ -3,6 +3,8 @@ import * as path from 'path';
 import type { LegacyPlanState, PlanState, ResearchLogEntry } from '../models/Task';
 import { dropRetiredPlanFields, failInterruptedTasks, migratePlanState, migrateLoadedTasks, releaseMadeManual, settleOwedRepairs } from '../models/Task';
 import { migratePlanStateIsolation } from '../services/isolationRecord';
+import { settleReachedVerdicts } from '../models/settleFromLog';
+import { listTaskLogAttempts, readTaskLog, type TaskLogLocation } from './taskLogStore';
 import { listedPlanStatus, type SessionMeta, type SessionData } from '../models/Session';
 import { defaultLogger, type ILogger } from '../interfaces/ILogger';
 import { ensureDir, ensureStateDirIgnored, getStateDir, writeFileAtomic } from './fsHelpers';
@@ -343,10 +345,24 @@ function runOf(plan: unknown): { id?: unknown; session?: unknown } | undefined {
   return run && typeof run === 'object' ? run as { id?: unknown; session?: unknown } : undefined;
 }
 
+/**
+ * A verdict its attempt reached before the host died settles the task, from
+ * the session's task logs; only the rest were interrupted (ADR-0081). Every
+ * load of a plan a session saved does this, its restore snapshot's too, so no
+ * copy of the plan undoes what another settled.
+ */
+export function settleFromTaskLogs(plan: LegacyPlanState, logs: TaskLogLocation): void {
+  settleReachedVerdicts(plan, (taskId) => {
+    const attempt = listTaskLogAttempts(logs, taskId).at(-1);
+    return attempt === undefined ? undefined : { attempt, events: readTaskLog(logs, taskId, attempt) };
+  });
+}
+
 /** What every load does to a saved session before anyone reads it. */
-function settledOnLoad(session: SessionData, researchLog: string, logger: ILogger, savedBy: string | undefined): { meta: SessionMeta; plan: LegacyPlanState } {
+function settledOnLoad(session: SessionData, researchLog: string, logs: TaskLogLocation, logger: ILogger, savedBy: string | undefined): { meta: SessionMeta; plan: LegacyPlanState } {
   const plan = session.plan as LegacyPlanState;
   restoreResearchLog(plan, session.meta.id, researchLog, logger);
+  settleFromTaskLogs(plan, logs);
   failInterruptedTasks(plan.tasks, new Date().toISOString());
   migratePlanStateIsolation(plan, savedBy);
   settleOwedRepairs(plan);
@@ -366,7 +382,7 @@ export function loadChildSession(place: ChildSessionPlace, logger: ILogger = def
     return null;
   }
   const session = parsed as SessionData;
-  return isSessionMeta(session?.meta) ? settledOnLoad(session, researchLogPath(place.sessionId, place.baseDir, place.rootSessionId), logger, session.meta.id) : null;
+  return isSessionMeta(session?.meta) ? settledOnLoad(session, researchLogPath(place.sessionId, place.baseDir, place.rootSessionId), place, logger, session.meta.id) : null;
 }
 
 export function loadSession(sessionId: string, baseDir?: string, logger: ILogger = defaultLogger): { meta: SessionMeta; plan: LegacyPlanState } | null {
@@ -395,7 +411,7 @@ function loaded(sessionId: string, baseDir: string | undefined, logger: ILogger,
         return null;
       }
       const savedBy = naming ? ownerOnLoad(found.session.plan, sessionId, sessionsDir, found.file) : undefined;
-      return settledOnLoad(found.session, researchLogPath(sessionId, baseDir), logger, savedBy);
+      return settledOnLoad(found.session, researchLogPath(sessionId, baseDir), { baseDir: baseDir ?? process.cwd(), sessionId }, logger, savedBy);
     }
   } catch (err: unknown) {
     logger.warn('sessionStore', `failed to list sessions directory while searching for ${sessionId}`, err);

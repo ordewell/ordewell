@@ -98,8 +98,9 @@ export interface SessionEventRelayDeps {
 }
 
 /**
- * Every orchestrator event the relay announces. `onTaskSettled` and
- * `onScriptClaimed` are persistence only, so they are the Session's alone.
+ * Every orchestrator event the relay announces. `onTaskSettled`,
+ * `onScriptClaimed` and `onRunnerSessionNoted` are persistence only, so they
+ * are the Session's alone.
  * Run settings and automatic merge records change the plan the Session
  * announces, so Session owns those two observers. A wait on a usage limit, and
  * a failed turn's retry, and a task gone idle, reach surfaces as the task's
@@ -110,7 +111,7 @@ export interface SessionEventRelayDeps {
  * ({@link SessionEventRelay.executionComplete}). A model switch is a plan edit,
  * which Session's editor announces as one.
  */
-export type RelayObserver = Required<Omit<OrchestratorObserver, 'onTaskSettled' | 'onRunStarted' | 'onAutoMerge' | 'onUsageLimitWait' | 'onRetryWait' | 'onModelSwitched' | 'onTaskIdle' | 'onTaskRunningLong' | 'onIsolationHandoff' | 'onRunClosed' | 'onWaitingOnUser' | 'onScriptClaimed' | 'onExecutionComplete'>>;
+export type RelayObserver = Required<Omit<OrchestratorObserver, 'onTaskSettled' | 'onRunStarted' | 'onAutoMerge' | 'onUsageLimitWait' | 'onRetryWait' | 'onModelSwitched' | 'onTaskIdle' | 'onTaskRunningLong' | 'onIsolationHandoff' | 'onRunClosed' | 'onWaitingOnUser' | 'onScriptClaimed' | 'onRunnerSessionNoted' | 'onExecutionComplete'>>;
 
 /**
  * Status updates held back until what they announce is saved, and let go

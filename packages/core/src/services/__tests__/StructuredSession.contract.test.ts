@@ -579,7 +579,8 @@ describe('the Ordewell task tools (ADR-0022)', () => {
     expect(events.filter((e) => e.type === 'completion_received')).toEqual([]);
 
     await client.callTool({ name: 'task_complete', arguments: { status: 'blocked', summary: 'No schema.', reason: 'the schema file is missing' } });
-    expect(events.filter((e) => e.type === 'completion_received')).toEqual([{ type: 'completion_received', status: 'blocked' }]);
+    // The report rides with the receipt, for the attempt to write to its log at once (ADR-0081).
+    expect(events.filter((e) => e.type === 'completion_received')).toEqual([{ type: 'completion_received', status: 'blocked', report: { status: 'blocked', summary: 'No schema.', reason: 'the schema file is missing' } }]);
     expect(reports).toEqual([]);
     expect(session.turnState()).toBe('working');
 

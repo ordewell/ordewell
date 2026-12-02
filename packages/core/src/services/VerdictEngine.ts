@@ -535,7 +535,7 @@ function withTail(reason: string, errorTail: string, fullOutput?: ScriptFullOutp
  * error output. Never an exit check — the script did not stop before it was
  * done — so it is never read as a runner that hit its usage limit.
  */
-function scriptVerdict(exit: ScriptExit): Verdict {
+export function scriptVerdict(exit: ScriptExit): Verdict {
   const decidedAt = new Date().toISOString();
   const check = (passed: boolean, detail: string): VerificationCheck[] => [{ name: 'script_exit', passed, skipped: false, detail }];
   const command = exit.outcome !== 'passed' && exit.command !== undefined ? `\`${exit.command}\`` : undefined;
@@ -571,7 +571,7 @@ function durationText(ms: number): string {
  * delegated task's protected paths do (ADR-0055 D7): a `done` it refutes fails,
  * with what failed named, whatever the runner said.
  */
-function reportedVerdict(report: TaskCompleteArgs, refuted?: VerificationCheck): Verdict {
+export function reportedVerdict(report: TaskCompleteArgs, refuted?: VerificationCheck): Verdict {
   const checks: VerificationCheck[] = [
     {
       name: 'task_complete',
