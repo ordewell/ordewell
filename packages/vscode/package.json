@@ -1,7 +1,7 @@
 {
   "name": "ordewell",
   "displayName": "Ordewell",
-  "description": "Plan, run, and review across nine coding agents.",
+  "description": "Open source agent orchestrator: turn one goal into an editable plan that runs on Claude Code, Codex, OpenCode and more, each task on its own git branch.",
   "version": "0.14.18",
   "private": true,
   "publisher": "ordewell",
@@ -26,6 +26,7 @@
   },
   "categories": [
     "AI",
+    "Chat",
     "Other"
   ],
   "keywords": [
