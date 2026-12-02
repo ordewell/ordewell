@@ -298,6 +298,24 @@ describe('slash token highlight', () => {
   });
 });
 
+// A textarea gives a final newline a row of its own; pre-wrapped text in a block
+// needs something on that row, or the backdrop scrolls one row short.
+describe('the highlight backdrop keeps a final empty row', () => {
+  const backdropText = (container: HTMLElement) => container.querySelector('.chat-input-highlight-backdrop')?.textContent;
+
+  it('fills the row a final newline opens', () => {
+    const { container } = renderInput();
+    type('one row\n');
+    expect(backdropText(container)).toBe('one row\n\u200b');
+  });
+
+  it('adds nothing to text that does not end in a newline', () => {
+    const { container } = renderInput();
+    type('one row\ntwo rows');
+    expect(backdropText(container)).toBe('one row\ntwo rows');
+  });
+});
+
 describe('the empty composer tip (#137)', () => {
   const ALLOWLIST_TIP = 'Tip: Use /allowlist to limit which models the planner assigns per runner.';
   const placeholder = () => (screen.getByRole('textbox') as HTMLTextAreaElement).placeholder;

@@ -540,6 +540,8 @@ export default function ChatInput({
             <div className="chat-input-highlight-wrap">
               <div className="chat-input-highlight-backdrop" ref={backdropRef} aria-hidden="true">
                 {markSpans(text, highlightRanges)}
+                {/* The textarea gives a final newline a row of its own; a block needs something on it, or scrolls a row short. */}
+                {text.endsWith('\n') && '\u200b'}
               </div>
               <textarea
                 ref={textareaRef}

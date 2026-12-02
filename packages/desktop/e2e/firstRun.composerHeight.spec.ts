@@ -93,3 +93,26 @@ test('past its cap the composer and its highlight backdrop wrap text at one widt
   expect(seen.scrollbar, 'the composer scrolls').toBeGreaterThan(0);
   expect(seen.backdrop).toEqual(seen.field);
 });
+
+// A textarea gives a final newline a row of its own for the caret; pre-wrapped text in a block does not.
+test('a message ending in a newline scrolls its highlight backdrop to the same row', async () => {
+  run = await startFirstRun('ordewell-firstrun-composer-');
+  const { composer } = run;
+  await expect(composer).toBeEditable();
+  await composer.fill(`${'filler row\n'.repeat(15)}visible /grilling\n${'filler row\n'.repeat(3)}`);
+
+  const seen = await composer.evaluate(async (field) => {
+    const box = field as HTMLTextAreaElement;
+    const backdrop = box.previousElementSibling as HTMLElement;
+    box.scrollTop = box.scrollHeight;
+    // The backdrop follows on the scroll event, which the next frame delivers.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return {
+      field: { height: box.scrollHeight, top: box.scrollTop },
+      backdrop: { height: backdrop.scrollHeight, top: backdrop.scrollTop },
+    };
+  });
+
+  expect(seen.field.top, 'the composer scrolled').toBeGreaterThan(0);
+  expect(seen.backdrop).toEqual(seen.field);
+});
