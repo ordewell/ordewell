@@ -19,6 +19,12 @@ interface Entry {
 export interface Reveal {
   taskId: string;
   serial: number;
+  /**
+   * The task whose checkpoint panel to scroll to instead of the card. The
+   * panel is drawn above the plan's cards, not in one, so showing the card
+   * would scroll the question out of view.
+   */
+  checkpointOf?: string;
 }
 
 const entries = new WeakMap<DaemonHost, Entry>();
@@ -50,13 +56,14 @@ function contains(task: SurfaceTask, id: string): boolean {
 /**
  * Select a task and ask the plan list to scroll its card into view. The list
  * opens top-level cards only, so a subtask reveals the task that holds it.
+ * With `checkpoint`, the list scrolls to the task's checkpoint panel instead.
  */
-export function revealTask(host: DaemonHost, taskId: string): string {
+export function revealTask(host: DaemonHost, taskId: string, options?: { checkpoint?: boolean }): string {
   const tasks = host.getSnapshot().state.plan?.tasks ?? [];
   const owner = tasks.find((task) => contains(task, taskId))?.id ?? taskId;
   const entry = entryOf(host);
   entry.taskId = owner;
-  entry.reveal = { taskId: owner, serial: (entry.reveal?.serial ?? 0) + 1 };
+  entry.reveal = { taskId: owner, serial: (entry.reveal?.serial ?? 0) + 1, ...(options?.checkpoint ? { checkpointOf: taskId } : {}) };
   for (const listener of [...entry.listeners]) listener();
   return owner;
 }

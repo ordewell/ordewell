@@ -524,10 +524,11 @@ export class DaemonHost {
 
   /**
    * Show a task where the plan lists it: selected, its card open, scrolled
-   * into view in the plan panel. Only a chat earns a tab of its own.
+   * into view in the plan panel. Only a chat earns a tab of its own. With
+   * `checkpoint`, the panel shows the task's checkpoint question instead.
    */
-  revealTask(taskId: string): void {
-    revealInPlan(this, taskId);
+  revealTask(taskId: string, options?: { checkpoint?: boolean }): void {
+    revealInPlan(this, taskId, options);
     this.navigator?.showPlan();
   }
 

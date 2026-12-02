@@ -1141,6 +1141,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       <>
       {checkpoint && (
         <CheckpointPanel
+          taskId={checkpoint.taskId}
           taskTitle={checkpoint.taskTitle}
           summary={checkpoint.summary}
           pausedAt={checkpoint.pausedAt}

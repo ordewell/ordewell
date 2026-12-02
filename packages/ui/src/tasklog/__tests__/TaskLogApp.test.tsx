@@ -219,7 +219,10 @@ describe('the task log tab (ADR-0018, V1)', () => {
 
     expect(document.querySelector('.task-log-state')?.textContent).toBe('Checkpoint');
     expect(screen.getByRole('note').textContent).toMatch(/waiting at a checkpoint/i);
-    fireEvent.click(screen.getByRole('button', { name: 'Approve or reject…' }));
+    const action = screen.getByRole('button', { name: 'Approve or reject…' });
+    // The banner's own button, not the header's muted detail style it once borrowed.
+    expect(action.className).toBe('task-log-checkpoint-action');
+    fireEvent.click(action);
     expect(onShowCheckpoint).toHaveBeenCalledTimes(1);
   });
 

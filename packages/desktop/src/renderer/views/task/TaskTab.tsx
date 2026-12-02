@@ -221,7 +221,7 @@ export function TaskTab({ tab, host, api }: { tab: Tab; host: DaemonHost; api: F
         {view === 'chat' && (
           <div className="session-task-chat">
             <TaskLogBridgeContext.Provider value={host.taskLog(tab.id)}>
-              <TaskLogApp composerLabel={`Message #${placed.label}${runner ? ` · ${runner}` : ''}`} onShowCheckpoint={() => host.revealTask(tab.id)} />
+              <TaskLogApp composerLabel={`Message #${placed.label}${runner ? ` · ${runner}` : ''}`} onShowCheckpoint={() => host.revealTask(tab.id, { checkpoint: true })} />
             </TaskLogBridgeContext.Provider>
           </div>
         )}

@@ -7178,6 +7178,29 @@ body.vscode-high-contrast-light .pending-message {
   flex: 1;
 }
 
+/* The banner's one action: a solid button on the tinted bar, never a muted label. */
+.task-log-checkpoint-action {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--orange);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.task-log-checkpoint-action:hover {
+  border-color: var(--accent);
+}
+
+.task-log-checkpoint-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .task-log-readonly {
   flex-shrink: 0;
   padding: 10px 14px;

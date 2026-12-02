@@ -27,6 +27,7 @@ const PLAN = surfacePlan([
 
 let offs: Array<() => void> = [];
 let scrolled: HTMLElement[] = [];
+let daemon: ReturnType<typeof fakeDaemon>;
 beforeEach(() => {
   scrolled = [];
   // jsdom lays nothing out, so it has no scrollIntoView; the reveal's scroll is what the test reads.
@@ -40,7 +41,7 @@ afterEach(() => {
 });
 
 async function mount(): Promise<FrameStore> {
-  const daemon = fakeDaemon({ 'sessions.load': ok({ ok: true, plan: PLAN, goal: 'Add SSO login' }) });
+  daemon = fakeDaemon({ 'sessions.load': ok({ ok: true, plan: PLAN, goal: 'Add SSO login' }) });
   const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
   offs.push(registerFrameCommands(store), registerViews(store.api));
   const host = daemonHost(WORKSPACE);
@@ -88,5 +89,26 @@ describe('a task revealed from the graph', () => {
 
     await clickInGraph(store);
     expect(store.getSnapshot().layout.drawer).toBe('plan');
+  });
+});
+
+describe("a task tab's 'Approve or reject…'", () => {
+  it('scrolls to the checkpoint panel, not to the task card below it', async () => {
+    const store = await mount();
+    const host = daemonHost(WORKSPACE);
+    await act(async () => {
+      const tasks = PLAN.tasks.map((task) => task.id === 't2' ? { ...task, status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: 'Keep the old route?' } : task);
+      daemon.push('s1', { type: 'run_snapshot', sessionId: 's1', view: { tasks, runMerge: null, handoff: null, mergeResult: null }, stream: 'd2', seq: 0 });
+    });
+    const approve = await screen.findByRole('button', { name: /Approve/ });
+    const panel = approve.closest<HTMLElement>('.checkpoint-panel')!;
+    expect(panel).not.toBeNull();
+    act(() => store.dispatch({ type: 'togglePlan', open: false }));
+    scrolled = [];
+
+    act(() => host.revealTask('t2', { checkpoint: true }));
+    await waitFor(() => expect(scrolled.some((el) => el.classList.contains('checkpoint-panel'))).toBe(true));
+    expect(scrolled.some((el) => el.dataset.taskId === 't2')).toBe(false);
+    expect(store.getSnapshot().layout.planOpen).toBe(true);
   });
 });

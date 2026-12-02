@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { truncateCheckpointSummary } from '@ordewell/core/plan-utils';
 
 interface CheckpointPanelProps {
+  /** The paused task: a host that sends a person here finds the panel by it. */
+  taskId?: string;
   taskTitle: string;
   summary: string;
   pausedAt: number;
@@ -40,7 +42,7 @@ function raiseOf(text: string): number | undefined | null {
 
 const TIMEOUT_MINUTES = 3;
 
-export default function CheckpointPanel({ taskTitle, summary, pausedAt, delegated = false, raisable = true, draft, onDraft, onApprove, onReject }: CheckpointPanelProps) {
+export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, delegated = false, raisable = true, draft, onDraft, onApprove, onReject }: CheckpointPanelProps) {
   const [own, setOwn] = useState<CheckpointDraft>({ words: '', reason: '', rejecting: false });
   const { words, reason, rejecting: showRejectInput, raise = '' } = draft ?? own;
   const write = (patch: Partial<CheckpointDraft>) => {
@@ -65,7 +67,7 @@ export default function CheckpointPanel({ taskTitle, summary, pausedAt, delegate
   const truncated = preview !== fullSummary;
 
   return (
-    <div className={`checkpoint-panel ${isTimeout ? 'checkpoint-timeout' : ''}`}>
+    <div className={`checkpoint-panel ${isTimeout ? 'checkpoint-timeout' : ''}`} data-checkpoint-task={taskId}>
       <div className="checkpoint-header">
         <span className="checkpoint-icon">&#9878;</span>
         <span className="checkpoint-title">HITL Checkpoint</span>
