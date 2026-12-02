@@ -27,6 +27,8 @@
 **You need** a coding agent you already use, such as Claude Code or Codex,
 installed and signed in, or a provider API key. No Ordewell account or key.
 
+No coding agent yet? `npx ordewell demo` plays a scripted run so you can see it first.
+
 ## What happens on your first run
 
 1. Open your project in Ordewell. It shows the coding agents it found and
