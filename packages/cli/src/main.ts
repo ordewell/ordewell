@@ -14,6 +14,7 @@ import { startHeadlessVersionCheck } from './versionCheck';
 import { expandSessionId, flag } from './utils';
 import { wantsHelp } from './utils/args';
 import { suggestForLongDash } from './utils/longDash';
+import { suggestCommand } from './utils/commandSuggestion';
 
 const TUI_FLAGS = new Set(['--workspace', '--port']);
 
@@ -65,6 +66,9 @@ async function main(): Promise<void> {
       console.error(
         `Did you mean ${suggestion}? It starts with a long dash (${command[0]}) where -- was meant; some keyboards and apps make that change.`,
       );
+    } else {
+      const closest = suggestCommand(command, Object.keys(COMMANDS));
+      if (closest) console.error(`Did you mean ${closest}?`);
     }
     console.error('Run `ordewell --help` for usage.');
     process.exit(1);
