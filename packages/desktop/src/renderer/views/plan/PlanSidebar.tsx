@@ -85,8 +85,8 @@ export function Sessions({ host }: { host: DaemonHost }): JSX.Element {
   const planStatus = state.plan?.status;
   // The saved plan says approved (Started) for as long as its run lasts, so the open session's row reads its live run instead.
   const progress = state.isExecuting || state.activity.advancesOnItsOwn ? planProgress(host) : undefined;
-  // The daemon lists a goal it admitted as a draft at once: until the planner drafts a task, its turn is the row's news.
-  const planning = !progress && state.isResearchActive && !state.plan?.tasks.length ? sessionStatus('planning') : undefined;
+  // The saved status cannot say the planner is at work (a first message, a reply, a compaction), so the open session's row does, whatever its plan holds.
+  const planning = !progress && state.isResearchActive ? { status: 'planning' as const, word: 'Planning' } : undefined;
   const live = progress ? { status: 'running' as const, word: `Running ${progress.done}/${progress.total}` } : planning;
   // Read again when the session changes, the planner names a new one's goal,
   // the open plan moves on (approved, running, done), or its run stops being

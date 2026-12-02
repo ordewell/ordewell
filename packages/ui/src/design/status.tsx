@@ -9,7 +9,7 @@ import { strokeFor, NeedsYouGlyph, type IconSize } from './glyphs';
  * told apart by colour alone.
  */
 export type StatusId =
-  | 'not-started' | 'running' | 'stalled' | 'needs-you' | 'passed'
+  | 'not-started' | 'planning' | 'running' | 'stalled' | 'needs-you' | 'passed'
   | 'failed' | 'blocked' | 'skipped' | 'waiting-for-merge';
 
 /** The colour family a status is drawn in: `--ow-status-<tone>`. */
@@ -23,6 +23,7 @@ export interface StatusLook {
 
 export const STATUSES: Readonly<Record<StatusId, StatusLook>> = {
   'not-started': { id: 'not-started', label: 'Not started', tone: 'idle' },
+  planning: { id: 'planning', label: 'Planning', tone: 'running' },
   running: { id: 'running', label: 'Running', tone: 'running' },
   stalled: { id: 'stalled', label: STALLED_LABEL, tone: 'running' },
   'needs-you': { id: 'needs-you', label: 'Needs you', tone: 'attention' },
@@ -55,6 +56,7 @@ const KNOCKOUT = { stroke: 'var(--ow-bg)' };
 
 const SHAPES: Record<Exclude<StatusId, 'needs-you'>, ReactNode> = {
   'not-started': <circle cx="12" cy="12" r="8" />,
+  planning: <circle cx="12" cy="12" r="8" />,
   running: (
     <>
       <circle cx="12" cy="12" r="8" />
@@ -106,11 +108,14 @@ export interface StatusIndicatorProps {
   className?: string;
 }
 
-/** A status as shape, colour and word. A running shape turns, unless the user asked for less motion. */
+/**
+ * A status as shape, colour and word. A running shape turns and a planning
+ * ring pulses, never turning, unless the user asked for less motion.
+ */
 export function StatusIndicator({ status, size = 16, label, showLabel = false, className }: StatusIndicatorProps): JSX.Element {
   const look = STATUSES[status];
   const words = label ?? look.label;
-  const classes = ['ow-status', `ow-status-${look.tone}`, status === 'running' ? 'ow-status-turning' : '', className].filter(Boolean).join(' ');
+  const classes = ['ow-status', `ow-status-${look.tone}`, status === 'running' ? 'ow-status-turning' : '', status === 'planning' ? 'ow-status-pulsing' : '', className].filter(Boolean).join(' ');
   const strokeWidth = (strokeFor(size) * 24) / size;
   const shape = status === 'needs-you'
     ? <NeedsYouGlyph size={size} dot="currentColor" aria-hidden />

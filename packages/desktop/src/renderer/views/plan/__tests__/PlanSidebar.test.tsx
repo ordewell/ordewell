@@ -122,6 +122,39 @@ describe('Sessions', () => {
     expect(await screen.findByRole('button', { name: /Ship the parser.*Planning · 0 tasks/ })).toBeInTheDocument();
   });
 
+  it('reads Planning on the open session while the planner works on a plan that already has tasks, and Running once a run is live', async () => {
+    const daemon = fakeDaemon({
+      'sessions.load': () => ok({ ok: true, plan: surfacePlan(TASKS, 'draft'), goal: 'Ship the parser' }),
+      'sessions.list': () => ok([{ id: 's1', goal: 'Ship the parser', status: 'draft', taskCount: 1, updatedAt: '2026-11-03T09:00:00.000Z' }]),
+    });
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    await act(() => host.open('s1'));
+    render(<Sessions host={host} />);
+    expect(await screen.findByRole('button', { name: /Ship the parser.*Draft · 1 task/ })).toBeInTheDocument();
+
+    // A reply on the drafted plan: the planner is busy, and the saved status still says draft.
+    await act(async () => {
+      daemon.push('s1', { type: 'connected', sessionId: 's1' }, { type: 'planner_turn_started', turnId: 'turn-2', prompt: 'Split the first task', startedAt: new Date().toISOString(), sessionId: 's1', stream: 'd1', seq: 1 });
+    });
+    const row = await screen.findByRole('button', { name: /Ship the parser.*Planning · 1 task/ });
+    expect(row.querySelector('.ow-status')).toHaveAttribute('data-status', 'planning');
+    expect(row.querySelector('.ow-status')).toHaveClass('ow-status-pulsing');
+
+    // A live run is the row's news, whatever the planner is doing.
+    await act(async () => {
+      daemon.push('s1', {
+        type: 'run_snapshot', sessionId: 's1', stream: 'd1', seq: 2,
+        view: {
+          tasks: [runTask({ id: 't1', order: 1, title: 'Parse the config', status: 'in_progress' })], runMerge: null, handoff: null, mergeResult: null,
+          activity: { starting: false, running: true, scheduled: true, resumable: false, advancesOnItsOwn: true },
+        },
+      });
+    });
+    const running = await screen.findByRole('button', { name: /Ship the parser.*Running 0\/1/ });
+    expect(running.querySelector('.ow-status')).toHaveAttribute('data-status', 'running');
+  });
+
   it('says when nothing has been planned yet', async () => {
     fakeDaemon({ 'sessions.list': () => ok([]) });
     const host = new DaemonHost('/work/acme');
