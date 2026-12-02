@@ -395,6 +395,7 @@ Windows, the per-workspace environment and what Ordewell sends from the machine.
 | [0061](platform/0061-held-secrets-are-hidden-exactly-and-agent-text-by-name-in-depth.md) | Held secrets are hidden exactly at every sink; agent text is redacted by name as defence in depth | accepted | — | — |
 | [0075](platform/0075-the-first-run-that-passes-asks-for-feedback-once-per-machine.md) | The first run that passes asks for feedback, once per machine, and sends nothing | accepted | — | — |
 | [0078](platform/0078-a-windows-discovery-probe-runs-in-a-kill-on-close-job-its-supervisor-owns.md) | A Windows discovery probe runs in a kill-on-close job its supervisor owns | accepted | — | — |
+| [0080](platform/0080-a-posix-discovery-probe-group-is-held-by-its-supervisor-until-the-probe-ends.md) | A POSIX discovery probe's group is held by its supervisor until the probe ends | accepted | — | — |
 
 ### Retired numbers
 
