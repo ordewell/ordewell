@@ -711,8 +711,10 @@ signed-out `session/new` fails with `-32000` "Gemini API key is missing or not
 configured." (`signed-out.jsonl`), which is how a signed-out Gemini is learned.
 A Google key saved in Ordewell signs it in without that dialog, handed as
 `GEMINI_API_KEY`, so the signed-out hint names both routes (R9): "Gemini CLI is
-not signed in. Run /key-set and choose Google Gemini to hand it a key, or run gemini
-and choose how it signs in." Its models come from ACP discovery alone, started
+not signed in. Run /key-set and choose Google Gemini to hand it a paid key, or
+run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; if one is saved there, run /auth inside gemini and switch to the API key)." Google stopped serving free, AI Pro and AI
+Ultra accounts in Gemini CLI on 2026-06-18, so the hint names a paid key,
+Vertex AI or a Code Assist licence. Its models come from ACP discovery alone, started
 bare (`--acp`) and so untrusted, since discovery hands it no server: `session/new`
 lists `auto` and five Gemini models (`discovery.jsonl`), and there is no command
 to fall back to.
@@ -1351,3 +1353,4 @@ the private directory:
 - 2026-11-16 — R9: the routes and hints name `/key-set`, the key command's name now; `/key` stays an alias.
 - 2026-11-25 — R9: in VS Code, Cline's hook reads the keys saved in `~/.ordewell/.env`, each with its saved endpoint, for a vendor the spawn's variables lack; no other agent's hook reads them.
 - 2026-11-25 — R9: Cline's refusal names `cline auth` with a provider's key first, says a Cline or ClinePass account sign-in leaves no key it reads, and names `/key-set` only for the terminal and the Desktop app.
+- 2026-12-02 — R9: Gemini CLI's signed-out hint asks for a paid key and names no personal Google sign-in, which Google ended on 2026-06-18.

@@ -216,6 +216,9 @@ Quick Start:
 
   No API key? Plan with a coding agent you already pay for:
     AI_PROVIDER=<runner> ordewell plan --goal "Your task description"
+  Gemini CLI needs a paid Gemini API key, Vertex AI or a Gemini Code Assist
+  Standard or Enterprise licence; Google stopped serving free, AI Pro and AI
+  Ultra accounts on 2026-06-18.
 
 Environment:
   OPENROUTER_API_KEY         OpenRouter API key
