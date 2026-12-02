@@ -544,6 +544,8 @@ carefully, and keep all versions in lockstep.
 - **Verdicts come from evidence.** A task completes when the runner calls
   `task_complete` bound to the attempt's token. Never make the model the
   tie-breaker.
+- **README.md is authoritative.** The `README.*.md` translations may lag it, and
+  each names the commit it was translated from.
 
 ## Pull requests
 
