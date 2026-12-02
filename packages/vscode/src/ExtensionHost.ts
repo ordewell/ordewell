@@ -180,7 +180,6 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     config: services.config,
     fsAdapter: services.fsAdapter,
     runner: services.runner,
-    runnerInstallation: services.runnerInstallation,
     refuseBlockedRunner: refuseRunner,
     notifications: services.notifications,
     getCurrentPlan: () => state.plan,
@@ -191,7 +190,6 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     persistState: persist,
     saveCurrentSession: saveSession,
     sendRunSettings,
-    refreshPlannerState: () => planner.sendState(),
     ...(services.firstRunFeedback ? { firstRunFeedback: services.firstRunFeedback } : {}),
     log,
   };
@@ -239,6 +237,13 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
         const runner = task && assignedRunnerOf(task);
         if (runner) accountLimits.invalidate(runner);
       }
+    },
+    // The planner gate asks a signed-out planner again before a turn, and a
+    // sign-in it finds redraws the pill and empty state, which would otherwise
+    // offer a login already done (ADR-0052).
+    signIn: {
+      installation: services.runnerInstallation,
+      signedIn: () => planner.sendState(),
     },
     modelResolver: services.modelResolver,
     settings: () => sessionRuntimeSettings(services.settingsService.getAll()),

@@ -115,6 +115,7 @@ import { ResearchTasks, researchReportTo } from './ResearchTasks';
 import { actorAuthority, type ExecutionActor, type ExecutionRecord } from '../models/Execution';
 import { TurnEffects } from './TurnEffects';
 import { actsForUser } from './delegation';
+import { verifyRunnerSignIn, type RunnerSignInCheck } from './runnerReadiness';
 
 /**
  * Options for plan generation. Progress is not overridable: every planner
@@ -223,6 +224,18 @@ export interface ChildPlacement {
 }
 
 /**
+ * How a host lets the planner gate ask a planner's coding agent again before
+ * a turn, while the record says it is signed out (ADR-0052): the workspace's
+ * own installation, whose status probe, or the agent's ACP handshake through
+ * the session's resolver, records what it hears.
+ */
+export interface SessionSignIn {
+  installation: RunnerSignInCheck['installation'];
+  /** The ask found the agent signed in: a host whose surfaces flag it redraws them. */
+  signedIn?: (runner: string) => void | Promise<void>;
+}
+
+/**
  * Everything a delivery surface constructs to host a session. Structural config
  * (orchestratorModel, providerModelLists) is snapshotted inside `config` at
  * construction and never re-read from the environment. Runtime settings
@@ -244,6 +257,8 @@ export interface SessionDeps {
   broadcast: SessionBroadcaster;
   /** Where {@link SessionNotice}s go, for a host whose `notifications` are not seen by the user. */
   onNotice?: (notice: SessionNotice) => void;
+  /** How the planner gate asks a signed-out planner's agent again; absent, the record alone judges. */
+  signIn?: SessionSignIn;
   /** Shared across sessions — sole producer of model catalogs and routing lists. */
   modelResolver: ModelResolver;
   /**
@@ -598,6 +613,7 @@ export function createSession(deps: SessionDeps): Session {
     broadcast: deps.broadcast,
     notifications: deps.notifications,
     onNotice: deps.onNotice,
+    ...(deps.signIn ? { signIn: { ...deps.signIn, manifests: deps.registry } } : {}),
     modelResolver: deps.modelResolver,
     settings: deps.settings,
     hostSessionId: position.sessionId(deps.sessionId),
@@ -663,6 +679,7 @@ export interface SessionParts {
   broadcast: SessionBroadcaster;
   notifications: INotification;
   onNotice?: (notice: SessionNotice) => void;
+  signIn?: SessionSignIn & Pick<RunnerSignInCheck, 'manifests'>;
   modelResolver: ModelResolver;
   settings: () => SessionRuntimeSettings;
   hostSessionId?: string;
@@ -745,6 +762,7 @@ export class Session {
   private closedUnannounced = false;
   private readonly notifications: INotification;
   private readonly onNotice?: (notice: SessionNotice) => void;
+  private readonly signIn?: SessionSignIn & Pick<RunnerSignInCheck, 'manifests'>;
   private readonly modelResolver: ModelResolver;
   private readonly fsAdapter: IFileSystem;
   private readonly approvals: PendingApprovals;
@@ -860,6 +878,7 @@ export class Session {
     };
     this.notifications = parts.notifications;
     this.onNotice = parts.onNotice;
+    this.signIn = parts.signIn;
     // A planner shell without an OS sandbox is said once, here, rather than in every command's output (ADR-0011 B5).
     this.fsAdapter.setNotice?.((message) => this.notice('warn', message));
     this.modelResolver = parts.modelResolver;
@@ -977,6 +996,8 @@ export class Session {
       detecting: (waiting) => this.broadcast({ type: 'planner_detection', waiting }),
       refuseHeld: () => this.refuseHeld(),
       assertReady: () => this.assertPlannerReady(),
+      signedOutPlanner: () => this.signedOutPlanner(),
+      askSignIn: (runner) => this.askSignIn(runner),
       queuedTurnRunning: () => this.turns.turnRunning,
       conversationBusy: () => this.conversation.isTurnInFlight,
       parked: () => {
@@ -1011,7 +1032,7 @@ export class Session {
       },
       interrupt: () => { this.conversation.stopTurn('force_send'); },
       holdStarts: () => this.orchestrator.holdStarts(),
-      tryAdmit: () => this.gate.tryAdmit(),
+      tryAdmit: (request) => this.gate.tryAdmit(request),
       turnSettled: () => {
         this.gate.settled();
         this.events.waitsMayHaveChanged(this.plan);
@@ -2196,6 +2217,35 @@ export class Session {
     for (const line of takeUserActions(this.currentSessionId, this.stateRoot)) this.recordUserAction(line.text, line.at);
   }
   get status(): 'approved' | 'running' | 'completed' { return this.orchestrator.status; }
+
+  /**
+   * Ask a planner recorded signed out again, as a turn's admission asks it,
+   * for a host that judges {@link assertPlannerReady} before it replaces a
+   * live session (ADR-0052). Null when there is nothing to ask, so that
+   * judgment stays in the tick it was made.
+   */
+  askPlannerSignIn(): Promise<void> | null {
+    return this.gate.ask();
+  }
+
+  /** The planner's agent while this workspace's record says it is signed out and the host can ask it; null otherwise. */
+  private signedOutPlanner(): string | null {
+    if (!this.signIn) return null;
+    const runner = runnerForProvider(this.config.aiProvider);
+    return runner && recordedRunnerAuth(runner, this.workspace)?.state === 'signed-out' ? runner : null;
+  }
+
+  /**
+   * Ask the agent for current evidence, which its probe records: a status
+   * command answers for itself, a status-less ACP agent by its handshake, and
+   * an ask that gets no answer leaves the record as it was (ADR-0052).
+   */
+  private async askSignIn(runner: string): Promise<void> {
+    const signIn = this.signIn;
+    if (!signIn) return;
+    await verifyRunnerSignIn(runner, { installation: signIn.installation, resolver: this.modelResolver, ...(signIn.manifests ? { manifests: signIn.manifests } : {}) });
+    if (recordedRunnerAuth(runner, this.workspace)?.state !== 'signed-out') await signIn.signedIn?.(runner);
+  }
 
   /**
    * Throws {@link PlannerNotReadyError} when the planner this session's config

@@ -8,10 +8,13 @@ function harness({ slots = 1, placed = true, answered = true } = {}) {
   let free = slots;
   const released: string[] = [];
   let probeAnswer: () => void = () => undefined;
+  let signInAnswer: (signedIn: boolean) => void = () => undefined;
   const state = {
     answered,
     held: null as Error | null,
     ready: null as Error | null,
+    /** The planner's agent, while its recorded verdict says signed out. */
+    signedOut: null as string | null,
     queuedTurnRunning: false,
     conversationBusy: false,
   };
@@ -48,7 +51,15 @@ function harness({ slots = 1, placed = true, answered = true } = {}) {
     }),
     assertReady: vi.fn(() => {
       if (state.ready) throw state.ready;
+      if (state.signedOut) throw new Error(`${state.signedOut} is signed out`);
     }),
+    signedOutPlanner: () => state.signedOut,
+    askSignIn: vi.fn(() => new Promise<void>((resolve) => {
+      signInAnswer = (signedIn) => {
+        if (signedIn) state.signedOut = null;
+        resolve();
+      };
+    })),
     queuedTurnRunning: () => state.queuedTurnRunning,
     conversationBusy: () => state.conversationBusy,
     parked: vi.fn(),
@@ -60,7 +71,7 @@ function harness({ slots = 1, placed = true, answered = true } = {}) {
     free++;
     gate.freed();
   };
-  return { gate, host, state, released, freeOne, answerProbe: () => probeAnswer(), takeSlot: () => { free--; } };
+  return { gate, host, state, released, freeOne, answerProbe: () => probeAnswer(), answerSignIn: (signedIn: boolean) => signInAnswer(signedIn), takeSlot: () => { free--; } };
 }
 
 const outcome = (p: Promise<unknown>) => p.then(() => 'open' as const, (err: unknown) => err);
@@ -139,6 +150,115 @@ describe('TurnGate: admission', () => {
     expect(gate.holding).toBe(false);
   });
 
+});
+
+describe('TurnGate: a planner recorded signed out is asked again first (ADR-0052)', () => {
+  it('asks its agent before judging, and a sign-in done elsewhere lets the turn in', async () => {
+    const { gate, host, state, answerSignIn } = harness();
+    state.signedOut = 'claude-code';
+    const turn = admitting(gate);
+    expect(turn.entered).toBe(false);
+    expect(host.askSignIn).toHaveBeenCalledWith('claude-code');
+    expect(host.assertReady).not.toHaveBeenCalled();
+
+    answerSignIn(true);
+    expect(await turn.admitted).toBe('open');
+    expect(turn.entered).toBe(true);
+  });
+
+  it('refuses as the record says when the agent still answers signed out, having asked it once', async () => {
+    const { gate, host, state, answerSignIn } = harness();
+    state.signedOut = 'claude-code';
+    const first = admitting(gate);
+    const second = admitting(gate);
+    expect(host.askSignIn).toHaveBeenCalledTimes(1);
+
+    answerSignIn(false);
+    expect(await first.admitted).toEqual(new Error('claude-code is signed out'));
+    expect(await second.admitted).toEqual(new Error('claude-code is signed out'));
+    expect(host.askSignIn).toHaveBeenCalledTimes(1);
+    expect(gate.waiting).toBe(false);
+    expect(gate.holding).toBe(false);
+  });
+
+  it('a Stop while the agent is asked ends the wait at once, and its answer opens nothing', async () => {
+    const { gate, state, answerSignIn } = harness();
+    state.signedOut = 'claude-code';
+    const turn = admitting(gate);
+    expect(gate.waiting).toBe(true);
+    expect(gate.endAll(() => new PlannerTurnStoppedError())).toBe(true);
+    expect(await turn.admitted).toBeInstanceOf(PlannerTurnStoppedError);
+
+    answerSignIn(true);
+    await flush();
+    expect(turn.entered).toBe(false);
+    expect(gate.holding).toBe(false);
+  });
+
+  it('asks once the installed-planner probe has answered, for the planner it found', async () => {
+    const { gate, host, state, answerProbe, answerSignIn } = harness({ answered: false });
+    const turn = admitting(gate);
+    state.signedOut = 'codex';
+    expect(host.askSignIn).not.toHaveBeenCalled();
+    answerProbe();
+    await flush();
+    expect(host.askSignIn).toHaveBeenCalledWith('codex');
+    answerSignIn(true);
+    expect(await turn.admitted).toBe('open');
+  });
+
+  it('answers the queue\'s turn for a user\'s request with the ask, then judges that request without asking again', async () => {
+    const { gate, host, state, answerSignIn } = harness();
+    state.signedOut = 'claude-code';
+    const asked = gate.tryAdmit('reply-1');
+    expect(asked).toMatchObject({ kind: 'probing' });
+    expect(host.reserve).not.toHaveBeenCalled();
+    answerSignIn(false);
+    if (asked.kind !== 'probing') throw new Error('expected the ask');
+    await asked.answered;
+
+    // The queue pumps again once the ask answers: the same request is judged, not asked about again.
+    expect(() => gate.tryAdmit('reply-1')).toThrow('claude-code is signed out');
+    expect(host.askSignIn).toHaveBeenCalledTimes(1);
+    // The user's next message is a new request: a login done since is looked for again.
+    const again = gate.tryAdmit('reply-2');
+    answerSignIn(true);
+    if (again.kind !== 'probing') throw new Error('expected the ask');
+    await again.answered;
+    expect(gate.tryAdmit('reply-2')).toEqual({ kind: 'admitted' });
+    expect(host.askSignIn).toHaveBeenCalledTimes(2);
+  });
+
+  it('never asks for a turn no user asked for: a wake-up is judged on the record', () => {
+    const { gate, host, state } = harness();
+    state.signedOut = 'claude-code';
+    expect(() => gate.tryAdmit()).toThrow('claude-code is signed out');
+    expect(host.askSignIn).not.toHaveBeenCalled();
+  });
+
+  it('judges on the record when the ask itself fails: it said nothing', async () => {
+    const { gate, host, state } = harness();
+    state.signedOut = 'claude-code';
+    host.askSignIn.mockRejectedValueOnce(new Error('the status command crashed'));
+    expect(await admitting(gate).admitted).toEqual(new Error('claude-code is signed out'));
+  });
+
+  it('asks for a host that judges before any turn is admitted, and answers null with nothing to ask', async () => {
+    const { gate, host, state, answerSignIn } = harness();
+    expect(gate.ask()).toBeNull();
+    state.signedOut = 'claude-code';
+    const asked = gate.ask();
+    expect(host.askSignIn).toHaveBeenCalledWith('claude-code');
+    answerSignIn(true);
+    await asked;
+    expect(gate.ask()).toBeNull();
+  });
+
+  it('asks nothing of a planner the record does not call signed out, and opens in the same tick', () => {
+    const { gate, host } = harness();
+    expect(admitting(gate).entered).toBe(true);
+    expect(host.askSignIn).not.toHaveBeenCalled();
+  });
 });
 
 describe('TurnGate: tryAdmit, the queue\'s turn', () => {

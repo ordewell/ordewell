@@ -335,6 +335,80 @@ describe('a planner whose agent is signed out', () => {
   });
 });
 
+describe('a planner recorded signed out, signed in since in another terminal (ADR-0052)', () => {
+  const signedOut = { state: 'signed-out' as const, loginCommand: ['claude', 'auth', 'login'], detail: 'not logged in' };
+  const signedIn = { state: 'signed-in' as const, loginCommand: ['claude', 'auth', 'login'] };
+
+  /** The host's installation, whose status probe answers `answer` and records it, as the real one does. */
+  function askedSession(answer: typeof signedOut | typeof signedIn) {
+    const config = keylessConfig();
+    recordInstalledPlanner('claude-code');
+    const { aiService } = recordingPlanner(config);
+    const installation = {
+      refresh: vi.fn(),
+      runnerUsability: vi.fn(async (runner: string) => {
+        recordRunnerAuth(runner, answer, testWorkspace);
+        return { usable: true, auth: answer };
+      }),
+    };
+    const answered = vi.fn();
+    const session = makeSession({ config, aiService, signIn: { installation, signedIn: answered } });
+    session.loadPlan(savedPlan(), 'build it', testWorkspace);
+    recordRunnerAuth('claude-code', signedOut, testWorkspace);
+    return { session, aiService, installation, answered };
+  }
+
+  it('asks the agent again before a reply, plans once it answers signed in, and tells the host', async () => {
+    const { session, aiService, installation, answered } = askedSession(signedIn);
+
+    await session.continueConversation('try now');
+
+    expect(installation.refresh).toHaveBeenCalledTimes(1);
+    expect(installation.runnerUsability).toHaveBeenCalledWith('claude-code');
+    expect(aiService.continueConversation).toHaveBeenCalledTimes(1);
+    expect(answered).toHaveBeenCalledWith('claude-code');
+  });
+
+  it('refuses a reply with the login reason when the agent still answers signed out, having asked once', async () => {
+    const { session, aiService, installation, answered } = askedSession(signedOut);
+
+    await expect(session.continueConversation('try now')).rejects.toBeInstanceOf(PlannerNotReadyError);
+
+    expect(installation.runnerUsability).toHaveBeenCalledTimes(1);
+    expect(aiService.continueConversation).not.toHaveBeenCalled();
+    expect(answered).not.toHaveBeenCalled();
+  });
+
+  it('asks before a compaction and a force send too: every planner turn passes the one gate', async () => {
+    const { session, aiService, installation } = askedSession(signedIn);
+    await session.continueConversation('first');
+    recordRunnerAuth('claude-code', signedOut, testWorkspace);
+    await session.compactConversation();
+    recordRunnerAuth('claude-code', signedOut, testWorkspace);
+    await session.forceSendPrompt('and now');
+
+    expect(installation.runnerUsability).toHaveBeenCalledTimes(3);
+    expect(aiService.continueConversation).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ['signed in', () => recordRunnerAuth('claude-code', signedIn, testWorkspace)],
+    ['unknown', () => {
+      resetRunnerAuth();
+      recordRunnerAuth('claude-code', { state: 'unknown' }, testWorkspace);
+    }],
+    ['signed out only in another workspace', () => {
+      resetRunnerAuth();
+      recordRunnerAuth('claude-code', signedOut, `${testWorkspace}-elsewhere`);
+    }],
+  ])('asks nothing of an agent this workspace\'s record calls %s', async (_what, record) => {
+    const { session, installation } = askedSession(signedIn);
+    record();
+    await session.continueConversation('try now');
+    expect(installation.runnerUsability).not.toHaveBeenCalled();
+  });
+});
+
 describe('Stop while a turn waits at the gate', () => {
   /** A draft saved mid-conversation, with the user's answer no turn took before the reload. */
   function draftWithPending(text: string): LegacyPlanState {

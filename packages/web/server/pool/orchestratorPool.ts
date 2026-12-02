@@ -59,7 +59,6 @@ import {
   runnerModesFrom,
   configuredProviders,
   assertWorkspaceExists,
-  runnerForProvider,
   PlannerModelMemory,
   PlannerChangeApplier,
   admitSettingsEnv,
@@ -67,7 +66,6 @@ import {
   removesCredential,
   forgetSignedOutRunnerAuth,
   recheckRunnerSignIn,
-  verifyRunnerSignIn,
   refuseBlockedPick,
   runnerReadiness,
   type RunnerRecheck,
@@ -85,7 +83,6 @@ import {
   PlannerTurnStoppedError,
   type LeaseHost,
   workspaceEnvOf,
-  recordedRunnerAuth,
   createIsolationPreview,
   createWorktreeIsolation,
   discardChildRuns,
@@ -591,6 +588,8 @@ export class OrchestratorPool {
       broadcast,
       // The notification channel above is silent here; this is how a client hears how the run isolates.
       onNotice: (notice) => this.broadcast(sessionId, workspace, notice),
+      // The planner gate asks a signed-out planner again with this workspace's own probe (ADR-0052).
+      signIn: { installation: this.signInCheck(workspace).installation },
       modelResolver: this.resolverFor(workspace),
       settings: () => this.runtimeSettings(),
       sessionId,
@@ -1069,9 +1068,8 @@ export class OrchestratorPool {
   }
 
   async generatePlan(sessionId: string, goal: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string): Promise<PlanState> {
-    const recheck = this.recheckSignedOutPlanner(workspace, this.plannerConfig(modelOverride, workspace).aiProvider);
-    if (recheck) await recheck;
-    const session = this.openPlanningSession(sessionId, runners, workspace, modelOverride);
+    const opening = this.openPlanningSession(sessionId, runners, workspace, modelOverride);
+    const session = opening instanceof Promise ? await opening : opening;
     return migratePlanState(await this.firstTurn(sessionId, session, () => session.generatePlan(goal, runners)));
   }
 
@@ -1113,23 +1111,7 @@ export class OrchestratorPool {
     this.setRunnerEnabled(id, enabled);
   }
 
-  /**
-   * Judge the planner as the workspace's account is now, not as it was when the
-   * list was last read: the signed-out refusal itself offers the runner's own
-   * `auth login` as a way back, and that happens in another process. Only a
-   * recorded signed-out verdict is asked again — unknown never blocks, and a
-   * signed-in one is the runner's own failure to report. Null when there is
-   * nothing to ask, so the turn registers at once as it always did.
-   */
-  private recheckSignedOutPlanner(workspace: string, provider: PlannerBackendId): Promise<void> | null {
-    const runner = runnerForProvider(provider);
-    if (!runner || recordedRunnerAuth(runner, workspace)?.state !== 'signed-out') return null;
-    // A status-less agent is asked by its own ACP handshake (ADR-0052): a
-    // refresh alone cannot replace its refusal, and it should not.
-    return verifyRunnerSignIn(runner, this.signInCheck(workspace)).then(() => undefined);
-  }
-
-  /** The probe and the catalog that judge `workspace`'s account, for {@link verifyRunnerSignIn} and {@link recheckRunnerSignIn}. */
+  /** The probe and the catalog that judge `workspace`'s account, for {@link recheckRunnerSignIn} and a pick's judgment. */
   private signInCheck(workspace: string | undefined): RunnerRecheck {
     const installation = this.installationFor(workspace);
     return {
@@ -1146,11 +1128,20 @@ export class OrchestratorPool {
   /**
    * Build the session a new planning conversation runs in and register it in
    * place of any live one, for {@link firstTurn} to run its first turn on.
+   * A planner recorded signed out is asked again first, as the first turn's
+   * gate would ask it (ADR-0052), since the judgment below comes before that
+   * gate; with nothing to ask the session is registered in this tick.
    */
-  private openPlanningSession(sessionId: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string): Session {
+  private openPlanningSession(sessionId: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string): Session | Promise<Session> {
     // The one it replaces must be this workspace's: another's is not this conversation to end.
     this.live(sessionId, workspace);
     const session = this.createSessionFor(sessionId, workspace, modelOverride);
+    const asking = installedPlannerAnswered() ? session.askPlannerSignIn() : null;
+    return asking ? asking.then(() => this.seatPlanningSession(sessionId, runners, workspace, session)) : this.seatPlanningSession(sessionId, runners, workspace, session);
+  }
+
+  private seatPlanningSession(sessionId: string, runners: RunnerId[] | undefined, workspace: string, session: Session): Session {
+    this.live(sessionId, workspace);
     // Judged on the new session's config (which carries the request's model)
     // and before the old session is destroyed, so a refusal leaves it alone.
     // Not while the installed-planner probe is out: its answer can be the
@@ -1182,9 +1173,8 @@ export class OrchestratorPool {
    * assistant message lives in conversationHistory).
    */
   async startPlanning(sessionId: string, goal: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string, options?: { surface?: ClientSurface }): Promise<LegacyPlanState> {
-    const recheck = this.recheckSignedOutPlanner(workspace, this.plannerConfig(modelOverride, workspace).aiProvider);
-    if (recheck) await recheck;
-    const session = this.openPlanningSession(sessionId, runners, workspace, modelOverride);
+    const opening = this.openPlanningSession(sessionId, runners, workspace, modelOverride);
+    const session = opening instanceof Promise ? await opening : opening;
     return this.firstTurn(sessionId, session, () => session.startPlanning(goal, runners, { surface: options?.surface }));
   }
 
@@ -1192,24 +1182,17 @@ export class OrchestratorPool {
    * Continue the planner dialogue with the user's reply: queued behind the
    * first turn, even while it waits for the installed-planner probe, and
    * refused only while a turn of another kind holds the conversation. The
-   * session's own planner gate waits for the probe and judges the planner, as
-   * it does for every turn.
+   * session's own planner gate waits for the probe, asks a planner recorded
+   * signed out again, and judges the planner, as it does for every turn.
    */
   async continuePlanning(sessionId: string, message: string, workspace: string | undefined, surface?: ClientSurface): Promise<LegacyPlanState> {
     const session = this.session(sessionId, workspace);
-    // A reply is a planner turn like any other: the signed-out refusal offers
-    // the runner's own login, which runs outside this process, so ask the
-    // workspace's account again before the session's synchronous gate judges.
-    const recheck = this.recheckSignedOutPlanner(session.workspaceRoot, session.plannerProvider);
-    if (recheck) await recheck;
     return session.continueConversation(message, { surface });
   }
 
   /** Condense a session's conversation. The summary turn is a planner turn, so `cancelPlanning` stops it. */
   async compactConversation(sessionId: string, workspace: string | undefined): Promise<ConversationCompaction & { plan: LegacyPlanState }> {
     const session = this.session(sessionId, workspace);
-    const recheck = this.recheckSignedOutPlanner(session.workspaceRoot, session.plannerProvider);
-    if (recheck) await recheck;
     const compaction = await session.compactConversation();
     return { ...compaction, plan: session.planState! };
   }
@@ -1217,21 +1200,16 @@ export class OrchestratorPool {
   /**
    * Send now (ADR-0023): the Session stops the planner turn in flight and
    * answers this message in the turn that replaces it, ahead of anything
-   * waiting. The recheck is the one a reply does before the gate: a login done
-   * with the runner's own command is seen here too.
+   * waiting.
    */
   async forceSendPrompt(sessionId: string, message: string, workspace: string | undefined, surface?: ClientSurface): Promise<LegacyPlanState> {
     const session = this.session(sessionId, workspace);
-    const recheck = this.recheckSignedOutPlanner(session.workspaceRoot, session.plannerProvider);
-    if (recheck) await recheck;
     return session.forceSendPrompt(message, { surface });
   }
 
   /** Retry a compaction paused on the planner's context: a planner turn, and gated as one. */
   async retryPlannerCompaction(sessionId: string, workspace: string | undefined): Promise<LegacyPlanState> {
     const session = this.session(sessionId, workspace);
-    const recheck = this.recheckSignedOutPlanner(session.workspaceRoot, session.plannerProvider);
-    if (recheck) await recheck;
     return session.retryPlannerCompaction();
   }
 

@@ -647,9 +647,10 @@ describe('OrchestratorPool default planner', () => {
   /**
    * A reply, a force send and a compaction are planner turns too. After a
    * mid-conversation signed-out failure the refusal offers the runner's own
-   * login, which runs outside this process: every one of these paths must ask
-   * the account again instead of keeping the stale verdict until a runner-list
-   * refresh.
+   * login, which runs outside this process: the session's gate asks the
+   * account again with this workspace's probe instead of keeping the stale
+   * verdict until a runner-list refresh. A paused compaction's retry passes
+   * the same gate (core's PlanTurns and TurnGate tests).
    */
   it('sees a login completed outside Ordewell before a reply, a force send and a compaction', async () => {
     fakeClaudeAgent();
@@ -691,17 +692,6 @@ describe('OrchestratorPool default planner', () => {
       await expect(pool.compactConversation('s1', undefined)).resolves.toMatchObject({
         summary: 'The database and its CSV export were decided.',
       });
-
-      // A paused compaction's retry is a planner turn too, and reads the same
-      // recorded verdict: it must see the login before the session gates it.
-      const session = pool.session('s1', undefined);
-      const retry = vi.spyOn(session, 'retryPlannerCompaction').mockImplementation(async () => {
-        expect(recordedRunnerAuth('claude-code', ws)?.state).toBe('signed-in');
-        return session.planState!;
-      });
-      signInAgain();
-      await pool.retryPlannerCompaction('s1', undefined);
-      expect(retry).toHaveBeenCalledTimes(1);
     } finally {
       pool.destroyAll();
     }
