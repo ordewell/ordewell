@@ -48,8 +48,10 @@ export const PROVIDER_LABEL: ByPlannerBackend<string> = labelsBy((registration) 
 export const PROVIDER_SHORT_LABEL: ByPlannerBackend<string> = labelsBy((registration) => registration.shortLabel);
 
 export function getProviderMeta(id: AiProvider): ProviderRegistration;
-export function getProviderMeta(id: PlannerBackendId): ProviderRegistration | undefined;
-export function getProviderMeta(id: PlannerBackendId): ProviderRegistration | undefined {
+export function getProviderMeta(id: PlannerBackendId | undefined): ProviderRegistration | undefined;
+// No planner chosen (an empty picker, an unset setting) names no planner, as any unknown id does.
+export function getProviderMeta(id: PlannerBackendId | undefined): ProviderRegistration | undefined {
+  if (id === undefined) return undefined;
   return Object.hasOwn(ALL_PROVIDERS, id) ? ALL_PROVIDERS[id] : accountPlanner(id);
 }
 
@@ -122,12 +124,12 @@ export function isOpenAiProvider(id: PlannerBackendId): boolean {
  * the planner-model picker (fed by per-runner discovery, not the vendor
  * catalog).
  */
-export function isCliProvider(id: PlannerBackendId): boolean {
+export function isCliProvider(id: PlannerBackendId | undefined): boolean {
   return getProviderMeta(id)?.runnerId !== undefined;
 }
 
-/** The runner a harness planner drives, or null for a vendor provider or an unknown id. */
-export function runnerForProvider(id: PlannerBackendId): RunnerId | null {
+/** The runner a harness planner drives, or null for a vendor provider, an unknown id or none. */
+export function runnerForProvider(id: PlannerBackendId | undefined): RunnerId | null {
   return getProviderMeta(id)?.runnerId ?? null;
 }
 

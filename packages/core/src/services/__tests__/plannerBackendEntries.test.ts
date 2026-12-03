@@ -134,6 +134,12 @@ describe("an account's planner (ADR-0082)", () => {
     expect(getProviderMeta('anthropic:work')).toBeUndefined();
   });
 
+  it('leaves no planner chosen meaning no planner, as before accounts', () => {
+    expect(getProviderMeta(undefined)).toBeUndefined();
+    expect(runnerForProvider(undefined)).toBeNull();
+    expect(isCliProvider(undefined)).toBe(false);
+  });
+
   it("is listed by a renderer from the accounts the daemon sent, with no store of its own", () => {
     const entries = builtinPlannerBackends({}, [], [{ runner: 'codex', id: 'home', runnerId: 'codex:home', label: 'Home' }]);
     expect(entries.map((e) => e.id).slice(0, 4)).toEqual(['claude-code', 'codex', 'codex:home', 'opencode']);
