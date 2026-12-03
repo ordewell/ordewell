@@ -87,8 +87,8 @@ describe('waitForSignIn', () => {
     const outcome = await waitForSignIn({ ended: login.ended, signedIn: probe.signedIn, recheck: noRecheck, ...login.clock });
 
     expect(outcome).toEqual({ kind: 'timed-out' });
-    // Five minutes at one look every two seconds.
-    expect(probe.looks).toHaveLength(150);
+    // One look every two seconds until the limit; a look at the limit itself would have no time to answer.
+    expect(probe.looks).toHaveLength(149);
     expect(login.clock.now()).toBe(300_000);
   });
 
@@ -146,6 +146,20 @@ describe('waitForSignIn', () => {
     await flush();
 
     expect(waiting.outcome).toEqual({ kind: 'cancelled' });
+  });
+
+  // #170 round 2 F1: the injected clock reached the limit, then a status check that never answers held the wait.
+  it('times out on the injected clock without starting a status check past its limit', async () => {
+    let t = 0;
+    let looks = 0;
+    const signedIn = () => { looks += 1; return hang<boolean>(); };
+    const sleep = async (ms: number) => { t += ms; };
+
+    const waiting = settled(waitForSignIn({ ended: hang(), now: () => t, timeoutMs: 10, pollMs: 10, sleep, signedIn, recheck: async () => undefined }));
+    await flush();
+
+    expect(waiting.outcome).toEqual({ kind: 'timed-out' });
+    expect(looks).toBe(0);
   });
 
   describe('when the login ends', () => {

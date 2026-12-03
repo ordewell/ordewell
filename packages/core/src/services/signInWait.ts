@@ -129,6 +129,8 @@ export async function waitForSignIn(port: SignInWaitPort): Promise<SignInOutcome
       if (next !== 'tick') return await afterEnd(port, next.end, ask);
       if (port.hasEnded?.()) continue;
       if (!polls) continue;
+      // An injected clock moves only in `sleep`: past the limit, no new look starts.
+      if (now() >= deadline) return { kind: 'timed-out' };
       const look = await ask(signedIn(port));
       if (look === 'cancelled' || look === 'timed-out') return { kind: look };
       if (look.answer) return { kind: 'signed-in' };
