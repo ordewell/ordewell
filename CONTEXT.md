@@ -1122,7 +1122,7 @@ server qualifies. Ordewell offers it no file system or terminal, so it works in
 the worktree with its own tools and reaches Ordewell only through the Ordewell
 MCP server, given over HTTP in `session/new` or in a settings file of the
 agent's own (ADR-0060 R4). It has no mid-turn steer: a
-message waits for the turn's end. Six are admitted so far. GitHub Copilot CLI
+message waits for the turn's end. Seven are admitted so far. GitHub Copilot CLI
 (`copilot-cli`), Qwen Code (`qwen-code`), Cline (`cline`), Gemini CLI
 (`gemini-cli`) and Cursor (`cursor-agent`) run tasks, read-only ones included,
 and plan, and on a planner or read-only start each begins in a private
