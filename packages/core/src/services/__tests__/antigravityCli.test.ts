@@ -474,8 +474,8 @@ describe('Antigravity CLI as a planner, replayed from agy 1.5.22 (ADR-0060, R3)'
       if (event.type === 'permission_request' && !event.decided) queueMicrotask(() => { void adapter.answerPermission?.(event.id, { decision: 'allow' }); });
     });
 
-    // The read is held for the envelope, as the path it names.
-    expect(asked(events).map((e) => [e.decided, e.ask])).toEqual([[undefined, { kind: 'path', path: join(CWD, 'README.md'), directory: false }]]);
+    // The read is held for the envelope, as the path it names: the recording's own, POSIX on every platform.
+    expect(asked(events).map((e) => [e.decided, e.ask])).toEqual([[undefined, { kind: 'path', path: `${CWD}/README.md`, directory: false }]]);
     expect(restrictedSummary('planted-config')).toEqual(expect.objectContaining({
       tools: ['read_file'], failed: [], leftBehind: [], agentsLoaded: false, geminiLoaded: false, ruleLoaded: false, plantedRan: [],
       permissions: [expect.objectContaining({ kind: 'read', toolName: 'read_file', answered: 'allow_once' })],
@@ -551,6 +551,13 @@ describe('Antigravity CLI roles (ADR-0060, R3)', () => {
       expect(decideRestricted({ request: call(name) }, { kind: 'other' }, { kind: 'planner' }, ANTIGRAVITY_CLI_PROFILE), name).toEqual({ decision: 'deny', note: DELEGATION_REFUSED });
     }
     expect(decideRestricted({ request: call('read_file') }, { kind: 'other' }, { kind: 'planner' }, ANTIGRAVITY_CLI_PROFILE)).toBeUndefined();
+  });
+
+  it('refuses a subagent call by the name its report gives, where the request carries none', () => {
+    const unnamed = { toolCallId: 'c', title: 'Run invoke_subagent', kind: 'other' } as AcpToolCall;
+    const report = { toolCallId: 'c', title: 'Run invoke_subagent', kind: 'other', name: 'invoke_subagent' } as AcpToolCall;
+    expect(decideRestricted({ request: unnamed, report }, { kind: 'other' }, { kind: 'planner' }, ANTIGRAVITY_CLI_PROFILE)).toEqual({ decision: 'deny', note: DELEGATION_REFUSED });
+    expect(decideRestricted({ request: unnamed }, { kind: 'other' }, { kind: 'planner' }, ANTIGRAVITY_CLI_PROFILE)).toBeUndefined();
   });
 
   it('hands a planner the repository\'s AGENTS.md and GEMINI.md at each level, which a start outside it does not load', () => {
