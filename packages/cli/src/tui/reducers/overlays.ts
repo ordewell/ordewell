@@ -14,6 +14,7 @@ import { clamp, digitRow, editText, fail, step, type Step } from './shared';
 import { answerSaveSettings } from './settings';
 import { chooseAnswer, chooseEscalation, confirmedAnswer, noteEntered } from './inbox';
 import { handleStepperKey } from './stepper';
+import { accountHomePrompt, addAccount, chooseAccountAction, chooseAccountRow } from './accounts';
 
 export function handleOverlayKey(state: TuiState, overlay: NonNullable<TuiState['overlay']>, key: Key): Step {
   if (overlay.kind === 'help' || overlay.kind === 'record') return handleSheetKey(state, overlay, key);
@@ -82,6 +83,7 @@ function runConfirm(
     if (!state.sessionId) return step(closed);
     return step(closed, [{ type: 'removeTask', sessionId: state.sessionId, taskId: overlay.action.taskId }]);
   }
+  if (overlay.action.kind === 'remove-account') return step(closed, [{ type: 'removeAccount', runner: overlay.action.runnerId }]);
   if (overlay.action.kind === 'force-start-gated') {
     if (!state.sessionId) return step(closed);
     return step(closed, [taskActionEffect(closed, state.sessionId, overlay.action.taskId, 'force-start')]);
@@ -140,8 +142,12 @@ function handlePromptKey(
     if (overlay.action.kind === 'escalation-note') return noteEntered(state, overlay.action, value);
     // So is Custom's key, after its endpoint: a local server takes none.
     if (overlay.action.kind === 'api-key' && overlay.action.baseUrl !== undefined) return saveCustom(closed, value, overlay.action.baseUrl);
+    // And a new account's folder: none means a new one.
+    if (overlay.action.kind === 'account-home') return addAccount(closed, overlay.action, value);
     if (!value) return step(closed);
 
+    if (overlay.action.kind === 'account-name') return step({ ...state, overlay: accountHomePrompt(overlay.action.runner, value) });
+    if (overlay.action.kind === 'account-rename') return step(closed, [{ type: 'renameAccount', runner: overlay.action.runnerId, label: value }]);
     if (overlay.action.kind === 'api-base-url') {
       // Kept open on a mistyped URL, so what was typed can be fixed rather than retyped.
       const problem = endpointUrlProblem(value);
@@ -257,6 +263,10 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
       return pickRewindTarget(state, Number(item.id));
     case 'delete-session':
       return step(closed, [{ type: 'deleteSession', sessionId: item.id }]);
+    case 'accounts':
+      return chooseAccountRow(state, item.id);
+    case 'account':
+      return chooseAccountAction(state, picker.action.runnerId, item.id);
     case 'set-key':
       return isApiProvider(item.id) ? step({ ...state, overlay: keyPrompt(item.id, state.customEndpoint) }) : step(closed);
     case 'choose-allowlist-runner': {

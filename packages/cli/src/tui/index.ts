@@ -197,12 +197,13 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
         // suspend so the child owns every byte, and resume in a `finally` so a
         // missing binary or a throw cannot leave the alt screen and raw mode
         // behind.
-        login: async (command) => {
+        login: async (command, accountEnv) => {
           let handedOver = false;
           try {
             // The same PATH the probe and the planner spawn with, so a runner
             // found in ~/.local/bin can also run its login here.
-            const env = withPath(process.env, await augmentedPath(), await workspaceEnvOf(workspace));
+            // An account's folder goes over the workspace's own variables (ADR-0082 A5).
+            const env = withPath(process.env, await augmentedPath(), { ...(await workspaceEnvOf(workspace)), ...accountEnv });
             loginRunning = true;
             handedOver = true;
             terminal?.suspend();

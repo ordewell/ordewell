@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
+import * as fs from 'fs';
+import { addRunnerAccount, runnerAccountsFile } from '../RunnerAccounts';
 import { describeLoginStillBlocked, describeRunnerSignIn, describeSignIn, describeSignInWays, signInAction, signInOfVerdict } from '../signInHint';
 import { rewordSignIn, runnerSignIn, signedOutFromFailure } from '../runnerAuth';
 import { HEADLESS_CLI_COMMANDS, TERMINAL_UI_COMMANDS } from '../plannerReadiness';
@@ -29,6 +31,23 @@ const HEADLESS: Record<string, string> = {
 };
 
 describe('the sign-in hint', () => {
+  describe('for a runner account (ADR-0082)', () => {
+    // The agent's bare command signs in its default folder, never the account's.
+    const signIn = () => {
+      addRunnerAccount({ runner: 'claude-code', label: 'Work' });
+      return runnerSignIn('claude-code:work')!;
+    };
+    afterEach(() => { fs.rmSync(runnerAccountsFile(), { force: true }); });
+
+    it('names only the terminal UI\'s account-aware login', () => {
+      expect(describeSignIn(signIn(), TERMINAL_UI_COMMANDS)).toBe('Claude Code · Work is not signed in. Sign in with /login claude-code:work.');
+    });
+
+    it('names the headless CLI\'s account login, not the agent\'s own command', () => {
+      expect(describeSignIn(signIn(), HEADLESS_CLI_COMMANDS)).toBe('Claude Code · Work is not signed in. Sign in with ordewell accounts login claude-code:work.');
+    });
+  });
+
   it.each(Object.keys(TERMINAL))('names the way in from the terminal UI for %s', (runner) => {
     const signIn = runnerSignIn(runner);
     expect(signIn && describeSignIn(signIn, TERMINAL_UI_COMMANDS)).toBe(TERMINAL[runner]);

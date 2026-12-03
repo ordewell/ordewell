@@ -17,8 +17,10 @@ const apiClient = vi.hoisted(() => ({
   getSettings: vi.fn(async (): Promise<Record<string, unknown>> => ({})),
   // Swapped per test to shape the runner rows, auth included.
   getRunners: vi.fn(async (): Promise<Record<string, unknown>> => ({ runners: [], orchestratorModel: '' })),
+  accountLogin: vi.fn(),
   ApiClient: vi.fn(function stub() {
     return {
+      accountLogin: (id: string) => apiClient.accountLogin(id),
       getRunners: () => apiClient.getRunners(),
       getSettings: () => apiClient.getSettings(),
       getModels: async () => ({ models: [] }),
@@ -488,6 +490,41 @@ describe('handleTui', () => {
         expect(await augmentedPath()).toContain(path.join(os.homedir(), '.local', 'bin'));
         expect(env[pathKey]).toContain(path.join(os.homedir(), '.local', 'bin'));
         child.emit('exit', 1, null);
+      } finally {
+        process.env.PATH = original;
+        clearAugmentedPathCache();
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("runs an account's login under its own folder, over the workspace's variables", async () => {
+      const home = path.join(os.tmpdir(), 'ordewell-account-work');
+      apiClient.getSettings.mockImplementation(async () => ({ aiProvider: 'claude-code:work' }));
+      apiClient.getRunners.mockImplementation(async () => ({
+        runners: [{ ...signedOut, id: 'claude-code:work', name: 'Claude Code · Work', account: { runner: 'claude-code', id: 'work', runnerId: 'claude-code:work', label: 'Work' } }],
+        orchestratorModel: '',
+      }));
+      apiClient.accountLogin.mockImplementation(async () => ({ runner: 'claude-code:work', label: 'Claude Code · Work', argv: ['claude', 'auth', 'login'], env: { CLAUDE_CONFIG_DIR: home } }));
+      const child = new EventEmitter();
+      const spawn = vi.fn(() => child);
+      vi.stubEnv('NO_COLOR', '1');
+      vi.stubEnv('CLAUDE_CONFIG_DIR', path.join(os.tmpdir(), 'ordewell-account-default'));
+      const original = process.env.PATH;
+      try {
+        process.env.PATH = '/definitely-not-a-real-bin';
+        clearAugmentedPathCache();
+        void handleTui([], { spawn: spawn as unknown as LoginSpawn });
+        await vi.waitFor(() => expect(frame()).toContain('Claude Code · work'));
+
+        type('/login');
+        await vi.waitFor(() => expect(spawn).toHaveBeenCalled());
+
+        expect(spawn).toHaveBeenCalledWith('claude', ['auth', 'login'], expect.objectContaining({
+          env: expect.objectContaining({ CLAUDE_CONFIG_DIR: home }),
+        }));
+        expect(apiClient.accountLogin).toHaveBeenCalledWith('claude-code:work');
+        child.emit('exit', 0, null);
+        await vi.waitFor(() => expect(fakeTerminal.resume).toHaveBeenCalled());
       } finally {
         process.env.PATH = original;
         clearAugmentedPathCache();
