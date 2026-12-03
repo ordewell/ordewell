@@ -257,6 +257,43 @@ through ACP and from another harness, and that enforcing them is Google's.
 Breaking them, for example by using agy's sign-in in other software or sharing
 one account's entitlements across people, may suspend your Antigravity access.
 
+## DeepSeek Harness
+
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 0.2.2-rc.5
+or later (`dsh`, `npm install -g @deepseek-ai/dsh`, which needs Node.js 24.9 or
+later) runs tasks over its own ACP server (`dsh --profile acp`), and plans. Its
+`read-only` preset still runs reads and commands without asking, so a plan never
+gives it a read-only task
+([ADR-0060](adr/runners/0060-acp-runners-are-data-on-one-connector.md), R3).
+
+It runs only on a DeepSeek or OpenRouter API key saved in Ordewell
+(`/key-set`), DeepSeek's first. Ordewell hands dsh that key at start with a
+patch that sends its requests to the same endpoint Ordewell uses for that
+provider, turns off dsh's telemetry and the upload of its session log to
+DeepSeek, and turns off its routes through a DeepSeek account and DeepSeek's
+Anthropic endpoint. A key or account you signed dsh in with yourself is not
+used, and without a saved key the task is not started. Its default model is
+`deepseek-flash` on DeepSeek's key and `deepseek/deepseek-v4-flash` on
+OpenRouter's. The model list shows dsh's own routes: on OpenRouter's key, a
+DeepSeek model from that list runs as OpenRouter names it (`deepseek/<model>`),
+and a model from any other route than the key's is refused at start.
+
+A task in `workspace-write` runs edits and commands inside its worktree's
+sandbox without asking, and asks you before anything past it, a `git commit`
+in the worktree included; one in `danger-full-access` runs without the sandbox
+and asks nothing. Ordewell's own tools are allowed without asking in both. A
+writable task loads the repository's `AGENTS.md` and `CLAUDE.md` and your own
+dsh instructions and skills.
+
+A DeepSeek Harness planner starts outside the repository, under dsh's
+`read-only` preset, with every tool row of its own turned off and with a dsh
+home and an agents home of its own that Ordewell removes when the process
+ends: your dsh patches, plugins, instructions and skills are not read there.
+It reads your repository through Ordewell's `run_command`, and the
+repository's `AGENTS.md` and `CLAUDE.md` reach it as text. Since the homes go
+with the process, a planner picked up again continues from Ordewell's
+transcript.
+
 ## When a task's context compacts
 
 Compaction is a capacity guard, not a quality tool: a runner replaces its

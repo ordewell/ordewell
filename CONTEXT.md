@@ -1133,7 +1133,7 @@ server qualifies. Ordewell offers it no file system or terminal, so it works in
 the worktree with its own tools and reaches Ordewell only through the Ordewell
 MCP server, given over HTTP in `session/new` or in a settings file of the
 agent's own (ADR-0060 R4). It has no mid-turn steer: a
-message waits for the turn's end. Seven are admitted so far. GitHub Copilot CLI
+message waits for the turn's end. Eight are admitted so far. GitHub Copilot CLI
 (`copilot-cli`), Qwen Code (`qwen-code`), Cline (`cline`), Gemini CLI
 (`gemini-cli`) and Cursor (`cursor-agent`) run tasks, read-only ones included,
 and plan, and on a planner or read-only start each begins in a private
@@ -1162,6 +1162,11 @@ Antigravity CLI (`antigravity-cli`) starts in a private directory whose agy
 hooks deny its own writes, shell, subagents, browser and web and make every
 other call ask, with agy's own home and sign-in left alone; agy has no
 read-only mode, so it runs no read-only task (ADR-0060, Antigravity CLI).
+DeepSeek Harness (`deepseek-harness`) starts only on a DeepSeek or OpenRouter
+key saved in Ordewell, with a patch pinning its route and turning its telemetry
+and session log upload off; a planner DeepSeek Harness has every tool row of
+its own off, so it reads through `run_command`, and it runs no read-only task
+(ADR-0060, DeepSeek Harness).
 *Avoid:* "ACP shim" or "ACP bridge" for it (a third-party adapter in front of an
 agent does not qualify); "ACP backend", "ACP provider".
 

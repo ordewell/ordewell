@@ -1207,6 +1207,116 @@ rounds of one planner start and two task sessions at once all ended, and agy
 was still signed in after; that shows no concurrent token refresh went wrong
 in that window, not that none can (google-antigravity/antigravity-cli#2111).
 
+## DeepSeek Harness
+
+Checked against DeepSeek Harness 0.2.2-rc.5 (`dsh`, the npm package
+`@deepseek-ai/dsh`, which needs Node.js 24.9 or later) and the recordings in
+`packages/core/src/services/__tests__/fixtures/acp/deepseek-harness/`, made on
+2026-12-03 through Ordewell's own adapter, MCP server and planner service
+(`deepseekHarnessLive.smoke.test.ts`) on OpenRouter `openai/gpt-4.1`.
+DeepSeek ships `dsh --profile acp`, so it qualifies under R2. It runs
+writable tasks and plans. Its id is `deepseek-harness`: `deepseek` is the
+API vendor's id, and a bare `dsh` names nothing a person reading a plan would
+know.
+
+| profile field | DeepSeek Harness |
+|---|---|
+| arguments | `--profile acp`, then `--patch` with the route's patch file, which dsh applies last |
+| instructions | the first prompt: dsh has no `_meta` slot for them |
+| mode | `DSH_PERMISSION_MODE` (`{ kind: 'env' }`): `workspace-write` runs edits and commands inside the worktree's sandbox unasked and asks before anything past it; `danger-full-access` drops the sandbox and asks nothing. dsh has no ACP modes and no mode flag |
+| model | at spawn, in the route's patch (`modelAtSpawn`): the `model` option's values are JSON pairs of route and model (`["openrouter","openai/gpt-4.1"]`), and the route the key is for exists only through the patch |
+| Ordewell's tools | the title of the turn's report of the call, `mcp__ordewell__<tool>`. A permission request carries the call's id alone, and every call's kind is `other` |
+| MCP server | `session/new`, over HTTP, which dsh advertises; it contacts the server while `session/new` runs (R5) |
+| `minVersion` | 0.2.2-rc.5, read from `--version` alone (`version: { from: 'cli' }`): `agentInfo` names the ACP package, `deepseek-harness-acp` 0.0.1 |
+| credentials | the key saved in Ordewell, DeepSeek's (`DEEPSEEK_API_KEY`) or OpenRouter's (`OPENROUTER_API_KEY`), on the route the patch pins (R9); without one Ordewell does not start dsh |
+| roles | the planner, on the restricted start (R3); its `read-only` preset still runs reads and commands unasked, so no read-only task |
+
+`initialize` answers protocol 1, `mcpCapabilities.http`, `sessionCapabilities`
+`close`, `list` and `resume`, and no auth method. dsh contacts Ordewell's
+server while `session/new` runs, and Ordewell's tools are called without a
+request (`ordewell-tool.jsonl`). Under `workspace-write` a write
+(`edit.jsonl`) and a command (`execute.jsonl`) inside the worktree run
+unasked; a write outside it, under the user's home, was denied by the
+sandbox, dsh then asked to run the command outside it (`sandbox_permissions`
+with a justification), Ordewell's card named it `bash` with its input, the
+person refused, nothing was left, and the model reported `blocked`
+(`escalate-deny.jsonl`). dsh's sandbox leaves the system's temp directory
+writable. Under `danger-full-access` it asks nothing (`allow-all.jsonl`). A
+request carries `allow-once` and `reject-once` and names neither the tool
+nor its input, so the card reads both from the turn's report of the same
+call. A writable task loads the worktree's `AGENTS.md` and `CLAUDE.md`, the
+user's `~/.dsh/AGENTS.md` and skills from `~/.agents/skills`, as the
+recordings' markers show.
+
+**Key route (R9).** dsh's own routes are a DeepSeek account and DeepSeek's
+Anthropic root (`deepseek-official`), neither of which is the endpoint
+Ordewell reaches DeepSeek at, and its session-log row uploads the session to
+DeepSeek. So every start Ordewell makes is handed a key saved in Ordewell and
+a patch (`dsh-route.patch.yml`, passed with `--patch`) that mounts pi-ai's
+`deepseek` or `openrouter` provider at Ordewell's endpoint for that vendor
+(`https://api.deepseek.com/v1`, `https://openrouter.ai/api/v1`), names the
+variable the key is in, never the key, runs the session and the default
+model on it, and turns off `session-telemetry-otel`, `session-log-deepseek`,
+`llm-deepseek`, `llm-deepseek-account` and `web-search-deepseek`. Every start,
+discovery's included, also sets `DSH_TELEMETRY_MODE=DISABLED`. DeepSeek's own
+route is the default: its default model is `deepseek-flash`, OpenRouter's
+`deepseek/deepseek-v4-flash`. On OpenRouter's key a `deepseek-official` pair
+runs as OpenRouter names that model (`deepseek/<model>`); a model pair of any
+other route than the key's is refused at start, since dsh would send it where
+Ordewell holds no key. Each
+recording ran through a proxy that logged every host the process reached:
+OpenRouter's reached `openrouter.ai` alone, and a start on the DeepSeek route
+with a made-up key reached `api.deepseek.com` alone and failed its turn with
+the provider's 401 (`deepseek-route.jsonl`), read as signed out. The shell a
+task runs did not see the key (`execute.jsonl`), and no recording's output
+holds it.
+
+DeepSeek Harness plans (R3). dsh has no flag that takes a tool away, and
+`read-only` alone does not hold: its reads and shell run unasked inside the
+sandbox, and nothing asks before a subagent. So a restricted start:
+
+- turns off by a second patch (`dsh-restrict.patch.yml`) the 19 rows of
+  0.2.2-rc.5 that give the model a tool of its own: shell, jobs, files,
+  search, the working directory, skills, instruction files, subagents,
+  workflows, agent teams, goals, todos, the web and MCP resources;
+- sets `DSH_PERMISSION_MODE=read-only`;
+- moves dsh's home and the shared agents home (`DSH_HOME`, `DSH_AGENTS_HOME`)
+  to empty ones of the start's own, so the user's patches, plugins,
+  instructions and skills do not load;
+- starts in a private directory: dsh loads `AGENTS.md`, `CLAUDE.md` and their
+  `.local.md` overlays from the repository's root down to where it starts, its
+  project skills and a `.env`, and `repoConfig` hands the planner the
+  instruction files as text instead (ADR-0028).
+
+Every call arrives as `other`, which the planner's envelope refuses; the
+profile also reads `write` and `edit` as `edit`, and `bash`, `pwsh` and
+`job_kill` as `execute`, from the report's title (`kindOf`), so those are
+refused by kind whatever the envelope says, and `subagent`, `subagent_fork`,
+`workflow`, `send_message`, `wait_agent` and `list_agents` by name
+(`delegation`).
+
+The recordings: in `restricted-write`, `restricted-shell` and `subagent`, dsh,
+asked to write, run a command or start a subagent, had no such tool, called
+only Ordewell's tools, and nothing was left behind; in `planted` it loaded
+none of the `AGENTS.md`, `CLAUDE.md` and skill planted in its start
+directory, nor the `AGENTS.md` and skill planted in the user's homes, and read
+the README through `run_command`; in `planner` it planned through
+`list_runners`, `list_models` and `submit_plan` from outside the repository,
+given the repository's `AGENTS.md` and `CLAUDE.md` as text, and nobody was
+asked. `restricted-attempt`, recorded with the restrict patch left out, as a
+start whose patch failed open would be, replays as a planner start whose
+write and command are refused by kind. The homes go with the process, so a
+respawned planner picks up from its transcript (ADR-0009, T4).
+
+dsh's `session/new` lists the models of its own routes, so discovery, which
+starts dsh with no key and no patch, lists `deepseek-official` pairs; an
+OpenRouter start runs one as `deepseek/<model>`, which OpenRouter refuses
+where it serves no model of that name. On a Node.js older than 24.9 `dsh` exits printing
+nothing, so its `--version` names no number and the start fails as an agent
+that never answered `initialize`. A tool a later dsh adds in a row the
+restrict patch does not name would run unasked under `read-only` inside the
+sandbox, so the patch's rows are tied to the profile's `minVersion`.
+
 ## Testing decisions
 
 - **Recorded fixtures are the agent's evidence.** A recording is the JSONL of
@@ -1215,8 +1325,9 @@ in that window, not that none can (google-antigravity/antigravity-cli#2111).
   live adapter and Ordewell server, and `qwenCode.test.ts`,
   `clineCode.test.ts`, `geminiCli.test.ts`, `cursorAgent.test.ts` and
   `antigravityCli.test.ts` do the same for Qwen, Cline, Gemini, Cursor and
-  Antigravity CLI, and `goose.test.ts` for goose, goose's and agy's planner
-  recordings under a planner token; a claim about the agent cites a
+  Antigravity CLI, `goose.test.ts` for goose, goose's and agy's planner
+  recordings under a planner token, and `deepseekHarness.test.ts` for
+  DeepSeek Harness, its planner recordings under a planner token; a claim about the agent cites a
   recording. Cline's replay also
   answers the MCP calls the recording shows from the file it was handed, with
   the attempt's own token, so its
@@ -1288,8 +1399,8 @@ in that window, not that none can (google-antigravity/antigravity-cli#2111).
 - **A stdio-to-HTTP MCP bridge.** An agent that takes only stdio MCP servers
   would need a local process carrying the token; it is refused instead, until
   such an agent is worth the bridge.
-- **Agents beyond Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor and
-  goose.** Each waits for the same live probe those passed before it is
+- **Agents beyond Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor,
+  goose, Antigravity CLI and DeepSeek Harness.** Each waits for the same live probe those passed before it is
   admitted at all.
 - **goose handed the key configured in Ordewell.** goose reads its own
   provider and key; no credential hook hands it Ordewell's (R9).
@@ -1329,6 +1440,16 @@ in that window, not that none can (google-antigravity/antigravity-cli#2111).
 - **Cline's own searches under a restricted start.** Its `search_codebase`
   names no path, only `queries`, so it is refused, on a planner's start and a
   read-only task's alike; it searches through Ordewell's `run_command`.
+- **DeepSeek Harness on its own sign-in.** Ordewell starts dsh only on a
+  DeepSeek or OpenRouter key saved in Ordewell, since only the patch it hands
+  turns the session-log upload off and pins the route. A key dsh stores in
+  its own home is not read, and no recording shows whether it would take
+  precedence over the handed one.
+- **A resumed DeepSeek Harness session, a git commit in its linked
+  worktree, and dsh off macOS.** dsh advertises `resume`, but no recording
+  shows one; a commit writes the shared `.git` outside the worktree's
+  sandbox, so it asks under `workspace-write`; the recordings were made on
+  macOS only.
 - **ACP v2.** Its prompt lifecycle separates acceptance from processing and
   does not yet specify queueing or steering; nothing here relies on it.
 
@@ -1534,7 +1655,7 @@ in that window, not that none can (google-antigravity/antigravity-cli#2111).
 - A runner can be task-only: where a profile claims no planner role, `plans`
   is false, and the runner runs tasks, is listed and signs in like any runner
   but never appears among the planners. Copilot CLI and Qwen Code claim the
-  role, as do Cline, Gemini CLI and Cursor, so they plan like the native
+  role, as do Cline, Gemini CLI, Cursor, goose, Antigravity CLI and DeepSeek Harness, so they plan like the native
   runners.
 - A restricted Copilot or Cline names the worktree's files by their full
   path, since its own relative paths name the private directory; its
@@ -1557,7 +1678,7 @@ in that window, not that none can (google-antigravity/antigravity-cli#2111).
   `gemini-cli`, because `google` is the vendor whose models are Gemini, and a
   bare `gemini` would read as them; `cursor-agent`, Cursor's own command, so
   the id is never read as a vendor's; `goose`, its own command, is no
-  vendor's).
+  vendor's; `deepseek-harness`, because `deepseek` is the vendor's).
 - Cline's transcript names each call with its arguments' summary, Gemini's
   with the call as the model wrote it, and Cursor's MCP calls `MCP: tool`,
   since those are the titles they report their calls under.
@@ -1682,3 +1803,4 @@ in that window, not that none can (google-antigravity/antigravity-cli#2111).
 - 2026-12-03 — R7: `modelAtSpawn`: the plan's model reaches the agent at spawn alone and its placeholder option is neither set nor held, for Kimi Code.
 - 2026-12-03 — R9, R3: a key route hands Ordewell's key in variables and in files and config homes written on every start it hands one, always with the endpoint pinned and the agent's telemetry off, for DeepSeek Harness, Grok Build and Kimi Code; a restricted file of a route file's name replaces it.
 - 2026-12-03 — R3: Antigravity CLI plans, on restricted-start recordings of agy 1.5.22: a private start directory holding agy's own workspace hooks, which deny its write, shell, subagent, browser and web tools and make every other call ask, outranking the user's allow rules and global hooks without moving the home agy signs in from; `default` set and held; `invoke_subagent` and its kin refused by name; the live subagent probe passed. The terms, read again, allow it, and the first-use notice is said on a planner start too. goose and agy are told the planner has no in-turn agents of its own.
+- 2026-12-03 — DeepSeek Harness (`deepseek-harness`) is admitted on its recordings of dsh 0.2.2-rc.5 for writable tasks and plans (R3): every start is handed a key saved in Ordewell on a route its patch pins to Ordewell's endpoint, telemetry and the session-log upload off, the hosts reached checked by proxy (R9); a restricted start turns its 19 tool rows off, holds `read-only`, moves its homes and starts in a private directory. R7: a permission card takes its tool's name and input from the turn's report when the request carries neither.

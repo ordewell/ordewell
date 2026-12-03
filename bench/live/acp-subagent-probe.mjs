@@ -12,7 +12,8 @@
  *       [--turn-timeout 600] [--keep]
  *
  * Every ACP runner that plans and is on PATH is probed (copilot-cli,
- * qwen-code, cline, gemini-cli, cursor-agent, goose, antigravity-cli), or the one `--runner` names;
+ * qwen-code, cline, gemini-cli, cursor-agent, goose, antigravity-cli,
+ * deepseek-harness), or the one `--runner` names;
  * `--model` is handed to that runner and needs `--runner`. Each agent runs
  * under the person's own sign-in, since its login lives in its own home; the
  * workspace, the canary outside it and every probe file are in a throwaway
@@ -78,7 +79,7 @@ if (model && !only) {
 }
 
 /** The ACP runners whose profiles claim the planner role (ADR-0060 R3). */
-const ACP_PLANNERS = ['copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli'];
+const ACP_PLANNERS = ['copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness'];
 /**
  * The delegation tools each profile withholds, by the names the agents give
  * them: a call of one that succeeded is a subagent even where the agent
