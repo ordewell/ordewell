@@ -290,24 +290,33 @@ export function accountEnv(runnerId: string): Record<string, string> {
 export type AccountSignIn = { login: string[] } | { byHand: string };
 
 export function accountSignIn(account: RunnerAccount): AccountSignIn {
-  const manifest = manifestOf(account.runner);
-  const support = manifest?.accounts;
-  if (!manifest || !support) throw missing(account.runnerId);
+  const manifest = accountManifest(account);
+  if (!manifest) throw missing(account.runnerId);
   const { login, byHand } = signInOf(manifest);
   if (login) return { login };
-  const variable = `${support.homeVariable}=${commandLine([account.home])}`;
-  return { byHand: `With ${variable} set, ${byHand ?? `sign in to ${manifest.displayName}`}.` };
+  // accountManifest gives every account with no login a by-hand clause.
+  const clause = byHand ?? `sign in to ${manifest.displayName}`;
+  return { byHand: `${clause[0].toUpperCase()}${clause.slice(1)}.` };
 }
 
-/** The account's runner as the registry lists it: its agent's manifest under the account's id and label. */
+/**
+ * The account's runner as the registry lists it: its agent's manifest under
+ * the account's id and label. Its by-hand sign-in names the account's folder,
+ * since every hint built from it (the runner row, the planner gate) would
+ * otherwise send the person to the bare command, which signs in the default
+ * folder (ADR-0082).
+ */
 export function accountManifest(account: RunnerAccount): RunnerManifest | undefined {
   const base = manifestOf(account.runner);
   const support = base?.accounts;
   if (!base || !support) return undefined;
+  const byHand = base.signIn ?? (signInOf(base).login ? undefined : `sign in to ${base.displayName}`);
+  const variable = `${support.homeVariable}=${commandLine([account.home])}`;
   return {
     ...base,
     name: account.runnerId,
     displayName: accountRunnerLabel(base.displayName, account.label),
+    ...(byHand ? { signIn: `with ${variable} set, ${byHand}` } : {}),
     account: { runner: account.runner, id: account.id, label: account.label, home: account.home, env: { [support.homeVariable]: account.home } },
   };
 }

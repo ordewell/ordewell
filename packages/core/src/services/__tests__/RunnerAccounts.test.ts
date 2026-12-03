@@ -3,8 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { homeEnv, setEnv } from '../../testEnv';
+import { runnerSignIn } from '../runnerAuth';
+import { describeSignIn, HEADLESS_CLI_SIGN_IN } from '../signInHint';
 import {
   accountEnv,
+  accountManifest,
   accountSignIn,
   addRunnerAccount,
   findRunnerAccount,
@@ -152,6 +155,18 @@ describe('the runner account store', () => {
     });
     const qwen = addRunnerAccount({ runner: 'qwen-code', label: 'Work' });
     expect(accountSignIn(qwen)).toEqual({ byHand: `With QWEN_HOME=${qwen.home} set, run qwen and sign in there.` });
+  });
+
+  it("names the account's folder in its runner row's hint, never the bare command that signs in the default folder", () => {
+    const qwen = addRunnerAccount({ runner: 'qwen-code', label: 'Work' });
+    expect(describeSignIn(runnerSignIn(accountManifest(qwen)!), HEADLESS_CLI_SIGN_IN)).toBe(
+      `Qwen Code · Work is not signed in. Run ordewell key set openrouter <key> (or any OpenAI-compatible provider) to hand it a key, or with QWEN_HOME=${qwen.home} set, run qwen and sign in there.`,
+    );
+    mkdirSync(join(home, 'pi work'));
+    const pi = addRunnerAccount({ runner: 'pi', label: 'Work', home: join(home, 'pi work') });
+    expect(describeSignIn(runnerSignIn(accountManifest(pi)!), HEADLESS_CLI_SIGN_IN)).toBe(
+      `Pi · Work is not signed in. With PI_CODING_AGENT_DIR='${join(home, 'pi work')}' set, run pi auth login <provider>, or set the provider's API key.`,
+    );
   });
 
   it('refuses the env of an account this machine does not hold, rather than run on the default sign-in', () => {
