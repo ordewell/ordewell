@@ -2,6 +2,7 @@ import type { AiProvider, IConfig, PlannerBackendId } from '../interfaces/IConfi
 import { CLI_PROVIDERS, getProviderMeta, isApiProvider, isCliProvider, runnerForProvider } from './ProviderRegistry';
 import { recordedRunnerAuth, runnerSignIn, type RunnerAuth } from './runnerAuth';
 import { signedInInstalledAgent } from './InstalledPlanner';
+import { plannerKeyNeeded } from './plannerBackends';
 import { describeSignIn, describeSignInLead, describeSignInWays, HEADLESS_CLI_SIGN_IN, TERMINAL_UI_SIGN_IN, type RunnerSignIn, type SignInSyntax } from './signInHint';
 
 /** What the preflight reads: the planner choice and whatever it needs to be reachable. */
@@ -135,7 +136,17 @@ export const HEADLESS_CLI_COMMANDS: PlannerCommandSyntax = {
 
 /** "A, B and C" — read from the harness registrations, so it lists what can plan instead of a copy that goes stale. */
 function harnessPlannerNames(): string {
-  const names = CLI_PROVIDERS.map((id) => getProviderMeta(id)?.label ?? id);
+  const label = (id: string) => getProviderMeta(id)?.label ?? id;
+  const free = CLI_PROVIDERS.filter((id) => !plannerKeyNeeded(id));
+  // An agent whose planner starts without its own sign-in plans only on a key Ordewell holds (ADR-0060).
+  const keyed = CLI_PROVIDERS.flatMap((id) => {
+    const key = plannerKeyNeeded(id);
+    return key ? [`${label(id)} on ${key}`] : [];
+  });
+  return `${joinNames(free.map(label))} plan with no API key${keyed.length ? `, and ${joinNames(keyed)}` : ''}`;
+}
+
+function joinNames(names: readonly string[]): string {
   if (names.length < 2) return names.join('');
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
@@ -169,7 +180,7 @@ export function describePlannerNotReady(reason: PlannerNotReady, commands: Plann
       : `Pick one with ${commands.setModel}`;
     return `No planner model selected for ${reason.label}. ${pick}, or switch planner with ${commands.pickPlanner}.`;
   }
-  const lead = `No planner is ready. Pick one with ${commands.pickPlanner}: ${harnessPlannerNames()} plan with no API key.`;
+  const lead = `No planner is ready. Pick one with ${commands.pickPlanner}: ${harnessPlannerNames()}.`;
   if (reason.code === 'no_base_url') {
     return `${lead} To plan with ${reason.label} instead, set ${reason.baseUrlEnvVar}.`;
   }

@@ -122,6 +122,17 @@ ordewell accounts                                            # each account, its
 ordewell accounts remove claude-code:work                    # forgets it; the folder is left
 ```
 
+In the terminal UI, `/accounts` lists them under each agent that takes accounts.
+Pick the row that adds one (its name, then optionally an existing folder), or pick
+an account to sign it in, rename it or remove it. `/login claude-code:work` signs
+that account in too.
+
+In VS Code, run **Ordewell: Manage accounts…** from the Command Palette: add an
+account (its name, then optionally an existing folder), or pick one to sign it in,
+rename it or remove it. Adding one switches its runner on, removing it switches it
+off, and the folder is left either way. The VS Code chat does not show an account's
+usage limits yet.
+
 An account is its folder: Ordewell starts the agent with `CLAUDE_CONFIG_DIR`, or
 `CODEX_HOME` for Codex, set to it for every task, planner turn, sign-in check, model
 list and usage-limit read on that account, over any value your workspace sets. Its
@@ -222,9 +233,8 @@ Ordewell's transcript rather than goose's saved session.
 ## Antigravity CLI
 
 [Antigravity CLI](https://antigravity.google/docs/cli) 1.5.22 or later (`agy`)
-runs writable tasks over its own ACP server (`agy acp --process-per-session`).
-It does not plan, and it has no read-only mode, so a plan never gives it a
-read-only task
+runs tasks over its own ACP server (`agy acp --process-per-session`), and
+plans. It has no read-only mode, so a plan never gives it a read-only task
 ([ADR-0060](adr/runners/0060-acp-runners-are-data-on-one-connector.md), R3).
 
 Sign in once with `agy` (or `agy acp --login`); Ordewell uses that sign-in as it
@@ -237,11 +247,100 @@ permission settings say; one in `allowAll` starts agy with
 `--dangerously-skip-permissions` and runs them without asking. Ordewell's own
 tools are allowed without asking in both.
 
-The first time a task starts on it, Ordewell says once that Google's
+An Antigravity CLI planner starts outside the repository, in a directory of its
+own that holds agy's workspace hooks. They refuse agy's own file writes, shell,
+subagents, browser and web search, and make agy ask Ordewell before every other
+call, whatever your agy permission settings or your own hooks allow, so the
+planner reads your repository by asking and works through Ordewell's tools.
+Your agy settings and sign-in stay where they are. The repository's `AGENTS.md`
+and `GEMINI.md` reach it as text; its `.agents` rules, hooks and MCP servers do
+not.
+
+The first time a task or planner starts on it, Ordewell says once that Google's
 Antigravity terms, as of 2026-12-02, permit running the unmodified harness
 through ACP and from another harness, and that enforcing them is Google's.
 Breaking them, for example by using agy's sign-in in other software or sharing
 one account's entitlements across people, may suspend your Antigravity access.
+
+## DeepSeek Harness
+
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 0.2.2-rc.5
+or later (`dsh`, `npm install -g @deepseek-ai/dsh`, which needs Node.js 24.9 or
+later) runs tasks over its own ACP server (`dsh --profile acp`), and plans. Its
+`read-only` preset still runs reads and commands without asking, so a plan never
+gives it a read-only task
+([ADR-0060](adr/runners/0060-acp-runners-are-data-on-one-connector.md), R3).
+
+It runs only on a DeepSeek or OpenRouter API key saved in Ordewell
+(`/key-set`), DeepSeek's first. Ordewell hands dsh that key at start with a
+patch that sends its requests to the same endpoint Ordewell uses for that
+provider, turns off dsh's telemetry and the upload of its session log to
+DeepSeek, and turns off its routes through a DeepSeek account and DeepSeek's
+Anthropic endpoint. A key or account you signed dsh in with yourself is not
+used, and without a saved key the task is not started. Its default model is
+`deepseek-flash` on DeepSeek's key and `deepseek/deepseek-v4-flash` on
+OpenRouter's. The model list shows dsh's own routes: on OpenRouter's key, a
+DeepSeek model from that list runs as OpenRouter names it (`deepseek/<model>`),
+and a model from any other route than the key's is refused at start.
+
+A task in `workspace-write` runs edits and commands inside its worktree's
+sandbox without asking, and asks you before anything past it, a `git commit`
+in the worktree included; one in `danger-full-access` runs without the sandbox
+and asks nothing. Ordewell's own tools are allowed without asking in both. A
+writable task loads the repository's `AGENTS.md` and `CLAUDE.md` and your own
+dsh instructions and skills.
+
+A DeepSeek Harness planner starts outside the repository, under dsh's
+`read-only` preset, with every tool row of its own turned off and with a dsh
+home and an agents home of its own that Ordewell removes when the process
+ends: your dsh patches, plugins, instructions and skills are not read there.
+It reads your repository through Ordewell's `run_command`, and the
+repository's `AGENTS.md` and `CLAUDE.md` reach it as text. Since the homes go
+with the process, a planner picked up again continues from Ordewell's
+transcript.
+
+## Grok Build
+
+[Grok Build](https://docs.grok.com/build/overview) 1.0.98 or later (`grok`)
+runs tasks over its own ACP server (`grok agent --no-leader stdio`), and plans
+on an OpenRouter key saved in Ordewell. It has no read-only mode, so a plan
+never gives it a read-only task
+([ADR-0060](adr/runners/0060-acp-runners-are-data-on-one-connector.md), Grok Build).
+Install it with `curl -fsSL https://x.ai/cli/install.sh | bash`.
+
+With an OpenRouter key saved in Ordewell (`/key-set`), each Grok process runs in
+a Grok home of its own whose settings name the task's model as an OpenRouter
+model at OpenRouter, read the key from a variable of that process alone, and
+turn off Grok's telemetry, trace upload, crash reports and updater. Your own
+Grok settings, sign-in and trusted folders are not used there, the
+repository's `AGENTS.md` is not loaded into a task, and a task cannot pick up
+its Grok session in a later process: it starts a new one. Its models are
+OpenRouter's that take tools. If you point Grok at an endpoint or a sign-in of
+your own (`GROK_MODELS_BASE_URL`, `GROK_AUTH`, `GROK_AUTH_PATH`), Ordewell hands
+it no key.
+
+Without a key Ordewell can hand it, a task runs Grok on your own grok.com
+sign-in (`grok login`), in your own Grok home. That route has not been checked
+end to end. `XAI_API_KEY` alone does not sign Grok in under Ordewell. The first
+time a task starts on your grok.com sign-in, Ordewell says once that xAI's
+documentation presents use from other apps over ACP, that xAI's Acceptable Use
+Policy bars "unauthorized automated or non-human means", and that whether this
+use is authorized is xAI's to decide; a breach may suspend your account.
+
+A task in `default` asks you before Grok's edits and most commands; Grok runs
+reads, searches and commands it judges safe without asking. In `always-approve`
+Ordewell allows every request. Ordewell's own tools are allowed without asking
+in both. A command Grok starts in the background can outlive its turn, until
+the task's Grok process ends.
+
+A Grok planner starts outside the repository, in a Grok home of its own whose
+agent profile gives it four tools: `read_file`, `grep`, `search_tool` and
+`use_tool`, which reaches Ordewell's tools. Its settings ask before every read
+and search, which the planner's envelope decides, and deny edits and
+commands. Its subagents, workflows and the Claude Code and Cursor settings
+Grok would otherwise load from your home are off. The repository's rule files
+and `.grok/rules/` reach it as text. It needs the OpenRouter key: its home has
+no grok.com sign-in.
 
 ## When a task's context compacts
 
@@ -423,7 +522,7 @@ exactly those models, and `ORDEWELL_SMOKE_TIMEOUT_MS` sets the time per task.
 | Provider keys | `/key-set` | `ordewell key`, `ordewell key set <provider> <key>`, `ordewell key set openai_compatible <base-url> [<key>]` | `/key-set`, or **Ordewell: Configure API Key** |
 | Which runners are on | `/runners` | `ordewell runners [<id> on\|off]` | **Ordewell: Toggle Runner** |
 | Sign a runner in | `/login` | The runner's own CLI | `/login` |
-| Several accounts for one agent | | `ordewell accounts [list\|add\|rename\|remove\|login]` | |
+| Several accounts for one agent | `/accounts` | `ordewell accounts [list\|add\|rename\|remove\|login]` | **Ordewell: Manage accounts…** |
 | A task's runner, model and effort | `/task-runner <id>`, `/task-model <id>`, `/task-effort <id>` | `ordewell task-runner <id> [runner]`, `ordewell task-model <id> [model]`, `ordewell task-effort <id> [level]`; leave out the last value to list the choices | The task's card |
 | Which of a runner's models tasks may be given | `/allowlist` | `ordewell allowlist set\|clear\|show` | `/allowlist`, or **Ordewell: Configure Model Allowlist** |
 | A newly installed runner | `/refresh` | `ordewell refresh` | `/refresh` |

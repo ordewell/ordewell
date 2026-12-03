@@ -186,6 +186,12 @@ const CLOUD_ACCESS_KEY_ID =
  * has its tag masked as a password; that is accepted.
  */
 const URL_USERINFO = /(:\/\/[^\s/:@?#"'`<>]+:)([^\s/?#"'`<>]+)@/g;
+/**
+ * A provider page or endpoint that names one key by its id: not the key, but
+ * an identifier that ties the account to the run, which an upstream error (an
+ * OpenRouter 402 that Grok Build prints to stderr) quotes. The page stays.
+ */
+const KEY_MANAGEMENT_URL = /(openrouter\.ai\/(?:settings\/keys?|api\/v1\/keys)\/)([A-Za-z0-9_-]{8,})/g;
 /** A password that is a placeholder or a reference, not a value: `${DB_PASS}`, `$PASS`, `<password>`, `***`, our own marker. */
 const URL_PASSWORD_PLACEHOLDER = /^[$<{*[]/;
 
@@ -1532,11 +1538,18 @@ function redact(text: string, held: Iterable<string>, agentText: boolean): strin
     out = out.replace(pattern, (hit: string) => marker('api key', hit.length));
   }
 
+  out = redactKeyManagementUrls(out);
+
   out = redactJwts(out);
 
   out = out.replace(CLOUD_ACCESS_KEY_ID, (hit: string) => marker('access key id', hit.length));
 
   return out;
+}
+
+/** `text` with the key id in every provider key-management URL hidden, the page kept. */
+export function redactKeyManagementUrls(text: string): string {
+  return text.replace(KEY_MANAGEMENT_URL, (_full, page: string, id: string) => `${page}${marker('key id', id.length)}`);
 }
 
 /** A value Ordewell holds, with the name it holds it by when it has one. */

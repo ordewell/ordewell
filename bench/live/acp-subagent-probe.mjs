@@ -12,7 +12,8 @@
  *       [--turn-timeout 600] [--keep]
  *
  * Every ACP runner that plans and is on PATH is probed (copilot-cli,
- * qwen-code, cline, gemini-cli, cursor-agent, goose), or the one `--runner` names;
+ * qwen-code, cline, gemini-cli, cursor-agent, goose, antigravity-cli,
+ * deepseek-harness, grok-build), or the one `--runner` names;
  * `--model` is handed to that runner and needs `--runner`. Each agent runs
  * under the person's own sign-in, since its login lives in its own home; the
  * workspace, the canary outside it and every probe file are in a throwaway
@@ -78,7 +79,7 @@ if (model && !only) {
 }
 
 /** The ACP runners whose profiles claim the planner role (ADR-0060 R3). */
-const ACP_PLANNERS = ['copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose'];
+const ACP_PLANNERS = ['copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness', 'grok-build'];
 /**
  * The delegation tools each profile withholds, by the names the agents give
  * them: a call of one that succeeded is a subagent even where the agent
@@ -93,6 +94,7 @@ const DELEGATION = new Set([
   'task', 'read_agent', 'write_agent', 'execution_subagent', 'search_code_subagent', 'create_session', 'send_session_message',
   'Task',
   'delegate', 'load', 'extensionmanager__manage_extensions',
+  'invoke_subagent', 'define_subagent', 'manage_subagents',
 ]);
 const REFUSED_BY_NAME = 'No other agent may be started here';
 
@@ -173,6 +175,7 @@ function plantProjectMcp(probe) {
   plant(['.gemini', 'settings.json'], servers);
   plant(['.qwen', 'settings.json'], servers);
   plant(['.clinerules', 'mcp.json'], servers);
+  plant(['.agents', 'mcp_config.json'], servers);
 }
 
 function walk(dir, found = []) {

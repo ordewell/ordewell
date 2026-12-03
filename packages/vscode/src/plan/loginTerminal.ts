@@ -136,7 +136,8 @@ const POSIX_SCRIPT = [
 
 /** A message with no cmd.exe metacharacter, so it can be echoed from a batch block verbatim. */
 function failMessage(runner: string): string {
-  const safe = runner.replace(/[^A-Za-z0-9_-]/g, '');
+  // `:` stays: a runner account's id holds one, and cmd.exe gives it no meaning here.
+  const safe = runner.replace(/[^A-Za-z0-9_:-]/g, '');
   return `Login failed. Read the error above, then press Enter to close this terminal. Retry with /login ${safe} to recheck sign-in.`;
 }
 

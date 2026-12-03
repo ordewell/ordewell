@@ -86,6 +86,13 @@ describe('/planner', () => {
     }
   });
 
+  it('never says Grok Build plans with no API key: its planner plans on an OpenRouter key', () => {
+    const grok: RunnerView = { id: 'grok-build', name: 'Grok Build', enabled: true, auth: { state: 'unknown' }, readiness: { kind: 'sign-in-unknown' } };
+    const items = stepperOf(run('/planner', { ...base, runners: [...base.runners!, grok] }).state).items;
+    expect(items.find((i) => i.id === 'grok-build')?.detail).toMatch(/^Sign-in not checked.* · needs an OpenRouter key$/);
+    expect(items.find((i) => i.id === 'opencode')?.detail).toMatch(/ · no API key needed$/);
+  });
+
   it('refuses a new pick of a signed-out agent with its way in, and saves nothing', () => {
     const opened = run('/planner', base).state;
     const stepper = stepperOf(opened);

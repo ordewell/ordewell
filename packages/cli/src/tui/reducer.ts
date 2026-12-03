@@ -12,6 +12,7 @@ import { syncApprovals } from './reducers/approvals';
 import { handlePlanKey } from './reducers/planPane';
 import { announceApprovals, announceCheckpoint, answerCheckpoint, continueTaskStep, handleTaskViewKey, openTaskView, takeBackNewest, taskMessageKept, taskLogAbandoned, taskLogArrived, taskLogLoaded } from './reducers/taskView';
 import { newSession, pickRewindTarget, runCommand, updatePlanned } from './reducers/commands';
+import { refillAccounts } from './reducers/accounts';
 import { revertPreviewed } from './reducers/revert';
 import { adoptCompaction, followCompaction } from './reducers/compaction';
 import { disarmStop, drainQueue, forceSendPlanner, giveBackUnsent, plannerEscape, queueToEditor, restoreForced } from './reducers/turnQueue';
@@ -456,6 +457,14 @@ function reduceAction(state: TuiState, action: Action): Step {
     case 'pickPlannerModel': {
       if (state.overlay) return step(state);
       return openStepperAt(state, plannerStepper, { harness: action.provider }, 'model') ?? step(state);
+    }
+
+    case 'accountsLoaded':
+      return step(refillAccounts(state, action.accounts));
+
+    case 'accountsChanged': {
+      const listing = state.overlay?.kind === 'picker' && state.overlay.picker.action.kind === 'accounts';
+      return step(state, [{ type: 'loadRunners' }, { type: 'loadModels' }, ...(listing ? [{ type: 'loadAccounts' as const }] : [])]);
     }
 
     case 'runnersLoaded':

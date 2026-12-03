@@ -119,6 +119,8 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
    * The worktree stays the start's for every decision.
    */
   private startDir: string | null = null;
+  /** This process's key route moved the home its sessions are kept in, so none from an earlier process is there (`AcpKeyRoute.homeHoldsSessions`). */
+  private sessionsElsewhere = false;
   /** The mode a restricted session settled in, which it may not leave; watched once the settings are applied. */
   private settledMode: { id: string | undefined } | null = null;
   /** Why this process may take no further turn: it left the mode its restricted start held, or a subagent outlived its call. */
@@ -305,6 +307,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
       throw new Error(`${this.name}'s profile would hand it Ordewell's ${grant.endpoint.vendor} key without naming the endpoint it is for, so the agent was not started.`);
     }
     this.startDir = startsOutside ? dir?.path ?? null : null;
+    this.sessionsElsewhere = Boolean(grant && keyRoute?.homeHoldsSessions);
     // The system's temp directory is shared by every process of the user's,
     // other attempts' instructions included, and an agent may read its own
     // temp directory without asking: Copilot does, whatever its flags say.
@@ -543,6 +546,9 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     const { sessionCapabilities, loadSession } = this.capabilities;
     const method = sessionCapabilities?.resume ? 'session/resume' : loadSession ? 'session/load' : null;
     if (!method) throw new SessionNotResumable(`${this.name} could not resume session ${id}: it offers neither session/resume nor session/load.`);
+    if (this.sessionsElsewhere) {
+      throw new SessionNotResumable(`${this.name} could not resume session ${id}: on the key Ordewell hands it, it keeps its sessions in a home of each process's own, gone with the process that made it.`);
+    }
     this.sessionId = id;
     const resumed = await this.setupCall(method, {
       sessionId: id,
@@ -652,7 +658,11 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     const search = this.restricted ? this.profile.restricted?.toolSearch : undefined;
     const ending = this.binding.toolName(started.kind === 'planner' ? 'submit_plan' : 'task_complete');
     const deferred = search ? `Your Ordewell tools are deferred: call \`${search}\` to load each one, \`${ending}\` included, before you call it.` : null;
-    return [where, deferred, this.contract(started)].filter(Boolean).join('\n\n');
+    // A planner's contract lists every tool by that name already.
+    const named = this.profile.namesTools && started.kind === 'task' && ending !== 'task_complete'
+      ? `Ordewell's tools come from the \`${started.mcp.name}\` MCP server, and you call each by its full name there: \`task_complete\` below is \`${ending}\`.`
+      : null;
+    return [where, deferred, named, this.contract(started)].filter(Boolean).join('\n\n');
   }
 
   private contract(started: Started): string {
@@ -963,11 +973,14 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
         if (!this.settle(id, CANCELLED)) return;
         this.ledger.withdraw(id, (event) => this.announce(event));
       }, { once: true });
-      const input = toolCall.rawInput;
+      // An agent whose request carries the call's id alone (DeepSeek Harness)
+      // is named and shown to the person by the turn's report of the call.
+      const input = call.rawInput;
+      const title = toolCall.title ?? report?.title ?? undefined;
       this.ledger.raise({
         id,
-        name: toolCall.title ?? toolCall.kind ?? 'tool',
-        detail: toolCall.title ?? '',
+        name: title ?? call.kind ?? 'tool',
+        detail: title ?? '',
         ...(typeof input === 'object' && input !== null && !Array.isArray(input) ? { input: input as Record<string, unknown> } : {}),
         toolUseId: toolCall.toolCallId,
         ...(this.restricted ? { ask: acpAsk(call, { profile: this.profile, cwd: this.sessionCwd(this.requireStarted()) }) } : {}),

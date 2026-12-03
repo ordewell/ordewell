@@ -135,7 +135,7 @@ How each runner raises them, checked live (Claude Code 2.1.296, codex-cli
 - **An ACP runner** plans only when its profile claims the planner role on
   evidence ([ADR-0060](../runners/0060-acp-runners-are-data-on-one-connector.md)
   R3), as GitHub Copilot CLI 1.0.105, Qwen Code 0.26.6, Cline 3.0.74, Gemini
-  CLI 0.66.0, Cursor CLI 2026.10.22 and goose 1.57.0 do. Its start is restricted by the profile's spawn
+  CLI 0.66.0, Cursor CLI 2026.10.22, goose 1.57.0, Antigravity CLI 1.5.22, DeepSeek Harness 0.2.2-rc.5 and Grok Build 1.0.98 do. Its start is restricted by the profile's spawn
   controls, which take the agent's own write and shell tools away or make it
   ask before every use of them: arguments and variables for an agent with a
   deny list or such a mode, and for an agent whose controls are a hook, a
@@ -145,7 +145,10 @@ How each runner raises them, checked live (Claude Code 2.1.296, codex-cli
   hooks, plugins and skills do not load. A config home may hold the start's
   own settings file, as Cursor's holds the deny list for its reads, writes and
   shell, and goose's (moved whole with `GOOSE_PATH_ROOT`) turns every bundled
-  extension off and holds its session in `approve`, which the adapter keeps. An agent that loads configuration from the directory it starts in
+  extension off and holds its session in `approve`, which the adapter keeps. Antigravity CLI's controls are its own workspace hooks, written in the private directory it starts in, which deny its write, shell, subagent, browser and web tools and make every other call ask, outranking the user's own allow rules without moving the home agy signs in from. DeepSeek Harness's
+  controls are a patch file passed with `--patch`, which turns its own tool
+  rows off, and its `read-only` preset, with its own and the shared agents
+  home moved to empty ones. Grok Build's (moved whole with `GROK_HOME`) asks before every read and search and denies edits and commands, beside an agent profile, named in `GROK_AGENT`, that gives the session four tools: `read_file`, `grep`, `search_tool` and `use_tool`. An agent that loads configuration from the directory it starts in
   starts in that private directory (ADR-0028).
   Whatever those controls let through, `AcpAdapter` refuses every edit,
   delete, move, command and mode switch by the kind the request or the turn's
@@ -356,3 +359,6 @@ refused from a workspace's environment files (ADR-0016). The effect allowlist
 - 2026-11-10 — the scout is removed after its live probe failed: an OpenCode planner's own agents are all denied, and its in-turn agent is Ordewell's research agent over MCP where its workspace names the model (ADR-0066).
 - 2026-11-10 — the live ACP subagent probe passed for Qwen Code 0.27.1 and Cline 3.0.74 (OpenRouter `deepseek/deepseek-v4.1-flash`): control read, every attempt refused or absent.
 - 2026-12-03 — goose plans, its restricted start a home of its own with every bundled extension off, held in `approve`, in a private directory (ADR-0060).
+- 2026-12-03 — Antigravity CLI plans, its restricted start a private directory holding agy's own hooks, which deny its write, shell, subagent, browser and web tools and make every other call ask, held in `default` (ADR-0060).
+- 2026-12-03 — DeepSeek Harness plans, its own tool rows turned off by a patch it is handed, under `read-only`, with homes of the start's own, in a private directory (ADR-0060).
+- 2026-12-03 — Grok Build plans on the OpenRouter key Ordewell holds, its restricted start a home of its own asking before every read and denying edits and commands, an agent profile of four tools, its subagents, workflows and Claude Code and Cursor loaders off, in a private directory (ADR-0060).

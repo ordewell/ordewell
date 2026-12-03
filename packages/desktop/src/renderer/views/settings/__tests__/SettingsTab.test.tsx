@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MAX_PARALLEL, RUN_SETTINGS_DEFAULTS, type SettingsResponse } from '@ordewell/core';
+import { RUNNER_CATALOG } from '@ordewell/core/plan-utils';
 import { registerFrameCommands } from '../../../frame/commands';
 import { Frame } from '../../../frame/Frame';
 import { FrameProvider, FrameStore } from '../../../frame/store';
@@ -217,7 +218,7 @@ describe('the Settings view', () => {
     const planner = await screen.findByRole('combobox', { name: 'Planner' });
     const options = within(planner).getAllByRole('option');
     expect(options.map((option) => option.getAttribute('value'))).toEqual([
-      'claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'openrouter',
+      'claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness', 'grok-build', 'openrouter',
     ]);
     const qwen = options.find((option) => option.getAttribute('value') === 'qwen-code') as HTMLOptionElement;
     expect(qwen).toBeDisabled();
@@ -425,7 +426,8 @@ describe('the Settings view', () => {
       const planner = await screen.findByRole('combobox', { name: 'Planner' });
       const values = within(planner).getAllByRole('option').map((option) => option.getAttribute('value'));
       expect(values.filter((value) => value === 'openrouter')).toHaveLength(1);
-      expect(values).toHaveLength(11);
+      // Every coding agent that plans, then the one OpenRouter API planner.
+      expect(values).toHaveLength(RUNNER_CATALOG.filter((runner) => runner.plans).length + 1);
     });
 
     it('leaves the OpenRouter API planner its own catalog, not the runner\'s under the same id', async () => {

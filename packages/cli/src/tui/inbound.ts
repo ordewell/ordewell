@@ -334,7 +334,9 @@ export function createInbound(dispatch: Dispatch, sessionId: string): SessionInb
   const stream = new TuiStream(dispatch, sessionId);
   // Bound, since callers hand `receive` on as a callback.
   return {
-    receive: (event) => stream.receive(event),
+    // The accounts are the machine's, not this session's: the frame is neither
+    // numbered nor held behind a load (ADR-0082).
+    receive: (event) => (event.type === 'accounts_changed' ? dispatch({ type: 'accountsChanged' }) : stream.receive(event)),
     backfill: (content, timestamp, runs) => stream.backfill(content, timestamp, runs),
     flush: () => stream.flush(),
     openFrom: (read) => stream.openFrom(read),

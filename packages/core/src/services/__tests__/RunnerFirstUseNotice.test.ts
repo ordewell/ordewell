@@ -6,7 +6,9 @@ import { TaskOrchestrator } from '../TaskOrchestrator';
 import { createTask } from '../../models/Task';
 import type { IRunner } from '../../interfaces/IRunner';
 import type { INotification } from '../../interfaces/INotification';
-import { fakeConfig, FakeWorktreeIsolation, flushMicrotasks, homeEnv, setEnv } from '../../testing';
+import { fakeConfig, fakeFileSystem, FakeWorktreeIsolation, flushMicrotasks, homeEnv, setEnv } from '../../testing';
+import { CliAgentAiService } from '../harness/CliAgentAiService';
+import { OrdewellMcpServer } from '../mcp';
 import { fakeNotification } from './sessionTestKit';
 import { BufferedTaskOutputSource } from '../BufferedTaskOutputSource';
 import { ANTIGRAVITY_FIRST_USE_NOTICE } from '../../plugins/builtin/antigravity-cli.manifest';
@@ -44,7 +46,46 @@ async function start(orchestrator: TaskOrchestrator, ...runners: string[]): Prom
 
 const said = (notifications: INotification) => vi.mocked(notifications.info).mock.calls.map(([message]) => message).filter((m) => m === ANTIGRAVITY_FIRST_USE_NOTICE);
 
+/** A planner conversation on `runner` that gets as far as its spawn, which fails: the notice comes before it. */
+async function plan(runner: 'antigravity-cli' | 'goose', notice: (level: 'info' | 'warn' | 'error', message: string) => void): Promise<void> {
+  const mcpServer = new OrdewellMcpServer();
+  const ai = new CliAgentAiService(fakeConfig({ aiProvider: runner }), {
+    spawn: () => { throw new Error('nothing starts here'); },
+    resolvePath: async () => '/usr/bin',
+    workspaceRoot: () => '/repo',
+    isDirectory: () => true,
+    exists: () => true,
+    mcpServer,
+  });
+  try {
+    await ai.startConversation({
+      goal: 'Plan something', runners: [runner], modelsByRunner: { [runner]: [] }, fs: fakeFileSystem(),
+      onProgress: () => undefined, plannerTools: { sessionId: 's1', handler: {} }, notice,
+    }).catch((): undefined => undefined);
+  } finally {
+    ai.reset();
+    await mcpServer.dispose();
+  }
+}
+
 describe('a runner\'s first-use notice', () => {
+  it('is said as the first Antigravity CLI planner starts, and then not for its first task', async () => {
+    const notice = vi.fn();
+    await plan('antigravity-cli', notice);
+    const { orchestrator, notifications } = session();
+    await start(orchestrator, 'antigravity-cli');
+
+    expect(notice.mock.calls).toEqual([['info', ANTIGRAVITY_FIRST_USE_NOTICE]]);
+    expect(said(notifications)).toEqual([]);
+  });
+
+  it('is not said by a planner on a runner without one', async () => {
+    const notice = vi.fn();
+    await plan('goose', notice);
+
+    expect(notice.mock.calls.some(([, message]) => message === ANTIGRAVITY_FIRST_USE_NOTICE)).toBe(false);
+  });
+
   it('is said once, as the first Antigravity CLI task starts, and not for another runner\'s task', async () => {
     const { orchestrator, notifications } = session();
     await start(orchestrator, 'claude-code', 'antigravity-cli', 'antigravity-cli');

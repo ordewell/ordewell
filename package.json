@@ -36,7 +36,7 @@
     "test:changed": "node scripts/test-changed.mjs",
     "test:coverage": "npm run test:coverage --workspaces --if-present",
     "test:bench": "node --test \"bench/**/*.test.mjs\" \"scripts/**/*.test.mjs\"",
-    "test:guards": "npm exec -w packages/core -- vitest run src/services/__tests__/fakeSecretsGuard.test.ts src/services/__tests__/gitExec.test.ts src/services/__tests__/plannerAdrInventories.test.ts",
+    "test:guards": "npm exec -w packages/core -- vitest run src/plugins/__tests__/acpPlannerGlossary.test.ts src/services/__tests__/fakeSecretsGuard.test.ts src/services/__tests__/gitExec.test.ts src/services/__tests__/plannerAdrInventories.test.ts",
     "test:containers": "node scripts/container-e2e.mjs",
     "test:desktop-e2e": "npm run test:desktop-e2e -w packages/desktop",
     "ci": "node scripts/ci.mjs",
