@@ -1148,7 +1148,10 @@ that start's own, with every extension goose bundles turned off and its
 session held in `approve`, so it reads through `run_command`; goose has no
 read-only mode, so it runs no read-only task (ADR-0060, goose). Antigravity
 CLI (`antigravity-cli`) runs writable tasks only: it neither plans nor runs a
-read-only task (ADR-0060, Antigravity CLI).
+read-only task (ADR-0060, Antigravity CLI). Grok Build (`grok-build`) plans only on
+Ordewell's OpenRouter key, from a Grok home of that start's own whose agent
+profile gives it four tools and whose settings ask before each read and deny
+edits and commands; it runs no read-only task (ADR-0060, Grok Build).
 *Avoid:* "ACP shim" or "ACP bridge" for it (a third-party adapter in front of an
 agent does not qualify); "ACP backend", "ACP provider".
 

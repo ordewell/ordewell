@@ -33,6 +33,7 @@ export const RUNNER_CATALOG: readonly RunnerCatalogEntry[] = [
   { id: 'cursor-agent', label: 'Cursor', plans: true, installDocs: 'https://cursor.com/docs/cli/installation' },
   { id: 'goose', label: 'goose', plans: true, installDocs: 'https://goose-docs.ai/docs/getting-started/installation' },
   { id: 'antigravity-cli', label: 'Antigravity CLI', plans: false, installDocs: 'https://antigravity.google/docs/cli' },
+  { id: 'grok-build', label: 'Grok Build', plans: true, installDocs: 'https://docs.grok.com/build/overview' },
 ];
 
 export const RUNNER_IDS: readonly RunnerId[] = RUNNER_CATALOG.map((runner) => runner.id);

@@ -23,6 +23,13 @@ export interface RunnerManifest {
    * it was admitted under. Absent for a runner that needs none.
    */
   firstUseNotice?: string;
+  /**
+   * When the first-use notice is said: on every start, or only on one that
+   * runs on the agent's own sign-in, for a notice about that account's terms
+   * that a start on the key Ordewell hands it does not run under. Every
+   * start, where absent.
+   */
+  firstUseNoticeWhen?: 'always' | 'own-sign-in';
 }
 
 /**

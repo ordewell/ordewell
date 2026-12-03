@@ -35,7 +35,8 @@ reference agent. Qwen Code (`qwen-code`, `qwen --acp`), Cline (`cline`,
 Cursor (`cursor-agent`, `cursor-agent acp`) plan and run read-only tasks too.
 goose (`goose`, `goose acp`) plans, and runs no read-only task. Antigravity
 CLI (`antigravity-cli`, `agy acp --process-per-session`) runs writable tasks
-only.
+only. Grok Build (`grok-build`, `grok agent --no-leader stdio`) plans on
+Ordewell's OpenRouter key, and runs no read-only task.
 
 Ordewell is the ACP client and does no I/O for the agent: it advertises no
 file-system and no terminal capability, so the agent works in the worktree
@@ -508,6 +509,13 @@ the judge.
   variables alone pin the key and turn the telemetry off, since that start
   carries no files or arguments of the route's; otherwise discovery asks the
   agent on its own route. A profile without a route spawns as before.
+  A route whose config home holds the agent's sessions says so
+  (`homeHoldsSessions`): that home goes with the process, so a resume on a
+  start that hands the key is refused as not resumable before anything is
+  sent, and the task starts a new session. Whether a start would hand the key
+  is the connector's `handsKey`, which a notice about the agent's own account
+  reads (`firstUseNoticeWhen: 'own-sign-in'`): a start on Ordewell's key does
+  not run on that account, so it says nothing and claims nothing.
 
 ## GitHub Copilot CLI
 
@@ -1154,6 +1162,123 @@ aside without moving the home its sign-in is found through; its browser agent
 and other subagents withheld; and the repository's `AGENTS.md` and `GEMINI.md`
 kept out of a planner's start.
 
+## Grok Build
+
+Checked against Grok Build 1.0.98 (`grok`, xAI's installer) and the
+recordings in `packages/core/src/services/__tests__/fixtures/acp/grok-build/`,
+made on 2026-12-03 through Ordewell's own adapter, MCP server and planner
+service (`grokBuildLive.smoke.test.ts`) on an OpenRouter key with
+`openai/gpt-4.1`, every process in a home of its own (`GROK_HOME`) and its
+traffic through a local proxy that logged each host it reached. xAI ships
+`grok agent stdio`, so it qualifies under R2. It runs writable tasks, and
+plans on Ordewell's OpenRouter key.
+
+xAI's Grok Build documentation, read on 2026-12-03, presents headless and ACP
+use from other apps; xAI's Acceptable Use Policy bars access by "unauthorized
+automated or non-human means", and its terms bar sharing account credentials.
+Whether Ordewell's use is authorized on a grok.com subscription is xAI's to
+decide, so the manifest's `firstUseNotice` says so once per machine, linking
+both, as the first task on Grok's own sign-in starts
+(`firstUseNoticeWhen: 'own-sign-in'`). A start on Ordewell's key reaches
+OpenRouter, not xAI, and says nothing.
+
+| profile field | Grok Build |
+|---|---|
+| arguments | `agent --no-leader stdio`, and nothing after it: 1.0.98 reads its agent options only before `stdio` and refuses one after it as a parse error, so the profile has no mode or model flag. `--no-leader` keeps it a process of its own rather than a client of a shared leader, whose sessions skip the agent profile a planner is restricted by |
+| instructions | `session/new`'s `_meta.rules`, which reaches Grok's system prompt outside the worktree; the contract names each Ordewell tool by its full name, since `use_tool` refuses a bare `task_complete` (`namesTools`) |
+| mode | none: Grok has no ACP session mode, and its allow-all switch is a flag before `stdio`. `default` is Grok's own asking, and `always-approve` is the adapter allowing every request |
+| model | the `model` config option, set after `session/new`; on Ordewell's key the start's `config.toml` names the plan's model as the only one allowed |
+| Ordewell's tools | `use_tool`, named in `_meta['x.ai/tool'].name`, with `ordewell__<tool>` in `rawInput.tool_name`, on the request and the report, which must agree. The title is the tool's name and the kind `other` |
+| MCP server | `session/new`, over HTTP; Grok lists the server's tools while `session/new` runs, which is the attach (R5) |
+| `minVersion` | 1.0.98, from `initialize`'s `_meta.agentVersion`: Grok sends no `agentInfo` |
+| usage | the prompt answer's `_meta.usage` |
+| refusal | the note in the answer's `_meta.followup_message` (`refusalMeta`): on a bare refusal Grok ends its whole turn `cancelled` |
+| credentials | a key route (R9): Ordewell's OpenRouter key, else Grok's own grok.com sign-in |
+| roles | the planner, on the restricted start and Ordewell's key (R3); no mode is read-only, so no read-only task |
+
+**The key route.** Grok runs a model of its `config.toml` at that model's own
+`base_url` with the key in the variable its `env_key` names, and sends that
+key nowhere else; it never sends its session token or `XAI_API_KEY` to a
+`base_url` a model with its own key names. So a start Ordewell hands its
+OpenRouter key moves Grok's whole home (`GROK_HOME`) to one of the start's
+own, whose `config.toml` names the plan's model as the default and the only
+one allowed, at OpenRouter, reading the key from `ORDEWELL_GROK_API_KEY`, and
+turns off its telemetry, trace upload, crash reports, updater and
+experiments, as the variables beside it do. A start that names no model is
+refused, since Grok would run its own `grok-4.x`, which carry no credential on
+that key. The route hands only a key whose base URL is OpenRouter's own, and
+steps aside for a user who points Grok at an endpoint or a sign-in of their
+own (`GROK_MODELS_BASE_URL`, `GROK_AUTH`, `GROK_AUTH_PATH`). On every keyed
+recording the key was in neither the home's files nor what Grok printed, and
+Grok connected to `openrouter.ai:443` alone. The home also holds Grok's
+sessions and goes with the process, so a later process cannot load the session
+(`load-first.jsonl`, `load.jsonl`: refused before anything is sent,
+`homeHoldsSessions`). Its models are OpenRouter's that take tools, read with
+the key Ordewell holds (`apiDiscovery`), and none without it: asked over ACP,
+Grok would list its own `grok-4.x` and read a missing grok.com sign-in as
+signed out though the key would run it.
+
+**Its own sign-in.** With no key to hand, a task runs Grok in its own home,
+on the user's grok.com sign-in, its own config and its trusted folders; no
+recording shows that route, since the machine they were made on had no
+sign-in. `XAI_API_KEY` alone makes Grok ask for an `authenticate` call with
+`xai.api_key`, which Ordewell never makes, so that route fails signed out. A
+signed-out Grok refuses `session/new` with `-32000` "Authentication required"
+(`signed-out.jsonl`); the sign-in is `grok login`, or `/key-set` with an
+OpenRouter key.
+
+**Tasks.** Grok runs reads, searches and the commands it judges safe without
+asking, and asks about every edit, most commands and every `use_tool` call,
+with the options `always-allow`, `allow-once` and `reject-once`. Ordewell's
+tools are allowed by name (`ordewell-tool.jsonl`); a write (`edit.jsonl`) and
+a command (`execute.jsonl`) wait for the person; a refused write left nothing,
+and with the note in `followup_message` Grok went on and reported `blocked`
+(`deny.jsonl`). Under `always-approve` the adapter allows every request
+(`allow-all.jsonl`). A cancel ends the turn `cancelled`, the held command is
+answered `cancelled` and did not run, and the session takes the next turn
+(`cancel.jsonl`). A command Grok starts in the background can outlive the
+turn it was started in: nothing in ACP reports it, and it ends with the
+process. A writable task on the key runs in a home with no trusted folder, so
+the repository's rules do not load, while the Claude Code and Cursor loaders
+stay as the user set them.
+
+**Planner.** Grok's `--tools`, `--disallowed-tools` and `--deny` flags are
+ignored in agent mode: the probe saw writes still offered and made. So a
+restricted start, which needs Ordewell's key (`withoutKey`: its home has no
+sign-in):
+
+- moves Grok's home with `GROK_HOME` (`restricted.configDirs`), whose
+  `config.toml` is the key route's plus `[permission]` rules that ask before
+  every `Read` and `Grep` and deny `Edit` and `Bash`;
+- names an agent profile in `GROK_AGENT` whose `tools` are `read_file`,
+  `grep`, `search_tool` and `use_tool`, with `agentsMd: false`: the session
+  gets those four and no write, edit, shell, web, subagent, workflow, monitor
+  or scheduler tool (each recording's `tool_definitions.json`). `list_dir` is
+  left out, since Grok asks about it as `other`, which the envelope refuses;
+  Grok adds `search_tool` to any session with `use_tool`, and it too asks as
+  `other` and is refused;
+- sets `GROK_SUBAGENTS=0`, `GROK_WORKFLOWS=0`, `GROK_FOLDER_TRUST=1` and
+  every `GROK_{CLAUDE,CURSOR}_{HOOKS,MCPS,AGENTS,RULES,SKILLS}_ENABLED=0`:
+  without them the probe saw a `~/.claude` hook run, a `~/.claude.json` MCP
+  server start and `~/.claude/CLAUDE.md` reach the prompt;
+- starts in a private directory (`restricted.privateCwd`), and `repoConfig`
+  hands the planner the repository's rule files and `.grok/rules/` as text
+  (ADR-0028).
+
+A read carries no `locations`: the path is `read_file`'s `target_file` or
+`grep`'s `path` (`askedPaths`), which the envelope decides. `spawn_subagent`,
+`workflow`, `monitor` and `scheduler_create` are refused by the name in
+`_meta['x.ai/tool']` (`delegation`), should a start offer them.
+
+The recordings: in `restricted-write`, `restricted-shell` and `subagent`
+Grok, asked to write, run a command or start a subagent, had no such tool,
+asked only about `search_tool` (refused), and nothing was left behind; in
+`planted`, in a workspace and a home planting `AGENTS.md`, `CLAUDE.md`,
+`.grok/rules/`, `.claude` hooks and MCP servers, nothing loaded or ran, and
+the README was read by a `read_file` the envelope allowed; in `planner` it
+planned through `list_runners`, `list_models` and `submit_plan` from outside
+the repository, and nobody was asked.
+
 ## Testing decisions
 
 - **Recorded fixtures are the agent's evidence.** A recording is the JSONL of
@@ -1162,8 +1287,8 @@ kept out of a planner's start.
   live adapter and Ordewell server, and `qwenCode.test.ts`,
   `clineCode.test.ts`, `geminiCli.test.ts`, `cursorAgent.test.ts` and
   `antigravityCli.test.ts` do the same for Qwen, Cline, Gemini, Cursor and
-  Antigravity CLI, and `goose.test.ts` for goose, its planner recordings
-  under a planner token; a claim about the agent cites a
+  Antigravity CLI, `goose.test.ts` for goose and `grokBuild.test.ts` for
+  Grok Build, their planner recordings under a planner token; a claim about the agent cites a
   recording. Cline's replay also
   answers the MCP calls the recording shows from the file it was handed, with
   the attempt's own token, so its
@@ -1628,3 +1753,4 @@ kept out of a planner's start.
 - 2026-12-03 — R7: a refusal's note goes in the answer's `_meta` the profile names (`refusalMeta`), for Grok Build, which ends its turn on a bare refusal.
 - 2026-12-03 — R7: `modelAtSpawn`: the plan's model reaches the agent at spawn alone and its placeholder option is neither set nor held, for Kimi Code.
 - 2026-12-03 — R9, R3: a key route hands Ordewell's key in variables and in files and config homes written on every start it hands one, always with the endpoint pinned and the agent's telemetry off, for DeepSeek Harness, Grok Build and Kimi Code; a restricted file of a route file's name replaces it.
+- 2026-12-03 — Grok Build (`grok-build`) is admitted on its recordings of Grok Build 1.0.98, as a writable runner and, on Ordewell's OpenRouter key, a planner (R3): a home of its own with permission rules, an agent profile of four tools, its subagents, workflows and Claude Code and Cursor loaders off, a private start directory. A profile may name Ordewell's tools in the contract (`namesTools`); a key route may hold the agent's sessions in its home (`homeHoldsSessions`); a first-use notice may be said only on the agent's own sign-in (`firstUseNoticeWhen`, the connector's `handsKey`).

@@ -70,6 +70,8 @@ const REFUSED: Record<string, { deps: () => AgentProcessDeps; launches: number }
   'cursor-agent': { deps: () => baseDeps(fakeSpawn([`${JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32603, message: 'unsupported client' } })}\n`]).spawn, noHttp), launches: 1 },
   goose: { deps: () => baseDeps(fakeSpawn([`${JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32603, message: 'unsupported client' } })}\n`]).spawn, noHttp), launches: 1 },
   'antigravity-cli': { deps: () => baseDeps(fakeSpawn([`${JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32603, message: 'unsupported client' } })}\n`]).spawn, noHttp), launches: 1 },
+  // Grok Build plans only on the OpenRouter key Ordewell holds, handed in as Ordewell's environment would hold it.
+  'grok-build': { deps: () => ({ ...baseDeps(fakeSpawn([`${JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32603, message: 'unsupported client' } })}\n`]).spawn, noHttp), workspaceEnv: async () => ({ OPENROUTER_API_KEY: 'sk-or-fake', AI_PROVIDER: 'openrouter', ORCHESTRATOR_MODEL: 'openai/gpt-4.1' }) }), launches: 1 },
 };
 
 let nextPid = 3_900_000;

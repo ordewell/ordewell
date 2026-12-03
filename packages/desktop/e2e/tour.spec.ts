@@ -2069,12 +2069,12 @@ test('the visual tour', async () => {
   };
 
   await answerRunnersWith(NONE_INSTALLED);
-  await state(welcome3, 'welcome-none-installed', 'Welcome with no agent installed: all eleven install cards, More agents open', async () => {
-    await expect(welcome3.locator('.welcome-runner[data-state="missing"]')).toHaveCount(11, { timeout: 60_000 });
-    await expect(welcome3.getByRole('button', { name: 'Docs' })).toHaveCount(11);
+  await state(welcome3, 'welcome-none-installed', 'Welcome with no agent installed: all twelve install cards, More agents open', async () => {
+    await expect(welcome3.locator('.welcome-runner[data-state="missing"]')).toHaveCount(12, { timeout: 60_000 });
+    await expect(welcome3.getByRole('button', { name: 'Docs' })).toHaveCount(12);
     await expect(welcome3.locator('.welcome-recent[data-state="loading"]')).toHaveCount(0, { timeout: 30_000 });
   }, {
-    ensure: async () => { await welcome3.locator('.welcome-runner[data-runner="antigravity-cli"]').evaluate((el) => el.scrollIntoView({ block: 'end' })); },
+    ensure: async () => { await welcome3.locator('.welcome-runner[data-runner="grok-build"]').evaluate((el) => el.scrollIntoView({ block: 'end' })); },
   });
 
   await answerRunnersWith(DETECTION_FAILED);
@@ -2084,13 +2084,13 @@ test('the visual tour', async () => {
 
   await answerRunnersWith(MIXED);
   await state(welcome3, 'welcome-runners-mixed', 'Welcome with signed-in, signed-out (login and key), off and too-old runners', async () => {
-    await expect(welcome3.locator('.welcome-runner[data-state]')).toHaveCount(11, { timeout: 60_000 });
+    await expect(welcome3.locator('.welcome-runner[data-state]')).toHaveCount(12, { timeout: 60_000 });
     await expect(welcome3.locator('.welcome-runner[data-runner="codex"]').getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(welcome3.locator('.welcome-runner[data-runner="qwen-code"]').getByRole('button', { name: 'Set API key…' })).toBeVisible();
     await expect(welcome3.locator('.welcome-runner[data-runner="cline"]')).toContainText('older than');
     await expect(welcome3.locator('.welcome-recent[data-state="loading"]')).toHaveCount(0, { timeout: 30_000 });
   }, {
-    // At 1280x800 the last rows of runner cards are below the fold, and they hold the key and too-old cards; More agents (Pi, goose, Antigravity CLI) ends the row.
+    // At 1280x800 the last rows of runner cards are below the fold, and they hold the key and too-old cards; More agents (Pi, goose, Antigravity CLI, Grok Build) ends the row.
     ensure: async () => { await welcome3.locator('.welcome-more').evaluate((el) => el.scrollIntoView({ block: 'end' })); },
   });
 
