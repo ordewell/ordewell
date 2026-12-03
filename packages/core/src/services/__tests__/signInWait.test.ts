@@ -46,6 +46,16 @@ async function flush(): Promise<void> {
   for (let i = 0; i < 20; i += 1) await Promise.resolve();
 }
 
+/** An ask that never answers: a hung status command or daemon. */
+const hang = <T>(): Promise<T> => new Promise<T>(() => {});
+
+/** A wait's outcome once it settles, read without awaiting one that never does. */
+function settled<T>(waiting: Promise<T>): { outcome?: T } {
+  const box: { outcome?: T } = {};
+  void waiting.then((outcome) => { box.outcome = outcome; });
+  return box;
+}
+
 describe('waitForSignIn', () => {
   it('ends signed in on the first check that says so, two seconds in', async () => {
     const login = fakeLogin();
@@ -106,6 +116,36 @@ describe('waitForSignIn', () => {
     cancel.abort();
 
     await expect(waiting).resolves.toEqual({ kind: 'cancelled' });
+  });
+
+  // #170 F1: a status command that never answers held the wait past its abort.
+  it('ends cancelled while a status check that never answers is pending', async () => {
+    const cancel = new AbortController();
+    let looks = 0;
+    const signedIn = () => { looks += 1; return hang<boolean>(); };
+
+    const waiting = settled(waitForSignIn({ ended: hang(), signedIn, recheck: noRecheck, signal: cancel.signal, sleep: async () => {} }));
+    await flush();
+    expect(looks).toBe(1);
+    cancel.abort();
+    await flush();
+
+    expect(waiting.outcome).toEqual({ kind: 'cancelled' });
+  });
+
+  // #170 F1: an exit 0's recheck that never answers held the wait past its abort.
+  it('ends cancelled while the recheck of a login that exited 0 is pending', async () => {
+    const cancel = new AbortController();
+    let rechecks = 0;
+    const recheck = () => { rechecks += 1; return hang<undefined>(); };
+
+    const waiting = settled(waitForSignIn({ ended: Promise.resolve({ kind: 'exited', code: 0 }), recheck, signal: cancel.signal, sleep: hang }));
+    await flush();
+    expect(rechecks).toBe(1);
+    cancel.abort();
+    await flush();
+
+    expect(waiting.outcome).toEqual({ kind: 'cancelled' });
   });
 
   describe('when the login ends', () => {
@@ -201,6 +241,31 @@ describe('waitForSignIn on the real timer', () => {
     login.end({ kind: 'closed' });
 
     await expect(waiting).resolves.toEqual({ kind: 'closed' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  // #170 F1: a status check started before the limit outlived it.
+  it('times out at its limit while a status check that never answers is pending', async () => {
+    vi.useFakeTimers();
+    let looks = 0;
+    const signedIn = () => { looks += 1; return hang<boolean>(); };
+    const waiting = settled(waitForSignIn({ ended: hang(), signedIn, recheck: noRecheck, timeoutMs: 10_000 }));
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(looks).toBe(1);
+    await vi.advanceTimersByTimeAsync(8_000);
+
+    expect(waiting.outcome).toEqual({ kind: 'timed-out' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('says the recheck got no answer once the limit passes while it is pending', async () => {
+    vi.useFakeTimers();
+    const waiting = settled(waitForSignIn({ ended: Promise.resolve({ kind: 'exited', code: 0 }), recheck: () => hang(), timeoutMs: 10_000 }));
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(waiting.outcome).toEqual({ kind: 'unchecked' });
     expect(vi.getTimerCount()).toBe(0);
   });
 });

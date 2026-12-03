@@ -83,6 +83,9 @@ const wait = (ms: number, signal: AbortSignal): Promise<void> => new Promise((re
   signal.addEventListener('abort', stop, { once: true });
 });
 
+/** An ask of the agent, settled by its answer, a cancel or the wait's limit, whichever comes first. */
+type Ask = <T>(answer: Promise<T>) => Promise<{ answer: T } | 'cancelled' | 'timed-out'>;
+
 /**
  * Waits for one login until the agent says it is signed in, the login ends,
  * the time limit passes or the caller cancels (ADR-0052). While it runs, the
@@ -101,14 +104,21 @@ export async function waitForSignIn(port: SignInWaitPort): Promise<SignInOutcome
   const done = new AbortController();
   const sleep = port.sleep ?? ((ms: number) => wait(ms, done.signal));
   const cancelled = abortOf(port.signal);
+  // The limit also ends an ask that never answers; the injected clock ends the rest between looks.
+  const expired: Promise<'timed-out'> = Number.isFinite(deadline)
+    ? wait(Math.max(0, deadline - now()), done.signal).then(() => 'timed-out' as const)
+    : new Promise(() => {});
   const ended = port.ended.then((end) => ({ end }));
   // An end that fails after the wait is over is the host's to report, not an unhandled rejection.
   ended.catch(() => undefined);
+  // A status check or recheck that never answers must not hold the wait past a cancel or its limit.
+  const ask: Ask = (answer) =>
+    Promise.race([answer.then((value) => ({ answer: value })), cancelled, expired]);
   try {
     for (;;) {
       if (port.signal?.aborted) return { kind: 'cancelled' };
       const asked = port.hasEnded?.();
-      if (asked) return await afterEnd(port, asked);
+      if (asked) return await afterEnd(port, asked, ask);
       if (now() >= deadline) return { kind: 'timed-out' };
       const next = await Promise.race([
         ended,
@@ -116,25 +126,36 @@ export async function waitForSignIn(port: SignInWaitPort): Promise<SignInOutcome
         ...(ticks ? [sleep(pollMs).then(() => 'tick' as const)] : []),
       ]);
       if (next === 'cancelled' || port.signal?.aborted) return { kind: 'cancelled' };
-      if (next !== 'tick') return await afterEnd(port, next.end);
+      if (next !== 'tick') return await afterEnd(port, next.end, ask);
       if (port.hasEnded?.()) continue;
-      if (polls && await signedIn(port)) return { kind: 'signed-in' };
+      if (!polls) continue;
+      const look = await ask(signedIn(port));
+      if (look === 'cancelled' || look === 'timed-out') return { kind: look };
+      if (look.answer) return { kind: 'signed-in' };
     }
   } finally {
     done.abort();
   }
 }
 
-/** The outcome of a login that has ended: a recheck for an exit 0, one last look for any other end. */
-async function afterEnd(port: SignInWaitPort, end: LoginEnd): Promise<SignInOutcome> {
+/**
+ * The outcome of a login that has ended: a recheck for an exit 0, one last
+ * look for any other end. A cancel while either is pending ends it cancelled;
+ * the limit passing means it got no answer.
+ */
+async function afterEnd(port: SignInWaitPort, end: LoginEnd, ask: Ask): Promise<SignInOutcome> {
   if (end.kind === 'exited' && end.code === 0) {
-    const verdict = await port.recheck().catch(() => undefined);
+    const asked = await ask(port.recheck().catch(() => undefined));
+    if (asked === 'cancelled') return { kind: 'cancelled' };
+    const verdict = asked === 'timed-out' ? undefined : asked.answer;
     if (verdict?.state === 'signed-in') return { kind: 'signed-in' };
     if (verdict?.state === 'signed-out') return { kind: 'still-signed-out', ...(verdict.signIn ? { signIn: verdict.signIn } : {}) };
     return verdict?.state === 'unknown' ? { kind: 'unconfirmed' } : { kind: 'unchecked' };
   }
   // The exit code is not the agent's verdict either way: its status command may already say signed in.
-  if (await signedIn(port)) return { kind: 'signed-in' };
+  const look = await ask(signedIn(port));
+  if (look === 'cancelled') return { kind: 'cancelled' };
+  if (look !== 'timed-out' && look.answer) return { kind: 'signed-in' };
   return end;
 }
 
