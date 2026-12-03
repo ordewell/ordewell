@@ -4,6 +4,8 @@ import type { DaemonStatus, WindowContext } from '../shared/bridge';
 import { registerFrameCommands } from './frame/commands';
 import { Frame } from './frame/Frame';
 import { FrameProvider, FrameStore } from './frame/store';
+import { daemonHost } from './session/DaemonHost';
+import { RunnerNames } from './session/RunnerNames';
 import { useDaemonStatus } from './useDaemonStatus';
 import { registerViews } from './views';
 import { Welcome } from './Welcome';
@@ -51,9 +53,11 @@ function WorkspaceWindow({ path, status }: { path: string; status: DaemonStatus 
     ? <EmptyState title="The project could not open" body={error} action={<Button onClick={() => setAttempt((value) => value + 1)}>Retry</Button>} />
     : <LoadingState label="Opening project…" />;
   return (
-    <FrameProvider value={store}>
-      <Frame daemon={status} />
-    </FrameProvider>
+    <RunnerNames host={daemonHost(path)}>
+      <FrameProvider value={store}>
+        <Frame daemon={status} />
+      </FrameProvider>
+    </RunnerNames>
   );
 }
 

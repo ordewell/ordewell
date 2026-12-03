@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleCheck, CircleDashed, CircleHelp, CircleSlash, CircleX, ExternalLink, LogIn, KeyRound, RotateCw, TriangleAlert, type LucideIcon } from 'lucide-react';
-import { Button, Icon, RunnerBadge, runnerName } from '@ordewell/ui/design';
+import { Button, Icon, RunnerBadge, RunnerNamesContext, runnerName } from '@ordewell/ui/design';
 import type { AiProvider } from '@ordewell/core';
 import { daemonWaitLine, DETECTING_AGENTS_DETAIL } from '@ordewell/core/plan-utils';
 import type { DaemonStatus } from '../../shared/bridge';
@@ -107,7 +107,8 @@ function ReadyRunners({ lines, busy, onRetry, onLogin, onKey }: {
     />
   ));
   return (
-    <>
+    // The badges name an account's runner as its line does (ADR-0082).
+    <RunnerNamesContext.Provider value={Object.fromEntries(lines.map((line) => [line.id, line.name ?? '']))}>
       {shown.length > 0 && <ul className="welcome-grid welcome-runners">{cards(shown)}</ul>}
       {more.length > 0 && (
         <details className="welcome-more" open={shown.length === 0}>
@@ -115,7 +116,7 @@ function ReadyRunners({ lines, busy, onRetry, onLogin, onKey }: {
           <ul className="welcome-grid welcome-runners-more">{cards(more)}</ul>
         </details>
       )}
-    </>
+    </RunnerNamesContext.Provider>
   );
 }
 

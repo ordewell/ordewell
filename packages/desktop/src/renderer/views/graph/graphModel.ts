@@ -119,6 +119,8 @@ export interface GraphContext {
   modesByRunner?: Record<string, readonly { id: string; autonomous?: boolean; readOnly?: boolean }[]>;
   /** Each signed-out agent, by runner id, so its card can name the way in. */
   signInByRunner?: Readonly<Record<string, SignInView>>;
+  /** How the window names a runner, where it knows more than its id says: an account's name (ADR-0082). */
+  nameOfRunner?: (id: string) => string;
   /** A handoff waits for Merge all, so a landed task is not yet merged into the user's branch. */
   handoffPending: boolean;
   now?: Date;
@@ -126,9 +128,9 @@ export interface GraphContext {
 
 const isSettled = (kind: TaskStatusKind): boolean => kind === 'done' || kind === 'skipped';
 
-function assignmentOf(task: RunTask): string | null {
+function assignmentOf(task: RunTask, nameOf: (id: string) => string): string | null {
   if (task.type !== 'ai') return null;
-  const runner = task.assignedRunner ? runnerName(task.assignedRunner) : null;
+  const runner = task.assignedRunner ? nameOf(task.assignedRunner) : null;
   const effort = task.assignedModel?.thinkingEffort;
   return [runner, modelLabel(task.assignedModel), effort && effortLabel(effort)].filter(Boolean).join(' · ');
 }
@@ -339,7 +341,7 @@ export function buildGraph(tasks: readonly RunTask[], ctx: GraphContext): GraphM
       status,
       orderLabel,
       title: task.title,
-      assignment: assignmentOf(task),
+      assignment: assignmentOf(task, ctx.nameOfRunner ?? runnerName),
       lane: laneOf(task, row, ctx.signInByRunner),
       ...(task.assignedRunner && ctx.signInByRunner?.[task.assignedRunner] ? { signIn: ctx.signInByRunner[task.assignedRunner] } : {}),
       badges: badgesOf(task, row, runnerModes),

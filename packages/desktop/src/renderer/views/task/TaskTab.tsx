@@ -4,7 +4,7 @@ import type { AttemptUsage, SurfaceTask, TaskType } from '@ordewell/core';
 import { AFTER_ALL, AFTER_ALL_TEXT, taskRowView, titledRefs, titledTaskRefOf, usageText, walkPlan } from '@ordewell/core/plan-utils';
 import { checkLabel, TaskHandoff, TaskLogApp, TaskLogBridgeContext, verdictSummary } from '@ordewell/ui';
 import {
-  Button, IconButton, RunnerBadge, RunnerGlyph, StatusIndicator, Tabs, runnerName as nameOf, statusLineOf, statusOf,
+  Button, IconButton, RunnerBadge, RunnerGlyph, StatusIndicator, Tabs, statusLineOf, statusOf, useRunnerName,
 } from '@ordewell/ui/design';
 import type { FrameApi, Tab, Unregister } from '../../frame/api';
 import { SETTINGS_TAB } from '../../frame/commands';
@@ -17,8 +17,10 @@ import { NodeMenu, type MenuAnchor } from '../graph/NodeMenu';
 import { taskTabActions, type TaskTabAction } from './taskActions';
 import { requestTaskView, useTaskViewRequest, type TaskView } from './taskView';
 
-function runnerName(id: string | undefined): string {
-  return id ? nameOf(id) : '';
+/** The name of a task's or an attempt's runner; empty for one that ran none. */
+function useAssignedRunnerName(): (id: string | undefined) => string {
+  const nameOf = useRunnerName();
+  return (id) => (id ? nameOf(id) : '');
 }
 
 function duration(ms: number): string {
@@ -50,6 +52,7 @@ function VerdictSection({ verdict }: { verdict: SurfaceTask['verdict'] }): JSX.E
 }
 
 function Attempts({ attempts }: { attempts: readonly AttemptUsage[] }): JSX.Element {
+  const runnerName = useAssignedRunnerName();
   if (attempts.length === 0) return <p className="muted">Not run yet.</p>;
   return (
     <ol className="session-attempts">
@@ -74,6 +77,7 @@ function Attempts({ attempts }: { attempts: readonly AttemptUsage[] }): JSX.Elem
  * the verdict and the handoff, so the tab says what a card says.
  */
 function Details({ task, tasks, onOpenChat }: { task: SurfaceTask; tasks: readonly SurfaceTask[]; onOpenChat(): void }): JSX.Element {
+  const runnerName = useAssignedRunnerName();
   const model = task.assignedModel?.modelLabel || task.assignedModel?.modelId;
   const assignment = task.type === 'ai'
     ? [runnerName(task.assignedRunner), model ?? 'default model', task.assignedModel?.thinkingEffort, task.taskMode].filter(Boolean).join(' · ')
@@ -146,6 +150,7 @@ const VIEWS: readonly { id: TaskView; label: string }[] = [
  */
 export function TaskTab({ tab, host, api }: { tab: Tab; host: DaemonHost; api: FrameApi }): JSX.Element {
   const session = useSession(host);
+  const runnerName = useAssignedRunnerName();
   const request = useTaskViewRequest(tab.id);
   const [view, setView] = useState<TaskView>(request?.view ?? 'details');
   const [menuAt, setMenuAt] = useState<MenuAnchor | null>(null);

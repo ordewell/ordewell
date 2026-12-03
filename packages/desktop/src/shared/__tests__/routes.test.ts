@@ -44,6 +44,19 @@ describe('buildRequest: the IPC allowlist', () => {
     });
   });
 
+  it("reaches Settings' runner accounts by the account's runner id, its colon encoded (ADR-0082)", () => {
+    expect(buildRequest('accounts.list', { workspace: '/w' })).toEqual({ ok: true, request: { method: 'GET', path: '/api/accounts?workspace=%2Fw' } });
+    expect(buildRequest('accounts.add', { workspace: '/w' }, { runner: 'codex', label: 'Work' })).toEqual({
+      ok: true,
+      request: { method: 'POST', path: '/api/accounts?workspace=%2Fw', body: '{"runner":"codex","label":"Work"}' },
+    });
+    expect(buildRequest('accounts.rename', { id: 'claude-code:work' }, { label: 'Office' })).toEqual({
+      ok: true,
+      request: { method: 'PATCH', path: '/api/accounts/claude-code%3Awork', body: '{"label":"Office"}' },
+    });
+    expect(buildRequest('accounts.remove', { id: 'claude-code:work' })).toEqual({ ok: true, request: { method: 'DELETE', path: '/api/accounts/claude-code%3Awork' } });
+  });
+
   it('reaches the checkpoint answers and every isolation outcome the session view sends', () => {
     expect(buildRequest('plans.checkpointReject', { sessionId: 's', taskId: 't' }, { reason: 'no' })).toEqual({
       ok: true,

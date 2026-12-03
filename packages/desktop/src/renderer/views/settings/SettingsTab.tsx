@@ -13,6 +13,7 @@ import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { plannerRunnerFor } from '../../session/plannerBackends';
 import { useSession } from '../../session/useSession';
 import { all } from '../Stub';
+import { AgentAccounts } from './Accounts';
 import NumberField from './NumberField';
 import { atRunDefaults, runDefaultsChange } from './runDefaults';
 import { ModelAllowlist } from './ModelAllowlist';
@@ -160,12 +161,14 @@ function Planner({ settings, backends, models, modelsPending, busy, onPlanner, o
  * desktop's own preferences), over the daemon's existing settings routes. No
  * value is held here: every write answers with the settings as they now stand.
  */
-function SettingsTab({ host }: { host: DaemonHost }): JSX.Element {
+function SettingsTab({ host, platform }: { host: DaemonHost; platform: string }): JSX.Element {
   const { sessionId, state, readOnly } = useSession(host);
   // A held session's view writes nothing, so it offers no way back either.
   const supervisorStopped = readOnly ? undefined : state.plan?.runSettings?.unsupervised;
-  const { view, refresh, rescan, update, updateRun, setRunner, savePref, setTheme } = useSettings(host, sessionId);
-  const { settings, runners, models, modelsLoading, modelsError, prefs, busy, loading, error, backends } = view;
+  const {
+    view, refresh, rescan, update, updateRun, setRunner, addAccount, renameAccount, removeAccount, savePref, setTheme,
+  } = useSettings(host, sessionId);
+  const { settings, runners, models, modelsLoading, modelsError, prefs, busy, loading, error, backends, accounts, accountsError, accountsBusy } = view;
   // Held here as well as in the prefs so the disclosure answers the click at once, not after the write.
   const [advancedChoice, setAdvancedChoice] = useState<boolean | undefined>(undefined);
   const advancedOpen = advancedChoice ?? prefs?.settingsAdvancedOpen ?? false;
@@ -256,6 +259,12 @@ function SettingsTab({ host }: { host: DaemonHost }): JSX.Element {
           Which runners a task may run on, and which models each may offer: the coding agents, and the built-in
           runner on each provider whose API key is set.
         </p>
+        {accountsError && (
+          <p className="settings-error" role="alert">
+            <CircleAlert size={16} aria-hidden="true" />
+            <span>Couldn't load accounts: {accountsError}{' '}<Button size="sm" disabled={busy} onClick={() => { void rescan(); }}>Retry accounts</Button></span>
+          </p>
+        )}
         <ul className="settings-runners">
           {runnerRows.map((row) => {
             const signIn = rowSignIn(row);
@@ -263,6 +272,8 @@ function SettingsTab({ host }: { host: DaemonHost }): JSX.Element {
             const action = state === 'signed-out' ? signInAction(signIn) : null;
             // The same login, offered as the setup that stores a key Ordewell reads.
             const setsUp = setsUpKey(signIn);
+            // Only an agent the daemon says takes accounts offers them (ADR-0082 A4).
+            const accountAgent = accounts?.agents.find((agent) => agent.runner === row.id);
             return (
               <li key={row.id} className="settings-runner">
                 <Toggle
@@ -297,6 +308,21 @@ function SettingsTab({ host }: { host: DaemonHost }): JSX.Element {
                       </Button>
                     )}
                   </span>
+                )}
+                {accountAgent && accounts && (
+                  <AgentAccounts
+                    agent={accountAgent}
+                    accounts={accounts.accounts.filter((account) => account.runner === row.id)}
+                    runners={runners}
+                    busy={busy || accountsBusy}
+                    workspace={host.workspace}
+                    platform={platform}
+                    onAdd={(label, home) => addAccount(row.id, label, home)}
+                    onRename={renameAccount}
+                    onRemove={removeAccount}
+                    onEnable={(id, enabled) => { void setRunner(id, enabled); }}
+                    onSignedIn={() => host.accountsChanged()}
+                  />
                 )}
               </li>
             );
@@ -422,7 +448,7 @@ function SettingsTab({ host }: { host: DaemonHost }): JSX.Element {
 export function register(api: FrameApi): Unregister {
   const host = daemonHost(api.workspace);
   return all(
-    api.registerTabKind({ kind: 'settings', render: () => <SettingsTab host={host} /> }),
+    api.registerTabKind({ kind: 'settings', render: () => <SettingsTab host={host} platform={api.platform} /> }),
     // The key entry is one dialog for every surface: Settings' rows, each
     // signed-out agent's Log in, and this command all reach the host's path.
     api.registerCommand({

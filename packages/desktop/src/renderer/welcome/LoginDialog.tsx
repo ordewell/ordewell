@@ -24,6 +24,11 @@ export interface LoginDialogProps {
    */
   setsUp?: boolean;
   platform: string | undefined;
+  /**
+   * The workspace whose sign-in verdict the outcome is read and rechecked in,
+   * as Settings shows it; the launcher has none and reads the daemon's own.
+   */
+  workspace?: string;
   onClose(): void;
   /** The agent's status command now says signed in: the runner card is re-read. */
   onSignedIn(): void;
@@ -41,7 +46,7 @@ function messageOf(error: unknown): string {
  * The launcher has no checkout, so the login runs in the same home directory
  * the daemon does; its argv is core's and main's, never a string built here.
  */
-export function LoginDialog({ runner, label, setsUp = false, platform, onClose, onSignedIn, pollMs, timeoutMs }: LoginDialogProps): JSX.Element {
+export function LoginDialog({ runner, label, setsUp = false, platform, workspace, onClose, onSignedIn, pollMs, timeoutMs }: LoginDialogProps): JSX.Element {
   const [phase, setPhase] = useState<Phase>({ kind: 'starting' });
   // A failed copy or paste leaves the sign-in running, so it is said apart from the phase.
   const [clipboardNote, setClipboardNote] = useState<string | undefined>(undefined);
@@ -102,13 +107,13 @@ export function LoginDialog({ runner, label, setsUp = false, platform, onClose, 
           // forgets the refusal it recorded and asks again (ADR-0052). Its ways
           // in come back too, so a key still missing is said as that, as the chat does.
           recheck: async () => {
-            const answer = await window.ordewell.daemon.call('runners.list', { recheck: runner });
+            const answer = await window.ordewell.daemon.call('runners.list', { ...(workspace ? { workspace } : {}), recheck: runner });
             return recheckVerdictOf(answer.ok ? answer.data : undefined, runner);
           },
           ...(pollMs !== undefined ? { pollMs } : {}),
           ...(timeoutMs !== undefined ? { timeoutMs } : {}),
           signedIn: async () => {
-            const answer = await window.ordewell.daemon.call('runners.list');
+            const answer = await window.ordewell.daemon.call('runners.list', workspace ? { workspace } : undefined);
             return authStateOf(answer.ok ? answer.data : undefined, runner) === 'signed-in';
           },
         });
@@ -137,7 +142,7 @@ export function LoginDialog({ runner, label, setsUp = false, platform, onClose, 
       term.current?.dispose();
       term.current = null;
     };
-  }, [runner, label, setsUp, platform]);
+  }, [runner, label, setsUp, platform, workspace]);
 
   useEffect(() => {
     const element = screen.current;

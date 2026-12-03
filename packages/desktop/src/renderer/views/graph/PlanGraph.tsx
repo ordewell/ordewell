@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { ChevronLeft, ChevronRight, Route } from 'lucide-react';
 import type { TaskSummaryDensity } from '@ordewell/ui';
-import { IconButton, STATUSES, StatusIndicator } from '@ordewell/ui/design';
+import { IconButton, STATUSES, StatusIndicator, useRunnerName } from '@ordewell/ui/design';
 import type { FrameApi } from '../../frame/api';
 import type { DaemonHost } from '../../session/DaemonHost';
 import { useTaskSelection } from '../../session/selection';
@@ -74,9 +74,10 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
   const drawCritical = executing && showCritical;
   const tasks = useMemo(() => graphTasks(state.plan, state.run), [state.plan, state.run]);
   const signInByRunner = useMemo(() => signedOutByRunner(state.planner.backends), [state.planner.backends]);
+  const nameOfRunner = useRunnerName();
   const model = useMemo(() => buildGraph(tasks, {
-    expanded, executing: drawCritical, handoffPending, modesByRunner: state.modesByRunner, signInByRunner,
-  }), [tasks, expanded, drawCritical, handoffPending, state.modesByRunner, signInByRunner]);
+    expanded, executing: drawCritical, handoffPending, modesByRunner: state.modesByRunner, signInByRunner, nameOfRunner,
+  }), [tasks, expanded, drawCritical, handoffPending, state.modesByRunner, signInByRunner, nameOfRunner]);
 
   const placeStages = useMemo(memoStageLayout, []);
   const layout = useMemo(() => placeStages(model.ok ? model.layoutKey : '', model.ok ? model.nodes : []), [model, placeStages]);

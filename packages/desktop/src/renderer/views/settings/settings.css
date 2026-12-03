@@ -72,3 +72,24 @@
 .settings-error svg { flex: none; margin-top: var(--ow-space-half); color: var(--ow-status-failed); }
 .settings-error span { flex: 1; min-width: 0; }
 .settings-saving { margin: 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
+/* An agent's runner accounts (ADR-0082) sit in its row under a rule, as Experimental's group does in Advanced. */
+.settings-accounts { display: flex; flex-direction: column; gap: var(--ow-space-1); min-width: 0; padding-top: var(--ow-space-2); border-top: 1px solid var(--ow-surface-card-border); }
+.settings-accounts-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ow-space-2); }
+.settings-accounts-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.settings-account { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ow-space-1) var(--ow-space-2); min-width: 0; padding: var(--ow-space-1) 0; }
+.settings-account + .settings-account { border-top: 1px solid var(--ow-surface-card-border); }
+.settings-account-toggle { flex: 1 1 240px; min-width: 0; }
+/* A long name or folder stays on its line and ends in an ellipsis; the whole of it is the title. */
+.settings-runner .settings-account-toggle > .settings-account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-account-detail { display: flex; flex-wrap: wrap; gap: 0 var(--ow-space-2); min-width: 0; }
+.settings-account-home { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ow-type-code-small); }
+.settings-account-actions { display: flex; flex-wrap: wrap; gap: var(--ow-space-1); }
+/* The add and rename form: the key entry's modal, with the existing-folder choice folded under the name. */
+/* The form holds focus only while it saves, so Escape still reaches it: no ring round the whole dialog. */
+.account-entry:focus { outline: none; }
+.account-entry .account-entry-shown { font: var(--ow-type-small); }
+.account-entry .account-entry-folder { display: flex; flex-direction: column; margin-top: var(--ow-space-2); }
+.account-entry .account-entry-folder .settings-disclosure { font: var(--ow-type-body); }
+.account-entry .account-entry-folder .key-entry-field { margin-top: var(--ow-space-1); }
+.account-entry .account-entry-hint { margin-top: var(--ow-space-1); }
+.account-entry .key-entry-problem { margin: var(--ow-space-2) 0 0; }
