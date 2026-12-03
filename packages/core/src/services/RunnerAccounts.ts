@@ -1,0 +1,268 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { BUILTIN_MANIFESTS } from '../plugins/builtin';
+import type { RunnerAccountSupport, RunnerManifest } from '../plugins/types';
+import { globalDataDir } from '../utils/globalDataDir';
+import { writeFileAtomic } from '../utils/fsHelpers';
+import { ACCOUNT_ID, accountIdFor, accountRunnerId, accountRunnerLabel, splitRunnerId, type RunnerAccountRef } from './runnerAccountIds';
+
+/**
+ * Runner accounts (ADR-0082): several sign-ins for one coding agent, each its
+ * own runner (`claude-code:work`) and, where the agent plans, its own planner.
+ * An account is a name and a folder; the agent's manifest names the variable
+ * that moves its sign-in there, and every probe and spawn of the account's
+ * runner sets it. Kept for the user, in `~/.ordewell/accounts.json`, never in
+ * a repository: which logins a person holds is theirs, not a project's.
+ */
+export interface RunnerAccount extends RunnerAccountRef {
+  /** The absolute folder the agent signs in under for this account. */
+  home: string;
+}
+
+export interface AddRunnerAccount {
+  runner: string;
+  label: string;
+  /** Derived from the label when absent. */
+  id?: string;
+  /** An existing folder to sign in under, `~` read as the user's home; Ordewell creates one under `~/.ordewell/accounts` when absent. */
+  home?: string;
+}
+
+/** A request the store cannot do, worded for the person who asked; `status` is the HTTP answer a daemon gives it. */
+export class RunnerAccountError extends Error {
+  constructor(message: string, readonly status: 400 | 404 | 409 = 400) {
+    super(message);
+    this.name = 'RunnerAccountError';
+  }
+}
+
+const FILE_VERSION = 1;
+const MAX_LABEL = 40;
+
+export function runnerAccountsFile(): string {
+  return path.join(globalDataDir(), 'accounts.json');
+}
+
+/** Where a new account's folder goes when the user names none. */
+export function defaultAccountHome(runner: string, id: string): string {
+  return path.join(globalDataDir(), 'accounts', runner, id);
+}
+
+function manifestOf(runner: string): RunnerManifest | undefined {
+  return BUILTIN_MANIFESTS.find((manifest) => manifest.name === runner);
+}
+
+/** How an agent takes accounts, or undefined for one with no proven support (ADR-0082). */
+export function runnerAccountSupport(runner: string): RunnerAccountSupport | undefined {
+  return manifestOf(runner)?.accounts;
+}
+
+/** The agents that take accounts, in picker order. */
+export function accountRunners(): string[] {
+  return BUILTIN_MANIFESTS.filter((manifest) => manifest.accounts).map((manifest) => manifest.name);
+}
+
+const andList = (items: readonly string[]): string => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items.join(''));
+
+function labelOf(runner: string): string {
+  return manifestOf(runner)?.displayName ?? runner;
+}
+
+function expandHome(folder: string): string {
+  const home = os.homedir();
+  if (folder === '~') return home;
+  if (folder.startsWith('~/') || folder.startsWith('~\\')) return path.join(home, folder.slice(2));
+  return folder;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** One saved entry, or null for one this version cannot use: a hand edit, or an agent whose support was withdrawn. */
+function parseEntry(raw: unknown): RunnerAccount | null {
+  if (!isRecord(raw)) return null;
+  const { runner, id, label, home } = raw;
+  if (typeof runner !== 'string' || typeof id !== 'string' || typeof label !== 'string' || typeof home !== 'string') return null;
+  if (!runnerAccountSupport(runner) || !ACCOUNT_ID.test(id) || !label.trim() || !path.isAbsolute(home)) return null;
+  return { runner, id, runnerId: accountRunnerId(runner, id), label, home };
+}
+
+let cache: { file: string; stamp: string; accounts: RunnerAccount[] } | undefined;
+
+function stampOf(file: string): string | null {
+  try {
+    const stat = fs.statSync(file);
+    return `${stat.mtimeMs}:${stat.size}:${stat.ino}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Every account this machine holds, in the order they were added. Read again
+ * only when the file changed, since every runner list and spawn asks; a file
+ * that cannot be read holds none, so a hand edit gone wrong costs the accounts
+ * and never the plain runners.
+ */
+export function listRunnerAccounts(): RunnerAccount[] {
+  const file = runnerAccountsFile();
+  const stamp = stampOf(file);
+  if (stamp === null) return [];
+  if (cache?.file === file && cache.stamp === stamp) return cache.accounts.map((account) => ({ ...account }));
+  let accounts: RunnerAccount[] = [];
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const entries = isRecord(parsed) && Array.isArray(parsed.accounts) ? parsed.accounts : [];
+    const seen = new Set<string>();
+    for (const entry of entries) {
+      const account = parseEntry(entry);
+      if (!account || seen.has(account.runnerId)) continue;
+      seen.add(account.runnerId);
+      accounts.push(account);
+    }
+  } catch {
+    accounts = [];
+  }
+  cache = { file, stamp, accounts };
+  return accounts.map((account) => ({ ...account }));
+}
+
+function save(accounts: readonly RunnerAccount[]): void {
+  const file = runnerAccountsFile();
+  const entries = accounts.map(({ runner, id, label, home }) => ({ runner, id, label, home }));
+  writeFileAtomic(file, `${JSON.stringify({ version: FILE_VERSION, accounts: entries }, null, 2)}\n`);
+  cache = undefined;
+}
+
+export function findRunnerAccount(runnerId: string): RunnerAccount | undefined {
+  const { account } = splitRunnerId(runnerId);
+  if (account === undefined) return undefined;
+  return listRunnerAccounts().find((entry) => entry.runnerId === runnerId);
+}
+
+function existing(runnerId: string): { accounts: RunnerAccount[]; index: number } {
+  const accounts = listRunnerAccounts();
+  const index = accounts.findIndex((entry) => entry.runnerId === runnerId);
+  if (index < 0) throw missing(runnerId, 404);
+  return { accounts, index };
+}
+
+function missing(runnerId: string, status: 400 | 404 = 400): RunnerAccountError {
+  const { runner, account } = splitRunnerId(runnerId);
+  return new RunnerAccountError(`No account "${account ?? runnerId}" for ${labelOf(runner)} on this machine.`, status);
+}
+
+function cleanLabel(label: string): string {
+  const trimmed = label.trim().replace(/\s+/g, ' ');
+  if (!trimmed) throw new RunnerAccountError('An account needs a name, such as Work or Personal.');
+  if (trimmed.length > MAX_LABEL) throw new RunnerAccountError(`An account's name is at most ${MAX_LABEL} characters.`);
+  return trimmed;
+}
+
+const sameFolder = (a: string, b: string): boolean => {
+  const fold = (folder: string) => (process.platform === 'win32' || process.platform === 'darwin' ? folder.toLowerCase() : folder);
+  return fold(path.resolve(a)) === fold(path.resolve(b));
+};
+
+/**
+ * Add an account: its id, from the label unless one is given; its folder,
+ * created under `~/.ordewell/accounts/<runner>/<id>` unless the user points at
+ * one, which is created when missing. Nothing signs in here: the account's
+ * runner reads as signed out until its login runs.
+ */
+export function addRunnerAccount(request: AddRunnerAccount): RunnerAccount {
+  const support = runnerAccountSupport(request.runner);
+  if (!support) {
+    const supported = accountRunners().map(labelOf);
+    throw new RunnerAccountError(`${labelOf(request.runner)} has no accounts in Ordewell: only ${andList(supported)} do.`);
+  }
+  const label = cleanLabel(request.label);
+  const accounts = listRunnerAccounts();
+  const taken = new Set(accounts.filter((entry) => entry.runner === request.runner).map((entry) => entry.id));
+
+  let id: string;
+  if (request.id !== undefined) {
+    if (!ACCOUNT_ID.test(request.id)) throw new RunnerAccountError(`"${request.id}" cannot be an account id: use lowercase letters, digits and dashes, at most 32.`);
+    if (taken.has(request.id)) throw new RunnerAccountError(`${labelOf(request.runner)} already has an account "${request.id}".`, 409);
+    id = request.id;
+  } else {
+    const base = accountIdFor(label);
+    id = base;
+    for (let n = 2; taken.has(id); n++) id = `${base.slice(0, 32 - `-${n}`.length)}-${n}`;
+  }
+
+  const home = request.home === undefined ? defaultAccountHome(request.runner, id) : expandHome(request.home.trim());
+  if (!path.isAbsolute(home)) throw new RunnerAccountError(`An account's folder must be an absolute path or start with ~: "${request.home}" is neither.`);
+  if (sameFolder(home, expandHome(support.defaultHome))) {
+    throw new RunnerAccountError(`${support.defaultHome} is ${labelOf(request.runner)}'s default sign-in, which the plain ${request.runner} runner already uses: choose another folder.`, 409);
+  }
+  const sharing = accounts.find((entry) => entry.runner === request.runner && sameFolder(entry.home, home));
+  if (sharing) throw new RunnerAccountError(`${sharing.label} already uses ${home}: two accounts in one folder would be one sign-in.`, 409);
+  try {
+    fs.mkdirSync(home, { recursive: true });
+  } catch (err) {
+    throw new RunnerAccountError(`Could not create ${home}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  const account: RunnerAccount = { runner: request.runner, id, runnerId: accountRunnerId(request.runner, id), label, home };
+  save([...accounts, account]);
+  return { ...account };
+}
+
+/** A new label only: the id, and every plan and setting that names it, stay. */
+export function renameRunnerAccount(runnerId: string, label: string): RunnerAccount {
+  const { accounts, index } = existing(runnerId);
+  const renamed = { ...accounts[index], label: cleanLabel(label) };
+  accounts[index] = renamed;
+  save(accounts);
+  return { ...renamed };
+}
+
+/** Forget an account. Its folder, and the sign-in in it, are left where they are. */
+export function removeRunnerAccount(runnerId: string): RunnerAccount {
+  const { accounts, index } = existing(runnerId);
+  const [removed] = accounts.splice(index, 1);
+  save(accounts);
+  return removed;
+}
+
+/**
+ * The variables a probe or spawn of `runnerId` adds on top of the workspace's:
+ * none for a plain runner, the account's folder under its agent's variable for
+ * an account's. An account this machine does not hold throws: running it on
+ * the default sign-in instead would be another account than the plan names.
+ */
+export function accountEnv(runnerId: string): Record<string, string> {
+  const { runner, account } = splitRunnerId(runnerId);
+  if (account === undefined) return {};
+  const support = runnerAccountSupport(runner);
+  const found = support && findRunnerAccount(runnerId);
+  if (!support || !found) throw missing(runnerId);
+  return { [support.homeVariable]: found.home };
+}
+
+/** The account's runner as the registry lists it: its agent's manifest under the account's id and label. */
+export function accountManifest(account: RunnerAccount): RunnerManifest | undefined {
+  const base = manifestOf(account.runner);
+  const support = base?.accounts;
+  if (!base || !support) return undefined;
+  return {
+    ...base,
+    name: account.runnerId,
+    displayName: accountRunnerLabel(base.displayName, account.label),
+    account: { runner: account.runner, id: account.id, label: account.label, home: account.home, env: { [support.homeVariable]: account.home } },
+  };
+}
+
+/** A built-in runner's manifest by id, an account's runner included; undefined for an id that names neither. */
+export function builtinManifestOf(runnerId: string): RunnerManifest | undefined {
+  const plain = manifestOf(runnerId);
+  if (plain) return plain;
+  const account = findRunnerAccount(runnerId);
+  return account && accountManifest(account);
+}
+
+/** `env` as an account's runner is launched with it: the account's variables over the workspace's (ADR-0082). */
+export function withAccountEnv<T extends Readonly<Record<string, string | undefined>>>(manifest: Pick<RunnerManifest, 'account'> | undefined, env: T): T {
+  return manifest?.account ? { ...env, ...manifest.account.env } : env;
+}

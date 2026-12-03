@@ -1,8 +1,14 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
-import { ALL_PROVIDERS, plannerBackendEntries, HARNESS_PLANNER_REASON, HARNESS_PLANNER_UNAVAILABLE_REASON, type PlannerUsability } from '../ProviderRegistry';
+import { ALL_PROVIDERS, getProviderMeta, isCliProvider, plannerBackendEntries, runnerForProvider, HARNESS_PLANNER_REASON, HARNESS_PLANNER_UNAVAILABLE_REASON, type PlannerUsability } from '../ProviderRegistry';
 import { VENDORS } from '../apiProviders';
 import { CONNECTORS } from '../harness/connectors';
 import { BUILTIN_MANIFESTS } from '../../plugins/builtin';
+import { builtinPlannerBackends } from '../plannerBackends';
+import { addRunnerAccount } from '../RunnerAccounts';
+import { homeEnv, setEnv } from '../../testEnv';
 
 describe('plannerBackendEntries', () => {
   it('lists harness planners first, then configured vendors in PROVIDER_PRIORITY order', () => {
@@ -103,3 +109,35 @@ describe('the planner backend id space', () => {
     for (const manifest of BUILTIN_MANIFESTS.filter((m) => !m.runner.inProcess)) expect(Object.keys(VENDORS), manifest.name).not.toContain(manifest.name);
   });
 });
+
+describe("an account's planner (ADR-0082)", () => {
+  it("is offered right after its agent's, labelled with the account, from the user's accounts", () => {
+    const restore = setEnv(homeEnv(mkdtempSync(join(tmpdir(), 'ordewell-planner-accounts-'))));
+    try {
+      addRunnerAccount({ runner: 'claude-code', label: 'Work' });
+      const entries = plannerBackendEntries({ 'claude-code:work': { usable: true } }, []);
+      expect(entries.slice(0, 3).map((e) => [e.id, e.label, e.runner, e.usable])).toEqual([
+        ['claude-code', 'Claude Code', 'claude-code', false],
+        ['claude-code:work', 'Claude Code · Work', 'claude-code:work', true],
+        ['codex', 'Codex', 'codex', false],
+      ]);
+      expect(getProviderMeta('claude-code:work')).toMatchObject({ label: 'Claude Code · Work', runnerId: 'claude-code:work' });
+      expect(isCliProvider('claude-code:work')).toBe(true);
+      expect(runnerForProvider('claude-code:work')).toBe('claude-code:work');
+    } finally {
+      restore();
+    }
+  });
+
+  it('is a planner only for an agent that plans and takes accounts', () => {
+    expect(getProviderMeta('opencode:work')).toBeUndefined();
+    expect(getProviderMeta('anthropic:work')).toBeUndefined();
+  });
+
+  it("is listed by a renderer from the accounts the daemon sent, with no store of its own", () => {
+    const entries = builtinPlannerBackends({}, [], [{ runner: 'codex', id: 'home', runnerId: 'codex:home', label: 'Home' }]);
+    expect(entries.map((e) => e.id).slice(0, 4)).toEqual(['claude-code', 'codex', 'codex:home', 'opencode']);
+    expect(entries[2].label).toBe('Codex · Home');
+  });
+});
+

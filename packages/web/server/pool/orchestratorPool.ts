@@ -4,6 +4,25 @@ import { resolve } from 'path';
 import { WebSocket } from 'ws';
 import {
   AccountLimitMonitor,
+  accountEnv,
+  accountRunnerLabel,
+  addRunnerAccount,
+  findRunnerAccount,
+  listRunnerAccounts,
+  removeRunnerAccount,
+  renameRunnerAccount,
+  RunnerAccountError,
+  runnerAccountSupport,
+  runnerSignIn,
+  RUNNER_LABELS,
+  accountRunners,
+  type AccountChangeResponse,
+  type AccountLoginResponse,
+  type AccountsChangedFrame,
+  type AccountsResponse,
+  type AddAccountRequest,
+  type RunnerAccount,
+  type RunnerAccountEntry,
   claudeAccountLimitCollector,
   codexAccountLimitCollector,
   openCodeGoAccountLimitCollector,
@@ -255,6 +274,13 @@ export class OrchestratorPool {
         claudeAccountLimitCollector({ workspaceRoot, isInstalled: isInstalled('claude-code') }),
         codexAccountLimitCollector({ workspaceRoot, isInstalled: isInstalled('codex'), command: server?.command, args: server?.args }),
         openCodeGoAccountLimitCollector({ workspaceRoot, isInstalled: isInstalled('opencode') }),
+        // Each runner account's own limits, read under its own folder (ADR-0082).
+        ...listRunnerAccounts().flatMap((account): AccountLimitCollector[] => {
+          const limits = { runnerId: account.runnerId, label: accountRunnerLabel(RUNNER_LABELS[account.runner] ?? account.runner, account.label), env: accountEnv(account.runnerId) };
+          if (account.runner === 'claude-code') return [claudeAccountLimitCollector({ workspaceRoot, isInstalled: isInstalled('claude-code'), account: limits })];
+          if (account.runner === 'codex') return [codexAccountLimitCollector({ workspaceRoot, isInstalled: isInstalled('codex'), command: server?.command, args: server?.args, account: limits })];
+          return [];
+        }),
       ];
     });
   }
@@ -1061,6 +1087,7 @@ export class OrchestratorPool {
             // read (`refuseBlockedRunner`), so the list and the refusal agree.
             readiness: runnerReadiness(usability, unlisted[p.manifest.name]),
             plans: runnerPlans(p.manifest.name),
+            ...(p.manifest.account ? { account: { runner: p.manifest.account.runner, id: p.manifest.account.id, runnerId: p.manifest.name, label: p.manifest.account.label } } : {}),
             ...(provider ? { provider } : {}),
           };
         }),
@@ -1105,6 +1132,84 @@ export class OrchestratorPool {
    * Switch `id` on or off for planning. Switching on is a new pick, judged by
    * {@link refuseBlockedRunner}; one already on stays on, and off is never refused.
    */
+  /** The user's runner accounts (ADR-0082), each with its sign-in as `workspace`'s probe reads it. */
+  async listAccounts(workspace?: string): Promise<AccountsResponse> {
+    const installation = this.installationFor(workspace);
+    const enabled = new Set(new WebConfig({ enabledRunners: this.enabledRunnerOverride() }).enabledRunners);
+    const accounts = await Promise.all(listRunnerAccounts().map(async (account) => {
+      const usability = await installation.runnerUsability(account.runnerId).catch(() => undefined);
+      return accountEntry(account, enabled.has(account.runnerId), usability);
+    }));
+    return { accounts, agents: accountAgents() };
+  }
+
+  /**
+   * Add an account and switch its runner on: the user made it to use it, and
+   * until its login runs its readiness says it is signed out (ADR-0052), which
+   * every picker already flags.
+   */
+  async addAccount(request: AddAccountRequest, workspace?: string): Promise<AccountChangeResponse> {
+    const account = addRunnerAccount(request);
+    this.setRunnerEnabled(account.runnerId, true);
+    this.accountsChanged();
+    return this.accountChange(account.runnerId, workspace);
+  }
+
+  /** A new label: the id, and every plan and setting naming it, stay. */
+  async renameAccount(runnerId: string, label: string, workspace?: string): Promise<AccountChangeResponse> {
+    renameRunnerAccount(runnerId, label);
+    this.accountsChanged();
+    return this.accountChange(runnerId, workspace);
+  }
+
+  /** Forget an account and switch its runner off; its folder and the sign-in in it stay where they are. */
+  async removeAccount(runnerId: string, workspace?: string): Promise<AccountChangeResponse> {
+    const removed = removeRunnerAccount(runnerId);
+    this.setRunnerEnabled(runnerId, false);
+    this.installationFor(workspace).refresh?.();
+    this.accountsChanged();
+    return { account: accountEntry(removed, false), ...(await this.listAccounts(workspace)) };
+  }
+
+  /**
+   * The agent's own login for an account, as the client's login terminal runs
+   * any runner's (ADR-0052): the daemon names the command and the account's
+   * variables, and the client runs it where the person can type.
+   */
+  accountLogin(runnerId: string): AccountLoginResponse {
+    const account = findRunnerAccount(runnerId);
+    if (!account) throw new RunnerAccountError(`No account "${runnerId}" on this machine.`, 404);
+    const argv = runnerSignIn(runnerId)?.login;
+    const label = accountRunnerLabel(RUNNER_LABELS[account.runner] ?? account.runner, account.label);
+    if (!argv?.length) throw new RunnerAccountError(`Ordewell has no login to run for ${label}.`);
+    return { runner: runnerId, label, argv, env: accountEnv(runnerId) };
+  }
+
+  private async accountChange(runnerId: string, workspace?: string): Promise<AccountChangeResponse> {
+    const list = await this.listAccounts(workspace);
+    const account = list.accounts.find((entry) => entry.runnerId === runnerId);
+    if (!account) throw new RunnerAccountError(`No account "${runnerId}" on this machine.`, 404);
+    return { account, ...list };
+  }
+
+  /**
+   * Every open socket hears the new list, and each workspace's limits are read
+   * again with a collector per account; the runner lists read the registry,
+   * which reads the accounts afresh.
+   */
+  private accountsChanged(): void {
+    for (const [workspace, monitor] of this.accountLimits) {
+      monitor.dispose();
+      this.accountLimits.delete(workspace);
+    }
+    const accounts = listRunnerAccounts().map(({ runner, id, runnerId, label }) => ({ runner, id, runnerId, label }));
+    const payload = JSON.stringify({ type: 'accounts_changed', accounts } satisfies AccountsChangedFrame);
+    for (const [sessionId, clients] of this.clients) {
+      this.send(sessionId, undefined, payload);
+      for (const ws of clients) if (ws.readyState === ws.OPEN) this.connectAccountLimits(sessionId, ws);
+    }
+  }
+
   async enableRunner(id: string, enabled: boolean, workspace: string | undefined): Promise<void> {
     const on = new WebConfig({ enabledRunners: this.enabledRunnerOverride() }).enabledRunners.includes(id);
     if (enabled && !on) await this.refuseBlockedRunner(id, workspace);
@@ -1440,3 +1545,30 @@ function sameWorkspace(a: string, b: string): boolean {
 function workspaceKey(workspace: string | undefined): string {
   return resolve(workspace ?? process.cwd());
 }
+
+/** Every agent an account can be added for, as an Add form offers them (ADR-0082). */
+function accountAgents(): AccountsResponse['agents'] {
+  return accountRunners().flatMap((runner) => {
+    const support = runnerAccountSupport(runner);
+    return support ? [{ runner, label: RUNNER_LABELS[runner] ?? runner, homeVariable: support.homeVariable, defaultHome: support.defaultHome }] : [];
+  });
+}
+
+function accountEntry(account: RunnerAccount, enabled: boolean, usability?: { usable: boolean; reason?: string; auth?: RunnerAccountEntry['auth'] }): RunnerAccountEntry {
+  const agentLabel = RUNNER_LABELS[account.runner] ?? account.runner;
+  return {
+    runner: account.runner,
+    id: account.id,
+    runnerId: account.runnerId,
+    label: account.label,
+    agentLabel,
+    name: accountRunnerLabel(agentLabel, account.label),
+    home: account.home,
+    homeVariable: runnerAccountSupport(account.runner)?.homeVariable ?? '',
+    enabled,
+    plans: runnerPlans(account.runnerId),
+    ...(usability?.auth ? { auth: usability.auth } : {}),
+    ...(usability && !usability.usable && usability.reason ? { reason: usability.reason } : {}),
+  };
+}
+

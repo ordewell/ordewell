@@ -30,6 +30,15 @@ export interface AccountLimitCollector {
   acquire(signal: AbortSignal): Promise<AccountLimitReading>;
 }
 
+/** A runner account a collector reads instead of its agent's default sign-in (ADR-0082). */
+export interface AccountLimitAccount {
+  /** The account's runner id, which its snapshot is filed under. */
+  runnerId: string;
+  label: string;
+  /** The variables that move the agent's sign-in to the account's folder. */
+  env: Readonly<Record<string, string>>;
+}
+
 export type AccountLimitListener = (snapshots: readonly AccountLimitSnapshot[]) => void;
 
 export interface AccountLimitMonitorOptions {
