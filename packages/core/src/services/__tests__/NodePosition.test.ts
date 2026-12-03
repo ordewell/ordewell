@@ -4,14 +4,17 @@ import path from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTask, type Task } from '../../models/Task';
 import type { UsageRecord } from '../../models/Usage';
-import { FakeEventStore, FakeWorktreeIsolation, flushMicrotasks } from '../../testing';
+import { FakeEventStore, FakeWorktreeIsolation, fakeConfig, flushMicrotasks } from '../../testing';
 import { ChildDirectory } from '../ChildDirectory';
 import type { ChildNode, SubplannerLink } from '../ChildPlanRunner';
 import type { ChildPlacement, SessionDeps, SessionRuntimeSettings, SessionSignIn } from '../createSession';
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import { CLAUDE_CODE_MANIFEST } from '../../plugins/builtin/claude-code.manifest';
+import { CURSOR_AGENT_MANIFEST } from '../../plugins/builtin/cursor-agent.manifest';
+import type { AcpClientImpl } from '../ModelDiscovery';
+import { ModelResolver } from '../ModelResolver';
 import { RunnerInstallation } from '../RunnerInstallation';
-import { recordedRunnerAuth, recordRunnerAuth, resetRunnerAuth } from '../runnerAuth';
+import { recordedRunnerAuth, recordRunnerAuth, resetRunnerAuth, signedOutFromFailure } from '../runnerAuth';
 import { verifyRunnerSignIn } from '../runnerReadiness';
 import { rootMandate, SCRIPT_PAST_THE_RULES, withheldPlannerTools, type Grant, type Mandate, type NodeAuthority, type RootSettings } from '../Mandate';
 import type { PlannerToolHandler } from '../mcp';
@@ -598,10 +601,10 @@ describe('what a node may do and whom it answers to', () => {
 describe('childSessionDeps', () => {
   afterEach(() => resetRunnerAuth());
 
-  const childDeps = (signIn: SessionSignIn | undefined) => {
+  const childDeps = (signIn: SessionSignIn | undefined, host: { modelResolver?: ModelResolver } = {}) => {
     const deps = {
       config: { aiProvider: 'claude-code' }, fsAdapter: { rootedAt: () => ({}) },
-      registry: {}, modelResolver: {}, runner: {}, workspaceRoot: () => '/workspace',
+      registry: {}, modelResolver: host.modelResolver ?? {}, runner: {}, workspaceRoot: () => '/workspace',
       settings: () => ({}), ...(signIn ? { signIn } : {}),
     } as unknown as SessionDeps;
     const spec = {
@@ -636,5 +639,57 @@ describe('childSessionDeps', () => {
   it('gives the child no probe when the host cannot scope one to its worktree', () => {
     const signIn = { installation: { refresh: vi.fn(), runnerUsability: vi.fn() } };
     expect(childDeps(signIn).signIn).toBeUndefined();
+  });
+
+  // #289 F1: the VS Code host hands over its installation and no `at`.
+  it('scopes the host\'s own installation to the child\'s worktree when the host gives no `at`', async () => {
+    const registry = { getManifest: (id: string) => (id === 'claude-code' ? CLAUDE_CODE_MANIFEST : undefined) } as unknown as RunnerRegistry;
+    const env = vi.fn(async () => ({}));
+    const installation = new RunnerInstallation(registry, async () => ({ stdout: '2.0.0' }), Date.now, {
+      env,
+      workspace: () => '/workspace',
+      authExec: async () => ({ code: 0, stdout: '{}', stderr: '' }),
+      launch: { platform: 'linux' },
+    });
+    const child = '/workspace/.ordewell/worktrees/delegated';
+    recordRunnerAuth('claude-code', { state: 'signed-out' }, '/workspace');
+    recordRunnerAuth('claude-code', { state: 'signed-out' }, child);
+
+    const signIn = childDeps({ installation, signedIn: vi.fn() }).signIn;
+    await verifyRunnerSignIn('claude-code', { installation: signIn!.installation });
+
+    expect(recordedRunnerAuth('claude-code', child)?.state).toBe('signed-in');
+    expect(recordedRunnerAuth('claude-code', '/workspace')?.state).toBe('signed-out');
+    // The status command ran on the child's account, and the parent's redraw is not the child's.
+    expect(env).toHaveBeenCalledWith(child);
+    expect(signIn!.signedIn).toBeUndefined();
+  });
+
+  // #289 F2: the parent's resolver recorded a status-less agent's handshake under the parent.
+  it('asks a status-less agent\'s handshake under the child\'s worktree, through the parent\'s resolver', async () => {
+    const registry = { getManifest: (id: string) => (id === 'cursor-agent' ? CURSOR_AGENT_MANIFEST : undefined) } as unknown as RunnerRegistry;
+    const client: AcpClientImpl = vi.fn(async () => [{ modelId: 'gpt-5', modelLabel: 'GPT-5', variants: [], runnerProvider: 'openai' }]);
+    const resolver = new ModelResolver(registry, fakeConfig(), { env: async () => ({}), acpClient: client, workspace: () => '/workspace' });
+    const child = '/workspace/.ordewell/worktrees/delegated';
+    const signedOut = signedOutFromFailure(CURSOR_AGENT_MANIFEST, 'Authentication required')!;
+    recordRunnerAuth('cursor-agent', signedOut, '/workspace');
+    recordRunnerAuth('cursor-agent', signedOut, child);
+    const installation = new RunnerInstallation(registry, async () => ({ stdout: '2026.10.22' }), Date.now, { workspace: () => '/workspace', launch: { platform: 'linux' } });
+    const scoped = vi.fn((workspace: string): SessionSignIn => ({ installation: installation.at(workspace) }));
+
+    const signIn = childDeps({ installation, at: scoped }, { modelResolver: resolver }).signIn;
+    await verifyRunnerSignIn('cursor-agent', { installation: signIn!.installation, resolver: signIn!.resolver! });
+
+    expect(scoped).toHaveBeenCalledWith(child);
+    expect(client).toHaveBeenCalledTimes(1);
+    expect(recordedRunnerAuth('cursor-agent', child)?.state).toBe('signed-in');
+    expect(recordedRunnerAuth('cursor-agent', '/workspace')?.state).toBe('signed-out');
+  });
+
+  it('keeps the resolver a host\'s own `at` scoped itself', () => {
+    const resolver = { rediscoverRunner: vi.fn() };
+    const installation = { refresh: vi.fn(), runnerUsability: vi.fn() };
+    const signIn = childDeps({ installation, at: () => ({ installation, resolver }) }).signIn;
+    expect(signIn!.resolver).toBe(resolver);
   });
 });

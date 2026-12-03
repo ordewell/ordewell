@@ -5,8 +5,11 @@ import type { IConfig } from '../../interfaces/IConfig';
 import { detectInstalledPlanner, recordInstalledPlanner, recordedInstalledPlanner, resetInstalledPlanner } from '../InstalledPlanner';
 import { PlannerTurnDiscardedError, PlannerTurnStoppedError } from '../PlannerConversation';
 import { PlannerNotReadyError } from '../plannerReadiness';
-import { recordedRunnerAuth, recordRunnerAuth, resetRunnerAuth } from '../runnerAuth';
+import { recordedRunnerAuth, recordRunnerAuth, resetRunnerAuth, signedOutFromFailure } from '../runnerAuth';
 import { CLAUDE_CODE_MANIFEST } from '../../plugins/builtin/claude-code.manifest';
+import { CURSOR_AGENT_MANIFEST } from '../../plugins/builtin/cursor-agent.manifest';
+import { ModelResolver } from '../ModelResolver';
+import type { AcpClientImpl } from '../ModelDiscovery';
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import type { SessionDeps, SessionSignIn } from '../createSession';
 import { childSessionDeps, type ChildSpec } from '../NodePosition';
@@ -740,6 +743,159 @@ describe('a delegated subplanner recorded signed out, signed in since (#136 F1)'
 
     expect(recordedRunnerAuth('claude-code', parent)?.state).toBe('signed-in');
     expect(recordedRunnerAuth('claude-code', child)?.state).toBe('signed-out');
+    expect(aiService.continueConversation).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #289 F1: the VS Code host hands its sessions its own installation and no
+// `at`, so a child had no probe: its gate skipped the ask and the child's
+// stale record refused a turn the agent would have taken.
+describe('a delegated subplanner whose host hands over only its installation (#289 F1)', () => {
+  const parent = '/workspace';
+  const child = '/workspace/.ordewell/worktrees/delegated';
+  const signedOut = { state: 'signed-out' as const, loginCommand: ['claude', 'auth', 'login'], detail: 'not logged in' };
+  const registry = { getManifest: (id: string) => (id === 'claude-code' ? CLAUDE_CODE_MANIFEST : undefined) } as unknown as RunnerRegistry;
+
+  /** The VS Code host's ask: one real installation for its folder, whose Claude status command answers signed in. */
+  function vscodeSignIn(): SessionSignIn {
+    return {
+      installation: new RunnerInstallation(registry, async () => ({ stdout: '2.0.0' }), Date.now, {
+        env: async () => ({}),
+        workspace: () => parent,
+        authExec: async () => ({ code: 0, stdout: '{}', stderr: '' }),
+        launch: { platform: 'linux' },
+      }),
+      signedIn: vi.fn(),
+    };
+  }
+
+  function sessionAt(workspace: string, signIn: SessionSignIn | undefined) {
+    const config = keylessConfig();
+    recordInstalledPlanner('claude-code');
+    const { aiService } = recordingPlanner(config);
+    const session = makeSession({ config, aiService, workspaceRoot: () => workspace, ...(signIn ? { signIn } : {}) });
+    session.loadPlan(savedPlan(), 'build it', workspace);
+    return { session, aiService };
+  }
+
+  function childOf(signIn: SessionSignIn): SessionSignIn | undefined {
+    const parentDeps = {
+      config: { aiProvider: 'claude-code' }, fsAdapter: { rootedAt: () => ({}) }, registry, modelResolver: {},
+      runner: {}, workspaceRoot: () => parent, settings: () => ({}), signIn,
+    } as unknown as SessionDeps;
+    const spec = {
+      task: { title: 'delegated task', assignedRunner: 'claude-code' }, cwd: child,
+      placement: {}, authority: {}, brief: {}, link: { changed() {} },
+    } as unknown as ChildSpec;
+    return childSessionDeps(parentDeps, spec).signIn;
+  }
+
+  it('asks Claude again in the child\'s worktree, records it signed in there, and admits the turn', async () => {
+    const host = vscodeSignIn();
+    const { session, aiService } = sessionAt(child, childOf(host));
+    recordRunnerAuth('claude-code', signedOut, parent);
+    recordRunnerAuth('claude-code', signedOut, child);
+
+    await session.continueConversation('try now');
+
+    expect(recordedRunnerAuth('claude-code', child)?.state).toBe('signed-in');
+    expect(aiService.continueConversation).toHaveBeenCalledTimes(1);
+    // The parent's own record is its gate's to ask, and the host's redraw is the parent's.
+    expect(recordedRunnerAuth('claude-code', parent)?.state).toBe('signed-out');
+    expect(host.signedIn).not.toHaveBeenCalled();
+  });
+
+  it('leaves the parent asking in its own workspace and telling the host, as before', async () => {
+    const host = vscodeSignIn();
+    const { session, aiService } = sessionAt(parent, host);
+    recordRunnerAuth('claude-code', signedOut, parent);
+    recordRunnerAuth('claude-code', signedOut, child);
+
+    await session.continueConversation('try now');
+
+    expect(recordedRunnerAuth('claude-code', parent)?.state).toBe('signed-in');
+    expect(recordedRunnerAuth('claude-code', child)?.state).toBe('signed-out');
+    expect(aiService.continueConversation).toHaveBeenCalledTimes(1);
+    expect(host.signedIn).toHaveBeenCalledWith('claude-code');
+  });
+});
+
+// #289 F2: a child was handed its parent's resolver, so a status-less agent's
+// handshake recorded signed in under the parent's workspace and the child's
+// own signed-out record still refused its turn. goose has no status command
+// either, but it plans nothing; Cursor is the planner asked this way.
+describe('a delegated Cursor subplanner recorded signed out, whose handshake now succeeds (#289 F2)', () => {
+  const parent = '/workspace';
+  const child = '/workspace/.ordewell/worktrees/delegated';
+  const registry = { getManifest: (id: string) => (id === 'cursor-agent' ? CURSOR_AGENT_MANIFEST : undefined) } as unknown as RunnerRegistry;
+  const signedOut = signedOutFromFailure(CURSOR_AGENT_MANIFEST, 'Authentication required')!;
+  const model = { modelId: 'gpt-5', modelLabel: 'GPT-5', variants: [], runnerProvider: 'openai' };
+
+  /** A host's ask per workspace, as the web pool's: a real installation, Cursor installed, with no status command. */
+  function hostSignIn(workspace: string): SessionSignIn {
+    return {
+      installation: new RunnerInstallation(registry, async () => ({ stdout: '2026.10.22' }), Date.now, {
+        env: async () => ({}),
+        workspace: () => workspace,
+        launch: { platform: 'linux' },
+      }),
+      at: hostSignIn,
+    };
+  }
+
+  /** The parent's resolver, whose Cursor answers `session/new` with a model: signed in. */
+  function parentResolver(): { resolver: ModelResolver; client: AcpClientImpl } {
+    const client: AcpClientImpl = vi.fn(async () => [model]);
+    return { client, resolver: new ModelResolver(registry, fakeConfig(), { env: async () => ({}), acpClient: client, workspace: () => parent }) };
+  }
+
+  function sessionAt(workspace: string, signIn: SessionSignIn | undefined, resolver: ModelResolver) {
+    const config = keylessConfig();
+    recordInstalledPlanner('cursor-agent');
+    const { aiService } = recordingPlanner(config);
+    const modelResolver = Object.assign({ modelsForRunners: vi.fn(async () => ({})) }, { rediscoverRunner: (runner: string) => resolver.rediscoverRunner(runner) });
+    const session = makeSession({ config, aiService, modelResolver, workspaceRoot: () => workspace, ...(signIn ? { signIn } : {}) });
+    session.loadPlan(savedPlan(), 'build it', workspace);
+    return { session, aiService };
+  }
+
+  function childOf(resolver: ModelResolver): SessionSignIn | undefined {
+    const parentDeps = {
+      config: { aiProvider: 'cursor-agent' }, fsAdapter: { rootedAt: () => ({}) }, registry, modelResolver: resolver,
+      runner: {}, workspaceRoot: () => parent, settings: () => ({}), signIn: hostSignIn(parent),
+    } as unknown as SessionDeps;
+    const spec = {
+      task: { title: 'delegated task', assignedRunner: 'cursor-agent' }, cwd: child,
+      placement: {}, authority: {}, brief: {}, link: { changed() {} },
+    } as unknown as ChildSpec;
+    return childSessionDeps(parentDeps, spec).signIn;
+  }
+
+  it('asks Cursor by its handshake in the child\'s worktree, records it signed in there, and admits the turn', async () => {
+    const { resolver, client } = parentResolver();
+    const { session, aiService } = sessionAt(child, childOf(resolver), resolver);
+    recordRunnerAuth('cursor-agent', signedOut, parent);
+    recordRunnerAuth('cursor-agent', signedOut, child);
+
+    await session.continueConversation('try now');
+
+    expect(client).toHaveBeenCalledTimes(1);
+    expect(recordedRunnerAuth('cursor-agent', child)?.state).toBe('signed-in');
+    expect(aiService.continueConversation).toHaveBeenCalledTimes(1);
+    expect(recordedRunnerAuth('cursor-agent', parent)?.state).toBe('signed-out');
+  });
+
+  it('leaves the parent asking through its own resolver, recorded under its own workspace', async () => {
+    const { resolver, client } = parentResolver();
+    const { session, aiService } = sessionAt(parent, hostSignIn(parent), resolver);
+    recordRunnerAuth('cursor-agent', signedOut, parent);
+    recordRunnerAuth('cursor-agent', signedOut, child);
+
+    await session.continueConversation('try now');
+
+    expect(client).toHaveBeenCalledTimes(1);
+    expect(recordedRunnerAuth('cursor-agent', parent)?.state).toBe('signed-in');
+    expect(recordedRunnerAuth('cursor-agent', child)?.state).toBe('signed-out');
     expect(aiService.continueConversation).toHaveBeenCalledTimes(1);
   });
 });

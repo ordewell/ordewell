@@ -8,7 +8,7 @@ import type { PlannerToolsOffer } from './AiService';
 import type { ApprovalModeSetting } from './ApprovalPolicy';
 import { ChildDirectory } from './ChildDirectory';
 import { ownedRunner, type ChildNode, type SubplannerLink } from './ChildPlanRunner';
-import type { ChildPlacement, SaveSession, SessionDeps, SessionRuntimeSettings } from './createSession';
+import type { ChildPlacement, SaveSession, SessionDeps, SessionRuntimeSettings, SessionSignIn } from './createSession';
 import type { EventStore } from './eventStore';
 import type { IsolationRunController } from './IsolationRunController';
 import type { TaskRunnerConfig } from './harness/AgentAdapter';
@@ -32,6 +32,7 @@ import type { NodeBudget } from './TreeLedger';
 import { hasTreeEventLog } from '../utils/treeEventLog';
 import { loadChildSession, saveChildSession, saveSession } from '../utils/sessionStore';
 import type { TaskLogLocation } from '../utils/taskLogStore';
+import { workspaceEnvOf } from './workspaceEnv';
 import { mintSessionId } from '../utils/sessionId';
 
 /** A session built under a parent's attempt: what {@link NodePosition.openChild} seats and carves, and what the parent hands it. */
@@ -642,6 +643,22 @@ function subplannerSettings(settings: SessionRuntimeSettings): SessionRuntimeSet
 }
 
 /**
+ * The host's sign-in ask, moved to a child's worktree: by the host's own
+ * `at`, or else by its installation's, as every host's real one has. A
+ * status-less agent is asked by a handshake through the parent's resolver
+ * under the child's env, so the child's gate reads that verdict too. A host
+ * that can scope neither leaves the child none.
+ */
+function childSignIn({ signIn, modelResolver }: SessionDeps, cwd: string): SessionSignIn | undefined {
+  if (!signIn) return undefined;
+  const own = signIn.at ? signIn.at(cwd) : signIn.installation.at ? { installation: signIn.installation.at(cwd) } : undefined;
+  if (!own || own.resolver) return own;
+  // Made on the first ask, so a child that never reads signed out adds no view.
+  const scoped = () => modelResolver.withRunnerEnv(cwd, async () => ({ ...process.env, ...(await workspaceEnvOf(cwd)) }));
+  return { ...own, resolver: { rediscoverRunner: (runner) => scoped().rediscoverRunner(runner) } };
+}
+
+/**
  * What a child is built from: what its tree shares, and what is its own. It
  * takes its parent's isolation through its placement and never one of its own
  * (ADR-0055 D11), a broadcast only a surface that selected it hears (D20), and
@@ -653,7 +670,7 @@ export function childSessionDeps(deps: SessionDeps, { task, cwd, placement, auth
   const given = deps.childDeps?.(task) ?? {};
   const fsAdapter = given.fsAdapter ?? deps.fsAdapter.rootedAt?.(cwd);
   if (!fsAdapter) throw new Error('This host cannot root a planner in a task\'s worktree, so it cannot run a child plan.');
-  const signIn = deps.signIn?.at?.(cwd);
+  const signIn = childSignIn(deps, cwd);
   return {
     registry: deps.registry,
     modelResolver: deps.modelResolver,

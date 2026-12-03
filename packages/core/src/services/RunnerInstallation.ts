@@ -128,6 +128,30 @@ export class RunnerInstallation {
   }
 
   /**
+   * This probe for another workspace, a child's worktree: the same CLIs and
+   * caches, its env asked for `workspace` and its verdicts recorded under it,
+   * where that workspace's planner gate reads them (ADR-0009). Disposed with
+   * this one.
+   */
+  at(workspace: string): RunnerInstallation {
+    const view = new RunnerInstallation(this.registry, this.execImpl, this.now, {
+      env: this.env,
+      workspace: () => workspace,
+      ...(this.authExec ? { authExec: this.authExec } : {}),
+      launch: this.launch,
+    });
+    // Whether a CLI is installed is the host's; an auth verdict is keyed by its workspace.
+    view.cache = this.cache;
+    view.inflight = this.inflight;
+    view.authCache = this.authCache;
+    view.authInflight = this.authInflight;
+    view.rechecked = this.rechecked;
+    if (this.abort.signal.aborted) view.dispose();
+    else this.abort.signal.addEventListener('abort', () => view.dispose(), { once: true });
+    return view;
+  }
+
+  /**
    * True if the runner's CLI responds to `--version`, cached per process; for
    * an in-process runner, whether its provider is configured.
    */

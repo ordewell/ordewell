@@ -116,6 +116,7 @@ import { actorAuthority, type ExecutionActor, type ExecutionRecord } from '../mo
 import { TurnEffects } from './TurnEffects';
 import { actsForUser } from './delegation';
 import { verifyRunnerSignIn, type RunnerSignInCheck } from './runnerReadiness';
+import type { RunnerInstallation } from './RunnerInstallation';
 
 /**
  * Options for plan generation. Progress is not overridable: every planner
@@ -227,15 +228,19 @@ export interface ChildPlacement {
  * How a host lets the planner gate ask a planner's coding agent again before
  * a turn, while the record says it is signed out (ADR-0052): the workspace's
  * own installation, whose status probe, or the agent's ACP handshake through
- * the session's resolver, records what it hears.
+ * its own resolver, else the session's, records what it hears.
  */
 export interface SessionSignIn {
-  installation: RunnerSignInCheck['installation'];
+  /** Its `at`, when it has one, judges a child's worktree, as a {@link RunnerInstallation}'s does. */
+  installation: RunnerSignInCheck['installation'] & Partial<Pick<RunnerInstallation, 'at'>>;
+  /** The resolver whose handshake records under this ask's workspace; absent, the session's own. */
+  resolver?: RunnerSignInCheck['resolver'];
   /** The ask found the agent signed in: a host whose surfaces flag it redraws them. */
   signedIn?: (runner: string) => void | Promise<void>;
   /**
    * The same ask for another workspace, a child's worktree, whose probe
-   * records there, where that child's gate reads. Absent, a child has none.
+   * records there, where that child's gate reads. Absent, a child scopes the
+   * installation's own `at`, or has none.
    */
   at?: (workspace: string) => SessionSignIn;
 }
@@ -2248,7 +2253,7 @@ export class Session {
   private async askSignIn(runner: string): Promise<void> {
     const signIn = this.signIn;
     if (!signIn) return;
-    await verifyRunnerSignIn(runner, { installation: signIn.installation, resolver: this.modelResolver, ...(signIn.manifests ? { manifests: signIn.manifests } : {}) });
+    await verifyRunnerSignIn(runner, { installation: signIn.installation, resolver: signIn.resolver ?? this.modelResolver, ...(signIn.manifests ? { manifests: signIn.manifests } : {}) });
     if (recordedRunnerAuth(runner, this.workspace)?.state !== 'signed-out') await signIn.signedIn?.(runner);
   }
 
