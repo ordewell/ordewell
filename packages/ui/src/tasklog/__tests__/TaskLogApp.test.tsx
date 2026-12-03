@@ -1338,3 +1338,23 @@ describe('the activity line above the composer (#80)', () => {
     expect(line()).toBeNull();
   });
 });
+
+describe('the log of a task on a runner account (ADR-0082)', () => {
+  const header = (over: StatusOverrides) => {
+    const { container } = render(<TaskLogApp />);
+    send({ type: 'init', status: status(over), blocks: [] });
+    return container.querySelector('.task-log-header .task-log-runner')!.textContent;
+  };
+
+  it('names it as the host lists it', () => {
+    expect(header({ runner: 'claude-code:work', runnerListedName: 'Claude Code · Work' })).toBe('Claude Code · Work');
+  });
+
+  it('names it by its agent and id where the host says nothing', () => {
+    expect(header({ runner: 'claude-code:work' })).toBe('Claude Code · work');
+  });
+
+  it('names a plain runner as before', () => {
+    expect(header({ runner: 'claude-code' })).toBe('Claude Code');
+  });
+});

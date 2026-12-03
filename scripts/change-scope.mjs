@@ -93,6 +93,7 @@ export const WINDOWS_SUITES = ['packages/core', 'packages/cli', 'packages/web', 
  * for every scope.
  */
 export const GUARD_TESTS = [
+  'src/plugins/__tests__/acpPlannerGlossary.test.ts',
   'src/services/__tests__/fakeSecretsGuard.test.ts',
   'src/services/__tests__/gitExec.test.ts',
   'src/services/__tests__/plannerAdrInventories.test.ts',

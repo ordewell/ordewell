@@ -127,6 +127,12 @@ Pick the row that adds one (its name, then optionally an existing folder), or pi
 an account to sign it in, rename it or remove it. `/login claude-code:work` signs
 that account in too.
 
+In VS Code, run **Ordewell: Manage accounts…** from the Command Palette: add an
+account (its name, then optionally an existing folder), or pick one to sign it in,
+rename it or remove it. Adding one switches its runner on, removing it switches it
+off, and the folder is left either way. The VS Code chat does not show an account's
+usage limits yet.
+
 An account is its folder: Ordewell starts the agent with `CLAUDE_CONFIG_DIR`, or
 `CODEX_HOME` for Codex, set to it for every task, planner turn, sign-in check, model
 list and usage-limit read on that account, over any value your workspace sets. Its
@@ -227,9 +233,8 @@ Ordewell's transcript rather than goose's saved session.
 ## Antigravity CLI
 
 [Antigravity CLI](https://antigravity.google/docs/cli) 1.5.22 or later (`agy`)
-runs writable tasks over its own ACP server (`agy acp --process-per-session`).
-It does not plan, and it has no read-only mode, so a plan never gives it a
-read-only task
+runs tasks over its own ACP server (`agy acp --process-per-session`), and
+plans. It has no read-only mode, so a plan never gives it a read-only task
 ([ADR-0060](adr/runners/0060-acp-runners-are-data-on-one-connector.md), R3).
 
 Sign in once with `agy` (or `agy acp --login`); Ordewell uses that sign-in as it
@@ -242,7 +247,16 @@ permission settings say; one in `allowAll` starts agy with
 `--dangerously-skip-permissions` and runs them without asking. Ordewell's own
 tools are allowed without asking in both.
 
-The first time a task starts on it, Ordewell says once that Google's
+An Antigravity CLI planner starts outside the repository, in a directory of its
+own that holds agy's workspace hooks. They refuse agy's own file writes, shell,
+subagents, browser and web search, and make agy ask Ordewell before every other
+call, whatever your agy permission settings or your own hooks allow, so the
+planner reads your repository by asking and works through Ordewell's tools.
+Your agy settings and sign-in stay where they are. The repository's `AGENTS.md`
+and `GEMINI.md` reach it as text; its `.agents` rules, hooks and MCP servers do
+not.
+
+The first time a task or planner starts on it, Ordewell says once that Google's
 Antigravity terms, as of 2026-12-02, permit running the unmodified harness
 through ACP and from another harness, and that enforcing them is Google's.
 Breaking them, for example by using agy's sign-in in other software or sharing
@@ -428,7 +442,7 @@ exactly those models, and `ORDEWELL_SMOKE_TIMEOUT_MS` sets the time per task.
 | Provider keys | `/key-set` | `ordewell key`, `ordewell key set <provider> <key>`, `ordewell key set openai_compatible <base-url> [<key>]` | `/key-set`, or **Ordewell: Configure API Key** |
 | Which runners are on | `/runners` | `ordewell runners [<id> on\|off]` | **Ordewell: Toggle Runner** |
 | Sign a runner in | `/login` | The runner's own CLI | `/login` |
-| Several accounts for one agent | `/accounts` | `ordewell accounts [list\|add\|rename\|remove\|login]` | |
+| Several accounts for one agent | `/accounts` | `ordewell accounts [list\|add\|rename\|remove\|login]` | **Ordewell: Manage accounts…** |
 | A task's runner, model and effort | `/task-runner <id>`, `/task-model <id>`, `/task-effort <id>` | `ordewell task-runner <id> [runner]`, `ordewell task-model <id> [model]`, `ordewell task-effort <id> [level]`; leave out the last value to list the choices | The task's card |
 | Which of a runner's models tasks may be given | `/allowlist` | `ordewell allowlist set\|clear\|show` | `/allowlist`, or **Ordewell: Configure Model Allowlist** |
 | A newly installed runner | `/refresh` | `ordewell refresh` | `/refresh` |

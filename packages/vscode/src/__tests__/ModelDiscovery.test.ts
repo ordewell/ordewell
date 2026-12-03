@@ -214,3 +214,32 @@ describe('the empty-catalog warning', () => {
     expect(said).not.toContain('built-in runner');
   });
 });
+
+describe('reading the runners again after a change', () => {
+  // Bug it guards: a refresh already running had listed the runners before an account was added, and joining it left the account out.
+  it('does not settle for a refresh that was already running', async () => {
+    const releases: (() => void)[] = [];
+    const filterInstalled = vi.fn(() => new Promise<string[]>((resolve) => releases.push(() => resolve([]))));
+    const discovery = new ModelDiscovery(anything<ModelDiscoveryDeps>({
+      config: { enabledRunners: [], configuredProviders: [], reloadSavedCredentials: () => false },
+      runnerInstallation: { filterInstalled, refresh: () => {}, isInstalled: async () => false },
+      runnerRegistry: { list: () => [] },
+      modelResolver: { refreshRunnerModels: () => {}, modelsForRunners: async () => ({}), getRunnerUnlisted: () => ({}), pickerOptions: async () => [], refresh: async () => {}, getDiscoveryErrors: () => ({}), getRunnerDiscoveryErrors: () => ({}), getCachedPickerOptions: () => [] },
+      chatProvider: anything(),
+      refreshPlannerState: async () => {},
+      modelAllowlist: () => ({}),
+      codexSandbox: undefined,
+      log: () => {},
+    }));
+    const first = discovery.refresh();
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+
+    const anew = discovery.refreshAnew();
+    releases[0]();
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[1]();
+    await Promise.all([first, anew]);
+
+    expect(filterInstalled).toHaveBeenCalledTimes(2);
+  });
+});

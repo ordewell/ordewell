@@ -112,14 +112,14 @@ describe('describePlannerNotReady', () => {
 
   it('leads a terminal user to /planner, naming the agents from the registry, and offers /key-set for the vendor', () => {
     expect(describePlannerNotReady(noKey, TERMINAL_UI_COMMANDS)).toBe(
-      'No planner is ready. Pick one with /planner: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor and goose plan with no API key. ' +
+      'No planner is ready. Pick one with /planner: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose and Antigravity CLI plan with no API key. ' +
       'To plan with OpenRouter instead, add OPENROUTER_API_KEY with /key-set.',
     );
   });
 
   it('spells the same message with the headless CLI commands', () => {
     expect(describePlannerNotReady(noKey, HEADLESS_CLI_COMMANDS)).toBe(
-      'No planner is ready. Pick one with ordewell planner <id>: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor and goose plan with no API key. ' +
+      'No planner is ready. Pick one with ordewell planner <id>: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose and Antigravity CLI plan with no API key. ' +
       'To plan with OpenRouter instead, add OPENROUTER_API_KEY with ordewell key set openrouter <key>.',
     );
   });

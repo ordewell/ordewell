@@ -1,5 +1,5 @@
 import {
-  CLI_PROVIDERS, getProviderMeta, PlannerChangeApplier, plannerBackendEntries, runnerForProvider, runnerReadiness,
+  CLI_PROVIDERS, getProviderMeta, listRunnerAccounts, PlannerChangeApplier, plannerBackendEntries, runnerForProvider, runnerReadiness,
   type PlannerBackendId, type PlannerChangeHost, type ModelResolver, type PlannerModelMemory,
   type PlannerSelectionChange, type PlannerSelectionResult, type PlannerUsability, type RunnerInstallation,
 } from '@ordewell/core';
@@ -58,14 +58,17 @@ export class PlannerSelection {
    */
   async backends(): Promise<PlannerBackend[]> {
     const usability: Record<string, PlannerUsability> = {};
-    await Promise.all(CLI_PROVIDERS.map(async (id) => {
-      const runner = runnerForProvider(id)!;
+    const agents = CLI_PROVIDERS.map((id) => runnerForProvider(id)!);
+    // Each account of an agent that plans is a planner with a sign-in of its own (ADR-0082).
+    const accounts = listRunnerAccounts();
+    const planners = [...agents, ...accounts.filter((a) => agents.includes(a.runner)).map((a) => a.runnerId)];
+    await Promise.all(planners.map(async (runner) => {
       usability[runner] = await this.deps.runnerInstallation.plannerUsability(runner);
     }));
     // Each agent's readiness, from the same probe and this window's discovery
     // answers its pick is judged by, for the pickers to word (ADR-0052).
     const unlisted = this.deps.modelResolver.getRunnerUnlisted();
-    return plannerBackendEntries(usability, this.deps.config.configuredProviders).map((entry) => {
+    return plannerBackendEntries(usability, this.deps.config.configuredProviders, accounts).map((entry) => {
       const status = entry.kind === 'harness' && entry.runner ? usability[entry.runner] : undefined;
       return status ? { ...entry, readiness: runnerReadiness(status, unlisted[entry.runner!]) } : entry;
     });

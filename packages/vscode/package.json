@@ -155,6 +155,10 @@
         "title": "Ordewell: Toggle Runner"
       },
       {
+        "command": "ordewell.manageAccounts",
+        "title": "Ordewell: Manage accounts…"
+      },
+      {
         "command": "ordewell.addTask",
         "title": "Ordewell: Add Task"
       },

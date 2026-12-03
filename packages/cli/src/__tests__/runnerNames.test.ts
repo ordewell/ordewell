@@ -12,8 +12,8 @@ describe('runner names, for runners and for planners', () => {
   });
 
   it('names only the runners that can plan where the text is about planning', () => {
-    expect(plannerIdList()).toBe('claude-code, codex, opencode, pi, copilot-cli, qwen-code, cline, gemini-cli, cursor-agent, goose');
-    expect(plannerIdChoice()).toBe('claude-code|codex|opencode|pi|copilot-cli|qwen-code|cline|gemini-cli|cursor-agent|goose');
-    expect(plannerNamesOr()).toBe('Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor or goose');
+    expect(plannerIdList()).toBe('claude-code, codex, opencode, pi, copilot-cli, qwen-code, cline, gemini-cli, cursor-agent, goose, antigravity-cli');
+    expect(plannerIdChoice()).toBe('claude-code|codex|opencode|pi|copilot-cli|qwen-code|cline|gemini-cli|cursor-agent|goose|antigravity-cli');
+    expect(plannerNamesOr()).toBe('Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose or Antigravity CLI');
   });
 });

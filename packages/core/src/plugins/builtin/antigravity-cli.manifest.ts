@@ -10,9 +10,10 @@ import type { RunnerManifest } from '../types';
 export const ANTIGRAVITY_ACP_ARGS = ['acp', '--process-per-session'];
 
 /**
- * Said once per machine, the first time a task starts on Antigravity CLI: what
- * Google's terms allowed when Ordewell admitted it (ADR-0060), whose they are
- * to enforce, and that Ordewell only runs `agy` as it is.
+ * Said once per machine, the first time a task or a planner starts on
+ * Antigravity CLI: what Google's terms allowed when Ordewell admitted it
+ * (ADR-0060), whose they are to enforce, and that Ordewell only runs `agy` as
+ * it is.
  */
 export const ANTIGRAVITY_FIRST_USE_NOTICE =
   'Ordewell runs Antigravity CLI through its own `agy acp`. As of 2026-12-02 Google\'s Antigravity terms permit running the unmodified harness through its supported interfaces, ACP and calls from another harness included; '
@@ -55,7 +56,8 @@ export const ANTIGRAVITY_CLI_MANIFEST: RunnerManifest = {
   // user's own permission settings say; `--dangerously-skip-permissions`
   // allows every call. Its `accept-edits` and `auto` modes still ask before
   // some commands, and its `plan` mode is no restriction, so no Ordewell mode
-  // names them. No mode is read-only: the profile claims no role (ADR-0060, R3).
+  // names them. No mode is read-only, so agy runs no read-only task; a planner
+  // is held in `default`, behind its profile's restricted start (ADR-0060, R3).
   modes: [
     { id: 'default', label: 'Ask before actions', description: 'Edits and commands wait for your approval', safe: true },
     { id: 'allowAll', label: 'Allow all', description: 'Antigravity runs edits and commands without asking (--dangerously-skip-permissions)', autonomous: true },
