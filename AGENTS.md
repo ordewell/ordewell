@@ -55,7 +55,10 @@ on what you touched. A review task does the same. If you changed core, build it
 first, since the other packages compile against its `dist/`. Write test output to a file under `.scratch/` in your
 worktree (gitignored) and wait on the PID you started. Never stop processes by
 name (`pkill`, `killall`): that also kills other tasks' copies. Outside such a run, or when your
-brief names no integration check, `test:changed` stays the inner loop.
+brief names no integration check, `test:changed` stays the inner loop. A parallel
+run shipping pull requests leaves the gate to their CI (no local `npm run ci`,
+coverage or full desktop e2e, one Electron run at a time), after `vitest run` in
+each package touched, whose tests may pin counts or lists you changed.
 
 The integration check runs on the merged checkout, where there are no
 uncommitted changes, and `test:changed` selects only from those: it has no base
@@ -100,7 +103,7 @@ it stands down only for a cancelled pull-request run.
 `main` merges through a merge queue: `gh pr merge --auto` (or "Merge when ready"
 on GitHub) once the pull request is ready. Pull requests no longer need updating
 against `main`, since the queue proves each one merged with what is ahead of it;
-merge `main` in only to resolve a conflict.
+merge `main` in only to resolve a conflict. Pass `--match-head-commit <sha>`.
 
 Before pushing, run `npm run ci`. It runs what `.github/workflows/ci.yml`
 runs: beyond lint, typecheck and `test:coverage` (whose per-file floors in
