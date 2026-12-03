@@ -346,7 +346,13 @@ describe('DeepSeek Harness key route (ADR-0060, R9)', () => {
     expect(dshModel(openrouter, undefined)).toBe('deepseek/deepseek-v4-flash');
     expect(dshModel(deepseek, '["deepseek-official","deepseek-v4-pro"]')).toBe('deepseek-v4-pro');
     expect(dshModel(deepseek, '[1,2]')).toBe('[1,2]');
-    expect(() => dshModel(openrouter, '["deepseek-official","deepseek-flash"]')).toThrow(/on its deepseek-official route, and the key Ordewell holds is for openrouter/);
+    expect(() => dshModel(deepseek, '["openrouter","openai/gpt-4.1"]')).toThrow(/on its openrouter route, and the key Ordewell holds is for deepseek/);
+  });
+
+  it('starts an OpenRouter key on the DeepSeek model discovery lists from dsh\'s own route, as OpenRouter names it', () => {
+    // An unkeyed discovery start (`dsh --profile acp`, empty DSH_HOME) offered this pair live.
+    const rendered = routeFile.render('/private', { vendor: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: '["deepseek-official","deepseek-v4-flash"]' });
+    expect(rendered).toContain('model: "deepseek/deepseek-v4-flash"');
   });
 
   it('holds no start floor of its own: dsh\'s agentInfo names its ACP package, and its --version is the one discovery compares', () => {

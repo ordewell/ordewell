@@ -12,19 +12,24 @@ const ORDEWELL_PREFIX = `mcp__${ORDEWELL_MCP_SERVER_NAME}__`;
 /**
  * The route each of Ordewell's vendors is mounted as, in dsh's pi-ai adapter:
  * the route's name, the variable its key is read from, the model a start
- * runs when nobody named one, and the routes of dsh's own whose model ids are
- * this route's too (its `deepseek-official` serves the same DeepSeek models).
+ * runs when nobody named one, the routes of dsh's own whose model ids are
+ * this route's too (its `deepseek-official` serves the same DeepSeek models),
+ * and the routes whose model ids this route serves under a prefix of its own.
  */
 interface DshRoute {
   provider: string;
   keyEnv: string;
   defaultModel: string;
   sameModels: readonly string[];
+  prefixedModels?: Readonly<Record<string, string>>;
 }
 
 const ROUTES: Partial<Record<AiProvider, DshRoute>> = {
   deepseek: { provider: 'deepseek', keyEnv: VENDORS.deepseek.apiKeyEnvVar, defaultModel: 'deepseek-flash', sameModels: ['deepseek', 'deepseek-official'] },
-  openrouter: { provider: 'openrouter', keyEnv: VENDORS.openrouter.apiKeyEnvVar, defaultModel: 'deepseek/deepseek-v4-flash', sameModels: ['openrouter'] },
+  openrouter: { provider: 'openrouter', keyEnv: VENDORS.openrouter.apiKeyEnvVar, defaultModel: 'deepseek/deepseek-v4-flash', sameModels: ['openrouter'],
+    // Discovery asks dsh with no key, on its own routes, so it lists DeepSeek's
+    // models as `deepseek-official` pairs; OpenRouter serves them as `deepseek/<id>`.
+    prefixedModels: { 'deepseek-official': 'deepseek/', deepseek: 'deepseek/' } },
 };
 
 /** The patch a start that hands a key is given, by `--patch`, applied after every profile and home patch of dsh's. */
@@ -64,7 +69,8 @@ const disabled = (rows: readonly string[]): string => rows.map((id) => `- id: ${
 /**
  * The model a start runs on: the plan's, as discovery lists it (dsh's JSON
  * pair of route and model) or as a bare id, else the route's default. A pair
- * of another route than the one the key is for is refused: dsh would send its
+ * of a route of dsh's own that the key's route serves is named as that route
+ * names it (DeepSeek's on OpenRouter); one of any other route is refused: dsh would send its
  * request where Ordewell holds no key.
  */
 export function dshModel(route: DshRoute, named: string | undefined): string {
@@ -74,6 +80,8 @@ export function dshModel(route: DshRoute, named: string | undefined): string {
   if (!Array.isArray(pair) || pair.length !== 2 || !pair.every((part) => typeof part === 'string')) return named;
   const [provider, model] = pair as [string, string];
   if (route.sameModels.includes(provider)) return model;
+  const prefix = route.prefixedModels?.[provider];
+  if (prefix !== undefined) return `${prefix}${model}`;
   throw new Error(`DeepSeek Harness's model ${model} is on its ${provider} route, and the key Ordewell holds is for ${route.provider}: pick a ${route.provider} model, or none for ${route.defaultModel}.`);
 }
 
