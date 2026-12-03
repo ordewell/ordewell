@@ -17,7 +17,7 @@ import { ConversationEditError, PlannerContextPausedError, PlannerConversation, 
 import { forkPlanState, type ForkedDialogue } from './conversationFork';
 import { PlanTurns, type PlanTurnInput } from './PlanTurns';
 import { TurnGate } from './TurnGate';
-import { RunSupervision, runOrigin } from './RunSupervision';
+import { recordedRunSettings, RunSupervision, runOrigin } from './RunSupervision';
 import { Planner } from './Planner';
 import { TaskControlError, TaskOrchestrator, type OrchestratorObserver, type RunOrigin, type TaskOrchestratorOptions } from './TaskOrchestrator';
 import { ChildDirectory } from './ChildDirectory';
@@ -1558,6 +1558,7 @@ export class Session {
   private surfaceSettings(): SurfaceSettings | null {
     if (this.position.answersToParent) return null;
     const stopped = this.plan?.runSettings?.unsupervised;
+    const pausedUntil = this.supervision.pausedUntil;
     return {
       surface: this.userSurface.current(),
       automaticMerging: this.automaticMerging(),
@@ -1566,6 +1567,7 @@ export class Session {
       ...(stopped === undefined
         ? { supervisorLevel: this.supervision.standing().level }
         : { supervisorLevel: this.userRunSettings().supervisorLevel, supervisorStopped: stopped }),
+      ...(pausedUntil === undefined ? {} : { supervisorPausedUntil: pausedUntil }),
       parallelLimit: this.config.maxParallelSessions,
     };
   }
@@ -3331,9 +3333,9 @@ export class Session {
     if (adopting && opts?.sessionId) {
       this.runSettingsValue = { ...RUN_SETTINGS_DEFAULTS, ...(this.settingsFn().run ?? {}) };
     }
-    // A plan with a run keeps that run's level: the session shows and starts
-    // at the level its supervisor reads, never the file's over it (ADR-0030).
-    if (adopting && plan.runSettings) this.runSettingsValue.supervisorLevel = plan.runSettings.supervisorLevel ?? 'off';
+    // A plan with a run keeps that run's settings: the session shows what its
+    // supervisor and scheduler read, never the file's over it (ADR-0030).
+    if (adopting && plan.runSettings) this.runSettingsValue = { ...this.runSettingsValue, ...recordedRunSettings(plan.runSettings) };
     // The saved ledger is the session's own history: adopt it before the
     // persist below writes the plan back, so a load does not zero the totals.
     // The same-object load keeps the live ledger, which holds what the turn in

@@ -520,7 +520,8 @@ describe('automatic gate merging with real git', () => {
     expect(existsSync(join(root, '.git', 'MERGE_HEAD'))).toBe(false);
   }, patient(15000));
 
-  it('persists the run\'s own copy and restores it, and the next run reads the user\'s setting', async () => {
+  // A reopened run shows its own copy, not a file another session changed (ADR-0030): the user's change here is what the next run reads.
+  it('persists the run\'s own copy and restores it, shown as the session\'s, and the next run reads the user\'s change', async () => {
     const root = repo();
     const { session } = harness(new FakeWorktreeIsolation(), root, true);
     mergesAtGatesIn(session, true);
@@ -534,6 +535,8 @@ describe('automatic gate merging with real git', () => {
     const restored = harness().session;
     restored.loadPlan(loaded.plan, 'goal', root);
     expect(restored.planState!.runSettings).toMatchObject({ mergeAtGatesAutomatically: true });
+    expect(restored.runSettings().mergeAtGatesAutomatically).toBe(true);
+    mergesAtGatesIn(restored, false);
     await restored.execute({ command: 'run_plan' }, { kind: 'user' });
     expect(restored.planState!.runSettings).toMatchObject({ mergeAtGatesAutomatically: false });
   });

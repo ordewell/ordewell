@@ -53,6 +53,11 @@ describe('surfaceSettingsBlock', () => {
     expect(surfaceSettingsBlock({ ...settings, supervisorLevel: 'act' }).split('\n')).toContain('- Supervisor: Act.');
   });
 
+  it('says a paused supervisor is paused, until when, and how the user resumes it sooner', () => {
+    expect(surfaceSettingsBlock({ ...settings, supervisorLevel: 'act', supervisorPausedUntil: Date.UTC(2026, 11, 3, 21, 30) }).split('\n'))
+      .toContain('- Supervisor: Act, paused by its wake-up rate guard until 2026-12-03T21:30:00.000Z; it acts again by itself then, and the user resumes it sooner from Settings');
+  });
+
   it('has the user merge when automatic merging is off', () => {
     expect(surfaceSettingsBlock(settings)).toContain('Automatic merging: off. Landed work waits for the user\'s merge (/merge).');
   });

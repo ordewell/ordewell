@@ -5,7 +5,7 @@ import type { DiscoveredModel, SettingsResponse, SupervisorLevel } from '@ordewe
 import type { PlannerBackend } from '@ordewell/ui/protocol';
 import {
   AGENT_DEFAULT_MODEL, describeSignInWays, isProviderRunner, runnerEntryReadiness, setsUpKey, signInAction, signInOfVerdict,
-  SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type RunnerSignIn,
+  SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, TERMINAL_UI_SIGN_IN, type RunnerSignIn,
 } from '@ordewell/core/plan-utils';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { THEME_CHOICES, type ThemePref } from '../../frame/themePref';
@@ -165,6 +165,7 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
   const { sessionId, state, readOnly } = useSession(host);
   // A held session's view writes nothing, so it offers no way back either.
   const supervisorStopped = readOnly ? undefined : state.plan?.runSettings?.unsupervised;
+  const supervisorPausedUntil = readOnly ? undefined : state.plan?.runSettings?.pausedUntil;
   const {
     view, refresh, rescan, update, updateRun, setRunner, addAccount, renameAccount, removeAccount, savePref, setTheme,
   } = useSettings(host, sessionId);
@@ -356,6 +357,13 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
           <div className="settings-confirm">
             <span className="settings-hint">Stopped for this run: {supervisorStopped}</span>
             <Button size="sm" disabled={busy} onClick={() => { void updateRun({ supervisorLevel: settings.run.supervisorLevel }); }}>Turn back on</Button>
+          </div>
+        )}
+        {supervisorStopped === undefined && supervisorPausedUntil !== undefined && (
+          // Any level the user sets ends the pause, the one it paused at included.
+          <div className="settings-confirm">
+            <span className="settings-hint">{supervisorPausedLine(supervisorPausedUntil)}</span>
+            <Button size="sm" disabled={busy} onClick={() => { void updateRun({ supervisorLevel: settings.run.supervisorLevel }); }}>Resume now</Button>
           </div>
         )}
         {settings.run.supervisorLevel !== 'off' && (

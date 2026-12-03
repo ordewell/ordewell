@@ -22,6 +22,34 @@ import { taskRefOf } from './TaskRefs';
 import { landedBlockers } from './LandedBlockers';
 import { FAN_OUT_ROLE_WORDS, notedRole } from './PlanFanOut';
 
+/**
+ * The run settings a run's record holds as well as the session (ADR-0030).
+ * The run reads the record, so Settings shows the record's values: a plan
+ * adopted takes them, and a change between runs is written to it.
+ */
+const RECORDED_RUN_SETTINGS = ['supervisorLevel', 'mergeAtGatesAutomatically', 'supervisorRetryLimit', 'wakeUpReadBudget'] as const satisfies readonly (keyof RunSettings & keyof GlobalRunSettings)[];
+
+/** What a run's record says of the user's run settings; an older record's absent level is Off, and its absent counts say nothing. */
+export function recordedRunSettings(record: RunSettings): Partial<GlobalRunSettings> {
+  const recorded: Partial<GlobalRunSettings> = { supervisorLevel: record.supervisorLevel ?? 'off' };
+  for (const key of RECORDED_RUN_SETTINGS) {
+    if (record[key] !== undefined) (recorded as Record<typeof key, unknown>)[key] = record[key];
+  }
+  return recorded;
+}
+
+/** Write the user's changes into a run's record; true when one moved it. */
+function recordChanges(record: RunSettings, changes: Partial<GlobalRunSettings>): boolean {
+  let moved = false;
+  for (const key of RECORDED_RUN_SETTINGS) {
+    const value = changes[key];
+    if (value === undefined || record[key] === value) continue;
+    (record as Record<typeof key, unknown>)[key] = value;
+    moved = true;
+  }
+  return moved;
+}
+
 /** A pause as the user reads it: `30 minutes`, `1 hour`, `4 hours`. */
 function pauseWords(ms: number): string {
   const minutes = Math.round(ms / 60_000);
@@ -301,17 +329,14 @@ export class RunSupervision {
     if (!settings) return;
     const level = changes.supervisorLevel;
     if (!this.running) {
-      // The run is over: its saved record keeps what it used, but for the
-      // level, the one value its supervisor and a run that continues it read,
-      // so it is the level the session shows. A lower level still releases a
-      // handoff deferred to the supervisor; the next run copies the session's
-      // new values (ADR-0030).
+      // The run is over: its record takes the user's values, the ones a run
+      // that continues it reads, so they are the ones the session shows. A
+      // lower level still releases a handoff deferred to the supervisor; a run
+      // the user starts copies the session's values (ADR-0030).
       this.changedAfterRun = true;
       if (level !== undefined && settings.unsupervised !== undefined) this.liftStop(settings, level);
-      else if (level !== undefined && level !== (settings.supervisorLevel ?? 'off')) {
-        settings.supervisorLevel = level;
-        this.host.changed();
-      }
+      // Announced as well as saved: surfaces show the record.
+      if (recordChanges(settings, changes)) this.host.changed();
       if (level !== undefined && level !== 'act') this.handOver();
       this.settle();
       return;
@@ -328,9 +353,7 @@ export class RunSupervision {
       if (level !== 'act') this.handOver();
       raised = this.catchUp();
     }
-    if (changes.mergeAtGatesAutomatically !== undefined) settings.mergeAtGatesAutomatically = changes.mergeAtGatesAutomatically;
-    if (changes.supervisorRetryLimit !== undefined) settings.supervisorRetryLimit = changes.supervisorRetryLimit;
-    if (changes.wakeUpReadBudget !== undefined) settings.wakeUpReadBudget = changes.wakeUpReadBudget;
+    recordChanges(settings, changes);
     this.host.save();
     // What waits on the plan goes now, in one turn with the catch-up's wake, whose delivery opens it.
     if (level !== undefined && level !== 'off' && !raised) this.host.pump();
@@ -745,6 +768,8 @@ export class RunSupervision {
   restore(snapshot: SupervisionSnapshot | undefined): void {
     this.guards.restore(snapshot?.guards);
     this.supervisor.restore(snapshot?.wake);
+    // The pause was in memory, and the load ended it: the record says so too.
+    delete this.settings()?.pausedUntil;
   }
 
   /** The plan is gone: nothing supervision gathered, remembered or owes carries over. */
@@ -846,6 +871,7 @@ export class RunSupervision {
    */
   settle(): void {
     this.supervisor.settled();
+    this.showPause();
     // First: a wake the closing turn owes holds the run's end.
     this.judgeClosing();
     if (!this.endOwed || this.running) return;
@@ -859,6 +885,19 @@ export class RunSupervision {
     }
     this.endOwed = false;
     this.host.runConcluded(held);
+  }
+
+  /**
+   * Keep the record's pause what the supervisor's is, and announce a change,
+   * so Settings shows a pause the guard began and drops one that ended.
+   */
+  private showPause(): void {
+    const settings = this.settings();
+    const until = this.pausedUntil;
+    if (!settings || settings.pausedUntil === until) return;
+    if (until === undefined) delete settings.pausedUntil;
+    else settings.pausedUntil = until;
+    this.host.changed();
   }
 
   /** Why no planner turn can open by itself now; undefined when one can. */

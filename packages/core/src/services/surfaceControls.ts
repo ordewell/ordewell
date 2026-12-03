@@ -210,14 +210,16 @@ export interface SurfaceSettings {
   supervisorLevel: SupervisorLevel;
   /** Why the supervisor stopped for this run; `supervisorLevel` is then the level the user chose. */
   supervisorStopped?: string;
+  /** When the pause the wake-up rate guard began ends, in epoch milliseconds; absent while none is under way. */
+  supervisorPausedUntil?: number;
   parallelLimit: number;
 }
 
-function supervisorLine({ supervisorLevel, supervisorStopped }: SurfaceSettings): string {
+function supervisorLine({ supervisorLevel, supervisorStopped, supervisorPausedUntil }: SurfaceSettings): string {
   const level = `Supervisor: ${SUPERVISOR_LEVEL_LABEL[supervisorLevel]}`;
-  return supervisorStopped === undefined
-    ? `${level}.`
-    : `${level}, stopped for this run (${supervisorStopped}); the user turns it back on by choosing the level again in Settings`;
+  if (supervisorStopped !== undefined) return `${level}, stopped for this run (${supervisorStopped}); the user turns it back on by choosing the level again in Settings`;
+  if (supervisorPausedUntil !== undefined) return `${level}, paused by its wake-up rate guard until ${new Date(supervisorPausedUntil).toISOString()}; it acts again by itself then, and the user resumes it sooner from Settings`;
+  return `${level}.`;
 }
 
 function mergingLine(settings: SurfaceSettings): string {

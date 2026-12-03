@@ -5,6 +5,10 @@ import type { GlobalRunSettings } from './SettingsService';
 
 export const SUPERVISOR_LEVEL_LABEL: Record<SupervisorLevel, string> = { off: 'Off', watch: 'Watch', act: 'Act' };
 
+/** The wake-up rate guard's pause as Settings shows it: its end in the reader's own clock. */
+export const supervisorPausedLine = (until: number): string =>
+  `Paused by its wake-up rate guard until ${new Date(until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 const onOff = (value: boolean): string => (value ? 'on' : 'off');
 

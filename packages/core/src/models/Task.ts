@@ -1026,6 +1026,12 @@ export interface RunSettings {
   wakeUpReadBudget?: number;
   /** Why the supervisor stopped for the rest of this run, which carries on as Off; absent while it watches. */
   unsupervised?: string;
+  /**
+   * When the pause the wake-up rate guard began ends, in epoch milliseconds;
+   * absent while none is under way. Kept here for surfaces to show: the pause
+   * itself is the supervisor's, in memory only, so a load drops it.
+   */
+  pausedUntil?: number;
 }
 
 /**

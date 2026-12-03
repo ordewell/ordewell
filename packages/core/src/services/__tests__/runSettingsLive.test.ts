@@ -106,10 +106,37 @@ describe('the session\'s own run settings', () => {
     expect(session.runSettings().supervisorLevel).toBe('act');
   });
 
-  it('leaves a finished run\'s record and transcript alone when a setting changes before the next run', () => {
-    // The next run copies the session's new values, but the saved record of
-    // the run that already happened must keep saying what it used.
+  it('reopens a saved run at every setting its record holds, and shows them, whatever the file says', () => {
+    const file: GlobalRunSettings = { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act', mergeAtGatesAutomatically: false, supervisorRetryLimit: 2, wakeUpReadBudget: 8 };
+    const session = makeSession({ settings: () => ({ run: file }) });
+
+    session.loadPlan(plan([task('t1', 1)], { runSettings: { supervisorLevel: 'watch', mergeAtGatesAutomatically: true, supervisorRetryLimit: 5, wakeUpReadBudget: 12 } }), 'build it', testWorkspace, { sessionId: 'saved-session', persist: false });
+
+    expect(session.runSettings()).toMatchObject({ supervisorLevel: 'watch', mergeAtGatesAutomatically: true, supervisorRetryLimit: 5, wakeUpReadBudget: 12 });
+  });
+
+  it('keeps the file\'s value for a setting an older run\'s record does not hold', () => {
+    const session = makeSession({ settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS, supervisorRetryLimit: 2, wakeUpReadBudget: 8 } }) });
+
+    session.loadPlan(plan([task('t1', 1)], { runSettings: { mergeAtGatesAutomatically: true } }), 'build it', testWorkspace, { sessionId: 'saved-session', persist: false });
+
+    expect(session.runSettings()).toMatchObject({ supervisorLevel: 'off', mergeAtGatesAutomatically: true, supervisorRetryLimit: 2, wakeUpReadBudget: 8 });
+  });
+
+  it('drops a pause a saved record kept: the pause was in memory, and a load ends it', () => {
     const session = makeSession();
+
+    session.loadPlan(plan([task('t1', 1)], { runSettings: { supervisorLevel: 'act', mergeAtGatesAutomatically: false, pausedUntil: Date.now() + 60_000 } }), 'build it', testWorkspace);
+
+    expect(session.planState!.runSettings).not.toHaveProperty('pausedUntil');
+    expect(saves(session).mock.calls.at(-1)![0].runSettings).not.toHaveProperty('pausedUntil');
+  });
+
+  it('gives the run every setting the user changes between runs, saved and announced, and leaves its transcript alone', () => {
+    // What Settings shows is what the run uses: a run that continues this one
+    // (a reset, the supervisor's own start) reads the record.
+    const announced = vi.fn();
+    const session = makeSession({ broadcast: (m) => { if (m.type === 'plan_generated') announced(structuredClone(m.plan?.runSettings)); } });
     session.loadPlan(plan([task('t1', 1)], { runSettings: {
       supervisorLevel: 'act',
       mergeAtGatesAutomatically: true,
@@ -117,13 +144,16 @@ describe('the session\'s own run settings', () => {
       wakeUpReadBudget: 7,
     } }), 'build it', testWorkspace);
     const transcript = session.planState!.conversationHistory?.length ?? 0;
+    announced.mockClear();
 
-    session.applyRunSettings({ mergeAtGatesAutomatically: false, supervisorRetryLimit: 1 });
+    session.applyRunSettings({ mergeAtGatesAutomatically: false, supervisorRetryLimit: 1, wakeUpReadBudget: 3 });
 
-    expect(session.planState!.runSettings).toMatchObject({ mergeAtGatesAutomatically: true, supervisorRetryLimit: 4 });
-    expect(saves(session).mock.calls.at(-1)![0].runSettings).toMatchObject({ mergeAtGatesAutomatically: true, supervisorRetryLimit: 4 });
+    const record = { supervisorLevel: 'act', mergeAtGatesAutomatically: false, supervisorRetryLimit: 1, wakeUpReadBudget: 3 };
+    expect(session.planState!.runSettings).toEqual(record);
+    expect(saves(session).mock.calls.at(-1)![0].runSettings).toEqual(record);
+    expect(announced).toHaveBeenLastCalledWith(record);
     expect(session.planState!.conversationHistory).toHaveLength(transcript);
-    expect(session.runSettings()).toMatchObject({ mergeAtGatesAutomatically: false, supervisorRetryLimit: 1 });
+    expect(session.runSettings()).toMatchObject(record);
   });
 
   it('ignores a field a client sends that is not a run setting', () => {
@@ -148,20 +178,28 @@ describe('the Planned-with line', () => {
   });
 });
 
+/** An Act supervisor woken past the wake-up rate with no task passing: the guard pauses it, the wake-up that tipped it held. */
+async function tripWakeUpRate(): Promise<Awaited<ReturnType<typeof supervised>>> {
+  const env = await supervised([task('t1', 1)], { settings: { supervisorLevel: 'act' } });
+  for (let i = 0; i <= WAKE_UP_RATE.max; i++) {
+    waitForInput(env.run.of('t1'));
+    await settled();
+    await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+    if (i === WAKE_UP_RATE.max) break;
+    await until(() => env.planner.calls.length === i + 1);
+    env.planner.calls[i].finish(prose('Answered task 1.'));
+    await settled();
+    await env.session.execute({ command: 'message_task', task: 't1', text: 'carry on' }, { kind: 'user' });
+  }
+  return env;
+}
+
+const THIRTY_MINUTES = 30 * 60_000;
+
 describe('the user\'s command after an automatic lowering', () => {
   // The wake-up rate guard pauses an Act supervisor, its level kept, rather than dropping the run to Watch: the user's own command is their answer to the pause.
   it('ends a pause the wake-up rate guard began when the user sets Act, and the held wake-up goes out at once, at Act', async () => {
-    const env = await supervised([task('t1', 1)], { settings: { supervisorLevel: 'act' } });
-    for (let i = 0; i <= WAKE_UP_RATE.max; i++) {
-      waitForInput(env.run.of('t1'));
-      await settled();
-      await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
-      if (i === WAKE_UP_RATE.max) break;
-      await until(() => env.planner.calls.length === i + 1);
-      env.planner.calls[i].finish(prose('Answered task 1.'));
-      await settled();
-      await env.session.execute({ command: 'message_task', task: 't1', text: 'carry on' }, { kind: 'user' });
-    }
+    const env = await tripWakeUpRate();
     expect(env.planner.calls).toHaveLength(WAKE_UP_RATE.max);
     expect(env.session.planState!.runSettings!.supervisorLevel).toBe('act');
     expect(env.notices).toContainEqual(expect.objectContaining({ level: 'warn', message: expect.stringMatching(/^Loop guard, wake-up rate: .*pausing for 30 minutes/) }));
@@ -176,6 +214,43 @@ describe('the user\'s command after an automatic lowering', () => {
     expect(env.planner.calls.at(-1)!.message).not.toMatch(/At Watch you only suggest/);
     expect(env.session.planState!.runSettings!.supervisorLevel).toBe('act');
     expect(env.session.mandate().grants.has('control')).toBe(true);
+  });
+
+  it('puts the pause and its end in the run\'s record and announces it, so Settings shows it, and the user\'s level ends it there too', async () => {
+    const env = await tripWakeUpRate();
+    const until30 = Date.now() + THIRTY_MINUTES;
+
+    expect(env.session.planState!.runSettings!.pausedUntil).toBe(until30);
+    const announced = env.messages.filter((m) => m.type === 'plan_generated').at(-1);
+    expect(announced?.type === 'plan_generated' && announced.plan?.runSettings?.pausedUntil).toBe(until30);
+
+    env.messages.length = 0;
+    changeSettings(env, { supervisorLevel: 'act' });
+    await settled();
+
+    expect(env.session.planState!.runSettings!.pausedUntil).toBeUndefined();
+    const after = env.messages.filter((m) => m.type === 'plan_generated').at(-1);
+    expect(after?.type === 'plan_generated' && after.plan?.runSettings).not.toHaveProperty('pausedUntil');
+  });
+
+  it('drops the pause from the record when it ends by itself', async () => {
+    const env = await tripWakeUpRate();
+    expect(env.session.planState!.runSettings!.pausedUntil).toBeDefined();
+
+    await vi.advanceTimersByTimeAsync(THIRTY_MINUTES);
+    await settled();
+
+    expect(env.session.planState!.runSettings).not.toHaveProperty('pausedUntil');
+  });
+
+  it('tells the planner the supervisor is paused, until when, and how the user resumes it', async () => {
+    const env = await tripWakeUpRate();
+    const at = new Date(Date.now() + THIRTY_MINUTES).toISOString();
+
+    void env.session.continueConversation('where are we?');
+    await until(() => env.planner.calls.length === WAKE_UP_RATE.max + 1);
+
+    expect(env.planner.calls.at(-1)!.message).toContain(`Supervisor: Act, paused by its wake-up rate guard until ${at}; it acts again by itself then, and the user resumes it sooner from Settings`);
   });
 
   it('brings back a supervisor that failed, and the next event wakes it', async () => {
