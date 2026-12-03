@@ -14,10 +14,11 @@ describe('CONTEXT.md ACP runner entry', () => {
     const entry = context.slice(context.indexOf('**ACP runner**'));
     const stated = /(\w+) (?:are|is) admitted so far/.exec(entry)?.[1]?.toLowerCase();
     const acpPlanners = BUILTIN_MANIFESTS.filter(
-      (manifest) => manifest.modelDiscovery?.method === 'acp' && runnerPlans(manifest.name),
+      // Grok Build is an ACP runner whose models are listed from OpenRouter, not asked over ACP.
+      (manifest) => (manifest.modelDiscovery?.method === 'acp' || manifest.name === 'grok-build') && runnerPlans(manifest.name),
     );
     expect(acpPlanners.map((manifest) => manifest.name)).toEqual([
-      'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness',
+      'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness', 'grok-build',
     ]);
     expect(stated).toBe(COUNT_WORDS[acpPlanners.length]);
   });

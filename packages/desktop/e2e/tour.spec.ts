@@ -2091,7 +2091,7 @@ test('the visual tour', async () => {
     await expect(welcome3.locator('.welcome-runner[data-runner="cline"]')).toContainText('older than');
     await expect(welcome3.locator('.welcome-recent[data-state="loading"]')).toHaveCount(0, { timeout: 30_000 });
   }, {
-    // At 1280x800 the last rows of runner cards are below the fold, and they hold the key and too-old cards; More agents (Pi, goose, Antigravity CLI) ends the row.
+    // At 1280x800 the last rows of runner cards are below the fold, and they hold the key and too-old cards; More agents (Pi, goose, Antigravity CLI, Grok Build) ends the row.
     ensure: async () => { await welcome3.locator('.welcome-more').evaluate((el) => el.scrollIntoView({ block: 'end' })); },
   });
 

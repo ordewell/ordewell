@@ -5,7 +5,7 @@ import type { TaskRunnerFlags } from './AgentAdapter';
 import type { AcpToolCall } from './acpSchema';
 import { AcpAdapter } from './AcpAdapter';
 import { acpOrdewellBinding } from './acpOrdewell';
-import { checkKeyRoute } from './acpKeyRoute';
+import { checkKeyRoute, grantKey } from './acpKeyRoute';
 import { checkFileNames } from './acpPrivateDir';
 import { acpRoles } from './acpRoles';
 import type { RunnerConnector } from './connectors';
@@ -168,6 +168,13 @@ export interface AcpKeyRoute {
   files?: readonly AcpRestrictedFile[];
   /** Variables moved to a home of the start's own on every start the route hands a key, as {@link AcpRestriction.configDirs} are. */
   configDirs?: readonly string[];
+  /**
+   * Those homes hold the agent's saved sessions, which go with the process
+   * that made them: a start the route hands a key takes up no earlier
+   * session, and says so as an agent that offers no resume does, so a
+   * Continue is not offered the same failure again (ADR-0018, K1).
+   */
+  homeHoldsSessions?: boolean;
   telemetryOff: AcpTelemetryOff;
   /** The refusal of a start that needs a key the route cannot hand, as a planner whose controls move the home its own sign-in is in; none when absent. */
   withoutKey?(kind: 'planner' | 'task'): string | undefined;
@@ -357,6 +364,14 @@ export interface AcpProfile {
   kindOf?(call: AcpAskedCall): string | undefined;
   /** The name the agent calls an Ordewell tool by, given its name on the server; the server's own name when absent. */
   toolName?(tool: string): string;
+  /**
+   * A task's instructions name its ending tool as {@link toolName} has it,
+   * ahead of the completion contract, which names it bare: for an agent whose
+   * model reaches an MCP tool only through a tool of its own that takes the
+   * full name, where a call by the bare name fails (Grok Build's `use_tool`).
+   * A planner's instructions list every tool by that name already.
+   */
+  namesTools?: boolean;
   /** Arguments that run the agent on the plan's model; absent when the agent cannot be told one at spawn. */
   modelArgs?(model: string): readonly string[];
   /**
@@ -432,5 +447,15 @@ export function acpConnector(profile: AcpProfile): RunnerConnector {
     ...(profile.promptCacheTtlMs !== undefined ? { promptCacheTtlMs: profile.promptCacheTtlMs } : {}),
     ...(profile.signInRoute ? { signInRoute: profile.signInRoute } : {}),
     ...(profile.minVersion ? { minVersion: profile.minVersion } : {}),
+    ...(profile.keyRoute ? { handsKey: (env) => handsKey(profile.keyRoute!, env) } : {}),
   };
+}
+
+/** Whether the route hands a task started under `env` a key; a start it would refuse hands none. */
+function handsKey(route: AcpKeyRoute, env: Readonly<Record<string, string | undefined>>): boolean {
+  try {
+    return grantKey(route, { env, kind: 'task' }) !== null;
+  } catch {
+    return false;
+  }
 }

@@ -1,6 +1,6 @@
 import { execSync } from 'child_process';
 import {
-  clipboardCopyCommand, getProviderMeta, isApiProvider, isCliProvider, isUserMessage, mergeOutcome, confirmedOverride, newTaskFields, taskActionCommand, TERMINAL_UI_COMMANDS, type HasBinFn, type SerializedConversationMessage, type SurfacePlan,
+  clipboardCopyCommand, getProviderMeta, isApiProvider, isCliProvider, isUserMessage, plannerKeyNeeded, mergeOutcome, confirmedOverride, newTaskFields, taskActionCommand, TERMINAL_UI_COMMANDS, type HasBinFn, type SerializedConversationMessage, type SurfacePlan,
   type PlannerModelRecall,
   type RunnersResponse, type ExecutionSummary, type SettingsUpdateResponse, type AccountsResponse,
 } from '@ordewell/core';
@@ -580,7 +580,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       dispatch({
         type: 'notice',
         message: `${isCliProvider(effect.provider)
-          ? `Planning with ${meta.label}: no API key needed.`
+          ? `Planning with ${meta.label}: ${plannerKeyNeeded(effect.provider) ? `it plans on ${plannerKeyNeeded(effect.provider)} saved in Ordewell` : 'no API key needed'}.`
           : `Planner set to ${meta.label}.`} ${plannerModelNotice(recall)}${effect.overrideNotice ? ` ${effect.overrideNotice}` : ''}`,
       });
       await loadModels(deps);

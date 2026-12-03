@@ -299,6 +299,49 @@ repository's `AGENTS.md` and `CLAUDE.md` reach it as text. Since the homes go
 with the process, a planner picked up again continues from Ordewell's
 transcript.
 
+## Grok Build
+
+[Grok Build](https://docs.grok.com/build/overview) 1.0.98 or later (`grok`)
+runs tasks over its own ACP server (`grok agent --no-leader stdio`), and plans
+on an OpenRouter key saved in Ordewell. It has no read-only mode, so a plan
+never gives it a read-only task
+([ADR-0060](adr/runners/0060-acp-runners-are-data-on-one-connector.md), Grok Build).
+Install it with `curl -fsSL https://x.ai/cli/install.sh | bash`.
+
+With an OpenRouter key saved in Ordewell (`/key-set`), each Grok process runs in
+a Grok home of its own whose settings name the task's model as an OpenRouter
+model at OpenRouter, read the key from a variable of that process alone, and
+turn off Grok's telemetry, trace upload, crash reports and updater. Your own
+Grok settings, sign-in and trusted folders are not used there, the
+repository's `AGENTS.md` is not loaded into a task, and a task cannot pick up
+its Grok session in a later process: it starts a new one. Its models are
+OpenRouter's that take tools. If you point Grok at an endpoint or a sign-in of
+your own (`GROK_MODELS_BASE_URL`, `GROK_AUTH`, `GROK_AUTH_PATH`), Ordewell hands
+it no key.
+
+Without a key Ordewell can hand it, a task runs Grok on your own grok.com
+sign-in (`grok login`), in your own Grok home. That route has not been checked
+end to end. `XAI_API_KEY` alone does not sign Grok in under Ordewell. The first
+time a task starts on your grok.com sign-in, Ordewell says once that xAI's
+documentation presents use from other apps over ACP, that xAI's Acceptable Use
+Policy bars "unauthorized automated or non-human means", and that whether this
+use is authorized is xAI's to decide; a breach may suspend your account.
+
+A task in `default` asks you before Grok's edits and most commands; Grok runs
+reads, searches and commands it judges safe without asking. In `always-approve`
+Ordewell allows every request. Ordewell's own tools are allowed without asking
+in both. A command Grok starts in the background can outlive its turn, until
+the task's Grok process ends.
+
+A Grok planner starts outside the repository, in a Grok home of its own whose
+agent profile gives it four tools: `read_file`, `grep`, `search_tool` and
+`use_tool`, which reaches Ordewell's tools. Its settings ask before every read
+and search, which the planner's envelope decides, and deny edits and
+commands. Its subagents, workflows and the Claude Code and Cursor settings
+Grok would otherwise load from your home are off. The repository's rule files
+and `.grok/rules/` reach it as text. It needs the OpenRouter key: its home has
+no grok.com sign-in.
+
 ## When a task's context compacts
 
 Compaction is a capacity guard, not a quality tool: a runner replaces its

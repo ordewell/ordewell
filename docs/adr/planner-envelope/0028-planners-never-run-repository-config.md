@@ -311,6 +311,33 @@ planner (above and below), and Ordewell reads them itself:
   instruction files dsh would read at each level from the repository root
   down to where it starts, as text in its first prompt.
 
+### Grok Build planners
+
+- **Started outside the repository.** Grok Build 1.0.98 reads `AGENTS.md`,
+  `AGENT.md`, `CLAUDE.md`, `CLAUDE.local.md` and `.grok/rules/*.md` at each
+  level from the repository root down to where it starts, once the folder is
+  trusted, and takes MCP servers from a project's `.grok/config.toml`. Under
+  its Claude Code and Cursor compatibility it also loads `~/.claude` and
+  `~/.cursor` hooks, MCP servers, rules, agents and skills, whatever home it
+  has: the probe saw a `~/.claude` hook run and a `~/.claude.json` server
+  start in a home of its own. A planner's Grok starts in an empty private
+  directory of its own, with `GROK_HOME` moving its whole home to one of that
+  start's own, `GROK_FOLDER_TRUST=1` so it trusts nothing, every
+  `GROK_{CLAUDE,CURSOR}_{HOOKS,MCPS,AGENTS,RULES,SKILLS}_ENABLED=0`, and an
+  agent profile (`GROK_AGENT`) with `agentsMd: false`
+  ([ADR-0060](../runners/0060-acp-runners-are-data-on-one-connector.md) R3).
+  On the recorded restricted start in a workspace planting `AGENTS.md`,
+  `CLAUDE.md`, `.grok/rules/`, a `.claude` hook and a `.grok/config.toml`
+  server, with a hook, `CLAUDE.md` and an MCP server planted in the home's
+  `~/.claude` too, none of them loaded or ran (`planted.jsonl`).
+- **Instructions as text.** The profile's reader hands the planner the rule
+  files and `.grok/rules/` Grok would read at each level, as text in
+  `session/new`'s `_meta.rules`.
+- **Writable tasks are not covered.** A task's Grok starts in the worktree;
+  on Ordewell's key in a home of its own, where no folder is trusted, so the
+  repository's rules do not load, while the Claude Code and Cursor loaders
+  stay on as the user set them.
+
 ### Cline planners and read-only tasks
 
 - **Started outside the repository.** Under ACP, Cline 3.0.74 runs the hooks
@@ -417,6 +444,8 @@ planner (above and below), and Ordewell reads them itself:
 | Antigravity CLI | `AGENTS.md`, `GEMINI.md` | text | started in a private directory; injected by Ordewell |
 | DeepSeek Harness | `AGENTS.md`, `CLAUDE.md`, `.local.md` overlays | text | started in a private directory; injected by Ordewell |
 | DeepSeek Harness | project skills, `.env` | prompts and instructions, variables | started in a private directory; skill rows off |
+| Grok Build | `AGENTS.md`, `CLAUDE.md`, `.grok/rules/` | text | started in a private directory, trusting no folder; injected by Ordewell |
+| Grok Build | `.grok/config.toml` MCP servers, `.claude` hooks | start a command, run commands | started in a private directory; Claude Code and Cursor loaders off |
 | Cline | `.cline/hooks/`, `.clinerules/hooks/` | run commands | started in a private directory |
 | Cline | `.clinerules/` rules | text | started in a private directory; not read |
 | Pi | `.pi/extensions/`, `.pi/settings.json` | run code at start | `--no-approve`, `--no-extensions` |
@@ -740,3 +769,4 @@ specifies.
 - 2026-12-03 — a goose planner starts in a private directory with a home of its own, out of reach of the repository's hints and skills, which are handed it as text where they are hints (ADR-0060).
 - 2026-12-03 — an Antigravity CLI planner starts in a private directory holding only its own hooks, out of reach of the repository's rules, hooks and MCP servers; its `AGENTS.md` and `GEMINI.md` are handed it as text (ADR-0060).
 - 2026-12-03 — a DeepSeek Harness planner starts in a private directory with homes of its own and its skill and instruction rows off, out of reach of the repository's instruction files and skills, which are handed it as text where they are instructions (ADR-0060).
+- 2026-12-03 — a Grok Build planner starts in a private directory with a home of its own, trusting no folder and with its Claude Code and Cursor loaders off, out of reach of the repository's and the home's rules, hooks and servers; its rule files are handed it as text (ADR-0060).

@@ -1,4 +1,4 @@
-import { CLI_PROVIDERS, getProviderMeta, plannerBackendEntries, runnerForProvider, type PlannerUsability } from '@ordewell/core';
+import { CLI_PROVIDERS, getProviderMeta, plannerBackendEntries, plannerKeyNeeded, runnerForProvider, type PlannerUsability } from '@ordewell/core';
 import { signInWord } from '../../accountWords';
 import { plannerNamesOr } from '../../runnerNames';
 import { dependencyCandidates } from '@ordewell/core/plan-utils';
@@ -300,8 +300,13 @@ function accountItems(state: TuiState): PickerItem[] {
 /** A blocked row never carries the check mark, so the current pick is said in words. */
 const blockedDetail = (line: string, current: boolean): string => (current ? `(current) ${line}` : line);
 
-/** A status that offers no recovery is said beside what every agent planner is: no API key needed. */
+/** A status that offers no recovery is said beside what the agent planner needs: no API key, or the one it plans on. */
 const QUIET_STATUSES = new Set(['pending', 'sign-in-unknown', 'agent-default']);
+
+function keyNote(runner: string): string {
+  const key = plannerKeyNeeded(runner);
+  return key ? `needs ${key}` : 'no API key needed';
+}
 
 /** '6 effort levels' or '6 levels + default': what the effort list offers, the agent's own default row included. */
 function effortCount(variants: number): string {
@@ -360,7 +365,7 @@ export function plannerItems(state: TuiState): PickerItem[] {
     const blocked = row?.choice.group === 'blocked';
     const detail = !row?.status ? entry.reason
       : blocked ? blockedDetail(row.status, current)
-        : QUIET_STATUSES.has(row.choice.status) ? `${row.status} · no API key needed` : row.status;
+        : QUIET_STATUSES.has(row.choice.status) ? `${row.status} · ${keyNote(entry.runner ?? entry.id)}` : row.status;
     const item: PickerItem = { id: entry.id, label: entry.label, detail, selected: current, ...(row?.item ?? {}) };
     return { item, blocked };
   });

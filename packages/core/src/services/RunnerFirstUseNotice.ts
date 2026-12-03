@@ -3,13 +3,16 @@ import { join } from 'path';
 import { builtinManifestOf } from './RunnerAccounts';
 import { globalDataDir } from '../utils/globalDataDir';
 import { ensurePrivateDir } from '../utils/privateFile';
+import { connectorFor } from './harness/connectors';
 
 /**
  * A runner's first-use notice (its manifest's `firstUseNotice`): once per
  * machine, the first task or planner that starts on that runner says it. The
  * claim is a file per runner in `globalDataDir()`, created exclusively as the
  * trailer disclosure's is, so whichever session starts one first is the only
- * one that says it.
+ * one that says it. A notice about the agent's own account
+ * (`firstUseNoticeWhen: 'own-sign-in'`) is said, and claimed, only by a start
+ * on that account, not on a key Ordewell hands the agent.
  */
 const STATE_DIR = 'runner-notices';
 
@@ -19,9 +22,11 @@ const STATE_DIR = 'runner-notices';
  * said each time, since a notice about the terms a runner runs under is
  * better repeated than lost. Never throws.
  */
-export function claimRunnerFirstUseNotice(runner: string, options: { stateDir?: string; now?: () => number } = {}): string | undefined {
-  const notice = builtinManifestOf(runner)?.firstUseNotice;
+export function claimRunnerFirstUseNotice(runner: string, options: { stateDir?: string; now?: () => number; env?: Readonly<Record<string, string | undefined>> } = {}): string | undefined {
+  const manifest = builtinManifestOf(runner);
+  const notice = manifest?.firstUseNotice;
   if (!notice) return undefined;
+  if (manifest.firstUseNoticeWhen === 'own-sign-in' && connectorFor(runner)?.handsKey?.(options.env ?? process.env)) return undefined;
   const dir = join(options.stateDir ?? globalDataDir(), STATE_DIR);
   try {
     ensurePrivateDir(dir);

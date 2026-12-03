@@ -1133,7 +1133,7 @@ server qualifies. Ordewell offers it no file system or terminal, so it works in
 the worktree with its own tools and reaches Ordewell only through the Ordewell
 MCP server, given over HTTP in `session/new` or in a settings file of the
 agent's own (ADR-0060 R4). It has no mid-turn steer: a
-message waits for the turn's end. Eight are admitted so far. GitHub Copilot CLI
+message waits for the turn's end. Nine are admitted so far. GitHub Copilot CLI
 (`copilot-cli`), Qwen Code (`qwen-code`), Cline (`cline`), Gemini CLI
 (`gemini-cli`) and Cursor (`cursor-agent`) run tasks, read-only ones included,
 and plan, and on a planner or read-only start each begins in a private
@@ -1166,7 +1166,10 @@ DeepSeek Harness (`deepseek-harness`) starts only on a DeepSeek or OpenRouter
 key saved in Ordewell, with a patch pinning its route and turning its telemetry
 and session log upload off; a planner DeepSeek Harness has every tool row of
 its own off, so it reads through `run_command`, and it runs no read-only task
-(ADR-0060, DeepSeek Harness).
+(ADR-0060, DeepSeek Harness). Grok Build (`grok-build`) plans only on
+Ordewell's OpenRouter key, from a Grok home of that start's own whose agent
+profile gives it four tools and whose settings ask before each read and deny
+edits and commands; it runs no read-only task (ADR-0060, Grok Build).
 *Avoid:* "ACP shim" or "ACP bridge" for it (a third-party adapter in front of an
 agent does not qualify); "ACP backend", "ACP provider".
 
