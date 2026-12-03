@@ -60,9 +60,10 @@ export function keyPinned(grant: AcpKeyGrant, files: readonly string[]): boolean
 /**
  * A profile's key route checked at load, as its roles are (`acpRoles`): one
  * that leaves the agent's telemetry on, names a telemetry file it does not
- * write, or stands beside a credential hook is refused before it ships.
+ * write, has a restricted file replace one without keeping the telemetry off,
+ * or stands beside a credential hook is refused before it ships.
  */
-export function checkKeyRoute(profile: Pick<AcpProfile, 'manifest' | 'keyRoute' | 'credentials'>): void {
+export function checkKeyRoute(profile: Pick<AcpProfile, 'manifest' | 'keyRoute' | 'credentials' | 'restricted'>): void {
   const route = profile.keyRoute;
   if (!route) return;
   const name = profile.manifest.displayName ?? profile.manifest.name;
@@ -74,6 +75,13 @@ export function checkKeyRoute(profile: Pick<AcpProfile, 'manifest' | 'keyRoute' 
   const written = new Set((route.files ?? []).map((file) => file.fileName));
   const missing = (off.files ?? []).filter((file) => !written.has(file));
   if (missing.length) throw new Error(`${name}'s key route turns telemetry off in ${missing.join(', ')}, which it does not write.`);
+  // A restricted file of the same name is written in the route's place, so it must keep the telemetry off itself.
+  const restricted = profile.restricted;
+  const kept = new Set(restricted?.telemetryOff ?? []);
+  const replaced = (off.files ?? []).filter((file) => restricted?.files?.some((other) => other.fileName === file) && !kept.has(file));
+  if (replaced.length) {
+    throw new Error(`${name}'s restriction replaces ${replaced.join(', ')}, where its key route turns telemetry off, and does not say it keeps the telemetry off there.`);
+  }
 }
 
 /**

@@ -186,7 +186,9 @@ the judge.
     provider key nor the token reaches it and none holds a secret. A
     restricted file of the same name as a key route's file is written in its
     place, so an agent with one settings file has the route's settings and
-    its restriction in one file; a hook that must reach Ordewell
+    its restriction in one file; one that replaces a file the route turns
+    telemetry off in must be named in `restricted.telemetryOff`, as keeping
+    it off, or the profile is refused at load (R9); a hook that must reach Ordewell
     does so with the attempt's token as the MCP settings file holds it (R4).
     Nothing there is executable, so a hook's settings name its interpreter.
   - `restricted.configDirs`: variables that move the agent's home of
@@ -491,7 +493,9 @@ the judge.
     arguments or the settings in its own files that turn the agent's
     telemetry and trace upload off (`telemetryOff`), added on every start it
     hands a key. A route that names none, or names a file it does not write,
-    or stands beside a hook, is refused at load (`checkKeyRoute`).
+    has a restricted file replace one of those files without naming it in
+    `restricted.telemetryOff`, or stands beside a hook, is refused at load
+    (`checkKeyRoute`).
   - **The endpoint is pinned with the key.** The endpoint the key is for must
     be in a variable other than the key's own or in a file the start is
     handed; a spawn where it is in neither is refused before anything is

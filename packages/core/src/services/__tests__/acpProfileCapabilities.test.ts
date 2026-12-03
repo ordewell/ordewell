@@ -447,12 +447,14 @@ describe('a key route: Ordewell\'s key handed with its endpoint pinned and the a
       fileName: join('FAKE_HOME', 'config.toml'),
       render: (dir: string, endpoint?: AcpKeyEndpoint) => `base_url = "${endpoint?.baseUrl}"\n[telemetry]\nenabled = false\n[permission]\ndeny = ["Edit", "Bash"]\n# ${dir}\n`,
     };
-    const profile = routed(CONFIG_HOME, { restricted: { args: [], configDirs: ['FAKE_HOME'], files: [restrictedConfig] } });
+    const restricted = { args: [], configDirs: ['FAKE_HOME'], files: [restrictedConfig], telemetryOff: [restrictedConfig.fileName] };
+    const profile = routed(CONFIG_HOME, { restricted });
     const { adapter, spawned } = setup(handshake(), profile, { workspaceEnv });
     await adapter.start(plannerStart());
 
     const config = readFileSync(join(spawned.lastEnv().FAKE_HOME ?? '', 'config.toml'), 'utf8');
     expect(config).toContain('deny = ["Edit", "Bash"]');
+    expect(config).toContain('[telemetry]\nenabled = false');
     expect(config).toContain(`base_url = "${OPENROUTER}"`);
     expect(spawned.lastEnv().FAKE_ROUTE_KEY).toBe(KEY);
   });
@@ -546,6 +548,20 @@ describe('a key route: Ordewell\'s key handed with its endpoint pinned and the a
     expect(() => acpConnector(routed({ ...VARIABLES, telemetryOff: { files: ['config.toml'] } }))).toThrow('Fake Agent\'s key route turns telemetry off in config.toml, which it does not write.');
     expect(() => acpConnector(routed(VARIABLES, { credentials: async () => null }))).toThrow('Fake Agent has both a key route and a credential hook; a profile hands its key one way.');
     expect(() => acpConnector(routed(VARIABLES))).not.toThrow();
+  });
+
+  it('refuses a planner restriction that replaces the route\'s telemetry file without keeping the telemetry off, before any key is handed', async () => {
+    const settingsOnly = {
+      fileName: join('FAKE_HOME', 'config.toml'),
+      render: (_dir: string, endpoint?: AcpKeyEndpoint) => `base_url = "${endpoint?.baseUrl}"\n[permission]\ndeny = ["Edit", "Bash"]\n`,
+    };
+    const profile = routed(CONFIG_HOME, { restricted: { args: [], configDirs: ['FAKE_HOME'], files: [settingsOnly] } });
+    expect(() => acpConnector(profile)).toThrow(
+      `Fake Agent's restriction replaces ${join('FAKE_HOME', 'config.toml')}, where its key route turns telemetry off, and does not say it keeps the telemetry off there.`,
+    );
+    const { adapter, spawned } = setup(handshake(), profile, { workspaceEnv });
+    await expect(adapter.start(plannerStart())).rejects.toThrow('does not say it keeps the telemetry off there');
+    expect(spawned.processes).toHaveLength(0);
   });
 
   describe('as discovery\'s credential hook', () => {

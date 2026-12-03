@@ -195,6 +195,13 @@ export interface AcpRestriction {
    */
   files?: readonly AcpRestrictedFile[];
   /**
+   * The `fileName`s of {@link files} that keep the agent's telemetry off. A
+   * restricted file of the same name as one of its key route's
+   * {@link AcpTelemetryOff.files} is written in its place, so it must be
+   * named here, or the profile is refused at load (ADR-0060, R9).
+   */
+  telemetryOff?: readonly string[];
+  /**
    * Variables that move the agent's home of configuration, each set to an
    * owner-only directory of this start's own in its private directory, empty
    * but for the {@link files} named inside it, so the user's global settings,
