@@ -170,6 +170,15 @@ describe('Windows execution and refresh', () => {
     assert.equal(parseDurations(log.replaceAll('##[group]', '::group::'))['packages/core/src/same.test.ts'], 123);
   });
 
+  it('reads a log whose colour codes gh wrote out as caret text', () => {
+    // As `gh run view --log` printed run 46976575060's lines: `^[` is two characters.
+    const log = [
+      'windows (2/12)\tUNKNOWN STEP\t2026-12-02T21:57:47.8057480Z ##[group]test in packages/core (shard 2/12, 70 files)',
+      'windows (2/12)\tUNKNOWN STEP\t2026-12-02T21:58:42.8075419Z  ^[[32m✓^[[39m src/services/a.test.ts ^[[2m(^[[22m^[[2m23 tests^[[22m^[[2m)^[[22m^[[33m 50421^[[2mms^[[22m^[[39m',
+    ].join('\n');
+    assert.deepEqual(parseDurations(log), { 'packages/core/src/services/a.test.ts': 50421 });
+  });
+
   it('builds only what the Windows suites and integration harness consume', () => {
     const build = (job) => workflow.jobs[job].steps.find((step) => step.id === 'setup').with.build.split(' ');
     assert.deepEqual(build('windows'), ['core', 'ui', 'cli', 'web']);

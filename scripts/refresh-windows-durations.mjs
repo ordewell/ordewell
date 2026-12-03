@@ -12,7 +12,8 @@ import { durationsPath } from './windows-shards.mjs';
 export function parseDurations(log) {
   let workspace;
   const files = {};
-  for (const line of log.replace(/\x1b\[[0-9;]*m/g, '').split('\n')) {
+  // Colour codes arrive as ESC bytes, or from a newer gh as the two characters `^[`.
+  for (const line of log.replace(/(?:\x1b|\^\[)\[[0-9;]*m/g, '').split('\n')) {
     const group = /group(?:::|\])(?:test|test:quick) in (packages\/\w+)/.exec(line);
     if (group) workspace = group[1];
     const result = /[✓↓×❯] (.+\.test\.tsx?)\s+\(.*\)\s+(\d+)ms/.exec(line);
