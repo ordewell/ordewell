@@ -8,6 +8,13 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- **Runner accounts: several sign-ins for one coding agent.** `ordewell
+  accounts` adds a named Claude Code or Codex sign-in, which runs as a runner,
+  and a planner, of its own beside the default one (#303; thanks @Fegendet for
+  the idea, #150).
+
 ## [0.15.3] - 2026-12-03
 
 ### Changed
@@ -62,6 +69,8 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - In the desktop app, what opens over the window eases in (and stands still
   under reduced motion), and a theme switch no longer animates from the old
   colours.
+- **Contributors:** the wall-clock time helpers have tests of their own (#269;
+  thanks @Harmit3).
 
 ### Fixed
 
@@ -1970,7 +1979,7 @@ They need more review before they are offered.
   not drawn while mouse capture is off, because the terminal's own selection
   would copy it as if it were typed. In the VS Code chat the tip is in the
   composer's accessible description, and a "Reply to the planner" cue sits under
-  it once the planner has just spoken.
+  it once the planner has just spoken (#142; thanks @hskl18).
 
 ## [0.12.1] - 2026-11-01
 
@@ -2106,7 +2115,7 @@ are offered.
 - **Tool-call errors name the kind and the place.** A rejected call says
   whether a parameter is missing, unrecognised, mis-shaped or invalid, gives
   the path of the argument, and lists the tool's parameters. A call for a tool
-  the task does not have lists the tools it does.
+  the task does not have lists the tools it does (#124; thanks @haltingstate).
 
 ### Fixed
 
@@ -2114,7 +2123,7 @@ are offered.
   run writes takes effect under a wider profile.
 - **VS Code prompts are keyboard accessible.** Editable task and subtask prompts
   are focusable controls with accessible names; read-only prompts remain
-  unchanged.
+  unchanged (#141; thanks @torialfaro and @aavykyy).
 - **A branch of yours that holds a task's landing refuses that task's
   revert.** The refusal names the branch; delete it, or revert by hand, and
   the revert goes ahead. A review branch counts. Only your own branch reads as
@@ -2646,6 +2655,8 @@ Before upgrading from 0.10.12:
 - **The VS Code `ordewell.researchEnabled` setting is gone.** It never changed
   what the extension did. The `ORDEWELL_RESEARCH_ENABLED` variable is
   unchanged.
+- **Contributors:** the terminal UI's stepper says what a saved step does next
+  instead of encoding it in a sentinel index (#123; thanks @haltingstate).
 
 ### Security
 
@@ -3549,7 +3560,7 @@ Before upgrading from 0.10.12:
   log; it is a planner turn, so it uses the planner's usage, and
   `/supervisor off` turns it off. Its notes are marked as the supervisor's in
   the chat. It decides what to do next, never whether a task passed
-  ([ADR-0029](docs/adr/supervision/0029-the-supervisor.md)).
+  ([ADR-0029](docs/adr/supervision/0029-the-supervisor.md)) (Its wake-up policy: #68; thanks @directsol).
 - **The supervisor can skip a task at Act.** `skip_task` gives up waiting for
   a task that failed, is blocked or is waiting for input, with a required
   reason that the timeline shows and the dependents are told. Like your Skip,
