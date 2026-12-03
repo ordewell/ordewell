@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import type * as vscode from 'vscode';
-import type { Task, TaskIsolation, TaskLogEvent } from '@ordewell/core';
+import { addRunnerAccount, type Task, type TaskIsolation, type TaskLogEvent } from '@ordewell/core';
 import { createFakeWebviewPanel } from '../../test/vscode.mock';
 import { TaskLogPanel, type TaskLogSession } from '../TaskLogPanel';
 import type { HostToTaskLog } from '@ordewell/ui/protocol';
@@ -33,6 +33,19 @@ describe('the task log tab names the runner of an AI task only', () => {
     ['manual', { type: 'user' as const }],
   ])('names none on a %s task', (_kind, over) => {
     expect(openedStatus(task(over)).runner).toBe('');
+  });
+});
+
+// The tab's webview holds no runner list, so an account's name (ADR-0082) has to come with the status.
+describe('the task log tab names a runner account', () => {
+  it('sends it as the runner lists name it', () => {
+    const account = addRunnerAccount({ runner: 'claude-code', label: 'Client A' });
+    expect(openedStatus(task({ assignedRunner: account.runnerId })).runnerListedName).toBe('Claude Code · Client A');
+  });
+
+  it('sends nothing more for a plain runner, or for an account this machine does not hold', () => {
+    expect(openedStatus(task({ assignedRunner: 'claude-code' }))).not.toHaveProperty('runnerListedName');
+    expect(openedStatus(task({ assignedRunner: 'claude-code:gone' }))).not.toHaveProperty('runnerListedName');
   });
 });
 

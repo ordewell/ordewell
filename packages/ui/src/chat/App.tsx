@@ -40,6 +40,7 @@ import type { EscalationAnswer, HostToWebview, PlannerBackend, SettingsChange } 
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks } from '../shared/conversationPatch';
 import { useChatBridge } from '../bridge';
 import { ModelDiscoveryContext } from './modelLoading';
+import { RunnerNamesContext } from '../design/runners';
 
 const STOP_ARM_MS = 2_000;
 
@@ -1321,6 +1322,7 @@ export default function App({ layout = 'chat', selection, goal }: {
 
   if (layout === 'plan') {
     return (
+      <RunnerNamesContext.Provider value={runnerLabelMap}>
       <ModelDiscoveryContext.Provider value={modelDiscovery}>
       <DelegationOfferedContext.Provider value={delegationOffered}>
       <OpenPatchContext.Provider value={handleOpenPatch}>
@@ -1332,10 +1334,12 @@ export default function App({ layout = 'chat', selection, goal }: {
       </OpenPatchContext.Provider>
       </DelegationOfferedContext.Provider>
       </ModelDiscoveryContext.Provider>
+      </RunnerNamesContext.Provider>
     );
   }
 
   return (
+    <RunnerNamesContext.Provider value={runnerLabelMap}>
     <ModelDiscoveryContext.Provider value={modelDiscovery}>
     <DelegationOfferedContext.Provider value={delegationOffered}>
     <OpenPatchContext.Provider value={handleOpenPatch}>
@@ -1734,5 +1738,6 @@ export default function App({ layout = 'chat', selection, goal }: {
     </OpenPatchContext.Provider>
     </DelegationOfferedContext.Provider>
     </ModelDiscoveryContext.Provider>
+    </RunnerNamesContext.Provider>
   );
 }
