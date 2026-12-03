@@ -37,8 +37,9 @@ export const GOOSE_MANIFEST: RunnerManifest = {
   // goose's own session modes, set with `session/set_config_option`. Its
   // `smart_approve` lets a model judge which calls are sensitive, a decision
   // the plan's mode may not leave to a model, and `chat` runs no tool, so no
-  // Ordewell mode names either. No mode is read-only: the profile claims no
-  // role (ADR-0060, R3).
+  // Ordewell mode names either. No mode is read-only, so goose runs no
+  // read-only task; a planner is held in approve by its profile's restricted
+  // start (ADR-0060, R3).
   modes: [
     { id: 'approve', label: 'Ask before actions', description: 'Every tool call waits for your approval', safe: true },
     { id: 'auto', label: 'Allow all', description: 'goose runs edits and commands without asking', autonomous: true },

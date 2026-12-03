@@ -1183,6 +1183,7 @@ describe('the repository-wide guards', () => {
       ['packages/cli/src/__tests__/nodeGuard.test.ts', 'packages/cli-alias is a full fallback'],
       ['packages/core/src/services/__tests__/fakeSecretsGuard.test.ts', 'guard'],
       ['packages/core/src/services/__tests__/gitExec.test.ts', 'guard'],
+      ['packages/core/src/services/__tests__/plannerAdrInventories.test.ts', 'guard'],
       ['packages/core/src/services/__tests__/worktreeLinksIgnored.test.ts', '.gitignore is a full fallback'],
       ['packages/ui/src/__tests__/webviewImports.lint.test.ts', '.eslintrc.js owes ui\'s suite'],
       // Its Docker legs run only in real-engine, which every fake it reads owes.

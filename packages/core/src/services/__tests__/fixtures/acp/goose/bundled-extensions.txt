@@ -1,0 +1,13 @@
+# goose 1.57.0's bundled extensions and whether each is on by default, as `goose info -v` listed them with no config.yaml (2026-12-03).
+analyze true
+apps true
+chatrecall false
+code_execution false
+developer true
+extensionmanager true
+scheduler true
+skills true
+summarize false
+summon true
+todo false
+tom true

@@ -97,10 +97,11 @@ export interface AcpRestrictedFile {
   /** Its name in the process's private directory, under one of {@link AcpRestriction.configDirs} for a file the agent finds there. */
   fileName: string;
   /**
-   * The whole file, from the private directory's path alone, so one file can
-   * name another there: a hook's settings name its script. Nothing of the
-   * attempt reaches it, neither the provider credential nor the token, so the
-   * file never holds a secret; Ordewell's server reaches the agent by
+   * The whole file, from the private directory's path, so one file can name
+   * another there: a hook's settings name its script. Nothing of the attempt
+   * reaches it, neither the provider credential nor the token, and what it
+   * copies of the agent's own settings is no secret (goose's provider name), so
+   * the file never holds one; Ordewell's server reaches the agent by
    * `session/new` or {@link AcpProfile.mcpConfig}.
    */
   render(dir: string): string;
@@ -146,6 +147,14 @@ export interface AcpRestriction {
    * (ADR-0060, R3). A writable start's prompt stays as its recordings have it.
    */
   toolSearch?: string;
+  /**
+   * The agent's own mode a restricted session runs in, for an agent whose mode
+   * decides whether it asks before each of its own calls: put on the session
+   * before the first prompt, as a task's mode is, and held there, so a start
+   * the agent leaves in another mode fails before any turn (ADR-0060, R3). A
+   * writable task keeps the plan's mode.
+   */
+  mode?: string;
 }
 
 /**
@@ -256,6 +265,14 @@ export interface AcpProfile {
    * absent, or when the call names none.
    */
   askedPaths?(call: AcpToolCall): readonly string[];
+  /**
+   * The ACP kind of one of the agent's own calls, read from what the agent
+   * names the tool, for an agent that asks about every call as `other`. A
+   * restricted start refuses a call that any of its kinds says writes, runs a
+   * command or leaves the mode (ADR-0060, R3); this kind is read for that
+   * refusal alone, so naming one never grants a call.
+   */
+  kindOf?(call: AcpAskedCall): string | undefined;
   /** The name the agent calls an Ordewell tool by, given its name on the server; the server's own name when absent. */
   toolName?(tool: string): string;
   /** Arguments that run the agent on the plan's model; absent when the agent cannot be told one at spawn. */

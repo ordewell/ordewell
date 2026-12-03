@@ -1,7 +1,7 @@
 import type { ApprovalDecision } from '../../interfaces/IApproval';
 import type { PlannerAsk, TaskStartOptions } from './AgentAdapter';
 import type { AcpToolCall } from './acpSchema';
-import type { AcpAskedCall, AcpProfile, AcpRoles } from './acpProfiles';
+import type { AcpAskedCall, AcpProfile, AcpRestriction, AcpRoles } from './acpProfiles';
 import { existsSync } from 'fs';
 import { resolveWithin } from '../pathScope';
 import { decideReadOnlyTaskPermission } from './plannerPermissions';
@@ -16,10 +16,22 @@ export function acpRoles(profile: Pick<AcpProfile, 'manifest' | 'roles' | 'restr
       ? `${name} claims the read-only role, but its manifest has no mode tagged readOnly.`
       : `${name}'s manifest tags a read-only mode its profile does not claim.`);
   }
-  if ((roles.plans || roles.readOnly) && !profile.restricted?.args.length) {
+  if ((roles.plans || roles.readOnly) && !hasControls(profile.restricted)) {
     throw new Error(`${name} claims a planner or read-only role without the controls that take its own write and shell tools away.`);
   }
   return roles;
+}
+
+/**
+ * Whether a restriction holds anything that takes the agent's own tools away
+ * or makes it ask: flags, variables, a config home, files, or a mode it is
+ * held in. A private start directory alone keeps the repository's config out
+ * and nothing else.
+ */
+function hasControls(restricted: AcpRestriction | undefined): boolean {
+  if (!restricted) return false;
+  return restricted.args.length > 0 || Object.keys(restricted.env ?? {}).length > 0 || (restricted.configDirs?.length ?? 0) > 0
+    || (restricted.files?.length ?? 0) > 0 || restricted.mode !== undefined;
 }
 
 const MISSING_PATH = 'This path is not on disk, and the agent would read a near match in its place, so it was not read. Name a file or directory that exists.';
@@ -78,18 +90,21 @@ export const DELEGATION_REFUSED = 'No other agent may be started here: its work 
  * command: Copilot asks so for a file it would create, so the call is refused
  * for what either says it does. A call of the agent's own delegation tool is
  * refused by its name, before its kind is read: an agent may call a spawn
- * `think` or `read` (ADR-0026).
+ * `think` or `read` (ADR-0026). The profile's own reading of a call's kind,
+ * for an agent that calls every one `other`, is one more kind to refuse by,
+ * never one to allow by.
  */
 export function decideRestricted(
   { request, report }: AcpAskedCall,
   ask: PlannerAsk,
   start: { kind: 'planner' } | Pick<TaskStartOptions, 'kind' | 'cwd' | 'workspaceRoot'>,
-  profile: Pick<AcpProfile, 'delegation'>,
+  profile: Pick<AcpProfile, 'delegation' | 'kindOf'>,
 ): ApprovalDecision | undefined {
+  const asked = report ? { request, report } : { request };
   const delegation = profile.delegation;
-  const tool = delegation?.toolOf(report ? { request, report } : { request });
+  const tool = delegation?.toolOf(asked);
   if (tool && delegation?.tools.includes(tool)) return deny(DELEGATION_REFUSED);
-  const refused = [request.kind, report?.kind].map((kind) => (kind ? REFUSED[kind] : undefined)).find((note) => note !== undefined);
+  const refused = [request.kind, report?.kind, profile.kindOf?.(asked)].map((kind) => (kind ? REFUSED[kind] : undefined)).find((note) => note !== undefined);
   if (refused) return deny(refused);
   if (request.kind === 'think') return { decision: 'allow' };
   return start.kind === 'task' ? decideReadOnlyTaskPermission(ask, start) : undefined;

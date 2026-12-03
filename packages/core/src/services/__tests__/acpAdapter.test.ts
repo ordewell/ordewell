@@ -1752,6 +1752,16 @@ describe('acpConnector', () => {
     );
   });
 
+  it('backs a role with controls that are not flags: variables, a config home, files or a mode the session is held in, never a private start directory alone', () => {
+    const plansOn = (restricted: AcpProfile['restricted']) => acpConnector({ ...PROFILE, roles: { plans: true, readOnly: false }, restricted }).plans;
+    expect(plansOn({ args: [], env: { FAKE_MODE: 'ask' } })).toBe(true);
+    expect(plansOn({ args: [], configDirs: ['FAKE_HOME'] })).toBe(true);
+    expect(plansOn({ args: [], files: [{ fileName: 'deny.json', render: () => '{}', pass: { env: 'FAKE_SETTINGS' } }] })).toBe(true);
+    expect(plansOn({ args: [], mode: 'ask' })).toBe(true);
+    expect(() => plansOn({ args: [], privateCwd: true })).toThrow(/without the controls/);
+    expect(() => plansOn({ args: [], env: {} })).toThrow(/without the controls/);
+  });
+
   it('lets a planner attach Ordewell\'s tools on its first turn, and tells the planner that turn is the check', () => {
     const firstTurn = acpConnector({ ...ROLES_PROFILE, attach: 'firstTurn' });
     expect(firstTurn.plans).toBe(true);
@@ -2394,6 +2404,42 @@ describe('AcpAdapter roles (ADR-0026, ADR-0046)', () => {
     expect(first.endsWith('Plan the change')).toBe(true);
   });
 
+  it('puts a restricted start in the mode its profile names before the first prompt, a read-only task\'s too, whatever mode the plan gave it', async () => {
+    const held: AcpProfile = { ...ROLES_PROFILE, restricted: { ...ROLES_PROFILE.restricted!, mode: 'ask' } };
+    const modes = () => [select('mode', 'mode', 'auto', ['auto', 'ask'])];
+    for (const start of [plannerStart(), readOnlyStart()]) {
+      const { agent, adapter } = setup([
+        ...withOptions(modes()),
+        { expect: 'session/set_config_option', reply: { configOptions: [select('mode', 'mode', 'ask', ['auto', 'ask'])] } },
+        { expect: 'session/prompt', reply: { stopReason: 'end_turn' } },
+      ], held);
+      await adapter.start(start);
+      await turn(adapter, 'go');
+      expect(agent.requests('session/set_config_option').map((r) => r.params)).toEqual([expect.objectContaining({ configId: 'mode', value: 'ask' })]);
+      expect(agent.problems).toEqual([]);
+    }
+  });
+
+  it('fails a restricted start whose agent stays out of the mode its profile names', async () => {
+    const held: AcpProfile = { ...ROLES_PROFILE, restricted: { ...ROLES_PROFILE.restricted!, mode: 'ask' } };
+    const { agent, adapter } = setup([
+      ...withOptions([select('mode', 'mode', 'auto', ['auto', 'ask'])]),
+      { expect: 'session/set_config_option', reply: { configOptions: [select('mode', 'mode', 'auto', ['auto', 'ask'])] } },
+    ], held);
+    await expect(adapter.start(plannerStart())).rejects.toThrow('Fake Agent did not take the mode "ask": it is on "auto".');
+    expect(agent.requests('session/prompt')).toEqual([]);
+  });
+
+  it('leaves a writable task in the plan\'s mode, though its profile names a restricted one', async () => {
+    const held: AcpProfile = { ...SESSION_MODE_PROFILE, roles: { plans: true, readOnly: false }, restricted: { args: [], mode: 'ask' } };
+    const { agent, adapter } = setup([
+      ...withOptions([select('mode', 'mode', 'ask', ['auto', 'ask'])]),
+      { expect: 'session/set_config_option', reply: { configOptions: [select('mode', 'mode', 'auto', ['auto', 'ask'])] } },
+    ], held);
+    await adapter.start(taskStart('auto'));
+    expect(agent.requests('session/set_config_option').map((r) => r.params)).toEqual([expect.objectContaining({ configId: 'mode', value: 'auto' })]);
+  });
+
   it('names to a planner only the tools its token serves', async () => {
     const { agent, adapter } = setup([...handshake(), { expect: 'session/prompt', reply: { stopReason: 'end_turn' } }], ROLES_PROFILE);
     await adapter.start(plannerStart({ mcp: { ...MCP, hidden: ['fetch', 'web_search'] } }));
@@ -2577,6 +2623,39 @@ describe('AcpAdapter roles (ADR-0026, ADR-0046)', () => {
       expect(decided.filter(([id]) => id !== 'c-think')).toEqual([['c-spawn', refusal], ['c-send', refusal], ['c-spawn-read', refusal]]);
       expect(held).toEqual([]);
       expect(chosen(agent)).toEqual(['opt-c', 'opt-c', 'opt-c', 'opt-b']);
+    }
+  });
+
+  it('refuses a call the agent names `other` by the kind its profile reads from the call, and grants nothing by it', async () => {
+    // As goose does: every request is `other`, and only the turn's report names the tool.
+    const naming: AcpProfile = {
+      ...ROLES_PROFILE,
+      kindOf: ({ report }) => ({ write: 'edit', shell: 'execute', tree: 'read' } as Record<string, string>)[report?.title ?? ''],
+    };
+    const reported = (toolCallId: string, title: string): FakeAcpStep => (
+      { notify: 'session/update', params: update('tool_call', { toolCallId, title, status: 'pending' }) }
+    );
+    const calls = (): FakeAcpStep[] => [
+      ...handshake(),
+      { expect: 'session/prompt' },
+      reported('c-write', 'write'), ask('other', 'c-write', { locations: [{ path: '/repo/a.ts' }] }),
+      reported('c-shell', 'shell'), ask('other', 'c-shell'),
+      reported('c-tree', 'tree'), ask('other', 'c-tree', { locations: [{ path: '/repo/src' }] }),
+      { answer: { stopReason: 'end_turn' }, to: 'session/prompt' },
+    ];
+    for (const start of [plannerStart(), readOnlyStart()]) {
+      const { adapter } = setup(calls(), naming);
+      await adapter.start(start);
+      const decided = new Map<string | undefined, unknown>();
+      await adapter.send('go', (e) => {
+        if (e.type !== 'permission_request') return;
+        decided.set(e.toolUseId, e.decided);
+        if (!e.decided) adapter.answerPermission(e.id, { decision: 'deny', note: 'held' });
+      });
+      expect(decided.get('c-write')).toEqual({ decision: 'deny', note: 'Nothing may be written here: this session is read-only.' });
+      expect(decided.get('c-shell')).toEqual({ decision: 'deny', note: 'Your own shell is off here. Run commands with Ordewell\'s run_command.' });
+      // A kind the profile names is never a grant: the call is still `other` to the envelope.
+      expect(decided.get('c-tree')).not.toEqual({ decision: 'allow' });
     }
   });
 
@@ -3101,6 +3180,20 @@ describe('AcpAdapter restricted start\'s own files (ADR-0060, R3)', () => {
     if (POSIX_MODES) for (const path of [home, hooks]) expect(statSync(path).mode & 0o777).toBe(0o700);
     // Without privateCwd the agent still starts in the worktree.
     expect(spawned.lastCwd()).toBe('/repo');
+  });
+
+  it('writes a file the agent finds in a folder of its own inside a config home there, owner-only', async () => {
+    // goose reads `$XDG_CONFIG_HOME/goose/config.yaml`.
+    const nested: AcpProfile = {
+      ...ROLES_PROFILE,
+      restricted: { ...ROLES_PROFILE.restricted!, configDirs: ['FAKE_HOME'], files: [{ fileName: join('FAKE_HOME', 'agent', 'config.yaml'), render: () => 'mode: ask\n' }] },
+    };
+    const { adapter, spawned } = setup(handshake(), nested);
+    await adapter.start(readOnlyStart());
+
+    const folder = join(spawned.lastEnv().FAKE_HOME ?? '', 'agent');
+    expect(readFileSync(join(folder, 'config.yaml'), 'utf8')).toBe('mode: ask\n');
+    if (POSIX_MODES) expect(statSync(folder).mode & 0o777).toBe(0o700);
   });
 
   it('removes the files and the config directories with the process', async () => {

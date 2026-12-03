@@ -1,7 +1,11 @@
+import { homedir } from 'os';
+import { join } from 'path';
 import { GOOSE_ACP_ARGS, GOOSE_MANIFEST } from '../../plugins/builtin/goose.manifest';
 import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
 import type { AcpProfile } from './acpProfiles';
 import type { AcpToolCall } from './acpSchema';
+import { GOOSE_REPO_CONFIG } from './gooseRepoConfig';
+import { readText } from './repoConfig';
 
 /** goose names an MCP tool `<extension>__<tool>` in what it shows the model; the extension is the server's name. */
 const SERVER_PREFIX = `${ORDEWELL_MCP_SERVER_NAME}__`;
@@ -19,10 +23,60 @@ function record(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
+ * The variable that moves goose's whole home, its config, permissions and
+ * sessions, on every system; `XDG_CONFIG_HOME` moves it on Unix alone.
+ */
+const GOOSE_HOME = 'GOOSE_PATH_ROOT';
+
+/**
+ * goose 1.57.0's bundled extensions (`fixtures/acp/goose/bundled-extensions.txt`),
+ * each turned off in a restricted start's config: `developer` holds its write,
+ * edit and shell, `summon` its subagents, `extensionmanager` turns on any
+ * other, and `scheduler` and `apps` run work of their own. Ordewell's server
+ * reaches goose in `session/new` and is not among them. An extension a later
+ * goose bundles and this list does not name still asks in approve, and is
+ * refused as `other`.
+ */
+const BUNDLED_EXTENSIONS = ['analyze', 'apps', 'chatrecall', 'code_execution', 'developer', 'extensionmanager', 'scheduler', 'skills', 'summarize', 'summon', 'todo', 'tom'];
+
+/** Where goose keeps the user's own config file, as `goose info` names it: under its root where one is set, else the system's config folder. */
+export function gooseUserConfigFile(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+  const root = env[GOOSE_HOME];
+  if (root) return join(root, 'config', 'config.yaml');
+  if (platform === 'win32') return join(env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'Block', 'goose', 'config', 'config.yaml');
+  return join(env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'goose', 'config.yaml');
+}
+
+/**
+ * A restricted start's own config: the user's provider and model, which are
+ * what sign goose in and are no secret (its keys stay in the keychain or the
+ * environment), copied line for line; approve; and every bundled extension
+ * off. Nothing else of the user's config is read, so neither their
+ * extensions nor their mode come along, and their `permission.yaml`, which
+ * may allow a write or a command for good, is not in this home at all.
+ */
+function restrictedConfig(): string {
+  const own = readText(gooseUserConfigFile(), 64 * 1024) ?? '';
+  const signIn = own.split(/\r?\n/).filter((line) => /^GOOSE_(?:PROVIDER|MODEL):[ \t]*\S/.test(line));
+  const extensions = BUNDLED_EXTENSIONS.map((name) => `  ${name}:\n    enabled: false\n    type: platform\n    name: ${name}\n    bundled: true\n`);
+  return [...signIn, 'GOOSE_MODE: approve', 'extensions:', extensions.join('')].join('\n');
+}
+
+/**
+ * goose's own tools by the kind of call each is, read from the turn's report:
+ * goose asks about every call as `other`, so a write or a command is refused
+ * by this kind on a restricted start, whatever the envelope says of `other`.
+ */
+const KIND_OF_TOOL: Readonly<Record<string, string>> = { write: 'edit', edit: 'edit', shell: 'execute' };
+
+/** summon's subagent and knowledge tools, and the extension manager's switch, which would turn another on. */
+const DELEGATION_TOOLS = ['delegate', 'load', 'extensionmanager__manage_extensions'];
+
+/**
  * goose over ACP (`goose acp`), checked against the recordings in
- * `__tests__/fixtures/acp/goose/` (ADR-0060). It runs writable tasks only:
- * no recording yet shows its own write and shell tools taken away under
- * ACP, so it claims no role (R3).
+ * `__tests__/fixtures/acp/goose/` (ADR-0060). It plans, under the restricted
+ * start the planner recordings show holding (R3); it has no read-only mode,
+ * so it runs no read-only task.
  */
 export const GOOSE_PROFILE: AcpProfile = {
   manifest: GOOSE_MANIFEST,
@@ -47,4 +101,33 @@ export const GOOSE_PROFILE: AcpProfile = {
     return tool?.extensionName === ORDEWELL_MCP_SERVER_NAME && tool.toolName.startsWith(SERVER_PREFIX) ? tool.toolName.slice(SERVER_PREFIX.length) : null;
   },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
+  kindOf: ({ report }) => {
+    const tool = gooseTool(report);
+    return tool?.extensionName === 'developer' ? KIND_OF_TOOL[tool.toolName] : undefined;
+  },
+  // A planner is started outside the repository, so goose loads none of its
+  // hints, skills or recipes; the hints reach the planner as text instead (ADR-0028).
+  repoConfig: GOOSE_REPO_CONFIG,
+  // goose has no flag that takes a tool away, and approve alone is not enough:
+  // a tool its `permission.yaml` allows for good runs unasked, as the probe
+  // saw a write and a command do. So a restricted start gets a home of its
+  // own, whose config turns every bundled extension off and holds approve;
+  // GOOSE_MODE puts approve on from the first instant, and the adapter holds
+  // the session there. Whatever goose still asks about is `other`, which the
+  // envelope refuses, and a write or command is refused by its kind too. The
+  // home goes with the process, sessions included, so a later process cannot
+  // load a planner's session and the planner picks up from its transcript.
+  restricted: {
+    args: [],
+    env: { GOOSE_MODE: 'approve' },
+    mode: 'approve',
+    privateCwd: true,
+    configDirs: [GOOSE_HOME],
+    files: [{ fileName: join(GOOSE_HOME, 'config', 'config.yaml'), render: restrictedConfig }],
+  },
+  delegation: {
+    tools: DELEGATION_TOOLS,
+    toolOf: ({ report }) => gooseTool(report)?.toolName ?? null,
+  },
+  roles: { plans: true, readOnly: false },
 };

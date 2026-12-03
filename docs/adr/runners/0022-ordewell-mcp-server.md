@@ -128,7 +128,7 @@ A runner-facing tool joins the task side on the same mechanism.
 ### Scope
 
 - **Task runners and the coding-agent planners (S1).** Claude Code, Codex,
-  OpenCode, Pi (handed the server through Ordewell's own per-process extension), and GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI and Cursor, ACP runners
+  OpenCode, Pi (handed the server through Ordewell's own per-process extension), and GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor and goose, ACP runners
   ([ADR-0060](0060-acp-runners-are-data-on-one-connector.md)), use the
   required server, as task runners and as planners. An ACP agent
   that can take an HTTP MCP server neither in `session/new` nor from a
@@ -457,3 +457,4 @@ planner tools are recorded here as an explicit entry against both:
 - 2026-11-24 — T4: a `run_command` whose command exited non-zero is not a failed call; the notice names both logs and the planner picker.
 - 2026-11-24 — T4: no notice for a turn that ends with the session holding a plan.
 - 2026-12-02 — `answer_approval` takes an allow from the supervisor at Act, gated by the request classifier ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
+- 2026-12-03 — S1: goose, an ACP runner, uses the required server as a planner too, handed it in `session/new` (ADR-0060).

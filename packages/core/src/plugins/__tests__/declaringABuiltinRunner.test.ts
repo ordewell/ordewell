@@ -74,7 +74,7 @@ describe('a built-in runner declared by manifest and connector only', () => {
   });
 
   it('can plan: it is a harness planner, labelled from its manifest', () => {
-    expect(CLI_PROVIDERS).toEqual(['claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'acme']);
+    expect(CLI_PROVIDERS).toEqual(['claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'acme']);
     expect(isCliProvider('acme')).toBe(true);
     expect(runnerForProvider('acme')).toBe('acme');
     expect(providerForRunner('acme')).toBe('acme');

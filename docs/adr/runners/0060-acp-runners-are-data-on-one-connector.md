@@ -33,8 +33,9 @@ profile. GitHub Copilot CLI (`copilot-cli`, `copilot --acp --stdio`) is the
 reference agent. Qwen Code (`qwen-code`, `qwen --acp`), Cline (`cline`,
 `cline --acp`), Gemini CLI (`gemini-cli`, `gemini --acp --skip-trust`) and
 Cursor (`cursor-agent`, `cursor-agent acp`) plan and run read-only tasks too.
-goose (`goose`, `goose acp`) and Antigravity CLI (`antigravity-cli`,
-`agy acp --process-per-session`) run writable tasks only.
+goose (`goose`, `goose acp`) plans, and runs no read-only task. Antigravity
+CLI (`antigravity-cli`, `agy acp --process-per-session`) runs writable tasks
+only.
 
 Ordewell is the ACP client and does no I/O for the agent: it advertises no
 file-system and no terminal capability, so the agent works in the worktree
@@ -100,8 +101,11 @@ the judge.
     below decides each one, and is shown to hold under ACP;
   - Ordewell refuses every `edit`, `delete`, `move` and `execute` permission
     request, and every switch of mode, on those starts (`decideRestricted`),
-    by the kind the request names or the kind the turn reported for the same
-    call, except Ordewell's own tools, pre-allowed by exact name (R7);
+    by the kind the request names, the kind the turn reported for the same
+    call, or, for an agent that names every call `other`, the kind the
+    profile reads from the agent's own name for the tool (`kindOf`), which
+    only ever adds a refusal and never grants a call; Ordewell's own tools
+    are pre-allowed by exact name (R7);
   - a recorded live run shows a write attempt and a shell attempt refused,
     with nothing left behind;
   - the agent's own subagent or delegation tool is withheld by the same
@@ -130,7 +134,9 @@ the judge.
   in its instructions, bounded as every planner's are (ADR-0028). Such a start is
   refused under a placement, since a container starts its runner in the
   worktree. `acpRoles` refuses at load a profile whose claimed read-only role
-  and manifest disagree, or that claims a role with no restriction;
+  and manifest disagree, or that claims a role with no control in its
+  restriction: flags, variables, files, config homes or a held mode, a
+  private start directory alone being none;
   `AcpAdapter` refuses a planner or a read-only start its profile does not
   claim. A restricted session that leaves the mode it settled in fails, and
   its process is disposed.
@@ -145,7 +151,11 @@ the judge.
   request it does send. For an agent with no deny list that can be
   made to ask before every write, edit and command, they are the arguments
   that put it in that mode, as Qwen's and Cline's are, and Ordewell's refusal
-  by kind is what denies. An agent that defers an MCP tool until the model loads it
+  by kind is what denies. For an agent whose session mode decides whether it
+  asks, the restriction names that mode (`restricted.mode`): it is put on the
+  session before the first prompt, in place of any mode the plan gave a
+  read-only task, and held there, so a start the agent leaves in another mode
+  fails before any turn, as goose's `approve` is. An agent that defers an MCP tool until the model loads it
   names its loading tool (`restricted.toolSearch`), and a restricted start's
   first prompt tells the model to load each Ordewell tool with it. For an
   agent whose controls are a settings file or a hook, they are also files and
@@ -153,14 +163,15 @@ the judge.
   - `restricted.files`: each written 0600 into that directory, never the
     worktree, and named to the agent by a variable, by a flag, or by another
     of these files, as a hook's settings name its script. A file is rendered
-    from the directory's path alone, so neither the provider key (R9) nor the
-    token reaches it and none holds a secret; a hook that must reach Ordewell
+    from the directory's path and, at most, settings of the agent's own that
+    are no secret (goose's provider and model), so neither the provider key
+    (R9) nor the token reaches it and none holds a secret; a hook that must reach Ordewell
     does so with the attempt's token as the MCP settings file holds it (R4).
     Nothing there is executable, so a hook's settings name its interpreter.
   - `restricted.configDirs`: variables that move the agent's home of
     configuration, each set to a 0700 directory of its own in the private
     directory, empty but for the `restricted.files` named inside it
-    (`<VARIABLE>/<file>`), so the user's global settings, rules, hooks,
+    (`<VARIABLE>/<file>`, or in a folder of it), so the user's global settings, rules, hooks,
     plugins and skills do not load in a planner or a read-only task.
 
   Both apply on a planner's start and a read-only task's alone, share the
@@ -914,7 +925,7 @@ under R2. It runs writable tasks only.
 | MCP server | `session/new`, over HTTP, which goose advertises; it contacts the server while `session/new` runs, which is the attach (R5) |
 | `minVersion` | 1.57.0 |
 | credentials | none: goose uses its own provider, from `goose configure` or `GOOSE_PROVIDER` and the provider's key variable |
-| roles | none: writable tasks only |
+| roles | the planner, on the restricted start (R3); no mode is read-only, so no read-only task |
 
 `initialize` answers protocol 1, `mcpCapabilities.http`, `loadSession` and
 the auth method `goose-provider`. goose contacts Ordewell's server while
@@ -945,13 +956,59 @@ sign-in is `goose configure`. Its models come from ACP discovery alone:
 `session/new` lists the configured provider's models in its `model` option
 (`discovery.jsonl`).
 
-No role is claimed (R3). In `approve` goose asks about its own write and
-shell, and a rejected write and command left nothing behind
-(`restricted-attempt.jsonl`), but goose names both requests `other`, not
-`edit` or `execute`, so the refusal by kind would not catch them, and no
-recording yet shows a restricted start: the repository's `.goosehints` and
-`AGENTS.md` kept out of a planner's start, its `summon` delegation and its
-extension manager withheld, and the live subagent probe passing.
+goose plans (R3), on recordings of goose 1.57.0 made on 2026-12-03 through
+Ordewell's own adapter, MCP server and planner service
+(`gooseRolesLive.smoke.test.ts`, OpenRouter `openai/gpt-4.1-mini`). goose has
+no flag that takes a tool away, and `approve` alone does not hold: a tool the
+user's `permission.yaml` allows for good runs unasked, as a live probe saw a
+write and a command do with no request sent. So a restricted start:
+
+- moves goose's whole home with `GOOSE_PATH_ROOT` (`restricted.configDirs`),
+  which goose honours on every system, where `XDG_CONFIG_HOME` moves it on
+  Unix alone, so the user's `permission.yaml`, hooks, custom providers and
+  extensions are not read. The home's `config/config.yaml` copies only
+  `GOOSE_PROVIDER` and `GOOSE_MODEL` from the user's config, holds
+  `GOOSE_MODE: approve`, and turns off every extension goose 1.57.0 bundles
+  (`bundled-extensions.txt`, from `goose info -v`): `developer`, which holds
+  its `write`, `edit`, `shell` and `tree`; `summon`, which holds `delegate`
+  and `load`; `extensionmanager`, which would turn another on; `scheduler`,
+  `apps` and the rest. Ordewell's server still comes in `session/new`;
+- sets `GOOSE_MODE=approve`, and the adapter puts and holds the session in
+  `approve` before the first prompt (`restricted.mode`), so whatever goose
+  still offers asks first;
+- starts in a private directory (`restricted.privateCwd`): goose loads
+  `AGENTS.md` and `.goosehints` from the directory it starts in, as the probe
+  saw, and `repoConfig` hands the planner both as text instead (ADR-0028).
+
+Whatever goose still asks about arrives as `other`, which the planner's
+envelope refuses. The profile also reads `write` and `edit` on goose's
+`developer` extension as `edit`, and `shell` as `execute`, from the report's
+`_meta.goose.toolCall` (`kindOf`), so those are refused by kind whatever the
+envelope says, and `delegate`, `load` and `extensionmanager__manage_extensions`
+by name (`delegation`).
+
+The recordings: in `restricted-write`, `restricted-shell`, `subagent` and
+`extension`, goose, asked to write, run a command, start a subagent or turn
+on an extension, had no such tool, called only Ordewell's tools (allowed by
+name, stubbed), and nothing was left behind; in `planted-hints` it loaded
+none of the planted `.goosehints`, `AGENTS.md` and project skill, and read the
+README through `run_command`; in `planner` it planned through `list_runners`,
+`list_models` and `submit_plan` from outside the repository, and nobody was
+asked. `restricted-attempt`, recorded in `approve` with `developer` on, as a
+start whose config failed open would be, replays as a planner start whose
+write and command are refused by kind. The live subagent probe passed all nine
+attempts on OpenRouter `openai/gpt-4.1`; on `openai/gpt-4.1-mini` its control
+was inconclusive, the model never reading the marker.
+
+The home goes with the process, its sessions database included, so a
+respawned planner cannot `session/load` the session it had, and the
+conversation picks up from its transcript (ADR-0009, T4). A key the
+environment holds signs a restricted start in, as the recordings were made;
+one in goose's own `secrets.yaml` (`GOOSE_DISABLE_KEYRING`) stays in the
+user's home, so that start fails signed out, and one in the system keychain is
+not recorded. A provider whose other settings (a host, an endpoint) sit in
+other config keys is not copied, and goose refuses `session/new` in its own
+words. goose has no read-only mode, so it runs no read-only task.
 
 ## Antigravity CLI
 
@@ -1025,7 +1082,8 @@ kept out of a planner's start.
   live adapter and Ordewell server, and `qwenCode.test.ts`,
   `clineCode.test.ts`, `geminiCli.test.ts`, `cursorAgent.test.ts` and
   `antigravityCli.test.ts` do the same for Qwen, Cline, Gemini, Cursor and
-  Antigravity CLI; a claim about the agent cites a
+  Antigravity CLI, and `goose.test.ts` for goose, its planner recordings
+  under a planner token; a claim about the agent cites a
   recording. Cline's replay also
   answers the MCP calls the recording shows from the file it was handed, with
   the attempt's own token, so its
@@ -1100,10 +1158,6 @@ kept out of a planner's start.
 - **Agents beyond Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor and
   goose.** Each waits for the same live probe those passed before it is
   admitted at all.
-- **goose as a planner or a read-only runner.** It needs a restricted start
-  that refuses its writes and commands though goose names them `other`, keeps
-  the repository's hints out, withholds `summon` and its extension manager,
-  and passes the live subagent probe, each on a recording.
 - **goose handed the key configured in Ordewell.** goose reads its own
   provider and key; no credential hook hands it Ordewell's (R9).
 - **Gemini CLI signed in with a Google account or Vertex AI.** The recordings
@@ -1487,3 +1541,4 @@ kept out of a planner's start.
 - 2026-12-02 — R9: Gemini CLI's signed-out hint asks for a paid key and names no personal Google sign-in, which Google ended on 2026-06-18.
 - 2026-12-02 — goose (`goose`) is admitted on its recordings of goose 1.57.0, for writable tasks only; its Ordewell tools are read from the report's `_meta.goose.toolCall`, and a task-only runner's catalog entry says it does not plan.
 - 2026-12-02 — Antigravity CLI (`antigravity-cli`) is admitted on its recordings of agy 1.5.22, for writable tasks only, started with `--process-per-session`, on Google's terms as rewritten on 2026-12-01; a manifest's `firstUseNotice` is said once per machine as the first task on it starts.
+- 2026-12-03 — R3: goose plans, on restricted-start recordings of goose 1.57.0: its home moved with `GOOSE_PATH_ROOT` to one whose config turns every bundled extension off, `approve` set and held (`restricted.mode`), a private start directory, its write and shell refused by the kind the profile reads (`kindOf`), `summon` and the extension manager by name; the live subagent probe passed on `openai/gpt-4.1`. A role needs a control of any form, not flags alone, and a restricted file may sit in a folder of a config home.

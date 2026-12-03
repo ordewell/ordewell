@@ -88,12 +88,14 @@ export const SEED_JOBS = ['seed-caches', 'seed-caches-windows'];
 export const WINDOWS_SUITES = ['packages/core', 'packages/cli', 'packages/web', 'packages/vscode'];
 
 /**
- * Tests in core that read the whole repository, so what they prove is about
- * every change, docs included, and not about core. They run for every scope.
+ * Tests in core that read the whole repository, or its ADRs, so what they
+ * prove is about every change, docs included, and not about core. They run
+ * for every scope.
  */
 export const GUARD_TESTS = [
   'src/services/__tests__/fakeSecretsGuard.test.ts',
   'src/services/__tests__/gitExec.test.ts',
+  'src/services/__tests__/plannerAdrInventories.test.ts',
 ];
 
 /**
