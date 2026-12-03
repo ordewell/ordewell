@@ -255,15 +255,17 @@ checks only report. On a headless Linux machine, wrap the command in
 The twelve Windows shards are packed by each test file's measured duration,
 recorded in `scripts/windows-durations.json`. After a Windows suite has grown,
 refresh it from one or more completed CI runs whose Windows matrix passed (the
-`gh` CLI does the reading):
+`gh` CLI does the reading), as a pull request of its own: a refresh moves files
+between shards.
 
 ```bash
 node scripts/refresh-windows-durations.mjs <run-id> [<run-id> ...]
 ```
 
-It keeps each file's maximum observed time across those runs. A file the record
-does not name is estimated at 1000 ms, and ties break on path and then shard
-index, so the packing is the same on every OS.
+It keeps each file's maximum observed time across those runs. The whole record
+is packed whatever a change owes, and a file the record does not name goes by a
+hash of its path, so a new test file or a narrower run moves no other file. Ties
+break on path and then shard index, so the packing is the same on every OS.
 
 CI runs the suites on Linux and again on Windows. `npm run ci` works on either:
 on Windows it skips only the bubblewrap sandbox suite, which is Linux's. Run it

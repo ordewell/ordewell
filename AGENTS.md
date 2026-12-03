@@ -88,8 +88,9 @@ the full run. A new root config, a new `bench/` harness, a new package or a test
 that reads past its own package belongs in that file's decisions and its tests.
 `COVERAGE_SHARDS` there names each workspace whose full suite CI runs as several
 legs whose blobs `coverage merge` judges over the whole (core today); the
-Windows shards are packed from `scripts/windows-durations.json`, which
-`node scripts/refresh-windows-durations.mjs <run-id> [...]` refreshes.
+Windows shards are packed from `scripts/windows-durations.json`. Refresh it with
+`node scripts/refresh-windows-durations.mjs <run-id> [...]` when the shards drift
+apart, as its own PR, never in a feature PR: a refresh moves files between shards.
 `Required checks` is the status to require on main, and it waits on every job
 that confirms steps, `desktop-tour` and `coverage-merge` included: a skipped job
 reads as a pass to GitHub, so that job judges the others by what the change owed
