@@ -59,3 +59,12 @@ export async function toggleRunner(deps: EnabledRunnerDeps, runnerId: RunnerId):
   });
   return { enabled, keptLast };
 }
+
+/**
+ * Switch off a runner that is going away, a removed account's (ADR-0082): the
+ * last one too, since an id no manifest names cannot stay on, as the daemon
+ * drops it. Answers the list as saved.
+ */
+export function dropRunner(deps: EnabledRunnerDeps, runnerId: RunnerId): Promise<string[]> {
+  return updateEnabled(deps, (enabled) => enabled.filter((r) => r !== runnerId));
+}

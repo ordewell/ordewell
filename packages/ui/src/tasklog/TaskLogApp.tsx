@@ -6,7 +6,7 @@ import { contextMeterText, contextMeterTitle, hasAccountLimits, taskActivity } f
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks, type PatchedView } from '../shared/conversationPatch';
 import type { HostToTaskLog, TaskLogStatus } from '../shared/taskLogProtocol';
 import { useTaskLogBridge } from '../bridge';
-import { runnerName } from '../design/runners';
+import { useRunnerName } from '../design/runners';
 import { LoadingState } from '../design/LoadingState';
 import { taskCommand, useRunnerCommands } from '../chat/components/RunnerCommands';
 import ElapsedTime from '../chat/components/ElapsedTime';
@@ -69,6 +69,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
   onShowCheckpoint?: () => void;
 } = {}) {
   const bridge = useTaskLogBridge();
+  const nameOf = useRunnerName();
   const [view, setView] = useState<PatchedView>(EMPTY_PATCHED_VIEW);
   const [status, setStatus] = useState<TaskLogStatus | null>(null);
   const [text, setText] = useState('');
@@ -283,7 +284,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
     <div className="task-log-container">
       {status && (
         <div className="task-log-header">
-          {status.runner && <span className="task-log-runner">{runnerName(status.runner)}</span>}
+          {status.runner && <span className="task-log-runner">{nameOf(status.runner, { listed: status.runnerListedName })}</span>}
           {state && <span className={`task-log-state ${STATE_CLASS[state.kind]}`}>{state.label}</span>}
           {header?.resumes && <span className="task-log-runner">{header.resumes}</span>}
           {resumes && (

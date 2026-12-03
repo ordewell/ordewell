@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PlannerModelMemory, SettingsService, recordInstalledPlanner, resetInstalledPlanner, runnerForProvider, type PlannerBackendId, type PlannerModelStore, type PlannerUsability, type RunnerAuth } from '@ordewell/core';
+import * as fs from 'node:fs';
+import { addRunnerAccount, runnerAccountsFile, PlannerModelMemory, SettingsService, recordInstalledPlanner, resetInstalledPlanner, runnerForProvider, type PlannerBackendId, type PlannerModelStore, type PlannerUsability, type RunnerAuth } from '@ordewell/core';
 import { __resetConfig, __setConfig, configUpdates } from '../test/vscode.mock';
 import { VsCodeConfig } from '../adapters/VsCodeConfig';
 import { PlannerSelection } from '../PlannerSelection';
@@ -306,5 +307,34 @@ describe('PlannerSelection with a detected default planner', () => {
     await selection.setModel('gpt-5-codex');
 
     expect(configUpdates.map((u) => u.key)).not.toContain('aiProvider');
+  });
+});
+
+describe('PlannerSelection with a runner account (ADR-0082)', () => {
+  beforeEach(() => {
+    __resetConfig();
+    __setConfig({ aiProvider: 'claude-code', orchestratorModel: '', plannerThinkingEffort: '' });
+  });
+  afterEach(() => fs.rmSync(runnerAccountsFile(), { force: true }));
+
+  it("offers the account's planner right after its agent's, labelled and judged as its own", async () => {
+    addRunnerAccount({ runner: 'claude-code', label: 'Work' });
+    const { selection } = setup();
+
+    const backends = await selection.backends();
+
+    expect(backends.map((b) => b.id).slice(0, 3)).toEqual(['claude-code', 'claude-code:work', 'codex']);
+    expect(backends[1]).toMatchObject({ label: 'Claude Code · Work', kind: 'harness', runner: 'claude-code:work', usable: true });
+    expect(backends[1].readiness).toBeDefined();
+  });
+
+  it('plans with the account once picked', async () => {
+    addRunnerAccount({ runner: 'claude-code', label: 'Work' });
+    const { selection, setPlannerBackends } = setup();
+
+    await selection.apply('claude-code:work');
+
+    expect(configUpdates).toContainEqual({ key: 'aiProvider', value: 'claude-code:work' });
+    expect(setPlannerBackends.mock.calls.at(-1)!.slice(1, 3)).toEqual(['claude-code:work', 'claude-code:work']);
   });
 });

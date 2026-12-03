@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { canContinue, type AccountLimitSnapshot, type CommandOutcome, type ExecutionActor, type ExecutionCommand, type IsolationView, type PendingApproval, type SessionMessage, type StreamStamp, type Task, type TaskLogEvent } from '@ordewell/core';
+import { builtinManifestOf, canContinue, isAccountRunnerId, type AccountLimitSnapshot, type CommandOutcome, type ExecutionActor, type ExecutionCommand, type IsolationView, type PendingApproval, type SessionMessage, type StreamStamp, type Task, type TaskLogEvent } from '@ordewell/core';
 import { TaskLogViewHost } from '@ordewell/ui/host';
 import type { TaskLogStatus, TaskLogToHost } from '@ordewell/ui/protocol';
 import { renderWebviewHtml } from './webviewHtml';
@@ -83,6 +83,8 @@ export class TaskLogPanel {
           ...(isolation?.state === 'conflict' && isolation.repairWaits ? { repairWaits: isolation.repairWaits } : {}),
         };
       },
+      // The webview holds no runner list, so an account's name travels with the status (ADR-0082).
+      runnerListedName: (id) => (isAccountRunnerId(id) ? builtinManifestOf(id)?.displayName : undefined),
       ...(deps.accountLimits ? { accountLimits: deps.accountLimits } : {}),
       attempts: () => ({ attempts: session.taskLogAttempts(taskId), position: position() }),
       readAttempt: (attempt) => ({ events: session.taskLog(taskId, attempt), position: position() }),
