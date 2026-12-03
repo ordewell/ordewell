@@ -59,9 +59,9 @@ describe('a built-in runner declared by manifest and connector only, on the CLI'
 
   it('is named in help and in the /runners command', async () => {
     const help = await printed(() => printHelp());
-    expect(help).toContain('Enable or disable runners (claude-code, codex, opencode, pi, copilot-cli, qwen-code, cline, gemini-cli, cursor-agent, goose, antigravity-cli, grok-build, acme, and each API provider with a key)');
-    expect(help).toContain('claude-code, codex, opencode, pi, copilot-cli, qwen-code, cline, gemini-cli, cursor-agent, goose, antigravity-cli, grok-build, acme: plan with that CLI');
-    expect(SLASH_COMMANDS.find((c) => c.name === 'runners')?.description).toContain('claude-code, codex, opencode, pi, copilot-cli, qwen-code, cline, gemini-cli, cursor-agent, goose, antigravity-cli, grok-build, acme, and each API provider with a key');
+    expect(help).toContain('Enable or disable runners (claude-code, codex, opencode, pi, copilot-cli, qwen-code, cline, gemini-cli, cursor-agent, goose, antigravity-cli, deepseek-harness, grok-build, acme, and each API provider with a key)');
+    expect(help).toContain('claude-code, codex, opencode, pi, copilot-cli, qwen-code, cline, gemini-cli, cursor-agent, goose, antigravity-cli, deepseek-harness, grok-build, acme: plan with that CLI');
+    expect(SLASH_COMMANDS.find((c) => c.name === 'runners')?.description).toContain('claude-code, codex, opencode, pi, copilot-cli, qwen-code, cline, gemini-cli, cursor-agent, goose, antigravity-cli, deepseek-harness, grok-build, acme, and each API provider with a key');
   });
 
   it('is in the runner picker and the planner picker', () => {
@@ -73,8 +73,8 @@ describe('a built-in runner declared by manifest and connector only, on the CLI'
   });
 
   it('is named by the first-run notice and the planner switch hint', async () => {
-    const welcome = render(initialState({ rows: 40, cols: 200, plannerKnown: true, runnersKnown: true, providersKnown: true })).join('\n');
-    expect(welcome).toContain('Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI, Grok Build or Acme Agent');
+    const welcome = render(initialState({ rows: 40, cols: 240, plannerKnown: true, runnersKnown: true, providersKnown: true })).join('\n');
+    expect(welcome).toContain('Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI, DeepSeek Harness, Grok Build or Acme Agent');
 
     const api = {
       getSettings: async () => ({ aiProvider: 'openrouter', orchestratorModel: '', plannerThinkingEffort: '' }),
@@ -83,7 +83,7 @@ describe('a built-in runner declared by manifest and connector only, on the CLI'
     const exit = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await expect(handlePlannerEffort([], api)).rejects.toThrow('exit 1');
-    expect(err.mock.calls.flat().join('\n')).toContain('ordewell planner claude-code|codex|opencode|pi|copilot-cli|qwen-code|cline|gemini-cli|cursor-agent|goose|antigravity-cli|grok-build|acme');
+    expect(err.mock.calls.flat().join('\n')).toContain('ordewell planner claude-code|codex|opencode|pi|copilot-cli|qwen-code|cline|gemini-cli|cursor-agent|goose|antigravity-cli|deepseek-harness|grok-build|acme');
     exit.mockRestore();
   });
 });

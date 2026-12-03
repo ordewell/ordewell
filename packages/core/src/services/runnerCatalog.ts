@@ -40,6 +40,7 @@ export const RUNNER_CATALOG: readonly RunnerCatalogEntry[] = [
   { id: 'cursor-agent', label: 'Cursor', plans: true, installDocs: 'https://cursor.com/docs/cli/installation' },
   { id: 'goose', label: 'goose', plans: true, installDocs: 'https://goose-docs.ai/docs/getting-started/installation' },
   { id: 'antigravity-cli', label: 'Antigravity CLI', plans: true, installDocs: 'https://antigravity.google/docs/cli' },
+  { id: 'deepseek-harness', label: 'DeepSeek Harness', plans: true, installDocs: 'https://github.com/deepseek-ai/deepseek-harness' },
   { id: 'grok-build', label: 'Grok Build', plans: true, plansOnKey: 'openrouter', installDocs: 'https://docs.grok.com/build/overview' },
 ];
 

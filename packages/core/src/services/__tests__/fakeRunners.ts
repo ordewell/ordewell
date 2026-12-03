@@ -1176,6 +1176,86 @@ function pi(script: FakeRunnerScript): FakeRunner {
   };
 }
 
+/** dsh's own answers to `initialize` and `session/new`, as recorded. */
+const DSH_RECORDING = readFileSync(join(__dirname, 'fixtures/acp/deepseek-harness/ordewell-tool.jsonl'), 'utf8').split('\n').filter(Boolean).map((text) => JSON.parse(text) as { dir: string; line?: { id?: number; method?: string; result?: unknown } });
+const dshAnswer = (id: number) => DSH_RECORDING.find((entry) => entry.dir === 'in' && entry.line?.id === id && entry.line.method === undefined)!.line!.result as { sessionId?: string };
+const DSH_SESSION = dshAnswer(2).sessionId!;
+
+/**
+ * DeepSeek Harness over ACP, in the words its recordings show: it reports a
+ * call under the tool's own name as its title (`write`,
+ * `mcp__ordewell__task_complete`) with the kind `other`, and a request carries
+ * the call's id alone, with `allow-once` and `reject-once`. It needs a key
+ * Ordewell can hand it, here as Ordewell's environment would hold one.
+ */
+function deepseekHarness(script: FakeRunnerScript): FakeRunner {
+  const kit = fakeSpawn([]);
+  const agents: FakeAcpAgent[] = [];
+  let calls = 0;
+  const steps = (): FakeAcpStep[] => [
+    { expect: 'initialize', reply: dshAnswer(1) },
+    { expect: 'session/new', reply: dshAnswer(2) },
+    // dsh contacts the server while the session is made, the only attach
+    // evidence ACP leaves (ADR-0060, R5).
+    ...(script.attach === 'connected' ? [{ run: (agent: FakeAcpAgent) => { void agent.listMcpTools().catch(() => undefined); } }] : []),
+    script.reply === undefined
+      ? { expect: 'session/prompt' }
+      : { expect: 'session/prompt', reply: (_params: unknown, agent: FakeAcpAgent) => { agent.send('session/update', update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: script.reply } })); return { stopReason: 'end_turn' }; } },
+  ];
+  const update = (body: Record<string, unknown>) => ({ sessionId: DSH_SESSION, update: body });
+  const spawn: SpawnFn = (cmd, argv, options) => {
+    const proc = kit.spawn(cmd, argv, options);
+    const agent = new FakeAcpAgent(steps());
+    agent.attach(proc as unknown as FakeAgentProcess);
+    agents.push(agent);
+    return proc;
+  };
+  const agent = () => agents[agents.length - 1];
+  const report = (toolCallId: string, title: string) => agent().send('session/update', update({ sessionUpdate: 'tool_call', toolCallId, title, kind: 'other', status: 'in_progress', rawInput: {} }));
+  const ask = async (title: string): Promise<RunnerAnswer> => {
+    const toolCallId = `call_fake_${++calls}`;
+    report(toolCallId, title);
+    let outcome: { outcome?: string; optionId?: string } | undefined;
+    void agent().ask('session/request_permission', {
+      sessionId: DSH_SESSION,
+      toolCall: { toolCallId },
+      options: [
+        { optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' },
+        { optionId: 'reject-once', name: 'Reject', kind: 'reject_once' },
+      ],
+    }).then((answer) => { outcome = (answer.result as { outcome?: { outcome?: string; optionId?: string } } | undefined)?.outcome ?? {}; });
+    const answer = await answered(() => outcome);
+    return answer === undefined ? 'open' : answer.optionId === 'allow-once' ? 'allow' : 'deny';
+  };
+  return {
+    deps: { ...baseDeps(spawn, noHttp), workspaceEnv: async () => ({ OPENROUTER_API_KEY: 'sk-or-fake' }) },
+    launches: () => agents.length,
+    injectedUrl: (n = agents.length - 1) => agents[n]?.mcpServers.find((server) => server.name === 'ordewell')?.url ?? null,
+    commandLine: () => kit.lastArgs().join(' '),
+    launched: () => kit.launches(),
+    received: () => writtenStrings(kit.processes),
+    preAllows: async (name) => (await ask(name)) === 'allow',
+    // The contract rides in the first prompt: dsh has no channel apart from it.
+    instructions: () => ((agent().requests('session/prompt')[0]?.params as { prompt?: Array<{ text?: string }> } | undefined)?.prompt ?? []).map((part) => part.text ?? '').join('\n'),
+    turnOpen: async () => { await answered(() => (agent().requests('session/prompt').length > 0 ? true : undefined)); },
+    callOrdewellTool: (tool) => {
+      const toolCallId = `call_fake_${++calls}`;
+      report(toolCallId, `mcp__ordewell__${tool}`);
+    },
+    askOrdewellTool: (tool) => ask(`mcp__ordewell__${tool}`),
+    askWrite: () => ask('write'),
+    say: (text) => {
+      agent().send('session/update', update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }));
+    },
+    killed: (n) => kit.processes[n]?.killed ?? false,
+    withServer: (start) => {
+      if (!start.mcp) return start;
+      const used = script.attach === 'connected';
+      return { ...start, mcp: { ...start.mcp, contact: { contacted: () => used, whenContacted: async () => used } } };
+    },
+  };
+}
+
 /** A fake for every built-in runner, by runner id. */
 export const FAKE_RUNNERS: Record<string, (script: FakeRunnerScript) => FakeRunner> = {
   'claude-code': claudeCode,
@@ -1189,5 +1269,6 @@ export const FAKE_RUNNERS: Record<string, (script: FakeRunnerScript) => FakeRunn
   'cursor-agent': cursorAgent,
   goose,
   'antigravity-cli': antigravityCli,
+  'deepseek-harness': deepseekHarness,
   'grok-build': grokBuild,
 };

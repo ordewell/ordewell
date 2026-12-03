@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { RUNNER_IDS, RUNNER_LABELS } from '@ordewell/core/plan-utils';
 import { parseRunners } from '../runners';
 import { parseSessions } from '../sessions';
 
@@ -12,19 +13,14 @@ describe('parseRunners', () => {
       ],
       orchestratorModel: 'x',
     };
+    // The roster is core's shipped list, so a new agent needs no edit here.
+    const known: Record<string, unknown> = {
+      'claude-code': { id: 'claude-code', name: 'Claude Code', state: 'signed-in' },
+      codex: { id: 'codex', name: 'Codex', state: 'signed-out', detail: 'run codex login' },
+    };
+    expect(RUNNER_IDS.slice(0, 2)).toEqual(['claude-code', 'codex']);
     expect(parseRunners(data)).toEqual([
-      { id: 'claude-code', name: 'Claude Code', state: 'signed-in' },
-      { id: 'codex', name: 'Codex', state: 'signed-out', detail: 'run codex login' },
-      { id: 'opencode', name: 'OpenCode', state: 'missing' },
-      { id: 'pi', name: 'Pi', state: 'missing' },
-      { id: 'copilot-cli', name: 'GitHub Copilot CLI', state: 'missing' },
-      { id: 'qwen-code', name: 'Qwen Code', state: 'missing' },
-      { id: 'cline', name: 'Cline', state: 'missing' },
-      { id: 'gemini-cli', name: 'Gemini CLI', state: 'missing' },
-      { id: 'cursor-agent', name: 'Cursor', state: 'missing' },
-      { id: 'goose', name: 'goose', state: 'missing' },
-      { id: 'antigravity-cli', name: 'Antigravity CLI', state: 'missing' },
-      { id: 'grok-build', name: 'Grok Build', state: 'missing' },
+      ...RUNNER_IDS.map((id) => known[id] ?? { id, name: RUNNER_LABELS[id], state: 'missing' }),
       { id: 'aider', name: 'Aider', state: 'unknown' },
     ]);
   });
@@ -68,7 +64,7 @@ describe('parseRunners', () => {
       { id: 'aider', name: 'Aider', enabled: true, provider: 'not-a-vendor' },
     ] };
     const lines = parseRunners(data) ?? [];
-    expect(lines.slice(12)).toEqual([
+    expect(lines.slice(RUNNER_IDS.length)).toEqual([
       { id: 'openrouter', name: 'OpenRouter', state: 'signed-in', provider: 'openrouter' },
       { id: 'aider', name: 'Aider', state: 'unknown' },
     ]);

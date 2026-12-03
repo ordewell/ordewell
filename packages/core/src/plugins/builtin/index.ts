@@ -10,6 +10,7 @@ import { GEMINI_CLI_MANIFEST } from './gemini-cli.manifest';
 import { CURSOR_AGENT_MANIFEST } from './cursor-agent.manifest';
 import { GOOSE_MANIFEST } from './goose.manifest';
 import { ANTIGRAVITY_CLI_MANIFEST } from './antigravity-cli.manifest';
+import { DEEPSEEK_HARNESS_MANIFEST } from './deepseek-harness.manifest';
 import { GROK_BUILD_MANIFEST } from './grok-build.manifest';
 import { ORDEWELL_MANIFESTS } from './ordewell.manifest';
 
@@ -31,6 +32,7 @@ export const BUILTIN_MANIFESTS: readonly RunnerManifest[] = [
   CURSOR_AGENT_MANIFEST,
   GOOSE_MANIFEST,
   ANTIGRAVITY_CLI_MANIFEST,
+  DEEPSEEK_HARNESS_MANIFEST,
   GROK_BUILD_MANIFEST,
   ...ORDEWELL_MANIFESTS,
 ];

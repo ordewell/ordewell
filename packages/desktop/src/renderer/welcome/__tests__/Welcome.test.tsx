@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { RUNNER_IDS } from '@ordewell/core/plan-utils';
 import { patient } from '@ordewell/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DaemonCallResult, DaemonStatus, OrdewellBridge, RecentWorkspace, TerminalEvent, TerminalOpenResult, TerminalOpenSpec } from '../../../shared/bridge';
@@ -402,9 +403,9 @@ describe('Welcome: runners', () => {
 
     const more = runners.querySelector('details.welcome-more') as HTMLDetailsElement;
     expect(more.open).toBe(false);
-    expect(within(more).getByText('More agents (10)')).toBeInTheDocument();
+    expect(within(more).getByText(`More agents (${RUNNER_IDS.length - 2})`)).toBeInTheDocument();
     const missing = [...more.querySelectorAll('li[data-runner]')];
-    expect(missing).toHaveLength(10);
+    expect(missing).toHaveLength(RUNNER_IDS.length - 2);
     for (const card of missing) {
       expect(card).toHaveAttribute('data-state', 'missing');
       expect(card.querySelector('.welcome-tone-failed')).toBeNull();
@@ -415,7 +416,7 @@ describe('Welcome: runners', () => {
     installBridge({ routes: { 'runners.list': () => ok({ runners: KNOWN_ON }) } });
     render(<Welcome status={CONNECTED} />);
     const runners = section('Runners');
-    await waitFor(() => expect(runners.querySelectorAll('[data-runner]')).toHaveLength(12));
+    await waitFor(() => expect(runners.querySelectorAll('[data-runner]')).toHaveLength(RUNNER_IDS.length));
     expect(runners.querySelector('details.welcome-more')).toBeNull();
   });
 
@@ -528,14 +529,14 @@ describe('Welcome: runners', () => {
     installBridge({ routes: { 'runners.list': () => ok({ runners: [] }) } });
     render(<Welcome status={CONNECTED} />);
     const runners = section('Runners');
-    await waitFor(() => expect(runners.querySelectorAll('[data-runner]')).toHaveLength(12));
+    await waitFor(() => expect(runners.querySelectorAll('[data-runner]')).toHaveLength(RUNNER_IDS.length));
     // With nothing installed the install pages are the next step, so they are not folded away.
     expect((runners.querySelector('details.welcome-more') as HTMLDetailsElement).open).toBe(true);
-    // Antigravity CLI and Grok Build have no badge of their own yet, so each is named by its id on the neutral one.
-    for (const name of ['Claude Code', 'Codex', 'OpenCode', 'Pi', 'GitHub Copilot CLI', 'Qwen Code', 'Cline', 'Gemini CLI', 'Cursor', 'goose', 'antigravity-cli', 'grok-build']) {
+    // Antigravity CLI, DeepSeek Harness and Grok Build have no badge of their own yet, so each is named by its id on the neutral one.
+    for (const name of ['Claude Code', 'Codex', 'OpenCode', 'Pi', 'GitHub Copilot CLI', 'Qwen Code', 'Cline', 'Gemini CLI', 'Cursor', 'goose', 'antigravity-cli', 'deepseek-harness', 'grok-build']) {
       expect(within(runners).getByTitle(name)).toBeInTheDocument();
     }
-    expect(within(runners).getAllByRole('button', { name: 'Docs' })).toHaveLength(12);
+    expect(within(runners).getAllByRole('button', { name: 'Docs' })).toHaveLength(RUNNER_IDS.length);
   });
 
   it('shows skeleton runners until the daemon connects', () => {
@@ -601,5 +602,5 @@ describe('Welcome: runners', () => {
   });
 });
 
-const KNOWN_OFF = ['claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'grok-build'].map((id) => ({ id, enabled: false }));
+const KNOWN_OFF = RUNNER_IDS.map((id) => ({ id, enabled: false }));
 const KNOWN_ON = KNOWN_OFF.map(({ id }) => ({ id, enabled: true, auth: { state: 'signed-in' } }));

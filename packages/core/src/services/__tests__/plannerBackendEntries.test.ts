@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
-import { ALL_PROVIDERS, getProviderMeta, isCliProvider, plannerBackendEntries, runnerForProvider, HARNESS_PLANNER_REASON, HARNESS_PLANNER_UNAVAILABLE_REASON, type PlannerUsability } from '../ProviderRegistry';
+import { ALL_PROVIDERS, CLI_PROVIDERS, getProviderMeta, isCliProvider, plannerBackendEntries, runnerForProvider, HARNESS_PLANNER_REASON, HARNESS_PLANNER_UNAVAILABLE_REASON, type PlannerUsability } from '../ProviderRegistry';
 import { VENDORS } from '../apiProviders';
 import { CONNECTORS } from '../harness/connectors';
 import { BUILTIN_MANIFESTS } from '../../plugins/builtin';
@@ -14,10 +14,10 @@ describe('plannerBackendEntries', () => {
   it('lists harness planners first, then configured vendors in PROVIDER_PRIORITY order', () => {
     const entries = plannerBackendEntries({}, ['anthropic', 'openrouter']);
     expect(entries.map((e) => e.id)).toEqual([
-      'claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'grok-build', 'openrouter', 'anthropic',
+      'claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness', 'grok-build', 'openrouter', 'anthropic',
     ]);
     expect(entries.map((e) => e.kind)).toEqual([
-      'harness', 'harness', 'harness', 'harness', 'harness', 'harness', 'harness', 'harness', 'harness', 'harness', 'harness', 'harness', 'vendor', 'vendor',
+      ...CLI_PROVIDERS.map(() => 'harness'), 'vendor', 'vendor',
     ]);
   });
 
@@ -32,7 +32,7 @@ describe('plannerBackendEntries', () => {
       id: 'claude-code', label: 'Claude Code', kind: 'harness',
       runner: 'claude-code', usable: true, reason: HARNESS_PLANNER_REASON,
     });
-    expect(entries.map((e) => e.runner)).toEqual(['claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'grok-build']);
+    expect(entries.map((e) => e.runner)).toEqual(['claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness', 'grok-build']);
   });
 
   it('keeps an unusable harness planner listed with the reason it was given', () => {
@@ -96,7 +96,7 @@ describe('plannerBackendEntries', () => {
   it('lists only the harness planners when nothing is configured', () => {
     const entries = plannerBackendEntries({}, []);
     expect(entries.every((e) => e.kind === 'harness')).toBe(true);
-    expect(entries).toHaveLength(12);
+    expect(entries).toHaveLength(CLI_PROVIDERS.length);
   });
 });
 

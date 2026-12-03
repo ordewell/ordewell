@@ -57,8 +57,9 @@
 ## 为什么选择 Ordewell
 
 1. **计划可以编辑**。在任务运行之前，你可以修改任何任务的提示词、依赖、Agent、模型、推理强度或模式。桌面应用以列表或图的形式展示计划。
-2. **每个任务自选 Agent**。Claude Code、Codex、OpenCode、Pi、GitHub Copilot CLI、Qwen Code、Cline、Gemini CLI、Cursor、goose、Antigravity CLI 和 Grok Build 可以在同一个计划中自由混用，已登录的 Agent 不需要额外的 API Key。服务商 API Key 会增加内置 Runner，它不需要安装任何编程 Agent（[Planner 和 Runner](docs/planners-and-runners.md#the-built-in-runner)）。
+2. **每个任务自选 Agent**。Claude Code、Codex、OpenCode、Pi、GitHub Copilot CLI、Qwen Code、Cline、Gemini CLI、Cursor、goose、Antigravity CLI、DeepSeek Harness 和 Grok Build 可以在同一个计划中自由混用，已登录的 Agent 不需要额外的 API Key。服务商 API Key 会增加内置 Runner，它不需要安装任何编程 Agent（[Planner 和 Runner](docs/planners-and-runners.md#the-built-in-runner)）。
    Gemini CLI 需要付费的 Gemini API Key、Vertex AI，或 Gemini Code Assist Standard 或 Enterprise 许可证；Google 已于 2026-06-18 停止为免费版、AI Pro 和 AI Ultra 账号提供服务。
+   DeepSeek Harness 使用保存在 Ordewell 中的 DeepSeek 或 OpenRouter API Key 运行（`/key-set`）。
 3. **并行，但不会乱成一团**。依赖其他任务的任务会等待它所需的工作完成；出现合并冲突时，会先尝试修复，再来询问你。没有 git 仓库时，任务共用你的文件夹。
 4. **完成要有证据**。正常退出但没有报告算作失败，也不会由第二个模型来裁定。检查与修复循环会反复执行检查和对应的修复，直到通过或达到轮数上限。
 5. **自主程度由你决定**。默认情况下，由你运行计划、回答 checkpoint 并合并。打开自动运行、自动合并和 Act supervisor 后，它会自行运行和合并；遇到合并冲突时，它不会动你的工作树，而是等你处理。

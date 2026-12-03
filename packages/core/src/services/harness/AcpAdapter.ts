@@ -973,11 +973,14 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
         if (!this.settle(id, CANCELLED)) return;
         this.ledger.withdraw(id, (event) => this.announce(event));
       }, { once: true });
-      const input = toolCall.rawInput;
+      // An agent whose request carries the call's id alone (DeepSeek Harness)
+      // is named and shown to the person by the turn's report of the call.
+      const input = call.rawInput;
+      const title = toolCall.title ?? report?.title ?? undefined;
       this.ledger.raise({
         id,
-        name: toolCall.title ?? toolCall.kind ?? 'tool',
-        detail: toolCall.title ?? '',
+        name: title ?? call.kind ?? 'tool',
+        detail: title ?? '',
         ...(typeof input === 'object' && input !== null && !Array.isArray(input) ? { input: input as Record<string, unknown> } : {}),
         toolUseId: toolCall.toolCallId,
         ...(this.restricted ? { ask: acpAsk(call, { profile: this.profile, cwd: this.sessionCwd(this.requireStarted()) }) } : {}),

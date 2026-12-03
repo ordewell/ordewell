@@ -18,7 +18,7 @@ describe('CONTEXT.md ACP runner entry', () => {
       (manifest) => (manifest.modelDiscovery?.method === 'acp' || manifest.name === 'grok-build') && runnerPlans(manifest.name),
     );
     expect(acpPlanners.map((manifest) => manifest.name)).toEqual([
-      'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'grok-build',
+      'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness', 'grok-build',
     ]);
     expect(stated).toBe(COUNT_WORDS[acpPlanners.length]);
   });

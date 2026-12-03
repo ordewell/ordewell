@@ -21,6 +21,7 @@ import { expect, test, type CDPSession, type ElectronApplication, type Locator, 
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { RUNNER_IDS } from '@ordewell/core/plan-utils';
 import { bandDefaults, paneBounds } from '../src/renderer/frame/layout';
 import {
   appEnv, closeApp, daemonDetail, DESKTOP, DETECTION_FAILED, fakeDaemon, fakedRunners, freePort, git, launchApp, makeSandbox, MIXED, MIXED_RUNNERS, NONE_INSTALLED, openFolder, removeSandbox, ROOT, runnerListed, runnersKnown, startMock, untilListening,
@@ -2069,12 +2070,12 @@ test('the visual tour', async () => {
   };
 
   await answerRunnersWith(NONE_INSTALLED);
-  await state(welcome3, 'welcome-none-installed', 'Welcome with no agent installed: all twelve install cards, More agents open', async () => {
-    await expect(welcome3.locator('.welcome-runner[data-state="missing"]')).toHaveCount(12, { timeout: 60_000 });
-    await expect(welcome3.getByRole('button', { name: 'Docs' })).toHaveCount(12);
+  await state(welcome3, 'welcome-none-installed', 'Welcome with no agent installed: every install card, More agents open', async () => {
+    await expect(welcome3.locator('.welcome-runner[data-state="missing"]')).toHaveCount(RUNNER_IDS.length, { timeout: 60_000 });
+    await expect(welcome3.getByRole('button', { name: 'Docs' })).toHaveCount(RUNNER_IDS.length);
     await expect(welcome3.locator('.welcome-recent[data-state="loading"]')).toHaveCount(0, { timeout: 30_000 });
   }, {
-    ensure: async () => { await welcome3.locator('.welcome-runner[data-runner="grok-build"]').evaluate((el) => el.scrollIntoView({ block: 'end' })); },
+    ensure: async () => { await welcome3.locator(`.welcome-runner[data-runner="${RUNNER_IDS[RUNNER_IDS.length - 1]}"]`).evaluate((el) => el.scrollIntoView({ block: 'end' })); },
   });
 
   await answerRunnersWith(DETECTION_FAILED);
@@ -2084,7 +2085,7 @@ test('the visual tour', async () => {
 
   await answerRunnersWith(MIXED);
   await state(welcome3, 'welcome-runners-mixed', 'Welcome with signed-in, signed-out (login and key), off and too-old runners', async () => {
-    await expect(welcome3.locator('.welcome-runner[data-state]')).toHaveCount(12, { timeout: 60_000 });
+    await expect(welcome3.locator('.welcome-runner[data-state]')).toHaveCount(RUNNER_IDS.length, { timeout: 60_000 });
     await expect(welcome3.locator('.welcome-runner[data-runner="codex"]').getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(welcome3.locator('.welcome-runner[data-runner="qwen-code"]').getByRole('button', { name: 'Set API key…' })).toBeVisible();
     await expect(welcome3.locator('.welcome-runner[data-runner="cline"]')).toContainText('older than');
@@ -2122,7 +2123,7 @@ test('the visual tour', async () => {
     await page.getByRole('button', { name: /^Settings/ }).first().click();
     await expect(settingsOf(page)).toBeVisible({ timeout: 30_000 });
     await settingsOf(page).scrollIntoViewIfNeeded();
-    await expect(page.locator('.settings-runner')).toHaveCount(12, { timeout: 30_000 });
+    await expect(page.locator('.settings-runner')).toHaveCount(RUNNER_IDS.length, { timeout: 30_000 });
     await pause(page, 600);
   }, { ensure: () => runnersToTop(need(win3)) });
 
