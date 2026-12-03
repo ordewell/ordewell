@@ -36,6 +36,9 @@ record of who built what, rather than `git log`.
   the open session in the sessions sidebar (#256).
 
 - [@torialfaro](https://github.com/torialfaro) and [@aavykyy](https://github.com/aavykyy) — made VS Code task prompts keyboard accessible (#141).
+- **Harmit Patel** ([@Harmit3](https://github.com/Harmit3)) — added tests for the
+  wall-clock time helpers (#269) and made a mistyped CLI command suggest the
+  closest one (#271).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
