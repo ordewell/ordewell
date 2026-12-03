@@ -2,6 +2,7 @@ import {
   PROVIDER_PRIORITY, TERMINAL_UI_COMMANDS, TERMINAL_UI_SIGN_IN, describeSignInWays, endpointUrlProblem, getProviderMeta, isApiProvider, isPlannerBackend, isProviderRunner, providerRunnerLoginNote,
   providerRunnerNamed, runnerForProvider, type AiProvider,
 } from '@ordewell/core';
+import { missingAccount } from '../../accountWords';
 import { handoffCommand } from '../handoff';
 import { FEEDBACK_COMMANDS } from '../firstRunFeedback';
 import { plannerSwitchOverrideNotice, taskOnlyRunnerRefusal } from '../../plannerModelSwitch';
@@ -13,6 +14,7 @@ import { picker, pickerItemsFor } from './pickers';
 import { runnerPickRefusal } from '../runnerChoice';
 import { plannerStepper } from './plannerStepper';
 import { openInbox } from './inbox';
+import { openAccounts } from './accounts';
 import { openStepper } from './stepper';
 import { confirmMark, startPlan, taskActionEffect } from './planPane';
 import { answerCheckpoint, continueTaskStep, openTaskView } from './taskView';
@@ -80,6 +82,10 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
       return runners(state, args);
     case 'login':
       return login(state, args);
+    case 'accounts':
+      return args.length > 0
+        ? fail(state, 'Usage: /accounts: pick the account, or the row that adds one, from its list.')
+        : openAccounts(state);
     case 'settings':
       return openSettings(state);
     case 'mouse':
@@ -506,12 +512,18 @@ function login(state: TuiState, args: string[]): Step {
   if (!row) {
     // Only the active planner can reach here: a named runner was matched in
     // `state.runners` itself, so it always has a row.
+    const missing = missingAccount(runner);
+    if (missing) return step(say(state, 'system', `${missing} /accounts lists them.`));
     const label = getProviderMeta(state.plannerProvider)?.label ?? runner;
     return step(say(state, 'system', `${label} is not installed, so there is nothing to sign in. /runners lists what is.`));
   }
 
   // A provider runner is signed in by the key that lists it (ADR-0070), so the way to change it is the key.
   if (row.provider) return step(say(state, 'system', providerRunnerLoginNote(row.provider)));
+
+  // The row's command alone would sign in the agent's default folder; an account's
+  // login is asked of the daemon, which names its folder too (ADR-0082).
+  if (row.account) return step(state, [{ type: 'accountLogin', runner: row.id, label: row.name }]);
 
   const command = row.auth?.loginCommand;
   if (command && command.length > 0) {

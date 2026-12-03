@@ -2,7 +2,7 @@ import { execSync } from 'child_process';
 import {
   clipboardCopyCommand, getProviderMeta, isApiProvider, isCliProvider, isUserMessage, mergeOutcome, confirmedOverride, newTaskFields, taskActionCommand, TERMINAL_UI_COMMANDS, type HasBinFn, type SerializedConversationMessage, type SurfacePlan,
   type PlannerModelRecall,
-  type RunnersResponse, type ExecutionSummary, type SettingsUpdateResponse,
+  type RunnersResponse, type ExecutionSummary, type SettingsUpdateResponse, type AccountsResponse,
 } from '@ordewell/core';
 import { describeConnectionRefused, isConnectionRefused } from '../daemon';
 import { RequestTimeoutError, UnreadableResponseError, deliveryOf, type ApiClient } from '../apiClient';
@@ -32,6 +32,7 @@ export type OrdewellApi = Pick<ApiClient,
   | 'reviewRunDiff' | 'mergeRun' | 'discardRun' | 'cleanupRun' | 'continueWithStash' | 'continueWithoutIsolation' | 'resolveConflictAsTask'
   | 'getSettings' | 'updateSettings' | 'updateRunSettings'
   | 'getRunners' | 'setRunnerEnabled' | 'getModels'
+  | 'listAccounts' | 'addAccount' | 'renameAccount' | 'removeAccount' | 'accountLogin'
   | 'respondToApproval' | 'followSession'
   | 'listChildren' | 'getChild' | 'getChildTaskLogAttempts' | 'getChildTaskLog' | 'messageChild' | 'messageChildTask' | 'answerChildCheckpoint' | 'followChild'
 >;
@@ -68,10 +69,11 @@ export interface EffectDeps {
   pipeToClipboard?(command: string, text: string): void;
   /**
    * Hands the terminal to a coding agent's own login command and resolves
-   * with how the child ended; rejects when it could not start. Injected so no
-   * test starts a real agent.
+   * with how the child ended; rejects when it could not start. `env` goes over
+   * the workspace's variables: an account's sign-in folder (ADR-0082).
+   * Injected so no test starts a real agent.
    */
-  login(command: readonly string[]): Promise<LoginEnd>;
+  login(command: readonly string[], env?: Record<string, string>): Promise<LoginEnd>;
   /** Writes raw bytes to the terminal — the OSC 52 fallback's only route out. */
   writeTerminal(data: string): void;
   exit(): void;
@@ -682,48 +684,36 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       dispatch({ type: 'notice', message: `${effect.runner} ${effect.enabled ? 'enabled' : 'disabled'}.` });
       return;
 
-    // The child owns the terminal for as long as it runs (`deps.login` hands it
-    // over and takes it back), so core's one sign-in wait asks nothing while it
-    // runs and sets no time limit: the person at the terminal ends it. The
-    // answer reaches the transcript once the runners have been read again, so
-    // the welcome line and picker agree with it.
-    case 'plannerLogin': {
-      let end: LoginEnd;
-      try {
-        end = await deps.login(effect.command);
-      } catch (err) {
-        // Nothing ran, so there is no sign-in to wait for: the reason is the answer.
-        dispatch({ type: 'notice', message: explain(err) });
-        return;
-      }
-      // The login has already run, so a read that cannot reach the daemon must
-      // not escape to `runEffect`'s connection-refused retry: that would hand
-      // the tty to the same command a second time. Say the list is stale and
-      // leave the revival to a later /refresh.
-      let unreachable = false;
-      const row = async (options?: { recheck: string }) => {
-        try {
-          return (await loadRunners(deps, options)).runners.find((r) => r.id === effect.runner);
-        } catch (err) {
-          if (isConnectionRefused(err)) unreachable = true;
-          throw err;
-        }
-      };
-      const outcome = await waitForSignIn({
-        ended: Promise.resolve(end),
-        pollWhileRunning: false,
-        timeoutMs: Infinity,
-        // A failed login still reloads the list; the agent's status command has the last word on it.
-        signedIn: async () => (await row())?.auth?.state === 'signed-in',
-        // A login that finished is the user's recovery: the daemon forgets the
-        // refusal it recorded and asks the agent again (ADR-0052).
-        recheck: async () => recheckVerdict(await row({ recheck: effect.runner })),
-      });
-      const message = describeSignInOutcome(outcome, { runner: effect.runner, label: effect.label });
-      dispatch({
-        type: 'notice',
-        message: unreachable ? `${message} The runner list could not be refreshed: the server is not answering.` : message,
-      });
+    case 'plannerLogin':
+      await signIn(deps, effect);
+      return;
+
+    case 'accountLogin': {
+      const login = await api.accountLogin(effect.runner);
+      await signIn(deps, { command: login.argv, env: login.env, runner: effect.runner, label: login.label });
+      return;
+    }
+
+    case 'loadAccounts':
+      dispatch({ type: 'accountsLoaded', accounts: await api.listAccounts() });
+      return;
+
+    case 'addAccount': {
+      const change = await api.addAccount(effect.request);
+      const { name, runnerId, home, auth } = change.account;
+      await accountsChanged(deps, change, `Added ${name} (${runnerId}), signing in under ${home}. ${auth?.state === 'signed-in' ? 'It is already signed in.' : `Sign it in with /login ${runnerId}.`}`);
+      return;
+    }
+
+    case 'renameAccount': {
+      const change = await api.renameAccount(effect.runner, effect.label);
+      await accountsChanged(deps, change, `${change.account.runnerId} is now ${change.account.name}.`);
+      return;
+    }
+
+    case 'removeAccount': {
+      const change = await api.removeAccount(effect.runner);
+      await accountsChanged(deps, change, `Removed ${change.account.name}. Its folder ${change.account.home} and the sign-in in it are left as they are.`);
       return;
     }
 
@@ -1318,6 +1308,18 @@ async function refreshPlan(deps: EffectDeps, sessionId: string): Promise<void> {
   if (run) deps.dispatch({ type: 'runSnapshot', view: run, sessionId });
 }
 
+/**
+ * An account's change as this surface shows it: the list the daemon answered
+ * with, the runners it now offers, and what was done. The models come last,
+ * since asking a new account's agent for them is the slow part.
+ */
+async function accountsChanged(deps: EffectDeps, { accounts, agents }: AccountsResponse, message: string): Promise<void> {
+  deps.dispatch({ type: 'accountsLoaded', accounts: { accounts, agents } });
+  await loadRunners(deps);
+  deps.dispatch({ type: 'notice', message });
+  await loadModels(deps);
+}
+
 async function loadModels(deps: EffectDeps): Promise<void> {
   deps.dispatch({ type: 'modelsLoaded', ...normalizeCatalog(await deps.api.getModels()) });
 }
@@ -1332,6 +1334,56 @@ async function loadSessions(deps: EffectDeps): Promise<void> {
     createdAt: String(s.createdAt ?? ''),
   }));
   deps.dispatch({ type: 'sessionsLoaded', sessions: list });
+}
+
+/**
+ * The child owns the terminal for as long as it runs (`deps.login` hands it
+ * over and takes it back), so core's one sign-in wait asks nothing while it
+ * runs and sets no time limit: the person at the terminal ends it. The
+ * answer reaches the transcript once the runners have been read again, so
+ * the welcome line and picker agree with it.
+ */
+async function signIn(
+  deps: EffectDeps,
+  { command, env, runner, label }: { command: readonly string[]; env?: Record<string, string>; runner: string; label: string },
+): Promise<void> {
+  const { dispatch } = deps;
+  let end: LoginEnd;
+  try {
+    end = await (env ? deps.login(command, env) : deps.login(command));
+  } catch (err) {
+    // Nothing ran, so there is no sign-in to wait for: the reason is the answer.
+    dispatch({ type: 'notice', message: explain(err) });
+    return;
+  }
+  // The login has already run, so a read that cannot reach the daemon must
+  // not escape to `runEffect`'s connection-refused retry: that would hand
+  // the tty to the same command a second time. Say the list is stale and
+  // leave the revival to a later /refresh.
+  let unreachable = false;
+  const row = async (options?: { recheck: string }) => {
+    try {
+      return (await loadRunners(deps, options)).runners.find((r) => r.id === runner);
+    } catch (err) {
+      if (isConnectionRefused(err)) unreachable = true;
+      throw err;
+    }
+  };
+  const outcome = await waitForSignIn({
+    ended: Promise.resolve(end),
+    pollWhileRunning: false,
+    timeoutMs: Infinity,
+    // A failed login still reloads the list; the agent's status command has the last word on it.
+    signedIn: async () => (await row())?.auth?.state === 'signed-in',
+    // A login that finished is the user's recovery: the daemon forgets the
+    // refusal it recorded and asks the agent again (ADR-0052).
+    recheck: async () => recheckVerdict(await row({ recheck: runner })),
+  });
+  const message = describeSignInOutcome(outcome, { runner, label });
+  dispatch({
+    type: 'notice',
+    message: unreachable ? `${message} The runner list could not be refreshed: the server is not answering.` : message,
+  });
 }
 
 /** A rechecked row's verdict, with the ways in its readiness marks as a missing key, which the verdict alone may not. */

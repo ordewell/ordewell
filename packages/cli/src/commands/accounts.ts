@@ -1,5 +1,6 @@
 import { spawn } from 'child_process';
-import { augmentedPath, loginEndOf, planDirectLaunch, withPath, workspaceEnvOf, type RunnerAccountEntry } from '@ordewell/core';
+import { augmentedPath, loginEndOf, planDirectLaunch, withPath, workspaceEnvOf } from '@ordewell/core';
+import { signInWord } from '../accountWords';
 import type { ApiClient } from '../apiClient';
 import { flag, positionals, workspaceOf } from '../utils';
 import { connect, fail } from './shared';
@@ -15,15 +16,6 @@ const USAGE = [
 export interface AccountsDeps {
   /** Injected so a test drives the login without starting a real coding agent. */
   spawn?: typeof spawn;
-}
-
-function signInWord(account: RunnerAccountEntry): string {
-  if (account.reason) return account.reason;
-  switch (account.auth?.state) {
-    case 'signed-in': return 'signed in';
-    case 'signed-out': return 'not signed in';
-    default: return 'sign-in not checked';
-  }
 }
 
 /**
