@@ -544,15 +544,20 @@ async function labelFit(labels: Locator): Promise<Check> {
   return { id: 'k', name: CHECK_NAMES.k, pass: problems.length === 0, count: new Set(problems).size, details: limited(problems) };
 }
 
-/** Polls until no loading text shows, for at most the grace period; the shots then judge what is left. */
-async function waitForLoading(page: Page): Promise<number> {
+/**
+ * Polls until no loading text shows, at most until `until` (the state's grace period); the shots
+ * then judge what is left. `saw` says whether any showed, so the page changed after its last settle.
+ */
+async function waitForLoading(page: Page, until: number): Promise<{ ms: number; saw: boolean }> {
   const start = Date.now();
-  while (Date.now() - start < LOADING_GRACE_MS) {
+  let saw = false;
+  while (Date.now() < until) {
     const raw = await page.evaluate(inPageChecks, LOADING_WORDS);
     if (raw.loading.length === 0) break;
+    saw = true;
     await page.waitForTimeout(500);
   }
-  return Date.now() - start;
+  return { ms: Date.now() - start, saw };
 }
 
 interface CaptureOptions {
@@ -566,7 +571,11 @@ interface CaptureOptions {
 
 async function capture(page: Page, record: StateRecord, started: number, options: CaptureOptions = {}): Promise<void> {
   fs.mkdirSync(OUT, { recursive: true });
-  record.loadingSettledMs = await waitForLoading(page);
+  // One grace period per state, shared by its sizes: a size can show what the first one hid, such as
+  // the planner's setup panel, closed in a short window and open in a tall one, on its loading line.
+  const graceEnds = Date.now() + LOADING_GRACE_MS;
+  let waited = (await waitForLoading(page, graceEnds)).ms;
+  record.loadingSettledMs = waited;
   try {
     let theme: Theme | undefined;
     for (const [at, combination] of COMBINATIONS.entries()) {
@@ -578,6 +587,11 @@ async function capture(page: Page, record: StateRecord, started: number, options
       await emulate(page, size);
       await settle(page);
       if (options.ensure) { await options.ensure(); await settle(page); }
+      // Every leg waits as one walk would, so the legs meet each combination alike.
+      const late = await waitForLoading(page, graceEnds);
+      waited += late.ms;
+      record.loadingSettledMs = waited;
+      if (late.saw) await settle(page);
       if (!owns(LEG, at)) continue;
       const t1 = Date.now();
       const { data } = await (await cdpOf(page)).send('Page.captureScreenshot', { format: 'png' });
@@ -2116,6 +2130,11 @@ test('the visual tour', async () => {
     await page.getByRole('button', { name: 'New session' }).click();
     await expect(page.locator('.planner-auth-row[data-runner="codex"]')).toBeVisible({ timeout: 60_000 });
     await expect(page.locator('.planner-auth-row[data-runner="qwen-code"]')).toBeVisible();
+    // The planners are drawn as soon as the runner list answers, but the model catalog answers
+    // later. The setup panel that holds the model picker is closed in a short window and open in a
+    // taller one, so the visible-text wait passes at the first size and a later size opens the panel
+    // on "Loading models…". Wait for the catalog itself, shown or not.
+    await expect(page.getByText('Loading models…', { exact: true })).toHaveCount(0, { timeout: 60_000 });
   });
 
   await state(win3, 'settings-runners-mixed', 'Settings, Runners: flags, reasons, Log in and Set API key in each row', async () => {
