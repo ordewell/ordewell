@@ -100,7 +100,7 @@ import { scanWorkspaces as scanWorkspacesImpl } from '../utils/workspaceScanner'
 import { isSavedCredential, saveCredentials } from '../utils/savedCredentials';
 import { PoolFileSystem } from '../adapters/PoolFileSystem';
 import { PoolAwareRunner } from '../adapters/PoolAwareRunner';
-import type { ClientSurface, RunnerRegistry as CoreRunnerRegistry, IRunner } from '@ordewell/core';
+import type { ClientSurface, RunnerRegistry as CoreRunnerRegistry, IRunner, SessionSignIn } from '@ordewell/core';
 
 /** A fork the pool has adopted: addressable at once, its plan read back from the file it was written to. */
 export interface AdoptedFork {
@@ -589,7 +589,7 @@ export class OrchestratorPool {
       // The notification channel above is silent here; this is how a client hears how the run isolates.
       onNotice: (notice) => this.broadcast(sessionId, workspace, notice),
       // The planner gate asks a signed-out planner again with this workspace's own probe (ADR-0052).
-      signIn: { installation: this.signInCheck(workspace).installation },
+      signIn: this.sessionSignIn(workspace),
       modelResolver: this.resolverFor(workspace),
       settings: () => this.runtimeSettings(),
       sessionId,
@@ -1112,6 +1112,11 @@ export class OrchestratorPool {
   }
 
   /** The probe and the catalog that judge `workspace`'s account, for {@link recheckRunnerSignIn} and a pick's judgment. */
+  /** How a session's planner gate asks again in `workspace`, and a child's in its own worktree. */
+  private sessionSignIn(workspace: string): SessionSignIn {
+    return { installation: this.signInCheck(workspace).installation, at: (child) => this.sessionSignIn(child) };
+  }
+
   private signInCheck(workspace: string | undefined): RunnerRecheck {
     const installation = this.installationFor(workspace);
     return {

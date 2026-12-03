@@ -233,6 +233,11 @@ export interface SessionSignIn {
   installation: RunnerSignInCheck['installation'];
   /** The ask found the agent signed in: a host whose surfaces flag it redraws them. */
   signedIn?: (runner: string) => void | Promise<void>;
+  /**
+   * The same ask for another workspace, a child's worktree, whose probe
+   * records there, where that child's gate reads. Absent, a child has none.
+   */
+  at?: (workspace: string) => SessionSignIn;
 }
 
 /**

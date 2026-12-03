@@ -645,13 +645,15 @@ function subplannerSettings(settings: SessionRuntimeSettings): SessionRuntimeSet
  * What a child is built from: what its tree shares, and what is its own. It
  * takes its parent's isolation through its placement and never one of its own
  * (ADR-0055 D11), a broadcast only a surface that selected it hears (D20), and
- * a runner view that stops only what it started, and the host's sign-in probe,
- * so its planner gate asks a signed-out agent again as the root's does.
+ * a runner view that stops only what it started, and the host's sign-in probe
+ * for its own worktree, so its planner gate asks a signed-out agent again as
+ * the root's does and reads the answer where the probe recorded it.
  */
 export function childSessionDeps(deps: SessionDeps, { task, cwd, placement, authority, brief, link }: ChildSpec): SessionDeps {
   const given = deps.childDeps?.(task) ?? {};
   const fsAdapter = given.fsAdapter ?? deps.fsAdapter.rootedAt?.(cwd);
   if (!fsAdapter) throw new Error('This host cannot root a planner in a task\'s worktree, so it cannot run a child plan.');
+  const signIn = deps.signIn?.at?.(cwd);
   return {
     registry: deps.registry,
     modelResolver: deps.modelResolver,
@@ -661,7 +663,7 @@ export function childSessionDeps(deps: SessionDeps, { task, cwd, placement, auth
     ...(deps.execution ? { execution: deps.execution } : {}),
     ...(deps.delegationOffered !== undefined ? { delegationOffered: deps.delegationOffered } : {}),
     ...(deps.childDeps ? { childDeps: deps.childDeps } : {}),
-    ...(deps.signIn ? { signIn: deps.signIn } : {}),
+    ...(signIn ? { signIn } : {}),
     config: subplannerConfig(deps.config, task),
     notifications: SILENT,
     broadcast: (message) => {

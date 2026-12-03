@@ -7,7 +7,12 @@ import type { UsageRecord } from '../../models/Usage';
 import { FakeEventStore, FakeWorktreeIsolation, flushMicrotasks } from '../../testing';
 import { ChildDirectory } from '../ChildDirectory';
 import type { ChildNode, SubplannerLink } from '../ChildPlanRunner';
-import type { ChildPlacement, SessionDeps, SessionRuntimeSettings } from '../createSession';
+import type { ChildPlacement, SessionDeps, SessionRuntimeSettings, SessionSignIn } from '../createSession';
+import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
+import { CLAUDE_CODE_MANIFEST } from '../../plugins/builtin/claude-code.manifest';
+import { RunnerInstallation } from '../RunnerInstallation';
+import { recordedRunnerAuth, recordRunnerAuth, resetRunnerAuth } from '../runnerAuth';
+import { verifyRunnerSignIn } from '../runnerReadiness';
 import { rootMandate, SCRIPT_PAST_THE_RULES, withheldPlannerTools, type Grant, type Mandate, type NodeAuthority, type RootSettings } from '../Mandate';
 import type { PlannerToolHandler } from '../mcp';
 import type { SubplannerBrief } from '../PlanPrompts';
@@ -591,18 +596,45 @@ describe('what a node may do and whom it answers to', () => {
 });
 
 describe('childSessionDeps', () => {
-  it('passes the host sign-in probe to the child Session', () => {
-    const signIn = { installation: { refresh: vi.fn(), runnerUsability: vi.fn() } };
+  afterEach(() => resetRunnerAuth());
+
+  const childDeps = (signIn: SessionSignIn | undefined) => {
     const deps = {
       config: { aiProvider: 'claude-code' }, fsAdapter: { rootedAt: () => ({}) },
       registry: {}, modelResolver: {}, runner: {}, workspaceRoot: () => '/workspace',
-      settings: () => ({}), signIn,
+      settings: () => ({}), ...(signIn ? { signIn } : {}),
     } as unknown as SessionDeps;
     const spec = {
       task: { title: 'delegated task', assignedRunner: 'claude-code' },
       cwd: '/workspace/.ordewell/worktrees/delegated', placement: {}, authority: {}, brief: {},
       link: { changed() {} },
     } as unknown as ChildSpec;
-    expect(childSessionDeps(deps, spec).signIn).toBe(signIn);
+    return childSessionDeps(deps, spec);
+  };
+
+  // #136 F1: the parent's installation recorded its probe under the parent's
+  // workspace, so the child's signed-out record stood and its gate refused.
+  it('asks the agent again with a probe that records under the child\'s worktree', async () => {
+    const registry = { getManifest: (id: string) => (id === 'claude-code' ? CLAUDE_CODE_MANIFEST : undefined) } as unknown as RunnerRegistry;
+    const signInFor = (workspace: string): SessionSignIn => ({
+      installation: new RunnerInstallation(registry, async () => ({ stdout: '2.0.0' }), Date.now, {
+        workspace: () => workspace,
+        authExec: async () => ({ code: 0, stdout: '{}', stderr: '' }),
+        launch: { platform: 'linux' },
+      }),
+      at: signInFor,
+    });
+    const child = '/workspace/.ordewell/worktrees/delegated';
+    recordRunnerAuth('claude-code', { state: 'signed-out' }, child);
+
+    const signIn = childDeps(signInFor('/workspace')).signIn;
+    await verifyRunnerSignIn('claude-code', { installation: signIn!.installation });
+
+    expect(recordedRunnerAuth('claude-code', child)?.state).toBe('signed-in');
+  });
+
+  it('gives the child no probe when the host cannot scope one to its worktree', () => {
+    const signIn = { installation: { refresh: vi.fn(), runnerUsability: vi.fn() } };
+    expect(childDeps(signIn).signIn).toBeUndefined();
   });
 });
