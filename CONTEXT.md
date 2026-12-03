@@ -4672,6 +4672,21 @@ same spec, so a stale signed-in verdict is corrected rather than repeated. A
 provider is configured, it is always `signed-in`, so it is never flagged and
 never offers a Log in (ADR-0070).
 
+**Sign-in wait** (`waitForSignIn` in `services/signInWait.ts`) — how every
+host waits for one agent's login it started: the TUI's `/login`, VS Code's Log
+in and the desktop's chat and launcher login terminals. Its port is the login's
+end (an exit code, a signal or a closed terminal), the agent's status command,
+the recheck and a clock. A status command is asked every two seconds while the
+login runs, except where the login holds the host's own terminal (the TUI), and
+a failed ask is no answer; the wait ends signed in, at the login's end, at five
+minutes (none in the TUI), or cancelled. An exit 0 is rechecked
+(`recheckRunnerSignIn`), and only that answer signs it in; any other end keeps
+the blocker unless one last look at the status command says signed in.
+`describeSignInOutcome` is the one set of words for its outcomes; each host
+only renders them (ADR-0052).
+*Avoid:* a host's own poll loop or its own words for how a login ended: that is
+how VS Code came to give up at the first failed check while desktop retried.
+
 **Well-known bin dirs** (`utils/shellPath.ts`, `wellKnownBinDirs`) — where a
 runner might be, when PATH does not say. On Windows there is no login shell to
 query, so this list is the entire safety net, and a directory missing from it is

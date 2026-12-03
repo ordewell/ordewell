@@ -120,7 +120,7 @@ function harness(api: Partial<OrdewellApi> | ((daemon: FakeDaemon) => Partial<Or
     // fixtures on the developer's actual clipboard.
     hasBin: () => true,
     pipeToClipboard: vi.fn(),
-    login: vi.fn().mockResolvedValue({ ok: true }),
+    login: vi.fn().mockResolvedValue({ kind: 'exited', code: 0 }),
     writeTerminal: vi.fn(),
     reviveDaemon: vi.fn().mockResolvedValue(true),
     exit,
@@ -1174,7 +1174,7 @@ describe('runner login', () => {
     const h = harness({}, {
       login: vi.fn(async () => {
         order.push('login');
-        return { ok: true };
+        return { kind: 'exited' as const, code: 0 };
       }),
     });
     h.api.getRunners.mockImplementation(async () => {
@@ -1197,24 +1197,24 @@ describe('runner login', () => {
     expect(messageOf(h.actions, 'notice')).toBe('Claude Code is signed in.');
   });
 
-  it('reloads the runners after a failed login too, and reports the message the login gave as context', async () => {
+  // Core's one wording for a failed login, as desktop and VS Code say it.
+  it('reloads the runners after a failed login too, and says how the login ended', async () => {
     const h = harness({}, {
-      login: vi.fn(async () => ({ ok: false, message: 'claude exited with status 1 without finishing the login.' })),
+      login: vi.fn(async () => ({ kind: 'exited' as const, code: 1 })),
     });
 
     await runEffect(loginEffect, h.deps);
 
-    expect(h.api.getRunners).toHaveBeenCalled();
-    expect(messageOf(h.actions, 'notice')).toContain('Could not confirm that Claude Code is signed in');
-    expect(messageOf(h.actions, 'notice')).toContain('claude exited with status 1 without finishing the login.');
+    expect(h.api.getRunners).toHaveBeenCalledWith(undefined, undefined);
+    expect(messageOf(h.actions, 'notice')).toBe('The Claude Code login exited with code 1. Try again with /login claude-code.');
   });
 
-  it('names the agent when a failed login gave no message', async () => {
-    const h = harness({}, { login: vi.fn(async () => ({ ok: false })) });
+  it('names the signal that stopped a login', async () => {
+    const h = harness({}, { login: vi.fn(async () => ({ kind: 'signalled' as const, signal: 'SIGTERM' })) });
 
     await runEffect(loginEffect, h.deps);
 
-    expect(messageOf(h.actions, 'notice')).toBe('Could not confirm that Claude Code is signed in: the login did not finish');
+    expect(messageOf(h.actions, 'notice')).toBe('The Claude Code login stopped on SIGTERM. Try again with /login claude-code.');
   });
 
   it('believes a fresh signed-in verdict even when the child exited non-zero', async () => {
@@ -1228,7 +1228,7 @@ describe('runner login', () => {
         }],
         orchestratorModel: '',
       }),
-    }, { login: vi.fn(async () => ({ ok: false, message: 'claude exited with status 1' })) });
+    }, { login: vi.fn(async () => ({ kind: 'exited' as const, code: 1 })) });
 
     await runEffect(loginEffect, h.deps);
 
@@ -1238,13 +1238,13 @@ describe('runner login', () => {
   it('asks the daemon to recheck the agent after a login that finished, and keeps its blocker after one that did not (ADR-0052)', async () => {
     const cursorLogin: Effect = { type: 'plannerLogin', command: ['cursor-agent', 'login'], label: 'Cursor', runner: 'cursor-agent' };
     const unknown = { runners: [{ id: 'cursor-agent', name: 'Cursor', enabled: true, auth: { state: 'unknown' as const, loginCommand: ['cursor-agent', 'login'] } }], orchestratorModel: '' };
-    const finished = harness({ getRunners: vi.fn().mockResolvedValue(unknown) }, { login: vi.fn(async () => ({ ok: true })) });
+    const finished = harness({ getRunners: vi.fn().mockResolvedValue(unknown) }, { login: vi.fn(async () => ({ kind: 'exited' as const, code: 0 })) });
     await runEffect(cursorLogin, finished.deps);
     expect(finished.api.getRunners).toHaveBeenCalledWith(undefined, { recheck: 'cursor-agent' });
     // A status-less agent's exit 0 is never taken as signed in.
-    expect(messageOf(finished.actions, 'notice')).toBe('Could not confirm that Cursor is signed in.');
+    expect(messageOf(finished.actions, 'notice')).toBe('The login finished, but Cursor cannot say whether it is signed in. Send again to try it.');
 
-    const cancelled = harness({}, { login: vi.fn(async () => ({ ok: false, message: 'cursor-agent exited with status 130.' })) });
+    const cancelled = harness({}, { login: vi.fn(async () => ({ kind: 'exited' as const, code: 130 })) });
     await runEffect(cursorLogin, cancelled.deps);
     expect(cancelled.api.getRunners).toHaveBeenCalledWith(undefined, undefined);
   });
@@ -1257,7 +1257,7 @@ describe('runner login', () => {
       auth: { state: 'signed-out' as const, loginCommand: ['cline', 'auth'], detail: 'no provider key', signIn },
       readiness: { kind: 'blocked' as const, why: 'no-credential' as const, signIn },
     }], orchestratorModel: '' };
-    const finished = harness({ getRunners: vi.fn().mockResolvedValue(stillNoKey) }, { login: vi.fn(async () => ({ ok: true })) });
+    const finished = harness({ getRunners: vi.fn().mockResolvedValue(stillNoKey) }, { login: vi.fn(async () => ({ kind: 'exited' as const, code: 0 })) });
 
     await runEffect(clineLogin, finished.deps);
 
@@ -1266,14 +1266,12 @@ describe('runner login', () => {
       'The Cline setup finished, but Ordewell still has no provider API key it can hand Cline. Set it up with /login cline, or run cline auth, and choose an API provider and enter its key; an account sign-in alone is not enough.',
     );
 
-    const cancelled = harness({ getRunners: vi.fn().mockResolvedValue(stillNoKey) }, { login: vi.fn(async () => ({ ok: false, message: 'cline exited with status 130.' })) });
+    const cancelled = harness({ getRunners: vi.fn().mockResolvedValue(stillNoKey) }, { login: vi.fn(async () => ({ kind: 'exited' as const, code: 130 })) });
     await runEffect(clineLogin, cancelled.deps);
-    expect(messageOf(cancelled.actions, 'notice')).toBe(
-      'Cline has no provider API key Ordewell can hand it. Set it up with /login cline, or run cline auth, and choose an API provider and enter its key; an account sign-in alone is not enough. cline exited with status 130.',
-    );
+    expect(messageOf(cancelled.actions, 'notice')).toBe('The Cline login exited with code 130. Try again with /login cline.');
   });
 
-  it('fails the effect when the login throws, so the runtime restores the terminal', async () => {
+  it('says why when the login could not start, and waits for no sign-in', async () => {
     const h = harness({}, {
       login: vi.fn(async () => {
         throw new Error('spawn claude ENOENT');
@@ -1282,19 +1280,20 @@ describe('runner login', () => {
 
     await runEffect(loginEffect, h.deps);
 
-    expect(messageOf(h.actions, 'failed')).toContain('spawn claude ENOENT');
+    expect(messageOf(h.actions, 'notice')).toBe('spawn claude ENOENT');
+    expect(h.api.getRunners).not.toHaveBeenCalled();
   });
 
   it('never starts the login twice when the reload after it finds the server gone', async () => {
     // `runEffect` retries a refused connection, and this effect is not one it
     // may replay: the child already ran and the user may already be signed in.
-    const login = vi.fn(async () => ({ ok: true }));
+    const login = vi.fn(async () => ({ kind: 'exited' as const, code: 0 }));
     const h = harness({ getRunners: vi.fn().mockRejectedValue(refused()) }, { login });
 
     await runEffect(loginEffect, h.deps);
 
     expect(login).toHaveBeenCalledTimes(1);
-    expect(messageOf(h.actions, 'notice')).toContain('Could not confirm that Claude Code is signed in.');
+    expect(messageOf(h.actions, 'notice')).toContain('The login finished, but Ordewell could not ask whether Claude Code is signed in.');
     expect(messageOf(h.actions, 'notice')).toContain('could not be refreshed');
   });
 
@@ -1311,7 +1310,7 @@ describe('runner login', () => {
         }],
         orchestratorModel: '',
       }),
-    }, { login: vi.fn(async () => ({ ok: true })) });
+    }, { login: vi.fn(async () => ({ kind: 'exited' as const, code: 0 })) });
 
     await runEffect(loginEffect, h.deps);
 

@@ -406,12 +406,26 @@ file — the completion signal the host polls, since a held-open shell sets no
 Enter" line until the person has read the output. On success it exits at once.
 The status file holds only a number; the temp dir holding it (and the Windows
 batch) is removed once the verdict has been read, with the terminal's close as a
-fallback where cmd.exe still holds a file open. While the login runs, a runner
-with a status command is polled every two seconds; the attempt ends at the
-first of a confirmed sign-in, the status file's exit code, a closed terminal, or
-five minutes, when the terminal is disposed and the login with it. An exit 0 is
-rechecked once as above and its answer is the outcome; a nonzero exit, a closed
-terminal or the timeout ends as a visible failure and keeps what was recorded.
+fallback where cmd.exe still holds a file open, and a timeout disposes the
+terminal and the login with it.
+
+Every host waits for a login the same way, through core's **sign-in wait**
+(`waitForSignIn`, `services/signInWait.ts`): the TUI, VS Code and both of the
+desktop's login terminals hand it the login's end, the agent's status command,
+the recheck and a clock, and only render what it returns. While the login runs,
+a runner with a status command is asked every two seconds, and a check that
+fails is no answer: the next one asks again. The attempt ends at the first of a
+confirmed sign-in, the login's end (an exit code, a signal or a closed
+terminal), five minutes, or the surface cancelling it. An exit 0 is rechecked
+once as above and its answer is the outcome; any other end keeps what was
+recorded, unless one last look at the status command says signed in, since an
+exit code is not the agent's verdict in either direction; the timeout ends as a
+visible failure. The TUI's login holds its own terminal, so it is asked nothing
+while it runs and has no time limit: the person at it ends it. Every host words
+the outcome with `describeSignInOutcome`, in its own sign-in syntax: `<Label> is
+signed in.`, the recheck's still-blocked line, `The <Label> login exited with
+code N. Try again with /login <runner>.`, `The terminal closed before sign-in
+finished.`, `Sign-in did not finish in time.`
 
 Neither path writes the planner choice: signing a named agent in leaves
 `aiProvider` alone, so "Claude plans while Codex signs in" works. Success is
@@ -454,7 +468,10 @@ The TUI injects `spawn` and drives a fake daemon, which is how suspend/resume
 and the post-login re-probe are asserted. VS Code injects `createTerminal`,
 `onDidCloseTerminal`, `sleep`, `now` and the usability probe into
 `PlannerLoginDeps`, so a poll ends without real seconds and "signed in" is
-asserted to come from the probe rather than the child's exit. The wrapper's
+asserted to come from the probe rather than the child's exit. The sign-in wait
+itself is tested at its port with a fake clock, a fake login end and a fake
+status command: signed in on the first check, after retries, never (the
+timeout), cancelled, and each way a login ends. The wrapper's
 status file and temp dir are injected too (`loginTempRoot`), so a case drives
 completion from a status code while the shell is held open, and asserts cleanup.
 A real-VS-Code integration test drives `loginPlanner` against a fake agent CLI:
@@ -636,3 +653,4 @@ and the refresh trigger.
 - 2026-11-26 — VS Code's login is wrapped, not the terminal's own process: a cross-platform wrapper shell (/bin/sh, cmd.exe) runs the resolved login as its child, holds the terminal open on a nonzero exit so the error stays visible, and reports the real exit code through a status file; users get the actionable failure, success/close/timeout and cleanup are retained, and the wrapper is proven against fake agents in a real VS Code host.
 - 2026-12-02 — Gemini CLI's hint asks for a paid key and a sign-in Google still serves.
 - 2026-12-02 — the ask before a turn of a planner recorded signed out moved from each host into the turn gate, so every host's turns pass it.
+- 2026-12-03 — one sign-in wait in core for every host: VS Code no longer gives up at the first failed status check, a login that ends without exiting 0 gets one last look at the status command on every host, and the outcome's words are one set (`describeSignInOutcome`).

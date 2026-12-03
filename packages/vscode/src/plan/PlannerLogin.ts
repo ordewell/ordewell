@@ -1,14 +1,8 @@
 import type * as vscode from 'vscode';
-import { describeLoginStillBlocked, describeSignInWays, inProcessProvider, providerRunnerLoginNote, recheckRunnerSignIn, runnerForProvider, TERMINAL_UI_SIGN_IN, withPath, workspaceEnvOf, type INotification, type LaunchDeps, type ModelResolver, type PlannerBackendId, type RunnerAuth, type RunnerInstallation, type RunnerRegistry } from '@ordewell/core';
+import { describeSignInOutcome, describeSignInWays, inProcessProvider, providerRunnerLoginNote, runnerForProvider, runnerSignInChecks, TERMINAL_UI_SIGN_IN, waitForSignIn, withPath, workspaceEnvOf, type INotification, type LaunchDeps, type LoginEnd, type ModelResolver, type PlannerBackendId, type RunnerInstallation, type RunnerRegistry, type SignInOutcome } from '@ordewell/core';
 import type { HostToWebview } from '@ordewell/ui/protocol';
 import { buildLoginTerminal, resolveLoginLaunch, type LoginTerminal } from './loginTerminal';
 
-const POLL_MS = 2_000;
-/** Long enough for a browser OAuth or a device code, short enough to end a forgotten one. */
-const TIMEOUT_MS = 5 * 60_000;
-
-const CLOSED_MESSAGE = 'The terminal closed before sign-in finished.';
-const TIMEOUT_MESSAGE = 'Sign-in did not finish in time.';
 const TERMINAL_FAILED_MESSAGE = 'The login terminal could not be opened.';
 const TERMINAL_LOST_MESSAGE = 'The login terminal stopped before sign-in finished.';
 const PROBE_FAILED_MESSAGE = "The sign-in could not be checked: the agent's status probe failed.";
@@ -54,8 +48,6 @@ export interface PlannerLoginDeps {
   log?: (msg: string) => void;
 }
 
-const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
 /**
  * Sign a coding agent in from the chat (ADR-0009): run the runner's own login
  * in an integrated terminal, because every one of them is interactive — a
@@ -64,11 +56,11 @@ const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(
  *
  * The login belongs to an agent, not to the planner choice: a named runner is
  * signed in without switching to it, and no path writes `config.aiProvider`.
- * Only fresh evidence decides it worked: the agent's status command while it
- * runs, then once more, or its handshake where it has none, once the login
- * exits 0. Five minutes without an end closes the login, and every end other
- * than a confirmed sign-in is a failure the surface shows inline, never a
- * silent success.
+ * The wait is core's {@link waitForSignIn}, as on every host: only fresh
+ * evidence decides it worked, the agent's status command while it runs, then
+ * its recheck once the login exits 0. Five minutes without an end closes the
+ * login, and every end other than a confirmed sign-in is a failure the surface
+ * shows inline, never a silent success.
  *
  * A wrapper shell runs the login and holds the terminal open after a failure,
  * so the error stays on screen, and writes the real exit code to a status file
@@ -189,137 +181,103 @@ export async function loginPlanner(deps: PlannerLoginDeps, runnerId?: string): P
   }
   let closed = false;
   let hostDone = false;
+  let closedNow: (end: LoginEnd) => void = () => {};
+  const closedEnd = new Promise<LoginEnd>((resolve) => { closedNow = resolve; });
+  // The login's real exit is read from the wrapper's status file; the terminal's
+  // own exitStatus is a fallback for a wrapper that ended on its own (success),
+  // and `closed` for a terminal the person closed.
+  const loginEnd = (): LoginEnd | undefined => {
+    const code = loginTerminal.exitCode() ?? terminal.exitStatus?.code;
+    if (code !== undefined) return { kind: 'exited', code };
+    return closed || terminal.exitStatus !== undefined ? { kind: 'closed' } : undefined;
+  };
   // VS Code fires terminal close events asynchronously, so this listener is
   // fully assigned before the callback that disposes it can ever run.
   const closedListener = deps.window.onDidCloseTerminal((t) => {
     if (t !== terminal) return;
     closed = true;
+    closedNow(loginEnd() ?? { kind: 'closed' });
     // Once the host has read the verdict, a close that arrives later — the
     // person dismissing a held-open failed login — removes the status dir.
     // Not before: deleting it mid-wait would hide the exit code (or, on
     // Windows, a batch file cmd.exe still has open).
     if (hostDone && loginTerminal.cleanup()) closedListener.dispose();
   });
-  // The login's real exit is read from the wrapper's status file; the terminal's
-  // own exitStatus is a fallback for a wrapper that ended on its own (success),
-  // and `closed` for a terminal the person closed.
-  const ended = (): boolean => loginTerminal.exitCode() !== undefined || closed || terminal.exitStatus !== undefined;
 
-  const sleep = deps.sleep ?? wait;
-  const now = deps.now ?? Date.now;
-  const pollMs = deps.pollMs ?? POLL_MS;
-  const deadline = now() + (deps.timeoutMs ?? TIMEOUT_MS);
-  // Only a status command can confirm a login still running; an agent with
-  // none answers nothing a poll could read, so its exit is what is waited for.
-  const polls = (manifest.auth?.statusArgs?.length ?? 0) > 0;
-
-  const end = async (ok: boolean, message?: string): Promise<void> => {
-    if (ok) {
-      // The probe cached its verdict; the login just changed it.
-      deps.runnerInstallation.refresh();
-      try {
-        await deps.sendState();
-      } catch (err) {
-        // The login itself worked: reporting it as failed would be a lie. The
-        // next state push redraws the pill.
-        deps.log?.(`Planner state refresh after signing in to ${label} failed: ${err instanceof Error ? err.message : String(err)}`);
-      }
-      deps.post({ type: 'plannerLoginEnded', runner, ok: true });
-      deps.notifications.info(`Signed in to ${label}.`);
-      return;
-    }
-    deps.post({ type: 'plannerLoginEnded', runner, ok: false, ...(message ? { message } : {}) });
-    deps.notifications.warn(`Ordewell could not confirm the ${label} login. ${message ?? 'It ended without an answer.'}`);
+  const installation = deps.runnerInstallation;
+  const checks = runnerSignInChecks(runner, {
+    installation: { refresh: () => installation.refresh(), recheck: (r) => installation.recheck(r), runnerUsability: (r) => installation.runnerUsability(r) },
+    ...(deps.modelResolver ? { resolver: deps.modelResolver } : {}),
+    manifests: deps.runnerRegistry,
+  });
+  const failed = (what: string) => (err: unknown): never => {
+    deps.log?.(`The ${label} ${what} failed: ${err instanceof Error ? err.message : String(err)}`);
+    throw err;
   };
+  let rechecked = false;
 
-  let outcome: { ok: boolean; message?: string };
+  let outcome: SignInOutcome | undefined;
   try {
     // In view and focused: the login's prompts, device code or browser link
     // are the user's to read and answer.
     terminal.show();
-
-    let signedIn = false;
-    let probeFailed = false;
-    while (!ended() && now() < deadline) {
-      await sleep(pollMs);
-      // Ended while we waited: polling a login that is over would only delay the answer.
-      if (ended()) break;
-      if (!polls) continue;
-      // Refresh before every look: a cached verdict would hide a login that
-      // finished within the last half minute.
-      deps.runnerInstallation.refresh();
-      try {
-        if ((await deps.runnerInstallation.runnerUsability(runner)).auth?.state === 'signed-in') {
-          signedIn = true;
-          break;
-        }
-      } catch (err) {
-        // The login is still running; only the status probe failed.
-        deps.log?.(`The ${label} status probe failed during login: ${err instanceof Error ? err.message : String(err)}`);
-        probeFailed = true;
-        break;
-      }
-    }
-    if (signedIn) outcome = { ok: true };
-    else if (probeFailed) outcome = { ok: false, message: PROBE_FAILED_MESSAGE };
-    else if (!ended()) {
-      // A login left waiting is ended with its terminal, so nothing outlives
-      // the attempt that started it.
-      terminal.dispose();
-      outcome = { ok: false, message: TIMEOUT_MESSAGE };
-    } else {
-      const code = loginTerminal.exitCode() ?? terminal.exitStatus?.code;
-      deps.log?.(`Login exit: runner=${runner} code=${code ?? "unknown"}`);
-      // Only a login that finished is a recheck (ADR-0052): one that failed or
-      // was closed keeps the blocker it was started to clear.
-      outcome = code === 0 ? await recheckAfterLogin(deps, runner, label)
-        : { ok: false, message: code === undefined ? CLOSED_MESSAGE : `The ${label} login exited with code ${code}. Run /login ${runner} to retry and recheck sign-in.` };
-    }
+    const { signedIn } = checks;
+    outcome = await waitForSignIn({
+      ended: closedEnd,
+      // The status file has no event: it is read before every look.
+      hasEnded: loginEnd,
+      // A probe that fails while the login runs is no answer: the next look asks again.
+      ...(signedIn ? { signedIn: () => signedIn().catch(failed('status probe during login')) } : {}),
+      recheck: async () => {
+        const verdict = await checks.recheck().catch(failed('recheck after login'));
+        rechecked = true;
+        return verdict;
+      },
+      ...(deps.sleep ? { sleep: deps.sleep } : {}),
+      ...(deps.now ? { now: deps.now } : {}),
+      ...(deps.pollMs !== undefined ? { pollMs: deps.pollMs } : {}),
+      ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
+    });
+    const end = loginEnd();
+    if (end) deps.log?.(`Login exit: runner=${runner} code=${end.kind === 'exited' ? end.code : 'unknown'}`);
+    // A login left waiting is ended with its terminal, so nothing outlives
+    // the attempt that started it.
+    if (outcome.kind === 'timed-out') terminal.dispose();
   } catch (err) {
     // A terminal disposed between create and show must still end the attempt:
     // the webview clears its pending button only on `plannerLoginEnded`, and
     // would leave it disabled until a reload.
     deps.log?.(`The ${label} login terminal failed: ${err instanceof Error ? err.message : String(err)}`);
-    outcome = { ok: false, message: TERMINAL_LOST_MESSAGE };
   } finally {
     hostDone = true;
     // Clean up only after the status verdict has been read. A failed cleanup
     // (Windows still holding the batch file) leaves the close listener to retry.
     if (loginTerminal.cleanup()) closedListener.dispose();
   }
-  await end(outcome.ok, outcome.message);
+
+  if (outcome?.kind === 'signed-in') {
+    // The probe cached its verdict; the login just changed it.
+    deps.runnerInstallation.refresh();
+    await pushState(deps, `Planner state refresh after signing in to ${label}`);
+    deps.post({ type: 'plannerLoginEnded', runner, ok: true });
+    deps.notifications.info(describeSignInOutcome(outcome, { runner, label }));
+    return;
+  }
+  // What the recheck recorded changed what both roles show, signed in or not.
+  if (rechecked) await pushState(deps, `Planner state refresh after the ${label} recheck`);
+  const message = outcome ? describeSignInOutcome(outcome, { runner, label, syntax: TERMINAL_UI_SIGN_IN }) : TERMINAL_LOST_MESSAGE;
+  deps.post({ type: 'plannerLoginEnded', runner, ok: false, message });
+  deps.notifications.warn(`Ordewell could not confirm the ${label} login. ${message}`);
 }
 
 /**
- * The login process exited 0: ask for fresh evidence, and only that answer is
- * the verdict (ADR-0052, #46 F7), since a login can print success and persist
- * nothing. What was recorded is forgotten, then a status command answers for
- * itself and an agent with none is asked by its own handshake, whose refusal
- * records the blocker again.
+ * Push the fresh planner list. A failure is logged only: the login's verdict
+ * stands, and the next state push redraws the pill.
  */
-async function recheckAfterLogin(deps: PlannerLoginDeps, runner: string, label: string): Promise<{ ok: boolean; message?: string }> {
-  const installation = deps.runnerInstallation;
-  let auth: RunnerAuth | undefined;
-  try {
-    auth = (await recheckRunnerSignIn(runner, {
-      installation: { refresh: () => installation.refresh(), recheck: (r) => installation.recheck(r), runnerUsability: (r) => installation.runnerUsability(r) },
-      ...(deps.modelResolver ? { resolver: deps.modelResolver } : {}),
-      manifests: deps.runnerRegistry,
-    })).auth;
-  } catch (err) {
-    deps.log?.(`The ${label} recheck after login failed: ${err instanceof Error ? err.message : String(err)}`);
-    return { ok: false, message: PROBE_FAILED_MESSAGE };
-  }
-  const state = auth?.state;
-  if (state === 'signed-in') return { ok: true };
-  // What the recheck recorded changed what both roles show, signed in or not.
+async function pushState(deps: PlannerLoginDeps, what: string): Promise<void> {
   try {
     await deps.sendState();
   } catch (err) {
-    deps.log?.(`Planner state refresh after the ${label} recheck failed: ${err instanceof Error ? err.message : String(err)}`);
+    deps.log?.(`${what} failed: ${err instanceof Error ? err.message : String(err)}`);
   }
-  // A hook that still found no key never asked the agent, so the words say what Ordewell lacks.
-  return state === 'signed-out'
-    ? { ok: false, message: describeLoginStillBlocked(label, auth?.signIn, TERMINAL_UI_SIGN_IN) }
-    : { ok: false, message: `The login finished, but ${label} cannot say whether it is signed in. Send again to try it.` };
 }

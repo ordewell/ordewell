@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { CircleX } from 'lucide-react';
 import { Button, Icon } from '@ordewell/ui/design';
-import { runnerEntryReadiness, type RunnerReadinessFields, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { describeSignInOutcome, loginEndOf, runnerEntryReadiness, waitForSignIn, type RunnerReadinessFields, type SignInVerdict } from '@ordewell/core/plan-utils';
 import type { TerminalEvent } from '../../shared/bridge';
 import { readClipboardText, writeClipboardText } from '../clipboard';
 import { isMac } from '../frame/keys';
-import { SIGN_IN_CLOSED, SIGN_IN_TIMEOUT, waitForSignIn } from '../session/signInWait';
 import type { TermHandle } from '../views/terminal/xterm';
 import { welcomeSignIn } from './model';
 
@@ -13,7 +12,8 @@ type Phase =
   | { kind: 'starting' }
   | { kind: 'running' }
   | { kind: 'done'; message: string }
-  | { kind: 'failed'; message: string };
+  /** `retry`: the login never answered, so running it again is the way on. */
+  | { kind: 'failed'; message: string; retry?: true };
 
 export interface LoginDialogProps {
   runner: string;
@@ -55,6 +55,8 @@ export function LoginDialog({ runner, label, setsUp = false, platform, onClose, 
 
   useEffect(() => {
     let live = true;
+    // Closing the dialog ends the wait at once: nothing is left polling for it.
+    const cancel = new AbortController();
     let ended: (code?: number) => void = () => undefined;
     const done = new Promise<number | void>((resolve) => { ended = resolve; });
 
@@ -92,9 +94,10 @@ export function LoginDialog({ runner, label, setsUp = false, platform, onClose, 
         pty.current = result.id;
         setPhase({ kind: 'running' });
         handle.focus();
+        const words = { runner, label, syntax: welcomeSignIn(setsUp ? label : undefined) };
         const outcome = await waitForSignIn({
-          ended: done,
-          label,
+          ended: done.then((code) => loginEndOf(code)),
+          signal: cancel.signal,
           // A login that exited cleanly is the user's recovery: the daemon
           // forgets the refusal it recorded and asks again (ADR-0052). Its ways
           // in come back too, so a key still missing is said as that, as the chat does.
@@ -102,7 +105,6 @@ export function LoginDialog({ runner, label, setsUp = false, platform, onClose, 
             const answer = await window.ordewell.daemon.call('runners.list', { recheck: runner });
             return recheckVerdictOf(answer.ok ? answer.data : undefined, runner);
           },
-          syntax: welcomeSignIn(setsUp ? label : undefined),
           ...(pollMs !== undefined ? { pollMs } : {}),
           ...(timeoutMs !== undefined ? { timeoutMs } : {}),
           signedIn: async () => {
@@ -111,12 +113,13 @@ export function LoginDialog({ runner, label, setsUp = false, platform, onClose, 
           },
         });
         if (!live) return;
-        if (outcome.ok) {
-          setPhase({ kind: 'done', message: setsUp ? `${label} is set up.` : `${label} is signed in.` });
+        if (outcome.kind === 'signed-in') {
+          setPhase({ kind: 'done', message: setsUp ? `${label} is set up.` : describeSignInOutcome(outcome, words) });
           signedIn.current();
           return;
         }
-        setPhase({ kind: 'failed', message: outcome.message ?? SIGN_IN_CLOSED });
+        const retry = outcome.kind === 'closed' || outcome.kind === 'timed-out';
+        setPhase({ kind: 'failed', message: describeSignInOutcome(outcome, words), ...(retry ? { retry } : {}) });
       } catch (err) {
         if (!live) return;
         setPhase({ kind: 'failed', message: `The login terminal could not be opened. ${messageOf(err)}` });
@@ -127,6 +130,7 @@ export function LoginDialog({ runner, label, setsUp = false, platform, onClose, 
 
     return () => {
       live = false;
+      cancel.abort();
       ended();
       if (pty.current !== undefined) void window.ordewell.terminal.close(pty.current);
       pty.current = undefined;
@@ -175,7 +179,7 @@ export function LoginDialog({ runner, label, setsUp = false, platform, onClose, 
         {clipboardNote !== undefined && (
           <p className="welcome-login-hint" role="alert">{clipboardNote}</p>
         )}
-        {failed && (phase.message === SIGN_IN_CLOSED || phase.message === SIGN_IN_TIMEOUT) && (
+        {failed && phase.retry && (
           <p className="welcome-login-hint">The agent's own command is in the terminal above. Close this, then choose {setsUp ? `Set up ${label}` : 'Log in'} to run it again.</p>
         )}
         <div className="welcome-login-actions">
@@ -207,7 +211,7 @@ function authStateOf(data: unknown, runner: string): AuthState | undefined {
  * The verdict and the ways in its readiness carries, as the chat's recheck
  * reads them (DaemonHost): the readiness marks a missing key the verdict alone may not.
  */
-function recheckVerdictOf(data: unknown, runner: string): { state: AuthState; signIn?: RunnerSignIn } | undefined {
+function recheckVerdictOf(data: unknown, runner: string): SignInVerdict | undefined {
   const state = authStateOf(data, runner);
   if (!state) return undefined;
   // The daemon's own row, shaped by core's contract; core's reading of it is the one every host uses.

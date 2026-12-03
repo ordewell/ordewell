@@ -4,8 +4,8 @@ import type {
   SurfacePlanState, Task, RunnerSignIn,
 } from '@ordewell/core';
 import {
-  DaemonRefusal, DELEGATION_OFFERED, isProviderRunner, loopRemovalRefusal, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
-  runnerEntryReadiness, signInAction, signInOfVerdict, VENDORS, walkPlan,
+  DaemonRefusal, DELEGATION_OFFERED, describeSignInOutcome, isProviderRunner, loginEndOf, loopRemovalRefusal, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
+  runnerEntryReadiness, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan,
 } from '@ordewell/core/plan-utils';
 import { INITIAL_HOST_STATE, reduceHost, type ChatBridge, type HostState } from '@ordewell/ui';
 import {
@@ -24,7 +24,6 @@ import { callDaemon, messageOf } from './daemon';
 import { takeOverRefusal } from './holder';
 import { openLoginTerminal, type OpenLoginTerminal } from './loginTerminal';
 import { revealTask as revealInPlan } from './selection';
-import { SIGN_IN_TIMEOUT, waitForSignIn } from './signInWait';
 import type { HolderView, JoinRefusal, JoinResult } from '../../shared/bridge';
 
 /** What the frame shows of the session; the chat instances read their own state off the messages instead. */
@@ -1352,16 +1351,15 @@ export class DaemonHost {
 
     let rechecked = false;
     const outcome = await waitForSignIn({
-      ended: terminal.ended,
+      ended: terminal.ended.then((code) => loginEndOf(code)),
       signedIn: () => this.runnerSignedIn(runner),
       recheck: () => { rechecked = true; return this.recheckRunner(runner); },
-      label,
       ...(this.options.pollMs !== undefined ? { pollMs: this.options.pollMs } : {}),
       ...(this.options.loginTimeoutMs !== undefined ? { timeoutMs: this.options.loginTimeoutMs } : {}),
       ...(this.options.sleep !== undefined ? { sleep: this.options.sleep } : {}),
       ...(this.options.now !== undefined ? { now: this.options.now } : {}),
     });
-    if (outcome.ok) {
+    if (outcome.kind === 'signed-in') {
       // The probe that the login changed is what redraws every pill and row.
       await this.refreshCatalog();
       this.emit({ type: 'plannerLoginEnded', runner, ok: true });
@@ -1369,8 +1367,9 @@ export class DaemonHost {
     }
     // A recheck changed what the daemon records, so both roles are redrawn from it.
     if (rechecked) await this.refreshCatalog();
-    this.emit({ type: 'plannerLoginEnded', runner, ok: false, ...(outcome.message ? { message: outcome.message } : {}) });
-    if (outcome.message === SIGN_IN_TIMEOUT) this.view.conversation.note('system', SIGN_IN_TIMEOUT);
+    const message = describeSignInOutcome(outcome, { runner, label });
+    this.emit({ type: 'plannerLoginEnded', runner, ok: false, message });
+    if (outcome.kind === 'timed-out') this.view.conversation.note('system', message);
   }
 
   /** The daemon's recheck of one runner's sign-in, the user's recovery after a login that exited cleanly (ADR-0052). */

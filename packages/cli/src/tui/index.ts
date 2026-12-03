@@ -1,6 +1,6 @@
 import { spawn } from 'child_process';
 import { resolve } from 'path';
-import { assertWorkspaceExists, augmentedPath, claimFirstRunFeedback, createSkillsService, EnvConfig, mintSessionId, planDirectLaunch, SettingsService, withPath, workspaceEnvOf } from '@ordewell/core';
+import { assertWorkspaceExists, augmentedPath, claimFirstRunFeedback, createSkillsService, EnvConfig, loginEndOf, mintSessionId, planDirectLaunch, SettingsService, withPath, workspaceEnvOf } from '@ordewell/core';
 import { ensureDaemonOwned, findFreePort, resolvePort, stopDaemon } from '../daemon';
 import { ApiClient } from '../apiClient';
 import { flag, saveLastSession } from '../utils';
@@ -207,15 +207,11 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
             handedOver = true;
             terminal?.suspend();
             const { code, signal } = await runLogin(spawnLogin, command, workspace, env);
-            if (code === 0) return { ok: true };
-            return {
-              ok: false,
-              message: signal
-                ? `${command[0]} stopped (${signal}) without finishing the login.`
-                : `${command[0]} exited with status ${code} without finishing the login.`,
-            };
+            // How it ended, for core's sign-in wait to word; never the verdict itself.
+            return loginEndOf(code, signal);
           } catch (err) {
-            return { ok: false, message: `Could not run ${command[0]}: ${err instanceof Error ? err.message : String(err)}` };
+            // Nothing ran: no wait to word, so the effect fails with the reason.
+            throw new Error(`Could not run ${command[0]}: ${err instanceof Error ? err.message : String(err)}`);
           } finally {
             loginRunning = false;
             if (handedOver) {

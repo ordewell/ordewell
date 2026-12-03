@@ -4,6 +4,7 @@ import type { RunnerInstallation, RunnerUsability } from './RunnerInstallation';
 import type { ModelResolver } from './ModelResolver';
 import type { UnlistedReason } from './ModelDiscovery';
 import { recordedRunnerAuth } from './runnerAuth';
+import type { SignInWaitPort } from './signInWait';
 import { runnerChoice, runnerChoiceRefusal, runnerEntryReadiness, runnerReadiness, RunnerNotReadyError } from './runnerChoice';
 
 export * from './runnerChoice';
@@ -59,6 +60,23 @@ export async function verifyRunnerSignIn(runner: string, check: RunnerSignInChec
 export async function recheckRunnerSignIn(runner: string, check: RunnerRecheck): Promise<RunnerUsability> {
   await check.installation.recheck(runner);
   return askAgain(runner, check);
+}
+
+/**
+ * A sign-in wait's checks for a host that holds the installation itself (VS
+ * Code): each look is the turn gate's {@link verifyRunnerSignIn}, offered only
+ * for an agent whose status command can answer it, and the recheck after an
+ * exit 0 is {@link recheckRunnerSignIn}, whose verdict keeps the ways in.
+ */
+export function runnerSignInChecks(runner: string, check: RunnerRecheck): Pick<SignInWaitPort, 'signedIn' | 'recheck'> {
+  const polls = ((check.manifests ?? BUILTINS).getManifest(runner)?.auth?.statusArgs?.length ?? 0) > 0;
+  return {
+    ...(polls ? { signedIn: async () => (await verifyRunnerSignIn(runner, check)).auth?.state === 'signed-in' } : {}),
+    recheck: async () => {
+      const auth = (await recheckRunnerSignIn(runner, check)).auth;
+      return { state: auth?.state ?? 'unknown', ...(auth?.signIn ? { signIn: auth.signIn } : {}) };
+    },
+  };
 }
 
 /** What {@link refuseBlockedPick} reads: the same check as a send, and that workspace's discovery answers. */

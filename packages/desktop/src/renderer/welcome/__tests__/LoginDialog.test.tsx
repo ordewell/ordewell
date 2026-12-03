@@ -48,7 +48,7 @@ describe('the launcher\'s login terminal', () => {
     expect(screen.getByRole('dialog', { name: 'Sign in to Codex' })).toBeInTheDocument();
   });
 
-  it('says why when the terminal cannot open, and when it closes before signing in', async () => {
+  it('says why when the terminal cannot open, and when the login exits before signing in', async () => {
     const w = world(false);
     w.open.mockResolvedValueOnce({ ok: false, message: 'Ordewell has no login to run for codex.' });
     const { unmount } = render(<LoginDialog runner="codex" label="Codex" platform="darwin" pollMs={5} onClose={vi.fn()} onSignedIn={vi.fn()} />);
@@ -61,7 +61,8 @@ describe('the launcher\'s login terminal', () => {
     render(<LoginDialog runner="codex" label="Codex" platform="darwin" pollMs={5} onClose={vi.fn()} onSignedIn={vi.fn()} />);
     await vi.waitFor(() => expect(second.events).toHaveLength(1));
     act(() => second.events[0]!({ kind: 'exit', exitCode: 1 }));
-    await seen(/The terminal closed before sign-in finished\./);
+    // Core's words for a failed login, pointing back at the card's own button.
+    await seen(/The Codex login exited with code 1\. Try again with the Log in button\./);
   });
 
   it('asks the daemon to recheck an agent with no status command once its login exits cleanly, and never calls that signed in (ADR-0052)', async () => {
@@ -106,7 +107,7 @@ describe('the launcher\'s login terminal', () => {
       expect(w.daemon.call).toHaveBeenCalledWith('runners.list', { recheck: 'cline' });
     });
 
-    it('points a closed setup back at Set up Cline, not Log in', async () => {
+    it('points a failed setup back at Set up Cline, not Log in', async () => {
       const w = world(false);
       w.daemon.call.mockImplementation(async () => ok({ runners: [keylessRow] }));
       render(<LoginDialog runner="cline" label="Cline" setsUp platform="darwin" pollMs={5} onClose={vi.fn()} onSignedIn={vi.fn()} />);
@@ -114,6 +115,17 @@ describe('the launcher\'s login terminal', () => {
 
       act(() => w.events[0]!({ kind: 'exit', exitCode: 1 }));
 
+      await seen(/The Cline login exited with code 1\. Try again with the Set up Cline button\./);
+      expect(screen.queryByText(/Log in/)).toBeNull();
+    });
+
+    it('points a setup that ran out of time back at Set up Cline', async () => {
+      const w = world(false);
+      w.daemon.call.mockImplementation(async () => ok({ runners: [keylessRow] }));
+      render(<LoginDialog runner="cline" label="Cline" setsUp platform="darwin" pollMs={5} timeoutMs={20} onClose={vi.fn()} onSignedIn={vi.fn()} />);
+      await vi.waitFor(() => expect(w.events).toHaveLength(1));
+
+      await seen('Sign-in did not finish in time.');
       await seen("The agent's own command is in the terminal above. Close this, then choose Set up Cline to run it again.");
     });
   });

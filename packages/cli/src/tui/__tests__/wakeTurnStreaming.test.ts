@@ -24,7 +24,7 @@ function deps(api: Partial<OrdewellApi>, actions: Action[]): EffectDeps {
     pipeToClipboard: () => {},
     writeTerminal: () => {},
     reviveDaemon: () => Promise.resolve(false),
-    login: async () => ({ ok: true }),
+    login: async () => ({ kind: 'exited' as const, code: 0 }),
     exit: () => {},
   };
 }

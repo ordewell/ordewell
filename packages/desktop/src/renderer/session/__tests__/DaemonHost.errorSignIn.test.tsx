@@ -97,7 +97,7 @@ describe('a planner refusal the desktop shows for a signed-out agent', () => {
     expect(composer().value).toBe(DRAFT);
   });
 
-  it('says a cancelled login did not finish, and keeps the sign-in offered', async () => {
+  it('says a cancelled login exited without signing in, and keeps the sign-in offered', async () => {
     const daemon = daemonRefusing(preflight);
     const openLogin = vi.fn(async () => ({ ended: Promise.resolve(130) }));
     const host = hostWithOptions({ openLogin, pollMs: 60_000 });
@@ -108,7 +108,8 @@ describe('a planner refusal the desktop shows for a signed-out agent', () => {
 
     await act(async () => { fireEvent.click(signIn()!); });
 
-    await waitFor(() => expect(outcome()).toBe('The terminal closed before sign-in finished.'));
+    // Core's one wording for a failed login, on every host.
+    await waitFor(() => expect(outcome()).toBe('The Cursor login exited with code 130. Try again with /login cursor-agent.'));
     expect(signIn()).not.toBeDisabled();
     expect(daemon.calls('runners.list').some(([params]) => rechecked(params))).toBe(false);
   });

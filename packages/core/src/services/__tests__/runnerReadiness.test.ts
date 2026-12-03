@@ -3,7 +3,8 @@ import { RunnerInstallation } from '../RunnerInstallation';
 import { ModelResolver } from '../ModelResolver';
 import type { AcpClientImpl, ExecImpl } from '../ModelDiscovery';
 import type { AcpModelsAnswer } from '../harness/acpModels';
-import { recheckRunnerSignIn, runnerReadiness, verifyRunnerSignIn } from '../runnerReadiness';
+import { recheckRunnerSignIn, runnerReadiness, runnerSignInChecks, verifyRunnerSignIn } from '../runnerReadiness';
+import { waitForSignIn } from '../signInWait';
 import { plannerNotReadyFor } from '../plannerReadiness';
 import { recordedRunnerAuth, recordRunnerAuth, resetRunnerAuth, signedOutFromFailure, type RunnerAuthExec } from '../runnerAuth';
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
@@ -102,6 +103,28 @@ describe('recheckRunnerSignIn, the user\'s explicit recovery', () => {
     expect((await recheckRunnerSignIn('cursor-agent', { installation, resolver })).auth).toMatchObject({
       state: 'signed-in', loginCommand: ['cursor-agent', 'login'], signIn: { runner: 'cursor-agent' },
     });
+  });
+});
+
+describe('runnerSignInChecks, a sign-in wait\'s checks in process', () => {
+  it('rechecks a status-less agent\'s finished login by its handshake, which says signed in', async () => {
+    const { installation, resolver } = cursorHost([[]]);
+    refuse();
+
+    const outcome = await waitForSignIn({ ended: Promise.resolve({ kind: 'exited', code: 0 }), ...runnerSignInChecks('cursor-agent', { installation, resolver }) });
+
+    expect(outcome).toEqual({ kind: 'signed-in' });
+    expect(gate()).toBeNull();
+  });
+
+  it('keeps the blocker, with the ways in, when the handshake still refuses', async () => {
+    const { installation, resolver } = cursorHost(['signed-out']);
+    refuse();
+
+    const outcome = await waitForSignIn({ ended: Promise.resolve({ kind: 'exited', code: 0 }), ...runnerSignInChecks('cursor-agent', { installation, resolver }) });
+
+    expect(outcome).toMatchObject({ kind: 'still-signed-out', signIn: { runner: 'cursor-agent', login: ['cursor-agent', 'login'] } });
+    expect(gate()).toBe('signed_out');
   });
 });
 

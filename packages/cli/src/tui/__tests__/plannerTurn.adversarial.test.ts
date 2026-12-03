@@ -33,7 +33,7 @@ function harness(api: Partial<OrdewellApi> = {}, over: Partial<EffectDeps> = {})
     pipeToClipboard: vi.fn(),
     writeTerminal: vi.fn(),
     reviveDaemon: vi.fn().mockResolvedValue(true),
-    login: async () => ({ ok: true }),
+    login: async () => ({ kind: 'exited' as const, code: 0 }),
     exit: vi.fn(),
     ...over,
   };
