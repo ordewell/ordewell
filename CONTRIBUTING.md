@@ -395,11 +395,11 @@ planner must fail before the goal is typed when the agent is unusable.
 
 An agent that ships its own Agent Client Protocol server needs no adapter:
 `AcpAdapter` drives every ACP runner, and what differs between agents is an
-`AcpProfile` (ADR-0060). Eight are admitted: GitHub Copilot CLI
+`AcpProfile` (ADR-0060). Nine are admitted: GitHub Copilot CLI
 (`copilot-cli`), Qwen Code (`qwen-code`), Cline (`cline`), Gemini CLI
 (`gemini-cli`), Cursor (`cursor-agent`), goose (`goose`), Antigravity CLI
-(`antigravity-cli`) and Grok Build (`grok-build`); goose, Antigravity CLI and
-Grok Build run no read-only task, and Antigravity CLI does not plan. Copilot CLI is the reference: read
+(`antigravity-cli`), Grok Build (`grok-build`) and Kimi Code (`kimi-code`);
+goose, Antigravity CLI, Grok Build and Kimi Code run no read-only task. Copilot CLI is the reference: read
 `plugins/builtin/copilot-cli.manifest.ts` and
 `services/harness/copilotProfile.ts` before writing yours. Read
 `services/harness/clineProfile.ts` too if your agent takes MCP servers only
@@ -417,7 +417,10 @@ home of configuration. Read `services/harness/gooseProfile.ts` if your agent's
 request names no tool and only its report of the call does, in `_meta`. Read
 `services/harness/antigravityProfile.ts` if it takes an HTTP MCP server only
 under a flag of its own, or if a person should be told something once before
-it first runs on their account (the manifest's `firstUseNotice`).
+it first runs on their account (the manifest's `firstUseNotice`). Read
+`services/harness/kimiProfile.ts` if your agent signs in to a provider through
+variables Ordewell can hand its key in (`keyRoute`), takes its model only at
+spawn (`modelAtSpawn`), or is restricted by a config home holding an allow list.
 
 - **Native servers only.** The agent's own maintainers must ship its ACP
   server. A third-party shim in front of an agent does not qualify

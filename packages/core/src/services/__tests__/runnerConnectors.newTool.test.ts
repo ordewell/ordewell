@@ -37,6 +37,7 @@ const RUNNER_NAME: Record<string, string> = {
   'antigravity-cli': 'mcp_ordewell_board_post',
   'deepseek-harness': 'mcp__ordewell__board_post',
   'grok-build': 'ordewell__board_post',
+  'kimi-code': 'mcp__ordewell__board_post',
 };
 
 // The in-process runner offers a fixed set of task tools, so its tool list holds for the whole attempt (ADR-0070).

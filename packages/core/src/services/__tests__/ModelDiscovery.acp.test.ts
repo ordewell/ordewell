@@ -53,6 +53,15 @@ describe('ModelDiscovery — the acp method', () => {
     expect((await discovery.discover('acp-agent')).map((m) => m.modelId)).toEqual(['alpha']);
   });
 
+  it('leaves out the option values the manifest names as stand-ins for a model the agent\'s variables named', async () => {
+    const standIn: RunnerManifest = { ...agent, modelDiscovery: { ...agent.modelDiscovery, acp: { args: ['--acp'], placeholders: ['__env_model__'] } } };
+    const both: AcpClientImpl = vi.fn(async () => [{ modelId: '__env_model__', modelLabel: 'openai/gpt-4.1', variants: [] }, ...OFFERED]);
+    expect((await new ModelDiscovery(registryWith(standIn), execOf('alpha\n'), undefined, undefined, undefined, undefined, undefined, both).discover('acp-agent')).map((m) => m.modelId)).toEqual(['small']);
+    // An agent offering only a stand-in offers no choice, and the manifest's own commands answer.
+    const only: AcpClientImpl = vi.fn(async () => [{ modelId: '__env_model__', modelLabel: 'openai/gpt-4.1', variants: [] }]);
+    expect((await new ModelDiscovery(registryWith(standIn), execOf('alpha\n'), undefined, undefined, undefined, undefined, undefined, only).discover('acp-agent')).map((m) => m.modelId)).toEqual(['alpha']);
+  });
+
   it('asks the agent once, then serves the cached list until a refresh', async () => {
     const client: AcpClientImpl = vi.fn(async () => OFFERED);
     const discovery = new ModelDiscovery(registryWith(agent), execOf(''), undefined, undefined, undefined, undefined, undefined, client);

@@ -697,7 +697,9 @@ export class ModelDiscovery {
     if (discovery.method === 'acp' && discovery.acp) {
       const started = await acpStartEnv(discovery.acp, env);
       const command = runnerCommand(manifest);
-      const answer = 'env' in started && command ? await this.acpClient(command, discovery.acp.args, { env: started.env, signal: this.abort.signal }) : null;
+      const asked = 'env' in started && command ? await this.acpClient(command, discovery.acp.args, { env: started.env, signal: this.abort.signal }) : null;
+      const placeholders = discovery.acp.placeholders ?? [];
+      const answer = Array.isArray(asked) ? asked.filter((model) => !placeholders.includes(model.modelId)) : asked;
       if (Array.isArray(answer) && answer.length > 0) return { models: mergeCanonicalAliases(answer, manifest), cacheable: true, acp: { kind: 'signed-in' } };
       // No answer (signed out, timeout, failed start) is transient and must
       // not be cached behind a working fallback; an agent that answered with

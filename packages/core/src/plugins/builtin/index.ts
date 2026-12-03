@@ -12,6 +12,7 @@ import { GOOSE_MANIFEST } from './goose.manifest';
 import { ANTIGRAVITY_CLI_MANIFEST } from './antigravity-cli.manifest';
 import { DEEPSEEK_HARNESS_MANIFEST } from './deepseek-harness.manifest';
 import { GROK_BUILD_MANIFEST } from './grok-build.manifest';
+import { KIMI_CODE_MANIFEST } from './kimi-code.manifest';
 import { ORDEWELL_MANIFESTS } from './ordewell.manifest';
 
 /**
@@ -34,5 +35,6 @@ export const BUILTIN_MANIFESTS: readonly RunnerManifest[] = [
   ANTIGRAVITY_CLI_MANIFEST,
   DEEPSEEK_HARNESS_MANIFEST,
   GROK_BUILD_MANIFEST,
+  KIMI_CODE_MANIFEST,
   ...ORDEWELL_MANIFESTS,
 ];

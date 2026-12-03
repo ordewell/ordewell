@@ -14,7 +14,7 @@ describe('plannerBackendEntries', () => {
   it('lists harness planners first, then configured vendors in PROVIDER_PRIORITY order', () => {
     const entries = plannerBackendEntries({}, ['anthropic', 'openrouter']);
     expect(entries.map((e) => e.id)).toEqual([
-      'claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness', 'grok-build', 'openrouter', 'anthropic',
+      'claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness', 'grok-build', 'kimi-code', 'openrouter', 'anthropic',
     ]);
     expect(entries.map((e) => e.kind)).toEqual([
       ...CLI_PROVIDERS.map(() => 'harness'), 'vendor', 'vendor',
@@ -32,7 +32,7 @@ describe('plannerBackendEntries', () => {
       id: 'claude-code', label: 'Claude Code', kind: 'harness',
       runner: 'claude-code', usable: true, reason: HARNESS_PLANNER_REASON,
     });
-    expect(entries.map((e) => e.runner)).toEqual(['claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness', 'grok-build']);
+    expect(entries.map((e) => e.runner)).toEqual(['claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness', 'grok-build', 'kimi-code']);
   });
 
   it('keeps an unusable harness planner listed with the reason it was given', () => {

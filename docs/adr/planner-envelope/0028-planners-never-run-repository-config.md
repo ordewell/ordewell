@@ -337,6 +337,24 @@ planner (above and below), and Ordewell reads them itself:
   on Ordewell's key in a home of its own, where no folder is trusted, so the
   repository's rules do not load, while the Claude Code and Cursor loaders
   stay on as the user set them.
+### Kimi Code planners
+
+- **Started outside the repository.** Kimi Code 2.8.1 loads, in each
+  directory from the git root down to where it starts, `.kimi-code/AGENTS.md`
+  and the first of `AGENTS.md` and `agents.md` that holds anything, and the
+  project's skills, agent profiles, `.kimi-code/local.toml` rules and hooks,
+  and MCP config. A planner's Kimi starts in an empty private directory of
+  its own, with `KIMI_CODE_HOME` moving its whole home to one whose config
+  registers Ordewell's tools alone, so the user's config, hooks, skills and
+  MCP servers there do not load
+  ([ADR-0060](../runners/0060-acp-runners-are-data-on-one-connector.md) R3).
+  On the recorded restricted start in a workspace planting each of those,
+  none loaded (`planted-config.jsonl`). The user-level `~/.agents/AGENTS.md`
+  and `~/.agents/skills`, which Kimi reads beside its home, still load.
+- **Instructions as text.** The profile's reader hands the planner the
+  `.kimi-code/AGENTS.md` and `AGENTS.md` or `agents.md` Kimi would read at
+  each level from the repository root down to where it starts, as text in its
+  first prompt.
 
 ### Cline planners and read-only tasks
 
@@ -446,6 +464,8 @@ planner (above and below), and Ordewell reads them itself:
 | DeepSeek Harness | project skills, `.env` | prompts and instructions, variables | started in a private directory; skill rows off |
 | Grok Build | `AGENTS.md`, `CLAUDE.md`, `.grok/rules/` | text | started in a private directory, trusting no folder; injected by Ordewell |
 | Grok Build | `.grok/config.toml` MCP servers, `.claude` hooks | start a command, run commands | started in a private directory; Claude Code and Cursor loaders off |
+| Kimi Code | `.kimi-code/AGENTS.md`, `AGENTS.md` | text | started in a private directory; injected by Ordewell |
+| Kimi Code | project skills, agent profiles, `local.toml`, MCP config | prompts, hooks, allow rules, servers | started in a private directory; only Ordewell's tools registered |
 | Cline | `.cline/hooks/`, `.clinerules/hooks/` | run commands | started in a private directory |
 | Cline | `.clinerules/` rules | text | started in a private directory; not read |
 | Pi | `.pi/extensions/`, `.pi/settings.json` | run code at start | `--no-approve`, `--no-extensions` |
@@ -770,3 +790,4 @@ specifies.
 - 2026-12-03 — an Antigravity CLI planner starts in a private directory holding only its own hooks, out of reach of the repository's rules, hooks and MCP servers; its `AGENTS.md` and `GEMINI.md` are handed it as text (ADR-0060).
 - 2026-12-03 — a DeepSeek Harness planner starts in a private directory with homes of its own and its skill and instruction rows off, out of reach of the repository's instruction files and skills, which are handed it as text where they are instructions (ADR-0060).
 - 2026-12-03 — a Grok Build planner starts in a private directory with a home of its own, trusting no folder and with its Claude Code and Cursor loaders off, out of reach of the repository's and the home's rules, hooks and servers; its rule files are handed it as text (ADR-0060).
+- 2026-12-03 — a Kimi Code planner starts in a private directory with a home of its own, out of reach of the repository's instructions, skills, agent profiles and MCP config, its instruction files handed it as text (ADR-0060).

@@ -4,7 +4,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { join } from 'path';
 import type { AgentProcessDeps, AgentStartOptions, SpawnFn } from '../harness/AgentAdapter';
 import { FakeAcpAgent, type FakeAcpStep } from './fakeAcpAgent';
-import { fakeSpawn, fixture, flagFile, respondingSpawn, silentSpawn, sseResponse, type FakeAgentProcess, type FakeEventStream, type FakeLaunch, type FakeSpawnResult } from './harnessTestKit';
+import { fakeSpawn, fixture, isProbe, flagFile, respondingSpawn, silentSpawn, sseResponse, type FakeAgentProcess, type FakeEventStream, type FakeLaunch, type FakeSpawnResult } from './harnessTestKit';
 
 /**
  * One fake per built-in runner, each speaking that runner's own protocol, so a
@@ -1256,6 +1256,110 @@ function deepseekHarness(script: FakeRunnerScript): FakeRunner {
   };
 }
 
+/** Kimi Code's own answers to `initialize` and `session/new`, as recorded. */
+const KIMI_RECORDING = readFileSync(join(__dirname, 'fixtures/acp/kimi-code/ordewell-tool.jsonl'), 'utf8').split('\n').filter(Boolean).map((text) => JSON.parse(text) as { dir: string; line?: { id?: number; method?: string; result?: unknown } });
+const kimiAnswer = (id: number) => KIMI_RECORDING.find((entry) => entry.dir === 'in' && entry.line?.id === id && entry.line.method === undefined)!.line!.result as { sessionId?: string; configOptions?: Array<{ id: string }> };
+const KIMI_SESSION = kimiAnswer(2).sessionId!;
+
+/**
+ * Kimi Code over ACP, in the words its recordings show: it titles a call and
+ * its request with the tool's own name (`Write`, `mcp__ordewell__task_complete`),
+ * gives a request no kind, and offers `approve_once`, `approve_always` and
+ * `reject`. In `default` it asks about every call this fake makes; in `yolo`
+ * about none. It runs on a key Ordewell holds, the only route a planner takes,
+ * so every start carries a model (ADR-0060, R9).
+ */
+function kimiCode(script: FakeRunnerScript): FakeRunner {
+  const kit = fakeSpawn([]);
+  const agents: FakeAcpAgent[] = [];
+  let calls = 0;
+  let mode = 'default';
+  const steps = (): FakeAcpStep[] => [
+    { expect: 'initialize', reply: kimiAnswer(1) },
+    { expect: 'session/new', reply: kimiAnswer(2) },
+    // Kimi contacts the server while the session is made (ADR-0060, R5).
+    ...(script.attach === 'connected' ? [{ run: (agent: FakeAcpAgent) => { void agent.listMcpTools().catch(() => undefined); } }] : []),
+    {
+      expect: 'session/set_config_option',
+      optional: true,
+      reply: (params: unknown) => {
+        const { configId, value } = params as { configId: string; value: string };
+        if (configId === 'mode') mode = value;
+        return { configOptions: kimiAnswer(2).configOptions!.map((option) => (option.id === configId ? { ...option, currentValue: value } : option)) };
+      },
+    },
+    script.reply === undefined
+      ? { expect: 'session/prompt' }
+      : { expect: 'session/prompt', reply: (_params: unknown, agent: FakeAcpAgent) => { agent.send('session/update', update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: script.reply } })); return { stopReason: 'end_turn' }; } },
+  ];
+  const update = (body: Record<string, unknown>) => ({ sessionId: KIMI_SESSION, update: body });
+  const spawn: SpawnFn = (cmd, argv, options) => {
+    // `kimi doctor`, a restricted start's check of its config, passes: the kit answers it.
+    if (isProbe(argv)) return kit.spawn(cmd, argv, options);
+    mode = 'default';
+    const proc = kit.spawn(cmd, argv, options);
+    const agent = new FakeAcpAgent(steps());
+    agent.attach(proc as unknown as FakeAgentProcess);
+    agents.push(agent);
+    return proc;
+  };
+  const agent = () => agents[agents.length - 1];
+  const report = (toolCallId: string, title: string) =>
+    agent().send('session/update', update({ sessionUpdate: 'tool_call', toolCallId, title, kind: title.startsWith('mcp__') ? 'other' : 'edit', status: 'pending', content: [] }));
+  const ask = async (title: string): Promise<RunnerAnswer> => {
+    const toolCallId = `0:call_fake_${++calls}`;
+    // Kimi's own write is asked for as its subagent's was in the fail-open
+    // recording, with no report of the call: a report of a tool of Kimi's
+    // own ends a restricted start before any request (kimiCode.test.ts).
+    if (title.startsWith('mcp__')) report(toolCallId, title);
+    if (mode === 'yolo') return 'allow';
+    let outcome: { outcome?: string; optionId?: string } | undefined;
+    void agent().ask('session/request_permission', {
+      sessionId: KIMI_SESSION,
+      options: [
+        { optionId: 'approve_once', name: 'Approve once', kind: 'allow_once' },
+        { optionId: 'approve_always', name: 'Approve for this session', kind: 'allow_always' },
+        { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
+      ],
+      toolCall: { toolCallId, title, content: [] },
+    }).then((answer) => { outcome = (answer.result as { outcome?: { outcome?: string; optionId?: string } } | undefined)?.outcome ?? {}; });
+    const answer = await answered(() => outcome);
+    return answer === undefined ? 'open' : answer.optionId?.startsWith('approve') ? 'allow' : 'deny';
+  };
+  return {
+    deps: { ...baseDeps(spawn, noHttp), workspaceEnv: async () => ({ OPENROUTER_API_KEY: 'sk-or-fake' }) },
+    launches: () => agents.length,
+    injectedUrl: (n = agents.length - 1) => agents[n]?.mcpServers.find((server) => server.name === 'ordewell')?.url ?? null,
+    commandLine: () => kit.lastArgs().join(' '),
+    launched: () => kit.launches(),
+    received: () => writtenStrings(kit.processes),
+    preAllows: async (name) => (await ask(name)) === 'allow',
+    // The contract rides in the first prompt.
+    instructions: () => ((agent().requests('session/prompt')[0]?.params as { prompt?: Array<{ text?: string }> } | undefined)?.prompt ?? []).map((part) => part.text ?? '').join('\n'),
+    turnOpen: async () => { await answered(() => (agent().requests('session/prompt').length > 0 ? true : undefined)); },
+    callOrdewellTool: (tool) => {
+      const toolCallId = `0:call_fake_${++calls}`;
+      report(toolCallId, `mcp__ordewell__${tool}`);
+      agent().send('session/update', update({ sessionUpdate: 'tool_call_update', toolCallId, status: 'in_progress' }));
+    },
+    askOrdewellTool: (tool) => ask(`mcp__ordewell__${tool}`),
+    askWrite: () => ask('Write'),
+    say: (text) => {
+      agent().send('session/update', update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }));
+    },
+    killed: (n) => kit.processes[n]?.killed ?? false,
+    // On the key route the plan's model reaches Kimi at spawn, so a start names one.
+    withServer: (start) => {
+      const modelled: AgentStartOptions = start.model ? start : { ...start, model: 'openai/gpt-4.1' };
+      if (!modelled.mcp) return modelled;
+      const used = script.attach === 'connected';
+      return { ...modelled, mcp: { ...modelled.mcp, contact: { contacted: () => used, whenContacted: async () => used } } };
+    },
+  };
+}
+
+/** A fake for every built-in runner, by runner id. */
+
 /** A fake for every built-in runner, by runner id. */
 export const FAKE_RUNNERS: Record<string, (script: FakeRunnerScript) => FakeRunner> = {
   'claude-code': claudeCode,
@@ -1271,4 +1375,5 @@ export const FAKE_RUNNERS: Record<string, (script: FakeRunnerScript) => FakeRunn
   'antigravity-cli': antigravityCli,
   'deepseek-harness': deepseekHarness,
   'grok-build': grokBuild,
+  'kimi-code': kimiCode,
 };

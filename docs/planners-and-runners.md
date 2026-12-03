@@ -71,11 +71,11 @@ over, the first screen says so once
 A provider key adds an API planner and also lets the built-in runner run tasks on
 that provider's models; an installed coding-agent CLI is separate. A `DEEPSEEK_API_KEY` or
 `MOONSHOT_API_KEY` lets DeepSeek or Kimi models plan, and the built-in runner run
-tasks on them. An installed Qwen Code or Cline does run on that key, though, so neither
+tasks on them. An installed Qwen Code, Cline or Kimi Code does run on that key, though, so none
 needs a login of its own: the key of the provider `AI_PROVIDER` names, else the first
 one configured, is handed to it at each start, its start as the planner included.
 Qwen Code takes any OpenAI-compatible provider's key; Cline takes the key of a
-provider it offers at the same address, such as OpenRouter. Gemini CLI can also use a paid Google Gemini key saved in Ordewell; it is handed
+provider it offers at the same address, such as OpenRouter; Kimi Code takes any OpenAI-compatible provider's key, Anthropic's aside. Gemini CLI can also use a paid Google Gemini key saved in Ordewell; it is handed
 to Gemini CLI as `GEMINI_API_KEY` unless an explicit Gemini credential route
 is already configured. Where Ordewell holds no applicable key, each agent uses
 its own sign-in.
@@ -341,6 +341,40 @@ commands. Its subagents, workflows and the Claude Code and Cursor settings
 Grok would otherwise load from your home are off. The repository's rule files
 and `.grok/rules/` reach it as text. It needs the OpenRouter key: its home has
 no grok.com sign-in.
+## Kimi Code
+
+[Kimi Code](https://moonshotai.github.io/kimi-code/en/) 2.8.1 or later (`kimi`)
+runs tasks over its own ACP server (`kimi acp`), and plans on a provider key
+Ordewell holds. It has no read-only mode, so a plan never gives it a read-only
+task ([ADR-0060](adr/runners/0060-acp-runners-are-data-on-one-connector.md), R3).
+Ordewell names it `kimi-code`, since `kimi` is the Moonshot API provider.
+
+With an OpenAI-compatible provider key saved in Ordewell (OpenRouter, for one;
+not Anthropic's), Ordewell hands Kimi that key, its endpoint and the plan's
+model at each start, with the model's context window where Ordewell knows it.
+Without one, Kimi uses your `kimi login` sign-in, or the `KIMI_MODEL_*`
+variables you set yourself, which Ordewell then leaves alone. Every start
+turns Kimi's telemetry and update check off.
+
+A task in `default` lets Kimi edit the worktree and run read-only commands
+without asking, and asks you before any other command; one in `yolo` asks
+about nothing. Ordewell's own tools are allowed without asking in both.
+
+A Kimi planner starts outside the repository, in a Kimi home of its own whose
+config registers only Ordewell's tools, so it reads through `run_command`, and
+your Kimi config, skills, agents and MCP servers do not load. The repository's
+`AGENTS.md` and `.kimi-code/AGENTS.md` reach it as text. Ordewell checks that
+config with `kimi doctor` before Kimi starts and refuses to plan if it fails;
+if Kimi still calls a tool of its own, the planner session ends there. A `kimi login` sign-in lives in your own Kimi home,
+which the planner does not use, so Kimi plans only on a key saved in Ordewell;
+signed in only with `kimi login`, it still runs tasks.
+
+The first time a task runs on your own sign-in rather than a key Ordewell
+hands it, Ordewell says once that Moonshot's
+[Community Guidelines](https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html)
+hold Kimi Code subscriptions to personal interactive use, and that enforcing
+them is Moonshot's. A pay-as-you-go key saved with `/key-set` runs Kimi Code
+with no subscription.
 
 ## When a task's context compacts
 
@@ -559,10 +593,10 @@ saved with `/key-set` or `ordewell key set` in the terminal UI or CLI, reaches t
 too. A key in VS Code's secret storage or settings is never put in the extension host's
 environment: the built-in runner on its provider runs on it, and a coding agent does not
 generally get it. Ordewell
-hands applicable saved keys to Qwen Code, Cline and Gemini CLI for their starts
+hands applicable saved keys to Qwen Code, Cline, Gemini CLI and Kimi Code for their starts
 and model discovery. In VS Code, Cline is also handed a key from `~/.ordewell/.env`,
-with the endpoint saved beside it, for a provider it offers at that address; Qwen Code
-and Gemini CLI there read the environment only. Claude Code and Codex can
+with the endpoint saved beside it, for a provider it offers at that address; Qwen Code,
+Gemini CLI and Kimi Code there read the environment only. Claude Code and Codex can
 also sign in with `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`, so such a key saved for
 the Anthropic or OpenAI planner can change which account they use.
 

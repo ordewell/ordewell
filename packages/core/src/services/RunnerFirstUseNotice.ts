@@ -1,9 +1,9 @@
 import { closeSync, openSync, writeSync } from 'fs';
 import { join } from 'path';
+import { connectorFor } from './harness/connectors';
 import { builtinManifestOf } from './RunnerAccounts';
 import { globalDataDir } from '../utils/globalDataDir';
 import { ensurePrivateDir } from '../utils/privateFile';
-import { connectorFor } from './harness/connectors';
 
 /**
  * A runner's first-use notice (its manifest's `firstUseNotice`): once per

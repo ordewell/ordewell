@@ -66,7 +66,7 @@ versions you can install and their release notes.
    model, effort or mode before it runs. The desktop app shows the plan as a
    list or as a graph.
 2. **Every task picks its own agent.** Claude Code, Codex, OpenCode, Pi, GitHub
-   Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI, DeepSeek Harness and Grok Build mix freely in one plan,
+   Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI, DeepSeek Harness, Grok Build and Kimi Code mix freely in one plan,
    and a signed-in agent needs no extra API key. A provider API key adds the
    built-in runner, which needs no coding agent installed
    ([planners and runners](docs/planners-and-runners.md#the-built-in-runner)).

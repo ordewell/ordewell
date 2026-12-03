@@ -178,6 +178,12 @@ export interface AcpKeyRoute {
   telemetryOff: AcpTelemetryOff;
   /** The refusal of a start that needs a key the route cannot hand, as a planner whose controls move the home its own sign-in is in; none when absent. */
   withoutKey?(kind: 'planner' | 'task'): string | undefined;
+  /**
+   * The key's variables sign the agent in only with a model named, so a start
+   * the route hands a key without one is refused rather than run on whatever
+   * the agent would pick (Kimi Code). Absent: the route names its own default.
+   */
+  modelRequired?: boolean;
 }
 
 /** Spawn-level controls that take the agent's own write, shell and web tools away. */
@@ -217,6 +223,23 @@ export interface AcpRestriction {
    * goes with the process.
    */
   configDirs?: readonly string[];
+  /**
+   * A command of the agent's own that checks the {@link files} as the agent
+   * will read them, run with the start's homes in its directory before the
+   * agent is started, for an agent that takes a file it cannot read as no
+   * restriction at all: anything but exit 0 refuses the start, so the agent
+   * never runs on a config it failed open on (ADR-0060, R3).
+   */
+  check?: { args: readonly string[] };
+  /**
+   * The restricted start registers Ordewell's tools alone, so the agent's
+   * report of a call to any other tool means the restriction did not hold,
+   * whatever the call is and whether or not the agent asks: the session ends
+   * on that report, before the call is answered or another is made. For an
+   * agent that runs some of its own calls without asking, which no refusal
+   * of a request can reach.
+   */
+  ordewellToolsOnly?: boolean;
   /**
    * The agent's own tool that loads a deferred tool's schema, for an agent
    * that refuses a call of an MCP tool the model has not loaded first: a
@@ -378,8 +401,12 @@ export interface AcpProfile {
    * The plan's model reaches the agent at spawn alone, by {@link modelArgs} or
    * the variables of its {@link keyRoute}, for an agent whose ACP model option
    * is a placeholder for the model its variables named (Kimi Code's
-   * `__kimi_env_model__`): that option is neither set nor held. A start with
-   * a model and neither route to carry it is refused, never run on another.
+   * `__kimi_env_model__`): that option is neither set nor held. A start its
+   * key route hands no key signs the agent in on its own, whose session
+   * offers its own models, so the plan's is set over ACP as for any agent and
+   * refused there when unknown; a start the route hands a key without a model
+   * is refused where the route requires one ({@link AcpKeyRoute.modelRequired}),
+   * never run on whatever the agent would pick.
    */
   modelAtSpawn?: boolean;
   instructions: AcpInstructionsRoute;

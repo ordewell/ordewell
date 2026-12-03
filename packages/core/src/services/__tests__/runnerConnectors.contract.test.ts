@@ -11,7 +11,7 @@ import { CLI_PROVIDERS, providerForRunner, runnerForProvider } from '../Provider
 import { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import { resolveTaskRunnerFlags } from '../../plugins/resolveArgs';
 import { fakeConfig, fakeFileSystem } from '../../testing';
-import { modeIds, planJson, spawnedConnectors, type FakeAgentProcess } from './harnessTestKit';
+import { isProbe, modeIds, planJson, spawnedConnectors, type FakeAgentProcess } from './harnessTestKit';
 import { FAKE_RUNNERS, type FakeRunnerScript } from './fakeRunners';
 
 /**
@@ -35,6 +35,7 @@ const RUNNER_NAME: Record<string, (tool: string) => string> = {
   'antigravity-cli': (tool) => `mcp_ordewell_${tool}`,
   'deepseek-harness': (tool) => `mcp__ordewell__${tool}`,
   'grok-build': (tool) => `ordewell__${tool}`,
+  'kimi-code': (tool) => `mcp__ordewell__${tool}`,
 };
 
 /**
@@ -77,6 +78,7 @@ const NATIVE_INSTEAD: Record<string, string[]> = {
   'antigravity-cli': [],
   'deepseek-harness': [],
   'grok-build': [],
+  'kimi-code': [],
 };
 
 /**
@@ -84,6 +86,15 @@ const NATIVE_INSTEAD: Record<string, string[]> = {
  * each natively, as Pi does with no per-tool approval at all (#78; ADR-0001).
  */
 const NATIVE_TOOLS_UNASKED = new Set(['pi']);
+
+/**
+ * The planner model a runner is configured with where it cannot plan without
+ * one: Kimi Code plans only on the key Ordewell holds, with the model handed
+ * at spawn (ADR-0060, R9).
+ */
+const PLANNER_MODEL: Record<string, { orchestratorModel: string }> = {
+  'kimi-code': { orchestratorModel: 'openai/gpt-4.1' },
+};
 
 const mcp = mcpClientConfig({ url: 'http://127.0.0.1:4555/mcp', token: 'tok-secret' });
 const manifests = new RunnerRegistry();
@@ -214,7 +225,7 @@ describe.each(runners)('the %s connector and the Ordewell tools', (runner) => {
     servers.push(server);
     const issued = vi.spyOn(server, 'issuePlannerToken');
     const fake = FAKE_RUNNERS[runner]({ attach: 'connected' });
-    const svc = new CliAgentAiService(fakeConfig({ aiProvider: providerForRunner(runner)!, enabledRunners: [runner] }), { ...fake.deps, workspaceRoot: () => '/repo', mcpServer: server });
+    const svc = new CliAgentAiService(fakeConfig({ aiProvider: providerForRunner(runner)!, enabledRunners: [runner], ...PLANNER_MODEL[runner] }), { ...fake.deps, workspaceRoot: () => '/repo', mcpServer: server });
 
     // Checked in the planner's open first turn: a runner that asks about each
     // call (ACP) asks only in a turn, and is answered by what the turn reported.
@@ -295,7 +306,7 @@ describe.each(runners)('the %s connector and the Ordewell tools', (runner) => {
     const server = new OrdewellMcpServer();
     servers.push(server);
     const fake = FAKE_RUNNERS[runner]({ attach: 'failed', reply: planJson(runner) });
-    const svc = new CliAgentAiService(fakeConfig({ aiProvider: providerForRunner(runner)!, enabledRunners: [runner] }), { ...fake.deps, workspaceRoot: () => '/repo', mcpServer: server });
+    const svc = new CliAgentAiService(fakeConfig({ aiProvider: providerForRunner(runner)!, enabledRunners: [runner], ...PLANNER_MODEL[runner] }), { ...fake.deps, workspaceRoot: () => '/repo', mcpServer: server });
 
     await expect(onFakeClock(() => svc.startConversation({
       goal: 'Add the thing',
@@ -332,8 +343,8 @@ describe.each(runners)('the %s connector and what its process owns', (runner) =>
       ...deps,
       spawn: (command, args, options) => {
         const proc = deps.spawn(command, args, options);
-        // Codex's sandbox probe is a side process that ends itself, not the runner.
-        if (args[0] !== 'sandbox') {
+        // Codex's sandbox probe and Kimi's doctor are side processes that end themselves, not the runner.
+        if (!isProbe(args)) {
           Object.defineProperty(proc, 'pid', { value: nextPid++ });
           launched.push(proc as unknown as FakeAgentProcess);
         }

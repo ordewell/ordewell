@@ -13,7 +13,7 @@ const config = (enabledRunners: string[]) => ({ enabledRunners }) as IConfig;
 describe('RunnerRegistry', () => {
   it('lists only built-ins in picker order', () => {
     const registry = new RunnerRegistry();
-    expect(registry.list().map((entry) => entry.manifest.name)).toEqual(['claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness', 'grok-build', ...PROVIDER_RUNNER_IDS]);
+    expect(registry.list().map((entry) => entry.manifest.name)).toEqual(['claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness', 'grok-build', 'kimi-code', ...PROVIDER_RUNNER_IDS]);
     expect(registry.getManifest('claude-code')?.runner.command).toBe('claude');
     expect(registry.get('codex')?.manifest).toBe(registry.getManifest('codex'));
   });

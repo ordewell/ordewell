@@ -26,6 +26,7 @@ import { GOOSE_PROFILE } from './gooseProfile';
 import { ANTIGRAVITY_CLI_PROFILE } from './antigravityProfile';
 import { DEEPSEEK_HARNESS_PROFILE } from './deepseekHarnessProfile';
 import { GROK_BUILD_PROFILE } from './grokProfile';
+import { KIMI_CODE_PROFILE } from './kimiProfile';
 import { OrdewellAdapter } from './ordewell/OrdewellAdapter';
 import { ORDEWELL_REPO_CONFIG } from './ordewell/repoConfig';
 import { prefixedToolNames } from './ordewellBinding';
@@ -135,6 +136,7 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
   'antigravity-cli': acpConnector(ANTIGRAVITY_CLI_PROFILE),
   'deepseek-harness': acpConnector(DEEPSEEK_HARNESS_PROFILE),
   'grok-build': acpConnector(GROK_BUILD_PROFILE),
+  'kimi-code': acpConnector(KIMI_CODE_PROFILE),
   ...Object.fromEntries(PROVIDER_RUNNER_IDS.map((provider) => [provider, providerRunnerConnector(provider)])),
 };
 

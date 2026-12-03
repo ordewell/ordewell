@@ -128,7 +128,7 @@ A runner-facing tool joins the task side on the same mechanism.
 ### Scope
 
 - **Task runners and the coding-agent planners (S1).** Claude Code, Codex,
-  OpenCode, Pi (handed the server through Ordewell's own per-process extension), and GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI, DeepSeek Harness and Grok Build, ACP runners
+  OpenCode, Pi (handed the server through Ordewell's own per-process extension), and GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI, DeepSeek Harness, Grok Build and Kimi Code, ACP runners
   ([ADR-0060](0060-acp-runners-are-data-on-one-connector.md)), use the
   required server, as task runners and as planners. An ACP agent
   that can take an HTTP MCP server neither in `session/new` nor from a
@@ -461,3 +461,4 @@ planner tools are recorded here as an explicit entry against both:
 - 2026-12-03 — S1: Antigravity CLI, an ACP runner, uses the required server as a planner too, handed it in `session/new` (ADR-0060).
 - 2026-12-03 — S1: DeepSeek Harness, an ACP runner, uses the required server as a task runner and a planner, handed it in `session/new` (ADR-0060).
 - 2026-12-03 — S1: Grok Build, an ACP runner, uses the required server as a planner too, handed it in `session/new` and reached through its own `use_tool` as `ordewell__<tool>` (ADR-0060).
+- 2026-12-03 — S1: Kimi Code, an ACP runner, uses the required server as a planner too, handed it in `session/new` (ADR-0060).

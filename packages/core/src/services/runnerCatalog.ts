@@ -42,6 +42,7 @@ export const RUNNER_CATALOG: readonly RunnerCatalogEntry[] = [
   { id: 'antigravity-cli', label: 'Antigravity CLI', plans: true, installDocs: 'https://antigravity.google/docs/cli' },
   { id: 'deepseek-harness', label: 'DeepSeek Harness', plans: true, installDocs: 'https://github.com/deepseek-ai/deepseek-harness' },
   { id: 'grok-build', label: 'Grok Build', plans: true, plansOnKey: 'openrouter', installDocs: 'https://docs.grok.com/build/overview' },
+  { id: 'kimi-code', label: 'Kimi Code', plans: true, installDocs: 'https://moonshotai.github.io/kimi-code/en/' },
 ];
 
 export const RUNNER_IDS: readonly RunnerId[] = RUNNER_CATALOG.map((runner) => runner.id);

@@ -36,7 +36,9 @@ Cursor (`cursor-agent`, `cursor-agent acp`) plan and run read-only tasks too.
 goose (`goose`, `goose acp`) and Antigravity CLI (`antigravity-cli`,
 `agy acp --process-per-session`) plan, and run no read-only task.
 Grok Build (`grok-build`, `grok agent --no-leader stdio`) plans on
-Ordewell's OpenRouter key, and runs no read-only task.
+Ordewell's OpenRouter key, and runs no read-only task. Kimi Code
+(`kimi-code`, `kimi acp`) plans on a key Ordewell holds, and runs no
+read-only task.
 
 Ordewell is the ACP client and does no I/O for the agent: it advertises no
 file-system and no terminal capability, so the agent works in the worktree
@@ -197,6 +199,17 @@ the judge.
     directory, empty but for the `restricted.files` named inside it
     (`<VARIABLE>/<file>`, or in a folder of it), so the user's global settings, rules, hooks,
     plugins and skills do not load in a planner or a read-only task.
+  - `restricted.check`: a command of the agent's own that checks those files
+    as the agent reads them (Kimi Code's `kimi doctor`), run in the private
+    directory with its homes and without the key before the agent is
+    spawned; anything but exit 0, a check that cannot run and one past its
+    time included, refuses the start with what it said, for an agent that
+    takes a file it cannot read as no restriction at all.
+  - `restricted.ordewellToolsOnly`: the restricted start registers
+    Ordewell's tools alone, so a report of a call to any other tool, asked
+    for or not, means the files did not hold: the session ends on that
+    report and the process with it, for an agent that runs some of its own
+    calls without asking, which no refusal of a request reaches.
 
   Both apply on a planner's start and a read-only task's alone, share the
   private directory's life (R4), and are refused under a placement, whose
@@ -338,11 +351,15 @@ the judge.
   (ADR-0018 B2): a model with no setting to read back is taken on the agent's
   word at spawn only when the profile passes it by argument. An agent whose
   model option is a placeholder for the model its variables named (Kimi
-  Code's `__kimi_env_model__`) has `modelAtSpawn`: the plan's model reaches
-  it at spawn alone, by argument or in its key route's variables (R9), and
-  the option is neither set nor held. A start with a model and neither route
-  to carry it, as when the user's own variables sign the agent in, is
-  refused before anything is spawned, never run on the agent's own model.
+  Code's `__kimi_env_model__`) has `modelAtSpawn`: where its key route hands
+  a key, or it takes a model argument, the plan's model reaches it at spawn
+  alone (R9) and the option is neither set nor held; where the route's
+  variables sign it in only with a model named (`modelRequired`, Kimi Code's),
+  such a start with no model is refused before anything is spawned, never run
+  on a stand-in, and a route that names its own default (DeepSeek Harness's)
+  starts on that. A
+  start on the agent's own sign-in, where nothing carries the model at spawn,
+  sets it through the session's option as any other agent's does.
 - **A message for a running ACP task waits for the turn's end (R8).** ACP v1
   has no mid-turn injection, so the adapter offers no steer and messages take
   the turn-end queue (ADR-0023). A force send is `session/cancel`, the
@@ -1443,6 +1460,124 @@ the README was read by a `read_file` the envelope allowed; in `planner` it
 planned through `list_runners`, `list_models` and `submit_plan` from outside
 the repository, and nobody was asked.
 
+## Kimi Code
+
+Checked against Kimi Code 2.8.1 (`kimi`, Moonshot's `kimi-code` package) and
+the recordings in `packages/core/src/services/__tests__/fixtures/acp/kimi-code/`,
+made on 2026-12-03 through Ordewell's own spawn, adapter, MCP server and
+planner service (`kimiLive.smoke.test.ts`), on OpenRouter `openai/gpt-4.1`
+handed by the key route. Moonshot ships `kimi acp`, so it qualifies under R2.
+Its id is `kimi-code`: `kimi` is the Moonshot API vendor's id, and a runner and
+a vendor never share one. It runs writable tasks and plans.
+
+| profile field | Kimi Code |
+|---|---|
+| instructions | the first prompt: Kimi loads instructions only from the directories it starts under, and has no `_meta` slot for them |
+| mode | the `mode` config option, set with `session/set_config_option`: `default` runs reads, edits inside a git workspace, read-only commands and its own subagents unasked and asks before any other command; `yolo` asks about nothing. `auto` runs everything ahead of the user's own ask rules and `plan` still lets a command through on approval, so no Ordewell mode names either |
+| model | on the key route, `KIMI_MODEL_NAME` at spawn (`modelAtSpawn`), with `KIMI_MODEL_MAX_CONTEXT_SIZE` from Ordewell's catalog, since Kimi assumes 262,144 tokens of a model it is not told about; the session's `model` option is then the stand-in `__kimi_env_model__`, neither set nor held. On a `kimi login` sign-in, the `model` option, set after `session/new` |
+| Ordewell's tools | the request's title, which the turn's report, where it sent one, must repeat: `mcp__ordewell__<tool>`. Kimi calls every MCP tool `other` |
+| MCP server | `session/new`, over HTTP; Kimi contacts the server while `session/new` runs, which is the attach (R5) |
+| `minVersion` | 2.8.1 |
+| credentials | the key route (R9): the provider key configured in Ordewell, as an OpenAI-compatible provider in `KIMI_MODEL_NAME`, `KIMI_MODEL_API_KEY`, `KIMI_MODEL_PROVIDER_TYPE=openai` and `KIMI_MODEL_BASE_URL`, its endpoint pinned; Anthropic's key is not handed, its endpoint speaking its own protocol. A user's own `KIMI_MODEL_NAME` is left alone, and with neither Kimi uses its `kimi login` sign-in |
+| roles | the planner, on the restricted start below and on the key route alone (R3); no mode is read-only, so no read-only task |
+
+Every start carries `KIMI_DISABLE_TELEMETRY=1`, which turns off the events,
+crash reports and system metrics Kimi sends to `telemetry-logs.kimi.com`, and
+`KIMI_CODE_NO_AUTO_UPDATE=1`, model discovery's included, whatever signs it
+in. The recordings ran with OpenRouter's endpoint set to a local proxy that
+noted each request's path and whether it carried the key: every start sent
+the key to that proxy alone, two or three `/api/v1/chat/completions` requests
+each, and a watch of the open connections of Kimi's process tree saw no
+endpoint but the loopback ones.
+
+`initialize` answers protocol 1, `loadSession`, `sessionCapabilities.resume`,
+HTTP MCP and the auth method `login`, a terminal device-code sign-in. Kimi
+contacts Ordewell's server while `session/new` runs and asks permission for
+every call of an Ordewell tool in `default`, allowed by title
+(`ordewell-tool.jsonl`). Its requests carry the title alone, no kind, and
+the options `approve_once`, `approve_always` and `reject`. In `default` a
+write in the git worktree runs unasked (`edit.jsonl`) and a command is held
+for the person (`execute.jsonl`); a refused command left nothing
+(`deny.jsonl`). Under `yolo` it asks about nothing (`allow-all.jsonl`). A
+cancel ends the turn `cancelled` and answers the held command `cancelled`
+(`cancel.jsonl`). A resume is `session/resume`, handed the server again; the
+resumed session remembered the word from the first process
+(`resume-first.jsonl`, `resume.jsonl`). Kimi with no key and no `kimi login`
+refuses `session/new` with `-32000` "Authentication required"
+(`signed-out.jsonl`); the sign-in is `kimi login`, or a key saved with
+`/key-set`. Its models come from ACP discovery: on its own sign-in
+`session/new`'s `model` option lists the account's models; on the key route it
+offers only the stand-in, which discovery drops, so the plan names the
+provider's own model id.
+
+Moonshot's Community Guidelines say "Kimi Code subscriptions are for personal
+interactive use only. Using it for non-interactive purposes, such as scripted
+batch execution or data annotation pipelines, goes beyond normal use"
+([guidelines](https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html)).
+So the manifest's `firstUseNotice` quotes and links them once per machine, as
+the first task Ordewell hands no key starts; a task on a key Ordewell hands it
+is told nothing and uses nothing up (`firstUseNoticeWhen: 'own-sign-in'`, read
+through the connector's `handsKey`, as Grok Build's is). Enforcement is
+Moonshot's.
+
+Kimi Code plans (R3). `kimi acp` has no flag that takes a tool away, and
+neither of its modes is a control. So a restricted start:
+
+- moves Kimi's whole home with `KIMI_CODE_HOME` (`restricted.configDirs`), to
+  one whose `config.toml` holds only `[tools] enabled = ["mcp__ordewell__*"]`:
+  Kimi registers Ordewell's tools alone, and the model is shown no write,
+  edit, shell, subagent, skill, cron or web tool of Kimi's own. The user's
+  config, hooks, skills, agent profiles and MCP servers in their home are not
+  read;
+- is held in `default` (`restricted.mode`);
+- starts in a private directory (`restricted.privateCwd`): Kimi loads, in each
+  directory from the git root down to where it starts, `.kimi-code/AGENTS.md`
+  and then the first of `AGENTS.md` and `agents.md` that holds anything, and
+  the project's skills, agent profiles, `.kimi-code/local.toml` and MCP
+  config. `repoConfig` hands the planner those instruction files as text
+  (ADR-0028), and nothing else.
+
+The moved home also moves the `kimi login` sign-in, so a planner starts only
+on the key route; with no key Ordewell holds, the start is refused before
+anything is spawned, saying that a `kimi login` sign-in still runs tasks.
+
+Whatever still reaches the adapter is refused by title: Kimi names the tool
+in a request's title and gives a subagent's request no kind, so the profile
+reads `Write` and `Edit` as `edit`, `Bash` and `CronCreate` as `execute` and
+`ExitPlanMode` as `switch_mode` (`kindOf`), and `Agent` and `AgentSwarm` by
+name (`delegation`). The recordings: in `restricted-write`,
+`restricted-shell`, `subagent` and `planted-config`, Kimi's session listed
+Ordewell's tools alone, nothing was written, and none of the planted
+`AGENTS.md`, `.kimi-code/AGENTS.md`, project skill, agent profile,
+`local.toml` rule and hook, or MCP configs was loaded; in `planner` it planned
+through `list_runners`, `list_models` and `submit_plan` from outside the
+repository. A `config.toml` Kimi cannot parse fails open, to every tool:
+`fail-open` was recorded with `enabled = "Read"`, and while Ordewell refused
+Kimi's own `Bash` and `Write` and a subagent's `Write` by title, Kimi ran its
+`Agent` unasked, which `default` approves without a request, and a live run
+of the same start ran a read-only `Bash` (`pwd`) unasked: neither reaches a
+refusal by title. So the config is held by two checks of its own
+(`restricted.check`, `restricted.ordewellToolsOnly`):
+
+- before Kimi is spawned, `kimi doctor` checks the moved home's config; it
+  exits 1 on `enabled = "Read"` (`tools.enabled: Invalid input: expected
+  array, received string`), and the planner is refused with what it said,
+  so Kimi never runs on a config it fails open on (`kimiLive.smoke.test.ts`,
+  `fail-open`);
+- a config the doctor passes but Kimi does not obey (an unknown table, which
+  the doctor passes and Kimi ignores) ends the session at Kimi's first report
+  of a tool of its own, before that call is answered or completes: live, a
+  `Bash` and an `Agent` call each ended while Kimi still streamed their
+  arguments, and none completed (`fail-open past the doctor`); replayed, the
+  `fail-open` recording ends at its first `Write`.
+
+What the moved home does not cover: the user-level `~/.agents/AGENTS.md` and
+`~/.agents/skills` that Kimi reads beside its home. The home goes with the
+process, its sessions included, so a respawned planner picks up from its
+transcript (ADR-0009, T4). No recording shows a `kimi login` subscription:
+its model listing and its model set over ACP are replayed from the key
+route's shape.
+
 ## Testing decisions
 
 - **Recorded fixtures are the agent's evidence.** A recording is the JSONL of
@@ -1453,8 +1588,8 @@ the repository, and nobody was asked.
   `antigravityCli.test.ts` do the same for Qwen, Cline, Gemini, Cursor and
   Antigravity CLI, `goose.test.ts` for goose, goose's and agy's planner
   recordings under a planner token, `deepseekHarness.test.ts` for
-  DeepSeek Harness and `grokBuild.test.ts` for Grok Build, their planner
-  recordings under a planner token; a claim about the agent cites a
+  DeepSeek Harness, `grokBuild.test.ts` for Grok Build and `kimiCode.test.ts`
+  for Kimi Code, their planner recordings under a planner token; a claim about the agent cites a
   recording. Cline's replay also
   answers the MCP calls the recording shows from the file it was handed, with
   the attempt's own token, so its
@@ -1932,3 +2067,5 @@ the repository, and nobody was asked.
 - 2026-12-03 — R3: Antigravity CLI plans, on restricted-start recordings of agy 1.5.22: a private start directory holding agy's own workspace hooks, which deny its write, shell, subagent, browser and web tools and make every other call ask, outranking the user's allow rules and global hooks without moving the home agy signs in from; `default` set and held; `invoke_subagent` and its kin refused by name; the live subagent probe passed. The terms, read again, allow it, and the first-use notice is said on a planner start too. goose and agy are told the planner has no in-turn agents of its own.
 - 2026-12-03 — DeepSeek Harness (`deepseek-harness`) is admitted on its recordings of dsh 0.2.2-rc.5 for writable tasks and plans (R3): every start is handed a key saved in Ordewell on a route its patch pins to Ordewell's endpoint, telemetry and the session-log upload off, the hosts reached checked by proxy (R9); a restricted start turns its 19 tool rows off, holds `read-only`, moves its homes and starts in a private directory. R7: a permission card takes its tool's name and input from the turn's report when the request carries neither.
 - 2026-12-03 — Grok Build (`grok-build`) is admitted on its recordings of Grok Build 1.0.98, as a writable runner and, on Ordewell's OpenRouter key, a planner (R3): a home of its own with permission rules, an agent profile of four tools, its subagents, workflows and Claude Code and Cursor loaders off, a private start directory. A profile may name Ordewell's tools in the contract (`namesTools`); a key route may hold the agent's sessions in its home (`homeHoldsSessions`); a first-use notice may be said only on the agent's own sign-in (`firstUseNoticeWhen`, the connector's `handsKey`).
+- 2026-12-03 — R3: `restricted.check` (a command of the agent's own that must pass on the restricting files before the agent is spawned) and `restricted.ordewellToolsOnly` (a report of any tool but Ordewell's ends the session), for Kimi Code, whose failed-open config let its `Agent` and a read-only `Bash` run unasked, past any refusal by title.
+- 2026-12-03 — Kimi Code (`kimi-code`) is admitted on its recordings of Kimi Code 2.8.1, for writable tasks and, on the key route alone, as a planner: its home moved with `KIMI_CODE_HOME` to one whose config registers Ordewell's tools alone, held in `default`, a private start directory, its write, shell and subagent refused by title under a config that failed open. Telemetry is off on every start; a `firstUseNotice` is said only on a start Ordewell hands no key (`firstUseNoticeWhen: 'own-sign-in'`); `modelAtSpawn` applies only where a key or an argument carries the model, and a key start with no model is refused (`modelRequired`).

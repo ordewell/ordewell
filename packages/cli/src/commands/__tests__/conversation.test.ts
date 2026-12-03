@@ -309,7 +309,7 @@ describe('ordewell compact', () => {
 
     expect(exitCode).toBe(1);
     expect(stderr).toContain(
-      'Failed to condense: No planner is ready. Pick one with ordewell planner <id>: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI and DeepSeek Harness plan with no API key, and Grok Build on an OpenRouter key. ' +
+      'Failed to condense: No planner is ready. Pick one with ordewell planner <id>: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI, DeepSeek Harness and Kimi Code plan with no API key, and Grok Build on an OpenRouter key. ' +
       'To plan with OpenRouter instead, add OPENROUTER_API_KEY with ordewell key set openrouter <key>.',
     );
     expect(stderr).not.toContain('/planner');

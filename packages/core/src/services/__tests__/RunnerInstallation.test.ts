@@ -16,6 +16,7 @@ import { GOOSE_MANIFEST } from '../../plugins/builtin/goose.manifest';
 import { ANTIGRAVITY_CLI_MANIFEST } from '../../plugins/builtin/antigravity-cli.manifest';
 import { DEEPSEEK_HARNESS_MANIFEST } from '../../plugins/builtin/deepseek-harness.manifest';
 import { GROK_BUILD_MANIFEST } from '../../plugins/builtin/grok-build.manifest';
+import { KIMI_CODE_MANIFEST } from '../../plugins/builtin/kimi-code.manifest';
 import { PI_MANIFEST } from '../../plugins/builtin/pi.manifest';
 import { CONNECTORS } from '../harness/connectors';
 import { forgetSignedOutRunnerAuth, recordedRunnerAuth, recordRunnerAuth, resetRunnerAuth, signedOutFromFailure, type RunnerAuthExec, type RunnerAuthExecResult } from '../runnerAuth';
@@ -216,7 +217,7 @@ describe('RunnerInstallation.plannerUsability (ADR-0009 preflight)', () => {
   it('plans with exactly the runners whose connectors plan', async () => {
     const exec: ExecImpl = vi.fn(async () => ({ stdout: 'ok' }));
     const authExec: RunnerAuthExec = vi.fn(async () => ({ code: -1, stdout: '', stderr: '' }));
-    const manifests = [CLAUDE_CODE_MANIFEST, CODEX_MANIFEST, OPENCODE_MANIFEST, PI_MANIFEST, COPILOT_CLI_MANIFEST, QWEN_CODE_MANIFEST, CLINE_MANIFEST, GEMINI_CLI_MANIFEST, CURSOR_AGENT_MANIFEST, GOOSE_MANIFEST, ANTIGRAVITY_CLI_MANIFEST, DEEPSEEK_HARNESS_MANIFEST, GROK_BUILD_MANIFEST, { name: 'aider', runner: { command: 'aider' } }];
+    const manifests = [CLAUDE_CODE_MANIFEST, CODEX_MANIFEST, OPENCODE_MANIFEST, PI_MANIFEST, COPILOT_CLI_MANIFEST, QWEN_CODE_MANIFEST, CLINE_MANIFEST, GEMINI_CLI_MANIFEST, CURSOR_AGENT_MANIFEST, GOOSE_MANIFEST, ANTIGRAVITY_CLI_MANIFEST, DEEPSEEK_HARNESS_MANIFEST, GROK_BUILD_MANIFEST, KIMI_CODE_MANIFEST, { name: 'aider', runner: { command: 'aider' } }];
     const inst = new RunnerInstallation(registryWith(...manifests), exec, Date.now, { authExec, launch: POSIX });
 
     const plannable: string[] = [];
