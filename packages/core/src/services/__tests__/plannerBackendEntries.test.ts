@@ -75,6 +75,15 @@ describe('plannerBackendEntries', () => {
     expect(codex.reason).toBe('sign-in not checked · no API key needed');
   });
 
+  it('says Grok Build plans on an OpenRouter key, never that it needs none', () => {
+    // Its planner starts in a home of its own, where its grok.com sign-in is not (ADR-0060).
+    for (const auth of [undefined, { state: 'unknown' as const }, { state: 'signed-in' as const, loginCommand: ['grok', 'login'] }]) {
+      const grok = plannerBackendEntries({ 'grok-build': { usable: true, ...(auth ? { auth } : {}) } }, [])
+        .find((e) => e.id === 'grok-build')!;
+      expect(grok.reason).toBe('coding agent · needs an OpenRouter key');
+    }
+  });
+
   it('offers vendors with their API-key variable as the reason, always usable', () => {
     const vendors = plannerBackendEntries({}, ['openrouter', 'google'])
       .filter((e) => e.kind === 'vendor');

@@ -1,7 +1,7 @@
 import type { AiProvider, PlannerBackendId } from '../interfaces/IConfig';
 import type { RunnerId } from '../models/Task';
 import { PROVIDER_PRIORITY, VENDORS } from './apiProviders';
-import { RUNNER_CATALOG } from './runnerCatalog';
+import { plannerKeyOf, RUNNER_CATALOG } from './runnerCatalog';
 import type { RunnerAuth } from './runnerAuth';
 import { accountRunnerLabel, type RunnerAccountRef } from './runnerAccountIds';
 
@@ -49,10 +49,21 @@ export const HARNESS_PLANNER_NOT_CHECKED_REASON = 'sign-in not checked · no API
 
 export const HARNESS_PLANNER_UNAVAILABLE_REASON = 'not available';
 
-function usableReason(state: RunnerAuth['state'] | undefined): string {
+function usableReason(state: RunnerAuth['state'] | undefined, runner: string): string {
+  const key = plannerKeyNeeded(runner);
+  // A planner that plans only on a vendor's key is never "no API key needed", whatever its sign-in says.
+  if (key) return `coding agent · needs ${key}`;
   return state === 'signed-in' ? HARNESS_PLANNER_SIGNED_IN_REASON
     : state === 'unknown' ? HARNESS_PLANNER_NOT_CHECKED_REASON
     : HARNESS_PLANNER_REASON;
+}
+
+/** "an OpenRouter key" for a runner (or an account of it) that plans only on one; undefined for one that needs none. */
+export function plannerKeyNeeded(runner: string): string | undefined {
+  const key = plannerKeyOf(runner);
+  if (!key) return undefined;
+  const label = VENDORS[key].label;
+  return `${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label} key`;
 }
 
 /**
@@ -79,7 +90,7 @@ export function plannerBackendEntriesFor(
       runner,
       usable: status?.usable ?? false,
       reason: status
-        ? (status.reason ?? (signedOut ? (status.auth?.detail ?? 'not logged in') : usableReason(status.auth?.state)))
+        ? (status.reason ?? (signedOut ? (status.auth?.detail ?? 'not logged in') : usableReason(status.auth?.state, runner)))
         : HARNESS_PLANNER_UNAVAILABLE_REASON,
       ...(status?.auth ? { auth: status.auth } : {}),
     };

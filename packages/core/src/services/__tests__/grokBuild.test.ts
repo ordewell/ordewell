@@ -23,6 +23,9 @@ import { claimRunnerFirstUseNotice } from '../RunnerFirstUseNotice';
 import { VENDORS } from '../apiProviders';
 import { fakeAcpSpawn, type FakeAcpAgent, type FakeAcpStep } from './fakeAcpAgent';
 import { setEnv } from '../../testing';
+import { setSharedProviderCredentials } from '../hostCredentials';
+import { ModelDiscovery, type ExecImpl } from '../ModelDiscovery';
+import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 
 /**
  * The Grok Build connector against Grok Build 1.0.98 as it was recorded over
@@ -680,6 +683,27 @@ describe('Grok Build model discovery', () => {
       .toEqual([{ modelId: 'a/b', modelLabel: 'a/b', runnerProvider: 'openrouter', runnerProviderLabel: 'OpenRouter', variants: [] }]);
     expect(GROK_BUILD_MANIFEST.modelDiscovery).toEqual(expect.objectContaining({ method: 'command', discoveryCommands: [] }));
     expect(GROK_BUILD_MANIFEST.modelDiscovery?.apiDiscovery?.auth).toEqual([expect.objectContaining({ varName: 'OPENROUTER_API_KEY' })]);
+  });
+});
+
+describe('Grok Build model discovery with the key in the shared store', () => {
+  afterEach(() => setSharedProviderCredentials(undefined));
+
+  it('lists OpenRouter\'s models on the key the start would hand Grok, though the host keeps it out of its environment', async () => {
+    // VS Code keeps the shared store's keys out of its environment, and Grok's key route reads them from there.
+    setSharedProviderCredentials(() => ({ OPENROUTER_API_KEY: KEY, OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1' }));
+    const asked: Array<{ url: string; auth: string | null }> = [];
+    const fetchImpl = (async (url: string, init?: { headers?: Record<string, string> }) => {
+      asked.push({ url, auth: init?.headers?.Authorization ?? null });
+      return new Response(JSON.stringify({ data: [{ id: 'openai/gpt-4.1', name: 'OpenAI: GPT-4.1', supported_parameters: ['tools'] }] }));
+    }) as unknown as typeof fetch;
+    const registry = { getManifest: (id: string) => (id === 'grok-build' ? GROK_BUILD_MANIFEST : undefined) } as unknown as RunnerRegistry;
+    const exec: ExecImpl = async () => { throw new Error('grok has no model listing command'); };
+
+    const models = await new ModelDiscovery(registry, exec, fetchImpl, undefined, undefined, undefined, async () => ({ PATH: process.env.PATH })).discover('grok-build');
+
+    expect(asked).toEqual([{ url: 'https://openrouter.ai/api/v1/models', auth: `Bearer ${KEY}` }]);
+    expect(models.map((m) => m.modelId)).toEqual(['openai/gpt-4.1']);
   });
 });
 

@@ -58,7 +58,7 @@ describe('OrchestratorPool planner readiness', () => {
 
     await expect(refusal).rejects.toBeInstanceOf(PlannerNotReadyError);
     await expect(refusal).rejects.toThrow(
-      'No planner is ready. Pick one with /planner: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose and Grok Build plan with no API key. ' +
+      'No planner is ready. Pick one with /planner: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor and goose plan with no API key, and Grok Build on an OpenRouter key. ' +
       'To plan with OpenRouter instead, add OPENROUTER_API_KEY with /key-set.',
     );
     expect(transport).not.toHaveBeenCalled();

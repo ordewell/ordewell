@@ -140,7 +140,7 @@ export function providerForRunner(runner: RunnerId): PlannerBackendId | null {
 
 /** One runner's planner usability, as `RunnerInstallation.plannerUsability` reports it. */
 export type { PlannerUsability, PlannerBackendEntry } from './plannerBackends';
-export { HARNESS_PLANNER_REASON, HARNESS_PLANNER_UNAVAILABLE_REASON } from './plannerBackends';
+export { HARNESS_PLANNER_REASON, HARNESS_PLANNER_UNAVAILABLE_REASON, plannerKeyNeeded } from './plannerBackends';
 
 /**
  * The planner backends every surface offers, in order: the harness planners

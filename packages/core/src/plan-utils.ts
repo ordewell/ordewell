@@ -55,7 +55,7 @@ export { DEFAULT_RUNNERS, pausedOnLimit } from './models/Task';
 // its install page without the manifests' Node-only readers.
 export { RUNNER_CATALOG, RUNNER_IDS, RUNNER_LABELS, RUNNER_INSTALL_DOCS, type RunnerCatalogEntry } from './services/runnerCatalog';
 export { ACCOUNT_ID, accountIdFor, accountRunnerId, accountRunnerLabel, baseRunnerOf, isAccountRunnerId, splitRunnerId, type RunnerAccountRef } from './services/runnerAccountIds';
-export { builtinPlannerBackends, withAccountPlanners, HARNESS_PLANNER_REASON, HARNESS_PLANNER_UNAVAILABLE_REASON, type PlannerBackendEntry, type PlannerUsability } from './services/plannerBackends';
+export { builtinPlannerBackends, withAccountPlanners, plannerKeyNeeded, HARNESS_PLANNER_REASON, HARNESS_PLANNER_UNAVAILABLE_REASON, type PlannerBackendEntry, type PlannerUsability } from './services/plannerBackends';
 // The model a task's log last served, for ui's TaskLogViewHost, which the
 // desktop renderer runs as the extension does: its account limits are that model's.
 export { lastServedModel } from './models/TaskLog';

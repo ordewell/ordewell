@@ -19,6 +19,7 @@ import { StructuredRunner } from '../StructuredRunner';
 import { GROK_BUILD_MANIFEST } from '../../plugins/builtin/grok-build.manifest';
 import { resolveTaskRunnerFlags } from '../../plugins/resolveArgs';
 import { fakeConfig, fakeFs, makeSession } from './sessionTestKit';
+import { redactKeyManagementUrls } from '../../utils/redactSecrets';
 
 /**
  * The opt-in live evidence for Grok Build (ADR-0060): the real
@@ -203,7 +204,8 @@ function redactor(workspace: string, startDirs: string[], home: string): (text: 
     ...spellings(home).map((s): [string, string] => [s, '{{HOME}}']),
   ].sort((a, b) => b[0].length - a[0].length);
   return (text) => {
-    let out = text;
+    // An upstream error can name the key by its management page's id (an OpenRouter 402).
+    let out = redactKeyManagementUrls(text);
     if (KEY) out = out.split(KEY).join('[REDACTED]');
     for (const [from, to] of pairs) out = out.split(from).join(to);
     return out

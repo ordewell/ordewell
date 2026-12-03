@@ -53,7 +53,8 @@ export const GROK_BUILD_MANIFEST: RunnerManifest = {
     method: 'command',
     apiDiscovery: {
       url: 'https://openrouter.ai/api/v1/models',
-      auth: [{ type: 'env', varName: 'OPENROUTER_API_KEY', header: 'Authorization', prefix: 'Bearer ' }],
+      // The shared store's key too, which its key route hands a start from there.
+      auth: [{ type: 'env', varName: 'OPENROUTER_API_KEY', header: 'Authorization', prefix: 'Bearer ', shared: true }],
       parser: parseOpenRouterToolModels,
     },
     discoveryCommands: [],

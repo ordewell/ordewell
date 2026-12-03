@@ -5,6 +5,7 @@ import {
   getProviderMeta,
   isApiProvider,
   isCliProvider,
+  plannerKeyNeeded,
   runnerForProvider,
   type PlannerModelRecall,
 } from '@ordewell/core';
@@ -57,7 +58,9 @@ export async function handlePlanner(subArgs: string[], injectedApi?: ApiClient):
   const override = plannerSwitchOverrideNotice(provider, inherited);
   console.log(
     override ?? (isCliProvider(provider)
-      ? `Planning with ${meta.label}: no API key needed, it uses that agent's own subscription.`
+      ? (plannerKeyNeeded(provider)
+        ? `Planning with ${meta.label}: it plans on ${plannerKeyNeeded(provider)} saved in Ordewell.`
+        : `Planning with ${meta.label}: no API key needed, it uses that agent's own subscription.`)
       : `Planner set to ${meta.label}.`),
   );
   console.log(plannerModelLine(recall));
