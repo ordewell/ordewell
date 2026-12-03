@@ -64,6 +64,7 @@ function setup() {
   const ended: AttemptEnded[] = [];
   const host: AttemptsHost = {
     settle: async (outcome) => { ended.push(outcome); },
+    ended: () => undefined,
     completing: () => false,
     retried: () => false,
     previousRound: () => undefined,
