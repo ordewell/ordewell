@@ -37,6 +37,8 @@ export interface RunnerAuthExecOptions {
   env: NodeJS.ProcessEnv;
   /** The args are one cmd.exe command line already quoted, as `planDirectLaunch`'s batch route hands back. */
   verbatim?: boolean;
+  /** Aborted, the command is killed and answers as a timeout does. */
+  signal?: AbortSignal;
 }
 
 export type RunnerAuthExec = (
@@ -52,6 +54,8 @@ export interface ReadRunnerAuthOptions {
   timeoutMs?: number;
   /** How the status command is located and started; a test pins the Windows routes from any host. */
   launch?: LaunchDeps;
+  /** Stops the status command: whoever asked is gone, and the answer is `unknown`. */
+  signal?: AbortSignal;
 }
 
 const AUTH_TIMEOUT_MS = 8000;
@@ -72,6 +76,7 @@ export const defaultExec: RunnerAuthExec = (command, args, options) =>
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      options.signal?.removeEventListener('abort', stop);
       resolve(result);
     };
     const child = execFile(command, args, { timeout: options.timeout, env: options.env, encoding: 'utf8', windowsVerbatimArguments: options.verbatim, windowsHide: true }, (err, stdout, stderr) => {
@@ -81,15 +86,19 @@ export const defaultExec: RunnerAuthExec = (command, args, options) =>
       const code = err ? (typeof raw === 'number' ? raw : -1) : 0;
       settle({ code, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') });
     });
-    const timer = setTimeout(() => {
+    // On the budget's edge, or when whoever asked is gone.
+    function stop(): void {
       try { child.kill('SIGKILL'); } catch { /* already gone */ }
       // A pipe held open by a grandchild would keep execFile's callback
       // waiting even after the kill, so close our ends and answer now.
       child.stdout?.destroy();
       child.stderr?.destroy();
       settle({ code: -1, stdout: '', stderr: '' });
-    }, options.timeout);
+    }
+    const timer = setTimeout(stop, options.timeout);
     timer.unref?.();
+    if (options.signal?.aborted) stop();
+    else options.signal?.addEventListener('abort', stop, { once: true });
   });
 
 /**
@@ -114,6 +123,7 @@ async function probeRunnerAuth(manifest: RunnerManifest, options: ReadRunnerAuth
 
   let answer: RunnerAuthExecResult;
   let env: NodeJS.ProcessEnv;
+  if (options.signal?.aborted) return { state: 'unknown' };
   try {
     env = withPath(process.env, await augmentedPath(), options.env ?? {});
     // Started the way the planner starts it (ADR-0010): a bare execFile finds
@@ -124,6 +134,7 @@ async function probeRunnerAuth(manifest: RunnerManifest, options: ReadRunnerAuth
       timeout: options.timeoutMs ?? AUTH_TIMEOUT_MS,
       env,
       ...(launch.verbatim ? { verbatim: true } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
     });
   } catch {
     return { state: 'unknown' };

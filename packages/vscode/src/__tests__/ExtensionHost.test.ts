@@ -253,6 +253,7 @@ function fakeResolver(modelsByRunner: Partial<Record<string, DiscoveredModel[]>>
     maxOutputTokensFor: vi.fn(() => undefined),
     warmPickerOptions: vi.fn(),
     withRunnerEnv: vi.fn(),
+    holdRunnerEnv: vi.fn(),
   } satisfies Record<keyof ModelResolver, unknown>;
 }
 

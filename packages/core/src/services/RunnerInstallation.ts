@@ -104,6 +104,11 @@ export class RunnerInstallation {
   private rechecked: Map<string, number> = new Map();
   private registry: RunnerRegistry;
   private readonly abort = new AbortController();
+  /**
+   * What stops an install probe. Its verdict is the host's, shared with every
+   * view, so a view's probe stops with the host and never with the view.
+   */
+  private installSignal: AbortSignal = this.abort.signal;
   dispose(): void { this.abort.abort(); }
   private execImpl: ExecImpl;
   private now: () => number;
@@ -131,7 +136,8 @@ export class RunnerInstallation {
    * This probe for another workspace, a child's worktree: the same CLIs and
    * caches, its env asked for `workspace` and its verdicts recorded under it,
    * where that workspace's planner gate reads them (ADR-0009). Disposed with
-   * this one.
+   * this one, or alone by its own `dispose`, which stops its sign-in probes
+   * and lets go of this one's signal, as a child Session's end does.
    */
   at(workspace: string): RunnerInstallation {
     const view = new RunnerInstallation(this.registry, this.execImpl, this.now, {
@@ -146,8 +152,14 @@ export class RunnerInstallation {
     view.authCache = this.authCache;
     view.authInflight = this.authInflight;
     view.rechecked = this.rechecked;
+    view.installSignal = this.installSignal;
     if (this.abort.signal.aborted) view.dispose();
-    else this.abort.signal.addEventListener('abort', () => view.dispose(), { once: true });
+    else {
+      const parent = this.abort.signal;
+      const disposeView = (): void => view.dispose();
+      parent.addEventListener('abort', disposeView, { once: true });
+      view.abort.signal.addEventListener('abort', () => parent.removeEventListener('abort', disposeView), { once: true });
+    }
     return view;
   }
 
@@ -180,7 +192,7 @@ export class RunnerInstallation {
 
     const probe = (async () => {
       try {
-        const { stdout } = await this.execImpl(`${command} --version`, { timeout: CHECK_TIMEOUT_MS, signal: this.abort.signal });
+        const { stdout } = await this.execImpl(`${command} --version`, { timeout: CHECK_TIMEOUT_MS, signal: this.installSignal });
         return { installed: true, version: parseCliVersion(String(stdout ?? '')) };
       } catch {
         return { installed: false, version: undefined };
@@ -306,6 +318,7 @@ export class RunnerInstallation {
           ...(this.authExec ? { exec: this.authExec } : {}),
           env: await this.env(workspace),
           launch: this.launch,
+          signal: this.abort.signal,
         });
       } catch {
         // A workspace env or status probe that fails is no answer about the
@@ -313,7 +326,9 @@ export class RunnerInstallation {
         return { state: 'unknown' as const };
       }
     })().then((auth) => {
-      this.authInflight.delete(key);
+      if (this.authInflight.get(key) === probe) this.authInflight.delete(key);
+      // Stopped, it answered nothing about the login: there is nobody left to tell.
+      if (this.abort.signal.aborted) return auth;
       recordRunnerAuth(runner, auth, workspace, { source: 'status', asOf });
       // An answer asked before a recheck or login is no answer about now.
       if (!this.clearedSince(key, asOf)) this.authCache.set(key, { auth, at: this.now() });

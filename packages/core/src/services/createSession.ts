@@ -243,6 +243,12 @@ export interface SessionSignIn {
    * installation's own `at`, or has none.
    */
   at?: (workspace: string) => SessionSignIn;
+  /**
+   * Lets go of what this ask holds for its Session alone, a child's views of
+   * its worktree, and stops any probe of theirs still out: called once, when
+   * that Session is destroyed. A host's own ask has none.
+   */
+  release?: () => void;
 }
 
 /**
@@ -3405,6 +3411,7 @@ export class Session {
     this.saves.settle();
     this.events.closeStatus(this.plan);
     this.orchestrator.leaveTree();
+    this.releaseSignIn();
     // Last: stopping the run above saves what it changed, which needs the lease.
     // A child reads the lease through this Session (ADR-0055 D13), so with one
     // still stopping it goes only once that child has: read as free, the tree
@@ -3413,6 +3420,15 @@ export class Session {
     // release or a merge still changing git.
     if (this.childPlans.activeCount === 0 && this.orchestrator.leftNothing) this.letLeaseGo();
     else this.departed = this.childPlans.stopEvery().then(() => this.orchestrator.allGone()).catch(() => undefined).then(() => this.letLeaseGo());
+  }
+
+  private signInReleased = false;
+
+  /** A child's sign-in views go with it, once, however often it is destroyed. */
+  private releaseSignIn(): void {
+    if (this.signInReleased) return;
+    this.signInReleased = true;
+    this.signIn?.release?.();
   }
 
   private letLeaseGo(): void {

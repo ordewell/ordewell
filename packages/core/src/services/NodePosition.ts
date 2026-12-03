@@ -9,6 +9,8 @@ import type { ApprovalModeSetting } from './ApprovalPolicy';
 import { ChildDirectory } from './ChildDirectory';
 import { ownedRunner, type ChildNode, type SubplannerLink } from './ChildPlanRunner';
 import type { ChildPlacement, SaveSession, SessionDeps, SessionRuntimeSettings, SessionSignIn } from './createSession';
+import type { ModelResolver } from './ModelResolver';
+import type { RunnerInstallation } from './RunnerInstallation';
 import type { EventStore } from './eventStore';
 import type { IsolationRunController } from './IsolationRunController';
 import type { TaskRunnerConfig } from './harness/AgentAdapter';
@@ -647,15 +649,39 @@ function subplannerSettings(settings: SessionRuntimeSettings): SessionRuntimeSet
  * `at`, or else by its installation's, as every host's real one has. A
  * status-less agent is asked by a handshake through the parent's resolver
  * under the child's env, so the child's gate reads that verdict too. A host
- * that can scope neither leaves the child none.
+ * that can scope neither leaves the child none. What it made for the child
+ * it lets go with the child's Session: the installation's view, with any
+ * sign-in probe it still has out, and its resolver view once no other child
+ * of that worktree holds it.
  */
 function childSignIn({ signIn, modelResolver }: SessionDeps, cwd: string): SessionSignIn | undefined {
   if (!signIn) return undefined;
-  const own = signIn.at ? signIn.at(cwd) : signIn.installation.at ? { installation: signIn.installation.at(cwd) } : undefined;
-  if (!own || own.resolver) return own;
+  let own: SessionSignIn | undefined;
+  let view: RunnerInstallation | undefined;
+  if (signIn.at) own = signIn.at(cwd);
+  else if (signIn.installation.at) {
+    view = signIn.installation.at(cwd);
+    own = { installation: view };
+  }
+  if (!own) return undefined;
+  const hostRelease = own.release;
+  let held: { resolver: ModelResolver; release: () => void } | undefined;
+  let released = false;
+  const release = (): void => {
+    if (released) return;
+    released = true;
+    view?.dispose();
+    held?.release();
+    hostRelease?.();
+  };
+  if (own.resolver) return { ...own, release };
   // Made on the first ask, so a child that never reads signed out adds no view.
-  const scoped = () => modelResolver.withRunnerEnv(cwd, async () => ({ ...process.env, ...(await workspaceEnvOf(cwd)) }));
-  return { ...own, resolver: { rediscoverRunner: (runner) => scoped().rediscoverRunner(runner) } };
+  const scoped = (): ModelResolver => {
+    if (released) return modelResolver;
+    held ??= modelResolver.holdRunnerEnv(cwd, async () => ({ ...process.env, ...(await workspaceEnvOf(cwd)) }));
+    return held.resolver;
+  };
+  return { ...own, resolver: { rediscoverRunner: (runner) => scoped().rediscoverRunner(runner) }, release };
 }
 
 /**

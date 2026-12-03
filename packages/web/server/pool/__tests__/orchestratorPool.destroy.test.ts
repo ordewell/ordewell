@@ -2,7 +2,7 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { OpenAiService, PlannerTurnDiscardedError, Session, type ConversationTurn, type LegacyPlanState } from '@ordewell/core';
+import { OpenAiService, PlannerTurnDiscardedError, Session, type ConversationTurn, type LegacyPlanState, type SessionSignIn } from '@ordewell/core';
 import { OrchestratorPool } from '../orchestratorPool';
 import { withReadyPlanner } from '../../__tests__/readyPlanner';
 
@@ -197,6 +197,66 @@ describe('subscribing to a session', () => {
     } finally {
       planSpy.mockRestore();
       startSpy.mockRestore();
+      pool.destroyAll();
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+});
+
+// #136 (C2 review) F1: each child worktree's probe and resolver view stayed in
+// the pool's maps after its child Session was gone.
+describe('closing a child Session', () => {
+  interface PoolInternals {
+    sessionSignIn(workspace: string): SessionSignIn;
+    workspaceInstallations: Map<string, unknown>;
+    modelResolver: { shared: { views: Map<string, unknown> } };
+  }
+
+  it('lets go of its worktree\'s probe and resolver view with the last child there', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'ordewell-child-signin-'));
+    vi.stubEnv('ORDEWELL_SETTINGS_PATH', join(workspace, 'settings.json'));
+    const pool = new OrchestratorPool({ accountLimitCollectors: () => [] });
+    const internals = pool as unknown as PoolInternals;
+    try {
+      const host = internals.sessionSignIn(workspace);
+      for (let i = 0; i < 5; i++) {
+        const child = join(workspace, '.ordewell', 'worktrees', `child-${i}`);
+        const first = host.at!(child);
+        const second = host.at!(child);
+        expect(internals.workspaceInstallations.has(child)).toBe(true);
+        expect(internals.modelResolver.shared.views.has(child)).toBe(true);
+
+        first.release!();
+        expect(internals.workspaceInstallations.has(child)).toBe(true);
+        second.release!();
+        second.release!();
+        expect(internals.workspaceInstallations.has(child)).toBe(false);
+        expect(internals.modelResolver.shared.views.has(child)).toBe(false);
+      }
+      expect(internals.workspaceInstallations.has(workspace)).toBe(true);
+    } finally {
+      pool.destroyAll();
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps them while a live session plans in that worktree', async () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'ordewell-child-signin-'));
+    const child = join(workspace, '.ordewell', 'worktrees', 'child');
+    mkdirSync(join(child, '.git'), { recursive: true });
+    vi.stubEnv('ORDEWELL_SETTINGS_PATH', join(workspace, 'settings.json'));
+    const pool = new OrchestratorPool({ accountLimitCollectors: () => [] });
+    const internals = pool as unknown as PoolInternals;
+    hangingPlanner();
+    try {
+      const signIn = internals.sessionSignIn(workspace).at!(child);
+      const turn = pool.startPlanning('s1', 'ship it', ['claude-code'], child);
+      signIn.release!();
+      expect(internals.workspaceInstallations.has(child)).toBe(true);
+      expect(internals.modelResolver.shared.views.has(child)).toBe(true);
+      pool.destroy('s1');
+      await expect(turn).rejects.toBeInstanceOf(PlannerTurnDiscardedError);
+    } finally {
       pool.destroyAll();
       rmSync(workspace, { recursive: true, force: true });
     }

@@ -1,3 +1,4 @@
+import { getEventListeners } from 'events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTask, type LegacyPlanState } from '../../models/Task';
 import type { ConversationTurn } from '../AiService';
@@ -897,5 +898,89 @@ describe('a delegated Cursor subplanner recorded signed out, whose handshake now
     expect(recordedRunnerAuth('cursor-agent', parent)?.state).toBe('signed-in');
     expect(recordedRunnerAuth('cursor-agent', child)?.state).toBe('signed-out');
     expect(aiService.continueConversation).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #136 (C2 review) F1: each child's sign-in view and resolver view stayed with
+// the host until it shut down, so delegated children piled them up.
+describe('a child Session\'s sign-in view lives as long as that Session', () => {
+  const parent = '/workspace';
+  const registry = { getManifest: (id: string) => (id === 'cursor-agent' ? CURSOR_AGENT_MANIFEST : undefined) } as unknown as RunnerRegistry;
+  const hostSignal = (installation: RunnerInstallation): AbortSignal => (installation as unknown as { abort: AbortController }).abort.signal;
+  const resolverViews = (resolver: ModelResolver): Map<string, ModelResolver> => (resolver as unknown as { shared: { views: Map<string, ModelResolver> } }).shared.views;
+
+  function childOf(host: SessionDeps, cwd: string): SessionSignIn | undefined {
+    const spec = {
+      task: { title: 'delegated task', assignedRunner: 'claude-code' }, cwd,
+      placement: {}, authority: {}, brief: {}, link: { changed() {} },
+    } as unknown as ChildSpec;
+    return childSessionDeps(host, spec).signIn;
+  }
+
+  it('leaves no view or listener behind once each of many children is destroyed', async () => {
+    const client: AcpClientImpl = vi.fn(async () => [{ modelId: 'gpt-5', modelLabel: 'GPT-5', variants: [], runnerProvider: 'openai' }]);
+    const resolver = new ModelResolver(registry, fakeConfig(), { env: async () => ({}), acpClient: client, workspace: () => parent });
+    const installation = new RunnerInstallation(registry, async () => ({ stdout: '2026.10.22' }), Date.now, { workspace: () => parent, launch: { platform: 'linux' } });
+    const host = {
+      config: { aiProvider: 'claude-code' }, fsAdapter: { rootedAt: () => ({}) }, registry, modelResolver: resolver,
+      runner: {}, workspaceRoot: () => parent, settings: () => ({}), signIn: { installation },
+    } as unknown as SessionDeps;
+    const listeners = getEventListeners(hostSignal(installation), 'abort').length;
+
+    for (let i = 0; i < 10; i++) {
+      const cwd = `${parent}/.ordewell/worktrees/child-${i}`;
+      const signIn = childOf(host, cwd)!;
+      // A status-less agent's ask makes the child's resolver view.
+      await signIn.resolver!.rediscoverRunner('cursor-agent');
+      expect(resolverViews(resolver).has(cwd)).toBe(true);
+      const session = makeSession({ signIn, modelResolver: resolver, workspaceRoot: () => cwd });
+      session.destroy();
+    }
+
+    expect(getEventListeners(hostSignal(installation), 'abort')).toHaveLength(listeners);
+    expect(resolverViews(resolver).size).toBe(0);
+    // The host's own ask still answers.
+    await expect(installation.runnerUsability('cursor-agent')).resolves.toMatchObject({ usable: true });
+  });
+
+  it('lets go of its view once, however often it is destroyed', () => {
+    const release = vi.fn();
+    const installation = { refresh: vi.fn(), runnerUsability: vi.fn() };
+    const session = makeSession({ signIn: { installation, release } });
+    session.destroy();
+    session.destroy();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('never lets go of a view another live Session of the same worktree holds', async () => {
+    const client: AcpClientImpl = vi.fn(async () => []);
+    const resolver = new ModelResolver(registry, fakeConfig(), { env: async () => ({}), acpClient: client, workspace: () => parent });
+    const cwd = `${parent}/.ordewell/worktrees/shared`;
+    const held = resolver.withRunnerEnv(cwd, async () => ({}));
+    const installation = new RunnerInstallation(registry, async () => ({ stdout: '2026.10.22' }), Date.now, { workspace: () => parent, launch: { platform: 'linux' } });
+    const host = {
+      config: { aiProvider: 'claude-code' }, fsAdapter: { rootedAt: () => ({}) }, registry, modelResolver: resolver,
+      runner: {}, workspaceRoot: () => parent, settings: () => ({}), signIn: { installation },
+    } as unknown as SessionDeps;
+
+    const first = childOf(host, cwd)!;
+    const second = childOf(host, cwd)!;
+    await first.resolver!.rediscoverRunner('cursor-agent');
+    await second.resolver!.rediscoverRunner('cursor-agent');
+    makeSession({ signIn: first, modelResolver: resolver }).destroy();
+    expect(resolverViews(resolver).get(cwd)).toBe(held);
+    makeSession({ signIn: second, modelResolver: resolver }).destroy();
+    // Made before either child asked, so it is not theirs to let go.
+    expect(resolverViews(resolver).get(cwd)).toBe(held);
+
+    const other = `${parent}/.ordewell/worktrees/other`;
+    const third = childOf(host, other)!;
+    const fourth = childOf(host, other)!;
+    await third.resolver!.rediscoverRunner('cursor-agent');
+    await fourth.resolver!.rediscoverRunner('cursor-agent');
+    makeSession({ signIn: third, modelResolver: resolver }).destroy();
+    expect(resolverViews(resolver).has(other)).toBe(true);
+    makeSession({ signIn: fourth, modelResolver: resolver }).destroy();
+    expect(resolverViews(resolver).has(other)).toBe(false);
   });
 });
