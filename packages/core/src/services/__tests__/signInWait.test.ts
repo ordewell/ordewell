@@ -41,6 +41,11 @@ function fakeProbe(...answers: Array<boolean | Error>) {
 
 const noRecheck: SignInWaitPort['recheck'] = async () => { throw new Error('no recheck expected'); };
 
+/** Lets every pending promise step run, without waiting on any clock. */
+async function flush(): Promise<void> {
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+}
+
 describe('waitForSignIn', () => {
   it('ends signed in on the first check that says so, two seconds in', async () => {
     const login = fakeLogin();
@@ -171,7 +176,7 @@ describe('waitForSignIn', () => {
       const login = fakeLogin();
       const probe = fakeProbe(true);
       const waiting = waitForSignIn({ ended: login.ended, signedIn: probe.signedIn, pollWhileRunning: false, timeoutMs: Infinity, recheck: noRecheck, ...login.clock });
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await flush();
       expect(probe.looks).toHaveLength(0);
 
       login.end({ kind: 'exited', code: 1 });
