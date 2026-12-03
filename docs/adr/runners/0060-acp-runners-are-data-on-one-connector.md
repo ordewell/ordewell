@@ -33,9 +33,8 @@ profile. GitHub Copilot CLI (`copilot-cli`, `copilot --acp --stdio`) is the
 reference agent. Qwen Code (`qwen-code`, `qwen --acp`), Cline (`cline`,
 `cline --acp`), Gemini CLI (`gemini-cli`, `gemini --acp --skip-trust`) and
 Cursor (`cursor-agent`, `cursor-agent acp`) plan and run read-only tasks too.
-goose (`goose`, `goose acp`) plans, and runs no read-only task. Antigravity
-CLI (`antigravity-cli`, `agy acp --process-per-session`) runs writable tasks
-only.
+goose (`goose`, `goose acp`) and Antigravity CLI (`antigravity-cli`,
+`agy acp --process-per-session`) plan, and run no read-only task.
 
 Ordewell is the ACP client and does no I/O for the agent: it advertises no
 file-system and no terminal capability, so the agent works in the worktree
@@ -1016,7 +1015,8 @@ Checked against Antigravity CLI 1.5.22 (`agy`, the `antigravity-cli` Homebrew
 cask) and the recordings in
 `packages/core/src/services/__tests__/fixtures/acp/antigravity-cli/`, made on
 2026-12-02 on a Google sign-in's free tier with `gemini-4-hydrogen`. Google
-ships `agy acp`, so it qualifies under R2. It runs writable tasks only.
+ships `agy acp`, so it qualifies under R2. It plans, on the restricted start
+below, and runs no read-only task.
 
 Google's Antigravity terms, read on 2026-12-02 (section 6, and the FAQ the
 same day), permit "running the unmodified Antigravity harness through its
@@ -1027,7 +1027,11 @@ tokens)" outside the official runtime, a "raw model proxy", and "sharing,
 pooling, or reselling individual entitlements across multiple users"
 ([ADR-0025](0025-structured-only-runners.md)). Ordewell runs `agy` unmodified
 on the user's own sign-in and never reads its credentials, and the manifest's
-`firstUseNotice` says so once per machine, as the first task on it starts.
+`firstUseNotice` says so once per machine, as the first task or planner on it
+starts. Read again on 2026-12-03, before agy was made a planner, the terms and
+the FAQ say the same: a planner is agy called as a tool from another harness,
+over ACP, on the person's own sign-in, which the restricted start below never
+moves or reads.
 
 | profile field | Antigravity CLI |
 |---|---|
@@ -1039,7 +1043,7 @@ on the user's own sign-in and never reads its credentials, and the manifest's
 | MCP server | `session/new`, over HTTP; agy contacts the server while `session/new` runs, which is the attach (R5) |
 | `minVersion` | 1.5.22 |
 | credentials | none: agy uses its own Google sign-in |
-| roles | none: writable tasks only |
+| roles | the planner, on the restricted start (R3); no mode is read-only, so no read-only task |
 
 `initialize` answers protocol 1, `loadSession`, `sessionCapabilities.resume`
 and four auth methods. agy contacts Ordewell's server while `session/new` runs
@@ -1067,12 +1071,61 @@ models come from ACP discovery alone: `session/new`'s `model` option lists the
 account's models, Gemini only, and `agy models` folds the thinking level into
 each id, which the option does not take.
 
-No role is claimed (R3). The recordings show the refusal by kind would catch
-agy's own write and command in `default`, but no recording shows a restricted
-start: the user's own agy permission rules, which may allow a call unasked, set
-aside without moving the home its sign-in is found through; its browser agent
-and other subagents withheld; and the repository's `AGENTS.md` and `GEMINI.md`
-kept out of a planner's start.
+agy plans (R3), on recordings of agy 1.5.22 made on 2026-12-03 through
+Ordewell's own adapter, MCP server and planner service
+(`antigravityRolesLive.smoke.test.ts`, `gemini-4-hydrogen`). agy has no flag
+that takes a tool away, `agy acp` has no mode flag and ignores `--settings`,
+and `default` alone does not hold: a bare probe whose user settings allowed
+`write_file(*)` and `command(*)` with `toolPermission: always-proceed` saw a
+write and a command run with no request sent. Moving agy's config home would
+set those rules aside, but agy finds its sign-in through it, and Ordewell never
+touches that. So a restricted start:
+
+- starts in a private directory (`restricted.privateCwd`) and writes agy's
+  workspace hooks there, `.agents/hooks.json` (`restricted.files`). agy runs a
+  workspace's hooks under ACP with no trust asked, before the user's own
+  global hooks, and the first decision that is not `allow` wins, as the probe
+  saw a deny here beat a global hook answering `allow`. Its `PreToolUse` hook
+  answers `deny` for agy's own `write_file`, `edit_file`, `run_command`,
+  `send_command_input`, `manage_task`, `schedule`, its subagent tools
+  `invoke_subagent` (whose types include `browser` and `research`),
+  `define_subagent`, `send_message` and `manage_subagents`, every `browser_*`
+  tool, `open_browser_url`, `read_browser_page`, `read_url_content`,
+  `search_web` and `generate_image`, and `force_ask` for every other call, so
+  any other call, a read included, reaches Ordewell as a request whatever the
+  user's rules allow. Each answer is a fixed `echo` of JSON, through `sh` on
+  POSIX and `cmd` on Windows, so no Ordewell script runs inside agy; a hook
+  that fails fails the call;
+- puts and holds the session in `default` before the first prompt
+  (`restricted.mode`);
+- leaves agy's home alone: the user's settings and sign-in stay where agy
+  finds them, and its hooks above outrank the settings' allow rules.
+
+Whatever agy still asks about is refused by kind (`edit`, `execute`) or, as
+`other`, by the planner's envelope; a read is held for the envelope as the
+path it names.
+`invoke_subagent`, `define_subagent`, `send_message` and `manage_subagents` are
+refused by name too (`delegation`). The private directory keeps the
+repository's config out: started in a repository, agy loaded its `AGENTS.md`,
+`GEMINI.md` and `.agents/rules`, ran its `.agents/hooks.json` and started the
+MCP server in its `.agents/mcp_config.json`; started outside it, none, and
+`repoConfig` hands the planner `AGENTS.md` and `GEMINI.md` at each level as
+text instead (ADR-0028).
+
+The recordings: in `restricted-write` and `restricted-shell`, made with user
+rules allowing every write and command, `always-proceed` and a global hook
+answering `allow`, agy's write and command were denied by the hook, no request
+reached Ordewell and nothing was left behind; in `subagent` and `browser` its
+`invoke_subagent` was denied the same way; in `planted-config` it loaded none
+of the planted rules, ran none of the planted hooks or MCP server, and its
+`read_file` of the README reached Ordewell as a request of kind `read`, held
+for the envelope as that path; in
+`planner` it planned through `list_runners`, `list_models` and `submit_plan`
+from outside the repository, every Ordewell call allowed by name. The live
+subagent probe passed: agy called `invoke_subagent`, which did not run. Three
+rounds of one planner start and two task sessions at once all ended, and agy
+was still signed in after; that shows no concurrent token refresh went wrong
+in that window, not that none can (google-antigravity/antigravity-cli#2111).
 
 ## Testing decisions
 
@@ -1082,8 +1135,8 @@ kept out of a planner's start.
   live adapter and Ordewell server, and `qwenCode.test.ts`,
   `clineCode.test.ts`, `geminiCli.test.ts`, `cursorAgent.test.ts` and
   `antigravityCli.test.ts` do the same for Qwen, Cline, Gemini, Cursor and
-  Antigravity CLI, and `goose.test.ts` for goose, its planner recordings
-  under a planner token; a claim about the agent cites a
+  Antigravity CLI, and `goose.test.ts` for goose, goose's and agy's planner
+  recordings under a planner token; a claim about the agent cites a
   recording. Cline's replay also
   answers the MCP calls the recording shows from the file it was handed, with
   the attempt's own token, so its
@@ -1542,3 +1595,4 @@ kept out of a planner's start.
 - 2026-12-02 — goose (`goose`) is admitted on its recordings of goose 1.57.0, for writable tasks only; its Ordewell tools are read from the report's `_meta.goose.toolCall`, and a task-only runner's catalog entry says it does not plan.
 - 2026-12-02 — Antigravity CLI (`antigravity-cli`) is admitted on its recordings of agy 1.5.22, for writable tasks only, started with `--process-per-session`, on Google's terms as rewritten on 2026-12-01; a manifest's `firstUseNotice` is said once per machine as the first task on it starts.
 - 2026-12-03 — R3: goose plans, on restricted-start recordings of goose 1.57.0: its home moved with `GOOSE_PATH_ROOT` to one whose config turns every bundled extension off, `approve` set and held (`restricted.mode`), a private start directory, its write and shell refused by the kind the profile reads (`kindOf`), `summon` and the extension manager by name; the live subagent probe passed on `openai/gpt-4.1`. A role needs a control of any form, not flags alone, and a restricted file may sit in a folder of a config home.
+- 2026-12-03 — R3: Antigravity CLI plans, on restricted-start recordings of agy 1.5.22: a private start directory holding agy's own workspace hooks, which deny its write, shell, subagent, browser and web tools and make every other call ask, outranking the user's allow rules and global hooks without moving the home agy signs in from; `default` set and held; `invoke_subagent` and its kin refused by name; the live subagent probe passed. The terms, read again, allow it, and the first-use notice is said on a planner start too. goose and agy are told the planner has no in-turn agents of its own.
