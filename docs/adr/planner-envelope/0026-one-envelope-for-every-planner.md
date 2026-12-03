@@ -135,7 +135,7 @@ How each runner raises them, checked live (Claude Code 2.1.296, codex-cli
 - **An ACP runner** plans only when its profile claims the planner role on
   evidence ([ADR-0060](../runners/0060-acp-runners-are-data-on-one-connector.md)
   R3), as GitHub Copilot CLI 1.0.105, Qwen Code 0.26.6, Cline 3.0.74, Gemini
-  CLI 0.66.0, Cursor CLI 2026.10.22 and goose 1.57.0 do. Its start is restricted by the profile's spawn
+  CLI 0.66.0, Cursor CLI 2026.10.22, goose 1.57.0 and DeepSeek Harness 0.2.2-rc.5 do. Its start is restricted by the profile's spawn
   controls, which take the agent's own write and shell tools away or make it
   ask before every use of them: arguments and variables for an agent with a
   deny list or such a mode, and for an agent whose controls are a hook, a
@@ -145,7 +145,10 @@ How each runner raises them, checked live (Claude Code 2.1.296, codex-cli
   hooks, plugins and skills do not load. A config home may hold the start's
   own settings file, as Cursor's holds the deny list for its reads, writes and
   shell, and goose's (moved whole with `GOOSE_PATH_ROOT`) turns every bundled
-  extension off and holds its session in `approve`, which the adapter keeps. An agent that loads configuration from the directory it starts in
+  extension off and holds its session in `approve`, which the adapter keeps. DeepSeek Harness's
+  controls are a patch file passed with `--patch`, which turns its own tool
+  rows off, and its `read-only` preset, with its own and the shared agents
+  home moved to empty ones. An agent that loads configuration from the directory it starts in
   starts in that private directory (ADR-0028).
   Whatever those controls let through, `AcpAdapter` refuses every edit,
   delete, move, command and mode switch by the kind the request or the turn's
@@ -356,3 +359,4 @@ refused from a workspace's environment files (ADR-0016). The effect allowlist
 - 2026-11-10 — the scout is removed after its live probe failed: an OpenCode planner's own agents are all denied, and its in-turn agent is Ordewell's research agent over MCP where its workspace names the model (ADR-0066).
 - 2026-11-10 — the live ACP subagent probe passed for Qwen Code 0.27.1 and Cline 3.0.74 (OpenRouter `deepseek/deepseek-v4.1-flash`): control read, every attempt refused or absent.
 - 2026-12-03 — goose plans, its restricted start a home of its own with every bundled extension off, held in `approve`, in a private directory (ADR-0060).
+- 2026-12-03 — DeepSeek Harness plans, its own tool rows turned off by a patch it is handed, under `read-only`, with homes of the start's own, in a private directory (ADR-0060).

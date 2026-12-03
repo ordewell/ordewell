@@ -33,6 +33,7 @@ const RUNNER_NAME: Record<string, (tool: string) => string> = {
   'cursor-agent': (tool) => tool,
   goose: (tool) => `ordewell__${tool}`,
   'antigravity-cli': (tool) => `mcp_ordewell_${tool}`,
+  'deepseek-harness': (tool) => `mcp__ordewell__${tool}`,
 };
 
 /**
@@ -73,6 +74,7 @@ const NATIVE_INSTEAD: Record<string, string[]> = {
   'cursor-agent': [],
   goose: [],
   'antigravity-cli': [],
+  'deepseek-harness': [],
 };
 
 /**

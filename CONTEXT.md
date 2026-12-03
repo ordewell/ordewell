@@ -1148,7 +1148,12 @@ that start's own, with every extension goose bundles turned off and its
 session held in `approve`, so it reads through `run_command`; goose has no
 read-only mode, so it runs no read-only task (ADR-0060, goose). Antigravity
 CLI (`antigravity-cli`) runs writable tasks only: it neither plans nor runs a
-read-only task (ADR-0060, Antigravity CLI).
+read-only task (ADR-0060, Antigravity CLI). DeepSeek Harness
+(`deepseek-harness`) starts only on a DeepSeek or OpenRouter key saved in
+Ordewell, with a patch pinning its route and turning its telemetry and session
+log upload off; a planner DeepSeek Harness has every tool row of its own off,
+so it reads through `run_command`, and it runs no read-only task (ADR-0060,
+DeepSeek Harness).
 *Avoid:* "ACP shim" or "ACP bridge" for it (a third-party adapter in front of an
 agent does not qualify); "ACP backend", "ACP provider".
 

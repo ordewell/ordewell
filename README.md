@@ -64,11 +64,12 @@ versions you can install and their release notes.
    model, effort or mode before it runs. The desktop app shows the plan as a
    list or as a graph.
 2. **Every task picks its own agent.** Claude Code, Codex, OpenCode, Pi, GitHub
-   Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose and Antigravity CLI mix freely in one plan,
+   Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI and DeepSeek Harness mix freely in one plan,
    and a signed-in agent needs no extra API key. A provider API key adds the
    built-in runner, which needs no coding agent installed
    ([planners and runners](docs/planners-and-runners.md#the-built-in-runner)).
    Gemini CLI needs a paid Gemini API key, Vertex AI or a Gemini Code Assist Standard or Enterprise licence; Google stopped serving free, AI Pro and AI Ultra accounts on 2026-06-18.
+   DeepSeek Harness runs on a DeepSeek or OpenRouter API key saved in Ordewell (`/key-set`).
 3. **Parallel, without the pile-up.** Dependent tasks wait for the work they
    need, and a merge conflict gets a repair attempt before you are asked.
    Without a git repository, tasks share your folder.

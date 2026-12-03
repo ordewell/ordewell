@@ -272,6 +272,25 @@ planner (above and below), and Ordewell reads them itself:
   repository root down to where it starts, stopping at the root and skipping
   a file whose real path leaves it, as text in its first prompt.
 
+### DeepSeek Harness planners
+
+- **Started outside the repository.** DeepSeek Harness 0.2.2-rc.5 loads
+  `AGENTS.md`, `CLAUDE.md` and their `.local.md` overlays from the
+  repository's root down to the directory it starts in, its project skills
+  (`.dsh/skills`, `.agents/skills`) and a `.env`. A planner's dsh starts in an
+  empty private directory of its own, with `DSH_HOME` and `DSH_AGENTS_HOME`
+  moved to empty homes of that start's own, so the user's patches, plugins,
+  instructions and skills do not load either, and a patch it is handed turns
+  its instruction, skill and tool rows off
+  ([ADR-0060](../runners/0060-acp-runners-are-data-on-one-connector.md) R3).
+  On the recorded restricted start with an `AGENTS.md`, a `CLAUDE.md` and a
+  skill planted where it starts, and an `AGENTS.md` and a skill in the user's
+  homes, none of them loaded (`planted.jsonl`). dsh takes its MCP servers from
+  its own config alone, never a project's.
+- **Instructions as text.** The profile's reader hands the planner the
+  instruction files dsh would read at each level from the repository root
+  down to where it starts, as text in its first prompt.
+
 ### Cline planners and read-only tasks
 
 - **Started outside the repository.** Under ACP, Cline 3.0.74 runs the hooks
@@ -372,6 +391,8 @@ planner (above and below), and Ordewell reads them itself:
 | Cursor | `.cursor/rules/`, `AGENTS.md` | text | started in a private directory; not read |
 | goose | `.goosehints`, `AGENTS.md` | text | started in a private directory; injected by Ordewell |
 | goose | project skills, recipes | prompts and instructions | started in a private directory |
+| DeepSeek Harness | `AGENTS.md`, `CLAUDE.md`, `.local.md` overlays | text | started in a private directory; injected by Ordewell |
+| DeepSeek Harness | project skills, `.env` | prompts and instructions, variables | started in a private directory; skill rows off |
 | Cline | `.cline/hooks/`, `.clinerules/hooks/` | run commands | started in a private directory |
 | Cline | `.clinerules/` rules | text | started in a private directory; not read |
 | Pi | `.pi/extensions/`, `.pi/settings.json` | run code at start | `--no-approve`, `--no-extensions` |
@@ -693,3 +714,4 @@ specifies.
 - 2026-11-25 — in Full a start whose task runs in its runner's Full mode is no longer held for configuration that differs from where its run started, and says so instead; a landing that changes such configuration says so in either level, and configuration changed in the checkout is said as a later task ends, whoever wrote it. The owner's reason: in Guarded a settings write inside a worktree is not asked on Codex, OpenCode or Pi, and the next launch runs its hook or starts its MCP server as it starts, before an approval is asked for, so the hold keeps "it asks before running a command" true; in Full Claude Code launches with `bypassPermissions` and Codex with `danger-full-access` and approvals never, so there the hold stopped the run without keeping a question in place, and it was what told the user a task had changed agent settings.
 - 2026-12-02 — at Act a launch is not held: configuration a brief names is accepted, the rest put back where a task is shown to have written it and the launch fails; landed unnamed configuration is not merged unasked ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
 - 2026-12-03 — a goose planner starts in a private directory with a home of its own, out of reach of the repository's hints and skills, which are handed it as text where they are hints (ADR-0060).
+- 2026-12-03 — a DeepSeek Harness planner starts in a private directory with homes of its own and its skill and instruction rows off, out of reach of the repository's instruction files and skills, which are handed it as text where they are instructions (ADR-0060).
