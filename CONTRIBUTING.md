@@ -445,7 +445,17 @@ it first runs on their account (the manifest's `firstUseNotice`).
   planner's goal, is then the attach check; one that needs its provider key
   in its environment, or can take the key configured in Ordewell, sets
   `credentials`, and `signInRoute` where the agent's own refusal should name
-  that route too (R9). Cline's recordings show all three.
+  that route too (R9). Cline's recordings show all three. An agent that
+  reads a key from variables or a settings file of its own sets `keyRoute`
+  instead: the route names the variables, files and config homes that carry
+  the key, and must turn the agent's telemetry off (`telemetryOff`) and pin
+  the endpoint beside the key, or the start is refused (R9). Set
+  `modelAtSpawn` where the agent's model option is only a placeholder for the
+  model its variables named, `mode: { kind: 'env' }` where its mode is a
+  variable, `version` where it says its version outside `agentInfo` or not
+  truly there, `usage` where a turn's tokens are in the prompt answer's
+  `_meta`, and `refusalMeta` where it ends its turn on a refusal without a
+  note (R7). `acpProfileCapabilities.test.ts` shows each.
 - **Recorded fixtures.** Record every line each side sent in a live run as JSONL
   under `services/__tests__/fixtures/acp/<id>/`, as `{dir, ms, line}`, with
   `dir: "note"` lines for the spawn arguments and for what the run left behind.

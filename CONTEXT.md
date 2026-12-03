@@ -1162,7 +1162,8 @@ file that hands it Ordewell's MCP server when it takes none over HTTP in
 `session/new` (`mcpConfig`, ADR-0060 R4), when it first uses its token
 (`attach`: by the time its session opens, or only on its first turn, a task's
 prompt or a planner's goal, which is then the attach check, ADR-0060 R5), what it loads
-from a repository, the roles it claims, the controls that restrict it, and the
+from a repository, the roles it claims, the controls that restrict it, how
+Ordewell's provider key reaches it (a credential hook or a *key route*), and the
 answers it gives to the agent's own client-bound requests (any other, and any
 in ACP's `session/`, `fs/` or `terminal/` namespaces, is "method not found").
 `acpConnector(profile)` turns it into the runner's connector, so admitting an
@@ -1172,6 +1173,15 @@ writable tasks only.
 *Avoid:* "ACP config", "agent settings" (a profile is checked-in code reviewed
 against recordings, not a user setting); branching on a runner id inside
 `AcpAdapter` instead of adding a profile field.
+
+**Key route** (`AcpKeyRoute`, `harness/acpKeyRoute.ts`) — an ACP profile's
+data for handing the provider key configured in Ordewell to one spawn: the
+variables, files and config homes that carry it, always with the endpoint the
+key is for pinned beside it and the agent's own telemetry and trace upload
+turned off, or nothing at all; nothing either where the agent's own variables
+already choose its provider (ADR-0060 R9).
+*Avoid:* "credentials hook" for it (a hook is code that answers variables; a
+route is data the adapter checks), "API key config".
 
 **Transport** — how Ordewell drives a task's runner: its programmatic
 protocol, with structured events in and messages out. Every `IRunnerSession`
