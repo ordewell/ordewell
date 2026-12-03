@@ -343,7 +343,8 @@ export class RunSupervision {
     settings.supervisorLevel = level;
     delete settings.unsupervised;
     this.supervisor.setByUser();
-    this.host.save();
+    // Announced as well as saved: surfaces that show the stop drop it.
+    this.host.changed();
     if (level !== 'off' && !this.catchUp(true)) this.host.pump();
   }
 

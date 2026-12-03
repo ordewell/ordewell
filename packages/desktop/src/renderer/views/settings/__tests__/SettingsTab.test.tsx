@@ -5,7 +5,7 @@ import { registerFrameCommands } from '../../../frame/commands';
 import { Frame } from '../../../frame/Frame';
 import { FrameProvider, FrameStore } from '../../../frame/store';
 import { daemonHost, resetDaemonHosts } from '../../../session/DaemonHost';
-import { fakeDaemon, ok } from '../../../session/__tests__/fakeDaemon';
+import { fakeDaemon, ok, surfacePlan, surfaceTask } from '../../../session/__tests__/fakeDaemon';
 import { register } from '../SettingsTab';
 import { SETTINGS_TIMEOUT_MS } from '../useSettings';
 
@@ -869,5 +869,44 @@ describe('the Settings view', () => {
       await waitFor(() => expect(lastRun(w)).toEqual({ delegationTokens: 1 }));
       expect(toggle()).toBeChecked();
     });
+  });
+});
+
+describe('a supervisor stopped for the open run', () => {
+  const stopped = {
+    ...surfacePlan([surfaceTask({ id: 't1', order: 1, title: 'Parse the config' })], 'running'),
+    runSettings: { mergeAtGatesAutomatically: false, supervisorLevel: 'watch' as const, unsupervised: 'its wake-up turn failed twice' },
+  };
+
+  async function mountStopped(): Promise<World> {
+    const { w } = await mount();
+    let plan: typeof stopped | ReturnType<typeof surfacePlan> = stopped;
+    w.daemon.answers['sessions.load'] = () => ok({ ok: true, plan, goal: 'Ship the parser' });
+    const update = w.daemon.answers['settings.update'] as (params: undefined, body: unknown) => ReturnType<typeof ok>;
+    // The daemon lifts the stop on the level set again, and announces the plan.
+    w.daemon.answers['settings.update'] = (_params, body) => {
+      plan = { ...stopped, runSettings: { mergeAtGatesAutomatically: false, supervisorLevel: 'watch' as const } };
+      w.daemon.push('s1', { type: 'plan_generated', plan });
+      return update(undefined, body);
+    };
+    await act(() => daemonHost(WORKSPACE).open('s1'));
+    return w;
+  }
+
+  it('says why under the Supervisor control, and turns it back on at the level already chosen', async () => {
+    const w = await mountStopped();
+    expect(await screen.findByText('Stopped for this run: its wake-up turn failed twice')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /^Supervisor/ })).toHaveValue('watch');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Turn back on' }));
+
+    await waitFor(() => expect(w.daemon.calls('settings.update')).toContainEqual([undefined, { run: { supervisorLevel: 'watch' }, sessionId: 's1', workspace: WORKSPACE }]));
+    await waitFor(() => expect(screen.queryByText(/Stopped for this run/)).toBeNull());
+  });
+
+  it('says nothing where the supervisor has not stopped', async () => {
+    await mount();
+    expect(await screen.findByRole('combobox', { name: /^Supervisor/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Turn back on' })).toBeNull();
   });
 });

@@ -162,4 +162,38 @@ describe('the user\'s command after an automatic lowering', () => {
     expect(env.session.planState!.runSettings!.unsupervised).toBeUndefined();
     expect(env.planner.calls[1].message).toMatch(/task #2 "Task t2" failed/);
   });
+
+  it('tells the planner the chosen level and why the supervisor stopped, and re-applying that level clears it', async () => {
+    const env = await wokenUp();
+    env.planner.calls[0].finish({ kind: 'message', text: 'Rate limit exceeded', researchLog: [], failed: true });
+    await settled();
+    const reason = env.session.planState!.runSettings!.unsupervised!;
+
+    const replied = env.session.continueConversation('where are we?');
+    await until(() => env.planner.calls.length === 2);
+    expect(env.planner.calls[1].message).toContain(`Supervisor: Watch, stopped for this run (${reason}); the user turns it back on by choosing the level again in Settings`);
+    env.planner.calls[1].finish(prose('Noted.'));
+    await replied;
+    await settled();
+
+    changeSettings(env, { supervisorLevel: 'watch' });
+    expect(env.session.planState!.runSettings!.unsupervised).toBeUndefined();
+  });
+
+  it('announces the plan when the level is chosen again after the run ended, so surfaces drop the stop', async () => {
+    const env = await wokenUp({}, [task('t1', 1)]);
+    env.planner.calls[0].finish({ kind: 'message', text: 'Rate limit exceeded', researchLog: [], failed: true });
+    await settled();
+    env.run.of('t1').reportComplete({ status: 'done', summary: 'ok' });
+    await settled();
+    await until(() => env.session.planState!.status !== 'running');
+    env.messages.length = 0;
+
+    changeSettings(env, { supervisorLevel: 'watch' });
+    await settled();
+
+    const announced = env.messages.filter((m) => m.type === 'plan_generated').at(-1);
+    expect(announced?.type === 'plan_generated' && announced.plan?.runSettings?.unsupervised).toBeUndefined();
+    expect(announced).toBeDefined();
+  });
 });

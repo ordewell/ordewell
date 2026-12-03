@@ -1833,6 +1833,13 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   color: var(--text-muted);
 }
 
+.run-setting-stopped {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .run-setting-number {
   width: 64px;
   padding: 2px 6px;
