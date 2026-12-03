@@ -41,6 +41,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   error instead of a blank tab.
 - Choosing a planner provider Ordewell does not know no longer saves it to the
   daemon's settings, where every runner would have inherited it.
+- The open session's row in the Sessions sidebar reads Planning, with a pulsing ring, whenever the planner is working on it (a reply, a compaction, plan generation), not only before the first task is drafted. A live run still shows Running.
+- Mistyped CLI command names suggest the closest registered command when the match
+  is clear, without running it or changing the exit status.
 
 ## [0.15.1] - 2026-12-02
 
