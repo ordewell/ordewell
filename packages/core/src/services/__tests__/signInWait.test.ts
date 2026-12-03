@@ -162,6 +162,30 @@ describe('waitForSignIn', () => {
     expect(looks).toBe(0);
   });
 
+  it('ends cancelled for a caller that had already aborted, asking nothing', async () => {
+    const cancel = new AbortController();
+    cancel.abort();
+    const login = fakeLogin();
+    const probe = fakeProbe(true);
+    let asks = 0;
+    const hasEnded = () => { asks += 1; return undefined; };
+
+    const outcome = await waitForSignIn({ ended: login.ended, hasEnded, signedIn: probe.signedIn, recheck: noRecheck, signal: cancel.signal, ...login.clock });
+
+    expect(outcome).toEqual({ kind: 'cancelled' });
+    expect({ asks, looks: probe.looks.length, sleeps: login.sleeps.length }).toEqual({ asks: 0, looks: 0, sleeps: 0 });
+  });
+
+  // An agent with no status command: only its login's end or the limit can end the wait.
+  it('times out at its limit a login with no status command, whose end it can only ask about', async () => {
+    const login = fakeLogin();
+
+    const outcome = await waitForSignIn({ ended: login.ended, hasEnded: () => undefined, recheck: noRecheck, timeoutMs: 6_000, ...login.clock });
+
+    expect(outcome).toEqual({ kind: 'timed-out' });
+    expect(login.sleeps).toEqual([2_000, 2_000, 2_000]);
+  });
+
   describe('when the login ends', () => {
     const cline = { runner: 'cline', label: 'Cline', login: ['cline', 'auth'], needsKey: true as const };
 
@@ -189,6 +213,14 @@ describe('waitForSignIn', () => {
       expect(probe.looks).toHaveLength(0);
     });
 
+    it('claims no ways in for a login still blocked when the recheck names none', async () => {
+      const recheck = async () => ({ state: 'signed-out' as const });
+
+      const outcome = await waitForSignIn({ ended: Promise.resolve({ kind: 'exited', code: 0 }), recheck, sleep: hang });
+
+      expect(outcome).toStrictEqual({ kind: 'still-signed-out' });
+    });
+
     // A failed or cancelled login is no recheck, so its blocker stays; the
     // agent's own status command still has the last word on it.
     it.each([
@@ -210,6 +242,20 @@ describe('waitForSignIn', () => {
       login.end({ kind: 'exited', code: 1 });
 
       await expect(waitForSignIn({ ended: login.ended, signedIn: async () => true, recheck: noRecheck, ...login.clock })).resolves.toEqual({ kind: 'signed-in' });
+    });
+
+    it('ends cancelled while the last status check of a failed login is pending', async () => {
+      const cancel = new AbortController();
+      let looks = 0;
+      const signedIn = () => { looks += 1; return hang<boolean>(); };
+
+      const waiting = settled(waitForSignIn({ ended: Promise.resolve({ kind: 'exited', code: 1 }), signedIn, recheck: noRecheck, signal: cancel.signal, sleep: hang }));
+      await flush();
+      expect(looks).toBe(1);
+      cancel.abort();
+      await flush();
+
+      expect(waiting.outcome).toEqual({ kind: 'cancelled' });
     });
 
     it('reads an end the host can only be asked about (a status file) before every look', async () => {
@@ -287,6 +333,17 @@ describe('waitForSignIn on the real timer', () => {
     await flush();
 
     expect({ time, checks, outcome: waiting.outcome }).toEqual({ time: 10_000, checks: 0, outcome: { kind: 'timed-out' } });
+  });
+
+  // The login ended in time, so its own end is the outcome, not the limit its last check ran into.
+  it('keeps the login\'s end once the limit passes while its last status check is pending', async () => {
+    vi.useFakeTimers();
+    const waiting = settled(waitForSignIn({ ended: Promise.resolve({ kind: 'exited', code: 1 }), signedIn: () => hang(), recheck: noRecheck, timeoutMs: 10_000 }));
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(waiting.outcome).toEqual({ kind: 'exited', code: 1 });
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('says the recheck got no answer once the limit passes while it is pending', async () => {
