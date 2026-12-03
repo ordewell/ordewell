@@ -6,16 +6,16 @@ import { ensurePrivateDir } from '../utils/privateFile';
 
 /**
  * A runner's first-use notice (its manifest's `firstUseNotice`): once per
- * machine, the first task that starts on that runner says it. The claim is a
- * file per runner in `globalDataDir()`, created exclusively as the trailer
- * disclosure's is, so whichever session starts such a task first is the only
+ * machine, the first task or planner that starts on that runner says it. The
+ * claim is a file per runner in `globalDataDir()`, created exclusively as the
+ * trailer disclosure's is, so whichever session starts one first is the only
  * one that says it.
  */
 const STATE_DIR = 'runner-notices';
 
 /**
- * The notice to say now for a task starting on `runner`, or undefined. Said
- * at most once per machine where the record can be kept; where it cannot,
+ * The notice to say now for a task or planner starting on `runner`, or
+ * undefined. Said at most once per machine where the record can be kept; where it cannot,
  * said each time, since a notice about the terms a runner runs under is
  * better repeated than lost. Never throws.
  */

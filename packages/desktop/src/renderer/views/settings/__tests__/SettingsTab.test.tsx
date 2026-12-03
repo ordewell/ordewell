@@ -216,7 +216,7 @@ describe('the Settings view', () => {
     const planner = await screen.findByRole('combobox', { name: 'Planner' });
     const options = within(planner).getAllByRole('option');
     expect(options.map((option) => option.getAttribute('value'))).toEqual([
-      'claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'deepseek-harness', 'openrouter',
+      'claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness', 'openrouter',
     ]);
     const qwen = options.find((option) => option.getAttribute('value') === 'qwen-code') as HTMLOptionElement;
     expect(qwen).toBeDisabled();

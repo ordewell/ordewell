@@ -58,6 +58,7 @@ import { decidePlannerPermission, type PlannerPermissionGate } from './plannerPe
 import { DEFAULT_PLANNER_MODES, type PlannerModes } from '../plannerModes';
 import { mcpClientConfig, sharedMcpServer, type OrdewellMcpServer } from '../mcp';
 import { instructionsBlock, repoRoot } from './repoConfig';
+import { claimRunnerFirstUseNotice } from '../RunnerFirstUseNotice';
 import { NOT_APPROVED, decideProjectServers, fileProjectServerApprovals, heldServersNote, recordUnusable, type ProjectServerApprovals } from './projectServers';
 import { TurnReply } from './turnReply';
 import { nativeShellOffer } from './nativeShell';
@@ -458,6 +459,9 @@ export class CliAgentAiService implements IAiService {
     session.notice = req.notice;
     session.holdsPlan = req.holdsPlan;
     session.onUsage = req.onUsage;
+    // Claimed only where it can be said: a claim with nobody to tell would use up the machine's one telling.
+    const firstUse = req.notice ? claimRunnerFirstUseNotice(this.runner) : undefined;
+    if (firstUse) req.notice?.('info', firstUse);
 
     // Only a runner whose own agents are withheld gets Ordewell's (ADR-0066); a session refused agents gets none.
     if (baseRunnerOf(this.runner) === 'opencode' && !req.plannerTools.noSubagents) await this.offerResearchAgent(session, req, req.plannerTools.sessionId);

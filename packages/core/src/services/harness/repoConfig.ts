@@ -131,6 +131,26 @@ export function readInstruction(file: string, at: { workspace: string; within: s
 }
 
 /**
+ * A reader for a runner whose only repository config a planner is handed is
+ * instruction files found by name at every level from the repository root
+ * down to the workspace, root first and `names` in order at each, and which
+ * takes no project MCP servers a restricted start could be offered.
+ */
+export function levelFilesRepoConfig(names: readonly string[]): RepoConfigReader {
+  return {
+    instructions(workspace) {
+      const files: InstructionFile[] = [];
+      const at = { workspace, within: repoRoot(workspace) };
+      for (const dir of repoLevels(workspace)) {
+        for (const name of names) readInstruction(path.join(dir, name), at, files);
+      }
+      return files;
+    },
+    projectServers: () => NO_SERVERS,
+  };
+}
+
+/**
  * `file` as an instruction file's header names it, relative to `workspace`
  * with `/` on every host: the planner is shown it as the repository's own
  * name for the file, which a Windows separator would not be. `paths` is the

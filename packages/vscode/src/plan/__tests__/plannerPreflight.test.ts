@@ -21,7 +21,7 @@ function config(aiProvider: PlannerBackendId, apiKey: string, planningModel: str
  * answered "API key not configured" instead of planning.
  */
 describe('plannerPreflightError', () => {
-  for (const provider of ['claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'deepseek-harness']) {
+  for (const provider of ['claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness']) {
     it(`lets ${provider} plan with no API key`, () => {
       expect(plannerPreflightError(config(provider, '', 'sonnet'), '/repo')).toBeNull();
     });
@@ -33,7 +33,7 @@ describe('plannerPreflightError', () => {
 
   it('sends a vendor planner with no key to /planner first, then offers /key-set', () => {
     expect(plannerPreflightError(config('openrouter', '', 'openai/gpt-5'), '/repo')).toBe(
-      'No planner is ready. Pick one with /planner: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose and DeepSeek Harness plan with no API key. ' +
+      'No planner is ready. Pick one with /planner: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI and DeepSeek Harness plan with no API key. ' +
       'To plan with OpenRouter instead, add OPENROUTER_API_KEY with /key-set.',
     );
   });
@@ -117,7 +117,7 @@ describe('plannerPreflightError on the extension\'s own config', () => {
     const config = new VsCodeConfig(await store({ openrouterKey: 'sk-or-secret' }));
 
     expect(plannerPreflightError(config, '/repo')).toBe(
-      'No planner is ready. Pick one with /planner: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose and DeepSeek Harness plan with no API key. ' +
+      'No planner is ready. Pick one with /planner: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI and DeepSeek Harness plan with no API key. ' +
       'To plan with OpenAI instead, add OPENAI_API_KEY with /key-set.',
     );
   });
