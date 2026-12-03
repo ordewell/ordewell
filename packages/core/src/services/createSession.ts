@@ -3331,6 +3331,9 @@ export class Session {
     if (adopting && opts?.sessionId) {
       this.runSettingsValue = { ...RUN_SETTINGS_DEFAULTS, ...(this.settingsFn().run ?? {}) };
     }
+    // A plan with a run keeps that run's level: the session shows and starts
+    // at the level its supervisor reads, never the file's over it (ADR-0030).
+    if (adopting && plan.runSettings) this.runSettingsValue.supervisorLevel = plan.runSettings.supervisorLevel ?? 'off';
     // The saved ledger is the session's own history: adopt it before the
     // persist below writes the plan back, so a load does not zero the totals.
     // The same-object load keeps the live ledger, which holds what the turn in

@@ -230,17 +230,19 @@ describe('the closing turn\'s wait at Act ends on every path', () => {
     expect(env.session.planState!.runSettings?.unsupervised).toBeUndefined();
   });
 
-  // The finished run keeps the level it ran at (ADR-0030): the turn already
-  // open goes on at Act, and the wait ends with it.
-  it.each(['watch', 'off'] as const)('concludes with the closing turn when the user sets the supervisor to %s during the wait', async (level) => {
+  // The level the user sets is the run's (ADR-0030), finished or not: below
+  // Act no supervisor can continue the run, so its end concludes at once, and
+  // the turn already open ends without a second conclusion.
+  it.each(['watch', 'off'] as const)('concludes at once when the user sets the supervisor to %s during the wait', async (level) => {
     const env = await closing();
 
     changeSettings(env, { supervisorLevel: level });
-    await settled();
-    expect(ends(env)).toEqual(['execution_complete']);
+    await until(() => concluded(env).length > 0);
+    expect(env.session.planState!.runSettings!.supervisorLevel).toBe(level);
+    expect(ends(env)).toEqual(['execution_complete', 'run_concluded']);
 
     env.planner.calls[0].finish(prose('Noted.'));
-    await until(() => concluded(env).length > 0);
+    await settled();
     expect(ends(env)).toEqual(['execution_complete', 'run_concluded']);
   });
 

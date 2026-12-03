@@ -47,6 +47,14 @@ describe('the session\'s own run settings', () => {
     expect(env.session.planState!.runSettings).toMatchObject({ supervisorLevel: 'act' });
   });
 
+  it.each([{ kind: 'planner-turn' }, { kind: 'autorun' }] as const)('starts a run the $kind opens at the user\'s level, not the defaults', async (actor) => {
+    const env = await supervised([task('t1', 1)], { settings: { supervisorLevel: 'act', supervisorRetryLimit: 4 }, execute: false });
+
+    await env.session.execute({ command: 'run_plan' }, actor);
+
+    expect(env.session.planState!.runSettings).toMatchObject({ supervisorLevel: 'act', supervisorRetryLimit: 4 });
+  });
+
   it('gives the session its own copy when it opens, and only a change made here moves it', () => {
     const saved: GlobalRunSettings = { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act', autorun: true };
     const session = makeSession({ settings: () => ({ run: saved }) });
@@ -73,6 +81,29 @@ describe('the session\'s own run settings', () => {
     session.loadPlan(plan([task('t1', 1)]), 'build it', testWorkspace, { sessionId: 'saved-session', persist: false });
 
     expect(session.runSettings()).toMatchObject({ supervisorLevel: 'act', autorun: false });
+  });
+
+  it('reopens a saved run at the level its record holds, and shows that level, whatever the file says', () => {
+    // A run a 0.14 wake-up rate guard left at Watch, reopened after a restart
+    // with the file at Act: what the session shows is what the supervisor reads.
+    const file: GlobalRunSettings = { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act', supervisorRetryLimit: 4, mergeAtGatesAutomatically: true };
+    const session = makeSession({ settings: () => ({ run: file }) });
+
+    session.loadPlan(plan([task('t1', 1)], { runSettings: { supervisorLevel: 'watch', mergeAtGatesAutomatically: true, supervisorRetryLimit: 4, wakeUpReadBudget: 12 } }), 'build it', testWorkspace, { sessionId: 'saved-session', persist: false });
+
+    expect(session.planState!.runSettings).toEqual({ supervisorLevel: 'watch', mergeAtGatesAutomatically: true, supervisorRetryLimit: 4, wakeUpReadBudget: 12 });
+    expect(session.runSettings()).toMatchObject({ supervisorLevel: 'watch', supervisorRetryLimit: 4, mergeAtGatesAutomatically: true });
+  });
+
+  it('gives the run the level the user sets between runs, so a run that continues it is supervised at it', () => {
+    const session = makeSession({ settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch' } }) });
+    session.loadPlan(plan([task('t1', 1)], { runSettings: { supervisorLevel: 'watch', mergeAtGatesAutomatically: false } }), 'build it', testWorkspace);
+
+    session.applyRunSettings({ supervisorLevel: 'act' });
+
+    expect(session.planState!.runSettings!.supervisorLevel).toBe('act');
+    expect(saves(session).mock.calls.at(-1)![0].runSettings).toMatchObject({ supervisorLevel: 'act' });
+    expect(session.runSettings().supervisorLevel).toBe('act');
   });
 
   it('leaves a finished run\'s record and transcript alone when a setting changes before the next run', () => {
