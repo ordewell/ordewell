@@ -37,7 +37,7 @@ function terminalUi(over: Partial<EffectDeps>) {
     setEnvVar: () => {},
     saveAutonomy: () => ({ overridden: false }),
     setMouseCapture: () => {},
-    login: async () => ({ ok: true }),
+    login: async () => ({ kind: 'exited' as const, code: 0 }),
     writeTerminal: () => {},
     reviveDaemon: async () => true,
     exit: () => {},

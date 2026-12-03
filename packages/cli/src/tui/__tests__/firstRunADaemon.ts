@@ -182,7 +182,7 @@ export async function firstRunADaemon(agents: MachineAgents, options: FirstRunOp
       pipeToClipboard: () => {},
       writeTerminal: () => {},
       reviveDaemon: async () => false,
-      login: async () => ({ ok: true }),
+      login: async () => ({ kind: 'exited' as const, code: 0 }),
       exit: () => {},
     };
     const act = async (action: Action): Promise<void> => {

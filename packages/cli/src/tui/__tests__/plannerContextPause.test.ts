@@ -81,7 +81,7 @@ describe('/compact retry', () => {
         followSession: vi.fn().mockReturnValue({ ready: Promise.resolve(true), ended: new Promise(() => {}), close: vi.fn() }),
       } as unknown as OrdewellApi,
       workspace: '/ws', port: 3742, dispatch, newSessionId: () => 's2', setEnvVar: () => {}, saveAutonomy: () => ({ overridden: false }), hasBin: () => true,
-      login: async () => ({ ok: true }),
+      login: async () => ({ kind: 'exited' as const, code: 0 }),
       exit: vi.fn(),
       reviveDaemon: vi.fn(), setMouseCapture: vi.fn(), writeTerminal: vi.fn(),
     };

@@ -189,7 +189,7 @@ export async function firstRunBRun(settings: MachineSettings = {}) {
       pipeToClipboard: () => {},
       writeTerminal: () => {},
       reviveDaemon: async () => true,
-      login: async () => ({ ok: true }),
+      login: async () => ({ kind: 'exited' as const, code: 0 }),
       exit: () => {},
     };
     const press = (name: Key['name'], char?: string) => deps.dispatch({ type: 'key', key: { name, ...(char ? { char } : {}) } });

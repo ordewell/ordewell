@@ -156,7 +156,7 @@ export async function liveDaemon(accountLimitCollectors: (workspace: string) => 
       pipeToClipboard: () => {},
       writeTerminal: () => {},
       reviveDaemon: async () => true,
-      login: async () => ({ ok: true }),
+      login: async () => ({ kind: 'exited' as const, code: 0 }),
       exit: () => {},
     };
     const act = async (action: Action): Promise<void> => {

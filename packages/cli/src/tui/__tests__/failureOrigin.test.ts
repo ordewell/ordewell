@@ -42,7 +42,7 @@ async function settle(state: TuiState, effect: Effect, api: Partial<OrdewellApi>
     reviveDaemon: () => Promise.resolve(false),
     setMouseCapture: () => {},
     writeTerminal: () => {},
-    login: async () => ({ ok: true }),
+    login: async () => ({ kind: 'exited' as const, code: 0 }),
     exit: () => {},
     ...over,
   };

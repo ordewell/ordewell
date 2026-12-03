@@ -1171,7 +1171,7 @@ describe('DaemonHost sign-in, keys and planner controls', () => {
     expect(seen).toContainEqual({ type: 'plannerLoginEnded', runner: 'codex', ok: false, message: 'Sign-in did not finish in time.' });
   });
 
-  it('ends a login when its terminal closes, without asking again', async () => {
+  it('ends a login when its terminal closes, with one last look and no recheck', async () => {
     const daemon = fakeDaemon({
       'runners.list': ok({ runners: [codex('signed-out')], orchestratorModel: '' }),
       'models.list': MODELS,
@@ -1186,7 +1186,11 @@ describe('DaemonHost sign-in, keys and planner controls', () => {
     await act(() => host.handle({ type: 'loginPlanner', runner: 'codex' }));
 
     expect(seen).toContainEqual({ type: 'plannerLoginEnded', runner: 'codex', ok: false, message: 'The terminal closed before sign-in finished.' });
-    expect(daemon.calls('runners.list')).toHaveLength(reads);
+    // The agent's status command has the last word on a closed login, but a
+    // closed login is no recheck (ADR-0052): what was recorded stands.
+    const after = daemon.calls('runners.list').slice(reads);
+    expect(after).toHaveLength(1);
+    expect((after[0]![0] as { recheck?: string } | undefined)?.recheck).toBeUndefined();
   });
 
   // ADR-0052, #46 F7: Cursor has no status command, so a poll for signed-in
@@ -1259,7 +1263,7 @@ describe('DaemonHost sign-in, keys and planner controls', () => {
 
     await act(() => host.handle({ type: 'loginPlanner', runner: 'cursor-agent' }));
 
-    expect(seen).toContainEqual({ type: 'plannerLoginEnded', runner: 'cursor-agent', ok: false, message: 'The terminal closed before sign-in finished.' });
+    expect(seen).toContainEqual({ type: 'plannerLoginEnded', runner: 'cursor-agent', ok: false, message: 'The Cursor login exited with code 130. Try again with /login cursor-agent.' });
     expect(daemon.calls('runners.list').some(([params]) => (params as { recheck?: string } | undefined)?.recheck)).toBe(false);
   });
 

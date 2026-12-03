@@ -183,7 +183,7 @@ describe('loginPlanner', () => {
 
     await loginPlanner(h.deps);
 
-    const message = 'The Cursor login exited with code 3. Run /login cursor-agent to retry and recheck sign-in.';
+    const message = 'The Cursor login exited with code 3. Try again with /login cursor-agent.';
     expect(h.ended()).toEqual({ type: 'plannerLoginEnded', runner: 'cursor-agent', ok: false, message });
     expect(h.deps.notifications.warn).toHaveBeenCalledWith(`Ordewell could not confirm the Cursor login. ${message}`);
     // No exitStatus: the wrapper is alive, holding the failed output on screen;
@@ -276,7 +276,7 @@ describe('loginPlanner', () => {
     expect(h.deps.runnerInstallation.refresh).toHaveBeenCalled();
     expect(h.deps.sendState).toHaveBeenCalled();
     expect(h.ended()).toEqual({ type: 'plannerLoginEnded', runner: 'claude-code', ok: true });
-    expect(h.deps.notifications.info).toHaveBeenCalledWith('Signed in to Claude Code.');
+    expect(h.deps.notifications.info).toHaveBeenCalledWith('Claude Code is signed in.');
     expect(h.deps.notifications.warn).not.toHaveBeenCalled();
   });
 
@@ -438,7 +438,7 @@ describe('loginPlanner', () => {
     expect(h.command()).toEqual(['/fake/bin/codex', 'login']);
     expect(h.deps.config.aiProvider).toBe('claude-code');
     expect(h.ended()).toEqual({ type: 'plannerLoginEnded', runner: 'codex', ok: true });
-    expect(h.deps.notifications.info).toHaveBeenCalledWith('Signed in to Codex.');
+    expect(h.deps.notifications.info).toHaveBeenCalledWith('Codex is signed in.');
   });
 
   it("runs a task-only agent's own login, though it cannot plan", async () => {
@@ -538,17 +538,20 @@ describe('loginPlanner', () => {
     expect(h.deps.notifications.warn).toHaveBeenCalledWith("Ordewell could not check the Claude Code login. The sign-in could not be checked: the agent's status probe failed.");
   });
 
-  it('does not blame the terminal when a poll probe throws', async () => {
+  // The drift core's one wait fixed: VS Code gave up at the first failed
+  // poll, where desktop asked again. A failed probe is no answer.
+  it('asks again after a poll probe throws, and signs in when the next one says so', async () => {
     const h = harness();
     vi.mocked(h.deps.runnerInstallation.runnerUsability)
       .mockResolvedValueOnce({ usable: true, auth: SIGNED_OUT_CLAUDE })
-      .mockRejectedValueOnce(new Error('probe failed'));
+      .mockRejectedValueOnce(new Error('probe failed'))
+      .mockResolvedValueOnce({ usable: true, auth: { ...SIGNED_OUT_CLAUDE, state: 'signed-in' } });
 
     await loginPlanner(h.deps, 'claude-code');
 
-    expect(h.ended()).toEqual({
-      type: 'plannerLoginEnded', runner: 'claude-code', ok: false, message: "The sign-in could not be checked: the agent's status probe failed.",
-    });
+    expect(h.ended()).toEqual({ type: 'plannerLoginEnded', runner: 'claude-code', ok: true });
+    expect(h.deps.runnerInstallation.runnerUsability).toHaveBeenCalledTimes(3);
+    expect(h.deps.log).toHaveBeenCalledWith(expect.stringContaining('probe failed'));
     expect(h.terminal.exitStatus).toBeUndefined();
   });
 
@@ -582,7 +585,8 @@ describe('loginPlanner', () => {
 
     await loginPlanner(h.deps);
 
-    expect(vi.mocked(h.deps.runnerInstallation.runnerUsability).mock.calls.length).toBe(2);
+    // One look before, one poll, and one last look once it closed: no more polls.
+    expect(vi.mocked(h.deps.runnerInstallation.runnerUsability).mock.calls.length).toBe(3);
     // A closed login is no recheck (ADR-0052): what was recorded stands.
     expect(h.deps.runnerInstallation.recheck).not.toHaveBeenCalled();
     expect(h.deps.sendState).not.toHaveBeenCalled();
@@ -623,7 +627,7 @@ describe('loginPlanner', () => {
   // A login that failed or was cancelled is no recheck (ADR-0052): its blocker
   // stays, and the send gate still asks the agent before the next turn.
   it.each([
-    [1, 'The Cursor login exited with code 1. Run /login cursor-agent to retry and recheck sign-in.'],
+    [1, 'The Cursor login exited with code 1. Try again with /login cursor-agent.'],
     [undefined, 'The terminal closed before sign-in finished.'],
   ] as const)('ends a login that exits %s as a failure, keeping what was recorded', async (code, message) => {
     const h = harness({ aiProvider: 'cursor-agent', verdict: () => ({ state: 'signed-out', loginCommand: ['cursor-agent', 'login'] }), exitAfter: { polls: 2, code } });

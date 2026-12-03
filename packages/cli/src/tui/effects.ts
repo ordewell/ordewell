@@ -6,7 +6,7 @@ import {
 } from '@ordewell/core';
 import { describeConnectionRefused, isConnectionRefused } from '../daemon';
 import { RequestTimeoutError, UnreadableResponseError, deliveryOf, type ApiClient } from '../apiClient';
-import { DaemonRefusal, describeLoginStillBlocked, describeSignIn, runnerEntryReadiness, setsUpKey, TERMINAL_UI_SIGN_IN } from '@ordewell/core';
+import { DaemonRefusal, describeSignInOutcome, runnerEntryReadiness, waitForSignIn, type LoginEnd, type SignInVerdict } from '@ordewell/core';
 import { normalizeCatalog } from '../catalog';
 import { plannerSwitchRecall, uninstalledPlannerRefusal } from '../plannerModelSwitch';
 import type { Action, Effect } from './reducer';
@@ -68,9 +68,10 @@ export interface EffectDeps {
   pipeToClipboard?(command: string, text: string): void;
   /**
    * Hands the terminal to a coding agent's own login command and resolves
-   * when the child exits. Injected so no test starts a real agent.
+   * with how the child ended; rejects when it could not start. Injected so no
+   * test starts a real agent.
    */
-  login(command: readonly string[]): Promise<{ ok: boolean; message?: string }>;
+  login(command: readonly string[]): Promise<LoginEnd>;
   /** Writes raw bytes to the terminal — the OSC 52 fallback's only route out. */
   writeTerminal(data: string): void;
   exit(): void;
@@ -682,44 +683,46 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
 
     // The child owns the terminal for as long as it runs (`deps.login` hands it
-    // over and takes it back); the answer only reaches the transcript once the
-    // probes have been asked again, so the welcome line and picker agree.
+    // over and takes it back), so core's one sign-in wait asks nothing while it
+    // runs and sets no time limit: the person at the terminal ends it. The
+    // answer reaches the transcript once the runners have been read again, so
+    // the welcome line and picker agree with it.
     case 'plannerLogin': {
-      const result = await deps.login(effect.command);
-      // The login has already run, so a reload that cannot reach the daemon must
+      let end: LoginEnd;
+      try {
+        end = await deps.login(effect.command);
+      } catch (err) {
+        // Nothing ran, so there is no sign-in to wait for: the reason is the answer.
+        dispatch({ type: 'notice', message: explain(err) });
+        return;
+      }
+      // The login has already run, so a read that cannot reach the daemon must
       // not escape to `runEffect`'s connection-refused retry: that would hand
       // the tty to the same command a second time. Say the list is stale and
       // leave the revival to a later /refresh.
-      let refreshed: RunnersResponse | undefined;
-      try {
+      let unreachable = false;
+      const row = async (options?: { recheck: string }) => {
+        try {
+          return (await loadRunners(deps, options)).runners.find((r) => r.id === effect.runner);
+        } catch (err) {
+          if (isConnectionRefused(err)) unreachable = true;
+          throw err;
+        }
+      };
+      const outcome = await waitForSignIn({
+        ended: Promise.resolve(end),
+        pollWhileRunning: false,
+        timeoutMs: Infinity,
+        // A failed login still reloads the list; the agent's status command has the last word on it.
+        signedIn: async () => (await row())?.auth?.state === 'signed-in',
         // A login that finished is the user's recovery: the daemon forgets the
-        // refusal it recorded and asks the agent again (ADR-0052). One that
-        // failed or was cancelled is not, so its blocker stays.
-        refreshed = await loadRunners(deps, result.ok ? { recheck: effect.runner } : undefined);
-      } catch (err) {
-        if (!isConnectionRefused(err)) throw err;
-      }
-      // The child's exit code is not the runner's verdict: a login can print
-      // success and persist nothing, so the fresh probe decides what to claim.
-      const row = refreshed?.runners.find((r) => r.name === effect.label);
-      const fresh = row?.auth?.state;
-      // A recheck whose credential hook still found no key never asked the agent: say what Ordewell lacks.
-      const blocked = row ? runnerEntryReadiness(row) : undefined;
-      const keyless = blocked?.kind === 'blocked' && setsUpKey(blocked.signIn) ? blocked.signIn : undefined;
-      const message = fresh === 'signed-in'
-        ? `${effect.label} is signed in.`
-        : fresh === 'signed-out'
-          ? keyless && !result.ok
-            ? `${describeSignIn(keyless, TERMINAL_UI_SIGN_IN)} ${result.message ?? 'The login did not finish.'}`
-            : `${describeLoginStillBlocked(effect.label, keyless, TERMINAL_UI_SIGN_IN)}${
-              result.ok ? '' : ` ${result.message ?? 'The login did not finish.'}`
-            }`
-          : result.ok
-            ? `Could not confirm that ${effect.label} is signed in.`
-            : `Could not confirm that ${effect.label} is signed in: ${result.message ?? 'the login did not finish'}`;
+        // refusal it recorded and asks the agent again (ADR-0052).
+        recheck: async () => recheckVerdict(await row({ recheck: effect.runner })),
+      });
+      const message = describeSignInOutcome(outcome, { runner: effect.runner, label: effect.label });
       dispatch({
         type: 'notice',
-        message: refreshed ? message : `${message} The runner list could not be refreshed: the server is not answering.`,
+        message: unreachable ? `${message} The runner list could not be refreshed: the server is not answering.` : message,
       });
       return;
     }
@@ -1329,6 +1332,14 @@ async function loadSessions(deps: EffectDeps): Promise<void> {
     createdAt: String(s.createdAt ?? ''),
   }));
   deps.dispatch({ type: 'sessionsLoaded', sessions: list });
+}
+
+/** A rechecked row's verdict, with the ways in its readiness marks as a missing key, which the verdict alone may not. */
+function recheckVerdict(row: RunnersResponse['runners'][number] | undefined): SignInVerdict | undefined {
+  if (!row?.auth) return undefined;
+  const readiness = runnerEntryReadiness(row);
+  const signIn = readiness.kind === 'blocked' ? readiness.signIn : row.auth.signIn;
+  return { state: row.auth.state, ...(signIn ? { signIn } : {}) };
 }
 
 async function loadRunners(deps: EffectDeps, options?: { recheck?: string }): Promise<RunnersResponse> {

@@ -62,6 +62,8 @@ export { lastServedModel } from './models/TaskLog';
 export { scriptTaskText } from './models/ScriptTask';
 // The VS Code webview words a signed-out agent from the verdict it is handed (ADR-0052).
 export { describeLoginStillBlocked, describeRunnerSignIn, describeSignIn, describeSignInLead, describeSignInWays, setsUpKey, signInAction, signInOfVerdict, TERMINAL_UI_SIGN_IN, type RunnerSignIn, type SignInSyntax } from './services/signInHint';
+// The one sign-in wait and its words, which the desktop renderer runs as the other hosts do (ADR-0052).
+export { describeSignInOutcome, loginEndOf, SIGN_IN_POLL_MS, SIGN_IN_TIMEOUT_MS, waitForSignIn, type LoginEnd, type SignInOutcome, type SignInVerdict, type SignInWaitPort, type SignInWords } from './services/signInWait';
 // The one readiness-to-choice rule (ADR-0052), for a webview's planner and runner pickers.
 export { orderByChoice, runnerChoice, runnerChoiceRefusal, runnerEntryChoice, runnerEntryReadiness, runnerReadiness, type RunnerChoice, type RunnerReadiness, type RunnerReadinessFields, type RunnerRecoveryKind } from './services/runnerChoice';
 export { daemonWaitLine, daemonStillWaitingLine, DAEMON_STILL_WAITING_MS, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL } from './services/startupWait';

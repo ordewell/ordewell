@@ -68,7 +68,7 @@ function tui(api: Partial<OrdewellApi>, over: Partial<EffectDeps> = {}, initial:
     pipeToClipboard: () => {},
     writeTerminal: () => {},
     reviveDaemon: vi.fn().mockResolvedValue(true),
-    login: async () => ({ ok: true }),
+    login: async () => ({ kind: 'exited' as const, code: 0 }),
     exit: () => {},
     ...over,
   };
