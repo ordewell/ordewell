@@ -233,6 +233,25 @@ describe('the user\'s command after an automatic lowering', () => {
     expect(after?.type === 'plan_generated' && after.plan?.runSettings).not.toHaveProperty('pausedUntil');
   });
 
+  it('ends a pause that outlived its run when the user sets Act, so Settings drops it and the held turn goes at once', async () => {
+    const env = await tripWakeUpRate();
+    env.run.of('t1').reportComplete({ status: 'done', summary: 'ok' });
+    await settled();
+    await until(() => env.session.planState!.status !== 'running');
+    expect(env.session.planState!.runSettings!.pausedUntil).toBeDefined();
+    env.messages.length = 0;
+
+    changeSettings(env, { supervisorLevel: 'act' });
+    await settled();
+    await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+
+    expect(env.session.planState!.runSettings!.pausedUntil).toBeUndefined();
+    const after = env.messages.filter((m) => m.type === 'plan_generated').at(-1);
+    expect(after?.type === 'plan_generated' && after.plan?.runSettings).not.toHaveProperty('pausedUntil');
+    // Well inside the thirty minutes the pause would have held it.
+    await until(() => env.planner.calls.length === WAKE_UP_RATE.max + 1);
+  });
+
   it('drops the pause from the record when it ends by itself', async () => {
     const env = await tripWakeUpRate();
     expect(env.session.planState!.runSettings!.pausedUntil).toBeDefined();

@@ -337,6 +337,8 @@ export class RunSupervision {
       if (level !== undefined && settings.unsupervised !== undefined) this.liftStop(settings, level);
       // Announced as well as saved: surfaces show the record.
       if (recordChanges(settings, changes)) this.host.changed();
+      // A pause the guard began can outlive the run, and Settings still offers to resume it: any level is the user's answer to it, as during the run, and what it held goes at that level.
+      if (level !== undefined && this.pausedUntil !== undefined) this.supervisor.setByUser();
       if (level !== undefined && level !== 'act') this.handOver();
       this.settle();
       return;
