@@ -14,6 +14,7 @@ import {
   listRunnerAccounts,
   removeRunnerAccount,
   renameRunnerAccount,
+  type RunnerAccount,
   RunnerAccountError,
   runnerAccountSupport,
 } from '../RunnerAccounts';
@@ -147,38 +148,33 @@ describe('the runner account store', () => {
     expect(accountSignIn(kimi)).toEqual({ login: ['kimi', 'login'] });
   });
 
+  // The folders are literal, so each platform's rule is checked on any host.
+  const held = (runner: string, folder: string): RunnerAccount => ({ runner, id: 'work', runnerId: `${runner}:work`, label: 'Work', home: folder });
+
   it('names the sign-in by hand, with the folder set as a POSIX shell sets it, for an agent Ordewell runs no login for', () => {
-    mkdirSync(join(home, 'pi work'));
-    const pi = addRunnerAccount({ runner: 'pi', label: 'Work', home: join(home, 'pi work') });
-    expect(accountSignIn(pi, 'linux')).toEqual({
-      byHand: `With PI_CODING_AGENT_DIR='${join(home, 'pi work')}' set, run pi auth login <provider>, or set the provider's API key.`,
+    expect(accountSignIn(held('pi', '/home/ana/pi work'), 'linux')).toEqual({
+      byHand: "With PI_CODING_AGENT_DIR='/home/ana/pi work' set, run pi auth login <provider>, or set the provider's API key.",
     });
-    const qwen = addRunnerAccount({ runner: 'qwen-code', label: 'Work' });
-    expect(accountSignIn(qwen, 'linux')).toEqual({ byHand: `With QWEN_HOME=${qwen.home} set, run qwen and sign in there.` });
+    expect(accountSignIn(held('qwen-code', '/home/ana/.qwen-work'), 'darwin')).toEqual({ byHand: 'With QWEN_HOME=/home/ana/.qwen-work set, run qwen and sign in there.' });
   });
 
   it('shows the folder plainly on Windows, apart from any shell syntax, since cmd and PowerShell read quotes and variables apart', () => {
-    mkdirSync(join(home, 'pi work'));
-    const pi = addRunnerAccount({ runner: 'pi', label: 'Work', home: join(home, 'pi work') });
-    expect(accountSignIn(pi, 'win32')).toEqual({
-      byHand: `With PI_CODING_AGENT_DIR set to ${join(home, 'pi work')}, run pi auth login <provider>, or set the provider's API key.`,
+    expect(accountSignIn(held('pi', 'C:\\Users\\Ana\\pi work'), 'win32')).toEqual({
+      byHand: "With PI_CODING_AGENT_DIR set to C:\\Users\\Ana\\pi work, run pi auth login <provider>, or set the provider's API key.",
     });
-    const qwen = addRunnerAccount({ runner: 'qwen-code', label: 'Work', home: join(home, "Ana's qwen") });
-    expect(accountSignIn(qwen, 'win32')).toEqual({ byHand: `With QWEN_HOME set to ${qwen.home}, run qwen and sign in there.` });
+    const qwen = held('qwen-code', "C:\\Users\\Ana's\\qwen");
+    expect(accountSignIn(qwen, 'win32')).toEqual({ byHand: "With QWEN_HOME set to C:\\Users\\Ana's\\qwen, run qwen and sign in there." });
     expect(describeSignIn(runnerSignIn(accountManifest(qwen, 'win32')!), HEADLESS_CLI_SIGN_IN)).toBe(
-      `Qwen Code · Work is not signed in. Run ordewell key set openrouter <key> (or any OpenAI-compatible provider) to hand it a key, or with QWEN_HOME set to ${qwen.home}, run qwen and sign in there.`,
+      "Qwen Code · Work is not signed in. Run ordewell key set openrouter <key> (or any OpenAI-compatible provider) to hand it a key, or with QWEN_HOME set to C:\\Users\\Ana's\\qwen, run qwen and sign in there.",
     );
   });
 
   it("names the account's folder in its runner row's hint, never the bare command that signs in the default folder", () => {
-    const qwen = addRunnerAccount({ runner: 'qwen-code', label: 'Work' });
-    expect(describeSignIn(runnerSignIn(accountManifest(qwen, 'linux')!), HEADLESS_CLI_SIGN_IN)).toBe(
-      `Qwen Code · Work is not signed in. Run ordewell key set openrouter <key> (or any OpenAI-compatible provider) to hand it a key, or with QWEN_HOME=${qwen.home} set, run qwen and sign in there.`,
+    expect(describeSignIn(runnerSignIn(accountManifest(held('qwen-code', '/home/ana/.qwen-work'), 'linux')!), HEADLESS_CLI_SIGN_IN)).toBe(
+      'Qwen Code · Work is not signed in. Run ordewell key set openrouter <key> (or any OpenAI-compatible provider) to hand it a key, or with QWEN_HOME=/home/ana/.qwen-work set, run qwen and sign in there.',
     );
-    mkdirSync(join(home, 'pi work'));
-    const pi = addRunnerAccount({ runner: 'pi', label: 'Work', home: join(home, 'pi work') });
-    expect(describeSignIn(runnerSignIn(accountManifest(pi, 'linux')!), HEADLESS_CLI_SIGN_IN)).toBe(
-      `Pi · Work is not signed in. With PI_CODING_AGENT_DIR='${join(home, 'pi work')}' set, run pi auth login <provider>, or set the provider's API key.`,
+    expect(describeSignIn(runnerSignIn(accountManifest(held('pi', '/home/ana/pi work'), 'linux')!), HEADLESS_CLI_SIGN_IN)).toBe(
+      "Pi · Work is not signed in. With PI_CODING_AGENT_DIR='/home/ana/pi work' set, run pi auth login <provider>, or set the provider's API key.",
     );
   });
 
