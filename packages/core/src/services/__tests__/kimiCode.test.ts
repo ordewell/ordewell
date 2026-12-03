@@ -629,7 +629,10 @@ describe('Kimi Code roles (ADR-0060, R3)', () => {
     expect(delegation.tools).toEqual(['Agent', 'AgentSwarm']);
     for (const tool of ['Agent', 'AgentSwarm']) expect(delegation.tools).toContain(delegation.toolOf(call(tool)));
     expect(delegation.tools).toContain(delegation.toolOf(call('Read', 'Agent')));
-    expect(delegation.tools).not.toContain(delegation.toolOf(call('mcp__ordewell__submit_plan')));
+    expect(delegation.toolOf(call('mcp__ordewell__submit_plan'))).toBe('mcp__ordewell__submit_plan');
+    // A call that names no tool in either title is one the request does not say.
+    expect(delegation.toolOf(call(''))).toBeNull();
+    expect(delegation.toolOf({ request: { toolCallId: 'c' } as AcpToolCall })).toBeNull();
   });
 
   it('hands a planner each level\'s .kimi-code/AGENTS.md and the first of AGENTS.md and agents.md, as Kimi loads them, and no MCP server', () => {
