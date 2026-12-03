@@ -216,6 +216,8 @@ export const initializeResponseSchema = obj({
   }).optional(),
   agentInfo: obj({ name: z.string(), version: z.string(), title: z.string().nullish() }).nullish(),
   authMethods: z.array(obj({ id: z.string(), name: z.string(), type: z.string().optional(), description: z.string().nullish() })).optional(),
+  /** Where an agent with no `agentInfo` may say its version (Grok Build's `agentVersion`). */
+  _meta: meta,
 });
 export type AcpInitializeResponse = z.output<typeof initializeResponseSchema>;
 
@@ -271,7 +273,7 @@ export const setConfigOptionResponseSchema = obj({ configOptions: z.array(config
 
 export const promptRequestSchema = obj({ sessionId: z.string(), prompt: z.array(contentBlockSchema) });
 
-const tokenUsageSchema = obj({
+export const tokenUsageSchema = obj({
   totalTokens: z.number().optional(),
   inputTokens: z.number().optional(),
   outputTokens: z.number().optional(),
@@ -285,6 +287,8 @@ export const promptResponseSchema = obj({
   /** `end_turn`, `max_tokens`, `max_turn_requests`, `refusal` or `cancelled`. */
   stopReason: z.string(),
   usage: tokenUsageSchema.nullish(),
+  /** Where an agent with no `usage` may put the turn's tokens (Grok Build's `usage`). */
+  _meta: meta,
 });
 export type AcpPromptResponse = z.output<typeof promptResponseSchema>;
 

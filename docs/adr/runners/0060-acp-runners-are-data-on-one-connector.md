@@ -63,18 +63,34 @@ does not fit is reported, never thrown, because agents add fields and kinds
 ahead of the specification.
 
 A profile holds the manifest, the ACP arguments, the minimum agent version
-read from `initialize`'s `agentInfo`, the setup timeout, how the agent names
+and where the agent says its version, the setup timeout, how the agent names
 Ordewell's tools in its reports and to the model, how a model reaches it at
-spawn, the instructions route, the route Ordewell's MCP server takes where
-it is not `session/new`, when the agent first uses its token (R5), the mode
-route, what it loads from a repository
-(ADR-0028), the roles it claims, the controls that restrict it, the
-answers to the agent's own requests, and where an agent needs one, the reader
-of its provider credential and the sign-in route that reader adds.
+spawn and whether it reaches it there alone, the instructions route, the
+route Ordewell's MCP server takes where it is not `session/new`, when the
+agent first uses its token (R5), the mode route, where the agent puts a
+turn's tokens when its prompt answer has no `usage`, the `_meta` a refusal's
+note goes in, what it loads from a repository (ADR-0028), the roles it
+claims, the controls that restrict it, the answers to the agent's own
+requests, and where an agent needs one, the reader of its provider
+credential or its key route, and the sign-in route that adds (R9).
+
+A turn's tokens are read from the prompt answer's `usage`. An agent that
+sends none there, and no `usage_update` with counts, may put them in the
+answer's `_meta`: its profile names the key (`usage: { from: 'meta', key }`,
+Grok Build's `usage`), read in ACP's token-usage shape after the answer's
+own `usage` and never in its place, and a value of another shape records
+nothing. A profile without it reads `usage` alone.
 
 The minimum version is enforced twice, because the two moments answer different
 questions. The adapter's `initialize` check is the last word at start, on the
-`agentInfo.version` the agent itself reports. Discovery also compares the
+version the agent itself reports: `agentInfo.version`, or, for an agent that
+sends no `agentInfo`, the string under the key its profile names in
+`initialize`'s `_meta` (`version: { from: 'meta', key }`, Grok Build's
+`agentVersion`), and an agent that says none is refused, never read from the
+other place. An agent whose `agentInfo` names its ACP package's version
+rather than its own (DeepSeek Harness says `0.0.1` beside a `--version` of
+`0.2.2-rc.5`) has `version: { from: 'cli' }`: the start holds no floor, and
+discovery's check below is the only one. Discovery also compares the
 version the CLI's own `--version` prints, in `RunnerInstallation`, so an agent
 below the floor is listed unavailable with "found X, needs Y or later" before a
 planner is picked or a goal typed; an agent whose `--version` names no number
@@ -125,8 +141,9 @@ the judge.
   starts in, with no switch of its own to stop it, starts there in a private
   directory instead (`restricted.privateCwd`): owner-only and holding only
   what the start hands it, its instructions, its MCP settings file where the
-  profile has one (R4), and the restriction's own files and config homes,
-  the session's `cwd` and its temp directory too. It then
+  profile has one (R4), the restriction's own files and config homes, and
+  its key route's where it hands a key (R9), the session's `cwd` and its
+  temp directory too. It then
   reaches the worktree only by asking, so every read goes to the planner's
   envelope or to the read-only task's rules (ADR-0046). Since it loads none
   of the repository's instruction files there, the profile's reader
@@ -164,8 +181,12 @@ the judge.
     worktree, and named to the agent by a variable, by a flag, or by another
     of these files, as a hook's settings name its script. A file is rendered
     from the directory's path and, at most, settings of the agent's own that
-    are no secret (goose's provider and model), so neither the provider key
-    (R9) nor the token reaches it and none holds a secret; a hook that must reach Ordewell
+    are no secret (goose's provider and model) and, on a start a key route
+    hands a key (R9), the endpoint that key is pinned to, so neither the
+    provider key nor the token reaches it and none holds a secret. A
+    restricted file of the same name as a key route's file is written in its
+    place, so an agent with one settings file has the route's settings and
+    its restriction in one file; a hook that must reach Ordewell
     does so with the attempt's token as the MCP settings file holds it (R4).
     Nothing there is executable, so a hook's settings name its interpreter.
   - `restricted.configDirs`: variables that move the agent's home of
@@ -215,8 +236,8 @@ the judge.
     holding only its own attempt's token;
   - written 0600 into the process's private directory, which is 0700, in the
     temp directory and never in the worktree, the same directory that holds a
-    file-route's instructions (R6) and a restricted start's own files and
-    config homes (R3);
+    file-route's instructions (R6), a restricted start's own files and
+    config homes (R3) and a key route's (R9);
   - removed with that directory when the process ends, or when it is
     disposed;
   - swept at a later start if Ordewell died before removing it. The private
@@ -293,16 +314,32 @@ the judge.
   of every new process, a resumed one included. This is ADR-0018 C2's ACP
   exception.
 - **The plan's mode reaches the agent at spawn (R7).** A mode route maps it to
-  the agent's own allow-all flag or session mode where it has one; without one
-  the adapter answers each permission request as the manifest's mode settings
-  say. Ordewell's own tools are pre-allowed by exact name only, as the profile
+  the agent's own allow-all flag, its session mode, or, for an agent with
+  neither a mode flag nor ACP modes, the variables that set its mode
+  (`{ kind: 'env' }`, DeepSeek Harness's `DSH_PERMISSION_MODE`), on a
+  writable task's start alone, as a flag is; without one the adapter answers
+  each permission request as the manifest's mode settings say. ACP's answer
+  to a permission request carries an option and nothing else, so a refusal's
+  note reaches no agent, and an agent may end its whole turn on a bare
+  refusal, as Grok Build answers `reject_once` with the stop reason
+  `cancelled`, which reads as an interrupt. A profile may name the answer's
+  `_meta` a refusal's note goes in (`refusalMeta`, Grok's
+  `followup_message`), which that agent goes on with: the note of the
+  person, of the envelope or of the restricted start's rule, or "This call
+  was refused." where none was given; never on an allow or a cancel. Ordewell's own tools are pre-allowed by exact name only, as the profile
   reads it from the permission request and the turn's report of the same
   call (ADR-0022 S3). The name is decided before any kind is read: an agent
   guesses an MCP tool's kind from its name, so a planner's or a read-only
   task's refusal by kind would otherwise turn Ordewell's tools away. The model and
   effort are set through the session's config options and read back
   (ADR-0018 B2): a model with no setting to read back is taken on the agent's
-  word at spawn only when the profile passes it by argument.
+  word at spawn only when the profile passes it by argument. An agent whose
+  model option is a placeholder for the model its variables named (Kimi
+  Code's `__kimi_env_model__`) has `modelAtSpawn`: the plan's model reaches
+  it at spawn alone, by argument or in its key route's variables (R9), and
+  the option is neither set nor held. A start with a model and neither route
+  to carry it, as when the user's own variables sign the agent in, is
+  refused before anything is spawned, never run on the agent's own model.
 - **A message for a running ACP task waits for the turn's end (R8).** ACP v1
   has no mid-turn injection, so the adapter offers no steer and messages take
   the turn-end queue (ADR-0023). A force send is `session/cancel`, the
@@ -343,7 +380,7 @@ the judge.
      endpoint saved beside it or the vendor's default, so a workspace's base
      URL cannot move it. A key the host keeps privately (VS Code's secret
      store or settings) is not among them, and no other agent's hook reads
-     the store. The model
+     the store; a key route reads it the same way (below). The model
      (`OPENAI_MODEL`, `CLINE_MODEL`) is the planner's, prefix stripped, only
      when `AI_PROVIDER` named that vendor, since no other model of Ordewell's
      is that vendor's for certain; the plan's model still reaches the agent
@@ -428,6 +465,45 @@ the judge.
     and a surface shows it in place of a refresh, which cannot fill that list.
 
   A profile without the hook spawns exactly as before, whatever Ordewell holds.
+
+  A profile may instead hand Ordewell's key by a **key route** (`keyRoute`,
+  `acpKeyRoute.ts`), data in place of a hook and never beside one, for an
+  agent that reads a key from its spawn: from variables alone (Kimi Code's
+  `KIMI_MODEL_*`), from a settings file in a home of its own that names the
+  variable the key is in (Grok Build's `config.toml`), or from a file a flag
+  names (DeepSeek Harness's `--patch`). The route names the agent's own
+  variables that already choose its provider (step 1 above: the route then
+  hands nothing and writes nothing), the vendors it reaches at Ordewell's
+  endpoint (step 2, read by `ordewellProvider` as for the hooks, with the
+  shared store a host keeps out of its environment read as Cline's hook
+  reads it), the variables that carry the key and, where the agent reads
+  them there, its endpoint and the model, and the files and config homes
+  written on every start it hands a key, writable or restricted: owner-only
+  in the process's private directory as a restricted start's are (R3),
+  rendered from where the key is pinned and never from the key. The model is
+  the plan's, else the planner's as above. The route may refuse a start that
+  needs a key it cannot hand (`withoutKey`), as a planner whose controls move
+  the home the agent's own sign-in is kept in. Two rules hold for every key
+  route, since an agent can report what it was started with to its vendor
+  (Muse Code sent the key it was handed to Meta's telemetry under a
+  base-URL override):
+  - **The agent's telemetry is off.** The route names the variables, the
+    arguments or the settings in its own files that turn the agent's
+    telemetry and trace upload off (`telemetryOff`), added on every start it
+    hands a key. A route that names none, or names a file it does not write,
+    or stands beside a hook, is refused at load (`checkKeyRoute`).
+  - **The endpoint is pinned with the key.** The endpoint the key is for must
+    be in a variable other than the key's own or in a file the start is
+    handed; a spawn where it is in neither is refused before anything is
+    written or spawned, since the agent would send the key to its own
+    default.
+
+  The key is withheld from what the process says, whatever the variable it
+  is in is called, and none of it is handed under a placement. Discovery's
+  start takes the route as a hook (`keyRouteCredentials`) only where its
+  variables alone pin the key and turn the telemetry off, since that start
+  carries no files or arguments of the route's; otherwise discovery asks the
+  agent on its own route. A profile without a route spawns as before.
 
 ## GitHub Copilot CLI
 
@@ -1542,3 +1618,9 @@ kept out of a planner's start.
 - 2026-12-02 — goose (`goose`) is admitted on its recordings of goose 1.57.0, for writable tasks only; its Ordewell tools are read from the report's `_meta.goose.toolCall`, and a task-only runner's catalog entry says it does not plan.
 - 2026-12-02 — Antigravity CLI (`antigravity-cli`) is admitted on its recordings of agy 1.5.22, for writable tasks only, started with `--process-per-session`, on Google's terms as rewritten on 2026-12-01; a manifest's `firstUseNotice` is said once per machine as the first task on it starts.
 - 2026-12-03 — R3: goose plans, on restricted-start recordings of goose 1.57.0: its home moved with `GOOSE_PATH_ROOT` to one whose config turns every bundled extension off, `approve` set and held (`restricted.mode`), a private start directory, its write and shell refused by the kind the profile reads (`kindOf`), `summon` and the extension manager by name; the live subagent probe passed on `openai/gpt-4.1`. A role needs a control of any form, not flags alone, and a restricted file may sit in a folder of a config home.
+- 2026-12-03 — R7: a mode route by variables (`{ kind: 'env' }`), for DeepSeek Harness's `DSH_PERMISSION_MODE`.
+- 2026-12-03 — the minimum version may be read from `initialize`'s `_meta` (Grok Build) or held by the CLI's `--version` alone (DeepSeek Harness), as the profile's `version` says.
+- 2026-12-03 — a turn's tokens may be read from the prompt answer's `_meta` (`usage`), for Grok Build.
+- 2026-12-03 — R7: a refusal's note goes in the answer's `_meta` the profile names (`refusalMeta`), for Grok Build, which ends its turn on a bare refusal.
+- 2026-12-03 — R7: `modelAtSpawn`: the plan's model reaches the agent at spawn alone and its placeholder option is neither set nor held, for Kimi Code.
+- 2026-12-03 — R9, R3: a key route hands Ordewell's key in variables and in files and config homes written on every start it hands one, always with the endpoint pinned and the agent's telemetry off, for DeepSeek Harness, Grok Build and Kimi Code; a restricted file of a route file's name replaces it.

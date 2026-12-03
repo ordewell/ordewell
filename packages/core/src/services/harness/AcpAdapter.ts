@@ -16,10 +16,12 @@ import {
   requestPermissionRequestSchema,
   sessionNotificationSchema,
   setConfigOptionResponseSchema,
+  tokenUsageSchema,
   type AcpConfigOption,
   type AcpInitializeResponse,
   type AcpPermissionOption,
   type AcpSessionState,
+  type AcpTokenUsage,
   type AcpToolCall,
 } from './acpSchema';
 import { compactionBetween, endTurn, newTurn, outlivesItsCall, parentCall, reduceUpdate, subagentStillWorking, type AcpContextReading, type AcpTurn } from './acpEvents';
@@ -28,6 +30,7 @@ import { acpOrdewellBinding } from './acpOrdewell';
 import { currentValue, findOption, optionValues, type OptionRole } from './acpOptions';
 import type { AcpAskedCall, AcpExtensionHandler, AcpProfile } from './acpProfiles';
 import { acpAsk, acpRoles, decideRestricted } from './acpRoles';
+import { checkKeyRoute, grantKey, keyPinned, type AcpKeyGrant } from './acpKeyRoute';
 import { PermissionLedger, type LedgerStance } from './permissionLedger';
 import { readOnlyTask } from './plannerPermissions';
 import { instructionsBlock, isRecord } from './repoConfig';
@@ -53,6 +56,9 @@ const ACP_CLIENT_NAMESPACES = ['session/', 'fs/', 'terminal/'] as const;
 
 type PermissionOutcome = { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' };
 const CANCELLED: PermissionOutcome = { outcome: 'cancelled' };
+
+/** A refusal's note for an agent that is handed one, where whoever refused gave none. */
+const REFUSED_NOTE = 'This call was refused.';
 
 /**
  * The option kinds that carry each answer, most fitting first. An agent names
@@ -99,7 +105,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   private readonly binding: ReturnType<typeof acpOrdewellBinding>;
   private readonly ledger: PermissionLedger<HeldRequest>;
   /** Each request the agent waits on, by the ledger's id for it, with its own JSON-RPC id, the call it asks for and what settles its answer. */
-  private readonly held = new Map<string, { rpcId: number | string; asked: AcpAskedCall; resolve(outcome: PermissionOutcome): void }>();
+  private readonly held = new Map<string, { rpcId: number | string; asked: AcpAskedCall; resolve(outcome: PermissionOutcome, meta?: Record<string, unknown>): void }>();
   private started: Started | null = null;
   /**
    * A planner's start or a read-only task's: the profile's restricted
@@ -197,6 +203,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   }
 
   override async start(opts: AgentStartOptions): Promise<void> {
+    checkKeyRoute(this.profile);
     const roles = acpRoles(this.profile);
     const restricted = opts.kind === 'planner' || readOnlyTask(opts);
     if (opts.kind === 'planner' && !roles.plans) throw new Error(`${this.name} cannot plan in Ordewell: its profile claims no planner role.`);
@@ -261,24 +268,41 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
    * (ADR-0060, R3), and nothing of the mode's route: a planner has no mode,
    * and a task its token holds read-only may carry one that would put back
    * the approvals the controls take away.
-   * The profile's provider credential is this spawn's alone (ADR-0060, R9).
+   * The profile's provider credential is this spawn's alone (ADR-0060, R9):
+   * a key route's comes with the agent's telemetry off and its endpoint
+   * pinned, in the variables or the files the route hands, or not at all.
    */
   protected async spawnSpec(_opts: AgentStartOptions, workspace: Record<string, string>): Promise<SpawnSpec> {
     const started = this.requireStarted();
     const credential = await this.credential(started, workspace);
-    const { instructions, mode, restricted, mcpConfig } = this.profile;
+    const grant = this.keyGrant(started, workspace);
+    const { instructions, mode, restricted, mcpConfig, keyRoute } = this.profile;
+    if (this.profile.modelAtSpawn && started.model && !this.profile.modelArgs && !grant) {
+      const work = started.kind === 'planner' ? 'plan' : 'run this task';
+      throw new Error(`${this.name} takes its model only at spawn, with the provider key Ordewell hands it, and Ordewell holds no key it can hand it, so it cannot ${work} on the model "${started.model}".`);
+    }
     const args = [
       ...this.profile.args,
       ...(this.restricted && restricted ? restricted.args : []),
       ...(started.kind === 'task' && !this.restricted && mode?.kind === 'args' ? mode.args(started.flags) : []),
       ...(started.model && this.profile.modelArgs ? this.profile.modelArgs(started.model) : []),
+      ...(grant ? keyRoute?.telemetryOff.args ?? [] : []),
     ];
-    const env: Record<string, string> = { ...this.profile.env, ...(this.restricted ? restricted?.env : {}), ...credential };
+    const modeEnv = started.kind === 'task' && !this.restricted && mode?.kind === 'env' ? mode.env(started.flags) : {};
+    const env: Record<string, string> = { ...this.profile.env, ...(this.restricted ? restricted?.env : {}), ...modeEnv, ...credential, ...grant?.env };
     const files: string[] = [];
     const startsOutside = this.restricted && restricted?.privateCwd === true;
-    const handed = (this.restricted && restricted?.files) || [];
-    const homes = (this.restricted && restricted?.configDirs) || [];
+    // A restricted file of the same name as the route's is the one written: it renders the route's settings with its own.
+    const restrictedFiles = (this.restricted && restricted?.files) || [];
+    const routeFiles = (grant && keyRoute?.files) || [];
+    const handed = [...routeFiles.filter((file) => !restrictedFiles.some((other) => other.fileName === file.fileName)), ...restrictedFiles];
+    const homes = [...new Set([...((grant && keyRoute?.configDirs) || []), ...((this.restricted && restricted?.configDirs) || [])])];
     const dir = startsOutside || handed.length || homes.length || instructions.kind === 'file' || mcpConfig ? this.ownPrivateDir() : null;
+    // Rendered before anything is written, so a key that would go unpinned stops the start with nothing on disk.
+    const rendered = dir ? handed.map((file) => ({ file, contents: grant ? file.render(dir.path, grant.endpoint) : file.render(dir.path) })) : [];
+    if (grant && !keyPinned(grant, rendered.map(({ contents }) => contents))) {
+      throw new Error(`${this.name}'s profile would hand it Ordewell's ${grant.endpoint.vendor} key without naming the endpoint it is for, so the agent was not started.`);
+    }
     this.startDir = startsOutside ? dir?.path ?? null : null;
     // The system's temp directory is shared by every process of the user's,
     // other attempts' instructions included, and an agent may read its own
@@ -286,8 +310,8 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     if (this.startDir) for (const name of TEMP_DIR_VARIABLES) env[name] = this.startDir;
     if (dir) {
       for (const name of homes) env[name] = dir.subdir(name);
-      for (const file of handed) {
-        const path = dir.write(file.fileName, file.render(dir.path));
+      for (const { file, contents } of rendered) {
+        const path = dir.write(file.fileName, contents);
         if (file.pass && 'env' in file.pass) env[file.pass.env] = path;
         else if (file.pass) {
           args.push(file.pass.flag, path);
@@ -326,6 +350,19 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   private async credential(started: Started, workspace: Record<string, string>): Promise<Readonly<Record<string, string>> | null> {
     if (!this.profile.credentials || this.deps.placement) return null;
     return this.profile.credentials({ env: { ...process.env, ...workspace }, kind: started.kind, ...(started.model ? { model: started.model } : {}) });
+  }
+
+  /**
+   * The key the profile's route hands this spawn, read afresh for each, kept
+   * out of what the process says as the token is, and none under a placement,
+   * as for a hook.
+   */
+  private keyGrant(started: Started, workspace: Record<string, string>): AcpKeyGrant | null {
+    const route = this.profile.keyRoute;
+    if (!route || this.deps.placement) return null;
+    const grant = grantKey(route, { env: { ...process.env, ...workspace }, kind: started.kind, ...(started.model ? { model: started.model } : {}) });
+    if (grant) this.runner.withhold(grant.key);
+    return grant;
   }
 
   /**
@@ -383,7 +420,8 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     const settings: PlanSetting[] = [
       ...(restrictedMode !== undefined ? [{ role: 'mode' as const, value: restrictedMode }]
         : started.kind === 'task' && this.profile.mode?.kind === 'session-mode' ? [{ role: 'mode' as const, value: started.flags.permissionMode }] : []),
-      ...(started.model ? [{ role: 'model' as const, value: started.model }] : []),
+      // A model the agent took at spawn alone has a placeholder for an option, which is neither set nor held.
+      ...(started.model && !this.profile.modelAtSpawn ? [{ role: 'model' as const, value: started.model }] : []),
       ...(effort ? [{ role: 'effort' as const, value: effort }] : []),
     ];
     const checked: PlanSetting[] = [];
@@ -536,9 +574,10 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     if (protocolVersion !== ACP_PROTOCOL_VERSION) {
       throw new Error(`${this.name} speaks ACP version ${protocolVersion}; Ordewell speaks version ${ACP_PROTOCOL_VERSION}.`);
     }
-    const { minVersion } = this.profile;
-    if (minVersion !== undefined) {
-      const version = agentInfo?.version;
+    const { minVersion, version: source = { from: 'agentInfo' } } = this.profile;
+    if (minVersion !== undefined && source.from !== 'cli') {
+      const said = source.from === 'meta' ? parsed.value._meta?.[source.key] : agentInfo?.version;
+      const version = typeof said === 'string' ? said : undefined;
       if (version === undefined) throw new Error(`${this.name} did not say its version; Ordewell needs ${minVersion} or later.`);
       if (compareVersions(version, minVersion) < 0) throw new Error(`${this.name} ${version} is older than Ordewell needs (${minVersion} or later).`);
     }
@@ -691,7 +730,9 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     if (turn) {
       if (response.ok) {
         const parsed = parseAcp(promptResponseSchema, response.result);
-        const { stopReason, usage } = parsed.ok ? parsed.value : { stopReason: { unreadable: parsed.error }, usage: undefined };
+        const { stopReason, usage } = parsed.ok
+          ? { stopReason: parsed.value.stopReason, usage: parsed.value.usage ?? this.metaUsage(parsed.value._meta) }
+          : { stopReason: { unreadable: parsed.error }, usage: undefined };
         const background = this.restricted && !this.outcome.requested && subagentStillWorking(turn);
         for (const event of endTurn(turn, stopReason, usage, this.outcome)) if (!(background && event.type === 'turn_end')) this.announce(event);
         if (background) this.failBackgroundSubagent();
@@ -704,6 +745,14 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
       }
     }
     answered?.(true);
+  }
+
+  /** The turn's tokens where the profile says the agent puts them in the answer's `_meta`; nothing it cannot read. */
+  private metaUsage(meta: Record<string, unknown> | null | undefined): AcpTokenUsage | undefined {
+    const source = this.profile.usage;
+    if (!source || !meta) return undefined;
+    const usage = parseAcp(tokenUsageSchema, meta[source.key]);
+    return usage.ok ? usage.value : undefined;
   }
 
   /**
@@ -908,7 +957,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
       rawInput: toolCall.rawInput ?? report?.rawInput,
     };
     return new Promise((resolve) => {
-      this.held.set(id, { rpcId, asked: { request: call, ...(report ? { report } : {}) }, resolve: (outcome) => resolve({ outcome }) });
+      this.held.set(id, { rpcId, asked: { request: call, ...(report ? { report } : {}) }, resolve: (outcome, meta) => resolve({ outcome, ...(meta ? { _meta: meta } : {}) }) });
       cancelled.addEventListener('abort', () => {
         if (!this.settle(id, CANCELLED)) return;
         this.ledger.withdraw(id, (event) => this.announce(event));
@@ -944,19 +993,27 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     return isRecord(answer) ? answer : new JsonRpcError(METHOD_NOT_FOUND, `Method not found: ${method}`);
   }
 
-  /** ACP's answer carries an option, not a note: a denial's reason has nowhere to go. */
+  /**
+   * ACP's answer carries an option, not a note: a denial's reason reaches the
+   * agent only in the `_meta` its profile names (`refusalMeta`).
+   */
   private choose(handle: HeldRequest, decision: ApprovalDecision): void {
     const option = KINDS_FOR[decision.decision]
       .map((kind) => handle.options.find((candidate) => candidate.kind === kind))
       .find((candidate) => candidate !== undefined);
-    this.settle(handle.id, option ? { outcome: 'selected', optionId: option.optionId } : CANCELLED);
+    if (!option) {
+      this.settle(handle.id, CANCELLED);
+      return;
+    }
+    const meta = decision.decision === 'deny' ? this.profile.refusalMeta?.(decision.note || REFUSED_NOTE) : undefined;
+    this.settle(handle.id, { outcome: 'selected', optionId: option.optionId }, meta);
   }
 
-  private settle(id: string, outcome: PermissionOutcome): boolean {
+  private settle(id: string, outcome: PermissionOutcome, meta?: Record<string, unknown>): boolean {
     const request = this.held.get(id);
     if (!request) return false;
     this.held.delete(id);
-    request.resolve(outcome);
+    request.resolve(outcome, meta);
     return true;
   }
 
