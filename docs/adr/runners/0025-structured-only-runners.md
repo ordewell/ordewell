@@ -180,7 +180,9 @@ official runtime, repurposing it as "a raw model proxy", and "sharing, pooling,
 or reselling individual entitlements across multiple users", and "Violations may
 result in suspension of your Antigravity access". So Antigravity CLI runs only
 as `agy acp`, unmodified, on the user's own sign-in, which Ordewell never reads;
-it tells the user so once (ADR-0060, Antigravity CLI). Enforcement is Google's
+it tells the user so once (ADR-0060, Antigravity CLI). Read again on
+2026-12-03, the terms still permit it, and a planner is agy called as a tool
+from another harness, so Antigravity CLI plans too. Enforcement is Google's
 and automated, and the permission came with a rewrite of the terms on
 2026-12-01: a rewrite that withdraws it withdraws the runner.
 [Antigravity terms, section 6](https://antigravity.google/terms).
@@ -285,3 +287,4 @@ tmux; the TUI remains unverified on native Windows (ADR-0010).
 - 2026-11-16 — the built-in runner's connector is one per API provider, under the provider's id (ADR-0070).
 - 2026-11-17 — a checkpoint's result names who answered, the user or the supervisor for them; an AFK task's first message and the tool's description say when to ask.
 - 2026-12-02 — Google's rewritten Antigravity terms permit driving the unmodified `agy` over ACP from another harness, so Antigravity CLI is admitted (ADR-0060); the terms risk is now the permission's own limits.
+- 2026-12-03 — the terms, read again, still permit driving `agy` over ACP from another harness, and a planner is such a call, so Antigravity CLI plans (ADR-0060).
