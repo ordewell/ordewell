@@ -1,4 +1,5 @@
-// Pack the files Vitest discovers, across all owed Windows workspaces.
+// Give each test file Vitest discovers a Windows shard that no other file moves.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,17 +17,36 @@ export function parseShard(value) {
   return { index, count };
 }
 
-/** New files have a small estimate; path order breaks every tie on every OS. */
+/**
+ * Where each file runs, whatever else does: the whole recorded list is packed,
+ * longest first, and only then narrowed to `files`. A file with no recorded time
+ * goes by a hash of its path. Path order breaks every tie on every OS.
+ */
 export function packFiles(files, count, durations = JSON.parse(readFileSync(durationsPath, 'utf8')).files) {
   if (!Number.isSafeInteger(count) || count < 1) throw new Error('Shard count must be positive');
   if (new Set(files).size !== files.length) throw new Error('Duplicate test file');
-  const weight = (file) => Number.isFinite(durations[file]) && durations[file] >= 0 ? durations[file] : 1000;
+  const known = (file) => Number.isFinite(durations[file]) && durations[file] >= 0;
+  // New files have a small estimate. Zero-duration skipped files count as 1 ms,
+  // so they do not all pile into the first shard.
+  const weight = (file) => Math.max(1, known(file) ? durations[file] : 1000);
+  const longestFirst = (list, key = (file) => file) =>
+    [...list].sort((a, b) => weight(key(b)) - weight(key(a)) || compare(key(a), key(b)));
   const shards = Array.from({ length: count }, () => ({ files: [], milliseconds: 0 }));
-  for (const file of [...files].sort((a, b) => weight(b) - weight(a) || compare(a, b))) {
-    const shard = shards.reduce((least, next) => next.milliseconds < least.milliseconds ? next : least);
+  const recorded = new Map();
+  const load = new Array(count).fill(0);
+  for (const file of longestFirst(Object.keys(durations).filter(known))) {
+    const least = load.indexOf(Math.min(...load));
+    recorded.set(file, least);
+    load[least] += weight(file);
+  }
+  const hashed = (key) => createHash('sha256').update(key).digest().readUInt32BE(0) % count;
+  // The record and the hash both spell a path with `/`, whatever the OS gave.
+  const posix = new Map(files.map((file) => [file, file.replaceAll('\\', '/')]));
+  for (const file of longestFirst(files, (name) => posix.get(name))) {
+    const key = posix.get(file);
+    const shard = shards[recorded.get(key) ?? hashed(key)];
     shard.files.push(file);
-    // Zero-duration skipped files must not all pile into the first shard.
-    shard.milliseconds += Math.max(1, weight(file));
+    shard.milliseconds += weight(key);
   }
   return shards;
 }

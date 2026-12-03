@@ -68,6 +68,48 @@ describe('Windows duration packing against the real repository', () => {
   });
 });
 
+describe('Windows shard assignment stays put', () => {
+  const durations = { 'p/a.test.ts': 70, 'p/b.test.ts': 50, 'p/c.test.ts': 40, 'p/d.test.ts': 30, 'p/e.test.ts': 20 };
+  const recorded = Object.keys(durations);
+  /** Each file's 1-based shard. */
+  const shardOf = (files, shardCount = 3) => Object.fromEntries(
+    packFiles(files, shardCount, durations).flatMap((shard, index) => shard.files.map((file) => [file, index + 1])));
+
+  it('adding a test file moves no other file', () => {
+    const before = shardOf(recorded);
+    const added = 'p/new.test.ts';
+    const after = shardOf([...recorded, added]);
+    delete after[added];
+    assert.deepEqual(after, before);
+  });
+
+  it('a narrower scope keeps each file on its shard', () => {
+    const files = [...recorded, 'p/new.test.ts'];
+    const full = shardOf(files);
+    const owed = ['p/b.test.ts', 'p/e.test.ts', 'p/new.test.ts'];
+    assert.deepEqual(shardOf(owed), Object.fromEntries(owed.map((file) => [file, full[file]])));
+  });
+
+  it('places a file the same way whichever separator its path has', () => {
+    for (const name of ['one', 'two', 'three', 'four', 'five']) {
+      const posix = `packages/core/src/${name}.test.ts`;
+      const windows = posix.replaceAll('/', '\\');
+      assert.equal(shardOf([windows], 12)[windows], shardOf([posix], 12)[posix], posix);
+    }
+    // A recorded time is found under either spelling too.
+    assert.equal(shardOf(['p\\c.test.ts'])['p\\c.test.ts'], shardOf(['p/c.test.ts'])['p/c.test.ts']);
+  });
+
+  it('lands every file, recorded or not, on exactly one shard', () => {
+    const files = [...recorded, ...Array.from({ length: 40 }, (_, i) => `p/new${i}.test.ts`)];
+    for (const shardCount of [1, 3, 12]) {
+      const shards = packFiles(files, shardCount, durations);
+      assert.equal(shards.length, shardCount);
+      assert.deepEqual(shards.flatMap((shard) => shard.files).sort(), [...files].sort(), `${shardCount} shards`);
+    }
+  });
+});
+
 describe('Windows execution and refresh', () => {
   it('filters by exact identity and runs the longest assigned file first', () => {
     const assignment = path.join(scratch, 'sequencer.json');
@@ -111,7 +153,9 @@ describe('Windows execution and refresh', () => {
     const records = readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
     assert.equal(records.length, 2, result.stdout + result.stderr);
     assert.deepEqual(records.map(({ files }) => files.length), [1, 1]);
-    const empty = spawnSync(process.execPath, [script, 'windows-tests'], { cwd: fixture, env: { ...env, SHARD: '3/3' }, encoding: 'utf8' });
+    // Neither fixture file has a recorded time, and their path hashes put them
+    // on shards 1 and 3 of 4, so shard 2 has nothing to run.
+    const empty = spawnSync(process.execPath, [script, 'windows-tests'], { cwd: fixture, env: { ...env, SHARD: '2/4' }, encoding: 'utf8' });
     assert.equal(empty.status, 0, empty.stderr);
     assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, 2);
     const invalid = spawnSync(process.execPath, [script, 'windows-tests'], { cwd: fixture, env: { ...env, SHARD: '0/12' }, encoding: 'utf8' });

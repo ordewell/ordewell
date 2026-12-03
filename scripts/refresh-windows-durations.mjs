@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // Refresh: node scripts/refresh-windows-durations.mjs <run-id> [<run-id> ...]
+// Run it on green main runs when the shards drift apart or many files are new.
+// It moves files between shards: send it as its own PR, never in a feature PR.
 // Uses each file's maximum observed milliseconds; accepts raw or gh-formatted
 // job logs. GitHub's job-log API is a fallback when gh run view returns empty.
 import { execFileSync } from 'node:child_process';
