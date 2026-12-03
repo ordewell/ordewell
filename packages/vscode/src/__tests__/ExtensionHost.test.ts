@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { addRunnerAccount, runnerAccountsFile, openTaskLog, RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD,
+import { addRunnerAccount, renameRunnerAccount, runnerAccountsFile, openTaskLog, RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD,
   createTask, defaultEnabledRunners, saveState, RunnerRegistry, recordedInstalledPlanner, resetInstalledPlanner,
   RunnerInstallation as RealRunnerInstallation, recordRunnerAuth, recordedRunnerAuth, resetRunnerAuth, verifyRunnerSignIn,
   type AiProvider, type DiscoveredModel, type GlobalRunSettings, type IRunner, type LegacyPlanState, type PlannerUsability,
@@ -2037,6 +2037,22 @@ describe('Ordewell: Manage accounts… in a running window (ADR-0082)', () => {
     ));
     await vi.waitFor(() => expect(h.chat.provider.setPlannerBackends.mock.calls.at(-1)![0]).toContainEqual(
       expect.objectContaining({ id: 'claude-code:work', label: 'Claude Code · Work' }),
+    ));
+  });
+
+  it('names an account by the name another surface renamed it to', async () => {
+    addRunnerAccount({ runner: 'claude-code', label: 'Work' });
+    const h = await started();
+    await vi.waitFor(() => expect(h.chat.provider.setPlannerBackends).toHaveBeenCalled());
+
+    // Desktop or the TUI saves the shared accounts file; this window ran no command.
+    renameRunnerAccount('claude-code:work', 'Office');
+
+    await vi.waitFor(() => expect(h.chat.provider.setRunnerList).toHaveBeenLastCalledWith(
+      expect.arrayContaining([expect.objectContaining({ id: 'claude-code:work', displayName: 'Claude Code · Office' })]),
+    ));
+    await vi.waitFor(() => expect(h.chat.provider.setPlannerBackends.mock.calls.at(-1)![0]).toContainEqual(
+      expect.objectContaining({ id: 'claude-code:work', label: 'Claude Code · Office' }),
     ));
   });
 

@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import {
-  AccountLimitMonitor, DELEGATION_OFFERED, assignedRunnerOf, createSession, createSkillsService, detectInstalledPlanner, createEmptyPlan, flattenTasks, parseMaxParallel, sessionRuntimeSettings, taskRefOf,
+  AccountLimitMonitor, DELEGATION_OFFERED, SettingsService, listRunnerAccounts, runnerAccountsFile, assignedRunnerOf, createSession, createSkillsService, detectInstalledPlanner, createEmptyPlan, flattenTasks, parseMaxParallel, sessionRuntimeSettings, taskRefOf,
   type IIsolationPreview, type PlannerBackendId, type GlobalRunSettings, type LegacyPlanState, type RunnerId, type Session, type SessionDeps,
 } from '@ordewell/core';
 import { registerCommands, type CommandDeps } from './commands/CommandRegistry';
@@ -25,7 +25,7 @@ import { SecretStore } from './adapters/SecretStore';
 import type { VsCodeConfig } from './adapters/VsCodeConfig';
 import type { VsCodeFileSystem } from './adapters/VsCodeFileSystem';
 import type { VsCodeNotification } from './adapters/VsCodeNotification';
-import type { CodexSandboxAvailability, ExecutionSummary, IRunner, RunnerInstallation, RunnerRegistry, ModelResolver, SettingsService, PlannerModelMemory } from '@ordewell/core';
+import type { CodexSandboxAvailability, ExecutionSummary, IRunner, RunnerInstallation, RunnerRegistry, ModelResolver, PlannerModelMemory } from '@ordewell/core';
 import { plannerSettingProblem } from './plannerSetting';
 
 // A VS Code layout preference, not a run setting: it lives in globalState rather
@@ -312,6 +312,10 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
       .catch((err) => log(`Agent detection refresh failed: ${err instanceof Error ? err.message : String(err)}`));
   }
 
+  // What the runner and planner lists last named the accounts by, so a save of
+  // the accounts file this window made itself is not drawn a second time.
+  let shownAccounts = JSON.stringify(listRunnerAccounts());
+
   // Command, router and slash layers derive from the one managerDeps rather
   // than rebuilding their own bags over the same state.
   const commandDeps: CommandDeps = {
@@ -326,6 +330,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     sendNextHeldPrompt: () => sendNextHeldPrompt(routerDeps),
     loginRunner: (runner) => runPlannerLogin(runner),
     accountsChanged: () => {
+      shownAccounts = JSON.stringify(listRunnerAccounts());
       // The planner list needs no catalog, so it goes ahead of the one a refresh reads.
       void planner.sendState().catch((err) => log(`Planner state refresh failed: ${err instanceof Error ? err.message : String(err)}`));
       void discovery.refreshAnew().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
@@ -670,6 +675,14 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
       discovery.refresh().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
     });
     services.context.subscriptions.push({ dispose: () => watchingSettings.dispose() });
+
+    // The accounts file is shared too: an account Desktop or the TUI adds,
+    // renames or removes has to reach this window's pickers (ADR-0082).
+    const watchingAccounts = new SettingsService(runnerAccountsFile()).watch(() => {
+      if (JSON.stringify(listRunnerAccounts()) === shownAccounts) return;
+      commandDeps.accountsChanged();
+    });
+    services.context.subscriptions.push({ dispose: () => watchingAccounts.dispose() });
 
     services.context.subscriptions.push(vscodeApi.workspace.onDidChangeWorkspaceFolders(() => {
       sendSkills();
