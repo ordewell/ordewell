@@ -164,8 +164,8 @@ transcript.
 ## goose
 
 [goose](https://goose-docs.ai/docs/getting-started/installation) 1.57.0 or later
-runs writable tasks over its own ACP server (`goose acp`). It does not plan, and
-it has no read-only mode, so a plan never gives it a read-only task
+runs tasks over its own ACP server (`goose acp`), and plans. It has no read-only
+mode, so a plan never gives it a read-only task
 ([ADR-0060](adr/runners/0060-acp-runners-are-data-on-one-connector.md), R3).
 
 goose uses the provider you set up with `goose configure`, or the one
@@ -177,6 +177,20 @@ A task in `approve` asks you before every call of goose's own tools, its file
 writes and shell included; one in `auto` runs them without asking. Ordewell's
 own tools are allowed without asking in both. goose's `smart_approve` mode,
 where a model decides which calls are sensitive, is not offered.
+
+A goose planner starts outside the repository, in a goose home of its own that
+Ordewell removes when the process ends: your `permission.yaml`, extensions,
+hooks and custom providers are not read there. Its config copies only
+`GOOSE_PROVIDER` and `GOOSE_MODEL` from yours, turns off every extension goose
+bundles (its file writes, shell, subagents and extension manager among them)
+and keeps the session in `approve`. Anything goose still asks to do with a tool
+of its own is refused, so the planner reads your repository through Ordewell's
+`run_command`. The repository's `AGENTS.md` and `.goosehints` reach it as text.
+A key in an environment variable, such as `OPENROUTER_API_KEY`, signs it in;
+a key goose keeps in its own `secrets.yaml` does not, and a provider set up
+with other settings, such as a host, needs them in its variables. Since the
+home goes with the process, a planner picked up again continues from
+Ordewell's transcript rather than goose's saved session.
 
 ## Antigravity CLI
 

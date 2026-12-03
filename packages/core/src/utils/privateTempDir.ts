@@ -1,12 +1,12 @@
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import { rm } from 'fs/promises';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { dirname, join } from 'path';
 
 /** A directory a runner process is handed its files in: owner-only, outside any repository. */
 export interface PrivateTempDir {
   path: string;
-  /** `contents` as `fileName` in the directory, readable by its owner alone; the file's path. */
+  /** `contents` as `fileName` in the directory, readable by its owner alone, with any folder its name has made its owner's alone; the file's path. */
   write(fileName: string, contents: string): string;
   /** An empty directory `name` in the directory, its owner's alone; its path. */
   subdir(name: string): string;
@@ -30,6 +30,7 @@ export function privateTempDir(kind: string): PrivateTempDir {
     path,
     write(fileName, contents) {
       const file = join(path, fileName);
+      mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
       writeFileSync(file, contents, { mode: 0o600 });
       return file;
     },

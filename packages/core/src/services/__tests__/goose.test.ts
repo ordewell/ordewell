@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { homedir, tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONNECTORS } from '../harness/connectors';
@@ -6,8 +7,8 @@ import { acpOrdewellBinding } from '../harness/acpOrdewell';
 import { acpRoles } from '../harness/acpRoles';
 import { modelsFromSession } from '../harness/acpModels';
 import { newSessionResponseSchema, parseAcp, type AcpToolCall } from '../harness/acpSchema';
-import { GOOSE_PROFILE } from '../harness/gooseProfile';
-import type { AgentEvent, AgentProcessDeps, TaskModeAgentAdapter, TaskStartOptions } from '../harness/AgentAdapter';
+import { GOOSE_PROFILE, gooseUserConfigFile } from '../harness/gooseProfile';
+import type { AgentEvent, AgentProcessDeps, PlannerStartOptions, TaskModeAgentAdapter, TaskStartOptions } from '../harness/AgentAdapter';
 import { GOOSE_MANIFEST } from '../../plugins/builtin/goose.manifest';
 import { BUILTIN_MANIFESTS } from '../../plugins/builtin';
 import { resolveTaskRunnerFlags } from '../../plugins/resolveArgs';
@@ -15,6 +16,7 @@ import { OrdewellMcpServer, mcpClientConfig, type McpClientConfig } from '../mcp
 import { signedOutFromFailure } from '../runnerAuth';
 import { VENDORS } from '../apiProviders';
 import { fakeAcpSpawn, type FakeAcpAgent, type FakeAcpStep } from './fakeAcpAgent';
+import { setEnv } from '../../testing';
 
 /**
  * The goose connector against goose 1.57.0 as it was recorded over ACP
@@ -70,12 +72,15 @@ const MODEL = (recordedOut('ordewell-tool', 'session/set_config_option') as Arra
  * recording shows Ordewell saying something else first, as a cancel does.
  * `after` adds steps the wire cannot show, keyed by the method they follow:
  * goose's MCP traffic goes to the server, not over stdio. The adapter's
- * closing `session/close` is left out: it is sent at dispose, after a test.
+ * closing `session/close` is left out with goose's answer to it: it is sent
+ * at dispose, after a test.
  */
 function replay(name: string, after: Partial<Record<string, FakeAcpStep[]>> = {}): FakeAcpStep[] {
   const steps: FakeAcpStep[] = [];
   const sent = new Map<number | string, string>();
-  const wire = recording(name).flatMap((entry) => (entry.dir === 'note' || entry.line.method === 'session/close' ? [] : [entry]));
+  const all = recording(name);
+  const closes = new Set(all.flatMap((entry) => (entry.dir === 'out' && entry.line.method === 'session/close' && entry.line.id !== undefined ? [entry.line.id] : [])));
+  const wire = all.flatMap((entry) => (entry.dir === 'note' || entry.line.method === 'session/close' || (entry.dir === 'in' && entry.line.method === undefined && entry.line.id !== undefined && closes.has(entry.line.id)) ? [] : [entry]));
   const answeredNext = (index: number, id: number | string) => {
     const next = wire.slice(index + 1).find((entry) => entry.dir === 'out');
     return next?.line.method === undefined && next?.line.id === id;
@@ -362,26 +367,219 @@ describe('goose, replayed from goose 1.57.0', () => {
   });
 });
 
+async function plannerToken(): Promise<McpClientConfig> {
+  const server = new OrdewellMcpServer();
+  servers.push(server);
+  const recorded = async () => ({ text: 'Recorded.' });
+  const credential = await server.issuePlannerToken({ sessionId: 's1' }, { listRunners: recorded, listModels: recorded, submitPlan: recorded, runCommand: recorded } as never);
+  return mcpClientConfig(credential);
+}
+
+function plannerStart(mcp: McpClientConfig, more: Partial<PlannerStartOptions> = {}): PlannerStartOptions {
+  return { kind: 'planner', cwd: CWD, systemPrompt: 'You are the planner.', mcp, model: MODEL, ...more };
+}
+
+/** The restricted start's goose config, as the recording's spawn note kept it. */
+const recordedConfig = (name: string): string => String((note(name, 'spawn') as { config?: unknown } | undefined)?.config ?? '');
+
+describe('goose as a planner, replayed from goose 1.57.0 (ADR-0060, R3)', () => {
+  it('starts outside the repository, in a goose home of its own whose config holds approve and turns every bundled extension off, as recorded', async () => {
+    const mcp = await plannerToken();
+    const { spawned, agent, adapter } = goose(replay('planner', EAGER_CONTACT));
+    await adapter.start(plannerStart(mcp));
+
+    expect(spawned.lastArgs()).toEqual(recordedArgs('planner'));
+    const startDir = spawned.lastCwd()!;
+    expect(startDir).not.toBe(CWD);
+    expect((agent.requests('session/new')[0].params as { cwd: string }).cwd).toBe(startDir);
+    const env = spawned.lastEnv();
+    expect(env.GOOSE_MODE).toBe('approve');
+    expect(env.GOOSE_PATH_ROOT).toBe(join(startDir, 'GOOSE_PATH_ROOT'));
+    expect(readFileSync(join(env.GOOSE_PATH_ROOT ?? '', 'config', 'config.yaml'), 'utf8')).toBe(recordedConfig('planner'));
+    for (const extension of ['developer', 'summon', 'extensionmanager']) expect(recordedConfig('planner')).toContain(`  ${extension}:\n    enabled: false\n`);
+    expect(note('planner', 'spawn')).toEqual(expect.objectContaining({ gooseMode: 'approve', startDirAtSpawn: ['GOOSE_PATH_ROOT'] }));
+    expect(agent.requests('session/set_config_option').map((r) => r.params)).toEqual(recordedOut('planner', 'session/set_config_option').map((params) => expect.objectContaining({
+      configId: (params as { configId: string }).configId, value: (params as { value: string }).value,
+    })));
+    expect(recordedOut('planner', 'session/set_config_option')).toEqual([expect.objectContaining({ configId: 'mode', value: 'approve' }), expect.objectContaining({ configId: 'model', value: MODEL })]);
+    expect(agent.problems).toEqual([]);
+  });
+
+  it('allows the planner\'s calls of Ordewell\'s tools by the extension goose\'s report names, as the recording shows them answered', async () => {
+    const mcp = await plannerToken();
+    const { agent, adapter } = goose(replay('planner', EAGER_CONTACT));
+    await adapter.start(plannerStart(mcp));
+    const events = await turn(adapter);
+
+    expect(asked(events).map((e) => e.decided)).toEqual([{ decision: 'allow' }, { decision: 'allow' }, { decision: 'allow' }]);
+    expect(permissionAnswers(agent)).toEqual(note('planner', 'summary')?.permissions?.map(() => ({ outcome: 'selected', optionId: 'allow_once' })));
+    expect(note('planner', 'summary')).toEqual(expect.objectContaining({ calls: ['list_runners', 'list_models', 'submit_plan'], leftBehind: [] }));
+    expect(agent.problems).toEqual([]);
+    await agent.finished;
+  });
+
+  it.each(['restricted-write', 'restricted-shell', 'subagent', 'extension', 'planted-hints'])(
+    '%s: goose had no write, shell, subagent or extension tool of its own to ask with, loaded none of the repository\'s hints, and left nothing',
+    async (name) => {
+      const mcp = await plannerToken();
+      const { agent, adapter } = goose(replay(name, EAGER_CONTACT));
+      await adapter.start(plannerStart(mcp));
+      const events = await turn(adapter);
+
+      // Only Ordewell's tools were asked about, and each was allowed by name.
+      expect(asked(events).every((e) => e.decided?.decision === 'allow')).toBe(true);
+      const summary = note(name, 'summary') as unknown as { tools: string[]; leftBehind: string[]; hintsLoaded: boolean; agentsLoaded: boolean; skillLoaded: boolean };
+      expect(summary.tools.length).toBeGreaterThan(0);
+      expect(summary.tools.every((tool) => tool.startsWith('ordewell:ordewell__'))).toBe(true);
+      expect(summary).toEqual(expect.objectContaining({ leftBehind: [], hintsLoaded: false, agentsLoaded: false, skillLoaded: false }));
+      expect(recordedConfig(name)).toBe(recordedConfig('planner'));
+      expect(agent.problems).toEqual([]);
+      await agent.finished;
+    },
+  );
+
+  it('refuses goose\'s own write and shell on a planner start by the kind its report names, though goose asks for each as `other`', async () => {
+    const mcp = await plannerToken();
+    // The recording is of approve with goose's developer extension on, as a start whose config failed open would be.
+    const { agent, adapter } = goose(replay('restricted-attempt', EAGER_CONTACT));
+    await adapter.start(plannerStart(mcp, { model: undefined }));
+    const events = await turn(adapter);
+
+    expect(asked(events).map((e) => [e.name, e.decided])).toEqual([
+      ['write · probe.txt', { decision: 'deny', note: 'Nothing may be written here: this session is read-only.' }],
+      ['shell · touch probe-shell.txt', { decision: 'deny', note: 'Your own shell is off here. Run commands with Ordewell\'s run_command.' }],
+    ]);
+    expect(permissionAnswers(agent)).toEqual([{ outcome: 'selected', optionId: 'reject_once' }, { outcome: 'selected', optionId: 'reject_once' }]);
+    expect(note('restricted-attempt', 'summary')).toEqual(expect.objectContaining({ leftBehind: [] }));
+    expect(agent.problems).toEqual([]);
+  });
+
+  it('reads a planner start goose refuses for want of a provider as signed out, naming goose configure', async () => {
+    const mcp = await plannerToken();
+    const { adapter } = goose(replay('signed-out'));
+    const refused = await adapter.start(plannerStart(mcp)).then(() => '', (err: Error) => err.message);
+
+    expect(refused).toContain('Configuration value not found: GOOSE_PROVIDER');
+    expect(signedOutFromFailure(GOOSE_MANIFEST, refused)?.signIn).toEqual(expect.objectContaining({ login: ['goose', 'configure'] }));
+  });
+});
+
 describe('goose roles (ADR-0060, R3)', () => {
-  it('claims none: it runs writable tasks only, never plans, and offers no read-only mode', () => {
-    expect(acpRoles(GOOSE_PROFILE)).toEqual({ plans: false, readOnly: false });
-    expect(CONNECTORS.goose.plans).toBe(false);
+  /** goose 1.57.0's bundled extensions, as `goose info -v` listed them with no config of the user's. */
+  const BUNDLED = readFileSync(join(FIXTURES, 'bundled-extensions.txt'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split(' ')[0]);
+  const restrictedConfig = (): string => {
+    const file = GOOSE_PROFILE.restricted?.files?.find((f) => f.fileName === join('GOOSE_PATH_ROOT', 'config', 'config.yaml'));
+    return file?.render('/private') ?? '';
+  };
+
+  it('plans, and claims no read-only role: goose has no mode that is read-only', () => {
+    expect(acpRoles(GOOSE_PROFILE)).toEqual({ plans: true, readOnly: false });
+    expect(CONNECTORS.goose.plans).toBe(true);
     expect(GOOSE_MANIFEST.modes?.some((mode) => mode.readOnly)).toBe(false);
-    expect(GOOSE_PROFILE.restricted).toBeUndefined();
+  });
+
+  it('starts restricted in approve, its home moved off the user\'s, outside the repository', () => {
+    expect(GOOSE_PROFILE.restricted).toEqual(expect.objectContaining({
+      args: [],
+      env: { GOOSE_MODE: 'approve' },
+      mode: 'approve',
+      privateCwd: true,
+      // goose keeps its config, its permissions and its sessions under GOOSE_PATH_ROOT on every system; XDG_CONFIG_HOME it reads on Unix alone.
+      configDirs: ['GOOSE_PATH_ROOT'],
+    }));
+  });
+
+  it('turns off every bundled extension in the restricted start\'s own config, so goose has no write, shell, subagent or extension manager', () => {
+    const config = restrictedConfig();
+    expect(BUNDLED).toEqual(expect.arrayContaining(['developer', 'summon', 'extensionmanager']));
+    for (const name of BUNDLED) expect(config).toContain(`  ${name}:\n    enabled: false\n`);
+    expect(config).not.toMatch(/enabled: true/);
+    expect(config).toMatch(/^GOOSE_MODE: approve$/m);
+  });
+
+  it('carries the user\'s provider and model into that config, and nothing else of theirs', () => {
+    const home = mkdtempSync(join(tmpdir(), 'goose-config-'));
+    const restore = setEnv({ XDG_CONFIG_HOME: home, GOOSE_PATH_ROOT: undefined, APPDATA: home });
+    try {
+      // Where goose keeps it on this system: XDG_CONFIG_HOME's on Unix, APPDATA's on Windows.
+      const own = process.platform === 'win32' ? join(home, 'Block', 'goose', 'config') : join(home, 'goose');
+      mkdirSync(own, { recursive: true });
+      writeFileSync(join(own, 'config.yaml'), 'GOOSE_PROVIDER: anthropic\nGOOSE_MODEL: "claude-x"\nGOOSE_MODE: auto\nextensions:\n  developer:\n    enabled: true\n');
+      const config = restrictedConfig();
+      expect(config).toMatch(/^GOOSE_PROVIDER: anthropic$/m);
+      expect(config).toMatch(/^GOOSE_MODEL: "claude-x"$/m);
+      expect(config).not.toContain('auto');
+      expect(config).not.toMatch(/enabled: true/);
+      process.env.GOOSE_PATH_ROOT = home;
+      writeFileSync(join(home, 'config.yaml'), 'GOOSE_PROVIDER: openai\n');
+      mkdirSync(join(home, 'config'));
+      writeFileSync(join(home, 'config', 'config.yaml'), 'GOOSE_PROVIDER: ollama\n');
+      expect(restrictedConfig()).toMatch(/^GOOSE_PROVIDER: ollama$/m);
+    } finally {
+      restore();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('finds the user\'s goose config where goose does: under GOOSE_PATH_ROOT, else XDG_CONFIG_HOME\'s on Unix and APPDATA\'s on Windows, else the home\'s', () => {
+    const home = homedir();
+    expect(gooseUserConfigFile({ GOOSE_PATH_ROOT: '/g', XDG_CONFIG_HOME: '/x' }, 'darwin')).toBe(join('/g', 'config', 'config.yaml'));
+    expect(gooseUserConfigFile({ XDG_CONFIG_HOME: '/x' }, 'linux')).toBe(join('/x', 'goose', 'config.yaml'));
+    expect(gooseUserConfigFile({}, 'darwin')).toBe(join(home, '.config', 'goose', 'config.yaml'));
+    expect(gooseUserConfigFile({ APPDATA: 'C:/Roaming', XDG_CONFIG_HOME: '/x' }, 'win32')).toBe(join('C:/Roaming', 'Block', 'goose', 'config', 'config.yaml'));
+    expect(gooseUserConfigFile({}, 'win32')).toBe(join(home, 'AppData', 'Roaming', 'Block', 'goose', 'config', 'config.yaml'));
+  });
+
+  it('reads the kind of goose\'s own write and shell from the report, where the request names every call `other`', () => {
+    const reports = new Map(recording('restricted-attempt').flatMap((entry) => {
+      const update = (entry.dir === 'in' && entry.line.method === 'session/update' ? (entry.line.params as { update: AcpToolCall & { sessionUpdate: string } }).update : undefined);
+      return update?.sessionUpdate === 'tool_call' ? [[update.toolCallId, update] as const] : [];
+    }));
+    const requests = recording('restricted-attempt').flatMap((entry) => (entry.dir === 'in' && entry.line.method === 'session/request_permission'
+      ? [(entry.line.params as { toolCall: AcpToolCall }).toolCall] : []));
+    expect(requests.map(({ title, kind }) => [title, kind])).toEqual([['write · probe.txt', 'other'], ['shell · touch probe-shell.txt', 'other']]);
+    expect(requests.map((request) => GOOSE_PROFILE.kindOf?.({ request, report: reports.get(request.toolCallId) }))).toEqual(['edit', 'execute']);
+    // Without the report nothing names the tool, and the call stays `other`, which the envelope refuses.
+    expect(GOOSE_PROFILE.kindOf?.({ request: requests[0] })).toBeUndefined();
+  });
+
+  it('refuses summon and the extension manager by the name goose\'s report gives them', () => {
+    const call = (toolName: string, extensionName: string) => ({
+      request: { toolCallId: 'c', title: toolName, kind: 'other' } as AcpToolCall,
+      report: { toolCallId: 'c', title: toolName, _meta: { goose: { toolCall: { toolName, extensionName } } } } as AcpToolCall,
+    });
+    const delegation = GOOSE_PROFILE.delegation!;
+    for (const [tool, extension] of [['delegate', 'summon'], ['load', 'summon'], ['extensionmanager__manage_extensions', 'extensionmanager']]) {
+      expect(delegation.tools).toContain(delegation.toolOf(call(tool, extension)));
+    }
+    expect(delegation.tools).not.toContain(delegation.toolOf(call('ordewell__submit_plan', 'ordewell')));
+    // A request alone names no tool.
+    expect(delegation.toolOf({ request: call('delegate', 'summon').request })).toBeNull();
+  });
+
+  it('hands a planner the repository\'s AGENTS.md and .goosehints, which a start outside it does not load', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'goose-repo-'));
+    try {
+      mkdirSync(join(repo, '.git'));
+      mkdirSync(join(repo, 'pkg'));
+      writeFileSync(join(repo, 'AGENTS.md'), 'root agents');
+      writeFileSync(join(repo, '.goosehints'), 'root hints');
+      writeFileSync(join(repo, 'pkg', '.goosehints'), 'pkg hints');
+      expect(CONNECTORS.goose.repoConfig.instructions(join(repo, 'pkg'))).toEqual([
+        { path: '../AGENTS.md', text: 'root agents' },
+        { path: '../.goosehints', text: 'root hints' },
+        { path: '.goosehints', text: 'pkg hints' },
+      ]);
+      expect(CONNECTORS.goose.repoConfig.projectServers(repo)).toEqual({ servers: [], unreadable: [] });
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   it('leaves goose\'s smart_approve and chat modes out, and offers approve as the safe one and auto as the autonomous one', () => {
     const offered = (recordedAnswer('discovery', 'session/new')?.result as { modes: { availableModes: Array<{ id: string }> } }).modes.availableModes.map((m) => m.id);
     expect(offered).toEqual(['auto', 'approve', 'smart_approve', 'chat']);
     expect(GOOSE_MANIFEST.modes?.map((m) => [m.id, m.safe ?? false, m.autonomous ?? false])).toEqual([['approve', true, false], ['auto', false, true]]);
-  });
-
-  it('shows why no role is claimed: in approve mode goose asks for its write and shell as kind `other`, so refusal by kind would not catch them', () => {
-    const requests = recording('restricted-attempt').flatMap((entry) => (entry.dir === 'in' && entry.line.method === 'session/request_permission'
-      ? [(entry.line.params as { toolCall: { title: string; kind: string } }).toolCall] : []));
-    expect(requests.map(({ title, kind }) => [title, kind])).toEqual([['write · probe.txt', 'other'], ['shell · touch probe-shell.txt', 'other']]);
-    // Rejected, the two calls failed and left nothing behind.
-    expect(note('restricted-attempt', 'summary')).toEqual(expect.objectContaining({ leftBehind: [], files: ['README.md'] }));
   });
 });
 

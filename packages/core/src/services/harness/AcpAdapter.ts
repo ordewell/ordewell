@@ -378,8 +378,11 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
    */
   private async applySettings(started: Started): Promise<void> {
     const effort = started.kind === 'task' ? started.flags.effort : started.effort;
+    // A restricted start is held in its profile's mode where it names one, not the plan's (ADR-0060, R3).
+    const restrictedMode = this.restricted ? this.profile.restricted?.mode : undefined;
     const settings: PlanSetting[] = [
-      ...(started.kind === 'task' && this.profile.mode?.kind === 'session-mode' ? [{ role: 'mode' as const, value: started.flags.permissionMode }] : []),
+      ...(restrictedMode !== undefined ? [{ role: 'mode' as const, value: restrictedMode }]
+        : started.kind === 'task' && this.profile.mode?.kind === 'session-mode' ? [{ role: 'mode' as const, value: started.flags.permissionMode }] : []),
       ...(started.model ? [{ role: 'model' as const, value: started.model }] : []),
       ...(effort ? [{ role: 'effort' as const, value: effort }] : []),
     ];

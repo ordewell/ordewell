@@ -31,7 +31,7 @@ export const RUNNER_CATALOG: readonly RunnerCatalogEntry[] = [
   { id: 'cline', label: 'Cline', plans: true, installDocs: 'https://docs.cline.bot/getting-started/installing-cline' },
   { id: 'gemini-cli', label: 'Gemini CLI', plans: true, installDocs: 'https://github.com/google-gemini/gemini-cli' },
   { id: 'cursor-agent', label: 'Cursor', plans: true, installDocs: 'https://cursor.com/docs/cli/installation' },
-  { id: 'goose', label: 'goose', plans: false, installDocs: 'https://goose-docs.ai/docs/getting-started/installation' },
+  { id: 'goose', label: 'goose', plans: true, installDocs: 'https://goose-docs.ai/docs/getting-started/installation' },
   { id: 'antigravity-cli', label: 'Antigravity CLI', plans: false, installDocs: 'https://antigravity.google/docs/cli' },
 ];
 
