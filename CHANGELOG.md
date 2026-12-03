@@ -8,6 +8,13 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Settings shows the supervisor level the run really uses.** A run reopened
+  after a restart keeps its own level, and Settings shows it, rather than the
+  saved default; a level set between runs reaches the run that continues.
+  Before, a run left at Watch could read Act in Settings.
+
 ### Added
 
 - **Runner accounts: several sign-ins for one coding agent.** `ordewell

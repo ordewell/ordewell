@@ -301,11 +301,17 @@ export class RunSupervision {
     if (!settings) return;
     const level = changes.supervisorLevel;
     if (!this.running) {
-      // The run is over: its saved record keeps what it used. A lower level
-      // still releases a handoff deferred to the supervisor; the next run
-      // copies the session's new values (ADR-0030).
+      // The run is over: its saved record keeps what it used, but for the
+      // level, the one value its supervisor and a run that continues it read,
+      // so it is the level the session shows. A lower level still releases a
+      // handoff deferred to the supervisor; the next run copies the session's
+      // new values (ADR-0030).
       this.changedAfterRun = true;
       if (level !== undefined && settings.unsupervised !== undefined) this.liftStop(settings, level);
+      else if (level !== undefined && level !== (settings.supervisorLevel ?? 'off')) {
+        settings.supervisorLevel = level;
+        this.host.changed();
+      }
       if (level !== undefined && level !== 'act') this.handOver();
       this.settle();
       return;

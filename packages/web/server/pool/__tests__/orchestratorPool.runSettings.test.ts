@@ -64,6 +64,20 @@ describe('OrchestratorPool run settings', () => {
     expect(pool.getSettings('session-c').run).toMatchObject({ supervisorLevel: 'act', autorun: true });
   });
 
+  it('shows a reopened run at the level its supervisor reads, and the user’s change reaches that run', () => {
+    // A run left at Watch, reopened after a restart with the file at Act.
+    new SettingsService().updateRunSettings({ supervisorLevel: 'act', supervisorRetryLimit: 4 });
+    const meta = saveSession({ ...savedPlan(), runSettings: { supervisorLevel: 'watch', mergeAtGatesAutomatically: false, supervisorRetryLimit: 4, wakeUpReadBudget: 12 } }, 'session-r', workspace, 'session-r');
+    pool.adoptSavedSession(meta.id, workspace);
+
+    expect(pool.getSettings('session-r').run).toMatchObject({ supervisorLevel: 'watch', supervisorRetryLimit: 4 });
+
+    pool.updateRunSettings({ supervisorLevel: 'act' }, 'session-r');
+
+    expect(pool.getSettings('session-r').run.supervisorLevel).toBe('act');
+    expect(pool.getPlan('session-r')?.runSettings?.supervisorLevel).toBe('act');
+  });
+
   it('answers the file for a session it is not holding, and for no session at all', () => {
     new SettingsService().updateRunSettings({ supervisorLevel: 'off' });
 
