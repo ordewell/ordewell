@@ -74,6 +74,13 @@ export const STEPS_BY_CHECK = Object.fromEntries(CHECKS.flatMap((check) => {
 export const WINDOWS_JOBS = { windows: 'windows', 'windows-harness': 'harness' };
 
 /**
+ * The jobs that save, on a push to main the merge queue proved, the caches the
+ * jobs above would have saved there: a pull request restores main's caches and
+ * never the queue's. They prove nothing and run in that mode alone.
+ */
+export const SEED_JOBS = ['seed-caches', 'seed-caches-windows'];
+
+/**
  * The workspaces whose suites the windows job runs: the daemon, CLI, core and
  * extension are what Windows support rests on. The shared UI and desktop
  * suites run on Linux only.
@@ -466,13 +473,61 @@ export function mainProof(sha, findMainRuns) {
 }
 
 /**
- * A release whose commit main's own push run already proved in full: nothing
- * left to prove, so every check is off, and `proof` names that run.
+ * The merge queue's run of ci.yml that proved `sha`, read from what
+ * `findQueueRuns` returns: the REST list of ci.yml's merge_group runs at that
+ * commit. As with mainProof, each field is checked here. `pending` says a
+ * queue run at that commit has not finished yet, so asking again may find it.
  */
-function reusedScope(sha, url) {
+export function queueProof(sha, findQueueRuns) {
+  if (typeof sha !== 'string' || !/^[0-9a-f]{40}$/.test(sha)) return { why: `no full commit SHA to look up (${sha || 'none'})` };
+  let runs;
+  try {
+    runs = JSON.parse(findQueueRuns(sha))?.workflow_runs;
+  } catch (error) {
+    return { why: `could not look up the merge queue's runs: ${String(error?.message ?? error).split('\n')[0]}` };
+  }
+  if (!Array.isArray(runs)) return { why: 'the lookup of the merge queue\'s runs gave no list' };
+  const ours = runs.filter((run) => run?.head_sha === sha && run.event === 'merge_group'
+    && typeof run.head_branch === 'string' && run.head_branch.startsWith('gh-readonly-queue/main/')
+    && run.path === '.github/workflows/ci.yml' && Number.isSafeInteger(run.id));
+  const proof = ours.find((run) => run.status === 'completed' && run.conclusion === 'success'
+    && typeof run.html_url === 'string' && run.html_url.startsWith('https://'));
+  if (proof) return { url: proof.html_url };
+  if (ours.some((run) => run.status !== 'completed')) return { why: `the merge queue's run at ${sha} has not finished`, pending: true };
+  return { why: `no successful merge-queue run of ci.yml is at ${sha}` };
+}
+
+/**
+ * `findQueueRuns`, asked again, `wait(attempt)` apart and `tries` times at
+ * most, while the queue's run at the commit is still finishing or the lookup
+ * fails: the queue merges once `Required checks` passes, which can be seconds
+ * before its run is marked complete. The last answer stands, a failure included.
+ */
+export function waitingForQueue(findQueueRuns, { tries, wait }) {
+  return (sha) => {
+    for (let attempt = 1; ; attempt++) {
+      let output;
+      let failure;
+      try {
+        output = findQueueRuns(sha);
+      } catch (error) {
+        failure = error;
+      }
+      const final = !failure && !queueProof(sha, () => output).pending;
+      if (final || attempt >= tries) {
+        if (failure) throw failure;
+        return output;
+      }
+      wait(attempt);
+    }
+  };
+}
+
+/** Nothing left to prove, so every check is off, and `proof` names the run that proved `sha`. */
+function provenScope(mode, reason, sha, url) {
   return {
-    mode: 'reused',
-    reason: `main's push run ${url} already proved ${sha}`,
+    mode,
+    reason,
     workspaces: [],
     suites: {},
     windowsSuites: {},
@@ -480,6 +535,17 @@ function reusedScope(sha, url) {
     proof: { url, sha },
   };
 }
+
+/** A release whose commit main's own push run already proved in full. */
+const reusedScope = (sha, url) => provenScope('reused', `main's push run ${url} already proved ${sha}`, sha, url);
+
+/**
+ * A push to main of the commit the merge queue's run proved in full: the queue
+ * fast-forwards main to the very commit it tested, ci.yml included. What is
+ * left is the caches, which a pull request can restore from main and never
+ * from the queue's ref, so only the seed jobs run.
+ */
+const seedScope = (sha, url) => provenScope('seed', `the merge queue's run ${url} already proved ${sha}: this push only seeds main's caches`, sha, url);
 
 /**
  * Only a pull request may narrow. A push to main, a release and whatever event
@@ -490,12 +556,20 @@ function reusedScope(sha, url) {
  * input) of a commit main's push run proved: that run was the full run, of
  * this commit and this ci.yml. Anything short of finding it, the lookup's own
  * failure included, falls through to the full run.
+ *
+ * The other is a push to main (`ref`) of a commit the merge queue's run proved
+ * (`findQueueRuns`), which seeds the caches and proves nothing again. A release
+ * never takes that path: its ref is a tag, and it reuses main's push run, which
+ * passes in that mode only on the queue's proof.
  */
-export function scopeForEvent(event, root, workspaces, { reuseMainProof = false, sha, findMainRuns } = {}) {
+export function scopeForEvent(event, root, workspaces, { reuseMainProof = false, sha, findMainRuns, ref, findQueueRuns } = {}) {
   if (reuseMainProof === true) {
     const proof = mainProof(sha, findMainRuns);
     if (proof.url) return reusedScope(sha, proof.url);
     if (event !== 'pull_request') return fullScope(`${event || 'an unnamed event'} runs everything: ${proof.why}`, workspaces);
+  } else if (event === 'push' && ref === 'refs/heads/main' && findQueueRuns) {
+    const proof = queueProof(sha, findQueueRuns);
+    return proof.url ? seedScope(sha, proof.url) : fullScope(`push runs everything: ${proof.why}`, workspaces);
   }
   if (event !== 'pull_request') return fullScope(`${event || 'an unnamed event'} runs everything`, workspaces);
   try {
@@ -631,10 +705,17 @@ export function parseScope(text) {
  * than excuses: a scope job that failed leaves the rest running everything, and
  * still fails here, because whatever broke it is itself unproven.
  */
-export function gateFailures(event, needs, { reuseMainProof = false } = {}) {
+export function gateFailures(event, needs, { reuseMainProof = false, ref } = {}) {
   const failures = [];
   const result = (job) => needs[job]?.result ?? 'missing';
   const scope = parseScope(needs.scope?.outputs?.scope);
+  const provingJobs = [...Object.keys(STEPS_BY_JOB), 'real-engine', ...Object.keys(WINDOWS_JOBS)];
+  const mayBeSkipped = (jobs) => {
+    for (const job of jobs) {
+      const outcome = result(job);
+      if (outcome !== 'success' && outcome !== 'skipped') failures.push(`${job}: ${outcome}`);
+    }
+  };
 
   if (result('scope') !== 'success') failures.push(`scope: ${result('scope')}`);
   if (!scope) failures.push('scope: gave no readable scope');
@@ -645,12 +726,27 @@ export function gateFailures(event, needs, { reuseMainProof = false } = {}) {
     if (reuseMainProof !== true) failures.push(`${event} reused a proof it did not ask to reuse`);
     if (typeof scope.proof?.url !== 'string') failures.push('scope: reused a proof it does not name');
     if (CHECKS.some((check) => scope.checks[check] !== false)) failures.push('scope: reused a proof yet owes a check');
-    for (const job of [...Object.keys(STEPS_BY_JOB), 'real-engine', ...Object.keys(WINDOWS_JOBS)]) {
-      const outcome = result(job);
-      if (outcome !== 'success' && outcome !== 'skipped') failures.push(`${job}: ${outcome}`);
-    }
+    mayBeSkipped([...provingJobs, ...SEED_JOBS]);
     return failures;
   }
+
+  // A push to main of the commit the merge queue's run proved owes its caches
+  // alone. Only that push may say so: a release reuses main's push run, which
+  // passes here only on the queue's proof, so a tag still ships only what a
+  // full run passed.
+  if (scope?.mode === 'seed') {
+    if (event !== 'push' || ref !== 'refs/heads/main' || reuseMainProof === true) {
+      failures.push(`${event} at ${ref || 'no ref'} took the merge queue's proof, which only a push to main may take`);
+    }
+    if (typeof scope.proof?.url !== 'string') failures.push('scope: took a proof it does not name');
+    if (CHECKS.some((check) => scope.checks[check] !== false)) failures.push('scope: took the queue\'s proof yet owes a check');
+    mayBeSkipped(provingJobs);
+    for (const job of SEED_JOBS) if (result(job) !== 'success') failures.push(`${job}: ${result(job)}`);
+    return failures;
+  }
+
+  // The seed jobs run in that mode alone, so elsewhere they owe nothing.
+  mayBeSkipped(SEED_JOBS);
 
   if (event !== 'pull_request' && scope?.mode !== 'full') failures.push(`${event} ran a narrowed scope`);
 

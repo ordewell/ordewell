@@ -17,6 +17,10 @@
 #                    the Windows suites packed by measured file time, and the
 #                    harnesses beside them
 #
+#   seed-caches, seed-caches-windows
+#                    only on a push to main the merge queue proved: the
+#                    caches the jobs above would have saved there
+#
 # Every job but `scope` and `Required checks` sets up through
 # `.github/actions/setup`, which restores node_modules (on Linux; Windows runs
 # `npm ci`), the workspace builds the job asks for and, where a job needs it,
@@ -35,8 +39,12 @@
 # dependents' quick ones (full when core's exports change), and for a path
 # outside the workspaces only the jobs that read it. A merge-queue run, a push
 # to main, a release (through workflow_call), the nightly schedule and a manual
-# run run everything, save a release of a commit main's own push run already
-# proved: that run is reused, and nothing runs again (`reuse-main-proof` below).
+# run run everything, save two runs that reuse a proof. A release of a commit
+# main's own push run already proved reuses that run, and nothing runs again
+# (`reuse-main-proof` below). A push to main of the commit the merge queue's run
+# of this workflow passed reuses that run and only seeds the caches, since a
+# pull request restores main's caches and never the queue's. Missing either
+# proof, a failed lookup included, the run is the full one.
 # CONTRIBUTING.md's "The checks" describes it for contributors, and
 # `npm run ci` runs the same steps locally, in this file's order.
 name: CI
@@ -89,12 +97,18 @@ jobs:
   # scope job that fails or loses an output leaves everything running. `required-checks`
   # is what branch protection must require: a skipped job reads as a pass to
   # GitHub, so that job judges the others by what the change owed them.
+  #
+  # Its lookups of earlier runs read Actions, which no other job needs.
   scope:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       scope: ${{ steps.select.outputs.scope }}
       proof: ${{ steps.select.outputs.proof }}
+      seed: ${{ steps.select.outputs.seed }}
       suites: ${{ steps.select.outputs.suites }}
       typecheck: ${{ steps.select.outputs.typecheck }}
       lint: ${{ steps.select.outputs.lint }}
@@ -127,6 +141,9 @@ jobs:
           # Empty on every event but a release's call. The lookup reads Actions,
           # which release.yml grants for this call alone.
           REUSE_MAIN_PROOF: ${{ inputs.reuse-main-proof }}
+          # On refs/heads/main, a push looks for the merge queue's run of
+          # this commit, waiting a little for one that is still finishing.
+          REF: ${{ github.ref }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci-scope.mjs select
 
@@ -909,6 +926,138 @@ jobs:
           node -e "require('fs').mkdirSync(process.env.ORDEWELL_TEST_WORKSPACE, { recursive: true })"
           npm run test:integration -w ordewell
 
+  # A push to main of the commit the merge queue's run proved (the scope's
+  # `seed`) proves nothing again, but a pull request restores only main's
+  # caches, never the queue's. So these two save what the jobs above would have
+  # saved here, on Linux and on Windows: npm's cache and node_modules, every
+  # build, Electron's and electron-builder's downloads, the pinned shellcheck
+  # and the VS Code under test. Each restores what has not changed and does
+  # only the work whose cache missed. The required status needs them to pass.
+  seed-caches:
+    needs: scope
+    if: ${{ needs.scope.outputs.seed == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    env:
+      ORDEWELL_NO_VERSION_CHECK: '1'
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies and build every package
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          build: all
+          electron: true
+          electron-builder: true
+
+      # What electron-builder downloads is known only once it has packaged, and
+      # the setup action saves it when the job ends.
+      - name: Fill electron-builder's cache
+        if: steps.setup.outputs.builder-hit != 'true'
+        run: npm run desktop:package
+
+      - name: Cache the pinned shellcheck
+        uses: actions/cache@v6
+        with:
+          path: .tools/shellcheck
+          key: shellcheck-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/shellcheck.json') }}
+
+      - name: Fetch the pinned shellcheck
+        run: node scripts/shellcheck.mjs
+
+      - name: Resolve the VS Code version under test
+        id: vscode-version
+        run: |
+          # The update service can miss a connection; one miss is no verdict.
+          for attempt in 1 2 3 4; do
+            version=$(node -e "fetch('https://update.code.visualstudio.com/api/releases/stable?released=true').then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then((v) => process.stdout.write(String(v[0])))") && break
+            echo "The update service did not answer (attempt $attempt of 4)."
+            sleep $((attempt * 10))
+          done
+          [ -n "$version" ] || exit 1
+          echo "VS Code under test: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the VS Code download
+        id: vscode-cache
+        uses: actions/cache@v6
+        with:
+          path: packages/vscode/.vscode-test
+          key: vscode-test-${{ runner.os }}-${{ steps.vscode-version.outputs.version }}
+
+      - name: Download the VS Code under test
+        if: steps.vscode-cache.outputs.cache-hit != 'true'
+        working-directory: packages/vscode
+        env:
+          VERSION: ${{ steps.vscode-version.outputs.version }}
+        run: |
+          for attempt in 1 2 3 4; do
+            node -e "require('@vscode/test-electron').downloadAndUnzipVSCode({ version: process.env.VERSION }).catch((error) => { console.error(error.message); process.exit(1); })" && exit 0
+            [ "$attempt" = 4 ] && exit 1
+            echo "::warning::The VS Code $VERSION download failed (try $attempt of 4); trying again in $((attempt * 30))s."
+            sleep $((attempt * 30))
+          done
+
+  # The Windows jobs' caches: npm's, which `npm ci` fills there in place of a
+  # node_modules cache, the builds both jobs ask for, and the VS Code download.
+  seed-caches-windows:
+    needs: scope
+    if: ${{ needs.scope.outputs.seed == 'true' }}
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 20
+
+    env:
+      ORDEWELL_NO_VERSION_CHECK: '1'
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build what the Windows jobs build
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          build: core ui cli web vscode
+
+      - name: Resolve the VS Code version under test
+        id: vscode-version
+        run: |
+          # The update service can miss a connection; one miss is no verdict.
+          for attempt in 1 2 3 4; do
+            version=$(node -e "fetch('https://update.code.visualstudio.com/api/releases/stable?released=true').then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then((v) => process.stdout.write(String(v[0])))") && break
+            echo "The update service did not answer (attempt $attempt of 4)."
+            sleep $((attempt * 10))
+          done
+          [ -n "$version" ] || exit 1
+          echo "VS Code under test: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the VS Code download
+        id: vscode-cache
+        uses: actions/cache@v6
+        with:
+          path: packages/vscode/.vscode-test
+          key: vscode-test-${{ runner.os }}-${{ steps.vscode-version.outputs.version }}
+
+      - name: Download the VS Code under test
+        if: steps.vscode-cache.outputs.cache-hit != 'true'
+        working-directory: packages/vscode
+        env:
+          VERSION: ${{ steps.vscode-version.outputs.version }}
+        run: |
+          for attempt in 1 2 3 4; do
+            node -e "require('@vscode/test-electron').downloadAndUnzipVSCode({ version: process.env.VERSION }).catch((error) => { console.error(error.message); process.exit(1); })" && exit 0
+            [ "$attempt" = 4 ] && exit 1
+            echo "::warning::The VS Code $VERSION download failed (try $attempt of 4); trying again in $((attempt * 30))s."
+            sleep $((attempt * 30))
+          done
+
   # The status to require on main. A job that is itself skipped reads as a pass,
   # so a failed or skipped need must never skip this one: a status function in
   # `if` drops the implicit success(). The one run it stands down for is a
@@ -919,7 +1068,7 @@ jobs:
   required-checks:
     name: Required checks
     if: ${{ !cancelled() || github.event_name != 'pull_request' }}
-    needs: [scope, build-and-test, desktop-tour, typecheck, coverage, coverage-merge, lint, package, real-engine, windows, windows-harness]
+    needs: [scope, build-and-test, desktop-tour, typecheck, coverage, coverage-merge, lint, package, real-engine, windows, windows-harness, seed-caches, seed-caches-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
@@ -930,6 +1079,8 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           NEEDS: ${{ toJSON(needs) }}
-          # Only a caller that asked may pass on a reused proof.
+          # Only a caller that asked may pass on a reused proof, and only a
+          # push to main on the merge queue's.
           REUSE_MAIN_PROOF: ${{ inputs.reuse-main-proof }}
+          REF: ${{ github.ref }}
         run: node scripts/ci-scope.mjs gate

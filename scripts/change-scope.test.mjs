@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -10,6 +10,7 @@ import {
   CHECKS,
   COVERAGE_SHARDS,
   GUARD_TESTS,
+  SEED_JOBS,
   STEPS_BY_CHECK,
   STEPS_BY_JOB,
   WINDOWS_JOBS,
@@ -29,12 +30,14 @@ import {
   lockedVersion,
   missedSteps,
   modulesKey,
+  queueProof,
   readWorkspaces,
   scopeForEvent,
   selectScope,
   setupPlan,
   shasumsText,
   uncommittedPaths,
+  waitingForQueue,
   windowsRuns,
 } from './change-scope.mjs';
 
@@ -372,12 +375,177 @@ describe('a release that reuses main\'s proof', () => {
     }
   });
 
+  it('never takes the merge queue\'s proof itself: without main\'s push run it runs everything, at a tag or on main', () => {
+    const queueRuns = [];
+    const findQueueRuns = (sha) => {
+      queueRuns.push(sha);
+      return JSON.stringify({ workflow_runs: [{ id: 1, html_url: URL, head_sha: SHA, event: 'merge_group', status: 'completed', conclusion: 'success', head_branch: 'gh-readonly-queue/main/pr-1-abc', path: '.github/workflows/ci.yml' }] });
+    };
+    for (const [event, ref] of [['push', 'refs/tags/v0.14.0'], ['push', 'refs/heads/main'], ['workflow_dispatch', 'refs/heads/main']]) {
+      const scope = scopeForEvent(event, '.', workspaces, { reuseMainProof: true, sha: SHA, findMainRuns: () => '[]', ref, findQueueRuns });
+      assert.equal(scope.mode, 'full', `${event} ${ref}`);
+      assert.match(scope.reason, /no successful push run of ci\.yml on main/);
+    }
+    assert.deepEqual(queueRuns, []);
+  });
+
   it('keeps today\'s scope when the input is off, and never looks a run up', () => {
     for (const reuseMainProof of [false, undefined, 'true']) {
       const { scope, asked } = release(JSON.stringify([mainRun]), { reuseMainProof });
       assert.deepEqual(scope, scopeForEvent('push', '.', workspaces), String(reuseMainProof));
       assert.deepEqual(asked, []);
     }
+  });
+});
+
+describe('a push to main the merge queue already proved', () => {
+  // What `gh api repos/{repo}/actions/workflows/ci.yml/runs?head_sha=…&event=merge_group` prints.
+  const SHA = 'fac87fa0870f78761d4fce9f68b8da2175aea6d4';
+  const URL = 'https://github.com/ordewell/ordewell/actions/runs/47072056944';
+  const queueRun = {
+    id: 47072056944, html_url: URL, head_sha: SHA, event: 'merge_group', status: 'completed', conclusion: 'success',
+    head_branch: 'gh-readonly-queue/main/pr-297-1478dae8e4abae32f84e20ffed20651993d8d813', path: '.github/workflows/ci.yml',
+  };
+  const runs = (...list) => JSON.stringify({ total_count: list.length, workflow_runs: list });
+  const push = (output, over = {}) => {
+    const asked = [];
+    const findQueueRuns = (sha) => {
+      asked.push(sha);
+      if (output instanceof Error) throw output;
+      return output;
+    };
+    const scope = scopeForEvent('push', '.', workspaces, { sha: SHA, ref: 'refs/heads/main', findQueueRuns, ...over });
+    return { scope, asked };
+  };
+
+  it('only seeds the caches when the queue\'s run of ci.yml passed at this exact commit, and names that run', () => {
+    const { scope, asked } = push(runs(queueRun));
+    assert.deepEqual(asked, [SHA]);
+    assert.equal(scope.mode, 'seed');
+    assert.deepEqual(onChecks(scope), []);
+    assert.deepEqual(scope.workspaces, []);
+    assert.deepEqual(coverageLegs(scope), []);
+    assert.deepEqual(coverageMerges(scope), []);
+    assert.deepEqual(windowsRuns(scope), []);
+    assert.deepEqual(scope.proof, { url: URL, sha: SHA });
+    assert.ok(scope.reason.includes(URL), scope.reason);
+  });
+
+  it('takes the passing run when a failed one is at the same commit too', () => {
+    const { scope } = push(runs({ ...queueRun, id: 1, conclusion: 'failure' }, queueRun));
+    assert.equal(scope.mode, 'seed');
+    assert.equal(scope.proof.url, URL);
+  });
+
+  for (const [title, output] of [
+    ['no queue run at that commit', runs()],
+    ['a failed queue run', runs({ ...queueRun, conclusion: 'failure' })],
+    ['a cancelled queue run', runs({ ...queueRun, conclusion: 'cancelled' })],
+    ['a queue run still in progress', runs({ ...queueRun, status: 'in_progress', conclusion: null })],
+    ['the lookup throwing', new Error('gh: HTTP 403: Resource not accessible by integration (HTTP 403)')],
+    ['a run for a different SHA', runs({ ...queueRun, head_sha: '0'.repeat(40) })],
+    ['a pull_request run', runs({ ...queueRun, event: 'pull_request' })],
+    ['a push run', runs({ ...queueRun, event: 'push', head_branch: 'main' })],
+    ['a queue run for another branch', runs({ ...queueRun, head_branch: 'gh-readonly-queue/release/pr-1-abc' })],
+    ['a run of another workflow', runs({ ...queueRun, path: '.github/workflows/desktop-build.yml' })],
+    ['a run with no URL', runs({ ...queueRun, html_url: undefined })],
+    ['a run with no id', runs({ ...queueRun, id: '47072056944' })],
+    ['output that is not JSON', 'gh: To use GitHub CLI in a GitHub Actions workflow, set the GH_TOKEN environment variable.'],
+    ['JSON with no run list', '{"total_count":1}'],
+    ['a list of nulls', JSON.stringify({ workflow_runs: [null] })],
+  ]) {
+    it(`runs everything for ${title}, and says why`, () => {
+      const { scope } = push(output);
+      assert.equal(scope.mode, 'full');
+      assert.deepEqual(offChecks(scope), []);
+      assert.equal(scope.proof, undefined);
+      assert.match(scope.reason, /^push runs everything: ./);
+    });
+  }
+
+  it('says a queue run at the commit has not finished, so the caller may ask again', () => {
+    assert.equal(queueProof(SHA, () => runs({ ...queueRun, status: 'in_progress', conclusion: null })).pending, true);
+    assert.equal(queueProof(SHA, () => runs({ ...queueRun, status: 'queued', conclusion: null }, { ...queueRun, id: 1, conclusion: 'failure' })).pending, true);
+    for (const output of [runs(), runs({ ...queueRun, conclusion: 'failure' }), runs(queueRun)]) {
+      assert.equal(queueProof(SHA, () => output).pending, undefined, output);
+    }
+  });
+
+  describe('waiting for the queue\'s run to finish', () => {
+    // The queue merges once `Required checks` passes, which can be seconds before its run is marked complete.
+    const answers = (...outputs) => {
+      const asked = [];
+      const waited = [];
+      const lookup = waitingForQueue((sha) => {
+        asked.push(sha);
+        const output = outputs[Math.min(asked.length, outputs.length) - 1];
+        if (output instanceof Error) throw output;
+        return output;
+      }, { tries: 4, wait: (attempt) => waited.push(attempt) });
+      return { lookup, asked, waited };
+    };
+    const running = runs({ ...queueRun, status: 'in_progress', conclusion: null });
+
+    it('asks again while it runs, and seeds once it has passed', () => {
+      const { lookup, asked, waited } = answers(running, running, runs(queueRun));
+      const scope = scopeForEvent('push', '.', workspaces, { sha: SHA, ref: 'refs/heads/main', findQueueRuns: lookup });
+      assert.equal(scope.mode, 'seed');
+      assert.deepEqual(asked, [SHA, SHA, SHA]);
+      assert.deepEqual(waited, [1, 2]);
+    });
+
+    it('runs everything when it is still running after the last try, or ends failed', () => {
+      for (const last of [running, runs({ ...queueRun, conclusion: 'failure' })]) {
+        const { lookup, asked } = answers(running, running, running, last);
+        assert.equal(scopeForEvent('push', '.', workspaces, { sha: SHA, ref: 'refs/heads/main', findQueueRuns: lookup }).mode, 'full');
+        assert.equal(asked.length, 4);
+      }
+    });
+
+    it('asks again after a lookup that failed, and runs everything when every one does', () => {
+      const flaky = answers(new Error('gh: HTTP 502'), runs(queueRun));
+      assert.equal(scopeForEvent('push', '.', workspaces, { sha: SHA, ref: 'refs/heads/main', findQueueRuns: flaky.lookup }).mode, 'seed');
+      assert.deepEqual(flaky.waited, [1]);
+      const down = answers(new Error('gh: HTTP 502'));
+      const scope = scopeForEvent('push', '.', workspaces, { sha: SHA, ref: 'refs/heads/main', findQueueRuns: down.lookup });
+      assert.equal(scope.mode, 'full');
+      assert.match(scope.reason, /HTTP 502/);
+      assert.equal(down.asked.length, 4);
+    });
+
+    it('asks once when the first answer is final', () => {
+      for (const output of [runs(queueRun), runs(), runs({ ...queueRun, conclusion: 'failure' })]) {
+        const { lookup, asked, waited } = answers(output);
+        scopeForEvent('push', '.', workspaces, { sha: SHA, ref: 'refs/heads/main', findQueueRuns: lookup });
+        assert.equal(asked.length, 1, output);
+        assert.deepEqual(waited, [], output);
+      }
+    });
+  });
+
+  it('runs everything without asking when it has no full SHA to ask about', () => {
+    for (const sha of [undefined, '', 'main', SHA.slice(0, 7)]) {
+      const { scope, asked } = push(runs(queueRun), { sha });
+      assert.equal(scope.mode, 'full', String(sha));
+      assert.deepEqual(asked, []);
+    }
+  });
+
+  it('never asks for any other event or ref: a tag, a branch, the queue itself, a pull request, the nightly run', () => {
+    for (const [event, ref] of [
+      ['push', 'refs/tags/v0.14.0'], ['push', 'refs/heads/release'], ['push', undefined],
+      ['merge_group', 'refs/heads/gh-readonly-queue/main/pr-297-1478dae8e4abae32f84e20ffed20651993d8d813'],
+      ['schedule', 'refs/heads/main'], ['workflow_dispatch', 'refs/heads/main'],
+    ]) {
+      const asked = [];
+      const scope = scopeForEvent(event, '.', workspaces, { sha: SHA, ref, findQueueRuns: (sha) => { asked.push(sha); return runs(queueRun); } });
+      assert.equal(scope.mode, 'full', `${event} ${ref}`);
+      assert.deepEqual(asked, [], `${event} ${ref}`);
+    }
+  });
+
+  it('keeps today\'s full push when no lookup is given, as test:changed and older callers call it', () => {
+    assert.deepEqual(scopeForEvent('push', '.', workspaces, { sha: SHA, ref: 'refs/heads/main' }), scopeForEvent('push', '.', workspaces));
   });
 });
 
@@ -829,8 +997,10 @@ describe('the required status', () => {
   const coreChange = selected('packages/core/src/index.ts');
   const docsOnly = selected('docs/a.md');
   const onWindows = (result) => Object.fromEntries(Object.keys(WINDOWS_JOBS).map((job) => [job, result]));
+  // The seed jobs run only on a push to main the merge queue proved.
+  const unseeded = Object.fromEntries(SEED_JOBS.map((job) => [job, skipped]));
   // Every job that confirms its steps, each confirmed; `over` replaces some.
-  const linux = (over = {}) => ({ ...Object.fromEntries(Object.keys(STEPS_BY_JOB).map((job) => [job, confirmed])), ...over });
+  const linux = (over = {}) => ({ ...Object.fromEntries(Object.keys(STEPS_BY_JOB).map((job) => [job, confirmed])), ...unseeded, ...over });
   const docsJobs = linux({ 'desktop-tour': skipped, typecheck: skipped, coverage: skipped, 'coverage-merge': skipped, lint: skipped, package: skipped });
   const without = (needs, job) => Object.fromEntries(Object.entries(needs).filter(([name]) => name !== job));
 
@@ -872,7 +1042,7 @@ describe('the required status', () => {
       sha: SHA,
       findMainRuns: () => JSON.stringify([{ databaseId: 42286454001, url: URL, headSha: SHA, event: 'push', headBranch: 'main', conclusion: 'success' }]),
     });
-    const allSkipped = { ...Object.fromEntries(Object.keys(STEPS_BY_JOB).map((job) => [job, skipped])), 'real-engine': skipped, ...onWindows(skipped) };
+    const allSkipped = { ...Object.fromEntries(Object.keys(STEPS_BY_JOB).map((job) => [job, skipped])), 'real-engine': skipped, ...onWindows(skipped), ...unseeded };
     const on = { reuseMainProof: true };
 
     it('passes when every other job was skipped', () => {
@@ -895,10 +1065,52 @@ describe('the required status', () => {
     });
   });
 
+  describe('for a push to main the merge queue proved, which only seeds the caches', () => {
+    const URL = 'https://github.com/ordewell/ordewell/actions/runs/47072056944';
+    const SHA = 'fac87fa0870f78761d4fce9f68b8da2175aea6d4';
+    const seeding = scopeForEvent('push', '.', workspaces, {
+      sha: SHA,
+      ref: 'refs/heads/main',
+      findQueueRuns: () => JSON.stringify({ workflow_runs: [{ id: 47072056944, html_url: URL, head_sha: SHA, event: 'merge_group', status: 'completed', conclusion: 'success', head_branch: 'gh-readonly-queue/main/pr-297-1478dae8e4abae32f84e20ffed20651993d8d813', path: '.github/workflows/ci.yml' }] }),
+    });
+    const proving = { ...Object.fromEntries(Object.keys(STEPS_BY_JOB).map((job) => [job, skipped])), 'real-engine': skipped, ...onWindows(skipped) };
+    const seeded = { ...proving, ...Object.fromEntries(SEED_JOBS.map((job) => [job, passed])) };
+    const main = { ref: 'refs/heads/main' };
+
+    it('passes when every proving job was skipped and every seed job passed', () => {
+      assert.equal(seeding.mode, 'seed');
+      assert.deepEqual(gateFailures('push', { scope: scoped(seeding), ...seeded }, main), []);
+    });
+
+    for (const [title, event, needs, options] of [
+      ['the push was not to main', 'push', { scope: scoped(seeding), ...seeded }, { ref: 'refs/heads/release' }],
+      ['it ran at a tag, as a release does', 'push', { scope: scoped(seeding), ...seeded }, { ref: 'refs/tags/v0.14.0' }],
+      ['it names no ref', 'push', { scope: scoped(seeding), ...seeded }, {}],
+      ['a release asked to reuse main\'s proof', 'push', { scope: scoped(seeding), ...seeded }, { ...main, reuseMainProof: true }],
+      ['the merge queue\'s own run claimed it', 'merge_group', { scope: scoped(seeding), ...seeded }, main],
+      ['the nightly run claimed it', 'schedule', { scope: scoped(seeding), ...seeded }, main],
+      ['a pull request claimed it', 'pull_request', { scope: scoped(seeding), ...seeded }, main],
+      ['the scope names no run', 'push', { scope: scoped({ ...seeding, proof: undefined }), ...seeded }, main],
+      ['the scope turned a check on', 'push', { scope: scoped({ ...seeding, checks: { ...seeding.checks, windows: true } }), ...seeded }, main],
+      ['the scope job failed', 'push', { scope: { ...scoped(seeding), result: 'failure' }, ...seeded }, main],
+      ['a proving job that ran anyway failed', 'push', { scope: scoped(seeding), ...seeded, coverage: failed }, main],
+      ['a seed job failed', 'push', { scope: scoped(seeding), ...seeded, [SEED_JOBS[0]]: failed }, main],
+      ['a seed job was skipped', 'push', { scope: scoped(seeding), ...seeded, [SEED_JOBS.at(-1)]: skipped }, main],
+      ['a seed job is missing altogether', 'push', without({ scope: scoped(seeding), ...seeded }, SEED_JOBS[0]), main],
+      ['a proving job is missing altogether', 'push', without({ scope: scoped(seeding), ...seeded }, 'windows'), main],
+    ]) {
+      it(`fails when ${title}`, () => assert.notDeepEqual(gateFailures(event, needs, options), []));
+    }
+
+    it('still fails a full push to main that skipped its proving jobs and only seeded', () => {
+      assert.notDeepEqual(gateFailures('push', { scope: scoped(full), ...seeded }, main), []);
+    });
+  });
+
   it('judges a merge-queue run as a full one: nothing failed, skipped or cancelled passes', () => {
     const all = { scope: scoped(full), ...linux(), 'real-engine': passed, ...onWindows(passed) };
     assert.deepEqual(gateFailures('merge_group', all), []);
-    for (const job of Object.keys(all)) {
+    for (const job of Object.keys(all).filter((name) => !SEED_JOBS.includes(name))) {
       for (const result of ['failure', 'skipped', 'cancelled']) {
         assert.notDeepEqual(gateFailures('merge_group', { ...all, [job]: { ...all[job], result } }), [], `${job}: ${result}`);
       }
@@ -947,6 +1159,8 @@ describe('the required status', () => {
     ['the Windows harness was skipped for .gitattributes', 'pull_request', { scope: scoped(selected('.gitattributes')), ...docsJobs, 'real-engine': skipped, ...onWindows(passed), 'windows-harness': skipped }],
     ['coverage was skipped for .eslintrc.js, which owes ui\'s quick suite', 'pull_request', { scope: scoped(selected('.eslintrc.js')), ...docsJobs, lint: confirmed, 'real-engine': skipped, ...onWindows(skipped) }],
     ['a Windows job is missing altogether', 'push', { scope: scoped(full), ...linux(), 'real-engine': passed, windows: passed }],
+    ['a seed job failed on a full push', 'push', { scope: scoped(full), ...linux({ [SEED_JOBS[0]]: failed }), 'real-engine': passed, ...onWindows(passed) }],
+    ['a seed job is missing altogether', 'pull_request', without({ scope: scoped(webOnly), ...linux(), 'real-engine': skipped, ...onWindows(passed) }, SEED_JOBS.at(-1))],
   ]) {
     it(`fails when ${title}`, () => {
       assert.notDeepEqual(gateFailures(event, needs), []);
@@ -1070,10 +1284,80 @@ describe('ci-scope.mjs, as ci.yml runs it', () => {
     const URL = 'https://github.com/ordewell/ordewell/actions/runs/42286454001';
     const reused = scopeForEvent('push', '.', workspaces, { reuseMainProof: true, sha: SHA, findMainRuns: () => JSON.stringify([{ databaseId: 1, url: URL, headSha: SHA, event: 'push', headBranch: 'main', conclusion: 'success' }]) });
     const skipped = { result: 'skipped', outputs: {} };
-    const needs = JSON.stringify({ scope: { result: 'success', outputs: { scope: JSON.stringify(reused) } }, ...Object.fromEntries([...Object.keys(STEPS_BY_JOB), 'real-engine', ...Object.keys(WINDOWS_JOBS)].map((job) => [job, skipped])) });
+    const needs = JSON.stringify({ scope: { result: 'success', outputs: { scope: JSON.stringify(reused) } }, ...Object.fromEntries([...Object.keys(STEPS_BY_JOB), 'real-engine', ...Object.keys(WINDOWS_JOBS), ...SEED_JOBS].map((job) => [job, skipped])) });
     assert.equal(run('gate', { EVENT: 'push', NEEDS: needs, REUSE_MAIN_PROOF: 'true' }).status, 0);
     assert.equal(run('gate', { EVENT: 'push', NEEDS: needs, REUSE_MAIN_PROOF: '' }).status, 1);
     assert.equal(run('gate', { EVENT: 'push', NEEDS: needs, REUSE_MAIN_PROOF: 'false' }).status, 1);
+  });
+
+  describe('on a push to main, with gh answering for the merge queue', () => {
+    const SHA = 'fac87fa0870f78761d4fce9f68b8da2175aea6d4';
+    const URL = 'https://github.com/ordewell/ordewell/actions/runs/47072056944';
+    const queueRun = {
+      id: 47072056944, html_url: URL, head_sha: SHA, event: 'merge_group', status: 'completed', conclusion: 'success',
+      head_branch: 'gh-readonly-queue/main/pr-297-1478dae8e4abae32f84e20ffed20651993d8d813', path: '.github/workflows/ci.yml',
+    };
+    // A POSIX shim: execFileSync runs no .cmd, and CI's scope job runs on Linux.
+    const select = (runs, env) => {
+      const bin = scratch();
+      writeFileSync(join(bin, 'runs.json'), JSON.stringify({ total_count: runs.length, workflow_runs: runs }));
+      writeFileSync(join(bin, 'gh'), `#!/bin/sh\nprintf '%s\\n' "$@" > "$(dirname "$0")/args"\ncat "$(dirname "$0")/runs.json"\n`);
+      chmodSync(join(bin, 'gh'), 0o755);
+      const dir = scratch();
+      const GITHUB_OUTPUT = join(dir, 'output');
+      writeFileSync(GITHUB_OUTPUT, '');
+      const { status, stdout, stderr } = spawnSync(process.execPath, [cli, 'select'], {
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY: join(dir, 'summary'), EVENT: 'push', REF: 'refs/heads/main', REUSE_MAIN_PROOF: '', GITHUB_SHA: SHA, GITHUB_REPOSITORY: 'ordewell/ordewell', ...env },
+      });
+      assert.equal(status, 0, stderr);
+      const outputs = Object.fromEntries(readFileSync(GITHUB_OUTPUT, 'utf8').split('\n').filter(Boolean).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
+      const args = existsSync(join(bin, 'args')) ? readFileSync(join(bin, 'args'), 'utf8').split('\n').filter(Boolean) : [];
+      return { outputs, stdout, args, summary: readFileSync(join(dir, 'summary'), 'utf8') };
+    };
+    const posixOnly = { skip: process.platform === 'win32' && 'the fake gh is a POSIX shim, which execFileSync cannot run on Windows' };
+
+    it('asks the REST API for ci.yml\'s merge-queue runs at this commit, then seeds only, naming the run', posixOnly, () => {
+      const { outputs, stdout, args, summary } = select([queueRun]);
+      assert.deepEqual(args, ['api', '--method', 'GET', 'repos/ordewell/ordewell/actions/workflows/ci.yml/runs', '-f', `head_sha=${SHA}`, '-f', 'event=merge_group', '-f', 'per_page=100']);
+      assert.equal(JSON.parse(outputs.scope).mode, 'seed');
+      assert.equal(outputs.seed, 'true');
+      assert.equal(outputs.proof, URL);
+      for (const check of CHECKS) assert.equal(outputs[check], 'false', check);
+      assert.deepEqual(JSON.parse(outputs.coverage), []);
+      assert.deepEqual(JSON.parse(outputs.merges), []);
+      assert.match(stdout, /^seed: the merge queue's run https:\/\/\S+\/47072056944 already proved/m);
+      assert.ok(summary.includes(URL), summary);
+    });
+
+    it('runs everything when the queue\'s run failed, and says so', posixOnly, () => {
+      const { outputs, stdout } = select([{ ...queueRun, conclusion: 'failure' }]);
+      assert.equal(JSON.parse(outputs.scope).mode, 'full');
+      assert.equal(outputs.seed, 'false');
+      assert.equal(outputs.proof, '');
+      for (const check of CHECKS) assert.equal(outputs[check], 'true', check);
+      assert.match(stdout, /^full: push runs everything: no successful merge-queue run of ci\.yml is at /m);
+    });
+
+    it('never asks off main, or for a release', posixOnly, () => {
+      for (const env of [{ REF: 'refs/tags/v0.14.0' }, { REF: '' }, { EVENT: 'merge_group' }]) {
+        const { outputs, args } = select([queueRun], env);
+        assert.equal(JSON.parse(outputs.scope).mode, 'full', JSON.stringify(env));
+        assert.deepEqual(args, [], JSON.stringify(env));
+      }
+    });
+  });
+
+  it('gates a seeded push by the ref it ran at, which only main may seed', () => {
+    const SHA = 'fac87fa0870f78761d4fce9f68b8da2175aea6d4';
+    const URL = 'https://github.com/ordewell/ordewell/actions/runs/47072056944';
+    const seeding = scopeForEvent('push', '.', workspaces, { sha: SHA, ref: 'refs/heads/main', findQueueRuns: () => JSON.stringify({ workflow_runs: [{ id: 1, html_url: URL, head_sha: SHA, event: 'merge_group', status: 'completed', conclusion: 'success', head_branch: 'gh-readonly-queue/main/pr-1-abc', path: '.github/workflows/ci.yml' }] }) });
+    const skipped = { result: 'skipped', outputs: {} };
+    const passed = { result: 'success', outputs: {} };
+    const needs = JSON.stringify({ scope: { result: 'success', outputs: { scope: JSON.stringify(seeding) } }, ...Object.fromEntries([...Object.keys(STEPS_BY_JOB), 'real-engine', ...Object.keys(WINDOWS_JOBS)].map((job) => [job, skipped])), ...Object.fromEntries(SEED_JOBS.map((job) => [job, passed])) });
+    assert.equal(run('gate', { EVENT: 'push', NEEDS: needs, REF: 'refs/heads/main', REUSE_MAIN_PROOF: '' }).status, 0);
+    assert.equal(run('gate', { EVENT: 'push', NEEDS: needs, REF: 'refs/tags/v0.14.0', REUSE_MAIN_PROOF: '' }).status, 1);
+    assert.equal(run('gate', { EVENT: 'push', NEEDS: needs, REF: 'refs/heads/main', REUSE_MAIN_PROOF: 'true' }).status, 1);
   });
 
   it('names each coverage leg by its directory, which an artifact name can hold', () => {
@@ -1230,7 +1514,7 @@ describe('ci-scope.mjs, as ci.yml runs it', () => {
   it('passes and fails the gate by exit status, which is all GitHub reads', () => {
     const scope = { result: 'success', outputs: { scope: JSON.stringify(fullScope('a push', workspaces)) } };
     const job = { result: 'success', outputs: { confirmed: 'true' } };
-    const good = { scope, ...Object.fromEntries(Object.keys(STEPS_BY_JOB).map((name) => [name, job])), 'real-engine': { result: 'success', outputs: {} }, ...Object.fromEntries(Object.keys(WINDOWS_JOBS).map((name) => [name, { result: 'success', outputs: {} }])) };
+    const good = { scope, ...Object.fromEntries(Object.keys(STEPS_BY_JOB).map((name) => [name, job])), 'real-engine': { result: 'success', outputs: {} }, ...Object.fromEntries(Object.keys(WINDOWS_JOBS).map((name) => [name, { result: 'success', outputs: {} }])), ...Object.fromEntries(SEED_JOBS.map((name) => [name, { result: 'skipped', outputs: {} }])) };
     assert.equal(run('gate', { EVENT: 'push', NEEDS: JSON.stringify(good) }).status, 0);
     const skipped = { ...good, 'real-engine': { result: 'skipped', outputs: {} } };
     const refused = run('gate', { EVENT: 'push', NEEDS: JSON.stringify(skipped) });
@@ -1379,7 +1663,7 @@ describe('ci.yml', () => {
     for (const event of ['pull_request', 'merge_group', 'push', 'schedule', 'workflow_dispatch']) assert.equal(runs(event, false), true, event);
     assert.equal(runs('pull_request', true), false, 'a superseded run would post a failed status');
     for (const event of ['merge_group', 'push', 'schedule', 'workflow_dispatch']) assert.equal(runs(event, true), true, `a cancelled ${event} run would go unjudged`);
-    const jobs = ['scope', ...Object.keys(STEPS_BY_JOB), 'real-engine', ...Object.keys(WINDOWS_JOBS)];
+    const jobs = ['scope', ...Object.keys(STEPS_BY_JOB), 'real-engine', ...Object.keys(WINDOWS_JOBS), ...SEED_JOBS];
     assert.ok(gate.includes(`needs: [${jobs.join(', ')}]`), 'the gate does not need every job');
     const declared = [...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/^  ([\w-]+):$/gm)].map((m) => m[1]).filter((job) => job !== 'required-checks');
     assert.deepEqual([...declared].sort(), [...jobs].sort(), 'a job the gate does not judge');
@@ -1544,6 +1828,67 @@ describe('ci.yml', () => {
     }
   });
 
+  it('looks for the merge queue\'s proof on the ref the run is at, and has the gate judge by it', () => {
+    assert.ok(stepIn('scope', 'select').includes('REF: ${{ github.ref }}'), 'select does not know the ref');
+    assert.ok(stepNamed('required-checks', 'Require every check this change owed').includes('REF: ${{ github.ref }}'), 'the gate does not know the ref');
+    assert.ok(jobBlock('scope').includes('seed: ${{ steps.select.outputs.seed }}'), 'the scope job does not output seed');
+  });
+
+  describe('the seed jobs', () => {
+    const jobOs = (job) => (/runs-on: windows-/.test(jobBlock(job)) ? 'windows' : 'linux');
+    const seedOn = (os) => SEED_JOBS.find((job) => jobOs(job) === os);
+    const proving = [...Object.keys(STEPS_BY_JOB), 'real-engine', ...Object.keys(WINDOWS_JOBS)];
+    const field = (step, name) => step.match(new RegExp(`^\\s+${name}: (.+)$`, 'm'))?.[1];
+    const setups = (job) => steps(job).filter((step) => /^\s*uses: \.\/\.github\/actions\/setup$/m.test(step));
+    const builds = (job) => setups(job).flatMap((step) => (field(step, 'build') ?? '').split(/\s+/).filter(Boolean)).flatMap((name) => buildOrder(name, workspaces).map((ws) => ws.dir.split('/').at(-1)));
+    const asks = (job, input) => setups(job).some((step) => field(step, input) && field(step, input) !== 'false');
+    const caches = (job) => steps(job).filter((step) => /^\s*uses: actions\/cache@/m.test(step)).map((step) => `${field(step, 'path')} ${field(step, 'key')}`);
+
+    it('run only when the scope says the merge queue proved this push, so a lost output seeds nothing', () => {
+      for (const job of SEED_JOBS) assert.ok(jobBlock(job).includes("needs: scope\n    if: ${{ needs.scope.outputs.seed == 'true' }}"), job);
+      assert.deepEqual(SEED_JOBS.map(jobOs).sort(), ['linux', 'windows']);
+    });
+
+    it('build every workspace a proving job builds on the same OS, and fetch Electron and its builder\'s downloads where one does', () => {
+      for (const os of ['linux', 'windows']) {
+        const seed = new Set(builds(seedOn(os)));
+        for (const job of proving.filter((name) => jobOs(name) === os)) {
+          for (const name of builds(job)) assert.ok(seed.has(name), `${seedOn(os)} does not build ${name}, which ${job} restores`);
+          for (const input of ['electron', 'electron-builder']) {
+            if (asks(job, input)) assert.ok(asks(seedOn(os), input), `${seedOn(os)} does not cache ${input}, which ${job} restores`);
+          }
+        }
+      }
+    });
+
+    it('save every other cache a proving job restores on the same OS, by the same path and key', () => {
+      for (const os of ['linux', 'windows']) {
+        const seed = new Set(caches(seedOn(os)));
+        for (const job of proving.filter((name) => jobOs(name) === os)) {
+          for (const cache of caches(job)) assert.ok(seed.has(cache), `${seedOn(os)} does not save ${cache}, which ${job} restores`);
+        }
+      }
+      assert.ok(caches('seed-caches').some((cache) => cache.includes('shellcheck')), 'the shellcheck cache');
+      for (const job of SEED_JOBS) assert.ok(caches(job).some((cache) => cache.includes('vscode-test')), `${job}: the VS Code download`);
+    });
+
+    it('fill electron-builder\'s cache by packaging, which only a miss pays for', () => {
+      const fill = stepNamed('seed-caches', 'Fill electron-builder\'s cache');
+      assert.ok(fill, 'no step fills it');
+      assert.equal(field(fill, 'if'), "steps.setup.outputs.builder-hit != 'true'");
+      assert.equal(field(fill, 'run'), 'npm run desktop:package');
+    });
+
+    it('fetch the shellcheck and VS Code their caches keep only when the cache missed', () => {
+      assert.ok(stepNamed('seed-caches', 'Fetch the pinned shellcheck').includes('node scripts/shellcheck.mjs'));
+      for (const job of SEED_JOBS) {
+        const download = stepNamed(job, 'Download the VS Code under test');
+        assert.ok(download, job);
+        assert.equal(field(download, 'if'), "steps.vscode-cache.outputs.cache-hit != 'true'", job);
+      }
+    });
+  });
+
   it('reuses main\'s proof only when its caller asks, as release.yml does', () => {
     const call = workflow.match(/^ {2}workflow_call:\n((?: {4}.*\n)+)/m);
     assert.ok(call, 'workflow_call takes no input');
@@ -1553,8 +1898,9 @@ describe('ci.yml', () => {
     assert.ok(select.includes('GH_TOKEN: ${{ github.token }}'), 'the lookup has no token');
     const gate = stepNamed('required-checks', 'Require every check this change owed');
     assert.ok(gate.includes('REUSE_MAIN_PROOF: ${{ inputs.reuse-main-proof }}'), 'the gate does not hear the input');
-    // The pull_request, push, schedule and dispatch runs keep the token they had.
-    assert.doesNotMatch(workflow, /^\s*permissions:/m);
+    // Only the scope job's lookups read Actions; every other job keeps the token it had.
+    assert.deepEqual([...workflow.matchAll(/^\s*permissions:/gm)].length, 1);
+    assert.match(jobBlock('scope'), /^ {4}permissions:\n {6}contents: read\n {6}actions: read$/m);
 
     const release = readFileSync('.github/workflows/release.yml', 'utf8');
     const ci = release.match(/^ {2}ci:\n((?: {4}.*\n|\s*\n)+?)(?=^ {2}[\w-]+:$)/m)[1];
@@ -1966,6 +2312,13 @@ describe('the setup action', () => {
     for (const step of steps.filter((s) => s !== install)) assert.doesNotMatch(step, /for attempt|sleep /);
   });
 
+  it('tells its caller whether electron-builder\'s downloads came whole from their cache', () => {
+    assert.match(action, /^ {2}builder-hit:\n(?: {4}.*\n)*? {4}value: \$\{\{ steps\.builder\.outputs\.cache-hit \}\}$/m);
+    const cache = named('Cache electron-builder\'s downloads');
+    assert.equal(field(cache, 'id'), 'builder');
+    assert.equal(field(cache, 'uses'), 'actions/cache@v6');
+  });
+
   it('runs each script step in bash, which a composite step must name', () => {
     for (const step of steps.filter((s) => /^\s+run: /m.test(s))) assert.equal(field(step, 'shell'), 'bash', step.split('\n')[0]);
   });
@@ -1991,7 +2344,7 @@ describe('the setup action', () => {
 describe('every CI job', () => {
   const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
   const jobs = workflow.slice(workflow.indexOf('\njobs:\n')).split(/^ {2}(?=[\w-]+:$)/m).slice(1);
-  const nodeJobs = [...Object.keys(STEPS_BY_JOB), 'real-engine', ...Object.keys(WINDOWS_JOBS)];
+  const nodeJobs = [...Object.keys(STEPS_BY_JOB), 'real-engine', ...Object.keys(WINDOWS_JOBS), ...SEED_JOBS];
 
   it('has a timeout, so a hang ends in minutes rather than at GitHub\'s six hours', () => {
     assert.ok(jobs.length > nodeJobs.length);

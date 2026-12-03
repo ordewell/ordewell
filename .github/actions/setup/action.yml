@@ -31,6 +31,9 @@ outputs:
   built:
     description: The workspaces this call built.
     value: ${{ steps.build.outputs.built }}
+  builder-hit:
+    description: Whether electron-builder's downloads came whole from their cache, when asked for.
+    value: ${{ steps.builder.outputs.cache-hit }}
 runs:
   using: composite
   steps:
@@ -213,6 +216,7 @@ runs:
     # What packaging downloads (AppImage and fpm toolsets, Electron headers for
     # the native rebuild) is only known once it has run, so this saves when the job ends.
     - name: Cache electron-builder's downloads
+      id: builder
       if: steps.plan.outputs.builder-key != ''
       uses: actions/cache@v6
       with:

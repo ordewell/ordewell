@@ -214,11 +214,19 @@ job's summary names what it left out.
 
 A merge-queue run, a push to `main`, a release, the nightly run (03:17 UTC) and
 a run started by hand from the Actions tab always run everything, and none of
-them is cancelled by a later one. The one exception is a release of a commit
-that `main`'s own push run of `ci.yml` already passed: `release.yml` passes
-`reuse-main-proof`, the scope job finds that run, selects nothing and names it
-in its summary, and anything short of finding it, a failed lookup included, runs
-everything.
+them is cancelled by a later one. There are two exceptions, and anything short
+of finding the run each reuses, a failed lookup included, runs everything:
+
+- A release of a commit that `main`'s own push run of `ci.yml` already passed:
+  `release.yml` passes `reuse-main-proof`, and the scope job finds that run,
+  selects nothing and names it in its summary.
+- A push to `main` of the commit the merge queue's run of `ci.yml` passed. The
+  queue moves `main` to the very commit it tested, so the scope job names that
+  run and only `seed-caches` and `seed-caches-windows` run beside `Required
+  checks`. A pull request can restore `main`'s caches but never the queue's,
+  so those two jobs save every cache the other jobs would have saved on
+  `main`. Such a push run passes only on the queue's proof, so a release that
+  reuses it still ships only what a full run passed.
 
 Beside `ci.yml`, `desktop-build.yml` and `cli-build.yml` build the desktop
 installers and the standalone binary on each OS. Neither is required. A pull
