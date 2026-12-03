@@ -70,6 +70,7 @@ export function sealingFs(): Pick<IFileSystem, 'canSeal' | 'taskShell'> {
 
 export interface SessionOverrides {
   broadcast?: SessionDeps['broadcast'];
+  signIn?: SessionDeps['signIn'];
   onNotice?: SessionDeps['onNotice'];
   config?: SessionDeps['config'];
   /** Supply a real adapter when a test needs the approval channel Session injects into it. */
@@ -207,6 +208,7 @@ export function makeSession(overrides: SessionOverrides = {}): Session {
     fsAdapter: overrides.fsAdapter ?? fakeFs(),
     broadcast: overrides.broadcast ?? vi.fn(),
     onNotice: overrides.onNotice,
+    signIn: overrides.signIn,
     modelResolver: { getCachedRunnerModels: () => [], contextWindowFor: () => undefined, ...(overrides.modelResolver ?? { modelsForRunners: vi.fn().mockResolvedValue({}) }) } as ModelResolver,
     // No supervisor unless a test asks: the default, Watch, would take planner
     // turns that tests about other things never answer.

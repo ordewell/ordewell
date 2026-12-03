@@ -1,3 +1,4 @@
+import { getEventListeners } from 'events';
 import type { RunnerLaunch } from '../../plugins/types';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { RunnerInstallation, parseCliVersion } from '../RunnerInstallation';
@@ -13,7 +14,7 @@ import { GEMINI_CLI_MANIFEST } from '../../plugins/builtin/gemini-cli.manifest';
 import { CURSOR_AGENT_MANIFEST } from '../../plugins/builtin/cursor-agent.manifest';
 import { PI_MANIFEST } from '../../plugins/builtin/pi.manifest';
 import { CONNECTORS } from '../harness/connectors';
-import { forgetSignedOutRunnerAuth, recordedRunnerAuth, recordRunnerAuth, resetRunnerAuth, signedOutFromFailure, type RunnerAuthExec } from '../runnerAuth';
+import { forgetSignedOutRunnerAuth, recordedRunnerAuth, recordRunnerAuth, resetRunnerAuth, signedOutFromFailure, type RunnerAuthExec, type RunnerAuthExecResult } from '../runnerAuth';
 import type { LaunchDeps } from '../../utils/launch';
 import { augmentedPath, clearAugmentedPathCache } from '../../utils/shellPath';
 import * as path from 'path';
@@ -537,5 +538,76 @@ describe('RunnerInstallation verdict freshness', () => {
     expect(await inst.isInstalled('opencode')).toBe(true);
     expect(exec).toHaveBeenCalledTimes(2);
     expect((await inst.runnerUsability('opencode')).version).toBe('2.0.0');
+  });
+});
+
+// #136 (C2 review) F1: a child's view hung on the host's signal until the host went.
+describe('a child worktree\'s view of the installation', () => {
+  const registry = { getManifest: (id: string) => (id === 'claude-code' ? CLAUDE_CODE_MANIFEST : undefined) } as unknown as RunnerRegistry;
+  const hostSignal = (installation: RunnerInstallation): AbortSignal => (installation as unknown as { abort: AbortController }).abort.signal;
+  const abortListeners = (signal: AbortSignal): number => getEventListeners(signal, 'abort').length;
+  beforeEach(() => resetRunnerAuth());
+
+  it('leaves no listener on the host once each of many child views is disposed', () => {
+    const installation = new RunnerInstallation(registry, async () => ({ stdout: '2.0.0' }));
+    const before = abortListeners(hostSignal(installation));
+    for (let i = 0; i < 25; i++) installation.at(`/ws/.ordewell/worktrees/child-${i}`).dispose();
+    expect(abortListeners(hostSignal(installation))).toBe(before);
+  });
+
+  it('is safe to dispose twice', () => {
+    const installation = new RunnerInstallation(registry, async () => ({ stdout: '2.0.0' }));
+    const view = installation.at('/ws/.ordewell/worktrees/child');
+    view.dispose();
+    expect(() => view.dispose()).not.toThrow();
+    expect(abortListeners(hostSignal(installation))).toBe(0);
+  });
+
+  it('stops the child\'s own sign-in probe and records nothing for it', async () => {
+    const authSignals: (AbortSignal | undefined)[] = [];
+    const authExec: RunnerAuthExec = vi.fn((_command, _args, options) => {
+      authSignals.push(options.signal);
+      return new Promise<RunnerAuthExecResult>((resolve) => options.signal?.addEventListener('abort', () => resolve({ code: -1, stdout: '', stderr: '' }), { once: true }));
+    });
+    const installation = new RunnerInstallation(registry, async () => ({ stdout: 'claude 2.0.0' }), Date.now, { workspace: () => '/ws', authExec, launch: { platform: 'linux' } });
+    const child = '/ws/.ordewell/worktrees/child';
+    const view = installation.at(child);
+
+    const asked = view.runnerUsability('claude-code');
+    await vi.waitFor(() => expect(authExec).toHaveBeenCalledTimes(1));
+    view.dispose();
+    await asked;
+
+    expect(authSignals[0]?.aborted).toBe(true);
+    expect(recordedRunnerAuth('claude-code', child)).toBeUndefined();
+  });
+
+  it('leaves the host\'s probes running when a child view is disposed', async () => {
+    let finish!: (out: { stdout: string }) => void;
+    const installSignals: (AbortSignal | undefined)[] = [];
+    const exec: ExecImpl = vi.fn((_command, options) => {
+      installSignals.push(options?.signal);
+      return new Promise<{ stdout: string }>((resolve) => { finish = resolve; });
+    });
+    const authSignals: (AbortSignal | undefined)[] = [];
+    const authExec: RunnerAuthExec = vi.fn(async (_command, _args, options) => {
+      authSignals.push(options.signal);
+      return { code: 0, stdout: '{}', stderr: '' };
+    });
+    const installation = new RunnerInstallation(registry, exec, Date.now, { workspace: () => '/ws', authExec, launch: { platform: 'linux' } });
+    const view = installation.at('/ws/.ordewell/worktrees/child');
+
+    // The child starts the install probe the host then shares.
+    const childAsked = view.isInstalled('claude-code');
+    const hostAsked = installation.runnerUsability('claude-code');
+    view.dispose();
+    finish({ stdout: 'claude 2.0.0' });
+
+    await expect(hostAsked).resolves.toMatchObject({ usable: true, auth: { state: 'signed-in' } });
+    await childAsked;
+    expect(exec).toHaveBeenCalledTimes(1);
+    expect(installSignals[0]?.aborted).toBe(false);
+    expect(authSignals.every((signal) => !signal?.aborted)).toBe(true);
+    expect(recordedRunnerAuth('claude-code', '/ws')?.state).toBe('signed-in');
   });
 });

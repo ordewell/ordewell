@@ -5,7 +5,7 @@ import {
   saveState, clearState, ModelResolver, RunnerRegistry, plannerNotReadyFor, describePlannerNotReady, CHAT_COMMANDS,
   createEmptyPlan, installedPlannerAnswered, isRunnerApproval, loopRemovalRefusal, PlannerNotReadyError, PlannerTurnDiscardedError, PlannerTurnStoppedError, type INotification, type IRunner,
   type ExecutionCommand, type ExecutionSummary, type OverrideDirection,
-  recordedRunnerAuth, runnerForProvider, RunnerSignedOutError, verifyRunnerSignIn, type RunnerInstallation,
+  recordedRunnerAuth, RunnerSignedOutError,
 } from '@ordewell/core';
 import type { TaskDraft, TaskEdit, WebviewToHost } from '@ordewell/ui/protocol';
 import type { ChatViewProvider } from '../providers/ChatViewProvider';
@@ -29,12 +29,6 @@ export interface PlanManagerDeps {
   config: VsCodeConfig;
   fsAdapter: VsCodeFileSystem;
   runner: IRunner;
-  /**
-   * The host's login probe, asked again before a turn whose recorded verdict
-   * says signed out: the refusal offers the runner's own login as a way back,
-   * and that happens outside this process.
-   */
-  runnerInstallation?: Pick<RunnerInstallation, 'refresh' | 'plannerUsability'>;
   /** Refuse moving a task onto a runner whose readiness blocks a new pick (ADR-0052); absent, every move is let through. */
   refuseBlockedRunner?: (runner: string) => Promise<void>;
   notifications: INotification;
@@ -49,8 +43,6 @@ export interface PlanManagerDeps {
   saveCurrentSession: () => string | null;
   /** Push this window's run settings after its session is restored, loaded or replaced (ADR-0030). */
   sendRunSettings: () => void;
-  /** Redraw the planner list after a re-probe changed the verdict, so the pill stops saying signed out. */
-  refreshPlannerState?: () => Promise<void>;
   /** A run's end stood with every task passed: the first-run feedback notice, if the machine still owes it (ADR-0075). */
   firstRunFeedback?: (summary: ExecutionSummary) => void;
   log: (msg: string) => void;
@@ -156,32 +148,6 @@ export function plannerPreflightError(config: PlanManagerDeps['config'], workspa
 }
 
 /**
- * Ask this workspace's account again when the last verdict was signed out. The
- * gate is synchronous and the refusal itself offers the runner's own login as
- * a way back, which runs in another process; without this the user who took
- * that route stays refused until a runner-list refresh.
- */
-export function recheckSignedOutPlanner(
-  deps: Pick<PlanManagerDeps, 'config' | 'fsAdapter' | 'runnerInstallation' | 'refreshPlannerState'> & Partial<Pick<PlanManagerDeps, 'modelResolver'>>,
-): Promise<void> | null {
-  const installation = deps.runnerInstallation;
-  if (!installation) return null;
-  const runner = runnerForProvider(deps.config.aiProvider);
-  const root = deps.fsAdapter.getWorkspaceRoot();
-  if (!runner || recordedRunnerAuth(runner, root)?.state !== 'signed-out') return null;
-  // A status-less agent is asked by its own ACP handshake (ADR-0052): a
-  // refresh alone keeps its refusal, as it should.
-  return verifyRunnerSignIn(runner, {
-    installation: { refresh: () => installation.refresh(), runnerUsability: (r) => installation.plannerUsability(r) },
-    ...(deps.modelResolver ? { resolver: deps.modelResolver } : {}),
-  }).then(async () => {
-    // The gate re-probed so the turn can go ahead; the pill and empty state
-    // must stop saying signed out too, or they offer a login already done.
-    if (recordedRunnerAuth(runner, root)?.state !== 'signed-out') await deps.refreshPlannerState?.();
-  });
-}
-
-/**
  * The session owns the turn — its busy state, its stop, and its planner gate,
  * which waits for the activation probe and judges readiness (ADR-0009); a
  * failure is all that is left to report. Nothing waits here: a wait the
@@ -230,9 +196,6 @@ export async function handleStartPlanning(
   // with no pick of the user's, the session reads the enabled runners itself
   // once its planner gate opens, rather than plan for an agent not installed.
   const requested = !pendingRunners?.length && !installedPlannerAnswered() ? undefined : runners;
-  // A login done with the runner's own command is seen before the gate judges.
-  const recheck = recheckSignedOutPlanner(deps);
-  if (recheck) await recheck;
   // A goal still waiting for the probe is replaced by this one in the session.
   await inPlannerTurn(deps, async () => {
     const plan = await deps.session.startPlanning(userDescription, requested, FROM_VSCODE);
@@ -249,10 +212,6 @@ export async function handleContinueConversation(
   deps: PlanManagerDeps,
 ): Promise<void> {
   if (!admitWorkspaceFolder()) return;
-  // A reply is a planner turn too, and the signed-out refusal's way back runs
-  // in another process: ask again before the session's gate judges.
-  const recheck = recheckSignedOutPlanner(deps);
-  if (recheck) await recheck;
   await inPlannerTurn(deps, async () => {
     const prior = JSON.stringify(deps.getCurrentPlan().tasks);
     adoptTurnPlan(prior, await deps.session.continueConversation(text, FROM_VSCODE), deps);
@@ -270,8 +229,6 @@ export async function handleSendMessageNow(
   deps: PlanManagerDeps,
 ): Promise<TurnOutcome> {
   if (!admitWorkspaceFolder()) return NO_FOLDER_TURN;
-  const recheck = recheckSignedOutPlanner(deps);
-  if (recheck) await recheck;
   return inPlannerTurn(deps, async () => {
     const prior = JSON.stringify(deps.getCurrentPlan().tasks);
     adoptTurnPlan(prior, await deps.session.forceSendPrompt(text, FROM_VSCODE), deps);
@@ -612,11 +569,6 @@ export function taskControlPort(deps: PlanManagerDeps): TaskControlPort {
     retryPlannerCompaction: async () => {
       if (!admitWorkspaceFolder()) return;
       try {
-        // The retry is a planner turn too, and the signed-out refusal's
-        // login runs outside this host: ask the account again before the
-        // session's gate judges.
-        const recheck = recheckSignedOutPlanner(deps);
-        if (recheck) await recheck;
         await deps.session.retryPlannerCompaction();
       } catch (err) {
         reportPlannerError(err, deps);

@@ -80,11 +80,14 @@ export interface PlanTurnsHost {
    * Admit the turn about to open, without waiting (ADR-0059 L1): throws why no
    * turn may open now — {@link PlannerNotReadyError} when the planner in use
    * cannot plan, or the refusal of a session another host holds (ADR-0049 L5);
-   * otherwise the planner is still being found, the tree has no slot (the
-   * pool calls {@link PlanTurns.pump} when one frees, ADR-0055 D18), or the
-   * turn is admitted and holds the lease its end gives back.
+   * otherwise the planner is still being found or its signed-out agent asked
+   * again, the tree has no slot (the pool calls {@link PlanTurns.pump} when
+   * one frees, ADR-0055 D18), or the turn is admitted and holds the lease its
+   * end gives back. `request` names what the user asked the turn to answer,
+   * the same while it waits: the gate asks a signed-out planner once for each
+   * (ADR-0052), and a wake-up alone names none.
    */
-  tryAdmit(): TryAdmission;
+  tryAdmit(request?: string): TryAdmission;
   /** A turn of these is over, whether or not the conversation ever held it: the lease {@link tryAdmit} took goes back. */
   turnSettled?(): void;
   /** Tick after a release, so what became ready during the turn starts: the armed scheduler's work, and queued force starts. */
@@ -171,7 +174,7 @@ function authorityOf(input: PendingPlanTurn | undefined): TurnAuthority {
 export class PlanTurns {
   private readonly waiters = new Map<string, Waiter>();
   private running: Running | null = null;
-  /** A turn is due but waits for the planner to be found. */
+  /** A turn is due but waits at the gate: for the planner to be found, or its signed-out agent to be asked again. */
   private detecting = false;
   /** A turn is due but waits for a slot of the tree; the pool pumps when one frees. */
   private awaitingSlot = false;
@@ -184,6 +187,8 @@ export class PlanTurns {
   /** A saved report's wake-up after a load, which waits for the load to finish. */
   private reportWake: ReturnType<typeof setTimeout> | null = null;
   private seq = 0;
+  /** Each Retry compaction is a request of its own, which the gate may ask a signed-out planner about. */
+  private retries = 0;
   /**
    * The id of the goal the conversation's opening answers, while the opening
    * holds it: saved on the plan so the session is listed from the moment it
@@ -309,18 +314,19 @@ export class PlanTurns {
     const pause = plan?.plannerContextPause;
     if (!plan || !pause) throw new ConversationEditError('The planner is not paused on its context: there is nothing to retry.');
     if (this.running || this.detecting || this.host.conversationBusy()) throw new ConversationBusyError('retry compaction');
-    // Opened before the probe answered, a turn plans with the fallback it may replace: wait for it, and judge afresh.
-    let admission = this.host.tryAdmit();
-    if (admission.kind === 'probing') {
+    // Opened before the probe answered, a turn plans with the fallback it may
+    // replace, and a planner recorded signed out is asked again first: wait
+    // for each, and judge afresh. The gate asks once for the request.
+    const request = `retry ${++this.retries}`;
+    let admission = this.host.tryAdmit(request);
+    while (admission.kind === 'probing') {
       await admission.answered;
       if (this.host.plan() !== plan || plan.plannerContextPause !== pause) throw new PlannerTurnDiscardedError();
       if (this.running || this.host.conversationBusy()) throw new ConversationBusyError('retry compaction');
-      admission = this.host.tryAdmit();
+      admission = this.host.tryAdmit(request);
     }
     // Not queued for a slot as the pump's turns are: a retry the user asked for is answered now.
     if (admission.kind === 'full') throw new Error(admission.why);
-    // The probe answered above, so it cannot be pending again; this narrows the type.
-    if (admission.kind === 'probing') throw new ConversationBusyError('retry compaction');
     const kept = new Set(pause.inputs);
     const batch = (plan.pendingTurns ?? []).filter((t) => kept.has(t.id));
     if (batch.length === 0) {
@@ -501,7 +507,7 @@ export class PlanTurns {
     if (batch.length === 0) return;
     let admission: TryAdmission;
     try {
-      admission = this.host.tryAdmit();
+      admission = this.host.tryAdmit(userRequest(batch));
     } catch (err) {
       this.refuse(plan, err);
       return;
@@ -779,4 +785,14 @@ function keptUnanswered(inputs: readonly PendingPlanTurn[]): string {
 function replayFailed(input: PendingPlanTurn, err: unknown): string {
   const line = input.text.split('\n')[0];
   return `The planner could not answer "${line}", sent before the session reloaded: ${reasonOf(err)}. Send it again to retry.`;
+}
+
+/**
+ * What the user asked a turn on `batch` to answer, the same for as long as
+ * the batch waits, so the gate asks a signed-out planner about it once
+ * (ADR-0052); none for wake-ups alone, which are judged on the record.
+ */
+function userRequest(batch: readonly PendingPlanTurn[]): string | undefined {
+  const ids = batch.filter((t) => t.source === 'user').map((t) => t.id);
+  return ids.length > 0 ? ids.join(' ') : undefined;
 }

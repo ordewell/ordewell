@@ -3690,7 +3690,11 @@ that was one surface's rule and the two drifted. *Avoid:* confusing it with
 
 **Turn admission** (`TurnGate` in `services/TurnGate.ts`) — a planner turn's
 admission, from its gate to its lease's end. A turn waits on the installed-planner
-probe; a subplanner's turn then also waits for a slot of the tree. It holds one
+probe; a planner recorded signed out is then asked again (its status command, or a
+status-less ACP agent's handshake) before it is judged, so a login done in another
+terminal is seen on every host. A turn the queue opens is asked about once per
+request the user made; a wake-up alone is judged on the record. A subplanner's turn
+then also waits for a slot of the tree. It holds one
 turn lease from admission to the turn's end, however many times it takes the
 conversation. Every turn admitted beside it passes on that lease and meets the
 conversation's own refusal, so no waiter is stranded when a slot frees. A Stop, a

@@ -40,6 +40,8 @@ interface SharedCatalogs {
   vendor: VendorCatalog;
   root: ModelResolver;
   views: Map<string, ModelResolver>;
+  /** How many asks hold each view {@link ModelResolver.holdRunnerEnv} made, which goes when the last lets go. */
+  holds: Map<string, number>;
   disposed: boolean;
 }
 
@@ -59,7 +61,7 @@ export class ModelResolver {
     this.fetchImpl = deps.fetchImpl;
     this.execImpl = deps.execImpl;
     this.acpClient = deps.acpClient;
-    this.shared = { vendor: { options: null, load: null, errors: {}, generation: 0 }, root: this, views: new Map(), disposed: false };
+    this.shared = { vendor: { options: null, load: null, errors: {}, generation: 0 }, root: this, views: new Map(), holds: new Map(), disposed: false };
   }
 
   dispose(): void {
@@ -88,6 +90,35 @@ export class ModelResolver {
       this.shared.views.set(key, view);
     }
     return view;
+  }
+
+  /**
+   * {@link withRunnerEnv} for an ask that ends, a child Session's: the view
+   * is let go, its discovery stopped, once every ask that holds it has let go.
+   * A view made before, by a plain ask, is the host's and stays.
+   */
+  holdRunnerEnv(key: string, env: () => Promise<RunnerEnv>): { resolver: ModelResolver; release: () => void } {
+    const held = this.shared.holds.get(key);
+    if (held === undefined && this.shared.views.has(key)) return { resolver: this.withRunnerEnv(key, env), release: () => {} };
+    const resolver = this.withRunnerEnv(key, env);
+    this.shared.holds.set(key, (held ?? 0) + 1);
+    let released = false;
+    return {
+      resolver,
+      release: () => {
+        if (released) return;
+        released = true;
+        const left = (this.shared.holds.get(key) ?? 1) - 1;
+        if (left > 0) {
+          this.shared.holds.set(key, left);
+          return;
+        }
+        this.shared.holds.delete(key);
+        if (this.shared.views.get(key) !== resolver) return;
+        this.shared.views.delete(key);
+        resolver.discovery.dispose();
+      },
+    };
   }
 
   /** Every runner-environment catalog this resolver's family holds: its root's and each view's. */

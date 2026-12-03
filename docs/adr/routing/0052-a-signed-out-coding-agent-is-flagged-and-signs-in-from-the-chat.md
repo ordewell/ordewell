@@ -322,9 +322,9 @@ the daemon can be an agent's sign-in
 ([ADR-0060](../runners/0060-acp-runners-are-data-on-one-connector.md) R9), so
 saving one forgets every recorded `signed-out` verdict and clears the
 installations' cached ones (`forgetSignedOutRunnerAuth`). When the recorded verdict is
-`signed-out`, both hosts ask again just before a turn (`recheckSignedOutPlanner`
-in the daemon and in VS Code), so a login done with the agent's own command is
-seen without a refresh. When a turn fails with words the manifest declares
+`signed-out`, the turn gate asks again just before a turn (`TurnGate`, which
+every planner turn of every host passes), so a login done with the agent's own
+command is seen without a refresh. When a turn fails with words the manifest declares
 signed-out, `CliAgentAiService.explainSignedOut` reads them through the same
 `signedOut`/`read` (kind `turn`), records `signed-out` and leads with the login
 sentence once, then gives the runner's own message. That catches a logout the
@@ -355,8 +355,10 @@ no model for a runner with no default of its own). Only `signed-out` and
 a runner from the record and that reason, so a picker reads the blocker the
 gate and the catalog read (*Picking a runner*).
 
-Before a send to a planner recorded signed out, both hosts ask again
-(`verifyRunnerSignIn`): a runner with a status command answers by it, and a
+Before a turn of a planner recorded signed out, the turn gate asks again
+(`verifyRunnerSignIn`, through the host's installation in `SessionDeps.signIn`),
+once for each request the user made, never for a wake-up alone: a runner with
+a status command answers by it, and a
 status-less ACP agent by its own handshake (one session/new, asked only while
 the record says signed out, never on a list), so a sign-in done in another
 terminal is seen without a recheck. An ask that gets no answer keeps the
@@ -633,3 +635,4 @@ and the refresh trigger.
 - 2026-11-25 — a credential hook with no key is recorded as such (`signIn.needsKey`) and is no sign-out: Add key opens only the key entry, an agent with no key route of Ordewell's (Cline) offers `Set up <Agent>`, its own login, on every picker, the send refusal and the error banner, and a finished setup that still leaves no key says Ordewell lacks one rather than that the agent refused.
 - 2026-11-26 — VS Code's login is wrapped, not the terminal's own process: a cross-platform wrapper shell (/bin/sh, cmd.exe) runs the resolved login as its child, holds the terminal open on a nonzero exit so the error stays visible, and reports the real exit code through a status file; users get the actionable failure, success/close/timeout and cleanup are retained, and the wrapper is proven against fake agents in a real VS Code host.
 - 2026-12-02 — Gemini CLI's hint asks for a paid key and a sign-in Google still serves.
+- 2026-12-02 — the ask before a turn of a planner recorded signed out moved from each host into the turn gate, so every host's turns pass it.
