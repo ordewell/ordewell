@@ -5,7 +5,7 @@ import type { TaskRunnerFlags } from './AgentAdapter';
 import type { AcpToolCall } from './acpSchema';
 import { AcpAdapter } from './AcpAdapter';
 import { acpOrdewellBinding } from './acpOrdewell';
-import { checkKeyRoute } from './acpKeyRoute';
+import { checkKeyRoute, onOwnSignIn } from './acpKeyRoute';
 import { checkFileNames } from './acpPrivateDir';
 import { acpRoles } from './acpRoles';
 import type { RunnerConnector } from './connectors';
@@ -363,8 +363,11 @@ export interface AcpProfile {
    * The plan's model reaches the agent at spawn alone, by {@link modelArgs} or
    * the variables of its {@link keyRoute}, for an agent whose ACP model option
    * is a placeholder for the model its variables named (Kimi Code's
-   * `__kimi_env_model__`): that option is neither set nor held. A start with
-   * a model and neither route to carry it is refused, never run on another.
+   * `__kimi_env_model__`): that option is neither set nor held. A start its
+   * key route hands no key signs the agent in on its own, whose session
+   * offers its own models, so the plan's is set over ACP as for any agent and
+   * refused there when unknown; a start the route hands a key without a model
+   * is refused, never run on whatever the agent would pick.
    */
   modelAtSpawn?: boolean;
   instructions: AcpInstructionsRoute;
@@ -432,5 +435,6 @@ export function acpConnector(profile: AcpProfile): RunnerConnector {
     ...(profile.promptCacheTtlMs !== undefined ? { promptCacheTtlMs: profile.promptCacheTtlMs } : {}),
     ...(profile.signInRoute ? { signInRoute: profile.signInRoute } : {}),
     ...(profile.minVersion ? { minVersion: profile.minVersion } : {}),
+    ...(profile.keyRoute ? { onOwnSignIn: (env: Readonly<Record<string, string | undefined>>) => onOwnSignIn(profile.keyRoute!, env) } : {}),
   };
 }

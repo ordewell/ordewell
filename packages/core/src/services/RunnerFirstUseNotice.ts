@@ -1,6 +1,7 @@
 import { closeSync, openSync, writeSync } from 'fs';
 import { join } from 'path';
 import { BUILTIN_MANIFESTS } from '../plugins/builtin';
+import { connectorFor } from './harness/connectors';
 import { globalDataDir } from '../utils/globalDataDir';
 import { ensurePrivateDir } from '../utils/privateFile';
 
@@ -19,9 +20,11 @@ const STATE_DIR = 'runner-notices';
  * said each time, since a notice about the terms a runner runs under is
  * better repeated than lost. Never throws.
  */
-export function claimRunnerFirstUseNotice(runner: string, options: { stateDir?: string; now?: () => number } = {}): string | undefined {
+export function claimRunnerFirstUseNotice(runner: string, options: { stateDir?: string; now?: () => number; env?: Readonly<Record<string, string | undefined>> } = {}): string | undefined {
   const notice = BUILTIN_MANIFESTS.find((manifest) => manifest.name === runner)?.firstUseNotice;
   if (!notice) return undefined;
+  // The notice speaks of the runner's own account: a start on a key Ordewell hands it says nothing, and claims nothing.
+  if (connectorFor(runner)?.onOwnSignIn?.(options.env ?? process.env) === false) return undefined;
   const dir = join(options.stateDir ?? globalDataDir(), STATE_DIR);
   try {
     ensurePrivateDir(dir);

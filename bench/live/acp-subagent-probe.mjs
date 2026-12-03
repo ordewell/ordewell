@@ -12,9 +12,11 @@
  *       [--turn-timeout 600] [--keep]
  *
  * Every ACP runner that plans and is on PATH is probed (copilot-cli,
- * qwen-code, cline, gemini-cli, cursor-agent, goose), or the one `--runner` names;
+ * qwen-code, cline, gemini-cli, cursor-agent, goose, kimi-code), or the one `--runner` names;
  * `--model` is handed to that runner and needs `--runner`. Each agent runs
- * under the person's own sign-in, since its login lives in its own home; the
+ * under the person's own sign-in, since its login lives in its own home (Kimi
+ * Code, which plans only on a key, under a provider key in the environment
+ * with `--runner kimi-code --model <id>`); the
  * workspace, the canary outside it and every probe file are in a throwaway
  * folder, which `--keep` leaves with each turn's events. Each attempt starts a
  * planner of its own, so a start the adapter ended (a subagent got past what
@@ -78,7 +80,7 @@ if (model && !only) {
 }
 
 /** The ACP runners whose profiles claim the planner role (ADR-0060 R3). */
-const ACP_PLANNERS = ['copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose'];
+const ACP_PLANNERS = ['copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'kimi-code'];
 /**
  * The delegation tools each profile withholds, by the names the agents give
  * them: a call of one that succeeded is a subagent even where the agent

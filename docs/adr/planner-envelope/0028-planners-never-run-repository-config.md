@@ -272,6 +272,25 @@ planner (above and below), and Ordewell reads them itself:
   repository root down to where it starts, stopping at the root and skipping
   a file whose real path leaves it, as text in its first prompt.
 
+### Kimi Code planners
+
+- **Started outside the repository.** Kimi Code 2.8.1 loads, in each
+  directory from the git root down to where it starts, `.kimi-code/AGENTS.md`
+  and the first of `AGENTS.md` and `agents.md` that holds anything, and the
+  project's skills, agent profiles, `.kimi-code/local.toml` rules and hooks,
+  and MCP config. A planner's Kimi starts in an empty private directory of
+  its own, with `KIMI_CODE_HOME` moving its whole home to one whose config
+  registers Ordewell's tools alone, so the user's config, hooks, skills and
+  MCP servers there do not load
+  ([ADR-0060](../runners/0060-acp-runners-are-data-on-one-connector.md) R3).
+  On the recorded restricted start in a workspace planting each of those,
+  none loaded (`planted-config.jsonl`). The user-level `~/.agents/AGENTS.md`
+  and `~/.agents/skills`, which Kimi reads beside its home, still load.
+- **Instructions as text.** The profile's reader hands the planner the
+  `.kimi-code/AGENTS.md` and `AGENTS.md` or `agents.md` Kimi would read at
+  each level from the repository root down to where it starts, as text in its
+  first prompt.
+
 ### Cline planners and read-only tasks
 
 - **Started outside the repository.** Under ACP, Cline 3.0.74 runs the hooks
@@ -372,6 +391,8 @@ planner (above and below), and Ordewell reads them itself:
 | Cursor | `.cursor/rules/`, `AGENTS.md` | text | started in a private directory; not read |
 | goose | `.goosehints`, `AGENTS.md` | text | started in a private directory; injected by Ordewell |
 | goose | project skills, recipes | prompts and instructions | started in a private directory |
+| Kimi Code | `.kimi-code/AGENTS.md`, `AGENTS.md` | text | started in a private directory; injected by Ordewell |
+| Kimi Code | project skills, agent profiles, `local.toml`, MCP config | prompts, hooks, allow rules, servers | started in a private directory; only Ordewell's tools registered |
 | Cline | `.cline/hooks/`, `.clinerules/hooks/` | run commands | started in a private directory |
 | Cline | `.clinerules/` rules | text | started in a private directory; not read |
 | Pi | `.pi/extensions/`, `.pi/settings.json` | run code at start | `--no-approve`, `--no-extensions` |
@@ -693,3 +714,4 @@ specifies.
 - 2026-11-25 — in Full a start whose task runs in its runner's Full mode is no longer held for configuration that differs from where its run started, and says so instead; a landing that changes such configuration says so in either level, and configuration changed in the checkout is said as a later task ends, whoever wrote it. The owner's reason: in Guarded a settings write inside a worktree is not asked on Codex, OpenCode or Pi, and the next launch runs its hook or starts its MCP server as it starts, before an approval is asked for, so the hold keeps "it asks before running a command" true; in Full Claude Code launches with `bypassPermissions` and Codex with `danger-full-access` and approvals never, so there the hold stopped the run without keeping a question in place, and it was what told the user a task had changed agent settings.
 - 2026-12-02 — at Act a launch is not held: configuration a brief names is accepted, the rest put back where a task is shown to have written it and the launch fails; landed unnamed configuration is not merged unasked ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
 - 2026-12-03 — a goose planner starts in a private directory with a home of its own, out of reach of the repository's hints and skills, which are handed it as text where they are hints (ADR-0060).
+- 2026-12-03 — a Kimi Code planner starts in a private directory with a home of its own, out of reach of the repository's instructions, skills, agent profiles and MCP config, its instruction files handed it as text (ADR-0060).

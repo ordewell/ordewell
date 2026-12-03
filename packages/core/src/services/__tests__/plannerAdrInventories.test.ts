@@ -7,6 +7,7 @@ import { CURSOR_AGENT_PROFILE } from '../harness/cursorProfile';
 import { ANTIGRAVITY_CLI_PROFILE } from '../harness/antigravityProfile';
 import { GEMINI_CLI_PROFILE } from '../harness/geminiProfile';
 import { GOOSE_PROFILE } from '../harness/gooseProfile';
+import { KIMI_CODE_PROFILE } from '../harness/kimiProfile';
 import { QWEN_CODE_PROFILE } from '../harness/qwenProfile';
 import { RUNNER_LABELS } from '../runnerCatalog';
 
@@ -14,7 +15,7 @@ const ADR = join(__dirname, '../../../../../docs/adr');
 const read = (file: string) => readFileSync(join(ADR, file), 'utf8');
 
 /** Every ACP runner whose profile claims the planner role (ADR-0060, R3), by the label people see. */
-const PLANNERS = [COPILOT_CLI_PROFILE, QWEN_CODE_PROFILE, CLINE_PROFILE, GEMINI_CLI_PROFILE, CURSOR_AGENT_PROFILE, GOOSE_PROFILE, ANTIGRAVITY_CLI_PROFILE]
+const PLANNERS = [COPILOT_CLI_PROFILE, QWEN_CODE_PROFILE, CLINE_PROFILE, GEMINI_CLI_PROFILE, CURSOR_AGENT_PROFILE, GOOSE_PROFILE, ANTIGRAVITY_CLI_PROFILE, KIMI_CODE_PROFILE]
   .filter((profile) => profile.roles?.plans === true)
   .map((profile) => RUNNER_LABELS[profile.manifest.name]);
 

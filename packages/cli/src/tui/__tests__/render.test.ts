@@ -514,7 +514,7 @@ describe('transcript', () => {
   it('says what is missing when nothing can plan yet', () => {
     const out = text(DETECTED);
     // Same order as the not-ready error: the no-key way in first, the vendor key second.
-    expect(out.replace(/\s+/g, ' ')).toMatch(/No planner yet\..*No API key.*\/refresh.*Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor or goose.*\/key-set/i);
+    expect(out.replace(/\s+/g, ' ')).toMatch(/No planner yet\..*No API key.*\/refresh.*Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose or Kimi Code.*\/key-set/i);
   });
 
   it('treats a configured API provider as enough to plan', () => {

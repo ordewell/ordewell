@@ -193,7 +193,18 @@ export interface RunnerModelDiscovery {
    * as it runs (ADR-0060, R9). A hook that refuses is no answer, and nothing
    * is spawned.
    */
-  acp?: { args: string[]; env?: Readonly<Record<string, string>>; credentials?: RunnerCredentials };
+  acp?: {
+    args: string[];
+    env?: Readonly<Record<string, string>>;
+    credentials?: RunnerCredentials;
+    /**
+     * Model option values that stand for whatever model the agent's variables
+     * named rather than one of its own (Kimi Code's `__kimi_env_model__`): left
+     * out of the listing, so an agent offering only those answers, signed in,
+     * with no choice.
+     */
+    placeholders?: readonly string[];
+  };
   /**
    * Optional last-resort list for a CLI that cannot enumerate
    * models. Used only when command discovery fails entirely or the CLI is

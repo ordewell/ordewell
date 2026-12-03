@@ -24,6 +24,7 @@ import { GEMINI_CLI_PROFILE } from './geminiProfile';
 import { CURSOR_AGENT_PROFILE } from './cursorProfile';
 import { GOOSE_PROFILE } from './gooseProfile';
 import { ANTIGRAVITY_CLI_PROFILE } from './antigravityProfile';
+import { KIMI_CODE_PROFILE } from './kimiProfile';
 import { OrdewellAdapter } from './ordewell/OrdewellAdapter';
 import { ORDEWELL_REPO_CONFIG } from './ordewell/repoConfig';
 import { prefixedToolNames } from './ordewellBinding';
@@ -75,6 +76,12 @@ export interface RunnerConnector {
    * unavailable with its reason before a planner is picked (ADR-0060).
    */
   minVersion?: string;
+  /**
+   * Whether a start under these variables runs on the runner's own sign-in,
+   * not a key Ordewell hands it, which is the account its manifest's
+   * `firstUseNotice` speaks of. Absent: every start does.
+   */
+  onOwnSignIn?(env: Readonly<Record<string, string | undefined>>): boolean;
 }
 
 /** Claude's default, and what an API login gets; a subscription's runs recorded here write the hour-long kind. OpenAI's, which Codex uses, is 5 to 10 minutes idle. */
@@ -122,6 +129,7 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
   'cursor-agent': acpConnector(CURSOR_AGENT_PROFILE),
   goose: acpConnector(GOOSE_PROFILE),
   'antigravity-cli': acpConnector(ANTIGRAVITY_CLI_PROFILE),
+  'kimi-code': acpConnector(KIMI_CODE_PROFILE),
   ...Object.fromEntries(PROVIDER_RUNNER_IDS.map((provider) => [provider, providerRunnerConnector(provider)])),
 };
 

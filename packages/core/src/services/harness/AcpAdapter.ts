@@ -114,6 +114,12 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
    */
   private restricted = false;
   /**
+   * The plan's model reached the agent at spawn alone, by the profile's model
+   * arguments or the variables its key route handed (`AcpProfile.modelAtSpawn`),
+   * so the session's model option is a stand-in, neither set nor held.
+   */
+  private modelAtSpawn = false;
+  /**
    * The empty directory this process was started in instead of the worktree
    * (`AcpRestriction.privateCwd`), or null where it started in the worktree.
    * The worktree stays the start's for every decision.
@@ -278,9 +284,13 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     const credential = await this.credential(started, workspace);
     const grant = this.keyGrant(started, workspace);
     const { instructions, mode, restricted, mcpConfig, keyRoute } = this.profile;
-    if (this.profile.modelAtSpawn && started.model && !this.profile.modelArgs && !grant) {
+    // A start the route hands no key signs the agent in on its own, whose
+    // session offers its own models: the plan's is set over ACP, as for any
+    // agent, and refused there when the agent does not know it.
+    this.modelAtSpawn = this.profile.modelAtSpawn === true && (this.profile.modelArgs !== undefined || grant !== null);
+    if (this.profile.modelAtSpawn && grant && !this.profile.modelArgs && !started.model) {
       const work = started.kind === 'planner' ? 'plan' : 'run this task';
-      throw new Error(`${this.name} takes its model only at spawn, with the provider key Ordewell hands it, and Ordewell holds no key it can hand it, so it cannot ${work} on the model "${started.model}".`);
+      throw new Error(`${this.name} takes its model only at spawn, with the provider key Ordewell hands it, so it cannot ${work} without a model: choose one for it.`);
     }
     const args = [
       ...this.profile.args,
@@ -422,7 +432,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
       ...(restrictedMode !== undefined ? [{ role: 'mode' as const, value: restrictedMode }]
         : started.kind === 'task' && this.profile.mode?.kind === 'session-mode' ? [{ role: 'mode' as const, value: started.flags.permissionMode }] : []),
       // A model the agent took at spawn alone has a placeholder for an option, which is neither set nor held.
-      ...(started.model && !this.profile.modelAtSpawn ? [{ role: 'model' as const, value: started.model }] : []),
+      ...(started.model && !this.modelAtSpawn ? [{ role: 'model' as const, value: started.model }] : []),
       ...(effort ? [{ role: 'effort' as const, value: effort }] : []),
     ];
     const checked: PlanSetting[] = [];

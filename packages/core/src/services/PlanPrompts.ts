@@ -179,6 +179,7 @@ export function inTurnAgents(harness: boolean, runner?: RunnerId, subagents = tr
     case 'cline':
     case 'gemini-cli':
     case 'cursor-agent':
+    case 'kimi-code':
       return null;
     default: return 'your own agents, if you have any';
   }

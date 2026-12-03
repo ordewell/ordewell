@@ -55,7 +55,7 @@
 ## Ordewell を使う理由
 
 1. **編集できる計画**。実行前に、どのタスクについてもプロンプト、依存関係、エージェント、モデル、推論の強さ、モードを変更できます。デスクトップアプリは計画をリストまたはグラフで表示します。
-2. **タスクごとにエージェントを選べる**。Claude Code、Codex、OpenCode、Pi、GitHub Copilot CLI、Qwen Code、Cline、Gemini CLI、Cursor、goose、Antigravity CLI を1つの計画の中で自由に組み合わせられ、サインイン済みのエージェントには追加の API キーは不要です。プロバイダーの API キーがあれば組み込みランナーが加わり、こちらはコーディングエージェントのインストールが不要です（[プランナーとランナー](docs/planners-and-runners.md#the-built-in-runner)）。
+2. **タスクごとにエージェントを選べる**。Claude Code、Codex、OpenCode、Pi、GitHub Copilot CLI、Qwen Code、Cline、Gemini CLI、Cursor、goose、Antigravity CLI、Kimi Code を1つの計画の中で自由に組み合わせられ、サインイン済みのエージェントには追加の API キーは不要です。プロバイダーの API キーがあれば組み込みランナーが加わり、こちらはコーディングエージェントのインストールが不要です（[プランナーとランナー](docs/planners-and-runners.md#the-built-in-runner)）。
    Gemini CLI には、有料の Gemini API キー、Vertex AI、または Gemini Code Assist Standard か Enterprise のライセンスが必要です。Google は 2026-06-18 に無料、AI Pro、AI Ultra の各アカウントへの提供を終了しました。
 3. **並列でも、混乱しない**。依存するタスクは必要な作業が終わるのを待ちます。マージでコンフリクトが起きたら、あなたに確認する前に修復を試みます。git リポジトリがない場合、タスクはあなたのフォルダを共有します。
 4. **完了には証拠が必要**。報告のないまま正常終了したタスクは失敗扱いになり、別のモデルが判定することはありません。チェックと修正のループは、チェックが通るかラウンドの上限に達するまで、チェックとその修正を繰り返します。

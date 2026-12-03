@@ -1,3 +1,5 @@
+import { KIMI_CODE_PROFILE } from '../harness/kimiProfile';
+import { KIMI_KEY_ROUTE } from '../harness/kimiKeyRoute';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'fs';
 import { tmpdir } from 'os';
@@ -639,15 +641,24 @@ describe('the plan\'s model at spawn alone (Kimi: `KIMI_MODEL_NAME`, its ACP opt
     expect(agent.unexpected).toEqual([]);
   });
 
-  it('refuses a model it has no key to carry, before anything is spawned, never running on the agent\'s own', async () => {
-    const { adapter, spawned } = setup(handshake(INITIALIZED, PLACEHOLDER), SPAWN_MODEL);
-    await expect(adapter.start(taskStart('ask', { model: 'openai/gpt-4.1-mini' }))).rejects.toThrow(
-      'Fake Agent takes its model only at spawn, with the provider key Ordewell hands it, and Ordewell holds no key it can hand it, so it cannot run this task on the model "openai/gpt-4.1-mini".',
+  it('sets the model over ACP where no key carries it, as the agent\'s own sign-in lists its own, and the agent\'s refusal of an unknown one stands', async () => {
+    const { adapter, agent } = setup([
+      ...handshake(INITIALIZED, PLACEHOLDER),
+      { expect: 'session/set_config_option', error: { code: -32602, message: 'Invalid params' } },
+    ], SPAWN_MODEL);
+    await expect(adapter.start(taskStart('ask', { model: 'openai/gpt-4.1-mini' }))).rejects.toThrow('Fake Agent does not know the model "openai/gpt-4.1-mini"');
+    expect(agent.requests('session/set_config_option').map((r) => r.params)).toEqual([expect.objectContaining({ configId: 'model', value: 'openai/gpt-4.1-mini' })]);
+  });
+
+  it('refuses a start its route hands a key without a model, before anything is spawned, never running on the agent\'s pick', async () => {
+    const { adapter, spawned } = setup(handshake(INITIALIZED, PLACEHOLDER), SPAWN_MODEL, { workspaceEnv: async () => ({ OPENROUTER_API_KEY: KEY }) });
+    await expect(adapter.start(taskStart('ask'))).rejects.toThrow(
+      'Fake Agent takes its model only at spawn, with the provider key Ordewell hands it, so it cannot run this task without a model: choose one for it.',
     );
     expect(spawned.processes).toHaveLength(0);
   });
 
-  it('takes a start with no model on the agent\'s own, as before', async () => {
+  it('takes a start with no model and no key on the agent\'s own, as before', async () => {
     const { adapter, agent } = setup(handshake(INITIALIZED, PLACEHOLDER), SPAWN_MODEL);
     await expect(adapter.start(taskStart())).resolves.toBeUndefined();
     expect(agent.requests('session/set_config_option')).toEqual([]);
@@ -672,5 +683,10 @@ describe('the shipped profiles', () => {
       expect({ name: profile.manifest.name, keyRoute: profile.keyRoute, modelAtSpawn: profile.modelAtSpawn, version: profile.version, usage: profile.usage, refusalMeta: profile.refusalMeta, envMode: profile.mode?.kind === 'env' })
         .toEqual({ name: profile.manifest.name, keyRoute: undefined, modelAtSpawn: undefined, version: undefined, usage: undefined, refusalMeta: undefined, envMode: false });
     }
+  });
+
+  it('but Kimi Code, which takes the key route with the plan\'s model at spawn, and none of the others', () => {
+    expect({ keyRoute: KIMI_CODE_PROFILE.keyRoute, modelAtSpawn: KIMI_CODE_PROFILE.modelAtSpawn, version: KIMI_CODE_PROFILE.version, usage: KIMI_CODE_PROFILE.usage, refusalMeta: KIMI_CODE_PROFILE.refusalMeta, mode: KIMI_CODE_PROFILE.mode?.kind })
+      .toEqual({ keyRoute: KIMI_KEY_ROUTE, modelAtSpawn: true, version: undefined, usage: undefined, refusalMeta: undefined, mode: 'session-mode' });
   });
 });
