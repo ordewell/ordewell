@@ -297,6 +297,40 @@ describe('smokeDaemon', () => {
   });
 });
 
+describe('smokeDaemon cleanup of its temp dir', () => {
+  // Windows holds a handle on the directory for a moment after the process that used it exits.
+  const busy = (path) => {
+    temp.push(path);
+    throw Object.assign(new Error(`EBUSY: resource busy or locked, rmdir '${path}'`), { code: 'EBUSY' });
+  };
+  const daemon = (source) => {
+    const entry = join(scratch(), 'main.js');
+    writeFileSync(entry, source);
+    return entry;
+  };
+
+  it('keeps a passed check passed on Windows, and warns with the path it left', async () => {
+    const entry = daemon([
+      "const http = require('node:http');",
+      "const port = Number(process.argv[process.argv.indexOf('--port') + 1]);",
+      "http.createServer((req, res) => { res.statusCode = 401; res.end(); }).listen(port, '127.0.0.1');",
+    ].join('\n'));
+    const warnings = [];
+    const result = await smokeDaemon(entry, { remove: busy, platform: 'win32', warn: (line) => warnings.push(line) });
+    assert.deepEqual(result, { ok: true, status: 401 });
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0].includes(temp.at(-1)), warnings[0]);
+    assert.match(warnings[0], /ordewell-desktop-smoke-.*EBUSY/);
+  });
+
+  it('still fails a check that genuinely failed', async () => {
+    const entry = daemon("throw new Error(\"Cannot find module 'hono'\");");
+    const result = await smokeDaemon(entry, { remove: busy, platform: 'win32', warn: () => {} });
+    assert.equal(result.ok, false);
+    assert.match(result.message, /exited early.*hono/s);
+  });
+});
+
 describe('measureDaemonStart', () => {
   it('times a refused connect, the PID file and a 250 ms poll of a daemon that listens late', async () => {
     const dir = scratch();
