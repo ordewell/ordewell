@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -77,6 +77,23 @@ describe('the runner account store', () => {
 
   it("refuses the agent's own default folder, which is the plain runner's sign-in", () => {
     expect(() => addRunnerAccount({ runner: 'claude-code', label: 'Main', home: '~/.claude' })).toThrow(/default sign-in/);
+  });
+
+  it("refuses a link that leads to the agent's default folder, made or not yet made", () => {
+    mkdirSync(join(home, '.claude'));
+    symlinkSync(join(home, '.claude'), join(home, 'alias'));
+    expect(() => addRunnerAccount({ runner: 'claude-code', label: 'Main', home: '~/alias' })).toThrow(/default sign-in/);
+    // A link to ~/.codex, which this home has not made yet.
+    symlinkSync(join(home, '.codex'), join(home, 'codex-alias'));
+    expect(() => addRunnerAccount({ runner: 'codex', label: 'Main', home: '~/codex-alias' })).toThrow(/default sign-in/);
+    expect(() => addRunnerAccount({ runner: 'claude-code', label: 'Sub', home: '~/alias/sub/..' })).toThrow(/default sign-in/);
+    expect(listRunnerAccounts()).toEqual([]);
+  });
+
+  it('refuses a link that leads to a folder another account already uses', () => {
+    const first = addRunnerAccount({ runner: 'codex', label: 'A', home: '~/codex-a' });
+    symlinkSync(first.home, join(home, 'codex-b'));
+    expect(() => addRunnerAccount({ runner: 'codex', label: 'B', home: '~/codex-b' })).toThrow(/already uses/);
   });
 
   it('refuses a folder another account of the same agent already uses', () => {

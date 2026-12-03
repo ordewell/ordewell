@@ -5,6 +5,7 @@ import { BUILTIN_MANIFESTS } from '../plugins/builtin';
 import type { RunnerAccountSupport, RunnerManifest } from '../plugins/types';
 import { globalDataDir } from '../utils/globalDataDir';
 import { writeFileAtomic } from '../utils/fsHelpers';
+import { RUNNER_LABELS } from './runnerCatalog';
 import { ACCOUNT_ID, accountIdFor, accountRunnerId, accountRunnerLabel, splitRunnerId, type RunnerAccountRef } from './runnerAccountIds';
 
 /**
@@ -140,6 +141,17 @@ export function findRunnerAccount(runnerId: string): RunnerAccount | undefined {
   return listRunnerAccounts().find((entry) => entry.runnerId === runnerId);
 }
 
+/**
+ * How a runner is named to a person: an agent's own label, and an account's
+ * runner as its agent and its label (`Claude Code · Work`), its id standing in
+ * for an account this machine no longer holds.
+ */
+export function runnerLabel(runnerId: string): string {
+  const { runner, account } = splitRunnerId(runnerId);
+  if (account === undefined) return RUNNER_LABELS[runnerId] ?? runnerId;
+  return accountRunnerLabel(RUNNER_LABELS[runner] ?? labelOf(runner), findRunnerAccount(runnerId)?.label ?? account);
+}
+
 function existing(runnerId: string): { accounts: RunnerAccount[]; index: number } {
   const accounts = listRunnerAccounts();
   const index = accounts.findIndex((entry) => entry.runnerId === runnerId);
@@ -159,9 +171,35 @@ function cleanLabel(label: string): string {
   return trimmed;
 }
 
+/**
+ * The folder a path ends at once every link on it is followed, made or not:
+ * the part that exists is resolved, a link that leads nowhere yet is followed
+ * to where it points, and the rest is joined on. A link must not let an account
+ * share the default sign-in or another account's folder.
+ */
+function canonicalFolder(folder: string, depth = 0): string {
+  const resolved = path.resolve(folder);
+  if (depth > 32) return resolved;
+  try {
+    return fs.realpathSync.native(resolved);
+  } catch {
+    // Not all of it exists: a dangling link, or a folder not made yet.
+  }
+  try {
+    if (fs.lstatSync(resolved).isSymbolicLink()) {
+      return canonicalFolder(path.resolve(path.dirname(resolved), fs.readlinkSync(resolved)), depth + 1);
+    }
+  } catch {
+    // Nothing at this path at all.
+  }
+  const parent = path.dirname(resolved);
+  if (parent === resolved) return resolved;
+  return path.join(canonicalFolder(parent, depth), path.basename(resolved));
+}
+
 const sameFolder = (a: string, b: string): boolean => {
   const fold = (folder: string) => (process.platform === 'win32' || process.platform === 'darwin' ? folder.toLowerCase() : folder);
-  return fold(path.resolve(a)) === fold(path.resolve(b));
+  return fold(canonicalFolder(a)) === fold(canonicalFolder(b));
 };
 
 /**

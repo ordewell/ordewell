@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
 import type { WebSocket } from 'ws';
-import { saveSession, type AccountChangeResponse, type AccountLoginResponse, type AccountsResponse, type LegacyPlanState } from '@ordewell/core';
+import { ModelResolver, RunnerRegistry, saveSession, type AccountChangeResponse, type AccountLoginResponse, type AccountsResponse, type LegacyPlanState } from '@ordewell/core';
 import { homeEnv, setEnv } from '@ordewell/core/testing';
 import { OrchestratorPool } from '../../pool/orchestratorPool';
+import { WebConfig } from '../../adapters/WebConfig';
 import { accountsRoute } from '../accounts';
 
 /*
@@ -29,7 +30,7 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-function daemon() {
+function daemon(modelResolver?: ModelResolver) {
   const runnerUsability = vi.fn(async (runner: string) => ({
     usable: true,
     auth: { state: 'signed-out' as const, detail: 'not logged in', signIn: { runner, label: runner } },
@@ -37,6 +38,7 @@ function daemon() {
   const pool = new OrchestratorPool({
     runnerInstallation: { filterInstalled: async () => [], plannerUsability: async () => ({ usable: true }), runnerUsability },
     accountLimitCollectors: () => [],
+    ...(modelResolver ? { modelResolver } : {}),
   });
   pools.push(pool);
   const app = new Hono().route('/api/accounts', accountsRoute(pool));
@@ -134,5 +136,31 @@ describe('the runner account endpoints', () => {
     const clash = await call('POST', '', { runner: 'codex', label: 'Other', id: 'work' });
     expect(clash.status).toBe(409);
     expect((await call('POST', '/codex:gone/login')).status).toBe(404);
+  });
+
+  it("forgets a removed account's catalog, so the id added again lists what its new sign-in offers", async () => {
+    const tokens: string[] = [];
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      const token = (init.headers as Record<string, string>).Authorization.replace('Bearer ', '');
+      tokens.push(token);
+      return { ok: true, status: 200, json: async () => ({ data: [{ id: 'claude-opus-4-8', display_name: `Opus for ${token}` }] }) } as unknown as Response;
+    }) as unknown as typeof fetch;
+    const resolver = new ModelResolver(new RunnerRegistry(), new WebConfig(), { fetchImpl, execImpl: async () => ({ stdout: '' }), env: async () => ({}) });
+    const { call } = daemon(resolver);
+    const signedIn = (folder: string, token: string) => {
+      mkdirSync(join(home, folder));
+      writeFileSync(join(home, folder, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: token } }));
+    };
+    const offered = async () => (await resolver.modelsForRunners(['claude-code:work']))['claude-code:work']?.[0]?.modelLabel;
+
+    signedIn('first', 'first-token');
+    expect((await call('POST', '', { runner: 'claude-code', label: 'Work', home: '~/first' })).status).toBe(200);
+    expect(await offered()).toBe('Opus for first-token');
+
+    expect((await call('DELETE', '/claude-code:work')).status).toBe(200);
+    signedIn('second', 'second-token');
+    expect((await call('POST', '', { runner: 'claude-code', label: 'Work', home: '~/second' })).status).toBe(200);
+    expect(await offered()).toBe('Opus for second-token');
+    expect(tokens).toEqual(['first-token', 'second-token']);
   });
 });

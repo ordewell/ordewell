@@ -1150,6 +1150,8 @@ export class OrchestratorPool {
    */
   async addAccount(request: AddAccountRequest, workspace?: string): Promise<AccountChangeResponse> {
     const account = addRunnerAccount(request);
+    // The id may be one removed before, whose catalog came from another folder.
+    this.modelResolver.forgetRunnerModels(account.runnerId);
     this.setRunnerEnabled(account.runnerId, true);
     this.accountsChanged();
     return this.accountChange(account.runnerId, workspace);
@@ -1165,6 +1167,7 @@ export class OrchestratorPool {
   /** Forget an account and switch its runner off; its folder and the sign-in in it stay where they are. */
   async removeAccount(runnerId: string, workspace?: string): Promise<AccountChangeResponse> {
     const removed = removeRunnerAccount(runnerId);
+    this.modelResolver.forgetRunnerModels(runnerId);
     this.setRunnerEnabled(runnerId, false);
     this.installationFor(workspace).refresh?.();
     this.accountsChanged();
