@@ -126,7 +126,7 @@ export class SessionOpenElsewhereError extends Error {
  * test may hand in only the two probes; the real `RunnerInstallation` always
  * has it, and a refresh then re-probes a CLI installed since the last look.
  */
-type RunnerInstall = Pick<RunnerInstallation, 'filterInstalled' | 'plannerUsability' | 'runnerUsability'> & Partial<Pick<RunnerInstallation, 'refresh' | 'recheck' | 'dispose'>>;
+type RunnerInstall = Pick<RunnerInstallation, 'filterInstalled' | 'plannerUsability' | 'runnerUsability'> & Partial<Pick<RunnerInstallation, 'refresh' | 'recheck'>>;
 
 export interface OrchestratorPoolDeps {
   /** Inject acquisition boundaries without reading real accounts in host lifecycle tests. */
@@ -194,11 +194,6 @@ export class OrchestratorPool {
    */
   private suppliedRunnerInstallation: RunnerInstall | undefined;
   private workspaceInstallations = new Map<string, RunnerInstall>();
-  /**
-   * The child worktrees whose probe and resolver view a child's sign-in ask
-   * made, with how many child Sessions hold them: they go with the last.
-   */
-  private childWorktrees = new Map<string, { holds: number; ownsInstallation: boolean; resolver?: { release: () => void } }>();
   private cachedProviderLists: Record<string, string[]> | undefined;
   private settingsService = new SettingsService();
   private plannerModelMemory = new PlannerModelMemory(this.settingsService);
@@ -1117,46 +1112,14 @@ export class OrchestratorPool {
   }
 
   /** The probe and the catalog that judge `workspace`'s account, for {@link recheckRunnerSignIn} and a pick's judgment. */
-  /** How a session's planner gate asks again in `workspace`, and a child's in its own worktree. */
-  private sessionSignIn(workspace: string): SessionSignIn {
-    return { installation: this.signInCheck(workspace).installation, at: (child) => this.childSignIn(child) };
-  }
-
   /**
-   * A child Session's ask in its worktree, whose probe and resolver view are
-   * let go when the last child there is destroyed, unless a live session of
-   * this pool plans in that worktree. One made before for the worktree itself
-   * is not the child's, and stays.
+   * How a session's planner gate asks again in `workspace`, and a child's in
+   * its own worktree. A worktree's probe and resolver view are the pool's, kept
+   * for its lifetime as a root workspace's are: a child's end never lets them
+   * go, since a Session may still be opening there, its probe out.
    */
-  private childSignIn(child: string): SessionSignIn {
-    const key = resolve(child);
-    let worktree = this.childWorktrees.get(key);
-    if (!worktree) {
-      worktree = { holds: 0, ownsInstallation: !this.suppliedRunnerInstallation && !this.workspaceInstallations.has(key) };
-      // Held before the ask below makes it, so the view is the child's to let go.
-      if (!this.suppliedModelResolver && workspaceKey(child) !== workspaceKey(undefined)) {
-        worktree.resolver = this.modelResolver.holdRunnerEnv(workspaceKey(child), async () => ({ ...process.env, ...(await workspaceEnvOf(workspaceKey(child))) }));
-      }
-      this.childWorktrees.set(key, worktree);
-    }
-    worktree.holds += 1;
-    const held = worktree;
-    let released = false;
-    return {
-      ...this.sessionSignIn(child),
-      release: () => {
-        if (released) return;
-        released = true;
-        held.holds -= 1;
-        if (held.holds > 0 || this.childWorktrees.get(key) !== held) return;
-        this.childWorktrees.delete(key);
-        if ([...this.sessions.values()].some((session) => resolve(session.workspaceRoot) === key)) return;
-        held.resolver?.release();
-        if (!held.ownsInstallation) return;
-        this.workspaceInstallations.get(key)?.dispose?.();
-        this.workspaceInstallations.delete(key);
-      },
-    };
+  private sessionSignIn(workspace: string): SessionSignIn {
+    return { installation: this.signInCheck(workspace).installation, at: (child) => this.sessionSignIn(child) };
   }
 
   private signInCheck(workspace: string | undefined): RunnerRecheck {
