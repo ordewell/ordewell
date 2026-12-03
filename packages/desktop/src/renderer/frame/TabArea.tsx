@@ -38,7 +38,17 @@ function TabStrip({ group, index }: { group: TabGroup; index: number }): JSX.Ele
   };
   useEffect(() => {
     const reveal = (): void => {
-      if (group.active) document.getElementById(domId(index, group.active, 'tab'))?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      const element = strip.current;
+      const active = group.active ? document.getElementById(domId(index, group.active, 'tab')) : null;
+      // A strip too narrow to hold the active tab between two full fades (a
+      // split group) gets fades as wide as the room either side of it, so the
+      // tab revealed is never drawn under one.
+      if (element && active && element.clientWidth > 0) {
+        const widest = parseFloat(getComputedStyle(element).getPropertyValue('--frame-tabs-fade-max')) || 0;
+        const room = Math.floor((element.clientWidth - active.offsetWidth) / 2);
+        element.style.setProperty('--frame-tabs-fade', `${Math.max(0, Math.min(widest, room))}px`);
+      }
+      active?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
       measure();
     };
     reveal();

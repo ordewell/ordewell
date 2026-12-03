@@ -175,6 +175,20 @@ describe('Sessions', () => {
     expect(screen.queryByText(/Waiting|Loading/)).not.toBeInTheDocument();
   });
 
+  // UI audit F2: a widened window docks the sidebar again, which mounts the list anew.
+  it('draws its last rows at once when drawn again, never saying it is connecting or loading', async () => {
+    fakeDaemon({ 'sessions.list': () => ok([{ id: 's1', goal: 'Ship the parser', status: 'draft', taskCount: 1 }]) });
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    const first = render(<Sessions host={host} />);
+    expect(await screen.findByRole('button', { name: /Ship the parser/ })).toBeInTheDocument();
+    first.unmount();
+
+    render(<Sessions host={host} />);
+    expect(screen.queryByText(/Connecting to the daemon|Loading sessions/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Ship the parser/ })).toBeInTheDocument();
+  });
+
   it('says the daemon is starting on a first start, before it has listed anything', async () => {
     const daemon = fakeDaemon({ 'sessions.list': () => ok([]) });
     daemon.setStatus({ state: 'connecting', port: 3700, starting: true });

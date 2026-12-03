@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DaemonStatus } from '../../../shared/bridge';
 import type { TabRef } from '../api';
@@ -172,6 +173,29 @@ describe('the plan panel', () => {
     expect(persist).toHaveBeenLastCalledWith(expect.objectContaining({ planOpen: false }));
     fireEvent.click(screen.getByRole('button', { name: 'Expand the plan panel' }));
     expect(screen.getByRole('complementary', { name: 'Plan' })).toHaveTextContent('The task list');
+  });
+
+  // UI audit F2: a view drawn anew says "No plan yet" until its host replays the plan to it.
+  it('keeps its view mounted as the window widens past the dock, opens it as a drawer, and collapses it', () => {
+    sizeWindow(900, 800);
+    const { store } = mount();
+    let mounts = 0;
+    function Counted(): JSX.Element {
+      useEffect(() => { mounts += 1; }, []);
+      return <p>The counted list</p>;
+    }
+    act(() => { store.api.registerPanel({ region: 'plan', id: 'plan', title: 'Plan', render: () => <Counted /> }); });
+    expect(mounts).toBe(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show the plan' }));
+    expect(screen.getByRole('complementary', { name: 'Plan' })).toHaveTextContent('The counted list');
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' });
+    sizeWindow(1512, 982);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    expect(screen.getByRole('complementary', { name: 'Plan' })).toHaveTextContent('The counted list');
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse the plan panel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Expand the plan panel' }));
+    expect(mounts).toBe(1);
   });
 
   it('is a rail with counts in a narrow window, whose count opens the plan over the centre', () => {
