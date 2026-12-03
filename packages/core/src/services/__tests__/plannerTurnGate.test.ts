@@ -5,7 +5,12 @@ import type { IConfig } from '../../interfaces/IConfig';
 import { detectInstalledPlanner, recordInstalledPlanner, recordedInstalledPlanner, resetInstalledPlanner } from '../InstalledPlanner';
 import { PlannerTurnDiscardedError, PlannerTurnStoppedError } from '../PlannerConversation';
 import { PlannerNotReadyError } from '../plannerReadiness';
-import { recordRunnerAuth, resetRunnerAuth } from '../runnerAuth';
+import { recordedRunnerAuth, recordRunnerAuth, resetRunnerAuth } from '../runnerAuth';
+import { CLAUDE_CODE_MANIFEST } from '../../plugins/builtin/claude-code.manifest';
+import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
+import type { SessionDeps, SessionSignIn } from '../createSession';
+import { childSessionDeps, type ChildSpec } from '../NodePosition';
+import { RunnerInstallation } from '../RunnerInstallation';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import type { SessionMessage } from '../SessionMessage';
 import { fakeConfig, makeSession, testWorkspace } from './sessionTestKit';
@@ -671,5 +676,70 @@ describe('a first goal waiting at the gate', () => {
     await expect(opening).rejects.toBeInstanceOf(PlannerNotReadyError);
     await expect(followUp).rejects.toBeInstanceOf(PlannerNotReadyError);
     expect(env.asked).toEqual([]);
+  });
+});
+
+// #136 F1: a delegated subplanner was handed its parent's installation, whose
+// probe recorded under the parent's workspace, so the child's own signed-out
+// record stood and its gate refused a turn the agent would have taken.
+describe('a delegated subplanner recorded signed out, signed in since (#136 F1)', () => {
+  const parent = '/workspace';
+  const child = '/workspace/.ordewell/worktrees/delegated';
+  const signedOut = { state: 'signed-out' as const, loginCommand: ['claude', 'auth', 'login'], detail: 'not logged in' };
+  const registry = { getManifest: (id: string) => (id === 'claude-code' ? CLAUDE_CODE_MANIFEST : undefined) } as unknown as RunnerRegistry;
+
+  /** The host's sign-in ask, a real installation per workspace whose Claude status command answers signed in. */
+  function hostSignIn(workspace: string): SessionSignIn {
+    return {
+      installation: new RunnerInstallation(registry, async () => ({ stdout: '2.0.0' }), Date.now, {
+        workspace: () => workspace,
+        authExec: async () => ({ code: 0, stdout: '{}', stderr: '' }),
+        launch: { platform: 'linux' },
+      }),
+      at: hostSignIn,
+    };
+  }
+
+  function sessionAt(workspace: string, signIn: SessionSignIn | undefined) {
+    const config = keylessConfig();
+    recordInstalledPlanner('claude-code');
+    const { aiService } = recordingPlanner(config);
+    const session = makeSession({ config, aiService, workspaceRoot: () => workspace, ...(signIn ? { signIn } : {}) });
+    session.loadPlan(savedPlan(), 'build it', workspace);
+    return { session, aiService };
+  }
+
+  function childSignIn(): SessionSignIn | undefined {
+    const parentDeps = {
+      config: { aiProvider: 'claude-code' }, fsAdapter: { rootedAt: () => ({}) }, registry, modelResolver: {},
+      runner: {}, workspaceRoot: () => parent, settings: () => ({}), signIn: hostSignIn(parent),
+    } as unknown as SessionDeps;
+    const spec = {
+      task: { title: 'delegated task', assignedRunner: 'claude-code' }, cwd: child,
+      placement: {}, authority: {}, brief: {}, link: { changed() {} },
+    } as unknown as ChildSpec;
+    return childSessionDeps(parentDeps, spec).signIn;
+  }
+
+  it('asks the agent again in the child\'s worktree, records it signed in there, and admits the turn', async () => {
+    const { session, aiService } = sessionAt(child, childSignIn());
+    recordRunnerAuth('claude-code', signedOut, child);
+
+    await session.continueConversation('try now');
+
+    expect(recordedRunnerAuth('claude-code', child)?.state).toBe('signed-in');
+    expect(aiService.continueConversation).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the parent asking in its own workspace, as before', async () => {
+    const { session, aiService } = sessionAt(parent, hostSignIn(parent));
+    recordRunnerAuth('claude-code', signedOut, parent);
+    recordRunnerAuth('claude-code', signedOut, child);
+
+    await session.continueConversation('try now');
+
+    expect(recordedRunnerAuth('claude-code', parent)?.state).toBe('signed-in');
+    expect(recordedRunnerAuth('claude-code', child)?.state).toBe('signed-out');
+    expect(aiService.continueConversation).toHaveBeenCalledTimes(1);
   });
 });
