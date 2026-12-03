@@ -33,7 +33,8 @@ profile. GitHub Copilot CLI (`copilot-cli`, `copilot --acp --stdio`) is the
 reference agent. Qwen Code (`qwen-code`, `qwen --acp`), Cline (`cline`,
 `cline --acp`), Gemini CLI (`gemini-cli`, `gemini --acp --skip-trust`) and
 Cursor (`cursor-agent`, `cursor-agent acp`) plan and run read-only tasks too.
-goose (`goose`, `goose acp`) runs writable tasks only.
+goose (`goose`, `goose acp`) and Antigravity CLI (`antigravity-cli`,
+`agy acp --process-per-session`) run writable tasks only.
 
 Ordewell is the ACP client and does no I/O for the agent: it advertises no
 file-system and no terminal capability, so the agent works in the worktree
@@ -952,14 +953,79 @@ recording yet shows a restricted start: the repository's `.goosehints` and
 `AGENTS.md` kept out of a planner's start, its `summon` delegation and its
 extension manager withheld, and the live subagent probe passing.
 
+## Antigravity CLI
+
+Checked against Antigravity CLI 1.5.22 (`agy`, the `antigravity-cli` Homebrew
+cask) and the recordings in
+`packages/core/src/services/__tests__/fixtures/acp/antigravity-cli/`, made on
+2026-12-02 on a Google sign-in's free tier with `gemini-4-hydrogen`. Google
+ships `agy acp`, so it qualifies under R2. It runs writable tasks only.
+
+Google's Antigravity terms, read on 2026-12-02 (section 6, and the FAQ the
+same day), permit "running the unmodified Antigravity harness through its
+supported interfaces", including "wrapping it with a third-party UI (e.g., via
+agent client protocol)" and "calling it as a tool or subagent from another
+harness"; they bar using its "entitlements or credentials (such as OAuth
+tokens)" outside the official runtime, a "raw model proxy", and "sharing,
+pooling, or reselling individual entitlements across multiple users"
+([ADR-0025](0025-structured-only-runners.md)). Ordewell runs `agy` unmodified
+on the user's own sign-in and never reads its credentials, and the manifest's
+`firstUseNotice` says so once per machine, as the first task on it starts.
+
+| profile field | Antigravity CLI |
+|---|---|
+| arguments | `acp --process-per-session`: without the flag 1.5.22's `initialize` advertises no `mcpCapabilities.http`, so it could not be handed Ordewell's server; with it, it does, as Google's ACP guide says an HTTP MCP server needs |
+| instructions | the first prompt: agy advertises `_meta.antigravity.systemPrompt`, but no documentation names the field `session/new` would carry it in |
+| mode | `--dangerously-skip-permissions` under `allowAll`, nothing under `default`, agy's own mode that asks before edits and commands as the user's permission settings say. Its `accept-edits` and `auto` modes still ask about some commands and `plan` restricts nothing, so no Ordewell mode names them |
+| model | the `model` config option, set after `session/new`, with `thought_level` as its effort; `agy acp` has no model flag |
+| Ordewell's tools | agy's own `name` for the call, a field ACP does not define, on the request and on the report, which must agree: `mcp_ordewell_<tool>`. The title is agy's words (`Run mcp_ordewell_task_complete`) and the kind `other` |
+| MCP server | `session/new`, over HTTP; agy contacts the server while `session/new` runs, which is the attach (R5) |
+| `minVersion` | 1.5.22 |
+| credentials | none: agy uses its own Google sign-in |
+| roles | none: writable tasks only |
+
+`initialize` answers protocol 1, `loadSession`, `sessionCapabilities.resume`
+and four auth methods. agy contacts Ordewell's server while `session/new` runs
+and asks permission for every call of an Ordewell tool, which is allowed by
+name (`ordewell-tool.jsonl`). In `default` a write arrives as a request of kind
+`edit` (`edit.jsonl`) and a command as one of kind `execute` (`execute.jsonl`),
+each held for the person, with the options `allow` and `deny`. A refused write
+left nothing, and agy then failed the turn's other calls without asking and
+ended it without `task_complete` (`deny.jsonl`). Under
+`--dangerously-skip-permissions` it asks about nothing (`allow-all.jsonl`). A
+cancel ends the turn `cancelled`, the held command is answered `cancelled` and
+did not run, and the session takes the next turn (`cancel.jsonl`). A resume is
+`session/resume`, handed the server again; the resumed session remembered the
+word from the first process (`resume-first.jsonl`, `resume.jsonl`). Two tasks
+ran at once, each attaching with its own token, and agy was still signed in
+after; a bare probe of three prompted sessions and then four `session/new` at
+once left it signed in too. That proves no concurrent token refresh, which an
+open upstream report (google-antigravity/antigravity-cli#2111) says can corrupt
+the token file.
+
+agy with no sign-in in its home refuses `session/new` with `-32000`
+"Authentication required" (`signed-out.jsonl`), read as signed out; the sign-in
+is `agy acp --login`, which signs in with Google and exits, or `agy` itself. Its
+models come from ACP discovery alone: `session/new`'s `model` option lists the
+account's models, Gemini only, and `agy models` folds the thinking level into
+each id, which the option does not take.
+
+No role is claimed (R3). The recordings show the refusal by kind would catch
+agy's own write and command in `default`, but no recording shows a restricted
+start: the user's own agy permission rules, which may allow a call unasked, set
+aside without moving the home its sign-in is found through; its browser agent
+and other subagents withheld; and the repository's `AGENTS.md` and `GEMINI.md`
+kept out of a planner's start.
+
 ## Testing decisions
 
 - **Recorded fixtures are the agent's evidence.** A recording is the JSONL of
   every line each side sent, with notes for the spawn arguments and what the
   live run left behind. `copilotCli.test.ts` replays the agent's side against a
   live adapter and Ordewell server, and `qwenCode.test.ts`,
-  `clineCode.test.ts`, `geminiCli.test.ts` and `cursorAgent.test.ts` do the
-  same for Qwen, Cline, Gemini and Cursor; a claim about the agent cites a
+  `clineCode.test.ts`, `geminiCli.test.ts`, `cursorAgent.test.ts` and
+  `antigravityCli.test.ts` do the same for Qwen, Cline, Gemini, Cursor and
+  Antigravity CLI; a claim about the agent cites a
   recording. Cline's replay also
   answers the MCP calls the recording shows from the file it was handed, with
   the attempt's own token, so its
@@ -1420,3 +1486,4 @@ extension manager withheld, and the live subagent probe passing.
 - 2026-11-25 — R9: Cline's refusal names `cline auth` with a provider's key first, says a Cline or ClinePass account sign-in leaves no key it reads, and names `/key-set` only for the terminal and the Desktop app.
 - 2026-12-02 — R9: Gemini CLI's signed-out hint asks for a paid key and names no personal Google sign-in, which Google ended on 2026-06-18.
 - 2026-12-02 — goose (`goose`) is admitted on its recordings of goose 1.57.0, for writable tasks only; its Ordewell tools are read from the report's `_meta.goose.toolCall`, and a task-only runner's catalog entry says it does not plan.
+- 2026-12-02 — Antigravity CLI (`antigravity-cli`) is admitted on its recordings of agy 1.5.22, for writable tasks only, started with `--process-per-session`, on Google's terms as rewritten on 2026-12-01; a manifest's `firstUseNotice` is said once per machine as the first task on it starts.

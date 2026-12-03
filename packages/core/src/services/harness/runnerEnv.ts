@@ -13,8 +13,10 @@ import { WEB_SEARCH_CREDENTIAL_ENV } from '../webSearchEnv';
  * that started it, so the parent they name is not even the one asking.
  * Read from each agent's build: what Claude Code 2.1.330 sets for its shell
  * and drops itself before starting a detached session, what Codex 0.170.0 sets
- * for its shell commands, and what OpenCode's bash tool sets. None of them
- * configures an agent: base URLs, models, accounts and proxies stay.
+ * for its shell commands, what OpenCode's bash tool sets, and what Antigravity
+ * CLI 1.5.22 was seen setting for its shell commands. None of them configures
+ * an agent: base URLs, models, accounts, proxies and agy's own data directory
+ * (`ANTIGRAVITY_APP_DATA_DIR`) stay.
  */
 export const PARENT_SESSION_VARIABLES: readonly string[] = [
   // Claude Code: `claude` reads it as being nested in that session.
@@ -38,6 +40,18 @@ export const PARENT_SESSION_VARIABLES: readonly string[] = [
   'CODEX_TOOL_CALL_ID',
   // OpenCode's bash tool.
   'OPENCODE_SESSION_ID',
+  // Antigravity CLI's shell commands: the conversation and step that ran them,
+  // the parent's language server and the token that reaches it, its agent
+  // process, its project, and the call itself.
+  'ANTIGRAVITY_CONVERSATION_ID',
+  'ANTIGRAVITY_TRAJECTORY_ID',
+  'ANTIGRAVITY_CSRF_TOKEN',
+  'ANTIGRAVITY_LS_ADDRESS',
+  'ANTIGRAVITY_LS_VERSION',
+  'ANTIGRAVITY_AGENT',
+  'ANTIGRAVITY_AGENTAPI_EXE',
+  'ANTIGRAVITY_PROJECT_ID',
+  'ANTIGRAVITY_SOURCE_METADATA',
 ];
 const PARENT_SESSION = new Set(PARENT_SESSION_VARIABLES);
 

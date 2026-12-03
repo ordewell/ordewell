@@ -55,7 +55,7 @@
 ## Ordewell을 쓰는 이유
 
 1. **편집할 수 있는 계획.** 실행 전에 어떤 작업이든 프롬프트, 의존 관계, 에이전트, 모델, 추론 강도, 모드를 바꿀 수 있습니다. 데스크톱 앱은 계획을 목록이나 그래프로 보여 줍니다.
-2. **작업마다 에이전트를 고릅니다.** Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose를 한 계획 안에서 자유롭게 섞어 쓸 수 있고, 로그인한 에이전트는 따로 API 키가 필요 없습니다. 제공업체 API 키를 넣으면 내장 러너가 추가되며, 내장 러너는 코딩 에이전트를 설치하지 않아도 됩니다([플래너와 러너](docs/planners-and-runners.md#the-built-in-runner)).
+2. **작업마다 에이전트를 고릅니다.** Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI를 한 계획 안에서 자유롭게 섞어 쓸 수 있고, 로그인한 에이전트는 따로 API 키가 필요 없습니다. 제공업체 API 키를 넣으면 내장 러너가 추가되며, 내장 러너는 코딩 에이전트를 설치하지 않아도 됩니다([플래너와 러너](docs/planners-and-runners.md#the-built-in-runner)).
    Gemini CLI를 쓰려면 유료 Gemini API 키, Vertex AI, 또는 Gemini Code Assist Standard나 Enterprise 라이선스가 필요합니다. Google은 2026-06-18에 무료, AI Pro, AI Ultra 계정에 대한 지원을 중단했습니다.
 3. **병렬로, 엉키지 않게.** 의존하는 작업은 필요한 작업이 끝날 때까지 기다리고, 병합 충돌이 생기면 사용자에게 묻기 전에 먼저 복구를 시도합니다. git 저장소가 없으면 작업들이 사용자의 폴더를 함께 씁니다.
 4. **완료는 증거로 판단합니다.** 보고 없이 정상 종료하면 실패로 처리하며, 다른 모델이 판정하지 않습니다. 검사-수정 루프는 검사를 통과하거나 라운드 한도에 이를 때까지 검사와 수정을 반복합니다.

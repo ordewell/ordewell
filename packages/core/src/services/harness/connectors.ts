@@ -23,6 +23,7 @@ import { CLINE_PROFILE } from './clineProfile';
 import { GEMINI_CLI_PROFILE } from './geminiProfile';
 import { CURSOR_AGENT_PROFILE } from './cursorProfile';
 import { GOOSE_PROFILE } from './gooseProfile';
+import { ANTIGRAVITY_CLI_PROFILE } from './antigravityProfile';
 import { OrdewellAdapter } from './ordewell/OrdewellAdapter';
 import { ORDEWELL_REPO_CONFIG } from './ordewell/repoConfig';
 import { prefixedToolNames } from './ordewellBinding';
@@ -120,6 +121,7 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
   'gemini-cli': acpConnector(GEMINI_CLI_PROFILE),
   'cursor-agent': acpConnector(CURSOR_AGENT_PROFILE),
   goose: acpConnector(GOOSE_PROFILE),
+  'antigravity-cli': acpConnector(ANTIGRAVITY_CLI_PROFILE),
   ...Object.fromEntries(PROVIDER_RUNNER_IDS.map((provider) => [provider, providerRunnerConnector(provider)])),
 };
 

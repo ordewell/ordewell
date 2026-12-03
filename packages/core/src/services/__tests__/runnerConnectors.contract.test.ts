@@ -32,6 +32,7 @@ const RUNNER_NAME: Record<string, (tool: string) => string> = {
   'gemini-cli': (tool) => `mcp_ordewell_${tool}`,
   'cursor-agent': (tool) => tool,
   goose: (tool) => `ordewell__${tool}`,
+  'antigravity-cli': (tool) => `mcp_ordewell_${tool}`,
 };
 
 /**
@@ -44,7 +45,8 @@ const RUNNER_NAME: Record<string, (tool: string) => string> = {
  * name; its call id carries the real name. Cursor reports every MCP call
  * first as "MCP: tool", and names the tool only in a later update. goose
  * titles a call in its own words, the server and then the tool's name spaced
- * out, and names the tool only in the report's `_meta`.
+ * out, and names the tool only in the report's `_meta`. Antigravity CLI puts
+ * its own name for the call in a `name` field, read before any title.
  */
 const REPORTED_AS: Record<string, (tool: string) => string> = {
   'qwen-code': () => 'ToolCall',
@@ -52,6 +54,7 @@ const REPORTED_AS: Record<string, (tool: string) => string> = {
   'gemini-cli': (tool) => `${tool} (ordewell MCP Server)`,
   'cursor-agent': () => 'MCP: tool',
   goose: (tool) => `ordewell: ${tool.replaceAll('_', ' ')}`,
+  'antigravity-cli': (tool) => `mcp_ordewell_${tool}`,
 };
 
 /**
@@ -69,6 +72,7 @@ const NATIVE_INSTEAD: Record<string, string[]> = {
   'gemini-cli': [],
   'cursor-agent': [],
   goose: [],
+  'antigravity-cli': [],
 };
 
 /**

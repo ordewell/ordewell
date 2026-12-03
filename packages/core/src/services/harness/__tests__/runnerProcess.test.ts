@@ -102,7 +102,8 @@ describe('the environment a runner starts under', () => {
   });
 
   // What each agent's shell tool sets for the commands it runs, read from the agents' own builds
-  // (Claude Code 2.1.330, Codex 0.170.0, OpenCode): a daemon started from such a shell carries them.
+  // (Claude Code 2.1.330, Codex 0.170.0, OpenCode), and seen set in an Antigravity CLI 1.5.22 shell
+  // command's environment: a daemon started from such a shell carries them.
   const PARENT_SESSION = {
     CLAUDE_CODE_SESSION_ID: '925f0553-parent',
     CLAUDE_CODE_CHILD_SESSION: '1',
@@ -120,6 +121,15 @@ describe('the environment a runner starts under', () => {
     CODEX_THREAD_ID: 'thread-parent',
     CODEX_TOOL_CALL_ID: 'call-parent',
     OPENCODE_SESSION_ID: 'ses_parent',
+    ANTIGRAVITY_CONVERSATION_ID: 'conversation-parent',
+    ANTIGRAVITY_TRAJECTORY_ID: 'trajectory-parent',
+    ANTIGRAVITY_CSRF_TOKEN: 'parent-csrf-synthetic',
+    ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:41000-parent',
+    ANTIGRAVITY_LS_VERSION: 'cli-1.5.22-parent',
+    ANTIGRAVITY_AGENT: '1-parent',
+    ANTIGRAVITY_AGENTAPI_EXE: '/opt/antigravity/antigravity-parent',
+    ANTIGRAVITY_PROJECT_ID: 'default-cli-project-parent',
+    ANTIGRAVITY_SOURCE_METADATA: '{"tool":{"conversationId":"parent"}}',
   };
   // What a user sets on purpose to point an agent at an endpoint, a model, an account or a proxy.
   const AGENT_CONFIGURATION = {
@@ -131,6 +141,7 @@ describe('the environment a runner starts under', () => {
     OPENAI_BASE_URL: 'https://gateway.example/openai',
     CODEX_HOME: '/home/u/.codex-work',
     HTTPS_PROXY: 'http://proxy.example:3128',
+    ANTIGRAVITY_APP_DATA_DIR: '/home/u/.gemini/antigravity-cli',
   };
 
   it.each(adapters)('%s leaves a parent agent session\'s identity and messaging token behind, under any spelling, and keeps what configures an agent', async (_label, start) => {

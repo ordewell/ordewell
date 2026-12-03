@@ -402,9 +402,9 @@ describe('Welcome: runners', () => {
 
     const more = runners.querySelector('details.welcome-more') as HTMLDetailsElement;
     expect(more.open).toBe(false);
-    expect(within(more).getByText('More agents (8)')).toBeInTheDocument();
+    expect(within(more).getByText('More agents (9)')).toBeInTheDocument();
     const missing = [...more.querySelectorAll('li[data-runner]')];
-    expect(missing).toHaveLength(8);
+    expect(missing).toHaveLength(9);
     for (const card of missing) {
       expect(card).toHaveAttribute('data-state', 'missing');
       expect(card.querySelector('.welcome-tone-failed')).toBeNull();
@@ -415,7 +415,7 @@ describe('Welcome: runners', () => {
     installBridge({ routes: { 'runners.list': () => ok({ runners: KNOWN_ON }) } });
     render(<Welcome status={CONNECTED} />);
     const runners = section('Runners');
-    await waitFor(() => expect(runners.querySelectorAll('[data-runner]')).toHaveLength(10));
+    await waitFor(() => expect(runners.querySelectorAll('[data-runner]')).toHaveLength(11));
     expect(runners.querySelector('details.welcome-more')).toBeNull();
   });
 
@@ -528,14 +528,14 @@ describe('Welcome: runners', () => {
     installBridge({ routes: { 'runners.list': () => ok({ runners: [] }) } });
     render(<Welcome status={CONNECTED} />);
     const runners = section('Runners');
-    await waitFor(() => expect(runners.querySelectorAll('[data-runner]')).toHaveLength(10));
+    await waitFor(() => expect(runners.querySelectorAll('[data-runner]')).toHaveLength(11));
     // With nothing installed the install pages are the next step, so they are not folded away.
     expect((runners.querySelector('details.welcome-more') as HTMLDetailsElement).open).toBe(true);
-    // Pi has no badge of its own yet, so it is named by its id on the neutral one.
-    for (const name of ['Claude Code', 'Codex', 'OpenCode', 'Pi', 'GitHub Copilot CLI', 'Qwen Code', 'Cline', 'Gemini CLI', 'Cursor', 'goose']) {
+    // Antigravity CLI has no badge of its own yet, so it is named by its id on the neutral one.
+    for (const name of ['Claude Code', 'Codex', 'OpenCode', 'Pi', 'GitHub Copilot CLI', 'Qwen Code', 'Cline', 'Gemini CLI', 'Cursor', 'goose', 'antigravity-cli']) {
       expect(within(runners).getByTitle(name)).toBeInTheDocument();
     }
-    expect(within(runners).getAllByRole('button', { name: 'Docs' })).toHaveLength(10);
+    expect(within(runners).getAllByRole('button', { name: 'Docs' })).toHaveLength(11);
   });
 
   it('shows skeleton runners until the daemon connects', () => {
@@ -601,5 +601,5 @@ describe('Welcome: runners', () => {
   });
 });
 
-const KNOWN_OFF = ['claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose'].map((id) => ({ id, enabled: false }));
+const KNOWN_OFF = ['claude-code', 'codex', 'opencode', 'pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli'].map((id) => ({ id, enabled: false }));
 const KNOWN_ON = KNOWN_OFF.map(({ id }) => ({ id, enabled: true, auth: { state: 'signed-in' } }));

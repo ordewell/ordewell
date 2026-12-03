@@ -1143,8 +1143,9 @@ Cline its own stored key where Ordewell holds none it can use (ADR-0060 R9).
 Gemini CLI is started trusting the task's worktree, since it connects no MCP
 server in a folder it does not trust (ADR-0060, Gemini CLI). A writable Cursor writes a file edit without
 asking in its default mode, and keeps a model the plan sets as the user's own
-default (ADR-0060, Cursor). goose (`goose`) runs writable tasks only: it
-neither plans nor runs a read-only task (ADR-0060, goose).
+default (ADR-0060, Cursor). goose (`goose`) and Antigravity CLI
+(`antigravity-cli`) run writable tasks only: neither plans nor runs a
+read-only task (ADR-0060, goose, Antigravity CLI).
 *Avoid:* "ACP shim" or "ACP bridge" for it (a third-party adapter in front of an
 agent does not qualify); "ACP backend", "ACP provider".
 

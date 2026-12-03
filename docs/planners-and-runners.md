@@ -178,6 +178,30 @@ writes and shell included; one in `auto` runs them without asking. Ordewell's
 own tools are allowed without asking in both. goose's `smart_approve` mode,
 where a model decides which calls are sensitive, is not offered.
 
+## Antigravity CLI
+
+[Antigravity CLI](https://antigravity.google/docs/cli) 1.5.22 or later (`agy`)
+runs writable tasks over its own ACP server (`agy acp --process-per-session`).
+It does not plan, and it has no read-only mode, so a plan never gives it a
+read-only task
+([ADR-0060](adr/runners/0060-acp-runners-are-data-on-one-connector.md), R3).
+
+Sign in once with `agy` (or `agy acp --login`); Ordewell uses that sign-in as it
+is, through `agy`, and never reads, copies or touches agy's credential files.
+Its models are the ones `agy` lists for your account, Gemini models, with their
+thinking levels as efforts.
+
+A task in `default` asks you before agy's own edits and commands, as your agy
+permission settings say; one in `allowAll` starts agy with
+`--dangerously-skip-permissions` and runs them without asking. Ordewell's own
+tools are allowed without asking in both.
+
+The first time a task starts on it, Ordewell says once that Google's
+Antigravity terms, as of 2026-12-02, permit running the unmodified harness
+through ACP and from another harness, and that enforcing them is Google's.
+Breaking them, for example by using agy's sign-in in other software or sharing
+one account's entitlements across people, may suspend your Antigravity access.
+
 ## When a task's context compacts
 
 Compaction is a capacity guard, not a quality tool: a runner replaces its

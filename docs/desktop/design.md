@@ -389,7 +389,7 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
 │   │                            │  │ Sign in with the Log in …  │                           │
 │   │                            │  │ [Log in] [Retry]           │                           │
 │   └────────────────────────────┘  └────────────────────────────┘                           │
-│   ▸ More agents (8)                                                                        │
+│   ▸ More agents (9)                                                                        │
 │                                                                                            │
 │              ⌘O Open folder     ⌘K Command palette     ⌘, Settings     ⌘Q Quit             │
 ├────────────────────────────────────────────────────────────────────────────────────────────┤
