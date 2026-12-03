@@ -243,6 +243,9 @@ const CI_ONLY = {
   'Install dependencies and build every package': 'the first job’s two build steps build the same packages',
   'Build the Windows suite dependencies': 'the first job’s builds already supply core, ui, cli and web; Windows tests remain unsharded here',
   'Build the Windows harness dependencies': 'the first job’s builds already supply core, ui and the VS Code extension bundle',
+  // The seed jobs run only on a push to main the merge queue proved, to save its caches.
+  'Build what the Windows jobs build': 'a seed job: it fills caches on main, which a local run keeps no copy of',
+  'Fill electron-builder\'s cache': 'a seed job: `Package the desktop app` above runs the same packaging',
   'Cache the VS Code download': 'packages/vscode/.vscode-test is already kept between runs',
   'Download the VS Code under test': 'the integration test downloads the VS Code it lacks itself, into the same .vscode-test',
   'Cache the pinned shellcheck': '.tools/shellcheck is already kept between runs',

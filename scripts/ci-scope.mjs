@@ -16,13 +16,13 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFi
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { blobProblems, CHECKS, coverageLegs, coverageMerges, coverageSummaries, electronCacheDir, gateFailures, missedSteps, parseScope, readWorkspaces, scopeForEvent, setupPlan, shasumsText, windowsRuns } from './change-scope.mjs';
+import { blobProblems, CHECKS, coverageLegs, coverageMerges, coverageSummaries, electronCacheDir, gateFailures, missedSteps, parseScope, readWorkspaces, scopeForEvent, setupPlan, shasumsText, waitingForQueue, windowsRuns } from './change-scope.mjs';
 import { packFiles, parseShard, suiteFiles } from './windows-shards.mjs';
 import { npm } from './npm.mjs';
 
 const {
   BUILD, ELECTRON, ELECTRON_BUILDER, EVENT, GITHUB_ENV, GITHUB_OUTPUT, GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_STEP_SUMMARY,
-  JOB, NEEDS, ORDEWELL_SETUP_BUILT, ORDEWELL_SETUP_INSTALLED, REUSE_MAIN_PROOF, SCOPE, SHARD, SHARDS, STEPS, WORKSPACE,
+  JOB, NEEDS, ORDEWELL_SETUP_BUILT, ORDEWELL_SETUP_INSTALLED, REF, REUSE_MAIN_PROOF, SCOPE, SHARD, SHARDS, STEPS, WORKSPACE,
 } = process.env;
 
 // ci.yml's workflow_call input, which only release.yml sets; every other event leaves it empty.
@@ -39,6 +39,24 @@ function findMainRuns(sha) {
     throw new Error(String(error.stderr ?? '').trim() || error.message);
   }
 }
+
+/** The REST list of ci.yml's merge-queue runs at `sha`; change-scope.mjs checks every field. */
+function findQueueRuns(sha) {
+  try {
+    return execFileSync('gh', [
+      'api', '--method', 'GET', `repos/${GITHUB_REPOSITORY ?? ''}/actions/workflows/ci.yml/runs`,
+      '-f', `head_sha=${sha}`, '-f', 'event=merge_group', '-f', 'per_page=100',
+    ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 });
+  } catch (error) {
+    throw new Error(String(error.stderr ?? '').trim() || error.message);
+  }
+}
+
+// The queue's run is marked complete seconds after `Required checks` lets it
+// merge; seven waits fit well inside the scope job's timeout.
+const QUEUE_TRIES = 8;
+const QUEUE_WAIT_MS = 15_000;
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 function report(problems, passed) {
   for (const problem of problems) console.error(`::error::${problem}`);
@@ -58,12 +76,26 @@ const words = (text) => (text ?? '').split(/\s+/).filter(Boolean);
 
 const commands = {
   select() {
-    const scope = scopeForEvent(EVENT, '.', readWorkspaces(), { reuseMainProof, sha: GITHUB_SHA, findMainRuns });
+    const scope = scopeForEvent(EVENT, '.', readWorkspaces(), {
+      reuseMainProof,
+      sha: GITHUB_SHA,
+      findMainRuns,
+      ref: REF,
+      findQueueRuns: waitingForQueue(findQueueRuns, {
+        tries: QUEUE_TRIES,
+        wait: (attempt) => {
+          console.log(`The merge queue's run at ${GITHUB_SHA} is unfinished or could not be looked up; asking again in ${QUEUE_WAIT_MS / 1000}s (${attempt} of ${QUEUE_TRIES - 1}).`);
+          pause(QUEUE_WAIT_MS);
+        },
+      }),
+    });
     console.log(`${scope.mode}: ${scope.reason}`);
     output([
       `scope=${JSON.stringify(scope)}`,
       // build-and-test runs unless this names the run that proved the commit.
       `proof=${scope.proof?.url ?? ''}`,
+      // The seed jobs run on this alone, so a lost output seeds nothing and the rest run.
+      `seed=${scope.mode === 'seed'}`,
       ...CHECKS.map((check) => `${check}=${scope.checks[check]}`),
       // The coverage job's matrix: one leg per workspace the scope reaches, or per shard of one.
       `coverage=${JSON.stringify(coverageLegs(scope))}`,
@@ -72,7 +104,9 @@ const commands = {
     ]);
     const off = CHECKS.filter((check) => !scope.checks[check]);
     if (GITHUB_STEP_SUMMARY) {
-      const reused = scope.proof ? `\n\nReused: [main's CI run](${scope.proof.url}) proved \`${scope.proof.sha}\`; nothing ran again.` : '';
+      const prover = scope.mode === 'seed' ? 'the merge queue\'s CI run' : 'main\'s CI run';
+      const reran = scope.mode === 'seed' ? 'only the seed jobs run, to save the caches pull requests restore' : 'nothing ran again';
+      const reused = scope.proof ? `\n\nReused: [${prover}](${scope.proof.url}) proved \`${scope.proof.sha}\`; ${reran}.` : '';
       appendFileSync(GITHUB_STEP_SUMMARY, `**${scope.mode}**: ${scope.reason}\n\nLeft out: ${off.join(', ') || 'nothing'}${reused}\n`);
     }
   },
@@ -82,7 +116,7 @@ const commands = {
     output(['confirmed=true']);
   },
   gate() {
-    report(gateFailures(EVENT, JSON.parse(NEEDS), { reuseMainProof }), 'Every job did what this change owed it.');
+    report(gateFailures(EVENT, JSON.parse(NEEDS), { reuseMainProof, ref: REF }), 'Every job did what this change owed it.');
   },
   'coverage-merge'() {
     // The matrix's fallback, when the scope job gave no scope, names no
