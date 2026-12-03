@@ -2122,7 +2122,7 @@ test('the visual tour', async () => {
     await page.getByRole('button', { name: /^Settings/ }).first().click();
     await expect(settingsOf(page)).toBeVisible({ timeout: 30_000 });
     await settingsOf(page).scrollIntoViewIfNeeded();
-    await expect(page.locator('.settings-runner')).toHaveCount(11, { timeout: 30_000 });
+    await expect(page.locator('.settings-runner')).toHaveCount(12, { timeout: 30_000 });
     await pause(page, 600);
   }, { ensure: () => runnersToTop(need(win3)) });
 
