@@ -312,6 +312,8 @@ export interface FakedAnswer {
  */
 export interface FakedDaemon {
   readonly runners?: FakedAnswer;
+  /** Replaces GET /api/accounts, the runner accounts Settings lists (ADR-0082). */
+  readonly accounts?: FakedAnswer;
   readonly models?: { readonly modelsByRunner?: Record<string, unknown[]>; readonly runnerErrors?: Record<string, string> };
 }
 
@@ -346,10 +348,11 @@ export async function fakeDaemon(app: ElectronApplication, faked: FakedDaemon | 
     http.request = ((options, callback) => {
       const faked = slot.tourFaked;
       const path = String(options.path ?? '').split('?')[0];
-      if (faked?.runners && path === '/api/runners' && options.method === 'GET') {
+      const replaced = path === '/api/runners' ? faked?.runners : path === '/api/accounts' ? faked?.accounts : undefined;
+      if (replaced && options.method === 'GET') {
         const stand = new EventEmitter() as unknown as import('node:http').ClientRequest;
         (stand as { destroy: () => void }).destroy = () => undefined;
-        (stand as unknown as { end: () => void }).end = () => { setImmediate(() => respond(callback, faked.runners?.status ?? 200, faked.runners?.body)); };
+        (stand as unknown as { end: () => void }).end = () => { setImmediate(() => respond(callback, replaced.status ?? 200, replaced.body)); };
         return stand;
       }
       if (faked?.models && path === '/api/models' && options.method === 'GET') {

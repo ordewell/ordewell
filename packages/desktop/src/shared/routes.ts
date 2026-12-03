@@ -80,6 +80,11 @@ const RENDERER_ROUTES = [
   'runners.list',
   'runners.setEnabled',
   'skills.list',
+  // Settings' runner accounts (ADR-0082). Their login is not here: the login terminal applies the account's folder itself.
+  'accounts.list',
+  'accounts.add',
+  'accounts.rename',
+  'accounts.remove',
 
   'files.tree',
   'files.content',

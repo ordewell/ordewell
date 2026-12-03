@@ -101,6 +101,7 @@ function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOption
     'settings.get': () => options.hang === 'settings' ? never() : ok({ ...settings }),
     'runners.list': () => options.hang === 'runners' ? never() : ok(options.runners ?? RUNNERS),
     'models.list': () => options.hang === 'models' ? never() : ok({ ...MODELS, ...options.models }),
+    'accounts.list': () => ok({ accounts: [], agents: [] }),
     'settings.update': (_params, body) => {
       if (options.refuse) return { ok: false, status: 400, error: options.refuse, data: { error: options.refuse } };
       const change = body as { autonomousMode?: boolean; orchestratorModel?: string; plannerThinkingEffort?: string; run?: Record<string, unknown>; env?: Record<string, string>; modelAllowlist?: Record<string, string[] | null> };

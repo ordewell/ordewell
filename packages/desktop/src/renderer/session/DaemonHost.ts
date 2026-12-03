@@ -201,6 +201,11 @@ function isFrame(value: unknown): value is DaemonFrame {
   return isRecord(value) && typeof value.type === 'string';
 }
 
+/** The daemon's word that the runner accounts changed (`AccountsChangedFrame`, ADR-0082), which core's session frames do not include. */
+function isAccountsChanged(frame: { type: string }): boolean {
+  return frame.type === 'accounts_changed';
+}
+
 /** The holder as a link to a gone one keeps it: the lease names who, and the version was never proved. */
 function holderViewOf(record: SessionHeld['holder']): HolderView {
   const host = record.host;
@@ -267,6 +272,8 @@ export class DaemonHost {
   private readonly storeListeners = new Set<() => void>();
   private readonly passedListeners = new Set<(summary: ExecutionSummary) => void>();
   private readonly reread = new Coalesced(() => this.readPlan());
+  /** An account change in Settings and its own socket frame often come together: one detection runs, one more queued. */
+  private readonly accountsReread = new Coalesced(() => this.refreshCatalog());
   private snapshot: SessionSnapshotView;
   private stream: SessionStream | null = null;
   private unsubscribe: (() => void) | null = null;
@@ -391,6 +398,14 @@ export class DaemonHost {
   onCatalogChange(listener: () => void): () => void {
     this.catalogListeners.add(listener);
     return () => { this.catalogListeners.delete(listener); };
+  }
+
+  /**
+   * The runner accounts changed (ADR-0082), here or on another surface: every
+   * picker reads the runners again, each account's planner and runner among them.
+   */
+  accountsChanged(): void {
+    this.accountsReread.request();
   }
 
   /** Detect the agents again and tell every catalog reader, after a save that changed them. */
@@ -1835,6 +1850,8 @@ export class DaemonHost {
       }
       if (!isFrame(event.frame)) return;
       this.rejoinBackoff.reset();
+      // Unstamped and about the machine, not this session: no transcript or run is drawn from it.
+      if (isAccountsChanged(event.frame)) { this.accountsChanged(); return; }
       const wasGenerating = this.generating;
       stream.receive(event.frame);
       // The daemon saved the session as it admitted the first message, before the turn started: it is listed now.

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
-  GlobalRunSettings, ModelsResponse, RunnersResponse, SettingsResponse,
+  AccountsResponse, GlobalRunSettings, ModelsResponse, RunnersResponse, SettingsResponse,
 } from '@ordewell/core';
-import { RUNNER_IDS, RUNNER_LABELS } from '@ordewell/core/plan-utils';
+import { isAccountRunnerId, RUNNER_IDS, RUNNER_LABELS } from '@ordewell/core/plan-utils';
 import type { PlannerBackend } from '@ordewell/ui/protocol';
 import type { Prefs } from '../../../shared/bridge';
 import type { RouteParams } from '../../../shared/routes';
@@ -48,7 +48,10 @@ function touchesPlanner(body: Record<string, unknown>): boolean {
   return 'orchestratorModel' in body || 'plannerThinkingEffort' in body || 'modelAllowlist' in body;
 }
 
-/** Every runner with a row: core's eight first, then one a workspace's manifest adds. */
+/**
+ * Every runner with a row: core's eight first, then one a workspace's manifest
+ * adds. A runner account's runner has none: it is listed under its agent (ADR-0082).
+ */
 export function runnerRowsFor(
   runners: readonly RunnerSetting[],
   backends: readonly PlannerBackend[],
@@ -68,7 +71,7 @@ export function runnerRowsFor(
     };
   });
   for (const runner of runners) {
-    if (RUNNER_IDS.includes(runner.id)) continue;
+    if (RUNNER_IDS.includes(runner.id) || isAccountRunnerId(runner.id)) continue;
     rows.push({
       id: runner.id,
       name: runner.name || RUNNER_LABELS[runner.id] || runner.id,
@@ -93,6 +96,27 @@ export interface SettingsView {
   prefs: Prefs | undefined;
   /** The planner list the chat offers, from core's one list (ADR-0009). */
   backends: readonly PlannerBackend[];
+  /** The runner accounts and the agents that take them (ADR-0082); absent until read, or when the read failed. */
+  accounts: AccountsResponse | undefined;
+  accountsError: string | undefined;
+  /**
+   * An account change is out. Its own flag, not `busy`: the page's "Saving…"
+   * line would push every section down and back for each one.
+   */
+  accountsBusy: boolean;
+}
+
+/** What an account change answers: nothing when it was made, else why not, for the form that asked. */
+export type AccountChange = Promise<string | undefined>;
+
+function isAccounts(answer: unknown): answer is AccountsResponse {
+  return typeof answer === 'object' && answer !== null
+    && Array.isArray(Reflect.get(answer, 'accounts')) && Array.isArray(Reflect.get(answer, 'agents'));
+}
+
+/** The planners for these runners, catalog and accounts, each account's right after its agent's. */
+function backendsOf(runners: readonly RunnerSetting[], models: ModelsResponse | undefined, accounts: AccountsResponse | undefined): PlannerBackend[] {
+  return plannerBackendsFor(runners, models?.providers ?? [], accounts?.accounts);
 }
 
 const EMPTY_PREFS: Prefs = {
@@ -123,6 +147,9 @@ export function useSettings(host: DaemonHost, sessionId: string): {
   update(body: Record<string, unknown>): Promise<void>;
   updateRun(change: Partial<GlobalRunSettings>): Promise<void>;
   setRunner(id: string, enabled: boolean): Promise<void>;
+  addAccount(runner: string, label: string, home?: string): AccountChange;
+  renameAccount(runnerId: string, label: string): AccountChange;
+  removeAccount(runnerId: string): AccountChange;
   savePref<K extends keyof Prefs>(key: K, value: Prefs[K]): Promise<void>;
   setTheme(theme: ThemePref): Promise<void>;
 } {
@@ -137,6 +164,9 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     modelsError: undefined,
     prefs: undefined,
     backends: [],
+    accounts: undefined,
+    accountsError: undefined,
+    accountsBusy: false,
   });
   const lastFocusRefresh = useRef(0);
   const readSequence = useRef(0);
@@ -152,17 +182,27 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     // The catalog can outlive the settings read: each region settles on its own answer.
     const catalog = within(callDaemon('models.list', { workspace: host.workspace }), SETTINGS_TIMEOUT_MS, 'its models').then(
       (models) => {
-        if (current()) setView((value) => ({ ...value, models, modelsLoading: false, backends: plannerBackendsFor(value.runners, models.providers ?? []) }));
+        if (current()) setView((value) => ({ ...value, models, modelsLoading: false, backends: backendsOf(value.runners, models, value.accounts) }));
       },
       (error: unknown) => {
         if (current()) setView((value) => ({ ...value, modelsLoading: false, modelsError: messageOf(error) }));
       },
     );
+    // Settled with the rest, so the accounts under each agent are drawn with
+    // it rather than pushing the page down a moment later; a failure is the
+    // accounts' own, said where they would be.
+    const accounts = within(callDaemon('accounts.list', { workspace: host.workspace }), SETTINGS_TIMEOUT_MS, 'its accounts').then(
+      (answer) => (isAccounts(answer)
+        ? { answer, error: undefined }
+        : { answer: undefined, error: 'the daemon answered without an accounts list' }),
+      (error: unknown) => ({ answer: undefined, error: messageOf(error) }),
+    );
     try {
-      const [settings, runners, prefs] = await Promise.all([
+      const [settings, runners, prefs, listed] = await Promise.all([
         within(callDaemon('settings.get', { workspace: host.workspace, ...sessionParam() }), SETTINGS_TIMEOUT_MS, 'its settings'),
         within(callDaemon('runners.list', { workspace: host.workspace }), SETTINGS_TIMEOUT_MS, 'its coding agents'),
         within(window.ordewell.prefs?.get() ?? Promise.resolve(EMPTY_PREFS), SETTINGS_TIMEOUT_MS, 'its preferences'),
+        accounts,
       ]);
       if (!current()) return;
       const list = runners.runners ?? [];
@@ -174,7 +214,10 @@ export function useSettings(host: DaemonHost, sessionId: string): {
         settings,
         runners: list,
         prefs,
-        backends: plannerBackendsFor(list, value.models?.providers ?? []),
+        // A failed re-read keeps the accounts already drawn, under its error.
+        accounts: listed.answer ?? value.accounts,
+        accountsError: listed.error,
+        backends: backendsOf(list, value.models, listed.answer ?? value.accounts),
       }));
     } catch (error) {
       if (current()) setView((value) => ({ ...value, loading: false, busy: false, error: messageOf(error) }));
@@ -237,13 +280,54 @@ export function useSettings(host: DaemonHost, sessionId: string): {
       const runners = await within(callDaemon('runners.list', { workspace: host.workspace }), SETTINGS_TIMEOUT_MS, 'its coding agents');
       setView((current) => {
         const list = runners.runners ?? [];
-        const backends = plannerBackendsFor(list, current.models?.providers ?? []);
-        return { ...current, busy: false, runners: list, backends };
+        return { ...current, busy: false, runners: list, backends: backendsOf(list, current.models, current.accounts) };
       });
     } catch (error) {
       setView((current) => ({ ...current, busy: false, error: messageOf(error) }));
     }
   }, [host.workspace]);
+
+  /**
+   * One account change (ADR-0082). Its answer is the whole list after it, drawn
+   * at once, planners included, so nothing flashes; then every catalog this
+   * window holds is read again, the chat's picker and this view's runners
+   * alike, for the account's own sign-in and models. A refusal is the
+   * daemon's sentence, handed back to the form or confirmation that asked.
+   */
+  const changeAccount = useCallback(async (change: () => Promise<AccountsResponse>): AccountChange => {
+    setView((current) => ({ ...current, accountsBusy: true, error: undefined }));
+    try {
+      const answer = await change();
+      const accounts: AccountsResponse = { accounts: answer.accounts, agents: answer.agents };
+      setView((current) => ({
+        ...current,
+        accountsBusy: false,
+        accounts,
+        accountsError: undefined,
+        backends: backendsOf(current.runners, current.models, accounts),
+      }));
+      host.accountsChanged();
+      return undefined;
+    } catch (error) {
+      setView((current) => ({ ...current, accountsBusy: false }));
+      return messageOf(error);
+    }
+  }, [host]);
+
+  const addAccount = useCallback((runner: string, label: string, home?: string): AccountChange => changeAccount(
+    () => callDaemon('accounts.add', { workspace: host.workspace }, { runner, label, ...(home ? { home } : {}) }),
+  ), [changeAccount, host.workspace]);
+
+  const renameAccount = useCallback((runnerId: string, label: string): AccountChange => changeAccount(
+    () => callDaemon('accounts.rename', { id: runnerId, workspace: host.workspace }, { label }),
+  ), [changeAccount, host.workspace]);
+
+  // Asked in a confirmation already closed, so a refusal is the page's error.
+  const removeAccount = useCallback(async (runnerId: string): AccountChange => {
+    const refused = await changeAccount(() => callDaemon('accounts.remove', { id: runnerId, workspace: host.workspace }));
+    if (refused) setView((current) => ({ ...current, error: refused }));
+    return refused;
+  }, [changeAccount, host.workspace]);
 
   const savePref = useCallback(async <K extends keyof Prefs>(key: K, value: Prefs[K]): Promise<void> => {
     try {
@@ -262,5 +346,5 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     }
   }, []);
 
-  return { view, refresh, rescan, update, updateRun, setRunner, savePref, setTheme };
+  return { view, refresh, rescan, update, updateRun, setRunner, addAccount, renameAccount, removeAccount, savePref, setTheme };
 }

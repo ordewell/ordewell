@@ -1,0 +1,275 @@
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { ChevronDown, ChevronRight, LogIn, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Button, Icon } from '@ordewell/ui/design';
+import type { AccountAgent, RunnerAccountEntry } from '@ordewell/core';
+import { confirm } from '../../session/ConfirmDialog';
+import { LoginDialog } from '../../welcome/LoginDialog';
+import type { AccountChange, RunnerSetting } from './useSettings';
+
+/** The longest name the daemon's store takes (`MAX_LABEL`, RunnerAccounts.ts): a longer one is refused, so it is never typed. */
+const ACCOUNT_NAME_MAX = 40;
+
+/** An account's sign-in, worded as a runner row's is. */
+function signInWords(auth: RunnerAccountEntry['auth']): string | undefined {
+  if (!auth) return undefined;
+  return auth.state === 'signed-in' ? 'Signed in' : auth.state === 'signed-out' ? 'Signed out' : 'Sign-in unknown';
+}
+
+/**
+ * One agent's runner accounts (ADR-0082), under its runner row: each a sign-in
+ * folder of its own, offered as the runner and planner `<Agent> · <Account>`.
+ * Rows are the daemon's answer as it stands; a change draws the list it
+ * answers with, so nothing here holds a copy that could disagree.
+ */
+export function AgentAccounts({ agent, accounts, runners, busy, workspace, platform, onAdd, onRename, onRemove, onEnable, onSignedIn }: {
+  agent: AccountAgent;
+  accounts: readonly RunnerAccountEntry[];
+  /** The runner list, fresher than the accounts list for a runner's switch and sign-in. */
+  runners: readonly RunnerSetting[];
+  busy: boolean;
+  workspace: string;
+  platform: string;
+  onAdd(label: string, home?: string): AccountChange;
+  onRename(runnerId: string, label: string): AccountChange;
+  /** A refusal is the view's error to show: the confirmation is closed by then. */
+  onRemove(runnerId: string): AccountChange;
+  onEnable(runnerId: string, enabled: boolean): void;
+  onSignedIn(): void;
+}): JSX.Element {
+  const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'rename'; account: RunnerAccountEntry } | null>(null);
+  const [login, setLogin] = useState<RunnerAccountEntry | null>(null);
+  // The control that opened a dialog takes focus back when it closes (checklist A4).
+  const opener = useRef<HTMLElement | null>(null);
+  const open = (next: () => void): void => {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    next();
+  };
+  const closed = (): void => {
+    const back = opener.current;
+    opener.current = null;
+    // After the change's answer is drawn: until then the busy page holds the control disabled.
+    setTimeout(() => { if (back?.isConnected) back.focus(); }, 0);
+  };
+
+  const remove = async (account: RunnerAccountEntry): Promise<void> => {
+    const choice = await confirm({
+      kind: 'remove_account',
+      destructive: true,
+      message: `Remove ${account.name}?`,
+      detail: `Ordewell forgets this account and stops offering it as a runner and a planner. Its sign-in folder is kept, at ${account.home}`,
+      choices: [{ id: 'remove', label: 'Remove' }],
+    });
+    if (choice === 'remove') await onRemove(account.runnerId);
+  };
+
+  return (
+    <div className="settings-accounts" role="group" aria-label={`${agent.label} accounts`}>
+      <div className="settings-accounts-head">
+        <span className="settings-label">Accounts</span>
+        <Button size="sm" variant="ghost" icon={Plus} disabled={busy} onClick={() => open(() => setDialog({ kind: 'add' }))}>Add account</Button>
+      </div>
+      {accounts.length === 0 ? (
+        <p className="settings-hint">Add another {agent.label} sign-in, such as a work and a personal one, to run tasks or plan on either.</p>
+      ) : (
+        <ul className="settings-accounts-list">
+          {accounts.map((account) => {
+            const runner = runners.find((candidate) => candidate.id === account.runnerId);
+            const enabled = runner?.enabled ?? account.enabled;
+            const auth = runner?.auth ?? account.auth;
+            const status = [signInWords(auth), account.reason].filter(Boolean).join(' · ');
+            const canSignIn = auth?.state !== 'signed-in' && !account.reason;
+            return (
+              <li key={account.runnerId} className="settings-account" aria-label={account.label}>
+                <label className="settings-toggle settings-account-toggle">
+                  <input
+                    type="checkbox"
+                    checked={enabled}
+                    disabled={busy || account.reason !== undefined}
+                    onChange={(event) => onEnable(account.runnerId, event.target.checked)}
+                  />
+                  <span className="settings-account-name" title={account.name}>{account.label}</span>
+                  <span className="settings-hint settings-account-detail">
+                    {status && <span>{status}</span>}
+                    <span className="settings-account-home" title={account.home}>{account.home}</span>
+                  </span>
+                </label>
+                <span className="settings-account-actions">
+                  {canSignIn && (
+                    <Button size="sm" icon={LogIn} disabled={busy} onClick={() => open(() => setLogin(account))}>Sign in</Button>
+                  )}
+                  <Button size="sm" variant="ghost" icon={Pencil} disabled={busy} onClick={() => open(() => setDialog({ kind: 'rename', account }))}>Rename</Button>
+                  <Button size="sm" variant="ghost" icon={Trash2} disabled={busy} onClick={() => { void remove(account); }}>Remove</Button>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {dialog?.kind === 'add' && (
+        <AccountDialog
+          title={`Add a ${agent.label} account`}
+          detail={`Another ${agent.label} sign-in, kept in a folder of its own.`}
+          shownAs={(label) => `${agent.label} · ${label}`}
+          submit="Add"
+          folder
+          onSubmit={(label, home) => onAdd(label, home)}
+          onClose={() => { setDialog(null); closed(); }}
+        />
+      )}
+      {dialog?.kind === 'rename' && (
+        <AccountDialog
+          title={`Rename ${dialog.account.name}`}
+          detail="Plans and settings that use this account keep using it."
+          shownAs={(label) => `${dialog.account.agentLabel} · ${label}`}
+          submit="Rename"
+          initial={dialog.account.label}
+          onSubmit={(label) => onRename(dialog.account.runnerId, label)}
+          onClose={() => { setDialog(null); closed(); }}
+        />
+      )}
+      {login && (
+        <LoginDialog
+          runner={login.runnerId}
+          label={login.name}
+          platform={platform}
+          workspace={workspace}
+          onClose={() => { setLogin(null); closed(); }}
+          onSignedIn={onSignedIn}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Add or rename one account: a name, and for a new one an existing folder if
+ * the person has one, which stays folded away since most never do. A refusal
+ * (a name or folder taken) is said in the form, which stays open to fix it.
+ */
+export function AccountDialog({ title, detail, shownAs, submit, initial = '', folder = false, onSubmit, onClose }: {
+  title: string;
+  detail: string;
+  /** How a runner list and the planner picker will name it. */
+  shownAs(label: string): string;
+  submit: string;
+  initial?: string;
+  /** Offer "Use an existing folder". */
+  folder?: boolean;
+  /** Resolves to nothing once made, else the daemon's reason. */
+  onSubmit(label: string, home?: string): AccountChange;
+  onClose(): void;
+}): JSX.Element {
+  const [name, setName] = useState(initial);
+  const [existing, setExisting] = useState(false);
+  const [home, setHome] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const panel = useRef<HTMLFormElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const folderField = useRef<HTMLInputElement>(null);
+  const titleId = useId();
+  const detailId = useId();
+  const folderId = useId();
+  const problemId = useId();
+  const shownId = useId();
+  const label = name.trim();
+  const ready = label !== '' && label !== initial.trim() && !saving;
+
+  useEffect(() => {
+    field.current?.focus();
+    field.current?.select();
+  }, []);
+  useEffect(() => { if (existing) folderField.current?.focus(); }, [existing]);
+
+  const send = async (event: FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (!ready) return;
+    setSaving(true);
+    setProblem(undefined);
+    const chosen = existing ? home.trim() : '';
+    const refused = await onSubmit(label, chosen || undefined);
+    if (refused === undefined) { onClose(); return; }
+    setSaving(false);
+    setProblem(refused);
+  };
+
+  return (
+    <div className="frame-scrim session-confirm-scrim">
+      <form
+        ref={panel}
+        className="session-confirm key-entry account-entry"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={detailId}
+        onSubmit={(event) => { void send(event); }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); return; }
+          // A modal keeps Tab inside it: the window behind cannot be acted on until it is answered.
+          if (event.key !== 'Tab') return;
+          const controls = [...(panel.current?.querySelectorAll<HTMLElement>('input, button') ?? [])]
+            .filter((el) => !el.hasAttribute('disabled') && !el.closest('[hidden]'));
+          const at = controls.indexOf(document.activeElement as HTMLElement);
+          const next = event.shiftKey ? (at <= 0 ? controls.length - 1 : at - 1) : (at + 1) % controls.length;
+          event.preventDefault();
+          controls[next]?.focus();
+        }}
+      >
+        <p id={titleId} className="session-confirm-message">{title}</p>
+        <p id={detailId} className="session-confirm-detail">{detail}</p>
+        <label className="key-entry-field">
+          <span>Name</span>
+          <input
+            ref={field}
+            className="key-entry-input"
+            aria-label="Name"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Work"
+            maxLength={ACCOUNT_NAME_MAX}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            aria-invalid={problem !== undefined}
+            aria-describedby={problem ? `${shownId} ${problemId}` : shownId}
+          />
+          <span id={shownId} className="settings-hint account-entry-shown">Shown as {shownAs(label || 'Work')}</span>
+        </label>
+        {folder && (
+          <div className="account-entry-folder">
+            <button
+              type="button"
+              className="settings-disclosure"
+              aria-expanded={existing}
+              aria-controls={folderId}
+              onClick={() => setExisting(!existing)}
+            >
+              <Icon icon={existing ? ChevronDown : ChevronRight} size={16} />
+              <span>Use an existing folder</span>
+            </button>
+            <div id={folderId} hidden={!existing}>
+              <label className="key-entry-field">
+                <span>Folder</span>
+                <input
+                  ref={folderField}
+                  className="key-entry-input"
+                  aria-label="Folder"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="~/.claude-work"
+                  value={home}
+                  onChange={(event) => setHome(event.target.value)}
+                />
+              </label>
+              <p className="settings-hint account-entry-hint">A folder the agent already signed in under. Left empty, Ordewell makes one in ~/.ordewell/accounts.</p>
+            </div>
+          </div>
+        )}
+        {problem && <p id={problemId} className="key-entry-problem" role="alert">{problem}</p>}
+        <div className="session-confirm-actions">
+          <Button className="session-confirm-cancel" onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={!ready} busy={saving}>{submit}</Button>
+        </div>
+      </form>
+    </div>
+  );
+}
