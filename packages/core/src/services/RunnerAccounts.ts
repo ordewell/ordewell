@@ -289,8 +289,8 @@ export function accountEnv(runnerId: string): Record<string, string> {
  */
 export type AccountSignIn = { login: string[] } | { byHand: string };
 
-export function accountSignIn(account: RunnerAccount): AccountSignIn {
-  const manifest = accountManifest(account);
+export function accountSignIn(account: RunnerAccount, platform: NodeJS.Platform = process.platform): AccountSignIn {
+  const manifest = accountManifest(account, platform);
   if (!manifest) throw missing(account.runnerId);
   const { login, byHand } = signInOf(manifest);
   if (login) return { login };
@@ -306,19 +306,28 @@ export function accountSignIn(account: RunnerAccount): AccountSignIn {
  * otherwise send the person to the bare command, which signs in the default
  * folder (ADR-0082).
  */
-export function accountManifest(account: RunnerAccount): RunnerManifest | undefined {
+export function accountManifest(account: RunnerAccount, platform: NodeJS.Platform = process.platform): RunnerManifest | undefined {
   const base = manifestOf(account.runner);
   const support = base?.accounts;
   if (!base || !support) return undefined;
   const byHand = base.signIn ?? (signInOf(base).login ? undefined : `sign in to ${base.displayName}`);
-  const variable = `${support.homeVariable}=${commandLine([account.home])}`;
   return {
     ...base,
     name: account.runnerId,
     displayName: accountRunnerLabel(base.displayName, account.label),
-    ...(byHand ? { signIn: `with ${variable} set, ${byHand}` } : {}),
+    ...(byHand ? { signIn: `with ${homeSetting(support.homeVariable, account.home, platform)}, ${byHand}` } : {}),
     account: { runner: account.runner, id: account.id, label: account.label, home: account.home, env: { [support.homeVariable]: account.home } },
   };
+}
+
+/**
+ * The folder variable as the by-hand hint sets it. On POSIX it is the shell's
+ * own assignment, quoted so it is right when copied. Windows has no one shell:
+ * cmd keeps single quotes as part of the value and PowerShell sets a variable
+ * another way, so there the folder is shown plainly, apart from any syntax.
+ */
+function homeSetting(variable: string, home: string, platform: NodeJS.Platform): string {
+  return platform === 'win32' ? `${variable} set to ${home}` : `${variable}=${commandLine([home])} set`;
 }
 
 /** A built-in runner's manifest by id, an account's runner included; undefined for an id that names neither. */

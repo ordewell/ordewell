@@ -150,7 +150,10 @@ same in every project.
 Pi and Qwen Code have no one login command for Ordewell to run, so sign their
 accounts in yourself with the variable set, as the table shows; `ordewell accounts`,
 the terminal UI, the desktop app and VS Code print that command for such an account
-in place of a Sign in action. Qwen Code and
+in place of a Sign in action. On Windows they name the variable and the
+folder plainly, since cmd and PowerShell each set a variable their own way:
+`$env:QWEN_HOME = '<folder>'` in PowerShell, `set QWEN_HOME=<folder>` in cmd.
+Qwen Code and
 Kimi Code run on a provider key you saved in Ordewell whenever they would without
 an account; an account's own sign-in is what they run on where Ordewell hands them
 no key. A Kimi Code planner plans only on that key, in a home of its own, account

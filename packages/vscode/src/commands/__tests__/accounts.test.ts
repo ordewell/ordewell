@@ -71,6 +71,11 @@ afterEach(() => {
   registerCommand.mockImplementation(() => ({ dispose: vi.fn() }));
 });
 
+/** The folder variable as the hint sets it on this host: plain on Windows, a POSIX assignment elsewhere. */
+function setTo(variable: string, folder: string): string {
+  return process.platform === 'win32' ? `${variable} set to ${folder}` : `${variable}=${folder} set`;
+}
+
 describe('Ordewell: Manage accounts…, adding one', () => {
   it('takes an agent and a name, makes the folder, and switches the account on', async () => {
     const h = harness();
@@ -209,7 +214,7 @@ describe('Ordewell: Manage accounts…, adding one', () => {
     await h.command();
 
     const folder = defaultAccountHome('qwen-code', 'work');
-    expect(showInformationMessage).toHaveBeenCalledWith(`Ordewell: added Qwen Code · Work. Sign it in by hand: With QWEN_HOME=${folder} set, run qwen and sign in there.`);
+    expect(showInformationMessage).toHaveBeenCalledWith(`Ordewell: added Qwen Code · Work. Sign it in by hand: With ${setTo('QWEN_HOME', folder)}, run qwen and sign in there.`);
     expect(h.deps.loginRunner).not.toHaveBeenCalled();
   });
 
@@ -272,7 +277,7 @@ describe('Ordewell: Manage accounts…, an account held', () => {
 
     await h.command();
 
-    const byHand = `With QWEN_HOME=${qwen.home} set, run qwen and sign in there.`;
+    const byHand = `With ${setTo('QWEN_HOME', qwen.home)}, run qwen and sign in there.`;
     expect(shownPicks[1]).toEqual([
       expect.objectContaining({ label: 'Sign in by hand', detail: byHand }),
       expect.objectContaining({ label: 'Rename…' }),
