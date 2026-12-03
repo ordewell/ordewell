@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { CONNECTORS } from '../harness/connectors';
 import { acpOrdewellBinding } from '../harness/acpOrdewell';
 import { acpRoles } from '../harness/acpRoles';
+import { acpConnector } from '../harness/acpProfiles';
 import { checkKeyRoute, grantKey } from '../harness/acpKeyRoute';
 import type { AcpToolCall } from '../harness/acpSchema';
 import type { AcpKeyEndpoint } from '../harness/acpProfiles';
@@ -59,7 +60,7 @@ interface Spawn { args: string[]; env: Record<string, string>; variables: string
 type Recorded = { dir: 'in' | 'out'; ms: number; line: Line } | ({ dir: 'note'; ms: number; event: string } & Partial<Summary & Spawn>);
 
 function recording(name: string): Recorded[] {
-  return readFileSync(join(FIXTURES, `${name}.jsonl`), 'utf8').replaceAll('{{CWD}}', CWD).trim().split('\n').map((line) => JSON.parse(line) as Recorded);
+  return readFileSync(join(FIXTURES, `${name}.jsonl`), 'utf8').replaceAll('{{CWD}}', JSON.stringify(CWD).slice(1, -1)).trim().split('\n').map((line) => JSON.parse(line) as Recorded);
 }
 
 const NAMES = readdirSync(FIXTURES).filter((f) => f.endsWith('.jsonl')).map((f) => f.replace(/\.jsonl$/, ''));
@@ -625,6 +626,13 @@ describe('Grok Build\'s key route (ADR-0060, R9)', () => {
       expect(grantKey(route, { env: { OPENROUTER_API_KEY: KEY, [own]: 'x' }, kind: 'task', model: MODEL })).toBeNull();
     }
     expect(grantKey(route, { env: {}, kind: 'task' })).toBeNull();
+  });
+
+  it('says whether a task is handed the key, none for a start it would refuse', () => {
+    expect(CONNECTORS['grok-build'].handsKey?.({ OPENROUTER_API_KEY: KEY })).toBe(true);
+    expect(CONNECTORS['grok-build'].handsKey?.({})).toBe(false);
+    const refusing = acpConnector({ ...GROK_BUILD_PROFILE, keyRoute: { ...route, withoutKey: () => 'no key' } });
+    expect(refusing.handsKey?.({})).toBe(false);
   });
 
   it('writes no key into the config, and refuses a start that names no model, which Grok would run on its own grok-4.x', () => {
