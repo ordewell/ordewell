@@ -233,8 +233,9 @@ DeepSeek, and turns off its routes through a DeepSeek account and DeepSeek's
 Anthropic endpoint. A key or account you signed dsh in with yourself is not
 used, and without a saved key the task is not started. Its default model is
 `deepseek-flash` on DeepSeek's key and `deepseek/deepseek-v4-flash` on
-OpenRouter's; the model list shows dsh's own routes, and a model from a route
-other than the key's is refused at start.
+OpenRouter's. The model list shows dsh's own routes: on OpenRouter's key, a
+DeepSeek model from that list runs as OpenRouter names it (`deepseek/<model>`),
+and a model from any other route than the key's is refused at start.
 
 A task in `workspace-write` runs edits and commands inside its worktree's
 sandbox without asking, and asks you before anything past it, a `git commit`

@@ -1207,8 +1207,10 @@ model on it, and turns off `session-telemetry-otel`, `session-log-deepseek`,
 `llm-deepseek`, `llm-deepseek-account` and `web-search-deepseek`. Every start,
 discovery's included, also sets `DSH_TELEMETRY_MODE=DISABLED`. DeepSeek's own
 route is the default: its default model is `deepseek-flash`, OpenRouter's
-`deepseek/deepseek-v4-flash`. A model pair of another route than the key's is
-refused at start, since dsh would send it where Ordewell holds no key. Each
+`deepseek/deepseek-v4-flash`. On OpenRouter's key a `deepseek-official` pair
+runs as OpenRouter names that model (`deepseek/<model>`); a model pair of any
+other route than the key's is refused at start, since dsh would send it where
+Ordewell holds no key. Each
 recording ran through a proxy that logged every host the process reached:
 OpenRouter's reached `openrouter.ai` alone, and a start on the DeepSeek route
 with a made-up key reached `api.deepseek.com` alone and failed its turn with
@@ -1254,8 +1256,9 @@ write and command are refused by kind. The homes go with the process, so a
 respawned planner picks up from its transcript (ADR-0009, T4).
 
 dsh's `session/new` lists the models of its own routes, so discovery, which
-starts dsh with no key and no patch, lists `deepseek-official` pairs an
-OpenRouter key cannot run. On a Node.js older than 24.9 `dsh` exits printing
+starts dsh with no key and no patch, lists `deepseek-official` pairs; an
+OpenRouter start runs one as `deepseek/<model>`, which OpenRouter refuses
+where it serves no model of that name. On a Node.js older than 24.9 `dsh` exits printing
 nothing, so its `--version` names no number and the start fails as an agent
 that never answered `initialize`. A tool a later dsh adds in a row the
 restrict patch does not name would run unasked under `read-only` inside the
