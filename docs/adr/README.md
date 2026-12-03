@@ -329,6 +329,7 @@ How runners are driven, messaged and given Ordewell tools.
 | [0025](runners/0025-structured-only-runners.md) | Structured-only runners | accepted | supersedes [0007](runners/0025-structured-only-runners.md) | [0060](runners/0060-acp-runners-are-data-on-one-connector.md), [0070](runners/0070-the-built-in-ordewell-runner-runs-in-process.md) |
 | [0060](runners/0060-acp-runners-are-data-on-one-connector.md) | ACP runners are data on one connector | accepted | [0008](planner-envelope/0008-planner-exploration-envelope.md), [0009](planner/0009-coding-agents-as-planners.md), [0018](runners/0018-structured-runner-transport.md), [0022](runners/0022-ordewell-mcp-server.md), [0023](runners/0023-messages-reach-a-running-task.md), [0025](runners/0025-structured-only-runners.md), [0026](planner-envelope/0026-one-envelope-for-every-planner.md), [0028](planner-envelope/0028-planners-never-run-repository-config.md), [0046](planner-envelope/0046-a-read-only-task-reads-natively-runs-sealed-and-lands-nothing.md) | — |
 | [0070](runners/0070-the-built-in-ordewell-runner-runs-in-process.md) | The built-in Ordewell runner runs in-process | accepted | [0022](runners/0022-ordewell-mcp-server.md), [0025](runners/0025-structured-only-runners.md) | — |
+| [0082](runners/0082-a-runner-account-is-a-named-sign-in-folder-run-as-a-runner-of-its-own.md) | A runner account is a named sign-in folder, run as a runner of its own | accepted | [0016](platform/0016-per-workspace-environment.md) | — |
 
 ### isolation/
 
@@ -390,7 +391,7 @@ Windows, the per-workspace environment and what Ordewell sends from the machine.
 | ADR | Title | Status | Amends | Amended by |
 |---|---|---|---|---|
 | [0010](platform/0010-windows-support.md) | Windows support: one launch seam, one shell seam, one dialect | accepted | — | — |
-| [0016](platform/0016-per-workspace-environment.md) | Per-workspace environment for the planner and agents | accepted | — | — |
+| [0016](platform/0016-per-workspace-environment.md) | Per-workspace environment for the planner and agents | accepted | — | [0082](runners/0082-a-runner-account-is-a-named-sign-in-folder-run-as-a-runner-of-its-own.md) |
 | [0048](platform/0048-a-daily-version-check-with-a-notice-first-and-one-install-per-machine.md) | A daily version check, with a notice first and one install per machine | accepted | — | [0065](surfaces/0065-the-cli-also-ships-as-a-standalone-node-binary.md) |
 | [0051](platform/0051-opencode-go-limits-from-the-selected-login-read-in-place.md) | OpenCode Go limits come from the selected login, read in place | accepted | — | — |
 | [0061](platform/0061-held-secrets-are-hidden-exactly-and-agent-text-by-name-in-depth.md) | Held secrets are hidden exactly at every sink; agent text is redacted by name as defence in depth | accepted | — | — |

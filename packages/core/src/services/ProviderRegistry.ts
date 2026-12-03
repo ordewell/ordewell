@@ -3,7 +3,9 @@ import type { RunnerId } from '../models/Task';
 import { BUILTIN_MANIFESTS } from '../plugins/builtin';
 import { connectorFor } from './harness/connectors';
 import { PROVIDER_PRIORITY, VENDORS, type ProviderRegistration } from './apiProviders';
-import { plannerBackendEntriesFor, type PlannerBackendEntry, type PlannerUsability } from './plannerBackends';
+import { plannerBackendEntriesFor, withAccountPlanners, type PlannerBackendEntry, type PlannerUsability } from './plannerBackends';
+import { findRunnerAccount, listRunnerAccounts } from './RunnerAccounts';
+import { accountRunnerLabel, splitRunnerId, type RunnerAccountRef } from './runnerAccountIds';
 
 export { PROVIDER_DETECT_PRIORITY, PROVIDER_PRIORITY, type ProviderRegistration } from './apiProviders';
 
@@ -46,9 +48,26 @@ export const PROVIDER_LABEL: ByPlannerBackend<string> = labelsBy((registration) 
 export const PROVIDER_SHORT_LABEL: ByPlannerBackend<string> = labelsBy((registration) => registration.shortLabel);
 
 export function getProviderMeta(id: AiProvider): ProviderRegistration;
-export function getProviderMeta(id: PlannerBackendId): ProviderRegistration | undefined;
-export function getProviderMeta(id: PlannerBackendId): ProviderRegistration | undefined {
-  return Object.hasOwn(ALL_PROVIDERS, id) ? ALL_PROVIDERS[id] : undefined;
+export function getProviderMeta(id: PlannerBackendId | undefined): ProviderRegistration | undefined;
+// No planner chosen (an empty picker, an unset setting) names no planner, as any unknown id does.
+export function getProviderMeta(id: PlannerBackendId | undefined): ProviderRegistration | undefined {
+  if (id === undefined) return undefined;
+  return Object.hasOwn(ALL_PROVIDERS, id) ? ALL_PROVIDERS[id] : accountPlanner(id);
+}
+
+/**
+ * An account's planner (ADR-0082): its agent's harness planner under the
+ * account's runner id. Known by its id alone, so a planner setting naming an
+ * account removed since still names a planner, and its start says the account
+ * is gone, rather than the setting falling back to another sign-in unsaid.
+ */
+function accountPlanner(id: string): ProviderRegistration | undefined {
+  const { runner, account } = splitRunnerId(id);
+  if (account === undefined) return undefined;
+  const agent = HARNESS_PLANNERS.find((registration) => registration.id === runner);
+  if (!agent || !BUILTIN_MANIFESTS.find((manifest) => manifest.name === runner)?.accounts) return undefined;
+  const label = accountRunnerLabel(agent.label, findRunnerAccount(id)?.label ?? account);
+  return { ...agent, id, label, shortLabel: label, runnerId: id };
 }
 
 /** Whether a planner backend id names an API vendor, the kind that takes a key and a base URL. */
@@ -105,12 +124,12 @@ export function isOpenAiProvider(id: PlannerBackendId): boolean {
  * the planner-model picker (fed by per-runner discovery, not the vendor
  * catalog).
  */
-export function isCliProvider(id: PlannerBackendId): boolean {
+export function isCliProvider(id: PlannerBackendId | undefined): boolean {
   return getProviderMeta(id)?.runnerId !== undefined;
 }
 
-/** The runner a harness planner drives, or null for a vendor provider or an unknown id. */
-export function runnerForProvider(id: PlannerBackendId): RunnerId | null {
+/** The runner a harness planner drives, or null for a vendor provider, an unknown id or none. */
+export function runnerForProvider(id: PlannerBackendId | undefined): RunnerId | null {
   return getProviderMeta(id)?.runnerId ?? null;
 }
 
@@ -135,9 +154,10 @@ export { HARNESS_PLANNER_REASON, HARNESS_PLANNER_UNAVAILABLE_REASON } from './pl
 export function plannerBackendEntries(
   usability: Readonly<Record<string, PlannerUsability>>,
   configured: readonly AiProvider[],
+  accounts: readonly RunnerAccountRef[] = listRunnerAccounts(),
 ): PlannerBackendEntry[] {
   return plannerBackendEntriesFor(
-    HARNESS_PLANNERS.map(({ id, label, runnerId }) => ({ id, label, runner: runnerId ?? id })),
+    withAccountPlanners(HARNESS_PLANNERS.map(({ id, label, runnerId }) => ({ id, label, runner: runnerId ?? id })), accounts),
     usability,
     configured,
   );

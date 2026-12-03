@@ -11,6 +11,7 @@ import {
   PlannerTurnDiscardedError,
   PlannerTurnStoppedError,
   RunnerNotReadyError,
+  RunnerAccountError,
   SessionHeldError,
   SessionNotFoundError,
   TaskControlError,
@@ -78,6 +79,8 @@ function classify(err: unknown): Classified | undefined {
   if (err instanceof SessionHeldError) return { status: 409, code: 'session_held' };
   // 409: this workspace's session exists; the id is taken here by another workspace's, open now.
   if (err instanceof SessionOpenElsewhereError) return { status: 409, code: 'refused' };
+  // A runner account request (ADR-0082): a missing account is 404, one that clashes with another 409.
+  if (err instanceof RunnerAccountError) return { status: err.status, code: err.status === 404 ? 'account_not_found' : 'refused' };
   if (err instanceof NoPlanError) return { status: 400, code: 'no_plan' };
   if (err instanceof AlreadyExecutingError) return { status: 409, code: 'already_executing' };
   if (err instanceof WorkspaceNotFoundError) return { status: 400, code: 'workspace_not_found' };

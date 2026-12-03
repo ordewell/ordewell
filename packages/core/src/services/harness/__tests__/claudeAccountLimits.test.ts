@@ -114,6 +114,17 @@ describe('the Claude Code account-limit collector', () => {
     expect(proc.killed).toBe(true);
   });
 
+  it("reads an account's own limits under its folder and files them under the account's runner (ADR-0082)", async () => {
+    const account = { runnerId: 'claude-code:work', label: 'Claude Code · Work', env: { CLAUDE_CONFIG_DIR: join(tmpdir(), 'acct-work') } };
+    const work = claudeAccountLimitCollector({ isInstalled: async () => true, timeoutMs: 2000, deps: fakeClaude({}), account });
+
+    expect(work.harness).toBe('claude-code:work');
+    expect(work.label).toBe('Claude Code · Work');
+    expect(work.scope()).toContain(account.env.CLAUDE_CONFIG_DIR);
+    expect((await read(work)).kind).toBe('limits');
+    expect(spawned[0].env.CLAUDE_CONFIG_DIR).toBe(account.env.CLAUDE_CONFIG_DIR);
+  });
+
   it('runs a launch of its own: OAuth kept, nothing of the user, the repository, plugins, hooks, tools or MCP started, no session saved', async () => {
     await read(collector({}));
 

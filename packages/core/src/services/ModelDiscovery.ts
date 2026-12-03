@@ -12,6 +12,7 @@ import { discoverAppServerModels, type AppServerModel } from './harness/appServe
 import { discoverAcpModels, type AcpModelsAnswer } from './harness/acpModels';
 import { discoverProviderModels } from './harness/ordewell/models';
 import { recordRunnerAuth, runnerAuthClock, runnerSignIn, signedOutAuth } from './runnerAuth';
+import { withAccountEnv } from './RunnerAccounts';
 import { RunnerCredentialRefusal } from './signInHint';
 
 export type { AppServerModel } from './harness/appServerModels';
@@ -628,7 +629,8 @@ export class ModelDiscovery {
     const asOf = runnerAuthClock();
     // Every runner is asked under the environment it is launched with: its
     // account, its home and its own files can all move with it.
-    const env = await this.env().catch(() => process.env);
+    // An account's runner is asked under its account's folder (ADR-0082).
+    const env = withAccountEnv(manifest, await this.env().catch(() => process.env));
     const found = await this.discoverFromSources(manifest, env);
     const models = this.withSettingsModels(found.models, manifest, env);
     this.recordSignIn(manifest, found.acp, workspace, asOf);

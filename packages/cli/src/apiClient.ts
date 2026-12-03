@@ -4,6 +4,10 @@ import { DEFAULT_PORT, isConnectionRefused } from './daemon';
 import { type ClientSurface, bearerHeaderValue, readDaemonToken, tokenSubprotocols, mintSessionId, DAEMON_ROUTES, DaemonRefusal, refusalOf } from '@ordewell/core';
 import { routeRequest, sessionOf, socketPath, type CallParts, type QueryKeys, type RouteRequest } from './routeRequest';
 import type {
+  AccountChangeResponse,
+  AccountLoginResponse,
+  AccountsResponse,
+  AddAccountRequest,
   AdoptSessionResponse,
   ApprovalAnswer,
   ApproveReviewResponse,
@@ -396,6 +400,28 @@ export class ApiClient {
     // its CLAUDE_CONFIG_DIR picks the Claude account whose models are offered.
     // `cached` takes only what the daemon has discovered so far, spawning no runner.
     return this.call('models.list', 'Failed to fetch models', { query: { workspace: this.workspace, cached: cached ? '1' : undefined } });
+  }
+
+  /** The user's runner accounts (ADR-0082), with each one's sign-in as this workspace reads it. */
+  listAccounts(): Promise<AccountsResponse> {
+    return this.call('accounts.list', 'Failed to list accounts', { query: { workspace: this.workspace } });
+  }
+
+  addAccount(request: AddAccountRequest): Promise<AccountChangeResponse> {
+    return this.call('accounts.add', 'Failed to add the account', { query: { workspace: this.workspace }, body: request });
+  }
+
+  renameAccount(runnerId: string, label: string): Promise<AccountChangeResponse> {
+    return this.call('accounts.rename', `Failed to rename ${runnerId}`, { params: { id: runnerId }, query: { workspace: this.workspace }, body: { label } });
+  }
+
+  removeAccount(runnerId: string): Promise<AccountChangeResponse> {
+    return this.call('accounts.remove', `Failed to remove ${runnerId}`, { params: { id: runnerId }, query: { workspace: this.workspace } });
+  }
+
+  /** The agent's own login for an account, for this client to run where the person can type. */
+  accountLogin(runnerId: string): Promise<AccountLoginResponse> {
+    return this.call('accounts.login', `Failed to prepare the login for ${runnerId}`, { params: { id: runnerId }, query: { workspace: this.workspace } });
   }
 
   setRunnerEnabled(runner: string, enabled: boolean): Promise<OkResponse> {

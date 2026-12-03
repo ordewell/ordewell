@@ -46,7 +46,8 @@ import { describePlannerNotReady, TERMINAL_UI_COMMANDS, type PlannerNotReady } f
 import { describeSignIn, RunnerSignedOutError, type RunnerSignIn } from '../signInHint';
 import { workspaceEnvOf } from '../workspaceEnv';
 import { augmentedPath, withPath } from '../../utils/shellPath';
-import { BUILTIN_MANIFESTS } from '../../plugins/builtin';
+import { builtinManifestOf, withAccountEnv } from '../RunnerAccounts';
+import { baseRunnerOf } from '../runnerAccountIds';
 import { collectResearchContext } from '../ContextCollector';
 import { sensitiveEnvValues } from '../outboundSecrets';
 import type { AgentAdapter, AgentEvent, AgentProcessDeps, PlannerAsk, PlannerStartOptions, UsageLimitSignal } from './AgentAdapter';
@@ -459,7 +460,7 @@ export class CliAgentAiService implements IAiService {
     session.onUsage = req.onUsage;
 
     // Only a runner whose own agents are withheld gets Ordewell's (ADR-0066); a session refused agents gets none.
-    if (this.runner === 'opencode' && !req.plannerTools.noSubagents) await this.offerResearchAgent(session, req, req.plannerTools.sessionId);
+    if (baseRunnerOf(this.runner) === 'opencode' && !req.plannerTools.noSubagents) await this.offerResearchAgent(session, req, req.plannerTools.sessionId);
     const contextStr = await collectResearchContext(req.fs, req.runners);
     const researchShell = this.researchShell();
     const systemPrompt = buildConversationSystemPrompt(
@@ -1060,12 +1061,12 @@ export class CliAgentAiService implements IAiService {
   }
 
   private async explainSignedOut(failure: string): Promise<{ failure: string; signIn?: RunnerSignIn }> {
-    const manifest = BUILTIN_MANIFESTS.find((candidate) => candidate.name === this.runner);
+    const manifest = builtinManifestOf(this.runner);
     if (!manifest) return { failure };
     let env: NodeJS.ProcessEnv;
     try {
       const workspace = await (this.processDeps.workspaceEnv ?? workspaceEnvOf)(this.workspaceRoot());
-      env = withPath(process.env, await augmentedPath(), workspace);
+      env = withPath(process.env, await augmentedPath(), withAccountEnv(manifest, workspace));
     } catch {
       // The runner's config could not be read; its words stand as they are.
       return { failure };
@@ -1220,7 +1221,7 @@ export class CliAgentAiService implements IAiService {
     if (!this.config.plannerNativeShell || session.nativeShellNoticed) return;
     // Codex already has its own shell (N1), so the setting changes nothing and
     // there is no loss to explain.
-    if (this.runner === 'codex') return;
+    if (baseRunnerOf(this.runner) === 'codex') return;
     const version = adapter.version?.() ?? null;
     const offer = nativeShellOffer({ runner: this.runner, version, platform: this.processDeps.platform ?? process.platform });
     if (offer.offered) return;

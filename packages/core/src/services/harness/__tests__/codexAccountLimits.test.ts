@@ -317,6 +317,24 @@ describe('the Codex account-limit collector', () => {
     expect(readFileSync(join(dir, 'codex-home.txt'), 'utf8')).toBe('/accounts/work-codex');
   });
 
+  it("reads a runner account's own login over the workspace's, filed under the account's runner (ADR-0082)", async () => {
+    const workspace = join(dir, 'workspace');
+    mkdirSync(join(workspace, '.ordewell'), { recursive: true });
+    writeFileSync(join(workspace, '.ordewell', 'env'), 'CODEX_HOME=/accounts/team-codex\n');
+    const c = codexAccountLimitCollector({
+      command: process.execPath,
+      args: [stub({ account: SIGNED_IN, limits: { rateLimits: { limitId: 'codex', primary: { usedPercent: 1, windowDurationMins: 300, resetsAt: null } } } })],
+      timeoutMs: 5000,
+      isInstalled: async () => true,
+      workspaceRoot: () => workspace,
+      account: { runnerId: 'codex:personal', label: 'Codex · Personal', env: { CODEX_HOME: '/accounts/personal-codex' } },
+    });
+
+    expect([c.harness, c.label]).toEqual(['codex:personal', 'Codex · Personal']);
+    expect((await read(c)).kind).toBe('limits');
+    expect(readFileSync(join(dir, 'codex-home.txt'), 'utf8')).toBe('/accounts/personal-codex');
+  });
+
   it('spawns nothing for a Codex that is not installed', async () => {
     const reading = await codexAccountLimitCollector({ command: process.execPath, args: [stub({})], isInstalled: async () => false }).acquire(new AbortController().signal);
 

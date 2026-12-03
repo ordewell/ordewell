@@ -105,6 +105,33 @@ The planner gives each AI task a runner, a model, a thinking effort and a mode, 
 you can change any of them before the run. A model an API planner can use is not
 thereby one a runner offers: pick a task's model from its runner's choices.
 
+## Several accounts for one agent
+
+You can keep more than one sign-in for Claude Code or Codex, such as a work and a
+personal account. Each account is a runner of its own, `claude-code:work` shown as
+"Claude Code · Work", that a task can be given and, since Claude Code and Codex plan,
+that you can pick as the planner. The plain `claude-code` stays your default sign-in,
+the one in `~/.claude`, or the one your workspace's `.envrc` or `.ordewell/env`
+chooses.
+
+```bash
+ordewell accounts add claude-code Work                       # signs in under ~/.ordewell/accounts/claude-code/work
+ordewell accounts add claude-code Personal --home ~/.claude-personal   # an existing folder
+ordewell accounts login claude-code:work                     # runs `claude auth login` for that account
+ordewell accounts                                            # each account, its folder and its sign-in
+ordewell accounts remove claude-code:work                    # forgets it; the folder is left
+```
+
+An account is its folder: Ordewell starts the agent with `CLAUDE_CONFIG_DIR`, or
+`CODEX_HOME` for Codex, set to it for every task, planner turn, sign-in check, model
+list and usage-limit read on that account, over any value your workspace sets. Its
+sign-in, models and usage limits are its own. The accounts are yours, kept in
+`~/.ordewell/accounts.json`, and the same in every project. Other agents do not take
+accounts yet: each one needs proof that a fresh folder holds a sign-in of its own
+without touching the default one
+([ADR-0082](adr/runners/0082-a-runner-account-is-a-named-sign-in-folder-run-as-a-runner-of-its-own.md)).
+A session that runs tasks in containers does not run account runners.
+
 ## Pi
 
 [Pi](https://pi.dev/docs/latest) 1.5.2 or later runs tasks and plans, driven over
@@ -433,6 +460,7 @@ exactly those models, and `ORDEWELL_SMOKE_TIMEOUT_MS` sets the time per task.
 | Provider keys | `/key-set` | `ordewell key`, `ordewell key set <provider> <key>`, `ordewell key set openai_compatible <base-url> [<key>]` | `/key-set`, or **Ordewell: Configure API Key** |
 | Which runners are on | `/runners` | `ordewell runners [<id> on\|off]` | **Ordewell: Toggle Runner** |
 | Sign a runner in | `/login` | The runner's own CLI | `/login` |
+| Several accounts for one agent | | `ordewell accounts [list\|add\|rename\|remove\|login]` | |
 | A task's runner, model and effort | `/task-runner <id>`, `/task-model <id>`, `/task-effort <id>` | `ordewell task-runner <id> [runner]`, `ordewell task-model <id> [model]`, `ordewell task-effort <id> [level]`; leave out the last value to list the choices | The task's card |
 | Which of a runner's models tasks may be given | `/allowlist` | `ordewell allowlist set\|clear\|show` | `/allowlist`, or **Ordewell: Configure Model Allowlist** |
 | A newly installed runner | `/refresh` | `ordewell refresh` | `/refresh` |
