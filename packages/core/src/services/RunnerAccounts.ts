@@ -3,9 +3,11 @@ import * as os from 'os';
 import * as path from 'path';
 import { BUILTIN_MANIFESTS } from '../plugins/builtin';
 import type { RunnerAccountSupport, RunnerManifest } from '../plugins/types';
+import { commandLine } from '../models/ScriptTask';
 import { globalDataDir } from '../utils/globalDataDir';
 import { writeFileAtomic } from '../utils/fsHelpers';
 import { RUNNER_LABELS } from './runnerCatalog';
+import { signInOf } from './signInHint';
 import { ACCOUNT_ID, accountIdFor, accountRunnerId, accountRunnerLabel, splitRunnerId, type RunnerAccountRef } from './runnerAccountIds';
 
 /**
@@ -277,6 +279,24 @@ export function accountEnv(runnerId: string): Record<string, string> {
   const found = support && findRunnerAccount(runnerId);
   if (!support || !found) throw missing(runnerId);
   return { [support.homeVariable]: found.home };
+}
+
+/**
+ * How an account is signed in: the agent's own login, which Ordewell runs
+ * under the account's folder, or, for an agent with no login Ordewell can run
+ * (Pi, Qwen Code), the sentence that says how to sign in there by hand, since
+ * its bare command would sign in the default folder instead (ADR-0082).
+ */
+export type AccountSignIn = { login: string[] } | { byHand: string };
+
+export function accountSignIn(account: RunnerAccount): AccountSignIn {
+  const manifest = manifestOf(account.runner);
+  const support = manifest?.accounts;
+  if (!manifest || !support) throw missing(account.runnerId);
+  const { login, byHand } = signInOf(manifest);
+  if (login) return { login };
+  const variable = `${support.homeVariable}=${commandLine([account.home])}`;
+  return { byHand: `With ${variable} set, ${byHand ?? `sign in to ${manifest.displayName}`}.` };
 }
 
 /** The account's runner as the registry lists it: its agent's manifest under the account's id and label. */

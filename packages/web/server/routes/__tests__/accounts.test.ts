@@ -116,6 +116,26 @@ describe('the runner account endpoints', () => {
     } satisfies AccountLoginResponse);
   });
 
+  it('names the sign-in by hand for an agent Ordewell runs no login for, and the login it refuses says it too', async () => {
+    const { call } = daemon();
+    const added = await (await call('POST', '', { runner: 'qwen-code', label: 'Work' })).json() as AccountChangeResponse;
+    const folder = join(home, '.ordewell', 'accounts', 'qwen-code', 'work');
+    expect(added.account.byHand).toBe(`With QWEN_HOME=${folder} set, run qwen and sign in there.`);
+    const pi = await (await call('POST', '', { runner: 'pi', label: 'Work' })).json() as AccountChangeResponse;
+    expect(pi.account.byHand).toMatch(/^With PI_CODING_AGENT_DIR=.* set, run pi auth login <provider>/);
+    expect(pi.accounts.find((account) => account.runnerId === 'qwen-code:work')?.byHand).toBe(added.account.byHand);
+
+    const login = await call('POST', '/qwen-code:work/login');
+    expect(login.status).toBe(400);
+    expect(await login.json()).toMatchObject({ error: `Ordewell has no login to run for Qwen Code · Work. With QWEN_HOME=${folder} set, run qwen and sign in there.` });
+  });
+
+  it('names no sign-in by hand for an agent whose login Ordewell runs', async () => {
+    const { call } = daemon();
+    const added = await (await call('POST', '', { runner: 'kimi-code', label: 'Work' })).json() as AccountChangeResponse;
+    expect(added.account).not.toHaveProperty('byHand');
+  });
+
   it('removes an account, switching its runner off and keeping its folder', async () => {
     const { call } = daemon();
     await call('POST', '', { runner: 'claude-code', label: 'Work' });

@@ -148,7 +148,9 @@ same in every project.
 | Kimi Code | `KIMI_CODE_HOME` | `~/.kimi-code` | `ordewell accounts login kimi-code:<id>` (`kimi login`) |
 
 Pi and Qwen Code have no one login command for Ordewell to run, so sign their
-accounts in yourself with the variable set, as the table shows. Qwen Code and
+accounts in yourself with the variable set, as the table shows; `ordewell accounts`,
+the terminal UI, the desktop app and VS Code print that command for such an account
+in place of a Sign in action. Qwen Code and
 Kimi Code run on a provider key you saved in Ordewell whenever they would without
 an account; an account's own sign-in is what they run on where Ordewell hands them
 no key. A Kimi Code planner plans only on that key, in a home of its own, account

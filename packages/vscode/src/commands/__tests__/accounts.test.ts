@@ -200,6 +200,19 @@ describe('Ordewell: Manage accounts…, adding one', () => {
     expect(h.deps.loginRunner).not.toHaveBeenCalled();
   });
 
+  it('says how to sign in by hand, offering no login, for an agent Ordewell runs none for', async () => {
+    const h = harness();
+    pick('Add account');
+    pick('Qwen Code');
+    type('Work', '');
+
+    await h.command();
+
+    const folder = defaultAccountHome('qwen-code', 'work');
+    expect(showInformationMessage).toHaveBeenCalledWith(`Ordewell: added Qwen Code · Work. Sign it in by hand: With QWEN_HOME=${folder} set, run qwen and sign in there.`);
+    expect(h.deps.loginRunner).not.toHaveBeenCalled();
+  });
+
   it('says why an account of an agent that cannot start was added but cannot be used', async () => {
     const h = harness({ unusable: 'codex is not installed or is not on PATH.' });
     pick('Add account');
@@ -249,6 +262,24 @@ describe('Ordewell: Manage accounts…, an account held', () => {
     expect(shownPicks[1].map((item) => item.label)).toEqual(['Sign in', 'Rename…', 'Remove…']);
     expect(h.deps.loginRunner).toHaveBeenCalledWith('claude-code:work');
     expect(h.deps.accountsChanged).toHaveBeenCalledOnce();
+  });
+
+  it('says how to sign it in by hand where Ordewell runs no login for its agent', async () => {
+    const qwen = addRunnerAccount({ runner: 'qwen-code', label: 'Work' });
+    const h = harness();
+    pick('Qwen Code · Work');
+    pick('Sign in by hand');
+
+    await h.command();
+
+    const byHand = `With QWEN_HOME=${qwen.home} set, run qwen and sign in there.`;
+    expect(shownPicks[1]).toEqual([
+      expect.objectContaining({ label: 'Sign in by hand', detail: byHand }),
+      expect.objectContaining({ label: 'Rename…' }),
+      expect.objectContaining({ label: 'Remove…' }),
+    ]);
+    expect(showInformationMessage).toHaveBeenCalledWith(`Ordewell: ${byHand}`);
+    expect(h.deps.loginRunner).not.toHaveBeenCalled();
   });
 
   it('renames it, keeping its id', async () => {

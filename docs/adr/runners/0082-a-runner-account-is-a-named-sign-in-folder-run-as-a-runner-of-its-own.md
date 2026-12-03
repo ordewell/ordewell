@@ -123,7 +123,9 @@ The built-in runner runs on a provider key, not a sign-in.
   desktop's login terminal applies an account's variable itself when asked to
   log in `claude-code:work`. An agent with no login command of its own (Pi,
   Qwen Code) gets none: `accounts.login` refuses, and the person signs the
-  account in with its variable set. The status probe, run as for any runner, reads the
+  account in with its variable set. The account's entry carries that sentence
+  (`byHand`, from `accountSignIn`), and every client shows it in place of its
+  Sign in action, so none offers a login the daemon refuses. The status probe, run as for any runner, reads the
   account's folder, and its verdict is recorded under the account's runner id.
 - **Models.** Discovery asks the account's runner under its folder, so the
   catalog an account's login can reach is the one it offers.
@@ -235,3 +237,4 @@ with only the sign-in probe stubbed.
 
 - 2026-12-03 — accepted.
 - 2026-12-03 — Pi, Qwen Code and Kimi Code take accounts; why each other agent does not.
+- 2026-12-03 — An account with no login to run says how to sign in by hand, and no client offers Sign in for it.

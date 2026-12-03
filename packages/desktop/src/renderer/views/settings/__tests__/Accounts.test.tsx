@@ -385,6 +385,15 @@ describe('runner accounts in Settings', () => {
     await waitFor(() => expect(w.daemon.calls('runners.list')).toContainEqual([{ workspace: WORKSPACE, recheck: 'claude-code:work' }, undefined]));
   });
 
+  it('says how to sign in by hand, with no Sign in button, where the daemon runs no login for the agent', async () => {
+    // As the daemon lists a Pi or Qwen Code account; the view reads only the field.
+    const byHand = `With CLAUDE_CONFIG_DIR=${HOME}/w set, run the agent and sign in there.`;
+    await mount({ accounts: [account('claude-code', 'work', 'Work', { byHand })] });
+    const work = within(await accountsOf('Claude Code')).getByRole('listitem', { name: 'Work' });
+    expect(within(work).queryByRole('button', { name: 'Sign in' })).toBeNull();
+    expect(work).toHaveTextContent(byHand);
+  });
+
   it('re-reads the accounts when another surface changes them, on the session socket', async () => {
     const w = await mount();
     const host = daemonHost(WORKSPACE);

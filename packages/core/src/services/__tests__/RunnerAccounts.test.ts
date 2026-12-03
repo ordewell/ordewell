@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { homeEnv, setEnv } from '../../testEnv';
 import {
   accountEnv,
+  accountSignIn,
   addRunnerAccount,
   findRunnerAccount,
   listRunnerAccounts,
@@ -136,6 +137,21 @@ describe('the runner account store', () => {
     expect(accountEnv('codex:work')).toEqual({ CODEX_HOME: account.home });
     // The plain id is the default sign-in: nothing is added.
     expect(accountEnv('codex')).toEqual({});
+  });
+
+  it("runs the agent's own login where it has one, under the account's folder", () => {
+    const kimi = addRunnerAccount({ runner: 'kimi-code', label: 'Work' });
+    expect(accountSignIn(kimi)).toEqual({ login: ['kimi', 'login'] });
+  });
+
+  it('names the sign-in by hand, with the folder set, for an agent Ordewell runs no login for', () => {
+    mkdirSync(join(home, 'pi work'));
+    const pi = addRunnerAccount({ runner: 'pi', label: 'Work', home: join(home, 'pi work') });
+    expect(accountSignIn(pi)).toEqual({
+      byHand: `With PI_CODING_AGENT_DIR='${join(home, 'pi work')}' set, run pi auth login <provider>, or set the provider's API key.`,
+    });
+    const qwen = addRunnerAccount({ runner: 'qwen-code', label: 'Work' });
+    expect(accountSignIn(qwen)).toEqual({ byHand: `With QWEN_HOME=${qwen.home} set, run qwen and sign in there.` });
   });
 
   it('refuses the env of an account this machine does not hold, rather than run on the default sign-in', () => {
