@@ -7,7 +7,9 @@
   </picture>
 </p>
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+<p align="center">
+  <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a>
+</p>
 
 本文是 README.md 的中文翻译；如与英文 README 有出入，以英文 README 为准。
 
