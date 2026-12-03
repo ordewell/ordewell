@@ -143,7 +143,14 @@ const AUTORUN: PillOption<boolean>[] = [
 ];
 
 /** The Settings panel's Run block (ADR-0030): every run setting one click away, each saved by the host as it changes. */
-const RunSettingsBlock = forwardRef<HTMLElement, { value: RunSettingsValue; expanded: boolean; onToggle(): void; onChange(change: SettingsChange): void }>(function RunSettingsBlock({ value, expanded, onToggle, onChange }, ref) {
+interface RunSettingsRowsProps {
+  value: RunSettingsValue;
+  /** Why the open run's supervisor stopped, if it did. */
+  supervisorStopped?: string;
+  onChange(change: SettingsChange): void;
+}
+
+const RunSettingsBlock = forwardRef<HTMLElement, RunSettingsRowsProps & { expanded: boolean; onToggle(): void }>(function RunSettingsBlock({ value, supervisorStopped, expanded, onToggle, onChange }, ref) {
   const { run } = value;
   const DELEGATION_OFFERED = useDelegationOffered();
   const summary = [
@@ -168,12 +175,12 @@ const RunSettingsBlock = forwardRef<HTMLElement, { value: RunSettingsValue; expa
         {/* Beside the toggle, not inside it, so the button is still named just "Run". */}
         {!expanded && <div className="setup-panel-summary run-settings-summary">{summary}</div>}
       </div>
-      {expanded && <RunSettingsRows value={value} onChange={onChange} />}
+      {expanded && <RunSettingsRows value={value} supervisorStopped={supervisorStopped} onChange={onChange} />}
     </section>
   );
 });
 
-function RunSettingsRows({ value, onChange }: { value: RunSettingsValue; onChange(change: SettingsChange): void }) {
+function RunSettingsRows({ value, supervisorStopped, onChange }: RunSettingsRowsProps) {
   const DELEGATION_OFFERED = useDelegationOffered();
   const { run } = value;
   const on = run.delegationTokens > 0;
@@ -185,6 +192,15 @@ function RunSettingsRows({ value, onChange }: { value: RunSettingsValue; onChang
       <div className="setup-block-hint run-settings-scope-note">Autonomy and Parallel tasks apply to every session.</div>
       <PillRow label="Autonomy" options={AUTONOMY} current={value.autonomous} onPick={(autonomous) => onChange({ autonomous })} />
       <PillRow label="Supervisor" options={SUPERVISOR} current={run.supervisorLevel} onPick={(supervisorLevel) => onChange({ run: { supervisorLevel } })} />
+      {supervisorStopped !== undefined && (
+        // The pill already chosen sends nothing, so the button does.
+        <div className="run-setting">
+          <div className="run-setting-hint run-setting-stopped">
+            <span>Stopped for this run: {supervisorStopped}</span>
+            <button type="button" className="planner-pill" onClick={() => onChange({ run: { supervisorLevel: run.supervisorLevel } })}>Turn back on</button>
+          </div>
+        </div>
+      )}
       {run.supervisorLevel !== 'off' && (
         <NumberRow
           label="Supervisor retries" value={run.supervisorRetryLimit} min={0} host={value}

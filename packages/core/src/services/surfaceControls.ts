@@ -208,7 +208,16 @@ export interface SurfaceSettings {
   automaticMerging: 'on' | 'off' | 'held';
   autorun: boolean;
   supervisorLevel: SupervisorLevel;
+  /** Why the supervisor stopped for this run; `supervisorLevel` is then the level the user chose. */
+  supervisorStopped?: string;
   parallelLimit: number;
+}
+
+function supervisorLine({ supervisorLevel, supervisorStopped }: SurfaceSettings): string {
+  const level = `Supervisor: ${SUPERVISOR_LEVEL_LABEL[supervisorLevel]}`;
+  return supervisorStopped === undefined
+    ? `${level}.`
+    : `${level}, stopped for this run (${supervisorStopped}); the user turns it back on by choosing the level again in Settings`;
 }
 
 function mergingLine(settings: SurfaceSettings): string {
@@ -231,7 +240,7 @@ export function surfaceSettingsBlock(settings: SurfaceSettings): string {
     `- The user is on ${SURFACE_NAME[settings.surface]}.`,
     `- ${mergingLine(settings)}`,
     `- Autorun: ${settings.autorun ? 'on' : 'off'}.`,
-    `- Supervisor: ${SUPERVISOR_LEVEL_LABEL[settings.supervisorLevel]}.`,
+    `- ${supervisorLine(settings)}`,
     `- Parallel limit: ${settings.parallelLimit} ${settings.parallelLimit === 1 ? 'task' : 'tasks'} at once.`,
     '- The user\'s own controls here, which you name when you suggest one and never take yourself:',
     ...USER_ACTIONS.map((action) => `  - ${ACTION_LABEL[action]}: ${controls[action]}`),

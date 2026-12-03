@@ -1557,11 +1557,15 @@ export class Session {
    */
   private surfaceSettings(): SurfaceSettings | null {
     if (this.position.answersToParent) return null;
+    const stopped = this.plan?.runSettings?.unsupervised;
     return {
       surface: this.userSurface.current(),
       automaticMerging: this.automaticMerging(),
       autorun: this.userRunSettings().autorun,
-      supervisorLevel: this.supervision.standing().level,
+      // A stopped supervisor acts at Off; the block names the level the user chose, and why it stopped.
+      ...(stopped === undefined
+        ? { supervisorLevel: this.supervision.standing().level }
+        : { supervisorLevel: this.userRunSettings().supervisorLevel, supervisorStopped: stopped }),
       parallelLimit: this.config.maxParallelSessions,
     };
   }

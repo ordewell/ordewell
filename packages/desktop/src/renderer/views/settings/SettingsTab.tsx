@@ -161,7 +161,9 @@ function Planner({ settings, backends, models, modelsPending, busy, onPlanner, o
  * value is held here: every write answers with the settings as they now stand.
  */
 function SettingsTab({ host }: { host: DaemonHost }): JSX.Element {
-  const { sessionId } = useSession(host);
+  const { sessionId, state, readOnly } = useSession(host);
+  // A held session's view writes nothing, so it offers no way back either.
+  const supervisorStopped = readOnly ? undefined : state.plan?.runSettings?.unsupervised;
   const { view, refresh, rescan, update, updateRun, setRunner, savePref, setTheme } = useSettings(host, sessionId);
   const { settings, runners, models, modelsLoading, modelsError, prefs, busy, loading, error, backends } = view;
   // Held here as well as in the prefs so the disclosure answers the click at once, not after the write.
@@ -323,6 +325,13 @@ function SettingsTab({ host }: { host: DaemonHost }): JSX.Element {
             {SUPERVISORS.map((level) => <option key={level} value={level}>{SUPERVISOR_LEVEL_LABEL[level]}</option>)}
           </select>
         </label>
+        {supervisorStopped !== undefined && (
+          // The select cannot send the level it already shows, so the button does.
+          <div className="settings-confirm">
+            <span className="settings-hint">Stopped for this run: {supervisorStopped}</span>
+            <Button size="sm" disabled={busy} onClick={() => { void updateRun({ supervisorLevel: settings.run.supervisorLevel }); }}>Turn back on</Button>
+          </div>
+        )}
         {settings.run.supervisorLevel !== 'off' && (
           <NumberField
             label="Supervisor retries"

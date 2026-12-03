@@ -1573,7 +1573,7 @@ export default function App({ layout = 'chat', selection, goal }: {
           </div>
         </section>
 
-        {host.runSettings && <RunSettingsBlock ref={runSettingsRef} value={host.runSettings} expanded={runExpanded} onToggle={() => setRunExpanded((v) => !v)} onChange={handleSettingsChange} />}
+        {host.runSettings && <RunSettingsBlock ref={runSettingsRef} value={host.runSettings} supervisorStopped={plan?.runSettings?.unsupervised} expanded={runExpanded} onToggle={() => setRunExpanded((v) => !v)} onChange={handleSettingsChange} />}
         </div></div>
       </div>
 
