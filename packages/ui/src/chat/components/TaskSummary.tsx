@@ -3,7 +3,7 @@ import { loopRowParts, scriptTaskText } from '@ordewell/core/plan-utils';
 import type { Task, TaskRowView, TaskStatusKind } from '@ordewell/core';
 // The design kit's runner badge and status shape, by path: chat stays free of
 // Lucide, which neither runners.tsx nor status.tsx imports.
-import { RunnerBadge } from '../../design/runners';
+import { RunnerBadge, useRunnerName } from '../../design/runners';
 import { effortLabel, modelLabel } from '../../design/assignment';
 import { StatusIndicator, statusLineOf, statusOf, type StatusLook } from '../../design/status';
 import TaskAssignment, { assignmentLabel } from './TaskAssignment';
@@ -69,6 +69,7 @@ function headerClick(onToggle: (() => void) | undefined): React.MouseEventHandle
  * decided in core (`taskRowView`) and only drawn here.
  */
 export default function TaskSummary(props: TaskSummaryProps) {
+  const nameOf = useRunnerName();
   if (props.density === 'row') return <TaskSummaryRow {...props} />;
   const { task, row, density = 'comfortable', expanded, ariaExpanded, onToggle, onOpenChat, badges = true, children, className } = props;
   const compact = density === 'compact';
@@ -76,7 +77,7 @@ export default function TaskSummary(props: TaskSummaryProps) {
   const openChat = onOpenChat && row.chatAvailable ? onOpenChat : undefined;
   const classes = ['task-card-header', 'task-summary', `task-summary-${density}`, className].filter(Boolean).join(' ');
   return (
-    <div className={classes} onClick={headerClick(onToggle)} title={compact ? assignmentLabel(task) || undefined : undefined}>
+    <div className={classes} onClick={headerClick(onToggle)} title={compact ? assignmentLabel(task, nameOf) || undefined : undefined}>
       <span className="task-card-lead">
         <TaskCheck row={row} />
         <span className="task-order">{row.orderLabel}</span>

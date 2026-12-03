@@ -395,7 +395,7 @@ describe('research tasks (ADR-0037)', () => {
 });
 
 describe('who explores: three tiers, search (ADR-0037 R5)', () => {
-  const NO_AGENT_PLANNERS = ['pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent'] as const;
+  const NO_AGENT_PLANNERS = ['pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli'] as const;
   const noAgents = /- A research task, for the rest: .*You have no agents of your own here: research tasks are how you delegate\./;
   const awaited = (agents: string) => new RegExp(`Use ${agents} and wait for its results inside this reply, never in the background: once your turn ends, nothing you say reaches the user\\.`);
   const backends = [

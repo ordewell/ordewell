@@ -1157,9 +1157,11 @@ asking in its default mode, and keeps a model the plan sets as the user's own
 default (ADR-0060, Cursor). A planner goose (`goose`) starts from a home of
 that start's own, with every extension goose bundles turned off and its
 session held in `approve`, so it reads through `run_command`; goose has no
-read-only mode, so it runs no read-only task (ADR-0060, goose). Antigravity
-CLI (`antigravity-cli`) runs writable tasks only: it neither plans nor runs a
-read-only task (ADR-0060, Antigravity CLI). Grok Build (`grok-build`) plans only on
+read-only mode, so it runs no read-only task (ADR-0060, goose). A planner
+Antigravity CLI (`antigravity-cli`) starts in a private directory whose agy
+hooks deny its own writes, shell, subagents, browser and web and make every
+other call ask, with agy's own home and sign-in left alone; agy has no
+read-only mode, so it runs no read-only task (ADR-0060, Antigravity CLI). Grok Build (`grok-build`) plans only on
 Ordewell's OpenRouter key, from a Grok home of that start's own whose agent
 profile gives it four tools and whose settings ask before each read and deny
 edits and commands; it runs no read-only task (ADR-0060, Grok Build).

@@ -1,5 +1,5 @@
 import type * as vscode from 'vscode';
-import { describeSignInOutcome, describeSignInWays, inProcessProvider, providerRunnerLoginNote, runnerForProvider, runnerSignInChecks, TERMINAL_UI_SIGN_IN, waitForSignIn, withPath, workspaceEnvOf, type INotification, type LaunchDeps, type LoginEnd, type ModelResolver, type PlannerBackendId, type RunnerInstallation, type RunnerRegistry, type SignInOutcome } from '@ordewell/core';
+import { accountEnv, describeSignInOutcome, describeSignInWays, inProcessProvider, isAccountRunnerId, providerRunnerLoginNote, runnerForProvider, runnerSignInChecks, TERMINAL_UI_SIGN_IN, waitForSignIn, withAccountEnv, withPath, workspaceEnvOf, type INotification, type LaunchDeps, type LoginEnd, type ModelResolver, type PlannerBackendId, type RunnerInstallation, type RunnerRegistry, type SignInOutcome } from '@ordewell/core';
 import type { HostToWebview } from '@ordewell/ui/protocol';
 import { buildLoginTerminal, resolveLoginLaunch, type LoginTerminal } from './loginTerminal';
 
@@ -72,6 +72,14 @@ export async function loginPlanner(deps: PlannerLoginDeps, runnerId?: string): P
   // login Ordewell may run.
   const manifest = runner === undefined ? undefined : deps.runnerRegistry.getManifest(runner);
   if (!runner || !manifest) {
+    // A planner setting or a stale button can still name a removed account:
+    // say which, since its start says the same (ADR-0082).
+    if (runner && isAccountRunnerId(runner)) {
+      const message = missingAccount(runner);
+      deps.post({ type: 'plannerLoginEnded', ok: false, message });
+      deps.notifications.info(message);
+      return;
+    }
     if (runnerId !== undefined) {
       deps.log?.(`Ignored a login for the unknown coding agent "${runnerId}".`);
       return;
@@ -153,7 +161,8 @@ export async function loginPlanner(deps: PlannerLoginDeps, runnerId?: string): P
       // The agent's own account is chosen by the workspace environment
       // (ADR-0016), so the login must see the same one a spawn would, on the
       // PATH its file was found on: an agent run by `env node` finds that too.
-      env: withPath({}, launch.PATH, await (deps.env ?? workspaceEnvOf)(root)) as Record<string, string>,
+      // A runner account's folder goes over that, as on its spawns (ADR-0082).
+      env: withPath({}, launch.PATH, withAccountEnv(manifest, await (deps.env ?? workspaceEnvOf)(root))) as Record<string, string>,
       platform,
       ...(deps.launch?.comSpec ? { comSpec: deps.launch.comSpec } : {}),
       ...(deps.loginTempRoot ? { tempRoot: deps.loginTempRoot } : {}),
@@ -268,6 +277,16 @@ export async function loginPlanner(deps: PlannerLoginDeps, runnerId?: string): P
   const message = outcome ? describeSignInOutcome(outcome, { runner, label, syntax: TERMINAL_UI_SIGN_IN }) : TERMINAL_LOST_MESSAGE;
   deps.post({ type: 'plannerLoginEnded', runner, ok: false, message });
   deps.notifications.warn(`Ordewell could not confirm the ${label} login. ${message}`);
+}
+
+/** Core's own words for an account's runner this machine holds no account for. */
+function missingAccount(runnerId: string): string {
+  try {
+    accountEnv(runnerId);
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+  return `No runner is registered for "${runnerId}".`;
 }
 
 /**
