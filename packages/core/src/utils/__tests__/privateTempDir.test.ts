@@ -35,6 +35,16 @@ describe('privateTempDir', () => {
     expect(existsSync(dir.path)).toBe(false);
   });
 
+  it('refuses to write outside itself, or over itself, and writes nothing then', () => {
+    const dir = privateTempDir('acp');
+    for (const name of [join('..', 'escaped.toml'), join('home', '..', '..', 'escaped.toml'), join(temp, 'escaped.toml'), '.', '']) {
+      expect(() => dir.write(name, 'x')).toThrow('is not a file name inside the private directory.');
+    }
+    expect(readdirSync(temp).filter((name) => name.startsWith('escaped'))).toEqual([]);
+    expect(readdirSync(dir.path)).toEqual([]);
+    dir.remove();
+  });
+
   it('sweeps what a dead Ordewell left of its own kind, and nothing of another kind', () => {
     // A process that has exited, so its id is one no running Ordewell holds.
     const dead = spawnSync(process.execPath, ['-e', '']).pid;

@@ -1,7 +1,7 @@
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import { rm } from 'fs/promises';
 import { tmpdir } from 'os';
-import { dirname, join } from 'path';
+import { dirname, isAbsolute, join, relative, sep } from 'path';
 
 /** A directory a runner process is handed its files in: owner-only, outside any repository. */
 export interface PrivateTempDir {
@@ -30,6 +30,11 @@ export function privateTempDir(kind: string): PrivateTempDir {
     path,
     write(fileName, contents) {
       const file = join(path, fileName);
+      const inside = relative(path, file);
+      // A name that leaves the directory, or names the directory itself, would write past what is owner-only.
+      if (isAbsolute(fileName) || !inside || isAbsolute(inside) || inside === '..' || inside.startsWith(`..${sep}`)) {
+        throw new Error(`${fileName} is not a file name inside the private directory.`);
+      }
       mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
       writeFileSync(file, contents, { mode: 0o600 });
       return file;

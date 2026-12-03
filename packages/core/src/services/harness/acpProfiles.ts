@@ -1,9 +1,12 @@
+import type { AiProvider } from '../../interfaces/IConfig';
 import type { RunnerManifest } from '../../plugins/types';
 import type { KeySignInRoute } from '../signInHint';
 import type { TaskRunnerFlags } from './AgentAdapter';
 import type { AcpToolCall } from './acpSchema';
 import { AcpAdapter } from './AcpAdapter';
 import { acpOrdewellBinding } from './acpOrdewell';
+import { checkKeyRoute } from './acpKeyRoute';
+import { checkFileNames } from './acpPrivateDir';
 import { acpRoles } from './acpRoles';
 import type { RunnerConnector } from './connectors';
 import { NO_SERVERS, type RepoConfigReader } from './repoConfig';
@@ -64,7 +67,9 @@ export type AcpModeRoute =
   /** Arguments that put the agent in the mode the flags name, such as an allow-all flag. */
   | { kind: 'args'; args(flags: TaskRunnerFlags): readonly string[] }
   /** `session/set_mode` to the flags' `permissionMode`: the agent's own mode id, through the manifest's `permissionModeValues`. */
-  | { kind: 'session-mode' };
+  | { kind: 'session-mode' }
+  /** Variables that put the agent in the mode the flags name, for an agent with neither a mode flag nor ACP modes (DeepSeek Harness). */
+  | { kind: 'env'; env(flags: TaskRunnerFlags): Readonly<Record<string, string>> };
 
 /**
  * What an agent may do past a writable task. Each role is claimed only on
@@ -88,25 +93,84 @@ export interface AcpAskedCall {
 }
 
 /**
- * A file a restricted start hands the agent, for an agent with no deny flag of
- * its own: a settings file that registers a hook refusing writes and commands,
- * or the hook's script, or a settings file that denies the agent's own tools
- * in a home of configuration {@link AcpRestriction.configDirs} moves (ADR-0060, R3).
+ * Where a key route pinned the key one spawn carries (ADR-0060, R9). None of
+ * it is a secret, so a file may be rendered from it.
+ */
+export interface AcpKeyEndpoint {
+  /** Ordewell's vendor the key is for. */
+  vendor: AiProvider;
+  /** The endpoint the key goes to: the one Ordewell reaches that vendor at, never another. */
+  baseUrl: string;
+  /** The plan's model, else Ordewell's planner model where the planner was named as this vendor; absent when neither names one. */
+  model?: string;
+}
+
+/**
+ * A file a start hands the agent in its private directory. A restricted start
+ * hands it for an agent with no deny flag of its own: a settings file that
+ * registers a hook refusing writes and commands, or the hook's script, or a
+ * settings file that denies the agent's own tools in a home of configuration
+ * {@link AcpRestriction.configDirs} moves (ADR-0060, R3). A key route hands it
+ * on every start it hands a key, for an agent that reaches a provider only
+ * through its own settings (R9).
  */
 export interface AcpRestrictedFile {
-  /** Its name in the process's private directory, under one of {@link AcpRestriction.configDirs} for a file the agent finds there. */
+  /** Its name in the process's private directory, under one of the config homes for a file the agent finds there. */
   fileName: string;
   /**
    * The whole file, from the private directory's path, so one file can name
-   * another there: a hook's settings name its script. Nothing of the attempt
+   * another there: a hook's settings name its script; and, on a start a key
+   * route hands a key, from where that key was pinned. Nothing of the attempt
    * reaches it, neither the provider credential nor the token, and what it
    * copies of the agent's own settings is no secret (goose's provider name), so
    * the file never holds one; Ordewell's server reaches the agent by
    * `session/new` or {@link AcpProfile.mcpConfig}.
    */
-  render(dir: string): string;
+  render(dir: string, endpoint?: AcpKeyEndpoint): string;
   /** Absent: the agent finds it by another file's naming it. */
   pass?: { env: string } | { flag: string };
+}
+
+/**
+ * What turns the agent's own telemetry and trace upload off: variables,
+ * arguments, or a setting in some of its key route's own files, named here.
+ * A key route must name at least one, so no key reaches an agent that would
+ * report to its vendor what it was started with (ADR-0060, R9).
+ */
+export interface AcpTelemetryOff {
+  env?: Readonly<Record<string, string>>;
+  args?: readonly string[];
+  /** The `fileName`s of the route's {@link AcpKeyRoute.files} that turn it off. */
+  files?: readonly string[];
+}
+
+/**
+ * How the key configured in Ordewell reaches an agent that reads a provider
+ * key from its spawn, as data: the variables, the files and the config homes
+ * that carry it, always with its endpoint pinned and the agent's telemetry
+ * off (ADR-0060, R9). In place of a {@link AcpCredentials} hook, never beside
+ * one. A start it hands no key spawns as the profile would without it.
+ */
+export interface AcpKeyRoute {
+  /** The agent's own variables that already name its provider: where any is set, the route hands nothing and writes nothing. */
+  userVariables: readonly string[];
+  /** Whether the agent can be pinned to Ordewell's `vendor` at `baseUrl`, the endpoint Ordewell reaches it at. */
+  reaches(vendor: AiProvider, baseUrl: string): boolean;
+  /**
+   * The variables that carry the key, in the agent's own names, and with it
+   * the endpoint and the model where the agent reads them from its variables.
+   * The endpoint must be in these or in a file of the route:
+   * a spawn where it is in none is refused, since the agent would send the key
+   * to its own default.
+   */
+  env(key: string, endpoint: AcpKeyEndpoint): Readonly<Record<string, string>>;
+  /** Written owner-only in the process's private directory on every start the route hands a key, rendered from the endpoint, never the key. */
+  files?: readonly AcpRestrictedFile[];
+  /** Variables moved to a home of the start's own on every start the route hands a key, as {@link AcpRestriction.configDirs} are. */
+  configDirs?: readonly string[];
+  telemetryOff: AcpTelemetryOff;
+  /** The refusal of a start that needs a key the route cannot hand, as a planner whose controls move the home its own sign-in is in; none when absent. */
+  withoutKey?(kind: 'planner' | 'task'): string | undefined;
 }
 
 /** Spawn-level controls that take the agent's own write, shell and web tools away. */
@@ -131,6 +195,13 @@ export interface AcpRestriction {
    * every edit, delete, move and command by its kind, never in place of it.
    */
   files?: readonly AcpRestrictedFile[];
+  /**
+   * The `fileName`s of {@link files} that keep the agent's telemetry off. A
+   * restricted file of the same name as one of its key route's
+   * {@link AcpTelemetryOff.files} is written in its place, so it must be
+   * named here, or the profile is refused at load (ADR-0060, R9).
+   */
+  telemetryOff?: readonly string[];
   /**
    * Variables that move the agent's home of configuration, each set to an
    * owner-only directory of this start's own in its private directory, empty
@@ -221,13 +292,24 @@ export interface AcpProfile {
   env?: Readonly<Record<string, string>>;
   /** Absent: the agent finds its own provider credential, and its spawn carries none from Ordewell. */
   credentials?: AcpCredentials;
+  /** The key configured in Ordewell as data, in place of {@link credentials}. */
+  keyRoute?: AcpKeyRoute;
   /**
    * The key in Ordewell that signs the agent in besides its own login: the one
    * `credentials` reads, which the signed-out hint names (ADR-0052).
    */
   signInRoute?: KeySignInRoute;
-  /** The oldest agent version this profile was checked against, compared with `agentInfo.version`. */
+  /** The oldest agent version this profile was checked against, compared with the version {@link version} reads. */
   minVersion?: string;
+  /**
+   * Where the agent says its version, which `minVersion` is held to at
+   * `initialize`; `agentInfo.version` when absent. `meta`: under `key` in
+   * `initialize`'s `_meta`, for an agent that sends no `agentInfo` (Grok
+   * Build). `cli`: only its CLI's `--version`, which discovery compares, for
+   * an agent whose `agentInfo` names its ACP package's version rather than
+   * its own (DeepSeek Harness): the start then holds no floor of its own.
+   */
+  version?: { from: 'agentInfo' } | { from: 'meta'; key: string } | { from: 'cli' };
   /** How long `initialize`, `session/new` and the mode switch may each take; 30 s when absent. */
   initTimeoutMs?: number;
   /**
@@ -277,6 +359,14 @@ export interface AcpProfile {
   toolName?(tool: string): string;
   /** Arguments that run the agent on the plan's model; absent when the agent cannot be told one at spawn. */
   modelArgs?(model: string): readonly string[];
+  /**
+   * The plan's model reaches the agent at spawn alone, by {@link modelArgs} or
+   * the variables of its {@link keyRoute}, for an agent whose ACP model option
+   * is a placeholder for the model its variables named (Kimi Code's
+   * `__kimi_env_model__`): that option is neither set nor held. A start with
+   * a model and neither route to carry it is refused, never run on another.
+   */
+  modelAtSpawn?: boolean;
   instructions: AcpInstructionsRoute;
   /**
    * Absent: the agent takes Ordewell's server in `session/new` and must
@@ -288,6 +378,13 @@ export interface AcpProfile {
   mode?: AcpModeRoute;
   /** What the agent loads from a repository, handed instead to a planner and to a read-only task started outside it (ADR-0028). None when absent. */
   repoConfig?: RepoConfigReader;
+  /**
+   * Where the agent puts a turn's tokens when its prompt answer has no
+   * `usage` of its own: under `key` in that answer's `_meta` (Grok Build),
+   * read in ACP's token-usage shape. The answer's own `usage` comes first;
+   * absent, only that is read.
+   */
+  usage?: { from: 'meta'; key: string };
   usageLimitReset?(tail: string, now: Date): Date | null;
   promptCacheTtlMs?: number;
   /** Absent: writable tasks only. */
@@ -296,6 +393,14 @@ export interface AcpProfile {
   restricted?: AcpRestriction;
   /** Absent: the agent has no subagent or delegation tool of its own known to Ordewell. */
   delegation?: AcpDelegation;
+  /**
+   * The `_meta` of the answer to a permission request Ordewell refuses, from
+   * the refusal's note, for an agent that ends its whole turn on a bare
+   * refusal and goes on with the note it is handed here (Grok Build's
+   * `followup_message`). ACP's answer carries an option and nothing else, so
+   * absent, a refusal's note reaches no agent. Never on an allow or a cancel.
+   */
+  refusalMeta?(note: string): Record<string, unknown>;
   /**
    * Answers to the agent's own requests by method, for an agent that holds a
    * turn until the client replies to one (Cursor's `cursor/ask_question`).
@@ -306,13 +411,20 @@ export interface AcpProfile {
   extensionRequests?: Readonly<Record<string, AcpExtensionHandler>>;
 }
 
+/** The profile's roles, once its file names and key route are checked too: all are refused at load, so a bad profile never ships. */
+function checkedRoles(profile: AcpProfile): AcpRoles {
+  checkFileNames(profile);
+  checkKeyRoute(profile);
+  return acpRoles(profile);
+}
+
 const NO_REPO_CONFIG: RepoConfigReader = { instructions: () => [], projectServers: () => NO_SERVERS };
 
 /** The connector for the agent `profile` describes, for the connector table. */
 export function acpConnector(profile: AcpProfile): RunnerConnector {
   return {
     create: (deps) => new AcpAdapter(deps, profile),
-    plans: acpRoles(profile).plans,
+    plans: checkedRoles(profile).plans,
     ordewellTools: acpOrdewellBinding(profile),
     repoConfig: profile.repoConfig ?? NO_REPO_CONFIG,
     ...(profile.attach === 'firstTurn' ? { attachesOnFirstTurn: true } : {}),
