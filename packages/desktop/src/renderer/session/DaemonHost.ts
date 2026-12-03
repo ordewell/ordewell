@@ -9,11 +9,11 @@ import {
 } from '@ordewell/core/plan-utils';
 import { INITIAL_HOST_STATE, reduceHost, type ChatBridge, type HostState } from '@ordewell/ui';
 import {
-  ChatSessionHost, DaemonSessionStream, SessionView, TaskLogViewHost, discardRunConfirmation, removeTaskConfirmation, runSettingRiskConfirmations,
-  type ConfirmationRequest, type DaemonFrame, type DaemonSessionState, type MergeCall, type SessionCue, type TurnOutcome,
+  ChatRouter, DaemonSessionStream, SessionView, TaskLogViewHost, discardRunConfirmation, removeTaskConfirmation, runSettingRiskConfirmations,
+  type ChatHostPort, type ChatSessionHost, type ConfirmationRequest, type DaemonFrame, type DaemonSessionState, type MergeCall, type SessionCue, type TurnOutcome,
 } from '@ordewell/ui/host';
 import {
-  isBuiltinSlashCommand, resolveSlashAlias, slashHelp,
+  resolveSlashAlias, slashHelp,
   type HostToWebview, type IsolationActionKind, type SettingsChange, type WebviewToHost,
 } from '@ordewell/ui/protocol';
 import { runnerName } from '@ordewell/ui/design';
@@ -260,6 +260,7 @@ class SessionStream extends DaemonSessionStream {
  */
 export class DaemonHost {
   private readonly view: SessionView;
+  private readonly router: ChatRouter;
   private readonly chat: ChatSessionHost;
   private readonly ports = new Set<(msg: HostToWebview) => void>();
   private readonly sticky = new Map<HostToWebview['type'], HostToWebview>();
@@ -328,7 +329,7 @@ export class DaemonHost {
     this.options = options;
     this.watchMs = options.watchMs ?? WATCH_MS;
     this.view = new SessionView((msg) => this.emit(msg));
-    this.chat = new ChatSessionHost(this.view.conversation, {
+    this.router = new ChatRouter(this.view.conversation, {
       generating: () => this.generating,
       answering: () => this.turnsIn(this.sessionId) > 0,
       converse: (text, turn) => this.turn(text, turn.now, turn.runners),
@@ -348,7 +349,8 @@ export class DaemonHost {
       handoff: () => this.view.run.current.handoff ?? this.view.run.current.runMerge,
       isExecuting: () => this.snapshot.state.isExecuting,
       mergeCall: () => this.mergeCall(this.sessionId),
-    });
+    }, this.chatHostPort());
+    this.chat = this.router.chat;
     this.agents = new AgentDetection(workspace, (msg) => this.emit(msg), options.detectionTimeoutMs, () => this.sessionId);
     const sessionId = mintSessionId();
     this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null };
@@ -913,13 +915,13 @@ export class DaemonHost {
     if (saved.run) this.emit({ type: 'runView', view: saved.run });
   }
 
-  /** Every message a chat instance posts, answered as the extension host answers it (PlanManager). */
+  /** Every message a chat instance posts, through the router the extension host shares (ADR-0017 Q2). */
   async handle(msg: WebviewToHost): Promise<void> {
-    try {
-      await this.dispatch(msg);
-    } catch (error) {
-      this.showError(error);
+    if (this.snapshot.readOnly && !READ_ONLY_ALLOWED.has(msg.type)) {
+      this.showError(new Error('This session is open in another Ordewell host, so this view is read-only. Take it over to make changes here.'));
+      return;
     }
+    await this.router.route(msg);
   }
 
   dispose(): void {
@@ -933,79 +935,34 @@ export class DaemonHost {
     this.unsubscribe = null;
   }
 
-  private async dispatch(msg: WebviewToHost): Promise<void> {
-    if (this.snapshot.readOnly && !READ_ONLY_ALLOWED.has(msg.type)) {
-      throw new Error('This session is open in another Ordewell host, so this view is read-only. Take it over to make changes here.');
-    }
-    switch (msg.type) {
-      case 'ready':
+  /** What the shared chat router asks of this window: the daemon's routes, and the frame for what only it can open. */
+  private chatHostPort(): ChatHostPort {
+    return {
+      ready: async () => {
         this.view.conversation.resync();
         this.replayPlanDockHeight();
         void this.readIsolationPreview();
         if (!this.catalogRead) { this.catalogRead = true; await Promise.all([this.agents.detect(), this.sendSkills()]); }
-        return;
-      case 'refreshModels':
-        await this.agents.detect();
-        return;
-      case 'sendMessage': {
-        const text = msg.text.trim();
-        if (text.startsWith('/')) {
-          // A '/' word no built-in names is a skill the planner resolves, as in
-          // the extension and the TUI; a button's message is never one.
-          if (isBuiltinSlashCommand(text)) {
-            const [word, ...args] = text.split(/\s+/);
-            await this.slashCommand(resolveSlashAlias(word ?? ''), args);
-            return;
-          }
-          if (!msg.typed) {
-            this.view.conversation.note('system', `${text.split(/\s+/)[0]} is not available in the desktop app yet.`);
-            return;
-          }
-        }
-        if (msg.again) await this.chat.sendAgain(msg.text, msg.runners);
-        else await this.chat.send(msg.text, msg.typed ?? false, msg.runners);
-        return;
-      }
-      case 'loginPlanner':
-        await this.loginPlanner(msg.runner);
-        return;
-      case 'setPlanner':
-        await this.setPlanner(msg.provider, msg.requestId);
-        return;
-      case 'setPlannerModel':
-        await this.setPlannerModel(msg.modelId, msg.effort);
-        return;
-      case 'setRunnerEnabled':
-        await this.setRunnerEnabled(msg.runnerId, msg.enabled, msg.requestId);
-        return;
-      case 'changeSettings':
-        await this.changeSettings(msg.change);
-        return;
-      case 'sendMessageNow':
-        await this.chat.sendNow(msg.text);
-        return;
-      // Typed while the chat saw a turn in flight: one that has ended since
-      // leaves nothing to wait for, and it goes as typed, a slash command included.
-      case 'holdPrompt':
-        if (!this.chat.hold(msg.text)) await this.handle({ type: 'sendMessage', text: msg.text, typed: true });
-        return;
-      case 'unsendPrompt':
-        this.chat.unsend(msg.toComposer);
-        return;
-      case 'stopResearch':
+      },
+      refreshModels: () => this.agents.detect(),
+      slashCommand: (text) => {
+        const [word, ...args] = text.split(/\s+/);
+        return this.slashCommand(resolveSlashAlias(word ?? ''), args);
+      },
+      stopPlanning: async () => {
         this.view.conversation.stop();
         if (!this.fresh || this.firstMessage !== null) await this.stopPlanning(this.sessionId);
-        return;
-      case 'newSession':
-        this.newSession();
-        return;
-      case 'addNote':
-        this.view.conversation.note('system', msg.text);
-        return;
-      case 'resolveApproval':
-        await callDaemon('approvals.decide', { sessionId: this.sessionId, approvalId: msg.id }, { granted: msg.granted });
-        return;
-      case 'answerCheckpoint': {
+      },
+      newSession: () => this.newSession(),
+      setPlanner: (provider, requestId) => this.setPlanner(provider, requestId),
+      setPlannerModel: (modelId, effort) => this.setPlannerModel(modelId, effort),
+      setRunnerEnabled: (runnerId, enabled, requestId) => this.setRunnerEnabled(runnerId, enabled, requestId),
+      changeSettings: (change) => this.changeSettings(change),
+      loginPlanner: (runner) => this.loginPlanner(runner),
+      resolveApproval: async (id, granted) => {
+        await callDaemon('approvals.decide', { sessionId: this.sessionId, approvalId: id }, { granted });
+      },
+      answerCheckpoint: async (msg) => {
         const params = { sessionId: this.sessionId, taskId: msg.taskId };
         try {
           if (msg.approved) await callDaemon('plans.checkpointApprove', params, { ...(msg.reason ? { reason: msg.reason } : {}), ...(msg.raiseTokens ? { raiseTokens: msg.raiseTokens } : {}) });
@@ -1014,9 +971,8 @@ export class DaemonHost {
         } catch (error) {
           this.emit({ type: 'checkpointResult', answerId: msg.answerId, error: messageOf(error) });
         }
-        return;
-      }
-      case 'answerEscalation': {
+      },
+      answerEscalation: async (msg) => {
         const { requestId } = msg;
         const answer: AnswerEscalationRequest = { id: msg.id, option: msg.option, ...(msg.note !== undefined ? { note: msg.note } : {}), ...(msg.confirmed ? { confirmed: true } : {}) };
         try {
@@ -1025,58 +981,25 @@ export class DaemonHost {
         } catch (error) {
           this.emit({ type: 'escalationAnswered', requestId, id: msg.id, ok: false, message: messageOf(error) });
         }
-        return;
-      }
-      case 'editTask':
-        await this.planEdit(callDaemon('plans.cardEdit', { sessionId: this.sessionId, taskId: msg.taskId }, msg.edit));
-        return;
-      case 'removeTask':
-        await this.removeTask(msg.taskId);
-        return;
-      case 'addTask':
-        await this.planEdit(callDaemon('plans.addTask', { sessionId: this.sessionId }, msg.draft));
-        return;
-      case 'sendSystemCommand': {
-        await this.chat.systemCommand(msg.command, msg.taskId ?? '', msg.requestId);
-        // A Retry compaction is a planner turn the chat did not send, so no
-        // turn() of ours ends to release what was typed while it ran.
-        await this.chat.release();
-        return;
-      }
-      case 'sendTaskMessage':
-      case 'sendTaskMessageNow':
-      case 'removeQueuedTaskMessage':
-      case 'sendQueuedTaskMessageNow':
-      case 'interruptTask':
-        // The log is the task's composer; the card's box speaks through the same host.
-        this.taskLog(msg.taskId).post(msg);
-        return;
-      case 'getTaskCommands':
-        await this.postTaskCommands(msg.taskId);
-        return;
-      case 'invokeTaskCommand':
-        await callDaemon('plans.taskCommands', { sessionId: this.sessionId, taskId: msg.taskId }, { name: msg.name, args: msg.args });
-        return;
-      case 'isolationAction':
-        await this.isolation(msg.action, msg.taskId);
-        return;
-      case 'openTaskLog':
-        this.navigator?.openTask(msg.taskId, 'chat');
-        return;
-      case 'openFile':
-        this.navigator?.openFile(msg.path);
-        return;
-      case 'openLink':
-        // main opens https pages only, and answers with why it did not.
-        void window.ordewell.shell.openExternal(msg.url);
-        return;
-      case 'setPlanDockHeight':
-        storeItem(PLAN_DOCK_HEIGHT_KEY, String(msg.height));
-        return;
-      // Child plans are the frame's other views' (#16): nothing here answers for them yet.
-      default:
-        return;
-    }
+      },
+      editTask: (taskId, edit) => this.planEdit(callDaemon('plans.cardEdit', { sessionId: this.sessionId, taskId }, edit)),
+      removeTask: (taskId) => this.removeTask(taskId),
+      addTask: (draft) => this.planEdit(callDaemon('plans.addTask', { sessionId: this.sessionId }, draft)),
+      // The log is the task's composer; the card's box speaks through the same host.
+      taskMessage: (message) => { this.taskLog(message.taskId).post(message); },
+      taskCommands: (taskId) => this.postTaskCommands(taskId),
+      invokeTaskCommand: async (taskId, name, args) => {
+        await callDaemon('plans.taskCommands', { sessionId: this.sessionId, taskId }, { name, args });
+      },
+      isolationAction: (action, taskId) => this.isolation(action, taskId),
+      openTaskLog: (taskId) => this.navigator?.openTask(taskId, 'chat'),
+      openFile: (path) => this.navigator?.openFile(path),
+      // main opens https pages only, and answers with why it did not.
+      openLink: (url) => { void window.ordewell.shell.openExternal(url); },
+      setPlanDockHeight: (height) => storeItem(PLAN_DOCK_HEIGHT_KEY, String(height)),
+      // No `children`: child plans are the frame's other views' (#16), so the router drops their messages.
+      failed: (_what, error) => this.showError(error),
+    };
   }
 
   private get generating(): boolean {

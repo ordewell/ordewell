@@ -68,7 +68,9 @@ export function resolveSlashAlias(word: string): string {
  * the webview can share the rule without importing the host's parser.
  */
 export function isBuiltinSlashCommand(text: string): boolean {
-  const name = text.trim().slice(1).split(/\s+/)[0]?.toLowerCase();
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('/')) return false;
+  const name = trimmed.slice(1).split(/\s+/)[0]?.toLowerCase();
   return !!name && SLASH_COMMAND_NAMES.has(name);
 }
 

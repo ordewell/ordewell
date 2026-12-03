@@ -3637,6 +3637,18 @@ accounts for (`transcriptAt`) is what tells a reconnecting surface what is new.
 messages to a drawing, and streamed semi-states live in it;
 *Avoid:* a surface holding its own parallel mirror of the view.
 
+**Chat router** (`ChatRouter`, `ChatHostPort`, ui's `host/ChatRouter.ts`) — where
+every message the planner chat sends goes, for VS Code and the desktop app
+alike (ADR-0017 Q2). Prompts, holds, Send now and system commands go through
+`ChatSessionHost`; a built-in slash command (`isBuiltinSlashCommand`) is the
+host's to run, never held or drawn as the user's; any other `/word`, typed or
+a button's, is a skill the planner resolves. The rest is the `ChatHostPort`:
+what each host answers itself (the extension's handlers in-process, the
+daemon's routes on the desktop), its child plans if it shows them, and how it
+says a failure.
+*Avoid:* a host with its own switch over the chat's messages; that is how
+the desktop came to refuse a button's slash command VS Code sent on.
+
 **Run view** (`RunView`, `reduceRun`, `EMPTY_RUN`, `Session.runSnapshot()`) —
 the conversation view's counterpart for a run: each task's plan fields and its
 status-only fields, plus the run's merge view, usage, run settings, handoff,

@@ -1,9 +1,7 @@
-import * as vscode from 'vscode';
 import { latestTaskCommands } from '../shared/taskCommands';
 import type { RunnerId } from '@ordewell/core';
 import type { ChildCheckpointAnswer, SettingsChange, WebviewToHost } from '@ordewell/ui/protocol';
-import { ChatSessionHost } from '@ordewell/ui/host';
-import { isKnownSlashCommand } from '../commands/SlashParser';
+import { ChatRouter, type ChatHostPort, type ChatSessionHost, type SessionPort, type TaskComposerMessage } from '@ordewell/ui/host';
 import { markWalkthroughStep } from '../firstRun';
 import { handleIsolationAction, mergePort } from './isolation';
 import {
@@ -47,18 +45,21 @@ export interface WebviewRouterDeps extends PlanManagerDeps {
 }
 
 /**
- * Every message the chat webview sends, to the one handler that owns it.
- * Nothing here decides anything about the plan: each variant names its
- * action, and its handler goes through the Session.
+ * Every message the chat webview sends, through the router both chat hosts
+ * share. Nothing here decides anything about the plan: the port names each
+ * action's handler, and the handler goes through the Session.
  */
 export async function routeWebviewMessage(msg: WebviewToHost, deps: WebviewRouterDeps): Promise<void> {
-  // The host's listener drops this promise, so a rejection from any handler
-  // would be unhandled and the user would be told nothing.
-  try {
-    await dispatchWebviewMessage(msg, deps);
-  } catch (err) {
-    reportFailure(msg.type, err, deps);
-  }
+  await chatRouter(deps).route(msg);
+}
+
+/**
+ * A planner turn the chat did not send has returned (the Command Palette's
+ * compaction): everything held goes now, as one message, unless the planner
+ * is busy with another turn, whose end releases it instead.
+ */
+export function sendNextHeldPrompt(deps: WebviewRouterDeps): void {
+  void chatRouter(deps).release();
 }
 
 function reportFailure(what: string, err: unknown, deps: WebviewRouterDeps): void {
@@ -67,158 +68,18 @@ function reportFailure(what: string, err: unknown, deps: WebviewRouterDeps): voi
   deps.notifications.error(`Ordewell: ${message}`);
 }
 
-async function dispatchWebviewMessage(msg: WebviewToHost, deps: WebviewRouterDeps): Promise<void> {
-  switch (msg.type) {
-    case 'refreshChildren':
-      await deps.extension.refreshChildren();
-      return;
-    case 'openChild':
-      await deps.extension.openChild(msg.childId);
-      return;
-    case 'closeChild':
-      deps.extension.closeChild();
-      return;
-    case 'messageChild':
-      await deps.extension.messageChild(msg.childId, msg.text);
-      return;
-    case 'answerChildCheckpoint':
-      await deps.extension.answerChildCheckpoint(msg);
-      return;
-    case 'openChildTaskLog':
-      await deps.extension.openChildTaskLog(msg.childId, msg.taskId);
-      return;
-    case 'ready':
-      deps.extension.ready();
-      return;
-    // A per-task model dropdown opened: a runner cold at activation would
-    // otherwise keep showing an empty catalog until the next reconnect.
-    case 'refreshModels':
-      deps.extension.refreshModels();
-      return;
-    case 'sendMessage':
-      await sendChat(msg.text, msg.typed ?? false, msg.runners, deps);
-      return;
-    // Typed while the webview saw a turn in flight. If the turn has ended by
-    // the time it lands, there is nothing left to wait for.
-    case 'holdPrompt':
-      if (!chatSession(deps).hold(msg.text)) await sendChat(msg.text, true, undefined, deps);
-      return;
-    case 'unsendPrompt':
-      chatSession(deps).unsend(msg.toComposer);
-      return;
-    case 'sendMessageNow':
-      await sendChatNow(msg.text, deps);
-      return;
-    // A Retry compaction is a planner turn the chat did not send, so nothing
-    // else releases what was typed while it ran.
-    case 'sendSystemCommand': {
-      const chat = chatSession(deps);
-      await chat.systemCommand(msg.command, msg.taskId ?? '', msg.requestId);
-      await chat.release();
-      return;
-    }
-    case 'editTask':
-      await handleTaskEdit(msg.taskId, msg.edit, deps);
-      return;
-    case 'removeTask':
-      await handleRemoveTask(msg.taskId, deps);
-      return;
-    case 'addTask':
-      await handleAddTask(msg.draft, deps);
-      return;
-    case 'answerCheckpoint':
-      await handleCheckpointAnswer(msg, deps);
-      return;
-    case 'answerEscalation':
-      await handleEscalationAnswer(msg, deps);
-      return;
-    case 'getTaskCommands':
-      deps.chatProvider.postMessage({ type: 'taskCommands', taskId: msg.taskId, commands: latestTaskCommands(deps.session, msg.taskId) });
-      return;
-    case 'invokeTaskCommand':
-      deps.session.invokeTaskCommand(msg.taskId, msg.name, msg.args);
-      return;
-    case 'sendTaskMessage':
-      await handleTaskControl({ kind: 'message', text: msg.text }, msg.taskId, deps);
-      return;
-    case 'removeQueuedTaskMessage':
-      await handleTaskControl({ kind: 'removeQueued', id: msg.id }, msg.taskId, deps);
-      return;
-    case 'sendTaskMessageNow':
-      await handleTaskControl({ kind: 'messageNow', text: msg.text }, msg.taskId, deps);
-      return;
-    case 'sendQueuedTaskMessageNow':
-      await handleTaskControl({ kind: 'queuedNow', id: msg.id }, msg.taskId, deps);
-      return;
-    case 'interruptTask':
-      await handleTaskControl({ kind: 'interrupt' }, msg.taskId, deps);
-      return;
-    case 'isolationAction':
-      await handleIsolationAction(msg.action, msg.taskId, deps, chatSession(deps));
-      return;
-    case 'addNote':
-      deps.chatProvider.conversation.note('system', msg.text);
-      return;
-    // The same resolution every surface funnels through: the session
-    // broadcasts `approval_settled`, which redraws the card with its outcome.
-    case 'resolveApproval':
-      try {
-        await handleResolveApproval(msg.id, msg.granted, deps);
-      } catch (err) {
-        deps.log(`Approval ${msg.id} could not be resolved: ${err instanceof Error ? err.message : String(err)}`);
-      }
-      return;
-    // The panel is its own webview; the chat only asks for it to be opened.
-    case 'openTaskLog':
-      deps.extension.openTaskLog(msg.taskId);
-      return;
-    case 'openFile':
-      deps.extension.openFile(msg.path);
-      return;
-    case 'openLink':
-      deps.extension.openLink(msg.url);
-      return;
-    case 'setPlanDockHeight':
-      deps.extension.setPlanDockHeight(msg.height);
-      return;
-    case 'setPlanner':
-      await deps.extension.setPlanner(msg.provider, msg.requestId);
-      return;
-    case 'setPlannerModel':
-      await deps.extension.setPlannerModel(msg.modelId, msg.effort);
-      return;
-    case 'changeSettings':
-      await deps.extension.changeSettings(msg.change);
-      return;
-    case 'setRunnerEnabled':
-      await deps.extension.setRunnerEnabled(msg.runnerId, msg.enabled, msg.requestId);
-      return;
-    // Awaited on purpose: the flow waits on the user's own terminal, and a
-    // poll that throws must still reach the user instead of vanishing.
-    case 'loginPlanner':
-      await deps.extension.loginPlanner(msg.runner);
-      return;
-    case 'stopResearch':
-      handleStopPlanning(deps);
-      return;
-    case 'newSession':
-      handleNewSession(deps);
-      await deps.extension.refreshChildren();
-      return;
-    default: {
-      const exhaustive: never = msg;
-      return exhaustive;
-    }
-  }
+/**
+ * The router over the in-process Session (ADR-0017 Q2). The hold lives in the
+ * chat's conversation and the ports read `deps` when used, so one is built per
+ * message.
+ */
+function chatRouter(deps: WebviewRouterDeps): ChatRouter {
+  const router: ChatRouter = new ChatRouter(deps.chatProvider.conversation, sessionPort(deps), hostPort(deps, () => router.chat));
+  return router;
 }
 
-/**
- * The chat's prompt actions, system commands and Merge all over the in-process
- * Session (ADR-0017 Q2). The hold lives in the chat's conversation, so one is
- * built per message.
- */
-function chatSession(deps: WebviewRouterDeps): ChatSessionHost {
-  return new ChatSessionHost(deps.chatProvider.conversation, {
+function sessionPort(deps: WebviewRouterDeps): SessionPort {
+  return {
     ...taskControlPort(deps),
     ...mergePort(deps),
     generating: () => deps.isGeneratingPlan(),
@@ -230,45 +91,66 @@ function chatSession(deps: WebviewRouterDeps): ChatSessionHost {
       // A turn that started reported its own failure; one refused before it began is given back.
       return handleSendMessage(text, deps, turn.runners ? [...turn.runners] : deps.getPendingRunners(), deps.setPendingRunners);
     },
-  });
+  };
 }
 
-/**
- * A known slash command is the extension's to run, not a prompt: it is never
- * held, and takes nothing from the hold. A handler that returns mid-turn sends
- * nothing held: the turn still generating releases it when it ends.
- */
-async function sendChat(text: string, typed: boolean, runners: RunnerId[] | undefined, deps: WebviewRouterDeps): Promise<void> {
-  const chat = chatSession(deps);
-  if (!(text.startsWith('/') && isKnownSlashCommand(text))) {
-    await chat.send(text, typed, runners);
-    return;
-  }
-  if (typed) deps.chatProvider.conversation.note('user', text);
-  try {
-    await deps.extension.runSlashCommand(text);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    deps.log(`[ERROR] slash command "${text}" failed: ${message}`);
-    void vscode.window.showErrorMessage(`Command failed: ${message}`);
-  }
-  await chat.release();
+function hostPort(deps: WebviewRouterDeps, chat: () => ChatSessionHost): ChatHostPort {
+  const { extension } = deps;
+  return {
+    ready: () => extension.ready(),
+    refreshModels: () => extension.refreshModels(),
+    slashCommand: (text) => extension.runSlashCommand(text),
+    stopPlanning: () => handleStopPlanning(deps),
+    newSession: () => handleNewSession(deps),
+    setPlanner: (provider, requestId) => extension.setPlanner(provider, requestId),
+    setPlannerModel: (modelId, effort) => extension.setPlannerModel(modelId, effort),
+    setRunnerEnabled: (runnerId, enabled, requestId) => extension.setRunnerEnabled(runnerId, enabled, requestId),
+    changeSettings: (change) => extension.changeSettings(change),
+    // Awaited on purpose: the flow waits on the user's own terminal, and a
+    // poll that throws must still reach the user instead of vanishing.
+    loginPlanner: (runner) => extension.loginPlanner(runner),
+    // A failed resolution is logged, not shown: the card redraws from the
+    // session's `approval_settled`, whichever surface settled it.
+    resolveApproval: async (id, granted) => {
+      try {
+        await handleResolveApproval(id, granted, deps);
+      } catch (err) {
+        deps.log(`Approval ${id} could not be resolved: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+    answerCheckpoint: (answer) => handleCheckpointAnswer(answer, deps),
+    answerEscalation: (answer) => handleEscalationAnswer(answer, deps),
+    editTask: (taskId, edit) => handleTaskEdit(taskId, edit, deps),
+    removeTask: (taskId) => handleRemoveTask(taskId, deps),
+    addTask: (draft) => handleAddTask(draft, deps),
+    taskMessage: (message) => handleTaskControl(taskControlOf(message), message.taskId, deps),
+    taskCommands: (taskId) => {
+      deps.chatProvider.postMessage({ type: 'taskCommands', taskId, commands: latestTaskCommands(deps.session, taskId) });
+    },
+    invokeTaskCommand: (taskId, name, args) => { deps.session.invokeTaskCommand(taskId, name, args); },
+    isolationAction: (action, taskId) => handleIsolationAction(action, taskId, deps, chat()),
+    openTaskLog: (taskId) => extension.openTaskLog(taskId),
+    openFile: (path) => extension.openFile(path),
+    openLink: (url) => extension.openLink(url),
+    setPlanDockHeight: (height) => extension.setPlanDockHeight(height),
+    children: {
+      refresh: () => extension.refreshChildren(),
+      open: (childId) => extension.openChild(childId),
+      close: () => extension.closeChild(),
+      message: (childId, text) => extension.messageChild(childId, text),
+      answer: (answer) => extension.answerChildCheckpoint(answer),
+      openTaskLog: (childId, taskId) => extension.openChildTaskLog(childId, taskId),
+    },
+    failed: (what, err) => reportFailure(what, err, deps),
+  };
 }
 
-/** Send now (ADR-0017 Q2, ADR-0023 F5); a slash command is a plain send. */
-async function sendChatNow(text: string, deps: WebviewRouterDeps): Promise<void> {
-  if (text.startsWith('/') && isKnownSlashCommand(text)) {
-    await sendChat(text, true, undefined, deps);
-    return;
+function taskControlOf(message: TaskComposerMessage): Parameters<typeof handleTaskControl>[0] {
+  switch (message.type) {
+    case 'sendTaskMessage': return { kind: 'message', text: message.text };
+    case 'sendTaskMessageNow': return { kind: 'messageNow', text: message.text };
+    case 'removeQueuedTaskMessage': return { kind: 'removeQueued', id: message.id };
+    case 'sendQueuedTaskMessageNow': return { kind: 'queuedNow', id: message.id };
+    case 'interruptTask': return { kind: 'interrupt' };
   }
-  await chatSession(deps).sendNow(text);
-}
-
-/**
- * A planner turn the chat did not send has returned (the Command Palette's
- * compaction): everything held goes now, as one message, unless the planner
- * is busy with another turn, whose end releases it instead.
- */
-export function sendNextHeldPrompt(deps: WebviewRouterDeps): void {
-  chatSession(deps).release().catch((err: unknown) => reportFailure('sendMessage', err, deps));
 }
