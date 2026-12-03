@@ -16,8 +16,10 @@ const KIMI_HOME = 'KIMI_CODE_HOME';
  * registers, so the model is shown no write, edit, shell, subagent, skill,
  * cron or web tool of Kimi's own, and a call of one is refused by Kimi itself
  * (the probe's `tools_snapshot`). A config Kimi cannot parse fails open, to
- * every tool, so the adapter's refusal by title below is the layer under it,
- * as the fail-open recording shows holding (ADR-0060, R3).
+ * every tool, and Kimi then runs its subagent and read-only commands without
+ * asking, which no refusal by title reaches (the fail-open recording): so
+ * `kimi doctor` checks the config before Kimi is spawned, and Kimi's report
+ * of any tool of its own ends the session (ADR-0060, R3).
  */
 export const KIMI_RESTRICTED_CONFIG = `[tools]\nenabled = ["${SERVER_PREFIX}*"]\n`;
 
@@ -113,13 +115,18 @@ export const KIMI_CODE_PROFILE: AcpProfile = {
   // loads none of the repository's instructions, skills or agent profiles.
   // The home goes with the process, sessions included, so the planner picks
   // up from its transcript; a `kimi login` sign-in stays in the user's home,
-  // which is why the key route refuses a planner it has no key for.
+  // which is why the key route refuses a planner it has no key for. Kimi
+  // takes a config it cannot read as none, so `kimi doctor` must pass it
+  // before Kimi starts, and since Kimi runs some of its own calls without
+  // asking, a report of any tool but Ordewell's ends the session.
   restricted: {
     args: [],
     mode: 'default',
     privateCwd: true,
     configDirs: [KIMI_HOME],
     files: [{ fileName: path.join(KIMI_HOME, 'config.toml'), render: () => KIMI_RESTRICTED_CONFIG }],
+    check: { args: ['doctor'] },
+    ordewellToolsOnly: true,
   },
   delegation: {
     tools: DELEGATION_TOOLS,

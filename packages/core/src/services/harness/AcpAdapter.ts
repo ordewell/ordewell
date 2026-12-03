@@ -43,6 +43,7 @@ import { dirname } from 'path';
 import { spawnedCommand } from '../../plugins/types';
 import { taskCompletionContract, type McpClientConfig } from '../mcp';
 import { TurnOutcome } from './turnOutcome';
+import { failedRestrictionCheck } from './acpRestrictionCheck';
 
 const DEFAULT_INIT_TIMEOUT_MS = 30_000;
 
@@ -349,7 +350,22 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     // Every process starts without the contract, a resumed one included, so
     // its first prompt carries it again.
     this.preamble = instructions.kind === 'prompt' ? contract : null;
+    if (this.restricted && restricted?.check && dir) await this.checkRestriction(restricted.check.args, started, dir.path, env, credential ?? {}, grant?.env ?? {});
     return { command: spawnedCommand(this.profile.manifest), args, env, ...(files.length ? { files } : {}), ...(this.startDir ? { cwd: this.startDir } : {}) };
+  }
+
+  /**
+   * The profile's check of the files that restrict this start, run where the
+   * agent will start, with every variable the start sets but the key's: a
+   * check that does not pass refuses the start before the agent runs (ADR-0060, R3).
+   */
+  private async checkRestriction(args: readonly string[], started: Started, startIn: string, env: Record<string, string>, ...keys: Record<string, string>[]): Promise<void> {
+    const withoutKeys = Object.fromEntries(Object.entries(env).filter(([name]) => !keys.some((key) => Object.hasOwn(key, name))));
+    const failed = await failedRestrictionCheck(this.deps, { cwd: started.cwd, startIn, command: spawnedCommand(this.profile.manifest), args, env: withoutKeys });
+    if (failed === null) return;
+    const work = started.kind === 'planner' ? 'plan' : 'run a read-only task';
+    const shown = [spawnedCommand(this.profile.manifest), ...args].join(' ');
+    throw new Error(`${this.name} cannot ${work}: \`${shown}\` refused the config that restricts it, which it would otherwise run without: ${failed}`);
   }
 
   /**
@@ -798,6 +814,13 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
       this.failBackgroundSubagent();
       return;
     }
+    if (this.restricted && this.profile.restricted?.ordewellToolsOnly && (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update')) {
+      const foreign = this.foreignTool(update);
+      if (foreign !== null) {
+        this.fail(`${this.name} reported a call of its own tool "${foreign}", which this start does not register`);
+        return;
+      }
+    }
     if (this.turn) {
       if (update.sessionUpdate === 'tool_call' && !this.reports.has(update.toolCallId)) this.reports.set(update.toolCallId, update);
       if ((update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') && update.kind) this.callKinds.set(update.toolCallId, update.kind);
@@ -837,6 +860,18 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     const settled = this.settledMode;
     if (!settled || now === settled.id) return;
     this.fail(`${this.name} left the mode it was started in ("${settled.id ?? 'none'}" to "${now ?? 'none'}")`);
+  }
+
+  /**
+   * The tool a report names that is not Ordewell's, on a start that registers
+   * Ordewell's alone (\`AcpRestriction.ordewellToolsOnly\`), or null. A call's
+   * first report must name its tool; a later one that renames it must name
+   * one of Ordewell's too.
+   */
+  private foreignTool(update: AcpToolCall): string | null {
+    const title = typeof update.title === 'string' && update.title ? update.title : null;
+    if (title === null) return update.sessionUpdate === 'tool_call' ? 'unnamed' : null;
+    return this.profile.ordewellTool?.({ request: update }) ? null : title;
   }
 
   /**

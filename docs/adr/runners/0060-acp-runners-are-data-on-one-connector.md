@@ -197,6 +197,17 @@ the judge.
     directory, empty but for the `restricted.files` named inside it
     (`<VARIABLE>/<file>`, or in a folder of it), so the user's global settings, rules, hooks,
     plugins and skills do not load in a planner or a read-only task.
+  - `restricted.check`: a command of the agent's own that checks those files
+    as the agent reads them (Kimi Code's `kimi doctor`), run in the private
+    directory with its homes and without the key before the agent is
+    spawned; anything but exit 0, a check that cannot run and one past its
+    time included, refuses the start with what it said, for an agent that
+    takes a file it cannot read as no restriction at all.
+  - `restricted.ordewellToolsOnly`: the restricted start registers
+    Ordewell's tools alone, so a report of a call to any other tool, asked
+    for or not, means the files did not hold: the session ends on that
+    report and the process with it, for an agent that runs some of its own
+    calls without asking, which no refusal of a request reaches.
 
   Both apply on a planner's start and a read-only task's alone, share the
   private directory's life (R4), and are refused under a placement, whose
@@ -1247,12 +1258,24 @@ Ordewell's tools alone, nothing was written, and none of the planted
 `local.toml` rule and hook, or MCP configs was loaded; in `planner` it planned
 through `list_runners`, `list_models` and `submit_plan` from outside the
 repository. A `config.toml` Kimi cannot parse fails open, to every tool:
-`fail-open` was recorded with `enabled = "Read"`, and Ordewell refused Kimi's
-own `Bash` and `Write` and a subagent's `Write` by title, with `reject`, and
-nothing was written. In that failed-open start Kimi still ran its `Agent`
-unasked, which `default` approves without a request, and its read-only shell
-and file reads, which reach no refusal: the config is the control that keeps
-those away, and the title the layer under it.
+`fail-open` was recorded with `enabled = "Read"`, and while Ordewell refused
+Kimi's own `Bash` and `Write` and a subagent's `Write` by title, Kimi ran its
+`Agent` unasked, which `default` approves without a request, and a live run
+of the same start ran a read-only `Bash` (`pwd`) unasked: neither reaches a
+refusal by title. So the config is held by two checks of its own
+(`restricted.check`, `restricted.ordewellToolsOnly`):
+
+- before Kimi is spawned, `kimi doctor` checks the moved home's config; it
+  exits 1 on `enabled = "Read"` (`tools.enabled: Invalid input: expected
+  array, received string`), and the planner is refused with what it said,
+  so Kimi never runs on a config it fails open on (`kimiLive.smoke.test.ts`,
+  `fail-open`);
+- a config the doctor passes but Kimi does not obey (an unknown table, which
+  the doctor passes and Kimi ignores) ends the session at Kimi's first report
+  of a tool of its own, before that call is answered or completes: live, a
+  `Bash` and an `Agent` call each ended while Kimi still streamed their
+  arguments, and none completed (`fail-open past the doctor`); replayed, the
+  `fail-open` recording ends at its first `Write`.
 
 What the moved home does not cover: the user-level `~/.agents/AGENTS.md` and
 `~/.agents/skills` that Kimi reads beside its home. The home goes with the
@@ -1735,4 +1758,5 @@ route's shape.
 - 2026-12-03 — R7: a refusal's note goes in the answer's `_meta` the profile names (`refusalMeta`), for Grok Build, which ends its turn on a bare refusal.
 - 2026-12-03 — R7: `modelAtSpawn`: the plan's model reaches the agent at spawn alone and its placeholder option is neither set nor held, for Kimi Code.
 - 2026-12-03 — R9, R3: a key route hands Ordewell's key in variables and in files and config homes written on every start it hands one, always with the endpoint pinned and the agent's telemetry off, for DeepSeek Harness, Grok Build and Kimi Code; a restricted file of a route file's name replaces it.
+- 2026-12-03 — R3: `restricted.check` (a command of the agent's own that must pass on the restricting files before the agent is spawned) and `restricted.ordewellToolsOnly` (a report of any tool but Ordewell's ends the session), for Kimi Code, whose failed-open config let its `Agent` and a read-only `Bash` run unasked, past any refusal by title.
 - 2026-12-03 — Kimi Code (`kimi-code`) is admitted on its recordings of Kimi Code 2.8.1, for writable tasks and, on the key route alone, as a planner: its home moved with `KIMI_CODE_HOME` to one whose config registers Ordewell's tools alone, held in `default`, a private start directory, its write, shell and subagent refused by title under a config that failed open. Telemetry is off on every start; a `firstUseNotice` is said only on the agent's own sign-in (`onOwnSignIn`); `modelAtSpawn` applies only where a key or an argument carries the model.

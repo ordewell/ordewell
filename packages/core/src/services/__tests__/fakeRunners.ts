@@ -4,7 +4,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { join } from 'path';
 import type { AgentProcessDeps, AgentStartOptions, SpawnFn } from '../harness/AgentAdapter';
 import { FakeAcpAgent, type FakeAcpStep } from './fakeAcpAgent';
-import { fakeSpawn, fixture, flagFile, respondingSpawn, silentSpawn, sseResponse, type FakeAgentProcess, type FakeEventStream, type FakeLaunch, type FakeSpawnResult } from './harnessTestKit';
+import { fakeSpawn, fixture, isProbe, flagFile, respondingSpawn, silentSpawn, sseResponse, type FakeAgentProcess, type FakeEventStream, type FakeLaunch, type FakeSpawnResult } from './harnessTestKit';
 
 /**
  * One fake per built-in runner, each speaking that runner's own protocol, so a
@@ -1121,6 +1121,8 @@ function kimiCode(script: FakeRunnerScript): FakeRunner {
   ];
   const update = (body: Record<string, unknown>) => ({ sessionId: KIMI_SESSION, update: body });
   const spawn: SpawnFn = (cmd, argv, options) => {
+    // `kimi doctor`, a restricted start's check of its config, passes: the kit answers it.
+    if (isProbe(argv)) return kit.spawn(cmd, argv, options);
     mode = 'default';
     const proc = kit.spawn(cmd, argv, options);
     const agent = new FakeAcpAgent(steps());
@@ -1133,7 +1135,10 @@ function kimiCode(script: FakeRunnerScript): FakeRunner {
     agent().send('session/update', update({ sessionUpdate: 'tool_call', toolCallId, title, kind: title.startsWith('mcp__') ? 'other' : 'edit', status: 'pending', content: [] }));
   const ask = async (title: string): Promise<RunnerAnswer> => {
     const toolCallId = `0:call_fake_${++calls}`;
-    report(toolCallId, title);
+    // Kimi's own write is asked for as its subagent's was in the fail-open
+    // recording, with no report of the call: a report of a tool of Kimi's
+    // own ends a restricted start before any request (kimiCode.test.ts).
+    if (title.startsWith('mcp__')) report(toolCallId, title);
     if (mode === 'yolo') return 'allow';
     let outcome: { outcome?: string; optionId?: string } | undefined;
     void agent().ask('session/request_permission', {

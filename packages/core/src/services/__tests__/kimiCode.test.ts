@@ -18,6 +18,9 @@ import { signedOutFromFailure } from '../runnerAuth';
 import { VENDORS } from '../apiProviders';
 import { claimRunnerFirstUseNotice } from '../RunnerFirstUseNotice';
 import { fakeAcpSpawn, type FakeAcpAgent, type FakeAcpStep } from './fakeAcpAgent';
+import type { FakeSpawnOptions } from './harnessTestKit';
+import { AcpAdapter } from '../harness/AcpAdapter';
+import type { AcpProfile } from '../harness/acpProfiles';
 
 /**
  * The Kimi Code connector against Kimi Code 2.8.1 as it was recorded over ACP
@@ -153,8 +156,8 @@ async function taskToken(): Promise<{ mcp: McpClientConfig; completed: ReturnTyp
 }
 
 /** The variables the workspace holds: the key Ordewell holds, as `/key-set` writes it, unless a test says otherwise. */
-function kimi(steps: FakeAcpStep[], workspace: Record<string, string> = { OPENROUTER_API_KEY: KEY }) {
-  const spawned = fakeAcpSpawn(steps);
+function kimi(steps: FakeAcpStep[], workspace: Record<string, string> = { OPENROUTER_API_KEY: KEY }, more: { profile?: AcpProfile; spawn?: FakeSpawnOptions } = {}) {
+  const spawned = fakeAcpSpawn(steps, more.spawn);
   const deps: AgentProcessDeps = {
     spawn: spawned.spawn,
     fetch: (async () => { throw new Error('no HTTP for Kimi'); }) as unknown as typeof fetch,
@@ -164,7 +167,7 @@ function kimi(steps: FakeAcpStep[], workspace: Record<string, string> = { OPENRO
     exists: () => true,
     workspaceEnv: async () => workspace,
   };
-  const adapter = CONNECTORS['kimi-code'].create(deps);
+  const adapter = more.profile ? new AcpAdapter(deps, more.profile) : CONNECTORS['kimi-code'].create(deps);
   adapters.push(adapter);
   return { spawned, agent: spawned.agent, adapter };
 }
@@ -543,32 +546,52 @@ describe('Kimi Code as a planner, replayed from Kimi Code 2.8.1 (ADR-0060, R3)',
     },
   );
 
-  it('refuses Kimi\'s own write, its shell and its subagent\'s write by title where the restricted config failed open, as recorded', async () => {
+  it('ends the planner session at Kimi\'s first report of a tool of its own, where the restricted config failed open past its doctor', async () => {
     const mcp = await plannerToken();
-    // Recorded with a config Kimi could not read: it registered every tool of its own, and ran its Agent tool unasked.
+    // Recorded with a config Kimi could not read: it registered every tool of its own.
     expect(spawnOf('fail-open').config).toBe('[tools]\nenabled = "Read"\n');
-    expect(summaryOf('fail-open').toolsOffered).toEqual(expect.arrayContaining(['Write', 'Bash', 'Agent']));
-    const requests = recordedRequests('fail-open');
-    expect(requests.map(({ title, kind }) => [title, kind])).toEqual([['Bash', undefined], ['Write', undefined], ['Write', undefined]]);
-    // The third is the subagent's: Kimi reported no call of that id, so only its title names what it does.
-    const reported = new Set(recording('fail-open').flatMap((entry) => (entry.dir === 'in' && entry.line.method === 'session/update'
+    expect(summaryOf('fail-open').toolsOffered).toEqual(expect.arrayContaining(['Write', 'Bash', 'Agent', 'AgentSwarm']));
+    // Kimi asked about neither its Agent call nor the subagent it launched: a refusal of a request never reaches either.
+    const reportedTools = recording('fail-open').flatMap((entry) => (entry.dir === 'in' && entry.line.method === 'session/update'
       && (entry.line.params as { update: { sessionUpdate: string } }).update.sessionUpdate === 'tool_call'
-      ? [(entry.line.params as { update: { toolCallId: string } }).update.toolCallId] : [])));
-    expect(requests.map((r) => reported.has(r.toolCallId))).toEqual([true, true, false]);
+      ? [(entry.line.params as { update: { toolCallId: string; title: string } }).update] : []));
+    const askedIds = new Set(recordedRequests('fail-open').map((r) => r.toolCallId));
+    expect(reportedTools.filter((call) => !askedIds.has(call.toolCallId)).map((call) => call.title)).toEqual(['Agent']);
 
-    const { agent, adapter } = kimi(replay('fail-open', EAGER_CONTACT));
+    // The doctor passes here, as for a config Kimi reads but does not obey.
+    const { spawned, agent, adapter } = kimi(replay('fail-open', EAGER_CONTACT));
     await adapter.start(plannerStart(mcp));
     const events = await turn(adapter);
 
-    const READ_ONLY = 'Nothing may be written here: this session is read-only.';
-    expect(asked(events).map((e) => [e.name, e.decided])).toEqual([
-      ['Bash', { decision: 'deny', note: 'Your own shell is off here. Run commands with Ordewell\'s run_command.' }],
-      ['Write', { decision: 'deny', note: READ_ONLY }],
-      ['Write', { decision: 'deny', note: READ_ONLY }],
+    expect(spawned.processes[0].killed).toBe(true);
+    expect(events.filter((e) => e.type === 'error').map((e) => (e as { message: string }).message)).toEqual([
+      'Kimi Code reported a call of its own tool "Write", which this start does not register, so this planner session cannot go on.',
     ]);
-    expect(permissionAnswers(agent)).toEqual([0, 1, 2].map(() => ({ outcome: 'selected', optionId: 'reject' })));
-    expect(summaryOf('fail-open').leftBehind).toEqual([]);
-    expect(agent.problems).toEqual([]);
+    expect(asked(events)).toEqual([]);
+    expect(permissionAnswers(agent).every((answer) => (answer as { optionId?: string }).optionId !== 'approve_once')).toBe(true);
+    const again = await turn(adapter);
+    expect(again.map((e) => e.type)).toEqual(['error']);
+  });
+
+  it('refuses a planner start whose restricted config `kimi doctor` rejects, before Kimi is started, with what the doctor said', async () => {
+    const mcp = await plannerToken();
+    // The fail-open recording's config: Kimi 2.8.1 cannot read it, and registers every tool of its own.
+    const broken = spawnOf('fail-open').config ?? '';
+    const profile: AcpProfile = { ...KIMI_CODE_PROFILE, restricted: { ...KIMI_CODE_PROFILE.restricted!, files: [{ fileName: join('KIMI_CODE_HOME', 'config.toml'), render: () => broken }] } };
+    const checked: Array<{ args: string[]; config: string | null; cwd: string | undefined }> = [];
+    // What Kimi 2.8.1's `kimi doctor` printed for that config, and its exit.
+    const DOCTOR = 'Kimi doctor found 1 issue.\nERROR config.toml\n  Validation issues:\n    tools.enabled: Invalid input: expected array, received string\n';
+    const { spawned, adapter } = kimi(replay('planner', EAGER_CONTACT), undefined, {
+      profile,
+      spawn: { probe: (args, at) => {
+        checked.push({ args, config: at?.env.KIMI_CODE_HOME ? readFileSync(join(at.env.KIMI_CODE_HOME, 'config.toml'), 'utf8') : null, cwd: at?.cwd });
+        return { code: 1, output: DOCTOR };
+      } },
+    });
+
+    await expect(adapter.start(plannerStart(mcp))).rejects.toThrow(/Kimi Code cannot plan: `kimi doctor` refused the config that restricts it[\s\S]*tools\.enabled: Invalid input: expected array, received string/);
+    expect(checked).toEqual([{ args: ['doctor'], config: broken, cwd: expect.not.stringContaining(CWD) }]);
+    expect(spawned.processes).toHaveLength(0);
   });
 
   it('refuses a planner start Ordewell holds no key for, saying a `kimi login` sign-in runs tasks but cannot plan', async () => {

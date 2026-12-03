@@ -3,7 +3,7 @@ import type { ChildProcess } from 'child_process';
 import { CONNECTORS } from '../harness/connectors';
 import { RunnerProcess } from '../harness/runnerProcess';
 import type { AgentProcessDeps, AgentStartOptions } from '../harness/AgentAdapter';
-import { fakeSpawn, spawnedConnectors, type FakeAgentProcess } from './harnessTestKit';
+import { fakeSpawn, isProbe, spawnedConnectors, type FakeAgentProcess } from './harnessTestKit';
 import { FAKE_RUNNERS } from './fakeRunners';
 import { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import { resolveTaskRunnerFlags } from '../../plugins/resolveArgs';
@@ -85,7 +85,7 @@ function tracked(deps: AgentProcessDeps): AgentProcessDeps {
     spawn: (command, args, options) => {
       const proc = deps.spawn(command, args, options);
       // Codex's sandbox probe is a side process that ends itself, not the runner.
-      if (args[0] !== 'sandbox') {
+      if (!isProbe(args)) {
         Object.defineProperty(proc, 'pid', { value: nextPid++ });
         launched.push(proc as unknown as FakeAgentProcess);
       }

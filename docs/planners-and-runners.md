@@ -265,9 +265,9 @@ about nothing. Ordewell's own tools are allowed without asking in both.
 A Kimi planner starts outside the repository, in a Kimi home of its own whose
 config registers only Ordewell's tools, so it reads through `run_command`, and
 your Kimi config, skills, agents and MCP servers do not load. The repository's
-`AGENTS.md` and `.kimi-code/AGENTS.md` reach it as text. If Kimi cannot read
-that config and offers its own tools anyway, Ordewell refuses its writes,
-commands and subagents. A `kimi login` sign-in lives in your own Kimi home,
+`AGENTS.md` and `.kimi-code/AGENTS.md` reach it as text. Ordewell checks that
+config with `kimi doctor` before Kimi starts and refuses to plan if it fails;
+if Kimi still calls a tool of its own, the planner session ends there. A `kimi login` sign-in lives in your own Kimi home,
 which the planner does not use, so Kimi plans only on a key saved in Ordewell;
 signed in only with `kimi login`, it still runs tasks.
 

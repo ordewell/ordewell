@@ -211,6 +211,23 @@ export interface AcpRestriction {
    */
   configDirs?: readonly string[];
   /**
+   * A command of the agent's own that checks the {@link files} as the agent
+   * will read them, run with the start's homes in its directory before the
+   * agent is started, for an agent that takes a file it cannot read as no
+   * restriction at all: anything but exit 0 refuses the start, so the agent
+   * never runs on a config it failed open on (ADR-0060, R3).
+   */
+  check?: { args: readonly string[] };
+  /**
+   * The restricted start registers Ordewell's tools alone, so the agent's
+   * report of a call to any other tool means the restriction did not hold,
+   * whatever the call is and whether or not the agent asks: the session ends
+   * on that report, before the call is answered or another is made. For an
+   * agent that runs some of its own calls without asking, which no refusal
+   * of a request can reach.
+   */
+  ordewellToolsOnly?: boolean;
+  /**
    * The agent's own tool that loads a deferred tool's schema, for an agent
    * that refuses a call of an MCP tool the model has not loaded first: a
    * planner's or read-only task's first prompt tells the model to load each

@@ -17,7 +17,7 @@ import {
   setModeRequestSchema,
   type AcpRpcError,
 } from '../harness/acpSchema';
-import { fakeSpawn, type FakeAgentProcess, type FakeSpawnOptions, type FakeSpawnResult } from './harnessTestKit';
+import { fakeSpawn, isProbe, type FakeAgentProcess, type FakeSpawnOptions, type FakeSpawnResult } from './harnessTestKit';
 
 /**
  * A scripted ACP agent, for tests of what drives one. It sits behind a
@@ -422,6 +422,7 @@ export function fakeAcpSpawn(steps: readonly FakeAcpStep[], options: FakeSpawnOp
   const kit = fakeSpawn([], options);
   const spawn: FakeSpawnResult['spawn'] = (...args) => {
     const proc = kit.spawn(...args);
+    if (isProbe(args[1])) return proc;
     agent.attach(proc as unknown as FakeAgentProcess, args[2]?.env, args[1]);
     return proc;
   };

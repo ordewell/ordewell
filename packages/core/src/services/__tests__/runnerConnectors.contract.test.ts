@@ -11,7 +11,7 @@ import { CLI_PROVIDERS, providerForRunner, runnerForProvider } from '../Provider
 import { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import { resolveTaskRunnerFlags } from '../../plugins/resolveArgs';
 import { fakeConfig, fakeFileSystem } from '../../testing';
-import { modeIds, planJson, spawnedConnectors, type FakeAgentProcess } from './harnessTestKit';
+import { isProbe, modeIds, planJson, spawnedConnectors, type FakeAgentProcess } from './harnessTestKit';
 import { FAKE_RUNNERS, type FakeRunnerScript } from './fakeRunners';
 
 /**
@@ -339,8 +339,8 @@ describe.each(runners)('the %s connector and what its process owns', (runner) =>
       ...deps,
       spawn: (command, args, options) => {
         const proc = deps.spawn(command, args, options);
-        // Codex's sandbox probe is a side process that ends itself, not the runner.
-        if (args[0] !== 'sandbox') {
+        // Codex's sandbox probe and Kimi's doctor are side processes that end themselves, not the runner.
+        if (!isProbe(args)) {
           Object.defineProperty(proc, 'pid', { value: nextPid++ });
           launched.push(proc as unknown as FakeAgentProcess);
         }

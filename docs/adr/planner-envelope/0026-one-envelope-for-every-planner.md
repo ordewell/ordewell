@@ -145,7 +145,7 @@ How each runner raises them, checked live (Claude Code 2.1.296, codex-cli
   hooks, plugins and skills do not load. A config home may hold the start's
   own settings file, as Cursor's holds the deny list for its reads, writes and
   shell, and goose's (moved whole with `GOOSE_PATH_ROOT`) turns every bundled
-  extension off and holds its session in `approve`, which the adapter keeps, and Kimi Code's (moved whole with `KIMI_CODE_HOME`) registers Ordewell's tools alone, with Kimi's own write, shell and subagent refused by request title where that config fails open. An agent that loads configuration from the directory it starts in
+  extension off and holds its session in `approve`, which the adapter keeps, and Kimi Code's (moved whole with `KIMI_CODE_HOME`) registers Ordewell's tools alone, checked by `kimi doctor` before Kimi is spawned, and a report of any other tool of Kimi's ends the session, since a config that fails open lets Kimi run its subagent and read-only commands without asking. An agent that loads configuration from the directory it starts in
   starts in that private directory (ADR-0028).
   Whatever those controls let through, `AcpAdapter` refuses every edit,
   delete, move, command and mode switch by the kind the request or the turn's
