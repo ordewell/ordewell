@@ -9,7 +9,7 @@ import type { AssignmentScope } from './AssignmentScope';
 import { runnerForProvider } from './ProviderRegistry';
 import { withinLimits, type MandateLimits } from './Mandate';
 import type { DiscoveredModel, RunnerId } from '../models/Task';
-import { RUNNER_LABELS } from './runnerCatalog';
+import { runnerLabel } from './RunnerAccounts';
 
 type ModelsByRunner = Partial<Record<RunnerId, DiscoveredModel[]>>;
 
@@ -93,7 +93,7 @@ export class SessionCatalog {
   withheld(): { runner: RunnerId; reason: string }[] {
     return this.enabledRunners().flatMap((runner) => {
       const why = this.deps.withheld?.(runner);
-      return why === undefined ? [] : [{ runner, reason: `${RUNNER_LABELS[runner] ?? runner}: ${why}, not offered until signed in` }];
+      return why === undefined ? [] : [{ runner, reason: `${runnerLabel(runner)}: ${why}, not offered until signed in` }];
     });
   }
 

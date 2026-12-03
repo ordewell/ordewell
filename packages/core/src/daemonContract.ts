@@ -15,6 +15,7 @@ import type { GlobalRunSettings, UserSettings } from './services/SettingsService
 import type { TaskLogEvent } from './models/TaskLog';
 import type { CommandPayload } from './services/ExecutionCommands';
 import type { RunnerAuth } from './services/runnerAuth';
+import type { RunnerAccountRef } from './services/runnerAccountIds';
 import type { RunnerReadiness } from './services/runnerReadiness';
 import type { RunnerSignIn } from './services/signInHint';
 import type { Escalation } from './services/escalations';
@@ -77,6 +78,8 @@ export type DaemonErrorCode =
   | 'session_held'
   /** The tree does not hold that child plan: one id is refused like any other outside it (ADR-0055 D20). */
   | 'child_not_found'
+  /** A runner account (ADR-0082) this machine does not hold. */
+  | 'account_not_found'
   /** The child plan's attempt has ended: it reads, and Continue on its task is what speaks to it. */
   | 'child_view_only'
   /** That child plan holds no such task: a task's id, exactly. Nothing falls back to the root (ADR-0055 D20). */
@@ -335,12 +338,87 @@ export interface RunnerEntry {
    * Absent on a row from a daemon that predates the field.
    */
   plans?: boolean;
+  /** Set on a runner account's runner only (ADR-0082): which agent and account it is. */
+  account?: RunnerAccountRef;
   /**
    * The provider the built-in runner runs on here, set only on a provider
    * runner, whose id is that provider's (ADR-0070). It is listed only while
    * its provider is configured, and always signed in: it has no Log in.
    */
   provider?: AiProvider;
+}
+
+/**
+ * One runner account (ADR-0082) as the daemon lists it: a sign-in of its own
+ * for one coding agent, run as the runner `runnerId` (`claude-code:work`).
+ */
+export interface RunnerAccountEntry extends RunnerAccountRef {
+  /** The agent's name, such as `Claude Code`; `name` is the runner's, `Claude Code · Work`. */
+  agentLabel: string;
+  name: string;
+  /** The folder the agent signs in under for this account. */
+  home: string;
+  /** The variable that moves the agent's sign-in there, such as `CLAUDE_CONFIG_DIR`. */
+  homeVariable: string;
+  enabled: boolean;
+  /** Whether the account's runner can also be the planner: its agent's connector plans. */
+  plans: boolean;
+  /** The account's own sign-in verdict in the requested workspace, as `RunnerEntry.auth`. Absent when its agent is not installed. */
+  auth?: RunnerAuth;
+  /** Why the account's runner cannot be used, as `RunnerEntry.reason`: its agent not installed, say. */
+  reason?: string;
+}
+
+/** An agent that takes accounts, and how: what an Add form offers. */
+export interface AccountAgent {
+  runner: string;
+  label: string;
+  homeVariable: string;
+  /** The agent's own default folder, the plain runner's sign-in, which no account may use. */
+  defaultHome: string;
+}
+
+export interface AccountsResponse {
+  accounts: RunnerAccountEntry[];
+  /** Every agent an account can be added for, in picker order. */
+  agents: AccountAgent[];
+}
+
+/** An account added, renamed or removed: the account as it is now (or was, removed), and the list after. */
+export interface AccountChangeResponse extends AccountsResponse {
+  account: RunnerAccountEntry;
+}
+
+export interface AddAccountRequest {
+  runner: string;
+  label: string;
+  /** Derived from the label when absent. */
+  id?: string;
+  /** An existing folder, absolute or `~/`; absent creates `~/.ordewell/accounts/<runner>/<id>`. */
+  home?: string;
+}
+
+/**
+ * The agent's own login for one account, for the client to run in its login
+ * terminal as it runs any runner's (ADR-0052): `argv` with the client's
+ * environment, the workspace's on top, then `env` on top of both. The client
+ * then asks `runners.list` with `recheck=<runnerId>` to read the outcome.
+ */
+export interface AccountLoginResponse {
+  runner: string;
+  label: string;
+  argv: string[];
+  env: Record<string, string>;
+}
+
+/**
+ * Sent on every session socket when an account is added, renamed or removed,
+ * whole each time and unstamped: a surface replaces what it holds and reads
+ * `runners.list` again for the runners and planners it offers.
+ */
+export interface AccountsChangedFrame {
+  type: 'accounts_changed';
+  accounts: RunnerAccountRef[];
 }
 
 /** One skill as a composer lists it: never its body (a task card shows the name, the planner reads the rest). */

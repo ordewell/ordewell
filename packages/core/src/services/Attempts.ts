@@ -54,7 +54,7 @@ import type { IWebFetcher } from '../interfaces/IWebFetcher';
 import type { OrchestratorObserver, StartAdmission } from './TaskOrchestrator';
 import { KeptWorkError, type ExecutionBackend, type OpenLease, type ReservedLease } from './executionLease';
 import type { BudgetHold, NodeBudget } from './TreeLedger';
-import { BUILTIN_MANIFESTS } from '../plugins/builtin';
+import { builtinManifestOf } from './RunnerAccounts';
 import { recordRunnerAuth, signedOutAuth, signedOutFromFailure } from './runnerAuth';
 import { describeSignIn, RunnerSignedOutError, TERMINAL_UI_SIGN_IN } from './signInHint';
 import { compactionStartOf } from './compactionStart';
@@ -1270,7 +1270,7 @@ export class Attempts {
    */
   private signedOut(attempt: TaskAttempt, said: string, err?: unknown): string | null {
     if (attempt.script || attempt.delegated || !said) return null;
-    const manifest = this.deps.registry?.get(attempt.runner)?.manifest ?? BUILTIN_MANIFESTS.find((m) => m.name === attempt.runner);
+    const manifest = this.deps.registry?.get(attempt.runner)?.manifest ?? builtinManifestOf(attempt.runner);
     if (!manifest) return null;
     // An agent's protocol refusal (#49 F2) is typed; only a turn's words are read.
     const auth = err instanceof RunnerSignedOutError ? signedOutAuth(err.signIn) : signedOutFromFailure(manifest, said, { ...process.env, ...attempt.env });
@@ -1288,7 +1288,7 @@ export class Attempts {
   private modeRefusedVerdict(task: Task, attempt: TaskAttempt, verdict: Verdict): Verdict | null {
     const failure = attempt.turnError;
     if (!failure?.modeRefused || !endedByExit(verdict) || !task.taskMode) return null;
-    const manifest = this.deps.registry?.get(attempt.runner)?.manifest ?? BUILTIN_MANIFESTS.find((m) => m.name === attempt.runner);
+    const manifest = this.deps.registry?.get(attempt.runner)?.manifest ?? builtinManifestOf(attempt.runner);
     const refusal = modeRefusalOf(manifest ?? { name: attempt.runner, displayName: attempt.runner }, task.taskMode, failure.modeRefused);
     return { ...verdict, reason: modeRefusedReason(failure.message, refusal), modeRefusal: refusal };
   }

@@ -24,6 +24,7 @@ import { handleAutomerge, handleAutorun, handleDelegation, handleSupervisor, han
 import { DELEGATION_OFFERED, containersOffered } from '@ordewell/core';
 import { handleContainers } from './containers';
 import { handleKey } from './key';
+import { handleAccounts } from './accounts';
 import { handleAuto, handleRefresh, handleRunners } from './runners';
 import { handleApprove } from './approve';
 import {
@@ -60,6 +61,7 @@ export const COMMANDS: Record<string, (args: string[]) => Promise<void> | void> 
   'planner-effort': handlePlannerEffort,
   parallel: handleParallel,
   key: handleKey,
+  accounts: handleAccounts,
   runners: handleRunners,
   auto: handleAuto,
   supervisor: handleSupervisor,

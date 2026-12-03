@@ -248,6 +248,15 @@ export class ModelResolver {
     return (await this.modelsForRunners([runner]))[runner] ?? [];
   }
 
+  /**
+   * Forget one runner's catalog in every environment, each workspace's
+   * included: an account's runner whose folder changed under the same id
+   * (ADR-0082) must not list what the old sign-in offered.
+   */
+  forgetRunnerModels(runner: RunnerId): void {
+    for (const discovery of this.runnerCatalogs()) discovery.forget(runner);
+  }
+
   /** Forget every runner catalog, each workspace's included; the vendor catalogs stay. */
   refreshRunnerModels(): void {
     for (const discovery of this.runnerCatalogs()) discovery.clear();

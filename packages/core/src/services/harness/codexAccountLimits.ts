@@ -1,6 +1,6 @@
 import { tmpdir } from 'os';
 import type { AccountLimitBucket, AccountLimitWindow } from '../../models/AccountLimits';
-import type { AccountLimitCollector, AccountLimitReading } from '../AccountLimitMonitor';
+import type { AccountLimitAccount, AccountLimitCollector, AccountLimitReading } from '../AccountLimitMonitor';
 import type { AgentProcessDeps } from './AgentAdapter';
 import { APP_SERVER_CLIENT_INFO, openAppServer } from './appServerModels';
 import type { RpcResponse } from './codexRpc';
@@ -26,6 +26,8 @@ export interface CodexAccountLimitOptions {
   workspaceRoot?: () => string | undefined;
   /** Tests inject the process boundary; the real call stays on the defaults. */
   deps?: Partial<AgentProcessDeps>;
+  /** A runner account's own limits (ADR-0082), read under its variables and filed under its runner. */
+  account?: AccountLimitAccount;
 }
 
 type Json = Record<string, unknown>;
@@ -50,9 +52,9 @@ export function codexAccountLimitCollector(options: CodexAccountLimitOptions): A
   const command = options.command ?? 'codex';
   const args = options.args ?? ['app-server'];
   return {
-    harness: 'codex',
-    label: 'Codex',
-    scope: () => [command, ...args, process.env.CODEX_HOME ?? ''].join('\0'),
+    harness: options.account?.runnerId ?? 'codex',
+    label: options.account?.label ?? 'Codex',
+    scope: () => [command, ...args, options.account?.env.CODEX_HOME ?? process.env.CODEX_HOME ?? ''].join('\0'),
     acquire: async (signal) => {
       if (!(await options.isInstalled())) return { kind: 'not_installed' };
       if (signal.aborted) return { kind: 'failed' };
@@ -69,7 +71,7 @@ async function readCodexAccountLimits(command: string, args: string[], options: 
   const root = options.workspaceRoot?.();
   const server = await openAppServer(command, args, {
     cwd: tmpdir(),
-    deps: { ...(root ? { workspaceEnv: () => workspaceEnvOf(root) } : {}), ...options.deps },
+    deps: { ...(root || options.account ? { workspaceEnv: async () => ({ ...(root ? await workspaceEnvOf(root) : {}), ...options.account?.env }) } : {}), ...options.deps },
     onMessage: (message) => {
       // Codex announces the account it resolved at startup, unprompted, and
       // the account/read answer that follows already reflects it. After that

@@ -292,6 +292,28 @@ describe('RunnerInstallation auth (ADR-0009 preflight)', () => {
     expect(vi.mocked(authExec).mock.calls[0][2].env.CLAUDE_CONFIG_DIR).toBe('/home/me/.claude-b');
   });
 
+  it("asks an account's status command under the account's folder, over the workspace's (ADR-0082)", async () => {
+    const exec: ExecImpl = vi.fn(async () => ({ stdout: '2.0.0' }));
+    const authExec: RunnerAuthExec = vi.fn(async () => ({ code: 0, stdout: '{}', stderr: '' }));
+    const account = {
+      ...CLAUDE_CODE_MANIFEST,
+      name: 'claude-code:work',
+      displayName: 'Claude Code · Work',
+      account: { runner: 'claude-code', id: 'work', label: 'Work', home: '/home/me/.ordewell/accounts/claude-code/work', env: { CLAUDE_CONFIG_DIR: '/home/me/.ordewell/accounts/claude-code/work' } },
+    };
+    const inst = new RunnerInstallation(registryWith(account), exec, Date.now, {
+      authExec,
+      launch: POSIX,
+      env: async () => ({ CLAUDE_CONFIG_DIR: '/home/me/.claude-b', OTHER: 'kept' }),
+    });
+
+    await inst.plannerUsability('claude-code:work');
+
+    const { env } = vi.mocked(authExec).mock.calls[0][2];
+    expect(env.CLAUDE_CONFIG_DIR).toBe('/home/me/.ordewell/accounts/claude-code/work');
+    expect(env.OTHER).toBe('kept');
+  });
+
   it('records an in-flight probe under the workspace it was started for', async () => {
     // The root can move while a status command runs (a folder change). The
     // verdict was produced with A's account, so it belongs to A, not B.

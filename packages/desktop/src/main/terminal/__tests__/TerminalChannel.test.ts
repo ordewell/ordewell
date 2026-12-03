@@ -8,6 +8,8 @@ import { fileSystemPlacement } from '../placement';
 import { TerminalChannel, type Caller } from '../TerminalChannel';
 import { TerminalHost, type WordChannel } from '../TerminalHost';
 import { fakeSpawn } from './fakePty';
+import { addRunnerAccount } from '@ordewell/core';
+import { homeEnv, setEnv } from '@ordewell/core/testing';
 
 let root: string;
 beforeEach(() => {
@@ -153,6 +155,21 @@ describe('TerminalChannel (ADR-0062 G11)', () => {
     expect(result).toMatchObject({ ok: true });
     expect(fake.calls[0]!.file).toBe('codex');
     expect(fake.calls[0]!.cwd).toBe(root);
+  });
+
+  it("runs a runner account's login under the account's own folder (ADR-0082)", async () => {
+    const restore = setEnv(homeEnv(root));
+    try {
+      const account = addRunnerAccount({ runner: 'codex', label: 'Personal' });
+      const { channel, fake } = setup();
+      const result = await channel.open({ owner: 9, send: () => undefined }, spec({ login: { runner: 'codex:personal' } }));
+      expect(result).toMatchObject({ ok: true });
+      expect(fake.calls[0]!.args).toEqual(['login']);
+      expect(fake.calls[0]!.env.CODEX_HOME).toBe(account.home);
+      expect((await channel.open({ owner: 9, send: () => undefined }, spec({ id: 2, login: { runner: 'codex:gone' } }))).ok).toBe(false);
+    } finally {
+      restore();
+    }
   });
 
   it('refuses a login Ordewell has no argv for, and starts nothing', async () => {

@@ -3,6 +3,11 @@ import { DISCOVERY_WAIT_MS, SessionCatalog, type SessionCatalogDeps } from '../S
 import { resolveAssignments } from '../TaskAssignment';
 import { createTask, type DiscoveredModel, type RunnerId } from '../../models/Task';
 import type { PlannerBackendId } from '../../interfaces/IConfig';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { homeEnv, setEnv } from '../../testEnv';
+import { addRunnerAccount } from '../RunnerAccounts';
 
 const model = (modelId: string, variants: string[] = []): DiscoveredModel =>
   ({ modelId, modelLabel: modelId, variants: variants.map((id) => ({ id, label: id })) });
@@ -27,7 +32,7 @@ function setup(opts: {
   };
   const catalog = new SessionCatalog({
     config: { enabledRunners: ['claude-code', 'codex'], autonomousMode: true, aiProvider: opts.aiProvider ?? 'openrouter' },
-    registry: { getManifest: (id: string) => ['claude-code', 'codex', 'opencode'].includes(id)
+    registry: { getManifest: (id: string) => ['claude-code', 'codex', 'opencode', 'claude-code:work'].includes(id)
       ? { name: id, displayName: id, runner: { command: id }, features: {}, modelDiscovery: { method: 'hardcoded' }, modes: MODES }
       : undefined },
     modelResolver: resolver,
@@ -142,6 +147,23 @@ describe('SessionCatalog of a signed-out agent (ADR-0052)', () => {
     signedOut = false;
     expect(catalog.offeredRunners()).toEqual(['claude-code', 'codex']);
     expect(catalog.current().withheld).toBeUndefined();
+  });
+});
+
+describe('SessionCatalog of a signed-out account (ADR-0082)', () => {
+  it("names the account's runner by its agent and label, not its id", async () => {
+    const restore = setEnv(homeEnv(mkdtempSync(join(tmpdir(), 'ordewell-catalog-accounts-'))));
+    try {
+      addRunnerAccount({ runner: 'claude-code', label: 'Work' });
+      const { catalog } = setup({
+        settings: { enabledRunners: ['claude-code', 'claude-code:work'] },
+        discovered: { 'claude-code': [model('sonnet')] },
+        withheld: (runner) => (runner === 'claude-code:work' ? 'signed out' : undefined),
+      });
+      expect((await catalog.live()).withheld).toEqual([{ runner: 'claude-code:work', reason: 'Claude Code · Work: signed out, not offered until signed in' }]);
+    } finally {
+      restore();
+    }
   });
 });
 

@@ -1,3 +1,4 @@
+import { baseRunnerOf } from '../runnerAccountIds';
 import { compareVersions } from '../../utils/version';
 
 /**
@@ -54,8 +55,10 @@ export function nativeShellOffer(input: {
   platform?: NodeJS.Platform;
 }): NativeShellOffer {
   const platform = input.platform ?? process.platform;
-  const label = LABELS[input.runner] ?? input.runner;
-  if (input.runner === 'codex') {
+  // An account's runner is its agent's binary (ADR-0082): what was checked of one holds for the other.
+  const runner = baseRunnerOf(input.runner);
+  const label = LABELS[runner] ?? input.runner;
+  if (runner === 'codex') {
     return {
       offered: false,
       reason: platform === 'win32'
@@ -63,7 +66,7 @@ export function nativeShellOffer(input: {
         : 'Codex already runs its own shell, read-only and without the network (ADR-0026), so this setting changes nothing for it.',
     };
   }
-  const checked = CHECKED[input.runner];
+  const checked = CHECKED[runner];
   if (!checked) {
     return { offered: false, reason: `${label} has not been checked live, so its own shell is not offered.` };
   }
@@ -75,7 +78,7 @@ export function nativeShellOffer(input: {
     };
   }
   if (input.version === null) {
-    if (input.runner === 'opencode') {
+    if (runner === 'opencode') {
       return {
         offered: false,
         reason: `OpenCode 1.x does not report a version and was not checked; the opt-in was checked on OpenCode ${checked.since}.`,

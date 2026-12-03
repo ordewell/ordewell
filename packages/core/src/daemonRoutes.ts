@@ -6,6 +6,10 @@ import type { GlobalRunSettings } from './services/runSettingsDefaults';
 import type { ClientSurface } from './services/surfaceControls';
 import type { ContainerChange, ContainerStatus } from './services/container/containerSetup';
 import type {
+  AccountChangeResponse,
+  AccountLoginResponse,
+  AccountsResponse,
+  AddAccountRequest,
   AdoptSessionResponse,
   AnswerEscalationRequest,
   ApprovalAnswerResponse,
@@ -207,6 +211,14 @@ export const DAEMON_ROUTES = {
   'runners.list': row<RunnersResponse>()({ method: 'GET', path: '/api/runners', query: ['workspace', 'recheck'] as const }),
   'skills.list': row<SkillsResponse>()({ method: 'GET', path: '/api/skills', query: WS }),
   'runners.setEnabled': row<OkResponse, { enabled: boolean }>()({ method: 'PUT', path: '/api/runners/:id', query: WS }),
+
+  // Runner accounts (ADR-0082). `:id` is the account's runner id, `claude-code:work`; `workspace` is
+  // the one whose sign-in verdicts the list reads and whose directory a login runs in.
+  'accounts.list': row<AccountsResponse>()({ method: 'GET', path: '/api/accounts', query: WS }),
+  'accounts.add': row<AccountChangeResponse, AddAccountRequest>()({ method: 'POST', path: '/api/accounts', query: WS }),
+  'accounts.rename': row<AccountChangeResponse, { label: string }>()({ method: 'PATCH', path: '/api/accounts/:id', query: WS }),
+  'accounts.remove': row<AccountChangeResponse>()({ method: 'DELETE', path: '/api/accounts/:id', query: WS }),
+  'accounts.login': row<AccountLoginResponse>()({ method: 'POST', path: '/api/accounts/:id/login', query: WS }),
 
   'files.tree': row<FileTreeResponse>()({ method: 'GET', path: '/api/files/tree', query: [...AT, 'dir'] }),
   'files.content': row<FileContentResponse>()({ method: 'GET', path: '/api/files/content', query: [...AT, 'path'] }),

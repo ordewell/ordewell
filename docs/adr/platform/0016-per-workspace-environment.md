@@ -40,7 +40,11 @@ Two sources, the second winning:
    `.ordewell/` is git-ignored by Ordewell; a file git nevertheless tracks is
    ignored with a warning.
 
-The connector's launch environment wins over both. Built-in manifests have
+The connector's launch environment wins over both. A runner account's own
+variable, the one that moves its agent's sign-in, goes on top of both for that
+account's runner, since the account was picked by name
+([ADR-0082](../runners/0082-a-runner-account-is-a-named-sign-in-folder-run-as-a-runner-of-its-own.md));
+the plain runner keeps the account the workspace chooses. Built-in manifests have
 no `env` field or terminal invocation templates (ADR-0025). Completion summaries
 come from `task_complete`; transcript discovery is not the completion path.
 
@@ -72,3 +76,4 @@ repository being planned:
 ## History
 
 - 2026-10-09 — aligned with [ADR-0025](../runners/0025-structured-only-runners.md).
+- 2026-12-03 — a runner account's variable wins over the workspace's for its runner (ADR-0082).

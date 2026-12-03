@@ -1,4 +1,4 @@
-import { planDirectLaunch, runnerSignIn, workspaceEnvOf } from '@ordewell/core';
+import { accountEnv, planDirectLaunch, runnerSignIn, workspaceEnvOf } from '@ordewell/core';
 import type { TerminalEvent, TerminalOpenResult } from '../../shared/bridge';
 import { TerminalHost, validSize, type WordChannel } from './TerminalHost';
 import { placeTerminal, type PlacementDeps } from './placement';
@@ -92,6 +92,13 @@ export class TerminalChannel {
   private async openLogin(caller: Caller, runner: string, repo: unknown, size: { cols: number; rows: number }, id: number): Promise<TerminalOpenResult> {
     const argv = runnerSignIn(runner)?.login;
     if (!argv || argv.length === 0) return { ok: false, message: `Ordewell has no login to run for ${runner}.` };
+    // A runner account signs in under its own folder (ADR-0082), over whatever the directory's variables name.
+    let account: Record<string, string>;
+    try {
+      account = accountEnv(runner);
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
 
     let cwd = this.deps.home;
     if (caller.workspace) {
@@ -121,7 +128,7 @@ export class TerminalChannel {
         file: plan.file,
         args: plan.args,
         cwd,
-        env: terminalEnv({ ...(await this.deps.env()), ...workspaceEnv }),
+        env: terminalEnv({ ...(await this.deps.env()), ...workspaceEnv, ...account }),
         ...size,
         send: caller.send,
       });

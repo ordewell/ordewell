@@ -186,6 +186,15 @@ describe('what runs in a container (ADR-0059 L5)', () => {
     expect(cli.entries).toEqual([]);
   });
 
+  it("refuses an account's runner, whose sign-in no container carries yet, naming the agent's own (ADR-0082)", async () => {
+    const { backend, cli } = backendWith();
+
+    await expect(opened(backend, { ...taskRequest, runner: 'claude-code:work' })).rejects.toThrow(
+      'This session runs tasks in containers, and claude-code:work runs on a sign-in account of its own, which no container carries: assign the task to claude-code, whose sign-in the container\'s login volume holds, or run the session on this host.',
+    );
+    expect(cli.entries).toEqual([]);
+  });
+
   it('runs an OpenCode change task there', async () => {
     const { backend, cli } = backendWith();
 

@@ -108,6 +108,11 @@ export const CLAUDE_CODE_MANIFEST: RunnerManifest = {
     },
   },
 
+  // Proven on Claude Code 2.1.335 (ADR-0082): a fresh folder reads as signed
+  // out, and on macOS its login is a Keychain item of its own, named for the
+  // folder, so signing in or out there leaves the default login alone.
+  accounts: { homeVariable: 'CLAUDE_CONFIG_DIR', defaultHome: '~/.claude' },
+
   contextFile: 'CLAUDE.md',
   contextFileAltPath: '.claude/CLAUDE.md',
 

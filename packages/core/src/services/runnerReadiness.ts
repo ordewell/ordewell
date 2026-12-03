@@ -1,5 +1,5 @@
 import type { RunnerManifest } from '../plugins/types';
-import { BUILTIN_MANIFESTS } from '../plugins/builtin';
+import { builtinManifestOf } from './RunnerAccounts';
 import type { RunnerInstallation, RunnerUsability } from './RunnerInstallation';
 import type { ModelResolver } from './ModelResolver';
 import type { UnlistedReason } from './ModelDiscovery';
@@ -16,7 +16,7 @@ export interface RunnerSignInCheck {
   manifests?: { getManifest(runner: string): RunnerManifest | undefined };
 }
 
-const BUILTINS = { getManifest: (runner: string) => BUILTIN_MANIFESTS.find((m) => m.name === runner) };
+const BUILTINS = { getManifest: builtinManifestOf };
 
 /** The check a user's recheck runs, which forgets the record first. */
 export type RunnerRecheck = RunnerSignInCheck & { installation: Pick<RunnerInstallation, 'refresh' | 'recheck' | 'runnerUsability'> };
