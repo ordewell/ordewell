@@ -65,6 +65,8 @@ test('Settings adds, renames, signs in and removes runner accounts, offering eac
 
     // The row's top stays put while accounts come and go under it: nothing above it reflows or flashes.
     const row = page.locator('.settings-runner').filter({ has: claude });
+    // Measured once the models are in: their loading line above is the models', not the accounts'.
+    await expect(page.getByText(/^(Loading|Refreshing) models…$/)).toHaveCount(0, { timeout: 60_000 });
     // Measured in the Settings page's own scroll, which the shots move.
     const top = (): Promise<number> => row.evaluate((el) => {
       const view = el.closest('.settings-view') as HTMLElement;

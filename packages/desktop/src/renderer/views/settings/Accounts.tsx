@@ -163,7 +163,8 @@ export function AccountDialog({ title, detail, shownAs, submit, initial = '', fo
   const [existing, setExisting] = useState(false);
   const [home, setHome] = useState('');
   const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<string | undefined>(undefined);
+  // The daemon's reason, and the field it is about: the folder when one was given, else the name.
+  const [problem, setProblem] = useState<{ reason: string; folder: boolean } | undefined>(undefined);
   const panel = useRef<HTMLFormElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const folderField = useRef<HTMLInputElement>(null);
@@ -186,11 +187,15 @@ export function AccountDialog({ title, detail, shownAs, submit, initial = '', fo
     if (!ready) return;
     setSaving(true);
     setProblem(undefined);
+    // Saving disables the submit button, which would drop focus out of the form and Escape with it: the form holds it, as a popover does.
+    panel.current?.focus();
     const chosen = existing ? home.trim() : '';
     const refused = await onSubmit(label, chosen || undefined);
     if (refused === undefined) { onClose(); return; }
     setSaving(false);
-    setProblem(refused);
+    setProblem({ reason: refused, folder: chosen !== '' });
+    // Back on the field to fix.
+    (chosen !== '' ? folderField : field).current?.focus();
   };
 
   return (
@@ -202,6 +207,7 @@ export function AccountDialog({ title, detail, shownAs, submit, initial = '', fo
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={detailId}
+        tabIndex={-1}
         onSubmit={(event) => { void send(event); }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); return; }
@@ -229,8 +235,8 @@ export function AccountDialog({ title, detail, shownAs, submit, initial = '', fo
             maxLength={ACCOUNT_NAME_MAX}
             value={name}
             onChange={(event) => setName(event.target.value)}
-            aria-invalid={problem !== undefined}
-            aria-describedby={problem ? `${shownId} ${problemId}` : shownId}
+            aria-invalid={problem?.folder === false || undefined}
+            aria-describedby={problem?.folder === false ? `${shownId} ${problemId}` : shownId}
           />
           <span id={shownId} className="settings-hint account-entry-shown">Shown as {shownAs(label || 'Work')}</span>
         </label>
@@ -258,13 +264,15 @@ export function AccountDialog({ title, detail, shownAs, submit, initial = '', fo
                   placeholder="~/.claude-work"
                   value={home}
                   onChange={(event) => setHome(event.target.value)}
+                  aria-invalid={problem?.folder === true || undefined}
+                  aria-describedby={problem?.folder ? problemId : undefined}
                 />
               </label>
               <p className="settings-hint account-entry-hint">A folder the agent already signed in under. Left empty, Ordewell makes one in ~/.ordewell/accounts.</p>
             </div>
           </div>
         )}
-        {problem && <p id={problemId} className="key-entry-problem" role="alert">{problem}</p>}
+        {problem && <p id={problemId} className="key-entry-problem" role="alert">{problem.reason}</p>}
         <div className="session-confirm-actions">
           <Button className="session-confirm-cancel" onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={!ready} busy={saving}>{submit}</Button>

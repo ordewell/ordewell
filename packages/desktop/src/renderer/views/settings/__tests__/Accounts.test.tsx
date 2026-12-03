@@ -216,20 +216,109 @@ describe('runner accounts in Settings', () => {
     expect(w.daemon.calls('accounts.add')).toEqual([[{ workspace: WORKSPACE }, { runner: 'claude-code', label: 'Work', home: '~/.claude-work' }]]);
   });
 
-  it('keeps the form open with the daemon\'s reason when an add is refused, and Escape closes it', async () => {
-    await mount({ addRefused: 'That folder is already the Claude Code account "Work"\'s.' });
-    fireEvent.click(within(await accountsOf('Claude Code')).getByRole('button', { name: 'Add account' }));
+  it("keeps the form open with the daemon's reason when an add is refused, on the folder in error, and Escape closes it", async () => {
+    const reason = '/home/me/.claude is Claude Code\'s default sign-in, which the plain claude-code runner already uses: choose another folder.';
+    await mount({ addRefused: reason });
+    const add = within(await accountsOf('Claude Code')).getByRole('button', { name: 'Add account' });
+    add.focus();
+    fireEvent.click(add);
     const dialog = screen.getByRole('dialog', { name: 'Add a Claude Code account' });
-    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Office' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Default' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Use an existing folder' }));
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Folder' }), { target: { value: '~/.claude' } });
+    const submit = within(dialog).getByRole('button', { name: 'Add' });
+    submit.focus();
+    fireEvent.click(submit);
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('That folder is already the Claude Code account "Work"\'s.');
-    expect(within(dialog).getByRole('textbox', { name: 'Name' })).toHaveAttribute('aria-invalid', 'true');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(reason);
+    // Focus is on the field the reason is about, said as its description, so the keyboard is still in the form.
+    const folder = within(dialog).getByRole('textbox', { name: 'Folder' });
+    await waitFor(() => expect(folder).toHaveFocus());
+    expect(folder).toHaveAttribute('aria-invalid', 'true');
+    expect(folder).toHaveAccessibleDescription(reason);
     expect(within(dialog).getByRole('button', { name: 'Add' })).toBeEnabled();
 
-    fireEvent.keyDown(dialog, { key: 'Escape' });
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(within(await accountsOf('Claude Code')).queryByRole('list')).toBeNull();
+    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Claude Code accounts' })).getByRole('button', { name: 'Add account' })).toHaveFocus());
+  });
+
+  it('keeps the keyboard in the form while an add is saving, so Escape closes it then too', async () => {
+    const w = await mount();
+    let answer: (result: DaemonCallResult) => void = () => undefined;
+    w.daemon.answers['accounts.add'] = () => new Promise<DaemonCallResult>((resolve) => { answer = resolve; });
+    fireEvent.click(within(await accountsOf('Codex')).getByRole('button', { name: 'Add account' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add a Codex account' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Work' } });
+    const submit = within(dialog).getByRole('button', { name: 'Add' });
+    submit.focus();
+    fireEvent.click(submit);
+    await waitFor(() => expect(submit).toBeDisabled());
+
+    // A browser drops focus from a control as it is disabled: it must land on something in the form that keeps it.
+    const focused = document.activeElement as HTMLElement;
+    expect(dialog).toContainElement(focused);
+    expect(focused).not.toBeDisabled();
+    fireEvent.keyDown(focused, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // The add still lands: the list draws the daemon's answer.
+    const added = account('codex', 'work', 'Work');
+    w.elsewhere([added]);
+    await act(async () => { answer(ok({ accounts: [added], agents: AGENTS, account: added })); });
+    expect(await within(await accountsOf('Codex')).findByRole('listitem', { name: 'Work' })).toBeInTheDocument();
+  });
+
+  it('sends one add however often Enter is pressed while it saves', async () => {
+    const w = await mount();
+    let answer: (result: DaemonCallResult) => void = () => undefined;
+    w.daemon.answers['accounts.add'] = () => new Promise<DaemonCallResult>((resolve) => { answer = resolve; });
+    fireEvent.click(within(await accountsOf('Codex')).getByRole('button', { name: 'Add account' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add a Codex account' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Work' } });
+    fireEvent.submit(dialog);
+    fireEvent.submit(dialog);
+    fireEvent.submit(dialog);
+    expect(w.daemon.calls('accounts.add')).toHaveLength(1);
+
+    const added = account('codex', 'work', 'Work');
+    w.elsewhere([added]);
+    await act(async () => { answer(ok({ accounts: [added], agents: AGENTS, account: added })); });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(w.daemon.calls('accounts.add')).toHaveLength(1);
+  });
+
+  it('keeps Tab inside the dialog, both ways, and gives focus back to the button that opened it', async () => {
+    await mount();
+    const add = within(await accountsOf('Claude Code')).getByRole('button', { name: 'Add account' });
+    add.focus();
+    fireEvent.click(add);
+    const dialog = screen.getByRole('dialog', { name: 'Add a Claude Code account' });
+    const name = within(dialog).getByRole('textbox', { name: 'Name' });
+    fireEvent.change(name, { target: { value: 'Work' } });
+    const tab = (shiftKey = false): void => { fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Tab', shiftKey }); };
+
+    // Forward: name, the folder choice, Cancel, Add, and round to the name again.
+    const order = ['Name', 'Use an existing folder', 'Cancel', 'Add'];
+    expect(name).toHaveFocus();
+    for (const next of [...order.slice(1), order[0]]) {
+      tab();
+      expect(document.activeElement).toBe(within(dialog).getByRole(next === 'Name' ? 'textbox' : 'button', { name: next }));
+    }
+    // Back from the name lands on Add.
+    tab(true);
+    expect(within(dialog).getByRole('button', { name: 'Add' })).toHaveFocus();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(add).toHaveFocus());
+
+    // Escape gives it back as Cancel does.
+    fireEvent.click(add);
+    fireEvent.keyDown(within(screen.getByRole('dialog')).getByRole('textbox', { name: 'Name' }), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(add).toHaveFocus());
   });
 
   it('renames an account, its id and folder unchanged', async () => {

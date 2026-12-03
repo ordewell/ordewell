@@ -85,6 +85,8 @@
 .settings-account-home { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ow-type-code-small); }
 .settings-account-actions { display: flex; flex-wrap: wrap; gap: var(--ow-space-1); }
 /* The add and rename form: the key entry's modal, with the existing-folder choice folded under the name. */
+/* The form holds focus only while it saves, so Escape still reaches it: no ring round the whole dialog. */
+.account-entry:focus { outline: none; }
 .account-entry .account-entry-shown { font: var(--ow-type-small); }
 .account-entry .account-entry-folder { display: flex; flex-direction: column; margin-top: var(--ow-space-2); }
 .account-entry .account-entry-folder .settings-disclosure { font: var(--ow-type-body); }
