@@ -1,4 +1,4 @@
-import type { AccountLimitSnapshot } from '@ordewell/core';
+import type { AccountLimitSnapshot, AccountsResponse, AddAccountRequest } from '@ordewell/core';
 import type { AiProvider, ChildPlanEntry, ChildPlanView, ApprovalDecision, ApprovalRequestMessage, DaemonErrorCode, ExecutionSummary, IsolationPreview, PlannerUsage, ResearchLogEntry, RunView, SerializedConversationMessage, SerializedPendingTurn, SessionMessage, SettingsResponse, GlobalRunSettings, StreamStamp, TaskAction, TaskRevertPreview, TaskLogEvent, TaskStatus } from '@ordewell/core';
 import type { Key } from '../keys';
 import type {
@@ -54,6 +54,13 @@ export type Effect =
   | { type: 'copyText'; text: string }
   | { type: 'loadModels' }
   | { type: 'loadSessions' }
+  | { type: 'loadAccounts' }
+  | { type: 'addAccount'; request: AddAccountRequest }
+  /** `runner` is the account's runner id, which a rename leaves as it is. */
+  | { type: 'renameAccount'; runner: string; label: string }
+  | { type: 'removeAccount'; runner: string }
+  /** The agent's own login under an account's folder; the daemon names the command and the variable. */
+  | { type: 'accountLogin'; runner: string; label: string }
   | { type: 'loadSession'; sessionId: string }
   | { type: 'deleteSession'; sessionId: string }
   | { type: 'forkConversation'; sessionId: string }
@@ -247,6 +254,9 @@ export type Action =
   | { type: 'revertPreviewed'; sessionId: string; taskId: string; preview: TaskRevertPreview }
   | { type: 'rewindTargetsLoaded'; targets: RewindTargetView[]; sessionId?: string; pick?: number }
   | { type: 'runnersLoaded'; runners: RunnerView[]; orchestratorModel?: string }
+  | { type: 'accountsLoaded'; accounts: AccountsResponse }
+  /** An account was added, renamed or removed, by this surface or another. */
+  | { type: 'accountsChanged' }
   /** A key was saved and its vendor now plans with no model: `/planner`'s model step for it. */
   | { type: 'pickPlannerModel'; provider: string }
   /** The welcome's repositories and branches: `read` is the request this answers, so an older one cannot land on a newer. */

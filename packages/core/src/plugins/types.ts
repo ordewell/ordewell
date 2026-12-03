@@ -24,6 +24,13 @@ export interface RunnerManifest {
    */
   firstUseNotice?: string;
   /**
+   * When the first-use notice is said: on every start, or only on one that
+   * runs on the agent's own sign-in, for a notice about that account's terms
+   * that a start on the key Ordewell hands it does not run under. Every
+   * start, where absent.
+   */
+  firstUseNoticeWhen?: 'always' | 'own-sign-in';
+  /**
    * The agent takes several sign-ins, one per runner account (ADR-0082): the
    * variable that moves its sign-in to another folder, and the folder it signs
    * in under when that variable is unset, which is the plain runner's.
@@ -170,7 +177,15 @@ export type RunnerEnv = Readonly<Record<string, string | undefined>>;
 export type RunnerCredentials = (context: { env: RunnerEnv; kind?: 'planner' | 'task'; model?: string }) => Promise<Readonly<Record<string, string>> | null>;
 
 export type ApiAuthMethod =
-  | { type: 'env'; varName: string; header: string; prefix?: string }
+  | {
+    type: 'env'; varName: string; header: string; prefix?: string;
+    /**
+     * Also read from Ordewell's shared key store where the environment has
+     * none, for an agent whose key route hands it that same key at its start
+     * (ADR-0060, R9), so its picker lists what that start would run.
+     */
+    shared?: boolean;
+  }
   /** `path` is `~` expanded; a function of the runner's environment when that relocates the file. */
   | { type: 'file'; path: string | ((env: RunnerEnv) => string); jsonPath: string; header: string; prefix?: string };
 

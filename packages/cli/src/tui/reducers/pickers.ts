@@ -1,4 +1,5 @@
-import { CLI_PROVIDERS, getProviderMeta, plannerBackendEntries, runnerForProvider, type PlannerUsability } from '@ordewell/core';
+import { CLI_PROVIDERS, getProviderMeta, plannerBackendEntries, plannerKeyNeeded, runnerForProvider, type PlannerUsability } from '@ordewell/core';
+import { signInWord } from '../../accountWords';
 import { plannerNamesOr } from '../../runnerNames';
 import { dependencyCandidates } from '@ordewell/core/plan-utils';
 import { findTask, runnerSignInLine, titledRefFor, type ModelView, type PickerItem, type PickerState, type TuiState } from '../state';
@@ -161,6 +162,17 @@ export function pickerItemsFor(state: TuiState, action: PickerState['action']): 
       detail: [m.provider, m.pricing].filter(Boolean).join(' · ') || undefined,
     }));
   }
+  if (action.kind === 'accounts') return accountItems(state);
+  if (action.kind === 'account') {
+    const account = state.accounts?.accounts.find((a) => a.runnerId === action.runnerId);
+    if (!account) return [];
+    return [
+      // An agent that is not installed has no login to run; its reason says so.
+      { id: 'login', label: 'Sign in', detail: signInWord(account), ...(account.reason ? { disabled: true } : {}) },
+      { id: 'rename', label: 'Rename', detail: `the id stays ${account.runnerId}` },
+      { id: 'remove', label: 'Remove', detail: 'keeps its folder' },
+    ];
+  }
   if (action.kind === 'set-runners') {
     // Each row carries its own way in, so a blocked agent can be fixed from the
     // list that shows it, and the choosable ones come first (ADR-0052). An
@@ -265,11 +277,36 @@ export function pickerItemsFor(state: TuiState, action: PickerState['action']): 
   return [];
 }
 
+/** The row that adds an account for `runner`; no runner id starts with a `+`. */
+export const ADD_ACCOUNT = '+';
+
+/**
+ * Per agent that takes accounts (ADR-0082): the ones it has, then the row that
+ * adds one. An agent without account support gets neither.
+ */
+function accountItems(state: TuiState): PickerItem[] {
+  if (!state.accounts) return [];
+  const { accounts, agents } = state.accounts;
+  return agents.flatMap((agent): PickerItem[] => [
+    ...accounts.filter((account) => account.runner === agent.runner).map((account) => ({
+      id: account.runnerId,
+      label: account.name,
+      detail: [signInWord(account), ...(account.enabled ? [] : ['off, see /runners']), account.home].join(' · '),
+    })),
+    { id: `${ADD_ACCOUNT}${agent.runner}`, label: `Add a ${agent.label} account` },
+  ]);
+}
+
 /** A blocked row never carries the check mark, so the current pick is said in words. */
 const blockedDetail = (line: string, current: boolean): string => (current ? `(current) ${line}` : line);
 
-/** A status that offers no recovery is said beside what every agent planner is: no API key needed. */
+/** A status that offers no recovery is said beside what the agent planner needs: no API key, or the one it plans on. */
 const QUIET_STATUSES = new Set(['pending', 'sign-in-unknown', 'agent-default']);
+
+function keyNote(runner: string): string {
+  const key = plannerKeyNeeded(runner);
+  return key ? `needs ${key}` : 'no API key needed';
+}
 
 /** '6 effort levels' or '6 levels + default': what the effort list offers, the agent's own default row included. */
 function effortCount(variants: number): string {
@@ -290,9 +327,10 @@ export function plannerItems(state: TuiState): PickerItem[] {
   // installed runners, and one it calls unusable (too old, or not directly
   // spawnable) is shown disabled with the reason rather than hidden (ADR-0009).
   const installed = new Map(state.runners.map((runner) => [runner.id, runner]));
+  // Each account's planner comes after its agent's, from the same rows (ADR-0082).
+  const accounts = state.runners.flatMap((runner) => (runner.account ? [runner.account] : []));
   const usability: Record<string, PlannerUsability> = {};
-  for (const id of CLI_PROVIDERS) {
-    const runner = runnerForProvider(id)!;
+  for (const runner of [...CLI_PROVIDERS.map((id) => runnerForProvider(id)!), ...accounts.map((account) => account.runnerId)]) {
     const known = installed.get(runner);
     usability[runner] = known
       ? {
@@ -303,7 +341,7 @@ export function plannerItems(state: TuiState): PickerItem[] {
       : { usable: false, reason: 'CLI not installed or not on PATH' };
   }
 
-  const backends = plannerBackendEntries(usability, state.configuredProviders);
+  const backends = plannerBackendEntries(usability, state.configuredProviders, accounts);
   const offered = backends.filter((entry) => entry.usable);
   // An absent runner is a missing install, which the empty hint names; one
   // the daemon listed but refused is a fact about this machine, and its own
@@ -327,7 +365,7 @@ export function plannerItems(state: TuiState): PickerItem[] {
     const blocked = row?.choice.group === 'blocked';
     const detail = !row?.status ? entry.reason
       : blocked ? blockedDetail(row.status, current)
-        : QUIET_STATUSES.has(row.choice.status) ? `${row.status} · no API key needed` : row.status;
+        : QUIET_STATUSES.has(row.choice.status) ? `${row.status} · ${keyNote(entry.runner ?? entry.id)}` : row.status;
     const item: PickerItem = { id: entry.id, label: entry.label, detail, selected: current, ...(row?.item ?? {}) };
     return { item, blocked };
   });

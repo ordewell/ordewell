@@ -138,6 +138,20 @@ describe('ordewell planner', () => {
     d.close();
   });
 
+  it('says a switch to Grok Build plans on an OpenRouter key, not that it needs none', async () => {
+    const d = await fakeDaemon({
+      settings: { orchestratorModel: 'deepseek/deepseek-v4-flash', aiProvider: 'openrouter' },
+      models: CATALOG,
+      runners: { ...INSTALLED, runners: [...INSTALLED.runners, { id: 'grok-build', name: 'Grok Build', enabled: true }] },
+    });
+    const { handlePlanner } = await import('../planner');
+    const { stdout } = await capture(() => handlePlanner(['grok-build'], new ApiClient(d.port)));
+
+    expect(stdout).toContain('Planning with Grok Build: it plans on an OpenRouter key saved in Ordewell.');
+    expect(stdout).not.toContain('no API key needed');
+    d.close();
+  });
+
   it('writes the daemon-returned model to .env, not an empty string', async () => {
     // The fake daemon's PATCH handler just merges the request body into its
     // settings and echoes them back, so presetting orchestratorModel here

@@ -20,8 +20,8 @@ record of who built what, rather than `git log`.
   typing across the monorepo, the ESLint configuration, and the original CI
   workflow.
 - [@directsol](https://github.com/directsol) — verified the Codex transcript
-  reader against a live rollout store (#16) and made the VS Code chat panel
-  follow light themes (#20).
+  reader against a live rollout store (#16), made the VS Code chat panel follow
+  light themes (#20) and wrote the supervisor's wake-up policy (#68).
 - **Mayuri** ([@mayuriphad](https://github.com/mayuriphad)) — diagnosed and fixed the
   planner's duplicated usage-limit message (#79, #96).
 - [@haltingstate](https://github.com/haltingstate) — made the terminal UI's
@@ -30,8 +30,9 @@ record of who built what, rather than `git log`.
 - [@Logic769](https://github.com/Logic769) — made `/resume` an alias of
   `/sessions` in the planner chat (#139).
 - Hanbin Tan ([@hskl18](https://github.com/hskl18)) — documented how
-  planners and runners get their models and credentials (#140) and added Pi
-  as a runner and harness planner (#78).
+  planners and runners get their models and credentials (#140), added command
+  tips to the empty planner composer (#142) and added Pi as a runner and harness
+  planner (#78).
 - [@nabeelbaghoor](https://github.com/nabeelbaghoor) — added a Planning indicator to
   the open session in the sessions sidebar (#256).
 
@@ -39,6 +40,9 @@ record of who built what, rather than `git log`.
 - **Harmit Patel** ([@Harmit3](https://github.com/Harmit3)) — added tests for the
   wall-clock time helpers (#269) and made a mistyped CLI command suggest the
   closest one (#271).
+- [@Fegendet](https://github.com/Fegendet) — suggested runner accounts, several
+  sign-ins for one coding agent, and showed them working in a patched copy
+  (#150).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 

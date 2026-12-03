@@ -48,16 +48,6 @@ export function grantKey(route: AcpKeyRoute, { env, kind, model }: AcpKeyContext
 }
 
 /**
- * Whether a start under `env` runs on the agent's own sign-in: its own
- * variables name no provider and the route would hand it no key Ordewell
- * holds. A notice about the agent's own account is for those starts alone.
- */
-export function onOwnSignIn(route: AcpKeyRoute, env: Readonly<Record<string, string | undefined>>): boolean {
-  if (route.userVariables.some((name) => env[name]?.trim())) return false;
-  return ordewellProvider({ ...env, ...sharedProviderCredentials(env) }, (vendor, baseUrl) => route.reaches(vendor, baseUrl)) === null;
-}
-
-/**
  * Whether the spawn names the endpoint the key is pinned to, in a variable
  * other than the key's own or in a file it is handed. An agent handed a key
  * without it would send the key to its own default, which may be its

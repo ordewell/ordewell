@@ -35,6 +35,8 @@ const RUNNER_NAME: Record<string, string> = {
   'cursor-agent': 'board_post',
   goose: 'ordewell__board_post',
   'antigravity-cli': 'mcp_ordewell_board_post',
+  'deepseek-harness': 'mcp__ordewell__board_post',
+  'grok-build': 'ordewell__board_post',
   'kimi-code': 'mcp__ordewell__board_post',
 };
 

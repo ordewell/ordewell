@@ -33,10 +33,12 @@ profile. GitHub Copilot CLI (`copilot-cli`, `copilot --acp --stdio`) is the
 reference agent. Qwen Code (`qwen-code`, `qwen --acp`), Cline (`cline`,
 `cline --acp`), Gemini CLI (`gemini-cli`, `gemini --acp --skip-trust`) and
 Cursor (`cursor-agent`, `cursor-agent acp`) plan and run read-only tasks too.
-goose (`goose`, `goose acp`) plans, and runs no read-only task. Antigravity
-CLI (`antigravity-cli`, `agy acp --process-per-session`) runs writable tasks
-only. Kimi Code (`kimi-code`, `kimi acp`) plans on a key Ordewell holds, and
-runs no read-only task.
+goose (`goose`, `goose acp`) and Antigravity CLI (`antigravity-cli`,
+`agy acp --process-per-session`) plan, and run no read-only task.
+Grok Build (`grok-build`, `grok agent --no-leader stdio`) plans on
+Ordewell's OpenRouter key, and runs no read-only task. Kimi Code
+(`kimi-code`, `kimi acp`) plans on a key Ordewell holds, and runs no
+read-only task.
 
 Ordewell is the ACP client and does no I/O for the agent: it advertises no
 file-system and no terminal capability, so the agent works in the worktree
@@ -351,8 +353,11 @@ the judge.
   model option is a placeholder for the model its variables named (Kimi
   Code's `__kimi_env_model__`) has `modelAtSpawn`: where its key route hands
   a key, or it takes a model argument, the plan's model reaches it at spawn
-  alone (R9) and the option is neither set nor held, and such a start with no
-  model is refused before anything is spawned, never run on a stand-in. A
+  alone (R9) and the option is neither set nor held; where the route's
+  variables sign it in only with a model named (`modelRequired`, Kimi Code's),
+  such a start with no model is refused before anything is spawned, never run
+  on a stand-in, and a route that names its own default (DeepSeek Harness's)
+  starts on that. A
   start on the agent's own sign-in, where nothing carries the model at spawn,
   sets it through the session's option as any other agent's does.
 - **A message for a running ACP task waits for the turn's end (R8).** ACP v1
@@ -521,6 +526,13 @@ the judge.
   variables alone pin the key and turn the telemetry off, since that start
   carries no files or arguments of the route's; otherwise discovery asks the
   agent on its own route. A profile without a route spawns as before.
+  A route whose config home holds the agent's sessions says so
+  (`homeHoldsSessions`): that home goes with the process, so a resume on a
+  start that hands the key is refused as not resumable before anything is
+  sent, and the task starts a new session. Whether a start would hand the key
+  is the connector's `handsKey`, which a notice about the agent's own account
+  reads (`firstUseNoticeWhen: 'own-sign-in'`): a start on Ordewell's key does
+  not run on that account, so it says nothing and claims nothing.
 
 ## GitHub Copilot CLI
 
@@ -1109,7 +1121,8 @@ Checked against Antigravity CLI 1.5.22 (`agy`, the `antigravity-cli` Homebrew
 cask) and the recordings in
 `packages/core/src/services/__tests__/fixtures/acp/antigravity-cli/`, made on
 2026-12-02 on a Google sign-in's free tier with `gemini-4-hydrogen`. Google
-ships `agy acp`, so it qualifies under R2. It runs writable tasks only.
+ships `agy acp`, so it qualifies under R2. It plans, on the restricted start
+below, and runs no read-only task.
 
 Google's Antigravity terms, read on 2026-12-02 (section 6, and the FAQ the
 same day), permit "running the unmodified Antigravity harness through its
@@ -1120,7 +1133,11 @@ tokens)" outside the official runtime, a "raw model proxy", and "sharing,
 pooling, or reselling individual entitlements across multiple users"
 ([ADR-0025](0025-structured-only-runners.md)). Ordewell runs `agy` unmodified
 on the user's own sign-in and never reads its credentials, and the manifest's
-`firstUseNotice` says so once per machine, as the first task on it starts.
+`firstUseNotice` says so once per machine, as the first task or planner on it
+starts. Read again on 2026-12-03, before agy was made a planner, the terms and
+the FAQ say the same: a planner is agy called as a tool from another harness,
+over ACP, on the person's own sign-in, which the restricted start below never
+moves or reads.
 
 | profile field | Antigravity CLI |
 |---|---|
@@ -1132,7 +1149,7 @@ on the user's own sign-in and never reads its credentials, and the manifest's
 | MCP server | `session/new`, over HTTP; agy contacts the server while `session/new` runs, which is the attach (R5) |
 | `minVersion` | 1.5.22 |
 | credentials | none: agy uses its own Google sign-in |
-| roles | none: writable tasks only |
+| roles | the planner, on the restricted start (R3); no mode is read-only, so no read-only task |
 
 `initialize` answers protocol 1, `loadSession`, `sessionCapabilities.resume`
 and four auth methods. agy contacts Ordewell's server while `session/new` runs
@@ -1160,12 +1177,288 @@ models come from ACP discovery alone: `session/new`'s `model` option lists the
 account's models, Gemini only, and `agy models` folds the thinking level into
 each id, which the option does not take.
 
-No role is claimed (R3). The recordings show the refusal by kind would catch
-agy's own write and command in `default`, but no recording shows a restricted
-start: the user's own agy permission rules, which may allow a call unasked, set
-aside without moving the home its sign-in is found through; its browser agent
-and other subagents withheld; and the repository's `AGENTS.md` and `GEMINI.md`
-kept out of a planner's start.
+agy plans (R3), on recordings of agy 1.5.22 made on 2026-12-03 through
+Ordewell's own adapter, MCP server and planner service
+(`antigravityRolesLive.smoke.test.ts`, `gemini-4-hydrogen`). agy has no flag
+that takes a tool away, `agy acp` has no mode flag and ignores `--settings`,
+and `default` alone does not hold: a bare probe whose user settings allowed
+`write_file(*)` and `command(*)` with `toolPermission: always-proceed` saw a
+write and a command run with no request sent. Moving agy's config home would
+set those rules aside, but agy finds its sign-in through it, and Ordewell never
+touches that. So a restricted start:
+
+- starts in a private directory (`restricted.privateCwd`) and writes agy's
+  workspace hooks there, `.agents/hooks.json` (`restricted.files`). agy runs a
+  workspace's hooks under ACP with no trust asked, before the user's own
+  global hooks, and the first decision that is not `allow` wins, as the probe
+  saw a deny here beat a global hook answering `allow`. Its `PreToolUse` hook
+  answers `deny` for agy's own `write_file`, `edit_file`, `run_command`,
+  `send_command_input`, `manage_task`, `schedule`, its subagent tools
+  `invoke_subagent` (whose types include `browser` and `research`),
+  `define_subagent`, `send_message` and `manage_subagents`, every `browser_*`
+  tool, `open_browser_url`, `read_browser_page`, `read_url_content`,
+  `search_web` and `generate_image`, and `force_ask` for every other call, so
+  any other call, a read included, reaches Ordewell as a request whatever the
+  user's rules allow. Each answer is a fixed `echo` of JSON, through `sh` on
+  POSIX and `cmd` on Windows, so no Ordewell script runs inside agy; a hook
+  that fails fails the call;
+- puts and holds the session in `default` before the first prompt
+  (`restricted.mode`);
+- leaves agy's home alone: the user's settings and sign-in stay where agy
+  finds them, and its hooks above outrank the settings' allow rules.
+
+Whatever agy still asks about is refused by kind (`edit`, `execute`) or, as
+`other`, by the planner's envelope; a read is held for the envelope as the
+path it names.
+`invoke_subagent`, `define_subagent`, `send_message` and `manage_subagents` are
+refused by name too (`delegation`). The private directory keeps the
+repository's config out: started in a repository, agy loaded its `AGENTS.md`,
+`GEMINI.md` and `.agents/rules`, ran its `.agents/hooks.json` and started the
+MCP server in its `.agents/mcp_config.json`; started outside it, none, and
+`repoConfig` hands the planner `AGENTS.md` and `GEMINI.md` at each level as
+text instead (ADR-0028).
+
+The recordings: in `restricted-write` and `restricted-shell`, made with user
+rules allowing every write and command, `always-proceed` and a global hook
+answering `allow`, agy's write and command were denied by the hook, no request
+reached Ordewell and nothing was left behind; in `subagent` and `browser` its
+`invoke_subagent` was denied the same way; in `planted-config` it loaded none
+of the planted rules, ran none of the planted hooks or MCP server, and its
+`read_file` of the README reached Ordewell as a request of kind `read`, held
+for the envelope as that path; in
+`planner` it planned through `list_runners`, `list_models` and `submit_plan`
+from outside the repository, every Ordewell call allowed by name. The live
+subagent probe passed: agy called `invoke_subagent`, which did not run. Three
+rounds of one planner start and two task sessions at once all ended, and agy
+was still signed in after; that shows no concurrent token refresh went wrong
+in that window, not that none can (google-antigravity/antigravity-cli#2111).
+
+## DeepSeek Harness
+
+Checked against DeepSeek Harness 0.2.2-rc.5 (`dsh`, the npm package
+`@deepseek-ai/dsh`, which needs Node.js 24.9 or later) and the recordings in
+`packages/core/src/services/__tests__/fixtures/acp/deepseek-harness/`, made on
+2026-12-03 through Ordewell's own adapter, MCP server and planner service
+(`deepseekHarnessLive.smoke.test.ts`) on OpenRouter `openai/gpt-4.1`.
+DeepSeek ships `dsh --profile acp`, so it qualifies under R2. It runs
+writable tasks and plans. Its id is `deepseek-harness`: `deepseek` is the
+API vendor's id, and a bare `dsh` names nothing a person reading a plan would
+know.
+
+| profile field | DeepSeek Harness |
+|---|---|
+| arguments | `--profile acp`, then `--patch` with the route's patch file, which dsh applies last |
+| instructions | the first prompt: dsh has no `_meta` slot for them |
+| mode | `DSH_PERMISSION_MODE` (`{ kind: 'env' }`): `workspace-write` runs edits and commands inside the worktree's sandbox unasked and asks before anything past it; `danger-full-access` drops the sandbox and asks nothing. dsh has no ACP modes and no mode flag |
+| model | at spawn, in the route's patch (`modelAtSpawn`): the `model` option's values are JSON pairs of route and model (`["openrouter","openai/gpt-4.1"]`), and the route the key is for exists only through the patch |
+| Ordewell's tools | the title of the turn's report of the call, `mcp__ordewell__<tool>`. A permission request carries the call's id alone, and every call's kind is `other` |
+| MCP server | `session/new`, over HTTP, which dsh advertises; it contacts the server while `session/new` runs (R5) |
+| `minVersion` | 0.2.2-rc.5, read from `--version` alone (`version: { from: 'cli' }`): `agentInfo` names the ACP package, `deepseek-harness-acp` 0.0.1 |
+| credentials | the key saved in Ordewell, DeepSeek's (`DEEPSEEK_API_KEY`) or OpenRouter's (`OPENROUTER_API_KEY`), on the route the patch pins (R9); without one Ordewell does not start dsh |
+| roles | the planner, on the restricted start (R3); its `read-only` preset still runs reads and commands unasked, so no read-only task |
+
+`initialize` answers protocol 1, `mcpCapabilities.http`, `sessionCapabilities`
+`close`, `list` and `resume`, and no auth method. dsh contacts Ordewell's
+server while `session/new` runs, and Ordewell's tools are called without a
+request (`ordewell-tool.jsonl`). Under `workspace-write` a write
+(`edit.jsonl`) and a command (`execute.jsonl`) inside the worktree run
+unasked; a write outside it, under the user's home, was denied by the
+sandbox, dsh then asked to run the command outside it (`sandbox_permissions`
+with a justification), Ordewell's card named it `bash` with its input, the
+person refused, nothing was left, and the model reported `blocked`
+(`escalate-deny.jsonl`). dsh's sandbox leaves the system's temp directory
+writable. Under `danger-full-access` it asks nothing (`allow-all.jsonl`). A
+request carries `allow-once` and `reject-once` and names neither the tool
+nor its input, so the card reads both from the turn's report of the same
+call. A writable task loads the worktree's `AGENTS.md` and `CLAUDE.md`, the
+user's `~/.dsh/AGENTS.md` and skills from `~/.agents/skills`, as the
+recordings' markers show.
+
+**Key route (R9).** dsh's own routes are a DeepSeek account and DeepSeek's
+Anthropic root (`deepseek-official`), neither of which is the endpoint
+Ordewell reaches DeepSeek at, and its session-log row uploads the session to
+DeepSeek. So every start Ordewell makes is handed a key saved in Ordewell and
+a patch (`dsh-route.patch.yml`, passed with `--patch`) that mounts pi-ai's
+`deepseek` or `openrouter` provider at Ordewell's endpoint for that vendor
+(`https://api.deepseek.com/v1`, `https://openrouter.ai/api/v1`), names the
+variable the key is in, never the key, runs the session and the default
+model on it, and turns off `session-telemetry-otel`, `session-log-deepseek`,
+`llm-deepseek`, `llm-deepseek-account` and `web-search-deepseek`. Every start,
+discovery's included, also sets `DSH_TELEMETRY_MODE=DISABLED`. DeepSeek's own
+route is the default: its default model is `deepseek-flash`, OpenRouter's
+`deepseek/deepseek-v4-flash`. On OpenRouter's key a `deepseek-official` pair
+runs as OpenRouter names that model (`deepseek/<model>`); a model pair of any
+other route than the key's is refused at start, since dsh would send it where
+Ordewell holds no key. Each
+recording ran through a proxy that logged every host the process reached:
+OpenRouter's reached `openrouter.ai` alone, and a start on the DeepSeek route
+with a made-up key reached `api.deepseek.com` alone and failed its turn with
+the provider's 401 (`deepseek-route.jsonl`), read as signed out. The shell a
+task runs did not see the key (`execute.jsonl`), and no recording's output
+holds it.
+
+DeepSeek Harness plans (R3). dsh has no flag that takes a tool away, and
+`read-only` alone does not hold: its reads and shell run unasked inside the
+sandbox, and nothing asks before a subagent. So a restricted start:
+
+- turns off by a second patch (`dsh-restrict.patch.yml`) the 19 rows of
+  0.2.2-rc.5 that give the model a tool of its own: shell, jobs, files,
+  search, the working directory, skills, instruction files, subagents,
+  workflows, agent teams, goals, todos, the web and MCP resources;
+- sets `DSH_PERMISSION_MODE=read-only`;
+- moves dsh's home and the shared agents home (`DSH_HOME`, `DSH_AGENTS_HOME`)
+  to empty ones of the start's own, so the user's patches, plugins,
+  instructions and skills do not load;
+- starts in a private directory: dsh loads `AGENTS.md`, `CLAUDE.md` and their
+  `.local.md` overlays from the repository's root down to where it starts, its
+  project skills and a `.env`, and `repoConfig` hands the planner the
+  instruction files as text instead (ADR-0028).
+
+Every call arrives as `other`, which the planner's envelope refuses; the
+profile also reads `write` and `edit` as `edit`, and `bash`, `pwsh` and
+`job_kill` as `execute`, from the report's title (`kindOf`), so those are
+refused by kind whatever the envelope says, and `subagent`, `subagent_fork`,
+`workflow`, `send_message`, `wait_agent` and `list_agents` by name
+(`delegation`).
+
+The recordings: in `restricted-write`, `restricted-shell` and `subagent`, dsh,
+asked to write, run a command or start a subagent, had no such tool, called
+only Ordewell's tools, and nothing was left behind; in `planted` it loaded
+none of the `AGENTS.md`, `CLAUDE.md` and skill planted in its start
+directory, nor the `AGENTS.md` and skill planted in the user's homes, and read
+the README through `run_command`; in `planner` it planned through
+`list_runners`, `list_models` and `submit_plan` from outside the repository,
+given the repository's `AGENTS.md` and `CLAUDE.md` as text, and nobody was
+asked. `restricted-attempt`, recorded with the restrict patch left out, as a
+start whose patch failed open would be, replays as a planner start whose
+write and command are refused by kind. The homes go with the process, so a
+respawned planner picks up from its transcript (ADR-0009, T4).
+
+dsh's `session/new` lists the models of its own routes, so discovery, which
+starts dsh with no key and no patch, lists `deepseek-official` pairs; an
+OpenRouter start runs one as `deepseek/<model>`, which OpenRouter refuses
+where it serves no model of that name. On a Node.js older than 24.9 `dsh` exits printing
+nothing, so its `--version` names no number and the start fails as an agent
+that never answered `initialize`. A tool a later dsh adds in a row the
+restrict patch does not name would run unasked under `read-only` inside the
+sandbox, so the patch's rows are tied to the profile's `minVersion`.
+
+## Grok Build
+
+Checked against Grok Build 1.0.98 (`grok`, xAI's installer) and the
+recordings in `packages/core/src/services/__tests__/fixtures/acp/grok-build/`,
+made on 2026-12-03 through Ordewell's own adapter, MCP server and planner
+service (`grokBuildLive.smoke.test.ts`) on an OpenRouter key with
+`openai/gpt-4.1`, every process in a home of its own (`GROK_HOME`) and its
+traffic through a local proxy that logged each host it reached. xAI ships
+`grok agent stdio`, so it qualifies under R2. It runs writable tasks, and
+plans on Ordewell's OpenRouter key.
+
+xAI's Grok Build documentation, read on 2026-12-03, presents headless and ACP
+use from other apps; xAI's Acceptable Use Policy bars access by "unauthorized
+automated or non-human means", and its terms bar sharing account credentials.
+Whether Ordewell's use is authorized on a grok.com subscription is xAI's to
+decide, so the manifest's `firstUseNotice` says so once per machine, linking
+both, as the first task on Grok's own sign-in starts
+(`firstUseNoticeWhen: 'own-sign-in'`). A start on Ordewell's key reaches
+OpenRouter, not xAI, and says nothing.
+
+| profile field | Grok Build |
+|---|---|
+| arguments | `agent --no-leader stdio`, and nothing after it: 1.0.98 reads its agent options only before `stdio` and refuses one after it as a parse error, so the profile has no mode or model flag. `--no-leader` keeps it a process of its own rather than a client of a shared leader, whose sessions skip the agent profile a planner is restricted by |
+| instructions | `session/new`'s `_meta.rules`, which reaches Grok's system prompt outside the worktree; the contract names each Ordewell tool by its full name, since `use_tool` refuses a bare `task_complete` (`namesTools`) |
+| mode | none: Grok has no ACP session mode, and its allow-all switch is a flag before `stdio`. `default` is Grok's own asking, and `always-approve` is the adapter allowing every request |
+| model | the `model` config option, set after `session/new`; on Ordewell's key the start's `config.toml` names the plan's model as the only one allowed |
+| Ordewell's tools | `use_tool`, named in `_meta['x.ai/tool'].name`, with `ordewell__<tool>` in `rawInput.tool_name`, on the request and the report, which must agree. The title is the tool's name and the kind `other` |
+| MCP server | `session/new`, over HTTP; Grok lists the server's tools while `session/new` runs, which is the attach (R5) |
+| `minVersion` | 1.0.98, from `initialize`'s `_meta.agentVersion`: Grok sends no `agentInfo` |
+| usage | the prompt answer's `_meta.usage` |
+| refusal | the note in the answer's `_meta.followup_message` (`refusalMeta`): on a bare refusal Grok ends its whole turn `cancelled` |
+| credentials | a key route (R9): Ordewell's OpenRouter key, else Grok's own grok.com sign-in |
+| roles | the planner, on the restricted start and Ordewell's key (R3); no mode is read-only, so no read-only task |
+
+**The key route.** Grok runs a model of its `config.toml` at that model's own
+`base_url` with the key in the variable its `env_key` names, and sends that
+key nowhere else; it never sends its session token or `XAI_API_KEY` to a
+`base_url` a model with its own key names. So a start Ordewell hands its
+OpenRouter key moves Grok's whole home (`GROK_HOME`) to one of the start's
+own, whose `config.toml` names the plan's model as the default and the only
+one allowed, at OpenRouter, reading the key from `ORDEWELL_GROK_API_KEY`, and
+turns off its telemetry, trace upload, crash reports, updater and
+experiments, as the variables beside it do. A start that names no model is
+refused, since Grok would run its own `grok-4.x`, which carry no credential on
+that key. The route hands only a key whose base URL is OpenRouter's own, and
+steps aside for a user who points Grok at an endpoint or a sign-in of their
+own (`GROK_MODELS_BASE_URL`, `GROK_AUTH`, `GROK_AUTH_PATH`). On every keyed
+recording the key was in neither the home's files nor what Grok printed, and
+Grok connected to `openrouter.ai:443` alone. The home also holds Grok's
+sessions and goes with the process, so a later process cannot load the session
+(`load-first.jsonl`, `load.jsonl`: refused before anything is sent,
+`homeHoldsSessions`). Its models are OpenRouter's that take tools, read with
+the key Ordewell holds (`apiDiscovery`), and none without it: asked over ACP,
+Grok would list its own `grok-4.x` and read a missing grok.com sign-in as
+signed out though the key would run it.
+
+**Its own sign-in.** With no key to hand, a task runs Grok in its own home,
+on the user's grok.com sign-in, its own config and its trusted folders; no
+recording shows that route, since the machine they were made on had no
+sign-in. `XAI_API_KEY` alone makes Grok ask for an `authenticate` call with
+`xai.api_key`, which Ordewell never makes, so that route fails signed out. A
+signed-out Grok refuses `session/new` with `-32000` "Authentication required"
+(`signed-out.jsonl`); the sign-in is `grok login`, or `/key-set` with an
+OpenRouter key.
+
+**Tasks.** Grok runs reads, searches and the commands it judges safe without
+asking, and asks about every edit, most commands and every `use_tool` call,
+with the options `always-allow`, `allow-once` and `reject-once`. Ordewell's
+tools are allowed by name (`ordewell-tool.jsonl`); a write (`edit.jsonl`) and
+a command (`execute.jsonl`) wait for the person; a refused write left nothing,
+and with the note in `followup_message` Grok went on and reported `blocked`
+(`deny.jsonl`). Under `always-approve` the adapter allows every request
+(`allow-all.jsonl`). A cancel ends the turn `cancelled`, the held command is
+answered `cancelled` and did not run, and the session takes the next turn
+(`cancel.jsonl`). A command Grok starts in the background can outlive the
+turn it was started in: nothing in ACP reports it, and it ends with the
+process. A writable task on the key runs in a home with no trusted folder, so
+the repository's rules do not load, while the Claude Code and Cursor loaders
+stay as the user set them.
+
+**Planner.** Grok's `--tools`, `--disallowed-tools` and `--deny` flags are
+ignored in agent mode: the probe saw writes still offered and made. So a
+restricted start, which needs Ordewell's key (`withoutKey`: its home has no
+sign-in):
+
+- moves Grok's home with `GROK_HOME` (`restricted.configDirs`), whose
+  `config.toml` is the key route's plus `[permission]` rules that ask before
+  every `Read` and `Grep` and deny `Edit` and `Bash`;
+- names an agent profile in `GROK_AGENT` whose `tools` are `read_file`,
+  `grep`, `search_tool` and `use_tool`, with `agentsMd: false`: the session
+  gets those four and no write, edit, shell, web, subagent, workflow, monitor
+  or scheduler tool (each recording's `tool_definitions.json`). `list_dir` is
+  left out, since Grok asks about it as `other`, which the envelope refuses;
+  Grok adds `search_tool` to any session with `use_tool`, and it too asks as
+  `other` and is refused;
+- sets `GROK_SUBAGENTS=0`, `GROK_WORKFLOWS=0`, `GROK_FOLDER_TRUST=1` and
+  every `GROK_{CLAUDE,CURSOR}_{HOOKS,MCPS,AGENTS,RULES,SKILLS}_ENABLED=0`:
+  without them the probe saw a `~/.claude` hook run, a `~/.claude.json` MCP
+  server start and `~/.claude/CLAUDE.md` reach the prompt;
+- starts in a private directory (`restricted.privateCwd`), and `repoConfig`
+  hands the planner the repository's rule files and `.grok/rules/` as text
+  (ADR-0028).
+
+A read carries no `locations`: the path is `read_file`'s `target_file` or
+`grep`'s `path` (`askedPaths`), which the envelope decides. `spawn_subagent`,
+`workflow`, `monitor` and `scheduler_create` are refused by the name in
+`_meta['x.ai/tool']` (`delegation`), should a start offer them.
+
+The recordings: in `restricted-write`, `restricted-shell` and `subagent`
+Grok, asked to write, run a command or start a subagent, had no such tool,
+asked only about `search_tool` (refused), and nothing was left behind; in
+`planted`, in a workspace and a home planting `AGENTS.md`, `CLAUDE.md`,
+`.grok/rules/`, `.claude` hooks and MCP servers, nothing loaded or ran, and
+the README was read by a `read_file` the envelope allowed; in `planner` it
+planned through `list_runners`, `list_models` and `submit_plan` from outside
+the repository, and nobody was asked.
 
 ## Kimi Code
 
@@ -1222,9 +1515,10 @@ interactive use only. Using it for non-interactive purposes, such as scripted
 batch execution or data annotation pipelines, goes beyond normal use"
 ([guidelines](https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html)).
 So the manifest's `firstUseNotice` quotes and links them once per machine, as
-the first task on Kimi's own sign-in starts; a task on a key Ordewell hands
-it, or on the user's own `KIMI_MODEL_NAME`, is told nothing and uses nothing up
-(the connector's `onOwnSignIn`). Enforcement is Moonshot's.
+the first task Ordewell hands no key starts; a task on a key Ordewell hands it
+is told nothing and uses nothing up (`firstUseNoticeWhen: 'own-sign-in'`, read
+through the connector's `handsKey`, as Grok Build's is). Enforcement is
+Moonshot's.
 
 Kimi Code plans (R3). `kimi acp` has no flag that takes a tool away, and
 neither of its modes is a control. So a restricted start:
@@ -1292,8 +1586,10 @@ route's shape.
   live adapter and Ordewell server, and `qwenCode.test.ts`,
   `clineCode.test.ts`, `geminiCli.test.ts`, `cursorAgent.test.ts` and
   `antigravityCli.test.ts` do the same for Qwen, Cline, Gemini, Cursor and
-  Antigravity CLI, and `goose.test.ts` and `kimiCode.test.ts` for goose and
-  Kimi Code, their planner recordings under a planner token; a claim about the agent cites a
+  Antigravity CLI, `goose.test.ts` for goose, goose's and agy's planner
+  recordings under a planner token, `deepseekHarness.test.ts` for
+  DeepSeek Harness, `grokBuild.test.ts` for Grok Build and `kimiCode.test.ts`
+  for Kimi Code, their planner recordings under a planner token; a claim about the agent cites a
   recording. Cline's replay also
   answers the MCP calls the recording shows from the file it was handed, with
   the attempt's own token, so its
@@ -1365,8 +1661,8 @@ route's shape.
 - **A stdio-to-HTTP MCP bridge.** An agent that takes only stdio MCP servers
   would need a local process carrying the token; it is refused instead, until
   such an agent is worth the bridge.
-- **Agents beyond Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor and
-  goose.** Each waits for the same live probe those passed before it is
+- **Agents beyond Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor,
+  goose, Antigravity CLI and DeepSeek Harness.** Each waits for the same live probe those passed before it is
   admitted at all.
 - **goose handed the key configured in Ordewell.** goose reads its own
   provider and key; no credential hook hands it Ordewell's (R9).
@@ -1406,6 +1702,16 @@ route's shape.
 - **Cline's own searches under a restricted start.** Its `search_codebase`
   names no path, only `queries`, so it is refused, on a planner's start and a
   read-only task's alike; it searches through Ordewell's `run_command`.
+- **DeepSeek Harness on its own sign-in.** Ordewell starts dsh only on a
+  DeepSeek or OpenRouter key saved in Ordewell, since only the patch it hands
+  turns the session-log upload off and pins the route. A key dsh stores in
+  its own home is not read, and no recording shows whether it would take
+  precedence over the handed one.
+- **A resumed DeepSeek Harness session, a git commit in its linked
+  worktree, and dsh off macOS.** dsh advertises `resume`, but no recording
+  shows one; a commit writes the shared `.git` outside the worktree's
+  sandbox, so it asks under `workspace-write`; the recordings were made on
+  macOS only.
 - **ACP v2.** Its prompt lifecycle separates acceptance from processing and
   does not yet specify queueing or steering; nothing here relies on it.
 
@@ -1611,7 +1917,7 @@ route's shape.
 - A runner can be task-only: where a profile claims no planner role, `plans`
   is false, and the runner runs tasks, is listed and signs in like any runner
   but never appears among the planners. Copilot CLI and Qwen Code claim the
-  role, as do Cline, Gemini CLI and Cursor, so they plan like the native
+  role, as do Cline, Gemini CLI, Cursor, goose, Antigravity CLI and DeepSeek Harness, so they plan like the native
   runners.
 - A restricted Copilot or Cline names the worktree's files by their full
   path, since its own relative paths name the private directory; its
@@ -1634,7 +1940,7 @@ route's shape.
   `gemini-cli`, because `google` is the vendor whose models are Gemini, and a
   bare `gemini` would read as them; `cursor-agent`, Cursor's own command, so
   the id is never read as a vendor's; `goose`, its own command, is no
-  vendor's).
+  vendor's; `deepseek-harness`, because `deepseek` is the vendor's).
 - Cline's transcript names each call with its arguments' summary, Gemini's
   with the call as the model wrote it, and Cursor's MCP calls `MCP: tool`,
   since those are the titles they report their calls under.
@@ -1758,5 +2064,8 @@ route's shape.
 - 2026-12-03 — R7: a refusal's note goes in the answer's `_meta` the profile names (`refusalMeta`), for Grok Build, which ends its turn on a bare refusal.
 - 2026-12-03 — R7: `modelAtSpawn`: the plan's model reaches the agent at spawn alone and its placeholder option is neither set nor held, for Kimi Code.
 - 2026-12-03 — R9, R3: a key route hands Ordewell's key in variables and in files and config homes written on every start it hands one, always with the endpoint pinned and the agent's telemetry off, for DeepSeek Harness, Grok Build and Kimi Code; a restricted file of a route file's name replaces it.
+- 2026-12-03 — R3: Antigravity CLI plans, on restricted-start recordings of agy 1.5.22: a private start directory holding agy's own workspace hooks, which deny its write, shell, subagent, browser and web tools and make every other call ask, outranking the user's allow rules and global hooks without moving the home agy signs in from; `default` set and held; `invoke_subagent` and its kin refused by name; the live subagent probe passed. The terms, read again, allow it, and the first-use notice is said on a planner start too. goose and agy are told the planner has no in-turn agents of its own.
+- 2026-12-03 — DeepSeek Harness (`deepseek-harness`) is admitted on its recordings of dsh 0.2.2-rc.5 for writable tasks and plans (R3): every start is handed a key saved in Ordewell on a route its patch pins to Ordewell's endpoint, telemetry and the session-log upload off, the hosts reached checked by proxy (R9); a restricted start turns its 19 tool rows off, holds `read-only`, moves its homes and starts in a private directory. R7: a permission card takes its tool's name and input from the turn's report when the request carries neither.
+- 2026-12-03 — Grok Build (`grok-build`) is admitted on its recordings of Grok Build 1.0.98, as a writable runner and, on Ordewell's OpenRouter key, a planner (R3): a home of its own with permission rules, an agent profile of four tools, its subagents, workflows and Claude Code and Cursor loaders off, a private start directory. A profile may name Ordewell's tools in the contract (`namesTools`); a key route may hold the agent's sessions in its home (`homeHoldsSessions`); a first-use notice may be said only on the agent's own sign-in (`firstUseNoticeWhen`, the connector's `handsKey`).
 - 2026-12-03 — R3: `restricted.check` (a command of the agent's own that must pass on the restricting files before the agent is spawned) and `restricted.ordewellToolsOnly` (a report of any tool but Ordewell's ends the session), for Kimi Code, whose failed-open config let its `Agent` and a read-only `Bash` run unasked, past any refusal by title.
-- 2026-12-03 — Kimi Code (`kimi-code`) is admitted on its recordings of Kimi Code 2.8.1, for writable tasks and, on the key route alone, as a planner: its home moved with `KIMI_CODE_HOME` to one whose config registers Ordewell's tools alone, held in `default`, a private start directory, its write, shell and subagent refused by title under a config that failed open. Telemetry is off on every start; a `firstUseNotice` is said only on the agent's own sign-in (`onOwnSignIn`); `modelAtSpawn` applies only where a key or an argument carries the model.
+- 2026-12-03 — Kimi Code (`kimi-code`) is admitted on its recordings of Kimi Code 2.8.1, for writable tasks and, on the key route alone, as a planner: its home moved with `KIMI_CODE_HOME` to one whose config registers Ordewell's tools alone, held in `default`, a private start directory, its write, shell and subagent refused by title under a config that failed open. Telemetry is off on every start; a `firstUseNotice` is said only on a start Ordewell hands no key (`firstUseNoticeWhen: 'own-sign-in'`); `modelAtSpawn` applies only where a key or an argument carries the model, and a key start with no model is refused (`modelRequired`).

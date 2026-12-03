@@ -56,6 +56,18 @@ const textsOf = (message: HostToTaskLog | undefined): string[] =>
   message?.type === 'init' ? message.blocks.flatMap((b) => (b.type === 'message' && b.role === 'agent' ? [b.text] : [])) : [];
 
 describe('TaskLogViewHost: the task log as either host draws it', () => {
+  describe('a task on a runner account (ADR-0082)', () => {
+    const onAccount = (): TaskLogSubject => ({ ...running(), task: { ...running().task!, assignedRunner: 'claude-code:work' } });
+
+    it('says how the host lists it, which the view cannot learn on its own', () => {
+      const f = fake({ subject: onAccount, runnerListedName: (id) => (id === 'claude-code:work' ? 'Claude Code · Work' : undefined) });
+
+      f.host.post({ type: 'ready' });
+
+      expect(last(f.seen, 'init')).toMatchObject({ status: { runner: 'claude-code:work', runnerListedName: 'Claude Code · Work' } });
+    });
+  });
+
   describe('ready', () => {
     it('draws the newest saved attempt, with the header and the attempt switcher', () => {
       const f = fake({}, { 1: attemptOne, 2: attemptTwo });

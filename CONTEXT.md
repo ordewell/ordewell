@@ -1133,7 +1133,7 @@ server qualifies. Ordewell offers it no file system or terminal, so it works in
 the worktree with its own tools and reaches Ordewell only through the Ordewell
 MCP server, given over HTTP in `session/new` or in a settings file of the
 agent's own (ADR-0060 R4). It has no mid-turn steer: a
-message waits for the turn's end. Six are admitted so far. GitHub Copilot CLI
+message waits for the turn's end. Ten are admitted so far. GitHub Copilot CLI
 (`copilot-cli`), Qwen Code (`qwen-code`), Cline (`cline`), Gemini CLI
 (`gemini-cli`) and Cursor (`cursor-agent`) run tasks, read-only ones included,
 and plan, and on a planner or read-only start each begins in a private
@@ -1157,12 +1157,23 @@ asking in its default mode, and keeps a model the plan sets as the user's own
 default (ADR-0060, Cursor). A planner goose (`goose`) starts from a home of
 that start's own, with every extension goose bundles turned off and its
 session held in `approve`, so it reads through `run_command`; goose has no
-read-only mode, so it runs no read-only task (ADR-0060, goose). Antigravity
-CLI (`antigravity-cli`) runs writable tasks only: it neither plans nor runs a
-read-only task (ADR-0060, Antigravity CLI). A planner Kimi Code (`kimi-code`)
-starts from a home of that start's own whose config registers Ordewell's
-tools alone, and only on a key Ordewell holds, since its `kimi login` sign-in
-stays in the user's home; it runs no read-only task (ADR-0060, Kimi Code).
+read-only mode, so it runs no read-only task (ADR-0060, goose). A planner
+Antigravity CLI (`antigravity-cli`) starts in a private directory whose agy
+hooks deny its own writes, shell, subagents, browser and web and make every
+other call ask, with agy's own home and sign-in left alone; agy has no
+read-only mode, so it runs no read-only task (ADR-0060, Antigravity CLI).
+DeepSeek Harness (`deepseek-harness`) starts only on a DeepSeek or OpenRouter
+key saved in Ordewell, with a patch pinning its route and turning its telemetry
+and session log upload off; a planner DeepSeek Harness has every tool row of
+its own off, so it reads through `run_command`, and it runs no read-only task
+(ADR-0060, DeepSeek Harness). Grok Build (`grok-build`) plans only on
+Ordewell's OpenRouter key, from a Grok home of that start's own whose agent
+profile gives it four tools and whose settings ask before each read and deny
+edits and commands; it runs no read-only task (ADR-0060, Grok Build). A
+planner Kimi Code (`kimi-code`) starts from a home of that start's own whose
+config registers Ordewell's tools alone, and only on a key Ordewell holds,
+since its `kimi login` sign-in stays in the user's home; it runs no read-only
+task (ADR-0060, Kimi Code).
 *Avoid:* "ACP shim" or "ACP bridge" for it (a third-party adapter in front of an
 agent does not qualify); "ACP backend", "ACP provider".
 

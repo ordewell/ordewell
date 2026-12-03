@@ -700,10 +700,9 @@ describe('Kimi Code\'s subscription notice (ADR-0060)', () => {
     expect(claimRunnerFirstUseNotice('kimi-code', { stateDir: dir, env: {} })).toBeUndefined();
   });
 
-  it('is not said, nor used up, on a key Ordewell hands it or on the user\'s own KIMI_MODEL_NAME', () => {
+  it('is not said, nor used up, on a key Ordewell hands it', () => {
     const dir = stateDir();
     expect(claimRunnerFirstUseNotice('kimi-code', { stateDir: dir, env: { OPENROUTER_API_KEY: KEY } })).toBeUndefined();
-    expect(claimRunnerFirstUseNotice('kimi-code', { stateDir: dir, env: { KIMI_MODEL_NAME: 'their-model', KIMI_MODEL_API_KEY: 'theirs' } })).toBeUndefined();
     expect(claimRunnerFirstUseNotice('kimi-code', { stateDir: dir, env: {} })).toBe(KIMI_SUBSCRIPTION_NOTICE);
   });
 });

@@ -6,6 +6,7 @@ import { routeRequest, sessionOf, socketPath, type CallParts, type QueryKeys, ty
 import type {
   AccountChangeResponse,
   AccountLoginResponse,
+  AccountsChangedFrame,
   AccountsResponse,
   AddAccountRequest,
   AdoptSessionResponse,
@@ -183,7 +184,7 @@ export type { SessionMeta };
  * broadcast carries its place in the session's stream, for a client holding
  * several sockets to tell one broadcast's copies from two broadcasts.
  */
-export type WsEvent = SessionFrame | RunSnapshotFrame | AccountLimitsFrame | ChildTreeFrame;
+export type WsEvent = SessionFrame | RunSnapshotFrame | AccountLimitsFrame | ChildTreeFrame | AccountsChangedFrame;
 
 /**
  * How a held socket ended: its close code, and the error that led there when

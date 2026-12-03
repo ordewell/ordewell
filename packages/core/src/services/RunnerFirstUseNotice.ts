@@ -7,24 +7,26 @@ import { ensurePrivateDir } from '../utils/privateFile';
 
 /**
  * A runner's first-use notice (its manifest's `firstUseNotice`): once per
- * machine, the first task that starts on that runner says it. The claim is a
- * file per runner in `globalDataDir()`, created exclusively as the trailer
- * disclosure's is, so whichever session starts such a task first is the only
- * one that says it.
+ * machine, the first task or planner that starts on that runner says it. The
+ * claim is a file per runner in `globalDataDir()`, created exclusively as the
+ * trailer disclosure's is, so whichever session starts one first is the only
+ * one that says it. A notice about the agent's own account
+ * (`firstUseNoticeWhen: 'own-sign-in'`) is said, and claimed, only by a start
+ * on that account, not on a key Ordewell hands the agent.
  */
 const STATE_DIR = 'runner-notices';
 
 /**
- * The notice to say now for a task starting on `runner`, or undefined. Said
- * at most once per machine where the record can be kept; where it cannot,
+ * The notice to say now for a task or planner starting on `runner`, or
+ * undefined. Said at most once per machine where the record can be kept; where it cannot,
  * said each time, since a notice about the terms a runner runs under is
  * better repeated than lost. Never throws.
  */
 export function claimRunnerFirstUseNotice(runner: string, options: { stateDir?: string; now?: () => number; env?: Readonly<Record<string, string | undefined>> } = {}): string | undefined {
-  const notice = builtinManifestOf(runner)?.firstUseNotice;
+  const manifest = builtinManifestOf(runner);
+  const notice = manifest?.firstUseNotice;
   if (!notice) return undefined;
-  // The notice speaks of the runner's own account: a start on a key Ordewell hands it says nothing, and claims nothing.
-  if (connectorFor(runner)?.onOwnSignIn?.(options.env ?? process.env) === false) return undefined;
+  if (manifest.firstUseNoticeWhen === 'own-sign-in' && connectorFor(runner)?.handsKey?.(options.env ?? process.env)) return undefined;
   const dir = join(options.stateDir ?? globalDataDir(), STATE_DIR);
   try {
     ensurePrivateDir(dir);

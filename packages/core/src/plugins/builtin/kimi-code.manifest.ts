@@ -49,6 +49,8 @@ export const KIMI_CODE_MANIFEST: RunnerManifest = {
   // Signed out, it refuses `session/new` with ACP's auth-required error.
   auth: { loginArgs: ['login'], signedOut: /Authentication required|not signed in/i },
   firstUseNotice: KIMI_SUBSCRIPTION_NOTICE,
+  // Only off a key Ordewell hands it: the notice speaks of Kimi's own subscription.
+  firstUseNoticeWhen: 'own-sign-in',
   // Kimi's own session modes, set with `session/set_config_option`. In
   // `default` it runs reads, edits inside a git workspace, read-only commands
   // and its own subagents without asking, and asks before any other command

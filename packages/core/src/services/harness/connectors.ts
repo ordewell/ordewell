@@ -24,6 +24,8 @@ import { GEMINI_CLI_PROFILE } from './geminiProfile';
 import { CURSOR_AGENT_PROFILE } from './cursorProfile';
 import { GOOSE_PROFILE } from './gooseProfile';
 import { ANTIGRAVITY_CLI_PROFILE } from './antigravityProfile';
+import { DEEPSEEK_HARNESS_PROFILE } from './deepseekHarnessProfile';
+import { GROK_BUILD_PROFILE } from './grokProfile';
 import { KIMI_CODE_PROFILE } from './kimiProfile';
 import { OrdewellAdapter } from './ordewell/OrdewellAdapter';
 import { ORDEWELL_REPO_CONFIG } from './ordewell/repoConfig';
@@ -80,11 +82,11 @@ export interface RunnerConnector {
    */
   minVersion?: string;
   /**
-   * Whether a start under these variables runs on the runner's own sign-in,
-   * not a key Ordewell hands it, which is the account its manifest's
-   * `firstUseNotice` speaks of. Absent: every start does.
+   * Whether a task started under these variables runs on the key Ordewell
+   * hands it rather than on the agent's own sign-in (an ACP profile's key
+   * route, ADR-0060 R9). Absent: it never runs on one.
    */
-  onOwnSignIn?(env: Readonly<Record<string, string | undefined>>): boolean;
+  handsKey?(env: Readonly<Record<string, string | undefined>>): boolean;
 }
 
 /** Claude's default, and what an API login gets; a subscription's runs recorded here write the hour-long kind. OpenAI's, which Codex uses, is 5 to 10 minutes idle. */
@@ -132,6 +134,8 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
   'cursor-agent': acpConnector(CURSOR_AGENT_PROFILE),
   goose: acpConnector(GOOSE_PROFILE),
   'antigravity-cli': acpConnector(ANTIGRAVITY_CLI_PROFILE),
+  'deepseek-harness': acpConnector(DEEPSEEK_HARNESS_PROFILE),
+  'grok-build': acpConnector(GROK_BUILD_PROFILE),
   'kimi-code': acpConnector(KIMI_CODE_PROFILE),
   ...Object.fromEntries(PROVIDER_RUNNER_IDS.map((provider) => [provider, providerRunnerConnector(provider)])),
 };

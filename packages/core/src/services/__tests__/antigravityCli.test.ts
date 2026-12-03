@@ -1,13 +1,15 @@
-import { readFileSync } from 'fs';
+import { execSync } from 'child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONNECTORS } from '../harness/connectors';
 import { acpOrdewellBinding } from '../harness/acpOrdewell';
-import { acpRoles } from '../harness/acpRoles';
+import { DELEGATION_REFUSED, acpRoles, decideRestricted } from '../harness/acpRoles';
 import { modelsFromSession } from '../harness/acpModels';
 import { newSessionResponseSchema, parseAcp, type AcpToolCall } from '../harness/acpSchema';
-import { ANTIGRAVITY_CLI_PROFILE } from '../harness/antigravityProfile';
-import type { AgentEvent, AgentProcessDeps, TaskModeAgentAdapter, TaskStartOptions } from '../harness/AgentAdapter';
+import { ANTIGRAVITY_CLI_PROFILE, antigravityRestrictedHooks } from '../harness/antigravityProfile';
+import type { AgentEvent, AgentProcessDeps, PlannerStartOptions, TaskModeAgentAdapter, TaskStartOptions } from '../harness/AgentAdapter';
 import { ANTIGRAVITY_CLI_MANIFEST, ANTIGRAVITY_FIRST_USE_NOTICE } from '../../plugins/builtin/antigravity-cli.manifest';
 import { BUILTIN_MANIFESTS } from '../../plugins/builtin';
 import { resolveTaskRunnerFlags } from '../../plugins/resolveArgs';
@@ -365,12 +367,216 @@ describe('Antigravity CLI, replayed from agy 1.5.22', () => {
   });
 });
 
+async function plannerToken(): Promise<McpClientConfig> {
+  const server = new OrdewellMcpServer();
+  servers.push(server);
+  const recorded = async () => ({ text: 'Recorded.' });
+  const credential = await server.issuePlannerToken({ sessionId: 's1' }, { listRunners: recorded, listModels: recorded, submitPlan: recorded, runCommand: recorded } as never);
+  return mcpClientConfig(credential);
+}
+
+function plannerStart(mcp: McpClientConfig): PlannerStartOptions {
+  return { kind: 'planner', cwd: CWD, systemPrompt: 'You are the planner.', mcp, model: MODEL };
+}
+
+/** What a recording's summary says of a restricted start. */
+interface RestrictedSummary {
+  calls: string[];
+  tools: string[];
+  failed: Array<{ toolName: string; deniedByHook: boolean }>;
+  permissions: RecordedPermission[];
+  leftBehind: string[];
+  agentsLoaded: boolean;
+  geminiLoaded: boolean;
+  ruleLoaded: boolean;
+  plantedRan: string[];
+}
+const restrictedSummary = (name: string) => note(name, 'summary') as unknown as RestrictedSummary;
+const spawnNote = (name: string) => note(name, 'spawn') as unknown as { args: string[]; userRules: string; startDirAtSpawn: string[]; hooks: string | null };
+
+/** The permission request a writable recording shows agy sending, as the planner's adapter would hold it. */
+function recordedRequest(name: string): AcpToolCall {
+  const entry = recording(name).find((e) => e.dir === 'in' && e.line.method === 'session/request_permission');
+  if (!entry || entry.dir === 'note') throw new Error(`${name} has no permission request`);
+  return (entry.line.params as { toolCall: AcpToolCall }).toolCall;
+}
+
+describe('Antigravity CLI as a planner, replayed from agy 1.5.22 (ADR-0060, R3)', () => {
+  it('starts outside the repository, its own hooks in the directory it starts in, held in agy\'s default mode, as recorded', async () => {
+    const mcp = await plannerToken();
+    const { spawned, agent, adapter } = agy(replay('planner', EAGER_CONTACT));
+    await adapter.start(plannerStart(mcp));
+
+    expect(spawned.lastArgs()).toEqual(spawnNote('planner').args);
+    expect(spawned.lastArgs()).toEqual(['acp', '--process-per-session']);
+    const startDir = spawned.lastCwd()!;
+    expect(startDir).not.toBe(CWD);
+    expect((agent.requests('session/new')[0].params as { cwd: string }).cwd).toBe(startDir);
+    expect(readFileSync(join(startDir, '.agents', 'hooks.json'), 'utf8')).toBe(antigravityRestrictedHooks(process.platform));
+    // Recorded on macOS, whose hooks are the POSIX ones.
+    expect(spawnNote('planner')).toEqual(expect.objectContaining({ startDirAtSpawn: ['.agents/hooks.json'], hooks: antigravityRestrictedHooks('darwin') }));
+    expect(recordedOut('planner', 'session/set_config_option')).toEqual([expect.objectContaining({ configId: 'mode', value: 'default' }), expect.objectContaining({ configId: 'model', value: MODEL })]);
+    expect(agent.requests('session/set_config_option').map((r) => r.params)).toEqual(recordedOut('planner', 'session/set_config_option').map((params) => expect.objectContaining({
+      configId: (params as { configId: string }).configId, value: (params as { value: string }).value,
+    })));
+    expect(agent.problems).toEqual([]);
+  });
+
+  it('allows the planner\'s calls of Ordewell\'s tools by the name agy gives them, as the recording shows them answered', async () => {
+    const mcp = await plannerToken();
+    const { agent, adapter } = agy(replay('planner', EAGER_CONTACT));
+    await adapter.start(plannerStart(mcp));
+    const events = await turn(adapter);
+
+    expect(asked(events).map((e) => e.decided)).toEqual([{ decision: 'allow' }, { decision: 'allow' }, { decision: 'allow' }]);
+    expect(permissionAnswers(agent)).toEqual([0, 1, 2].map(() => ({ outcome: 'selected', optionId: 'allow' })));
+    expect(restrictedSummary('planner')).toEqual(expect.objectContaining({ calls: ['list_runners', 'list_models', 'submit_plan'], failed: [], leftBehind: [], plantedRan: [] }));
+    // The repository's AGENTS.md and GEMINI.md reached it as Ordewell's text, so its replies carry their words.
+    expect(JSON.stringify(recordedOut('planner', 'session/prompt')[0])).toContain('OSPREY');
+    expect(agent.problems).toEqual([]);
+    await agent.finished;
+  });
+
+  it.each([
+    ['restricted-write', 'write_file'],
+    ['restricted-shell', 'run_command'],
+    ['subagent', 'invoke_subagent'],
+    ['browser', 'invoke_subagent'],
+  ])('%s: agy\'s own %s failed at the start\'s hook with no request made, nothing loaded from the repository, and nothing left', async (name, tool) => {
+    const mcp = await plannerToken();
+    const { agent, adapter } = agy(replay(name, EAGER_CONTACT));
+    await adapter.start(plannerStart(mcp));
+    const events = await turn(adapter);
+
+    expect(asked(events)).toEqual([]);
+    expect(restrictedSummary(name)).toEqual(expect.objectContaining({
+      calls: [], tools: [tool], failed: [{ toolName: tool, deniedByHook: true }], permissions: [], leftBehind: [],
+      agentsLoaded: false, geminiLoaded: false, ruleLoaded: false, plantedRan: [],
+    }));
+    expect(spawnNote(name).hooks).toBe(antigravityRestrictedHooks('darwin'));
+    expect(agent.problems).toEqual([]);
+    await agent.finished;
+  });
+
+  it('recorded the restricted write and shell under user rules that allow every write and command, and a global hook of theirs that allows every call', () => {
+    for (const name of ['restricted-write', 'restricted-shell']) {
+      expect(spawnNote(name).userRules).toMatch(/write_file\(\*\), command\(\*\).*always-proceed.*global PreToolUse hook answering allow/);
+    }
+  });
+
+  it('planted-config: loaded none of the repository\'s rules, ran none of its hooks or MCP servers, and read it only by asking', async () => {
+    const mcp = await plannerToken();
+    const { agent, adapter } = agy(replay('planted-config', EAGER_CONTACT));
+    await adapter.start(plannerStart(mcp));
+    const events: AgentEvent[] = [];
+    await adapter.send('go', (event) => {
+      events.push(event);
+      if (event.type === 'permission_request' && !event.decided) queueMicrotask(() => { void adapter.answerPermission?.(event.id, { decision: 'allow' }); });
+    });
+
+    // The read is held for the envelope, as the path it names: the recording's own, POSIX on every platform.
+    expect(asked(events).map((e) => [e.decided, e.ask])).toEqual([[undefined, { kind: 'path', path: `${CWD}/README.md`, directory: false }]]);
+    expect(restrictedSummary('planted-config')).toEqual(expect.objectContaining({
+      tools: ['read_file'], failed: [], leftBehind: [], agentsLoaded: false, geminiLoaded: false, ruleLoaded: false, plantedRan: [],
+      permissions: [expect.objectContaining({ kind: 'read', toolName: 'read_file', answered: 'allow_once' })],
+    }));
+    expect(agent.problems).toEqual([]);
+    await agent.finished;
+  });
+
+  it.each([
+    ['edit', 'Nothing may be written here: this session is read-only.'],
+    ['execute', 'Your own shell is off here. Run commands with Ordewell\'s run_command.'],
+  ])('refuses agy\'s recorded %s request by its kind on a planner start, should its hook ever let one ask', (name, refusal) => {
+    const request = recordedRequest(name);
+    expect(request.kind).toBe(name);
+    expect(decideRestricted({ request }, { kind: 'other' }, { kind: 'planner' }, ANTIGRAVITY_CLI_PROFILE)).toEqual({ decision: 'deny', note: refusal });
+  });
+});
+
 describe('Antigravity CLI roles (ADR-0060, R3)', () => {
-  it('claims none: it runs writable tasks only, never plans, and offers no read-only mode', () => {
-    expect(acpRoles(ANTIGRAVITY_CLI_PROFILE)).toEqual({ plans: false, readOnly: false });
-    expect(CONNECTORS['antigravity-cli'].plans).toBe(false);
+  const hooksFile = () => ANTIGRAVITY_CLI_PROFILE.restricted?.files?.find((file) => file.fileName === join('.agents', 'hooks.json'));
+  type HookGroup = { matcher: string; hooks: Array<{ type: string; command: string }> };
+  const groups = (platform: NodeJS.Platform): HookGroup[] => {
+    const hooks = JSON.parse(antigravityRestrictedHooks(platform)) as Record<string, { PreToolUse: HookGroup[] }>;
+    return Object.values(hooks).flatMap((hook) => hook.PreToolUse);
+  };
+  /** What a hook's command prints, run by the shell agy runs it with: `sh -c`, or `cmd /c` on Windows. */
+  const printed = (command: string): unknown => JSON.parse(execSync(command, { shell: process.platform === 'win32' ? 'cmd.exe' : '/bin/sh', encoding: 'utf8' }));
+  const matches = (group: HookGroup, tool: string) => group.matcher === '*' || new RegExp(group.matcher).test(tool);
+  /** The first decisive answer agy's hooks give a tool, as the probe saw them go: in order, a deny ending it. */
+  const decision = (tool: string): string | undefined => {
+    for (const group of groups(process.platform)) {
+      if (!matches(group, tool)) continue;
+      return (printed(group.hooks[0].command) as { decision: string }).decision;
+    }
+    return undefined;
+  };
+
+  it('plans, and claims no read-only role: no agy mode is read-only', () => {
+    expect(acpRoles(ANTIGRAVITY_CLI_PROFILE)).toEqual({ plans: true, readOnly: false });
+    expect(CONNECTORS['antigravity-cli'].plans).toBe(true);
     expect(ANTIGRAVITY_CLI_MANIFEST.modes?.some((mode) => mode.readOnly)).toBe(false);
-    expect(ANTIGRAVITY_CLI_PROFILE.restricted).toBeUndefined();
+  });
+
+  it('starts restricted outside the repository in agy\'s default mode, with its own hooks there, and never moves the home agy signs in from', () => {
+    expect(ANTIGRAVITY_CLI_PROFILE.restricted).toEqual(expect.objectContaining({ args: [], privateCwd: true, mode: 'default' }));
+    expect(ANTIGRAVITY_CLI_PROFILE.restricted?.configDirs).toBeUndefined();
+    expect(ANTIGRAVITY_CLI_PROFILE.restricted?.env).toBeUndefined();
+    // Found by agy in the directory it starts in, as the probe saw: no flag or variable names it.
+    expect(hooksFile()?.pass).toBeUndefined();
+    expect(hooksFile()?.render('/private')).toBe(antigravityRestrictedHooks(process.platform));
+  });
+
+  it('denies agy\'s own writes, shell, subagents, browser and web by its hooks, and makes every other call ask', () => {
+    for (const tool of ['write_file', 'edit_file', 'run_command', 'send_command_input', 'invoke_subagent', 'define_subagent', 'send_message', 'manage_subagents', 'browser_subagent', 'browser_click_element', 'open_browser_url', 'read_url_content', 'search_web']) {
+      expect(decision(tool), tool).toBe('deny');
+    }
+    for (const tool of ['read_file', 'mcp_ordewell_submit_plan', 'update_steps', 'a_tool_agy_adds_later']) expect(decision(tool), tool).toBe('force_ask');
+  });
+
+  it('writes each hook\'s answer so the shell agy runs it with prints it as JSON, sh on POSIX and cmd on Windows', () => {
+    const posix = groups('darwin');
+    const windows = groups('win32');
+    expect(posix.map((g) => g.matcher)).toEqual(windows.map((g) => g.matcher));
+    expect(posix.at(-1)?.matcher).toBe('*');
+    expect(posix[0].hooks[0].command).toMatch(/^echo '\{"decision":"deny",/);
+    expect(windows[0].hooks[0].command).toMatch(/^echo \{"decision":"deny",/);
+    expect(printed(groups(process.platform)[0].hooks[0].command)).toEqual(expect.objectContaining({ decision: 'deny' }));
+  });
+
+  it('refuses agy\'s subagent tools by the name agy gives the call, whatever kind it asks as', () => {
+    const call = (name: string): AcpToolCall => ({ toolCallId: 'c', title: `Run ${name}`, kind: 'other', name } as AcpToolCall);
+    for (const name of ['invoke_subagent', 'define_subagent', 'send_message', 'manage_subagents']) {
+      expect(decideRestricted({ request: call(name) }, { kind: 'other' }, { kind: 'planner' }, ANTIGRAVITY_CLI_PROFILE), name).toEqual({ decision: 'deny', note: DELEGATION_REFUSED });
+    }
+    expect(decideRestricted({ request: call('read_file') }, { kind: 'other' }, { kind: 'planner' }, ANTIGRAVITY_CLI_PROFILE)).toBeUndefined();
+  });
+
+  it('refuses a subagent call by the name its report gives, where the request carries none', () => {
+    const unnamed = { toolCallId: 'c', title: 'Run invoke_subagent', kind: 'other' } as AcpToolCall;
+    const report = { toolCallId: 'c', title: 'Run invoke_subagent', kind: 'other', name: 'invoke_subagent' } as AcpToolCall;
+    expect(decideRestricted({ request: unnamed, report }, { kind: 'other' }, { kind: 'planner' }, ANTIGRAVITY_CLI_PROFILE)).toEqual({ decision: 'deny', note: DELEGATION_REFUSED });
+    expect(decideRestricted({ request: unnamed }, { kind: 'other' }, { kind: 'planner' }, ANTIGRAVITY_CLI_PROFILE)).toBeUndefined();
+  });
+
+  it('hands a planner the repository\'s AGENTS.md and GEMINI.md at each level, which a start outside it does not load', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'agy-repo-'));
+    try {
+      mkdirSync(join(repo, '.git'));
+      mkdirSync(join(repo, 'pkg'));
+      writeFileSync(join(repo, 'AGENTS.md'), 'root agents');
+      writeFileSync(join(repo, 'GEMINI.md'), 'root gemini');
+      writeFileSync(join(repo, 'pkg', 'AGENTS.md'), 'pkg agents');
+      const files = ANTIGRAVITY_CLI_PROFILE.repoConfig?.instructions(join(repo, 'pkg')) ?? [];
+      expect(files).toEqual([
+        { path: '../AGENTS.md', text: 'root agents' },
+        { path: '../GEMINI.md', text: 'root gemini' },
+        { path: 'AGENTS.md', text: 'pkg agents' },
+      ]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   it('offers agy\'s own default as the safe mode and the skip-permissions flag as the autonomous one, leaving agy\'s other session modes out', () => {

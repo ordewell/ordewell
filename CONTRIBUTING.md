@@ -395,10 +395,11 @@ planner must fail before the goal is typed when the agent is unusable.
 
 An agent that ships its own Agent Client Protocol server needs no adapter:
 `AcpAdapter` drives every ACP runner, and what differs between agents is an
-`AcpProfile` (ADR-0060). These are admitted: GitHub Copilot CLI
+`AcpProfile` (ADR-0060). Nine are admitted: GitHub Copilot CLI
 (`copilot-cli`), Qwen Code (`qwen-code`), Cline (`cline`), Gemini CLI
 (`gemini-cli`), Cursor (`cursor-agent`), goose (`goose`), Antigravity CLI
-(`antigravity-cli`), for writable tasks only, and Kimi Code (`kimi-code`). Copilot CLI is the reference: read
+(`antigravity-cli`), Grok Build (`grok-build`) and Kimi Code (`kimi-code`);
+goose, Antigravity CLI, Grok Build and Kimi Code run no read-only task. Copilot CLI is the reference: read
 `plugins/builtin/copilot-cli.manifest.ts` and
 `services/harness/copilotProfile.ts` before writing yours. Read
 `services/harness/clineProfile.ts` too if your agent takes MCP servers only

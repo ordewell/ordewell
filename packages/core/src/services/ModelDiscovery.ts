@@ -7,7 +7,7 @@ import { inProcessProvider, runnerCommand, type RunnerManifest, type DiscoveryCo
 import { augmentedPath, withPath } from '../utils/shellPath';
 import { globalDataDir } from '../utils/globalDataDir';
 import { expandRunnerHome } from '../utils/runnerHome';
-import { withHostCredentials } from './hostCredentials';
+import { sharedProviderCredentials, withHostCredentials } from './hostCredentials';
 import { discoverAppServerModels, type AppServerModel } from './harness/appServerModels';
 import { discoverAcpModels, type AcpModelsAnswer } from './harness/acpModels';
 import { discoverProviderModels } from './harness/ordewell/models';
@@ -320,7 +320,7 @@ function resolveApiAuth(authMethods: ApiAuthMethod[], env: RunnerEnv): { header:
     try {
       let token: string | undefined;
       if (method.type === 'env') {
-        token = env[method.varName];
+        token = env[method.varName] || (method.shared ? sharedProviderCredentials(env)[method.varName] : undefined);
       } else {
         const filePath = expandRunnerHome(typeof method.path === 'function' ? method.path(env) : method.path, env);
         if (!filePath || !fsSync.existsSync(filePath)) continue;

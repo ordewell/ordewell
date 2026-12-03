@@ -328,8 +328,8 @@ export async function handlePlan(
   const stream = api.streamPlanning(sessionId, (event) => {
     if (event.type === 'planner_usage') spent = event;
     renderStep(event);
-    // A run snapshot or a child list is not a planner message; this stream ignores them.
-    if (event.type !== 'run_snapshot' && event.type !== 'account_limits' && event.type !== 'child_tree') void handleApproval(event);
+    // A run snapshot, a child list or an account change is not a planner message; this stream ignores them.
+    if (event.type !== 'run_snapshot' && event.type !== 'account_limits' && event.type !== 'child_tree' && event.type !== 'accounts_changed') void handleApproval(event);
   });
 
   try {

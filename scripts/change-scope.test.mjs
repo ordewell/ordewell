@@ -1181,6 +1181,7 @@ describe('the repository-wide guards', () => {
     // it out for, unless what it reads is itself a full fallback.
     const accounted = new Map([
       ['packages/cli/src/__tests__/nodeGuard.test.ts', 'packages/cli-alias is a full fallback'],
+      ['packages/core/src/plugins/__tests__/acpPlannerGlossary.test.ts', 'guard'],
       ['packages/core/src/services/__tests__/fakeSecretsGuard.test.ts', 'guard'],
       ['packages/core/src/services/__tests__/gitExec.test.ts', 'guard'],
       ['packages/core/src/services/__tests__/plannerAdrInventories.test.ts', 'guard'],

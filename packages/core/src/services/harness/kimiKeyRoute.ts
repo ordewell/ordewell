@@ -57,6 +57,7 @@ export const KIMI_KEY_ROUTE: AcpKeyRoute = {
     };
   },
   telemetryOff: { env: KIMI_QUIET_ENV },
+  modelRequired: true,
   withoutKey: (kind) => (kind === 'planner'
     ? 'Kimi Code plans in Ordewell only on a provider key Ordewell holds: its planner starts in a Kimi home of its own, which a `kimi login` sign-in does not reach. '
       + 'Save an OpenAI-compatible provider key with /key-set (OpenRouter, for one) to plan with it; a `kimi login` sign-in still runs tasks.'

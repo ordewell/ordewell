@@ -619,7 +619,7 @@ describe('the plan\'s model at spawn alone (Kimi: `KIMI_MODEL_NAME`, its ACP opt
     env: (key, endpoint) => ({ FAKE_MODEL_API_KEY: key, FAKE_MODEL_BASE_URL: endpoint.baseUrl, FAKE_MODEL_NAME: endpoint.model ?? 'default' }),
     telemetryOff: { env: { FAKE_DISABLE_TELEMETRY: '1' } },
   };
-  const SPAWN_MODEL: AcpProfile = { ...PROFILE, keyRoute: ROUTE, modelAtSpawn: true };
+  const SPAWN_MODEL: AcpProfile = { ...PROFILE, keyRoute: { ...ROUTE, modelRequired: true }, modelAtSpawn: true };
   beforeEach(() => {
     vi.stubEnv('FAKE_MODEL_NAME', '');
     stubNoOrdewellProvider();
