@@ -1,0 +1,154 @@
+import * as vscode from 'vscode';
+import {
+  accountRunners, addRunnerAccount, listRunnerAccounts, removeRunnerAccount, renameRunnerAccount,
+  type ModelResolver, type RunnerAccount, type RunnerInstallation, type RunnerRegistry, type Session,
+} from '@ordewell/core';
+import type { VsCodeConfig } from '../adapters/VsCodeConfig';
+import { dropRunner, setRunnerEnabled, type EnabledRunnerDeps } from './enabledRunners';
+
+export interface AccountsDeps extends Pick<EnabledRunnerDeps, 'settingsService'> {
+  config: Pick<VsCodeConfig, 'enabledRunners' | 'aiProvider'>;
+  session: Pick<Session, 'plannerSettingsChanged'>;
+  runnerRegistry: Pick<RunnerRegistry, 'get' | 'getManifest'>;
+  runnerInstallation: Pick<RunnerInstallation, 'refresh' | 'runnerUsability'>;
+  /** The chat's own login flow: the agent's login in a terminal under the account's folder. */
+  loginRunner: (runnerId: string) => Promise<void>;
+  modelResolver: Pick<ModelResolver, 'forgetRunnerModels'>;
+  /** The account list changed: read the chat's runners and planners again. */
+  accountsChanged: () => void;
+}
+
+/** What both ways of switching a runner need; `accountsChanged` does the re-discovery once, after. */
+function enabling(deps: AccountsDeps) {
+  return {
+    settingsService: deps.settingsService,
+    config: deps.config,
+    runnerRegistry: deps.runnerRegistry,
+    sendRunnerAndModels: async () => {},
+  };
+}
+
+const needsName = (value: string): string | undefined => (value.trim() ? undefined : 'An account needs a name, such as Work or Personal.');
+
+const labelOf = (deps: AccountsDeps, runnerId: string): string => deps.runnerRegistry.getManifest(runnerId)?.displayName ?? runnerId;
+
+async function signIn(deps: AccountsDeps, runnerId: string): Promise<void> {
+  await deps.loginRunner(runnerId);
+  deps.accountsChanged();
+}
+
+async function addAccount(deps: AccountsDeps): Promise<void> {
+  const agent = await vscode.window.showQuickPick(
+    accountRunners().map((runner) => ({ label: labelOf(deps, runner), runner })),
+    { placeHolder: 'Add an account for which agent?' },
+  );
+  if (!agent) return;
+  const label = await vscode.window.showInputBox({
+    prompt: `Name the ${agent.label} account`,
+    placeHolder: 'Work',
+    ignoreFocusOut: true,
+    validateInput: needsName,
+  });
+  if (label === undefined) return;
+  const home = await vscode.window.showInputBox({
+    prompt: 'Optional: an existing sign-in folder. Leave empty and Ordewell creates one.',
+    placeHolder: '~/.claude-personal',
+    ignoreFocusOut: true,
+  });
+  if (home === undefined) return;
+
+  const account = addRunnerAccount({ runner: agent.runner, label, ...(home.trim() ? { home: home.trim() } : {}) });
+  const { runnerId } = account;
+  // The id may be one removed before, whose catalog came from another folder.
+  deps.modelResolver.forgetRunnerModels(runnerId);
+  deps.runnerInstallation.refresh();
+  await setRunnerEnabled(enabling(deps), runnerId, true);
+  deps.accountsChanged();
+
+  const name = labelOf(deps, runnerId);
+  const { usable, reason, auth } = await deps.runnerInstallation.runnerUsability(runnerId);
+  if (!usable) {
+    void vscode.window.showWarningMessage(`Ordewell: added ${name}. ${reason}`);
+  } else if (auth?.state === 'signed-in') {
+    void vscode.window.showInformationMessage(`Ordewell: added ${name}, already signed in.`);
+  } else if (await vscode.window.showInformationMessage(`Ordewell: added ${name}, in ${account.home}. It runs once it is signed in.`, 'Sign In')) {
+    await signIn(deps, runnerId);
+  }
+}
+
+async function renameAccount(deps: AccountsDeps, account: RunnerAccount): Promise<void> {
+  const label = await vscode.window.showInputBox({
+    prompt: `Rename ${labelOf(deps, account.runnerId)}`,
+    value: account.label,
+    ignoreFocusOut: true,
+    validateInput: needsName,
+  });
+  if (label === undefined || label === account.label) return;
+  renameRunnerAccount(account.runnerId, label);
+  deps.accountsChanged();
+}
+
+async function removeAccount(deps: AccountsDeps, account: RunnerAccount): Promise<void> {
+  const { runnerId, home } = account;
+  const name = labelOf(deps, runnerId);
+  const plans = deps.config.aiProvider === runnerId;
+  const detail = `Ordewell forgets the account. Its folder, and the sign-in in it, stay at ${home}.`
+    + (plans ? ' It is the current planner: pick another planner afterwards.' : '');
+  if (!(await vscode.window.showWarningMessage(`Remove ${name}?`, { modal: true, detail }, 'Remove'))) return;
+
+  removeRunnerAccount(runnerId);
+  const enabled = await dropRunner(enabling(deps), runnerId);
+  deps.modelResolver.forgetRunnerModels(runnerId);
+  deps.runnerInstallation.refresh();
+  // A planner left running on it would go on spending that account.
+  if (plans) deps.session.plannerSettingsChanged();
+  deps.accountsChanged();
+  const none = enabled.length === 0 ? ' No runner is enabled now: switch one on in the Runners list.' : '';
+  void vscode.window.showInformationMessage(`Ordewell: removed ${name}. Its folder is still at ${home}.${none}`);
+}
+
+async function manageAccount(deps: AccountsDeps, account: RunnerAccount): Promise<void> {
+  const action = await vscode.window.showQuickPick(
+    [
+      { label: 'Sign in', description: 'Runs the agent\'s login in a terminal', run: () => signIn(deps, account.runnerId) },
+      { label: 'Rename…', run: () => renameAccount(deps, account) },
+      { label: 'Remove…', description: 'Keeps its folder', run: () => removeAccount(deps, account) },
+    ],
+    { placeHolder: labelOf(deps, account.runnerId) },
+  );
+  await action?.run();
+}
+
+interface AccountItem extends vscode.QuickPickItem {
+  account?: RunnerAccount;
+}
+
+/** How an account reads in the list: its sign-in, or why its agent cannot start. */
+async function stateOf(deps: AccountsDeps, runnerId: string): Promise<string | undefined> {
+  const { usable, reason, auth } = await deps.runnerInstallation.runnerUsability(runnerId);
+  if (!usable) return reason;
+  return auth?.state === 'signed-in' ? 'signed in' : auth?.state === 'signed-out' ? 'signed out' : undefined;
+}
+
+async function accountItems(deps: AccountsDeps): Promise<AccountItem[]> {
+  const accounts = await Promise.all(listRunnerAccounts().map(async (account) => ({
+    label: labelOf(deps, account.runnerId),
+    description: await stateOf(deps, account.runnerId),
+    detail: account.home,
+    account,
+  })));
+  return [...accounts, { label: '$(add) Add account…' }];
+}
+
+/** Ordewell: Manage accounts…, several sign-ins for one coding agent (ADR-0082). */
+export async function manageAccounts(deps: AccountsDeps): Promise<void> {
+  try {
+    // Handed over unresolved: the picker shows itself busy while the agents answer.
+    const picked = await vscode.window.showQuickPick(accountItems(deps), { placeHolder: 'Pick an account, or add one' });
+    if (!picked) return;
+    if (picked.account) await manageAccount(deps, picked.account);
+    else await addAccount(deps);
+  } catch (err) {
+    void vscode.window.showErrorMessage(`Ordewell: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}

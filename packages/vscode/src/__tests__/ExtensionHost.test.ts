@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { openTaskLog, RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD,
+import { addRunnerAccount, runnerAccountsFile, openTaskLog, RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD,
   createTask, defaultEnabledRunners, saveState, RunnerRegistry, recordedInstalledPlanner, resetInstalledPlanner,
   RunnerInstallation as RealRunnerInstallation, recordRunnerAuth, recordedRunnerAuth, resetRunnerAuth, verifyRunnerSignIn,
   type AiProvider, type DiscoveredModel, type GlobalRunSettings, type IRunner, type LegacyPlanState, type PlannerUsability,
@@ -1994,5 +1994,63 @@ describe('the sign-in probe a delegated child of this window asks (#289 F1)', ()
     expect(env).toHaveBeenCalledWith(child);
     h.host.dispose();
     fs.rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe('Ordewell: Manage accounts… in a running window (ADR-0082)', () => {
+  type Item = { label: string };
+  const fn = (mock: unknown) => mock as ReturnType<typeof vi.fn>;
+  const pick = (text: string): void => {
+    fn(window.showQuickPick).mockImplementationOnce(async (items: Item[] | Promise<Item[]>) => (await items).find((item) => item.label.includes(text)));
+  };
+  const manage = (): Promise<void> => (fn(commands.registerCommand).mock.calls
+    .filter(([id]) => id === 'ordewell.manageAccounts').at(-1)![1] as () => Promise<void>)();
+  let host: ReturnType<typeof harness> | undefined;
+
+  afterEach(() => {
+    host?.host.dispose();
+    if (host) fs.rmSync(host.workspace, { recursive: true, force: true });
+    fs.rmSync(runnerAccountsFile(), { force: true });
+    vi.mocked(window.showQuickPick as () => void).mockReset();
+    vi.mocked(window.showInputBox as () => void).mockReset();
+  });
+
+  async function started() {
+    host = harness({
+      settingsService: new SettingsService(),
+      runnerInstallation: fakeRunnerInstallation(['claude-code', 'claude-code:work']),
+    });
+    await host.host.start();
+    return host;
+  }
+
+  it('puts the account just added among the runners and planners', async () => {
+    const h = await started();
+    pick('Add account');
+    pick('Claude Code');
+    fn(window.showInputBox).mockImplementationOnce(async () => 'Work').mockImplementationOnce(async () => '');
+
+    await manage();
+
+    await vi.waitFor(() => expect(h.chat.provider.setRunnerList).toHaveBeenLastCalledWith(
+      expect.arrayContaining([expect.objectContaining({ id: 'claude-code:work', displayName: 'Claude Code · Work' })]),
+    ));
+    await vi.waitFor(() => expect(h.chat.provider.setPlannerBackends.mock.calls.at(-1)![0]).toContainEqual(
+      expect.objectContaining({ id: 'claude-code:work', label: 'Claude Code · Work' }),
+    ));
+  });
+
+  it("signs an account in through the chat's own login flow", async () => {
+    addRunnerAccount({ runner: 'claude-code', label: 'Work' });
+    const h = await started();
+    pick('Claude Code · Work');
+    pick('Sign in');
+
+    await manage();
+
+    // The fake installation names no login command, which the flow itself says.
+    expect(h.chat.provider.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'plannerLoginEnded', runner: 'claude-code:work', ok: false,
+    }));
   });
 });

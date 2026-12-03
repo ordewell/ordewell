@@ -54,6 +54,12 @@ export class ModelDiscovery {
     return this.refreshInFlight;
   }
 
+  /** A refresh that sees a change made just now: one already running may have listed the runners before it. */
+  async refreshAnew(): Promise<void> {
+    await this.refreshInFlight?.catch(() => undefined);
+    await this.refresh();
+  }
+
   private async push(): Promise<void> {
     const d = this.deps;
     // A key saved, replaced or removed from Desktop or the TUI since the last

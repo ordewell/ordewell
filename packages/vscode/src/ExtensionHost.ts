@@ -324,6 +324,12 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     // The palette's key entry goes on to the planner model as /key-set does.
     runApiKeyWizard: (provider) => handleSlashCommand(provider ? `/key-set ${provider}` : '/key-set', slashDeps()),
     sendNextHeldPrompt: () => sendNextHeldPrompt(routerDeps),
+    loginRunner: (runner) => runPlannerLogin(runner),
+    accountsChanged: () => {
+      // The planner list needs no catalog, so it goes ahead of the one a refresh reads.
+      void planner.sendState().catch((err) => log(`Planner state refresh failed: ${err instanceof Error ? err.message : String(err)}`));
+      void discovery.refreshAnew().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
+    },
   };
 
   /**

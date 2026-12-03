@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { delimiter } from 'node:path';
-import { ModelResolver, RunnerInstallation, RunnerRegistry, recordRunnerAuth, recordedRunnerAuth, resetRunnerAuth, runnerSignIn, signedOutAuth, type DiscoveredModel, type LaunchDeps, type PlannerBackendId, type RunnerAuth } from '@ordewell/core';
+import { addRunnerAccount, ModelResolver, RunnerInstallation, RunnerRegistry, runnerAccountsFile, recordRunnerAuth, recordedRunnerAuth, resetRunnerAuth, runnerSignIn, signedOutAuth, type DiscoveredModel, type LaunchDeps, type PlannerBackendId, type RunnerAuth } from '@ordewell/core';
 import { loginPlanner, type PlannerLoginDeps } from '../PlannerLogin';
 import { wrappedCommand } from '../loginTerminal';
 
@@ -809,5 +809,57 @@ describe('the recheck after a login, on the real installation', () => {
     expect(r.acpClient.mock.calls.at(-1)?.[2]?.env).toMatchObject({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: 'sk-or-placeholder', CLINE_MODEL: 'anthropic/claude-sonnet-4' });
     expect(recordedRunnerAuth('cline', '/ws')?.state).toBe('signed-in');
     expect(h.ended()).toEqual({ type: 'plannerLoginEnded', runner: 'cline', ok: true });
+  });
+});
+
+describe("loginPlanner for a runner account (ADR-0082)", () => {
+  afterEach(() => fs.rmSync(runnerAccountsFile(), { force: true }));
+
+  it("signs in under the account's folder, over the one the workspace names", async () => {
+    const work = addRunnerAccount({ runner: 'claude-code', label: 'Work' });
+    const h = harness({ exitAfter: { polls: 1, code: 0 } });
+
+    await loginPlanner(h.deps, 'claude-code:work');
+
+    expect(h.terminal.options.name).toBe('Claude Code · Work login');
+    expect(h.terminal.options.env?.CLAUDE_CONFIG_DIR).toBe(work.home);
+    expect(h.command()).toEqual(['/fake/bin/claude', 'auth', 'login']);
+  });
+
+  it('signs in the account that plans when none is named', async () => {
+    const work = addRunnerAccount({ runner: 'codex', label: 'Work' });
+    const h = harness({
+      aiProvider: 'codex:work',
+      verdict: () => ({ state: 'signed-out', loginCommand: ['codex', 'login'] }),
+      exitAfter: { polls: 1, code: 0 },
+    });
+
+    await loginPlanner(h.deps);
+
+    expect(h.terminal.options.env?.CODEX_HOME).toBe(work.home);
+  });
+
+  it('says which account is gone when the planner names one this machine no longer holds', async () => {
+    const h = harness({ aiProvider: 'claude-code:work' });
+
+    await loginPlanner(h.deps);
+
+    const message = 'No account "work" for Claude Code on this machine.';
+    expect(h.ended()).toEqual({ type: 'plannerLoginEnded', ok: false, message });
+    expect(h.deps.notifications.info).toHaveBeenCalledWith(message);
+    expect(h.createTerminal).not.toHaveBeenCalled();
+  });
+
+  it("names an account's runner whole in the Windows retry hint", async () => {
+    addRunnerAccount({ runner: 'claude-code', label: 'Work' });
+    const h = harness({
+      platform: 'win32',
+      exitAfter: { polls: 1, code: 0 },
+      launch: { resolvePath: async () => 'C:\\bin', exists: (file) => file.toLowerCase().endsWith('claude.exe') },
+    });
+
+    await loginPlanner(h.deps, 'claude-code:work');
+
+    expect(h.terminal.options.env?.ORDEWELL_LOGIN_FAIL).toContain('Retry with /login claude-code:work to recheck sign-in.');
   });
 });
