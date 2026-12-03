@@ -111,6 +111,8 @@ export async function waitForSignIn(port: SignInWaitPort): Promise<SignInOutcome
   const ended = port.ended.then((end) => ({ end }));
   // An end that fails after the wait is over is the host's to report, not an unhandled rejection.
   ended.catch(() => undefined);
+  // An injected clock moves only in `sleep`: past the limit, no new look starts.
+  const overdue = (): boolean => now() >= deadline;
   // A status check or recheck that never answers must not hold the wait past a cancel or its limit.
   const ask: Ask = (answer) =>
     Promise.race([answer.then((value) => ({ answer: value })), cancelled, expired]);
@@ -118,19 +120,18 @@ export async function waitForSignIn(port: SignInWaitPort): Promise<SignInOutcome
     for (;;) {
       if (port.signal?.aborted) return { kind: 'cancelled' };
       const asked = port.hasEnded?.();
-      if (asked) return await afterEnd(port, asked, ask);
-      if (now() >= deadline) return { kind: 'timed-out' };
+      if (asked) return await afterEnd(port, asked, ask, overdue);
+      if (overdue()) return { kind: 'timed-out' };
       const next = await Promise.race([
         ended,
         cancelled,
         ...(ticks ? [sleep(pollMs).then(() => 'tick' as const)] : []),
       ]);
       if (next === 'cancelled' || port.signal?.aborted) return { kind: 'cancelled' };
-      if (next !== 'tick') return await afterEnd(port, next.end, ask);
+      if (next !== 'tick') return await afterEnd(port, next.end, ask, overdue);
       if (port.hasEnded?.()) continue;
       if (!polls) continue;
-      // An injected clock moves only in `sleep`: past the limit, no new look starts.
-      if (now() >= deadline) return { kind: 'timed-out' };
+      if (overdue()) return { kind: 'timed-out' };
       const look = await ask(signedIn(port));
       if (look === 'cancelled' || look === 'timed-out') return { kind: look };
       if (look.answer) return { kind: 'signed-in' };
@@ -143,9 +144,10 @@ export async function waitForSignIn(port: SignInWaitPort): Promise<SignInOutcome
 /**
  * The outcome of a login that has ended: a recheck for an exit 0, one last
  * look for any other end. A cancel while either is pending ends it cancelled;
- * the limit passing means it got no answer.
+ * the limit passing means it got no answer. At the limit no last look starts,
+ * and the wait has timed out.
  */
-async function afterEnd(port: SignInWaitPort, end: LoginEnd, ask: Ask): Promise<SignInOutcome> {
+async function afterEnd(port: SignInWaitPort, end: LoginEnd, ask: Ask, overdue: () => boolean): Promise<SignInOutcome> {
   if (end.kind === 'exited' && end.code === 0) {
     const asked = await ask(port.recheck().catch(() => undefined));
     if (asked === 'cancelled') return { kind: 'cancelled' };
@@ -154,6 +156,7 @@ async function afterEnd(port: SignInWaitPort, end: LoginEnd, ask: Ask): Promise<
     if (verdict?.state === 'signed-out') return { kind: 'still-signed-out', ...(verdict.signIn ? { signIn: verdict.signIn } : {}) };
     return verdict?.state === 'unknown' ? { kind: 'unconfirmed' } : { kind: 'unchecked' };
   }
+  if (port.signedIn && overdue()) return { kind: 'timed-out' };
   // The exit code is not the agent's verdict either way: its status command may already say signed in.
   const look = await ask(signedIn(port));
   if (look === 'cancelled') return { kind: 'cancelled' };

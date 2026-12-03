@@ -273,6 +273,22 @@ describe('waitForSignIn on the real timer', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  // The same sleep reached the limit and ended the login: the last look then started past it and hung.
+  it('times out on the injected clock without a last status check when the login ends at its limit', async () => {
+    vi.useFakeTimers();
+    let time = 0;
+    let checks = 0;
+    let finish: (end: LoginEnd) => void = () => {};
+    const ended = new Promise<LoginEnd>((resolve) => { finish = resolve; });
+    const sleep = async (ms: number) => { time += ms; finish({ kind: 'exited', code: 1 }); };
+    const signedIn = () => { checks += 1; return hang<boolean>(); };
+
+    const waiting = settled(waitForSignIn({ ended, now: () => time, sleep, timeoutMs: 10_000, pollMs: 10_000, signedIn, recheck: noRecheck }));
+    await flush();
+
+    expect({ time, checks, outcome: waiting.outcome }).toEqual({ time: 10_000, checks: 0, outcome: { kind: 'timed-out' } });
+  });
+
   it('says the recheck got no answer once the limit passes while it is pending', async () => {
     vi.useFakeTimers();
     const waiting = settled(waitForSignIn({ ended: Promise.resolve({ kind: 'exited', code: 0 }), recheck: () => hang(), timeoutMs: 10_000 }));
