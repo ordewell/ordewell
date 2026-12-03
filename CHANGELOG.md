@@ -3560,7 +3560,8 @@ Before upgrading from 0.10.12:
   log; it is a planner turn, so it uses the planner's usage, and
   `/supervisor off` turns it off. Its notes are marked as the supervisor's in
   the chat. It decides what to do next, never whether a task passed
-  ([ADR-0029](docs/adr/supervision/0029-the-supervisor.md)) (Its wake-up policy: #68; thanks @directsol).
+  ([ADR-0029](docs/adr/supervision/0029-the-supervisor.md); wake-up
+  policy from #68, thanks @directsol).
 - **The supervisor can skip a task at Act.** `skip_task` gives up waiting for
   a task that failed, is blocked or is waiting for input, with a required
   reason that the timeline shows and the dependents are told. Like your Skip,
