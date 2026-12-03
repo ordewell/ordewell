@@ -122,6 +122,11 @@ ordewell accounts                                            # each account, its
 ordewell accounts remove claude-code:work                    # forgets it; the folder is left
 ```
 
+In the terminal UI, `/accounts` lists them under each agent that takes accounts.
+Pick the row that adds one (its name, then optionally an existing folder), or pick
+an account to sign it in, rename it or remove it. `/login claude-code:work` signs
+that account in too.
+
 In VS Code, run **Ordewell: Manage accounts…** from the Command Palette: add an
 account (its name, then optionally an existing folder), or pick one to sign it in,
 rename it or remove it. Adding one switches its runner on, removing it switches it
@@ -474,7 +479,7 @@ exactly those models, and `ORDEWELL_SMOKE_TIMEOUT_MS` sets the time per task.
 | Provider keys | `/key-set` | `ordewell key`, `ordewell key set <provider> <key>`, `ordewell key set openai_compatible <base-url> [<key>]` | `/key-set`, or **Ordewell: Configure API Key** |
 | Which runners are on | `/runners` | `ordewell runners [<id> on\|off]` | **Ordewell: Toggle Runner** |
 | Sign a runner in | `/login` | The runner's own CLI | `/login` |
-| Several accounts for one agent | | `ordewell accounts [list\|add\|rename\|remove\|login]` | **Ordewell: Manage accounts…** |
+| Several accounts for one agent | `/accounts` | `ordewell accounts [list\|add\|rename\|remove\|login]` | **Ordewell: Manage accounts…** |
 | A task's runner, model and effort | `/task-runner <id>`, `/task-model <id>`, `/task-effort <id>` | `ordewell task-runner <id> [runner]`, `ordewell task-model <id> [model]`, `ordewell task-effort <id> [level]`; leave out the last value to list the choices | The task's card |
 | Which of a runner's models tasks may be given | `/allowlist` | `ordewell allowlist set\|clear\|show` | `/allowlist`, or **Ordewell: Configure Model Allowlist** |
 | A newly installed runner | `/refresh` | `ordewell refresh` | `/refresh` |

@@ -1,5 +1,6 @@
-import { CLI_PROVIDERS, getProviderMeta, isPlannerBackend, isVendorModelFor, runnerForProvider } from '@ordewell/core';
+import { baseRunnerOf, CLI_PROVIDERS, getProviderMeta, isPlannerBackend, isVendorModelFor, runnerForProvider } from '@ordewell/core';
 import type { PlannerModelRecall, SettingsUpdateResponse } from '@ordewell/core';
+import { missingAccount } from './accountWords';
 
 /**
  * What a planner-switch response settled on, for the surface to word.
@@ -37,6 +38,9 @@ export function vendorModelRefusal(provider: string, model: string, pickPlanner:
 export function uninstalledPlannerRefusal(provider: string, installed: readonly string[], pickPlanner: string): string | null {
   const runner = runnerForProvider(provider);
   if (!runner || installed.includes(runner)) return null;
+  // An account of an installed agent that is not listed is one this machine no longer holds.
+  const missing = installed.includes(baseRunnerOf(runner)) ? missingAccount(runner) : null;
+  if (missing) return `${missing} Switch planner with ${pickPlanner}.`;
   const agents = CLI_PROVIDERS.filter((id) => installed.includes(runnerForProvider(id) ?? ''));
   const label = getProviderMeta(provider)?.label ?? provider;
   return agents.length > 0

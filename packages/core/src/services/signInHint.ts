@@ -2,6 +2,7 @@ import type { AiProvider } from '../interfaces/IConfig';
 import { commandLine } from '../models/ScriptTask';
 import { runnerCommand, type RunnerManifest } from '../plugins/types';
 import { VENDORS } from './apiProviders';
+import { isAccountRunnerId } from './runnerAccountIds';
 
 /**
  * A key Ordewell hands an agent in place of its own sign-in (ADR-0060, R9): the
@@ -93,8 +94,9 @@ export const TERMINAL_UI_SIGN_IN: SignInSyntax = {
 };
 
 export const HEADLESS_CLI_SIGN_IN: SignInSyntax = {
-  // The CLI runs no login of its own: the agent's command is the way in.
-  login: () => null,
+  // The CLI runs no login of its own: the agent's command is the way in, but
+  // for an account only Ordewell knows the folder to sign in to (ADR-0082).
+  login: (runner) => (isAccountRunnerId(runner) ? `ordewell accounts login ${runner}` : null),
   chooseKey: (provider) => `ordewell key set ${provider} <key>`,
 };
 
@@ -145,11 +147,14 @@ export function describeLoginStillBlocked(label: string, signIn: RunnerSignIn | 
  * whose sign-in nobody could read, which saying "not signed in" would misstate.
  */
 export function describeSignInWays(signIn: RunnerSignIn, syntax: SignInSyntax): string {
+  // An account's folder reaches the agent only through Ordewell, so its bare
+  // command would sign in the default folder instead (ADR-0082).
+  const ownNamed = !isAccountRunnerId(signIn.runner);
   if (setsUpKey(signIn)) {
     // An account the setup signs in to leaves no key the hook reads, so only a provider's key is named.
     const own = commandLine(signIn.login);
     const surface = syntax.login(signIn.runner);
-    const run = surface ? `Set it up with ${surface}, or run ${own},` : `Run ${own}`;
+    const run = surface ? `Set it up with ${surface}${ownNamed ? `, or run ${own}` : ''},` : `Run ${own}`;
     return `${run} and choose an API provider and enter its key; an account sign-in alone is not enough.`;
   }
   const routes: string[] = [];
@@ -158,7 +163,8 @@ export function describeSignInWays(signIn: RunnerSignIn, syntax: SignInSyntax): 
     const surface = syntax.login(signIn.runner);
     // The headless CLI's way in is the agent's command; naming it twice would
     // read as two routes where there is one.
-    routes.push(surface ? `sign in with ${surface}, or run ${own}` : `run ${own} to sign in`);
+    if (surface) routes.push(ownNamed ? `sign in with ${surface}, or run ${own}` : `sign in with ${surface}`);
+    else if (ownNamed) routes.push(`run ${own} to sign in`);
   }
   if (signIn.key) {
     const others = signIn.key.others ? ` (or ${signIn.key.others})` : '';

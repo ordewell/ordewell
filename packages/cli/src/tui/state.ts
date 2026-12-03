@@ -1,5 +1,5 @@
 import { taskPlacement } from '@ordewell/core/plan-utils';
-import { DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
+import { DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
 import type { PlannerPulse } from './plannerPulse';
 import { emptyEditor, type EditorState } from './editor';
 import type { RunnersResponse } from '../apiClient';
@@ -219,6 +219,9 @@ export type PickerAction =
   | { kind: 'rewind' }
   | { kind: 'isolation-blocked' }
   | { kind: 'set-runners' }
+  /** `/accounts`: choosing an account opens what can be done with it, or adds one for that agent (ADR-0082). */
+  | { kind: 'accounts' }
+  | { kind: 'account'; runnerId: string }
   | { kind: 'choose-allowlist-runner' }
   | { kind: 'set-allowlist'; runner: string }
   | { kind: 'set-task-runner'; taskId: string }
@@ -332,6 +335,11 @@ export type PromptAction =
   /** The Brave Search key, which sends web searches to Brave (ADR-0027). */
   | { kind: 'search-key'; backend: 'brave' }
   | { kind: 'add-task' }
+  /** A new account's name, the first of `/accounts`' two questions (ADR-0082). */
+  | { kind: 'account-name'; runner: string }
+  /** The folder it signs in under; enter with none makes a new one. */
+  | { kind: 'account-home'; runner: string; label: string }
+  | { kind: 'account-rename'; runnerId: string }
   /** The note an escalation's answer takes; `required` refuses an empty one. */
   | { kind: 'escalation-note'; escalationId: string; option: string; required: boolean; confirm?: string };
 
@@ -341,6 +349,8 @@ export type ConfirmAction =
   /** `/update`: the TUI exits and the update runs on its terminal (ADR-0048). */
   | { kind: 'update' }
   | { kind: 'remove-task'; taskId: string }
+  /** Forgets a runner account; its folder is kept (ADR-0082). */
+  | { kind: 'remove-account'; runnerId: string }
   | { kind: 'force-start-gated'; taskId: string }
   /** Mark complete or Mark not done; `seen` is the status the user was asked about, which the daemon holds the task to (ADR-0029). */
   | { kind: 'mark-override'; taskId: string; direction: OverrideDirection; seen: TaskStatus }
@@ -528,6 +538,8 @@ export interface TuiState {
   sessions: SessionView[];
   /** The open `/rewind` picker's rows; `null` until the daemon has answered. */
   rewindTargets: RewindTargetView[] | null;
+  /** The runner accounts and the agents that take them (ADR-0082); `null` until the daemon has answered. */
+  accounts: AccountsResponse | null;
   models: ModelView[];
   /** Each runner's manifest modes, keyed by runner id — a task's mode picker reads its own runner's list. */
   modesByRunner: Record<string, ModeView[]>;
@@ -897,6 +909,7 @@ export const STATE_SCOPE = {
   runners: 'workspace',
   sessions: 'workspace',
   rewindTargets: 'session',
+  accounts: 'workspace',
   models: 'workspace',
   modesByRunner: 'workspace',
   taskSkills: 'workspace',
@@ -1008,6 +1021,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     runners: [],
     sessions: [],
     rewindTargets: null,
+    accounts: null,
     models: [],
     modesByRunner: {},
     taskSkills: [],
