@@ -947,6 +947,17 @@ built-in runner), model discovery and mode settings. External plugin manifests
 are ignored with one notice at host startup.
 *Avoid:* "backend", "provider" (provider means the LLM vendor, below).
 
+**Runner account** (`RunnerAccounts.ts`, `runnerAccountIds.ts`, ADR-0082) — one
+more sign-in for a coding agent, kept by the user in `~/.ordewell/accounts.json`:
+a name and a folder, run as a runner of its own, `<agent>:<account>`
+(`claude-code:work`, "Claude Code · Work"), and offered as a planner where its
+agent plans. Every spawn and probe of it sets the variable its agent's manifest
+declares (`accounts.homeVariable`: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`) to the
+folder, over the workspace's. The plain agent id is the **default sign-in**.
+Only agents proven to keep one sign-in per folder take accounts.
+*Avoid:* "profile" (a plan's or a runner's settings), "login" for the account
+itself (the login is the agent's command that signs it in).
+
 **Built-in runner** (`OrdewellAdapter`, `OrdewellLoop`, `providerRunners.ts`,
 ADR-0070) — the runner that ships with Ordewell: a coding-agent loop in the
 Ordewell process (the daemon or the extension host) that calls a provider's API

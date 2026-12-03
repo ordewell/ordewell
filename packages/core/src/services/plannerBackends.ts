@@ -3,6 +3,7 @@ import type { RunnerId } from '../models/Task';
 import { PROVIDER_PRIORITY, VENDORS } from './apiProviders';
 import { RUNNER_CATALOG } from './runnerCatalog';
 import type { RunnerAuth } from './runnerAuth';
+import { accountRunnerLabel, type RunnerAccountRef } from './runnerAccountIds';
 
 /** One harness planner: the runner that plans, under the manifest's own name. */
 export interface HarnessPlanner {
@@ -103,10 +104,24 @@ export function plannerBackendEntriesFor(
 export function builtinPlannerBackends(
   usability: Readonly<Record<string, PlannerUsability>>,
   configured: readonly AiProvider[],
+  accounts: readonly RunnerAccountRef[] = [],
 ): PlannerBackendEntry[] {
   return plannerBackendEntriesFor(
-    RUNNER_CATALOG.filter((runner) => runner.plans).map((runner) => ({ id: runner.id, label: runner.label, runner: runner.id })),
+    withAccountPlanners(RUNNER_CATALOG.filter((runner) => runner.plans).map((runner) => ({ id: runner.id, label: runner.label, runner: runner.id })), accounts),
     usability,
     configured,
   );
+}
+
+/**
+ * `planners` with each account's planner right after its agent's (ADR-0082):
+ * an account of an agent that does not plan is no planner, and is left out.
+ */
+export function withAccountPlanners(planners: readonly HarnessPlanner[], accounts: readonly RunnerAccountRef[]): HarnessPlanner[] {
+  return planners.flatMap((planner) => [
+    planner,
+    ...accounts
+      .filter((account) => account.runner === planner.runner)
+      .map((account) => ({ id: account.runnerId, label: accountRunnerLabel(planner.label, account.label), runner: account.runnerId })),
+  ]);
 }

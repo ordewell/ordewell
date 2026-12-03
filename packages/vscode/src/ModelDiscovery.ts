@@ -312,7 +312,7 @@ export function plannerProviderLabel(
   modelId: string,
   options: readonly { id: string; apiProvider?: AiProvider }[],
 ): string {
-  if (runnerForProvider(provider)) return PROVIDER_SHORT_LABEL[provider] ?? '';
+  if (runnerForProvider(provider)) return getProviderMeta(provider)?.shortLabel ?? '';
   if (!modelId) return '';
   const apiProvider = options.find((o) => o.id === modelId)?.apiProvider;
   return apiProvider ? PROVIDER_SHORT_LABEL[apiProvider] ?? '' : '';

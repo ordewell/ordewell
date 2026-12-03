@@ -1,7 +1,7 @@
 import { closeSync, openSync, writeSync } from 'fs';
 import { join } from 'path';
-import { BUILTIN_MANIFESTS } from '../plugins/builtin';
 import { connectorFor } from './harness/connectors';
+import { builtinManifestOf } from './RunnerAccounts';
 import { globalDataDir } from '../utils/globalDataDir';
 import { ensurePrivateDir } from '../utils/privateFile';
 
@@ -21,7 +21,7 @@ const STATE_DIR = 'runner-notices';
  * better repeated than lost. Never throws.
  */
 export function claimRunnerFirstUseNotice(runner: string, options: { stateDir?: string; now?: () => number; env?: Readonly<Record<string, string | undefined>> } = {}): string | undefined {
-  const notice = BUILTIN_MANIFESTS.find((manifest) => manifest.name === runner)?.firstUseNotice;
+  const notice = builtinManifestOf(runner)?.firstUseNotice;
   if (!notice) return undefined;
   // The notice speaks of the runner's own account: a start on a key Ordewell hands it says nothing, and claims nothing.
   if (connectorFor(runner)?.onOwnSignIn?.(options.env ?? process.env) === false) return undefined;

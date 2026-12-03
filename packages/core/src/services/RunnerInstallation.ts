@@ -10,6 +10,7 @@ import { connectorFor } from './harness/connectors';
 import { forgetRunnerAuth, readRunnerAuth, recordedRunnerAuth, recordRunnerAuth, runnerAuthClock, type RunnerAuth, type RunnerAuthExec } from './runnerAuth';
 import { VENDORS, vendorConfiguredIn } from './apiProviders';
 import { withHostCredentials } from './hostCredentials';
+import { withAccountEnv } from './RunnerAccounts';
 
 
 // Installation checks must find `claude`/`opencode` wherever the user installed
@@ -316,7 +317,8 @@ export class RunnerInstallation {
       try {
         return await readRunnerAuth(manifest, {
           ...(this.authExec ? { exec: this.authExec } : {}),
-          env: await this.env(workspace),
+          // An account's status is its own folder's, whatever the workspace sets (ADR-0082).
+          env: withAccountEnv(manifest, await this.env(workspace)),
           launch: this.launch,
           signal: this.abort.signal,
         });

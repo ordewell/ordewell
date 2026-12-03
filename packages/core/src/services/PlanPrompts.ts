@@ -1,3 +1,4 @@
+import { baseRunnerOf } from './runnerAccountIds';
 import { forbiddenFields, taskKinds, TASK_KINDS } from '../models/TaskKind';
 import { SESSION_RESERVE_TOKENS } from '../models/TreeEvent';
 import { onOneLine } from '../models/lineBreaks';
@@ -165,7 +166,8 @@ export type InTurnAgents = string | null;
 export function inTurnAgents(harness: boolean, runner?: RunnerId, subagents = true, research = false): InTurnAgents {
   if (!subagents) return null;
   if (!harness) return 'spawn_research_agent';
-  switch (runner) {
+  // An account's runner plans as its agent does (ADR-0082).
+  switch (runner && baseRunnerOf(runner)) {
     case 'claude-code': return 'your Agent tool';
     // Codex's multi-agent tool, on by default (codex-cli 0.167.0; its `features.multi_agent`).
     case 'codex': return 'your spawn_agent tool';

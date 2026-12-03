@@ -23,6 +23,35 @@ export interface RunnerManifest {
    * it was admitted under. Absent for a runner that needs none.
    */
   firstUseNotice?: string;
+  /**
+   * The agent takes several sign-ins, one per runner account (ADR-0082): the
+   * variable that moves its sign-in to another folder, and the folder it signs
+   * in under when that variable is unset, which is the plain runner's.
+   * Declared only for an agent proven to read a fresh folder as signed out and
+   * to sign in there without touching its default sign-in.
+   */
+  accounts?: RunnerAccountSupport;
+  /**
+   * Set on an account's runner only, never on a built-in manifest: the
+   * registry derives that runner from its agent's manifest under the account's
+   * id, label and variables, which every probe and spawn of it adds on top of
+   * the workspace's (ADR-0082).
+   */
+  account?: RunnerManifestAccount;
+}
+
+export interface RunnerAccountSupport {
+  homeVariable: string;
+  /** `~`-relative, as the agent's own docs name it. */
+  defaultHome: string;
+}
+
+export interface RunnerManifestAccount {
+  runner: string;
+  id: string;
+  label: string;
+  home: string;
+  env: Readonly<Record<string, string>>;
 }
 
 /**

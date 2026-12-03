@@ -1067,3 +1067,23 @@ describe('ModelDiscovery — Claude Code variants', () => {
     expect(variantIds).toEqual(['adaptive', 'low', 'medium', 'high', 'xhigh', 'max']);
   });
 });
+
+describe("ModelDiscovery — an account's runner (ADR-0082)", () => {
+  it("asks under the account's folder, over a workspace that names another", async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-account-'));
+    fs.writeFileSync(path.join(folder, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'account-token' } }));
+    const manifest = {
+      ...CLAUDE_CODE_MANIFEST,
+      name: 'claude-code:work',
+      displayName: 'Claude Code · Work',
+      account: { runner: 'claude-code', id: 'work', label: 'Work', home: folder, env: { CLAUDE_CONFIG_DIR: folder } },
+    };
+    const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ data: [{ id: 'claude-opus-4-8', display_name: 'Claude Opus 4.8' }] }) }) as unknown as Response) as unknown as typeof fetch;
+    const discovery = new ModelDiscovery(registryWith(manifest), vi.fn(async () => ({ stdout: '' })), fetchImpl, undefined, undefined, undefined, async () => ({ ...process.env, CLAUDE_CONFIG_DIR: path.join(home, '.claude-team') }));
+
+    await discovery.discover('claude-code:work');
+
+    const [, init] = vi.mocked(fetchImpl).mock.calls[0] as unknown as [string, RequestInit];
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer account-token');
+  });
+});
