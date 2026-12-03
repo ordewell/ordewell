@@ -173,7 +173,7 @@ describe('reserve, then open (ADR-0059 L1)', () => {
     await env.orchestrator.forceStartTask('a');
     env.session('a').emitExit(1);
     await until(() => env.backend.held === 0);
-    expect(env.backend.released).toEqual([{ id: 'lease-1', reason: 'verdict' }]);
+    expect(env.backend.released).toEqual([{ id: 'lease-1', reason: 'failed' }]);
   });
 });
 

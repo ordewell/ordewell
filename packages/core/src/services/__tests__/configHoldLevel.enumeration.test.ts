@@ -185,6 +185,7 @@ async function decideIn(c: Case, unread: Unread, where: ReturnType<typeof places
   const told: string[] = [];
   const host: AttemptsHost = {
     settle: async (outcome) => { ended.push(outcome); },
+    ended: () => undefined,
     completing: () => false, retried: () => false, previousRound: () => undefined,
     emit: () => undefined,
     tell: (level, message) => { if (level === 'warn') told.push(message); },

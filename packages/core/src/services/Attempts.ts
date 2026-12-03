@@ -20,7 +20,7 @@ import type { Landing, LandingOutcome } from './Landing';
 import { ACT_DECISION_MS } from './RunnerApprovals';
 import { acceptedConfigNotice, checkoutConfigNotice, configHoldReason, namedInBriefs, restoredConfigReason, TaskStartConfig, unheldConfigNotice, type StartConfigFound } from './taskStartConfig';
 import { taskRefOf } from './TaskRefs';
-import { classifyRunnerStop, classifyTurnFailure, PROVIDER_RETRY_DELAYS_MS, stopsRunner, type AttemptEnd, type TurnFailure, type TurnFailureKind } from './runnerExit';
+import { classifyRunnerStop, classifyTurnFailure, PROVIDER_RETRY_DELAYS_MS, type TurnFailure, type TurnFailureKind } from './runnerExit';
 import type { ResearchTasks } from './ResearchTasks';
 import {
   composeAttemptPrompt, attemptWorkspace, checksConfig, checksTree, classifyAttempt, handoffKept, landsNothing, mergeExcludes, repairsChild, takesSkills, writesCommit,
@@ -49,7 +49,7 @@ import { parkDecision, parkResume } from './Parking';
 import { sessionOwner } from './continuation';
 import { TaskControlError } from './TaskControlError';
 import { TaskWebReader } from './taskWebReads';
-import { attemptLeaves, endKeeps, keptLate } from './attemptLeaves';
+import { attemptLeaves, endKeeps, endSays, keptLate, type AttemptEnding } from './attemptEnd';
 import type { IWebFetcher } from '../interfaces/IWebFetcher';
 import type { OrchestratorObserver, StartAdmission } from './TaskOrchestrator';
 import { KeptWorkError, type ExecutionBackend, type OpenLease, type ReservedLease } from './executionLease';
@@ -327,6 +327,8 @@ export type TaskControl = keyof typeof CONTROL_WORDS;
 export interface AttemptsHost {
   /** Apply how an attempt ended. Awaited: the attempt's own path, a spawn or a verdict, goes on only once it has settled. */
   settle(ended: AttemptEnded): Promise<void>;
+  /** Leave an attempt that has ended its own run as `ending` leaves it, the one way every attempt ends (`AttemptEnder`). */
+  ended(taskId: string, ending: AttemptEnding, attempt: EndedAttempt): void;
   /** Mark complete is landing the task: in progress with no attempt for as long as that takes. */
   completing(taskId: string): boolean;
   /** The task has been retried since the session loaded, so an attempt before this one ran even when nothing of it is left. */
@@ -716,34 +718,36 @@ export class Attempts {
    * tick — long enough for the scheduler to start a dependent task. Stop and
    * load reset the whole verifier themselves.
    *
-   * `how.keep` is what the ender does with the worktree, which a workspace
-   * still being made as it ends is let go by too. An end that says so also
-   * reaches an attempt an earlier end left still being made: its say is the
-   * later one. An end that does not say leaves that attempt's as it was.
-   * `how.runningMs` is the attempt's running time when the verifier that kept
-   * it has already been reset.
+   * What `ending` does with the worktree ({@link endKeeps}) is what a
+   * workspace still being made as it ends is let go by too. An end that says
+   * anything of the worktree ({@link endSays}) also reaches an attempt an
+   * earlier end left still being made: its say is the later one. An end that
+   * leaves the worktree to a landing or the next run leaves that attempt's as
+   * it was. `runningMs` is the attempt's running time when the verifier that
+   * kept it has already been reset.
    */
-  end(taskId: string, reason: AttemptEnd, how?: { keep: boolean; runningMs?: number }): EndedAttempt | undefined {
+  end(taskId: string, ending: AttemptEnding, runningMs?: number): EndedAttempt | undefined {
     const { store } = this.deps;
     const attempt = this.live.get(taskId);
     this.live.delete(taskId);
     const session = attempt?.session ?? null;
     const nativeSessionId = session?.nativeSessionId() ?? null;
     // A spawn that ended its own attempt has left already, so nothing would take it off the list.
-    if (attempt?.phase === 'starting' && reason !== 'spawn-failed') this.unspawned.set(taskId, attempt);
-    else if (!attempt && how) {
+    if (attempt?.phase === 'starting' && ending !== 'spawn-failed') this.unspawned.set(taskId, attempt);
+    else if (!attempt && endSays(ending)) {
       const unspawned = this.unspawned.get(taskId);
-      if (unspawned) unspawned.endKeeps = how.keep;
+      if (unspawned) unspawned.endKeeps = endKeeps(ending);
     }
     // A runner that never started wrote nothing; a plan load takes the baselines with it.
-    if (attempt && session && reason !== 'load') this.tellCheckoutConfig(taskId, attempt);
+    if (attempt && session && ending !== 'loaded') this.tellCheckoutConfig(taskId, attempt);
+    const leaves = attemptLeaves(ending, attempt?.kind ?? null);
     if (attempt) {
-      attempt.endKeeps = how?.keep ?? false;
+      attempt.endKeeps = endKeeps(ending);
       attempt.spawning.abort();
       dropProviderRetry(attempt);
       dropParkTimer(attempt);
-      store.endAttemptUsage(taskId, attempt.attempt, new Date().toISOString(), session?.sessionCost?.() ?? undefined, nativeSessionId ?? undefined, how?.runningMs ?? this.verifier.runningMs(taskId));
-      if (reason === 'cancel' || reason === 'stop') store.setAttemptOutcome(taskId, attempt.attempt, 'stopped');
+      store.endAttemptUsage(taskId, attempt.attempt, new Date().toISOString(), session?.sessionCost?.() ?? undefined, nativeSessionId ?? undefined, runningMs ?? this.verifier.runningMs(taskId));
+      if (leaves.recordsStopped) store.setAttemptOutcome(taskId, attempt.attempt, 'stopped');
       this.deps.output.detach(taskId);
       attempt.shell?.end();
       attempt.web?.end();
@@ -751,12 +755,12 @@ export class Attempts {
     // A branch is not the whole result: this is what a Continue resumes (ADR-0059 L2).
     const result = attempt && session ? attempt.opened?.exportResult({ runner: attempt.runner, nativeSessionId }) : undefined;
     if (attempt && result && !repairsChild(store.get(taskId), attempt.kind)) this.saveNativeSession(taskId, result.sessionState.nativeSessionId, attempt.runner);
-    if (stopsRunner(reason)) {
+    if (leaves.stopsRunner) {
       const task = store.get(taskId);
       if (task) this.verifier.clear(task);
       if (attempt) this.stopRunner(attempt);
     }
-    attempt?.lease.release(reason);
+    attempt?.lease.release(ending);
     attempt?.hold?.release();
     return attempt;
   }
@@ -778,7 +782,7 @@ export class Attempts {
     this.deps.runner.stopAll();
     this.deps.scriptRunner.stopAll();
     this.deps.childPlanRunner.stopAll();
-    return this.endAll('stop', ran);
+    return this.endAll('stopped', ran);
   }
 
   /**
@@ -788,7 +792,7 @@ export class Attempts {
    * down reports into nothing rather than into the next plan.
    */
   unload(): EndedAttempt[] {
-    const ended = this.endAll('load');
+    const ended = this.endAll('loaded');
     this.planScope += 1;
     this.spawnCounts.clear();
     this.startConfig.clear();
@@ -1744,8 +1748,7 @@ export class Attempts {
     attempt.shell?.end();
     attempt.web?.end();
     if (this.live.has(task.id) || this.host.completing(task.id) || store.get(task.id)?.status !== 'in_progress') return;
-    if (attemptLeaves('abandoned', attempt.kind).status === 'conflict') store.markAwaitingUser(task.id, 'conflict');
-    else store.markPending(task.id);
+    this.host.ended(task.id, 'abandoned', attempt);
     this.host.emit('onTaskChanged');
   }
 
@@ -1877,7 +1880,7 @@ export class Attempts {
     const parking = attempt.parking;
     if (!parking || this.live.get(taskId) !== attempt) return;
     const { reason, ...waits } = parking;
-    this.end(taskId, 'park');
+    this.end(taskId, 'parked');
     this.host.unawaited(this.host.settle({ kind: 'parked', taskId, attempt, parked: { attempt: attempt.attempt, ...waits }, reason }), `Could not park task "${this.deps.store.get(taskId)?.title ?? taskId}"`);
   }
 
@@ -1928,7 +1931,7 @@ export class Attempts {
       const reason = err instanceof Error ? err.message : String(err);
       try {
         const unsettled = attempt !== undefined && this.live.get(taskId) === attempt;
-        if (unsettled) this.end(taskId, 'verdict');
+        if (unsettled) this.end(taskId, 'unsettled');
         await this.host.settle({ kind: 'unsettled', taskId, attempt: unsettled ? attempt : null, reason });
       } catch (cleanupErr) {
         // Nothing awaits a verdict, so this is the last place its failure can surface.
@@ -1985,11 +1988,10 @@ export class Attempts {
     const unresumed = this.unresumed(attempt) ? unresumedMessage(task, `${attempt.runner} could not find its saved session`) : null;
     const signedOut = landing ? null : this.signedOut(attempt, lastWords(attempt, verdict, summary));
     if (this.live.get(taskId) !== attempt) return;
-    this.end(taskId, 'verdict');
     // A pause is no verdict, however the limit arrived (ADR-0018, U1).
-    if (!landing && stoppedMidTurn !== null && classifyRunnerStop(stoppedMidTurn) === 'usage-limit') {
-      return this.host.settle({ kind: 'usage-limited', taskId, attempt, said: stoppedMidTurn, output: summary });
-    }
+    const limited = !landing && stoppedMidTurn !== null && classifyRunnerStop(stoppedMidTurn) === 'usage-limit' ? stoppedMidTurn : null;
+    this.end(taskId, landing ? 'passed' : limited !== null ? 'usage-limit' : 'failed');
+    if (limited !== null) return this.host.settle({ kind: 'usage-limited', taskId, attempt, said: limited, output: summary });
     store.setTaskVerdict(taskId, verdict);
     const reason = unresumed ?? (signedOut ? `${signedOut}\n\n${verdict.reason}` : verdict.reason);
     // What landed is counted by Ordewell from git, beside the runner's own words of it.
@@ -2075,7 +2077,7 @@ export class Attempts {
     const handoff = this.deps.output.handoff(task.id);
     const landing = await this.land(attempt, () => this.deps.landing.settleRepair(task, verdict, () => this.live.get(task.id) === attempt));
     if (this.live.get(task.id) !== attempt) return;
-    this.end(task.id, 'verdict');
+    this.end(task.id, verdict.outcome === 'pass' ? 'passed' : 'failed');
     this.handOver(task.id, summarizeOutput(verdict.reason, handoff ? '' : summary), handoff, attempt);
     return this.host.settle({ kind: 'repaired', task, attempt, verdict, landing });
   }
@@ -2176,12 +2178,11 @@ export class Attempts {
     if (nativeSessionId) this.deps.store.setTaskRunnerSessionId(taskId, nativeSessionId, runner);
   }
 
-  private endAll(reason: 'stop' | 'load', ran?: ReadonlyMap<string, number | undefined>): TaskAttempt[] {
+  private endAll(ending: 'stopped' | 'loaded', ran?: ReadonlyMap<string, number | undefined>): TaskAttempt[] {
     const ended = [...this.live.values()];
-    const keep = endKeeps(reason === 'stop' ? 'stopped' : 'loaded');
-    for (const { taskId } of ended) this.end(taskId, reason, { keep, runningMs: ran?.get(taskId) });
+    for (const { taskId } of ended) this.end(taskId, ending, ran?.get(taskId));
     this.verifier.reset();
-    if (reason === 'load') this.deps.output.reset();
+    if (ending === 'loaded') this.deps.output.reset();
     return ended;
   }
 }

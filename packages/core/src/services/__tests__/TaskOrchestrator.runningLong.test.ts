@@ -110,8 +110,8 @@ describe('an attempt\'s compaction window (ADR-0018 W1)', () => {
 describe('a retry\'s running-long threshold (ADR-0018 W1)', () => {
   afterEach(() => { vi.useRealTimers(); });
 
-  /** Task t1 failed or was stopped after `minutes` running, then retried; what flagged the retry. */
-  async function retriedAfter(minutes: number, how: 'failed' | 'stopped') {
+  /** Task t1 failed, was stopped or was retried while running after `minutes` running, then started again; what flagged the next attempt. */
+  async function retriedAfter(minutes: number, how: 'failed' | 'stopped' | 'retried') {
     vi.useFakeTimers();
     const h = setup();
     // A 40-minute pass would put a first attempt's threshold at two hours.
@@ -128,6 +128,8 @@ describe('a retry\'s running-long threshold (ADR-0018 W1)', () => {
     if (how === 'failed') {
       h.sessions[0].reportComplete({ status: 'failed', summary: '', reason: 'the rest needs what the repo lacks' });
       await vi.waitFor(() => expect(h.task('t1').status).toBe('failed'));
+      await h.orchestrator.retryTask('t1');
+    } else if (how === 'retried') {
       await h.orchestrator.retryTask('t1');
     } else {
       await h.orchestrator.cancelTask('t1');
@@ -154,6 +156,15 @@ describe('a retry\'s running-long threshold (ADR-0018 W1)', () => {
 
   it('flags a start after a stop at the running time the stopped attempt had', async () => {
     const { flags } = await retriedAfter(50, 'stopped');
+
+    await vi.advanceTimersByTimeAsync(50 * MINUTE);
+
+    expect(flags).toEqual([{ elapsedMs: 50 * MINUTE, thresholdMs: 50 * MINUTE, retryOf: { attempt: 1, runningMs: 50 * MINUTE, outcome: 'stopped' } }]);
+  });
+
+  it('flags the attempt a Retry of a running one starts at the running time the retried one had, as after a stop', async () => {
+    const { h, flags } = await retriedAfter(50, 'retried');
+    expect(h.task('t1').attemptUsage![0]).toMatchObject({ runningMs: 50 * MINUTE, outcome: 'stopped' });
 
     await vi.advanceTimersByTimeAsync(50 * MINUTE);
 

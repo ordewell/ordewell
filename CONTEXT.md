@@ -1976,9 +1976,9 @@ in an isolated run, whether that directory is its worktree and the landing in
 flight. `Attempts` owns every live one — the one `Map<taskId, TaskAttempt>`,
 the runner sessions, the `VerdictEngine` wiring and the attempt's output — and
 the scheduler (`TaskOrchestrator`) owns which task starts and what follows.
-Every way a run ends — verdict, cancel, release, mark complete, retry, a failed
-spawn, stop, plan load — goes through the one `Attempts.end`, which also clears
-the verifier state an interrupted run leaves behind. An attempt that ends on
+Every way a run ends goes through the one `Attempts.end`, named by its
+*Attempt ending*, which also clears the verifier state an interrupted run
+leaves behind; what the attempt then leaves is the `AttemptEnder`'s. An attempt that ends on
 its own is reported to the scheduler as one `AttemptEnded`: passed, files
 changed, failed, repaired, usage-limited, spawn failed or unsettled. The
 scheduler applies each in its one `settle`, as it applies a *Landing* outcome,
@@ -2279,6 +2279,23 @@ reading, `opsFlag` (only a literal `true`, only on an AI task), and a merge or
 split derives its result's mark with `inheritedOps`.
 *Avoid:* "mode" (permission mode, ADR-0001), "type" (`ai | user` on a task),
 "phase" (an attempt's `starting | running | integrating` progress).
+
+**Attempt ending** (`AttemptEnding`, `AttemptEnder`, `attemptEnd.ts`) — how one
+*Task attempt* ended, in one vocabulary for every ender: `passed`, `failed`,
+`unsettled`, `usage-limit`, `turn-failed`, `parked` and `spawn-failed` when the
+attempt ended itself; `cancelled` (the task's Stop), `released` (it left the
+plan), `skipped`, `retried`, `carried-over` (a Retry or Continue whose work the
+next attempt restores), `completed` (Mark complete), `stopped` (the run's
+Stop), `loaded` (a plan load) and `abandoned` (a spawn its ender left) when
+something else ended it. `attemptLeaves` maps an ending and the *Attempt kind*
+to the end state: the task's status, its start hold, whether a retry's note
+goes (ADR-0029), whether the runner stops now, whether the attempt's usage
+keeps it `stopped` (ADR-0018 W1), and what becomes of its *worktree*
+(ADR-0013, ADR-0015). `AttemptEnder.end` is the one operation every caller
+uses: it ends the live attempt's run, or takes one that ended its own, and
+applies that state, the status at once and the worktree's let-go after.
+*Avoid:* "end reason" for the vocabulary (there is one, not a reason and an
+ending); "abort" (that is a spawn's signal).
 
 **Isolated execution** — running each *change task* in its own *worktree*
 instead of the shared workspace root, then integrating the results

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { classifyRunnerStop, classifyTurnFailure, readUsageLimitReset, retryDelayMs, stopsRunner, type AttemptEnd } from '../runnerExit';
+import { classifyRunnerStop, classifyTurnFailure, readUsageLimitReset, retryDelayMs } from '../runnerExit';
 
 describe('classifyRunnerStop', () => {
   it.each([
@@ -216,19 +216,6 @@ describe('readUsageLimitReset', () => {
 
   it('reads nothing from a reset long past: those words are not this stop\'s', () => {
     expect(readUsageLimitReset('claude-code', "You've hit your usage limit · resets Oct 1, 8pm (UTC)", now)).toBeNull();
-  });
-});
-
-describe('attempt-end disposition', () => {
-  const reasons: AttemptEnd[] = ['verdict', 'usage-limit', 'cancel', 'release', 'complete', 'retry', 'spawn-failed', 'stop', 'load'];
-
-  it('stops the runner for every reason that ends only that attempt, its verdict included', () => {
-    expect(reasons.filter((r) => stopsRunner(r))).toEqual(['verdict', 'usage-limit', 'cancel', 'release', 'complete', 'retry', 'spawn-failed']);
-  });
-
-  it('leaves stop and load to the whole-run reset', () => {
-    expect(stopsRunner('stop')).toBe(false);
-    expect(stopsRunner('load')).toBe(false);
   });
 });
 

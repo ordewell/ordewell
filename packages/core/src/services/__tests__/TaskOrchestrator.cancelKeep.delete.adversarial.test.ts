@@ -86,3 +86,21 @@ describe('a task deleted while its workspace is still being prepared', () => {
     expect(env.orchestrator.runs.planIsolation?.run.tasks.t1).toBeUndefined();
   });
 });
+
+describe('a task retried while its workspace is still being prepared', () => {
+  it('a cancel then a retry keeps nothing the held prepare makes late: a retry removes the worktree (ADR-0013)', async () => {
+    const env = setup();
+    const held = firstPrepareHeld(env.isolation);
+    env.orchestrator.loadPlan([task('t1', 1)]);
+    const first = env.orchestrator.forceStartTask('t1').then(() => 'ok', (err: unknown) => err);
+    await held.preparing;
+    await env.orchestrator.cancelTask('t1');
+    await env.orchestrator.retryTask('t1');
+    held.release();
+    await first;
+    await flushMicrotasks(20);
+
+    // The cancel kept it, but the retry since is the later say on what the spawn makes.
+    expect(env.orchestrator.runs.planIsolation?.run.tasks.t1).toBeUndefined();
+  });
+});
