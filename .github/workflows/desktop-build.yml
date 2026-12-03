@@ -4,11 +4,12 @@ name: Desktop build
 # runs (Windows and macOS cannot be cross-built from Linux), and each runner
 # checks the app it just packaged. The build is proved here, before a release,
 # so a tag push is not the first time any OS packages the app:
-#   - a pull request to main that touches what can change an installer, on
-#     Windows and Linux. macOS joins when it touches how the app is packaged
-#     (MACOS_PATHS in scripts/build-legs.mjs) or carries the `build-all` label:
-#     macOS runners are the slowest to get;
-#   - the merge queue and a push to main, on macOS;
+#   - a pull request to main that touches how the app is packaged
+#     (PACKAGING_PATHS in scripts/build-legs.mjs) or carries the `build-all`
+#     label, on every OS. Any other builds nothing here: ci.yml packages it on
+#     Linux, and the queue builds the rest;
+#   - the merge queue, on macOS and Windows (ci.yml's full run packages Linux);
+#   - a push to main, on macOS;
 #   - workflow_dispatch, from the Actions tab once this file is on main;
 #   - release.yml, which calls it with `attach` and the tag to put the
 #     installers on the GitHub Release (ADR-0063). The fixed-name copies and
@@ -73,8 +74,9 @@ on:
     branches: [ "main" ]
     # What reaches an installer: the app, the three packages bundled or unpacked
     # into it, the manifests that fix what is installed, and the files packaging
-    # reads from outside the workspaces (extraResources, the notices generator,
-    # the version guard, the package check and this file).
+    # reads from outside the workspaces (extraResources, the packaging scripts
+    # and templates, the version guard, the package check and this file). Wider
+    # than the paths that build a leg, so `build-all` can ask for one.
     paths:
       - 'packages/desktop/**'
       - 'packages/ui/**'
@@ -83,11 +85,15 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - '.nvmrc'
+      - 'tsconfig.json'
+      - 'packaging/**'
       - 'LICENSE'
       - 'NOTICE'
       - 'AUTHORS.md'
       - 'scripts/desktop-package-check.mjs'
       - 'scripts/generate-third-party-notices.mjs'
+      - 'scripts/network-retry.mjs'
+      - 'scripts/npm.mjs'
       - '.github/workflows/verify-release-tag.mjs'
       - '.github/workflows/desktop-build.yml'
       - 'scripts/build-legs.mjs'
@@ -142,6 +148,8 @@ jobs:
   build:
     name: build (${{ matrix.os }})
     needs: legs
+    # A pull request that touches no packaging path has no leg.
+    if: needs.legs.outputs.matrix != '[]'
     strategy:
       fail-fast: false
       matrix:
@@ -160,11 +168,32 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
 
+      # Only a push to main saves the npm cache: one that a pull request or a
+      # queue entry saves is readable by its ref alone, and enough of those
+      # evict main's.
       - name: Use Node.js 22.x
         uses: actions/setup-node@v7
         with:
           node-version: 22.x
-          cache: 'npm'
+          cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'npm' || '' }}
+          package-manager-cache: false
+
+      # Every other run restores what main saved, from the folder and under the
+      # key setup-node uses.
+      - name: Find the npm cache
+        id: npm-cache
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+        shell: bash
+        run: |
+          echo "path=$(npm config get cache)" >> "$GITHUB_OUTPUT"
+          echo "arch=$(node -p process.arch)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the npm cache
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.npm-cache.outputs.path }}
+          key: node-cache-${{ runner.os }}-${{ steps.npm-cache.outputs.arch }}-npm-${{ hashFiles('package-lock.json') }}
 
       # Fails the build before the slow steps when the tag and the versions
       # disagree: the installers are named for the version.

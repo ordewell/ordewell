@@ -266,9 +266,10 @@ build differs from the copy in `node_modules`. On Linux that rebuild needs
 `make`, `g++` and `python`; on Windows it compiles with the Visual Studio
 "Spectre-mitigated libraries" component.
 
-Every pull request to `main` that touches the app, the packages bundled into it
-or the packaging builds the installers on macOS, Windows and Linux, so a
-packaging break shows up before a release (`.github/workflows/desktop-build.yml`).
+A pull request to `main` that touches the packaging builds the installers on
+macOS, Windows and Linux, and every merge-queue entry builds them (Linux in
+`ci.yml`), so a packaging break shows up before a release
+(`.github/workflows/desktop-build.yml`).
 Run it by hand from the Actions tab (**Desktop build**, Run workflow); the
 installers are kept as workflow artifacts for a week. A release tag runs the
 same workflow and attaches the installers to the Release.

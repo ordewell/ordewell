@@ -1,7 +1,8 @@
 // Which legs of desktop-build.yml or cli-build.yml an event builds. Neither
-// workflow is a required status, and macOS runners are the slowest to get, so a
-// pull request waits for one only when it touches how that artifact is
-// packaged; the merge queue and main build macOS on the merged commit.
+// workflow is a required status, and ci.yml already packages the desktop app
+// and builds the linux-x64 binary on Linux, so a pull request builds here only
+// when it touches how that artifact is packaged; the merge queue builds what
+// ci.yml does not, and a push to main builds macOS.
 //
 //   node scripts/build-legs.mjs desktop|cli
 //
@@ -13,29 +14,34 @@ import { fileURLToPath } from 'node:url';
 import { changedInPullRequest } from './change-scope.mjs';
 
 /**
- * What can break packaging on macOS alone: what is installed, how each package
- * is bundled, the packaging config and scripts, and the files an artifact
- * ships. Narrower than the workflow's own `paths`, which a source change also
- * matches; Linux and Windows still build for those.
+ * What can break packaging: what is installed, how each package is bundled, the
+ * packaging config, the scripts that package and check, and the files an
+ * artifact ships. Narrower than the workflow's own `paths`, which a source
+ * change also matches, so that the `build-all` label still reaches it.
  */
-export const MACOS_PATHS = {
+export const PACKAGING_PATHS = {
   desktop: [
-    /^(package(-lock)?\.json|\.nvmrc|LICENSE|NOTICE|AUTHORS\.md)$/,
-    /^packages\/(core|ui|web|desktop)\/(package\.json|tsup\.config\.ts)$/,
+    /^(package(-lock)?\.json|\.nvmrc|tsconfig\.json|LICENSE|NOTICE|AUTHORS\.md)$/,
+    /^packaging\//,
+    /^packages\/(core|ui|web|desktop)\/(package\.json|tsup\.config\.ts|tsconfig[\w.]*\.json)$/,
     /^packages\/desktop\/(electron-builder\.yml|vite\.config\.mts)$/,
     /^packages\/desktop\/(build|resources|scripts)\//,
-    /^scripts\/(build-legs|desktop-package-check|generate-third-party-notices)\.mjs$/,
+    /^scripts\/(build-legs|desktop-package-check|generate-third-party-notices|network-retry|npm)\.mjs$/,
     /^\.github\/workflows\/(desktop-build\.yml|verify-release-tag\.mjs)$/,
   ],
   cli: [
-    /^(package(-lock)?\.json|\.nvmrc)$/,
-    /^packages\/(cli|core|web)\/(package\.json|tsup\.config\.ts)$/,
-    /^(scripts|packaging)\/sea\//,
-    /^bench\/live\/(drive-binary|mock-provider)\.mjs$/,
-    /^scripts\/build-legs\.mjs$/,
+    /^(package(-lock)?\.json|\.nvmrc|tsconfig\.json)$/,
+    /^packaging\//,
+    /^packages\/(cli|core|web)\/(package\.json|tsup\.config\.ts|tsconfig[\w.]*\.json)$/,
+    /^packages\/cli\/src\/sea\.ts$/,
+    /^scripts\/(sea\/|build-legs\.mjs$)/,
+    /^bench\/(live\/(drive-binary|mock-provider|start-mock)|lib\/free-port)\.mjs$/,
     /^\.github\/workflows\/(cli-build\.yml|verify-release-tag\.mjs)$/,
   ],
 };
+
+/** The legs ci.yml's own full run builds, which every merge-queue entry gets. */
+const BUILT_BY_CI = { desktop: ['ubuntu-latest'], cli: ['linux-x64'] };
 
 const isMac = (leg) => leg.os.startsWith('macos');
 
@@ -47,10 +53,11 @@ const isMac = (leg) => leg.os.startsWith('macos');
  * `attach` is judged first.
  */
 export function buildLegs(workflow, all, { event, attach = false, buildAll = false, changed }) {
-  const owed = MACOS_PATHS[workflow];
-  if (!owed) throw new Error(`${workflow || 'an unnamed workflow'}: no macOS paths (MACOS_PATHS in scripts/build-legs.mjs)`);
+  const packaging = PACKAGING_PATHS[workflow];
+  if (!packaging) throw new Error(`${workflow || 'an unnamed workflow'}: no packaging paths (PACKAGING_PATHS in scripts/build-legs.mjs)`);
   if (attach) return all;
-  if (event === 'push' || event === 'merge_group') return all.filter(isMac);
+  if (event === 'push') return all.filter(isMac);
+  if (event === 'merge_group') return all.filter((leg) => !BUILT_BY_CI[workflow].includes(leg.target ?? leg.os));
   if (event !== 'pull_request' || buildAll) return all;
   let paths;
   try {
@@ -59,8 +66,7 @@ export function buildLegs(workflow, all, { event, attach = false, buildAll = fal
     console.log(`::warning::could not read what changed, so every leg builds: ${String(error.message).split('\n')[0]}`);
     return all;
   }
-  if (paths.some((path) => owed.some((pattern) => pattern.test(path)))) return all;
-  return all.filter((leg) => !isMac(leg));
+  return paths.some((path) => packaging.some((pattern) => pattern.test(path))) ? all : [];
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -68,6 +74,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const legs = buildLegs(process.argv[2], JSON.parse(LEGS), {
     event: EVENT, attach: ATTACH === 'true', buildAll: BUILD_ALL === 'true', changed: () => changedInPullRequest(),
   });
-  console.log(`Building: ${legs.map((leg) => leg.target ?? leg.os).join(', ')}`);
+  console.log(`Building: ${legs.map((leg) => leg.target ?? leg.os).join(', ') || 'nothing, no packaging path changed'}`);
   appendFileSync(GITHUB_OUTPUT, `matrix=${JSON.stringify(legs)}\n`);
 }
