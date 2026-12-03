@@ -8,11 +8,43 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-02
+
 ### Added
 
-- The open session's row in the Sessions sidebar reads Planning, with a pulsing ring, whenever the planner is working on it (a reply, a compaction, plan generation), not only before the first task is drafted. A live run still shows Running.
-- Mistyped CLI command names suggest the closest registered command when the match
-  is clear, without running it or changing the exit status.
+- **goose can run your change and ops tasks.** Ordewell starts it over ACP
+  (`goose acp`), like the other ACP runners. It is not offered for read-only
+  tasks or as a planner yet.
+- A mistyped CLI command now suggests the closest one when the match is
+  clear, such as `Did you mean status?` for `ordewell stauts`, without running
+  it or changing the exit status. Thanks @Harmit3.
+
+### Changed
+
+- **Ordewell respects reduced motion.** With reduced motion on in your system,
+  spinners and pulsing dots hold still and transitions land at once.
+- In the desktop app, the setup panel closes on your first message without a
+  blank flash, and a short window starts with it closed. An opened task card
+  slides open, and the cards below move with it instead of jumping.
+
+### Fixed
+
+- **The chat box no longer flickers when a line is exactly full.** At some
+  zoom levels it jumped between one and two rows as you typed. It now keeps
+  its height and shows a scrollbar only once the text passes its cap, and the
+  slash-command highlight stays on the right row when it scrolls.
+- On macOS and Linux, an agent check whose helper leaves processes behind now
+  answers instead of waiting for its timeout, and those processes are ended
+  with it, even if Ordewell itself is killed.
+- In VS Code, a task's log tab opened as its attempt starts now follows that
+  attempt instead of staying empty, and a log that fails to load shows the
+  error instead of a blank tab.
+- Choosing a planner provider Ordewell does not know no longer saves it to the
+  daemon's settings, where every runner would have inherited it.
+- In the desktop app, the open session's row in the Sessions sidebar reads
+  Planning, with a pulsing ring, whenever the planner is working on it (a
+  reply, a compaction, plan generation), not only before the first task is
+  drafted. A live run still shows Running. Thanks @nabeelbaghoor.
 
 ## [0.15.1] - 2026-12-02
 
