@@ -178,6 +178,21 @@ export function missingInstallers(expected, listed, sizeOf) {
   return expected.filter((file) => !listed.includes(file) || sizeOf(file) === 0);
 }
 
+/**
+ * Remove one of the check's temp directories. Windows can hold a handle on it
+ * for a while after the process that used it exits, so the removal is retried;
+ * one still held there is left, with a warning, to be discarded with the
+ * runner. A cleanup never turns a passed check into a failed one.
+ */
+function removeTemp(dir, { remove = rmSync, platform = process.platform, warn = console.warn } = {}) {
+  try {
+    remove(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  } catch (err) {
+    if (platform !== 'win32' || !['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(err.code)) throw err;
+    warn(`  warn  could not remove the temp directory ${dir}, so it is left behind: ${err.message}`);
+  }
+}
+
 function freePort() {
   return new Promise((resolve, reject) => {
     const server = createServer();
@@ -195,7 +210,7 @@ function freePort() {
  * the launch under Electron itself is what the platform's runner cannot show
  * headlessly.
  */
-export async function smokeDaemon(entry) {
+export async function smokeDaemon(entry, cleanup) {
   const home = mkdtempSync(join(tmpdir(), 'ordewell-desktop-smoke-'));
   const port = await freePort();
   const child = spawn(process.execPath, [entry, '--port', String(port), '--pid-file', join(home, 'daemon.pid')], {
@@ -230,7 +245,7 @@ export async function smokeDaemon(entry) {
         child.once('exit', () => { clearTimeout(timer); resolve(); });
       });
     }
-    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    removeTemp(home, cleanup);
   }
 }
 
@@ -327,7 +342,7 @@ export async function measureDaemonStart(entry, { pollMs = 250, probeTimeoutMs =
         child.once('exit', () => { clearTimeout(timer); resolve(); });
       });
     }
-    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    removeTemp(home);
   }
   return lines;
 }
@@ -347,7 +362,7 @@ export function smokePty(unpackedModules, platform = process.platform) {
     if (existsSync(join(unpackedModules, 'node-pty'))) cpSync(join(unpackedModules, 'node-pty'), join(scratch, 'node-pty'), { recursive: true, dereference: true });
     return runPty(scratch, platform);
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    removeTemp(scratch);
   }
 }
 
