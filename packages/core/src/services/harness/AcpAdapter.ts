@@ -38,7 +38,7 @@ import { awaitAttach, listed, MCP_ATTACH_TIMEOUT_MS, SessionNotResumable, type A
 import { settleWithin } from './settleWithin';
 import { compareVersions } from '../../utils/version';
 import { describeSignIn, RunnerSignedOutError, signInOf, TERMINAL_UI_SIGN_IN, type RunnerSignIn } from '../signInHint';
-import { acpPrivateDir, type AcpPrivateDir } from './acpPrivateDir';
+import { acpPrivateDir, checkFileNames, sameFile, type AcpPrivateDir } from './acpPrivateDir';
 import { dirname } from 'path';
 import { spawnedCommand } from '../../plugins/types';
 import { taskCompletionContract, type McpClientConfig } from '../mcp';
@@ -203,6 +203,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   }
 
   override async start(opts: AgentStartOptions): Promise<void> {
+    checkFileNames(this.profile);
     checkKeyRoute(this.profile);
     const roles = acpRoles(this.profile);
     const restricted = opts.kind === 'planner' || readOnlyTask(opts);
@@ -292,10 +293,10 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     const env: Record<string, string> = { ...this.profile.env, ...(this.restricted ? restricted?.env : {}), ...modeEnv, ...credential, ...grant?.env };
     const files: string[] = [];
     const startsOutside = this.restricted && restricted?.privateCwd === true;
-    // A restricted file of the same name as the route's is the one written: it renders the route's settings with its own.
+    // A restricted file written to the same file as the route's is the one written: it renders the route's settings with its own.
     const restrictedFiles = (this.restricted && restricted?.files) || [];
     const routeFiles = (grant && keyRoute?.files) || [];
-    const handed = [...routeFiles.filter((file) => !restrictedFiles.some((other) => other.fileName === file.fileName)), ...restrictedFiles];
+    const handed = [...routeFiles.filter((file) => !restrictedFiles.some((other) => sameFile(other.fileName, file.fileName))), ...restrictedFiles];
     const homes = [...new Set([...((grant && keyRoute?.configDirs) || []), ...((this.restricted && restricted?.configDirs) || [])])];
     const dir = startsOutside || handed.length || homes.length || instructions.kind === 'file' || mcpConfig ? this.ownPrivateDir() : null;
     // Rendered before anything is written, so a key that would go unpinned stops the start with nothing on disk.

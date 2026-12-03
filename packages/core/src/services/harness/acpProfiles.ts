@@ -6,6 +6,7 @@ import type { AcpToolCall } from './acpSchema';
 import { AcpAdapter } from './AcpAdapter';
 import { acpOrdewellBinding } from './acpOrdewell';
 import { checkKeyRoute } from './acpKeyRoute';
+import { checkFileNames } from './acpPrivateDir';
 import { acpRoles } from './acpRoles';
 import type { RunnerConnector } from './connectors';
 import { NO_SERVERS, type RepoConfigReader } from './repoConfig';
@@ -410,8 +411,9 @@ export interface AcpProfile {
   extensionRequests?: Readonly<Record<string, AcpExtensionHandler>>;
 }
 
-/** The profile's roles, once its key route is checked too: both are refused at load, so a bad profile never ships. */
+/** The profile's roles, once its file names and key route are checked too: all are refused at load, so a bad profile never ships. */
 function checkedRoles(profile: AcpProfile): AcpRoles {
+  checkFileNames(profile);
   checkKeyRoute(profile);
   return acpRoles(profile);
 }

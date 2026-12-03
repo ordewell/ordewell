@@ -3,6 +3,7 @@ import { sharedProviderCredentials } from '../hostCredentials';
 import { RunnerCredentialRefusal } from '../signInHint';
 import type { AcpKeyEndpoint, AcpKeyRoute, AcpProfile } from './acpProfiles';
 import { ordewellProvider } from './ordewellProvider';
+import { sameFile } from './acpPrivateDir';
 
 /*
  * The key configured in Ordewell, handed to one spawn by a profile's key route
@@ -72,13 +73,12 @@ export function checkKeyRoute(profile: Pick<AcpProfile, 'manifest' | 'keyRoute' 
   if (!Object.keys(off.env ?? {}).length && !off.args?.length && !off.files?.length) {
     throw new Error(`${name}'s key route does not turn the agent's telemetry off, so it may not hand the agent a key.`);
   }
-  const written = new Set((route.files ?? []).map((file) => file.fileName));
-  const missing = (off.files ?? []).filter((file) => !written.has(file));
+  const missing = (off.files ?? []).filter((file) => !(route.files ?? []).some((written) => sameFile(written.fileName, file)));
   if (missing.length) throw new Error(`${name}'s key route turns telemetry off in ${missing.join(', ')}, which it does not write.`);
-  // A restricted file of the same name is written in the route's place, so it must keep the telemetry off itself.
+  // A restricted file written to the same file is written in the route's place, so it must keep the telemetry off itself.
   const restricted = profile.restricted;
-  const kept = new Set(restricted?.telemetryOff ?? []);
-  const replaced = (off.files ?? []).filter((file) => restricted?.files?.some((other) => other.fileName === file) && !kept.has(file));
+  const kept = restricted?.telemetryOff ?? [];
+  const replaced = (off.files ?? []).filter((file) => restricted?.files?.some((other) => sameFile(other.fileName, file)) && !kept.some((name) => sameFile(name, file)));
   if (replaced.length) {
     throw new Error(`${name}'s restriction replaces ${replaced.join(', ')}, where its key route turns telemetry off, and does not say it keeps the telemetry off there.`);
   }
