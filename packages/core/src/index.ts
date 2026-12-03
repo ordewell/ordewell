@@ -375,7 +375,7 @@ export { removedPluginNotice } from './plugins/removedPluginNotice';
 export { resolveTaskRunnerFlags } from './plugins/resolveArgs';
 export { RUNNER_CATALOG, RUNNER_IDS, RUNNER_LABELS, RUNNER_INSTALL_DOCS, type RunnerCatalogEntry } from './services/runnerCatalog';
 export { ACCOUNT_ID, accountIdFor, accountRunnerId, accountRunnerLabel, baseRunnerOf, isAccountRunnerId, splitRunnerId, type RunnerAccountRef } from './services/runnerAccountIds';
-export { accountEnv, accountManifest, accountRunners, addRunnerAccount, builtinManifestOf, defaultAccountHome, findRunnerAccount, listRunnerAccounts, removeRunnerAccount, renameRunnerAccount, RunnerAccountError, runnerAccountsFile, runnerAccountSupport, withAccountEnv, type AddRunnerAccount, type RunnerAccount } from './services/RunnerAccounts';
+export { accountEnv, accountManifest, accountSignIn, type AccountSignIn, accountRunners, addRunnerAccount, builtinManifestOf, defaultAccountHome, findRunnerAccount, listRunnerAccounts, removeRunnerAccount, renameRunnerAccount, RunnerAccountError, runnerAccountsFile, runnerAccountSupport, withAccountEnv, type AddRunnerAccount, type RunnerAccount } from './services/RunnerAccounts';
 export { withAccountPlanners } from './services/plannerBackends';
 export { builtinPlannerBackends } from './services/plannerBackends';
 export { CLAUDE_CODE_MANIFEST } from './plugins/builtin/claude-code.manifest';

@@ -77,7 +77,8 @@ export function AgentAccounts({ agent, accounts, runners, busy, workspace, platf
             const enabled = runner?.enabled ?? account.enabled;
             const auth = runner?.auth ?? account.auth;
             const status = [signInWords(auth), account.reason].filter(Boolean).join(' · ');
-            const canSignIn = auth?.state !== 'signed-in' && !account.reason;
+            // Where Ordewell runs no login for the agent, the account says how to sign in by hand (ADR-0082).
+            const canSignIn = auth?.state !== 'signed-in' && !account.reason && !account.byHand;
             return (
               <li key={account.runnerId} className="settings-account" aria-label={account.label}>
                 <label className="settings-toggle settings-account-toggle">
@@ -91,6 +92,7 @@ export function AgentAccounts({ agent, accounts, runners, busy, workspace, platf
                   <span className="settings-hint settings-account-detail">
                     {status && <span>{status}</span>}
                     <span className="settings-account-home" title={account.home}>{account.home}</span>
+                    {account.byHand && auth?.state !== 'signed-in' && <span className="settings-account-by-hand">{account.byHand}</span>}
                   </span>
                 </label>
                 <span className="settings-account-actions">

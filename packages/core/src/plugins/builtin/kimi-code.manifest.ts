@@ -48,6 +48,11 @@ export const KIMI_CODE_MANIFEST: RunnerManifest = {
   // Kimi has no status command; `kimi login` signs in with a device code.
   // Signed out, it refuses `session/new` with ACP's auth-required error.
   auth: { loginArgs: ['login'], signedOut: /Authentication required|not signed in/i },
+  // Proven on Kimi Code 2.8.1 (ADR-0082): a fresh KIMI_CODE_HOME reads as
+  // signed out, a key in its config.toml signs that folder in alone, and
+  // `kimi login` keeps its tokens in the folder's own `credentials`. A planner
+  // still starts in a home of its own (the profile's restricted configDirs).
+  accounts: { homeVariable: 'KIMI_CODE_HOME', defaultHome: '~/.kimi-code' },
   firstUseNotice: KIMI_SUBSCRIPTION_NOTICE,
   // Only off a key Ordewell hands it: the notice speaks of Kimi's own subscription.
   firstUseNoticeWhen: 'own-sign-in',

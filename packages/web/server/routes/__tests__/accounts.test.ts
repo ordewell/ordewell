@@ -50,6 +50,11 @@ function daemon(modelResolver?: ModelResolver) {
   return { pool, call, runnerUsability };
 }
 
+/** The folder variable as the hint sets it on this host: plain on Windows, a POSIX assignment elsewhere. */
+function setTo(variable: string, folder: string): string {
+  return process.platform === 'win32' ? `${variable} set to ${folder}` : `${variable}=${folder} set`;
+}
+
 describe('the runner account endpoints', () => {
   it('lists none at first, with the agents an account can be added for', async () => {
     const { call } = daemon();
@@ -60,6 +65,9 @@ describe('the runner account endpoints', () => {
       agents: [
         { runner: 'claude-code', label: 'Claude Code', homeVariable: 'CLAUDE_CONFIG_DIR', defaultHome: '~/.claude' },
         { runner: 'codex', label: 'Codex', homeVariable: 'CODEX_HOME', defaultHome: '~/.codex' },
+        { runner: 'pi', label: 'Pi', homeVariable: 'PI_CODING_AGENT_DIR', defaultHome: '~/.pi/agent' },
+        { runner: 'qwen-code', label: 'Qwen Code', homeVariable: 'QWEN_HOME', defaultHome: '~/.qwen' },
+        { runner: 'kimi-code', label: 'Kimi Code', homeVariable: 'KIMI_CODE_HOME', defaultHome: '~/.kimi-code' },
       ],
     } satisfies AccountsResponse);
   });
@@ -111,6 +119,26 @@ describe('the runner account endpoints', () => {
       argv: ['claude', 'auth', 'login'],
       env: { CLAUDE_CONFIG_DIR: join(home, '.ordewell', 'accounts', 'claude-code', 'work') },
     } satisfies AccountLoginResponse);
+  });
+
+  it('names the sign-in by hand for an agent Ordewell runs no login for, and the login it refuses says it too', async () => {
+    const { call } = daemon();
+    const added = await (await call('POST', '', { runner: 'qwen-code', label: 'Work' })).json() as AccountChangeResponse;
+    const folder = join(home, '.ordewell', 'accounts', 'qwen-code', 'work');
+    expect(added.account.byHand).toBe(`With ${setTo('QWEN_HOME', folder)}, run qwen and sign in there.`);
+    const pi = await (await call('POST', '', { runner: 'pi', label: 'Work' })).json() as AccountChangeResponse;
+    expect(pi.account.byHand).toMatch(process.platform === 'win32' ? /^With PI_CODING_AGENT_DIR set to .*, run pi auth login <provider>/ : /^With PI_CODING_AGENT_DIR=.* set, run pi auth login <provider>/);
+    expect(pi.accounts.find((account) => account.runnerId === 'qwen-code:work')?.byHand).toBe(added.account.byHand);
+
+    const login = await call('POST', '/qwen-code:work/login');
+    expect(login.status).toBe(400);
+    expect(await login.json()).toMatchObject({ error: `Ordewell has no login to run for Qwen Code · Work. With ${setTo('QWEN_HOME', folder)}, run qwen and sign in there.` });
+  });
+
+  it('names no sign-in by hand for an agent whose login Ordewell runs', async () => {
+    const { call } = daemon();
+    const added = await (await call('POST', '', { runner: 'kimi-code', label: 'Work' })).json() as AccountChangeResponse;
+    expect(added.account).not.toHaveProperty('byHand');
   });
 
   it('removes an account, switching its runner off and keeping its folder', async () => {

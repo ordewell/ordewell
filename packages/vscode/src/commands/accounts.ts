@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import {
-  accountRunners, addRunnerAccount, listRunnerAccounts, removeRunnerAccount, renameRunnerAccount,
+  accountRunners, accountSignIn, addRunnerAccount, listRunnerAccounts, removeRunnerAccount, renameRunnerAccount,
   type ModelResolver, type RunnerAccount, type RunnerInstallation, type RunnerRegistry, type Session,
 } from '@ordewell/core';
 import type { VsCodeConfig } from '../adapters/VsCodeConfig';
@@ -37,6 +37,12 @@ async function signIn(deps: AccountsDeps, runnerId: string): Promise<void> {
   deps.accountsChanged();
 }
 
+/** How to sign the account in by hand, where Ordewell runs no login for its agent (ADR-0082). */
+function byHandOf(account: RunnerAccount): string | undefined {
+  const signIn = accountSignIn(account);
+  return 'byHand' in signIn ? signIn.byHand : undefined;
+}
+
 async function addAccount(deps: AccountsDeps): Promise<void> {
   const agent = await vscode.window.showQuickPick(
     accountRunners().map((runner) => ({ label: labelOf(deps, runner), runner })),
@@ -67,10 +73,13 @@ async function addAccount(deps: AccountsDeps): Promise<void> {
 
   const name = labelOf(deps, runnerId);
   const { usable, reason, auth } = await deps.runnerInstallation.runnerUsability(runnerId);
+  const byHand = byHandOf(account);
   if (!usable) {
     void vscode.window.showWarningMessage(`Ordewell: added ${name}. ${reason}`);
   } else if (auth?.state === 'signed-in') {
     void vscode.window.showInformationMessage(`Ordewell: added ${name}, already signed in.`);
+  } else if (byHand) {
+    void vscode.window.showInformationMessage(`Ordewell: added ${name}. Sign it in by hand: ${byHand}`);
   } else if (await vscode.window.showInformationMessage(`Ordewell: added ${name}, in ${account.home}. It runs once it is signed in.`, 'Sign In')) {
     await signIn(deps, runnerId);
   }
@@ -108,9 +117,12 @@ async function removeAccount(deps: AccountsDeps, account: RunnerAccount): Promis
 }
 
 async function manageAccount(deps: AccountsDeps, account: RunnerAccount): Promise<void> {
+  const byHand = byHandOf(account);
   const action = await vscode.window.showQuickPick(
     [
-      { label: 'Sign in', description: 'Runs the agent\'s login in a terminal', run: () => signIn(deps, account.runnerId) },
+      byHand
+        ? { label: 'Sign in by hand', detail: byHand, run: async () => { void vscode.window.showInformationMessage(`Ordewell: ${byHand}`); } }
+        : { label: 'Sign in', description: 'Runs the agent\'s login in a terminal', run: () => signIn(deps, account.runnerId) },
       { label: 'Rename…', run: () => renameAccount(deps, account) },
       { label: 'Remove…', description: 'Keeps its folder', run: () => removeAccount(deps, account) },
     ],

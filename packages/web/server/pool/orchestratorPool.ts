@@ -5,6 +5,7 @@ import { WebSocket } from 'ws';
 import {
   AccountLimitMonitor,
   accountEnv,
+  accountSignIn,
   accountRunnerLabel,
   addRunnerAccount,
   findRunnerAccount,
@@ -13,7 +14,6 @@ import {
   renameRunnerAccount,
   RunnerAccountError,
   runnerAccountSupport,
-  runnerSignIn,
   RUNNER_LABELS,
   accountRunners,
   type AccountChangeResponse,
@@ -1182,10 +1182,10 @@ export class OrchestratorPool {
   accountLogin(runnerId: string): AccountLoginResponse {
     const account = findRunnerAccount(runnerId);
     if (!account) throw new RunnerAccountError(`No account "${runnerId}" on this machine.`, 404);
-    const argv = runnerSignIn(runnerId)?.login;
     const label = accountRunnerLabel(RUNNER_LABELS[account.runner] ?? account.runner, account.label);
-    if (!argv?.length) throw new RunnerAccountError(`Ordewell has no login to run for ${label}.`);
-    return { runner: runnerId, label, argv, env: accountEnv(runnerId) };
+    const signIn = accountSignIn(account);
+    if ('byHand' in signIn) throw new RunnerAccountError(`Ordewell has no login to run for ${label}. ${signIn.byHand}`);
+    return { runner: runnerId, label, argv: signIn.login, env: accountEnv(runnerId) };
   }
 
   private async accountChange(runnerId: string, workspace?: string): Promise<AccountChangeResponse> {
@@ -1572,6 +1572,12 @@ function accountEntry(account: RunnerAccount, enabled: boolean, usability?: { us
     plans: runnerPlans(account.runnerId),
     ...(usability?.auth ? { auth: usability.auth } : {}),
     ...(usability && !usability.usable && usability.reason ? { reason: usability.reason } : {}),
+    ...byHandOf(account),
   };
+}
+
+function byHandOf(account: RunnerAccount): { byHand?: string } {
+  const signIn = accountSignIn(account);
+  return 'byHand' in signIn ? { byHand: signIn.byHand } : {};
 }
 
