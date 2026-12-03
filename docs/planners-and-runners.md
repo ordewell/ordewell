@@ -107,10 +107,10 @@ thereby one a runner offers: pick a task's model from its runner's choices.
 
 ## Several accounts for one agent
 
-You can keep more than one sign-in for Claude Code or Codex, such as a work and a
-personal account. Each account is a runner of its own, `claude-code:work` shown as
-"Claude Code · Work", that a task can be given and, since Claude Code and Codex plan,
-that you can pick as the planner. The plain `claude-code` stays your default sign-in,
+You can keep more than one sign-in for Claude Code, Codex, Pi, Qwen Code or Kimi
+Code, such as a work and a personal account. Each account is a runner of its own,
+`claude-code:work` shown as "Claude Code · Work", that a task can be given and,
+since each of these agents plans, that you can pick as the planner. The plain `claude-code` stays your default sign-in,
 the one in `~/.claude`, or the one your workspace's `.envrc` or `.ordewell/env`
 chooses.
 
@@ -133,15 +133,32 @@ rename it or remove it. Adding one switches its runner on, removing it switches 
 off, and the folder is left either way. The VS Code chat does not show an account's
 usage limits yet.
 
-An account is its folder: Ordewell starts the agent with `CLAUDE_CONFIG_DIR`, or
-`CODEX_HOME` for Codex, set to it for every task, planner turn, sign-in check, model
-list and usage-limit read on that account, over any value your workspace sets. Its
-sign-in, models and usage limits are its own. The accounts are yours, kept in
-`~/.ordewell/accounts.json`, and the same in every project. Other agents do not take
-accounts yet: each one needs proof that a fresh folder holds a sign-in of its own
-without touching the default one
-([ADR-0082](adr/runners/0082-a-runner-account-is-a-named-sign-in-folder-run-as-a-runner-of-its-own.md)).
-A session that runs tasks in containers does not run account runners.
+An account is its folder: Ordewell starts the agent with one variable set to it
+for every task, planner turn, sign-in check, model list and usage-limit read on that
+account, over any value your workspace sets. Its sign-in, models and usage limits
+are its own. The accounts are yours, kept in `~/.ordewell/accounts.json`, and the
+same in every project.
+
+| Agent | Variable | Default folder | Signing an account in |
+| --- | --- | --- | --- |
+| Claude Code | `CLAUDE_CONFIG_DIR` | `~/.claude` | `ordewell accounts login claude-code:<id>` |
+| Codex | `CODEX_HOME` | `~/.codex` | `ordewell accounts login codex:<id>` |
+| Pi | `PI_CODING_AGENT_DIR` | `~/.pi/agent` | `PI_CODING_AGENT_DIR=<folder> pi auth login <provider>` |
+| Qwen Code | `QWEN_HOME` | `~/.qwen` | `QWEN_HOME=<folder> qwen`, then sign in there |
+| Kimi Code | `KIMI_CODE_HOME` | `~/.kimi-code` | `ordewell accounts login kimi-code:<id>` (`kimi login`) |
+
+Pi and Qwen Code have no one login command for Ordewell to run, so sign their
+accounts in yourself with the variable set, as the table shows. Qwen Code and
+Kimi Code run on a provider key you saved in Ordewell whenever they would without
+an account; an account's own sign-in is what they run on where Ordewell hands them
+no key. A Kimi Code planner plans only on that key, in a home of its own, account
+or not.
+
+Other agents do not take accounts: each one needs proof that a fresh folder holds a
+sign-in of its own without touching the default one, and
+[ADR-0082](adr/runners/0082-a-runner-account-is-a-named-sign-in-folder-run-as-a-runner-of-its-own.md)
+says why each of the others has none. A session that runs tasks in containers does
+not run account runners.
 
 ## Pi
 

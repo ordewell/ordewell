@@ -6,6 +6,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { PiAdapter } from '../harness/PiAdapter';
+import { createPlannerAdapter, createTaskAdapter } from '../harness/connectors';
+import { addRunnerAccount } from '../RunnerAccounts';
+import { homeEnv, setEnv } from '../../testEnv';
 import { SessionNotResumable } from '../harness/ordewellBinding';
 import { piMcpCollision } from '../harness/piOrdewell';
 import { PI_ORDEWELL } from '../harness/piOrdewell';
@@ -466,6 +469,39 @@ describe('Pi\'s command line', () => {
 
   it('refuses to start without Ordewell\'s server', async () => {
     await expect(new PiAdapter(deps(silentSpawn(() => {}))).start({ ...taskStart('agent'), mcp: undefined })).rejects.toThrow('cannot start without the Ordewell MCP server');
+  });
+});
+
+describe('Pi on an account of its own (ADR-0082)', () => {
+  let restore: () => void;
+  afterEach(() => restore());
+  const account = () => {
+    restore = setEnv(homeEnv(mkdtempSync(join(tmpdir(), 'ordewell-pi-account-'))));
+    return addRunnerAccount({ runner: 'pi', label: 'Work' });
+  };
+  const accountDeps = (kit: FakeSpawnResult): AgentProcessDeps => ({ ...deps(kit), workspaceEnv: async () => ({ PI_CODING_AGENT_DIR: '/agents/team' }) });
+
+  it("starts a task with PI_CODING_AGENT_DIR the account's folder, over the workspace's, its sessions filed there", async () => {
+    const work = account();
+    const kit = silentSpawn(() => {});
+    const adapter = createTaskAdapter('pi:work', accountDeps(kit)) as PiAdapter;
+    adapters.push(adapter);
+    await adapter.start(taskStart('agent', { cwd: '/work/repo' }));
+    expect(kit.lastEnv().PI_CODING_AGENT_DIR).toBe(work.home);
+    const args = kit.lastArgs();
+    expect(args[args.indexOf('--session-dir') + 1]).toBe(piSessions(work.home, '/work/repo'));
+  });
+
+  it("still plans restricted on the account's folder", async () => {
+    const work = account();
+    const kit = silentSpawn(() => {});
+    const adapter = createPlannerAdapter('pi:work', accountDeps(kit)) as PiAdapter;
+    adapters.push(adapter);
+    await adapter.start(plannerStart({ model: 'ollama/qwen3:8b' }));
+    expect(kit.lastEnv().PI_CODING_AGENT_DIR).toBe(work.home);
+    const { args, files } = argvWithFiles(kit.lastLaunch());
+    expect(args.slice(12, 16)).toEqual(['--no-approve', '--no-extensions', '--tools', `read,grep,find,ls,${PI_ORDEWELL.toolNames('planner').join(',')}`]);
+    expect(files['ordewell.ts']).toContain('"asksReads":true');
   });
 });
 

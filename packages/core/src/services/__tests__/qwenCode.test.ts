@@ -1,7 +1,10 @@
-import { readdirSync, readFileSync } from 'fs';
+import { mkdtempSync, readdirSync, readFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CONNECTORS } from '../harness/connectors';
+import { CONNECTORS, createPlannerAdapter, createTaskAdapter } from '../harness/connectors';
+import { addRunnerAccount } from '../RunnerAccounts';
+import { homeEnv, setEnv } from '../../testEnv';
 import { acpOrdewellBinding } from '../harness/acpOrdewell';
 import { QWEN_CODE_PROFILE } from '../harness/qwenProfile';
 import { decidePlannerPermission } from '../harness/plannerPermissions';
@@ -161,7 +164,7 @@ async function taskToken(): Promise<{ mcp: McpClientConfig; completed: ReturnTyp
   return { mcp: mcpClientConfig(credential), completed };
 }
 
-function qwen(steps: FakeAcpStep[], workspace: Record<string, string> = {}, more: Partial<AgentProcessDeps> = {}) {
+function qwen(steps: FakeAcpStep[], workspace: Record<string, string> = {}, more: Partial<AgentProcessDeps> = {}, account?: { runner: string; role: 'task' | 'planner' }) {
   const spawned = fakeAcpSpawn(steps);
   const deps: AgentProcessDeps = {
     spawn: spawned.spawn,
@@ -173,7 +176,9 @@ function qwen(steps: FakeAcpStep[], workspace: Record<string, string> = {}, more
     workspaceEnv: async () => workspace,
     ...more,
   };
-  const adapter = CONNECTORS['qwen-code'].create(deps);
+  const adapter = account?.role === 'planner' ? createPlannerAdapter(account.runner, deps) as TaskModeAgentAdapter
+    : account ? createTaskAdapter(account.runner, deps)
+      : CONNECTORS['qwen-code'].create(deps);
   adapters.push(adapter);
   return { spawned, agent: spawned.agent, adapter };
 }
@@ -432,6 +437,32 @@ function launchedAs(name: string, dir: string) {
   const launch = recordedLaunch(name);
   return { ...launch, cwd: at(launch.cwd), tmpdir: at(launch.tmpdir) };
 }
+
+describe('qwen-code on an account of its own (ADR-0082)', () => {
+  let restore: () => void;
+  afterEach(() => restore());
+  const account = () => {
+    restore = setEnv(homeEnv(mkdtempSync(join(tmpdir(), 'ordewell-qwen-account-'))));
+    return addRunnerAccount({ runner: 'qwen-code', label: 'Work' });
+  };
+
+  it("starts a task with QWEN_HOME the account's folder, over a workspace that names another", async () => {
+    const work = account();
+    const { mcp } = await taskToken();
+    const { spawned, adapter } = qwen(replay('ordewell-tool', EAGER_CONTACT), { QWEN_HOME: '/repo/.qwen-team' }, {}, { runner: 'qwen-code:work', role: 'task' });
+    await adapter.start(taskStart(mcp));
+    expect(spawned.lastEnv().QWEN_HOME).toBe(work.home);
+  });
+
+  it("still plans restricted on the account's folder: asking before every action, in a directory of its own", async () => {
+    const work = account();
+    const { spawned, adapter } = qwen(replay('planner', EAGER_CONTACT), {}, {}, { runner: 'qwen-code:work', role: 'planner' });
+    await adapter.start(plannerStart((await plannerToken()).mcp));
+    expect(spawned.lastEnv().QWEN_HOME).toBe(work.home);
+    expect(spawned.lastArgs()).toEqual(restrictedArgs('planner'));
+    expect((spawned.lastCwd() ?? CWD).startsWith(CWD)).toBe(false);
+  });
+});
 
 describe('qwen-code roles, replayed from Qwen Code 0.26.6 (ADR-0026, ADR-0028, ADR-0046, ADR-0060)', () => {
   it('claims both roles: it plans, and offers a read-only mode that Qwen runs in its own default mode, never its plan, auto or yolo', () => {

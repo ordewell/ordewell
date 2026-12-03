@@ -71,12 +71,20 @@ describe('the runner account store', () => {
   it('refuses an agent with no proven account support, and names the ones that have it', () => {
     expect(runnerAccountSupport('claude-code')).toEqual({ homeVariable: 'CLAUDE_CONFIG_DIR', defaultHome: '~/.claude' });
     expect(runnerAccountSupport('codex')).toEqual({ homeVariable: 'CODEX_HOME', defaultHome: '~/.codex' });
-    expect(runnerAccountSupport('opencode')).toBeUndefined();
-    expect(() => addRunnerAccount({ runner: 'opencode', label: 'Work' })).toThrow(/OpenCode has no accounts in Ordewell: only Claude Code and Codex do/);
+    expect(runnerAccountSupport('pi')).toEqual({ homeVariable: 'PI_CODING_AGENT_DIR', defaultHome: '~/.pi/agent' });
+    expect(runnerAccountSupport('qwen-code')).toEqual({ homeVariable: 'QWEN_HOME', defaultHome: '~/.qwen' });
+    expect(runnerAccountSupport('kimi-code')).toEqual({ homeVariable: 'KIMI_CODE_HOME', defaultHome: '~/.kimi-code' });
+    for (const unproven of ['opencode', 'copilot-cli', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness', 'grok-build']) {
+      expect(runnerAccountSupport(unproven)).toBeUndefined();
+    }
+    expect(() => addRunnerAccount({ runner: 'opencode', label: 'Work' })).toThrow(/OpenCode has no accounts in Ordewell: only Claude Code, Codex, Pi, Qwen Code and Kimi Code do/);
   });
 
   it("refuses the agent's own default folder, which is the plain runner's sign-in", () => {
     expect(() => addRunnerAccount({ runner: 'claude-code', label: 'Main', home: '~/.claude' })).toThrow(/default sign-in/);
+    expect(() => addRunnerAccount({ runner: 'pi', label: 'Main', home: '~/.pi/agent' })).toThrow(/default sign-in/);
+    expect(() => addRunnerAccount({ runner: 'qwen-code', label: 'Main', home: '~/.qwen' })).toThrow(/default sign-in/);
+    expect(() => addRunnerAccount({ runner: 'kimi-code', label: 'Main', home: '~/.kimi-code' })).toThrow(/default sign-in/);
   });
 
   it("refuses a link that leads to the agent's default folder, made or not yet made", () => {

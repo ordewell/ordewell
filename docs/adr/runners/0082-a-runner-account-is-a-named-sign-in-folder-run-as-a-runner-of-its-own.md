@@ -83,26 +83,47 @@ allowlists, recorded sign-in verdicts, catalogs, limits) keys it apart from
 | --- | --- | --- |
 | Claude Code | `CLAUDE_CONFIG_DIR` (default `~/.claude`) | 2.1.335 on macOS: `claude auth status` in a fresh folder answers `loggedIn: false`, the default still `true`. Its login is a Keychain item named `Claude Code-credentials-<first 8 hex of sha256(folder)>`, beside the default's `Claude Code-credentials`: a scratch item under that name made the folder read signed in; `claude auth logout` there removed that item only, and the default item's modification date did not change. On Linux and Windows the login is the folder's own `.credentials.json`. |
 | Codex | `CODEX_HOME` (default `~/.codex`) | 0.172.0: `codex login status` in a fresh folder answers "Not logged in"; `codex login --with-api-key` there wrote that folder's `auth.json`, and `codex logout` removed it; the default `~/.codex/auth.json` kept its hash and modification time throughout. |
+| Pi | `PI_CODING_AGENT_DIR` (default `~/.pi/agent`) | 1.8.0: in a fresh folder `pi auth check --provider openrouter` answers `not_ready` and `pi --list-models` lists none; `pi auth login openrouter --api-key` there wrote that folder's `auth.json`, after which it answered `ready` and listed 243 models while a second fresh folder stayed `not_ready`; `pi auth logout openrouter` emptied that folder's login alone. `~/.pi` was never created. The adapter files the account's sessions in its folder. |
+| Qwen Code | `QWEN_HOME` (default `~/.qwen`) | 0.26.6: Ordewell's ACP ask (`discoverAcpModels`) of a fresh folder answers signed out while the default answers signed in; a key in that folder's `settings.json` (`security.auth`, as Qwen's `/auth` writes it) signed it in, listing that sign-in's one model against the default's three; every file under `~/.qwen` kept its hash and modification time. Its `oauth_creds.json` is read from the same folder (`Storage.getGlobalQwenDir`). Qwen has no logout command: emptying the folder's `security.auth` signs that folder out alone. A planner's restriction is flags and a directory of its own, which the folder does not touch. |
+| Kimi Code | `KIMI_CODE_HOME` (default `~/.kimi-code`) | 2.8.1: Ordewell's ACP ask of a fresh folder answers signed out; a provider key in that folder's `config.toml` signed it in, listing that folder's model alone, while the default stayed signed out. `kimi login` keeps its tokens in `<folder>/credentials` (`FileTokenStorage`), and Kimi's own ACP auth method names `KIMI_CODE_HOME` as the folder to log in under. No `kimi logout` command was run: none ships. A planner still starts in its own restricted home: the profile's `configDirs` is set at launch, over the account's folder, and it plans only on a key Ordewell holds, as without an account. |
 
 No interactive OAuth login was completed in a scratch folder: it needs a
 person at a browser. The status reads, the per-folder credential stores and a
-scripted sign-in and sign-out above are the proof.
+scripted sign-in and sign-out above are the proof. Where an agent has no status
+command, Ordewell's sign-in check is its ACP ask (`discoverAcpModels`, whose
+`signed-out` answer is recorded as the verdict), or, for Pi, its model list.
+Only Claude Code and Codex have usage limits Ordewell reads.
 
-No support yet, for want of that proof: OpenCode (`XDG_DATA_HOME` would move
-its sessions too), Pi (`PI_CODING_AGENT_DIR`, not installed where this was
-written), GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose and
-Antigravity CLI (each has no status command to read a fresh folder with, and
-several keep their login in the system keychain under one name), and the
-built-in runner, which runs on a provider key, not a sign-in.
+Qwen Code and Kimi Code take a provider key Ordewell holds over their own
+sign-in, account or not (ADR-0060, R9): an account's sign-in is what they run on
+where Ordewell hands them no key.
+
+No support, each checked on macOS on 2026-12-03 in scratch folders:
+
+| Agent | Variable that moves its home | Why not |
+| --- | --- | --- |
+| OpenCode | `XDG_DATA_HOME` | It moves the data of every XDG program the agent's commands run, not the sign-in alone. |
+| GitHub Copilot CLI | `COPILOT_HOME` | 1.0.115: a fresh folder reads signed in through Ordewell's ACP ask, with no token in the environment: the login is not the folder's. |
+| Cline | `CLINE_DIR` | 3.0.74: a fresh folder reads signed out, and `cline auth -p openrouter -k …` there left the default's files unchanged, but an ACP start reads no key from the folder (Ordewell hands it one), so the folder still read signed out; its own account login needs a browser. |
+| Gemini CLI | `GEMINI_CLI_HOME` | 0.66.0: a fresh folder reads signed in with the default's models and no key in the environment: its Keychain items (`gemini-cli-api-key`, `gemini-cli-oauth`) are named for the agent, not the folder. |
+| Cursor | `CURSOR_CONFIG_DIR` | Its login is a browser login, so a scratch sign-in was not proven; the variable is also its planner's private home (ADR-0060, R3). |
+| goose | `GOOSE_PATH_ROOT` | It keeps its keys in the system keyring, not the folder, unless `GOOSE_DISABLE_KEYRING` is set; the variable is also its planner's private home. |
+| Antigravity CLI | (not looked for) | Its terms bar moving its credentials, so its sign-in was not touched. |
+| DeepSeek Harness | `DSH_HOME` | Ordewell starts it only on a key Ordewell holds, never on a sign-in in its home; the variable is also its planner's private home. |
+| Grok Build | `GROK_HOME` | Its own sign-in is a grok.com browser login, so a scratch sign-in was not proven; the variable is also the home its planner and key route start in. |
+
+The built-in runner runs on a provider key, not a sign-in.
 
 ## Sign-in, models and limits per account
 
-- **Sign-in.** The agent's own login (`claude auth login`, `codex login`) runs
-  as any runner's does (ADR-0052): in the client's login terminal, with the
+- **Sign-in.** The agent's own login (`claude auth login`, `codex login`,
+  `kimi login`) runs as any runner's does (ADR-0052): in the client's login terminal, with the
   client's environment, the workspace's on top, then the account's variable.
   The daemon names the command and the variable (`accounts.login`); the
   desktop's login terminal applies an account's variable itself when asked to
-  log in `claude-code:work`. The status probe, run as for any runner, reads the
+  log in `claude-code:work`. An agent with no login command of its own (Pi,
+  Qwen Code) gets none: `accounts.login` refuses, and the person signs the
+  account in with its variable set. The status probe, run as for any runner, reads the
   account's folder, and its verdict is recorded under the account's runner id.
 - **Models.** Discovery asks the account's runner under its folder, so the
   catalog an account's login can reach is the one it offers.
@@ -213,3 +234,4 @@ with only the sign-in probe stubbed.
 ## History
 
 - 2026-12-03 — accepted.
+- 2026-12-03 — Pi, Qwen Code and Kimi Code take accounts; why each other agent does not.

@@ -60,6 +60,9 @@ describe('the runner account endpoints', () => {
       agents: [
         { runner: 'claude-code', label: 'Claude Code', homeVariable: 'CLAUDE_CONFIG_DIR', defaultHome: '~/.claude' },
         { runner: 'codex', label: 'Codex', homeVariable: 'CODEX_HOME', defaultHome: '~/.codex' },
+        { runner: 'pi', label: 'Pi', homeVariable: 'PI_CODING_AGENT_DIR', defaultHome: '~/.pi/agent' },
+        { runner: 'qwen-code', label: 'Qwen Code', homeVariable: 'QWEN_HOME', defaultHome: '~/.qwen' },
+        { runner: 'kimi-code', label: 'Kimi Code', homeVariable: 'KIMI_CODE_HOME', defaultHome: '~/.kimi-code' },
       ],
     } satisfies AccountsResponse);
   });

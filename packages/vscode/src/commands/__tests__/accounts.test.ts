@@ -98,7 +98,7 @@ describe('Ordewell: Manage accounts…, adding one', () => {
 
     await h.command();
 
-    expect(shownPicks[1].map((item) => item.label)).toEqual(['Claude Code', 'Codex']);
+    expect(shownPicks[1].map((item) => item.label)).toEqual(['Claude Code', 'Codex', 'Pi', 'Qwen Code', 'Kimi Code']);
     expect(listRunnerAccounts()).toEqual([]);
   });
 

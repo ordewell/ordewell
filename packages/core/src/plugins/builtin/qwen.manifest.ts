@@ -33,6 +33,10 @@ export const QWEN_CODE_MANIFEST: RunnerManifest = {
   // auth-required error, which the adapter words as "not signed in".
   auth: { loginArgs: [], signedOut: /Authentication required|not signed in/i },
   signIn: 'run qwen and sign in there',
+  // Proven on Qwen Code 0.26.6 (ADR-0082): a fresh QWEN_HOME reads as signed
+  // out, and a key in its settings.json signs that folder in, listing that
+  // folder's models, with ~/.qwen untouched. Its OAuth file is the folder's too.
+  accounts: { homeVariable: 'QWEN_HOME', defaultHome: '~/.qwen' },
   // Qwen's own mode ids; the profile sets them with `session/set_config_option`.
   // Its default session mode is `auto`, which asks an LLM classifier whether to
   // allow an action: that is not a decision the plan's mode may leave to a
