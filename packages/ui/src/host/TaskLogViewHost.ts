@@ -63,6 +63,8 @@ export interface TaskLogRead {
  */
 export interface TaskLogViewPort {
   subject(): TaskLogSubject;
+  /** How the host lists a runner (`displayName`), where the view cannot learn it itself. */
+  runnerListedName?(runnerId: string): string | undefined;
   /** Every runner's account limits; the log shows only those of the runner its task is assigned to. */
   accountLimits?(): readonly AccountLimitSnapshot[];
   attempts(): TaskLogListing | Promise<TaskLogListing>;
@@ -241,12 +243,15 @@ export class TaskLogViewHost {
 
   status(): TaskLogStatus {
     const { task, label, idleSince, continuable, approvals, repairWaits } = this.port.subject();
+    const runner = (task && assignedRunnerOf(task)) ?? '';
+    const listed = runner ? this.port.runnerListedName?.(runner) : undefined;
     return {
       taskId: this.taskId,
       order: task?.order ?? 0,
       ...(label !== undefined ? { orderLabel: label } : {}),
       title: task?.title ?? '',
-      runner: (task && assignedRunnerOf(task)) ?? '',
+      runner,
+      ...(listed ? { runnerListedName: listed } : {}),
       script: task?.type === 'script',
       ...(this.port.child ? { child: this.port.child() } : {}),
       header: taskLogHeaderView({

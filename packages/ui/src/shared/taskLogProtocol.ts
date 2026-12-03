@@ -33,6 +33,8 @@ export interface TaskLogStatus {
   orderLabel?: string;
   title: string;
   runner: string;
+  /** How the host's runner list names it, from a host that says; the view has no list of its own to name an account by (ADR-0082). */
+  runnerListedName?: string;
   /** A script task (ADR-0035) runs no model: its log is output only, with no composer or queue. */
   script?: boolean;
   /** A child runner's tab: the child it speaks to, and why it takes no message now, if so. */

@@ -81,3 +81,21 @@ describe('the welcome runner row', () => {
     expect(screen.getByRole('dialog', { name: 'Set up Cline' })).toBeInTheDocument();
   });
 });
+
+describe('the welcome card of a runner account (ADR-0082)', () => {
+  it('wears the account\'s name on its badge, in the agent\'s colour', async () => {
+    const call = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      data: { runners: [{ id: 'claude-code:work', name: 'Claude Code · Client A', enabled: true, auth: { state: 'signed-in' } }] },
+    }));
+    Object.defineProperty(window, 'ordewell', {
+      configurable: true,
+      value: { daemon: { call }, shell: { openExternal: vi.fn() } } as unknown as OrdewellBridge,
+    });
+
+    render(<RunnerRow status={CONNECTED} />);
+
+    expect(await screen.findByTitle('Claude Code · Client A')).toHaveClass('ow-runner-claude-code');
+  });
+});
