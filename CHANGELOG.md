@@ -8,6 +8,27 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.15.3] - 2026-12-03
+
+### Changed
+
+- **Settings says when the supervisor has stopped.** If the supervisor stops
+  for a run, the desktop Settings tab and the VS Code Run block show why, with
+  a Turn back on button, and the planner is told the level you chose and that
+  it stopped for this run. Before, Settings still showed your level and picking
+  it again did nothing.
+- Signing in to an agent now waits the same way in the desktop app, VS Code
+  and the terminal UI. In VS Code a status check that fails no longer ends the
+  wait, every host checks once more after a login that failed, and the
+  messages read the same everywhere.
+
+### Fixed
+
+- Retrying a task that was still starting now removes the worktree its start
+  made, as a retry should, instead of keeping it. Retrying a running task now
+  counts that attempt as stopped, like Cancel, so the next one is flagged at
+  its usual running time.
+
 ## [0.15.2] - 2026-12-02
 
 ### Added
@@ -18,14 +39,29 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - A mistyped CLI command now suggests the closest one when the match is
   clear, such as `Did you mean status?` for `ordewell stauts`, without running
   it or changing the exit status. Thanks @Harmit3.
+- **Antigravity CLI can run your change and ops tasks.** Ordewell starts it
+  over ACP (`agy acp`), like the other ACP runners, and says once per machine
+  what Google's terms allow. It is not offered for read-only tasks or as a
+  planner.
 
 ### Changed
 
+- **A task's verdict survives a crash.** Ordewell records a task's verdict
+  before acting on it, so a session reopened after a crash settles that task
+  from what it recorded instead of running it again. A pass that still had to
+  land waits for you to retry the landing.
 - **Ordewell respects reduced motion.** With reduced motion on in your system,
   spinners and pulsing dots hold still and transitions land at once.
+- Clearer task states: a task waiting at a checkpoint is badged Checkpoint and
+  points to its card, a run where nothing landed reads "Run ended: N failed"
+  and offers only Clean up and Discard, and long messages fold behind Show
+  more.
 - In the desktop app, the setup panel closes on your first message without a
   blank flash, and a short window starts with it closed. An opened task card
   slides open, and the cards below move with it instead of jumping.
+- In the desktop app, what opens over the window eases in (and stands still
+  under reduced motion), and a theme switch no longer animates from the old
+  colours.
 
 ### Fixed
 
@@ -45,6 +81,13 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   Planning, with a pulsing ring, whenever the planner is working on it (a
   reply, a compaction, plan generation), not only before the first task is
   drafted. A live run still shows Running. Thanks @nabeelbaghoor.
+- In the desktop app, widening the window past the dock no longer flashes
+  "Loading sessions…" or "No plan yet" over a plan you already have, and the
+  active editor tab is never hidden under the tab strip's edge fade.
+- In the desktop app, a button's slash command for a skill is sent to the
+  planner instead of being refused.
+- In VS Code, a signed-out ACP planner added by a plugin is asked again whether
+  it has signed in.
 
 ## [0.15.1] - 2026-12-02
 

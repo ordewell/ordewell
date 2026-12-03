@@ -2,20 +2,35 @@
 
 ## [Unreleased]
 
+## [0.15.3] - 2026-12-03
+
+### Changed
+
+- When the supervisor has stopped for a run, the Run block says why and offers a Turn back on button.
+- Signing in to an agent waits the same way as in the desktop app and the terminal UI: a status check that fails no longer ends the wait, a failed login gets one more check, and the messages match.
+
+### Fixed
+
+- Retrying a task that was still starting now removes the worktree its start made instead of keeping it.
+
 ## [0.15.2] - 2026-12-02
 
 ### Added
 
 - goose can run change and ops tasks over ACP, like the other ACP runners.
+- Antigravity CLI can run change and ops tasks over ACP (`agy acp`). Ordewell says once per machine what Google's terms allow.
 
 ### Changed
 
+- A task's verdict is recorded before Ordewell acts on it, so a session reopened after a crash settles that task instead of running it again.
 - With reduced motion on in your system, spinners and pulsing dots hold still and transitions land at once.
+- Clearer task states: a task waiting at a checkpoint is badged Checkpoint and points to its card, a run where nothing landed reads "Run ended: N failed" and offers only Clean up and Discard, and long messages fold behind Show more.
 
 ### Fixed
 
 - The chat box no longer flickers between one and two rows when a line is exactly full, and the slash-command highlight stays on the right row once it scrolls.
 - A task's log tab opened as its attempt starts now follows that attempt instead of staying empty, and a log that fails to load shows the error instead of a blank tab.
+- A signed-out ACP planner added by a plugin is asked again whether it has signed in.
 
 ## [0.15.1] - 2026-12-02
 
