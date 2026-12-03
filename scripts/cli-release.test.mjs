@@ -159,7 +159,7 @@ describe('cli-build.yml', () => {
     assert.match(cliBuild, /^ {2}workflow_dispatch:$/m);
     assert.match(cliBuild, /^ {2}pull_request:\n {4}branches: \[ "main" \]\n(?: {4}#.*\n)* {4}paths:\n/m);
     const paths = [...cliBuild.matchAll(/^ {6}- '([^']+)'$/gm)].map((m) => m[1]);
-    for (const path of ['packages/cli/**', 'packages/core/**', 'packages/web/**', 'package.json', 'package-lock.json', 'scripts/sea/**', 'packaging/sea/**', 'bench/live/drive-binary.mjs', 'bench/live/mock-provider.mjs', '.github/workflows/cli-build.yml']) {
+    for (const path of ['packages/cli/**', 'packages/core/**', 'packages/web/**', 'package.json', 'package-lock.json', 'scripts/sea/**', 'packaging/**', 'bench/live/drive-binary.mjs', 'bench/live/mock-provider.mjs', '.github/workflows/cli-build.yml']) {
       assert.ok(paths.includes(path), `${path} can change the binary but does not trigger a build`);
     }
   });
@@ -176,7 +176,7 @@ describe('cli-build.yml', () => {
     const uses = [...cliBuild.matchAll(/^ {6,8}(?:- )?uses: (\S+)(?: # (\S+))?$/gm)].map(([, ref, version]) => ({ ref, version }));
     assert.ok(uses.length >= 4);
     for (const { ref, version } of uses) {
-      assert.match(ref, /^actions\/[\w-]+@[0-9a-f]{40}$/, ref);
+      assert.match(ref, /^actions\/[\w-]+(\/[\w-]+)?@[0-9a-f]{40}$/, ref);
       assert.match(version ?? '', /^v\d+$/, `${ref} names no version`);
     }
   });

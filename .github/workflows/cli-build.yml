@@ -4,10 +4,13 @@ name: CLI build
 # binary is the build host's own Node with the CLI injected (C1), so each target
 # is built where it runs, and each runner drives the binary it just built with
 # no Node on PATH. Proved here, before a release, as desktop-build.yml is:
-#   - a pull request to main that touches what can change the binary, on Linux.
-#     The macOS targets join when it touches how the binary is made (MACOS_PATHS
-#     in scripts/build-legs.mjs) or carries the `build-all` label;
-#   - the merge queue and a push to main, on the macOS targets;
+#   - a pull request to main that touches how the binary is made (PACKAGING_PATHS
+#     in scripts/build-legs.mjs) or carries the `build-all` label, on every
+#     target. Any other builds nothing here: ci.yml builds linux-x64, and the
+#     queue builds the rest;
+#   - the merge queue, on the macOS targets and linux-arm64 (ci.yml's full run
+#     builds linux-x64);
+#   - a push to main, on the macOS targets;
 #   - workflow_dispatch, from the Actions tab once this file is on main, and
 #     with `rehearse_signing` as a signing rehearsal (below);
 #   - release.yml, which calls it with `attach` and the tag to put the
@@ -59,7 +62,8 @@ on:
     # What reaches the binary: the three packages it bundles (core's skills/
     # and docker/ ride in as assets), the manifests that fix what is installed,
     # the build script and its entitlements, the driver that proves the result,
-    # the version guard and this file.
+    # the version guard and this file. Wider than the paths that build a target,
+    # so `build-all` can ask for one.
     paths:
       - 'packages/cli/**'
       - 'packages/core/**'
@@ -67,10 +71,13 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - '.nvmrc'
+      - 'tsconfig.json'
       - 'scripts/sea/**'
-      - 'packaging/sea/**'
+      - 'packaging/**'
       - 'bench/live/drive-binary.mjs'
       - 'bench/live/mock-provider.mjs'
+      - 'bench/live/start-mock.mjs'
+      - 'bench/lib/free-port.mjs'
       - '.github/workflows/verify-release-tag.mjs'
       - '.github/workflows/cli-build.yml'
       - 'scripts/build-legs.mjs'
@@ -134,9 +141,36 @@ jobs:
              {"target": "linux-arm64", "os": "ubuntu-24.04-arm", "timeout": 6}]
         run: node scripts/build-legs.mjs cli
 
+  # No push to main builds linux-arm64, and pull requests and the queue save no
+  # cache, so this is what gives them one to restore.
+  seed-npm-cache:
+    name: seed the linux-arm64 npm cache
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+
+      - name: Use Node.js 22.x
+        id: node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.x
+          cache: 'npm'
+
+      # setup-node saves what this downloads when the job ends.
+      - name: Fill the npm cache
+        if: steps.node.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts
+
   build:
     name: build (${{ matrix.target }}, ${{ matrix.os }})
     needs: legs
+    # A pull request that touches no packaging path has no target.
+    if: needs.legs.outputs.matrix != '[]'
     strategy:
       fail-fast: false
       matrix:
@@ -191,11 +225,33 @@ jobs:
 
       # The embedded Node is this one (ADR-0065 C1): the build refuses anything
       # but a 22.x at 22.17 or newer.
+      #
+      # Only a push to main saves the npm cache: one that a pull request or a
+      # queue entry saves is readable by its ref alone, and enough of those
+      # evict main's.
       - name: Use Node.js 22.x
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22.x
-          cache: 'npm'
+          cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'npm' || '' }}
+          package-manager-cache: false
+
+      # Every other run restores what main saved, from the folder and under the
+      # key setup-node uses.
+      - name: Find the npm cache
+        id: npm-cache
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+        shell: bash
+        run: |
+          echo "path=$(npm config get cache)" >> "$GITHUB_OUTPUT"
+          echo "arch=$(node -p process.arch)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the npm cache
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ steps.npm-cache.outputs.path }}
+          key: node-cache-${{ runner.os }}-${{ steps.npm-cache.outputs.arch }}-npm-${{ hashFiles('package-lock.json') }}
 
       # Fails the build before the slow steps when the tag and the versions
       # disagree: the archives are named for the version.

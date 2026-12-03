@@ -2896,8 +2896,8 @@ them.
      broken. Signing and notarization when a release has the credentials came
      later (ADR-0063 H9).
    - `desktop-build.yml` builds them on macOS, Windows and Linux for a pull
-     request, by hand and for a release; `release.yml` calls it to attach them
-     to the GitHub Release.
+     request that touches the packaging, by hand and for a release;
+     `release.yml` calls it to attach them to the GitHub Release.
    - In-app update is wired, baked on only for a signed build, and runs only
      when the person asks (ADR-0063 H9).
    - The build is in `scripts/ci.mjs` and `change-scope.mjs`.

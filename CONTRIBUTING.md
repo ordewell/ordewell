@@ -222,11 +222,12 @@ everything.
 
 Beside `ci.yml`, `desktop-build.yml` and `cli-build.yml` build the desktop
 installers and the standalone binary on each OS. Neither is required. A pull
-request that touches what the artifact is built from builds Windows and Linux;
-it builds macOS too when it touches how the artifact is packaged
-(`scripts/build-legs.mjs`) or carries the `build-all` label. The merge queue and
-a push to `main` build macOS; a release and a run started by hand build every
-OS.
+request builds there only when it touches how the artifact is packaged
+(`scripts/build-legs.mjs`) or carries the `build-all` label, and then on every
+OS. The merge queue builds what `ci.yml` does not: desktop on macOS and Windows,
+the binary on macOS and linux-arm64. A push to `main` builds macOS; a release
+and a run started by hand build every OS. Only a push to `main` saves their npm
+caches, which every other run restores.
 
 `npm run ci` runs the same steps, once each, in the workflow's order; a build
 several jobs share runs once. `node scripts/ci.mjs --list` prints them without
