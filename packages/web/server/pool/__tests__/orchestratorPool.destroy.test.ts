@@ -1,8 +1,12 @@
-import { afterEach, describe, it, expect, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync } from 'fs';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { OpenAiService, PlannerTurnDiscardedError, Session, type ConversationTurn, type LegacyPlanState } from '@ordewell/core';
+import {
+  CliAgentAiService, OpenAiService, PlannerTurnDiscardedError, RunnerInstallation, Session, clearAugmentedPathCache, recordRunnerAuth, recordedRunnerAuth, resetRunnerAuth,
+  type ConversationTurn, type LegacyPlanState, type SessionSignIn,
+} from '@ordewell/core';
+import { pathWithFake } from '@ordewell/core/testing';
 import { OrchestratorPool } from '../orchestratorPool';
 import { withReadyPlanner } from '../../__tests__/readyPlanner';
 
@@ -200,5 +204,125 @@ describe('subscribing to a session', () => {
       pool.destroyAll();
       rmSync(workspace, { recursive: true, force: true });
     }
+  });
+});
+
+// #136 (C2 review) F1 asked that a child worktree's probe and resolver view not
+// pile up per child. #142: they are one per worktree and the pool's for its
+// lifetime, as a root workspace's are, since a child's end cannot tell whether
+// a Session is still opening in that worktree.
+describe('closing a child Session', () => {
+  interface PoolInternals {
+    sessionSignIn(workspace: string): SessionSignIn;
+    workspaceInstallations: Map<string, unknown>;
+    modelResolver: { shared: { views: Map<string, unknown> } };
+  }
+
+  it('keeps one probe and resolver view per worktree, however many children came and went there', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'ordewell-child-signin-'));
+    vi.stubEnv('ORDEWELL_SETTINGS_PATH', join(workspace, 'settings.json'));
+    const pool = new OrchestratorPool({ accountLimitCollectors: () => [] });
+    const internals = pool as unknown as PoolInternals;
+    try {
+      const host = internals.sessionSignIn(workspace);
+      const child = join(workspace, '.ordewell', 'worktrees', 'child');
+      host.at!(child);
+      const installation = internals.workspaceInstallations.get(child);
+      const view = internals.modelResolver.shared.views.get(child);
+      expect(installation).toBeDefined();
+      expect(view).toBeDefined();
+
+      for (let i = 0; i < 5; i++) {
+        const ask = host.at!(child);
+        ask.release?.();
+        ask.release?.();
+      }
+      expect(internals.workspaceInstallations.get(child)).toBe(installation);
+      expect(internals.modelResolver.shared.views.get(child)).toBe(view);
+      expect(internals.workspaceInstallations.size).toBe(2);
+    } finally {
+      pool.destroyAll();
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  // #142 (PR #289 final review): the last child's release evicted a worktree a
+  // Session was still opening in, and aborted that Session's sign-in probe.
+  describe('while a Session is opening in its worktree', () => {
+    let dir: string;
+    let child: string;
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), 'ordewell-child-opening-'));
+      child = join(dir, 'ws', '.ordewell', 'worktrees', 'child');
+      mkdirSync(join(child, '.git'), { recursive: true });
+      vi.stubEnv('ORDEWELL_SETTINGS_PATH', join(dir, 'settings.json'));
+      vi.stubEnv('AI_PROVIDER', 'claude-code');
+      resetRunnerAuth();
+    });
+    afterEach(() => {
+      resetRunnerAuth();
+      clearAugmentedPathCache();
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    /**
+     * A fake `claude` on PATH whose `auth status` says signed in once the test
+     * writes `answer`, and says nothing if it is killed first: it writes
+     * `asked` when it starts, so the test knows the probe is out.
+     */
+    function fakeClaude(): { asked: string; answer: string } {
+      const bin = join(dir, 'bin');
+      mkdirSync(bin, { recursive: true });
+      const asked = join(dir, 'asked');
+      const answer = join(dir, 'answer');
+      const script = join(bin, 'fake-claude.cjs');
+      writeFileSync(script, [
+        "const fs = require('fs');",
+        'const [command] = process.argv.slice(2);',
+        "if (command === '--version') { console.log('claude fake'); process.exit(0); }",
+        "if (command === 'auth') {",
+        `  fs.writeFileSync(${JSON.stringify(asked)}, '');`,
+        '  const started = Date.now();',
+        `  const wait = () => fs.existsSync(${JSON.stringify(answer)}) ? (console.log(JSON.stringify({ authMethod: 'oauth' })), process.exit(0))`,
+        '    : Date.now() - started > 10000 ? process.exit(2) : setTimeout(wait, 10);',
+        '  wait();',
+        '}',
+        '',
+      ].join('\n'));
+      if (process.platform === 'win32') {
+        writeFileSync(join(bin, 'claude.cmd'), `@"${process.execPath}" "${script}" %*\r\n`);
+      } else {
+        writeFileSync(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
+        chmodSync(join(bin, 'claude'), 0o755);
+      }
+      vi.stubEnv('PATH', pathWithFake(bin, 'claude'));
+      clearAugmentedPathCache();
+      vi.spyOn(RunnerInstallation.prototype, 'isInstalled').mockImplementation(async (runner: string) => runner === 'claude-code');
+      return { asked, answer };
+    }
+
+    it('leaves that Session\'s sign-in probe running, so it ends signed in and admitted', async () => {
+      const { asked, answer } = fakeClaude();
+      const started = vi.spyOn(CliAgentAiService.prototype, 'startConversation').mockResolvedValue({ kind: 'message', text: 'Which database?', researchLog: [] });
+      vi.spyOn(CliAgentAiService.prototype, 'hasActiveConversation').mockReturnValue(true);
+      const pool = new OrchestratorPool({ accountLimitCollectors: () => [], codexSandbox: { ensure: async () => undefined, refresh: async () => undefined } });
+      const internals = pool as unknown as PoolInternals;
+      try {
+        // The last delegated child in this worktree, through the pool's own ask.
+        const lastChild = internals.sessionSignIn(join(dir, 'ws')).at!(child);
+        recordRunnerAuth('claude-code', { state: 'signed-out', detail: 'not logged in' }, child);
+
+        const opening = pool.startPlanning('s1', 'ship it', ['claude-code'], child);
+        await vi.waitFor(() => expect(existsSync(asked)).toBe(true), { timeout: 5000 });
+        lastChild.release?.();
+        writeFileSync(answer, '');
+
+        await expect(opening).resolves.toBeDefined();
+        expect(recordedRunnerAuth('claude-code', child)?.state).toBe('signed-in');
+        expect(started).toHaveBeenCalledTimes(1);
+      } finally {
+        pool.destroyAll();
+      }
+    });
   });
 });

@@ -1,4 +1,9 @@
 /* The window's confirm dialog (W12). Selectors are doubled-up so these win over session.css's older plain rules. */
+/* It eases in over its scrim (frame.css, Entry motion); reduced motion zeroes the duration. */
+.session-confirm { transition: opacity var(--ow-motion-fast) var(--ow-motion-easing), transform var(--ow-motion-fast) var(--ow-motion-easing); }
+@starting-style {
+  .session-confirm { opacity: 0; transform: translateY(4px); }
+}
 /* A long target or file list scrolls inside the dialog, and the answers stay in view under it rather than leaving the window. */
 .session-confirm { display: flex; flex-direction: column; max-height: calc(100vh - var(--ow-space-8)); overflow: auto; }
 .session-confirm .session-confirm-actions { position: sticky; bottom: calc(var(--ow-space-3) * -1); margin-bottom: calc(var(--ow-space-3) * -1); padding-block: var(--ow-space-3); background: var(--ow-surface-overlay); }

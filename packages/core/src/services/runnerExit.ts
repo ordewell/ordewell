@@ -156,20 +156,6 @@ function wordsOf(said: string | TurnFailure): string {
   return typeof said === 'string' ? said : said.message;
 }
 
-/** Every way an attempt ends: a verdict, a usage limit, a failed turn's retry wait, cancel, release, Mark complete, retry, a failed spawn, stop, plan load. */
-export type AttemptEnd = 'verdict' | 'usage-limit' | 'turn-failed' | 'park' | 'cancel' | 'release' | 'complete' | 'skip' | 'retry' | 'spawn-failed' | 'stop' | 'load';
-
-/**
- * Whether ending an attempt with this reason has to stop its own runner now.
- * A verdict, a usage limit and a park end it too (ADR-0018, L1; ADR-0074): its log lives in Ordewell, and
- * whatever it did after the verdict would go unverified. Stop lets every
- * runner go itself before it ends the attempts; a load ends them and leaves
- * their runners be.
- */
-export function stopsRunner(reason: AttemptEnd): boolean {
-  return reason !== 'stop' && reason !== 'load';
-}
-
 /**
  * When a runner's usage limit resets: the time its failure carries in a field
  * where it has one, else read from the limit message it printed, or null when

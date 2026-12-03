@@ -16,6 +16,10 @@ export interface TurnGateHost {
   refuseHeld(): void;
   /** Throws why the planner cannot plan now, judged once the probe has answered (ADR-0009). */
   assertReady(): void;
+  /** The planner's coding agent while its recorded verdict for this workspace says signed out; null otherwise (ADR-0052). */
+  signedOutPlanner(): string | null;
+  /** Ask that agent again for current evidence, which is recorded for {@link assertReady} to read. */
+  askSignIn(runner: string): Promise<void>;
   /** A turn {@link PlanTurns} opened is under way: its end, not the conversation's, gives the lease back. */
   queuedTurnRunning(): boolean;
   /** A planner turn holds the conversation. */
@@ -37,9 +41,10 @@ export type AdmissionKind = 'session' | 'goal';
 
 /**
  * What {@link TurnGate.tryAdmit} found, without waiting for any of it: the
- * turn is `admitted` with the lease in hand; the installed-planner probe has
- * not `answered` yet; or the tree has no slot (`full`), `why` being the pool's
- * refusal, whose Session hears {@link TurnGate.freed}.
+ * turn is `admitted` with the lease in hand; the gate is still asking first
+ * (`probing`), the installed-planner probe or a planner recorded signed out,
+ * and `answered` settles once it has; or the tree has no slot (`full`), `why`
+ * being the pool's refusal, whose Session hears {@link TurnGate.freed}.
  */
 export type TryAdmission =
   | { kind: 'admitted' }
@@ -57,9 +62,11 @@ interface Waiter {
 /**
  * Admission of a planner turn, from the gate to its lease's end. A turn waits
  * for the installed-planner probe and is judged afresh once it answers; a
- * subplanner's then waits for a slot of the tree, taken as the turn's lease
- * and kept from its admission to its end, however many times it takes the
- * conversation (ADR-0059 L1, ADR-0055 D18). One lease serves the Session: a
+ * planner recorded signed out is asked again before it is judged, since a
+ * login done in another terminal leaves that record stale and every host's
+ * turn passes here (ADR-0052); a subplanner's then waits for a slot of the
+ * tree, taken as the turn's lease and kept from its admission to its end,
+ * however many times it takes the conversation (ADR-0059 L1, ADR-0055 D18). One lease serves the Session: a
  * planner turn holds the conversation alone, and whatever else was admitted
  * beside it meets the conversation's own refusal.
  *
@@ -75,15 +82,19 @@ export class TurnGate {
   private detection: Promise<void> | null = null;
   /** A fresh plan's admission is carried across the old scope's end: see {@link carry}. */
   private carrying = false;
+  /** The ask of a planner recorded signed out, while it is out. */
+  private asking: Promise<void> | null = null;
+  /** The user's request {@link tryAdmit} last asked for: its pump after the ask judges, and asks no more. */
+  private askedFor: string | undefined;
 
   constructor(private readonly host: TurnGateHost) {}
 
   /**
    * Admit a turn {@link PlanTurns} does not open — an opening, plan
    * generation, a compaction — and run `enter`, which takes the conversation.
-   * The one judgment, in its order: wait for the probe; refuse a held
-   * session, then a planner that cannot plan; then take the lease — a
-   * subplanner's, refused, waits for a slot, judging afresh if it had to,
+   * The one judgment, in its order: wait for the probe, then for the ask of
+   * a planner recorded signed out; refuse a held session, then a planner
+   * that cannot plan; then take the lease — a subplanner's, refused, waits for a slot, judging afresh if it had to,
    * since a takeover or a spent budget may land in that wait. `enter` runs in the tick the turn is
    * admitted, at once when nothing was waited on: awaited first, the turn
    * would take the conversation a tick late, and a message sent alongside it
@@ -117,9 +128,22 @@ export class TurnGate {
    * a wait of its own would only stand beside those. The judgment throws, as
    * `admit`'s does. Admitted, the lease is held until {@link settled}, which
    * the queue's turn gives on its end.
+   *
+   * `request` names what the user asked this turn to answer. A planner
+   * recorded signed out is asked again once for each request, answered as
+   * `probing` too, and the queue's pump after it judges that request on what
+   * the ask recorded. A turn no user asked for, a wake-up, is judged on the
+   * record alone, as it always was.
    */
-  tryAdmit(): TryAdmission {
+  tryAdmit(request?: string): TryAdmission {
     if (!this.host.plannerAnswered()) return { kind: 'probing', answered: this.detected() };
+    if (request !== undefined && request !== this.askedFor) {
+      const asking = this.askSignIn();
+      if (asking) {
+        this.askedFor = request;
+        return { kind: 'probing', answered: asking };
+      }
+    }
     this.judge('session');
     const refused = this.claim();
     return refused === null ? { kind: 'admitted' } : { kind: 'full', why: refused };
@@ -188,6 +212,11 @@ export class TurnGate {
     }
   }
 
+  /** Ask a planner recorded signed out again, as an admission asks it, settling once it answered; null when there is none to ask. */
+  ask(): Promise<void> | null {
+    return this.askSignIn();
+  }
+
   /** End every turn waiting before it opens, each with `why`; false when none was. */
   endAll(why: () => Error): boolean {
     const waiting = [...this.waiters];
@@ -225,23 +254,46 @@ export class TurnGate {
   }
 
   private plannerWait(kind: AdmissionKind, signal: AbortSignal | undefined): Promise<void> | null {
-    if (this.host.plannerAnswered()) {
+    if (this.host.plannerAnswered() && !this.host.signedOutPlanner()) {
       this.judge(kind);
       return null;
     }
     return this.wait(signal, false, (waiter) => {
-      void this.detected().then(() => {
-        // Ended meanwhile: its caller has heard, and the probe's answer must not open it after all.
-        if (!this.waiters.has(waiter)) return;
-        let outcome: { err: unknown } | null = null;
-        try {
-          this.judge(kind);
-        } catch (err) {
-          outcome = { err };
-        }
-        waiter.settle(outcome);
-      });
+      if (this.host.plannerAnswered()) this.judgeWaiting(waiter, kind, false);
+      else void this.detected().then(() => this.judgeWaiting(waiter, kind, false));
     });
+  }
+
+  /**
+   * Judge a turn that waited, once a planner recorded signed out was asked
+   * again: the record is what a login done in another terminal leaves stale,
+   * and nothing else would look before the turn is refused (ADR-0052).
+   */
+  private judgeWaiting(waiter: Waiter, kind: AdmissionKind, asked: boolean): void {
+    // Ended meanwhile: its caller has heard, and what it waited on must not open it after all.
+    if (!this.waiters.has(waiter)) return;
+    const asking = asked ? null : this.askSignIn();
+    if (asking) {
+      void asking.then(() => this.judgeWaiting(waiter, kind, true));
+      return;
+    }
+    let outcome: { err: unknown } | null = null;
+    try {
+      this.judge(kind);
+    } catch (err) {
+      outcome = { err };
+    }
+    waiter.settle(outcome);
+  }
+
+  /** The ask of a planner recorded signed out, one at a time however many turns wait on it; null when there is none to ask. */
+  private askSignIn(): Promise<void> | null {
+    if (this.asking) return this.asking;
+    const runner = this.host.signedOutPlanner();
+    if (!runner) return null;
+    // An ask that fails says nothing: the record stands, and the judgment reads it.
+    this.asking = this.host.askSignIn(runner).catch(() => undefined).finally(() => { this.asking = null; });
+    return this.asking;
   }
 
   /**

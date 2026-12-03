@@ -24,6 +24,30 @@ describe('ChatMessage', () => {
     expect(container.querySelector('.chat-msg-user .chat-msg-content')!.textContent).toBe('use **JWT**');
   });
 
+  it('folds a long user message to its first lines behind Show more, and unfolds it on a click', () => {
+    vi.stubGlobal('ResizeObserver', class { constructor(private cb: () => void) {} observe() { this.cb(); } disconnect() {} });
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(400);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(160);
+    try {
+      const { container, getByRole } = render(<ChatMessage block={message({ role: 'user', text: 'a long brief\n'.repeat(30) })} />);
+      const content = container.querySelector('.chat-msg-user .chat-msg-content')!;
+      expect(content.classList.contains('clamped')).toBe(true);
+      const fold = getByRole('button', { name: 'Show more' });
+      expect(fold.getAttribute('aria-expanded')).toBe('false');
+      fireEvent.click(fold);
+      expect(content.classList.contains('clamped')).toBe(false);
+      expect(getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe('true');
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('offers no fold for a user message that fits', () => {
+    const { queryByRole } = render(<ChatMessage block={message({ role: 'user', text: 'short' })} />);
+    expect(queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+
   describe('a task\'s first message with sections', () => {
     const sectioned = (): MessageBlock => message({
       role: 'user', text: 'Build the login form.',

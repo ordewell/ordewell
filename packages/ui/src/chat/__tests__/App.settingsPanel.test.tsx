@@ -270,3 +270,26 @@ describe('run settings in the Settings panel', () => {
     expect(runToggle()).toHaveAttribute('aria-expanded', 'true');
   });
 });
+
+describe('a supervisor stopped for the run, in the Run block', () => {
+  const plan = {
+    tasks: [], generatedAt: '', lastUpdated: '', status: 'running' as const, runners: ['claude-code'],
+    runSettings: { mergeAtGatesAutomatically: false, supervisorLevel: 'act' as const, unsupervised: 'its wake-up turn failed twice' },
+  };
+
+  it('says why and turns it back on at the level already chosen', () => {
+    render(<App />);
+    settings({ supervisorLevel: 'act' });
+    send({ type: 'planUpdated', plan });
+    fireEvent.click(runToggle());
+    expect(screen.getByText('Stopped for this run: its wake-up turn failed twice')).toBeInTheDocument();
+    api.post.mockClear();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Turn back on' }));
+
+    expect(api.post).toHaveBeenCalledWith({ type: 'changeSettings', change: { run: { supervisorLevel: 'act' } } });
+    send({ type: 'planUpdated', plan: { ...plan, runSettings: { mergeAtGatesAutomatically: false, supervisorLevel: 'act' } } });
+    expect(screen.queryByRole('button', { name: 'Turn back on' })).toBeNull();
+  });
+});
+

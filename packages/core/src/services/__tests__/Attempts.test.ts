@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createTask, type Task } from '../../models/Task';
 import { PlanStore } from '../PlanStore';
+import { AttemptEnder } from '../attemptEnd';
 import { BufferedTaskOutputSource } from '../BufferedTaskOutputSource';
 import { SkillsService } from '../SkillsService';
 import { Attempts, type AttemptEnded, type AttemptsDeps, type AttemptsHost } from '../Attempts';
@@ -41,11 +42,14 @@ function setup(opts: { tasks?: Task[]; runners?: string[]; spawn?: Spawn; repair
   const events: string[] = [];
   const told: string[] = [];
   const settle = opts.settle ?? (async () => undefined);
+  // An attempt its ender left is left as the scheduler's one way leaves it, on this store.
+  const ender = new AttemptEnder({ store, endRun: () => undefined, hold: () => undefined, letGo: async () => undefined });
   const host: AttemptsHost = {
     settle: async (outcome) => {
       ended.push(outcome);
       await settle(outcome);
     },
+    ended: (taskId, ending, attempt) => void ender.end(taskId, ending, attempt).released,
     completing: () => false,
     retried: () => false,
     previousRound: () => undefined,
@@ -223,7 +227,7 @@ describe('Attempts: a verdict is reported, never applied', () => {
   it('shows only the current attempt\'s receipt, whatever an earlier runner still says', async () => {
     const env = setup();
     await env.start();
-    env.attempts.end('t1', 'retry');
+    env.attempts.end('t1', 'retried');
     await env.start();
     const [earlier, current] = env.sessions;
 
@@ -238,7 +242,7 @@ describe('Attempts: a verdict is reported, never applied', () => {
   it('drops a verdict that arrives once its attempt has ended', async () => {
     const env = setup();
     await env.start();
-    env.attempts.end('t1', 'cancel');
+    env.attempts.end('t1', 'cancelled');
 
     env.sessions[0].reportComplete({ status: 'done', summary: 'Too late.' });
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -385,7 +389,7 @@ describe('Attempts: a spawn that fails is one report', () => {
     const spawned = env.start();
     await vi.waitFor(() => expect(env.runner.spawn).toHaveBeenCalled());
 
-    env.attempts.end('t1', 'cancel');
+    env.attempts.end('t1', 'cancelled');
     const late = new FakeRunnerSession('s-late', 't1');
     hand(late);
     await spawned;

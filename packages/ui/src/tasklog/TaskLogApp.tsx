@@ -62,9 +62,11 @@ const STATE_CLASS: Record<TaskLogHeaderView['state']['kind'], string> = {
  * box that also stops the turn, the pending messages, and an attempt switcher. The host
  * reduces the log and patches blocks in; nothing here knows the event format.
  */
-export default function TaskLogApp({ composerLabel }: {
-  /** Who a message goes to, as a surface names it: the composer's accessible name and its placeholder's start. */
+export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
+  /** Who a message goes to, as a surface names it: the composer's accessible name. */
   composerLabel?: string;
+  /** Shows the card a checkpoint is answered on, where the surface has one to show. */
+  onShowCheckpoint?: () => void;
 } = {}) {
   const bridge = useTaskLogBridge();
   const [view, setView] = useState<PatchedView>(EMPTY_PATCHED_VIEW);
@@ -281,7 +283,6 @@ export default function TaskLogApp({ composerLabel }: {
     <div className="task-log-container">
       {status && (
         <div className="task-log-header">
-          <span className="task-log-title">Task {status.orderLabel ?? status.order} · {status.title}</span>
           {status.runner && <span className="task-log-runner">{runnerName(status.runner)}</span>}
           {state && <span className={`task-log-state ${STATE_CLASS[state.kind]}`}>{state.label}</span>}
           {header?.resumes && <span className="task-log-runner">{header.resumes}</span>}
@@ -306,6 +307,14 @@ export default function TaskLogApp({ composerLabel }: {
               </select>
             </label>
           )}
+        </div>
+      )}
+
+      {/* The question and its answer live on the plan's checkpoint panel, which this tab points to rather than copies. */}
+      {state?.kind === 'checkpoint' && (
+        <div className="task-log-checkpoint" role="note">
+          <span>Waiting at a checkpoint: the run goes on once you approve or reject it in the plan. The plan asks one checkpoint at a time, so another task's may come first.</span>
+          {onShowCheckpoint && <button type="button" className="task-log-checkpoint-action" onClick={onShowCheckpoint}>Approve or reject…</button>}
         </div>
       )}
 
@@ -352,24 +361,29 @@ export default function TaskLogApp({ composerLabel }: {
       ) : (
         <div className="task-log-composer">
           {completion.palette}
-          <textarea className="task-log-input" value={text} rows={2} aria-label={composerLabel}
-            placeholder={`${composerLabel ? `${composerLabel}: ` : ''}${resumes ? 'The limit has reset? A message to resume it with…' : continues ? 'Continue the task in its saved session…' : 'Message the task…'} (Enter to send, Shift+Enter for a new line)`}
-            onChange={(e) => completion.change(e.target.value)} onKeyDown={onComposerKeyDown} />
-          <button type="button" className={`send-btn${stops ? ' processing' : ''}`}
-            disabled={!stops && !canSend}
-            title={stops ? 'Interrupt (Esc Esc)' : canSendNow ? QUEUE_TITLE : `${sendLabel} (Enter)`} aria-label={stops ? 'Interrupt' : sendLabel}
-            onClick={stops ? () => bridge.post({ type: 'interruptTask' }) : send}>
-            {stops ? (
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-                <rect x="0" y="0" width="12" height="12" rx="2" />
-              </svg>
-            ) : (
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M2 8L14 2L8 14L6.5 9.5L2 8Z" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-              </svg>
-            )}
-          </button>
-          {canSendNow && (canSend ? <SendKeyHint /> : <SendKeyHint held />)}
+          {/* The planner composer's box: the button sits inside the field, and the key hint under it. */}
+          <div className="chat-input-inner">
+            <div className="chat-input-row">
+              <textarea className="task-log-input" value={text} rows={2} aria-label={composerLabel}
+                placeholder={resumes ? 'Resume the task…' : continues ? 'Continue the task…' : 'Message the task…'}
+                onChange={(e) => completion.change(e.target.value)} onKeyDown={onComposerKeyDown} />
+              <button type="button" className={`send-btn${stops ? ' processing' : ''}`}
+                disabled={!stops && !canSend}
+                title={stops ? 'Interrupt (Esc Esc)' : canSendNow ? QUEUE_TITLE : `${sendLabel} (Enter)`} aria-label={stops ? 'Interrupt' : sendLabel}
+                onClick={stops ? () => bridge.post({ type: 'interruptTask' }) : send}>
+                {stops ? (
+                  <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                    <rect x="0" y="0" width="12" height="12" rx="2" />
+                  </svg>
+                ) : (
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M2 8L14 2L8 14L6.5 9.5L2 8Z" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+                  </svg>
+                )}
+              </button>
+            </div>
+            {canSendNow && (canSend ? <SendKeyHint /> : <SendKeyHint held />)}
+          </div>
         </div>
       )}
     </div>

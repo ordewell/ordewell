@@ -29,7 +29,8 @@ function setup(tasks: Task[]) {
     workspaceEnv: async () => ({ env: {}, blockedEnvrc: null, refused: [], trackedEnvFile: null }),
   });
   const executionComplete = vi.fn();
-  orchestrator.subscribe({ onExecutionComplete: executionComplete });
+  const notices: string[] = [];
+  orchestrator.subscribe({ onExecutionComplete: executionComplete, onIsolationNotice: ({ message }) => notices.push(message) });
   orchestrator.loadPlan(tasks);
   const spawned = (): string[] => runner.spawn.mock.calls.map(([o]) => o.taskId);
   const latest = (taskId: string): FakeRunnerSession => sessions.filter((s) => s.taskId === taskId).at(-1)!;
@@ -44,7 +45,7 @@ function setup(tasks: Task[]) {
     latest(taskId).reportComplete({ status: 'failed', summary: '', reason: 'broke' });
     await vi.waitFor(() => expect(status(taskId)).toBe('failed'));
   };
-  return { orchestrator, notifications, spawned, status, pass, fail, executionComplete };
+  return { orchestrator, notifications, notices, spawned, status, pass, fail, executionComplete };
 }
 
 const task = (id: string, order: number, dependencies: string[] = []): Task =>
@@ -91,6 +92,9 @@ describe('a failed task blocks only its dependents', () => {
     await vi.waitFor(() => expect(h.executionComplete).toHaveBeenCalledTimes(1));
     expect(h.orchestrator.isRunning).toBe(false);
     expect(h.notifications.warn).toHaveBeenCalledWith(expect.stringContaining('Run finished: 2 completed, 1 failed, 2 blocked.'));
+    // The session's own "Execution finished" line tallies the run in the timeline; a second line there said it twice.
+    expect(h.notices.join('\n')).not.toMatch(/Run finished/);
+    expect(h.notices).toContain('A blocked task starts once the failed task it waits on is retried and passes.');
   });
 
   it('runs the dependents once a retry of the failed task passes, while the run goes on', async () => {

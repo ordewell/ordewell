@@ -1,3 +1,4 @@
+import { getEventListeners } from 'events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTask, type LegacyPlanState } from '../../models/Task';
 import type { ConversationTurn } from '../AiService';
@@ -5,7 +6,15 @@ import type { IConfig } from '../../interfaces/IConfig';
 import { detectInstalledPlanner, recordInstalledPlanner, recordedInstalledPlanner, resetInstalledPlanner } from '../InstalledPlanner';
 import { PlannerTurnDiscardedError, PlannerTurnStoppedError } from '../PlannerConversation';
 import { PlannerNotReadyError } from '../plannerReadiness';
-import { recordRunnerAuth, resetRunnerAuth } from '../runnerAuth';
+import { recordedRunnerAuth, recordRunnerAuth, resetRunnerAuth, signedOutFromFailure } from '../runnerAuth';
+import { CLAUDE_CODE_MANIFEST } from '../../plugins/builtin/claude-code.manifest';
+import { CURSOR_AGENT_MANIFEST } from '../../plugins/builtin/cursor-agent.manifest';
+import { ModelResolver } from '../ModelResolver';
+import type { AcpClientImpl } from '../ModelDiscovery';
+import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
+import type { SessionDeps, SessionSignIn } from '../createSession';
+import { childSessionDeps, type ChildSpec } from '../NodePosition';
+import { RunnerInstallation } from '../RunnerInstallation';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import type { SessionMessage } from '../SessionMessage';
 import { fakeConfig, makeSession, testWorkspace } from './sessionTestKit';
@@ -335,6 +344,80 @@ describe('a planner whose agent is signed out', () => {
   });
 });
 
+describe('a planner recorded signed out, signed in since in another terminal (ADR-0052)', () => {
+  const signedOut = { state: 'signed-out' as const, loginCommand: ['claude', 'auth', 'login'], detail: 'not logged in' };
+  const signedIn = { state: 'signed-in' as const, loginCommand: ['claude', 'auth', 'login'] };
+
+  /** The host's installation, whose status probe answers `answer` and records it, as the real one does. */
+  function askedSession(answer: typeof signedOut | typeof signedIn) {
+    const config = keylessConfig();
+    recordInstalledPlanner('claude-code');
+    const { aiService } = recordingPlanner(config);
+    const installation = {
+      refresh: vi.fn(),
+      runnerUsability: vi.fn(async (runner: string) => {
+        recordRunnerAuth(runner, answer, testWorkspace);
+        return { usable: true, auth: answer };
+      }),
+    };
+    const answered = vi.fn();
+    const session = makeSession({ config, aiService, signIn: { installation, signedIn: answered } });
+    session.loadPlan(savedPlan(), 'build it', testWorkspace);
+    recordRunnerAuth('claude-code', signedOut, testWorkspace);
+    return { session, aiService, installation, answered };
+  }
+
+  it('asks the agent again before a reply, plans once it answers signed in, and tells the host', async () => {
+    const { session, aiService, installation, answered } = askedSession(signedIn);
+
+    await session.continueConversation('try now');
+
+    expect(installation.refresh).toHaveBeenCalledTimes(1);
+    expect(installation.runnerUsability).toHaveBeenCalledWith('claude-code');
+    expect(aiService.continueConversation).toHaveBeenCalledTimes(1);
+    expect(answered).toHaveBeenCalledWith('claude-code');
+  });
+
+  it('refuses a reply with the login reason when the agent still answers signed out, having asked once', async () => {
+    const { session, aiService, installation, answered } = askedSession(signedOut);
+
+    await expect(session.continueConversation('try now')).rejects.toBeInstanceOf(PlannerNotReadyError);
+
+    expect(installation.runnerUsability).toHaveBeenCalledTimes(1);
+    expect(aiService.continueConversation).not.toHaveBeenCalled();
+    expect(answered).not.toHaveBeenCalled();
+  });
+
+  it('asks before a compaction and a force send too: every planner turn passes the one gate', async () => {
+    const { session, aiService, installation } = askedSession(signedIn);
+    await session.continueConversation('first');
+    recordRunnerAuth('claude-code', signedOut, testWorkspace);
+    await session.compactConversation();
+    recordRunnerAuth('claude-code', signedOut, testWorkspace);
+    await session.forceSendPrompt('and now');
+
+    expect(installation.runnerUsability).toHaveBeenCalledTimes(3);
+    expect(aiService.continueConversation).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ['signed in', () => recordRunnerAuth('claude-code', signedIn, testWorkspace)],
+    ['unknown', () => {
+      resetRunnerAuth();
+      recordRunnerAuth('claude-code', { state: 'unknown' }, testWorkspace);
+    }],
+    ['signed out only in another workspace', () => {
+      resetRunnerAuth();
+      recordRunnerAuth('claude-code', signedOut, `${testWorkspace}-elsewhere`);
+    }],
+  ])('asks nothing of an agent this workspace\'s record calls %s', async (_what, record) => {
+    const { session, installation } = askedSession(signedIn);
+    record();
+    await session.continueConversation('try now');
+    expect(installation.runnerUsability).not.toHaveBeenCalled();
+  });
+});
+
 describe('Stop while a turn waits at the gate', () => {
   /** A draft saved mid-conversation, with the user's answer no turn took before the reload. */
   function draftWithPending(text: string): LegacyPlanState {
@@ -597,5 +680,307 @@ describe('a first goal waiting at the gate', () => {
     await expect(opening).rejects.toBeInstanceOf(PlannerNotReadyError);
     await expect(followUp).rejects.toBeInstanceOf(PlannerNotReadyError);
     expect(env.asked).toEqual([]);
+  });
+});
+
+// #136 F1: a delegated subplanner was handed its parent's installation, whose
+// probe recorded under the parent's workspace, so the child's own signed-out
+// record stood and its gate refused a turn the agent would have taken.
+describe('a delegated subplanner recorded signed out, signed in since (#136 F1)', () => {
+  const parent = '/workspace';
+  const child = '/workspace/.ordewell/worktrees/delegated';
+  const signedOut = { state: 'signed-out' as const, loginCommand: ['claude', 'auth', 'login'], detail: 'not logged in' };
+  const registry = { getManifest: (id: string) => (id === 'claude-code' ? CLAUDE_CODE_MANIFEST : undefined) } as unknown as RunnerRegistry;
+
+  /** The host's sign-in ask, a real installation per workspace whose Claude status command answers signed in. */
+  function hostSignIn(workspace: string): SessionSignIn {
+    return {
+      installation: new RunnerInstallation(registry, async () => ({ stdout: '2.0.0' }), Date.now, {
+        workspace: () => workspace,
+        authExec: async () => ({ code: 0, stdout: '{}', stderr: '' }),
+        launch: { platform: 'linux' },
+      }),
+      at: hostSignIn,
+    };
+  }
+
+  function sessionAt(workspace: string, signIn: SessionSignIn | undefined) {
+    const config = keylessConfig();
+    recordInstalledPlanner('claude-code');
+    const { aiService } = recordingPlanner(config);
+    const session = makeSession({ config, aiService, workspaceRoot: () => workspace, ...(signIn ? { signIn } : {}) });
+    session.loadPlan(savedPlan(), 'build it', workspace);
+    return { session, aiService };
+  }
+
+  function childSignIn(): SessionSignIn | undefined {
+    const parentDeps = {
+      config: { aiProvider: 'claude-code' }, fsAdapter: { rootedAt: () => ({}) }, registry, modelResolver: {},
+      runner: {}, workspaceRoot: () => parent, settings: () => ({}), signIn: hostSignIn(parent),
+    } as unknown as SessionDeps;
+    const spec = {
+      task: { title: 'delegated task', assignedRunner: 'claude-code' }, cwd: child,
+      placement: {}, authority: {}, brief: {}, link: { changed() {} },
+    } as unknown as ChildSpec;
+    return childSessionDeps(parentDeps, spec).signIn;
+  }
+
+  it('asks the agent again in the child\'s worktree, records it signed in there, and admits the turn', async () => {
+    const { session, aiService } = sessionAt(child, childSignIn());
+    recordRunnerAuth('claude-code', signedOut, child);
+
+    await session.continueConversation('try now');
+
+    expect(recordedRunnerAuth('claude-code', child)?.state).toBe('signed-in');
+    expect(aiService.continueConversation).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the parent asking in its own workspace, as before', async () => {
+    const { session, aiService } = sessionAt(parent, hostSignIn(parent));
+    recordRunnerAuth('claude-code', signedOut, parent);
+    recordRunnerAuth('claude-code', signedOut, child);
+
+    await session.continueConversation('try now');
+
+    expect(recordedRunnerAuth('claude-code', parent)?.state).toBe('signed-in');
+    expect(recordedRunnerAuth('claude-code', child)?.state).toBe('signed-out');
+    expect(aiService.continueConversation).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #289 F1: the VS Code host hands its sessions its own installation and no
+// `at`, so a child had no probe: its gate skipped the ask and the child's
+// stale record refused a turn the agent would have taken.
+describe('a delegated subplanner whose host hands over only its installation (#289 F1)', () => {
+  const parent = '/workspace';
+  const child = '/workspace/.ordewell/worktrees/delegated';
+  const signedOut = { state: 'signed-out' as const, loginCommand: ['claude', 'auth', 'login'], detail: 'not logged in' };
+  const registry = { getManifest: (id: string) => (id === 'claude-code' ? CLAUDE_CODE_MANIFEST : undefined) } as unknown as RunnerRegistry;
+
+  /** The VS Code host's ask: one real installation for its folder, whose Claude status command answers signed in. */
+  function vscodeSignIn(): SessionSignIn {
+    return {
+      installation: new RunnerInstallation(registry, async () => ({ stdout: '2.0.0' }), Date.now, {
+        env: async () => ({}),
+        workspace: () => parent,
+        authExec: async () => ({ code: 0, stdout: '{}', stderr: '' }),
+        launch: { platform: 'linux' },
+      }),
+      signedIn: vi.fn(),
+    };
+  }
+
+  function sessionAt(workspace: string, signIn: SessionSignIn | undefined) {
+    const config = keylessConfig();
+    recordInstalledPlanner('claude-code');
+    const { aiService } = recordingPlanner(config);
+    const session = makeSession({ config, aiService, workspaceRoot: () => workspace, ...(signIn ? { signIn } : {}) });
+    session.loadPlan(savedPlan(), 'build it', workspace);
+    return { session, aiService };
+  }
+
+  function childOf(signIn: SessionSignIn): SessionSignIn | undefined {
+    const parentDeps = {
+      config: { aiProvider: 'claude-code' }, fsAdapter: { rootedAt: () => ({}) }, registry, modelResolver: {},
+      runner: {}, workspaceRoot: () => parent, settings: () => ({}), signIn,
+    } as unknown as SessionDeps;
+    const spec = {
+      task: { title: 'delegated task', assignedRunner: 'claude-code' }, cwd: child,
+      placement: {}, authority: {}, brief: {}, link: { changed() {} },
+    } as unknown as ChildSpec;
+    return childSessionDeps(parentDeps, spec).signIn;
+  }
+
+  it('asks Claude again in the child\'s worktree, records it signed in there, and admits the turn', async () => {
+    const host = vscodeSignIn();
+    const { session, aiService } = sessionAt(child, childOf(host));
+    recordRunnerAuth('claude-code', signedOut, parent);
+    recordRunnerAuth('claude-code', signedOut, child);
+
+    await session.continueConversation('try now');
+
+    expect(recordedRunnerAuth('claude-code', child)?.state).toBe('signed-in');
+    expect(aiService.continueConversation).toHaveBeenCalledTimes(1);
+    // The parent's own record is its gate's to ask, and the host's redraw is the parent's.
+    expect(recordedRunnerAuth('claude-code', parent)?.state).toBe('signed-out');
+    expect(host.signedIn).not.toHaveBeenCalled();
+  });
+
+  it('leaves the parent asking in its own workspace and telling the host, as before', async () => {
+    const host = vscodeSignIn();
+    const { session, aiService } = sessionAt(parent, host);
+    recordRunnerAuth('claude-code', signedOut, parent);
+    recordRunnerAuth('claude-code', signedOut, child);
+
+    await session.continueConversation('try now');
+
+    expect(recordedRunnerAuth('claude-code', parent)?.state).toBe('signed-in');
+    expect(recordedRunnerAuth('claude-code', child)?.state).toBe('signed-out');
+    expect(aiService.continueConversation).toHaveBeenCalledTimes(1);
+    expect(host.signedIn).toHaveBeenCalledWith('claude-code');
+  });
+});
+
+// #289 F2: a child was handed its parent's resolver, so a status-less agent's
+// handshake recorded signed in under the parent's workspace and the child's
+// own signed-out record still refused its turn. goose has no status command
+// either, but it plans nothing; Cursor is the planner asked this way.
+describe('a delegated Cursor subplanner recorded signed out, whose handshake now succeeds (#289 F2)', () => {
+  const parent = '/workspace';
+  const child = '/workspace/.ordewell/worktrees/delegated';
+  const registry = { getManifest: (id: string) => (id === 'cursor-agent' ? CURSOR_AGENT_MANIFEST : undefined) } as unknown as RunnerRegistry;
+  const signedOut = signedOutFromFailure(CURSOR_AGENT_MANIFEST, 'Authentication required')!;
+  const model = { modelId: 'gpt-5', modelLabel: 'GPT-5', variants: [], runnerProvider: 'openai' };
+
+  /** A host's ask per workspace, as the web pool's: a real installation, Cursor installed, with no status command. */
+  function hostSignIn(workspace: string): SessionSignIn {
+    return {
+      installation: new RunnerInstallation(registry, async () => ({ stdout: '2026.10.22' }), Date.now, {
+        env: async () => ({}),
+        workspace: () => workspace,
+        launch: { platform: 'linux' },
+      }),
+      at: hostSignIn,
+    };
+  }
+
+  /** The parent's resolver, whose Cursor answers `session/new` with a model: signed in. */
+  function parentResolver(): { resolver: ModelResolver; client: AcpClientImpl } {
+    const client: AcpClientImpl = vi.fn(async () => [model]);
+    return { client, resolver: new ModelResolver(registry, fakeConfig(), { env: async () => ({}), acpClient: client, workspace: () => parent }) };
+  }
+
+  function sessionAt(workspace: string, signIn: SessionSignIn | undefined, resolver: ModelResolver) {
+    const config = keylessConfig();
+    recordInstalledPlanner('cursor-agent');
+    const { aiService } = recordingPlanner(config);
+    const modelResolver = Object.assign({ modelsForRunners: vi.fn(async () => ({})) }, { rediscoverRunner: (runner: string) => resolver.rediscoverRunner(runner) });
+    const session = makeSession({ config, aiService, modelResolver, workspaceRoot: () => workspace, ...(signIn ? { signIn } : {}) });
+    session.loadPlan(savedPlan(), 'build it', workspace);
+    return { session, aiService };
+  }
+
+  function childOf(resolver: ModelResolver): SessionSignIn | undefined {
+    const parentDeps = {
+      config: { aiProvider: 'cursor-agent' }, fsAdapter: { rootedAt: () => ({}) }, registry, modelResolver: resolver,
+      runner: {}, workspaceRoot: () => parent, settings: () => ({}), signIn: hostSignIn(parent),
+    } as unknown as SessionDeps;
+    const spec = {
+      task: { title: 'delegated task', assignedRunner: 'cursor-agent' }, cwd: child,
+      placement: {}, authority: {}, brief: {}, link: { changed() {} },
+    } as unknown as ChildSpec;
+    return childSessionDeps(parentDeps, spec).signIn;
+  }
+
+  it('asks Cursor by its handshake in the child\'s worktree, records it signed in there, and admits the turn', async () => {
+    const { resolver, client } = parentResolver();
+    const { session, aiService } = sessionAt(child, childOf(resolver), resolver);
+    recordRunnerAuth('cursor-agent', signedOut, parent);
+    recordRunnerAuth('cursor-agent', signedOut, child);
+
+    await session.continueConversation('try now');
+
+    expect(client).toHaveBeenCalledTimes(1);
+    expect(recordedRunnerAuth('cursor-agent', child)?.state).toBe('signed-in');
+    expect(aiService.continueConversation).toHaveBeenCalledTimes(1);
+    expect(recordedRunnerAuth('cursor-agent', parent)?.state).toBe('signed-out');
+  });
+
+  it('leaves the parent asking through its own resolver, recorded under its own workspace', async () => {
+    const { resolver, client } = parentResolver();
+    const { session, aiService } = sessionAt(parent, hostSignIn(parent), resolver);
+    recordRunnerAuth('cursor-agent', signedOut, parent);
+    recordRunnerAuth('cursor-agent', signedOut, child);
+
+    await session.continueConversation('try now');
+
+    expect(client).toHaveBeenCalledTimes(1);
+    expect(recordedRunnerAuth('cursor-agent', parent)?.state).toBe('signed-in');
+    expect(recordedRunnerAuth('cursor-agent', child)?.state).toBe('signed-out');
+    expect(aiService.continueConversation).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #136 (C2 review) F1: each child's sign-in view and resolver view stayed with
+// the host until it shut down, so delegated children piled them up.
+describe('a child Session\'s sign-in view lives as long as that Session', () => {
+  const parent = '/workspace';
+  const registry = { getManifest: (id: string) => (id === 'cursor-agent' ? CURSOR_AGENT_MANIFEST : undefined) } as unknown as RunnerRegistry;
+  const hostSignal = (installation: RunnerInstallation): AbortSignal => (installation as unknown as { abort: AbortController }).abort.signal;
+  const resolverViews = (resolver: ModelResolver): Map<string, ModelResolver> => (resolver as unknown as { shared: { views: Map<string, ModelResolver> } }).shared.views;
+
+  function childOf(host: SessionDeps, cwd: string): SessionSignIn | undefined {
+    const spec = {
+      task: { title: 'delegated task', assignedRunner: 'claude-code' }, cwd,
+      placement: {}, authority: {}, brief: {}, link: { changed() {} },
+    } as unknown as ChildSpec;
+    return childSessionDeps(host, spec).signIn;
+  }
+
+  it('leaves no view or listener behind once each of many children is destroyed', async () => {
+    const client: AcpClientImpl = vi.fn(async () => [{ modelId: 'gpt-5', modelLabel: 'GPT-5', variants: [], runnerProvider: 'openai' }]);
+    const resolver = new ModelResolver(registry, fakeConfig(), { env: async () => ({}), acpClient: client, workspace: () => parent });
+    const installation = new RunnerInstallation(registry, async () => ({ stdout: '2026.10.22' }), Date.now, { workspace: () => parent, launch: { platform: 'linux' } });
+    const host = {
+      config: { aiProvider: 'claude-code' }, fsAdapter: { rootedAt: () => ({}) }, registry, modelResolver: resolver,
+      runner: {}, workspaceRoot: () => parent, settings: () => ({}), signIn: { installation },
+    } as unknown as SessionDeps;
+    const listeners = getEventListeners(hostSignal(installation), 'abort').length;
+
+    for (let i = 0; i < 10; i++) {
+      const cwd = `${parent}/.ordewell/worktrees/child-${i}`;
+      const signIn = childOf(host, cwd)!;
+      // A status-less agent's ask makes the child's resolver view.
+      await signIn.resolver!.rediscoverRunner('cursor-agent');
+      expect(resolverViews(resolver).has(cwd)).toBe(true);
+      const session = makeSession({ signIn, modelResolver: resolver, workspaceRoot: () => cwd });
+      session.destroy();
+    }
+
+    expect(getEventListeners(hostSignal(installation), 'abort')).toHaveLength(listeners);
+    expect(resolverViews(resolver).size).toBe(0);
+    // The host's own ask still answers.
+    await expect(installation.runnerUsability('cursor-agent')).resolves.toMatchObject({ usable: true });
+  });
+
+  it('lets go of its view once, however often it is destroyed', () => {
+    const release = vi.fn();
+    const installation = { refresh: vi.fn(), runnerUsability: vi.fn() };
+    const session = makeSession({ signIn: { installation, release } });
+    session.destroy();
+    session.destroy();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('never lets go of a view another live Session of the same worktree holds', async () => {
+    const client: AcpClientImpl = vi.fn(async () => []);
+    const resolver = new ModelResolver(registry, fakeConfig(), { env: async () => ({}), acpClient: client, workspace: () => parent });
+    const cwd = `${parent}/.ordewell/worktrees/shared`;
+    const held = resolver.withRunnerEnv(cwd, async () => ({}));
+    const installation = new RunnerInstallation(registry, async () => ({ stdout: '2026.10.22' }), Date.now, { workspace: () => parent, launch: { platform: 'linux' } });
+    const host = {
+      config: { aiProvider: 'claude-code' }, fsAdapter: { rootedAt: () => ({}) }, registry, modelResolver: resolver,
+      runner: {}, workspaceRoot: () => parent, settings: () => ({}), signIn: { installation },
+    } as unknown as SessionDeps;
+
+    const first = childOf(host, cwd)!;
+    const second = childOf(host, cwd)!;
+    await first.resolver!.rediscoverRunner('cursor-agent');
+    await second.resolver!.rediscoverRunner('cursor-agent');
+    makeSession({ signIn: first, modelResolver: resolver }).destroy();
+    expect(resolverViews(resolver).get(cwd)).toBe(held);
+    makeSession({ signIn: second, modelResolver: resolver }).destroy();
+    // Made before either child asked, so it is not theirs to let go.
+    expect(resolverViews(resolver).get(cwd)).toBe(held);
+
+    const other = `${parent}/.ordewell/worktrees/other`;
+    const third = childOf(host, other)!;
+    const fourth = childOf(host, other)!;
+    await third.resolver!.rediscoverRunner('cursor-agent');
+    await fourth.resolver!.rediscoverRunner('cursor-agent');
+    makeSession({ signIn: third, modelResolver: resolver }).destroy();
+    expect(resolverViews(resolver).has(other)).toBe(true);
+    makeSession({ signIn: fourth, modelResolver: resolver }).destroy();
+    expect(resolverViews(resolver).has(other)).toBe(false);
   });
 });

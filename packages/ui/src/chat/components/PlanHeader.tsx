@@ -23,9 +23,11 @@ export default function PlanHeader({ goal, looks }: { goal?: string; looks: read
   const summary = SUMMARY_ORDER.filter((id) => counts.has(id)).map(words);
   const needsYou = counts.get('needs-you') ?? 0;
   const total = looks.length;
+  // A goal's later lines are its detail: joined into the title they read as one run-on heading.
+  const title = goal?.split('\n').map((line) => line.trim()).find(Boolean);
   return (
     <div className="plan-head">
-      {goal && <p className="plan-head-goal" title={goal}>{goal}</p>}
+      {title && <p className="plan-head-goal" title={goal}>{title}</p>}
       {total > 0 && (
         <div className="plan-head-bar" role="img"
           aria-label={`${total} task${total === 1 ? '' : 's'}: ${BAR_ORDER.filter((id) => counts.has(id)).map(words).join(', ')}`}>

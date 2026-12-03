@@ -423,6 +423,15 @@ describe('ModelSelector assigned model missing from discovery', () => {
     expect(screen.getByText('deepseek-v4-flash · opencode-go')).toBeInTheDocument();
   });
 
+  it('names the model by its id\'s tail when the assignment carries no label', () => {
+    const { unmount } = render(<ModelSelector models={MODELS} currentModel={{ modelId: 'opencode-go/kimi-k2', modelLabel: '' }} onChange={vi.fn()} />);
+    expect(screen.getByText('kimi-k2 · opencode-go')).toBeInTheDocument();
+    unmount();
+
+    render(<ModelSelector models={MODELS} currentModel={{ modelId: 'bare-model', modelLabel: '' }} onChange={vi.fn()} />);
+    expect(screen.getByText('bare-model')).toBeInTheDocument();
+  });
+
   it('shows just the label when the missing modelId has no provider prefix', () => {
     render(
       <ModelSelector

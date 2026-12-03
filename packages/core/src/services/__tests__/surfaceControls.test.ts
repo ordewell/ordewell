@@ -47,6 +47,12 @@ describe('surfaceSettingsBlock', () => {
     expect(block).toContain('Compact your conversation: /compact');
   });
 
+  it('says a stopped supervisor is stopped, why, and how the user turns it back on', () => {
+    expect(surfaceSettingsBlock({ ...settings, supervisorLevel: 'act', supervisorStopped: 'its wake-up turn failed twice' }).split('\n'))
+      .toContain('- Supervisor: Act, stopped for this run (its wake-up turn failed twice); the user turns it back on by choosing the level again in Settings');
+    expect(surfaceSettingsBlock({ ...settings, supervisorLevel: 'act' }).split('\n')).toContain('- Supervisor: Act.');
+  });
+
   it('has the user merge when automatic merging is off', () => {
     expect(surfaceSettingsBlock(settings)).toContain('Automatic merging: off. Landed work waits for the user\'s merge (/merge).');
   });

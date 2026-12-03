@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-02
+
+### Added
+
+- goose can run change and ops tasks over ACP, like the other ACP runners.
+
+### Changed
+
+- With reduced motion on in your system, spinners and pulsing dots hold still and transitions land at once.
+
+### Fixed
+
+- The chat box no longer flickers between one and two rows when a line is exactly full, and the slash-command highlight stays on the right row once it scrolls.
+- A task's log tab opened as its attempt starts now follows that attempt instead of staying empty, and a log that fails to load shows the error instead of a blank tab.
+
 ## [0.15.1] - 2026-12-02
 
 ### Changed

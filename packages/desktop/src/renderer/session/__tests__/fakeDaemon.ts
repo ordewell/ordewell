@@ -2,6 +2,8 @@ import { vi } from 'vitest';
 import { createTask, type SurfacePlan, type SurfaceTask } from '@ordewell/core';
 import type { DaemonCallResult, DaemonStatus, JoinResult, LiveWorkKind, StreamEvent } from '../../../shared/bridge';
 import type { RouteId, RouteParams } from '../../../shared/routes';
+import { forgetDaemonStatus } from '../../useDaemonStatus';
+import { forgetSessionLists } from '../../views/plan/useSessionList';
 
 const CONNECTED: DaemonStatus = { state: 'connected', port: 3700, owned: true, daemon: { version: '0.12.3', contract: 1 } };
 
@@ -25,6 +27,8 @@ export const ok = (data: unknown): DaemonCallResult => ({ ok: true, status: 200,
  * test said it would, and each session's socket is pushed frames by hand.
  */
 export function fakeDaemon(answers: Partial<Record<RouteId, Answer>> = {}) {
+  forgetDaemonStatus();
+  forgetSessionLists();
   const sockets = new Map<string, Set<(event: StreamEvent) => void>>();
   const statusListeners = new Set<(status: DaemonStatus) => void>();
   let current: DaemonStatus = CONNECTED;

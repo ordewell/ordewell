@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { ConversationEditError, PlannerNotReadyError, PlannerTurnStoppedError, recordRunnerAuth, recordedRunnerAuth, resetRunnerAuth } from '@ordewell/core';
+import { describe, it, expect, vi } from 'vitest';
+import { ConversationEditError, PlannerNotReadyError, PlannerTurnStoppedError } from '@ordewell/core';
 import { handleSystemCommand, type PlanManagerDeps } from '../PlanManager';
 
 /** Retry compaction from the bar above the composer: a planner turn, which fails or stops as one does. */
@@ -41,64 +41,21 @@ describe('Retry compaction in VS Code', () => {
 });
 
 /**
- * A retry is a planner turn too, and the signed-out refusal's own way back —
- * the runner's login — runs outside the extension host. The turn must ask the
- * workspace's account again before the session gate judges, or the user who
- * just logged in stays refused until a runner-list refresh.
+ * A retry is a planner turn, so the session's own gate asks a planner
+ * recorded signed out again before it judges (ADR-0052, core's PlanTurns and
+ * TurnGate tests). What is left to the extension is the refusal and its way in.
  */
-describe('a retry compaction after a login done outside the extension', () => {
-  const SIGNED_OUT = { state: 'signed-out' as const, loginCommand: ['claude', 'auth', 'login'], detail: 'not logged in' };
-  const SIGNED_IN = { state: 'signed-in' as const, loginCommand: ['claude', 'auth', 'login'] };
+describe('a retry compaction refused because the planner is signed out', () => {
+  it('says so with the way in, offering that agent\'s sign-in', async () => {
+    const { d, chatProvider } = deps(async () => {
+      throw new PlannerNotReadyError({
+        code: 'signed_out', provider: 'claude-code', label: 'Claude Code', runner: 'claude-code',
+        signIn: { runner: 'claude-code', label: 'Claude Code', login: ['claude', 'auth', 'login'] },
+      });
+    });
 
-  afterEach(() => resetRunnerAuth());
+    await handleSystemCommand('retryPlannerCompaction', '', d);
 
-  function host(signsIn: boolean) {
-    const installation = {
-      refresh: vi.fn(),
-      plannerUsability: vi.fn(async () => {
-        // What the re-probe records when the account was signed in since.
-        if (signsIn) recordRunnerAuth('claude-code', SIGNED_IN, '/ws');
-        return { usable: true };
-      }),
-    };
-    // The Session's own gate, synchronous and reading the recorded verdict.
-    const retry = async (): Promise<unknown> => {
-      if (recordedRunnerAuth('claude-code', '/ws')?.state === 'signed-out') {
-        throw new PlannerNotReadyError({
-          code: 'signed_out', provider: 'claude-code', label: 'Claude Code', runner: 'claude-code',
-          signIn: { runner: 'claude-code', label: 'Claude Code', login: ['claude', 'auth', 'login'] },
-        });
-      }
-      return {};
-    };
-    const { d, session, chatProvider } = deps(retry);
-    d.config = { aiProvider: 'claude-code' } as PlanManagerDeps['config'];
-    d.fsAdapter = { getWorkspaceRoot: () => '/ws' } as PlanManagerDeps['fsAdapter'];
-    d.runnerInstallation = installation;
-    return { d, session, chatProvider, installation };
-  }
-
-  it('re-probes before retrying, so a login made with the runner\'s own command starts it', async () => {
-    recordRunnerAuth('claude-code', SIGNED_OUT, '/ws');
-    const h = host(true);
-
-    await handleSystemCommand('retryPlannerCompaction', '', h.d);
-
-    expect(h.installation.refresh).toHaveBeenCalledTimes(1);
-    expect(h.installation.plannerUsability).toHaveBeenCalledWith('claude-code');
-    expect(h.session.retryPlannerCompaction).toHaveBeenCalledTimes(1);
-    expect(h.chatProvider.showError).not.toHaveBeenCalled();
-  });
-
-  it('still refuses to retry when the account is genuinely signed out', async () => {
-    recordRunnerAuth('claude-code', SIGNED_OUT, '/ws');
-    const h = host(false);
-
-    await handleSystemCommand('retryPlannerCompaction', '', h.d);
-
-    expect(h.installation.refresh).toHaveBeenCalledTimes(1);
-    expect(h.installation.plannerUsability).toHaveBeenCalledWith('claude-code');
-    expect(h.session.retryPlannerCompaction).toHaveBeenCalledTimes(1);
-    expect(h.chatProvider.showError).toHaveBeenCalledWith(expect.stringContaining('Claude Code is not signed in. Sign in with /login claude-code, or run claude auth login. Then try again.'), 'planner_not_ready', expect.objectContaining({ runner: 'claude-code', login: ['claude', 'auth', 'login'] }));
+    expect(chatProvider.showError).toHaveBeenCalledWith(expect.stringContaining('Claude Code is not signed in. Sign in with /login claude-code, or run claude auth login. Then try again.'), 'planner_not_ready', expect.objectContaining({ runner: 'claude-code', login: ['claude', 'auth', 'login'] }));
   });
 });

@@ -50,7 +50,7 @@ function fakeHost(current: { plan: LegacyPlanState | null } = { plan: plan() }) 
       });
     })),
     notice: vi.fn(),
-    tryAdmit: vi.fn((): TryAdmission => ({ kind: 'admitted' })),
+    tryAdmit: vi.fn((_request?: string): TryAdmission => ({ kind: 'admitted' })),
     turnSettled: vi.fn(),
     plannerRunner: vi.fn((): string | null => 'claude-code'),
     stoppedByUser: vi.fn((_tasks: readonly string[] | undefined) => false),
@@ -496,6 +496,35 @@ describe('the planner gate', () => {
     expect(turns[0].prompt).toMatchObject({ source: 'supervisor', wakeUps: [wakeUp.text] });
   });
 
+  it('names the user\'s message to the gate as the request a turn answers, the same one after an ask, and none for a wake-up alone', async () => {
+    const { host, turns } = fakeHost();
+    let asked!: () => void;
+    host.tryAdmit.mockReturnValueOnce({ kind: 'probing', answered: new Promise<void>((resolve) => { asked = resolve; }) });
+    const runner = new PlanTurns(host);
+
+    void runner.enqueue({ source: 'user', text: 'Use Postgres' });
+    await flushMicrotasks();
+    const [request] = host.tryAdmit.mock.calls[0];
+    expect(request).toEqual(expect.any(String));
+    asked();
+    await flushMicrotasks();
+    // Pumped again once the gate's ask answered: the same request, which the gate judges rather than asks about again.
+    expect(host.tryAdmit.mock.calls[1]).toEqual([request]);
+    turns[0].land();
+    await flushMicrotasks();
+
+    void runner.enqueue(wakeUp);
+    await flushMicrotasks();
+    expect(host.tryAdmit.mock.calls[2]).toEqual([undefined]);
+    turns[1].land();
+    await flushMicrotasks();
+
+    void runner.enqueue({ source: 'user', text: 'And stream the export' });
+    await flushMicrotasks();
+    expect(host.tryAdmit.mock.calls[3][0]).toEqual(expect.any(String));
+    expect(host.tryAdmit.mock.calls[3][0]).not.toBe(request);
+  });
+
   it('opens no turn on a planner that cannot plan, and keeps the wake-ups for one that can', async () => {
     const { host, turns, current } = fakeHost();
     const refusal = new Error('No planner is ready. Pick one with /planner');
@@ -750,6 +779,32 @@ describe('the slot of the tree', () => {
       found();
       await flushMicrotasks();
       expect(host.tryAdmit).toHaveBeenCalledTimes(2);
+      expect(turns).toHaveLength(1);
+      turns[0].land();
+      await retried;
+    });
+
+    it('waits on the probe and then on the gate\'s ask of a signed-out planner, judging afresh after each', async () => {
+      const { host, turns } = paused(['i1']);
+      let found!: () => void;
+      let asked!: () => void;
+      host.tryAdmit
+        .mockReturnValueOnce({ kind: 'probing', answered: new Promise<void>((resolve) => { found = resolve; }) })
+        .mockReturnValueOnce({ kind: 'probing', answered: new Promise<void>((resolve) => { asked = resolve; }) });
+      const runner = new PlanTurns(host);
+
+      const retried = runner.retryCompaction();
+      await flushMicrotasks();
+      found();
+      await flushMicrotasks();
+      expect(turns).toHaveLength(0);
+      asked();
+      await flushMicrotasks();
+      expect(host.tryAdmit).toHaveBeenCalledTimes(3);
+      // One request, the user's retry: the gate asks about it once.
+      const requests = host.tryAdmit.mock.calls.map(([request]) => request);
+      expect(new Set(requests).size).toBe(1);
+      expect(requests[0]).toEqual(expect.any(String));
       expect(turns).toHaveLength(1);
       turns[0].land();
       await retried;

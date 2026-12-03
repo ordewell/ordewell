@@ -11,6 +11,9 @@
   font: var(--ow-type-body);
 }
 
+/* A theme switch is drawn in one frame, with no fade from the old colours (themePref.ts, holdTransitionsOnThemeSwitch). */
+html.theme-switching *, html.theme-switching *::before, html.theme-switching *::after { transition: none !important; }
+
 :focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: var(--ow-focus-offset); }
 
 .frame-empty { color: var(--ow-fg-secondary); padding: var(--ow-space-3); margin: 0; }
@@ -136,7 +139,8 @@ kbd.frame-menu-hint { font-family: inherit; }
   position: absolute;
   top: calc(100% + var(--ow-space-1));
   right: 0;
-  z-index: 20;
+  /* Above Monaco's sashes (35), which are stacked against the window, not their editor: a diff's split sash must not cover a popover's buttons. */
+  z-index: 40;
   min-width: 280px;
   max-height: 60vh;
   overflow: auto;
@@ -167,7 +171,8 @@ kbd.frame-menu-hint { font-family: inherit; }
 .frame-menu-separator { height: 1px; margin: var(--ow-space-1) 0; background: var(--ow-border); }
 
 /* Body: activity bar, sidebar, centre, plan panel side by side. */
-.frame-body { grid-row: 3; display: flex; min-height: 0; min-width: 0; }
+/* Positioned for the plan drawer, which sits in the body beside the rail rather than in the centre (PlanPanel). */
+.frame-body { position: relative; grid-row: 3; display: flex; min-height: 0; min-width: 0; }
 /* A daemon that is away, or a session another host holds: last known state, nothing pressable. */
 .frame-body[inert] { opacity: 0.6; }
 .frame-body[inert] * { cursor: default; }
@@ -359,6 +364,29 @@ kbd.frame-menu-hint { font-family: inherit; }
 .frame-drawer { position: absolute; top: 0; bottom: 0; z-index: 10; max-width: 100%; box-shadow: var(--ow-elevation-overlay); }
 .frame-drawer-left { left: 0; border-right: 1px solid var(--ow-border-widget); }
 .frame-drawer-right { right: 0; border-left: 1px solid var(--ow-border-widget); }
+/* The plan's drawer opens from its rail, to the rail's left. */
+.frame-plan.frame-drawer-right { right: 44px; max-width: calc(100% - 44px); }
+.frame-plan[hidden] { display: none; }
+
+/*
+ * Entry motion: what opens over the window eases in rather than appearing in
+ * one frame. Only opacity and transform move, so nothing around it reflows,
+ * and a docked pane's width still changes at once. @starting-style is the
+ * style it enters from, whether newly drawn or shown from display: none.
+ * scale.css zeroes the durations under reduced motion, which starts no
+ * transition at all.
+ */
+.frame-drawer-scrim, .frame-scrim { transition: opacity var(--ow-motion-fast) var(--ow-motion-easing); }
+.frame-drawer { transition: opacity var(--ow-motion-base) var(--ow-motion-easing), transform var(--ow-motion-base) var(--ow-motion-easing); }
+.frame-popover, .frame-palette { transition: opacity var(--ow-motion-fast) var(--ow-motion-easing), transform var(--ow-motion-fast) var(--ow-motion-easing); }
+.frame-sidebar:not(.frame-drawer), .frame-plan:not(.frame-drawer) { transition: opacity var(--ow-motion-fast) var(--ow-motion-easing); }
+@starting-style {
+  .frame-drawer-scrim, .frame-scrim { opacity: 0; }
+  .frame-drawer-left { opacity: 0; transform: translateX(-16px); }
+  .frame-drawer-right { opacity: 0; transform: translateX(16px); }
+  .frame-popover, .frame-palette { opacity: 0; transform: translateY(-4px); }
+  .frame-sidebar:not(.frame-drawer), .frame-plan:not(.frame-drawer) { opacity: 0; }
+}
 
 /* Sashes: a 1px line with a 6px grip. */
 .frame-sash { flex: none; position: relative; z-index: 1; background: var(--ow-border); transition: background-color var(--ow-motion-fast) var(--ow-motion-easing); }
@@ -374,11 +402,18 @@ kbd.frame-menu-hint { font-family: inherit; }
 .frame-group { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .frame-group + .frame-group { border-left: 1px solid var(--ow-border); }
 .frame-tabs-head { display: flex; align-items: center; flex: none; height: 36px; background: var(--ow-bg-chrome); border-bottom: 1px solid var(--ow-border); }
-.frame-tabs { display: flex; align-self: stretch; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+/*
+ * The fade is wide enough to read as "more this way" rather than a tab cut
+ * short, and the scroll padding keeps a tab brought into view (TabStrip's
+ * reveal) clear of it, so the active tab is never the one half faded. A
+ * strip with less room than that around its active tab (a split group) has
+ * its fade narrowed by TabStrip to what room there is.
+ */
+.frame-tabs { --frame-tabs-fade-max: var(--ow-space-12); --frame-tabs-fade: var(--frame-tabs-fade-max); display: flex; align-self: stretch; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--frame-tabs-fade); }
 /* The cue that tabs lie past an edge, where the hidden scrollbar would have said so. */
-.frame-tabs-past-start { mask-image: linear-gradient(to right, transparent, #000 var(--ow-space-6)); }
-.frame-tabs-past-end { mask-image: linear-gradient(to left, transparent, #000 var(--ow-space-6)); }
-.frame-tabs-past-start.frame-tabs-past-end { mask-image: linear-gradient(to right, transparent, #000 var(--ow-space-6), #000 calc(100% - var(--ow-space-6)), transparent); }
+.frame-tabs-past-start { mask-image: linear-gradient(to right, transparent, #000 var(--frame-tabs-fade)); }
+.frame-tabs-past-end { mask-image: linear-gradient(to left, transparent, #000 var(--frame-tabs-fade)); }
+.frame-tabs-past-start.frame-tabs-past-end { mask-image: linear-gradient(to right, transparent, #000 var(--frame-tabs-fade), #000 calc(100% - var(--frame-tabs-fade)), transparent); }
 .frame-tab {
   position: relative;
   display: flex;

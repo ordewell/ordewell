@@ -1,14 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
 import {
-  handleContinueConversation, handleSendMessageNow, plannerPreflightError, recheckSignedOutPlanner, type PlanManagerDeps,
+  handleContinueConversation, handleSendMessageNow, plannerPreflightError, type PlanManagerDeps,
 } from '../PlanManager';
 import {
-  getProviderMeta, PROVIDER_DETECT_PRIORITY, PlannerNotReadyError, recordRunnerAuth, recordedRunnerAuth, resetRunnerAuth,
-  ModelResolver, RunnerInstallation, RunnerRegistry,
-  type DiscoveredModel, type LegacyPlanState, type PlannerBackendId,
+  getProviderMeta, PROVIDER_DETECT_PRIORITY, PlannerNotReadyError, recordRunnerAuth, resetRunnerAuth,
+  type LegacyPlanState, type PlannerBackendId,
 } from '@ordewell/core';
 import { VsCodeConfig } from '../../adapters/VsCodeConfig';
 import { SecretStore } from '../../adapters/SecretStore';
@@ -144,136 +140,31 @@ describe('plannerPreflightError on the extension\'s own config', () => {
 });
 
 /**
- * A signed-out refusal offers the runner's own login as a way back, and that
- * runs outside the extension host. The turn must ask the workspace's account
- * again rather than keep the verdict the last runner list read.
+ * The reply and the force send are planner turns, so the session's own gate
+ * asks a planner recorded signed out again before it judges (ADR-0052, core's
+ * plannerTurnGate tests). What is left to the extension is the refusal's words.
  */
-describe('recheckSignedOutPlanner', () => {
-  afterEach(() => resetRunnerAuth());
-
-  function host(auth?: { state: 'signed-in' | 'signed-out' | 'unknown'; loginCommand?: string[] }) {
-    const plannerUsability = vi.fn(async () => ({ usable: true }));
-    const installation = { refresh: vi.fn(), plannerUsability };
-    if (auth) recordRunnerAuth('claude-code', auth, '/repo');
-    return {
-      plannerUsability,
-      installation,
-      deps: {
-        config: config('claude-code', '', 'sonnet'),
-        fsAdapter: { getWorkspaceRoot: () => '/repo' } as unknown as PlanManagerDeps['fsAdapter'],
-        runnerInstallation: installation,
-      },
-    };
-  }
-
-  it('asks the workspace account again after a signed-out verdict', async () => {
-    const h = host({ state: 'signed-out', loginCommand: ['claude', 'auth', 'login'] });
-
-    await recheckSignedOutPlanner(h.deps);
-
-    expect(h.installation.refresh).toHaveBeenCalledTimes(1);
-    expect(h.plannerUsability).toHaveBeenCalledWith('claude-code');
-  });
-
-  it('asks nothing when the verdict is signed in or unknown', async () => {
-    for (const state of ['signed-in', 'unknown'] as const) {
-      resetRunnerAuth();
-      const h = host({ state });
-
-      await recheckSignedOutPlanner(h.deps);
-
-      expect(h.plannerUsability).not.toHaveBeenCalled();
-    }
-  });
-
-  it('does not read another workspace\'s signed-out verdict', async () => {
-    const h = host();
-    recordRunnerAuth('claude-code', { state: 'signed-out', loginCommand: ['claude', 'auth', 'login'] }, '/elsewhere');
-
-    await recheckSignedOutPlanner(h.deps);
-
-    expect(h.plannerUsability).not.toHaveBeenCalled();
-  });
-});
-
-describe('recheckSignedOutPlanner for an agent with no status command (#46 F3)', () => {
-  afterEach(() => resetRunnerAuth());
-
-  it.each([
-    ['still refuses its session', 'signed-out' as const, 'signed-out'],
-    ['opens a session: signed in elsewhere', [] as DiscoveredModel[], 'signed-in'],
-  ])('asks Cursor by its own handshake when it %s, and the gate reads the answer', async (_what, answer, recorded) => {
-    recordRunnerAuth('cursor-agent', { state: 'signed-out', loginCommand: ['cursor-agent', 'login'] }, '/repo');
-    const registry = new RunnerRegistry();
-    const modelResolver = new ModelResolver(registry, config('cursor-agent', '', ''), { env: async () => ({}), acpClient: vi.fn(async () => answer), workspace: () => '/repo', execImpl: async () => ({ stdout: '' }) });
-    const installation = new RunnerInstallation(registry, async () => ({ stdout: '2026.10.22' }), Date.now, { launch: { platform: 'linux' }, workspace: () => '/repo' });
-    const refreshPlannerState = vi.fn(async () => undefined);
-
-    await recheckSignedOutPlanner({
-      config: config('cursor-agent', '', ''),
-      fsAdapter: { getWorkspaceRoot: () => '/repo' } as unknown as PlanManagerDeps['fsAdapter'],
-      runnerInstallation: installation,
-      modelResolver,
-      refreshPlannerState,
-    });
-
-    expect(recordedRunnerAuth('cursor-agent', '/repo')?.state).toBe(recorded);
-    expect(plannerPreflightError(config('cursor-agent', '', ''), '/repo') === null).toBe(recorded === 'signed-in');
-    expect(refreshPlannerState).toHaveBeenCalledTimes(recorded === 'signed-in' ? 1 : 0);
-  });
-});
-
-/**
- * The reply and the force send are planner turns too, and the signed-out
- * refusal's own way back — the runner's login — runs outside the extension
- * host. Both must ask the workspace's account again before the session gate
- * judges, or the user who just logged in stays refused until a runner list.
- */
-describe('a turn after a login done outside the extension', () => {
-  const SIGNED_OUT = { state: 'signed-out' as const, loginCommand: ['claude', 'auth', 'login'], detail: 'not logged in' };
-  const SIGNED_IN = { state: 'signed-in' as const, loginCommand: ['claude', 'auth', 'login'] };
-  let workspace: string;
-
-  beforeEach(() => { workspace = mkdtempSync(join(tmpdir(), 'ordewell-vscode-recheck-')); });
-  afterEach(() => {
-    resetRunnerAuth();
-    rmSync(workspace, { recursive: true, force: true });
-  });
-
+describe('a turn refused because the planner is signed out', () => {
   function emptyPlan(): LegacyPlanState {
     const now = new Date().toISOString();
     return { tasks: [], generatedAt: now, status: 'draft', runners: ['claude-code'], lastUpdated: now };
   }
 
-  function turnHost(options: { signsIn: boolean }) {
-    const installation = {
-      refresh: vi.fn(),
-      plannerUsability: vi.fn(async () => {
-        // What the re-probe records when the account was signed in since.
-        if (options.signsIn) recordRunnerAuth('claude-code', SIGNED_IN, workspace);
-        return { usable: true };
-      }),
-    };
-    // The Session's own gate, synchronous and reading the recorded verdict.
-    const gate = (): void => {
-      if (recordedRunnerAuth('claude-code', workspace)?.state !== 'signed-out') return;
-      throw new PlannerNotReadyError({
-        code: 'signed_out', provider: 'claude-code', label: 'Claude Code', runner: 'claude-code',
-        signIn: { runner: 'claude-code', label: 'Claude Code', login: ['claude', 'auth', 'login'] },
-      });
-    };
+  function turnHost() {
+    const refusal = () => new PlannerNotReadyError({
+      code: 'signed_out', provider: 'claude-code', label: 'Claude Code', runner: 'claude-code',
+      signIn: { runner: 'claude-code', label: 'Claude Code', login: ['claude', 'auth', 'login'] },
+    });
     const session = {
       sessionId: 's1',
-      continueConversation: vi.fn(async () => { gate(); return emptyPlan(); }),
-      forceSendPrompt: vi.fn(async () => { gate(); return emptyPlan(); }),
+      continueConversation: vi.fn(async () => { throw refusal(); }),
+      forceSendPrompt: vi.fn(async () => { throw refusal(); }),
     };
     const chatProvider = { showError: vi.fn(), showPlan: vi.fn(), setState: vi.fn() };
     const deps = {
       session,
       chatProvider,
       config: config('claude-code', '', 'sonnet'),
-      fsAdapter: { getWorkspaceRoot: () => workspace },
-      runnerInstallation: installation,
       getCurrentPlan: emptyPlan,
       setCurrentPlan: vi.fn(),
       getCurrentGoal: () => '',
@@ -283,39 +174,17 @@ describe('a turn after a login done outside the extension', () => {
       saveCurrentSession: vi.fn(),
       log: vi.fn(),
     } as unknown as PlanManagerDeps;
-    return { installation, session, chatProvider, deps };
+    return { session, chatProvider, deps };
   }
 
-  it('re-probes before a reply, so a login made with the runner\'s own command starts it', async () => {
-    recordRunnerAuth('claude-code', SIGNED_OUT, workspace);
-    const h = turnHost({ signsIn: true });
+  it('says so with the way in, for a reply and a force send alike', async () => {
+    const h = turnHost();
 
     await handleContinueConversation('Use Postgres', h.deps);
+    await handleSendMessageNow('Use SQLite instead', h.deps);
 
-    expect(h.installation.refresh).toHaveBeenCalledTimes(1);
-    expect(h.installation.plannerUsability).toHaveBeenCalledWith('claude-code');
     expect(h.session.continueConversation).toHaveBeenCalledWith('Use Postgres', { surface: 'vscode' });
-    expect(h.chatProvider.showError).not.toHaveBeenCalled();
-  });
-
-  it('re-probes before a force send too', async () => {
-    recordRunnerAuth('claude-code', SIGNED_OUT, workspace);
-    const h = turnHost({ signsIn: true });
-
-    await handleSendMessageNow('Use SQLite instead', h.deps);
-
-    expect(h.installation.refresh).toHaveBeenCalledTimes(1);
     expect(h.session.forceSendPrompt).toHaveBeenCalledWith('Use SQLite instead', { surface: 'vscode' });
-    expect(h.chatProvider.showError).not.toHaveBeenCalled();
-  });
-
-  it('still refuses both when the account is genuinely signed out', async () => {
-    recordRunnerAuth('claude-code', SIGNED_OUT, workspace);
-    const h = turnHost({ signsIn: false });
-
-    await handleContinueConversation('Use Postgres', h.deps);
-    await handleSendMessageNow('Use SQLite instead', h.deps);
-
     expect(h.chatProvider.showError).toHaveBeenCalledTimes(2);
     expect(h.chatProvider.showError.mock.calls[0][0]).toContain('Claude Code is not signed in. Sign in with /login claude-code, or run claude auth login. Then try again.');
     expect(h.chatProvider.showError.mock.calls[1][0]).toContain('Claude Code is not signed in. Sign in with /login claude-code, or run claude auth login. Then try again.');

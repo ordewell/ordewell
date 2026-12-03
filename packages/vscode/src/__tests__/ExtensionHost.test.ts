@@ -5,6 +5,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { openTaskLog, RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD,
   createTask, defaultEnabledRunners, saveState, RunnerRegistry, recordedInstalledPlanner, resetInstalledPlanner,
+  RunnerInstallation as RealRunnerInstallation, recordRunnerAuth, recordedRunnerAuth, resetRunnerAuth, verifyRunnerSignIn,
   type AiProvider, type DiscoveredModel, type GlobalRunSettings, type IRunner, type LegacyPlanState, type PlannerUsability,
   type ModelResolver, type PlannerModelMemory, type RunnerInstallation,
   type RunView, type Session, type SessionDeps, SettingsService, createSession, sessionRuntimeSettings,
@@ -252,6 +253,7 @@ function fakeResolver(modelsByRunner: Partial<Record<string, DiscoveredModel[]>>
     maxOutputTokensFor: vi.fn(() => undefined),
     warmPickerOptions: vi.fn(),
     withRunnerEnv: vi.fn(),
+    holdRunnerEnv: vi.fn(),
   } satisfies Record<keyof ModelResolver, unknown>;
 }
 
@@ -1957,5 +1959,39 @@ describe("VS Code's pickers, by each agent's readiness", () => {
 
     r.chat.send({ type: 'editTask', taskId: 't2', edit: { kind: 'runner', runner: 'cursor-agent' } });
     await vi.waitFor(() => expect(cardEdit).toHaveBeenCalledWith('t2', { kind: 'runner', runner: 'cursor-agent' }));
+  });
+});
+
+// #289 F1: the host hands its sessions its installation and no `at`, so a
+// delegated child had no probe and its stale signed-out record refused it.
+describe('the sign-in probe a delegated child of this window asks (#289 F1)', () => {
+  afterEach(() => resetRunnerAuth());
+
+  it('judges the child\'s worktree on its own account, Claude\'s status answering signed in there', async () => {
+    let root = '';
+    const env = vi.fn(async (_workspace?: string) => ({}));
+    // As the extension builds it: one installation for the window's folder.
+    const installation = new RealRunnerInstallation(new RunnerRegistry(), async () => ({ stdout: '2.0.0' }), Date.now, {
+      env,
+      workspace: () => root,
+      authExec: async () => ({ code: 0, stdout: '{}', stderr: '' }),
+      launch: { platform: 'linux' },
+    });
+    const h = harness({ runnerInstallation: installation as unknown as ReturnType<typeof fakeRunnerInstallation> });
+    root = h.workspace;
+    const child = path.join(root, '.ordewell', 'worktrees', 'delegated');
+    const signedOut = { state: 'signed-out' as const, loginCommand: ['claude', 'auth', 'login'], detail: 'not logged in' };
+    recordRunnerAuth('claude-code', signedOut, root);
+    recordRunnerAuth('claude-code', signedOut, child);
+
+    // What core scopes for a child when the host gives no `at` of its own.
+    const scoped = h.sessionDeps.current!.signIn!.installation.at!(child);
+    await verifyRunnerSignIn('claude-code', { installation: scoped });
+
+    expect(recordedRunnerAuth('claude-code', child)?.state).toBe('signed-in');
+    expect(recordedRunnerAuth('claude-code', root)?.state).toBe('signed-out');
+    expect(env).toHaveBeenCalledWith(child);
+    h.host.dispose();
+    fs.rmSync(root, { recursive: true, force: true });
   });
 });

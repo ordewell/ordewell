@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // Refresh: node scripts/refresh-windows-durations.mjs <run-id> [<run-id> ...]
+// Run it on green main runs when the shards drift apart or many files are new.
+// It moves files between shards: send it as its own PR, never in a feature PR.
 // Uses each file's maximum observed milliseconds; accepts raw or gh-formatted
 // job logs. GitHub's job-log API is a fallback when gh run view returns empty.
 import { execFileSync } from 'node:child_process';
@@ -10,7 +12,8 @@ import { durationsPath } from './windows-shards.mjs';
 export function parseDurations(log) {
   let workspace;
   const files = {};
-  for (const line of log.replace(/\x1b\[[0-9;]*m/g, '').split('\n')) {
+  // Colour codes arrive as ESC bytes, or from a newer gh as the two characters `^[`.
+  for (const line of log.replace(/(?:\x1b|\^\[)\[[0-9;]*m/g, '').split('\n')) {
     const group = /group(?:::|\])(?:test|test:quick) in (packages\/\w+)/.exec(line);
     if (group) workspace = group[1];
     const result = /[✓↓×❯] (.+\.test\.tsx?)\s+\(.*\)\s+(\d+)ms/.exec(line);

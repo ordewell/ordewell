@@ -25,9 +25,11 @@ function typing(target: EventTarget): boolean {
  * The plan beside the planner's conversation (design.md, Plan panel): its
  * header carries the progress, the way to the graph and the collapse, its body
  * the list a view module registers for the 'plan' region. Docked at the right,
- * or a drawer from the rail while the window is too narrow to dock it.
+ * or a drawer from the rail while the window is too narrow to dock it. Hidden
+ * behind the rail rather than gone: a list drawn anew says "No plan yet" until
+ * its host replays the plan to it, so a widened window would flash it.
  */
-export function PlanPanel({ drawer = false }: { drawer?: boolean }): JSX.Element {
+export function PlanPanel({ drawer = false, hidden = false }: { drawer?: boolean; hidden?: boolean }): JSX.Element {
   const store = useFrameStore();
   const { layout, panels, planProgress, commands } = useFrameState();
   const views = panels.filter((panel) => panel.region === 'plan');
@@ -57,7 +59,9 @@ export function PlanPanel({ drawer = false }: { drawer?: boolean }): JSX.Element
     <aside
       className={['frame-plan', drawer ? 'frame-drawer frame-drawer-right' : ''].filter(Boolean).join(' ')}
       aria-label="Plan"
-      data-region="plan"
+      hidden={hidden}
+      // The rail is the plan's region while this is hidden: F6 and focusRegion take the first one drawn.
+      data-region={hidden ? undefined : 'plan'}
       data-filter={drawer ? layout.planFilter : undefined}
       style={{ width: paneSizes(layout).plan }}
       onKeyDown={onKeyDown}

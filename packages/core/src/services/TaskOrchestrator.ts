@@ -46,8 +46,8 @@ import { blockingFailures, planBlocks } from './blocking';
 import { loopRoundOf, outOfRounds } from '../models/Loop';
 import { LOOP_CHECK_MARKED_COMPLETE, LOOP_CHECK_SKIPPED, LOOP_PASSED } from '../models/SkipOrigin';
 import { LEFT_UNDONE, LoopRounds } from './LoopRounds';
-import { consentsToConfig, decidesIsolation, handoffKept, mergeExcludes, type AttemptKind, type Continuation } from './attemptKind';
-import { attemptLeaves, CANCELLED_HOLD, endKeeps, type AttemptEnding } from './attemptLeaves';
+import { consentsToConfig, decidesIsolation, handoffKept, mergeExcludes, type Continuation } from './attemptKind';
+import { AttemptEnder, CANCELLED_HOLD } from './attemptEnd';
 import type { SkillLookup } from './taskSkills';
 import { SkillsService } from './SkillsService';
 import { capConflictFiles } from './conflictFiles';
@@ -399,6 +399,8 @@ export class TaskOrchestrator {
   private store: PlanStore;
   /** Every live attempt, from its claim to its end, and how each that ended on its own ended: see {@link settle}. */
   private readonly attempts: Attempts;
+  /** The one way an attempt ends, whatever ends it. */
+  private readonly ender: AttemptEnder<EndedAttempt>;
   /** Written only through {@link transition}, by the run's events in {@link nextRunState}. */
   private runState: RunState = IDLE_RUN;
   /** Planner turns in flight that new starts wait for (ADR-0029); running attempts carry on. */
@@ -521,6 +523,7 @@ export class TaskOrchestrator {
       ...env,
       host: {
         settle: (ended) => this.deciding(() => this.settle(ended)),
+        ended: (taskId, ending, attempt) => this.unawaited(this.ender.end(taskId, ending, attempt).released, `Could not let go of task "${this.store.get(taskId)?.title ?? taskId}"`),
         completing: (taskId) => this.completing.has(taskId),
         retried: (taskId) => (this.retryCounts.get(taskId) ?? 0) > 0,
         previousRound: (taskId) => this.loops.previousRound(taskId),
@@ -531,13 +534,19 @@ export class TaskOrchestrator {
         turnPassed: (taskId) => this.turnRetries.passed(taskId),
       },
     });
+    this.ender = new AttemptEnder<EndedAttempt>({
+      store: this.store,
+      endRun: (taskId, ending) => this.attempts.end(taskId, ending),
+      hold: (taskId, reason) => this.starts.hold(taskId, reason, 'chosen'),
+      letGo: (taskId, how) => this.leases.letGo(taskId, how),
+    });
     this.turnRetries = new TurnRetries({
       store: this.store,
       tell: (level, message) => this.tell(level, message),
       waitStarted: (wait) => this.emit('onRetryWait', wait),
       changed: () => this.emit('onTaskChanged'),
       unawaited: (work, failure) => this.unawaited(work, failure),
-      leaveWorktree: (taskId, attempt) => this.leave(taskId, 'turn-failed', attempt),
+      leaveWorktree: (taskId, attempt) => this.ender.end(taskId, 'turn-failed', attempt).released,
       settled: (taskId) => this.afterVerdict(taskId),
       resume: (taskId) => this.resumeTask(taskId),
     });
@@ -552,7 +561,7 @@ export class TaskOrchestrator {
       waitChanged: (wait) => this.emit('onUsageLimitWait', wait),
       changed: () => this.emit('onTaskChanged'),
       unawaited: (work, failure) => this.unawaited(work, failure),
-      leaveWorktree: (taskId, attempt) => this.leave(taskId, 'usage-limit', attempt),
+      leaveWorktree: (taskId, attempt) => this.ender.end(taskId, 'usage-limit', attempt).released,
       settled: (taskId) => this.afterVerdict(taskId),
       resume: (taskId, now) => this.resumeTask(taskId, now),
       limitFound: (runner, at) => deps.limitFound(runner, at),
@@ -1286,9 +1295,9 @@ export class TaskOrchestrator {
     // would leave its run scheduling over a plan half loaded.
     this.assertLoadable(tasks, planRunners);
     // Ended before the plan is swapped, so nothing of the plan being replaced reaches the next one.
-    const repairs = this.attempts.unload().filter((a) => a.kind.kind === 'repair' && a.worktree);
+    const unloaded = this.attempts.unload();
     this.store.load(tasks, planRunners);
-    for (const a of repairs) this.unawaited(this.leave(a.taskId, 'loaded', a), `Could not keep the worktree of task "${this.store.get(a.taskId)?.title ?? a.taskId}"`);
+    for (const a of unloaded) this.unawaited(this.ender.end(a.taskId, 'loaded', a).released, `Could not keep the worktree of task "${this.store.get(a.taskId)?.title ?? a.taskId}"`);
     // A plan committed while the scheduler runs keeps that run, and its mode
     // with it; otherwise the next start decides afresh.
     this.runs.interrupt({ keepOpen: this.isScheduling });
@@ -1507,7 +1516,7 @@ export class TaskOrchestrator {
     const stopped: EndedAttempt[] = [];
     for (const a of this.attempts.stopAll()) {
       if (a.kind.kind !== 'repair' && this.store.get(a.taskId)) stopped.push(a);
-      this.unawaited(this.leave(a.taskId, 'stopped', a), `Could not keep the worktree of task "${this.store.get(a.taskId)?.title ?? a.taskId}"`);
+      this.unawaited(this.ender.end(a.taskId, 'stopped', a).released, `Could not keep the worktree of task "${this.store.get(a.taskId)?.title ?? a.taskId}"`);
     }
     this.runs.interrupt();
     // A restart keeps the run's configuration baseline on disk for the run it resumes; the user's Stop ends the run (ADR-0028).
@@ -1630,6 +1639,8 @@ export class TaskOrchestrator {
       }
       case 'passed': {
         const { task } = ended;
+        // Its landing settles the task and lets its worktree go.
+        this.ender.end(task.id, 'passed', ended.attempt);
         await this.applyLanding(task, ended.landing, ended.attempt.admission, () => this.notifications.info(`Task "${task.title}" completed.`));
         if (ended.ops) this.tellOpsChanges(task, ended.ops);
         this.logAndArchive(task, ended.verdict);
@@ -1657,7 +1668,7 @@ export class TaskOrchestrator {
         // this task: its dependents are blocked until a retry passes
         // (ADR-0034). Independent work keeps starting. A loop's check that
         // starts a round instead is no failure yet (ADR-0045 L3).
-        const release = this.leave(task.id, 'failed', ended.attempt);
+        const release = this.ender.end(task.id, 'failed', ended.attempt).released;
         // Before anything awaits, so no tick starts a task bound to fail the same way (ADR-0018 B2).
         const held = verdict.modeRefusal ? this.holdRefusedAlike(task, verdict.modeRefusal) : [];
         // A runner that stopped on its login is told as the way back in (ADR-0052).
@@ -1705,30 +1716,6 @@ export class TaskOrchestrator {
   }
 
   /**
-   * Apply what an ended attempt leaves behind, as {@link attemptLeaves}
-   * decides it (ADR-0013, ADR-0015): the task's status and hold at once,
-   * before anything awaits, so no tick finds it in progress with nothing
-   * behind it; then its worktree, which the returned promise lets go.
-   * `ended` is the attempt the end took, absent when none was live: then only
-   * a task still shown in progress is settled.
-   */
-  private leave(taskId: string, ending: AttemptEnding, ended?: { readonly kind: AttemptKind; readonly worktree: boolean; readonly integration?: Promise<unknown> | null } | null): Promise<void> {
-    const left = attemptLeaves(ending, ended?.kind ?? null);
-    if (ended || this.store.get(taskId)?.status === 'in_progress') {
-      if (left.status === 'conflict') this.store.markAwaitingUser(taskId, 'conflict');
-      else if (left.status === 'failed') this.store.markFailed(taskId);
-      else if (left.status === 'pending') {
-        this.store.markPending(taskId);
-        // A note was for the attempt this ends (ADR-0029): whatever starts the task next, a retry, a run or a reload, starts without it.
-        this.store.setRetryNote(taskId, undefined);
-        if (left.hold) this.starts.hold(taskId, left.hold, 'chosen');
-      }
-    }
-    if (left.worktree === 'untouched' || (left.reaches === 'attempt' && !ended?.worktree)) return Promise.resolve();
-    return this.leases.letGo(taskId, { keep: left.worktree === 'keep', landing: left.waitsForLanding ? ended?.integration : undefined, reason: left.reason });
-  }
-
-  /**
    * A task parked on work it needs (ADR-0074): no verdict. The plan gains the
    * edges before the task is pending again, so the start rule holds it with
    * nothing new and its slot goes to whatever is ready; the edit is
@@ -1743,7 +1730,7 @@ export class TaskOrchestrator {
     // A second park's edges join the first's, which are still Ordewell's to take back.
     const earlier = (task.parked?.added ?? []).filter((id) => task.dependencies.includes(id));
     this.store.update(taskId, { dependencies: [...task.dependencies, ...added], parked: { ...parked, added: [...earlier, ...added] } });
-    const release = this.leave(taskId, 'parked', attempt);
+    const release = this.ender.end(taskId, 'parked', attempt).released;
     // Pending now, so free to move: it sits after what it waits for, and the plan stays one an edit can repair.
     this.store.keepDependenciesFirst(taskId);
     const names = this.namedTasks(parked.waitsOn);
@@ -1822,7 +1809,7 @@ export class TaskOrchestrator {
   private settleUnsettled({ taskId, attempt, reason }: Extract<AttemptEnded, { kind: 'unsettled' }>): void {
     const title = this.store.get(taskId)?.title ?? taskId;
     if (attempt) {
-      const release = this.leave(taskId, 'unsettled', attempt);
+      const release = this.ender.end(taskId, 'unsettled', attempt).released;
       this.unawaited(release, `Could not keep the worktree of task "${title}"`);
       this.store.setTaskOutputSummary(taskId, summarizeOutput(reason, ''), handoffKept(this.store.get(taskId), attempt.kind));
     }
@@ -2211,10 +2198,9 @@ export class TaskOrchestrator {
       }
       return;
     }
-    const ended = this.attempts.end(taskId, 'cancel', { keep: endKeeps(ending) });
-    const release = this.leave(taskId, ending, ended);
+    const { released } = this.ender.end(taskId, ending);
     this.emit('onTaskChanged');
-    await release;
+    await released;
     await this.tick();
   }
 
@@ -2248,7 +2234,7 @@ export class TaskOrchestrator {
       if (phase === 'running' || phase === 'integrating') await this.cancelAttempt(taskId, 'released');
       else {
         // Not left in progress while its worktree goes: it is leaving the plan, not running.
-        await this.leave(taskId, 'released', this.attempts.end(taskId, 'release', { keep: endKeeps('released') }));
+        await this.ender.end(taskId, 'released').released;
       }
     } finally {
       this.releasing.delete(taskId);
@@ -2268,7 +2254,7 @@ export class TaskOrchestrator {
     // A repair its landing may be owed follows on from this, the user's act.
     const admission = this.admittedNow();
 
-    const ended = this.attempts.end(taskId, 'complete');
+    const ended = this.ender.end(taskId, 'completed').attempt;
     const verdict = this.attempts.markComplete(task);
     // The user vouches for the work, so it lands the way a passed verdict's
     // would — including a landing a passed verdict already has in flight.
@@ -2458,8 +2444,7 @@ export class TaskOrchestrator {
       // Dropping its resume may release a held run, which the tick below then schedules.
       this.limitPauses.cancel(taskId);
       this.turnRetries.cancel(taskId);
-      const ended = this.attempts.end(taskId, 'skip');
-      this.attempts.clear(task);
+      const { released } = this.ender.end(taskId, 'skipped');
       this.store.markSkipped(taskId, origin === 'supervisor' ? 'supervisor' : 'user', reason?.trim() || undefined);
       // Skipped itself, a resolver leaves its conflict free for another worker.
       this.runs.takeResolver(taskId);
@@ -2468,7 +2453,7 @@ export class TaskOrchestrator {
       this.starts.skipped(taskId);
       this.notifications.info(`Task "${task.title}" skipped: none of its work lands, and the tasks that depend on it go ahead without it once the work it waited on is done.`);
       this.emit('onTaskChanged');
-      await this.leave(taskId, 'skipped', ended);
+      await released;
       // A Stop while the worktree was kept leaves the run stopped: the skip
       // stands, and nothing it released starts.
       if (admission.current()) await (this.continueRun(origin) ?? this.tick());
@@ -2502,8 +2487,9 @@ export class TaskOrchestrator {
       this.limitPauses.cancel(taskId);
       this.turnRetries.cancel(taskId);
       this.retryCounts.set(taskId, (this.retryCounts.get(taskId) ?? 0) + 1);
-      const ended = this.attempts.end(taskId, 'retry');
       const movedFrom = this.movedFrom(task);
+      // A carried-over retry's worktree is the next attempt's to restore, so it stays until that prepare replaces it.
+      const { released } = this.ender.end(taskId, movedFrom ? 'carried-over' : 'retried');
       this.store.retry(taskId);
       if (note) this.store.setRetryNote(taskId, note);
       // Now, not once the worktree has gone: a tick in between would start it.
@@ -2511,14 +2497,9 @@ export class TaskOrchestrator {
       if (movedFrom) this.store.setCarriedFrom(taskId, movedFrom);
       this.starts.retried(taskId);
       this.emit('onTaskChanged');
-      if (movedFrom) {
-        // The earlier runner's work is the new attempt's to restore, so its worktree stays until that prepare replaces it.
-        await ended?.integration;
-      } else {
-        // A retry starts over from the integration tip, which by now holds what its
-        // predecessors landed; the old attempt's worktree has nothing to offer it.
-        await this.leave(taskId, 'retried', ended);
-      }
+      // A fresh retry starts over from the integration tip, which by now holds what its
+      // predecessors landed; the old attempt's worktree has nothing to offer it.
+      await released;
       // A Stop while the worktree went leaves the run stopped, the task back to not started.
       if (!admission.current()) return;
       // The retried task is the person's start, whichever tick makes it; the rest are the scheduler's.
@@ -2556,7 +2537,8 @@ export class TaskOrchestrator {
       this.refuseClaim(taskId, admission, { revives });
 
       this.retryCounts.set(taskId, (this.retryCounts.get(taskId) ?? 0) + 1);
-      this.attempts.end(taskId, 'retry');
+      // Its prepare restores the old worktree's work for the session it continues.
+      this.ender.end(taskId, 'carried-over');
       this.store.retry(taskId);
       this.starts.retried(taskId);
       // Claimed before anything is awaited, so a running scheduler never sees the
@@ -3415,8 +3397,10 @@ export class TaskOrchestrator {
     const stuck = tasks.filter((t) => blocked.has(t.id));
     const skipped = tasks.filter((t) => t.status === 'skipped').length;
     const counts = `${tasks.filter((t) => t.status === 'completed').length} completed, ${failed.length} failed, ${stuck.length} blocked${skipped > 0 ? `, ${skipped} skipped` : ''}`;
-    const retry = stuck.length > 0 ? ' A blocked task starts once the failed task it waits on is retried and passes.' : '';
-    this.tell('warn', `Run finished: ${counts}.${retry}`);
+    const retry = stuck.length > 0 ? 'A blocked task starts once the failed task it waits on is retried and passes.' : '';
+    this.notifications.warn(`Run finished: ${counts}.${retry ? ` ${retry}` : ''}`);
+    // The session's "Execution finished" line already tallies the run in the timeline: only what to do next goes there too.
+    if (retry) this.emit('onIsolationNotice', { level: 'warn', message: retry });
   }
 
   /** Whether the scheduler may start `id` now: nothing in the start rule holds it back, and a slot is free. */

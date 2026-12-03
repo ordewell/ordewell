@@ -205,11 +205,41 @@ describe('the task log tab (ADR-0018, V1)', () => {
     api.post.mockClear();
   });
 
-  it('names a subtask by its dotted reference in the header', () => {
+  it('leaves the task\'s name to the tab around it, which already carries it', () => {
     render(<TaskLogApp />);
     init({ orderLabel: '2.1' });
 
-    expect(document.querySelector('.task-log-title')?.textContent).toBe('Task 2.1 · Parse JSON');
+    expect(document.querySelector('.task-log-header')?.textContent).not.toContain('Parse JSON');
+  });
+
+  it('a task waiting at a checkpoint says so in its own tab and points to where it is answered', () => {
+    const onShowCheckpoint = vi.fn();
+    render(<TaskLogApp onShowCheckpoint={onShowCheckpoint} />);
+    init({ planStatus: 'awaiting_user', awaitingReason: 'checkpoint', working: true });
+
+    expect(document.querySelector('.task-log-state')?.textContent).toBe('Checkpoint');
+    expect(screen.getByRole('note').textContent).toMatch(/waiting at a checkpoint/i);
+    const action = screen.getByRole('button', { name: 'Approve or reject…' });
+    // The banner's own button, not the header's muted detail style it once borrowed.
+    expect(action.className).toBe('task-log-checkpoint-action');
+    fireEvent.click(action);
+    expect(onShowCheckpoint).toHaveBeenCalledTimes(1);
+  });
+
+  it('names where a checkpoint is answered when the surface has no way to show it', () => {
+    render(<TaskLogApp />);
+    init({ planStatus: 'awaiting_user', awaitingReason: 'checkpoint' });
+
+    expect(screen.getByRole('note').textContent).toMatch(/approve or reject it in the plan\. The plan asks one checkpoint at a time, so another task's may come first\./);
+    expect(screen.queryByRole('button', { name: 'Approve or reject…' })).toBeNull();
+  });
+
+  it('keeps the placeholder short, leaving who it goes to to the accessible name', () => {
+    render(<TaskLogApp composerLabel="Message #2 · Claude Code" />);
+    init();
+
+    const box = screen.getByRole('textbox', { name: 'Message #2 · Claude Code' });
+    expect(box.getAttribute('placeholder')).toBe('Message the task…');
   });
 
   it('names the runner in the header as the rest of the app does, not by its id', () => {
@@ -457,7 +487,6 @@ describe('the task log tab (ADR-0018, V1)', () => {
     render(<TaskLogApp />);
     init();
 
-    expect(screen.getByText('Task 2 · Parse JSON')).toBeTruthy();
     expect(screen.getByText('hello from the agent')).toBeTruthy();
   });
 
