@@ -316,11 +316,18 @@ export const PROVIDER_DETECT_PRIORITY: AiProvider[] = [
 /** The variables a vendor's key and endpoint are read from: the host's environment, or the one a spawn would start under. */
 export type VendorEnv = Readonly<Record<string, string | undefined>>;
 
+const keyVariablesOf = (meta: ProviderRegistration): readonly string[] => [meta.apiKeyEnvVar, ...meta.detectEnvVars];
+
+/**
+ * Every variable a vendor's key is read from, by {@link vendorApiKeyIn} and so
+ * by the key routes: what a process that must hold no provider key starts without.
+ */
+export const PROVIDER_KEY_VARIABLES: readonly string[] = [...new Set(Object.values(VENDORS).flatMap(keyVariablesOf))];
+
 /** A vendor's key as `env` holds it, empty when it holds none. */
 export function vendorApiKeyIn(env: VendorEnv, provider: AiProvider): string {
   if (!Object.hasOwn(VENDORS, provider)) return '';
-  const meta = VENDORS[provider];
-  for (const envVar of [meta.apiKeyEnvVar, ...meta.detectEnvVars]) {
+  for (const envVar of keyVariablesOf(VENDORS[provider])) {
     // A hand-edited .env leaves stray whitespace on a key, and the provider
     // rejects that as an unknown credential rather than a malformed one.
     const val = env[envVar]?.trim();

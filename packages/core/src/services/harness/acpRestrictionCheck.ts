@@ -1,5 +1,10 @@
 import type { AgentProcessDeps } from './AgentAdapter';
 import { RunnerProcess } from './runnerProcess';
+import { PROVIDER_KEY_VARIABLES } from '../apiProviders';
+
+// Windows variable names are case-insensitive.
+const PROVIDER_KEYS = new Set(PROVIDER_KEY_VARIABLES.map((name) => name.toUpperCase()));
+const isProviderKey = (name: string) => PROVIDER_KEYS.has(name.toUpperCase());
 
 /** How long a restriction's check may take before the start is refused as unchecked. */
 export const RESTRICTION_CHECK_TIMEOUT_MS = 20_000;
@@ -11,7 +16,7 @@ export interface RestrictionCheckRun {
   startIn: string;
   command: string;
   args: readonly string[];
-  /** The restricted start's own variables: its homes and its temp directory, never a key. */
+  /** The restricted start's own variables: its homes and its temp directory, never a key, which no layer hands the check. */
   env: Record<string, string>;
   timeoutMs?: number;
 }
@@ -26,7 +31,7 @@ export async function failedRestrictionCheck(deps: AgentProcessDeps, run: Restri
   const proc = new RunnerProcess(deps);
   let out = '';
   try {
-    await proc.start(run.cwd, () => ({ command: run.command, args: [...run.args], env: () => run.env, cwd: run.startIn }), async () => {
+    await proc.start(run.cwd, () => ({ command: run.command, args: [...run.args], env: () => run.env, envWithout: isProviderKey, cwd: run.startIn }), async () => {
       proc.readStdout((text) => { out += text; });
     });
   } catch (error) {

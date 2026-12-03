@@ -60,6 +60,11 @@ export interface RunnerCommand {
    */
   envDrop?: (name: string) => boolean;
   /**
+   * Names the process starts without, whichever layer sets them — the host,
+   * the workspace or `env` itself: a restriction's check holds no provider key (ADR-0060, R3).
+   */
+  envWithout?: (name: string) => boolean;
+  /**
    * Where the process starts, when not in the workspace it serves, whose
    * variables it still gets. A placement starts its runner where it puts it,
    * so a placed launch cannot name one.
@@ -158,7 +163,9 @@ export class RunnerProcess {
     // while its start runs on, and a dispose finds no child to kill yet.
     if (this.disposed) throw new Error('The runner was stopped before it launched.');
     // Placed, the workspace's variables stay here: they are this host's, and a lease says what crosses (ADR-0059 L5).
-    this.spawnEnv = runnerEnv(PATH, placed ? {} : workspace, command.env?.(workspace), command.envDrop, this.deps.platform);
+    const merged = runnerEnv(PATH, placed ? {} : workspace, command.env?.(workspace), command.envDrop, this.deps.platform);
+    const without = asked.envWithout;
+    this.spawnEnv = without ? Object.fromEntries(Object.entries(merged).filter(([name]) => !without(name))) : merged;
     this.held.holdEnv(this.spawnEnv);
 
     const child = spawnInOwnGroup((detached) => this.deps.spawn(launch.file, launch.args, {
