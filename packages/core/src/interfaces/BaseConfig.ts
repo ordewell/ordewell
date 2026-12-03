@@ -3,7 +3,7 @@ import { parseApprovalModeSetting, type ApprovalModeSetting } from '../services/
 import { DEFAULT_WEB_READ_BUDGET } from '../services/webReadPolicy';
 import { resolveProvider, type ProviderModelLists } from '../services/ProviderRouting';
 import { configuredProviders, getProviderMeta, isApiProvider, isCliProvider, isPlannerBackend, PROVIDER_DETECT_PRIORITY, resolveProviderFromPrefix, runnerForProvider } from '../services/ProviderRegistry';
-import { BUILTIN_MANIFESTS } from '../plugins/builtin';
+import { builtinManifestOf } from '../services/RunnerAccounts';
 import type { RunnerModelDiscovery } from '../plugins/types';
 import type { PlannerModelChoice } from '../services/PlannerModelMemory';
 import { DEFAULT_MAX_PARALLEL, parseMaxParallel } from '../utils/maxParallel';
@@ -430,7 +430,8 @@ function detectedAgentChoice(provider: PlannerBackendId, configured: PlannerChoi
 }
 
 function discoveryOf(provider: PlannerBackendId): RunnerModelDiscovery | undefined {
-  return BUILTIN_MANIFESTS.find((m) => m.name === runnerForProvider(provider))?.modelDiscovery;
+  const runner = runnerForProvider(provider);
+  return runner ? builtinManifestOf(runner)?.modelDiscovery : undefined;
 }
 
 /**

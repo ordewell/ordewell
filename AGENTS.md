@@ -90,7 +90,8 @@ which runs the dependents in full. A path outside the workspaces owes what reads
 it, as `ROOT_OWNERS` lists (`.eslintrc.js` lint, `vitest.setup.ts` the suites, a
 `bench/` fake the suites that start it), and one that list does not name means
 the full run. A new root config, a new `bench/` harness, a new package or a test
-that reads past its own package belongs in that file's decisions and its tests.
+that reads past its own package belongs in that file's decisions and its tests
+(`scripts/change-scope.test.mjs` fails on an unregistered one).
 `COVERAGE_SHARDS` there names each workspace whose full suite CI runs as several
 legs whose blobs `coverage merge` judges over the whole (core today); the
 Windows shards are packed from `scripts/windows-durations.json`. Refresh it with
@@ -238,6 +239,11 @@ a tag, or bump minor or major unless asked.
   Seatbelt, signals and process groups, file modes, `/dev`, a file name
   Windows cannot hold (a line break, a `"`), containers. The Windows suites run
   under Git Bash, as CI's do, so a test may use its `sh` as a tool.
+- **Check beyond the package you edited.** A core change runs the tests of its
+  callers in cli, desktop, vscode and web, not only core's. A new runner or
+  planner changes counts and id lists in tests and in
+  `bench/live/acp-subagent-probe.mjs` (`ACP_PLANNERS`): grep every package.
+
 ## Architecture decisions
 
 [docs/adr/README.md](docs/adr/README.md) is the full guide: read it before
@@ -280,6 +286,10 @@ writing or changing an ADR. In short:
 
 ## Cautions
 
+- Some agent CLIs send whatever key they are given to their vendor's telemetry,
+  even with a custom base URL. A key route must pin the base URL and turn
+  telemetry off, and the integration must check where the key goes. Probe a CLI
+  with a spend-capped test key, never your main one.
 - Do not add quantified performance or cost claims to any user-facing text.
   There is no published measurement behind one, and an earlier projection did
   not survive end-to-end testing. See `bench/README.md`.

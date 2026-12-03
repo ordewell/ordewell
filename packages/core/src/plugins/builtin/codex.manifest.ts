@@ -124,6 +124,10 @@ export const CODEX_MANIFEST: RunnerManifest = {
     },
   },
 
+  // Proven on Codex 0.172.0 (ADR-0082): a fresh folder reads as signed out,
+  // and a login there writes that folder's auth.json, never ~/.codex's.
+  accounts: { homeVariable: 'CODEX_HOME', defaultHome: '~/.codex' },
+
   contextFile: 'AGENTS.md',
 
   modes: [

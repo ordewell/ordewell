@@ -39,6 +39,8 @@ const CLI_ONLY = [
   'containers',
   // A scripted run in a throwaway repository, for someone with no coding agent yet; the TUI already has one.
   'demo',
+  // Runner accounts (ADR-0082): the user's sign-ins, kept by the daemon; the TUI's own screen for them is its next step.
+  'accounts',
 ];
 
 describe('CLI ↔ TUI command parity', () => {

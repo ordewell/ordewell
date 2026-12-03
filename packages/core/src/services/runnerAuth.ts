@@ -4,6 +4,7 @@ import { runnerCommand, type RunnerManifest, type RunnerAuthSpec, type RunnerAut
 import { augmentedPath, withPath } from '../utils/shellPath';
 import { planDirectLaunch, type LaunchDeps } from '../utils/launch';
 import { BUILTIN_MANIFESTS } from '../plugins/builtin';
+import { builtinManifestOf } from './RunnerAccounts';
 import { connectorFor } from './harness/connectors';
 import { describeSignIn, signInOf, type RunnerSignIn, type SignInSyntax } from './signInHint';
 
@@ -165,7 +166,7 @@ async function probeRunnerAuth(manifest: RunnerManifest, options: ReadRunnerAuth
 export function runnerSignIn(runner: RunnerManifest): RunnerSignIn;
 export function runnerSignIn(runner: string): RunnerSignIn | undefined;
 export function runnerSignIn(runner: RunnerManifest | string): RunnerSignIn | undefined {
-  const manifest = typeof runner === 'string' ? BUILTIN_MANIFESTS.find((m) => m.name === runner) : runner;
+  const manifest = typeof runner === 'string' ? builtinManifestOf(runner) : runner;
   return manifest && signInOf(manifest, connectorFor(manifest.name)?.signInRoute);
 }
 

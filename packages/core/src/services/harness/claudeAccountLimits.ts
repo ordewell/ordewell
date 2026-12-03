@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { AccountLimitBucket, AccountLimitWindow } from '../../models/AccountLimits';
-import type { AccountLimitCollector, AccountLimitReading } from '../AccountLimitMonitor';
+import type { AccountLimitAccount, AccountLimitCollector, AccountLimitReading } from '../AccountLimitMonitor';
 import type { AgentProcessDeps } from './AgentAdapter';
 import { ClaudeCodeAdapter, type ClaudeControlAnswer } from './ClaudeCodeAdapter';
 import { settleWithin } from './settleWithin';
@@ -44,6 +44,8 @@ export interface ClaudeAccountLimitOptions {
   workspaceRoot?: () => string | undefined;
   /** Tests inject the process boundary; the real call stays on the defaults. */
   deps?: Partial<AgentProcessDeps>;
+  /** A runner account's own limits (ADR-0082), read under its variables and filed under its runner. */
+  account?: AccountLimitAccount;
 }
 
 type Json = Record<string, unknown>;
@@ -66,9 +68,9 @@ const text = (value: unknown): string | undefined => (typeof value === 'string' 
  */
 export function claudeAccountLimitCollector(options: ClaudeAccountLimitOptions): AccountLimitCollector {
   return {
-    harness: 'claude-code',
-    label: 'Claude Code',
-    scope: () => ['claude', process.env.CLAUDE_CONFIG_DIR ?? ''].join('\0'),
+    harness: options.account?.runnerId ?? 'claude-code',
+    label: options.account?.label ?? 'Claude Code',
+    scope: () => ['claude', options.account?.env.CLAUDE_CONFIG_DIR ?? process.env.CLAUDE_CONFIG_DIR ?? ''].join('\0'),
     acquire: async (signal) => {
       if (!(await options.isInstalled())) return { kind: 'not_installed' };
       if (signal.aborted) return { kind: 'failed' };
@@ -85,7 +87,7 @@ async function readClaudeAccountLimits(options: ClaudeAccountLimitOptions, signa
     spawn: nodeSpawn,
     fetch: globalThis.fetch,
     // Resolved from the workspace, not the probe's empty cwd, which has no environment of its own.
-    workspaceEnv: root ? () => workspaceEnvOf(root) : async () => ({}),
+    workspaceEnv: async () => ({ ...(root ? await workspaceEnvOf(root) : {}), ...options.account?.env }),
     ...options.deps,
   });
   adapter.onProcessExit(removeCwd);

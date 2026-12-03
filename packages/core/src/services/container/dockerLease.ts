@@ -9,6 +9,7 @@ import { SELF_REPO } from '../isolationRecord';
 import { settleWithin } from '../harness/settleWithin';
 import { CredentialBroker, type IssuedLogin } from './credentialBroker';
 import { describeProblems, inspectReadiness, standingProblems, type ContainerProblem } from './containerPreflight';
+import { splitRunnerId } from '../runnerAccountIds';
 import { CONTAINER_RUNNER_IDS, brokerRefusal, containerRunner, modelHosts, signInRemedy, type ContainerRunner, type ContainerSignIn } from './containerRunners';
 import { networkAsked, probeExpected, probeFindings, proveEngine, withCanaries } from './containerProof';
 import { CACHE_VARIABLES, CLI_READS, containerLimits, envArgs, helperArgs, parseContainerSettings, type ContainerSettings } from './containerSettings';
@@ -176,6 +177,11 @@ export class DockerExecutionBackend implements ExecutionBackend {
     if (place !== 'container') throw new Error(`This session runs tasks in containers, but ${place.refused}.`);
     // A script has no runner to prove: its steps are the lease's own execs.
     const agent = request.role === 'task';
+    // An account's sign-in lives in a folder on this host, which no login volume holds (ADR-0082).
+    const account = agent && request.runner ? splitRunnerId(request.runner) : undefined;
+    if (account?.account !== undefined) {
+      throw new Error(`This session runs tasks in containers, and ${request.runner} runs on a sign-in account of its own, which no container carries: assign the task to ${account.runner}, whose sign-in the container's login volume holds, or run the session on this host.`);
+    }
     const runner = (agent && containerRunner(request.runner)) || null;
     if (agent && !runner) throw new Error(`This session runs tasks in containers, and ${request.runner ?? 'this runner'} has not been proven in one: assign the task to ${CONTAINER_RUNNER_IDS.join(', ')}.`);
     // No engine could take it, so none is asked: one that hangs would hold the refusal for minutes. Nothing of the engine's is let go

@@ -30,6 +30,9 @@ import { ORDEWELL_REPO_CONFIG } from './ordewell/repoConfig';
 import { prefixedToolNames } from './ordewellBinding';
 import type { AiProvider } from '../../interfaces/IConfig';
 import { PROVIDER_RUNNER_IDS } from '../providerRunners';
+import { accountEnv } from '../RunnerAccounts';
+import { baseRunnerOf } from '../runnerAccountIds';
+import { workspaceEnvOf } from '../workspaceEnv';
 
 /**
  * One runner's connector: the adapter that drives it over its programmatic
@@ -133,15 +136,34 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
   ...Object.fromEntries(PROVIDER_RUNNER_IDS.map((provider) => [provider, providerRunnerConnector(provider)])),
 };
 
-/** The connector for a runner id; undefined for an unknown id (including `toString`). */
+/**
+ * The connector for a runner id; undefined for an unknown id (including
+ * `toString`). An account's runner is driven by its agent's connector
+ * (ADR-0082): only the sign-in it runs under differs.
+ */
 export function connectorFor(runner: string): RunnerConnector | undefined {
-  return Object.hasOwn(CONNECTORS, runner) ? CONNECTORS[runner] : undefined;
+  const agent = baseRunnerOf(runner);
+  return Object.hasOwn(CONNECTORS, agent) ? CONNECTORS[agent] : undefined;
+}
+
+/**
+ * `deps` for a process of `runner`: for an account's runner, every spawn's
+ * workspace variables with the account's on top, so the variable that moves
+ * the agent's sign-in names the account's folder even where the workspace's
+ * `.envrc` names another (ADR-0082). Throws for an account this machine does
+ * not hold, rather than start the agent on its default sign-in.
+ */
+export function accountProcessDeps(runner: string, deps: AgentProcessDeps): AgentProcessDeps {
+  const account = accountEnv(runner);
+  if (Object.keys(account).length === 0) return deps;
+  const workspace = deps.workspaceEnv ?? workspaceEnvOf;
+  return { ...deps, workspaceEnv: async (cwd) => ({ ...(await workspace(cwd)), ...account }) };
 }
 
 /** A harness planner for a runner, or null when the runner cannot plan. */
 export function createPlannerAdapter(runner: string, deps: AgentProcessDeps): AgentAdapter | null {
   const connector = connectorFor(runner);
-  return connector?.plans ? connector.create(deps) : null;
+  return connector?.plans ? connector.create(accountProcessDeps(runner, deps)) : null;
 }
 
 /** Whether a runner can also be the planner (ADR-0009): its connector plans. */
@@ -158,5 +180,5 @@ export function supportsTaskMode(runner: string): boolean {
 export function createTaskAdapter(runner: string, deps: AgentProcessDeps): TaskModeAgentAdapter {
   const connector = connectorFor(runner);
   if (!connector) throw new TaskModeUnsupportedError(runner);
-  return connector.create(deps);
+  return connector.create(accountProcessDeps(runner, deps));
 }
