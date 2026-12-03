@@ -3415,8 +3415,10 @@ export class TaskOrchestrator {
     const stuck = tasks.filter((t) => blocked.has(t.id));
     const skipped = tasks.filter((t) => t.status === 'skipped').length;
     const counts = `${tasks.filter((t) => t.status === 'completed').length} completed, ${failed.length} failed, ${stuck.length} blocked${skipped > 0 ? `, ${skipped} skipped` : ''}`;
-    const retry = stuck.length > 0 ? ' A blocked task starts once the failed task it waits on is retried and passes.' : '';
-    this.tell('warn', `Run finished: ${counts}.${retry}`);
+    const retry = stuck.length > 0 ? 'A blocked task starts once the failed task it waits on is retried and passes.' : '';
+    this.notifications.warn(`Run finished: ${counts}.${retry ? ` ${retry}` : ''}`);
+    // The session's "Execution finished" line already tallies the run in the timeline: only what to do next goes there too.
+    if (retry) this.emit('onIsolationNotice', { level: 'warn', message: retry });
   }
 
   /** Whether the scheduler may start `id` now: nothing in the start rule holds it back, and a slot is free. */

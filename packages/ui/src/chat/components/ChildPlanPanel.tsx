@@ -81,6 +81,7 @@ export interface ChildNotice { childId: string; message: string }
 export const NO_CHILD_NOTICE: ChildNotice = { childId: '', message: '' };
 
 interface AnswerableProps {
+  taskId: string;
   title: string;
   question: string;
   delegated: boolean;
@@ -95,10 +96,10 @@ interface AnswerableProps {
  * the person's words where they left them. A raise is the parent's to give
  * (ADR-0056 M8), so the panel offers none here.
  */
-function AnswerableQuestion({ title, question, delegated, answering, draft, onDraft, onAnswer }: AnswerableProps) {
+function AnswerableQuestion({ taskId, title, question, delegated, answering, draft, onDraft, onAnswer }: AnswerableProps) {
   const [pausedAt] = useState(() => Date.now());
   return <fieldset className="child-question" disabled={answering} aria-label={`Question on ${title}`}>
-    <CheckpointPanel taskTitle={title} summary={question} pausedAt={pausedAt} delegated={delegated} raisable={false} draft={draft} onDraft={onDraft}
+    <CheckpointPanel taskId={taskId} taskTitle={title} summary={question} pausedAt={pausedAt} delegated={delegated} raisable={false} draft={draft} onDraft={onDraft}
       onApprove={(words) => onAnswer('approve', words)} onReject={(reason) => onAnswer('reject', reason)} />
   </fieldset>;
 }
@@ -142,7 +143,7 @@ export default function ChildPlanPanel({ view, tree, conversation, notice, compo
     return <div className="child-task" key={task.id}>
       <span>{task.title} · {live?.status ?? task.status}</span>
       {question && (answerable
-        ? <AnswerableQuestion key={question} title={task.title} question={question} delegated={task.type === 'delegated'} answering={answers.out(task.id)} draft={answers.draft(task.id, question)} onDraft={(draft) => answers.edit(task.id, question, draft)} onAnswer={(answer, words) => { answers.give(task.id, { question, answer, words }); }} />
+        ? <AnswerableQuestion key={question} taskId={task.id} title={task.title} question={question} delegated={task.type === 'delegated'} answering={answers.out(task.id)} draft={answers.draft(task.id, question)} onDraft={(draft) => answers.edit(task.id, question, draft)} onAnswer={(answer, words) => { answers.give(task.id, { question, answer, words }); }} />
         : <p>{question}</p>)}
       {(task.attempted || live?.attempted) && <button type="button" onClick={() => post({ type: 'openChildTaskLog', childId, taskId: task.id })}>Open chat</button>}
       {task.type === 'delegated' && descendants.map((entry) =>

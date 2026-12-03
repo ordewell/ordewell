@@ -27,6 +27,8 @@ interface HandoffCardProps {
    * nothing else is running.
    */
   midRun?: { paused: boolean };
+  /** How many of the run's tasks failed: a run where nothing landed is worded by them. */
+  failed?: number;
   /** Every action here is available once the run is settled; mid-run, only review and merge. */
   onAction: (action: 'reviewDiff' | 'merge' | 'discard' | 'cleanup') => void;
 }
@@ -52,8 +54,10 @@ function MergeOutcome({ result, branch, group, repaired }: { result: IsolationMe
  * A repo group (ADR-0014) reports per repo and merges all-or-nothing; a group
  * of one reads exactly as it did before.
  */
-export default function HandoffCard({ repos, landed, deferredTo, mergeResult, midRun, onAction }: HandoffCardProps) {
+export default function HandoffCard({ repos, landed, deferredTo, mergeResult, midRun, failed = 0, onAction }: HandoffCardProps) {
   const sorted = sortLanded(landed);
+  // Nothing on the integration branch: there is no diff to review or merge, only failed tasks to retry.
+  const empty = !midRun && sorted.length === 0;
   const isGroup = isRepoGroup({ repos });
   const branch = handoffBranchName({ repos });
   const base = handoffBaseLine({ repos }, 12);
@@ -63,6 +67,7 @@ export default function HandoffCard({ repos, landed, deferredTo, mergeResult, mi
         <span className="isolation-handoff-title">
           {midRun
             ? midRun.paused ? 'Paused for Merge all: tasks wait for this work in your branch' : 'Tasks wait for Merge all: merge what has landed so far'
+            : empty ? (failed > 0 ? `Run ended: ${failed} failed` : 'Run ended: nothing landed')
             : <>Run complete: review the integration branch</>}
         </span>
         <code className="isolation-handoff-branch">{branch}</code>
@@ -70,7 +75,11 @@ export default function HandoffCard({ repos, landed, deferredTo, mergeResult, mi
       {deferredTo === 'supervisor' && (
         <div className="isolation-handoff-deferred">The supervisor may merge this when it wakes. You can review or merge it yourself meanwhile.</div>
       )}
-      {isGroup ? (
+      {empty ? (
+        <div className="isolation-handoff-base">
+          Nothing landed.{failed > 0 && <> Retry a failed task from its card, then this branch takes its work.</>}
+        </div>
+      ) : isGroup ? (
         <>
           <div className="isolation-handoff-base">
             {sorted.length} task{sorted.length === 1 ? '' : 's'} landed across {repos.length} repositories
@@ -124,8 +133,8 @@ export default function HandoffCard({ repos, landed, deferredTo, mergeResult, mi
         />
       )}
       <div className="isolation-handoff-actions">
-        <button className="task-action-btn" onClick={() => onAction('reviewDiff')}>Review diff</button>
-        <button className="task-action-btn run" onClick={() => onAction('merge')}>{isGroup ? 'Merge all' : 'Merge'}</button>
+        {!empty && <button className="task-action-btn" onClick={() => onAction('reviewDiff')}>Review diff</button>}
+        {!empty && <button className="task-action-btn run" onClick={() => onAction('merge')}>{isGroup ? 'Merge all' : 'Merge'}</button>}
         {!midRun && <button className="task-action-btn skip" onClick={() => onAction('cleanup')}>Clean up</button>}
         {!midRun && <button className="task-action-btn cancel" onClick={() => onAction('discard')}>Discard</button>}
       </div>

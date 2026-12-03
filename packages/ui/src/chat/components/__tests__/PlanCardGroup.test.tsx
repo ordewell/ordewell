@@ -316,6 +316,14 @@ describe('PlanCardGroup — accordion expansion', () => {
 describe('PlanCardGroup — the plan panel\'s rows', () => {
   const heading = (name: RegExp) => screen.getByRole('button', { name });
 
+  it('titles the plan by its goal\'s first line, keeping the whole goal on hover', () => {
+    const goal = 'Add greeting and farewell modules\nLine 2: a requirement that is long enough to wrap';
+    render(<PlanCardGroup run={EMPTY_RUN} models={emptyModels} rows goal={goal} tasks={[makeTask({ id: 'a', order: 1, title: 'Alpha' })]} />);
+    const title = document.querySelector('.plan-head-goal')!;
+    expect(title.textContent).toBe('Add greeting and farewell modules');
+    expect(title.getAttribute('title')).toBe(goal);
+  });
+
   it('heads each stage once, with every task of that stage under it', () => {
     render(
       <PlanCardGroup run={EMPTY_RUN} models={emptyModels} rows

@@ -233,14 +233,16 @@ export default function ModelSelector({
   // An assignment whose model isn't in the discovered list (degraded/partial
   // discovery) is still real — the spawn will pass it. Show it rather than
   // pretending nothing is assigned.
+  // A plan saved without a label still names its model: by the id's last segment, never a bare provider.
+  const assignedLabel = currentModel ? currentModel.modelLabel || currentModel.modelId.split('/').at(-1) || currentModel.modelId : '';
   const triggerText = unavailable !== undefined
     ? unavailable
     : selectedModel
-    ? `${selectedModel.modelLabel} · ${providerLabel(selectedModel.runnerProvider || selectedModel.modelId.split('/')[0] || '', selectedModel.runnerProviderLabel)}`
+    ? `${selectedModel.modelLabel || assignedLabel} · ${providerLabel(selectedModel.runnerProvider || selectedModel.modelId.split('/')[0] || '', selectedModel.runnerProviderLabel)}`
     : currentModel
       ? currentModel.modelId.includes('/')
-        ? `${currentModel.modelLabel} · ${providerLabel(currentModel.modelId.split('/')[0])}`
-        : currentModel.modelLabel
+        ? `${assignedLabel} · ${providerLabel(currentModel.modelId.split('/')[0])}`
+        : assignedLabel
       : unassigned ?? 'Select model...';
   const closeDropdown = () => {
     setOpen(false);

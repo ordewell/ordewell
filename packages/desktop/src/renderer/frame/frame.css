@@ -136,7 +136,8 @@ kbd.frame-menu-hint { font-family: inherit; }
   position: absolute;
   top: calc(100% + var(--ow-space-1));
   right: 0;
-  z-index: 20;
+  /* Above Monaco's sashes (35), which are stacked against the window, not their editor: a diff's split sash must not cover a popover's buttons. */
+  z-index: 40;
   min-width: 280px;
   max-height: 60vh;
   overflow: auto;
