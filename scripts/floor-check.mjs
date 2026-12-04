@@ -15,6 +15,8 @@ const METRICS = ['lines', 'branches', 'functions', 'statements'];
 const SETTINGS = new Set([...METRICS, 'perFile', 'autoUpdate', '100']);
 const slashes = (file) => file.replaceAll('\\', '/');
 const isTest = (file) => /\.test\.tsx?$/.test(file);
+// A test's input that is not itself a test, a fixture or a kit: not checked here (#308 round 3 F3).
+const isInput = (file) => !isTest(file) && /(^|\/)(__tests__|fixtures)\//.test(file);
 
 // The scratch files and folders this run has made and not yet removed.
 const scratches = new Set();
@@ -324,7 +326,9 @@ export function baselineAt(base, { dir, files, changedTests = [] }, { root = '.'
     const archive = spawnSync('git', ['archive', '--format=tar', base], { cwd: root, maxBuffer: 2 ** 31 - 1 });
     if (archive.status !== 0) return undefined;
     mkdirSync(tree);
-    if (spawnSync('tar', ['-x', '-f', '-', '-C', tree], { input: archive.stdout, maxBuffer: 2 ** 31 - 1 }).status !== 0) return undefined;
+    // Unpacked from within the tree, with no path for tar: Git's GNU tar, which
+    // CI's bash finds first on Windows, reads `-C C:\...` as a remote host.
+    if (spawnSync('tar', ['-x', '-f', '-'], { cwd: tree, input: archive.stdout, maxBuffer: 2 ** 31 - 1 }).status !== 0) return undefined;
     // Every node_modules of this tree: the root's and each workspace's.
     for (const modules of ['node_modules', join(dir, 'node_modules')]) {
       if (existsSync(join(root, modules)) && !existsSync(join(tree, modules))) symlinkSync(path.resolve(root, modules), join(tree, modules), 'junction');
@@ -346,13 +350,17 @@ export function baselineAt(base, { dir, files, changedTests = [] }, { root = '.'
 
 /**
  * The verdict on floored files no test reaches now: 'fail' for each the base's
- * selection covered, as when its only test is deleted (#309 F2); otherwise
- * 'unverified'. `before` is that selection's summary at the base, if one ran.
+ * selection covered, as when its only test is deleted (#309 F2), and for each
+ * whose floor was raised or added since the base: unreached, it reads 0%
+ * (#308 round 3 F2). Otherwise 'unverified'. `before` is that selection's
+ * summary at the base, if one ran.
  */
-function untested({ dir, files }, before, log) {
+function untested({ dir, files, raised = {} }, before, log) {
   const lost = files.map((file) => [file, entryOf(before, dir, file)]).filter(([, then]) => then?.lines?.covered > 0);
   for (const [file, then] of lost) log(`${dir}/${file}: no test file reaches it now; at the base its tests covered ${then.lines.covered} of ${then.lines.total} lines`);
-  return lost.length ? 'fail' : 'unverified';
+  const unmet = files.filter((file) => raised[file]?.length);
+  for (const file of unmet) log(`${dir}/${file}: no test file reaches it, and its floor was raised or added since the base: it reads 0% against it`);
+  return lost.length || unmet.length ? 'fail' : 'unverified';
 }
 
 /** A file's text at `ref`, or undefined where it has none. */
@@ -417,6 +425,12 @@ export async function main(args = process.argv.slice(2), {
   // A deleted test is read from where it was last: the base, or HEAD.
   const read = (file) => (exists(file) ? readFileSync(file, 'utf8') : show(base ?? 'HEAD', file));
   const touched = await touchedFloors(paths, workspaces, { floors, baseFloors: (dir) => floorsThen(base ?? 'HEAD', dir, { root }), exists, read });
+  const inputs = paths.map(slashes).filter(isInput);
+  const unchecked = () => log(`UNVERIFIED: test inputs that are not tests are not checked; CI is the gate: ${inputs.join(', ')}`);
+  if (!touched.length && inputs.length) {
+    unchecked();
+    return 0;
+  }
   if (!touched.length) {
     log('No touched file has a coverage floor: nothing to check.');
     return 0;
@@ -431,6 +445,7 @@ export async function main(args = process.argv.slice(2), {
     log(`floors in ${found.dir}: ${result.toUpperCase()}${tests.length || result === 'fail' ? '' : ' (no test file reaches them)'}`);
     results.push(result);
   }
+  if (inputs.length) unchecked();
   if (results.includes('unverified')) log('UNVERIFIED: these tests alone do not decide those floors; CI judges them over the whole suite.');
   return results.includes('fail') ? 1 : 0;
 }

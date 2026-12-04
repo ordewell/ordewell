@@ -383,6 +383,23 @@ describe('the same selection at the base', () => {
     assert.equal(exits.length, 4);
   });
 
+  // Git's GNU tar, first on PATH under CI's `shell: bash` on Windows, reads
+  // `-C C:\...` as host C and fails: so no absolute path goes to tar (#308 round 3 F1).
+  it('unpacks the base with no absolute path handed to tar, which Git\'s tar on Windows reads as a host', { skip: process.platform === 'win32' && 'a sh shim does not run there' }, () => {
+    const bin = mkdtempSync(join(tmpdir(), 'floor-check-tar-'));
+    const real = execFileSync('sh', ['-c', 'command -v tar'], { encoding: 'utf8' }).trim();
+    writeFileSync(join(bin, 'tar'), `#!/bin/sh\nfor a; do case "$a" in /*) echo "tar: $a: Cannot connect" >&2; exit 2;; esac; done\nexec ${real} "$@"\n`, { mode: 0o755 });
+    const PATH = process.env.PATH;
+    process.env.PATH = `${bin}:${PATH}`;
+    try {
+      const run = ({ reports }) => { writeFileSync(join(reports, 'coverage-summary.json'), JSON.stringify(summaryOf('src/a.ts', met))); return 0; };
+      assert.deepEqual(baselineAt(start, found, { root: repo, run, log: () => {} }), summaryOf('src/a.ts', met));
+    } finally {
+      process.env.PATH = PATH;
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   it('has no summary when the base run fails, or lacks the file or any test of it', () => {
     const run = ({ reports }) => { writeFileSync(join(reports, 'coverage-summary.json'), '{}'); return 1; };
     assert.equal(baselineAt(start, found, { root: repo, run, log: () => {} }), undefined);
@@ -545,6 +562,40 @@ describe('npm run test:floors', () => {
     assert.deepEqual(asked, [['HEAD', [FILE]]]);
     assert.match(out, /packages\/core\/src\/services\/signInWait\.ts: no test file reaches it now; at the base its tests covered 100 of 100 lines/);
     assert.match(out, /floors in packages\/core: FAIL/);
+  });
+
+  it('fails a floor raised or added since the base that no test reaches: it reads 0% (#308 round 3 F2)', async () => {
+    const PROBE = 'src/utils/floorProbe.ts';
+    const floors = async () => ({ [FILE]: FLOOR, [PROBE]: FLOOR });
+    const added = await start([], {
+      uncommitted: () => ['packages/core/vitest.config.ts', `packages/core/${PROBE}`],
+      floors,
+      floorsThen: async () => ({ [FILE]: FLOOR }),
+      sources: () => [],
+      show: () => undefined,
+    });
+    assert.equal(added.code, 1);
+    assert.match(added.out, /packages\/core\/src\/utils\/floorProbe\.ts: no test file reaches it, and its floor was raised or added since the base/);
+    assert.match(added.out, /floors in packages\/core: FAIL/);
+    // A file whose floor is unchanged, no test reaching it, stays UNVERIFIED: tests elsewhere may load it.
+    const old = await start([], { uncommitted: () => [`packages/core/${PROBE}`], floors, sources: () => [], show: () => 'export {};\n' });
+    assert.equal(old.code, 0);
+    assert.match(old.out, /UNVERIFIED \(no test file reaches them\)/);
+  });
+
+  it('names touched fixtures and kits as unchecked, UNVERIFIED with CI the gate, not "nothing to check" (#308 round 3 F3)', async () => {
+    const FIXTURE = 'packages/core/src/services/__tests__/fixtures/pi/list-models-none.txt';
+    const KIT = 'packages\\core\\src\\services\\__tests__\\sessionTestKit.ts';
+    const { code, out, calls } = await start([], { uncommitted: () => [FIXTURE, KIT, 'packages/core/src/index.ts'], floors: async () => ({}) });
+    assert.equal(code, 0);
+    assert.deepEqual(calls, []);
+    assert.match(out, /UNVERIFIED: test inputs that are not tests are not checked; CI is the gate: packages\/core\/src\/services\/__tests__\/fixtures\/pi\/list-models-none\.txt, packages\/core\/src\/services\/__tests__\/sessionTestKit\.ts/);
+    assert.doesNotMatch(out, /nothing to check/);
+    assert.doesNotMatch(out, /PASS/);
+    // Beside a floor it does judge, the fixture is still named.
+    const mixed = await start([], { uncommitted: () => [PATH, FIXTURE] });
+    assert.match(mixed.out, /floors in packages\/core: PASS/);
+    assert.match(mixed.out, /UNVERIFIED: test inputs that are not tests are not checked; CI is the gate: packages\/core\/src\/services\/__tests__\/fixtures\/pi\/list-models-none\.txt/);
   });
 
   it('judges a floor raised in vitest.config.ts alone, against the config at the base (#309 F3)', async () => {
