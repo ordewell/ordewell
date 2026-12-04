@@ -229,8 +229,9 @@ function workspaceDirs(root: string, globs: readonly string[], io: ProbeFs, spen
  * no network, and at most {@link MAX_CHECKS} reads, lookups and listings
  * through `given` to read the manifests and look the names up: what is missing
  * by then is said, and with nothing missing, `unchecked`, never `whole`.
- * Finding the lockfile, a lookup per name in each folder up, and the command that goes with
- * it cost a few more. Workspace globs are expanded by a directory listing per
+ * Deciding which folder the install is made in (a lookup per lockfile name in
+ * each folder up, that folder's manifest and workspace globs, and a PnP check)
+ * and the command that goes with it cost a few more. Workspace globs are expanded by a directory listing per
  * wildcard segment, never a walk of a whole tree.
  */
 export function installHealth(root: string, given: ProbeFs = fs): InstallHealth {
@@ -266,11 +267,12 @@ export function installHealth(root: string, given: ProbeFs = fs): InstallHealth 
   }
   if (declared.size === 0) return { state: 'unchecked' };
 
+  // A workspace in a subfolder of its repo is installed with the repo, wherever its lockfile is.
+  const base = installRoot(root, io);
+  // Yarn PnP makes no node_modules, in the workspace or at the repo's root: one there is tools' own.
+  if (base !== undefined && base !== root && pnp(base)) return { state: 'unchecked' };
   if (!installed) {
-    // A workspace in a subfolder of its repo is installed with the repo, wherever its lockfile is.
-    const base = installRoot(root, io);
-    // Yarn PnP makes no node_modules, in the workspace or at the repo's root.
-    if (base === undefined || (base !== root && pnp(base))) return { state: 'unchecked' };
+    if (base === undefined) return { state: 'unchecked' };
     if (base === root) {
       const lockfile = LOCKFILES.find((name) => io.existsSync(path.join(root, name)))!;
       return { state: 'not-installed', lockfile, command: installCommand(root, given) };

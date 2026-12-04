@@ -322,8 +322,10 @@ everything below applies per repo of the group.
   ones aside, must resolve as Node resolves it to a folder holding a
   package.json, upward past the workspace when it is a subfolder of its repo.
   A probe makes at most 5,000 reads, file lookups and folder listings to read
-  the manifests and look the names up; finding the lockfile, a lookup per name
-  in each folder up, and naming the install command cost a few more. One that runs out
+  the manifests and look the names up; deciding which folder the install is
+  made in (a lookup per lockfile name in each folder up, that folder's manifest
+  and workspace globs, and a PnP check) and naming the install command cost a
+  few more. One that runs out
   before it has looked at all says the install is unchecked, never whole. Yarn
   PnP is not checked, and a node_modules holding only tools' caches is no
   install. A miss is a warning notice

@@ -90,6 +90,17 @@ describe('installHealth: what must not be flagged', () => {
     }
   });
 
+  it('yarn PnP of a repo whose subfolder workspace has any node_modules: empty, or holding .tmp, .astro or .prisma', () => {
+    for (const extra of [{ 'node_modules': 'dir/' }, { 'node_modules/.tmp/tsconfig.app.tsbuildinfo': '{}', 'node_modules/.vite/x': '' }, { 'node_modules/.astro/x': '' }, { 'node_modules/.prisma/client/x': '' }]) {
+      const repo = checkout({
+        'package.json': pkg('mono', { packageManager: 'yarn@4.5.0', workspaces: ['apps/*'] }), 'yarn.lock': '__metadata:\n', '.pnp.cjs': '', '.pnp.loader.mjs': '',
+        'apps/web/package.json': pkg('web', { dependencies: { react: '^18', 'react-dom': '^18' }, devDependencies: { vite: '^5', typescript: '^5' } }),
+        ...Object.fromEntries(Object.entries(extra).map(([rel, content]) => [`apps/web/${rel}`, content])),
+      });
+      expect(installHealth(join(repo, 'apps', 'web'))).toEqual({ state: 'unchecked' });
+    }
+  });
+
   it('nothing installed and no lockfile, with a lockfile in a folder above whose workspaces do not hold it', () => {
     const home = checkout({
       'package-lock.json': '{}', 'code/proj/package.json': pkg('proj', { dependencies: { lodash: '1' } }),
@@ -267,7 +278,8 @@ describe('installHealth: its cost', () => {
 
     // A thousand manifests were never read: what they declare is not known.
     expect(installHealth(root, io).state).toBe('unchecked');
-    expect(calls()).toBeLessThanOrEqual(5_000);
+    // And one lookup more, that finds the root's package-lock.json: the install is made there.
+    expect(calls()).toBeLessThanOrEqual(5_000 + 1);
   });
 
   it('never says an install it ran out of reads on is whole, its workspaces\' globs expanded within the bound', () => {
