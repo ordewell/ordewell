@@ -321,9 +321,12 @@ everything below applies per repo of the group.
   dependencies and devDependencies of the root and workspace manifests, optional
   ones aside, must resolve as Node resolves it to a folder holding a
   package.json, upward past the workspace when it is a subfolder of its repo.
-  A probe makes at most 5,000 reads, file lookups and folder listings
-  included; one that runs out before it has looked at all says the install is
-  unchecked, never whole. Yarn PnP is not checked. A miss is a warning notice
+  A probe makes at most 5,000 reads, file lookups and folder listings to read
+  the manifests and look the names up; finding the lockfile, a lookup per name
+  in each folder up, and naming the install command cost a few more. One that runs out
+  before it has looked at all says the install is unchecked, never whole. Yarn
+  PnP is not checked, and a node_modules holding only tools' caches is no
+  install. A miss is a warning notice
   that names the packages and the install command for the user to run, that
   of the folder the install is made in: the workspace's own when it holds a
   lockfile, else the nearest one up holding one whose workspaces take it in.
@@ -342,8 +345,10 @@ everything below applies per repo of the group.
   told to install only where its brief says, from the folder the install is
   for. In a child plan the checkout is its delegated task's worktree, whose
   installs are links: its tasks are told so, and named the user's workspace.
-  An install a task made in its worktree in place of the links is its own:
-  only entries that are still links out of the worktree are named links.
+  In a worktree the links named are every install entry Ordewell's record says
+  it linked. In a child plan, which holds no such record, only the install
+  directories that still link out of the delegated worktree are named: one a
+  task made there in their place is its own.
 - **A start over what no record holds.** `prepare` prunes git's stale
   registrations, then keeps and removes whatever the task's own path and branch
   still hold when no live record does — a crashed attempt's, or one whose record

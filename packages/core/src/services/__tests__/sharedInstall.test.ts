@@ -24,7 +24,7 @@ function checkout(files: Record<string, string | object>): string {
 const pkg = (name: string, extra: object = {}) => ({ name, version: '1.0.0', ...extra });
 const installed = (...names: string[]): Record<string, object> => Object.fromEntries(names.map((n) => [`node_modules/${n}/package.json`, pkg(n)]));
 
-describe('the guard names as links only what still links out of the worktree', () => {
+describe('the guard names as links what Ordewell linked, or in a child plan what still links out', () => {
   it('a delegated worktree\'s mirrored node_modules and linked .venv, never an install a task made there', () => {
     const user = checkout({ 'node_modules/a/package.json': pkg('a'), '.venv/bin/python': '' });
     const deleg = checkout({
@@ -35,9 +35,9 @@ describe('the guard names as links only what still links out of the worktree', (
     expect(delegatedGuard(join(deleg, 'web'), ['.'], user)).toBeUndefined();
   });
 
-  it('a worktree whose linked node_modules a task replaced with its own install', () => {
-    const wt = checkout({ 'node_modules/a/package.json': pkg('a'), 'vendor': 'link:/elsewhere/vendor' });
-    expect(worktreeGuard([{ path: '.', root: '/work', worktree: wt, linked: ['node_modules', 'vendor'] }])).toEqual({ in: 'worktree', checkouts: ['/work'], links: ['vendor'] });
+  it('a worktree: every install entry Ordewell\'s record says it linked, a nested one whose links stay within the worktree included', () => {
+    expect(worktreeGuard([{ path: '.', root: '/work', linked: ['node_modules', 'packages/a/node_modules', 'vendor', 'dist'] }]))
+      .toEqual({ in: 'worktree', checkouts: ['/work'], links: ['node_modules', 'packages/a/node_modules', 'vendor'] });
   });
 });
 
@@ -78,6 +78,16 @@ describe('installHealth: what must not be flagged', () => {
       'apps/web/package.json': pkg('web', { dependencies: { lodash: '^4' } }),
     });
     expect(installHealth(join(repo, 'apps', 'web'))).toEqual({ state: 'unchecked' });
+  });
+
+  it('yarn PnP of a repo whose subfolder workspace holds only tools\' caches in a node_modules', () => {
+    for (const cache of ['node_modules/.vite/deps/_metadata.json', 'node_modules/.cache/x']) {
+      const repo = checkout({
+        'package.json': pkg('mono', { packageManager: 'yarn@4.5.0', workspaces: ['apps/*'] }), 'yarn.lock': '__metadata:\n', '.pnp.cjs': '',
+        'apps/web/package.json': pkg('web', { dependencies: { react: '^18' } }), [`apps/web/${cache}`]: '{}',
+      });
+      expect(installHealth(join(repo, 'apps', 'web'))).toEqual({ state: 'unchecked' });
+    }
   });
 
   it('nothing installed and no lockfile, with a lockfile in a folder above whose workspaces do not hold it', () => {
@@ -187,6 +197,14 @@ describe('installHealth: what must be flagged', () => {
       'packages/p/package.json': pkg('p', { dependencies: { d: '^1', gone: '^1' } }),
     });
     expect(installHealth(join(repo, 'packages', 'p'))).toEqual({ state: 'incomplete', missing: ['gone'], declared: 2, command: 'npm ci' });
+  });
+
+  it('a workspace nested under a `**` glob of its repo, its hoisted dependency gone', () => {
+    const repo = checkout({
+      'package.json': pkg('mono'), 'pnpm-workspace.yaml': "packages:\n  - 'packages/**'\n", 'pnpm-lock.yaml': '', '.npmrc': 'node-linker=hoisted\n', 'node_modules/.modules.yaml': '',
+      'packages/group/a/package.json': pkg('a', { dependencies: { lodash: '^4' } }),
+    });
+    expect(installHealth(join(repo, 'packages', 'group', 'a'))).toEqual({ state: 'incomplete', missing: ['lodash'], declared: 1, command: 'pnpm install --frozen-lockfile' });
   });
 
   it('a lockfile and no node_modules at all: not installed', () => {

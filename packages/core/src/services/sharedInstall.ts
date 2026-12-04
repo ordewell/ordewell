@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { lexists, NEVER_SCANNED } from './worktreeBootstrap';
 import { SELF_REPO } from './repoPath';
+import { TOOL_CACHES } from './worktreeLink';
 
 /**
  * The installed dependencies every task shares (ADR-0013): what a task is told
@@ -58,17 +59,14 @@ function linksOut(at: string, within: string): boolean {
 }
 
 /**
- * The guard for an attempt in a worktree: what Ordewell linked into each of
- * its repositories' worktrees that is an install, and those repositories'
- * checkouts. An entry a task has since replaced with an install of its own,
- * in the repository's `worktree` when it is given, is left out. Undefined when
- * nothing installed is linked.
+ * The guard for an attempt in a worktree: every entry Ordewell's record says
+ * it linked into each of its repositories' worktrees that is an install, and
+ * those repositories' checkouts. Undefined when nothing installed is linked.
  */
-export function worktreeGuard(repos: ReadonlyArray<{ path: string; root: string; linked: readonly string[]; worktree?: string }>): InstallGuard | undefined {
-  const replaced = (worktree: string | undefined, entry: string): boolean => worktree !== undefined && lexists(path.join(worktree, entry)) && !linksOut(path.join(worktree, entry), worktree);
+export function worktreeGuard(repos: ReadonlyArray<{ path: string; root: string; linked: readonly string[] }>): InstallGuard | undefined {
   const linking = repos.map((repo) => ({
     root: repo.root, path: repo.path.replace(/\\/g, '/'),
-    links: repo.linked.filter((l) => !replaced(repo.worktree, l)).map((l) => under(repo.path, l)).filter(isInstall),
+    links: repo.linked.map((l) => under(repo.path, l)).filter(isInstall),
   })).filter((r) => r.links.length > 0);
   if (linking.length === 0) return undefined;
   const group = repos.some((repo) => repo.path !== SELF_REPO);
@@ -92,10 +90,14 @@ export function checkoutGuard(cwd: string, repos: readonly string[]): InstallGua
  * The guard for an attempt of a child plan outside a worktree, at `cwd`: its
  * delegated task's worktree, whose install directories are links into the
  * user's workspace `user` (ADR-0055 D11), as `repos` lists them relative to
- * both.
+ * both. With no record of what was linked there, only the install directories
+ * that still link out are named: one a task made there in their place is its own.
  */
 export function delegatedGuard(cwd: string, repos: readonly string[], user: string): InstallGuard | undefined {
-  return worktreeGuard(repos.map((repo) => ({ path: repo, root: path.join(user, repo), worktree: path.join(cwd, repo), linked: [...INSTALL_NAMES].filter((name) => lexists(path.join(cwd, repo, name))) })));
+  return worktreeGuard(repos.map((repo) => {
+    const worktree = path.join(cwd, repo);
+    return { path: repo, root: path.join(user, repo), linked: [...INSTALL_NAMES].filter((name) => lexists(path.join(worktree, name)) && linksOut(path.join(worktree, name), worktree)) };
+  }));
 }
 
 /**
@@ -225,9 +227,10 @@ function workspaceDirs(root: string, globs: readonly string[], io: ProbeFs, spen
  * is looked for: a package's `exports` may refuse it to `require.resolve`, and
  * `.bin` is absent from many a whole install. Pure file reads, no process,
  * no network, and at most {@link MAX_CHECKS} reads, lookups and listings
- * through `given`, manifests' included: what is missing by then is said, and
- * with nothing missing, `unchecked`, never `whole`. The command that goes with
- * it costs a few more. Workspace globs are expanded by a directory listing per
+ * through `given` to read the manifests and look the names up: what is missing
+ * by then is said, and with nothing missing, `unchecked`, never `whole`.
+ * Finding the lockfile, a lookup per name in each folder up, and the command that goes with
+ * it cost a few more. Workspace globs are expanded by a directory listing per
  * wildcard segment, never a walk of a whole tree.
  */
 export function installHealth(root: string, given: ProbeFs = fs): InstallHealth {
@@ -242,7 +245,12 @@ export function installHealth(root: string, given: ProbeFs = fs): InstallHealth 
   if (pnp(root)) return { state: 'unchecked' };
   const manifest = readJson(path.join(root, 'package.json'), io);
   if (!manifest) return { state: 'unchecked' };
-  const installed = io.existsSync(path.join(root, 'node_modules'));
+  // A node_modules holding only tools' caches, as Vite makes under Yarn PnP, is no install.
+  let installed = false;
+  try {
+    const names = io.readdirSync(path.join(root, 'node_modules'));
+    installed = names.length === 0 || names.some((name) => !TOOL_CACHES.has(name));
+  } catch { /* none */ }
   const workspaces = workspaceDirs(root, workspaceGlobs(root, manifest, io), io, spentAll);
   // Reads that ran out before all was looked at say nothing of what was not: never whole.
   let stopped = workspaces === undefined;
@@ -300,7 +308,7 @@ export function installHealth(root: string, given: ProbeFs = fs): InstallHealth 
   return stopped ? { state: 'unchecked' } : { state: 'whole' };
 }
 
-/** A glob's segments, as `worktreeLinks` patterns have them: `*` and `?` match within one. */
+/** A glob's segments, as `worktreeLinks` patterns have them: `*` and `?` match within one, and `**` in {@link globsInclude} any number. */
 const segmentsOf = (glob: string): string[] => glob.replace(/\\/g, '/').split('/').filter((seg) => seg !== '' && seg !== '.');
 
 const segmentPattern = (segment: string): RegExp => new RegExp(`^${segment.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`);
@@ -308,10 +316,13 @@ const segmentPattern = (segment: string): RegExp => new RegExp(`^${segment.repla
 /** Whether workspace globs, a `!` one excluding, take in the folder `rel`, posix-separated. */
 function globsInclude(globs: readonly string[], rel: string): boolean {
   const parts = segmentsOf(rel);
-  const matches = (glob: string): boolean => {
-    const segments = segmentsOf(glob);
-    return segments.length === parts.length && segments.every((seg, i) => segmentPattern(seg).test(parts[i]));
+  // `**` matches any number of segments, as npm and pnpm read it.
+  const from = (segments: readonly string[], i: number, j: number): boolean => {
+    if (i === segments.length) return j === parts.length;
+    if (segments[i] === '**') return from(segments, i + 1, j) || (j < parts.length && from(segments, i, j + 1));
+    return j < parts.length && segmentPattern(segments[i]).test(parts[j]) && from(segments, i + 1, j + 1);
   };
+  const matches = (glob: string): boolean => from(segmentsOf(glob), 0, 0);
   return globs.some((g) => !g.startsWith('!') && matches(g)) && !globs.some((g) => g.startsWith('!') && matches(g.slice(1)));
 }
 

@@ -51,7 +51,7 @@ export interface MirrorOptions {
  * (ADR-0013). Left out, each tool makes its own in the worktree's real
  * directory.
  */
-const TOOL_CACHES: ReadonlySet<string> = new Set(['.cache', '.vite', '.vite-temp', '.vitest']);
+export const TOOL_CACHES: ReadonlySet<string> = new Set(['.cache', '.vite', '.vite-temp', '.vitest']);
 
 /**
  * A package manager's record of the install it made, kept at the install's top

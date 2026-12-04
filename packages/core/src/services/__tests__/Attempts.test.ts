@@ -236,15 +236,15 @@ describe('Attempts: the shared install a first message guards (ADR-0013)', () =>
     expect(guardOf(env)).toContain('remove the links first: `rm -rf node_modules`, `rm .venv`, then run it from this worktree\'s root.');
   });
 
-  it('never calls an install a task made in its worktree in place of the links a link into the user\'s', async () => {
-    const worktree = mkdtempSync(join(tmpdir(), 'ordewell-own-install-'));
-    mkdirSync(join(worktree, 'node_modules', 'a'), { recursive: true });
+  it('in a worktree, names every install entry Ordewell\'s record says it linked, whatever the folder now holds', async () => {
+    const worktree = mkdtempSync(join(tmpdir(), 'ordewell-linked-'));
+    mkdirSync(join(worktree, 'packages', 'a', 'node_modules', 'react'), { recursive: true });
     const env = setup();
-    env.runs.taskRepos = () => [{ path: '.', root: '/work', baseRef: 'b', worktree, branch: 'x', integrationBranch: 'i', linked: ['node_modules'] }];
+    env.runs.taskRepos = () => [{ path: '.', root: '/work', baseRef: 'b', worktree, branch: 'x', integrationBranch: 'i', linked: ['node_modules', 'packages/a/node_modules'] }];
 
     await env.start();
 
-    expect(guardOf(env)).toBeUndefined();
+    expect(guardOf(env)).toContain('which every task shares: `node_modules` and `packages/a/node_modules`.');
   });
 });
 
