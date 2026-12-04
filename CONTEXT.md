@@ -1601,6 +1601,17 @@ respawn before failure. API planners use JSON envelopes instead of this server.
 *Avoid:* "the task server" / "the planner server" (there is one server; the
 token decides the role), "MCP bridge", "plugin".
 
+**MCP surface** (`ordewell mcp`, ADR-0083; decided, not yet built) — the
+stdio MCP server an outside MCP client (Cursor, VS Code Copilot, Cline, Zed,
+Claude Desktop) starts under the key `ordewell-plans`. It is a **Surface**, a
+client of the local daemon like `ordewell plan`, not the *Ordewell MCP server*:
+it carries no task or planner token and is never handed to a runner. Its tools
+start planning and read sessions, plans, runs and handoffs; none runs or
+approves a plan, answers a checkpoint, merges or changes a run setting.
+Running stays the person's step at a host, which `how_to_run` names.
+*Avoid:* "the Ordewell MCP server" for it (that is ADR-0022's token server),
+"`ordewell` server" (the injected server's name).
+
 **Task token** — the credential that binds one structured task attempt to the
 *Ordewell MCP server*: one session, one task, one attempt generation (the
 generations `VerdictEngine` tracks). It lists `task_complete`, `checkpoint`
