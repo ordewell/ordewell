@@ -178,6 +178,33 @@ describe('task_result', () => {
     expect(reply.text.length).toBeLessThanOrEqual(20_000);
     expect(reply.text.endsWith('[Cut at 20000 characters: ask for one task with task_result(task).]')).toBe(true);
   });
+
+  it('gives one finding of a task whose handoff is past the bound, and says so when it cuts that task', async () => {
+    const findings = Array.from({ length: 12 }, (_, i) => ({ id: `F${i + 1}`, severity: 'minor', title: `finding ${i + 1}`, detail: 'y'.repeat(1990) }));
+    const big = { ...PLAN.tasks[0], handoff: { summary: 'Many findings.', findings, findingCount: 12 } };
+    const api = { ...fakeApi(), getSession: vi.fn(async () => ({ ...DETAIL, plan: { ...PLAN, tasks: [big] } as unknown as SessionResponse['plan'] })) };
+    const whole = await call('task_result', { workspace: WS, session: SESSION, task: '1' }, api);
+    expect(whole.text.endsWith('[Cut at 20000 characters: ask for one finding with task_result(task, finding).]')).toBe(true);
+    const one = await call('task_result', { workspace: WS, session: SESSION, task: '1', finding: 'F12' }, api);
+    expect(one.text).toContain('finding 12');
+    expect(one.text).not.toContain('finding 11');
+  });
+
+  it('names a finding the task does not have', async () => {
+    const reply = await call('task_result', { workspace: WS, session: SESSION, task: '1', finding: 'F9' });
+    expect(reply).toEqual({ text: `Workspace: ${WS}\nNo finding "F9" in task #1. task_result(task) lists them.`, isError: true });
+  });
+});
+
+describe('a daemon error', () => {
+  it('is redacted, cut and echoes the workspace, as every reply', async () => {
+    const api = { ...fakeApi(), getSessions: vi.fn(async () => { throw new Error(`GET failed: GITHUB_TOKEN=${TOKEN} ${'x'.repeat(30_000)}`); }) };
+    const reply = await call('list_sessions', { workspace: WS }, api);
+    expect(reply.isError).toBe(true);
+    expect(reply.text.startsWith(`Workspace: ${WS}\nGET failed: `)).toBe(true);
+    expect(reply.text).not.toContain(TOKEN);
+    expect(reply.text.length).toBeLessThanOrEqual(20_000);
+  });
 });
 
 describe('how_to_run', () => {
@@ -193,6 +220,11 @@ describe('how_to_run', () => {
   it('quotes a workspace with a space so the command still pastes', async () => {
     const spaced = path.resolve('/work/my app');
     const reply = await call('how_to_run', { workspace: spaced, session: SESSION });
-    expect(reply.text).toContain(`--workspace "${spaced}"`);
+    expect(reply.text).toContain(process.platform === 'win32' ? `--workspace "${spaced}"` : `--workspace '${spaced}'`);
+  });
+
+  it.skipIf(process.platform === 'win32')('quotes a workspace so a POSIX shell expands nothing in it', async () => {
+    const reply = await call('how_to_run', { workspace: "/tmp/price$HOME `echo PWNED` it's", session: SESSION });
+    expect(reply.text).toContain(`--workspace '/tmp/price$HOME \`echo PWNED\` it'\\''s'`);
   });
 });
