@@ -1,8 +1,8 @@
 ---
 status: accepted
-implemented: none
+implemented: partial
 amends: ["0048"]
-note: "Recorded ahead of its code: the stdio command, the recursion guard, start_plan and the listings land in later changes."
+note: "The stdio command and its read tools are in; the recursion guard (S4), start_plan, plan_status, the prompts, the clean daemon (S6) and the listings land in later changes."
 ---
 
 # 0083 — `ordewell mcp` is a stdio surface for any MCP client: it plans and reads, and never runs a plan
@@ -183,3 +183,4 @@ or no enabled runner is refused with the CLI's own words.
 ## History
 
 - 2026-12-04 — accepted.
+- 2026-12-04 — `ordewell mcp` serves the read tools over stdio.
