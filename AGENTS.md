@@ -58,7 +58,8 @@ on what you touched. Before you commit a change to a core file with a floor in
 names the changed lines no test reaches, the coverage its tests lost since the
 base, or the test that failed. UNVERIFIED, or
 a test that fails on `listen EPERM` in a sandbox, leaves that floor to the
-integration check: name it in your handoff.
+integration check: name it in your handoff. Exit 0, PASS included, never
+promises CI's floors pass: CI's whole-suite run stays the gate.
 A review task does the same. If you changed core, build it
 first, since the other packages compile against its `dist/`. Write test output to a file under `.scratch/` in your
 worktree (gitignored) and wait on the PID you started. Never stop processes by

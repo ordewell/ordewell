@@ -70,11 +70,14 @@ describe('the floor verdict', () => {
     assert.equal(judge({ floors, summary: tip, changed: () => new Set([1]), before: { [`/base/packages/core/${FILE}`]: entry(18, 24, 75) } }).verdict, 'unverified', 'missed at the base too');
   });
 
-  it('fails a floor raised since the base that the selected tests miss, on unchanged lines too: the raise is the change (#309 F3)', () => {
-    const result = judge({ floors: { [FILE]: { ...FLOOR, lines: 100 } }, summary: summaryOf(FILE, missed), changed: () => new Set(), raised: { [FILE]: ['lines'] } });
-    assert.equal(result.verdict, 'fail');
-    assert.match(result.notes.join('\n'), /signInWait\.ts: its floor was raised since the base and its tests miss it: lines 90% \(floor 100%\)/);
-    assert.equal(judge({ summary: summaryOf(FILE, missed), changed: () => new Set(), raised: { [FILE]: ['branches'] } }).verdict, 'unverified', 'another metric raised');
+  it('leaves a raised floor the selected tests miss on unchanged lines UNVERIFIED, naming the raise: floors are set over the whole suite (#308 round 4 F1, PiAdapter 88.79% against 89%)', () => {
+    const floors = { [FILE]: { ...FLOOR, lines: 100 } };
+    const result = judge({ floors, summary: summaryOf(FILE, missed), changed: () => new Set(), raised: { [FILE]: ['lines'] } });
+    assert.equal(result.verdict, 'unverified');
+    assert.match(result.notes.join('\n'), /signInWait\.ts: its floor was raised since the base, and these tests alone miss it: lines 90% \(floor 100%\); CI judges it over the whole suite/);
+    // Still a FAIL on changed lines no selected test runs, or when the same tests met it at the base.
+    assert.equal(judge({ floors, summary: summaryOf(FILE, missed), changed: () => new Set([5]), raised: { [FILE]: ['lines'] } }).verdict, 'fail');
+    assert.equal(judge({ floors, summary: summaryOf(FILE, missed), changed: () => new Set(), raised: { [FILE]: ['lines'] }, before: summaryOf(FILE, met) }).verdict, 'fail');
   });
 
   it('fails any nonzero vitest exit, floors met or not: vitest ran with the floors stripped, so a test failed or vitest erred (#285 F4)', () => {
@@ -351,7 +354,8 @@ describe('the same selection at the base', () => {
   it('runs the tests that select the file at the base, on the base\'s code with this tree\'s node_modules, and returns its summary (#308 F1, F2)', () => {
     const seen = [];
     const run = ({ dir, files, tests, reports }) => {
-      seen.push({ files, tests, code: readFileSync(join(dir, 'src/a.ts'), 'utf8'), modules: existsSync(join(dir, '..', 'node_modules', 'marker')), dir });
+      // git archive writes CRLF under core.autocrlf=true, as on Windows CI (#308 round 4 F2).
+      seen.push({ files, tests, code: readFileSync(join(dir, 'src/a.ts'), 'utf8').replaceAll('\r\n', '\n'), modules: existsSync(join(dir, '..', 'node_modules', 'marker')), dir });
       writeFileSync(join(reports, 'coverage-summary.json'), JSON.stringify(summaryOf('src/a.ts', met)));
       return 0;
     };
@@ -478,9 +482,11 @@ describe('one workspace\'s run', () => {
     }
   });
 
-  it('fails a floor its config raised that the tests miss, with no base run (#309 F3)', () => {
-    const never = () => { throw new Error('ran'); };
-    assert.equal(runFloors({ ...found, raised: { [FILE]: ['lines'] } }, ['t.test.ts'], { run: fake(0, summaryOf(FILE, missed)).run, changed: () => new Set(), baseline: never, ...quiet }), 'fail');
+  it('asks the base run for a raised floor the tests miss on unchanged lines, and leaves it UNVERIFIED when the base missed it too (#308 round 4 F1)', () => {
+    const asked = [];
+    const baseline = (files) => { asked.push(files); return summaryOf(FILE, missed); };
+    assert.equal(runFloors({ ...found, raised: { [FILE]: ['lines'] } }, ['t.test.ts'], { run: fake(0, summaryOf(FILE, missed)).run, changed: () => new Set(), baseline, ...quiet }), 'unverified');
+    assert.deepEqual(asked, [[FILE]]);
   });
 
   it('fails a missed floor when vitest left no line report to name the lines by', () => {
@@ -564,7 +570,7 @@ describe('npm run test:floors', () => {
     assert.match(out, /floors in packages\/core: FAIL/);
   });
 
-  it('fails a floor raised or added since the base that no test reaches: it reads 0% (#308 round 3 F2)', async () => {
+  it('fails a floor raised or added since the base that no file of the workspace imports: it reads 0% (#308 round 3 F2)', async () => {
     const PROBE = 'src/utils/floorProbe.ts';
     const floors = async () => ({ [FILE]: FLOOR, [PROBE]: FLOOR });
     const added = await start([], {
@@ -572,11 +578,27 @@ describe('npm run test:floors', () => {
       floors,
       floorsThen: async () => ({ [FILE]: FLOOR }),
       sources: () => [],
+      modules: () => [[PROBE, 'export const probe = 1;\n'], ['src/utils/user.ts', "import { a } from './floorProbeKit';\n"]],
       show: () => undefined,
     });
     assert.equal(added.code, 1);
-    assert.match(added.out, /packages\/core\/src\/utils\/floorProbe\.ts: no test file reaches it, and its floor was raised or added since the base/);
+    assert.match(added.out, /packages\/core\/src\/utils\/floorProbe\.ts: no test file reaches it, no file of the workspace imports it, and its floor was raised or added since the base: it reads 0% against it/);
     assert.match(added.out, /floors in packages\/core: FAIL/);
+    // Imported by another file of the workspace, its tests may reach it through that one: UNVERIFIED,
+    // as CI reads piRepoConfig.ts through PiAdapter's tests (#308 round 4 F1).
+    for (const importer of ["import { probe } from './floorProbe';\n", "export * from '../utils';\n"]) {
+      const imported = await start([], {
+        uncommitted: () => ['packages/core/vitest.config.ts', `packages/core/${PROBE}`],
+        floors,
+        floorsThen: async () => ({ [FILE]: FLOOR }),
+        sources: () => [],
+        modules: () => [[PROBE, "import { x } from './floorProbe';\n"], [importer.includes('../utils') ? 'src/adapters/index.ts' : 'src/utils/user.ts', importer]],
+        show: () => undefined,
+      });
+      assert.equal(imported.code, 0, importer);
+      assert.match(imported.out, /packages\/core\/src\/utils\/floorProbe\.ts: no test file selects it, and its floor was raised or added since the base; files of the workspace import it, so CI judges it over the whole suite/);
+      assert.match(imported.out, /floors in packages\/core: UNVERIFIED/);
+    }
     // A file whose floor is unchanged, no test reaching it, stays UNVERIFIED: tests elsewhere may load it.
     const old = await start([], { uncommitted: () => [`packages/core/${PROBE}`], floors, sources: () => [], show: () => 'export {};\n' });
     assert.equal(old.code, 0);

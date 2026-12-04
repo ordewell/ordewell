@@ -193,7 +193,8 @@ const uncovered = (entry, key) => entry[key].total - entry[key].covered;
  * file uncovered than they did there, as when a change makes old code
  * unreachable (#308 F1), or met the floor there and miss it now (#309 F1).
  * `raised` names, by file, the metrics whose floor the config raised since
- * the base: a miss on one of those fails (#309 F3).
+ * the base: a miss on one of those is named, and judged as any other, since
+ * floors are set over the whole suite (#309 F3, #308 round 4 F1).
  */
 export function verdict({ status, dir, files, floors, raised = {}, summary, final, changed, before }) {
   if (status !== 0) {
@@ -215,13 +216,10 @@ export function verdict({ status, dir, files, floors, raised = {}, summary, fina
     const missed = METRICS.filter((key) => entry[key].pct < floors[file][key]);
     if (!missed.length) { outcomes.push('pass'); continue; }
     notes.push(`${dir}/${file}: ${missed.map((key) => `${key} ${entry[key].pct}% (floor ${floors[file][key]}%)`).join(', ')}`);
-    // A floor raised since the base is itself the change its tests must meet.
+    // A floor raised since the base is set at what the whole suite reads, so
+    // these tests alone may miss it: named, and judged as any other below (#308 round 4 F1).
     const rose = missed.filter((key) => raised[file]?.includes(key));
-    if (rose.length) {
-      notes.push(`${dir}/${file}: its floor was raised since the base and its tests miss it: ${rose.map((key) => `${key} ${entry[key].pct}% (floor ${floors[file][key]}%)`).join(', ')}`);
-      outcomes.push('fail');
-      continue;
-    }
+    if (rose.length) notes.push(`${dir}/${file}: its floor was raised since the base, and these tests alone miss it: ${rose.map((key) => `${key} ${entry[key].pct}% (floor ${floors[file][key]}%)`).join(', ')}; CI judges it over the whole suite`);
     const data = entryOf(final, dir, file);
     if (!data) {
       notes.push(`${dir}/${file}: no line report, so the lines it misses are unknown`);
@@ -303,13 +301,19 @@ export function runFloors({ dir, files, floors, raised }, tests, {
   }
 }
 
-/** Every test file under a workspace's src/, as [workspace-relative path, text]. */
-function testSources(dir) {
+/** Every file under a workspace's src/ that `keep` takes, as [workspace-relative path, text]. */
+function sourcesOf(dir, keep) {
   const src = join(dir, 'src');
   if (!existsSync(src)) return [];
-  return readdirSync(src, { recursive: true }).map((file) => `src/${slashes(String(file))}`).filter(isTest)
+  return readdirSync(src, { recursive: true }).map((file) => `src/${slashes(String(file))}`).filter(keep)
     .map((file) => [file, readFileSync(join(dir, file), 'utf8')]);
 }
+
+/** Every test file under a workspace's src/. */
+const testSources = (dir) => sourcesOf(dir, isTest);
+
+/** Every code file under a workspace's src/, tests too. */
+const moduleSources = (dir) => sourcesOf(dir, (file) => /\.(tsx?|mts|cts|mjs|cjs|jsx?)$/.test(file) && !file.endsWith('.d.ts'));
 
 /**
  * The coverage summary of `files` at `base`, under the tests that select them
@@ -349,17 +353,37 @@ export function baselineAt(base, { dir, files, changedTests = [] }, { root = '.'
 }
 
 /**
+ * Whether a file of `sources` other than `file` imports it or the directory
+ * that holds it: then a test of that file may reach it too.
+ */
+export function imported(file, sources) {
+  const target = stem(file);
+  return sources.some(([other, text]) => other !== file && [...text.matchAll(IMPORTS)].some(([, specifier]) => {
+    const to = stem(posix.join(posix.dirname(other), specifier)).replace(/\/index$/, '');
+    return to === target || to === posix.dirname(file);
+  }));
+}
+
+/**
  * The verdict on floored files no test reaches now: 'fail' for each the base's
  * selection covered, as when its only test is deleted (#309 F2), and for each
- * whose floor was raised or added since the base: unreached, it reads 0%
- * (#308 round 3 F2). Otherwise 'unverified'. `before` is that selection's
- * summary at the base, if one ran.
+ * whose floor was raised or added since the base that no file of the workspace
+ * imports: unreached, it reads 0% (#308 round 3 F2). One another file imports
+ * may be reached through that file's tests, as the whole suite reads it
+ * (#308 round 4 F1). Otherwise 'unverified'. `before` is that selection's
+ * summary at the base, if one ran; `modules()` the workspace's code files.
  */
-function untested({ dir, files, raised = {} }, before, log) {
+function untested({ dir, files, raised = {} }, before, log, modules) {
   const lost = files.map((file) => [file, entryOf(before, dir, file)]).filter(([, then]) => then?.lines?.covered > 0);
   for (const [file, then] of lost) log(`${dir}/${file}: no test file reaches it now; at the base its tests covered ${then.lines.covered} of ${then.lines.total} lines`);
-  const unmet = files.filter((file) => raised[file]?.length);
-  for (const file of unmet) log(`${dir}/${file}: no test file reaches it, and its floor was raised or added since the base: it reads 0% against it`);
+  const rose = files.filter((file) => raised[file]?.length);
+  const sources = rose.length ? modules() : [];
+  const unmet = rose.filter((file) => !imported(file, sources));
+  for (const file of rose) {
+    log(unmet.includes(file)
+      ? `${dir}/${file}: no test file reaches it, no file of the workspace imports it, and its floor was raised or added since the base: it reads 0% against it`
+      : `${dir}/${file}: no test file selects it, and its floor was raised or added since the base; files of the workspace import it, so CI judges it over the whole suite`);
+  }
   return lost.length || unmet.length ? 'fail' : 'unverified';
 }
 
@@ -384,7 +408,7 @@ function pathsSince(base) {
  */
 export async function main(args = process.argv.slice(2), {
   log = console.log, root = process.cwd(), from = root, env = process.env, workspaces = readWorkspaces(),
-  uncommitted = uncommittedPaths, since = pathsSince, floors = floorsOf, exists = existsSync, sources = testSources,
+  uncommitted = uncommittedPaths, since = pathsSince, floors = floorsOf, exists = existsSync, sources = testSources, modules = moduleSources,
   run = runVitest, changed = changedLines, baseline = baselineAt, show = showAt, floorsThen = floorsAt,
 } = {}) {
   const flags = args.filter((arg) => arg.startsWith('-'));
@@ -441,7 +465,7 @@ export async function main(args = process.argv.slice(2), {
     log(`\n=== floors in ${found.dir}: ${found.files.join(', ')} (${tests.length} test files)`);
     const result = tests.length ? runFloors(found, tests, {
       run, log, changed: (file) => changed(file, { base }), baseline: (files) => baseline(base ?? 'HEAD', { ...found, files }, { run, log }),
-    }) : untested(found, baseline(base ?? 'HEAD', found, { run, log }), log);
+    }) : untested(found, baseline(base ?? 'HEAD', found, { run, log }), log, () => modules(found.dir));
     log(`floors in ${found.dir}: ${result.toUpperCase()}${tests.length || result === 'fail' ? '' : ' (no test file reaches them)'}`);
     results.push(result);
   }

@@ -110,14 +110,21 @@ directory or its index, are named after it, or that you touched (no e2e or
 enumeration test unless named or touched), with the floors stripped from
 vitest's config, and judges each floor from the coverage report itself.
 PASS means every floor is met. FAIL names the changed code lines no selected
-test reaches, a raised floor its tests miss, a test that failed, or a file the
-report left out. A floor missed only on lines you did not change is then
+test reaches, a test that failed, or a file the report left out. A floor
+missed only on lines you did not change, a raised one too (it is set at what
+the whole suite reads, so the run names the raise), is then
 compared with the same selection run at the base, unpacked into a temp folder:
 FAIL if those tests leave more of the file uncovered than they did there, as
 when a change makes old code unreachable or a test is deleted, or if they met
 the floor there, as when covered code is removed. A file no test reaches any
-more FAILs when the base's tests covered it. UNVERIFIED means none of these
-decides it: CI judges it over the whole suite. An interrupted run removes its
+more FAILs when the base's tests covered it, or when its floor was raised or
+added since the base and no file of its workspace imports it or its directory:
+it reads 0%. UNVERIFIED means none of these
+decides it: CI judges it over the whole suite. A touched file under
+`__tests__/` or `fixtures/` that is not itself a test is not checked: the run
+names it on an `UNVERIFIED: test inputs that are not tests are not checked`
+line. Exit 0 (PASS, UNVERIFIED, or nothing to check) never promises that CI's
+floors pass: CI's whole-suite run stays the gate. An interrupted run removes its
 temp folders. It reads
 your uncommitted changes; after committing, pass
 `npm run test:floors -- --base=<the commit you started from>`, with or without
