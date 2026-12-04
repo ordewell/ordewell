@@ -217,7 +217,7 @@ describe('runner accounts in Settings', () => {
   });
 
   it("keeps the form open with the daemon's reason when an add is refused, on the folder in error, and Escape closes it", async () => {
-    const reason = '/home/me/.claude is Claude Code\'s default sign-in, which the plain claude-code runner already uses: choose another folder.';
+    const reason = '/home/me/.claude is Claude Code\'s default sign-in, which the plain Claude Code runner already uses: choose another folder.';
     await mount({ addRefused: reason });
     const add = within(await accountsOf('Claude Code')).getByRole('button', { name: 'Add account' });
     add.focus();

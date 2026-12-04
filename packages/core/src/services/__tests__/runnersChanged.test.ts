@@ -65,7 +65,7 @@ describe('runners changed — the planner is told on its next turn', () => {
 
     expect(outgoing(1)).toContain('<runners_changed>');
     expect(outgoing(1)).toMatch(/switched off: codex/i);
-    expect(outgoing(1)).toContain('#1 "Write the thing" (codex is switched off)');
+    expect(outgoing(1)).toContain('#1 "Write the thing" (Codex is switched off)');
   });
 
   it('sends nothing on a turn where nothing changed, and nothing again after it has told', async () => {
@@ -139,7 +139,7 @@ describe('runners changed — the planner is told on its next turn', () => {
 
   it('says what each flagged task will do by where it stands, not that a failed one still runs', () => {
     const change = { switchedOn: [], switchedOff: ['codex'], allowlists: [] };
-    const text = 'codex is switched off';
+    const text = 'Codex is switched off';
     const block = runnersChangedBlock(change, [
       { ref: '#1', title: 'Waiting', text, status: 'pending' },
       { ref: '#2', title: 'Broke', text, status: 'failed' },

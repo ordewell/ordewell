@@ -1,5 +1,8 @@
 import type { AwaitingReason, DiscoveredModel, RunnerId } from '../models/Task';
 import { effectiveAllowlist } from './ModelAllowlistResolver';
+import { providerRunnerLabel } from './providerRunners';
+import { accountRunnerLabel, splitRunnerId } from './runnerAccountIds';
+import { RUNNER_LABELS } from './runnerCatalog';
 
 /**
  * What the user allows the plan to be built from right now: the enabled
@@ -65,7 +68,14 @@ export function assignmentIssue(task: AssignedTask, scope: AssignmentScope): Ass
 }
 
 export function assignmentIssueText(issue: AssignmentIssue): string {
-  return issue.kind === 'runner-off' ? `${issue.runner} is switched off` : `${issue.modelLabel} is not in the allowlist`;
+  return issue.kind === 'runner-off' ? `${runnerNameOf(issue.runner)} is switched off` : `${issue.modelLabel} is not in the allowlist`;
+}
+
+/** A runner as people know it, browser-safe: an account's runner by its agent and its id, since its label lives in the Node-only store. */
+function runnerNameOf(id: string): string {
+  const { runner, account } = splitRunnerId(id);
+  const agent = RUNNER_LABELS[runner] ?? providerRunnerLabel(runner) ?? runner;
+  return account === undefined ? agent : accountRunnerLabel(agent, account);
 }
 
 /** Where a flagged task stands, which decides what its assignment means. */

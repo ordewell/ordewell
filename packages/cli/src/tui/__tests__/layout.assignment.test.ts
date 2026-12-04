@@ -24,22 +24,22 @@ const plan = (tasks: TaskView[], over: Partial<TuiState> = {}): TuiState =>
 
 describe('plan pane — a task outside the enabled runners and allowlist', () => {
   it('says its runner is switched off, on a task that still runs', () => {
-    expect(frame(plan([task()]))).toContain('⚠ codex is switched off');
+    expect(frame(plan([task()]))).toContain('⚠ Codex is switched off');
   });
 
   it('says what follows by where the task stands: a failed one runs there only if retried, a running one already is', () => {
     const wide = { cols: 180 };
-    expect(flat(plan([task({ status: 'failed' })], wide))).toContain('⚠ codex is switched off — failed; a retry would run it there unless moved');
-    expect(flat(plan([task({ status: 'in_progress' })], wide))).toContain('⚠ codex is switched off — already running as assigned');
-    expect(flat(plan([task()], wide))).toContain('⚠ codex is switched off — runs as assigned unless moved');
+    expect(flat(plan([task({ status: 'failed' })], wide))).toContain('⚠ Codex is switched off — failed; a retry would run it there unless moved');
+    expect(flat(plan([task({ status: 'in_progress' })], wide))).toContain('⚠ Codex is switched off — already running as assigned');
+    expect(flat(plan([task()], wide))).toContain('⚠ Codex is switched off — runs as assigned unless moved');
   });
 
   it('does not call a task running whose attempt ended on a usage limit', () => {
     const wide = { cols: 180 };
     const paused = (over: Partial<TaskView>) => task({ status: 'awaiting_user', awaitingReason: 'usage-limit', ...over });
-    expect(flat(plan([paused({ resumeAt: '2099-01-01T00:00:00.000Z' })], wide))).toContain('⚠ codex is switched off — paused on a usage limit; resumes there at the reset unless moved');
-    expect(flat(plan([paused({})], wide))).toContain('⚠ codex is switched off — paused on a usage limit; a retry would run it there unless moved');
-    expect(flat(plan([task({ status: 'awaiting_user', awaitingReason: 'conflict' })], wide))).toContain('⚠ codex is switched off — waiting for the user; what runs next runs there unless moved');
+    expect(flat(plan([paused({ resumeAt: '2099-01-01T00:00:00.000Z' })], wide))).toContain('⚠ Codex is switched off — paused on a usage limit; resumes there at the reset unless moved');
+    expect(flat(plan([paused({})], wide))).toContain('⚠ Codex is switched off — paused on a usage limit; a retry would run it there unless moved');
+    expect(flat(plan([task({ status: 'awaiting_user', awaitingReason: 'conflict' })], wide))).toContain('⚠ Codex is switched off — waiting for the user; what runs next runs there unless moved');
   });
 
   it('says its model is not in the allowlist', () => {

@@ -86,7 +86,7 @@ describe('the runner account store', () => {
   });
 
   it("refuses the agent's own default folder, which is the plain runner's sign-in", () => {
-    expect(() => addRunnerAccount({ runner: 'claude-code', label: 'Main', home: '~/.claude' })).toThrow(/default sign-in/);
+    expect(() => addRunnerAccount({ runner: 'claude-code', label: 'Main', home: '~/.claude' })).toThrow("~/.claude is Claude Code's default sign-in, which the plain Claude Code runner already uses: choose another folder.");
     expect(() => addRunnerAccount({ runner: 'pi', label: 'Main', home: '~/.pi/agent' })).toThrow(/default sign-in/);
     expect(() => addRunnerAccount({ runner: 'qwen-code', label: 'Main', home: '~/.qwen' })).toThrow(/default sign-in/);
     expect(() => addRunnerAccount({ runner: 'kimi-code', label: 'Main', home: '~/.kimi-code' })).toThrow(/default sign-in/);

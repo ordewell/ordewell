@@ -282,7 +282,7 @@ export function addRunnerAccount(request: AddRunnerAccount): RunnerAccount {
     const home = request.home === undefined ? defaultAccountHome(request.runner, id) : expandHome(request.home.trim());
     if (!path.isAbsolute(home)) throw new RunnerAccountError(`An account's folder must be an absolute path or start with ~: "${request.home}" is neither.`);
     if (sameFolder(home, expandHome(support.defaultHome))) {
-      throw new RunnerAccountError(`${support.defaultHome} is ${labelOf(request.runner)}'s default sign-in, which the plain ${request.runner} runner already uses: choose another folder.`, 409);
+      throw new RunnerAccountError(`${support.defaultHome} is ${labelOf(request.runner)}'s default sign-in, which the plain ${labelOf(request.runner)} runner already uses: choose another folder.`, 409);
     }
     const sharing = accounts.find((entry) => entry.runner === request.runner && sameFolder(entry.home, home));
     if (sharing) throw new RunnerAccountError(`${sharing.label} already uses ${home}: two accounts in one folder would be one sign-in.`, 409);

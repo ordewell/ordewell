@@ -129,7 +129,7 @@ describe('Ordewell: Manage accounts…, adding one', () => {
     await h.command();
 
     expect(showErrorMessage).toHaveBeenCalledWith(
-      "Ordewell: ~/.codex is Codex's default sign-in, which the plain codex runner already uses: choose another folder.",
+      "Ordewell: ~/.codex is Codex's default sign-in, which the plain Codex runner already uses: choose another folder.",
     );
     expect(listRunnerAccounts()).toEqual([]);
     expect(h.enabled()).toEqual(['claude-code']);

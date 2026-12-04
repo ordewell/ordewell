@@ -79,7 +79,7 @@ describe('the assignment flag on a subtask card', () => {
     const sub = task({ id: 'sub', status: 'failed' });
     render(<SubTaskCard task={sub} parentTask={task({ subtasks: [sub] })} models={[]} isExecuting runnerScope={{ enabledRunners: ['claude-code'], allowlist: {} }} {...pickers} />);
 
-    expect(screen.getByText('codex is switched off').getAttribute('title')).toMatch(/^Failed; a retry would run it there unless moved\./);
+    expect(screen.getByText('Codex is switched off').getAttribute('title')).toMatch(/^Failed; a retry would run it there unless moved\./);
   });
 });
 

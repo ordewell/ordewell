@@ -679,8 +679,11 @@ describe('the assignment flag — a task on a runner or model the user has since
     expect(taskRowView(subject({ assignedRunner: 'codex' })).assignmentFlag).toBeNull();
   });
 
-  it('flags a task whose runner is switched off', () => {
-    expect(flag({ assignedRunner: 'codex' })).toBe('codex is switched off');
+  it('flags a task whose runner is switched off, naming the runner as people know it', () => {
+    expect(flag({ assignedRunner: 'codex' })).toBe('Codex is switched off');
+    expect(flag({ assignedRunner: 'kimi-code' })).toBe('Kimi Code is switched off');
+    expect(flag({ assignedRunner: 'claude-code:work' })).toBe('Claude Code · work is switched off');
+    expect(flag({ assignedRunner: 'openrouter' })).toBe('OpenRouter is switched off');
   });
 
   it('flags a task whose model is off the runner\'s allowlist, by its label', () => {
@@ -688,7 +691,7 @@ describe('the assignment flag — a task on a runner or model the user has since
   });
 
   it('names the runner alone when both are wrong', () => {
-    expect(flag({ assignedRunner: 'codex', assignedModel: { modelId: 'gpt-5', modelLabel: 'GPT-5' } })).toBe('codex is switched off');
+    expect(flag({ assignedRunner: 'codex', assignedModel: { modelId: 'gpt-5', modelLabel: 'GPT-5' } })).toBe('Codex is switched off');
   });
 
   it('says nothing for an allowlisted model, an unrestricted runner or an unset allowlist', () => {
@@ -707,7 +710,7 @@ describe('the assignment flag — a task on a runner or model the user has since
   });
 
   it('flags a running task too: it keeps running, and the row says why it might be moved', () => {
-    expect(flag({ status: 'in_progress', assignedRunner: 'codex' })).toBe('codex is switched off');
+    expect(flag({ status: 'in_progress', assignedRunner: 'codex' })).toBe('Codex is switched off');
   });
 });
 
