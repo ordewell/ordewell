@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { baselineAt, changedLines, floorsOf, main, runFloors, scratchConfig, selectTests, touchedFloors, verdict } from './floor-check.mjs';
+import { baselineAt, changedLines, floorsAt, floorsOf, main, removeScratchOnSignal, runFloors, scratchConfig, selectTests, touchedFloors, verdict } from './floor-check.mjs';
 
 const FILE = 'src/services/signInWait.ts';
 const FLOOR = { lines: 100, branches: 97, functions: 100, statements: 100 };
@@ -57,6 +58,23 @@ describe('the floor verdict', () => {
     assert.equal(judge({ floors: { [FILE]: { ...FLOOR, branches: 100 } }, summary: tip, changed: () => new Set([1]), before: {} }).verdict, 'unverified', 'not at the base');
     const unloaded = { [`/base/packages/core/${FILE}`]: { lines: { total: 50, covered: 0, skipped: 0, pct: 0 }, branches: { total: 0, covered: 0, skipped: 0, pct: 100 }, functions: metric(0), statements: metric(0) } };
     assert.equal(judge({ floors: { [FILE]: { ...FLOOR, branches: 100 } }, summary: tip, changed: () => new Set([1]), before: unloaded }).verdict, 'unverified', 'the base run never loaded the file');
+  });
+
+  it('fails a floor the same tests met at the base and miss now, as many left uncovered: covered branches removed (#309 F1, piModels 20/26 to 18/24)', () => {
+    const entry = (covered, total, pct) => ({ lines: metric(100), branches: { total, covered, skipped: 0, pct }, functions: metric(100), statements: metric(100) });
+    const floors = { [FILE]: { ...FLOOR, branches: 76 } };
+    const tip = { [`/repo/packages/core/${FILE}`]: entry(18, 24, 75) };
+    const result = judge({ floors, summary: tip, changed: () => new Set([1]), before: { [`/base/packages/core/${FILE}`]: entry(20, 26, 76.92) } });
+    assert.equal(result.verdict, 'fail');
+    assert.match(result.notes.join('\n'), /signInWait\.ts: the same tests met the floor at the base and miss it now: branches 75% \(was 76\.92%\)/);
+    assert.equal(judge({ floors, summary: tip, changed: () => new Set([1]), before: { [`/base/packages/core/${FILE}`]: entry(18, 24, 75) } }).verdict, 'unverified', 'missed at the base too');
+  });
+
+  it('fails a floor raised since the base that the selected tests miss, on unchanged lines too: the raise is the change (#309 F3)', () => {
+    const result = judge({ floors: { [FILE]: { ...FLOOR, lines: 100 } }, summary: summaryOf(FILE, missed), changed: () => new Set(), raised: { [FILE]: ['lines'] } });
+    assert.equal(result.verdict, 'fail');
+    assert.match(result.notes.join('\n'), /signInWait\.ts: its floor was raised since the base and its tests miss it: lines 90% \(floor 100%\)/);
+    assert.equal(judge({ summary: summaryOf(FILE, missed), changed: () => new Set(), raised: { [FILE]: ['branches'] } }).verdict, 'unverified', 'another metric raised');
   });
 
   it('fails any nonzero vitest exit, floors met or not: vitest ran with the floors stripped, so a test failed or vitest erred (#285 F4)', () => {
@@ -176,6 +194,21 @@ describe('which touched files have a floor', () => {
     assert.deepEqual(await touchedFloors(['packages/core/src/services/__tests__/Session.test.ts'], workspaces, { floors, exists, read: () => "import { S } from '../Session';\n" }), []);
   });
 
+  it('judges the files whose floor a touched vitest.config.ts raised or added since the base, and not the rest (#309 F3)', async () => {
+    const OTHER = 'src/a.ts';
+    const NEW = 'src/b.ts';
+    const now = async () => ({ [FILE]: { ...FLOOR, branches: 98 }, [OTHER]: FLOOR, [NEW]: FLOOR });
+    const asked = [];
+    const then = async (dir) => { asked.push(dir); return { [FILE]: FLOOR, [OTHER]: FLOOR }; };
+    const found = await touchedFloors(['packages\\core\\vitest.config.ts'], workspaces, { floors: now, baseFloors: then, exists: () => true });
+    assert.deepEqual(found, [{
+      dir: 'packages/core', files: [FILE, NEW], floors: { [FILE]: { ...FLOOR, branches: 98 }, [NEW]: FLOOR }, changedTests: [],
+      raised: { [FILE]: ['branches'], [NEW]: ['lines', 'branches', 'functions', 'statements'] },
+    }]);
+    assert.deepEqual(asked, ['packages/core']);
+    assert.deepEqual(await touchedFloors(['packages/core/vitest.config.ts'], workspaces, { floors: now, baseFloors: now, exists: () => true }), [], 'no floor changed');
+  });
+
   it('skips a deleted file and a file without a floor', async () => {
     assert.deepEqual(await touched(['packages/core/src/services/signInWait.ts', 'packages/core/src/index.ts'], (path) => !path.endsWith('signInWait.ts')), []);
     assert.deepEqual(await touched(['packages/ui/src/App.tsx']), []);
@@ -206,6 +239,27 @@ describe('the floors in a workspace config', () => {
       await assert.rejects(floorsOf(dir), /floor "src\/b\.ts" sets lines to -5/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('reads the floors of a workspace\'s config as it was at a ref, leaving no file behind (#309 F3)', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'floor-check-config-'));
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo, encoding: 'utf8' });
+    const config = (branches) => writeFileSync(join(repo, 'w', 'vitest.config.ts'),
+      `import { shared } from '../shared';\nexport default { test: { coverage: { thresholds: { 'src/a.ts': { ...shared, branches: ${branches} } } } } };\n`);
+    try {
+      git('init', '-q');
+      mkdirSync(join(repo, 'w'));
+      writeFileSync(join(repo, 'shared.ts'), 'export const shared = { lines: 100 };\n');
+      config(76);
+      git('add', '.');
+      git('commit', '-q', '-m', 'start');
+      config(77);
+      assert.deepEqual(await floorsAt('HEAD', 'w', { root: repo }), { 'src/a.ts': { lines: 100, branches: 76 } });
+      assert.deepEqual(await floorsAt('HEAD', 'v', { root: repo }), {}, 'no config there');
+      assert.equal(git('status', '--porcelain', '--untracked-files=all'), ' M w/vitest.config.ts\n');
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
     }
   });
 
@@ -309,6 +363,26 @@ describe('the same selection at the base', () => {
     assert.match(git('worktree', 'list'), /^\S+\s+\S+ \[\S+\]\n$/, 'no worktree left registered');
   });
 
+  it('removes the base tree and the reports when interrupted mid-run, then exits as the signal would (#309 F4)', () => {
+    const proc = new EventEmitter();
+    const exits = [];
+    proc.exit = (code) => exits.push(code);
+    removeScratchOnSignal(proc);
+    for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
+      const left = [];
+      const run = ({ dir, reports }) => {
+        proc.emit(signal);
+        left.push(existsSync(dir), existsSync(reports));
+        return 1;
+      };
+      runFloors(found, ['t.test.ts'], { run: ({ reports }) => { proc.emit(signal); left.push(existsSync(reports)); return 0; }, changed: () => new Set(), log: () => {} });
+      baselineAt(start, found, { root: repo, run, log: () => {} });
+      assert.deepEqual(left, [false, false, false], signal);
+      assert.equal(exits.at(-1), code);
+    }
+    assert.equal(exits.length, 4);
+  });
+
   it('has no summary when the base run fails, or lacks the file or any test of it', () => {
     const run = ({ reports }) => { writeFileSync(join(reports, 'coverage-summary.json'), '{}'); return 1; };
     assert.equal(baselineAt(start, found, { root: repo, run, log: () => {} }), undefined);
@@ -387,6 +461,11 @@ describe('one workspace\'s run', () => {
     }
   });
 
+  it('fails a floor its config raised that the tests miss, with no base run (#309 F3)', () => {
+    const never = () => { throw new Error('ran'); };
+    assert.equal(runFloors({ ...found, raised: { [FILE]: ['lines'] } }, ['t.test.ts'], { run: fake(0, summaryOf(FILE, missed)).run, changed: () => new Set(), baseline: never, ...quiet }), 'fail');
+  });
+
   it('fails a missed floor when vitest left no line report to name the lines by', () => {
     assert.equal(runFloors(found, ['t.test.ts'], { run: fake(0, summaryOf(FILE, missed), {}).run, changed: () => new Set([5]), ...quiet }), 'fail');
   });
@@ -449,6 +528,33 @@ describe('npm run test:floors', () => {
     assert.deepEqual(calls, []);
     assert.match(out, /floors in packages\/core: UNVERIFIED \(no test file reaches them\)/);
     assert.match(out, /CI judges/);
+  });
+
+  it('fails a floored file no test reaches any more when the base\'s selection covered it: its only test deleted (#309 F2)', async () => {
+    const TEST = 'packages/core/src/services/__tests__/signInWait.test.ts';
+    const asked = [];
+    const { code, out, calls } = await start([], {
+      uncommitted: () => [TEST],
+      exists: (file) => file !== TEST,
+      show: () => '',
+      sources: () => [],
+      baseline: (base, found) => { asked.push([base, found.files]); return summaryOf(FILE, met); },
+    });
+    assert.equal(code, 1);
+    assert.deepEqual(calls, []);
+    assert.deepEqual(asked, [['HEAD', [FILE]]]);
+    assert.match(out, /packages\/core\/src\/services\/signInWait\.ts: no test file reaches it now; at the base its tests covered 100 of 100 lines/);
+    assert.match(out, /floors in packages\/core: FAIL/);
+  });
+
+  it('judges a floor raised in vitest.config.ts alone, against the config at the base (#309 F3)', async () => {
+    const asked = [];
+    const { calls } = await start(['--base=abc123'], {
+      since: () => ['packages/core/vitest.config.ts'],
+      floorsThen: async (ref, dir) => { asked.push([ref, dir]); return { [FILE]: { ...FLOOR, branches: 90 } }; },
+    });
+    assert.deepEqual(asked, [['abc123', 'packages/core']]);
+    assert.deepEqual(calls.map((call) => call.files), [[FILE]]);
   });
 
   it('exits 1 on a FAIL', async () => {

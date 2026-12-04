@@ -102,19 +102,23 @@ A prose-only change still builds, because a suite tested against a stale
 `dist/` proves nothing.
 
 `npm run test:floors` checks the per-file coverage floors in
-`packages/core/vitest.config.ts` for the files you changed, and for the floored
-files a test you changed or deleted covers, in seconds rather than the full
+`packages/core/vitest.config.ts` for the files you changed, for the floored
+files a test you changed or deleted covers, and for each file whose floor that
+config raised or added since the base, in seconds rather than the full
 suite's minutes. It runs only the tests that import each such file, its
 directory or its index, are named after it, or that you touched (no e2e or
 enumeration test unless named or touched), with the floors stripped from
 vitest's config, and judges each floor from the coverage report itself.
 PASS means every floor is met. FAIL names the changed code lines no selected
-test reaches, a test that failed, or a file the report left out. A floor
-missed only on lines you did not change is then compared with the same
-selection run at the base, unpacked into a temp folder: FAIL if those tests
-leave more of the file uncovered than they did there, as when a change makes
-old code unreachable or a test is deleted. UNVERIFIED means neither decides
-it, or no test reaches the file: CI judges it over the whole suite. It reads
+test reaches, a raised floor its tests miss, a test that failed, or a file the
+report left out. A floor missed only on lines you did not change is then
+compared with the same selection run at the base, unpacked into a temp folder:
+FAIL if those tests leave more of the file uncovered than they did there, as
+when a change makes old code unreachable or a test is deleted, or if they met
+the floor there, as when covered code is removed. A file no test reaches any
+more FAILs when the base's tests covered it. UNVERIFIED means none of these
+decides it: CI judges it over the whole suite. An interrupted run removes its
+temp folders. It reads
 your uncommitted changes; after committing, pass
 `npm run test:floors -- --base=<the commit you started from>`, with or without
 file names (a named file needs an uncommitted change or `--base`). The `--`
