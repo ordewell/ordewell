@@ -758,6 +758,8 @@ export class IsolationRunController {
       this.blockedStart = null;
       this.begin('shared');
       this.tell('info', 'Running without worktree isolation: tasks share the workspace root for this run.');
+      // The replayed start finds the run decided, so this is its start's check.
+      this.checkInstalls();
     }
     return resume;
   }

@@ -956,18 +956,41 @@ describe('IsolationRunController: the shared install, checked and never repaired
     writeFileSync(join(root, 'node_modules', 'a', 'package.json'), '{"name":"a"}');
     return root;
   }
-  function controller(root: string) {
+  function controller(root: string, isolation = new FakeWorktreeIsolation()) {
     const listener: IsolationRunListener = { changed: vi.fn(), blocked: vi.fn(), handoff: vi.fn(), closed: vi.fn(), ended: vi.fn(), notice: vi.fn(), resolversEnded: vi.fn() };
     const notifications = fakeNotification();
     const live = new Set<string>();
-    const labels: Record<string, string> = { t1: '#1 (codex)', t2: '#2 (opencode)' };
+    const labels: Record<string, string> = { t1: '#1 (codex)', t2: '#2 (opencode)', t3: '#3 (claude)' };
     const runs = new IsolationRunController({
-      isolation: new FakeWorktreeIsolation(), config: fakeConfig(), notifications, workspaceRoot: () => root, listener,
+      isolation, config: fakeConfig(), notifications, workspaceRoot: () => root, listener,
       liveTasks: () => live, landedOn: () => [], taskLabel: (id) => labels[id],
     });
     const installNotices = () => vi.mocked(listener.notice).mock.calls.filter(([, message]) => message.includes('node_modules'));
     return { runs, live, notifications, installNotices };
   }
+
+  it('checks the install as a run the user goes on with from a dirty tree starts, afresh after the last run', async () => {
+    const root = installedCheckout();
+    const isolation = new FakeWorktreeIsolation();
+    isolation.availability = { active: false, reason: 'disabled' };
+    const { runs, installNotices } = controller(root, isolation);
+    mkdirSync(join(root, '.git'));
+    rmSync(join(root, 'node_modules', 'a', 'package.json'));
+    await runs.decide(async () => undefined);
+    expect(installNotices()).toHaveLength(1);
+    await runs.close();
+
+    isolation.availability = { active: false, reason: 'dirty' };
+    const resume = vi.fn(async () => undefined);
+    expect(await runs.decide(resume)).toBe('blocked');
+    expect(await runs.continueBlocked('shared')).toBe(resume);
+    await runs.decide(resume);
+
+    expect(installNotices()).toEqual([
+      ['warn', expect.stringContaining(`\`${join(root, 'node_modules')}\` is incomplete: 1 of 1 declared packages are missing (a).`)],
+      ['warn', expect.stringContaining(`\`${join(root, 'node_modules')}\` is incomplete: 1 of 1 declared packages are missing (a).`)],
+    ]);
+  });
 
   it('warns once as a run starts over an incomplete install, with what to run, and holds nothing', async () => {
     const root = installedCheckout();
