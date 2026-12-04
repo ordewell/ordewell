@@ -101,6 +101,20 @@ planner loop, the standalone binary on Linux or macOS, and the VSIX packaging.
 A prose-only change still builds, because a suite tested against a stale
 `dist/` proves nothing.
 
+`npm run test:floors` checks the per-file coverage floors in
+`packages/core/vitest.config.ts` for the files you changed, in seconds rather
+than the full suite's minutes. It runs only the tests that import each such
+file, its directory or its index, are named after it, or that you touched
+(no e2e or enumeration test unless named or touched), with the floors stripped
+from vitest's config, and judges each floor from the coverage report itself.
+PASS means every floor is met. FAIL names the changed lines no selected test
+reaches, a test that failed, or a file the report left out. UNVERIFIED means a
+floor is missed only on lines you did not change, or no test reaches the file:
+those few tests do not decide it, and CI judges it over the whole suite. It
+reads your uncommitted changes; after committing, pass
+`npm run test:floors -- --base=<the commit you started from>`, or name the
+files.
+
 `npm run test:changed -- --list` prints the selection without running it. A run
 ends with `Owed CI checks not run here (UNVERIFIED):` and one line per check it
 left to CI, with the reason: a display, Windows, a container engine, a download

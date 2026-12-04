@@ -33,6 +33,7 @@ npm test
 npm run test:coverage   # same tests, plus the per-file coverage floors CI enforces; writes coverage/ reports
 npm run ci              # every ci.yml step once, in its order, unsharded: run this before pushing
 npm run test:changed    # what a pull request owes, at CI's tiers, minus what this host cannot prove
+npm run test:floors     # the coverage floors of the core files you changed, judged from their own tests: PASS, FAIL or UNVERIFIED
 npm run test:quick      # every test except the real-git e2e files (*.e2e.test.ts, GitWorktreeIsolation)
 npm run test:containers # every harness's real binary in a real Docker engine; a skip is UNVERIFIED, not a pass
 node scripts/shellcheck.mjs # fetch the pinned shellcheck the installer tests lint with
@@ -51,9 +52,12 @@ Several full suites at once overload the machine, and the load-induced failures
 they cause (timeouts, container and sandbox tests) are unrelated to your change
 and send tasks back to re-run everything. Run only what proves your own change:
 vitest on the test files covering the files you changed, the typecheck, and lint
-on what you touched. If you add or change a core file with a floor in
-`packages/core/vitest.config.ts`, also run its tests with
-`--coverage --coverage.include=<file>` and meet that floor.
+on what you touched. Before you commit a change to a core file with a floor in
+`packages/core/vitest.config.ts`, run `npm run test:floors` (after committing,
+`npm run test:floors -- --base=<the commit you started from>`). Fix a FAIL: it
+names the changed lines no test reaches, or the test that failed. UNVERIFIED, or
+a test that fails on `listen EPERM` in a sandbox, leaves that floor to the
+integration check: name it in your handoff.
 A review task does the same. If you changed core, build it
 first, since the other packages compile against its `dist/`. Write test output to a file under `.scratch/` in your
 worktree (gitignored) and wait on the PID you started. Never stop processes by

@@ -656,6 +656,8 @@ describe('a path outside the workspaces that only some checks read', () => {
     ['scripts/container-e2e.mjs', {}, {}, ['bench', 'engine', 'harness']],
     ['scripts/container-e2e.test.mjs', {}, {}, ['bench', 'harness']],
     ['scripts/change-scope.test.mjs', {}, {}, ['bench', 'harness']],
+    ['scripts/floor-check.mjs', {}, {}, ['bench', 'harness']],
+    ['scripts/floor-check.test.mjs', {}, {}, ['bench', 'harness']],
     ['scripts/network-retry.mjs', {}, {}, ['bench', 'engine', 'harness', 'package']],
     ['scripts/network-retry.test.mjs', {}, {}, ['bench', 'harness']],
     ['scripts/node-test-annotations.mjs', {}, {}, ['bench', 'harness']],
