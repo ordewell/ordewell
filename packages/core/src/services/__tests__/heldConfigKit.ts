@@ -98,6 +98,7 @@ export function heldPlan(tasks: readonly HeldTask[], { hold = [], holdOnce = [],
   const root = repo(files);
   const spawned: string[] = [];
   const hookAtSpawn: boolean[] = [];
+  const runAtSpawn: (string | null)[] = [];
   const cwds: string[] = [];
   const finish = new Map<string, () => void>();
   const byId = new Map(tasks.map((t) => [t.id, t]));
@@ -107,6 +108,7 @@ export function heldPlan(tasks: readonly HeldTask[], { hold = [], holdOnce = [],
       spawned.push(opts.taskId);
       cwds.push(opts.cwd!);
       hookAtSpawn.push(existsSync(join(opts.cwd!, HOOK)));
+      runAtSpawn.push(runOfWorktree(opts.cwd!));
       const attempt = spawned.filter((id) => id === opts.taskId).length;
       const session = new FakeRunnerSession(`s${spawned.length}`, opts.taskId);
       const spec = byId.get(opts.taskId);
@@ -158,10 +160,16 @@ export function heldPlan(tasks: readonly HeldTask[], { hold = [], holdOnce = [],
   const spawns = (id: string) => spawned.filter((s) => s === id).length;
   /** Whether the hook was where `id`'s runner started, at each of its spawns. */
   const hookFor = (id: string) => spawned.flatMap((s, i) => (s === id ? [hookAtSpawn[i]] : []));
+  /**
+   * The run whose worktree `id`'s runner started in, at each of its spawns: what
+   * a start began in, which the plan's run in force no longer says once that run
+   * is cleared up, as one whose landings are all merged is as it closes.
+   */
+  const runsFor = (id: string) => spawned.flatMap((s, i) => (s === id ? [runAtSpawn[i]] : []));
   /** The cwd of `id`'s last spawn. */
   const lastCwd = (id: string) => cwds[spawned.lastIndexOf(id)];
   return {
-    root, session, runner, spawned, hookAtSpawn, holdOf, told, holds, statusOf, spawns, hookFor, lastCwd,
+    root, session, runner, spawned, hookAtSpawn, holdOf, told, holds, statusOf, spawns, hookFor, runsFor, lastCwd,
     release: (id: string) => finish.get(id)?.(),
     runId: () => session.planState?.isolation?.run.id,
     records: () => Object.fromEntries(Object.entries(session.planState?.isolation?.run.tasks ?? {}).map(([id, r]) => [id, r.status])),
@@ -172,6 +180,11 @@ export function heldPlan(tasks: readonly HeldTask[], { hold = [], holdOnce = [],
 }
 
 export type HeldPlan = ReturnType<typeof heldPlan>;
+
+/** The run of the task worktree `cwd` names (`…/.ordewell/worktrees/<run>/<task>`), with either separator; null for a start in the checkout. */
+function runOfWorktree(cwd: string): string | null {
+  return /[\\/]\.ordewell[\\/]worktrees[\\/]([^\\/]+)[\\/][^\\/]+$/.exec(cwd)?.[1] ?? null;
+}
 
 export async function ok(session: Session, command: Parameters<Session['execute']>[0], actor: ExecutionActor): Promise<void> {
   const outcome = await session.execute(command, actor);

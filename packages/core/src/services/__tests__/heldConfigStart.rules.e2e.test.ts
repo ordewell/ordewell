@@ -199,8 +199,9 @@ describe.skipIf(!hasGit)('F1: a run whose only landed record a held start droppe
 
     keptWithHook(held);
     // What the hold offers still releases it: the user's own start of the task held, which t2 now waits for, begins a run from their branch.
+    // Read where t1 started, not the run in force: t1 lands nothing their branch lacks, so run2 is cleared up as it closes, which a read can come after.
     await startsAgain(held, 't1', () => ok(session, CONTINUE, USER));
-    expect({ run: held.runId(), t1: held.hookFor('t1') }).toEqual({ run: 'run2', t1: [false, true] });
+    expect({ runs: held.runsFor('t1'), t1: held.hookFor('t1') }).toEqual({ runs: ['run1', 'run2'], t1: [false, true] });
   });
 
   it('(b) the user\'s Stop with nothing merged, then the supervisor\'s Continue of the task that landed, held, and the same Continue', async () => {
