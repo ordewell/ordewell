@@ -28,6 +28,7 @@ import { settleWithin } from './harness/settleWithin';
 import { sameMessage } from '../utils/sameMessage';
 import { glued } from '../conversation/promptHold';
 import { checkHandoff, type HandoffCheck } from '../models/Handoff';
+import { unregisteredRunnerMessage } from './RunnerAccounts';
 
 /**
  * How long a soft interrupt may take before the runner is killed and resumed
@@ -1201,7 +1202,7 @@ export class StructuredRunner extends AbstractRunner<StructuredSession> {
 
   async spawn(opts: RunnerSpawnOptions): Promise<IRunnerSession> {
     const manifest = opts.registry?.get(opts.runner)?.manifest;
-    if (!manifest) throw new Error(`No runner manifest is registered for "${opts.runner}".`);
+    if (!manifest) throw new Error(unregisteredRunnerMessage(opts.runner));
     // Before a process or a worktree's worth of waiting: the task was planned
     // with a mode this host cannot run, and the reason already says how to fix it.
     const unavailable = unavailableTaskModeMessage(manifest, opts.mode);

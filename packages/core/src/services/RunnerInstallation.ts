@@ -10,7 +10,7 @@ import { connectorFor } from './harness/connectors';
 import { forgetRunnerAuth, readRunnerAuth, recordedRunnerAuth, recordRunnerAuth, runnerAuthClock, type RunnerAuth, type RunnerAuthExec } from './runnerAuth';
 import { VENDORS, vendorConfiguredIn } from './apiProviders';
 import { withHostCredentials } from './hostCredentials';
-import { withAccountEnv } from './RunnerAccounts';
+import { unregisteredRunnerMessage, withAccountEnv } from './RunnerAccounts';
 
 
 // Installation checks must find `claude`/`opencode` wherever the user installed
@@ -241,7 +241,7 @@ export class RunnerInstallation {
    */
   async plannerUsability(runner: string): Promise<RunnerUsability> {
     const manifest = this.registry.getManifest(runner);
-    if (!manifest) return { usable: false, reason: `No runner manifest is registered for "${runner}".` };
+    if (!manifest) return { usable: false, reason: unregisteredRunnerMessage(runner) };
     const connector = connectorFor(runner);
     if (!connector) {
       return { usable: false, reason: `${manifest.displayName ?? runner} has no planner transport yet.` };
@@ -262,7 +262,7 @@ export class RunnerInstallation {
    */
   async runnerUsability(runner: string): Promise<RunnerUsability> {
     const manifest = this.registry.getManifest(runner);
-    if (!manifest) return { usable: false, reason: `No runner manifest is registered for "${runner}".` };
+    if (!manifest) return { usable: false, reason: unregisteredRunnerMessage(runner) };
     const command = runnerCommand(manifest);
     if (command === undefined) {
       if (!(await this.isInstalled(runner))) return { usable: false, reason: unconfiguredReason(manifest) };

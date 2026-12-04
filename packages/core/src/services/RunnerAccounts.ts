@@ -207,6 +207,14 @@ function missing(runnerId: string, status: 400 | 404 = 400): RunnerAccountError 
   return new RunnerAccountError(`No account "${account ?? runnerId}" for ${labelOf(runner)} on this machine.`, status);
 }
 
+/**
+ * Why a runner id has no manifest: for an account's runner, that this machine
+ * does not hold the account (ADR-0082 A6), which is what the person can act on.
+ */
+export function unregisteredRunnerMessage(runnerId: string): string {
+  return splitRunnerId(runnerId).account === undefined ? `No runner manifest is registered for "${runnerId}".` : missing(runnerId).message;
+}
+
 function cleanLabel(label: string): string {
   const trimmed = label.trim().replace(/\s+/g, ' ');
   if (!trimmed) throw new RunnerAccountError('An account needs a name, such as Work or Personal.');
