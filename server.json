@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ordewell/ordewell-plans",
+  "title": "Ordewell Plans",
+  "description": "Plan coding-agent tasks with Ordewell and read their results. You run the plans yourself.",
+  "repository": {
+    "url": "https://github.com/ordewell/ordewell",
+    "source": "github"
+  },
+  "websiteUrl": "https://ordewell.ai",
+  "version": "0.0.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "ordewell",
+      "version": "0.0.0",
+      "runtimeHint": "npx",
+      "packageArguments": [
+        { "type": "positional", "value": "mcp" }
+      ],
+      "transport": { "type": "stdio" }
+    }
+  ]
+}

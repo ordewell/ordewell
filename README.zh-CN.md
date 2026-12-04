@@ -159,6 +159,8 @@ npm install -g ordewell
 
 Ordewell 还支持用于编写脚本的[命令行工作流](https://ordewell.ai/docs#first-plan)。
 
+在 Cursor、Zed 等 MCP 客户端中使用，参见 [Ordewell over MCP](docs/mcp.md)。
+
 试过了吗？[告诉我们你的首次运行情况](https://github.com/ordewell/ordewell/discussions/115)。
 
 ## 工作原理

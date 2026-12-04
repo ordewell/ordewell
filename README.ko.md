@@ -159,6 +159,8 @@ npm install -g ordewell
 
 Ordewell은 스크립트 작성을 위한 [명령줄 워크플로](https://ordewell.ai/docs#first-plan)도 지원합니다.
 
+Cursor나 Zed 같은 MCP 클라이언트에서 쓰려면 [Ordewell over MCP](docs/mcp.md)를 참고하세요.
+
 써 보셨나요? [첫 실행이 어땠는지 알려 주세요](https://github.com/ordewell/ordewell/discussions/115).
 
 ## 작동 방식
