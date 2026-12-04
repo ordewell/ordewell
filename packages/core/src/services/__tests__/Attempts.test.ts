@@ -17,7 +17,7 @@ import type { RunnerSpawnOptions } from '../AbstractRunner';
 import { FakeRunnerSession } from '../../testing';
 import { fakeNotification } from './sessionTestKit';
 import { recordedRunnerAuth, resetRunnerAuth } from '../runnerAuth';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { homeEnv, setEnv } from '../../testEnv';
@@ -220,8 +220,10 @@ describe('Attempts: the shared install a first message guards (ADR-0013)', () =>
 
   it('tells a child plan\'s ops task its folder\'s installs are links into the user\'s, to remove before installing', async () => {
     const delegated = mkdtempSync(join(tmpdir(), 'ordewell-delegated-'));
+    // As its worktree was made: node_modules mirrored entry by entry, .venv linked whole.
     mkdirSync(join(delegated, 'node_modules'));
-    mkdirSync(join(delegated, '.venv'));
+    symlinkSync('/work/node_modules/a', join(delegated, 'node_modules', 'a'), 'dir');
+    symlinkSync('/work/.venv', join(delegated, '.venv'), 'dir');
     const env = setup({ tasks: [createTask({ id: 't1', order: 1, title: 'Push', prompt: 'Push it', ops: true })] });
     Object.assign(env.runs, { inChildPlan: true, userCheckout: '/work' });
     env.runs.workspaceCwd = async () => ({ cwd: delegated, worktree: false });
@@ -232,6 +234,17 @@ describe('Attempts: the shared install a first message guards (ADR-0013)', () =>
     expect(guardOf(env)).not.toContain('This is the user\'s own checkout');
     expect(guardOf(env)).toContain('links into the user\'s own install in `/work`, which every task shares: `node_modules` and `.venv`.');
     expect(guardOf(env)).toContain('remove the links first: `rm -rf node_modules`, `rm .venv`, then run it from this worktree\'s root.');
+  });
+
+  it('never calls an install a task made in its worktree in place of the links a link into the user\'s', async () => {
+    const worktree = mkdtempSync(join(tmpdir(), 'ordewell-own-install-'));
+    mkdirSync(join(worktree, 'node_modules', 'a'), { recursive: true });
+    const env = setup();
+    env.runs.taskRepos = () => [{ path: '.', root: '/work', baseRef: 'b', worktree, branch: 'x', integrationBranch: 'i', linked: ['node_modules'] }];
+
+    await env.start();
+
+    expect(guardOf(env)).toBeUndefined();
   });
 });
 

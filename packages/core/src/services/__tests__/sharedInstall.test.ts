@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
-import { InstallWatch, installCommand, installHealth, type InstallHealth, type ProbeFs } from '../sharedInstall';
+import { InstallWatch, delegatedGuard, installCommand, installHealth, worktreeGuard, type InstallHealth, type ProbeFs } from '../sharedInstall';
 import { removeDir } from '../../testing';
 
 const dirs: string[] = [];
@@ -23,6 +23,23 @@ function checkout(files: Record<string, string | object>): string {
 }
 const pkg = (name: string, extra: object = {}) => ({ name, version: '1.0.0', ...extra });
 const installed = (...names: string[]): Record<string, object> => Object.fromEntries(names.map((n) => [`node_modules/${n}/package.json`, pkg(n)]));
+
+describe('the guard names as links only what still links out of the worktree', () => {
+  it('a delegated worktree\'s mirrored node_modules and linked .venv, never an install a task made there', () => {
+    const user = checkout({ 'node_modules/a/package.json': pkg('a'), '.venv/bin/python': '' });
+    const deleg = checkout({
+      'node_modules/a': `link:${join(user, 'node_modules', 'a')}`, '.venv': `link:${join(user, '.venv')}`,
+      'web/node_modules/a/package.json': pkg('a'), 'web/node_modules/@s/w': 'link:../../w',
+    });
+    expect(delegatedGuard(deleg, ['.'], user)).toEqual({ in: 'worktree', checkouts: [user], links: ['node_modules', '.venv'] });
+    expect(delegatedGuard(join(deleg, 'web'), ['.'], user)).toBeUndefined();
+  });
+
+  it('a worktree whose linked node_modules a task replaced with its own install', () => {
+    const wt = checkout({ 'node_modules/a/package.json': pkg('a'), 'vendor': 'link:/elsewhere/vendor' });
+    expect(worktreeGuard([{ path: '.', root: '/work', worktree: wt, linked: ['node_modules', 'vendor'] }])).toEqual({ in: 'worktree', checkouts: ['/work'], links: ['vendor'] });
+  });
+});
 
 describe('installHealth: what must not be flagged', () => {
   const whole = (files: Record<string, string | object>) => expect(installHealth(checkout(files)).state).not.toMatch(/incomplete|not-installed/);
@@ -53,6 +70,24 @@ describe('installHealth: what must not be flagged', () => {
   it('yarn PnP, which has no node_modules at all', () => {
     whole({ 'package.json': pkg('app', { dependencies: { a: '^1' } }), 'yarn.lock': '__metadata:\n', '.pnp.cjs': '' });
     whole({ 'package.json': pkg('app', { dependencies: { a: '^1' } }), 'yarn.lock': '__metadata:\n', '.pnp.loader.mjs': '' });
+  });
+
+  it('yarn PnP of a repo whose workspace in a subfolder is the one checked', () => {
+    const repo = checkout({
+      'package.json': pkg('mono', { packageManager: 'yarn@4.1.0', workspaces: ['apps/*'] }), 'yarn.lock': '__metadata:\n', '.pnp.cjs': '', '.pnp.loader.mjs': '',
+      'apps/web/package.json': pkg('web', { dependencies: { lodash: '^4' } }),
+    });
+    expect(installHealth(join(repo, 'apps', 'web'))).toEqual({ state: 'unchecked' });
+  });
+
+  it('nothing installed and no lockfile, with a lockfile in a folder above whose workspaces do not hold it', () => {
+    const home = checkout({
+      'package-lock.json': '{}', 'code/proj/package.json': pkg('proj', { dependencies: { lodash: '1' } }),
+      'mono/package.json': pkg('mono', { workspaces: ['apps/*'] }), 'mono/package-lock.json': '{}', 'mono/tools/x/package.json': pkg('x', { dependencies: { lodash: '1' } }),
+    });
+    expect(installHealth(join(home, 'code', 'proj'))).toEqual({ state: 'unchecked' });
+    expect(installCommand(join(home, 'code', 'proj'))).toBe('npm install');
+    expect(installHealth(join(home, 'mono', 'tools', 'x'))).toEqual({ state: 'unchecked' });
   });
 
   it('workspaces hoisted to the root, one with an empty node_modules and one with none', () => {
@@ -166,6 +201,7 @@ describe('installHealth: its cost', () => {
     const io: ProbeFs = {
       existsSync: (p) => { calls++; return fs.existsSync(p); },
       readFileSync: (p, enc) => { calls++; return fs.readFileSync(p, enc); },
+      readdirSync: (p) => { calls++; return fs.readdirSync(p); },
     };
     return { io, calls: () => calls };
   };
@@ -211,8 +247,20 @@ describe('installHealth: its cost', () => {
     });
     const { io, calls } = counting();
 
-    expect(installHealth(root, io).state).toBe('whole');
+    // A thousand manifests were never read: what they declare is not known.
+    expect(installHealth(root, io).state).toBe('unchecked');
     expect(calls()).toBeLessThanOrEqual(5_000);
+  });
+
+  it('never says an install it ran out of reads on is whole, its workspaces\' globs expanded within the bound', () => {
+    const root = checkout({
+      'package.json': pkg('app', { workspaces: ['pkgs/*/x'] }), 'package-lock.json': '{}', 'node_modules': 'dir/',
+      ...Object.fromEntries(Array.from({ length: 4_990 }, (_, i) => [`pkgs/w${i}/x/package.json`, pkg(`w${i}`, { dependencies: { [`d${i}`]: '^1' } })])),
+    });
+    const { io, calls } = counting();
+
+    expect(installHealth(root, io).state).not.toBe('whole');
+    expect(calls()).toBeLessThanOrEqual(5_000 + commandCalls(root));
   });
 });
 

@@ -321,9 +321,13 @@ everything below applies per repo of the group.
   dependencies and devDependencies of the root and workspace manifests, optional
   ones aside, must resolve as Node resolves it to a folder holding a
   package.json, upward past the workspace when it is a subfolder of its repo.
-  A probe reads at most 5,000 files. A miss is a warning notice that names the
-  packages and the install command for the user to run, that of the nearest
-  lockfile up. Ordewell never installs into the user's
+  A probe makes at most 5,000 reads, file lookups and folder listings
+  included; one that runs out before it has looked at all says the install is
+  unchecked, never whole. Yarn PnP is not checked. A miss is a warning notice
+  that names the packages and the install command for the user to run, that
+  of the folder the install is made in: the workspace's own when it holds a
+  lockfile, else the nearest one up holding one whose workspaces take it in.
+  Ordewell never installs into the user's
   checkout and never holds a run for it. The notice is given once each time an
   install goes from whole to incomplete; one that goes during a run lists every
   task running since it was last whole and blames none, since a task beside the
@@ -338,6 +342,8 @@ everything below applies per repo of the group.
   told to install only where its brief says, from the folder the install is
   for. In a child plan the checkout is its delegated task's worktree, whose
   installs are links: its tasks are told so, and named the user's workspace.
+  An install a task made in its worktree in place of the links is its own:
+  only entries that are still links out of the worktree are named links.
 - **A start over what no record holds.** `prepare` prunes git's stale
   registrations, then keeps and removes whatever the task's own path and branch
   still hold when no live record does — a crashed attempt's, or one whose record

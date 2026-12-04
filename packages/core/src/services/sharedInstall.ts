@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { lexists, matchLinks } from './worktreeBootstrap';
+import { lexists, NEVER_SCANNED } from './worktreeBootstrap';
 import { SELF_REPO } from './repoPath';
 
 /**
@@ -33,13 +33,43 @@ const isInstall = (entry: string): boolean => INSTALL_NAMES.has(path.posix.basen
 
 const under = (repo: string, entry: string): string => path.posix.join(repo.replace(/\\/g, '/'), entry.replace(/\\/g, '/'));
 
+const isLink = (at: string): boolean => { try { return fs.lstatSync(at).isSymbolicLink(); } catch { return false; } };
+
+const listOf = (dir: string): string[] => { try { return fs.readdirSync(dir); } catch { return []; } };
+
+/**
+ * Whether the install entry at `at` in the worktree folder `within` still
+ * leads out of it: a link, or a folder Ordewell mirrored whose packages, a
+ * scope's included, link out. An install a task made there in their place,
+ * its workspace packages linked within, is its own.
+ */
+function linksOut(at: string, within: string): boolean {
+  if (isLink(at)) return true;
+  const out = (link: string): boolean => {
+    try {
+      const rel = path.relative(within, path.resolve(path.dirname(link), fs.readlinkSync(link)));
+      return rel.startsWith('..') || path.isAbsolute(rel);
+    } catch { return false; }
+  };
+  return listOf(at).some((name) => {
+    const entry = path.join(at, name);
+    return isLink(entry) ? out(entry) : name.startsWith('@') && listOf(entry).some((inner) => out(path.join(entry, inner)));
+  });
+}
+
 /**
  * The guard for an attempt in a worktree: what Ordewell linked into each of
  * its repositories' worktrees that is an install, and those repositories'
- * checkouts. Undefined when nothing installed was linked.
+ * checkouts. An entry a task has since replaced with an install of its own,
+ * in the repository's `worktree` when it is given, is left out. Undefined when
+ * nothing installed is linked.
  */
-export function worktreeGuard(repos: ReadonlyArray<{ path: string; root: string; linked: readonly string[] }>): InstallGuard | undefined {
-  const linking = repos.map((repo) => ({ root: repo.root, path: repo.path.replace(/\\/g, '/'), links: repo.linked.map((l) => under(repo.path, l)).filter(isInstall) })).filter((r) => r.links.length > 0);
+export function worktreeGuard(repos: ReadonlyArray<{ path: string; root: string; linked: readonly string[]; worktree?: string }>): InstallGuard | undefined {
+  const replaced = (worktree: string | undefined, entry: string): boolean => worktree !== undefined && lexists(path.join(worktree, entry)) && !linksOut(path.join(worktree, entry), worktree);
+  const linking = repos.map((repo) => ({
+    root: repo.root, path: repo.path.replace(/\\/g, '/'),
+    links: repo.linked.filter((l) => !replaced(repo.worktree, l)).map((l) => under(repo.path, l)).filter(isInstall),
+  })).filter((r) => r.links.length > 0);
   if (linking.length === 0) return undefined;
   const group = repos.some((repo) => repo.path !== SELF_REPO);
   return {
@@ -65,7 +95,7 @@ export function checkoutGuard(cwd: string, repos: readonly string[]): InstallGua
  * both.
  */
 export function delegatedGuard(cwd: string, repos: readonly string[], user: string): InstallGuard | undefined {
-  return worktreeGuard(repos.map((repo) => ({ path: repo, root: path.join(user, repo), linked: [...INSTALL_NAMES].filter((name) => lexists(path.join(cwd, repo, name))) })));
+  return worktreeGuard(repos.map((repo) => ({ path: repo, root: path.join(user, repo), worktree: path.join(cwd, repo), linked: [...INSTALL_NAMES].filter((name) => lexists(path.join(cwd, repo, name))) })));
 }
 
 /**
@@ -113,6 +143,7 @@ export function renderInstallGuard(guard: InstallGuard, sealed: boolean): string
 export interface ProbeFs {
   existsSync(target: string): boolean;
   readFileSync(target: string, encoding: 'utf8'): string;
+  readdirSync(target: string): string[];
 }
 
 /**
@@ -158,10 +189,32 @@ function workspaceGlobs(root: string, manifest: Record<string, unknown>, io: Pro
   return globs;
 }
 
-/** The folders of `root`'s workspace packages, relative to it, as its globs match them. */
-function workspaceDirs(root: string, globs: readonly string[]): string[] {
-  const excluded = new Set(matchLinks(root, globs.filter((g) => g.startsWith('!')).map((g) => g.slice(1))));
-  return matchLinks(root, globs.filter((g) => !g.startsWith('!'))).filter((rel) => !excluded.has(rel));
+/**
+ * The folders `root`'s workspace globs can name, relative to it, posix-separated:
+ * a listing through `io` per wildcard segment, none for a plain one, whose
+ * folder may not be there. Undefined once `spent` says the reads ran out.
+ */
+function workspaceDirs(root: string, globs: readonly string[], io: ProbeFs, spent: () => boolean): string[] | undefined {
+  const found = new Set<string>();
+  for (const glob of globs.filter((g) => !g.startsWith('!'))) {
+    const segments = segmentsOf(glob);
+    if (segments.length === 0 || segments.includes('..')) continue;
+    let matches = [''];
+    for (const segment of segments) {
+      const inBase = (base: string, name: string) => (base ? `${base}/${name}` : name);
+      if (!/[*?]/.test(segment)) { matches = matches.map((base) => inBase(base, segment)); continue; }
+      const pattern = segmentPattern(segment);
+      matches = matches.flatMap((base) => {
+        if (spent()) return [];
+        let names: string[] = [];
+        try { names = io.readdirSync(path.join(root, base)); } catch { /* not a folder */ }
+        return names.filter((name) => !NEVER_SCANNED.has(name) && pattern.test(name)).map((name) => inBase(base, name));
+      });
+    }
+    for (const match of matches) found.add(match);
+  }
+  if (spent()) return undefined;
+  return [...found].filter((rel) => globsInclude(globs, rel));
 }
 
 /**
@@ -171,26 +224,32 @@ function workspaceDirs(root: string, globs: readonly string[]): string[] {
  * the manifest's folder, to a folder holding a package.json. Only that file
  * is looked for: a package's `exports` may refuse it to `require.resolve`, and
  * `.bin` is absent from many a whole install. Pure file reads, no process,
- * no network, and at most {@link MAX_CHECKS} reads and lookups through `given`,
- * manifests' included, before what it found by then is said; the command
- * that goes with it costs a few more. Workspace globs are expanded by a
- * directory listing per wildcard segment, never a walk of a whole tree.
+ * no network, and at most {@link MAX_CHECKS} reads, lookups and listings
+ * through `given`, manifests' included: what is missing by then is said, and
+ * with nothing missing, `unchecked`, never `whole`. The command that goes with
+ * it costs a few more. Workspace globs are expanded by a directory listing per
+ * wildcard segment, never a walk of a whole tree.
  */
 export function installHealth(root: string, given: ProbeFs = fs): InstallHealth {
   let spent = 0;
   const io: ProbeFs = {
     existsSync: (target) => { spent++; return given.existsSync(target); },
     readFileSync: (target, encoding) => { spent++; return given.readFileSync(target, encoding); },
+    readdirSync: (target) => { spent++; return given.readdirSync(target); },
   };
   const spentAll = (): boolean => spent >= MAX_CHECKS;
-  if (io.existsSync(path.join(root, '.pnp.cjs')) || io.existsSync(path.join(root, '.pnp.loader.mjs'))) return { state: 'unchecked' };
+  const pnp = (dir: string): boolean => io.existsSync(path.join(dir, '.pnp.cjs')) || io.existsSync(path.join(dir, '.pnp.loader.mjs'));
+  if (pnp(root)) return { state: 'unchecked' };
   const manifest = readJson(path.join(root, 'package.json'), io);
   if (!manifest) return { state: 'unchecked' };
   const installed = io.existsSync(path.join(root, 'node_modules'));
-  const dirs = [root, ...workspaceDirs(root, workspaceGlobs(root, manifest, io)).map((rel) => path.join(root, rel))];
+  const workspaces = workspaceDirs(root, workspaceGlobs(root, manifest, io), io, spentAll);
+  // Reads that ran out before all was looked at say nothing of what was not: never whole.
+  let stopped = workspaces === undefined;
+  const dirs = [root, ...(workspaces ?? []).map((rel) => path.join(root, rel))];
   const declared = new Map<string, string[]>();
   for (const dir of dirs) {
-    if (dir !== root && spentAll()) break;
+    if (dir !== root && spentAll()) { stopped = true; break; }
     const own = dir === root ? manifest : readJson(path.join(dir, 'package.json'), io);
     if (!own) continue;
     const optional = new Set(keysOf(own.optionalDependencies));
@@ -202,7 +261,8 @@ export function installHealth(root: string, given: ProbeFs = fs): InstallHealth 
   if (!installed) {
     // A workspace in a subfolder of its repo is installed with the repo, wherever its lockfile is.
     const base = installRoot(root, io);
-    if (base === undefined) return { state: 'unchecked' };
+    // Yarn PnP makes no node_modules, in the workspace or at the repo's root.
+    if (base === undefined || (base !== root && pnp(base))) return { state: 'unchecked' };
     if (base === root) {
       const lockfile = LOCKFILES.find((name) => io.existsSync(path.join(root, name)))!;
       return { state: 'not-installed', lockfile, command: installCommand(root, given) };
@@ -232,25 +292,49 @@ export function installHealth(root: string, given: ProbeFs = fs): InstallHealth 
   names: for (const [name, from] of declared) {
     for (const dir of from) {
       const hit = resolves(dir, name);
-      if (hit === undefined) break names;
+      if (hit === undefined) { stopped = true; break names; }
       if (!hit) { missing.push(name); break; }
     }
   }
-  return missing.length > 0 ? { state: 'incomplete', missing, declared: declared.size, command: installCommand(root, given) } : { state: 'whole' };
+  if (missing.length > 0) return { state: 'incomplete', missing, declared: declared.size, command: installCommand(root, given) };
+  return stopped ? { state: 'unchecked' } : { state: 'whole' };
 }
 
-/** The nearest folder from `dir` up that holds a lockfile: where its install is made. */
+/** A glob's segments, as `worktreeLinks` patterns have them: `*` and `?` match within one. */
+const segmentsOf = (glob: string): string[] => glob.replace(/\\/g, '/').split('/').filter((seg) => seg !== '' && seg !== '.');
+
+const segmentPattern = (segment: string): RegExp => new RegExp(`^${segment.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`);
+
+/** Whether workspace globs, a `!` one excluding, take in the folder `rel`, posix-separated. */
+function globsInclude(globs: readonly string[], rel: string): boolean {
+  const parts = segmentsOf(rel);
+  const matches = (glob: string): boolean => {
+    const segments = segmentsOf(glob);
+    return segments.length === parts.length && segments.every((seg, i) => segmentPattern(seg).test(parts[i]));
+  };
+  return globs.some((g) => !g.startsWith('!') && matches(g)) && !globs.some((g) => g.startsWith('!') && matches(g.slice(1)));
+}
+
+/**
+ * Where `dir`'s install is made: `dir` when it holds a lockfile, else the
+ * nearest folder up holding one whose workspaces take `dir` in. Undefined
+ * when that folder's workspaces do not: its lockfile is another project's.
+ */
 function installRoot(dir: string, io: ProbeFs): string | undefined {
   for (let at = dir; ; at = path.dirname(at)) {
-    if (LOCKFILES.some((name) => io.existsSync(path.join(at, name)))) return at;
+    if (LOCKFILES.some((name) => io.existsSync(path.join(at, name)))) {
+      if (at === dir) return at;
+      const globs = workspaceGlobs(at, readJson(path.join(at, 'package.json'), io) ?? {}, io);
+      return globsInclude(globs, path.relative(at, dir).split(path.sep).join('/')) ? at : undefined;
+    }
     if (path.dirname(at) === at) return undefined;
   }
 }
 
 /**
  * The command that makes the install of `at` whole, for the user to run there:
- * of the nearest folder up holding a lockfile, as a workspace in a subfolder
- * of its repo is installed with the repo, the manager its `packageManager`
+ * of the folder its install is made in, as a workspace in a subfolder of its
+ * repo is installed with the repo, the manager its `packageManager`
  * names, else the one its lockfile is from, each in
  * the mode that installs what the lockfile says and nothing else.
  */
