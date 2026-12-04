@@ -194,7 +194,10 @@ const uncovered = (entry, key) => entry[key].total - entry[key].covered;
  * unreachable (#308 F1), or met the floor there and miss it now (#309 F1).
  * `raised` names, by file, the metrics whose floor the config raised since
  * the base: a miss on one of those is named, and judged as any other, since
- * floors are set over the whole suite (#309 F3, #308 round 4 F1).
+ * floors are set over the whole suite (#309 F3, #308 round 4 F1). A changed
+ * line these tests miss fails unless the base shows they missed the floor there
+ * by as much, where other tests decide it (#308 round 5 F1); `needsBase` says
+ * the base's run may yet clear every FAIL.
  */
 export function verdict({ status, dir, files, floors, raised = {}, summary, final, changed, before }) {
   if (status !== 0) {
@@ -206,6 +209,7 @@ export function verdict({ status, dir, files, floors, raised = {}, summary, fina
   }
   const notes = [];
   const outcomes = [];
+  let pending = 0;
   for (const file of files) {
     const entry = entryOf(summary, dir, file);
     if (!METRICS.every((key) => typeof entry?.[key]?.pct === 'number')) {
@@ -228,22 +232,28 @@ export function verdict({ status, dir, files, floors, raised = {}, summary, fina
     }
     const mine = changed(`${dir}/${file}`);
     const own = [...uncoveredLines(data)].filter((line) => mine.has(line)).sort((a, b) => a - b);
-    if (own.length) {
-      notes.push(`${dir}/${file}: changed lines no selected test runs: ${own.join(', ')}`);
-      outcomes.push('fail');
-      continue;
-    }
     // A base entry with no line covered is a file its run never loaded: no basis.
     const then = [entryOf(before, dir, file)].find((found) => found?.lines?.covered > 0);
     const worse = then ? missed.filter((key) => typeof then[key]?.total === 'number' && uncovered(entry, key) > uncovered(then, key)) : [];
-    if (worse.length) notes.push(`${dir}/${file}: the same tests leave more uncovered than at the base: ${worse.map((key) => `${key} ${uncovered(entry, key)} (was ${uncovered(then, key)})`).join(', ')}`);
     // As many uncovered, but fewer covered: removed covered code lowers the
     // percentage the whole suite reads too (#309 F1).
     const lost = then ? missed.filter((key) => !worse.includes(key) && typeof then[key]?.pct === 'number' && then[key].pct >= floors[file][key]) : [];
+    if (own.length) {
+      // These tests missed the floor at the base by as much: other tests
+      // decide it, and may run these lines (#308 round 5 F1). With no base
+      // run to tell, the changed lines are taken to cause the miss.
+      const decided = then && !worse.length && !lost.length;
+      notes.push(`${dir}/${file}: changed lines no selected test runs: ${own.join(', ')}`
+        + (decided ? '; these tests missed the floor at the base too, so CI judges them over the whole suite' : ''));
+      if (!decided && !before) { outcomes.push('fail'); pending++; continue; }
+    }
+    if (worse.length) notes.push(`${dir}/${file}: the same tests leave more uncovered than at the base: ${worse.map((key) => `${key} ${uncovered(entry, key)} (was ${uncovered(then, key)})`).join(', ')}`);
     if (lost.length) notes.push(`${dir}/${file}: the same tests met the floor at the base and miss it now: ${lost.map((key) => `${key} ${entry[key].pct}% (was ${then[key].pct}%)`).join(', ')}`);
-    outcomes.push(worse.length || lost.length ? 'fail' : 'unverified');
+    outcomes.push(worse.length || lost.length || (own.length && !then) ? 'fail' : 'unverified');
   }
-  return { verdict: outcomes.includes('fail') ? 'fail' : outcomes.includes('unverified') ? 'unverified' : 'pass', notes };
+  // needsBase: every FAIL is a changed line these tests miss, which the base's run may yet decide.
+  const fails = outcomes.filter((outcome) => outcome === 'fail').length;
+  return { verdict: fails ? 'fail' : outcomes.includes('unverified') ? 'unverified' : 'pass', notes, needsBase: pending > 0 && pending === fails };
 }
 
 /**
@@ -289,8 +299,8 @@ export function runFloors({ dir, files, floors, raised }, tests, {
     const status = run({ dir, files, tests, reports });
     const judged = { status, dir, files, floors, raised, summary: read('coverage-summary.json'), final: read('coverage-final.json'), changed };
     let result = verdict(judged);
-    // Only a floor missed on unchanged lines needs the base's run to decide it.
-    if (result.verdict === 'unverified') {
+    // Only a floor missed by tests that may not decide it needs the base's run.
+    if (result.verdict === 'unverified' || result.needsBase) {
       const before = baseline(files);
       if (before) result = verdict({ ...judged, before });
     }

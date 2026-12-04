@@ -41,6 +41,16 @@ describe('the floor verdict', () => {
     assert.match(result.notes.join('\n'), /packages\/core\/src\/services\/signInWait\.ts: .*lines 90%.*floor 100%[\s\S]*changed lines no selected test runs: 6$/m);
   });
 
+  it('leaves a changed line no selected test runs UNVERIFIED when the same tests missed that floor at the base by as much: other tests decide it (#308 round 5 F1, StartLedger line 238)', () => {
+    const result = judge({ summary: summaryOf(FILE, missed), changed: () => new Set([6]), before: summaryOf(FILE, missed) });
+    assert.equal(result.verdict, 'unverified');
+    assert.match(result.notes.join('\n'), /signInWait\.ts: changed lines no selected test runs: 6; these tests missed the floor at the base too, so CI judges them over the whole suite$/m);
+    // Still a FAIL when the change leaves more uncovered, or the same tests met the floor at the base, or no base ran.
+    assert.equal(judge({ summary: summaryOf(FILE, missed), changed: () => new Set([6]), before: summaryOf(FILE, { ...missed, lines: 91, statements: 91 }) }).verdict, 'fail');
+    assert.equal(judge({ summary: summaryOf(FILE, missed), changed: () => new Set([6]), before: summaryOf(FILE, met) }).verdict, 'fail');
+    assert.equal(judge({ summary: summaryOf(FILE, missed), changed: () => new Set([6]), before: {} }).verdict, 'fail', 'not at the base');
+  });
+
   it('leaves a floor missed on unchanged lines only UNVERIFIED: narrow selection misses some floors on code nobody changed', () => {
     const result = judge({ summary: summaryOf(FILE, missed), changed: () => new Set([1, 2, 3]) });
     assert.equal(result.verdict, 'unverified');
@@ -454,10 +464,20 @@ describe('one workspace\'s run', () => {
     assert.deepEqual(asked, [[FILE]]);
     assert.equal(runFloors(found, ['t.test.ts'], { run: fake(0, summaryOf(FILE, missed)).run, changed: () => new Set([9]), baseline: () => summaryOf(FILE, missed), ...quiet }), 'unverified');
     assert.equal(runFloors(found, ['t.test.ts'], { run: fake(0, summaryOf(FILE, missed)).run, changed: () => new Set([9]), baseline: () => undefined, ...quiet }), 'unverified', 'no base run');
-    for (const [summary, changed] of [[met, []], [missed, [5]]]) {
-      runFloors(found, ['t.test.ts'], { run: fake(0, summaryOf(FILE, summary)).run, changed: () => new Set(changed), baseline, ...quiet });
-    }
-    assert.equal(asked.length, 1, 'a PASS or a FAIL needs no base run');
+    runFloors(found, ['t.test.ts'], { run: fake(0, summaryOf(FILE, met)).run, changed: () => new Set(), baseline, ...quiet });
+    runFloors(found, ['t.test.ts'], { run: fake(1, summaryOf(FILE, missed)).run, changed: () => new Set([5]), baseline, ...quiet });
+    assert.equal(asked.length, 1, 'a PASS or a failed test needs no base run');
+  });
+
+  it('asks the base run for a changed line no selected test runs, and leaves it UNVERIFIED when the same tests missed the floor there by as much (#308 round 5 F1)', () => {
+    const asked = [];
+    const messages = [];
+    const baseline = (files) => { asked.push(files); return summaryOf(FILE, missed); };
+    assert.equal(runFloors(found, ['t.test.ts'], { run: fake(0, summaryOf(FILE, missed)).run, changed: () => new Set([5]), baseline, log: (line) => messages.push(line) }), 'unverified');
+    assert.deepEqual(asked, [[FILE]]);
+    assert.match(messages.join('\n'), /changed lines no selected test runs: 5; these tests missed the floor at the base too/);
+    assert.equal(runFloors(found, ['t.test.ts'], { run: fake(0, summaryOf(FILE, missed)).run, changed: () => new Set([5]), baseline: () => summaryOf(FILE, met), ...quiet }), 'fail', 'met at the base');
+    assert.equal(runFloors(found, ['t.test.ts'], { run: fake(0, summaryOf(FILE, missed)).run, changed: () => new Set([5]), baseline: () => undefined, ...quiet }), 'fail', 'no base run');
   });
 
   it('runs vitest under core\'s own config with the floors stripped and coverage narrowed to the file', async () => {
