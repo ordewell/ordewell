@@ -50,6 +50,8 @@ const DETAIL: SessionResponse = {
 
 function fakeApi(): McpSurfaceApi {
   return {
+    getRunners: vi.fn(),
+    startUnattendedPlanning: vi.fn(),
     getSessions: vi.fn(async () => LISTED),
     getSession: vi.fn(async (id: string) => {
       if (id !== SESSION) throw new Error('Session not found');
@@ -66,10 +68,9 @@ async function call(name: string, args: Record<string, unknown>, api: McpSurface
 
 describe('the tool listing', () => {
   it('serves the read tools, read-only, under the ADR\'s names', () => {
-    expect(MCP_TOOLS.map((t) => t.name)).toEqual(['list_sessions', 'plan_result', 'run_status', 'task_result', 'how_to_run']);
+    expect(MCP_TOOLS.map((t) => t.name)).toEqual([...MCP_SURFACE_TOOL_NAMES]);
+    for (const tool of MCP_TOOLS.filter((t) => t.name !== 'start_plan')) expect(tool.annotations).toEqual({ readOnlyHint: true });
     for (const tool of MCP_TOOLS) {
-      expect(MCP_SURFACE_TOOL_NAMES).toContain(tool.name);
-      expect(tool.annotations).toEqual({ readOnlyHint: true });
       expect(tool.description.length, tool.name).toBeLessThanOrEqual(200);
       expect(tool.inputSchema.required).toContain('workspace');
     }
@@ -124,7 +125,7 @@ describe('plan_result', () => {
 
   it('names an unknown session as an error', async () => {
     const reply = await call('plan_result', { workspace: WS, session: 'nope' });
-    expect(reply).toEqual({ text: `No session "nope" in ${WS}. list_sessions lists them.`, isError: true });
+    expect(reply).toEqual({ text: `Workspace: ${WS}\nNo session "nope" in ${WS}. list_sessions lists them.`, isError: true });
   });
 });
 
@@ -167,7 +168,7 @@ describe('task_result', () => {
 
   it('names a task the plan does not have', async () => {
     const reply = await call('task_result', { workspace: WS, session: SESSION, task: '9' });
-    expect(reply).toEqual({ text: `No task "9" in session ${SESSION}. plan_result lists them.`, isError: true });
+    expect(reply).toEqual({ text: `Workspace: ${WS}\nNo task "9" in session ${SESSION}. plan_result lists them.`, isError: true });
   });
 
   it('cuts a reply past its bound, after redacting it', async () => {

@@ -31,8 +31,10 @@ Options:
 
 Serve Ordewell to an MCP client (Cursor, VS Code, Claude Desktop and others)
 over stdio. Add it to the client under the key ordewell-plans, with the command
-\`ordewell mcp\`. Its tools list sessions and read plans, runs and handoffs;
-none of them runs a plan: you run it with \`ordewell run\` or in the TUI.
+\`ordewell mcp\`. Its tools start a planner on a goal, follow it to the plan,
+and read sessions, plans, runs and handoffs; none of them runs a plan: you run
+it with \`ordewell run\` or in the TUI. Its prompts, plan and status, are the
+commands a client shows you.
 
 stdout carries the MCP messages only; logs go to stderr.
 

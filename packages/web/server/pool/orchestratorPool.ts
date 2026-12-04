@@ -120,7 +120,7 @@ import { scanWorkspaces as scanWorkspacesImpl } from '../utils/workspaceScanner'
 import { isSavedCredential, saveCredentials } from '../utils/savedCredentials';
 import { PoolFileSystem } from '../adapters/PoolFileSystem';
 import { PoolAwareRunner } from '../adapters/PoolAwareRunner';
-import type { ClientSurface, RunnerRegistry as CoreRunnerRegistry, IRunner, SessionSignIn } from '@ordewell/core';
+import type { ClientSurface, GeneratePlanOptions, RunnerRegistry as CoreRunnerRegistry, IRunner, SessionSignIn } from '@ordewell/core';
 
 /** A fork the pool has adopted: addressable at once, its plan read back from the file it was written to. */
 export interface AdoptedFork {
@@ -1291,10 +1291,30 @@ export class OrchestratorPool {
    * planner had enough context, otherwise the dialogue so far (last
    * assistant message lives in conversationHistory).
    */
-  async startPlanning(sessionId: string, goal: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string, options?: { surface?: ClientSurface }): Promise<LegacyPlanState> {
+  async startPlanning(sessionId: string, goal: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string, options?: Pick<GeneratePlanOptions, 'surface' | 'unattended' | 'admitted'>): Promise<LegacyPlanState> {
     const opening = this.openPlanningSession(sessionId, runners, workspace, modelOverride);
     const session = opening instanceof Promise ? await opening : opening;
-    return this.firstTurn(sessionId, session, () => session.startPlanning(goal, runners, { surface: options?.surface }));
+    return this.firstTurn(sessionId, session, () => session.startPlanning(goal, runners, options));
+  }
+
+  /**
+   * Planning nobody watches (ADR-0083): resolved once the goal is admitted,
+   * past the planner and runner refusals, while its first turn runs on asking
+   * nobody. How the turn ends is the session's to keep, as an opening that
+   * fails keeps its failure in the transcript, so nothing here waits for it.
+   * Worded for the command line: the person runs the plan with `ordewell run`.
+   */
+  async startUnattendedPlanning(sessionId: string, goal: string, runners: RunnerId[] | undefined, workspace: string): Promise<void> {
+    let admitted: () => void = () => undefined;
+    const opened = new Promise<void>((resolve) => { admitted = resolve; });
+    const planning = this.startPlanning(sessionId, goal, runners, workspace, undefined, { surface: 'cli', unattended: true, admitted });
+    planning.catch(() => undefined);
+    await Promise.race([opened, planning.then(() => undefined)]);
+  }
+
+  /** The workspaces of the sessions this daemon holds. */
+  workspacesHeld(): string[] {
+    return [...new Set(this.sessionWorkspaces.values())];
   }
 
   /**

@@ -35,4 +35,6 @@ export type {
   AnswerApprovalArgs,
 } from './tools';
 export { MCP_SURFACE_KEY, MCP_SURFACE_TOOL_NAMES, serveStdioMcp } from './surface';
-export type { McpSurfaceToolName, StdioSurfaceOptions } from './surface';
+export type { McpPrompt, McpSurfaceToolName, StdioSurfaceOptions } from './surface';
+export { RUNNER_PLAN_REFUSAL, callerAncestry, callerInRunnerGroup, liveRunnerGroups, parseCallerAncestry } from './surfaceGuard';
+export type { CallerProcess } from './surfaceGuard';

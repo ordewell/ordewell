@@ -2,7 +2,7 @@
 status: accepted
 implemented: partial
 amends: ["0048"]
-note: "The stdio command and its read tools are in; the recursion guard (S4), start_plan, plan_status, the prompts, the clean daemon (S6) and the listings land in later changes."
+note: "The stdio command, its seven tools, its two prompts and the recursion guard's three layers (S4) are in, and S6 drops what VS Code sets; the other clients' variables (S6) and the listings land in later changes."
 ---
 
 # 0083 — `ordewell mcp` is a stdio surface for any MCP client: it plans and reads, and never runs a plan
@@ -67,7 +67,7 @@ to tell the person.
 
   | Tool | Annotations | What it does |
   |---|---|---|
-  | `start_plan(goal, workspace, runners?)` | readOnlyHint false, destructiveHint false | Starts one-shot planning, as `ordewell plan --no-chat` does, and returns the session id at once. |
+  | `start_plan(goal, workspace, runners?)` | readOnlyHint false, destructiveHint false | Starts the planner on the goal in the daemon, its first turn asking nobody, and returns the session id once the goal is admitted. |
   | `plan_status(session, wait_seconds)` | readOnlyHint true | Waits at most 45 seconds for the planning to change, sending progress notifications, and returns the plan, or the planner's question or message. |
   | `list_sessions(workspace)` | readOnlyHint true | The workspace's sessions. |
   | `plan_result(session)` | readOnlyHint true | Each task's title, runner, model and mode. |
@@ -100,7 +100,9 @@ to tell the person.
      live session lease
      ([ADR-0049](../isolation/0049-a-session-has-one-live-host.md)). It
      compares groups, never host PIDs, since a VS Code Copilot server may share
-     the Ordewell extension's host.
+     the Ordewell extension's host. On Windows `spawnInOwnGroup` makes no
+     process groups, so no lease records one and this layer holds nothing
+     there: layers 1 and 3 carry the guard.
   3. Spawned runners and planners get the `ordewell-plans` key disabled: a
      deny rule for the whole server for Claude Code,
      `mcp_servers.ordewell-plans.enabled=false` in Codex's thread config, and
@@ -126,7 +128,13 @@ ends, and `plan_status` waits at most 45 seconds, sending progress notifications
 on the same pattern as `serveTools`' heartbeat. MCP tasks are not relied on:
 the 2026-07-28 specification moved them to an extension.
 
-The planner's own approval prompts are denied, as `--no-chat` does. A signed-out
+`start_plan` opens the planner dialogue the other surfaces open, so
+`plan_status` reads what they read: the plan once the dialogue records one, or
+the planner's last word, a question the person answers at a surface. The daemon
+answers the start once the goal is admitted, past every refusal, and the first
+turn runs on. Nobody is at a surface to answer that turn's approval prompts, so
+they are denied, as `--no-chat` denies them, and autorun does not start what it
+submits (S3). A later turn, the person's own, asks as before. A signed-out
 planner ([ADR-0052](../routing/0052-a-signed-out-coding-agent-is-flagged-and-signs-in-from-the-chat.md))
 or no enabled runner is refused with the CLI's own words.
 
@@ -184,3 +192,4 @@ or no enabled runner is refused with the CLI's own words.
 
 - 2026-12-04 — accepted.
 - 2026-12-04 — `ordewell mcp` serves the read tools over stdio.
+- 2026-12-04 — `start_plan`, `plan_status`, the prompts and the daemon's ancestry check (S4 layer 2); planning starts as a dialogue with an unattended first turn.
