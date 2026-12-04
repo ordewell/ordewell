@@ -245,10 +245,13 @@ export function useSettings(host: DaemonHost, sessionId: string): {
         if (!current()) return;
         runnersListed.current = true;
         setView((value) => {
-          // A switch made since this read began is newer than its answer.
+          // A switch made since this read began is newer than its answer, and
+          // so is one whose write is still out: the daemon may not have made it
+          // when it answered.
           const list = (runners.runners ?? []).map((runner) => {
             const shown = value.runners.find((row) => row.id === runner.id);
-            return shown && (toggledAt.current.get(runner.id) ?? 0) > startedAt ? { ...runner, enabled: shown.enabled } : runner;
+            const newer = (toggledAt.current.get(runner.id) ?? 0) > startedAt || value.savingRunners.includes(runner.id);
+            return shown && newer ? { ...runner, enabled: shown.enabled } : runner;
           });
           // A failed re-read keeps the accounts already drawn, under its error.
           const accountsNow = listed.answer ?? value.accounts;

@@ -75,15 +75,19 @@ test('Settings opens and switches a runner at once on a host with a slow agent',
 });
 
 // Opened while the app's own startup detection is still asking the slow agent:
-// a user who named the planner has nothing that detection could change, so the
-// page does not wait it out.
+// a user who saved a planner (`ordewell planner`, `/planner`) has nothing that
+// detection could change, so the page does not wait it out. The pick is in
+// `~/.ordewell/.env`, not the app's environment: a Dock launch has none.
 // eslint-disable-next-line no-empty-pattern
-test('Settings opens at once during the startup detection when the planner is named', async ({}) => {
+test('Settings opens at once during the startup detection when a planner is saved', async ({}) => {
   const sandbox = makeSandbox('ordewell-desktop-settings-startup-');
   const daemonPort = await freePort();
   let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   try {
-    const env = { ...appEnv(sandbox, daemonPort, 0, { noProvider: true }), AI_PROVIDER: 'claude-code' };
+    const env = appEnv(sandbox, daemonPort, 0, { noProvider: true });
+    expect(env.AI_PROVIDER).toBeUndefined();
+    fs.mkdirSync(path.join(sandbox.home, '.ordewell'), { recursive: true });
+    fs.writeFileSync(path.join(sandbox.home, '.ordewell', '.env'), 'AI_PROVIDER=claude-code\n', { mode: 0o600 });
     slowOpenCode(env);
     app = await launchApp(sandbox, env);
     const page = await openFolder(app, await app.firstWindow(), sandbox.repo);

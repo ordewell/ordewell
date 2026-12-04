@@ -1,4 +1,5 @@
 import { PROVIDER_CREDENTIAL_ENV, WEB_SEARCH_SETTINGS_ENV, globalEnvFile, readEnvFile, removesCredential, writeEnvFileVars } from '@ordewell/core';
+import { PLANNER_CHOICE_ENV } from '../adapters/daemonPlannerChoice';
 
 /** What a settings write saves to the file: provider keys and endpoints, and the user's web-search backend and key (ADR-0027). */
 export function isSavedCredential(key: string): boolean {
@@ -51,5 +52,25 @@ export function loadSavedCredentials(env: NodeJS.ProcessEnv = process.env, file:
   }
   for (const [key, value] of Object.entries(saved)) {
     if (isSavedCredential(key) && env[key] === undefined) env[key] = value;
+  }
+}
+
+/**
+ * Fill the planner choice `env` lacks from the file: `ordewell planner` and
+ * the TUI's `/planner` save it there, and the CLI loads it into a daemon it
+ * starts. A daemon the desktop app started would otherwise plan with the
+ * detected default and ignore the user's pick, and wait on that detection
+ * where a named planner need not. What `env` already holds wins.
+ */
+export function loadSavedPlannerChoice(env: NodeJS.ProcessEnv = process.env, file: string = globalEnvFile()): void {
+  let saved: Record<string, string>;
+  try {
+    saved = readEnvFile(file);
+  } catch (err) {
+    console.error(`[web] could not read the saved planner choice from ${file}: ${err instanceof Error ? err.message : String(err)}`);
+    return;
+  }
+  for (const key of PLANNER_CHOICE_ENV) {
+    if (saved[key] !== undefined && env[key] === undefined) env[key] = saved[key];
   }
 }

@@ -594,7 +594,9 @@ app and VS Code, include one to add a key with `/key-set`.
 ## Where keys live
 
 The terminal UI, the CLI and the desktop app save a key to `~/.ordewell/.env` and
-hand it to the running daemon, which also loads the keys saved there when it starts.
+hand it to the running daemon, which also loads the keys saved there when it starts,
+and the planner `ordewell planner` or `/planner` saved there, so the desktop app plans
+with that pick too.
 A variable already exported in your shell takes precedence over that file, and is
 never written to it. A key typed after `ordewell key set` can stay in your shell
 history, which `/key-set` avoids. `/key` still opens the same key entry.

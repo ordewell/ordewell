@@ -135,8 +135,13 @@ function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOption
       if (out && params?.id === out.runner && params.workspace === out.workspace && enabled) {
         return held('runners.setEnabled', { ok: false, status: 409, error: out.error, data: { error: out.error } });
       }
-      runners = { ...runners, runners: runners.runners.map((runner) => (runner.id === params?.id ? { ...runner, enabled } : runner)) };
-      return held('runners.setEnabled', ok({ ok: true }));
+      // Applied as it answers: a held write is one the daemon has not made yet.
+      const apply = () => {
+        runners = { ...runners, runners: runners.runners.map((runner) => (runner.id === params?.id ? { ...runner, enabled } : runner)) };
+        return ok({ ok: true });
+      };
+      const answer = held('runners.setEnabled', null);
+      return answer === null ? apply() : answer.then(apply);
     },
   });
   let prefs = { theme, layouts: {}, notifications: true, keepRunningInTray: false, settingsAdvancedOpen: options.advancedOpen ?? false, editorCommand: '' };
@@ -446,6 +451,25 @@ describe('the Settings view', () => {
     expect(screen.getByRole('checkbox', { name: /Codex/ })).toBeInTheDocument();
     expect(screen.queryByText('Checking coding agents…')).toBeNull();
     await w.release('runners.list');
+  });
+
+  // A read asked for after the click can still carry the daemon's old value
+  // while the write is out: the row the user set stays as set.
+  it('keeps a toggle while its write is out when a re-read asked for after it answers first', async () => {
+    const { w } = await mount();
+    const codex = await screen.findByRole('checkbox', { name: /Codex/ });
+    const lists = w.daemon.calls('runners.list').length;
+    w.hold('runners.setEnabled');
+    fireEvent.click(codex);
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(w.daemon.calls('runners.list')).toHaveLength(lists + 1));
+    await waitFor(() => expect(screen.queryByText('Checking coding agents…')).toBeNull());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+    expect(codex).toBeChecked();
+    await w.release('runners.setEnabled');
+    expect(codex).toBeChecked();
+    expect(codex).toBeEnabled();
   });
 
   it('keeps a toggle when a runner list asked for before it answers after it', async () => {
