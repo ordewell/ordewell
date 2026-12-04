@@ -28,7 +28,7 @@ import { settleWithin } from './harness/settleWithin';
 import { sameMessage } from '../utils/sameMessage';
 import { glued } from '../conversation/promptHold';
 import { checkHandoff, type HandoffCheck } from '../models/Handoff';
-import { unregisteredRunnerMessage } from './RunnerAccounts';
+import { runnerLabel, unregisteredRunnerMessage } from './RunnerAccounts';
 
 /**
  * How long a soft interrupt may take before the runner is killed and resumed
@@ -402,6 +402,11 @@ export class StructuredSession extends AbstractRunnerSession {
    * `prompt`, a runner that attaches on its first turn is sent it as the check
    * (ADR-0060, R5); without one, as after an interrupt, it cannot attach.
    */
+  /** The runner as this session names it to a person: an account's runner by its label. */
+  private get runnerName(): string {
+    return runnerLabel(this.launch.runner);
+  }
+
   private async startAttached(opts: TaskStartOptions, prompt?: string): Promise<void> {
     // Every way a start fails leaves through here, a container's last words among them (ADR-0061, H1).
     try {
@@ -415,7 +420,7 @@ export class StructuredSession extends AbstractRunnerSession {
     const { server, scope, shell, savePatch, webReads } = this.launch.tools;
     this.launch.onAttaching?.(1);
     const spawned = await spawnAttached({
-      runner: this.launch.runner,
+      runner: this.runnerName,
       // The process adds its spawn env and the headers it withholds to the session's held secrets.
       create: () => this.launch.createAdapter(this.launch.runner, { ...this.launch.deps, held: this.secrets }),
       issueToken: () => server.issueTaskToken(scope, {
@@ -468,10 +473,10 @@ export class StructuredSession extends AbstractRunnerSession {
       startupExit: () => this.startupExit,
       ...(prompt !== undefined ? { firstTurn: () => this.sendFirstTurn(prompt) } : {}),
       onRespawn: (failure) => {
-        this.launch.onNotice?.(this.secrets.hide(`${this.launch.runner} started without Ordewell's tools (${failure}); respawning once.`));
+        this.launch.onNotice?.(this.secrets.hide(`${this.runnerName} started without Ordewell's tools (${failure}); respawning once.`));
         this.launch.onAttaching?.(2);
       },
-      failed: (first, second) => `Could not start ${this.launch.runner} with Ordewell's tools, so the task was not sent to it. First spawn: ${first}. Respawn: ${second}.`,
+      failed: (first, second) => `Could not start ${this.runnerName} with Ordewell's tools, so the task was not sent to it. First spawn: ${first}. Respawn: ${second}.`,
     });
     if (!spawned) return;
     this.toolToken = spawned.token;
@@ -870,7 +875,7 @@ export class StructuredSession extends AbstractRunnerSession {
       this.revokeTools();
       await this.startAttached({ ...this.startOptions, resumeSessionId, resumeCost });
     } catch (err) {
-      this.text.line(`Could not restart ${this.launch.runner} after the interrupt: ${err instanceof Error ? err.message : String(err)}`);
+      this.text.line(`Could not restart ${this.runnerName} after the interrupt: ${err instanceof Error ? err.message : String(err)}`);
       this.withdrawPermissions();
       this.baseHandleExit(-1);
       this.endTurn(turn, 'interrupted');
@@ -894,7 +899,7 @@ export class StructuredSession extends AbstractRunnerSession {
     adapter.onProcessExit((code, lastWords) => {
       if (generation !== this.generation) return;
       if (!this.adapterAttached) {
-        this.startupExit = lastWords ?? `${this.launch.runner} exited with code ${code}`;
+        this.startupExit = lastWords ?? `${this.runnerName} exited with code ${code}`;
         return;
       }
       this.lastSessionId = adapter.nativeSessionId() ?? this.lastSessionId;

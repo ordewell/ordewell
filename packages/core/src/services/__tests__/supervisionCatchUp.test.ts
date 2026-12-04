@@ -133,7 +133,7 @@ describe('a planner usage limit after the wake-up turn made its change (ADR-0029
 
     expect(env.session.planState!.runSettings!.unsupervised).toBeUndefined();
     expect(env.session.planState!.plannerResend).toEqual({ runner: 'claude-code', at: RESUME_AT });
-    expect(env.session.planState!.conversationHistory!.at(-1)!.content).toMatch(/^claude-code usage limit, resets .*What the planner changed before it stays, and nothing waits to be sent again; what arrives meanwhile goes at /);
+    expect(env.session.planState!.conversationHistory!.at(-1)!.content).toMatch(/^Claude Code usage limit, resets .*What the planner changed before it stays, and nothing waits to be sent again; what arrives meanwhile goes at /);
 
     waitForInput(env.run.of('t2'));
     await settled();

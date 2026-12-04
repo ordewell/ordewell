@@ -569,7 +569,7 @@ describe('when the supervisor fails, the run does not depend on it', () => {
 
     env.planner.calls[0].finish({ kind: 'message', text: LIMIT, researchLog: [], failed: true });
     await settled();
-    expect(env.session.planState!.conversationHistory!.at(-1)).toMatchObject({ kind: 'error', content: expect.stringMatching(/^claude-code usage limit, resets /) });
+    expect(env.session.planState!.conversationHistory!.at(-1)).toMatchObject({ kind: 'error', content: expect.stringMatching(/^Claude Code usage limit, resets /) });
     expect(env.session.planState!.plannerResend).toEqual({ runner: 'claude-code', at: RESUME_AT });
 
     await vi.advanceTimersByTimeAsync(Date.parse(RESUME_AT) - Date.now() - 1000);

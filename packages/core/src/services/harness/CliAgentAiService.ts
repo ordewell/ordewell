@@ -46,7 +46,7 @@ import { describePlannerNotReady, TERMINAL_UI_COMMANDS, type PlannerNotReady } f
 import { describeSignIn, RunnerSignedOutError, type RunnerSignIn } from '../signInHint';
 import { workspaceEnvOf } from '../workspaceEnv';
 import { augmentedPath, withPath } from '../../utils/shellPath';
-import { builtinManifestOf, withAccountEnv } from '../RunnerAccounts';
+import { builtinManifestOf, runnerLabel, withAccountEnv } from '../RunnerAccounts';
 import { baseRunnerOf } from '../runnerAccountIds';
 import { collectResearchContext } from '../ContextCollector';
 import { sensitiveEnvValues } from '../outboundSecrets';
@@ -357,6 +357,11 @@ export class CliAgentAiService implements IAiService {
   /** See {@link compactions}. */
   private compacted = 0;
 
+  /** The planner's runner as a person reads it: an account's runner by its label. */
+  private get runnerName(): string {
+    return runnerLabel(this.runner);
+  }
+
   constructor(private config: IConfig, deps: CliAgentAiServiceDeps = {}) {
     const runner = runnerForProvider(config.aiProvider);
     if (!runner) throw new Error(`${config.aiProvider} is not a coding-agent planner.`);
@@ -452,7 +457,7 @@ export class CliAgentAiService implements IAiService {
   async startConversation(req: ConversationRequest): Promise<ConversationTurn> {
     this.reset();
     if (!req.plannerTools) {
-      throw new Error(`The ${this.runner} planner plans through Ordewell's MCP tools, and this session has no server to hand it.`);
+      throw new Error(`The ${this.runnerName} planner plans through Ordewell's MCP tools, and this session has no server to hand it.`);
     }
     const session = new PlannerSession(this.mcpServer);
     this.session = session;
@@ -1117,7 +1122,7 @@ export class CliAgentAiService implements IAiService {
     let startupExit: string | null = null;
     let starting: AgentAdapter | null = null;
     const spawned = await this.recordingRefusal(spawnAttached({
-      runner: this.runner,
+      runner: this.runnerName,
       create: () => this.newAdapter(),
       issueToken: () => {
         const hidden = connectorFor(this.runner)?.ordewellTools.plannerHidden(start);
@@ -1136,15 +1141,15 @@ export class CliAgentAiService implements IAiService {
         await adapter.start({ ...start, mcp: mcpClientConfig(credential) });
         this.bookUsageBetweenTurns(adapter, session);
         adapter.onProcessExit?.((code, lastWords) => {
-          if (adapter === starting) startupExit ??= lastWords ?? `${this.runner} exited with code ${code}`;
+          if (adapter === starting) startupExit ??= lastWords ?? `${this.runnerName} exited with code ${code}`;
         });
       },
       startupExit: () => startupExit,
       cancelled: firstTurn?.signal ? AbortSignal.any([session.discarded, firstTurn.signal]) : session.discarded,
       ...(firstTurn ? { firstTurn: (adapter: AgentAdapter) => firstTurn.send(adapter) } : {}),
-      failed: (first, second) => `Could not start the ${this.runner} planner with Ordewell's tools. First spawn: ${first}. Respawn: ${second}.`,
+      failed: (first, second) => `Could not start the ${this.runnerName} planner with Ordewell's tools. First spawn: ${first}. Respawn: ${second}.`,
     }));
-    if (!spawned) throw new Error(`The ${this.runner} planner session ended before its agent started.`);
+    if (!spawned) throw new Error(`The ${this.runnerName} planner session ended before its agent started.`);
     session.adapter = spawned.adapter;
     session.token = spawned.token;
     session.nativeSearch = start.nativeSearch ?? false;
@@ -1293,7 +1298,7 @@ export class CliAgentAiService implements IAiService {
       // fresh context (T4), as after a reload.
       if (this.session === session) this.session = null;
       session.discard();
-      throw new Error(`The ${this.runner} planner's session could not be resumed (${err instanceof Error ? err.message : String(err)}). Send your message again: the planner picks the conversation up from its transcript.`);
+      throw new Error(`The ${this.runnerName} planner's session could not be resumed (${err instanceof Error ? err.message : String(err)}). Send your message again: the planner picks the conversation up from its transcript.`);
     }
   }
 
@@ -1357,7 +1362,7 @@ export class CliAgentAiService implements IAiService {
       },
       maxRepairs: ONE_SHOT_ATTEMPTS - 1,
       onExhausted: ({ errors }) => {
-        throw new Error(`The ${this.runner} planner produced no plan: no submit_plan call was accepted (${errors.join('; ')}).`);
+        throw new Error(`The ${this.runnerName} planner produced no plan: no submit_plan call was accepted (${errors.join('; ')}).`);
       },
     });
   }

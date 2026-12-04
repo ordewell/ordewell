@@ -213,7 +213,7 @@ describe('a planner the server did not reach', () => {
     const claude = fakeClaude({ status: 'failed' });
 
     await expect(service(claude, server).startConversation(request())).rejects.toThrow(
-      'Could not start the claude-code planner with Ordewell\'s tools. First spawn: claude-code did not report Ordewell\'s MCP server connected. Respawn: claude-code did not report Ordewell\'s MCP server connected.',
+      'Could not start the Claude Code planner with Ordewell\'s tools. First spawn: Claude Code did not report Ordewell\'s MCP server connected. Respawn: Claude Code did not report Ordewell\'s MCP server connected.',
     );
 
     expect(claude.processes).toHaveLength(2);
