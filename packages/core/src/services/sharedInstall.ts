@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { lexists, matchLinks } from './worktreeBootstrap';
+import { SELF_REPO } from './repoPath';
 
 /**
  * The installed dependencies every task shares (ADR-0013): what a task is told
@@ -15,10 +16,12 @@ export const INSTALL_NAMES: ReadonlySet<string> = new Set(['node_modules', '.ven
  * What a task's first message says of the shared install: in a worktree, the
  * install entries Ordewell linked in and the checkouts they lead to; in the
  * user's checkout, the install directories it holds. Paths are relative to the
- * task's working directory, posix-separated.
+ * task's working directory, posix-separated. `folders`, in a group, are the
+ * worktrees of the repositories linked into, each an install's own folder:
+ * the task's holds one per repository, and no install of its own.
  */
 export type InstallGuard =
-  | { readonly in: 'worktree'; readonly checkouts: readonly string[]; readonly links: readonly string[] }
+  | { readonly in: 'worktree'; readonly checkouts: readonly string[]; readonly links: readonly string[]; readonly folders?: readonly string[] }
   | { readonly in: 'checkout'; readonly installs: readonly string[] };
 
 const listed = (items: readonly string[]): string => {
@@ -36,9 +39,13 @@ const under = (repo: string, entry: string): string => path.posix.join(repo.repl
  * checkouts. Undefined when nothing installed was linked.
  */
 export function worktreeGuard(repos: ReadonlyArray<{ path: string; root: string; linked: readonly string[] }>): InstallGuard | undefined {
-  const linking = repos.map((repo) => ({ root: repo.root, links: repo.linked.map((l) => under(repo.path, l)).filter(isInstall) })).filter((r) => r.links.length > 0);
+  const linking = repos.map((repo) => ({ root: repo.root, path: repo.path.replace(/\\/g, '/'), links: repo.linked.map((l) => under(repo.path, l)).filter(isInstall) })).filter((r) => r.links.length > 0);
   if (linking.length === 0) return undefined;
-  return { in: 'worktree', checkouts: linking.map((r) => r.root), links: linking.flatMap((r) => r.links) };
+  const group = repos.some((repo) => repo.path !== SELF_REPO);
+  return {
+    in: 'worktree', checkouts: linking.map((r) => r.root), links: linking.flatMap((r) => r.links),
+    ...(group ? { folders: linking.map((r) => r.path) } : {}),
+  };
 }
 
 /**
@@ -71,6 +78,9 @@ export function renderInstallGuard(guard: InstallGuard, sealed: boolean): string
   if (links.length === 0) return null;
   const checkouts = listed(guard.checkouts);
   const nodeModules = links.filter((l) => path.posix.basename(l) === 'node_modules');
+  const from = guard.folders?.length
+    ? `the folder of the repository it is for (${guard.folders.map((f) => `\`cd ${f} && <install command>\``).join(', ')}), never from this folder, which holds one worktree per repository`
+    : 'this worktree\'s root';
   // Without a trailing slash: through a link, `rm -rf .venv/` deletes the user's.
   const removals = [
     ...(nodeModules.length > 0 ? [`\`rm -rf ${nodeModules.join(' ')}\``] : []),
@@ -83,7 +93,7 @@ export function renderInstallGuard(guard: InstallGuard, sealed: boolean): string
     '- If a dependency is missing or broken, do not repair the shared install: say so in a finding.',
     sealed
       ? '- Your commands run sealed, with no network: never start an install, since `npm ci` deletes your links before it fails.'
-      : `- Before any command that installs, adds, updates or removes dependencies here (npm, pnpm, yarn, bun, pip, uv, composer), remove the links first: ${removals.join(', ')}, then run it from this worktree's root. An install needs the network: where your commands have none, never start one, since \`npm ci\` deletes your links before it fails.`,
+      : `- Before any command that installs, adds, updates or removes dependencies here (npm, pnpm, yarn, bun, pip, uv, composer), remove the links first: ${removals.join(', ')}, then run it from ${from}. An install needs the network: where your commands have none, never start one, since \`npm ci\` deletes your links before it fails.`,
     '- Never write a trailing slash on a path you delete (`rm -rf .venv/`): through a link, that deletes what the link points to.',
     '- In a checkout you make yourself (`git worktree add`, `git clone`), install with `cd <that folder> && <install command>`: `git worktree add` does not change directory.',
   ].join('\n');

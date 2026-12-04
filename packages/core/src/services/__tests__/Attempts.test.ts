@@ -171,6 +171,9 @@ describe('Attempts: the shared install a first message guards (ADR-0013)', () =>
     await env.start();
 
     expect(guardOf(env)).toContain('links into the user\'s own install in `/work/api` and `/work/web`, which every task shares: `api/node_modules`, `api/packages/core/node_modules` and `web/vendor`.');
+    // The task's folder holds a worktree per repo: an install there has no repo to make.
+    expect(guardOf(env)).toContain('then run it from the folder of the repository it is for (`cd api && <install command>`, `cd web && <install command>`), never from this folder, which holds one worktree per repository.');
+    expect(guardOf(env)).not.toContain('this worktree\'s root');
   });
 
   it('starts the attempt without the guard when what it reads cannot be read', async () => {
