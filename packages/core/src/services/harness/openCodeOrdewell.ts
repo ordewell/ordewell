@@ -1,4 +1,4 @@
-import { ORDEWELL_MCP_SERVER_NAME, type McpClientConfig } from '../mcp';
+import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME, type McpClientConfig } from '../mcp';
 import { ORDEWELL_TOOL_NAMES, prefixedToolNames, type OrdewellToolBinding, type OrdewellToolRole } from './ordewellBinding';
 import type { TaskStartOptions } from './AgentAdapter';
 import { realpathSync } from 'fs';
@@ -225,6 +225,27 @@ export function withoutParentOrdewell(content: string): string {
   if (!isRecord(parsed)) return content;
   const kept = withoutOrdewell(parsed);
   return JSON.stringify(kept) === JSON.stringify(parsed) ? content : JSON.stringify(kept);
+}
+
+/**
+ * `content`, an `OPENCODE_CONFIG_CONTENT`, with the user's own `ordewell mcp`
+ * switched off (ADR-0083 S4.3): every OpenCode Ordewell starts loads the
+ * user's servers, and this layer is merged over theirs. OpenCode takes an
+ * entry of `enabled` alone as an override of one its other layers define
+ * (the config schema's third `mcp` shape, checked against its v1 schema);
+ * one the content itself defines keeps its fields. Null when `content` is not
+ * a JSON object: it cannot be merged into, and the runner marker still
+ * reaches the server, since OpenCode hands its environment on.
+ */
+export function withSurfaceOff(content: string | undefined): string | null {
+  let config: unknown = {};
+  if (content?.trim()) {
+    try { config = JSON.parse(content); } catch { return null; }
+  }
+  if (!isRecord(config)) return null;
+  const servers = isRecord(config.mcp) ? config.mcp : {};
+  const own = servers[MCP_SURFACE_SERVER_NAME];
+  return JSON.stringify({ ...config, mcp: { ...servers, [MCP_SURFACE_SERVER_NAME]: { ...(isRecord(own) ? own : {}), enabled: false } } });
 }
 
 /**

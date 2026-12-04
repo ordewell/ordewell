@@ -142,7 +142,7 @@ export { forgetRunnerAuth, forgetSignedOutRunnerAuth, readRunnerAuth, recordRunn
 export type { RecordRunnerAuthOptions, RunnerAuth, RunnerAuthEvidence, RunnerAuthExec, RunnerAuthExecOptions, RunnerAuthExecResult, RunnerAuthSource, ReadRunnerAuthOptions } from './services/runnerAuth';
 export { checksSignInByHandshake, orderByChoice, recheckRunnerSignIn, refuseBlockedPick, runnerChoice, runnerSignInChecks, runnerChoiceRefusal, runnerEntryChoice, runnerEntryReadiness, runnerReadiness, verifyRunnerSignIn, RunnerNotReadyError, type RunnerChoice, type RunnerReadiness, type RunnerReadinessFields, type RunnerPickCheck, type RunnerRecheck, type RunnerRecoveryKind, type RunnerSignInCheck } from './services/runnerReadiness';
 export { workspaceEnvOf } from './services/workspaceEnv';
-export { withoutParentSession } from './services/harness/runnerEnv';
+export { withoutParentSession, RUNNER_MARKER_VARIABLE } from './services/harness/runnerEnv';
 export { AccountLimitMonitor } from './services/AccountLimitMonitor';
 export type { AccountLimitCollector, AccountLimitReading, AccountLimitListener, AccountLimitMonitorOptions } from './services/AccountLimitMonitor';
 export { codexAccountLimitCollector } from './services/harness/codexAccountLimits';

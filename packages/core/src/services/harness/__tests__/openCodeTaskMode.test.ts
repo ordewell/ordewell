@@ -15,6 +15,9 @@ import { patient } from '../../../testing';
 import { expectCompactionChain } from '../../__tests__/compactionChainKit';
 import { modelDetails } from '../../ModelDetails';
 
+/** The user's own `ordewell mcp`, off in every OpenCode Ordewell starts (ADR-0083 S4.3). */
+const SURFACE_OFF = { 'ordewell-plans': { enabled: false } };
+
 /**
  * OpenCode's task mode (ADR-0018, #55): `opencode serve` driven over HTTP
  * and its `/event` stream, recorded at the shape sst/opencode 0112a92
@@ -1123,7 +1126,7 @@ describe('OpenCodeAdapter planner — still read-only', () => {
       system: 'PLAN',
     });
     // Its server's whole permission policy is Ordewell's (ADR-0026), with no language server and none of the project's config (ADR-0028).
-    expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? 'null')).toEqual({ lsp: false, permission: OPENCODE_PLANNER_PERMISSION });
+    expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? 'null')).toEqual({ lsp: false, permission: OPENCODE_PLANNER_PERMISSION, mcp: SURFACE_OFF });
     expect(env.OPENCODE_DISABLE_PROJECT_CONFIG).toBe('1');
     expect(server.requests.find((r) => r.path === '/permission/per_1/reply')?.body).toEqual({ reply: 'reject' });
     expect(server.requests.some((r) => r.path.endsWith('/prompt_async'))).toBe(false);
@@ -1193,7 +1196,7 @@ describe('OpenCodeAdapter with the Ordewell MCP server (ADR-0022)', () => {
   it('hands a task the server and an allow rule for its tools through the environment, never the command line', async () => {
     const { adapter, spawned, env } = await startTask(fakeServer(), taskStart({ mcp }));
 
-    expect(configOf(env)).toEqual({ mcp: { ordewell }, ...unevicted, permission: taskAllow });
+    expect(configOf(env)).toEqual({ mcp: { ordewell, ...SURFACE_OFF }, ...unevicted, permission: taskAllow });
     expect(spawned.lastArgs().join(' ')).not.toContain('tok-secret');
     adapter.dispose();
   });
@@ -1215,7 +1218,7 @@ describe('OpenCodeAdapter with the Ordewell MCP server (ADR-0022)', () => {
   it('hands the planner the same, beside the read-only agent', async () => {
     const { adapter, env } = await startTask(fakeServer(), { kind: 'planner', cwd: ABSENT_REPO, systemPrompt: 'plan read-only', mcp });
 
-    expect(configOf(env)).toEqual({ mcp: { ordewell }, lsp: false, ...unevicted, permission: { ...OPENCODE_PLANNER_PERMISSION, ...plannerAllow } });
+    expect(configOf(env)).toEqual({ mcp: { ordewell, ...SURFACE_OFF }, lsp: false, ...unevicted, permission: { ...OPENCODE_PLANNER_PERMISSION, ...plannerAllow } });
     adapter.dispose();
   });
 
@@ -1229,10 +1232,10 @@ describe('OpenCodeAdapter with the Ordewell MCP server (ADR-0022)', () => {
     adapter.dispose();
   });
 
-  it('adds nothing when no server is given', async () => {
+  it('adds no server of Ordewell\'s when none is given, only the user\'s surface off', async () => {
     const { adapter, env } = await startTask(fakeServer());
 
-    expect(env.OPENCODE_CONFIG_CONTENT).toBeUndefined();
+    expect(configOf(env)).toEqual({ mcp: SURFACE_OFF });
     adapter.dispose();
   });
 
@@ -1263,7 +1266,7 @@ describe('OpenCodeAdapter with the Ordewell MCP server (ADR-0022)', () => {
       vi.stubEnv('OPENCODE_CONFIG_CONTENT', parentConfig());
       const { adapter, env } = await startTask(fakeServer());
 
-      expect(configOf(env)).toEqual(unrelated);
+      expect(configOf(env)).toEqual({ ...unrelated, mcp: { ...unrelated.mcp, ...SURFACE_OFF } });
       expect(carriesParent(env)).toBe(false);
       adapter.dispose();
     });
@@ -1272,7 +1275,7 @@ describe('OpenCodeAdapter with the Ordewell MCP server (ADR-0022)', () => {
       vi.stubEnv('OPENCODE_CONFIG_CONTENT', parentConfig({}));
       const { adapter, env } = await startTask(fakeServer());
 
-      expect(configOf(env)).toEqual({});
+      expect(configOf(env)).toEqual({ mcp: SURFACE_OFF });
       adapter.dispose();
     });
 
@@ -1280,17 +1283,17 @@ describe('OpenCodeAdapter with the Ordewell MCP server (ADR-0022)', () => {
       vi.stubEnv('OPENCODE_CONFIG_CONTENT', JSON.stringify({ model: 'host/model' }));
       const { adapter, env } = await startTask(fakeServer(), taskStart(), { OPENCODE_CONFIG_CONTENT: parentConfig({}) });
 
-      expect(configOf(env)).toEqual({});
+      expect(configOf(env)).toEqual({ mcp: SURFACE_OFF });
       expect(carriesParent(env)).toBe(false);
       adapter.dispose();
     });
 
-    it('passes an unrelated configuration on untouched', async () => {
+    it('passes an unrelated configuration on with nothing but the user\'s surface off', async () => {
       const own = '{ "model": "anthropic/claude-sonnet-4" }';
       vi.stubEnv('OPENCODE_CONFIG_CONTENT', own);
       const { adapter, env } = await startTask(fakeServer());
 
-      expect(env.OPENCODE_CONFIG_CONTENT).toBe(own);
+      expect(configOf(env)).toEqual({ model: 'anthropic/claude-sonnet-4', mcp: SURFACE_OFF });
       adapter.dispose();
     });
 
@@ -1300,7 +1303,7 @@ describe('OpenCodeAdapter with the Ordewell MCP server (ADR-0022)', () => {
 
       expect(configOf(env)).toEqual({
         ...unrelated,
-        mcp: { ...unrelated.mcp, ordewell },
+        mcp: { ...unrelated.mcp, ordewell, ...SURFACE_OFF },
         ...unevicted,
         permission: { ...unrelated.permission, ...taskAllow },
       });
@@ -1314,12 +1317,12 @@ describe('OpenCodeAdapter with the Ordewell MCP server (ADR-0022)', () => {
       const workspace = { OPENCODE_CONFIG_CONTENT: JSON.stringify({ model: 'workspace/model', mcp: { ordewell: parentEntry } }) };
 
       const bare = await startTask(fakeServer(), taskStart(), workspace);
-      expect(configOf(bare.env)).toEqual({ model: 'workspace/model' });
+      expect(configOf(bare.env)).toEqual({ model: 'workspace/model', mcp: SURFACE_OFF });
       expect(carriesParent(bare.env)).toBe(false);
       bare.adapter.dispose();
 
       const tooled = await startTask(fakeServer(), taskStart({ mcp }), workspace);
-      expect(configOf(tooled.env)).toEqual({ model: 'workspace/model', mcp: { ordewell }, ...unevicted, permission: taskAllow });
+      expect(configOf(tooled.env)).toEqual({ model: 'workspace/model', mcp: { ordewell, ...SURFACE_OFF }, ...unevicted, permission: taskAllow });
       expect(carriesParent(tooled.env)).toBe(false);
       tooled.adapter.dispose();
     });
@@ -1344,7 +1347,7 @@ describe('OpenCodeAdapter with the Ordewell MCP server (ADR-0022)', () => {
 
     expect(configOf(env)).toEqual({
       model: 'anthropic/claude-sonnet-4',
-      mcp: { other: { type: 'local', command: ['x'] }, ordewell },
+      mcp: { other: { type: 'local', command: ['x'] }, ordewell, ...SURFACE_OFF },
       ...unevicted,
       permission: { bash: { '*': 'allow' }, ...taskAllow },
       agent: { build: { permission: { edit: 'ask' } } },
@@ -1633,23 +1636,23 @@ describe('OpenCodeAdapter 1.x task compaction point (taskCompactAt)', () => {
     return startTask(fakeServer(), taskStart({ model: sonnet, ...opts }), workspaceEnv);
   }
 
-  it.each(['auto', 'off'])('leaves OpenCode its own start under %s: no config, no window', async (at) => {
+  it.each(['auto', 'off'])('leaves OpenCode its own start under %s: no compaction config, no window', async (at) => {
     const { adapter, env } = await taskWith(at);
-    expect(env.OPENCODE_CONFIG_CONTENT).toBeUndefined();
+    expect(configOf(env)).toEqual({ mcp: SURFACE_OFF });
     expect(adapter.compactWindowTokens).toBeUndefined();
     adapter.dispose();
   });
 
   it('starts compaction at a number by keeping the rest of the window as compaction.reserved', async () => {
     const { adapter, env } = await taskWith('150000');
-    expect(configOf(env)).toEqual({ compaction: { reserved: 50_000 } });
+    expect(configOf(env)).toEqual({ compaction: { reserved: 50_000 }, mcp: SURFACE_OFF });
     expect(adapter.compactWindowTokens).toBe(150_000);
     adapter.dispose();
   });
 
   it('adds it to the inline config it was given, over the user\'s own buffer and beside their other keys', async () => {
     const { adapter, env } = await taskWith('150000', {}, { OPENCODE_CONFIG_CONTENT: JSON.stringify({ theme: 'dark', compaction: { auto: true, buffer: '10%' } }) });
-    expect(configOf(env)).toEqual({ theme: 'dark', compaction: { auto: true, reserved: 50_000 } });
+    expect(configOf(env)).toEqual({ theme: 'dark', compaction: { auto: true, reserved: 50_000 }, mcp: SURFACE_OFF });
     adapter.dispose();
   });
 
@@ -1663,7 +1666,7 @@ describe('OpenCodeAdapter 1.x task compaction point (taskCompactAt)', () => {
   it('clamps a start that leaves no room for the summary, with one line', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { adapter, env } = await taskWith('199000');
-    expect(configOf(env)).toEqual({ compaction: { reserved: 16_000 } });
+    expect(configOf(env)).toEqual({ compaction: { reserved: 16_000 }, mcp: SURFACE_OFF });
     expect(adapter.compactWindowTokens).toBe(184_000);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toContain('199000');
@@ -1674,7 +1677,7 @@ describe('OpenCodeAdapter 1.x task compaction point (taskCompactAt)', () => {
     inputLimited = false;
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { adapter, env } = await taskWith('150000');
-    expect(configOf(env)).toEqual({ compaction: { reserved: 50_000 } });
+    expect(configOf(env)).toEqual({ compaction: { reserved: 50_000 }, mcp: SURFACE_OFF });
     expect(adapter.compactWindowTokens).toBeUndefined();
     expect(adapter.compactStartTokens).toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(1);
@@ -1687,7 +1690,7 @@ describe('OpenCodeAdapter 1.x task compaction point (taskCompactAt)', () => {
     inputLimited = false;
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { adapter, env } = await taskWith('200000', { model: 'openai/gpt-5' });
-    expect(env.OPENCODE_CONFIG_CONTENT).toBeUndefined();
+    expect(configOf(env)).toEqual({ mcp: SURFACE_OFF });
     expect(adapter.compactWindowTokens).toBeUndefined();
     expect(adapter.compactStartTokens).toBeUndefined();
     expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringMatching(/taskCompactAt 200000 is not applied: the window of openai\/gpt-5 is not known/)]);
@@ -1705,7 +1708,7 @@ describe('OpenCodeAdapter 1.x task compaction point (taskCompactAt)', () => {
   it('sets nothing, with one line, for a model whose window it does not know', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { adapter, env } = await taskWith('150000', { model: 'somelab/unknown-model' });
-    expect(env.OPENCODE_CONFIG_CONTENT).toBeUndefined();
+    expect(configOf(env)).toEqual({ mcp: SURFACE_OFF });
     expect(adapter.compactWindowTokens).toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(1);
     adapter.dispose();

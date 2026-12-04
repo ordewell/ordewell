@@ -14,7 +14,7 @@ import { privateTempDir } from '../../utils/privateTempDir';
 import type { AgentEvent, AgentStartOptions, PlannerAsk, PlannerStartOptions, TaskModeAgentAdapter, TaskStartOptions } from './AgentAdapter';
 import { StdioAgentAdapter, type SpawnSpec } from './StdioAgentAdapter';
 import { markedLines, structuredPatchText } from './fileDiff';
-import { ORDEWELL_MCP_SERVER_NAME, taskCompletionContract, type McpClientConfig } from '../mcp';
+import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME, taskCompletionContract, type McpClientConfig } from '../mcp';
 import { assertNoClaudeTaskCollision, CLAUDE_ORDEWELL } from './claudeOrdewell';
 import { PermissionLedger } from './permissionLedger';
 import { ReplyRuns } from './replyRuns';
@@ -244,6 +244,13 @@ function plannerAsk(name: string, input: Record<string, unknown>, server: string
  * refuses the tool anyway, so left on it only spent a call on a refusal.
  */
 const QUESTION_TOOLS = ['AskUserQuestion'];
+
+/**
+ * The user's own `ordewell mcp` (ADR-0083 S4.3): a rule naming the server
+ * alone denies every tool it serves, so neither a planner, which loads the
+ * user's servers, nor a task can plan from inside a run through it.
+ */
+const SURFACE_DENIED = [`mcp__${MCP_SURFACE_SERVER_NAME}`];
 
 /**
  * The flags that make Claude Code speak its bidirectional protocol, the same
@@ -704,7 +711,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     const nativeShell = this.nativeShell;
     const allowedShell = nativeShell ? DISALLOWED_TOOLS.filter((tool) => !NATIVE_SHELL_TOOLS.has(tool)) : DISALLOWED_TOOLS;
     // Both names: 2.1.314 lists `Task`, and the flag takes it out of the session's tools (ADR-0056 M6).
-    const disallowed = [...QUESTION_TOOLS, ...allowedShell, ...(opts.noSubagents ? SUBAGENT_TOOLS : [])];
+    const disallowed = [...QUESTION_TOOLS, ...SURFACE_DENIED, ...allowedShell, ...(opts.noSubagents ? SUBAGENT_TOOLS : [])];
     const minimal = opts.runnerConfig === 'minimal';
     const nativeTools = [...SUBPLANNER_NATIVE_TOOLS, ...(nativeShell ? NATIVE_SHELL_TOOLS : []), ...(opts.noSubagents ? [] : ['Agent'])];
     const args = [
@@ -823,7 +830,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
       ...TASK_PROTOCOL_ARGS,
       '--permission-prompt-tool', 'stdio',
       '--permission-mode', this.requestedMode,
-      '--disallowedTools', [...QUESTION_TOOLS, ...(readOnly ? DISALLOWED_TOOLS : [])].join(','),
+      '--disallowedTools', [...QUESTION_TOOLS, ...SURFACE_DENIED, ...(readOnly ? DISALLOWED_TOOLS : [])].join(','),
       ...settingSources(readOnly, minimal, handed),
       ...(minimal && readOnly ? MINIMAL_READ_ONLY_ARGS : []),
       ...(opts.flags.effort ? claudeThinkingArgs(opts.flags.effort) : []),

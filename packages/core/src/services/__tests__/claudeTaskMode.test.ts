@@ -74,7 +74,7 @@ describe('ClaudeCodeAdapter start switch', () => {
       '--include-partial-messages',
       '--permission-prompt-tool', 'stdio',
       '--permission-mode', 'default',
-      '--disallowedTools', 'AskUserQuestion,Edit,Write,MultiEdit,NotebookEdit,KillShell,Bash,Monitor,PowerShell,EnterPlanMode,ExitPlanMode',
+      '--disallowedTools', 'AskUserQuestion,mcp__ordewell-plans,Edit,Write,MultiEdit,NotebookEdit,KillShell,Bash,Monitor,PowerShell,EnterPlanMode,ExitPlanMode',
       '--setting-sources', 'user',
       '--settings', '<settings.json>',
       '--append-system-prompt-file', '<system-prompt.md>',
@@ -104,7 +104,7 @@ describe('ClaudeCodeAdapter start switch', () => {
     const args = spawned.lastArgs();
 
     expect(args.flatMap((arg, i) => (arg === '--permission-mode' ? [args[i + 1]] : []))).toEqual(['default']);
-    expect(args[args.indexOf('--disallowedTools') + 1].split(',')).toEqual(['AskUserQuestion', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'KillShell', 'Bash', 'Monitor', 'PowerShell', 'EnterPlanMode', 'ExitPlanMode']);
+    expect(args[args.indexOf('--disallowedTools') + 1].split(',')).toEqual(['AskUserQuestion', 'mcp__ordewell-plans', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'KillShell', 'Bash', 'Monitor', 'PowerShell', 'EnterPlanMode', 'ExitPlanMode']);
     expect(args[args.indexOf('--setting-sources') + 1]).toBe('user');
     expect(flagJson(spawned.lastLaunch(), '--settings')).toEqual({
       disableAllHooks: true,
@@ -133,7 +133,7 @@ describe('ClaudeCodeAdapter start switch', () => {
       '--replay-user-messages',
       '--permission-prompt-tool', 'stdio',
       '--permission-mode', 'default',
-      '--disallowedTools', 'AskUserQuestion',
+      '--disallowedTools', 'AskUserQuestion,mcp__ordewell-plans',
       '--thinking', 'enabled', '--effort', 'max',
       '--model', 'opus',
       '--resume', 'sess-9',
@@ -190,7 +190,7 @@ describe('ClaudeCodeAdapter task argv for every effort and mode', () => {
       '--replay-user-messages',
       '--permission-prompt-tool', 'stdio',
       '--permission-mode', permissionMode,
-      '--disallowedTools', mode === 'plan' ? 'AskUserQuestion,Edit,Write,MultiEdit,NotebookEdit,KillShell,Bash,Monitor,PowerShell,EnterPlanMode,ExitPlanMode' : 'AskUserQuestion',
+      '--disallowedTools', mode === 'plan' ? 'AskUserQuestion,mcp__ordewell-plans,Edit,Write,MultiEdit,NotebookEdit,KillShell,Bash,Monitor,PowerShell,EnterPlanMode,ExitPlanMode' : 'AskUserQuestion,mcp__ordewell-plans',
       ...(mode === 'plan' ? ['--setting-sources', 'user', '--settings', '<settings.json>'] : []),
       ...thinkingArgs,
       ...(model ? ['--model', model] : []),
@@ -308,7 +308,7 @@ describe('ClaudeCodeAdapter in task mode', () => {
     const adapter = new ClaudeCodeAdapter(processDeps);
     await adapter.start(taskStart());
     const args = spawned.lastArgs();
-    expect(args.flatMap((arg, i) => (arg === '--disallowedTools' ? [args[i + 1]] : []))).toEqual(['AskUserQuestion']);
+    expect(args.flatMap((arg, i) => (arg === '--disallowedTools' ? [args[i + 1]] : []))).toEqual(['AskUserQuestion,mcp__ordewell-plans']);
     adapter.dispose();
   });
 

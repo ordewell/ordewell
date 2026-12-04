@@ -3306,7 +3306,7 @@ describe('AcpAdapter restricted start\'s own files (ADR-0060, R3)', () => {
       // What the spawn adds to, or changes in, the environment it inherits; PATH
       // is the host's, under the host's own spelling (Windows names it `Path`).
       const added = Object.entries(spawned.lastEnv()).filter(([name, value]) => name.toUpperCase() !== 'PATH' && process.env[name] !== value);
-      expect(Object.fromEntries(added)).toEqual({ COPILOT_ALLOW_ALL: 'false', TMPDIR: dir, TMP: dir, TEMP: dir });
+      expect(Object.fromEntries(added)).toEqual({ COPILOT_ALLOW_ALL: 'false', TMPDIR: dir, TMP: dir, TEMP: dir, ORDEWELL_RUNNER: String(process.pid) });
       expect(dirname(dir)).toBe(temp);
       expect(readdirSync(dir)).toEqual(['AGENTS.md']);
       adapter.dispose();

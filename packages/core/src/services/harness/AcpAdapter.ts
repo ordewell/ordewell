@@ -524,6 +524,13 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
    * has a client check `mcpCapabilities.http` before it hands an HTTP server,
    * so an agent that takes its server from a settings file and advertises no
    * HTTP is given none here (ADR-0060, R4).
+   *
+   * ACP's `mcpServers` only adds servers: it cannot switch off one of the
+   * agent's own, so the user's `ordewell mcp` (ADR-0083 S4.3) is not disabled
+   * here as it is for Claude Code, Codex and OpenCode. These agents hand their
+   * environment on to the stdio servers they start, so the runner marker
+   * `runnerEnv` sets (S4.1) reaches it and it refuses to plan; the daemon's
+   * ancestor check (S4.2) stands behind that.
    */
   private sessionParams(started: Started): Record<string, unknown> {
     const { mcp } = started;

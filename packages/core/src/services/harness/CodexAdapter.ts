@@ -11,7 +11,7 @@ import {
   probeCodexSandbox, codexSandboxUnavailableMessage, codexShellOffNote, codexWindowsReadOnlyNote,
   CODEX_WINDOWS_READ_ONLY_ADVICE, CODEX_WINDOWS_SHELL_ADVICE, type CodexSandboxDecision, type CodexWindowsSandbox,
 } from './codexSandbox';
-import { ORDEWELL_MCP_SERVER_NAME } from '../mcp';
+import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME } from '../mcp';
 import { untrustedProjects } from './codexRepoConfig';
 import { CODEX_ORDEWELL } from './codexOrdewell';
 import { awaitAttach, MCP_ATTACH_TIMEOUT_MS, type AttachState } from './ordewellBinding';
@@ -394,6 +394,17 @@ const CODEX_COMPACT_FLOOR = 16_000;
 /** Codex holds its compaction limit to this share of the window it reports, so a larger one starts there (codex-cli 0.167.0). */
 const CODEX_LIMIT_SHARE = 0.9;
 
+/**
+ * The user's own `ordewell mcp`, off for every thread (ADR-0083 S4.3). Codex
+ * gives a stdio server only a short whitelisted environment, so the runner
+ * marker never reaches it there. Codex merges this over a user's entry of the
+ * name; with none, the entry stands alone, and Codex refuses one naming no
+ * command or URL ("invalid transport", codex-rs/config/src/mcp_types.rs), so
+ * it names the command a user's would. The surface is stdio only, so a user's
+ * entry names a command too and the two merge into one Codex accepts.
+ */
+const SURFACE_OFF = { [MCP_SURFACE_SERVER_NAME]: { command: 'ordewell', args: ['mcp'], enabled: false } };
+
 /** Thread config that keeps these of the user's MCP servers from starting; Codex merges it over their own entries. */
 function withheld(servers: readonly string[]): Record<string, { enabled: false }> {
   return Object.fromEntries(servers.map((name) => [name, { enabled: false }]));
@@ -663,7 +674,8 @@ export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdap
       const response = await this.rpc.call('mcpServerStatus/list', { ...(cursor ? { cursor } : {}) });
       if (!response.ok || !Array.isArray(response.result.data)) break;
       for (const server of response.result.data as Array<{ name: string; runtimeStatus?: string | null }>) {
-        if (server.name !== ORDEWELL_MCP_SERVER_NAME) mcpServers.push({ name: server.name, ...(server.runtimeStatus ? { status: server.runtimeStatus } : {}) });
+        // The surface is off for every thread ({@link SURFACE_OFF}), so it is not listed as one the task has.
+        if (server.name !== ORDEWELL_MCP_SERVER_NAME && server.name !== MCP_SURFACE_SERVER_NAME) mcpServers.push({ name: server.name, ...(server.runtimeStatus ? { status: server.runtimeStatus } : {}) });
       }
       cursor = typeof response.result.nextCursor === 'string' ? response.result.nextCursor : undefined;
     } while (cursor);
@@ -716,7 +728,7 @@ export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdap
     };
     const config = {
       ...(Object.keys(features).length > 0 ? { features } : {}),
-      ...(opts?.mcp ? { mcp_servers: CODEX_ORDEWELL.threadServers(opts.mcp, opts.kind === 'planner' ? 'planner' : 'task') } : {}),
+      mcp_servers: { ...(opts?.mcp ? CODEX_ORDEWELL.threadServers(opts.mcp, opts.kind === 'planner' ? 'planner' : 'task') : {}), ...SURFACE_OFF },
       ...this.compactLimit,
     };
     const threadConfig = Object.keys(config).length ? { config } : {};
