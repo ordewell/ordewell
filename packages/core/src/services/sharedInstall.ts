@@ -274,14 +274,19 @@ export class InstallWatch {
     return this.after(roots, running);
   }
 
-  /** An attempt ended: `running` names it and every task still running, as `#2 (codex)`. */
-  after(roots: readonly string[], running: readonly string[]): string[] {
+  /**
+   * An attempt ended: `running` names every task still running, as
+   * `#2 (codex)`, and `ended` the one whose end this is. An install seen
+   * whole counts only those still running from then: the one that ended
+   * had ended before it could go.
+   */
+  after(roots: readonly string[], running: readonly string[], ended?: string): string[] {
     const notices: string[] = [];
     for (const root of roots) {
       const health = this.probe(root);
       const was = this.whole.get(root);
       const now = health.state !== 'incomplete' && health.state !== 'not-installed';
-      const since = new Set([...(now ? [] : this.since.get(root) ?? []), ...running]);
+      const since = new Set(now ? running.filter((task) => task !== ended) : [...this.since.get(root) ?? [], ...running, ...(ended ? [ended] : [])]);
       this.since.set(root, since);
       this.whole.set(root, now);
       if (now || was === false) continue;

@@ -1032,4 +1032,21 @@ describe('IsolationRunController: the shared install, checked and never repaired
 
     expect(installNotices()).toEqual([['warn', `\`${join(root, 'node_modules')}\` became incomplete during this run (1 of 1 declared packages missing: a). Tasks running since it was last whole: #2 (opencode), #1 (codex). An install you ran yourself does this too. Run \`npm ci\` in \`${root}\` once no task is running.`]]);
   });
+
+  it('leaves out of the warning a task whose end found the install whole, though still listed as live', async () => {
+    const root = installedCheckout();
+    const { runs, live, installNotices } = controller(root);
+    await runs.decide(async () => undefined);
+    live.add('t1');
+    live.add('t2');
+    runs.checkInstallsAfter('t1');
+    live.delete('t1');
+    live.add('t3');
+
+    rmSync(join(root, 'node_modules'), { recursive: true });
+    mkdirSync(join(root, 'node_modules'));
+    runs.checkInstallsAfter('t2');
+
+    expect(installNotices()).toEqual([['warn', expect.stringContaining('Tasks running since it was last whole: #2 (opencode), #3 (claude).')]]);
+  });
 });

@@ -279,6 +279,14 @@ describe('InstallWatch: one warning per change from whole to incomplete', () => 
     expect(watch.after([app], ['#4 (codex)'])).toEqual([]);
   });
 
+  it('leaves out a task whose end found the install whole: it had ended before it went', () => {
+    const { watch } = scripted({ [app]: [{ state: 'whole' }, { state: 'whole' }, incomplete] });
+    watch.start([app], ['#1 (codex)', '#2 (opencode)']);
+    expect(watch.after([app], ['#2 (opencode)', '#3 (claude)'], '#1 (codex)')).toEqual([]);
+
+    expect(watch.after([app], ['#3 (claude)'], '#2 (opencode)')).toEqual([expect.stringContaining('Tasks running since it was last whole: #2 (opencode), #3 (claude).')]);
+  });
+
   it('warns again once the install was whole in between, and afresh at the next run\'s start', () => {
     const { watch } = scripted({ [app]: [{ state: 'whole' }, incomplete, { state: 'whole' }, incomplete, incomplete] });
     watch.start([app], []);

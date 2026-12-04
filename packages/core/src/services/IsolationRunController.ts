@@ -1581,8 +1581,9 @@ export class IsolationRunController {
     try {
       const root = this.workspaceRoot();
       const roots = this.isolating && this.run ? this.run.repos.map((r) => r.root) : workspaceRepoGroup(root, this.listedRepos()).map((p) => path.join(root, p));
-      const running = [...new Set([...this.liveTasks(), ...(ended ? [ended] : [])])].flatMap((id) => this.taskLabel(id) ?? []);
-      const notices = ended ? this.installs.after(roots, running) : this.installs.start(roots, running);
+      const running = [...this.liveTasks()].filter((id) => id !== ended).flatMap((id) => this.taskLabel(id) ?? []);
+      const label = ended === undefined ? undefined : this.taskLabel(ended);
+      const notices = ended ? this.installs.after(roots, running, label) : this.installs.start(roots, running);
       for (const notice of notices) this.tell('warn', notice);
     } catch (err) {
       // A probe that cannot read is no reason to stop a run.
