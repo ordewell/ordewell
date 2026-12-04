@@ -2,7 +2,7 @@ import { discoveryExec } from './discoveryExec';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
 import { inProcessProvider, runnerCommand, type RunnerManifest } from '../plugins/types';
 import type { AiProvider } from '../interfaces/IConfig';
-import { augmentedPath, clearAugmentedPathCache, withPath } from '../utils/shellPath';
+import { augmentedPath, clearAugmentedPathCache } from '../utils/shellPath';
 import { isExecutableResolved, planDirectLaunch, type LaunchDeps } from '../utils/launch';
 import { compareVersions } from '../utils/version';
 import type { ExecImpl } from './ModelDiscovery';
@@ -11,6 +11,7 @@ import { forgetRunnerAuth, readRunnerAuth, recordedRunnerAuth, recordRunnerAuth,
 import { VENDORS, vendorConfiguredIn } from './apiProviders';
 import { withHostCredentials } from './hostCredentials';
 import { unregisteredRunnerMessage, withAccountEnv } from './RunnerAccounts';
+import { runnerEnv } from './harness/runnerEnv';
 
 
 // Installation checks must find `claude`/`opencode` wherever the user installed
@@ -19,7 +20,7 @@ import { unregisteredRunnerMessage, withAccountEnv } from './RunnerAccounts';
 // as ModelDiscovery's. Exported for its test.
 export const defaultExec: ExecImpl = async (command, options) => {
   const PATH = await augmentedPath();
-  const { stdout } = await discoveryExec(command, { ...options, env: withPath(process.env, PATH) });
+  const { stdout } = await discoveryExec(command, { ...options, env: runnerEnv(PATH) });
   return { stdout: String(stdout) };
 };
 

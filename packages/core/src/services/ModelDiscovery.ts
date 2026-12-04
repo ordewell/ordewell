@@ -4,7 +4,8 @@ import * as fsSync from 'fs';
 import { DiscoveredModel } from '../models/Task';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
 import { inProcessProvider, runnerCommand, type RunnerManifest, type DiscoveryCommand, type ApiDiscoveryConfig, type ApiAuthMethod, type ModelDiscoveryParser, type RunnerEnv, type RunnerSettingsFiles } from '../plugins/types';
-import { augmentedPath, withPath } from '../utils/shellPath';
+import { augmentedPath } from '../utils/shellPath';
+import { probeEnv } from './harness/runnerEnv';
 import { globalDataDir } from '../utils/globalDataDir';
 import { expandRunnerHome } from '../utils/runnerHome';
 import { sharedProviderCredentials, withHostCredentials } from './hostCredentials';
@@ -39,7 +40,7 @@ export const defaultExec: ExecImpl = async (command, options) => {
   // (~0.5MB with three providers today);
   // node's default 1MB maxBuffer would kill the child mid-stream and silently
   // degrade discovery to the variant-less plain parser.
-  const { stdout } = await discoveryExec(command, { timeout: options?.timeout, maxBuffer: 32 * 1024 * 1024, signal: options?.signal, env: withPath(options?.env ?? process.env, PATH) });
+  const { stdout } = await discoveryExec(command, { timeout: options?.timeout, maxBuffer: 32 * 1024 * 1024, signal: options?.signal, env: probeEnv(PATH, options?.env ?? process.env) });
   return { stdout: String(stdout) };
 };
 
