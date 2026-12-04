@@ -268,6 +268,18 @@ describe('the built-in land-pr skill', () => {
     expect(rerun).toMatch(/`WAITING`[^.]*end `blocked`/);
   });
 
+  // Codex never re-runs the command: it reads the same session again, each read
+  // returning within 5 minutes and no deadline on the session, so the WAITING
+  // check and the cap must apply to each read, not only to a re-run.
+  it('bounds a Codex session read like a re-run', () => {
+    const body = landPr().content;
+    const rerun = body.split('\n').find((line) => line.includes('never start a second wait beside it'))!;
+
+    expect(rerun).not.toMatch(/until it exits/);
+    expect(rerun).toMatch(/Before each (re-wait|read or re-run)[^.]*`gh pr checks <pr> --json name,state`/);
+    expect(rerun).toMatch(/Codex[^.]*: \d+ reads/);
+  });
+
   // With any failed check gh exits 1, pending or not, and a watch with nothing
   // pending returns at once: a tolerated failure must not send it back to step 2.
   it('moves on past a failure it tolerates, and reads pending checks from the list, not the exit code', () => {
