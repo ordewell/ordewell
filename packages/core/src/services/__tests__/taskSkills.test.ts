@@ -232,6 +232,51 @@ describe('the built-in land-pr skill', () => {
     expect(body).toMatch(/TaskStop/);
     expect(body).toMatch(/write_stdin/);
   });
+
+  // `gh run list` sees only Actions; external CI reports commit statuses, and
+  // "no checks reported" returns at once, so retries alone prove nothing.
+  it('concludes a repo has no CI only from its base branch, and never merges an unchecked head', () => {
+    const body = landPr().content;
+
+    expect(body).not.toMatch(/no runs means no CI/);
+    expect(body).toContain("`gh api 'repos/{owner}/{repo}/commits/<base>/check-runs' --jq .total_count`");
+    expect(body).toContain("`gh api 'repos/{owner}/{repo}/commits/<base>/status' --jq .total_count`");
+    expect(body).toMatch(/baseRefName/);
+    expect(body).toMatch(/Never merge a head no check ran on/);
+  });
+
+  // With any failed check gh exits 1, pending or not, and a watch with nothing
+  // pending returns at once: a tolerated failure must not send it back to step 2.
+  it('moves on past a failure it tolerates, and reads pending checks from the list, not the exit code', () => {
+    const body = landPr().content;
+
+    expect(body).not.toMatch(/run step 2 again without `--fail-fast`\.?\s*$/m);
+    expect(body).not.toMatch(/`gh pr checks <pr>` exits 8/);
+    expect(body).toContain('`gh pr checks <pr> --json name,bucket`');
+    expect(body).toMatch(/failure you already named[^.]*step 5/);
+  });
+
+  // A queued PR's merge_group runs start some seconds later, or much later past
+  // the queue's build limit: the skill must say what to wait on until then.
+  it('gives a bounded foreground wait for a queued PR whose group has no runs yet', () => {
+    const body = landPr().content;
+    const queue = body.split('\n').find((line) => line.includes('In the queue, wait on its runs'))!;
+
+    expect(queue).toMatch(/no run holds `\/pr-<pr>-` yet/i);
+    expect(queue).toMatch(/run ahead of yours[^.]*`gh run watch/);
+    expect(queue).toMatch(/at most 10 times, then end `blocked`/);
+  });
+
+  // EnqueuePullRequestInput takes expectedHeadOid, as gh's --match-head-commit sends it.
+  it('pins the head on every merge path, the direct enqueue too', () => {
+    const body = landPr().content;
+    const enqueue = [...body.matchAll(/`gh api graphql[^`]*enqueuePullRequest[^`]*`/g)].map((m) => m[0]);
+
+    expect(enqueue).toHaveLength(1);
+    expect(enqueue[0]).toContain('-f sha=<sha>');
+    expect(enqueue[0]).toContain('$sha:GitObjectID!');
+    expect(enqueue[0]).toContain('expectedHeadOid:$sha');
+  });
 });
 
 describe('finding a skill by name', () => {
