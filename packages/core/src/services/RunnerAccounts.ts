@@ -214,6 +214,12 @@ function cleanLabel(label: string): string {
   return trimmed;
 }
 
+/** Refuses a label another account of `runner` holds, in any case: two equal rows in a picker cannot be told apart. */
+function refuseTakenLabel(accounts: readonly RunnerAccount[], runner: string, label: string, except?: string): void {
+  const holder = accounts.find((entry) => entry.runner === runner && entry.runnerId !== except && entry.label.toLowerCase() === label.toLowerCase());
+  if (holder) throw new RunnerAccountError(`${labelOf(runner)} already has an account named "${holder.label}": choose another name.`, 409);
+}
+
 /**
  * The folder a path ends at once every link on it is followed, made or not:
  * the part that exists is resolved, a link that leads nowhere yet is followed
@@ -259,6 +265,7 @@ export function addRunnerAccount(request: AddRunnerAccount): RunnerAccount {
   }
   const label = cleanLabel(request.label);
   return update((accounts) => {
+    refuseTakenLabel(accounts, request.runner, label);
     const taken = new Set(accounts.filter((entry) => entry.runner === request.runner).map((entry) => entry.id));
 
     let id: string;
@@ -295,6 +302,7 @@ export function renameRunnerAccount(runnerId: string, label: string): RunnerAcco
   const cleaned = cleanLabel(label);
   return update((accounts) => {
     const index = indexOf(accounts, runnerId);
+    refuseTakenLabel(accounts, accounts[index].runner, cleaned, runnerId);
     accounts[index] = { ...accounts[index], label: cleaned };
     return { accounts, result: { ...accounts[index] } };
   });

@@ -60,9 +60,9 @@ describe('the runner account store', () => {
     expect(account.id).toBe('personal');
   });
 
-  it('gives a second account of the same label an id of its own', () => {
+  it('gives a second account whose label makes the same id an id of its own', () => {
     addRunnerAccount({ runner: 'claude-code', label: 'Work' });
-    expect(addRunnerAccount({ runner: 'claude-code', label: 'work' }).id).toBe('work-2');
+    expect(addRunnerAccount({ runner: 'claude-code', label: 'Work!' }).id).toBe('work-2');
     // Another agent's account may share the id: the runner id tells them apart.
     expect(addRunnerAccount({ runner: 'codex', label: 'Work' }).runnerId).toBe('codex:work');
   });
@@ -216,5 +216,15 @@ describe('the runner account store', () => {
     const saved = JSON.parse(readFileSync(file, 'utf8')) as { accounts: unknown[] };
     expect(saved.accounts).toContainEqual(newer);
     expect(listRunnerAccounts().map((account) => account.runnerId)).toEqual(['codex:lab']);
+  });
+
+  it("refuses a name another account of the same agent holds, in any case, so pickers never show two equal rows", () => {
+    addRunnerAccount({ runner: 'codex', label: 'Work' });
+    expect(() => addRunnerAccount({ runner: 'codex', label: ' work ' })).toThrow(/Codex already has an account named "Work"/);
+    addRunnerAccount({ runner: 'codex', label: 'Personal' });
+    expect(() => renameRunnerAccount('codex:personal', 'WORK')).toThrow(/Codex already has an account named "Work"/);
+    expect(renameRunnerAccount('codex:work', 'work').label).toBe('work');
+    expect(addRunnerAccount({ runner: 'claude-code', label: 'Work' }).runnerId).toBe('claude-code:work');
+    expect(listRunnerAccounts().map((account) => account.label)).toEqual(['work', 'Personal', 'Work']);
   });
 });
