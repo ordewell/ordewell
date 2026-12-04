@@ -8,26 +8,38 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
-### Fixed
-
-- **Settings shows the wake-up rate pause, and every run setting the run
-  uses.** A supervisor its wake-up rate guard paused shows "Paused by its
-  wake-up rate guard until" the time, with a Resume now button, in desktop,
-  VS Code and web Settings, and the planner is told of the pause too. A run
-  reopened after a restart keeps its own automatic merging, supervisor retries
-  and wake-up reads, and Settings shows them; a change between runs reaches
-  the run that continues.
-- **Settings shows the supervisor level the run really uses.** A run reopened
-  after a restart keeps its own level, and Settings shows it, rather than the
-  saved default; a level set between runs reaches the run that continues.
-  Before, a run left at Watch could read Act in Settings.
+## [0.15.4] - 2026-12-04
 
 ### Added
 
 - **Runner accounts: several sign-ins for one coding agent.** `ordewell
-  accounts` adds a named Claude Code or Codex sign-in, which runs as a runner,
-  and a planner, of its own beside the default one (#303; thanks @Fegendet for
-  the idea, #150).
+  accounts` adds a named sign-in, which runs as a runner, and a planner, of
+  its own beside the default one (#303; thanks @Fegendet for the idea, #150).
+  Claude Code, Codex, Pi, Qwen Code and Kimi Code take accounts (#316).
+- Manage runner accounts in desktop Settings, under each agent (#307), in
+  VS Code with **Ordewell: Manage accounts…** (#309), and in the terminal UI
+  with `/accounts` (#311). Account planners show up in each planner picker,
+  labelled like "Claude Code · Work".
+- **New ACP runners:** DeepSeek Harness (`dsh`, #308), Kimi Code (#310) and
+  Grok Build (#312) run change and ops tasks, and plan on a provider key
+  Ordewell holds (#304).
+- **New planners:** goose (#302) and Antigravity CLI (#305) can plan, in a
+  start that cannot write.
+
+### Fixed
+
+- Settings shows the supervisor level the run really uses. A run reopened
+  after a restart keeps its own level; before, a run left at Watch could read
+  Act (#315).
+- Settings shows the wake-up rate pause, with a Resume now button, in desktop,
+  VS Code and web, and a reopened run keeps its own automatic merging,
+  supervisor retries and wake-up reads (#317).
+- Runner accounts: two writers no longer lose an account, a file Ordewell
+  cannot read is never written over, agent probes no longer get the raw host
+  environment, two accounts of one agent cannot share a name, and messages
+  name agents rather than raw runner ids (#319).
+- Signing in a runner account from VS Code or the terminal UI signs in that
+  account's folder, not the agent's default one (#309, #311).
 
 ## [0.15.3] - 2026-12-03
 

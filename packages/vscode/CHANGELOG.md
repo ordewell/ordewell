@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [0.15.4] - 2026-12-04
+
+### Added
+
+- Runner accounts: **Ordewell: Manage accounts…** adds, signs in, renames and removes several sign-ins of one coding agent, each its own runner and planner (labelled like "Claude Code · Work"). Claude Code, Codex, Pi, Qwen Code and Kimi Code take accounts. Thanks @Fegendet for the idea (#150).
+- DeepSeek Harness (`dsh`), Kimi Code and Grok Build can run change and ops tasks over ACP, and plan on a key Ordewell holds.
+- goose and Antigravity CLI can plan, in a start that cannot write.
+
+### Fixed
+
+- Settings shows the supervisor level, automatic merging, supervisor retries and wake-up reads the run really uses, and a supervisor paused by its wake-up rate guard shows the pause with a Resume now button.
+- An account's login terminal signs in that account's folder, not the workspace's default one, and account planners are no longer listed as not available.
+
 ## [0.15.3] - 2026-12-03
 
 ### Changed
@@ -305,7 +318,7 @@ No changes to the extension. This release fixes updating the desktop app from in
   Guarded as well as Full: Pi has no per-tool approval. A planner or read-only
   task reads only what Ordewell allows, and starts without Pi's context files,
   the repository's instructions coming from Ordewell. Pi does not run in a
-  container. Pi has its own badge name and colour.
+  container. Pi has its own badge name and colour (#192; thanks @hskl18).
 - A task's first message shows its brief first, with the handoffs and
   Ordewell's instructions folded into counted groups. The text the runner
   receives is unchanged.
@@ -695,7 +708,7 @@ they need more review.
   it and clearing the input shows the next. A "Reply to the planner" cue sits
   under it once the planner has just spoken. The tip is part of the composer's
   accessible description, and the box grows to fit it when the panel narrows
-  (#137).
+  (#137, #142; thanks @hskl18).
 
 ## [0.12.1] - 2026-11-01
 
@@ -774,7 +787,8 @@ review.
 ### Fixed
 
 - **Task and subtask prompts are keyboard accessible.** Editable prompts can be
-  focused and activated from the keyboard; read-only prompts remain unchanged.
+  focused and activated from the keyboard; read-only prompts remain unchanged
+  (#141; thanks @torialfaro and @aavykyy).
 - **A branch of yours that holds a task's landing refuses that task's
   revert,** and the refusal names the branch, until it is deleted. **A run
   started on an earlier version refuses every revert,** and says it holds no
@@ -1877,7 +1891,7 @@ No extension changes; released alongside the CLI's fixes.
 - The chat panel follows light themes: the focused chat input, hovered and
   expanded task cards and inline code no longer render dark, and hover
   highlights and the runner chip in the model badge are visible. Thanks to
-  @directsol.
+  @directsol (#20).
 
 ## [0.5.3] — 2026-09-26
 
