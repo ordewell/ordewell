@@ -2,6 +2,7 @@ import { pausedOnLimit, waitsForReset, type Task } from '../models/Task';
 import { handoffKept, type AttemptKind } from './attemptKind';
 import type { PlanStore } from './PlanStore';
 import { summarizeOutput } from './promptAugment';
+import { runnerLabel } from './RunnerAccounts';
 import { readUsageLimitReset, type TurnFailure } from './runnerExit';
 import { resumeTime } from '../taskRow/status';
 import { quotedList } from '../utils/quotedList';
@@ -97,7 +98,7 @@ export interface LimitPausesHost {
  * runner and the hold on the run, and ends both however the last wait goes.
  */
 export class LimitPauses {
-  private readonly waits = new ResetWaits((runner) => this.host.unawaited(this.resumeRunner(runner), `Could not resume the tasks paused on the usage limit of ${runner}`));
+  private readonly waits = new ResetWaits((runner) => this.host.unawaited(this.resumeRunner(runner), `Could not resume the tasks paused on the usage limit of ${runnerLabel(runner)}`));
 
   constructor(private readonly host: LimitPausesHost) {}
 
@@ -115,10 +116,10 @@ export class LimitPauses {
     if (!task) return;
     store.markAwaitingUser(taskId, 'usage-limit');
     // A task an edit made manual has no resume to wait for: `settled` releases it (ADR-0053), so it holds nothing and promises nothing.
-    if (task.type === 'user') this.host.tell('info', `Task "${task.title}" stopped: ${attempt.runner} hit its usage limit. It is a manual task now, so it is yours to do.`);
+    if (task.type === 'user') this.host.tell('info', `Task "${task.title}" stopped: ${runnerLabel(attempt.runner)} hit its usage limit. It is a manual task now, so it is yours to do.`);
     else this.waitForReset(task, attempt, said);
     // Words are the turn's whole output, too long to stand as the reason.
-    const reason = typeof said === 'string' ? `${attempt.runner} hit its usage limit` : said.message;
+    const reason = typeof said === 'string' ? `${runnerLabel(attempt.runner)} hit its usage limit` : said.message;
     store.setTaskOutputSummary(taskId, summarizeOutput(reason, output), handoffKept(task, attempt.kind));
     // Only with one: an await with nothing to let go would let an edit reach the task before what follows the pause settles it.
     if (attempt.worktree) await this.host.leaveWorktree(taskId, attempt);
@@ -223,13 +224,13 @@ export class LimitPauses {
     const reset = readUsageLimitReset(attempt.runner, said);
     const relapsed = attempt.autoResumed && Date.now() - Date.parse(attempt.startedAt) < RELAPSE_MS;
     // At Act a reset nobody knows is waited out on the retry delay instead, and never given up.
-    const retry = !reset || relapsed ? this.host.retryAt?.(task.id, `${attempt.runner} hit its usage limit, and no reset time could be read`) ?? null : null;
+    const retry = !reset || relapsed ? this.host.retryAt?.(task.id, `${runnerLabel(attempt.runner)} hit its usage limit, and no reset time could be read`) ?? null : null;
     const resumes = retry?.at ?? (reset && !relapsed ? new Date(reset.getTime() + RESUME_MARGIN_MS) : null);
     if (!resumes) {
       const why = relapsed
         ? 'hit its usage limit again right after it was resumed, so it is not resumed on its own again'
         : 'hit its usage limit';
-      this.host.tell('warn', `Task "${task.title}" stopped before it reported completion: ${attempt.runner} ${why}. Retry it once the limit resets${kept}.`);
+      this.host.tell('warn', `Task "${task.title}" stopped before it reported completion: ${runnerLabel(attempt.runner)} ${why}. Retry it once the limit resets${kept}.`);
       this.host.waitChanged({ taskId: task.id, runner: attempt.runner, resumeAt: null });
       return;
     }
@@ -241,7 +242,7 @@ export class LimitPauses {
     this.host.run.hold();
     const resumeAt = this.arm(attempt.runner);
     const when = retry ? `, and no reset time could be read. It tries again on its own at ${resumeTime(resumeAt)}` : `. It resumes on its own at ${resumeTime(resumeAt)}`;
-    this.host.tell('info', `Task "${task.title}" paused: ${attempt.runner} hit its usage limit${when}${kept}.`);
+    this.host.tell('info', `Task "${task.title}" paused: ${runnerLabel(attempt.runner)} hit its usage limit${when}${kept}.`);
     this.host.waitChanged({ taskId: task.id, runner: attempt.runner, resumeAt: resumeAt.toISOString(), ...(retry && !retry.first ? { retried: true as const } : {}) });
   }
 
@@ -256,7 +257,7 @@ export class LimitPauses {
     const asked = now ? this.host.store.get(now.taskId) : undefined;
     const due = [...(asked ? [asked] : []), ...this.waitingOn(runner).filter((t) => t.id !== asked?.id)];
     if (due.length === 0) return;
-    this.host.tell('info', `The usage limit of ${runner} has reset: resuming ${quotedList(due.map((t) => t.title))}.`);
+    this.host.tell('info', `The usage limit of ${runnerLabel(runner)} has reset: resuming ${quotedList(due.map((t) => t.title))}.`);
     await Promise.all(due.map((t) => this.host.resume(t.id, now)));
   }
 

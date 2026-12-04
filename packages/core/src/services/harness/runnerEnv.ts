@@ -125,3 +125,12 @@ export function runnerEnv(
   const host = inherited(process.env, (key) => isHostOnly(key) || isMcpToken(key) || drop?.(key) === true);
   return withPath(host, resolvedPath, { ...inherited(workspace, (key) => isMcpToken(key) || isSearchCredential(key) || drop?.(key) === true), ...launch }, platform);
 }
+
+/**
+ * The environment an agent is probed under for its model list: `env`, the
+ * host's already merged with the workspace's and the account's, minus what no
+ * spawn of the same binary inherits ({@link runnerEnv}).
+ */
+export function probeEnv(resolvedPath: string, env: Record<string, string | undefined> = process.env): NodeJS.ProcessEnv {
+  return withPath(inherited(env, (key) => isHostOnly(key) || isMcpToken(key)), resolvedPath);
+}

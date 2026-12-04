@@ -366,7 +366,7 @@ describe('TaskCard — the assignment flag', () => {
 
   it('says the task\'s runner is switched off, while the task stays runnable', () => {
     render(card(makeTask({ assignedRunner: 'codex' })));
-    expect(screen.getByText('codex is switched off')).toBeTruthy();
+    expect(screen.getByText('Codex is switched off')).toBeTruthy();
   });
 
   it('says the task\'s model is not in the allowlist', () => {
@@ -388,7 +388,7 @@ describe('TaskCard — the assignment flag', () => {
   });
 
   it('words what the flag means by where the task stands, not that every flagged task still runs', () => {
-    const tip = () => screen.getByText('codex is switched off').getAttribute('title');
+    const tip = () => screen.getByText('Codex is switched off').getAttribute('title');
     const { rerender } = render(card(makeTask({ assignedRunner: 'codex', status: 'failed' })));
     expect(tip()).toBe('Failed; a retry would run it there unless moved. Change its runner or model to move it, or ask the planner to.');
     rerender(card(makeTask({ assignedRunner: 'codex', status: 'awaiting_user', awaitingReason: 'usage-limit', resumeAt: '2099-01-01T00:00:00.000Z' })));
@@ -401,7 +401,7 @@ describe('TaskCard — the assignment flag', () => {
     const sub = makeTask({ id: 't1.1', order: 1, title: 'Sub', assignedRunner: 'codex' });
     render(card(makeTask({ subtasks: [sub] })));
     act(() => { fireEvent.click(screen.getByText('Test task')); });
-    expect(screen.getByText('codex is switched off')).toBeTruthy();
+    expect(screen.getByText('Codex is switched off')).toBeTruthy();
   });
 });
 

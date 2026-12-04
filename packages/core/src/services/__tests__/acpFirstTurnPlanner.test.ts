@@ -198,7 +198,7 @@ describe('a planner attached on its first turn (ADR-0060, R5)', () => {
 
     await expect(failed).rejects.toBeInstanceOf(McpAttachTimeout);
     await expect(failed).rejects.toHaveProperty('message', expect.stringMatching(
-      /^Could not start the opencode planner with Ordewell's tools\. First spawn: opencode did not report Ordewell's MCP server connected.*\. Respawn: /,
+      /^Could not start the OpenCode planner with Ordewell's tools\. First spawn: OpenCode did not report Ordewell's MCP server connected.*\. Respawn: /,
     ));
     // Each turn's end settled its check: neither waited out the attach timeout.
     expect(Date.now() - began).toBeLessThan(FIRST_TURN.attachTimeoutMs!);
@@ -266,7 +266,7 @@ describe('a planner attached as its session opens (ADR-0060, R5)', () => {
     const failed = svc.startConversation(request(progress));
 
     await expect(failed).rejects.toBeInstanceOf(McpAttachTimeout);
-    await expect(failed).rejects.toHaveProperty('message', expect.stringMatching(/^Could not start the opencode planner with Ordewell's tools\. First spawn: /));
+    await expect(failed).rejects.toHaveProperty('message', expect.stringMatching(/^Could not start the OpenCode planner with Ordewell's tools\. First spawn: /));
     expect(agents.map(({ agent }) => promptText(agent).length)).toEqual([0, 0]);
     expect(agents.map(({ processes }) => processes[0].killed)).toEqual([true, true]);
     expect(server.heldTokens()).toEqual([]);

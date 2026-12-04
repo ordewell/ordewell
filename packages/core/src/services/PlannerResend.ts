@@ -2,6 +2,7 @@ import type { LegacyPlanState, PlannerResendState, RunnerId } from '../models/Ta
 import { readUsageLimitReset, retryDelayMs, type TurnFailure } from './runnerExit';
 import { RELAPSE_MS, RESUME_MARGIN_MS, ResetWaits } from './LimitPauses';
 import { resumeTime } from '../taskRow/status';
+import { runnerLabel } from './RunnerAccounts';
 
 export interface PlannerResendHost {
   plan(): LegacyPlanState | null;
@@ -73,7 +74,7 @@ export class PlannerResend {
     const relapsed = this.resentAt !== null && now.getTime() - this.resentAt < RELAPSE_MS;
     this.resentAt = null;
     this.waits.clear();
-    const name = runner ?? 'Planner';
+    const name = runner ? runnerLabel(runner) : 'Planner';
     // An API planner has no runner and no words to read, but its client's
     // error states the reset as a field, which `said` carries.
     const reset = relapsed ? null : readUsageLimitReset(runner ?? '', said, now);
@@ -113,7 +114,7 @@ export class PlannerResend {
     this.resentAt = null;
     this.waits.clear();
     const reset = readUsageLimitReset(runner ?? '', said, now);
-    const name = runner ?? 'Planner';
+    const name = runner ? runnerLabel(runner) : 'Planner';
     if (!reset) return { text: `${name} usage limit. What the planner changed before it stays, and nothing waits to be sent again.`, resendAt: null, held: 'had already made its change', answered: true };
     const at = new Date(reset.getTime() + RESUME_MARGIN_MS);
     if (plan) plan.plannerResend = { runner, at: at.toISOString() };
@@ -174,7 +175,7 @@ export class PlannerResend {
     if (this.switched(saved)) {
       plan.plannerResend = held(saved);
       this.host.changed();
-      this.host.notice(`The planner no longer runs on ${saved.runner}, whose usage limit it waited on, so nothing was resent. ${HELD}`);
+      this.host.notice(`The planner no longer runs on ${runnerLabel(saved.runner ?? '')}, whose usage limit it waited on, so nothing was resent. ${HELD}`);
       return;
     }
     delete plan.plannerResend;

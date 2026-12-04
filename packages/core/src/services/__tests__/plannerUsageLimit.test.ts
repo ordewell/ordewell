@@ -30,7 +30,7 @@ describe('a planner turn that ends on a usage limit', () => {
     await sent;
 
     const history = env.session.planState!.conversationHistory!;
-    expect(history.slice(before)).toEqual([expect.objectContaining({ kind: 'error', content: expect.stringMatching(/^claude-code usage limit, resets /) })]);
+    expect(history.slice(before)).toEqual([expect.objectContaining({ kind: 'error', content: expect.stringMatching(/^Claude Code usage limit, resets /) })]);
     expect(env.session.planState!.pendingTurns!.map((t) => t.text)).toEqual(['rename task 1']);
     expect(env.session.planState!.plannerResend).toEqual({ runner: 'claude-code', at: RESUME_AT });
   });
@@ -107,7 +107,7 @@ describe('a planner turn that ends on a usage limit', () => {
 
     expect(env.session.planState!.plannerResend).toEqual({ runner: 'claude-code' });
     expect(env.session.planState!.conversationHistory!.at(-1)).toMatchObject({
-      kind: 'error', content: 'claude-code usage limit; it did not say when it resets. Send a message once it has reset: what waits goes with it.',
+      kind: 'error', content: 'Claude Code usage limit; it did not say when it resets. Send a message once it has reset: what waits goes with it.',
     });
 
     void env.session.continueConversation('go on');
@@ -147,7 +147,7 @@ describe('a planner turn that ends on a usage limit', () => {
     config.aiProvider = 'codex';
     await vi.advanceTimersByTimeAsync(Date.parse(RESUME_AT) - Date.now());
     expect(planner.calls).toHaveLength(1);
-    expect(notices).toContainEqual(expect.objectContaining({ message: expect.stringMatching(/no longer runs on claude-code/) }));
+    expect(notices).toContainEqual(expect.objectContaining({ message: expect.stringMatching(/no longer runs on Claude Code/) }));
 
     void session.continueConversation('go on');
     await until(() => planner.calls.length === 2);
@@ -283,7 +283,7 @@ describe('a planner turn whose runner says in a field whether it hit its usage l
     env.planner.calls[0].finish({ ...limited('Codex ended the turn with an error.'), usageLimit: { resetsAt: '2026-10-11T21:30:00.000Z' } });
     await sent;
 
-    expect(env.session.planState!.conversationHistory!.at(-1)).toMatchObject({ kind: 'error', content: expect.stringMatching(/^codex usage limit, resets /) });
+    expect(env.session.planState!.conversationHistory!.at(-1)).toMatchObject({ kind: 'error', content: expect.stringMatching(/^Codex usage limit, resets /) });
     expect(env.session.planState!.plannerResend).toEqual({ runner: 'codex', at: '2026-10-11T21:31:00.000Z' });
     expect(env.session.planState!.pendingTurns!.map((t) => t.text)).toEqual(['rename task 1']);
   });

@@ -358,6 +358,8 @@ export interface RunnerAccountEntry extends RunnerAccountRef {
   name: string;
   /** The folder the agent signs in under for this account. */
   home: string;
+  /** {@link home} as a person reads it, the home as `~`; an older daemon sends none. */
+  shownHome?: string;
   /** The variable that moves the agent's sign-in there, such as `CLAUDE_CONFIG_DIR`. */
   homeVariable: string;
   enabled: boolean;

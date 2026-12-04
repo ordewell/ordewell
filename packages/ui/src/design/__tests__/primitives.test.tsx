@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { taskRowView } from '@ordewell/core/plan-utils';
 import type { Task } from '@ordewell/core';
-import { RUNNER_NAMES, RunnerBadge, runnerName } from '../runners';
+import { RUNNER_COLOURS, RunnerBadge, runnerName } from '../runners';
 import { RefreshCw } from 'lucide-react';
 import { Button } from '../Button';
 import { PullIcon, PushIcon } from '../arrows';
@@ -29,7 +29,7 @@ describe('the runner badge', () => {
     const tokens = readFileSync(resolve(__dirname, '../../tokens.css'), 'utf8');
     const rules = readFileSync(resolve(__dirname, '../../design.css'), 'utf8');
     const colours = new Set<string>();
-    for (const id of Object.keys(RUNNER_NAMES)) {
+    for (const id of RUNNER_COLOURS) {
       const { container } = render(<RunnerBadge runner={id} />);
       const badge = container.querySelector('.ow-runner-badge')!;
       expect(badge.textContent).toBe(runnerName(id));
@@ -39,7 +39,7 @@ describe('the runner badge', () => {
       expect(rules).toContain(`.ow-runner-${id} {`);
       colours.add(new RegExp(`--ow-runner-${id}:\\s*(#[0-9a-f]{6})`).exec(tokens)![1]);
     }
-    expect(colours.size).toBe(Object.keys(RUNNER_NAMES).length);
+    expect(colours.size).toBe(RUNNER_COLOURS.length);
   });
 
   it('draws a runner it does not know neutral, by its id', () => {

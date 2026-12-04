@@ -1,4 +1,9 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
+import { homeEnv, setEnv } from '../../testEnv';
+import { addRunnerAccount } from '../RunnerAccounts';
 import { StructuredRunner } from '../StructuredRunner';
 import { RunnerApprovals } from '../RunnerApprovals';
 import { PendingApprovals } from '../PendingApprovals';
@@ -1012,7 +1017,7 @@ describe('StructuredSession exit', () => {
 describe('StructuredRunner: tools or nothing (ADR-0022)', () => {
   /** One fake process per spawn, its attach report scripted; the server records what it issued and took back. */
   /** A report of `'never'` is a check still waiting on the runner when the test acts. */
-  function attaching(reports: Array<boolean | 'never'>, { issueFails = 0 }: { issueFails?: number } = {}) {
+  function attaching(reports: Array<boolean | 'never'>, { issueFails = 0, runner: runnerId = 'claude-code' }: { issueFails?: number; runner?: string } = {}) {
     const adapters: Array<{ sent: string[]; disposed: boolean; checking: boolean; mcp?: TaskStartOptions['mcp'] }> = [];
     const issued: string[] = [];
     const revoked: string[] = [];
@@ -1051,7 +1056,7 @@ describe('StructuredRunner: tools or nothing (ADR-0022)', () => {
     };
     const notices: string[] = [];
     const runner = new StructuredRunner({ createAdapter, mcp: server });
-    const spawn = () => runner.spawn(options({ onNotice: (message) => notices.push(message) }));
+    const spawn = () => runner.spawn(options({ runner: runnerId, onNotice: (message) => notices.push(message) }));
     return { runner, spawn, adapters, issued, revoked, notices };
   }
 
@@ -1124,7 +1129,7 @@ describe('StructuredRunner: tools or nothing (ADR-0022)', () => {
     expect(env.adapters[1].sent).toEqual(['Do the task']);
     expect(env.runner.activeCount).toBe(1);
     expect(env.notices).toHaveLength(1);
-    expect(env.notices[0]).toContain('claude-code started without Ordewell\'s tools');
+    expect(env.notices[0]).toContain('Claude Code started without Ordewell\'s tools');
     expect(env.notices[0]).toContain('did not report Ordewell\'s MCP server connected');
     session.kill();
   });
@@ -1161,7 +1166,7 @@ describe('StructuredRunner: tools or nothing (ADR-0022)', () => {
     const spawned = env.spawn();
     await expect(spawned).rejects.toBeInstanceOf(McpAttachTimeout);
     await expect(spawned).rejects.toThrow(
-      'Could not start claude-code with Ordewell\'s tools, so the task was not sent to it. First spawn: claude-code did not report Ordewell\'s MCP server connected. Respawn: claude-code did not report Ordewell\'s MCP server connected.',
+      'Could not start Claude Code with Ordewell\'s tools, so the task was not sent to it. First spawn: Claude Code did not report Ordewell\'s MCP server connected. Respawn: Claude Code did not report Ordewell\'s MCP server connected.',
     );
     await tick();
 
@@ -1170,6 +1175,21 @@ describe('StructuredRunner: tools or nothing (ADR-0022)', () => {
     expect(env.revoked).toEqual(['tok-1', 'tok-2']);
     expect(env.runner.activeCount).toBe(0);
     expect(env.notices).toHaveLength(1);
+  });
+
+  it("names an account's runner as the account, not by its id, in the respawn notice and the failure", async () => {
+    const restore = setEnv(homeEnv(mkdtempSync(join(tmpdir(), 'ordewell-structured-account-'))));
+    try {
+      addRunnerAccount({ runner: 'claude-code', label: 'Work' });
+      const env = attaching([false, false], { runner: 'claude-code:work' });
+
+      await expect(env.spawn()).rejects.toThrow(
+        'Could not start Claude Code · Work with Ordewell\'s tools, so the task was not sent to it. First spawn: Claude Code · Work did not report Ordewell\'s MCP server connected. Respawn: Claude Code · Work did not report Ordewell\'s MCP server connected.',
+      );
+      expect(env.notices).toEqual(["Claude Code · Work started without Ordewell's tools (Claude Code · Work did not report Ordewell's MCP server connected); respawning once."]);
+    } finally {
+      restore();
+    }
   });
 });
 

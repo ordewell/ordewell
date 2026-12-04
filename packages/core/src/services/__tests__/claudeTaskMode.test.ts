@@ -215,6 +215,10 @@ describe('task mode support', () => {
     expect(() => createTaskAdapter('my-plugin', deps([]).processDeps)).toThrow(TaskModeUnsupportedError);
     expect(() => createTaskAdapter('my-plugin', deps([]).processDeps)).toThrow('my-plugin has no structured task connector');
   });
+
+  it("names an account's runner as the account, not by its id, when it has no connector", () => {
+    expect(() => createTaskAdapter('my-plugin:work', deps([]).processDeps)).toThrow(/^my-plugin · work has no structured task connector/);
+  });
 });
 
 describe('ClaudeCodeAdapter in task mode', () => {

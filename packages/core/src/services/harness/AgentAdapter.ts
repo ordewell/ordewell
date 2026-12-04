@@ -315,8 +315,9 @@ export type AgentStartOptions = PlannerStartOptions | TaskStartOptions;
 
 /** A runner asked to start in task mode that has no task-mode connector yet. */
 export class TaskModeUnsupportedError extends Error {
-  constructor(readonly runner: string) {
-    super(`${runner} has no structured task connector, so Ordewell cannot run its tasks.`);
+  /** `label` is the runner as a person reads it: an account's runner by its label. */
+  constructor(readonly runner: string, label = runner) {
+    super(`${label} has no structured task connector, so Ordewell cannot run its tasks.`);
     this.name = 'TaskModeUnsupportedError';
   }
 }

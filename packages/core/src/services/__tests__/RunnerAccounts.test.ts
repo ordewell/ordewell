@@ -60,9 +60,9 @@ describe('the runner account store', () => {
     expect(account.id).toBe('personal');
   });
 
-  it('gives a second account of the same label an id of its own', () => {
+  it('gives a second account whose label makes the same id an id of its own', () => {
     addRunnerAccount({ runner: 'claude-code', label: 'Work' });
-    expect(addRunnerAccount({ runner: 'claude-code', label: 'work' }).id).toBe('work-2');
+    expect(addRunnerAccount({ runner: 'claude-code', label: 'Work!' }).id).toBe('work-2');
     // Another agent's account may share the id: the runner id tells them apart.
     expect(addRunnerAccount({ runner: 'codex', label: 'Work' }).runnerId).toBe('codex:work');
   });
@@ -86,7 +86,7 @@ describe('the runner account store', () => {
   });
 
   it("refuses the agent's own default folder, which is the plain runner's sign-in", () => {
-    expect(() => addRunnerAccount({ runner: 'claude-code', label: 'Main', home: '~/.claude' })).toThrow(/default sign-in/);
+    expect(() => addRunnerAccount({ runner: 'claude-code', label: 'Main', home: '~/.claude' })).toThrow("~/.claude is Claude Code's default sign-in, which the plain Claude Code runner already uses: choose another folder.");
     expect(() => addRunnerAccount({ runner: 'pi', label: 'Main', home: '~/.pi/agent' })).toThrow(/default sign-in/);
     expect(() => addRunnerAccount({ runner: 'qwen-code', label: 'Main', home: '~/.qwen' })).toThrow(/default sign-in/);
     expect(() => addRunnerAccount({ runner: 'kimi-code', label: 'Main', home: '~/.kimi-code' })).toThrow(/default sign-in/);
@@ -196,5 +196,35 @@ describe('the runner account store', () => {
     expect(listRunnerAccounts().map((account) => account.runnerId)).toEqual(['codex:ok']);
     writeFileSync(file, '{not json');
     expect(listRunnerAccounts()).toEqual([]);
+  });
+
+  it('never writes over a file it could not read, which would drop every account in it', () => {
+    const file = join(home, '.ordewell', 'accounts.json');
+    mkdirSync(join(home, '.ordewell'), { recursive: true });
+    const handEdited = '{"version":1,"accounts":[{"runner":"claude-code","id":"work","label":"Work","home":"/w"},{"runner":"codex","id":"personal","label":"Personal","home":"/p"},]}';
+    writeFileSync(file, handEdited);
+    expect(() => addRunnerAccount({ runner: 'pi', label: 'Lab' })).toThrow(/could not be read, so it will not be overwritten/);
+    expect(readFileSync(file, 'utf8')).toBe(handEdited);
+  });
+
+  it('keeps the entries it cannot use when it saves, such as another version\'s agent', () => {
+    const file = join(home, '.ordewell', 'accounts.json');
+    mkdirSync(join(home, '.ordewell'), { recursive: true });
+    const newer = { runner: 'future-agent', id: 'work', label: 'Work', home: join(home, 'future') };
+    writeFileSync(file, JSON.stringify({ version: 1, accounts: [newer] }));
+    addRunnerAccount({ runner: 'codex', label: 'Lab' });
+    const saved = JSON.parse(readFileSync(file, 'utf8')) as { accounts: unknown[] };
+    expect(saved.accounts).toContainEqual(newer);
+    expect(listRunnerAccounts().map((account) => account.runnerId)).toEqual(['codex:lab']);
+  });
+
+  it("refuses a name another account of the same agent holds, in any case, so pickers never show two equal rows", () => {
+    addRunnerAccount({ runner: 'codex', label: 'Work' });
+    expect(() => addRunnerAccount({ runner: 'codex', label: ' work ' })).toThrow(/Codex already has an account named "Work"/);
+    addRunnerAccount({ runner: 'codex', label: 'Personal' });
+    expect(() => renameRunnerAccount('codex:personal', 'WORK')).toThrow(/Codex already has an account named "Work"/);
+    expect(renameRunnerAccount('codex:work', 'work').label).toBe('work');
+    expect(addRunnerAccount({ runner: 'claude-code', label: 'Work' }).runnerId).toBe('claude-code:work');
+    expect(listRunnerAccounts().map((account) => account.label)).toEqual(['work', 'Personal', 'Work']);
   });
 });

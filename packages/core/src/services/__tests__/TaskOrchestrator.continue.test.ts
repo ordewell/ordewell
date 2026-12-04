@@ -335,7 +335,7 @@ describe('a continue whose session cannot be resumed', () => {
     resumed.emitExit(-1);
 
     await vi.waitFor(() => expect(h.task('t1').status).toBe('failed'));
-    expect(h.notifications.error).toHaveBeenCalledWith(expect.stringMatching(/Could not continue task "Parse JSON": claude-code could not find its saved session\. Retry starts it afresh\./));
+    expect(h.notifications.error).toHaveBeenCalledWith(expect.stringMatching(/Could not continue task "Parse JSON": Claude Code could not find its saved session\. Retry starts it afresh\./));
     expect(h.task('t1').outputSummary?.reviewReason).toMatch(/Retry starts it afresh/);
     expect(h.task('t1').outputSummary?.logTail).toContain('No conversation found');
     // Nothing was taken up, so there is nothing left to offer a continue of.
@@ -374,7 +374,7 @@ describe('a continue whose session cannot be resumed', () => {
     await h.orchestrator.continueTask('t1', 'go on');
 
     expect(h.task('t1').status).toBe('failed');
-    expect(h.task('t1').outputSummary?.reviewReason).toBe('Could not continue task "Parse JSON": claude-code could not find its saved session. Retry starts it afresh.');
+    expect(h.task('t1').outputSummary?.reviewReason).toBe('Could not continue task "Parse JSON": Claude Code could not find its saved session. Retry starts it afresh.');
     expect(h.task('t1').outputSummary?.logTail).toContain('No conversation found with session ID: sess-1');
     expect(exiting.spawn).toHaveBeenCalledTimes(1);
     // The runner refused the session, so it is no longer offered to continue.

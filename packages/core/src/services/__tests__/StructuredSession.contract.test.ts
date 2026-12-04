@@ -456,7 +456,7 @@ describe('interrupting a turn', () => {
     await turn.session.interrupt();
 
     expect(turn.turnEnds).toEqual(['interrupted']);
-    expect(turn.session.getOutput()).toBe('Could not restart claude-code after the interrupt: spawn EAGAIN\n');
+    expect(turn.session.getOutput()).toBe('Could not restart Claude Code after the interrupt: spawn EAGAIN\n');
     expect(turn.exits).toEqual([-1]);
     expect(runner.activeCount).toBe(0);
   });

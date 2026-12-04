@@ -91,7 +91,7 @@ export function AgentAccounts({ agent, accounts, runners, busy, workspace, platf
                   <span className="settings-account-name" title={account.name}>{account.label}</span>
                   <span className="settings-hint settings-account-detail">
                     {status && <span>{status}</span>}
-                    <span className="settings-account-home" title={account.home}>{account.home}</span>
+                    <span className="settings-account-home" title={account.home}><bdi>{account.shownHome ?? account.home}</bdi></span>
                     {account.byHand && auth?.state !== 'signed-in' && <span className="settings-account-by-hand">{account.byHand}</span>}
                   </span>
                 </label>

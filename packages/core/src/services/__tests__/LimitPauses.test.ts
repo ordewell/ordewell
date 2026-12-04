@@ -1,4 +1,9 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { homeEnv, setEnv } from '../../testEnv';
+import { addRunnerAccount } from '../RunnerAccounts';
 import { createTask, type Task } from '../../models/Task';
 import { PlanStore } from '../PlanStore';
 import { LimitPauses, RELAPSE_MS, type LimitedAttempt, type LimitPausesHost, type LimitWait, type ResumeNow } from '../LimitPauses';
@@ -68,7 +73,7 @@ describe('LimitPauses: the three ways a limit arrives are one pause', () => {
   // (or its error, when the runner named the cause in a field), a failed turn
   // its error, and a refused start the refusal, with nothing printed.
   const paths: [string, string | TurnFailure, string, string][] = [
-    ['an exit mid-turn, from its words', `working…\n${LIMIT}\n`, 'working…', 'claude-code hit its usage limit'],
+    ['an exit mid-turn, from its words', `working…\n${LIMIT}\n`, 'working…', 'Claude Code hit its usage limit'],
     ['an exit mid-turn, from its error field', { message: LIMIT, usageLimit: { resetsAt: '2026-10-11T20:10:00Z' } }, 'working…', LIMIT],
     ['a turn that failed on it', { message: LIMIT }, 'working…', LIMIT],
     ['a start it refused', { message: LIMIT }, '', LIMIT],
@@ -128,6 +133,20 @@ describe('LimitPauses: waiting for the reset', () => {
     expect(resumes).toEqual([]);
   });
 
+  it("names an account's runner as the account, not by its id", async () => {
+    const restore = setEnv(homeEnv(mkdtempSync(join(tmpdir(), 'ordewell-limit-account-'))));
+    try {
+      addRunnerAccount({ runner: 'claude-code', label: 'Work' });
+      const { pauses, told } = setup();
+
+      await pauses.pause('t1', attempt({ runner: 'claude-code:work' }), { message: 'Usage limit reached.' }, '');
+
+      expect(told[0].message).toContain('stopped before it reported completion: Claude Code · Work hit its usage limit');
+    } finally {
+      restore();
+    }
+  });
+
   it('does not resume on its own again an attempt it resumed a moment ago', async () => {
     const { pauses, run, task, told } = setup();
     vi.setSystemTime(NOW.getTime() + RELAPSE_MS - 1);
@@ -150,7 +169,7 @@ describe('LimitPauses: waiting for the reset', () => {
     expect(resumes).toEqual([]);
     await vi.advanceTimersByTimeAsync(Date.parse(LATER_RESUME_AT) - Date.parse(RESUME_AT));
     expect(resumes.map((r) => r.taskId)).toEqual(['t1', 't2']);
-    expect(told.at(-1)?.message).toBe('The usage limit of claude-code has reset: resuming "One" and "Two".');
+    expect(told.at(-1)?.message).toBe('The usage limit of Claude Code has reset: resuming "One" and "Two".');
   });
 
   it('starts the scheduler\'s run again once the last task resumes, and lets a task started alone go on alone', async () => {

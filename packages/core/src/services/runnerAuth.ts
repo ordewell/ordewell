@@ -1,11 +1,12 @@
 import { execFile } from 'child_process';
 import { resolve } from 'path';
 import { runnerCommand, type RunnerManifest, type RunnerAuthSpec, type RunnerAuthStatus } from '../plugins/types';
-import { augmentedPath, withPath } from '../utils/shellPath';
+import { augmentedPath } from '../utils/shellPath';
 import { planDirectLaunch, type LaunchDeps } from '../utils/launch';
 import { BUILTIN_MANIFESTS } from '../plugins/builtin';
 import { builtinManifestOf } from './RunnerAccounts';
 import { connectorFor } from './harness/connectors';
+import { runnerEnv } from './harness/runnerEnv';
 import { describeSignIn, signInOf, type RunnerSignIn, type SignInSyntax } from './signInHint';
 
 /**
@@ -126,7 +127,7 @@ async function probeRunnerAuth(manifest: RunnerManifest, options: ReadRunnerAuth
   let env: NodeJS.ProcessEnv;
   if (options.signal?.aborted) return { state: 'unknown' };
   try {
-    env = withPath(process.env, await augmentedPath(), options.env ?? {});
+    env = runnerEnv(await augmentedPath(), options.env ?? {});
     // Started the way the planner starts it (ADR-0010): a bare execFile finds
     // only a native .exe on Windows, so an npm-installed agent's .cmd shim was
     // ENOENT here and its login always read unknown, never signed out.

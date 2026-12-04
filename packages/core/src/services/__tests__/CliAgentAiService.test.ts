@@ -24,6 +24,8 @@ import { WebReadPolicy, type WebRead } from '../webReadPolicy';
 import { PlannerReadLimit } from '../plannerReadLimit';
 import { summarizeToolCall } from '../researchStepSummary';
 import { recordedRunnerAuth, resetRunnerAuth } from '../runnerAuth';
+import { homeEnv, setEnv } from '../../testEnv';
+import { addRunnerAccount } from '../RunnerAccounts';
 
 /**
  * Harness planners, driven through the one seam the design commits to: the
@@ -2534,11 +2536,23 @@ describe('CliAgentAiService — one-shot plan generation', () => {
   it('fails clearly when no submit_plan call is accepted, after one corrective session, and never reads the reply\'s JSON', async () => {
     const { svc, spawned } = service('claude-code', [claudeSays(planJson()), claudeSays(planJson())]);
 
-    await expect(svc.generatePlanDirect('Plan the thing', ['claude-code'])).rejects.toThrow(/claude-code planner produced no plan: no submit_plan call was accepted/);
+    await expect(svc.generatePlanDirect('Plan the thing', ['claude-code'])).rejects.toThrow(/Claude Code planner produced no plan: no submit_plan call was accepted/);
     expect(spawned.processes).toHaveLength(2);
     // Read as the corrective session started: its file went with its process.
     expect(flagFile(spawned.lastLaunch(), '--append-system-prompt-file')).toContain('the agent ended its turn without calling submit_plan. Call submit_plan with the COMPLETE corrected plan');
     expect(spawned.processes.every((p) => p.killed)).toBe(true);
+  });
+
+  it("names an account's planner as the account, not by its id, when it produced no plan", async () => {
+    const restore = setEnv(homeEnv(mkdtempSync(join(tmpdir(), 'ordewell-planner-account-'))));
+    try {
+      addRunnerAccount({ runner: 'claude-code', label: 'Work' });
+      const { svc } = service('claude-code:work' as IConfig['aiProvider'], [claudeSays(planJson()), claudeSays(planJson())]);
+
+      await expect(svc.generatePlanDirect('Plan the thing', ['claude-code:work'])).rejects.toThrow(/^The Claude Code · Work planner produced no plan: /);
+    } finally {
+      restore();
+    }
   });
 
   it('ignores the plan JSON an agent echoes after its submission was refused, and corrects through submit_plan', async () => {

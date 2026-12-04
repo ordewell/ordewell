@@ -145,7 +145,7 @@ describe('a planner conversation keeps Ordewell\'s plan tools for its whole life
     broken = true;
 
     await expect(svc.continueConversation('edit the plan', () => {})).rejects.toThrow(
-      /^Could not start the claude-code planner with Ordewell's tools\./,
+      /^Could not start the Claude Code planner with Ordewell's tools\./,
     );
 
     expect(records.slice(1).every((record) => record.sent.length === 0)).toBe(true);

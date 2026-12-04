@@ -87,7 +87,7 @@ test('Settings adds, renames, signs in and removes runner accounts, offering eac
     await expect(dialog).toHaveCount(0);
     const work = claude.getByRole('listitem', { name: 'Work' });
     await expect(work).toBeVisible();
-    await expect(work).toContainText(path.join(sandbox.home, '.ordewell', 'accounts', 'claude-code', 'work'));
+    await expect(work.getByTitle(path.join(sandbox.home, '.ordewell', 'accounts', 'claude-code', 'work'))).toHaveText(path.join('~', '.ordewell', 'accounts', 'claude-code', 'work'));
     expect(fs.existsSync(path.join(sandbox.home, '.ordewell', 'accounts', 'claude-code', 'work'))).toBe(true);
     expect(await top()).toBe(before);
     // The planner picker offers it at once, named as its agent's.

@@ -32,7 +32,7 @@ import { ORDEWELL_REPO_CONFIG } from './ordewell/repoConfig';
 import { prefixedToolNames } from './ordewellBinding';
 import type { AiProvider } from '../../interfaces/IConfig';
 import { PROVIDER_RUNNER_IDS } from '../providerRunners';
-import { accountEnv } from '../RunnerAccounts';
+import { accountEnv, runnerLabel } from '../RunnerAccounts';
 import { baseRunnerOf } from '../runnerAccountIds';
 import { workspaceEnvOf } from '../workspaceEnv';
 
@@ -183,6 +183,6 @@ export function supportsTaskMode(runner: string): boolean {
 /** The adapter that drives one task. Throws {@link TaskModeUnsupportedError} for a runner without a connector. */
 export function createTaskAdapter(runner: string, deps: AgentProcessDeps): TaskModeAgentAdapter {
   const connector = connectorFor(runner);
-  if (!connector) throw new TaskModeUnsupportedError(runner);
+  if (!connector) throw new TaskModeUnsupportedError(runner, runnerLabel(runner));
   return connector.create(accountProcessDeps(runner, deps));
 }
