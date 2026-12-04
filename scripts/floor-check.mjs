@@ -197,9 +197,12 @@ const uncovered = (entry, key) => entry[key].total - entry[key].covered;
  * floors are set over the whole suite (#309 F3, #308 round 4 F1). A changed
  * line these tests miss fails unless the base shows they missed the floor there
  * by as much, where other tests decide it (#308 round 5 F1); `needsBase` says
- * the base's run may yet clear every FAIL.
+ * the base's run may yet clear every FAIL. A file the base has no entry for,
+ * every missed floor raised or added since, that another file imports, is
+ * left to the whole suite as untested() leaves it (#333 round 6 F1);
+ * `modules()` is the workspace's code files.
  */
-export function verdict({ status, dir, files, floors, raised = {}, summary, final, changed, before }) {
+export function verdict({ status, dir, files, floors, raised = {}, summary, final, changed, before, modules = () => [] }) {
   if (status !== 0) {
     return {
       verdict: 'fail',
@@ -238,6 +241,14 @@ export function verdict({ status, dir, files, floors, raised = {}, summary, fina
     // As many uncovered, but fewer covered: removed covered code lowers the
     // percentage the whole suite reads too (#309 F1).
     const lost = then ? missed.filter((key) => !worse.includes(key) && typeof then[key]?.pct === 'number' && then[key].pct >= floors[file][key]) : [];
+    // New since the base, say: its floor is set over the whole suite, and an
+    // importer's tests may run the lines these miss (#333 round 6 F1).
+    const reached = own.length && !then && rose.length === missed.length && imported(file, modules());
+    if (reached) {
+      notes.push(`${dir}/${file}: changed lines no selected test runs: ${own.join(', ')}; the base has no entry for it and its floor was raised or added since; files of the workspace import it, so CI judges it over the whole suite`);
+      outcomes.push('unverified');
+      continue;
+    }
     if (own.length) {
       // These tests missed the floor at the base by as much: other tests
       // decide it, and may run these lines (#308 round 5 F1). With no base
@@ -288,16 +299,17 @@ function runVitest({ dir, files, tests, reports }) {
 /**
  * Runs one workspace's selected tests and judges its touched floors: 'pass',
  * 'fail' or 'unverified'. `baseline(files)` runs the same selection at the
- * base and returns its coverage summary, or undefined when it cannot.
+ * base and returns its coverage summary, or undefined when it cannot;
+ * `modules()` the workspace's code files, read only when verdict() asks.
  */
 export function runFloors({ dir, files, floors, raised }, tests, {
-  run = runVitest, changed = (file) => changedLines(file), baseline = () => undefined, log = console.log,
+  run = runVitest, changed = (file) => changedLines(file), baseline = () => undefined, log = console.log, modules = () => [],
 } = {}) {
   const reports = scratch(mkdtempSync(join(tmpdir(), 'ordewell-floors-')));
   const read = (name) => (existsSync(join(reports, name)) ? JSON.parse(readFileSync(join(reports, name), 'utf8')) : undefined);
   try {
     const status = run({ dir, files, tests, reports });
-    const judged = { status, dir, files, floors, raised, summary: read('coverage-summary.json'), final: read('coverage-final.json'), changed };
+    const judged = { status, dir, files, floors, raised, summary: read('coverage-summary.json'), final: read('coverage-final.json'), changed, modules };
     let result = verdict(judged);
     // Only a floor missed by tests that may not decide it needs the base's run.
     if (result.verdict === 'unverified' || result.needsBase) {
@@ -475,6 +487,7 @@ export async function main(args = process.argv.slice(2), {
     log(`\n=== floors in ${found.dir}: ${found.files.join(', ')} (${tests.length} test files)`);
     const result = tests.length ? runFloors(found, tests, {
       run, log, changed: (file) => changed(file, { base }), baseline: (files) => baseline(base ?? 'HEAD', { ...found, files }, { run, log }),
+      modules: () => modules(found.dir),
     }) : untested(found, baseline(base ?? 'HEAD', found, { run, log }), log, () => modules(found.dir));
     log(`floors in ${found.dir}: ${result.toUpperCase()}${tests.length || result === 'fail' ? '' : ' (no test file reaches them)'}`);
     results.push(result);

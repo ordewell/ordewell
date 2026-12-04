@@ -509,6 +509,20 @@ describe('one workspace\'s run', () => {
     assert.deepEqual(asked, [[FILE]]);
   });
 
+  it('leaves a new file UNVERIFIED when its tests miss lines another file\'s tests may run: its floor was added since the base, and a file of the workspace imports it (#333 round 6 F1, wholeNumber)', () => {
+    const fresh = { ...found, raised: { [FILE]: ['lines', 'branches', 'functions', 'statements'] } };
+    const every = { has: () => true };
+    const importer = () => [['src/services/maxParallel.ts', "import { isCount } from './signInWait';\n"]];
+    const messages = [];
+    for (const baseline of [() => undefined, () => ({})]) {
+      assert.equal(runFloors(fresh, ['t.test.ts'], { run: fake(0, summaryOf(FILE, missed)).run, changed: () => every, baseline, modules: importer, log: (line) => messages.push(line) }), 'unverified');
+    }
+    assert.match(messages.join('\n'), /signInWait\.ts: changed lines no selected test runs: 5, 6; .*files of the workspace import it, so CI judges it over the whole suite$/m);
+    // Still a FAIL when no other file imports it, or a missed floor was not raised.
+    assert.equal(runFloors(fresh, ['t.test.ts'], { run: fake(0, summaryOf(FILE, missed)).run, changed: () => every, modules: () => [], ...quiet }), 'fail', 'no importer');
+    assert.equal(runFloors({ ...found, raised: { [FILE]: ['lines'] } }, ['t.test.ts'], { run: fake(0, summaryOf(FILE, missed)).run, changed: () => every, modules: importer, ...quiet }), 'fail', 'statements not raised');
+  });
+
   it('fails a missed floor when vitest left no line report to name the lines by', () => {
     assert.equal(runFloors(found, ['t.test.ts'], { run: fake(0, summaryOf(FILE, missed), {}).run, changed: () => new Set([5]), ...quiet }), 'fail');
   });
