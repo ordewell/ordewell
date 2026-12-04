@@ -59,6 +59,16 @@ export function checkoutGuard(cwd: string, repos: readonly string[]): InstallGua
 }
 
 /**
+ * The guard for an attempt of a child plan outside a worktree, at `cwd`: its
+ * delegated task's worktree, whose install directories are links into the
+ * user's workspace `user` (ADR-0055 D11), as `repos` lists them relative to
+ * both.
+ */
+export function delegatedGuard(cwd: string, repos: readonly string[], user: string): InstallGuard | undefined {
+  return worktreeGuard(repos.map((repo) => ({ path: repo, root: path.join(user, repo), linked: [...INSTALL_NAMES].filter((name) => lexists(path.join(cwd, repo, name))) })));
+}
+
+/**
  * The part's text, or null when there is nothing installed to guard. A sealed
  * task has no network, so it is told never to start an install: `npm ci`
  * deletes its links before it fails.

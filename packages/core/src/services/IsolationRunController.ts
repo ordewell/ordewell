@@ -393,6 +393,9 @@ export class IsolationRunController {
   /** This is a child plan's run (ADR-0055 D11), whose tasks its subplanner starts (D20). */
   get inChildPlan(): boolean { return this.stateRoot !== undefined; }
 
+  /** In a child plan, the user's workspace, whose install its tree's worktrees link to (ADR-0055 D11); undefined on a flat run. */
+  get userCheckout(): string | undefined { return this.stateRoot; }
+
   /** How many runs have opened: what tells one run's launches from the next one's. */
   get epoch(): number { return this.opened; }
 

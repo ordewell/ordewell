@@ -80,6 +80,7 @@ function setup(opts: { tasks?: Task[]; runners?: string[]; spawn?: Spawn; repair
     skillLayout: () => ({ repos: [], worktrees: false }),
     inRepoGroup: false,
     inChildPlan: false,
+    userCheckout: undefined,
     epoch: 1,
     stillToLetGo: async () => undefined,
     landedConfigOf: () => [],
@@ -204,6 +205,33 @@ describe('Attempts: the shared install a first message guards (ADR-0013)', () =>
     bare.runs.skillLayout = () => ({ repos: ['.'], worktrees: false });
     await bare.start('t1', { isolationDecision: null });
     expect(guardOf(bare)).toBeUndefined();
+  });
+
+  it('in a child plan, names the user\'s checkout, never the delegated task\'s worktree its tree works in', async () => {
+    const env = setup();
+    Object.assign(env.runs, { inChildPlan: true, userCheckout: '/work' });
+    env.runs.taskRepos = () => [{ path: '.', root: '/work/.ordewell/worktrees/run/t9', baseRef: 'b', worktree: '/wt/child/t1', branch: 'x', integrationBranch: 'i', linked: ['node_modules'] }];
+
+    await env.start();
+
+    expect(guardOf(env)).toContain('links into the user\'s own install in `/work`, which every task shares: `node_modules`.');
+    expect(guardOf(env)).not.toContain('worktrees/run/t9');
+  });
+
+  it('tells a child plan\'s ops task its folder\'s installs are links into the user\'s, to remove before installing', async () => {
+    const delegated = mkdtempSync(join(tmpdir(), 'ordewell-delegated-'));
+    mkdirSync(join(delegated, 'node_modules'));
+    mkdirSync(join(delegated, '.venv'));
+    const env = setup({ tasks: [createTask({ id: 't1', order: 1, title: 'Push', prompt: 'Push it', ops: true })] });
+    Object.assign(env.runs, { inChildPlan: true, userCheckout: '/work' });
+    env.runs.workspaceCwd = async () => ({ cwd: delegated, worktree: false });
+    env.runs.skillLayout = () => ({ repos: ['.'], worktrees: false });
+
+    await env.start('t1', { isolationDecision: null });
+
+    expect(guardOf(env)).not.toContain('This is the user\'s own checkout');
+    expect(guardOf(env)).toContain('links into the user\'s own install in `/work`, which every task shares: `node_modules` and `.venv`.');
+    expect(guardOf(env)).toContain('remove the links first: `rm -rf node_modules`, `rm .venv`, then run it from this worktree\'s root.');
   });
 });
 
