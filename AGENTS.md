@@ -239,10 +239,14 @@ a tag, or bump minor or major unless asked.
   Seatbelt, signals and process groups, file modes, `/dev`, a file name
   Windows cannot hold (a line break, a `"`), containers. The Windows suites run
   under Git Bash, as CI's do, so a test may use its `sh` as a tool.
+- **A copyable command hint must work in each platform's shell.** Single
+  quotes from a quoting helper are literal in Windows `cmd`.
 - **Check beyond the package you edited.** A core change runs the tests of its
   callers in cli, desktop, vscode and web, not only core's. A new runner or
   planner changes counts and id lists in tests and in
   `bench/live/acp-subagent-probe.mjs` (`ACP_PLANNERS`): grep every package.
+  Derive runner counts and lists from core's roster rather than hard-coding
+  them (desktop e2e `toHaveCount` too); after merging `main`, recount.
 
 ## Architecture decisions
 
