@@ -171,7 +171,7 @@ describe('ordewell skills', () => {
     handleSkills(['--json']);
     const listed = JSON.parse(logs[logs.length - 1]);
     expect(listed.skills.map((s: { name: string }) => s.name).sort())
-      .toEqual(['diagnose', 'explore', 'grilling', 'improve-codebase-architecture', 'tdd', 'to-spec']);
+      .toEqual(['diagnose', 'explore', 'grilling', 'improve-codebase-architecture', 'land-pr', 'tdd', 'to-spec']);
     expect(listed.shadowed).toEqual([]);
     expect(listed.invalid).toEqual([]);
     expect(readdirSync(home)).toEqual([]);
