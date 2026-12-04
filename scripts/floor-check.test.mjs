@@ -84,7 +84,7 @@ describe('the floor verdict', () => {
     const floors = { [FILE]: { ...FLOOR, lines: 100 } };
     const result = judge({ floors, summary: summaryOf(FILE, missed), changed: () => new Set(), raised: { [FILE]: ['lines'] } });
     assert.equal(result.verdict, 'unverified');
-    assert.match(result.notes.join('\n'), /signInWait\.ts: its floor was raised since the base, and these tests alone miss it: lines 90% \(floor 100%\); CI judges it over the whole suite/);
+    assert.match(result.notes.join('\n'), /signInWait\.ts: its floor was raised or added since the base, and these tests alone miss it: lines 90% \(floor 100%\); CI judges it over the whole suite/);
     // Still a FAIL on changed lines no selected test runs, or when the same tests met it at the base.
     assert.equal(judge({ floors, summary: summaryOf(FILE, missed), changed: () => new Set([5]), raised: { [FILE]: ['lines'] } }).verdict, 'fail');
     assert.equal(judge({ floors, summary: summaryOf(FILE, missed), changed: () => new Set(), raised: { [FILE]: ['lines'] }, before: summaryOf(FILE, met) }).verdict, 'fail');
@@ -521,6 +521,14 @@ describe('one workspace\'s run', () => {
     // Still a FAIL when no other file imports it, or a missed floor was not raised.
     assert.equal(runFloors(fresh, ['t.test.ts'], { run: fake(0, summaryOf(FILE, missed)).run, changed: () => every, modules: () => [], ...quiet }), 'fail', 'no importer');
     assert.equal(runFloors({ ...found, raised: { [FILE]: ['lines'] } }, ['t.test.ts'], { run: fake(0, summaryOf(FILE, missed)).run, changed: () => every, modules: importer, ...quiet }), 'fail', 'statements not raised');
+  });
+
+  it('fails a new file whose only importer is its own test: a test file is no importer whose tests may run its lines (#333 final check F1, wholeNumber)', () => {
+    const fresh = { ...found, raised: { [FILE]: ['lines', 'branches', 'functions', 'statements'] } };
+    const own = () => [['src/services/__tests__/signInWait.test.ts', "import { isCount } from '../signInWait';\n"]];
+    const messages = [];
+    assert.equal(runFloors(fresh, ['src/services/__tests__/signInWait.test.ts'], { run: fake(0, summaryOf(FILE, missed)).run, changed: () => ({ has: () => true }), modules: own, log: (line) => messages.push(line) }), 'fail');
+    assert.doesNotMatch(messages.join('\n'), /files of the workspace import it/);
   });
 
   it('fails a missed floor when vitest left no line report to name the lines by', () => {

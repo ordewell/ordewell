@@ -198,9 +198,9 @@ const uncovered = (entry, key) => entry[key].total - entry[key].covered;
  * line these tests miss fails unless the base shows they missed the floor there
  * by as much, where other tests decide it (#308 round 5 F1); `needsBase` says
  * the base's run may yet clear every FAIL. A file the base has no entry for,
- * every missed floor raised or added since, that another file imports, is
- * left to the whole suite as untested() leaves it (#333 round 6 F1);
- * `modules()` is the workspace's code files.
+ * every missed floor raised or added since, that a file other than a test
+ * imports, is left to the whole suite as untested() leaves it (#333 round 6
+ * F1, final check F1); `modules()` is the workspace's code files.
  */
 export function verdict({ status, dir, files, floors, raised = {}, summary, final, changed, before, modules = () => [] }) {
   if (status !== 0) {
@@ -226,7 +226,7 @@ export function verdict({ status, dir, files, floors, raised = {}, summary, fina
     // A floor raised since the base is set at what the whole suite reads, so
     // these tests alone may miss it: named, and judged as any other below (#308 round 4 F1).
     const rose = missed.filter((key) => raised[file]?.includes(key));
-    if (rose.length) notes.push(`${dir}/${file}: its floor was raised since the base, and these tests alone miss it: ${rose.map((key) => `${key} ${entry[key].pct}% (floor ${floors[file][key]}%)`).join(', ')}; CI judges it over the whole suite`);
+    if (rose.length) notes.push(`${dir}/${file}: its floor was raised or added since the base, and these tests alone miss it: ${rose.map((key) => `${key} ${entry[key].pct}% (floor ${floors[file][key]}%)`).join(', ')}; CI judges it over the whole suite`);
     const data = entryOf(final, dir, file);
     if (!data) {
       notes.push(`${dir}/${file}: no line report, so the lines it misses are unknown`);
@@ -243,7 +243,8 @@ export function verdict({ status, dir, files, floors, raised = {}, summary, fina
     const lost = then ? missed.filter((key) => !worse.includes(key) && typeof then[key]?.pct === 'number' && then[key].pct >= floors[file][key]) : [];
     // New since the base, say: its floor is set over the whole suite, and an
     // importer's tests may run the lines these miss (#333 round 6 F1).
-    const reached = own.length && !then && rose.length === missed.length && imported(file, modules());
+    // A test file is no such importer: its own test would count (#333 final check F1).
+    const reached = own.length && !then && rose.length === missed.length && imported(file, modules().filter(([other]) => !isTest(other)));
     if (reached) {
       notes.push(`${dir}/${file}: changed lines no selected test runs: ${own.join(', ')}; the base has no entry for it and its floor was raised or added since; files of the workspace import it, so CI judges it over the whole suite`);
       outcomes.push('unverified');

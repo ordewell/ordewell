@@ -117,7 +117,10 @@ FAIL if those tests leave more of the file uncovered than they did there, as
 when a change makes old code unreachable or a test is deleted, or if they met
 the floor there, as when covered code is removed. Changed code lines no
 selected test reaches are named, and FAIL unless those tests missed the floor
-at the base by as much: other tests then decide it. A file no test reaches any
+at the base by as much: other tests then decide it. They are UNVERIFIED instead
+when the file is new since the base, every floor it misses was raised or added
+since, and a file of its workspace that is not a test imports it or its
+directory: that file's tests may run them. A file no test reaches any
 more FAILs when the base's tests covered it, or when its floor was raised or
 added since the base and no file of its workspace imports it or its directory:
 it reads 0%. UNVERIFIED means none of these
