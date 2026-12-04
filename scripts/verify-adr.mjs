@@ -194,7 +194,7 @@ for (const d of docs) {
   let last = -1;
   for (const { name, line } of d.h2) {
     if (RENAMED[name]) fail(`${at}:${line}`, `heading \`${name}\` is called \`${RENAMED[name]}\``);
-    if (/^(Amendment|Update|Addendum)\b/.test(name)) fail(`${at}:${line}`, `no \`${name}\` section: rewrite the affected part of the ADR and add a History line (AGENTS.md)`);
+    if (/^(Amendment|Update|Addendum)\b/.test(name)) fail(`${at}:${line}`, `no \`${name}\` section: rewrite the affected part of the ADR and add a History line (docs/adr/README.md)`);
     const rank = RANK.has(name) ? RANK.get(name) : TOPIC_RANK;
     if (rank < last) fail(`${at}:${line}`, `\`${name}\` is out of order (${SECTION_ORDER.filter(Boolean).join(' > ')}; topic sections sit after Key properties)`);
     last = Math.max(last, rank);
@@ -209,7 +209,7 @@ for (const d of docs) {
     else if (!target) fail(at, `Pending names ADR-${n}, which does not exist`);
     else if ((target.fm?.implemented ?? 'full') === 'full') fail(at, `Pending names ADR-${n}, which is fully implemented: fold the change into this ADR and drop the Pending line`);
   }
-  for (const line of d.markers) warn(`${at}:${line}`, 'inline amendment marker: rewrite the paragraph to what is true now and put the date in History (AGENTS.md)');
+  for (const line of d.markers) warn(`${at}:${line}`, 'inline amendment marker: rewrite the paragraph to what is true now and put the date in History (docs/adr/README.md)');
 }
 
 // ---------------------------------------------------------------------- index
