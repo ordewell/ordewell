@@ -33,13 +33,24 @@ afterEach(() => {
 
 /** Runs `other` once, just after this process's next read of accounts.json. */
 function otherWriterAfterNextRead(other: () => void): void {
+  otherWriterAfterEachRead([other]);
+}
+
+/** Runs the next of `others` just after each of this process's reads of accounts.json, one a read. */
+function otherWriterAfterEachRead(others: ReadonlyArray<() => void>): void {
   const real = realRead.fn;
-  let done = false;
+  const left = [...others];
+  let writing = false;
   vi.mocked(fs.readFileSync).mockImplementation(((file: fs.PathOrFileDescriptor, options?: unknown) => {
     const read = (real as (f: fs.PathOrFileDescriptor, o?: unknown) => string | Buffer)(file, options);
-    if (!done && String(file).endsWith('accounts.json')) {
-      done = true;
-      other();
+    const other = !writing && String(file).endsWith('accounts.json') ? left.shift() : undefined;
+    if (other) {
+      writing = true;
+      try {
+        other();
+      } finally {
+        writing = false;
+      }
     }
     return read;
   }) as typeof fs.readFileSync);
@@ -61,6 +72,13 @@ describe('two writers of accounts.json', () => {
     otherWriterAfterNextRead(() => removeRunnerAccount('codex:personal'));
     renameRunnerAccount('codex:work', 'Day job');
     expect(saved()).toEqual([expect.objectContaining({ id: 'work', label: 'Day job' })]);
+  });
+
+  it('keeps every account another writer saved, however many times it saves between a read and the write', () => {
+    addRunnerAccount({ runner: 'codex', label: 'Lab' });
+    otherWriterAfterEachRead(['A1', 'A2', 'A3', 'A4', 'A5', 'A6'].map((label) => () => addRunnerAccount({ runner: 'codex', label })));
+    addRunnerAccount({ runner: 'codex', label: 'Work' });
+    expect(saved().map((entry) => entry.id).sort()).toEqual(['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'lab', 'work']);
   });
 
   it('refuses a second account in the folder another writer just gave an account', () => {

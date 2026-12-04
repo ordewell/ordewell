@@ -147,20 +147,19 @@ export function listRunnerAccounts(): RunnerAccount[] {
   return readStore(runnerAccountsFile()).accounts.map((account) => ({ ...account }));
 }
 
-/** How often a save starts over from what another process saved before it writes regardless. */
-const SAVE_TRIES = 5;
-
 /**
  * Makes `change` to the accounts as the file holds them now, and saves them.
  * VS Code's extension host and the daemon both write this file: when it moved
  * between this read and the write, the change is made afresh from what the
  * other process saved, so neither undoes the other. The look and the write are
- * one step under the file's lock. A file that could not be read is never
- * written over, and entries this version cannot use are saved as they were.
+ * one step under the file's lock. Each start over means another save landed,
+ * so it never writes over one, and the writers between them always move on. A
+ * file that could not be read is never written over, and entries this version
+ * cannot use are saved as they were.
  */
 function update<T>(change: (accounts: RunnerAccount[]) => { accounts: readonly RunnerAccount[]; result: T }): T {
   const file = runnerAccountsFile();
-  for (let tries = 1; ; tries++) {
+  for (;;) {
     const store = readStore(file);
     if (store.unreadable) {
       throw new RunnerAccountError(`${file} could not be read, so it will not be overwritten: fix or remove it and try again.`, 409);
@@ -170,7 +169,7 @@ function update<T>(change: (accounts: RunnerAccount[]) => { accounts: readonly R
     const content = `${JSON.stringify({ version: FILE_VERSION, accounts: entries }, null, 2)}\n`;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const saved = withFileLock(file, () => {
-      if (tries < SAVE_TRIES && stampOf(file) !== store.stamp) return false;
+      if (stampOf(file) !== store.stamp) return false;
       writeFileAtomic(file, content);
       return true;
     }, 'save the accounts file');
