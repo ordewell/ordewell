@@ -70,9 +70,11 @@ There is no per-plan value and no per-workspace override.
 - **An open session holds its own copy of the run settings.** It is seeded from
   the file when the session opens, created or adopted, and only a change made in
   that session moves it. It is not saved with the session: closing drops it, and
-  reopening reads the file, as a new session does, but for the level of a plan
-  that has run: that is its run's, so the session shows and starts at the level
-  its supervisor reads.
+  reopening reads the file, as a new session does, but for what a plan that has
+  run keeps in its record (level, automatic merging, supervisor retries, wake-up
+  reads): those are its run's, so the session shows and starts at the values its
+  supervisor and scheduler read. A record too old to hold a count leaves the
+  file's.
 - **The plan stores none of them.** Older plans' `supervisorLevel`,
   `mergeAtGatesAutomatically`, `supervisorRetryLimit` and `wakeUpReadBudget`
   are ignored on load and dropped on the next save. A plan once set to Act
@@ -292,7 +294,14 @@ at included:
 - **After a guard**, the loop guards keep their memory — retries, failed-attempt
   shapes, the supervisor's edits — so raising the level never resets a limit.
   The pause ends, and the wake-up rate window and its count of trips are
-  cleared; kept, the window would trip again at the next wake-up.
+  cleared; kept, the window would trip again at the next wake-up. While the
+  pause lasts the record holds its end, `pausedUntil`, announced as it starts
+  and as it ends, so Settings shows it beside the Supervisor control as one
+  line, "Paused by its wake-up rate guard until" the end in the reader's clock,
+  and one button, Resume now, which sets the level already chosen. The planner's
+  SURFACE AND SETTINGS line says the supervisor is paused, until when, and that
+  the user resumes it from Settings. The pause itself stays in memory, so a load
+  drops `pausedUntil` with it.
 - **After a failure**, the change restarts supervision. Wake-ups not delivered,
   what happened while it was stopped included, go at once: the change opens a
   turn on them, as a user message would.
@@ -307,10 +316,11 @@ at included:
   wake per change or start, counted against the wake-up rate as any wake is,
   and each task is named once: a turn that leaves it standing is woken for it
   once more, as for any failure ([ADR-0057](0057-information-moves-by-reference.md) R4).
-- **Between runs** the record keeps what the run used, but for the level: the
-  level the user sets is the record's at once, so a run that continues this one
-  (a reset, the supervisor's own start) is supervised at it, and the level a
-  surface shows is never one the run does not use. A level the user
+- **Between runs** every run setting the record holds that the user sets is
+  the record's at once, saved and announced, so a run that continues this one
+  (a reset, the supervisor's own start) uses it, and a value a surface shows is
+  never one the run does not use. One path writes the four for both cases, in
+  the run and between runs. A level the user
   sets after a run that ended with its supervisor stopped replaces that stop:
   `unsupervised` is cleared and the record takes the level chosen, so a run
   that continues this one (a reset, the supervisor's own start) is supervised
@@ -624,3 +634,4 @@ the daemon reads it from there at generation.
 - 2026-11-24 — one gate with autorun off: the planner submits the plan with its outline in one reply and says it waits for the user's run, naming the surface's run control; starting a plan has one control, run, on every surface, `/approve` and `ordewell approve` kept as unlisted aliases; a run on a plan already running records no second start. A first-time user confirmed the outline, was told to approve and then run, and saw "You started the plan." twice.
 - 2026-12-02 — a tripped wake-up rate pauses rather than lowers, and the level is read at launch for default modes ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).
 - 2026-12-03 — the level is the run's one value: a reopened plan that has run shows and starts at its run's level, not the file's, and a level set between runs is the record's at once. A 0.14 wake-up rate guard had left a run at Watch while Settings read Act.
+- 2026-12-03 — every value the run's record holds is the run's, as the level is: a reopened plan shows its record's automatic merging, retries and wake-up reads, and a change between runs is the record's at once. A wake-up rate pause shows in Settings and the planner's settings line, with Resume now. Settings had shown the session's copy of those three, and nothing of a pause announced only in chat.

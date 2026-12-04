@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useId, useState } from 'react';
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
-import { SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, keptDelegationBudget, parseCount } from '@ordewell/core/plan-utils';
+import { SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, keptDelegationBudget, supervisorPausedLine, parseCount } from '@ordewell/core/plan-utils';
 import { useDelegationOffered } from '../delegationOffered';
 import type { SettingsChange } from '../../shared/protocol';
 
@@ -147,10 +147,12 @@ interface RunSettingsRowsProps {
   value: RunSettingsValue;
   /** Why the open run's supervisor stopped, if it did. */
   supervisorStopped?: string;
+  /** When the pause the wake-up rate guard began ends, if one is under way. */
+  supervisorPausedUntil?: number;
   onChange(change: SettingsChange): void;
 }
 
-const RunSettingsBlock = forwardRef<HTMLElement, RunSettingsRowsProps & { expanded: boolean; onToggle(): void }>(function RunSettingsBlock({ value, supervisorStopped, expanded, onToggle, onChange }, ref) {
+const RunSettingsBlock = forwardRef<HTMLElement, RunSettingsRowsProps & { expanded: boolean; onToggle(): void }>(function RunSettingsBlock({ value, supervisorStopped, supervisorPausedUntil, expanded, onToggle, onChange }, ref) {
   const { run } = value;
   const DELEGATION_OFFERED = useDelegationOffered();
   const summary = [
@@ -175,12 +177,12 @@ const RunSettingsBlock = forwardRef<HTMLElement, RunSettingsRowsProps & { expand
         {/* Beside the toggle, not inside it, so the button is still named just "Run". */}
         {!expanded && <div className="setup-panel-summary run-settings-summary">{summary}</div>}
       </div>
-      {expanded && <RunSettingsRows value={value} supervisorStopped={supervisorStopped} onChange={onChange} />}
+      {expanded && <RunSettingsRows value={value} supervisorStopped={supervisorStopped} supervisorPausedUntil={supervisorPausedUntil} onChange={onChange} />}
     </section>
   );
 });
 
-function RunSettingsRows({ value, supervisorStopped, onChange }: RunSettingsRowsProps) {
+function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onChange }: RunSettingsRowsProps) {
   const DELEGATION_OFFERED = useDelegationOffered();
   const { run } = value;
   const on = run.delegationTokens > 0;
@@ -198,6 +200,15 @@ function RunSettingsRows({ value, supervisorStopped, onChange }: RunSettingsRows
           <div className="run-setting-hint run-setting-stopped">
             <span>Stopped for this run: {supervisorStopped}</span>
             <button type="button" className="planner-pill" onClick={() => onChange({ run: { supervisorLevel: run.supervisorLevel } })}>Turn back on</button>
+          </div>
+        </div>
+      )}
+      {supervisorStopped === undefined && supervisorPausedUntil !== undefined && (
+        // Any level the user sets ends the pause, the one it paused at included.
+        <div className="run-setting">
+          <div className="run-setting-hint run-setting-stopped">
+            <span>{supervisorPausedLine(supervisorPausedUntil)}</span>
+            <button type="button" className="planner-pill" onClick={() => onChange({ run: { supervisorLevel: run.supervisorLevel } })}>Resume now</button>
           </div>
         </div>
       )}

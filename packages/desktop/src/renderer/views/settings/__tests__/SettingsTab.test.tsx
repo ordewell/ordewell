@@ -913,3 +913,33 @@ describe('a supervisor stopped for the open run', () => {
     expect(screen.queryByRole('button', { name: 'Turn back on' })).toBeNull();
   });
 });
+
+describe('a supervisor the wake-up rate guard paused in the open run', () => {
+  const paused = {
+    ...surfacePlan([surfaceTask({ id: 't1', order: 1, title: 'Parse the config' })], 'running'),
+    runSettings: { mergeAtGatesAutomatically: false, supervisorLevel: 'act' as const, pausedUntil: Date.UTC(2026, 11, 3, 21, 30) },
+  };
+
+  it('says it is paused and until when, and Resume now ends the pause at the level already chosen', async () => {
+    const { w } = await mount('dark', { settings: { run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act' } } });
+    let plan: typeof paused | ReturnType<typeof surfacePlan> = paused;
+    w.daemon.answers['sessions.load'] = () => ok({ ok: true, plan, goal: 'Ship the parser' });
+    const update = w.daemon.answers['settings.update'] as (params: undefined, body: unknown) => ReturnType<typeof ok>;
+    // The daemon ends the pause on the level set again, and announces the plan.
+    w.daemon.answers['settings.update'] = (_params, body) => {
+      plan = { ...paused, runSettings: { mergeAtGatesAutomatically: false, supervisorLevel: 'act' as const } };
+      w.daemon.push('s1', { type: 'plan_generated', plan });
+      return update(undefined, body);
+    };
+    await act(() => daemonHost(WORKSPACE).open('s1'));
+    expect(await screen.findByText(/^Paused by its wake-up rate guard until \d/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resume now' }));
+    // Act asks its risk first, as choosing it again after a stop does.
+    fireEvent.click(await screen.findByRole('button', { name: 'Let it act' }));
+
+    await waitFor(() => expect(w.daemon.calls('settings.update')).toContainEqual([undefined, { run: { supervisorLevel: 'act' }, sessionId: 's1', workspace: WORKSPACE }]));
+    await waitFor(() => expect(screen.queryByText(/^Paused by its wake-up rate guard/)).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Resume now' })).toBeNull();
+  });
+});

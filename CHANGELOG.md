@@ -10,6 +10,13 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- **Settings shows the wake-up rate pause, and every run setting the run
+  uses.** A supervisor its wake-up rate guard paused shows "Paused by its
+  wake-up rate guard until" the time, with a Resume now button, in desktop,
+  VS Code and web Settings, and the planner is told of the pause too. A run
+  reopened after a restart keeps its own automatic merging, supervisor retries
+  and wake-up reads, and Settings shows them; a change between runs reaches
+  the run that continues.
 - **Settings shows the supervisor level the run really uses.** A run reopened
   after a restart keeps its own level, and Settings shows it, rather than the
   saved default; a level set between runs reaches the run that continues.

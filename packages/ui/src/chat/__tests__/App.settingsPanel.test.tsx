@@ -293,3 +293,25 @@ describe('a supervisor stopped for the run, in the Run block', () => {
   });
 });
 
+describe('a supervisor the wake-up rate guard paused, in the Run block', () => {
+  const plan = {
+    tasks: [], generatedAt: '', lastUpdated: '', status: 'running' as const, runners: ['claude-code'],
+    runSettings: { mergeAtGatesAutomatically: false, supervisorLevel: 'act' as const, pausedUntil: Date.UTC(2026, 11, 3, 21, 30) },
+  };
+
+  it('says it is paused and until when, and Resume now ends the pause at the level already chosen', () => {
+    render(<App />);
+    settings({ supervisorLevel: 'act' });
+    send({ type: 'planUpdated', plan });
+    fireEvent.click(runToggle());
+    expect(screen.getByText(/^Paused by its wake-up rate guard until \d/)).toBeInTheDocument();
+    api.post.mockClear();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resume now' }));
+
+    expect(api.post).toHaveBeenCalledWith({ type: 'changeSettings', change: { run: { supervisorLevel: 'act' } } });
+    send({ type: 'planUpdated', plan: { ...plan, runSettings: { mergeAtGatesAutomatically: false, supervisorLevel: 'act' } } });
+    expect(screen.queryByRole('button', { name: 'Resume now' })).toBeNull();
+    expect(screen.queryByText(/^Paused by its wake-up rate guard/)).toBeNull();
+  });
+});
