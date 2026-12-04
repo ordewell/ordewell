@@ -357,6 +357,7 @@ export interface SessionDeps {
 }
 
 /** What the supervisor reads on a refusal its own wake-up turn at Act asked for. */
+const NOTHING_RUNS_UNATTENDED = 'Nothing runs in this turn: it was started from an MCP client, and a plan runs only when the person runs it from an Ordewell surface. Finish the plan and say it is ready.';
 const NOBODY_AT_A_SURFACE = 'Nobody is asked in this turn: it was started from an MCP client with nobody at an Ordewell surface to answer, so this was denied at once and no card was raised. Continue without it, or say in your reply what it needs and why, for the user to allow later.';
 const NOBODY_IN_A_WAKE_UP = 'Nobody is asked during a wake-up turn at Act: nobody is at the keyboard, so this was denied at once and no card was raised. Continue without it, or say in your reply what it needs and why, for the user to allow later.';
 
@@ -891,7 +892,10 @@ export class Session {
     runCommand: (command, signal, opts, caller) => this.ownCommand(command, signal, opts, caller),
     fetchUrl: (url) => this.fetcher.fetch(url),
     webSearch: async (query) => this.fetcher.search?.(query),
-    execute: (command, signal) => this.commands.run(command, this.turnActor(), signal),
+    // The turn an MCP client opened runs nothing (ADR-0083 S3), whatever the settings, and waits on no card nobody sees.
+    execute: async (command, signal) => (this.inUnattendedTurn()
+      ? { ok: false, outcome: 'refused', message: NOTHING_RUNS_UNATTENDED }
+      : this.commands.run(command, this.turnActor(), signal)),
   });
 
   constructor(parts: SessionParts) {
@@ -1531,11 +1535,16 @@ export class Session {
    * Act, which ask on the card as before.
    */
   unattendedNote(): string | undefined {
-    const turn = this.conversation.currentTurnId;
-    if (turn !== undefined && turn === this.unattendedTurn) return NOBODY_AT_A_SURFACE;
+    if (this.inUnattendedTurn()) return NOBODY_AT_A_SURFACE;
     if (!this.conversation.currentWakeUp) return undefined;
     const actor = this.turnActor();
     return actor.kind === 'supervisor' && actsForUser(actor.level) ? NOBODY_IN_A_WAKE_UP : undefined;
+  }
+
+  /** The open turn is the one `ordewell mcp`'s start_plan opened (ADR-0083). */
+  private inUnattendedTurn(): boolean {
+    const turn = this.conversation.currentTurnId;
+    return turn !== undefined && turn === this.unattendedTurn;
   }
 
   /**

@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApprovalRequest, IApproval } from '../../interfaces/IApproval';
 import type { SessionMessage } from '../SessionMessage';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
-import { makeSession } from './sessionTestKit';
+import { fakeConfig, makeSession, type SessionOverrides } from './sessionTestKit';
+import { ctx, heldPlanner, NOW, prose, recordingRunner, settled, until } from './supervisorTestKit';
 
 /**
  * Planning that nobody watches (ADR-0083): `ordewell mcp`'s start_plan opens a
@@ -83,4 +84,45 @@ describe('an unattended opening', () => {
     await attended.startPlanning('Add a CSV export', ['claude-code']);
     expect(startConversation.mock.calls.map(([opening]) => opening.autorun)).toEqual([false, true]);
   });
+});
+
+describe('an unattended opening\'s execution tools', () => {
+  beforeEach(() => { vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  const ai = { id: 'a', title: 'Task a', description: 'd', type: 'ai', prompt: 'do a', assignedRunner: 'claude-code', autonomy: 'AFK', sliceType: 'AFK', dependencies: [] };
+
+  async function opened(autonomousMode: boolean, autorun: boolean) {
+    const sent: SessionMessage[] = [];
+    const planner = heldPlanner();
+    const runner = recordingRunner();
+    const session = makeSession({
+      aiService: planner.aiService, runner: runner.runner, config: fakeConfig({ autonomousMode }),
+      broadcast: (m: SessionMessage) => { sent.push(m); },
+      settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off' as const, autorun } }),
+    } as SessionOverrides);
+    const planned = session.startPlanning('build it', ['claude-code'], { unattended: true });
+    await until(() => planner.calls.length === 1);
+    await planner.tools().submitPlan!({ tasks: [ai] } as never, ctx);
+    return { sent, planner, runner, session, planned };
+  }
+
+  // Nothing MCP starts may run (ADR-0083 S3), whatever the settings, and nothing waits on a card nobody sees.
+  for (const [autonomousMode, autorun] of [[true, true], [true, false], [false, true], [false, false]] as const) {
+    it(`refuses run_plan, run_task and run_script at once (Full ${autonomousMode}, autorun ${autorun})`, async () => {
+      const { sent, planner, runner, planned } = await opened(autonomousMode, autorun);
+      const tools = planner.tools();
+      const replies = await Promise.all([
+        tools.runPlan!({}, ctx),
+        tools.runTask!({ task: 'a' } as never, ctx),
+        tools.runScript!({ title: 'push', commands: [['git', 'push', 'origin', 'main']] } as never, ctx),
+        tools.mergeAll!({}, ctx),
+      ]);
+      for (const reply of replies) expect(reply).toMatchObject({ isError: true, text: expect.stringContaining('refused') });
+      planner.calls[0].finish(prose('Planned.'));
+      await planned;
+      await settled();
+      expect(runner.spawnedIds()).toEqual([]);
+      expect(sent.filter((m) => m.type === 'approval_request')).toEqual([]);
+    });
+  }
 });
