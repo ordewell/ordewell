@@ -7,7 +7,7 @@ import { ProcessLifecycle } from './ProcessLifecycle';
 import { OpenCodeV2 } from './OpenCodeV2';
 import { openCodeCompaction, openCodeInputLimited } from './openCodeCompaction';
 import { taskCompactAtOf } from '../taskCompactWindow';
-import { OPENCODE_CONFIG_VARIABLE, OPENCODE_ORDEWELL, OPENCODE_PLANNER_ENV, OPENCODE_READ_ONLY_PERMISSION, leaseGateway } from './openCodeOrdewell';
+import { OPENCODE_CONFIG_VARIABLE, OPENCODE_ORDEWELL, OPENCODE_PLANNER_ENV, OPENCODE_READ_ONLY_PERMISSION, leaseGateway, withSurfaceOff, withoutParentOrdewell } from './openCodeOrdewell';
 import { envValue } from '../../utils/shellPath';
 import { awaitAttach, MCP_ATTACH_TIMEOUT_MS, type AttachState } from './ordewellBinding';
 import { taskCompletionContract, type McpClientConfig } from '../mcp';
@@ -435,6 +435,10 @@ export class OpenCodeAdapter extends ProcessLifecycle implements TaskModeAgentAd
           this.compactWindowTokens = undefined;
           config = ordewellConfig;
         }
+        // Every start, a planner's and a task's alike, with or without Ordewell's server (ADR-0083 S4.3).
+        // Inherited content carries no parent Ordewell's server here either (ADR-0022, A5).
+        const surfaceOff = withSurfaceOff(config ?? (existing === undefined ? undefined : withoutParentOrdewell(existing)));
+        if (surfaceOff !== null) config = surfaceOff;
         return {
           PWD: opts.cwd,
           ...(opts.kind === 'planner' || readOnly ? OPENCODE_PLANNER_ENV : {}),

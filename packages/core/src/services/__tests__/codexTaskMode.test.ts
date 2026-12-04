@@ -58,6 +58,10 @@ function taskStart(mode: string, overrides: Partial<TaskStartOptions> = {}): Tas
 
 const handshake = (): ScriptedReply[] => [fixture('codex', 'handshake'), codexAnswer('task-thread')];
 
+/** The user's own `ordewell mcp`, off on every thread a runner or planner opens (ADR-0083 S4.3). */
+const SURFACE_OFF = { 'ordewell-plans': { command: 'ordewell', args: ['mcp'], enabled: false } };
+const surfaceOff = { config: { mcp_servers: SURFACE_OFF } };
+
 function line(msg: RpcLine): string {
   return `${JSON.stringify({ jsonrpc: '2.0', ...msg })}\n`;
 }
@@ -98,6 +102,7 @@ describe('CodexAdapter task start', () => {
       sandbox: 'workspace-write',
       approvalPolicy: 'on-request',
       approvalsReviewer: 'auto_review',
+      ...surfaceOff,
     });
     expect(adapter.nativeSessionId()).toBe('thr-task-1');
     adapter.dispose();
@@ -109,7 +114,7 @@ describe('CodexAdapter task start', () => {
     await adapter.start(taskStart('fullAccess'));
 
     const [threadStart] = sentNamed(spawned.processes[0].written, 'thread/start');
-    expect(threadStart.params).toEqual({ cwd: '/repo', sandbox: 'danger-full-access', approvalPolicy: 'never' });
+    expect(threadStart.params).toEqual({ cwd: '/repo', sandbox: 'danger-full-access', approvalPolicy: 'never', ...surfaceOff });
     adapter.dispose();
   });
 
@@ -140,7 +145,7 @@ describe('CodexAdapter task start', () => {
     await adapter.start(taskStart('agent'));
 
     const [threadStart] = sentNamed(spawned.processes[0].written, 'thread/start');
-    expect(threadStart.params?.config).toEqual({ features: { use_legacy_landlock: true } });
+    expect(threadStart.params?.config).toEqual({ features: { use_legacy_landlock: true }, mcp_servers: SURFACE_OFF });
     expect(threadStart.params?.sandbox).toBe('workspace-write');
     adapter.dispose();
   });
@@ -159,6 +164,7 @@ describe('CodexAdapter task start', () => {
       sandbox: 'workspace-write',
       approvalPolicy: 'on-request',
       approvalsReviewer: 'auto_review',
+      ...surfaceOff,
     });
     expect(adapter.nativeSessionId()).toBe('thr-task-1');
     adapter.dispose();
@@ -211,13 +217,13 @@ describe('CodexAdapter task compaction point (taskCompactAt)', () => {
 
   it.each(['auto', 'off'])('sets no compaction point on a task\'s thread under %s: Codex already compacts near the model\'s window', async (at) => {
     const { params, adapter } = await threadStartWith(at);
-    expect(params).toEqual({ cwd: '/repo', model: 'gpt-5.5', sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'auto_review' });
+    expect(params).toEqual({ cwd: '/repo', model: 'gpt-5.5', sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'auto_review', ...surfaceOff });
     expect(adapter.compactWindowTokens).toBeUndefined();
   });
 
   it('starts a task\'s compaction at the number of tokens set, counted over its whole context, and says so to the running-long clock', async () => {
     const { params, adapter } = await threadStartWith('150000');
-    expect(params?.config).toEqual({ model_auto_compact_token_limit: 150_000, model_auto_compact_token_limit_scope: 'total' });
+    expect(params?.config).toEqual({ mcp_servers: SURFACE_OFF, model_auto_compact_token_limit: 150_000, model_auto_compact_token_limit_scope: 'total' });
     expect(adapter.compactWindowTokens).toBe(150_000);
   });
 
@@ -251,7 +257,7 @@ describe('CodexAdapter task compaction point (taskCompactAt)', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       const { params, adapter } = await threadStartWith('5000');
-      expect(params?.config).toEqual({ model_auto_compact_token_limit: 16_000, model_auto_compact_token_limit_scope: 'total' });
+      expect(params?.config).toEqual({ mcp_servers: SURFACE_OFF, model_auto_compact_token_limit: 16_000, model_auto_compact_token_limit_scope: 'total' });
       expect(adapter.compactStartTokens).toBe(16_000);
       expect(warn.mock.calls.map(([l]) => String(l))).toContainEqual(expect.stringMatching(/Codex: taskCompactAt 5000 is below the 16000 tokens it can compact at; using 16000\./));
     } finally {
@@ -358,7 +364,7 @@ describe('CodexAdapter task on a Windows host', () => {
     expect(sent.slice(0, 3)).toEqual(['initialize', 'windowsSandbox/readiness', 'thread/start']);
     const [threadStart] = sentNamed(spawned.processes[0].written, 'thread/start');
     expect(threadStart.params?.sandbox).toBe('workspace-write');
-    expect(threadStart.params?.config).toBeUndefined();
+    expect(threadStart.params?.config).toEqual({ mcp_servers: SURFACE_OFF });
     expect(threadStart.params?.developerInstructions).toMatch(/Do not end the task because the sandbox is read-only/);
     const shown = await notes(adapter);
     expect(shown).toHaveLength(1);
@@ -406,7 +412,7 @@ describe('CodexAdapter task on a Windows host', () => {
     await adapter.start(taskStart('agent'));
 
     const [threadStart] = sentNamed(spawned.processes[0].written, 'thread/start');
-    expect(threadStart.params).toEqual({ cwd: '/repo', sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'auto_review', developerInstructions: CODEX_WINDOWS_SHELL_ADVICE });
+    expect(threadStart.params).toEqual({ cwd: '/repo', sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'auto_review', developerInstructions: CODEX_WINDOWS_SHELL_ADVICE, ...surfaceOff });
     expect(await notes(adapter)).toEqual([]);
     adapter.dispose();
   });
@@ -430,7 +436,7 @@ describe('CodexAdapter task on a Windows host', () => {
     await adapter.start(taskStart('agent'));
 
     expect(sentNamed(spawned.processes[0].written, 'windowsSandbox/readiness')).toEqual([]);
-    expect(sentNamed(spawned.processes[0].written, 'thread/start')[0].params).toEqual({ cwd: '/repo', sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'auto_review' });
+    expect(sentNamed(spawned.processes[0].written, 'thread/start')[0].params).toEqual({ cwd: '/repo', sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'auto_review', ...surfaceOff });
     adapter.dispose();
   });
 
@@ -1033,7 +1039,7 @@ describe('CodexAdapter planner boundary (ADR-0008/0009)', () => {
       sandbox: 'read-only',
       approvalPolicy: 'on-request',
       // The repository's own config never loads for a planner (ADR-0028).
-      config: { web_search: 'disabled', projects: untrustedRepo() },
+      config: { mcp_servers: SURFACE_OFF, web_search: 'disabled', projects: untrustedRepo() },
       developerInstructions: 'PLAN',
     });
     adapter.dispose();
@@ -1294,7 +1300,7 @@ describe('CodexAdapter with the Ordewell MCP server (ADR-0022)', () => {
     await adapter.start(taskStart('agent', { mcp }));
 
     const [threadStart] = sentNamed(spawned.processes[0].written, 'thread/start');
-    expect(threadStart.params?.config).toEqual({ mcp_servers: { ordewell: ordewellServer } });
+    expect(threadStart.params?.config).toEqual({ mcp_servers: { ordewell: ordewellServer, ...SURFACE_OFF } });
     // Codex lists MCP tools only on request, so the thread says where to look.
     expect(threadStart.params?.developerInstructions).toContain('mcp__ordewell__task_complete');
     expect(spawned.lastArgs()).toEqual(['app-server', '-c', 'features.memories=false']);
@@ -1322,7 +1328,7 @@ describe('CodexAdapter with the Ordewell MCP server (ADR-0022)', () => {
     await adapter.start(taskStart('agent', { mcp }));
 
     const [threadStart] = sentNamed(spawned.processes[0].written, 'thread/start');
-    expect(threadStart.params?.config).toEqual({ features: { use_legacy_landlock: true }, mcp_servers: { ordewell: ordewellServer } });
+    expect(threadStart.params?.config).toEqual({ features: { use_legacy_landlock: true }, mcp_servers: { ordewell: ordewellServer, ...SURFACE_OFF } });
     adapter.dispose();
   });
 
@@ -1332,7 +1338,7 @@ describe('CodexAdapter with the Ordewell MCP server (ADR-0022)', () => {
     await adapter.start(taskStart('agent', { mcp, resumeSessionId: 'thr-task-1' }));
 
     const [resume] = sentNamed(spawned.processes[0].written, 'thread/resume');
-    expect(resume.params).toMatchObject({ threadId: 'thr-task-1', config: { mcp_servers: { ordewell: ordewellServer } } });
+    expect(resume.params).toMatchObject({ threadId: 'thr-task-1', config: { mcp_servers: { ordewell: ordewellServer, ...SURFACE_OFF } } });
     adapter.dispose();
   });
 
@@ -1346,7 +1352,7 @@ describe('CodexAdapter with the Ordewell MCP server (ADR-0022)', () => {
       cwd: '/repo',
       sandbox: 'read-only',
       approvalPolicy: 'on-request',
-      config: { mcp_servers: { ordewell: { ...ordewellServer, tool_timeout_sec: 3600 } }, web_search: 'disabled', projects: untrustedRepo() },
+      config: { mcp_servers: { ordewell: { ...ordewellServer, tool_timeout_sec: 3600 }, ...SURFACE_OFF }, web_search: 'disabled', projects: untrustedRepo() },
       developerInstructions: `PLAN\n\n${CODEX_ORDEWELL.plannerInstructions(false)}`,
     });
     // Codex lists MCP tools only behind its own discovery, and its shell has no network (ADR-0026).
@@ -1355,13 +1361,13 @@ describe('CodexAdapter with the Ordewell MCP server (ADR-0022)', () => {
     adapter.dispose();
   });
 
-  it('adds nothing without a server: no config, no token in the environment', async () => {
+  it('adds nothing of Ordewell\'s without a server: only the user\'s surface off, no token in the environment', async () => {
     const { spawned, processDeps } = deps(handshake());
     const adapter = new CodexAdapter(processDeps);
     await adapter.start(taskStart('agent'));
 
     const [threadStart] = sentNamed(spawned.processes[0].written, 'thread/start');
-    expect(threadStart.params).not.toHaveProperty('config');
+    expect(threadStart.params?.config).toEqual({ mcp_servers: SURFACE_OFF });
     expect(Object.keys(spawned.lastEnv()).filter((name) => name.startsWith('ORDEWELL_MCP'))).toEqual([]);
     expect(await adapter.mcpAttached()).toBe('failed');
     adapter.dispose();
@@ -1593,7 +1599,7 @@ describe('CodexAdapter with the Ordewell MCP server (ADR-0022)', () => {
         ...(approvalPolicy ? { approvalPolicy } : {}),
         ...(approvalsReviewer ? { approvalsReviewer } : {}),
         developerInstructions: CODEX_ORDEWELL.taskInstructions(),
-        config: { mcp_servers: { ordewell: ordewellServer } },
+        config: { mcp_servers: { ordewell: ordewellServer, ...SURFACE_OFF } },
       };
       expect(opened.map((msg) => msg.params)).toEqual([expected, { threadId: 'thr-task-1', ...expected }]);
     });

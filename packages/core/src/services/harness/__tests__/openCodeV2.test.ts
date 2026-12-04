@@ -1614,6 +1614,8 @@ describe('OpenCode 2.x task compaction point (taskCompactAt)', () => {
   const sonnet = 'anthropic/claude-sonnet-4-5';
   afterEach(() => { vi.unstubAllEnvs(); });
   const configOf = (env: NodeJS.ProcessEnv) => JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? 'null') as unknown;
+  /** The user's own `ordewell mcp`, off in every OpenCode Ordewell starts (ADR-0083 S4.3). */
+  const SURFACE_OFF = { 'ordewell-plans': { enabled: false } };
 
   async function on2x(at: string, opts: AgentStartOptions) {
     vi.stubEnv('OPENCODE_CONFIG_CONTENT', undefined);
@@ -1624,14 +1626,14 @@ describe('OpenCode 2.x task compaction point (taskCompactAt)', () => {
 
   it.each(['auto', 'off'])('sets nothing under %s', async (at) => {
     const { adapter, env } = await on2x(at, taskStart({ model: sonnet }));
-    expect(env.OPENCODE_CONFIG_CONTENT).toBeUndefined();
+    expect(configOf(env)).toEqual({ mcp: SURFACE_OFF });
     expect(adapter.compactWindowTokens).toBeUndefined();
     adapter.dispose();
   });
 
   it('starts compaction at a number, through the room it keeps below the window', async () => {
     const { adapter, env } = await on2x('150000', taskStart({ model: sonnet }));
-    expect(configOf(env)).toEqual({ compaction: { reserved: 50_000 } });
+    expect(configOf(env)).toEqual({ compaction: { reserved: 50_000 }, mcp: SURFACE_OFF });
     expect(adapter.compactWindowTokens).toBe(150_000);
     adapter.dispose();
   });
@@ -1640,7 +1642,7 @@ describe('OpenCode 2.x task compaction point (taskCompactAt)', () => {
     // The snapshot gives openai/gpt-5 its 400,000-token window and not the 272,000-token input limit OpenCode measures against.
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { adapter, env } = await on2x('200000', taskStart({ model: 'openai/gpt-5' }));
-    expect(env.OPENCODE_CONFIG_CONTENT).toBeUndefined();
+    expect(configOf(env)).toEqual({ mcp: SURFACE_OFF });
     expect(adapter.compactWindowTokens).toBeUndefined();
     expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringMatching(/taskCompactAt 200000 is not applied: the window of openai\/gpt-5 is not known/)]);
     warn.mockRestore();

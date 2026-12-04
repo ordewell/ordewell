@@ -3,7 +3,7 @@ export type { McpContact, McpCredential, McpRefusal, TaskTokenScope, PlannerToke
 export { RESEARCH_READ_TOOLS } from './researchReadTools';
 export type { McpCaller } from './mcpCaller';
 export type { ResearchToolHandler } from './researchReadTools';
-export { mcpClientConfig, ownerOnlyConfigFile, ORDEWELL_MCP_SERVER_NAME } from './clientConfig';
+export { mcpClientConfig, ownerOnlyConfigFile, ORDEWELL_MCP_SERVER_NAME, MCP_SURFACE_SERVER_NAME } from './clientConfig';
 export type { McpClientConfig, OwnerOnlyFile } from './clientConfig';
 export { TASK_TOOLS, READ_ONLY_TASK_TOOLS, PLANNER_TOOLS, PLANNER_EXECUTION_TOOLS, PLANNER_RESEARCH_AGENT, TASK_COMPLETE_TOOL, TASK_COMPLETION_CONTRACT, taskCompletionContract, taskToolSet, plannerToolSet, toolListing } from './tools';
 export type {

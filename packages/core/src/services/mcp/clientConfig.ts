@@ -5,6 +5,14 @@ import type { InProcessTools, McpContact, McpCredential } from './OrdewellMcpSer
 /** The server's name in every runner's MCP configuration, and so in its tool names (`mcp__ordewell__*`). */
 export const ORDEWELL_MCP_SERVER_NAME = 'ordewell';
 
+/**
+ * The key users add `ordewell mcp` under in their own MCP clients (ADR-0083
+ * S1). Never Ordewell's own server name nor under its prefixes, and switched
+ * off in every runner and planner Ordewell starts, which load the user's
+ * servers too (S4.3).
+ */
+export const MCP_SURFACE_SERVER_NAME = 'ordewell-plans';
+
 export interface McpClientConfig {
   name: typeof ORDEWELL_MCP_SERVER_NAME;
   url: string;
