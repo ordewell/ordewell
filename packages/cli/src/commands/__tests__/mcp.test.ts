@@ -220,11 +220,22 @@ describe('how_to_run', () => {
   it('quotes a workspace with a space so the command still pastes', async () => {
     const spaced = path.resolve('/work/my app');
     const reply = await call('how_to_run', { workspace: spaced, session: SESSION });
-    expect(reply.text).toContain(process.platform === 'win32' ? `--workspace "${spaced}"` : `--workspace '${spaced}'`);
+    expect(reply.text).toContain(`--workspace '${spaced}'`);
   });
 
   it.skipIf(process.platform === 'win32')('quotes a workspace so a POSIX shell expands nothing in it', async () => {
     const reply = await call('how_to_run', { workspace: "/tmp/price$HOME `echo PWNED` it's", session: SESSION });
     expect(reply.text).toContain(`--workspace '/tmp/price$HOME \`echo PWNED\` it'\\''s'`);
+  });
+
+  it('quotes a workspace so PowerShell, Windows\' default shell, expands nothing in it', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    try {
+      const reply = await call('how_to_run', { workspace: "/proj $(Write-Output PWNED) $HOME it's", session: SESSION });
+      expect(reply.text).toContain("--workspace '/proj $(Write-Output PWNED) $HOME it''s'");
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
   });
 });

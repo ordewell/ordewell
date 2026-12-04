@@ -851,6 +851,10 @@ export class Session {
   private opening: PendingOpening | null = null;
   /** The opening turn nobody watches, whose requests ask nobody (ADR-0083). */
   private unattendedTurn: string | undefined;
+  /** The goal that opening sent, until a person's own message: a turn that sends it again at a usage limit's reset is as unattended. */
+  private unattendedGoal = false;
+  /** The turn in flight sends {@link unattendedGoal} again. */
+  private resendingUnattended = false;
   private readonly editor: PlanEditor;
   private readonly commands: ExecutionCommands;
   private readonly supervision: RunSupervision;
@@ -1081,11 +1085,20 @@ export class Session {
         });
         // Wake-ups that ride with a user's message are context for the user's turn, which answers them, a failed one's retry included.
         const carries = prompt.wakeUps.length > (prompt.asides?.length ?? 0);
-        const { landed, effects } = await this.openTurn(() => (prompt.source === 'supervisor'
-          ? this.supervision.wakeUp(reply, signal, prompt.authority)
-          : carries ? this.supervision.carry(reply(signal)) : reply(signal)));
+        // Nobody has spoken since start_plan: what this turn sends is its goal again, which runs nothing (ADR-0083 S3).
+        const unattended = prompt.source === 'user' && this.unattendedGoal;
+        this.resendingUnattended = unattended;
+        let turn: { landed: LegacyPlanState; effects: TurnEffects };
+        try {
+          turn = await this.openTurn(() => (prompt.source === 'supervisor'
+            ? this.supervision.wakeUp(reply, signal, prompt.authority)
+            : carries ? this.supervision.carry(reply(signal)) : reply(signal)));
+        } finally {
+          this.resendingUnattended = false;
+        }
+        const { landed, effects } = turn;
         // A report turn for a task the user's turn started acts as their turns do, autorun included (ADR-0037, R3).
-        if (prompt.source !== 'supervisor' || prompt.authority === 'user') this.autorunSubmitted(effects);
+        if (!unattended && (prompt.source !== 'supervisor' || prompt.authority === 'user')) this.autorunSubmitted(effects);
         return landed;
       },
       notice: (message) => this.notice('error', message),
@@ -1544,7 +1557,7 @@ export class Session {
   /** The open turn is the one `ordewell mcp`'s start_plan opened (ADR-0083). */
   private inUnattendedTurn(): boolean {
     const turn = this.conversation.currentTurnId;
-    return turn !== undefined && turn === this.unattendedTurn;
+    return turn !== undefined && (turn === this.unattendedTurn || this.resendingUnattended);
   }
 
   /**
@@ -2383,6 +2396,7 @@ export class Session {
       this.goal = goal;
       this.remintSessionId();
       this.beginFreshPlanForTurn();
+      this.unattendedGoal = false;
       return this.generateFor(goal, chosenRunners, options?.signal);
     });
     if (this.orchestrator.startsPending) await this.saves.control(() => this.orchestrator.tick());
@@ -2451,6 +2465,7 @@ export class Session {
         this.goal = goal;
         this.remintSessionId();
         this.beginFreshPlanForTurn();
+        this.unattendedGoal = options?.unattended === true;
 
         const now = new Date().toISOString();
         draft = { tasks: [], generatedAt: now, status: 'draft', runners: chosenRunners, lastUpdated: now };
@@ -2542,6 +2557,7 @@ export class Session {
   async continueConversation(userMessage: string, options?: GeneratePlanOptions): Promise<LegacyPlanState> {
     this.userSurface.heard(options?.surface);
     const input: PlanTurnInput = { source: 'user', ...this.resolveSkillInvocation(userMessage), signal: options?.signal };
+    this.unattendedGoal = false;
     const behind = this.behindOpening(input);
     if (behind) return behind;
     if (!this.plan) throw new Error('No planning conversation to continue');
@@ -2558,6 +2574,7 @@ export class Session {
   async forceSendPrompt(text: string, options?: GeneratePlanOptions): Promise<LegacyPlanState> {
     this.userSurface.heard(options?.surface);
     const input: PlanTurnInput = { source: 'user', ...this.resolveSkillInvocation(text), signal: options?.signal };
+    this.unattendedGoal = false;
     // Before the opening opens there is no turn to stop: it goes first behind it.
     if (this.opening?.held) return this.behindOpening(input, true)!;
     if (!this.plan) throw new Error('No planning conversation to continue');

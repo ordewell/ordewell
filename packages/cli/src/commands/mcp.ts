@@ -255,14 +255,14 @@ function startRefusal(err: unknown): string {
 }
 
 /**
- * A copyable argument for the person's shell. A POSIX shell expands `$` and
- * backticks inside double quotes, so there it is single-quoted, a single quote
- * closed, escaped and reopened. cmd has no single quotes, and Windows paths
- * hold no `"`.
+ * A copyable argument for the person's shell, single-quoted: a POSIX shell
+ * and PowerShell, Windows' default, expand `$`, `$(...)` and backticks inside
+ * double quotes. POSIX closes, escapes and reopens a single quote; PowerShell
+ * doubles it, and reads the typographic single quotes as one too.
  */
 function shellArg(text: string, platform: NodeJS.Platform = process.platform): string {
   if (/^[\w./:\\-]+$/.test(text)) return text;
-  return platform === 'win32' ? `"${text}"` : `'${text.replace(/'/g, `'\\''`)}'`;
+  return platform === 'win32' ? `'${text.replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&')}'` : `'${text.replace(/'/g, `'\\''`)}'`;
 }
 
 /**

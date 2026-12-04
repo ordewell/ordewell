@@ -3,7 +3,7 @@ import type { ApprovalRequest, IApproval } from '../../interfaces/IApproval';
 import type { SessionMessage } from '../SessionMessage';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import { fakeConfig, makeSession, type SessionOverrides } from './sessionTestKit';
-import { ctx, heldPlanner, NOW, prose, recordingRunner, settled, until } from './supervisorTestKit';
+import { ctx, heldPlanner, LIMIT, NOW, prose, recordingRunner, RESUME_AT, settled, until } from './supervisorTestKit';
 
 /**
  * Planning that nobody watches (ADR-0083): `ordewell mcp`'s start_plan opens a
@@ -120,6 +120,38 @@ describe('an unattended opening\'s execution tools', () => {
       for (const reply of replies) expect(reply).toMatchObject({ isError: true, text: expect.stringContaining('refused') });
       planner.calls[0].finish(prose('Planned.'));
       await planned;
+      await settled();
+      expect(runner.spawnedIds()).toEqual([]);
+      expect(sent.filter((m) => m.type === 'approval_request')).toEqual([]);
+    });
+  }
+
+  // A goal the opening could not answer on the planner's usage limit is sent again at the reset with nobody watching still.
+  const limited = () => ({ kind: 'message' as const, text: LIMIT, researchLog: [], failed: true as const });
+  for (const [autonomousMode, autorun] of [[true, true], [false, false]] as const) {
+    it(`refuses them in the turn that resends the goal at the reset too (Full ${autonomousMode}, autorun ${autorun})`, async () => {
+      const sent: SessionMessage[] = [];
+      const planner = heldPlanner();
+      const runner = recordingRunner();
+      const session = makeSession({
+        aiService: planner.aiService, runner: runner.runner, config: fakeConfig({ autonomousMode, aiProvider: 'claude-code' }),
+        broadcast: (m: SessionMessage) => { sent.push(m); },
+        settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off' as const, autorun } }),
+      } as SessionOverrides);
+      const planned = session.startPlanning('build it', ['claude-code'], { unattended: true });
+      await until(() => planner.calls.length === 1);
+      planner.calls[0].finish(limited());
+      await planned;
+      await vi.advanceTimersByTimeAsync(Date.parse(RESUME_AT) - Date.now() + 1000);
+      await until(() => planner.calls.length === 2);
+      const tools = planner.tools();
+      await tools.submitPlan!({ tasks: [ai] } as never, ctx);
+      const replies = await Promise.all([
+        tools.runPlan!({}, ctx),
+        tools.runScript!({ title: 'push', commands: [['git', 'push', 'origin', 'main']] } as never, ctx),
+      ]);
+      for (const reply of replies) expect(reply).toMatchObject({ isError: true, text: expect.stringContaining('refused') });
+      planner.calls[1].finish(prose('Planned.'));
       await settled();
       expect(runner.spawnedIds()).toEqual([]);
       expect(sent.filter((m) => m.type === 'approval_request')).toEqual([]);
