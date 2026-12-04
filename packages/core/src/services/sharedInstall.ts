@@ -108,7 +108,7 @@ export type InstallHealth =
 
 const LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'] as const;
 
-/** A probe never walks further than this, however many names a monorepo declares. */
+/** A probe never reads more than this, however many names and workspaces a monorepo declares. */
 const MAX_CHECKS = 5_000;
 
 function readJson(file: string, io: ProbeFs): Record<string, unknown> | null {
@@ -151,15 +151,26 @@ function workspaceDirs(root: string, globs: readonly string[]): string[] {
  * the manifest's folder, to a folder holding a package.json. Only that file
  * is looked for: a package's `exports` may refuse it to `require.resolve`, and
  * `.bin` is absent from many a whole install. Pure file reads, no process,
- * no network, and at most {@link MAX_CHECKS} lookups.
+ * no network, and at most {@link MAX_CHECKS} reads and lookups through `given`,
+ * manifests' included, before what it found by then is said; the command
+ * that goes with it costs a few more. Workspace globs are expanded by a
+ * directory listing per wildcard segment, never a walk of a whole tree.
  */
-export function installHealth(root: string, io: ProbeFs = fs): InstallHealth {
+export function installHealth(root: string, given: ProbeFs = fs): InstallHealth {
+  let spent = 0;
+  const io: ProbeFs = {
+    existsSync: (target) => { spent++; return given.existsSync(target); },
+    readFileSync: (target, encoding) => { spent++; return given.readFileSync(target, encoding); },
+  };
+  const spentAll = (): boolean => spent >= MAX_CHECKS;
   if (io.existsSync(path.join(root, '.pnp.cjs')) || io.existsSync(path.join(root, '.pnp.loader.mjs'))) return { state: 'unchecked' };
   const manifest = readJson(path.join(root, 'package.json'), io);
   if (!manifest) return { state: 'unchecked' };
+  const installed = io.existsSync(path.join(root, 'node_modules'));
   const dirs = [root, ...workspaceDirs(root, workspaceGlobs(root, manifest, io)).map((rel) => path.join(root, rel))];
   const declared = new Map<string, string[]>();
   for (const dir of dirs) {
+    if (dir !== root && spentAll()) break;
     const own = dir === root ? manifest : readJson(path.join(dir, 'package.json'), io);
     if (!own) continue;
     const optional = new Set(keysOf(own.optionalDependencies));
@@ -168,43 +179,63 @@ export function installHealth(root: string, io: ProbeFs = fs): InstallHealth {
   }
   if (declared.size === 0) return { state: 'unchecked' };
 
-  if (!io.existsSync(path.join(root, 'node_modules'))) {
-    const lockfile = LOCKFILES.find((name) => io.existsSync(path.join(root, name)));
-    return lockfile ? { state: 'not-installed', lockfile, command: installCommand(root, io) } : { state: 'unchecked' };
+  if (!installed) {
+    // A workspace in a subfolder of its repo is installed with the repo, wherever its lockfile is.
+    const base = installRoot(root, io);
+    if (base === undefined) return { state: 'unchecked' };
+    if (base === root) {
+      const lockfile = LOCKFILES.find((name) => io.existsSync(path.join(root, name)))!;
+      return { state: 'not-installed', lockfile, command: installCommand(root, given) };
+    }
   }
 
-  let checks = 0;
   const found = new Map<string, boolean>();
-  const at = (dir: string, name: string): boolean => {
+  /** Undefined once the reads are spent: not looked for. */
+  const at = (dir: string, name: string): boolean | undefined => {
     const file = path.join(dir, 'node_modules', name, 'package.json');
     let hit = found.get(file);
     if (hit === undefined) {
-      checks++;
+      if (spentAll()) return undefined;
       hit = io.existsSync(file);
       found.set(file, hit);
     }
     return hit;
   };
-  const resolves = (from: string, name: string): boolean => {
+  const resolves = (from: string, name: string): boolean | undefined => {
     for (let dir = from; ; dir = path.dirname(dir)) {
-      if (at(dir, name)) return true;
-      if (dir === root || path.dirname(dir) === dir) return false;
+      const hit = at(dir, name);
+      if (hit !== false) return hit;
+      if (path.dirname(dir) === dir) return false;
     }
   };
   const missing: string[] = [];
-  for (const [name, from] of declared) {
-    if (checks >= MAX_CHECKS) break;
-    if (!from.every((dir) => resolves(dir, name))) missing.push(name);
+  names: for (const [name, from] of declared) {
+    for (const dir of from) {
+      const hit = resolves(dir, name);
+      if (hit === undefined) break names;
+      if (!hit) { missing.push(name); break; }
+    }
   }
-  return missing.length > 0 ? { state: 'incomplete', missing, declared: declared.size, command: installCommand(root, io) } : { state: 'whole' };
+  return missing.length > 0 ? { state: 'incomplete', missing, declared: declared.size, command: installCommand(root, given) } : { state: 'whole' };
+}
+
+/** The nearest folder from `dir` up that holds a lockfile: where its install is made. */
+function installRoot(dir: string, io: ProbeFs): string | undefined {
+  for (let at = dir; ; at = path.dirname(at)) {
+    if (LOCKFILES.some((name) => io.existsSync(path.join(at, name)))) return at;
+    if (path.dirname(at) === at) return undefined;
+  }
 }
 
 /**
- * The command that makes `root`'s install whole, for the user to run: the
- * manager `packageManager` names, else the one its lockfile is from, each in
+ * The command that makes the install of `at` whole, for the user to run there:
+ * of the nearest folder up holding a lockfile, as a workspace in a subfolder
+ * of its repo is installed with the repo, the manager its `packageManager`
+ * names, else the one its lockfile is from, each in
  * the mode that installs what the lockfile says and nothing else.
  */
-export function installCommand(root: string, io: ProbeFs = fs): string {
+export function installCommand(at: string, io: ProbeFs = fs): string {
+  const root = installRoot(at, io) ?? at;
   const has = (name: string) => io.existsSync(path.join(root, name));
   const yarnBerry = (): boolean => {
     try { return /^__metadata:/m.test(io.readFileSync(path.join(root, 'yarn.lock'), 'utf8')); } catch { return false; }

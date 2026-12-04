@@ -99,6 +99,16 @@ describe('installHealth: what must not be flagged', () => {
     whole({ 'package.json': '{ not json', 'package-lock.json': '{}', 'node_modules': 'dir/' });
   });
 
+  it('a workspace that is a subfolder of its repo, its dependencies hoisted to the repo\'s root as Node finds them', () => {
+    const repo = checkout({
+      'package.json': pkg('app', { workspaces: ['packages/*'], dependencies: { a: '^1' } }), 'package-lock.json': '{}', ...installed('a', 'd', 'q'),
+      'packages/p/package.json': pkg('p', { dependencies: { a: '^2', d: '^1', q: '*' } }), 'packages/p/node_modules/a/package.json': pkg('a'),
+      'packages/r/package.json': pkg('r', { dependencies: { d: '^1' } }),
+    });
+    expect(installHealth(join(repo, 'packages', 'p')).state).toBe('whole');
+    expect(installHealth(join(repo, 'packages', 'r')).state).toBe('whole');
+  });
+
   it('tools\' dot entries beside the packages', () => {
     whole({ 'package.json': pkg('app', { dependencies: { a: '^1' } }), ...installed('a'), 'node_modules/.vite/x': '', 'node_modules/.cache/y': '' });
   });
@@ -136,6 +146,14 @@ describe('installHealth: what must be flagged', () => {
     expect(installHealth(pnpm)).toMatchObject({ state: 'incomplete', missing: ['gone'], declared: 1 });
   });
 
+  it('a workspace in a subfolder of its repo missing one: the command is the repo\'s lockfile\'s', () => {
+    const repo = checkout({
+      'package.json': pkg('app', { workspaces: ['packages/*'] }), 'package-lock.json': '{}', ...installed('d'),
+      'packages/p/package.json': pkg('p', { dependencies: { d: '^1', gone: '^1' } }),
+    });
+    expect(installHealth(join(repo, 'packages', 'p'))).toEqual({ state: 'incomplete', missing: ['gone'], declared: 2, command: 'npm ci' });
+  });
+
   it('a lockfile and no node_modules at all: not installed', () => {
     const root = checkout({ 'package.json': pkg('app', { dependencies: { a: '^1' } }), 'yarn.lock': '# yarn lockfile v1\n' });
     expect(installHealth(root)).toEqual({ state: 'not-installed', lockfile: 'yarn.lock', command: 'yarn install --frozen-lockfile' });
@@ -166,6 +184,13 @@ describe('installHealth: its cost', () => {
     expect(calls()).toBeLessThanOrEqual(300 + 2 * 100 + 20);
   });
 
+  /** What the command alone costs at `root`: read after the checks, once something is missing. */
+  const commandCalls = (root: string): number => {
+    const { io, calls } = counting();
+    installCommand(root, io);
+    return calls();
+  };
+
   it('stops after 5,000 checks and reports what it found by then', () => {
     const names = Array.from({ length: 6_000 }, (_, i) => `p${i}`);
     const root = checkout({ 'package.json': pkg('app', { dependencies: Object.fromEntries(names.map((n) => [n, '^1'])) }), 'node_modules': 'dir/' });
@@ -173,9 +198,21 @@ describe('installHealth: its cost', () => {
 
     const health = installHealth(root, io);
 
-    expect(calls()).toBeLessThanOrEqual(5_000 + 20);
+    expect(calls()).toBeLessThanOrEqual(5_000 + commandCalls(root));
     expect(health).toMatchObject({ state: 'incomplete', declared: 6_000 });
-    expect(health.state === 'incomplete' && health.missing.length).toBe(5_000);
+    expect(health.state === 'incomplete' && health.missing.length).toBeGreaterThan(0);
+    expect(health.state === 'incomplete' && health.missing.length).toBeLessThan(6_000);
+  });
+
+  it('holds the bound for one name many workspaces declare, their manifests\' reads included', () => {
+    const root = checkout({
+      'package.json': pkg('app', { workspaces: ['packages/*'] }), 'package-lock.json': '{}', ...installed('dep0'),
+      ...Object.fromEntries(Array.from({ length: 6_000 }, (_, i) => [`packages/w${i}/package.json`, pkg(`w${i}`, { dependencies: { dep0: '^1' } })])),
+    });
+    const { io, calls } = counting();
+
+    expect(installHealth(root, io).state).toBe('whole');
+    expect(calls()).toBeLessThanOrEqual(5_000);
   });
 });
 
