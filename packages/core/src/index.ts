@@ -222,7 +222,7 @@ export { describeSignInOutcome, loginEndOf, SIGN_IN_POLL_MS, SIGN_IN_TIMEOUT_MS,
 export { daemonWaitLine, daemonStillWaitingLine, DAEMON_STILL_WAITING_MS, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL } from './services/startupWait';
 export { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, describeUnusedPlanningKey, type AgentInstallRoute } from './services/plannerNotices';
 export { plannerNotReady, plannerNotReadyFor, describePlannerNotReady, PlannerNotReadyError, TERMINAL_UI_COMMANDS, CHAT_COMMANDS, HEADLESS_CLI_COMMANDS, type PlannerNotReady, type PlannerCommandSyntax, type PlannerReadinessConfig } from './services/plannerReadiness';
-export type { ChildPlacement, SessionDeps, SessionRuntimeSettings, SessionPlanner, SessionSignIn, SaveSession, ConversationFork, ConversationRewind } from './services/createSession';
+export type { ChildPlacement, SessionDeps, SessionRuntimeSettings, SessionPlanner, SessionSignIn, SaveSession, ConversationFork, ConversationRewind, GeneratePlanOptions } from './services/createSession';
 export type { TaskEditOptions } from './services/PlanEditor';
 export { cardEditPatch, isCardEdit, type CardEdit } from './services/CardEdit';
 export type { RevertPreviewTask, RevertRefusal, RevertRefusalReason, RevertScope, TaskRevertPreview } from './services/taskRevert';

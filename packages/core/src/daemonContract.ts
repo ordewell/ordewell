@@ -247,6 +247,11 @@ export interface StopResponse extends Worded {
   status: 'stopped';
 }
 
+/** `POST …/start` (ADR-0083): planning nobody watches has started; its session is read for what it comes to. */
+export interface PlanStartResponse {
+  sessionId: string;
+}
+
 export interface CancelPlanningResponse {
   cancelled: boolean;
 }

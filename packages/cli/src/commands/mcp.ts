@@ -1,12 +1,15 @@
 import { isAbsolute } from 'path';
 import {
-  handoffLines, isolationViewOfPlan, redactAgentText, resolveUserTaskRef, serveStdioMcp, taskOrderLabel,
-  type IsolationHandoff, type McpTool, type McpToolReply, type SessionResponse, type Task,
+  RUNNER_MARKER_VARIABLE, RUNNER_PLAN_REFUSAL, callerAncestry, handoffLines, isolationViewOfPlan, mintSessionId, redactAgentText,
+  resolveUserTaskRef, serveStdioMcp, taskOrderLabel,
+  type CallerProcess, type IsolationHandoff, type McpPrompt, type McpTool, type McpToolReply, type SessionResponse, type Task,
 } from '@ordewell/core';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
 import { cliVersion } from '../version';
 import { allTasksOf } from '../utils';
+import { chooseRunners } from './plan';
+import { headlessPlannerRefusal, headlessSignedOut } from './shared';
 
 /**
  * `ordewell mcp` (ADR-0083): Ordewell for any MCP client, over stdio. It is a
@@ -14,17 +17,27 @@ import { allTasksOf } from '../utils';
  * tools runs, approves or lands anything (S3).
  */
 
-/** What the tools read of the daemon: a fake stands in for it in tests. */
-export type McpSurfaceApi = Pick<ApiClient, 'getSessions' | 'getSession'>;
+/** What the tools ask of the daemon: a fake stands in for it in tests. */
+export type McpSurfaceApi = Pick<ApiClient, 'getSessions' | 'getSession' | 'getRunners' | 'startUnattendedPlanning'>;
 
 export interface McpSurfaceContext {
   /** The daemon's client, started on the first call that needs it, so `initialize` never waits on a daemon. */
   api(): Promise<McpSurfaceApi>;
+  /** This server runs under an Ordewell runner, whose marker its environment carries (ADR-0083 S4, layer 1). */
+  insideRun?: boolean;
+  /** The caller's process chain, which start_plan hands the daemon to judge (S4, layer 2). */
+  ancestry?(): Promise<CallerProcess[]>;
+  /** How often plan_status reads the session while it waits. */
+  pollMs?: number;
 }
 
 /** The most one reply carries; a client puts every reply in its model's context. */
 const REPLY_MAX_CHARS = 20_000;
 const SESSIONS_LISTED = 50;
+/** plan_status's longest wait: under the 60 seconds after which Claude Desktop and TypeScript-SDK clients drop a call. */
+const WAIT_MAX_SECONDS = 45;
+const WAIT_DEFAULT_SECONDS = 30;
+const POLL_MS = 2_000;
 
 type Args = Record<string, unknown>;
 
@@ -55,7 +68,39 @@ function bounded(lines: string[]): string {
   return text.slice(0, REPLY_MAX_CHARS - note.length) + note;
 }
 
-/** A read tool: every one takes the workspace and echoes it first, and none changes anything. */
+type Answer = (context: McpSurfaceContext, workspace: string, args: Args, signal: AbortSignal) => Promise<string[]>;
+
+/** A tool: every one takes the workspace and echoes it first. */
+function tool(
+  name: string,
+  description: string,
+  properties: Record<string, object>,
+  required: string[],
+  annotations: NonNullable<McpTool<McpSurfaceContext>['annotations']>,
+  answer: Answer,
+): McpTool<McpSurfaceContext> {
+  return {
+    name,
+    description,
+    inputSchema: { type: 'object', properties: { workspace: WORKSPACE, ...properties }, required: ['workspace', ...required], additionalProperties: false },
+    annotations,
+    async call(context, args, { signal }): Promise<McpToolReply> {
+      const given = (args ?? {}) as Args;
+      let workspace: string | undefined;
+      try {
+        workspace = workspaceOf(given);
+        for (const key of required) if (stringArg(given, key) === undefined) throw new Refusal(`${key} is required.`);
+        const lines = await answer(context, workspace, given, signal);
+        return { text: bounded([`Workspace: ${workspace}`, ...lines]) };
+      } catch (err) {
+        if (err instanceof Refusal) return { text: bounded([...(workspace ? [`Workspace: ${workspace}`] : []), err.message]), isError: true };
+        throw err;
+      }
+    },
+  };
+}
+
+/** A read tool, which changes nothing. */
 function readTool(
   name: string,
   description: string,
@@ -63,34 +108,21 @@ function readTool(
   required: string[],
   read: (api: McpSurfaceApi, workspace: string, args: Args) => Promise<string[]>,
 ): McpTool<McpSurfaceContext> {
-  return {
-    name,
-    description,
-    inputSchema: { type: 'object', properties: { workspace: WORKSPACE, ...properties }, required: ['workspace', ...required], additionalProperties: false },
-    annotations: { readOnlyHint: true },
-    async call(context, args): Promise<McpToolReply> {
-      const given = (args ?? {}) as Args;
-      try {
-        const workspace = workspaceOf(given);
-        for (const key of required) if (stringArg(given, key) === undefined) throw new Refusal(`${key} is required.`);
-        const lines = await read(await context.api(), workspace, given);
-        return { text: bounded([`Workspace: ${workspace}`, ...lines]) };
-      } catch (err) {
-        if (err instanceof Refusal) return { text: err.message, isError: true };
-        throw err;
-      }
-    },
-  };
+  return tool(name, description, properties, required, { readOnlyHint: true }, async (context, workspace, args) => read(await context.api(), workspace, args));
 }
 
-/** A session by its id or the tail `ordewell status` prints. */
-async function sessionOf(api: McpSurfaceApi, workspace: string, given: string): Promise<SessionResponse> {
+/** A session's id from itself or the tail `ordewell status` prints. */
+async function sessionIdOf(api: McpSurfaceApi, workspace: string, given: string): Promise<string> {
   const listed = await api.getSessions(workspace);
   const exact = listed.find((s) => s.id === given);
   const tails = listed.filter((s) => s.id.endsWith(given));
   const id = exact?.id ?? (tails.length === 1 ? tails[0].id : undefined);
   if (!id) throw new Refusal(`No session "${given}" in ${workspace}. list_sessions lists them.`);
-  return api.getSession(id, workspace);
+  return id;
+}
+
+async function sessionOf(api: McpSurfaceApi, workspace: string, given: string): Promise<SessionResponse> {
+  return api.getSession(await sessionIdOf(api, workspace, given), workspace);
 }
 
 const when = (iso: string) => iso.slice(0, 16).replace('T', ' ');
@@ -118,14 +150,152 @@ function branchLines(handoff: IsolationHandoff | null | undefined): string[] {
   return ['Branches:', ...repos.map((repo) => `- ${repo.path}: ${from(repo)}`)];
 }
 
+/** Each task with its runner, model and mode. */
+function planLines(session: SessionResponse): string[] {
+  const all = [...tasksOf(session.plan)];
+  const orderOf = new Map(all.map(({ task, parent }) => [task.id, taskOrderLabel(task, parent)]));
+  if (all.length === 0) return ['No tasks yet.'];
+  return ['Tasks:', ...all.map(({ task, parent }) => {
+    const model = task.assignedModel ? `model ${task.assignedModel.modelLabel || task.assignedModel.modelId}` : "the runner's default model";
+    const after = (task.dependencies ?? []).map((id) => `#${orderOf.get(id) ?? id}`);
+    return `${label(task, parent)}. Runner ${task.assignedRunner}, ${model}, mode ${task.taskMode ?? 'default'}.${after.length ? ` After ${after.join(', ')}.` : ''}`;
+  })];
+}
+
+type History = NonNullable<NonNullable<SessionResponse['conversation']>['conversationHistory']>;
+
+/**
+ * Where the planning stands: over once no planner turn is live and the goal
+ * has an answer after it, a committed plan or the planner's last word. A plan
+ * counts as committed once the dialogue records one (`ordewell plan`'s
+ * `hasCommittedPlan`): a task count cannot tell a research probe from a plan.
+ */
+function planningOutcome(session: SessionResponse): { over: false } | { over: true; committed: boolean; said?: History[number] } {
+  const history: History = session.conversation?.conversationHistory ?? [];
+  const lastAsked = history.map((entry) => entry.role).lastIndexOf('user');
+  const said = history.slice(lastAsked + 1).filter((entry) => entry.role === 'assistant' && entry.kind !== 'skill_load' && entry.kind !== 'plan_generated').at(-1);
+  const committed = history.some((entry) => entry.kind === 'plan_generated');
+  if (session.plannerTurnId !== undefined || (!said && !committed)) return { over: false };
+  return { over: true, committed, ...(said ? { said } : {}) };
+}
+
+function planningLines(session: SessionResponse): string[] {
+  const outcome = planningOutcome(session);
+  if (!outcome.over) {
+    const steps = session.conversation?.researchLog?.length ?? 0;
+    return ['Still planning: ' + plural(steps, 'research step') + ' so far.', 'Call plan_status again to keep waiting.'];
+  }
+  if (outcome.committed) {
+    return [
+      'Planning finished: the plan is ready.',
+      ...planLines(session),
+      ...(outcome.said ? [`The planner said: ${outcome.said.content}`] : []),
+      'Nothing runs until the person runs it; how_to_run says how.',
+    ];
+  }
+  if (outcome.said?.kind === 'error') return [`Planning failed: ${outcome.said.content}`];
+  return [
+    'The planner answered without a plan:',
+    outcome.said?.content ?? '',
+    'Tell the person: they answer it in the Ordewell TUI (`ordewell` in that folder, then /sessions and this session), the desktop app or VS Code, and plan_status follows the planning from there.',
+  ];
+}
+
+/** Resolves after `ms`, or at once when `signal` aborts. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done);
+  });
+}
+
+function waitSeconds(args: Args): number {
+  const value = args.wait_seconds;
+  if (value === undefined || value === null) return WAIT_DEFAULT_SECONDS;
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Refusal('wait_seconds must be a number of seconds.');
+  return Math.min(Math.max(value, 0), WAIT_MAX_SECONDS);
+}
+
+function runnersArg(args: Args): string[] {
+  const value = args.runners;
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || !value.every((r) => typeof r === 'string')) throw new Refusal('runners must be a list of runner ids.');
+  return value;
+}
+
+/** The daemon's refusal in the command line's words, which this surface's person reads too (ADR-0083). */
+function startRefusal(err: unknown): string {
+  const planner = headlessPlannerRefusal(err);
+  if (planner) return planner;
+  const message = err instanceof Error ? err.message : String(err);
+  return message === RUNNER_PLAN_REFUSAL ? message : `Planning failed: ${headlessSignedOut(message)}`;
+}
+
 /** A copyable argument for any platform's shell: double quotes hold a space in POSIX shells, cmd and PowerShell alike. */
 const shellArg = (text: string) => (/^[\w./:\\-]+$/.test(text) ? text : `"${text}"`);
 
 /**
- * The tool registry: what `tools/list` answers, in this order. The tools that
- * start and follow planning (ADR-0083 S2) join it here.
+ * The tool registry: what `tools/list` answers, in ADR-0083 S2's order.
+ * start_plan is the one tool that changes anything, and it only starts a
+ * planner: none runs, approves or lands a plan (S3).
  */
 export const MCP_TOOLS: McpTool<McpSurfaceContext>[] = [
+  tool(
+    'start_plan',
+    'Start an Ordewell planner on a goal in a project folder. Call it only when the user asks to plan with Ordewell. Returns a session id at once; plan_status follows it. It never runs the plan.',
+    {
+      goal: { type: 'string', description: 'What the user wants done, in their words.' },
+      runners: { type: 'array', items: { type: 'string' }, description: 'Runner ids to plan for. All enabled runners when left out.' },
+    },
+    ['goal'],
+    { readOnlyHint: false, destructiveHint: false },
+    async (context, workspace, args) => {
+      // Layer 1 of the guard (S4): a runner's own server refuses before the daemon is asked.
+      if (context.insideRun) throw new Refusal(RUNNER_PLAN_REFUSAL);
+      const goal = stringArg(args, 'goal')!;
+      const asked = runnersArg(args);
+      const api = await context.api();
+      const choice = chooseRunners(await api.getRunners(workspace), asked);
+      if ('refusal' in choice) throw new Refusal(choice.refusal.join('\n'));
+      const sessionId = mintSessionId();
+      const ancestry = await (context.ancestry ?? callerAncestry)();
+      try {
+        await api.startUnattendedPlanning(sessionId, goal, choice.runners, workspace, ancestry);
+      } catch (err) {
+        throw new Refusal(startRefusal(err));
+      }
+      return [
+        `Session: ${sessionId}`,
+        `Planning started for: ${goal}`,
+        'The planner researches the code first, which takes minutes. Call plan_status with this session to wait for the plan or the planner\'s question.',
+        'Nobody is at an Ordewell surface to answer its approval prompts, so they are denied.',
+      ];
+    },
+  ),
+  tool(
+    'plan_status',
+    `Wait up to ${WAIT_MAX_SECONDS} seconds for a started planning to finish, and return the plan, or the planner's question or message. Call again while it is still planning.`,
+    {
+      session: SESSION,
+      wait_seconds: { type: 'number', minimum: 0, maximum: WAIT_MAX_SECONDS, description: `How long to wait, at most ${WAIT_MAX_SECONDS} seconds; ${WAIT_DEFAULT_SECONDS} when left out.` },
+    },
+    ['session'],
+    { readOnlyHint: true },
+    async (context, workspace, args, signal) => {
+      const wait = waitSeconds(args);
+      const api = await context.api();
+      const id = await sessionIdOf(api, workspace, stringArg(args, 'session')!);
+      const deadline = Date.now() + wait * 1000;
+      for (;;) {
+        const session = await api.getSession(id, workspace);
+        const lines = planningLines(session);
+        if (planningOutcome(session).over || signal.aborted || Date.now() >= deadline) return [sessionLine(session), ...lines];
+        await pause(Math.min(context.pollMs ?? POLL_MS, deadline - Date.now()), signal);
+      }
+    },
+  ),
   readTool('list_sessions', 'List the Ordewell sessions (plans) in a project folder.', {}, [], async (api, workspace) => {
     const sessions = await api.getSessions(workspace);
     if (sessions.length === 0) return ['No sessions in this workspace.'];
@@ -138,15 +308,7 @@ export const MCP_TOOLS: McpTool<McpSurfaceContext>[] = [
   }),
   readTool('plan_result', "A session's plan: each task with its runner, model and mode.", { session: SESSION }, ['session'], async (api, workspace, args) => {
     const session = await sessionOf(api, workspace, stringArg(args, 'session')!);
-    const all = [...tasksOf(session.plan)];
-    const orderOf = new Map(all.map(({ task, parent }) => [task.id, taskOrderLabel(task, parent)]));
-    const lines = [sessionLine(session), `Goal: ${session.meta.goal}`];
-    if (all.length === 0) return [...lines, 'No tasks yet.'];
-    return [...lines, 'Tasks:', ...all.map(({ task, parent }) => {
-      const model = task.assignedModel ? `model ${task.assignedModel.modelLabel || task.assignedModel.modelId}` : "the runner's default model";
-      const after = (task.dependencies ?? []).map((id) => `#${orderOf.get(id) ?? id}`);
-      return `${label(task, parent)}. Runner ${task.assignedRunner}, ${model}, mode ${task.taskMode ?? 'default'}.${after.length ? ` After ${after.join(', ')}.` : ''}`;
-    })];
+    return [sessionLine(session), `Goal: ${session.meta.goal}`, ...planLines(session)];
   }),
   readTool('run_status', "A session's run: each task's status and the run's branch.", { session: SESSION }, ['session'], async (api, workspace, args) => {
     const session = await sessionOf(api, workspace, stringArg(args, 'session')!);
@@ -185,6 +347,40 @@ export const MCP_TOOLS: McpTool<McpSurfaceContext>[] = [
   }),
 ];
 
+const workspaceWords = (args: Record<string, string>) => (args.workspace ? `the workspace ${args.workspace}` : 'this project folder, as an absolute path,');
+
+/**
+ * The prompts a client shows as commands the user types (ADR-0083 S2): the
+ * user's own message asks for each step, so the model is not left to decide
+ * that the user wants a plan.
+ */
+export const MCP_PROMPTS: McpPrompt[] = [
+  {
+    name: 'plan',
+    description: 'Plan a goal with Ordewell: start its planner and show the plan when it is ready. Nothing runs.',
+    arguments: [
+      { name: 'goal', description: 'What you want done.', required: true },
+      { name: 'workspace', description: 'The absolute path of the project folder.' },
+    ],
+    messages: (args) => [[
+      `Plan this with Ordewell: ${args.goal ?? ''}`,
+      `Call start_plan with this goal and ${workspaceWords(args)} then call plan_status with the session it returns until it gives the plan or the planner's question, and show me that.`,
+      'Do not run the plan: tell me how with how_to_run.',
+    ].join('\n')],
+  },
+  {
+    name: 'status',
+    description: "Show where your Ordewell plans stand: the sessions, and a session's plan and run.",
+    arguments: [
+      { name: 'workspace', description: 'The absolute path of the project folder.' },
+      { name: 'session', description: 'One session id, or its last characters.' },
+    ],
+    messages: (args) => [args.session
+      ? `Show me Ordewell session ${args.session} in ${workspaceWords(args)} with plan_result and run_status, and task_result for what finished tasks handed over.`
+      : `List my Ordewell sessions in ${workspaceWords(args)} with list_sessions, then show the newest one's plan and run with plan_result and run_status.`],
+  },
+];
+
 /** Every console line to stderr: stdout is the JSON-RPC stream (ADR-0083 S5). */
 function quietStdout(): void {
   const toStderr = (...args: unknown[]) => console.error(...args);
@@ -198,6 +394,7 @@ export async function handleMcp(subArgs: string[]): Promise<void> {
   const port = resolvePort(subArgs);
   let client: Promise<McpSurfaceApi> | undefined;
   const context: McpSurfaceContext = {
+    insideRun: Boolean(process.env[RUNNER_MARKER_VARIABLE]),
     api: () => {
       client ??= ensureDaemon(port).then((started) => new ApiClient(started));
       // One that failed is tried again on the next call: the daemon may be up by then.
@@ -205,7 +402,7 @@ export async function handleMcp(subArgs: string[]): Promise<void> {
       return client;
     },
   };
-  await serveStdioMcp({ version: cliVersion(), tools: MCP_TOOLS, handler: context });
+  await serveStdioMcp({ version: cliVersion(), tools: MCP_TOOLS, prompts: MCP_PROMPTS, handler: context });
   // The client closed stdin, so it is done; the daemon client's kept-alive socket must not hold the process open after it.
   await new Promise<void>((resolve) => process.stdout.write('', () => resolve()));
   process.exit(0);

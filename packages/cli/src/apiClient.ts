@@ -56,6 +56,8 @@ import type {
   Task,
   TaskDiffResponse,
   GeneratePlanResponse,
+  CallerProcess,
+  PlanStartResponse,
   IsolationMergeResponse,
   IsolationPreviewResponse,
   MergeGateEntry,
@@ -360,6 +362,21 @@ export class ApiClient {
       body: { goal, runners: runners || undefined, workspace },
     }), route);
     return { sessionId, plan, models, modelsByRunner, ...(notes ? { notes } : {}) };
+  }
+
+  /**
+   * Start planning nobody watches (ADR-0083): answered with the session id once
+   * the goal is admitted, its first turn asking nobody. `ancestry` is the
+   * caller's process chain, which the daemon refuses when a runner leads it.
+   */
+  startUnattendedPlanning(
+    sessionId: string,
+    goal: string,
+    runners: string[] | undefined,
+    workspace: string,
+    ancestry: CallerProcess[],
+  ): Promise<PlanStartResponse> {
+    return this.call('plans.start', 'Planning failed', { params: { sessionId }, body: { goal, runners, workspace, ancestry }, query: { workspace } });
   }
 
   /**

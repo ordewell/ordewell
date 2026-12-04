@@ -227,6 +227,25 @@ describe('ApiClient', () => {
     expect(result.sessionId).toBe('session-fixed-id');
   });
 
+  it('startUnattendedPlanning posts the goal, the runners and the caller\'s ancestry to the start route', async () => {
+    let requested = { url: '', body: '' };
+    const srv = await startCustomServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk: Buffer) => { body += chunk.toString(); });
+      req.on('end', () => {
+        requested = { url: req.url || '', body };
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ sessionId: 'session-fixed-id' }));
+      });
+    });
+    servers.push(srv);
+    const client = new ApiClient(srv.port, '/elsewhere');
+    const result = await client.startUnattendedPlanning('session-fixed-id', 'goal', ['codex'], '/w', [{ pid: 7, pgid: 7 }]);
+    expect(requested.url).toBe('/api/plans/session-fixed-id/start?workspace=%2Fw');
+    expect(JSON.parse(requested.body)).toEqual({ goal: 'goal', runners: ['codex'], workspace: '/w', ancestry: [{ pid: 7, pgid: 7 }] });
+    expect(result).toEqual({ sessionId: 'session-fixed-id' });
+  });
+
   it('streamPlanning delivers parsed WS events and close() ends the socket', async () => {
     const wss = new WebSocketServer({ port: 0 });
     await new Promise<void>((resolve) => wss.once('listening', () => resolve()));
