@@ -17,6 +17,11 @@ import type { RunnerSpawnOptions } from '../AbstractRunner';
 import { FakeRunnerSession } from '../../testing';
 import { fakeNotification } from './sessionTestKit';
 import { recordedRunnerAuth, resetRunnerAuth } from '../runnerAuth';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { homeEnv, setEnv } from '../../testEnv';
+import { addRunnerAccount } from '../RunnerAccounts';
 
 const LIMIT = "You've hit your session limit · resets 8:10pm (UTC)";
 const admitted = { current: () => true };
@@ -148,7 +153,7 @@ describe('Attempts: a claim', () => {
     expect(env.attempts.snapshot('t1')).toMatchObject({ phase: 'running', sessionId: 's1', cwd: '/repo/.ordewell/worktrees/t1' });
     expect(env.attempts.sessionMap()).toEqual(new Map([['t1', 's1']]));
     expect(env.runner.spawn).toHaveBeenCalledWith(expect.objectContaining({ taskId: 't1', attempt: 3, cwd: '/repo/.ordewell/worktrees/t1' }));
-    expect(env.notifications.info).toHaveBeenCalledWith('Task "One" started (claude-code)');
+    expect(env.notifications.info).toHaveBeenCalledWith('Task "One" started (Claude Code)');
   });
 });
 
@@ -370,9 +375,29 @@ describe('Attempts: a spawn that fails is one report', () => {
 
     expect(env.ended).toEqual([expect.objectContaining({
       kind: 'spawn-failed',
-      failure: expect.objectContaining({ leaves: 'failed', keepWorktree: false, notice: { level: 'error', toastOnly: true, text: 'Could not continue task "One": claude-code could not find its saved session. Retry starts it afresh.' } }),
+      failure: expect.objectContaining({ leaves: 'failed', keepWorktree: false, notice: { level: 'error', toastOnly: true, text: 'Could not continue task "One": Claude Code could not find its saved session. Retry starts it afresh.' } }),
     })]);
     expect(env.task().runnerSessionId).toBeUndefined();
+  });
+
+  it("names an account's runner as the account when it refused its saved session, not by its id", async () => {
+    const restore = setEnv(homeEnv(mkdtempSync(join(tmpdir(), 'ordewell-attempts-account-'))));
+    try {
+      addRunnerAccount({ runner: 'claude-code', label: 'Work' });
+      const env = setup({
+        runners: ['claude-code:work'],
+        tasks: [{ ...createTask({ id: 't1', order: 1, title: 'One', prompt: 'Do it' }), assignedRunner: 'claude-code:work', runnerSessionId: 'native-old' }],
+        spawn: async () => { throw new RunnerStartupExit('No conversation found'); },
+      });
+
+      await env.start('t1', { continuation: { message: 'Go on', resumeSessionId: 'native-old' } });
+
+      expect(env.ended).toEqual([expect.objectContaining({
+        failure: expect.objectContaining({ notice: { level: 'error', toastOnly: true, text: 'Could not continue task "One": Claude Code · Work could not find its saved session. Retry starts it afresh.' } }),
+      })]);
+    } finally {
+      restore();
+    }
   });
 
   it('leaves a repair that could not start to its conflict', async () => {

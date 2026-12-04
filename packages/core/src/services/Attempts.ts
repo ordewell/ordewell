@@ -54,7 +54,7 @@ import type { IWebFetcher } from '../interfaces/IWebFetcher';
 import type { OrchestratorObserver, StartAdmission } from './TaskOrchestrator';
 import { KeptWorkError, type ExecutionBackend, type OpenLease, type ReservedLease } from './executionLease';
 import type { BudgetHold, NodeBudget } from './TreeLedger';
-import { builtinManifestOf } from './RunnerAccounts';
+import { builtinManifestOf, runnerLabel } from './RunnerAccounts';
 import { recordRunnerAuth, signedOutAuth, signedOutFromFailure } from './runnerAuth';
 import { describeSignIn, RunnerSignedOutError, TERMINAL_UI_SIGN_IN } from './signInHint';
 import { compactionStartOf } from './compactionStart';
@@ -991,7 +991,7 @@ export class Attempts {
       const { n, limit } = attempt.kind.repair;
       this.host.tell('info', `Repairing the conflict of task "${task.title}" in its own ${group ? 'worktrees' : 'worktree'} (repair ${n} of ${limit}).`);
     } else {
-      this.deps.notifications.info(`Task "${task.title}" ${continuation ? 'continued' : 'started'} (${attempt.runner})`);
+      this.deps.notifications.info(`Task "${task.title}" ${continuation ? 'continued' : 'started'} (${runnerLabel(attempt.runner)})`);
     }
   }
 
@@ -1068,7 +1068,7 @@ export class Attempts {
       if (task.type !== 'delegated') this.noteNativeSession(task, attempt, session);
       store.clearCarriedFrom(task.id);
       if (kind.kind === 'carryOver' && previousWork?.outcome === 'fallback') {
-        this.host.tell('warn', `Task "${task.title}" starts fresh on ${attempt.runner}: the work its paused attempt on ${kind.from} left conflicts with the integration tip, so it was not carried over. It is kept on branch ${quotedList([...new Set(previousWork.preserved.map((kept) => kept.branch))])}.`);
+        this.host.tell('warn', `Task "${task.title}" starts fresh on ${runnerLabel(attempt.runner)}: the work its paused attempt on ${runnerLabel(kind.from)} left conflicts with the integration tip, so it was not carried over. It is kept on branch ${quotedList([...new Set(previousWork.preserved.map((kept) => kept.branch))])}.`);
       }
       if (takesSkills(kind)) store.setTaskAttemptSkills(task.id, [...attempt.skills]);
       this.watch(task, attempt, session);
@@ -1325,8 +1325,8 @@ export class Attempts {
       // A runner that exits while starting on a saved session has refused it.
       const refused = err instanceof RunnerStartupExit;
       const unresumable = err instanceof SessionNotResumable;
-      const reason = unresumedMessage(task, refused ? `${attempt.runner} could not find its saved session`
-        : unresumable ? `${attempt.runner} cannot resume a saved session`
+      const reason = unresumedMessage(task, refused ? `${runnerLabel(attempt.runner)} could not find its saved session`
+        : unresumable ? `${runnerLabel(attempt.runner)} cannot resume a saved session`
         : `could not start: ${message.replace(/\.$/, '')}`);
       // Kept, either would only offer the same Continue to fail again.
       if (refused || unresumable) this.deps.store.setTaskRunnerSessionId(task.id, undefined);
@@ -1985,7 +1985,7 @@ export class Attempts {
         : unrecordedLanding();
     const changedFiles = landing && checksTree(attempt.kind) ? await runs.filesChangedSince(attempt.snapshot) : [];
     const opsChanges = changedFiles.length > 0 && attempt.snapshot && this.deps.actsForUser?.() ? await this.opsChangesAtAct(task, attempt, attempt.snapshot, changedFiles) : null;
-    const unresumed = this.unresumed(attempt) ? unresumedMessage(task, `${attempt.runner} could not find its saved session`) : null;
+    const unresumed = this.unresumed(attempt) ? unresumedMessage(task, `${runnerLabel(attempt.runner)} could not find its saved session`) : null;
     const signedOut = landing ? null : this.signedOut(attempt, lastWords(attempt, verdict, summary));
     if (this.live.get(taskId) !== attempt) return;
     // A pause is no verdict, however the limit arrived (ADR-0018, U1).

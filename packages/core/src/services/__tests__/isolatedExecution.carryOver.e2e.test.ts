@@ -164,7 +164,7 @@ describe.skipIf(!hasGit)('a paused task moved to another runner keeps its uncomm
     expect(git(root, 'show', `${kept}:feature.txt`)).toBe('half implemented');
     expect(git(root, 'show', `${kept}:new.txt`)).toBe('new implementation');
     const warned = vi.mocked(h.notifications.warn).mock.calls.map(([message]) => message);
-    expect(warned).toContainEqual(expect.stringMatching(new RegExp(`Task "Implement feature" starts fresh on codex.*not carried over.*${kept}`)));
+    expect(warned).toContainEqual(expect.stringMatching(new RegExp(`Task "Implement feature" starts fresh on Codex.*not carried over.*${kept}`)));
   });
 
   it('still carries the work over when the plan is reloaded between the move and the start', async () => {

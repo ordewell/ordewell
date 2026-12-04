@@ -139,7 +139,7 @@ describe('a task Ordewell stopped under', () => {
 
     await vi.waitFor(() => expect(first.planTasks.find((t) => t.id === 't1')?.status).toBe('failed'), { timeout: patient(20_000), interval: 100 });
     const t1 = first.planTasks.find((t) => t.id === 't1')!;
-    expect(t1.outputSummary?.reviewReason).toBe('Could not continue task "Write the notes": copilot-cli cannot resume a saved session. Retry starts it afresh.');
+    expect(t1.outputSummary?.reviewReason).toBe('Could not continue task "Write the notes": GitHub Copilot CLI cannot resume a saved session. Retry starts it afresh.');
     // Kept, it would only offer the same Continue to fail again.
     expect(t1.runnerSessionId).toBeUndefined();
   });

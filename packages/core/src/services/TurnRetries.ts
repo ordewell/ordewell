@@ -3,6 +3,7 @@ import { handoffKept, type AttemptKind } from './attemptKind';
 import type { PlanStore } from './PlanStore';
 import { summarizeOutput } from './promptAugment';
 import { retryDelayMs, type TurnFailure, type TurnFailureKind } from './runnerExit';
+import { runnerLabel } from './RunnerAccounts';
 import { resumeTime } from '../taskRow/status';
 
 /** What a wait fixes: everything a failed turn can end on but `other`, which only a person can judge. */
@@ -90,7 +91,7 @@ export class TurnRetries {
     const task = store.get(taskId);
     if (!task) return;
     store.markAwaitingUser(taskId, 'turn-failed');
-    const why = failedTurn(kind, attempt.runner);
+    const why = failedTurn(kind, runnerLabel(attempt.runner));
     // A task an edit made manual has nothing to retry: `settled` releases it (ADR-0053).
     if (task.type === 'user') this.host.tell('info', `Task "${task.title}" stopped: ${why}. It is a manual task now, so it is yours to do.`);
     else this.schedule(task, kind, why, attempt.worktree ? ': its worktree is kept' : '');
