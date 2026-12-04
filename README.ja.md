@@ -159,6 +159,8 @@ npm install -g ordewell
 
 Ordewell は、スクリプトから使うための[コマンドラインのワークフロー](https://ordewell.ai/docs#first-plan)にも対応しています。
 
+Cursor や Zed などの MCP クライアントから使うには、[Ordewell over MCP](docs/mcp.md) を参照してください。
+
 試してみましたか？[初回実行がどうだったか教えてください](https://github.com/ordewell/ordewell/discussions/115)。
 
 ## 仕組み

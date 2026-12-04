@@ -1,0 +1,97 @@
+name: MCP registry publish
+
+# Lists a release in the official MCP Registry as
+# io.github.ordewell/ordewell-plans (ADR-0083 S1), from server.json with the
+# version taken from the release tag, so releasing needs no step of its own.
+#
+# release.yml creates its GitHub Release with GITHUB_TOKEN, and GitHub starts no
+# workflow from an event that token made, so `release: published` fires only for
+# a Release published by hand. The automatic path is the Release run finishing.
+# Whether that run's later jobs passed does not matter, only that npm has the
+# package. To publish a release again by hand:
+#
+#   gh workflow run mcp-registry-publish.yml --ref main -f tag=vX.Y.Z
+#
+# Not part of CI: nothing waits on it.
+on:
+  release:
+    types: [published]
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to publish, as vX.Y.Z
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: mcp-registry-publish
+  cancel-in-progress: false
+
+env:
+  MCP_PUBLISHER_VERSION: v1.8.21
+  MCP_PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
+
+jobs:
+  publish:
+    # A Release run started by hand is a recovery on main and names no tag here.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # The registry takes this run's OIDC token as proof of the ordewell org.
+      id-token: write
+    env:
+      # Read only from the environment, never spliced into a script.
+      TAG: ${{ inputs.tag || github.event.release.tag_name || github.event.workflow_run.head_branch }}
+
+    steps:
+      # The default ref: server.json is the same for every release but its version.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # A prerelease, a version npm does not have, one whose package predates
+      # mcpName, and one the registry already lists are each left alone.
+      - name: Decide whether to publish
+        id: decide
+        run: |
+          skip() {
+            echo "::notice::$1 Nothing was published to the MCP Registry."
+            exit 0
+          }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || skip "\"$TAG\" is not a release tag of the form vX.Y.Z."
+          version="${TAG#v}"
+          name=$(jq -r .name server.json)
+          listed=$(npm view "ordewell@$version" mcpName 2>/dev/null || true)
+          [ "$listed" = "$name" ] || skip "npm has no ordewell@$version whose mcpName is $name."
+          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "https://registry.modelcontextprotocol.io/v0.1/servers/${name/\//%2F}/versions/$version")
+          [ "$status" != 200 ] || skip "$name $version is already listed."
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+      - name: Set server.json's version from the tag
+        if: steps.decide.outputs.publish == 'true'
+        run: |
+          jq --arg v "${TAG#v}" '.version = $v | .packages[].version = $v' server.json > server.json.tmp
+          mv server.json.tmp server.json
+
+      - name: Download mcp-publisher
+        if: steps.decide.outputs.publish == 'true'
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/mcp-publisher.tar.gz" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER_VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$MCP_PUBLISHER_SHA256  $RUNNER_TEMP/mcp-publisher.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/mcp-publisher.tar.gz" -C "$RUNNER_TEMP" mcp-publisher
+
+      - name: Publish to the MCP Registry
+        if: steps.decide.outputs.publish == 'true'
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish
