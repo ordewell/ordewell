@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.15.5] - 2026-12-04
+
+### Added
+
+- A built-in `land-pr` task skill, which the planner attaches to the task that lands a GitHub pull request: it waits for the checks, merges the tested head and confirms the merge.
+
+### Changed
+
+- A task's or planner's agent cannot reach Ordewell's new MCP server, `ordewell-plans`: every launch turns it off.
+
 ## [0.15.4] - 2026-12-04
 
 ### Added

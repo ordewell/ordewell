@@ -8,6 +8,30 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.15.5] - 2026-12-04
+
+### Added
+
+- **`ordewell mcp`: plan and read from any MCP client.** A local stdio MCP
+  server, added under the key `ordewell-plans`, starts planning a goal and
+  reads sessions, plans, a run's status and what finished tasks handed over.
+  It never runs, approves or merges anything: you run the plan yourself. Setup
+  for Claude Code, Claude Desktop, Codex, Cursor, VS Code, Zed, Cline and
+  Windsurf is in
+  [docs/mcp.md](https://github.com/ordewell/ordewell/blob/main/docs/mcp.md).
+  It is listed in the MCP Registry as `io.github.ordewell/ordewell-plans`
+  (#323, #324, #327, #328, #332).
+- A built-in `land-pr` task skill, which the planner attaches to the task that
+  lands a GitHub pull request: it waits for the checks, merges the tested head
+  and confirms the merge, and never uses `--admin` (#330).
+
+### Changed
+
+- A task's or planner's agent cannot reach `ordewell-plans`: every launch turns
+  it off and marks the runner, so a run never plans inside itself (#325, #332).
+- **Contributors:** CI's build-and-test job has more time before it times out
+  (#321).
+
 ## [0.15.4] - 2026-12-04
 
 ### Added
