@@ -32,6 +32,7 @@ import {
 } from './task-assign';
 import { handleUpdate } from './update';
 import { handleDemo } from './demo';
+import { handleMcp } from './mcp';
 import { handleTui } from '../tui';
 
 /**
@@ -104,5 +105,6 @@ export const COMMANDS: Record<string, (args: string[]) => Promise<void> | void> 
   handoff: handleHandoff,
   update: handleUpdate,
   demo: handleDemo,
+  mcp: handleMcp,
   tui: handleTui,
 };

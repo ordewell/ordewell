@@ -34,3 +34,5 @@ export type {
   MessageTaskArgs,
   AnswerApprovalArgs,
 } from './tools';
+export { MCP_SURFACE_KEY, MCP_SURFACE_TOOL_NAMES, serveStdioMcp } from './surface';
+export type { McpSurfaceToolName, StdioSurfaceOptions } from './surface';

@@ -41,6 +41,8 @@ const CLI_ONLY = [
   'demo',
   // Runner accounts (ADR-0082): the user's sign-ins, kept by the daemon; the TUI's own screen for them is its next step.
   'accounts',
+  // An MCP client's way in (ADR-0083): it serves JSON-RPC over stdio, and a terminal user has the TUI.
+  'mcp',
 ];
 
 describe('CLI ↔ TUI command parity', () => {
