@@ -55,7 +55,8 @@ vitest on the test files covering the files you changed, the typecheck, and lint
 on what you touched. Before you commit a change to a core file with a floor in
 `packages/core/vitest.config.ts`, run `npm run test:floors` (after committing,
 `npm run test:floors -- --base=<the commit you started from>`). Fix a FAIL: it
-names the changed lines no test reaches, or the test that failed. UNVERIFIED, or
+names the changed lines no test reaches, the coverage its tests lost since the
+base, or the test that failed. UNVERIFIED, or
 a test that fails on `listen EPERM` in a sandbox, leaves that floor to the
 integration check: name it in your handoff.
 A review task does the same. If you changed core, build it

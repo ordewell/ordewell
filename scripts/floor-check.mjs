@@ -3,7 +3,7 @@
 // changed, from their own tests alone, and says PASS, FAIL or UNVERIFIED.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path, { join, posix } from 'node:path';
@@ -29,24 +29,35 @@ export async function floorsOf(dir) {
   for (const [key, value] of Object.entries(loaded?.config.test?.coverage?.thresholds ?? {})) {
     if (SETTINGS.has(key)) continue;
     if (/[*?{}[\]()!]/.test(key)) throw new Error(`${dir}/vitest.config.ts: floor "${key}" is a glob; test:floors reads exact paths only`);
-    floors[key] = Object.fromEntries(METRICS.filter((metric) => typeof value[metric] === 'number').map((metric) => [metric, value[metric]]));
+    // `100: true` sets all four to 100, as vitest reads it (#308 F7).
+    floors[key] = Object.fromEntries(METRICS.filter((metric) => value[100] === true || typeof value[metric] === 'number')
+      .map((metric) => [metric, value[100] === true ? 100 : value[metric]]));
+    for (const [metric, floor] of Object.entries(floors[key])) {
+      if (floor < 0) throw new Error(`${dir}/vitest.config.ts: floor "${key}" sets ${metric} to ${floor}, a count of uncovered items; test:floors reads percentages only`);
+    }
   }
   return floors;
 }
 
 /**
  * The touched files that have a floor, by workspace, with that workspace's
- * touched tests. Paths are repository-relative, in either separator; a
- * deleted file has nothing to judge.
+ * touched tests, and the floored files a touched or deleted test covers: a
+ * change to tests alone can lower a floor too (#308 F2). Paths are
+ * repository-relative, in either separator; `read(path)` is a test's text,
+ * from the working tree or, once deleted, from the base. A deleted source file
+ * has nothing to judge.
  */
-export async function touchedFloors(paths, workspaces, { floors = floorsOf, exists = existsSync } = {}) {
+export async function touchedFloors(paths, workspaces, { floors = floorsOf, exists = existsSync, read = () => undefined } = {}) {
   const found = [];
   for (const { dir } of workspaces) {
-    const mine = paths.map(slashes).filter((file) => file.startsWith(`${dir}/`) && exists(file)).map((file) => file.slice(dir.length + 1));
+    const mine = paths.map(slashes).filter((file) => file.startsWith(`${dir}/`)).map((file) => file.slice(dir.length + 1));
     if (!mine.length) continue;
+    const present = mine.filter((file) => exists(`${dir}/${file}`));
     const all = await floors(dir);
-    const files = mine.filter((file) => Object.hasOwn(all, file));
-    if (files.length) found.push({ dir, files, floors: Object.fromEntries(files.map((file) => [file, all[file]])), changedTests: mine.filter(isTest) });
+    const tests = mine.filter(isTest).map((test) => [test, read(`${dir}/${test}`) ?? '']);
+    const covered = Object.keys(all).filter((file) => exists(`${dir}/${file}`) && selectTests({ files: [file] }, tests).length);
+    const files = [...new Set([...present.filter((file) => Object.hasOwn(all, file)), ...covered])];
+    if (files.length) found.push({ dir, files, floors: Object.fromEntries(files.map((file) => [file, all[file]])), changedTests: present.filter(isTest) });
   }
   return found;
 }
@@ -86,17 +97,26 @@ export function selectTests({ files, changedTests = [] }, sources) {
 // An untracked file: every line of it is new.
 const EVERY_LINE = { has: () => true };
 
+// A line no coverage counts: blank, or a comment with no code after it.
+const NO_CODE = /^\s*(?:$|\/\/|(?:\/\*|\*)(?!.*\*\/\s*\S))/;
+
 /**
  * The lines of `file` (repository-relative) that differ from `base`, in the
- * working tree. A pure deletion adds none; an untracked file is all new.
+ * working tree, but for blank and comment-only ones (#308 F4). A pure
+ * deletion adds none; an untracked file is all new.
  */
 export function changedLines(file, { base = 'HEAD', cwd = '.' } = {}) {
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
   if (!git('ls-files', '--', file)) return EVERY_LINE;
   const lines = new Set();
-  const diff = git('diff', '-U0', '--no-ext-diff', '--no-color', base, '--', file);
-  for (const [, from, count = '1'] of diff.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm)) {
-    for (let i = 0; i < Number(count); i++) lines.add(Number(from) + i);
+  let line = 0;
+  for (const text of git('diff', '-U0', '--no-ext-diff', '--no-color', base, '--', file).split('\n')) {
+    const hunk = /^@@ -\S+ \+(\d+)/.exec(text);
+    if (hunk) line = Number(hunk[1]);
+    else if (line && text.startsWith('+')) {
+      if (!NO_CODE.test(text.slice(1))) lines.add(line);
+      line++;
+    }
   }
   return lines;
 }
@@ -111,11 +131,18 @@ export function uncoveredLines(data) {
   return lines;
 }
 
+/** How many of a metric's items a summary entry leaves uncovered. */
+const uncovered = (entry, key) => entry[key].total - entry[key].covered;
+
 /**
  * Judges one vitest run from its exit status and coverage reports. vitest runs
  * with the floors stripped, so a nonzero exit is a failed test or an error.
+ * `before` is the summary of the same selection at the base, if one ran: a
+ * floor missed on unchanged lines fails when those tests leave more of the
+ * file uncovered than they did there, as when a change makes old code
+ * unreachable (#308 F1).
  */
-export function verdict({ status, dir, files, floors, summary, final, changed }) {
+export function verdict({ status, dir, files, floors, summary, final, changed, before }) {
   if (status !== 0) {
     return {
       verdict: 'fail',
@@ -143,8 +170,16 @@ export function verdict({ status, dir, files, floors, summary, final, changed })
     }
     const mine = changed(`${dir}/${file}`);
     const own = [...uncoveredLines(data)].filter((line) => mine.has(line)).sort((a, b) => a - b);
-    if (own.length) notes.push(`${dir}/${file}: changed lines no selected test runs: ${own.join(', ')}`);
-    outcomes.push(own.length ? 'fail' : 'unverified');
+    if (own.length) {
+      notes.push(`${dir}/${file}: changed lines no selected test runs: ${own.join(', ')}`);
+      outcomes.push('fail');
+      continue;
+    }
+    // A base entry with no line covered is a file its run never loaded: no basis.
+    const then = [entryOf(before, dir, file)].find((found) => found?.lines?.covered > 0);
+    const worse = then ? missed.filter((key) => typeof then[key]?.total === 'number' && uncovered(entry, key) > uncovered(then, key)) : [];
+    if (worse.length) notes.push(`${dir}/${file}: the same tests leave more uncovered than at the base: ${worse.map((key) => `${key} ${uncovered(entry, key)} (was ${uncovered(then, key)})`).join(', ')}`);
+    outcomes.push(worse.length ? 'fail' : 'unverified');
   }
   return { verdict: outcomes.includes('fail') ? 'fail' : outcomes.includes('unverified') ? 'unverified' : 'pass', notes };
 }
@@ -178,13 +213,25 @@ function runVitest({ dir, files, tests, reports }) {
   return status;
 }
 
-/** Runs one workspace's selected tests and judges its touched floors: 'pass', 'fail' or 'unverified'. */
-export function runFloors({ dir, files, floors }, tests, { run = runVitest, changed = (file) => changedLines(file), log = console.log } = {}) {
+/**
+ * Runs one workspace's selected tests and judges its touched floors: 'pass',
+ * 'fail' or 'unverified'. `baseline(files)` runs the same selection at the
+ * base and returns its coverage summary, or undefined when it cannot.
+ */
+export function runFloors({ dir, files, floors }, tests, {
+  run = runVitest, changed = (file) => changedLines(file), baseline = () => undefined, log = console.log,
+} = {}) {
   const reports = mkdtempSync(join(tmpdir(), 'ordewell-floors-'));
   const read = (name) => (existsSync(join(reports, name)) ? JSON.parse(readFileSync(join(reports, name), 'utf8')) : undefined);
   try {
     const status = run({ dir, files, tests, reports });
-    const result = verdict({ status, dir, files, floors, summary: read('coverage-summary.json'), final: read('coverage-final.json'), changed });
+    const judged = { status, dir, files, floors, summary: read('coverage-summary.json'), final: read('coverage-final.json'), changed };
+    let result = verdict(judged);
+    // Only a floor missed on unchanged lines needs the base's run to decide it.
+    if (result.verdict === 'unverified') {
+      const before = baseline(files);
+      if (before) result = verdict({ ...judged, before });
+    }
     for (const note of result.notes) log(note);
     return result.verdict;
   } finally {
@@ -200,6 +247,47 @@ function testSources(dir) {
     .map((file) => [file, readFileSync(join(dir, file), 'utf8')]);
 }
 
+/**
+ * The coverage summary of `files` at `base`, under the tests that select them
+ * there: the base's tree, unpacked by `git archive` into a temp folder that
+ * shares this tree's node_modules, so nothing is checked out or registered.
+ * Undefined when the base lacks the files or any test of them, or its run fails.
+ */
+export function baselineAt(base, { dir, files, changedTests = [] }, { root = '.', run = runVitest, log = console.log } = {}) {
+  // Its real path: vite loads modules by theirs, and coverage would miss a
+  // file whose path differs by a symlink (macOS's /var is /private/var).
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'ordewell-floors-base-')));
+  const tree = join(scratch, 'tree');
+  try {
+    const archive = spawnSync('git', ['archive', '--format=tar', base], { cwd: root, maxBuffer: 2 ** 31 - 1 });
+    if (archive.status !== 0) return undefined;
+    mkdirSync(tree);
+    if (spawnSync('tar', ['-x', '-f', '-', '-C', tree], { input: archive.stdout, maxBuffer: 2 ** 31 - 1 }).status !== 0) return undefined;
+    // Every node_modules of this tree: the root's and each workspace's.
+    for (const modules of ['node_modules', join(dir, 'node_modules')]) {
+      if (existsSync(join(root, modules)) && !existsSync(join(tree, modules))) symlinkSync(path.resolve(root, modules), join(tree, modules), 'junction');
+    }
+    const there = join(tree, dir);
+    const present = files.filter((file) => existsSync(join(there, file)));
+    const tests = present.length ? selectTests({ files: present, changedTests: changedTests.filter((test) => existsSync(join(there, test))) }, testSources(there)) : [];
+    if (!tests.length) return undefined;
+    log(`\n--- the same selection at ${base}, to compare (${tests.length} test files)`);
+    const reports = join(scratch, 'reports');
+    mkdirSync(reports);
+    if (run({ dir: there, files: present, tests, reports }) !== 0) return undefined;
+    const summary = join(reports, 'coverage-summary.json');
+    return existsSync(summary) ? JSON.parse(readFileSync(summary, 'utf8')) : undefined;
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/** A file's text at `ref`, or undefined where it has none. */
+function showAt(ref, file) {
+  const { status, stdout } = spawnSync('git', ['show', `${ref}:${file}`], { encoding: 'utf8', maxBuffer: 2 ** 28 });
+  return status === 0 ? stdout : undefined;
+}
+
 /** What changed since `base`: its diff to the working tree, and what git does not track yet. */
 function pathsSince(base) {
   const diff = execFileSync('git', ['diff', '--name-only', '-z', '--no-renames', base], { encoding: 'utf8' }).split('\0').filter(Boolean);
@@ -209,20 +297,53 @@ function pathsSince(base) {
 /**
  * `npm run test:floors [-- --base=<ref>] [files]`: the touched files with a
  * floor, from the uncommitted changes, the changes since --base, or the files
- * named. Exits 1 on a FAIL or when there is nothing to look at.
+ * named. A named path is read from `from`, the folder it was run in, else from
+ * `root`, the repository's top, which is the working directory. Exits 1 on a
+ * FAIL, on an argument it cannot read, or when there is nothing to look at.
  */
 export async function main(args = process.argv.slice(2), {
-  log = console.log, workspaces = readWorkspaces(), uncommitted = uncommittedPaths, since = pathsSince,
-  floors = floorsOf, exists = existsSync, sources = testSources, run = runVitest, changed = changedLines,
+  log = console.log, root = process.cwd(), from = root, env = process.env, workspaces = readWorkspaces(),
+  uncommitted = uncommittedPaths, since = pathsSince, floors = floorsOf, exists = existsSync, sources = testSources,
+  run = runVitest, changed = changedLines, baseline = baselineAt, show = showAt,
 } = {}) {
-  const base = args.find((arg) => arg.startsWith('--base='))?.slice('--base='.length);
-  const named = args.filter((arg) => !arg.startsWith('--'));
+  const flags = args.filter((arg) => arg.startsWith('-'));
+  const bad = flags.find((arg) => !/^--base=./.test(arg));
+  if (bad) {
+    log(`test:floors: unknown argument ${bad}${bad.startsWith('--base') ? ': write it as --base=<ref>' : ''}`);
+    return 1;
+  }
+  // `npm run test:floors --base=<ref>`, without `--`, hands --base to npm, which keeps it (#308 F5).
+  if (!flags.length && env.npm_config_base) {
+    log(`test:floors: npm kept --base for itself; run npm run test:floors -- --base=${env.npm_config_base}`);
+    return 1;
+  }
+  const base = flags.at(-1)?.slice('--base='.length);
+  const named = [];
+  for (const arg of args.filter((arg) => !arg.startsWith('-'))) {
+    const found = [path.resolve(from, arg), path.resolve(root, arg)].find((file) => exists(file));
+    const file = found && slashes(path.relative(root, found));
+    if (!file || file.startsWith('../') || path.isAbsolute(file)) {
+      log(`test:floors: no such file: ${arg}${found ? ' (outside the repository)' : ''}`);
+      return 1;
+    }
+    named.push(file);
+  }
+  if (named.length && !base) {
+    const open = new Set(uncommitted().map(slashes));
+    const done = named.find((file) => !open.has(file));
+    if (done) {
+      log(`${done} has no uncommitted change: to check committed work, pass --base=<the commit you started from> (npm run test:floors -- --base=<ref> ${done}).`);
+      return 1;
+    }
+  }
   const paths = named.length ? named : base ? since(base) : uncommitted();
   if (!paths.length && !base) {
     log('Nothing uncommitted: pass --base=<the commit you started from> (npm run test:floors -- --base=<ref>) to check committed work.');
     return 1;
   }
-  const touched = await touchedFloors(paths, workspaces, { floors, exists });
+  // A deleted test is read from where it was last: the base, or HEAD.
+  const read = (file) => (exists(file) ? readFileSync(file, 'utf8') : show(base ?? 'HEAD', file));
+  const touched = await touchedFloors(paths, workspaces, { floors, exists, read });
   if (!touched.length) {
     log('No touched file has a coverage floor: nothing to check.');
     return 0;
@@ -231,7 +352,9 @@ export async function main(args = process.argv.slice(2), {
   for (const found of touched) {
     const tests = selectTests(found, sources(found.dir));
     log(`\n=== floors in ${found.dir}: ${found.files.join(', ')} (${tests.length} test files)`);
-    const result = tests.length ? runFloors(found, tests, { run, log, changed: (file) => changed(file, { base }) }) : 'unverified';
+    const result = tests.length ? runFloors(found, tests, {
+      run, log, changed: (file) => changed(file, { base }), baseline: (files) => baseline(base ?? 'HEAD', { ...found, files }, { run, log }),
+    }) : 'unverified';
     log(`floors in ${found.dir}: ${result.toUpperCase()}${tests.length ? '' : ' (no test file reaches them)'}`);
     results.push(result);
   }
@@ -241,7 +364,12 @@ export async function main(args = process.argv.slice(2), {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
-    process.exitCode = await main();
+    // Run from the repository's top, wherever it was started (#308 F8); npm
+    // starts a script at the root and names the folder it was run in INIT_CWD.
+    const from = (process.env.npm_lifecycle_event && process.env.INIT_CWD) || process.cwd();
+    const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+    process.chdir(root);
+    process.exitCode = await main(process.argv.slice(2), { root: process.cwd(), from });
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
