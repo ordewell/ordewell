@@ -98,6 +98,7 @@ import {
   CodexSandboxAvailability,
   detectInstalledPlanner,
   installedPlannerAnswered,
+  installedPlannerDetected,
   PlannerNotReadyError,
   PlannerTurnDiscardedError,
   PlannerTurnStoppedError,
@@ -250,7 +251,8 @@ export class OrchestratorPool {
     this.suppliedRunnerInstallation = deps.runnerInstallation;
     this.runnerInstallation = deps.runnerInstallation
       ?? new RunnerInstallation(this.registry, undefined, undefined, {
-        env: () => workspaceEnvOf(process.cwd()),
+        // A workspace's view (installationFor) asks this for its own env.
+        env: (workspace) => workspaceEnvOf(workspace ?? process.cwd()),
         workspace: () => process.cwd(),
       });
     // Read from the account the runners use, as the login probe above is.
@@ -1013,9 +1015,11 @@ export class OrchestratorPool {
   }
 
   /**
-   * The probe that judges a login for `workspace`, cached so its install and
-   * auth verdicts survive between runner-list refreshes. Without a workspace
-   * the daemon's cwd is what the request would plan with anyway.
+   * The probe that judges a login for `workspace`, cached so its auth
+   * verdicts survive between runner-list refreshes. Without a workspace the
+   * daemon's cwd is what the request would plan with anyway. A view of the
+   * daemon's own probe: whether a CLI is installed is the host's, so one
+   * `--version` answers detection and every workspace's list alike.
    */
   private installationFor(workspace: string | undefined): RunnerInstall {
     if (this.suppliedRunnerInstallation) return this.suppliedRunnerInstallation;
@@ -1023,10 +1027,13 @@ export class OrchestratorPool {
     const key = resolve(workspace);
     let installation = this.workspaceInstallations.get(key);
     if (!installation) {
-      installation = new RunnerInstallation(this.registry, undefined, undefined, {
-        env: () => workspaceEnvOf(key),
-        workspace: () => key,
-      });
+      const host = this.runnerInstallation;
+      installation = host instanceof RunnerInstallation
+        ? host.at(key)
+        : new RunnerInstallation(this.registry, undefined, undefined, {
+          env: () => workspaceEnvOf(key),
+          workspace: () => key,
+        });
       this.workspaceInstallations.set(key, installation);
     }
     return installation;
@@ -1038,7 +1045,10 @@ export class OrchestratorPool {
    * runner can't be spawned. `workspace` names whose account the auth verdict
    * is about; without it the daemon's cwd stands in.
    */
-  async getInstalledRunners(workspace?: string, { recheck = [] }: { recheck?: readonly string[] } = {}): Promise<RunnersResponse['runners']> {
+  async getInstalledRunners(
+    workspace?: string,
+    { recheck = [], cached = false }: { recheck?: readonly string[]; cached?: boolean } = {},
+  ): Promise<RunnersResponse['runners']> {
     // The user's own recovery (a finished login, or a recheck asked for) is
     // asked before the list, so the list it answers already says what came of
     // it; the list on its own keeps what a turn or discovery recorded. Only a
@@ -1048,51 +1058,62 @@ export class OrchestratorPool {
     // The runner list is the one place a user who just fixed their host looks
     // again, so every cached answer is asked afresh: the Codex sandbox, the
     // install verdicts, and the agent detection behind the no-choice defaults.
-    await this.codexSandbox.refresh();
+    // A `cached` list is a surface reading again on its own (Settings opening,
+    // a window's focus): it takes what the probes hold, which expire by
+    // themselves, and only the user's Refresh pays for a sweep.
     const installation = this.installationFor(workspace);
-    // Detection asks the daemon's own probe, so a workspace's list refreshes
-    // both: otherwise the list shows a new agent the planner cannot see.
-    for (const probe of new Set([installation, this.runnerInstallation])) probe.refresh?.();
-    await this.detectInstalledPlanner();
-
-    const config = new WebConfig({ enabledRunners: this.enabledRunnerOverride() });
-    const enabled = new Set(config.enabledRunners);
-    const unlisted = this.resolverFor(workspace).getRunnerUnlisted();
+    if (!cached) {
+      await this.codexSandbox.refresh();
+      // Detection asks the daemon's own probe, so a workspace's list refreshes
+      // both: otherwise the list shows a new agent the planner cannot see.
+      for (const probe of new Set([installation, this.runnerInstallation])) probe.refresh?.();
+    }
+    // A cached list starts no detection: every settings read waits on one out,
+    // so a surface's own re-read would hold the page for a whole sweep. It
+    // reads the last detection's answer, waiting only for one still out.
+    const detected = cached ? installedPlannerDetected() : this.detectInstalledPlanner();
     const runners = this.registry.list();
-    const installedIds = new Set(
-      await installation.filterInstalled(runners.map((p) => p.manifest.name)),
-    );
-    // The auth verdict rides along, never gating the list: a signed-out agent
-    // is installed and offered, and a surface flags it. The probe was just
-    // asked above and its answer is cached, so this costs no second spawn.
+    // Asked beside detection, not after it: the probes share one install
+    // cache, so a CLI both ask about is spawned once and the list costs one
+    // sweep. The auth verdict rides along, never gating the list: a signed-out
+    // agent is installed and offered, and a surface flags it.
     // An installed CLI that cannot be started — a Windows `.cmd` shim, or an
     // ACP agent below its minimum version — stays in the list as unavailable
     // with its reason, so a surface can say why instead of hiding it (ADR-0009,
     // ADR-0060). A provider runner is installed only while its provider is
     // configured, so one with no key is not here at all (ADR-0070).
-    return Promise.all(
-      runners
+    const judged = installation.filterInstalled(runners.map((p) => p.manifest.name)).then((installed) => {
+      const installedIds = new Set(installed);
+      return Promise.all(runners
         .filter((p) => installedIds.has(p.manifest.name))
-        .map(async (p): Promise<RunnersResponse['runners'][number]> => {
-          const usability = await installation.runnerUsability(p.manifest.name);
-          const { usable, reason, auth, version } = usability;
-          const provider = inProcessProvider(p.manifest);
-          return {
-            id: p.manifest.name,
-            name: p.manifest.displayName,
-            enabled: enabled.has(p.manifest.name),
-            ...(usable ? {} : { usable: false, ...(reason ? { reason } : {}) }),
-            ...(auth ? { auth } : {}),
-            ...(version ? { version } : {}),
-            // Read from the same record and discovery answer the write checks
-            // read (`refuseBlockedRunner`), so the list and the refusal agree.
-            readiness: runnerReadiness(usability, unlisted[p.manifest.name]),
-            plans: runnerPlans(p.manifest.name),
-            ...(p.manifest.account ? { account: { runner: p.manifest.account.runner, id: p.manifest.account.id, runnerId: p.manifest.name, label: p.manifest.account.label } } : {}),
-            ...(provider ? { provider } : {}),
-          };
-        }),
-    );
+        .map(async (p) => ({ p, usability: await installation.runnerUsability(p.manifest.name) })));
+    });
+    // Awaited below, after detection: a probe failing first is not unhandled meanwhile.
+    judged.catch(() => undefined);
+    await detected;
+
+    // Read once detection has answered: with no saved set, the default is the detected agent.
+    const config = new WebConfig({ enabledRunners: this.enabledRunnerOverride() });
+    const enabled = new Set(config.enabledRunners);
+    const unlisted = this.resolverFor(workspace).getRunnerUnlisted();
+    return (await judged).map(({ p, usability }): RunnersResponse['runners'][number] => {
+      const { usable, reason, auth, version } = usability;
+      const provider = inProcessProvider(p.manifest);
+      return {
+        id: p.manifest.name,
+        name: p.manifest.displayName,
+        enabled: enabled.has(p.manifest.name),
+        ...(usable ? {} : { usable: false, ...(reason ? { reason } : {}) }),
+        ...(auth ? { auth } : {}),
+        ...(version ? { version } : {}),
+        // Read from the same record and discovery answer the write checks
+        // read (`refuseBlockedRunner`), so the list and the refusal agree.
+        readiness: runnerReadiness(usability, unlisted[p.manifest.name]),
+        plans: runnerPlans(p.manifest.name),
+        ...(p.manifest.account ? { account: { runner: p.manifest.account.runner, id: p.manifest.account.id, runnerId: p.manifest.name, label: p.manifest.account.label } } : {}),
+        ...(provider ? { provider } : {}),
+      };
+    });
   }
 
   async generatePlan(sessionId: string, goal: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string): Promise<PlanState> {
@@ -1215,6 +1236,11 @@ export class OrchestratorPool {
   }
 
   async enableRunner(id: string, enabled: boolean, workspace: string | undefined): Promise<void> {
+    // A toggle saves the enabled set it changes. With none saved yet it is
+    // built on the detected default, which must have answered: built on the
+    // stale one, it would save claude-code over the agents the probe finds.
+    // With a set saved, a detection still out has nothing to say to it.
+    if (this.enabledRunnerOverride() === undefined) await installedPlannerDetected();
     const on = new WebConfig({ enabledRunners: this.enabledRunnerOverride() }).enabledRunners.includes(id);
     if (enabled && !on) await this.refuseBlockedRunner(id, workspace);
     this.setRunnerEnabled(id, enabled);

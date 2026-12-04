@@ -75,9 +75,15 @@ afterEach(() => {
   resetDaemonHosts();
 });
 
+type Held = 'runners.list' | 'runners.setEnabled';
+
 interface World {
   daemon: ReturnType<typeof fakeDaemon>;
   prefs: { get: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn> };
+  /** Hold each later call to `route` until {@link release}: its answer is the one the daemon had when it was asked. */
+  hold(route: Held): void;
+  /** Answer every held call to `route`, in order, and answer the ones after at once. */
+  release(route: Held): Promise<void>;
 }
 
 interface WorldOptions {
@@ -90,19 +96,27 @@ interface WorldOptions {
   models?: Partial<typeof MODELS>;
   runners?: { runners: Array<Record<string, unknown>>; orchestratorModel?: string };
   /** A route that never answers, to prove a read is bounded. */
-  hang?: 'settings' | 'runners' | 'models' | 'prefs';
+  hang?: 'settings' | 'runners' | 'models' | 'prefs' | 'accounts';
   /** A runner the daemon holds signed out in this workspace: switching it on there is refused, as ADR-0052 says. */
   signedOutIn?: { runner: string; workspace: string; error: string };
 }
 
 function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOptions = {}): World {
   let settings = { ...SETTINGS, ...options.settings };
+  // What the daemon holds of each runner: a toggle it saves is in the next list.
+  let runners: NonNullable<WorldOptions['runners']> = structuredClone(options.runners ?? RUNNERS);
   const never = <T,>(): Promise<T> => new Promise<T>(() => undefined);
+  const holding = new Set<Held>();
+  const waiting: Array<{ route: Held; answer: () => void }> = [];
+  const held = <T,>(route: Held, answer: T): T | Promise<T> => {
+    if (!holding.has(route)) return answer;
+    return new Promise<T>((resolve) => { waiting.push({ route, answer: () => resolve(answer) }); });
+  };
   const daemon = fakeDaemon({
     'settings.get': () => options.hang === 'settings' ? never() : ok({ ...settings }),
-    'runners.list': () => options.hang === 'runners' ? never() : ok(options.runners ?? RUNNERS),
+    'runners.list': () => options.hang === 'runners' ? never() : held('runners.list', ok(structuredClone(runners))),
     'models.list': () => options.hang === 'models' ? never() : ok({ ...MODELS, ...options.models }),
-    'accounts.list': () => ok({ accounts: [], agents: [] }),
+    'accounts.list': () => options.hang === 'accounts' ? never() : ok({ accounts: [], agents: [] }),
     'settings.update': (_params, body) => {
       if (options.refuse) return { ok: false, status: 400, error: options.refuse, data: { error: options.refuse } };
       const change = body as { autonomousMode?: boolean; orchestratorModel?: string; plannerThinkingEffort?: string; run?: Record<string, unknown>; env?: Record<string, string>; modelAllowlist?: Record<string, string[] | null> };
@@ -117,10 +131,17 @@ function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOption
     },
     'runners.setEnabled': (params, body) => {
       const out = options.signedOutIn;
-      if (out && params?.id === out.runner && params.workspace === out.workspace && (body as { enabled?: boolean }).enabled) {
-        return { ok: false, status: 409, error: out.error, data: { error: out.error } };
+      const { enabled } = body as { enabled: boolean };
+      if (out && params?.id === out.runner && params.workspace === out.workspace && enabled) {
+        return held('runners.setEnabled', { ok: false, status: 409, error: out.error, data: { error: out.error } });
       }
-      return ok({ ok: true });
+      // Applied as it answers: a held write is one the daemon has not made yet.
+      const apply = () => {
+        runners = { ...runners, runners: runners.runners.map((runner) => (runner.id === params?.id ? { ...runner, enabled } : runner)) };
+        return ok({ ok: true });
+      };
+      const answer = held('runners.setEnabled', null);
+      return answer === null ? apply() : answer.then(apply);
     },
   });
   let prefs = { theme, layouts: {}, notifications: true, keepRunningInTray: false, settingsAdvancedOpen: options.advancedOpen ?? false, editorCommand: '' };
@@ -130,7 +151,14 @@ function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOption
     return prefs;
   });
   Object.assign(window.ordewell, { prefs: { get, set } });
-  return { daemon, prefs: { get, set } };
+  const hold = (route: Held): void => { holding.add(route); };
+  const release = async (route: Held): Promise<void> => {
+    holding.delete(route);
+    const due = waiting.filter((call) => call.route === route);
+    for (const call of due) waiting.splice(waiting.indexOf(call), 1);
+    await act(async () => { for (const call of due) call.answer(); });
+  };
+  return { daemon, prefs: { get, set }, hold, release };
 }
 
 async function mount(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOptions = {}): Promise<{ store: FrameStore; w: World }> {
@@ -258,7 +286,7 @@ describe('the Settings view', () => {
 
   it('re-reads every runner and catalog from the header Refresh, and on window focus, throttled', async () => {
     const { w } = await mount();
-    await screen.findByRole('heading', { name: 'Runners' });
+    await screen.findByRole('checkbox', { name: /Codex/ });
     const before = w.daemon.calls('runners.list').length;
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
@@ -273,13 +301,51 @@ describe('the Settings view', () => {
     expect(w.daemon.calls('models.list')).toHaveLength(afterRefresh + 1);
   });
 
-  it('never stays on "Loading…": a read that does not answer times out into the error and Retry', async () => {
+  // Opening and a window's focus read what the daemon's probes hold; only the
+  // user's Refresh asks every agent again, which takes seconds on a real host.
+  it('asks the agents afresh only on Refresh', async () => {
+    const { w } = await mount();
+    await screen.findByRole('checkbox', { name: /Codex/ });
+    expect(w.daemon.calls('runners.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE, cached: '1' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(w.daemon.calls('runners.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE }));
+
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(w.daemon.calls('runners.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE, cached: '1' }));
+  });
+
+  it('never stays on "Loading…": a settings read that does not answer times out into the error and Retry', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
-    await mount('dark', { hang: 'runners' });
+    await mount('dark', { hang: 'settings' });
     await act(async () => { await vi.advanceTimersByTimeAsync(SETTINGS_TIMEOUT_MS + 1_000); });
     expect(screen.getByText('Settings could not be loaded')).toBeInTheDocument();
-    expect(screen.getByText(`the daemon did not answer with its coding agents within ${SETTINGS_TIMEOUT_MS / 1000} seconds`)).toBeInTheDocument();
+    expect(screen.getByText(`the daemon did not answer with its settings within ${SETTINGS_TIMEOUT_MS / 1000} seconds`)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('opens on the settings and preferences alone, the runners checking in their own place', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await mount('dark', { hang: 'runners' });
+    expect(await screen.findByRole('heading', { name: 'Run' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Planner' })).toHaveValue('claude-code');
+    expect(screen.getByText('Checking coding agents…')).toBeInTheDocument();
+    // No row is drawn as not installed before the daemon has said.
+    expect(screen.queryByRole('checkbox', { name: /Codex/ })).toBeNull();
+
+    await act(() => vi.advanceTimersByTimeAsync(SETTINGS_TIMEOUT_MS + 1));
+    const runners = screen.getByRole('heading', { name: 'Runners' }).closest('section') as HTMLElement;
+    expect(within(runners).getByRole('alert')).toHaveTextContent(`Couldn't load coding agents: the daemon did not answer with its coding agents within ${SETTINGS_TIMEOUT_MS / 1000} seconds`);
+    expect(within(runners).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Run' })).toBeInTheDocument();
+  });
+
+  // The accounts are drawn with the rows they sit under, so only the runners wait for them.
+  it('opens the page without waiting for the accounts', async () => {
+    await mount('dark', { hang: 'accounts' });
+    expect(await screen.findByRole('heading', { name: 'Run' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Planner' })).toBeInTheDocument();
+    expect(screen.getByText('Checking coding agents…')).toBeInTheDocument();
   });
 
   it('saves autonomy, a run rule, the parallel limit, and a runner through their routes', async () => {    const { w } = await mount();
@@ -337,15 +403,90 @@ describe('the Settings view', () => {
     await waitFor(() => expect(daemonHost(WORKSPACE).getSnapshot().state.runSettings?.maxParallel).toBe(5));
   });
 
-  it('switches a runner on for the window\'s workspace, so a runner signed out there is refused and stays off', async () => {
+  it('switches a runner on for the window\'s workspace, so a runner signed out there is refused and goes back off', async () => {
     const error = 'Codex is signed out. Run codex login, then try again.';
     const { w } = await mount('dark', { signedOutIn: { runner: 'codex', workspace: WORKSPACE, error } });
     const codex = await screen.findByRole('checkbox', { name: /Codex/ });
+    w.hold('runners.setEnabled');
 
     fireEvent.click(codex);
+    expect(codex).toBeChecked();
+    await w.release('runners.setEnabled');
+
     expect(await screen.findByText(error)).toBeInTheDocument();
     expect(w.daemon.calls('runners.setEnabled')).toEqual([[{ id: 'codex', workspace: WORKSPACE }, { enabled: true }]]);
     expect(codex).not.toBeChecked();
+    expect(codex).toBeEnabled();
+  });
+
+  it('shows a toggle at once and saves it with one write, reading no runner list', async () => {
+    const { w } = await mount();
+    const codex = await screen.findByRole('checkbox', { name: /Codex/ });
+    const lists = w.daemon.calls('runners.list').length;
+    w.hold('runners.setEnabled');
+
+    fireEvent.click(codex);
+    expect(codex).toBeChecked();
+    // Held still while its write is out, so a second click cannot race it.
+    expect(codex).toBeDisabled();
+    expect(screen.queryByText('Saving…')).toBeNull();
+    await w.release('runners.setEnabled');
+
+    expect(codex).toBeChecked();
+    expect(codex).toBeEnabled();
+    expect(w.daemon.calls('runners.setEnabled')).toEqual([[{ id: 'codex', workspace: WORKSPACE }, { enabled: true }]]);
+    expect(w.daemon.calls('runners.list')).toHaveLength(lists);
+  });
+
+  // A host with no agent installed lists none: its not-installed rows are
+  // still what the daemon said, and a re-read keeps them while it is out.
+  it('keeps the rows of a host with no agent installed while a focus re-read is out', async () => {
+    const { w } = await mount('dark', { runners: { runners: [] } });
+    await screen.findByRole('checkbox', { name: /Codex/ });
+    const lists = w.daemon.calls('runners.list').length;
+    w.hold('runners.list');
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(w.daemon.calls('runners.list')).toHaveLength(lists + 1));
+
+    expect(screen.getByRole('checkbox', { name: /Codex/ })).toBeInTheDocument();
+    expect(screen.queryByText('Checking coding agents…')).toBeNull();
+    await w.release('runners.list');
+  });
+
+  // A read asked for after the click can still carry the daemon's old value
+  // while the write is out: the row the user set stays as set.
+  it('keeps a toggle while its write is out when a re-read asked for after it answers first', async () => {
+    const { w } = await mount();
+    const codex = await screen.findByRole('checkbox', { name: /Codex/ });
+    const lists = w.daemon.calls('runners.list').length;
+    w.hold('runners.setEnabled');
+    fireEvent.click(codex);
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(w.daemon.calls('runners.list')).toHaveLength(lists + 1));
+    await waitFor(() => expect(screen.queryByText('Checking coding agents…')).toBeNull());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+    expect(codex).toBeChecked();
+    await w.release('runners.setEnabled');
+    expect(codex).toBeChecked();
+    expect(codex).toBeEnabled();
+  });
+
+  it('keeps a toggle when a runner list asked for before it answers after it', async () => {
+    const { w } = await mount();
+    const codex = await screen.findByRole('checkbox', { name: /Codex/ });
+    const lists = w.daemon.calls('runners.list').length;
+    w.hold('runners.list');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(w.daemon.calls('runners.list')).toHaveLength(lists + 1));
+
+    fireEvent.click(codex);
+    await waitFor(() => expect(codex).toBeEnabled());
+    await w.release('runners.list');
+
+    expect(codex).toBeChecked();
+    // The list's other news is still taken.
+    expect(screen.getByRole('checkbox', { name: /Claude Code/ })).toBeChecked();
   });
 
   it('words each signed-out runner as core does, and its Log in asks the session host', async () => {
