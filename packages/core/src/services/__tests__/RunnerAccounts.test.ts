@@ -197,4 +197,24 @@ describe('the runner account store', () => {
     writeFileSync(file, '{not json');
     expect(listRunnerAccounts()).toEqual([]);
   });
+
+  it('never writes over a file it could not read, which would drop every account in it', () => {
+    const file = join(home, '.ordewell', 'accounts.json');
+    mkdirSync(join(home, '.ordewell'), { recursive: true });
+    const handEdited = '{"version":1,"accounts":[{"runner":"claude-code","id":"work","label":"Work","home":"/w"},{"runner":"codex","id":"personal","label":"Personal","home":"/p"},]}';
+    writeFileSync(file, handEdited);
+    expect(() => addRunnerAccount({ runner: 'pi', label: 'Lab' })).toThrow(/could not be read, so it will not be overwritten/);
+    expect(readFileSync(file, 'utf8')).toBe(handEdited);
+  });
+
+  it('keeps the entries it cannot use when it saves, such as another version\'s agent', () => {
+    const file = join(home, '.ordewell', 'accounts.json');
+    mkdirSync(join(home, '.ordewell'), { recursive: true });
+    const newer = { runner: 'future-agent', id: 'work', label: 'Work', home: join(home, 'future') };
+    writeFileSync(file, JSON.stringify({ version: 1, accounts: [newer] }));
+    addRunnerAccount({ runner: 'codex', label: 'Lab' });
+    const saved = JSON.parse(readFileSync(file, 'utf8')) as { accounts: unknown[] };
+    expect(saved.accounts).toContainEqual(newer);
+    expect(listRunnerAccounts().map((account) => account.runnerId)).toEqual(['codex:lab']);
+  });
 });

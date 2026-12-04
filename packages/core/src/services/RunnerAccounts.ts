@@ -6,6 +6,7 @@ import type { RunnerAccountSupport, RunnerManifest } from '../plugins/types';
 import { commandLine } from '../models/ScriptTask';
 import { globalDataDir } from '../utils/globalDataDir';
 import { writeFileAtomic } from '../utils/fsHelpers';
+import { withFileLock } from '../utils/fileLock';
 import { RUNNER_LABELS } from './runnerCatalog';
 import { signInOf } from './signInHint';
 import { ACCOUNT_ID, accountIdFor, accountRunnerId, accountRunnerLabel, splitRunnerId, type RunnerAccountRef } from './runnerAccountIds';
@@ -90,7 +91,16 @@ function parseEntry(raw: unknown): RunnerAccount | null {
   return { runner, id, runnerId: accountRunnerId(runner, id), label, home };
 }
 
-let cache: { file: string; stamp: string; accounts: RunnerAccount[] } | undefined;
+interface Store {
+  stamp: string | null;
+  accounts: RunnerAccount[];
+  /** Saved entries this version cannot use, kept as they are so a save never drops another version's accounts. */
+  kept: unknown[];
+  /** The file is there but could not be read: a save would write over accounts nobody has seen. */
+  unreadable: boolean;
+}
+
+let cache: (Store & { file: string }) | undefined;
 
 function stampOf(file: string): string | null {
   try {
@@ -101,6 +111,32 @@ function stampOf(file: string): string | null {
   }
 }
 
+function readStore(file: string): Store {
+  const stamp = stampOf(file);
+  if (stamp === null) return { stamp, accounts: [], kept: [], unreadable: false };
+  if (cache?.file === file && cache.stamp === stamp) return cache;
+  const store: Store = { stamp, accounts: [], kept: [], unreadable: false };
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!isRecord(parsed) || !Array.isArray(parsed.accounts)) throw new Error('no accounts list');
+    const seen = new Set<string>();
+    for (const entry of parsed.accounts) {
+      const account = parseEntry(entry);
+      if (!account) store.kept.push(entry);
+      else if (!seen.has(account.runnerId)) {
+        seen.add(account.runnerId);
+        store.accounts.push(account);
+      }
+    }
+  } catch {
+    store.accounts = [];
+    store.kept = [];
+    store.unreadable = true;
+  }
+  cache = { file, ...store };
+  return store;
+}
+
 /**
  * Every account this machine holds, in the order they were added. Read again
  * only when the file changed, since every runner list and spawn asks; a file
@@ -108,33 +144,39 @@ function stampOf(file: string): string | null {
  * and never the plain runners.
  */
 export function listRunnerAccounts(): RunnerAccount[] {
-  const file = runnerAccountsFile();
-  const stamp = stampOf(file);
-  if (stamp === null) return [];
-  if (cache?.file === file && cache.stamp === stamp) return cache.accounts.map((account) => ({ ...account }));
-  let accounts: RunnerAccount[] = [];
-  try {
-    const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const entries = isRecord(parsed) && Array.isArray(parsed.accounts) ? parsed.accounts : [];
-    const seen = new Set<string>();
-    for (const entry of entries) {
-      const account = parseEntry(entry);
-      if (!account || seen.has(account.runnerId)) continue;
-      seen.add(account.runnerId);
-      accounts.push(account);
-    }
-  } catch {
-    accounts = [];
-  }
-  cache = { file, stamp, accounts };
-  return accounts.map((account) => ({ ...account }));
+  return readStore(runnerAccountsFile()).accounts.map((account) => ({ ...account }));
 }
 
-function save(accounts: readonly RunnerAccount[]): void {
+/** How often a save starts over from what another process saved before it writes regardless. */
+const SAVE_TRIES = 5;
+
+/**
+ * Makes `change` to the accounts as the file holds them now, and saves them.
+ * VS Code's extension host and the daemon both write this file: when it moved
+ * between this read and the write, the change is made afresh from what the
+ * other process saved, so neither undoes the other. The look and the write are
+ * one step under the file's lock. A file that could not be read is never
+ * written over, and entries this version cannot use are saved as they were.
+ */
+function update<T>(change: (accounts: RunnerAccount[]) => { accounts: readonly RunnerAccount[]; result: T }): T {
   const file = runnerAccountsFile();
-  const entries = accounts.map(({ runner, id, label, home }) => ({ runner, id, label, home }));
-  writeFileAtomic(file, `${JSON.stringify({ version: FILE_VERSION, accounts: entries }, null, 2)}\n`);
-  cache = undefined;
+  for (let tries = 1; ; tries++) {
+    const store = readStore(file);
+    if (store.unreadable) {
+      throw new RunnerAccountError(`${file} could not be read, so it will not be overwritten: fix or remove it and try again.`, 409);
+    }
+    const { accounts, result } = change(store.accounts.map((account) => ({ ...account })));
+    const entries = [...accounts.map(({ runner, id, label, home }) => ({ runner, id, label, home })), ...store.kept];
+    const content = `${JSON.stringify({ version: FILE_VERSION, accounts: entries }, null, 2)}\n`;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const saved = withFileLock(file, () => {
+      if (tries < SAVE_TRIES && stampOf(file) !== store.stamp) return false;
+      writeFileAtomic(file, content);
+      return true;
+    }, 'save the accounts file');
+    cache = undefined;
+    if (saved) return result;
+  }
 }
 
 export function findRunnerAccount(runnerId: string): RunnerAccount | undefined {
@@ -154,11 +196,10 @@ export function runnerLabel(runnerId: string): string {
   return accountRunnerLabel(RUNNER_LABELS[runner] ?? labelOf(runner), findRunnerAccount(runnerId)?.label ?? account);
 }
 
-function existing(runnerId: string): { accounts: RunnerAccount[]; index: number } {
-  const accounts = listRunnerAccounts();
+function indexOf(accounts: readonly RunnerAccount[], runnerId: string): number {
   const index = accounts.findIndex((entry) => entry.runnerId === runnerId);
   if (index < 0) throw missing(runnerId, 404);
-  return { accounts, index };
+  return index;
 }
 
 function missing(runnerId: string, status: 400 | 404 = 400): RunnerAccountError {
@@ -217,53 +258,54 @@ export function addRunnerAccount(request: AddRunnerAccount): RunnerAccount {
     throw new RunnerAccountError(`${labelOf(request.runner)} has no accounts in Ordewell: only ${andList(supported)} do.`);
   }
   const label = cleanLabel(request.label);
-  const accounts = listRunnerAccounts();
-  const taken = new Set(accounts.filter((entry) => entry.runner === request.runner).map((entry) => entry.id));
+  return update((accounts) => {
+    const taken = new Set(accounts.filter((entry) => entry.runner === request.runner).map((entry) => entry.id));
 
-  let id: string;
-  if (request.id !== undefined) {
-    if (!ACCOUNT_ID.test(request.id)) throw new RunnerAccountError(`"${request.id}" cannot be an account id: use lowercase letters, digits and dashes, at most 32.`);
-    if (taken.has(request.id)) throw new RunnerAccountError(`${labelOf(request.runner)} already has an account "${request.id}".`, 409);
-    id = request.id;
-  } else {
-    const base = accountIdFor(label);
-    id = base;
-    for (let n = 2; taken.has(id); n++) id = `${base.slice(0, 32 - `-${n}`.length)}-${n}`;
-  }
+    let id: string;
+    if (request.id !== undefined) {
+      if (!ACCOUNT_ID.test(request.id)) throw new RunnerAccountError(`"${request.id}" cannot be an account id: use lowercase letters, digits and dashes, at most 32.`);
+      if (taken.has(request.id)) throw new RunnerAccountError(`${labelOf(request.runner)} already has an account "${request.id}".`, 409);
+      id = request.id;
+    } else {
+      const base = accountIdFor(label);
+      id = base;
+      for (let n = 2; taken.has(id); n++) id = `${base.slice(0, 32 - `-${n}`.length)}-${n}`;
+    }
 
-  const home = request.home === undefined ? defaultAccountHome(request.runner, id) : expandHome(request.home.trim());
-  if (!path.isAbsolute(home)) throw new RunnerAccountError(`An account's folder must be an absolute path or start with ~: "${request.home}" is neither.`);
-  if (sameFolder(home, expandHome(support.defaultHome))) {
-    throw new RunnerAccountError(`${support.defaultHome} is ${labelOf(request.runner)}'s default sign-in, which the plain ${request.runner} runner already uses: choose another folder.`, 409);
-  }
-  const sharing = accounts.find((entry) => entry.runner === request.runner && sameFolder(entry.home, home));
-  if (sharing) throw new RunnerAccountError(`${sharing.label} already uses ${home}: two accounts in one folder would be one sign-in.`, 409);
-  try {
-    fs.mkdirSync(home, { recursive: true });
-  } catch (err) {
-    throw new RunnerAccountError(`Could not create ${home}: ${err instanceof Error ? err.message : String(err)}`);
-  }
+    const home = request.home === undefined ? defaultAccountHome(request.runner, id) : expandHome(request.home.trim());
+    if (!path.isAbsolute(home)) throw new RunnerAccountError(`An account's folder must be an absolute path or start with ~: "${request.home}" is neither.`);
+    if (sameFolder(home, expandHome(support.defaultHome))) {
+      throw new RunnerAccountError(`${support.defaultHome} is ${labelOf(request.runner)}'s default sign-in, which the plain ${request.runner} runner already uses: choose another folder.`, 409);
+    }
+    const sharing = accounts.find((entry) => entry.runner === request.runner && sameFolder(entry.home, home));
+    if (sharing) throw new RunnerAccountError(`${sharing.label} already uses ${home}: two accounts in one folder would be one sign-in.`, 409);
+    try {
+      fs.mkdirSync(home, { recursive: true });
+    } catch (err) {
+      throw new RunnerAccountError(`Could not create ${home}: ${err instanceof Error ? err.message : String(err)}`);
+    }
 
-  const account: RunnerAccount = { runner: request.runner, id, runnerId: accountRunnerId(request.runner, id), label, home };
-  save([...accounts, account]);
-  return { ...account };
+    const account: RunnerAccount = { runner: request.runner, id, runnerId: accountRunnerId(request.runner, id), label, home };
+    return { accounts: [...accounts, account], result: { ...account } };
+  });
 }
 
 /** A new label only: the id, and every plan and setting that names it, stay. */
 export function renameRunnerAccount(runnerId: string, label: string): RunnerAccount {
-  const { accounts, index } = existing(runnerId);
-  const renamed = { ...accounts[index], label: cleanLabel(label) };
-  accounts[index] = renamed;
-  save(accounts);
-  return { ...renamed };
+  const cleaned = cleanLabel(label);
+  return update((accounts) => {
+    const index = indexOf(accounts, runnerId);
+    accounts[index] = { ...accounts[index], label: cleaned };
+    return { accounts, result: { ...accounts[index] } };
+  });
 }
 
 /** Forget an account. Its folder, and the sign-in in it, are left where they are. */
 export function removeRunnerAccount(runnerId: string): RunnerAccount {
-  const { accounts, index } = existing(runnerId);
-  const [removed] = accounts.splice(index, 1);
-  save(accounts);
-  return removed;
+  return update((accounts) => {
+    const [removed] = accounts.splice(indexOf(accounts, runnerId), 1);
+    return { accounts, result: removed };
+  });
 }
 
 /**
