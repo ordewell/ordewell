@@ -4,6 +4,8 @@ status: accepted
 
 # 0048 — A daily version check, with a notice first and one install per machine
 
+*Pending:* [ADR-0083](../surfaces/0083-ordewell-mcp-is-a-stdio-surface-that-plans-and-reads-but-never-runs.md) — `main` starts no check for `mcp` either, and `ordewell mcp` sends no ping (ADR-0083 S5).
+
 ## Problem
 
 Ordewell has no way to know how many installs are in use or which versions

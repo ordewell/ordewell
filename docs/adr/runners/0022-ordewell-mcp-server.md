@@ -462,3 +462,4 @@ planner tools are recorded here as an explicit entry against both:
 - 2026-12-03 — S1: DeepSeek Harness, an ACP runner, uses the required server as a task runner and a planner, handed it in `session/new` (ADR-0060).
 - 2026-12-03 — S1: Grok Build, an ACP runner, uses the required server as a planner too, handed it in `session/new` and reached through its own `use_tool` as `ordewell__<tool>` (ADR-0060).
 - 2026-12-03 — S1: Kimi Code, an ACP runner, uses the required server as a planner too, handed it in `session/new` (ADR-0060).
+- 2026-12-04 — outside MCP clients get `ordewell mcp`, a stdio surface of the daemon with no token (ADR-0083); this server and its tokens stay for runners alone, and the stdio helper stays rejected for them.
