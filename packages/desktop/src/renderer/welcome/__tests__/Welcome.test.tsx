@@ -532,8 +532,8 @@ describe('Welcome: runners', () => {
     await waitFor(() => expect(runners.querySelectorAll('[data-runner]')).toHaveLength(RUNNER_IDS.length));
     // With nothing installed the install pages are the next step, so they are not folded away.
     expect((runners.querySelector('details.welcome-more') as HTMLDetailsElement).open).toBe(true);
-    // Antigravity CLI, DeepSeek Harness, Grok Build and Kimi Code have no badge of their own yet, so each is named by its id on the neutral one.
-    for (const name of ['Claude Code', 'Codex', 'OpenCode', 'Pi', 'GitHub Copilot CLI', 'Qwen Code', 'Cline', 'Gemini CLI', 'Cursor', 'goose', 'antigravity-cli', 'deepseek-harness', 'grok-build', 'kimi-code']) {
+    // Antigravity CLI, DeepSeek Harness, Grok Build and Kimi Code have no colour of their own yet: each is named on the neutral badge.
+    for (const name of ['Claude Code', 'Codex', 'OpenCode', 'Pi', 'GitHub Copilot CLI', 'Qwen Code', 'Cline', 'Gemini CLI', 'Cursor', 'goose', 'Antigravity CLI', 'DeepSeek Harness', 'Grok Build', 'Kimi Code']) {
       expect(within(runners).getByTitle(name)).toBeInTheDocument();
     }
     expect(within(runners).getAllByRole('button', { name: 'Docs' })).toHaveLength(RUNNER_IDS.length);
