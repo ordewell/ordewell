@@ -90,7 +90,11 @@ export interface SettingsView {
   busy: boolean;
   settings: SettingsResponse | undefined;
   runners: readonly RunnerSetting[];
-  /** The runner list is being read; the page itself waits only on the settings. */
+  /**
+   * The first runner list is being read; the page itself waits only on the
+   * settings. A re-read keeps the rows already drawn, which are the daemon's
+   * word even when it listed no agent at all.
+   */
   runnersLoading: boolean;
   runnersError: string | undefined;
   /** The runners whose switch is being saved: each row is held still until its write answers. */
@@ -196,6 +200,8 @@ export function useSettings(host: DaemonHost, sessionId: string): {
   /** A clock the runner switches tick, and the tick of each runner's last click or answer. */
   const toggleClock = useRef(0);
   const toggledAt = useRef(new Map<string, number>());
+  /** Whether a runner list has answered: until one has, no row can say what is installed. */
+  const runnersListed = useRef(false);
 
   const sessionParam = useCallback((): RouteParams => (sessionId ? { sessionId } : {}), [sessionId]);
 
@@ -205,7 +211,7 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     const startedAt = toggleClock.current;
     if (mode === 'load') setView((current) => ({ ...current, loading: true, error: undefined }));
     if (mode === 'refresh') setView((current) => ({ ...current, busy: true, error: undefined }));
-    setView((current) => ({ ...current, modelsLoading: true, modelsError: undefined, runnersLoading: true, runnersError: undefined }));
+    setView((current) => ({ ...current, modelsLoading: true, modelsError: undefined, runnersLoading: !runnersListed.current, runnersError: undefined }));
     // The catalog can outlive the settings read: each region settles on its own answer.
     const catalog = within(callDaemon('models.list', { workspace: host.workspace }), SETTINGS_TIMEOUT_MS, 'its models').then(
       (models) => {
@@ -237,6 +243,7 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     const runnersRead = Promise.all([runnerList, accounts]).then(
       ([runners, listed]) => {
         if (!current()) return;
+        runnersListed.current = true;
         setView((value) => {
           // A switch made since this read began is newer than its answer.
           const list = (runners.runners ?? []).map((runner) => {

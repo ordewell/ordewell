@@ -73,3 +73,29 @@ test('Settings opens and switches a runner at once on a host with a slow agent',
     removeSandbox(sandbox);
   }
 });
+
+// Opened while the app's own startup detection is still asking the slow agent:
+// a user who named the planner has nothing that detection could change, so the
+// page does not wait it out.
+// eslint-disable-next-line no-empty-pattern
+test('Settings opens at once during the startup detection when the planner is named', async ({}) => {
+  const sandbox = makeSandbox('ordewell-desktop-settings-startup-');
+  const daemonPort = await freePort();
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
+  try {
+    const env = { ...appEnv(sandbox, daemonPort, 0, { noProvider: true }), AI_PROVIDER: 'claude-code' };
+    slowOpenCode(env);
+    app = await launchApp(sandbox, env);
+    const page = await openFolder(app, await app.firstWindow(), sandbox.repo);
+
+    const opened = Date.now();
+    await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Settings', exact: true }).click();
+    const settings = page.locator('.settings-view');
+    await expect(settings.getByRole('heading', { name: 'Run', exact: true })).toBeVisible({ timeout: (SLOW_SECONDS - 2) * 1_000 });
+    expect(Date.now() - opened).toBeLessThan((SLOW_SECONDS - 2) * 1_000);
+  } finally {
+    await closeApp(app);
+    await untilListening(daemonPort, false);
+    removeSandbox(sandbox);
+  }
+});

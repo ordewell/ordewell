@@ -187,9 +187,9 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
     );
   }
 
-  // The rows wait for the daemon's word on what is installed: drawn before it,
-  // every agent would read as not installed.
-  const runnersPending = runnersLoading && runners.length === 0;
+  // The rows wait for the daemon's first word on what is installed: drawn
+  // before it, every agent would read as not installed. A re-read keeps them.
+  const runnersPending = runnersLoading;
   // A harness planner offers its runner's models; a vendor its own catalog, even
   // where a provider runner shares its id and holds a runner's catalog (ADR-0070).
   // Until the runners are known, which one plans is not, so no catalog is offered.

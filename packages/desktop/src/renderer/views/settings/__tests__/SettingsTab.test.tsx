@@ -433,6 +433,21 @@ describe('the Settings view', () => {
     expect(w.daemon.calls('runners.list')).toHaveLength(lists);
   });
 
+  // A host with no agent installed lists none: its not-installed rows are
+  // still what the daemon said, and a re-read keeps them while it is out.
+  it('keeps the rows of a host with no agent installed while a focus re-read is out', async () => {
+    const { w } = await mount('dark', { runners: { runners: [] } });
+    await screen.findByRole('checkbox', { name: /Codex/ });
+    const lists = w.daemon.calls('runners.list').length;
+    w.hold('runners.list');
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(w.daemon.calls('runners.list')).toHaveLength(lists + 1));
+
+    expect(screen.getByRole('checkbox', { name: /Codex/ })).toBeInTheDocument();
+    expect(screen.queryByText('Checking coding agents…')).toBeNull();
+    await w.release('runners.list');
+  });
+
   it('keeps a toggle when a runner list asked for before it answers after it', async () => {
     const { w } = await mount();
     const codex = await screen.findByRole('checkbox', { name: /Codex/ });
