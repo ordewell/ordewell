@@ -245,6 +245,29 @@ describe('the built-in land-pr skill', () => {
     expect(body).toMatch(/Never merge a head no check ran on/);
   });
 
+  // A base commit can have no checks while every PR runs CI (pull_request-only
+  // workflows, a bot push, [skip ci]); Actions starts a PR's run seconds late.
+  it('never calls a repo without CI while its workflows run on pull requests', () => {
+    const body = landPr().content;
+    const noCi = body.split('\n').find((line) => line.includes('"no checks reported"'))!;
+
+    expect(noCi).not.toMatch(/Both 0: the repo has no CI/);
+    expect(noCi).toContain('`.github/workflows`');
+    expect(noCi).toMatch(/`pull_request`/);
+    expect(noCi).toMatch(/at most 10 times, then end `blocked`/);
+  });
+
+  // gh's --watch leaves only once nothing is pending, and a check WAITING on an
+  // environment's reviewers stays pending for days: re-running must stop.
+  it('bounds its re-run of the wait, and ends blocked on a check waiting for a person', () => {
+    const body = landPr().content;
+    const rerun = body.split('\n').find((line) => line.includes('never start a second wait beside it'))!;
+
+    expect(rerun).toMatch(/at most \d+ times/);
+    expect(rerun).toContain('`gh pr checks <pr> --json name,state`');
+    expect(rerun).toMatch(/`WAITING`[^.]*end `blocked`/);
+  });
+
   // With any failed check gh exits 1, pending or not, and a watch with nothing
   // pending returns at once: a tolerated failure must not send it back to step 2.
   it('moves on past a failure it tolerates, and reads pending checks from the list, not the exit code', () => {
