@@ -169,7 +169,9 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
   const {
     view, refresh, rescan, update, updateRun, setRunner, addAccount, renameAccount, removeAccount, savePref, setTheme,
   } = useSettings(host, sessionId);
-  const { settings, runners, models, modelsLoading, modelsError, prefs, busy, loading, error, backends, accounts, accountsError, accountsBusy } = view;
+  const {
+    settings, runners, runnersLoading, runnersError, savingRunners, models, modelsLoading, modelsError, prefs, busy, loading, error, backends, accounts, accountsError, accountsBusy,
+  } = view;
   // Held here as well as in the prefs so the disclosure answers the click at once, not after the write.
   const [advancedChoice, setAdvancedChoice] = useState<boolean | undefined>(undefined);
   const advancedOpen = advancedChoice ?? prefs?.settingsAdvancedOpen ?? false;
@@ -185,10 +187,14 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
     );
   }
 
+  // The rows wait for the daemon's word on what is installed: drawn before it,
+  // every agent would read as not installed.
+  const runnersPending = runnersLoading && runners.length === 0;
   // A harness planner offers its runner's models; a vendor its own catalog, even
   // where a provider runner shares its id and holds a runner's catalog (ADR-0070).
+  // Until the runners are known, which one plans is not, so no catalog is offered.
   const plannerRunner = plannerRunnerFor(settings.aiProvider, backends);
-  const runnerModels = plannerRunner !== undefined && runners.some((runner) => runner.id === plannerRunner)
+  const runnerModels = runnersPending ? undefined : plannerRunner !== undefined && runners.some((runner) => runner.id === plannerRunner)
     ? models?.modelsByRunner[plannerRunner]
     : (models?.orchestratorModels ?? []).map((option): DiscoveredModel => ({
       modelId: option.id,
@@ -260,13 +266,20 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
           Which runners a task may run on, and which models each may offer: the coding agents, and the built-in
           runner on each provider whose API key is set.
         </p>
+        {runnersError && (
+          <p className="settings-error" role="alert">
+            <CircleAlert size={16} aria-hidden="true" />
+            <span>Couldn't load coding agents: {runnersError}{' '}<Button size="sm" disabled={busy} onClick={() => { void rescan(); }}>Retry</Button></span>
+          </p>
+        )}
+        {runnersPending && <LoadingState inline label="Checking coding agents…" />}
         {accountsError && (
           <p className="settings-error" role="alert">
             <CircleAlert size={16} aria-hidden="true" />
             <span>Couldn't load accounts: {accountsError}{' '}<Button size="sm" disabled={busy} onClick={() => { void rescan(); }}>Retry accounts</Button></span>
           </p>
         )}
-        <ul className="settings-runners">
+        {!runnersPending && !(runnersError && runners.length === 0) && <ul className="settings-runners">
           {runnerRows.map((row) => {
             const signIn = rowSignIn(row);
             const state = row.auth?.state;
@@ -280,7 +293,7 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
                 <Toggle
                   label={row.name}
                   checked={row.enabled}
-                  disabled={!row.installed}
+                  disabled={!row.installed || savingRunners.includes(row.id)}
                   hint={runnerHint(row) || undefined}
                   onChange={(enabled) => { void setRunner(row.id, enabled); }}
                 />
@@ -316,6 +329,7 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
                     accounts={accounts.accounts.filter((account) => account.runner === row.id)}
                     runners={runners}
                     busy={busy || accountsBusy}
+                    saving={savingRunners}
                     workspace={host.workspace}
                     platform={platform}
                     onAdd={(label, home) => addAccount(row.id, label, home)}
@@ -328,7 +342,7 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
               </li>
             );
           })}
-        </ul>
+        </ul>}
       </section>
 
       <section className="settings-section" aria-labelledby="settings-run">

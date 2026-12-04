@@ -680,7 +680,8 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
 
     case 'setRunnerEnabled':
       await api.setRunnerEnabled(effect.runner, effect.enabled);
-      await loadRunners(deps);
+      // Only the saved set changed: no agent is asked again.
+      await loadRunners(deps, { cached: true });
       dispatch({ type: 'notice', message: `${effect.runner} ${effect.enabled ? 'enabled' : 'disabled'}.` });
       return;
 
@@ -723,7 +724,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       for (const change of effect.changes) {
         await api.setRunnerEnabled(change.runner, change.enabled);
       }
-      await loadRunners(deps);
+      await loadRunners(deps, { cached: true });
       dispatch({ type: 'notice', message: effect.message });
       return;
     }
@@ -1394,7 +1395,7 @@ function recheckVerdict(row: RunnersResponse['runners'][number] | undefined): Si
   return { state: row.auth.state, ...(signIn ? { signIn } : {}) };
 }
 
-async function loadRunners(deps: EffectDeps, options?: { recheck?: string }): Promise<RunnersResponse> {
+async function loadRunners(deps: EffectDeps, options?: { recheck?: string; cached?: boolean }): Promise<RunnersResponse> {
   const state = await deps.api.getRunners(undefined, options);
   deps.dispatch({
     type: 'runnersLoaded',

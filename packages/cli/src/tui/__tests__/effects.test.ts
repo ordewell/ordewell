@@ -1472,6 +1472,18 @@ describe('settings', () => {
     expect(h.actions).toContainEqual({ type: 'notice', message: 'Runners enabled: OpenCode.' });
   });
 
+  // A switch changes only the saved set: asking every agent again would hold
+  // the notice for as long as the slowest one takes to answer.
+  it('reads the runners again from what the daemon holds after a switch', async () => {
+    const one = harness();
+    await runEffect({ type: 'setRunnerEnabled', runner: 'opencode', enabled: true }, one.deps);
+    expect(one.api.getRunners.mock.calls).toEqual([[undefined, { cached: true }]]);
+
+    const batch = harness();
+    await runEffect({ type: 'setRunners', changes: [{ runner: 'opencode', enabled: true }], message: 'Runners enabled: OpenCode.' }, batch.deps);
+    expect(batch.api.getRunners.mock.calls).toEqual([[undefined, { cached: true }]]);
+  });
+
   it('reads the settings of the session on screen when the scope reloads', async () => {
     const h = harness();
     await runEffect({ type: 'loadScope', sessionId: 's1' }, h.deps);

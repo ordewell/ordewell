@@ -59,6 +59,14 @@ next probe re-runs it.**
   `ordewell runners` and a webview refresh see an upgrade without a restart.
 - **The TTL is the backstop.** Between refreshes a positive is trusted, and
   only the miss expires, so opening a picker does not spawn every present CLI.
+- **A surface reading on its own is no refresh.** `GET /api/runners?cached=1`
+  answers from what the probes hold, forgets nothing and derives no planner
+  again: Settings opening, a
+  window's focus and the list read after a runner switch ask it, and only the
+  user's Refresh (and every caller that passes no `cached`) asks again. The
+  daemon's probes for each workspace are views of its own, sharing one install
+  cache, so a refresh spawns each CLI's `--version` once for detection and the
+  list together.
 
 ### The detected planner is derived again on a refresh (ADR-0039)
 
@@ -127,3 +135,4 @@ that already re-probes the Codex sandbox and the install verdicts.**
   upgraded or removed binary is re-checked and an ACP agent's minimum version
   is judged again; only the negative still expires on its own.
 - 2026-11-21 — a found vendor key no longer outranks the derived agent on its own (ADR-0076).
+- 2026-12-04 — `cached=1` reads the list without a refresh, and the workspace probes share the daemon's install cache, so a refresh is one sweep.
