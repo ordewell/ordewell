@@ -46,8 +46,15 @@ function note(name: string, event: string): Extract<Recorded, { dir: 'note' }> |
 }
 
 /** The arguments Copilot was recorded running under. */
+/**
+ * The user's `ordewell mcp` switched off on every start (ADR-0083 S4.3), by a
+ * flag the recordings predate, put after `--acp --stdio` as the adapter puts it.
+ */
+const SURFACE_OFF = ['--disable-mcp-server', 'ordewell-plans'];
 function recordedArgs(name: string): string[] {
-  return note(name, 'spawn')?.args ?? [];
+  const args = note(name, 'spawn')?.args ?? [];
+  const at = args.indexOf('--stdio') + 1;
+  return at === 0 ? args : [...args.slice(0, at), ...SURFACE_OFF, ...args.slice(at)];
 }
 
 /**

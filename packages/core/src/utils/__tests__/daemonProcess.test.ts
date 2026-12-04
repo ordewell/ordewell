@@ -14,6 +14,7 @@ vi.mock('os', async (importOriginal) => {
 });
 
 import {
+  DAEMON_CONTRACT,
   DEFAULT_DAEMON_PORT,
   daemonPidFilePath,
   legacyDaemonPidFilePath,
@@ -258,5 +259,13 @@ describe('stopDaemonAt', () => {
     // which libuv gives exit code 1, and a parent that sent nothing sees no signal.
     expect(await exited).toEqual(process.platform === 'win32' ? { code: 1, signal: null } : { code: null, signal: 'SIGTERM' });
     expect(fs.existsSync(file)).toBe(false);
+  });
+});
+
+describe('the daemon contract', () => {
+  // A 0.15.4 daemon answers contract 4 and serves no `plans.start`, which `ordewell mcp`'s start_plan needs:
+  // an upgraded CLI must not attach to it (ADR-0063 H3).
+  it('is past the 0.15.4 daemon\'s, which lacks plans.start', () => {
+    expect(DAEMON_CONTRACT).toBe(5);
   });
 });

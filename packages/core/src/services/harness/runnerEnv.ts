@@ -21,6 +21,7 @@ import { WEB_SEARCH_CREDENTIAL_ENV } from '../webSearchEnv';
  * An MCP client that starts `ordewell mcp` can start the daemon too, which
  * every later surface then shares (ADR-0083 S6), so what each client hands
  * the stdio servers it starts is here as well, read from their source:
+ * Claude Code passes its own environment and adds `CLAUDE_PROJECT_DIR`;
  * VS Code (and Copilot's agent mode, which it hosts) passes its extension
  * host's whole environment, and Zed its own, adding none of its own; Cline,
  * Claude Desktop and Cursor since 1.0 pass the MCP SDK's short default list
@@ -73,6 +74,8 @@ export const PARENT_SESSION_VARIABLES: readonly string[] = [
   'VSCODE_ESM_ENTRYPOINT',
   'VSCODE_HANDLES_UNCAUGHT_ERRORS',
   'VSCODE_CODE_CACHE_PATH',
+  // Claude Code as an MCP client: the project root it sets for each stdio server it starts.
+  'CLAUDE_PROJECT_DIR',
 ];
 const PARENT_SESSION = new Set(PARENT_SESSION_VARIABLES);
 

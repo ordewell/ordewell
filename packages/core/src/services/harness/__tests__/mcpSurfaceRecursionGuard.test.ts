@@ -3,7 +3,7 @@ import { ClaudeCodeAdapter } from '../ClaudeCodeAdapter';
 import { CodexAdapter } from '../CodexAdapter';
 import { OpenCodeAdapter } from '../OpenCodeAdapter';
 import type { AgentAdapter, AgentProcessDeps, AgentStartOptions, TaskStartOptions } from '../AgentAdapter';
-import { runnerEnv } from '../runnerEnv';
+import { runnerEnv, withoutParentSession } from '../runnerEnv';
 import { resolveTaskRunnerFlags } from '../../../plugins/resolveArgs';
 import { CODEX_MANIFEST } from '../../../plugins/builtin/codex.manifest';
 import { CLAUDE_CODE_MANIFEST } from '../../../plugins/builtin/claude-code.manifest';
@@ -33,6 +33,15 @@ describe('the marker', () => {
     vi.stubEnv('Ordewell_Runner', '1');
     const env = runnerEnv('C:\\bin', { ordewell_runner: '2' }, {}, undefined, 'win32');
     expect(Object.entries(env).filter(([name]) => name.toUpperCase() === 'ORDEWELL_RUNNER')).toEqual([['ORDEWELL_RUNNER', String(process.pid)]]);
+  });
+});
+
+describe('the MCP client\'s own variables', () => {
+  // Claude Code sets CLAUDE_PROJECT_DIR for the stdio servers it starts (its MCP docs): a daemon `ordewell mcp` starts must not hand project A's to every later runner.
+  it('are kept from the daemon `ordewell mcp` starts, and from its runners', () => {
+    expect(withoutParentSession({ CLAUDE_PROJECT_DIR: '/a', CLAUDECODE: '1', PATH: '/bin' })).toEqual({ PATH: '/bin' });
+    vi.stubEnv('CLAUDE_PROJECT_DIR', '/a');
+    expect(runnerEnv('/usr/bin', {}, {}, undefined, 'linux').CLAUDE_PROJECT_DIR).toBeUndefined();
   });
 });
 

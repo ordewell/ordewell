@@ -33,8 +33,10 @@ export const DEFAULT_DAEMON_PORT = 3742;
  * which a contract-2 daemon refuses in a folder that is not a repository.
  * 4: any folder is a workspace (ADR-0071); a contract-3 daemon refuses one
  * with no project marker, which no client asks it to initialize any more.
+ * 5: `ordewell mcp`'s start_plan starts planning through `plans.start`, which
+ * no contract-4 daemon serves (ADR-0083).
  */
-export const DAEMON_CONTRACT = 4;
+export const DAEMON_CONTRACT = 5;
 
 // Paths are read at call time, not import time: a test (and a shell that
 // re-exports HOME) changes the home directory after this module loads.

@@ -1,5 +1,5 @@
 import { COPILOT_ACP_ARGS, COPILOT_CLI_MANIFEST } from '../../plugins/builtin/copilot-cli.manifest';
-import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
+import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
 import type { AcpProfile } from './acpProfiles';
 import { COPILOT_REPO_CONFIG } from './copilotRepoConfig';
 
@@ -25,7 +25,11 @@ const DELEGATION_TOOLS = ['task', 'read_agent', 'write_agent', 'list_agents', 'e
  */
 export const COPILOT_CLI_PROFILE: AcpProfile = {
   manifest: COPILOT_CLI_MANIFEST,
-  args: COPILOT_ACP_ARGS,
+  // Copilot hands the stdio servers it starts only PATH and a few platform
+  // variables, so the runner marker never reaches the user's `ordewell mcp`:
+  // its key is switched off on every start instead (ADR-0083 S4.3). The flag
+  // names a server Copilot may not have, which it accepts.
+  args: [...COPILOT_ACP_ARGS, '--disable-mcp-server', MCP_SURFACE_SERVER_NAME],
   minVersion: '1.0.105',
   // Copilot finds AGENTS.md in each directory this variable lists, so the
   // contract reaches it from a private directory and never the worktree. It

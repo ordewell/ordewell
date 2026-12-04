@@ -86,7 +86,7 @@ args = ["mcp"]
 Paste this install link into your browser, and Cursor asks to add the server:
 
 ```
-cursor://anysphere.cursor-deeplink/mcp/install?name=ordewell-plans&config=eyJjb21tYW5kIjoib3JkZXdlbGwiLCJhcmdzIjpbIm1jcCJdfQ%3D%3D
+cursor://anysphere.cursor-deeplink/mcp/install?name=ordewell-plans&config=eyJjb21tYW5kIjoib3JkZXdlbGwiLCJhcmdzIjpbIm1jcCJdLCJlbnYiOnsiT1JERVdFTExfUlVOTkVSIjoiJHtlbnY6T1JERVdFTExfUlVOTkVSfSJ9fQ%3D%3D
 ```
 
 Or add it to `~/.cursor/mcp.json`:
@@ -94,10 +94,17 @@ Or add it to `~/.cursor/mcp.json`:
 ```json
 {
   "mcpServers": {
-    "ordewell-plans": { "type": "stdio", "command": "ordewell", "args": ["mcp"] }
+    "ordewell-plans": {
+      "type": "stdio", "command": "ordewell", "args": ["mcp"],
+      "env": { "ORDEWELL_RUNNER": "${env:ORDEWELL_RUNNER}" }
+    }
   }
 }
 ```
+
+Keep the `env` line. Cursor hands a server only a few of its own variables,
+so this line is what tells `ordewell mcp` that a Cursor agent Ordewell runs is
+asking, and stops it planning from inside a run.
 
 [Cursor's install links](https://cursor.com/docs/context/mcp/install-links)
 
