@@ -241,6 +241,20 @@ caches, which every other run restores.
 several jobs share runs once. `node scripts/ci.mjs --list` prints them without
 running any.
 
+When you change CI itself:
+
+- A new root config, `bench/` harness, package, or test that reads past its own
+  package belongs in `scripts/change-scope.mjs`'s decisions and its tests
+  (`scripts/change-scope.test.mjs` fails on an unregistered one).
+- Add a new `ci.yml` step to `scripts/ci.mjs` too, or `npm run ci` refuses to
+  start. A step a verdict rests on needs an `id`, listed under its job in
+  `STEPS_BY_JOB` (`scripts/change-scope.mjs`).
+- A new job goes in `STEPS_BY_JOB` and in `Required checks`' needs, and sets up
+  through `.github/actions/setup` rather than `npm ci`. `Required checks` must
+  stay unskippable by a failed or skipped need: GitHub reads a skip as a pass.
+- A test that spawns `node --test` and parses its output must clear
+  `NODE_OPTIONS`, since CI's bench steps load a reporter there.
+
 ### Walking one desktop-tour leg
 
 The tour launches the desktop app from its build, so build first
