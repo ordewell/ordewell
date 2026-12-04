@@ -527,10 +527,11 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
    *
    * ACP's `mcpServers` only adds servers: it cannot switch off one of the
    * agent's own, so the user's `ordewell mcp` (ADR-0083 S4.3) is not disabled
-   * here as it is for Claude Code, Codex and OpenCode. These agents hand their
-   * environment on to the stdio servers they start, so the runner marker
-   * `runnerEnv` sets (S4.1) reaches it and it refuses to plan; the daemon's
-   * ancestor check (S4.2) stands behind that.
+   * here. Copilot hands its stdio servers only PATH and a few platform
+   * variables, so its profile switches the key off with a flag instead;
+   * Cursor hands a short list, so the config docs/mcp.md gives it forwards
+   * the runner marker `runnerEnv` sets (S4.1). The daemon's ancestor check
+   * (S4.2) stands behind both.
    */
   private sessionParams(started: Started): Record<string, unknown> {
     const { mcp } = started;
