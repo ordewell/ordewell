@@ -27,6 +27,8 @@ export interface McpSurfaceContext {
   insideRun?: boolean;
   /** The caller's process chain, which start_plan hands the daemon to judge (S4, layer 2). */
   ancestry?(): Promise<CallerProcess[]>;
+  /** Where this runs: outside Windows an ancestry `ps` could not read is refused. */
+  platform?: NodeJS.Platform;
   /** How often plan_status reads the session while it waits. */
   pollMs?: number;
 }
@@ -241,6 +243,9 @@ function runnersArg(args: Args): string[] {
   return value;
 }
 
+const NO_ANCESTRY = 'start_plan could not read this process\'s ancestors with `ps`, which it needs to check that no Ordewell run is asking, so it did not start. '
+  + 'Install `ps` (procps on Linux) where `ordewell mcp` runs, or plan from an Ordewell surface. The read tools stay available.';
+
 /** The daemon's refusal in the command line's words, which this surface's person reads too (ADR-0083). */
 function startRefusal(err: unknown): string {
   const planner = headlessPlannerRefusal(err);
@@ -285,6 +290,8 @@ export const MCP_TOOLS: McpTool<McpSurfaceContext>[] = [
       if ('refusal' in choice) throw new Refusal(choice.refusal.join('\n'));
       const sessionId = mintSessionId();
       const ancestry = await (context.ancestry ?? callerAncestry)();
+      // Layer 2 judges by this chain, and an empty one passes it: outside Windows, where runners have groups, it is a `ps` that failed.
+      if (ancestry.length === 0 && (context.platform ?? process.platform) !== 'win32') throw new Refusal(NO_ANCESTRY);
       try {
         await api.startUnattendedPlanning(sessionId, goal, choice.runners, workspace, ancestry);
       } catch (err) {

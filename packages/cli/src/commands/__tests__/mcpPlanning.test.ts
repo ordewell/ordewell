@@ -131,6 +131,21 @@ describe('start_plan', () => {
     expect((await call('list_sessions', { workspace: WS }, context(api, { insideRun: true }))).isError).toBeUndefined();
   });
 
+  it('refuses where it cannot read its own ancestry, outside Windows, before the daemon', async () => {
+    const api = fakeApi();
+    const reply = await call('start_plan', { workspace: WS, goal: 'g' }, context(api, { ancestry: async () => [], platform: 'linux' }));
+    expect(reply.isError).toBe(true);
+    expect(reply.text).toContain('start_plan could not read this process\'s ancestors with `ps`');
+    expect(api.startUnattendedPlanning).not.toHaveBeenCalled();
+  });
+
+  it('starts on Windows, where no ancestry is read', async () => {
+    const api = fakeApi();
+    const reply = await call('start_plan', { workspace: WS, goal: 'g' }, context(api, { ancestry: async () => [], platform: 'win32' }));
+    expect(reply.isError).toBeFalsy();
+    expect(api.startUnattendedPlanning).toHaveBeenCalled();
+  });
+
   it('says the daemon\'s refusal of a caller a runner leads', async () => {
     const api = fakeApi();
     api.startUnattendedPlanning.mockRejectedValueOnce(new DaemonRefusal(RUNNER_PLAN_REFUSAL, 403, { code: 'refused' }));
