@@ -132,6 +132,18 @@ describe('/accounts', () => {
       expect(lastMessage(state)?.text).toBe('Sign in: Claude Code is not installed');
     });
 
+    it('says how to sign in by hand, and runs no login, for an agent Ordewell runs none for', () => {
+      const byHand = 'With QWEN_HOME=/home/me/.qwen-work set, run qwen and sign in there.';
+      const qwen: RunnerAccountEntry = { ...WORK, runner: 'qwen-code', runnerId: 'qwen-code:work', agentLabel: 'Qwen Code', name: 'Qwen Code · Work', homeVariable: 'QWEN_HOME', home: '/home/me/.qwen-work', byHand };
+      const agents = [...LISTED.agents, { runner: 'qwen-code', label: 'Qwen Code', homeVariable: 'QWEN_HOME', defaultHome: '/home/me/.qwen' }];
+      const actions = choose(opened({ accounts: [qwen], agents }), qwen.runnerId).state;
+      expect(pickerOf(actions).items.find((item) => item.id === 'login')).toMatchObject({ label: 'Sign in by hand', detail: byHand, disabled: true });
+
+      const { state, effects } = choose(actions, 'login');
+      expect(effects).toEqual([]);
+      expect(lastMessage(state)?.text).toBe(`Sign in by hand: ${byHand}`);
+    });
+
     it('renames from the name it has', () => {
       const asked = choose(actionsFor(), 'rename').state;
       expect(asked.overlay).toMatchObject({ kind: 'prompt', value: 'Work' });

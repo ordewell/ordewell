@@ -38,8 +38,11 @@ export async function handleAccounts(subArgs: string[], injectedApi?: ApiClient,
     for (const account of accounts) {
       console.log(`  ${account.enabled ? '✓' : ' '} ${account.runnerId.padEnd(28)} ${account.name.padEnd(30)} ${signInWord(account)}`);
       console.log(`    ${''.padEnd(28)} ${account.homeVariable}=${account.home}`);
+      if (account.byHand) console.log(`    ${''.padEnd(28)} ${account.byHand}`);
     }
-    console.log('\n  ✓ = enabled. Sign one in with `ordewell accounts login <runner:id>`.');
+    // Only an agent Ordewell runs a login for has one to offer (ADR-0082).
+    const login = accounts.some((account) => !account.byHand) ? ' Sign one in with `ordewell accounts login <runner:id>`.' : '';
+    console.log(`\n  ✓ = enabled.${login}`);
     return;
   }
 
@@ -51,7 +54,7 @@ export async function handleAccounts(subArgs: string[], injectedApi?: ApiClient,
     const home = flag(subArgs, '--home');
     const { account } = await api.addAccount({ runner, label, ...(id ? { id } : {}), ...(home ? { home } : {}) });
     console.log(`Added ${account.name} as ${account.runnerId}, signing in under ${account.home}.`);
-    console.log(`Sign it in with \`ordewell accounts login ${account.runnerId}\`.`);
+    console.log(account.byHand ? `Sign it in by hand: ${account.byHand}` : `Sign it in with \`ordewell accounts login ${account.runnerId}\`.`);
     return;
   }
 

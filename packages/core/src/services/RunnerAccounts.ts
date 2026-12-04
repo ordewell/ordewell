@@ -3,9 +3,11 @@ import * as os from 'os';
 import * as path from 'path';
 import { BUILTIN_MANIFESTS } from '../plugins/builtin';
 import type { RunnerAccountSupport, RunnerManifest } from '../plugins/types';
+import { commandLine } from '../models/ScriptTask';
 import { globalDataDir } from '../utils/globalDataDir';
 import { writeFileAtomic } from '../utils/fsHelpers';
 import { RUNNER_LABELS } from './runnerCatalog';
+import { signInOf } from './signInHint';
 import { ACCOUNT_ID, accountIdFor, accountRunnerId, accountRunnerLabel, splitRunnerId, type RunnerAccountRef } from './runnerAccountIds';
 
 /**
@@ -279,17 +281,53 @@ export function accountEnv(runnerId: string): Record<string, string> {
   return { [support.homeVariable]: found.home };
 }
 
-/** The account's runner as the registry lists it: its agent's manifest under the account's id and label. */
-export function accountManifest(account: RunnerAccount): RunnerManifest | undefined {
+/**
+ * How an account is signed in: the agent's own login, which Ordewell runs
+ * under the account's folder, or, for an agent with no login Ordewell can run
+ * (Pi, Qwen Code), the sentence that says how to sign in there by hand, since
+ * its bare command would sign in the default folder instead (ADR-0082).
+ */
+export type AccountSignIn = { login: string[] } | { byHand: string };
+
+export function accountSignIn(account: RunnerAccount, platform: NodeJS.Platform = process.platform): AccountSignIn {
+  const manifest = accountManifest(account, platform);
+  if (!manifest) throw missing(account.runnerId);
+  const { login, byHand } = signInOf(manifest);
+  if (login) return { login };
+  // accountManifest gives every account with no login a by-hand clause.
+  const clause = byHand ?? `sign in to ${manifest.displayName}`;
+  return { byHand: `${clause[0].toUpperCase()}${clause.slice(1)}.` };
+}
+
+/**
+ * The account's runner as the registry lists it: its agent's manifest under
+ * the account's id and label. Its by-hand sign-in names the account's folder,
+ * since every hint built from it (the runner row, the planner gate) would
+ * otherwise send the person to the bare command, which signs in the default
+ * folder (ADR-0082).
+ */
+export function accountManifest(account: RunnerAccount, platform: NodeJS.Platform = process.platform): RunnerManifest | undefined {
   const base = manifestOf(account.runner);
   const support = base?.accounts;
   if (!base || !support) return undefined;
+  const byHand = base.signIn ?? (signInOf(base).login ? undefined : `sign in to ${base.displayName}`);
   return {
     ...base,
     name: account.runnerId,
     displayName: accountRunnerLabel(base.displayName, account.label),
+    ...(byHand ? { signIn: `with ${homeSetting(support.homeVariable, account.home, platform)}, ${byHand}` } : {}),
     account: { runner: account.runner, id: account.id, label: account.label, home: account.home, env: { [support.homeVariable]: account.home } },
   };
+}
+
+/**
+ * The folder variable as the by-hand hint sets it. On POSIX it is the shell's
+ * own assignment, quoted so it is right when copied. Windows has no one shell:
+ * cmd keeps single quotes as part of the value and PowerShell sets a variable
+ * another way, so there the folder is shown plainly, apart from any syntax.
+ */
+function homeSetting(variable: string, home: string, platform: NodeJS.Platform): string {
+  return platform === 'win32' ? `${variable} set to ${home}` : `${variable}=${commandLine([home])} set`;
 }
 
 /** A built-in runner's manifest by id, an account's runner included; undefined for an id that names neither. */

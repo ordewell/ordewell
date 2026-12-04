@@ -168,7 +168,10 @@ export function pickerItemsFor(state: TuiState, action: PickerState['action']): 
     if (!account) return [];
     return [
       // An agent that is not installed has no login to run; its reason says so.
-      { id: 'login', label: 'Sign in', detail: signInWord(account), ...(account.reason ? { disabled: true } : {}) },
+      // One Ordewell runs no login for says how to sign in by hand instead (ADR-0082).
+      account.byHand
+        ? { id: 'login', label: 'Sign in by hand', detail: account.byHand, disabled: true }
+        : { id: 'login', label: 'Sign in', detail: signInWord(account), ...(account.reason ? { disabled: true } : {}) },
       { id: 'rename', label: 'Rename', detail: `the id stays ${account.runnerId}` },
       { id: 'remove', label: 'Remove', detail: 'keeps its folder' },
     ];

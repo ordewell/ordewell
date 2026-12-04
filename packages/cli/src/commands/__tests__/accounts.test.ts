@@ -9,19 +9,25 @@ const WORK: RunnerAccountEntry = {
   home: '/home/me/.ordewell/accounts/claude-code/work', homeVariable: 'CLAUDE_CONFIG_DIR', enabled: true, plans: true,
   auth: { state: 'signed-out', detail: 'not logged in' },
 };
+const QWEN: RunnerAccountEntry = {
+  runner: 'qwen-code', id: 'work', runnerId: 'qwen-code:work', label: 'Work', agentLabel: 'Qwen Code', name: 'Qwen Code · Work',
+  home: '/home/me/.ordewell/accounts/qwen-code/work', homeVariable: 'QWEN_HOME', enabled: true, plans: true,
+  auth: { state: 'signed-out', detail: 'not signed in' },
+  byHand: 'With QWEN_HOME=/home/me/.ordewell/accounts/qwen-code/work set, run qwen and sign in there.',
+};
 const AGENTS: AccountsResponse['agents'] = [
   { runner: 'claude-code', label: 'Claude Code', homeVariable: 'CLAUDE_CONFIG_DIR', defaultHome: '~/.claude' },
   { runner: 'codex', label: 'Codex', homeVariable: 'CODEX_HOME', defaultHome: '~/.codex' },
 ];
 
-function daemon(accounts: RunnerAccountEntry[], signedIn = true) {
+function daemon(accounts: RunnerAccountEntry[], signedIn = true, added_ = WORK) {
   const added: AddAccountRequest[] = [];
   const removed: string[] = [];
   const rechecked: string[] = [];
   const change = (account: RunnerAccountEntry): AccountChangeResponse => ({ account, accounts, agents: AGENTS });
   const api = {
     listAccounts: async (): Promise<AccountsResponse> => ({ accounts, agents: AGENTS }),
-    addAccount: async (request: AddAccountRequest) => { added.push(request); return change(WORK); },
+    addAccount: async (request: AddAccountRequest) => { added.push(request); return change(added_); },
     renameAccount: async (_id: string, label: string) => change({ ...WORK, label, name: `Claude Code · ${label}` }),
     removeAccount: async (id: string) => { removed.push(id); return change({ ...WORK, enabled: false }); },
     accountLogin: async (id: string) => ({ runner: id, label: 'Claude Code · Work', argv: ['claude', 'auth', 'login'], env: { CLAUDE_CONFIG_DIR: WORK.home } }),
@@ -65,6 +71,20 @@ describe('ordewell accounts', () => {
     await handleAccounts(['add', 'claude-code', 'Day', 'job', '--id', 'job', '--home', '~/.claude-job'], api);
     expect(added).toEqual([{ runner: 'claude-code', label: 'Day job', id: 'job', home: '~/.claude-job' }]);
     expect(out.join('\n')).toContain('ordewell accounts login claude-code:work');
+  });
+
+  it('says how to sign in by hand, and offers no login, for an agent Ordewell runs none for', async () => {
+    await handleAccounts(['add', 'qwen-code', 'Work'], daemon([], true, QWEN).api);
+    const text = out.join('\n');
+    expect(text).toContain('Sign it in by hand: With QWEN_HOME=/home/me/.ordewell/accounts/qwen-code/work set, run qwen and sign in there.');
+    expect(text).not.toContain('ordewell accounts login');
+  });
+
+  it('lists the sign-in by hand under such an account, and offers the login only where one runs', async () => {
+    await handleAccounts(['list'], daemon([QWEN]).api);
+    const text = out.join('\n');
+    expect(text).toContain(QWEN.byHand);
+    expect(text).not.toContain('ordewell accounts login');
   });
 
   it('removes one and says its folder is left', async () => {

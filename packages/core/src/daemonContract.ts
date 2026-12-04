@@ -367,6 +367,12 @@ export interface RunnerAccountEntry extends RunnerAccountRef {
   auth?: RunnerAuth;
   /** Why the account's runner cannot be used, as `RunnerEntry.reason`: its agent not installed, say. */
   reason?: string;
+  /**
+   * Set only where Ordewell has no login to run for the agent (Pi, Qwen Code):
+   * how to sign the account's folder in by hand, as a sentence. A client
+   * shows it in place of its Sign in action, which the daemon would refuse.
+   */
+  byHand?: string;
 }
 
 /** An agent that takes accounts, and how: what an Add form offers. */

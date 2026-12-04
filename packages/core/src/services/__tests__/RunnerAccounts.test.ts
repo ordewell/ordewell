@@ -3,13 +3,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { homeEnv, setEnv } from '../../testEnv';
+import { runnerSignIn } from '../runnerAuth';
+import { describeSignIn, HEADLESS_CLI_SIGN_IN } from '../signInHint';
 import {
   accountEnv,
+  accountManifest,
+  accountSignIn,
   addRunnerAccount,
   findRunnerAccount,
   listRunnerAccounts,
   removeRunnerAccount,
   renameRunnerAccount,
+  type RunnerAccount,
   RunnerAccountError,
   runnerAccountSupport,
 } from '../RunnerAccounts';
@@ -71,12 +76,20 @@ describe('the runner account store', () => {
   it('refuses an agent with no proven account support, and names the ones that have it', () => {
     expect(runnerAccountSupport('claude-code')).toEqual({ homeVariable: 'CLAUDE_CONFIG_DIR', defaultHome: '~/.claude' });
     expect(runnerAccountSupport('codex')).toEqual({ homeVariable: 'CODEX_HOME', defaultHome: '~/.codex' });
-    expect(runnerAccountSupport('opencode')).toBeUndefined();
-    expect(() => addRunnerAccount({ runner: 'opencode', label: 'Work' })).toThrow(/OpenCode has no accounts in Ordewell: only Claude Code and Codex do/);
+    expect(runnerAccountSupport('pi')).toEqual({ homeVariable: 'PI_CODING_AGENT_DIR', defaultHome: '~/.pi/agent' });
+    expect(runnerAccountSupport('qwen-code')).toEqual({ homeVariable: 'QWEN_HOME', defaultHome: '~/.qwen' });
+    expect(runnerAccountSupport('kimi-code')).toEqual({ homeVariable: 'KIMI_CODE_HOME', defaultHome: '~/.kimi-code' });
+    for (const unproven of ['opencode', 'copilot-cli', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'deepseek-harness', 'grok-build']) {
+      expect(runnerAccountSupport(unproven)).toBeUndefined();
+    }
+    expect(() => addRunnerAccount({ runner: 'opencode', label: 'Work' })).toThrow(/OpenCode has no accounts in Ordewell: only Claude Code, Codex, Pi, Qwen Code and Kimi Code do/);
   });
 
   it("refuses the agent's own default folder, which is the plain runner's sign-in", () => {
     expect(() => addRunnerAccount({ runner: 'claude-code', label: 'Main', home: '~/.claude' })).toThrow(/default sign-in/);
+    expect(() => addRunnerAccount({ runner: 'pi', label: 'Main', home: '~/.pi/agent' })).toThrow(/default sign-in/);
+    expect(() => addRunnerAccount({ runner: 'qwen-code', label: 'Main', home: '~/.qwen' })).toThrow(/default sign-in/);
+    expect(() => addRunnerAccount({ runner: 'kimi-code', label: 'Main', home: '~/.kimi-code' })).toThrow(/default sign-in/);
   });
 
   it("refuses a link that leads to the agent's default folder, made or not yet made", () => {
@@ -128,6 +141,41 @@ describe('the runner account store', () => {
     expect(accountEnv('codex:work')).toEqual({ CODEX_HOME: account.home });
     // The plain id is the default sign-in: nothing is added.
     expect(accountEnv('codex')).toEqual({});
+  });
+
+  it("runs the agent's own login where it has one, under the account's folder", () => {
+    const kimi = addRunnerAccount({ runner: 'kimi-code', label: 'Work' });
+    expect(accountSignIn(kimi)).toEqual({ login: ['kimi', 'login'] });
+  });
+
+  // The folders are literal, so each platform's rule is checked on any host.
+  const held = (runner: string, folder: string): RunnerAccount => ({ runner, id: 'work', runnerId: `${runner}:work`, label: 'Work', home: folder });
+
+  it('names the sign-in by hand, with the folder set as a POSIX shell sets it, for an agent Ordewell runs no login for', () => {
+    expect(accountSignIn(held('pi', '/home/ana/pi work'), 'linux')).toEqual({
+      byHand: "With PI_CODING_AGENT_DIR='/home/ana/pi work' set, run pi auth login <provider>, or set the provider's API key.",
+    });
+    expect(accountSignIn(held('qwen-code', '/home/ana/.qwen-work'), 'darwin')).toEqual({ byHand: 'With QWEN_HOME=/home/ana/.qwen-work set, run qwen and sign in there.' });
+  });
+
+  it('shows the folder plainly on Windows, apart from any shell syntax, since cmd and PowerShell read quotes and variables apart', () => {
+    expect(accountSignIn(held('pi', 'C:\\Users\\Ana\\pi work'), 'win32')).toEqual({
+      byHand: "With PI_CODING_AGENT_DIR set to C:\\Users\\Ana\\pi work, run pi auth login <provider>, or set the provider's API key.",
+    });
+    const qwen = held('qwen-code', "C:\\Users\\Ana's\\qwen");
+    expect(accountSignIn(qwen, 'win32')).toEqual({ byHand: "With QWEN_HOME set to C:\\Users\\Ana's\\qwen, run qwen and sign in there." });
+    expect(describeSignIn(runnerSignIn(accountManifest(qwen, 'win32')!), HEADLESS_CLI_SIGN_IN)).toBe(
+      "Qwen Code · Work is not signed in. Run ordewell key set openrouter <key> (or any OpenAI-compatible provider) to hand it a key, or with QWEN_HOME set to C:\\Users\\Ana's\\qwen, run qwen and sign in there.",
+    );
+  });
+
+  it("names the account's folder in its runner row's hint, never the bare command that signs in the default folder", () => {
+    expect(describeSignIn(runnerSignIn(accountManifest(held('qwen-code', '/home/ana/.qwen-work'), 'linux')!), HEADLESS_CLI_SIGN_IN)).toBe(
+      'Qwen Code · Work is not signed in. Run ordewell key set openrouter <key> (or any OpenAI-compatible provider) to hand it a key, or with QWEN_HOME=/home/ana/.qwen-work set, run qwen and sign in there.',
+    );
+    expect(describeSignIn(runnerSignIn(accountManifest(held('pi', '/home/ana/pi work'), 'linux')!), HEADLESS_CLI_SIGN_IN)).toBe(
+      "Pi · Work is not signed in. With PI_CODING_AGENT_DIR='/home/ana/pi work' set, run pi auth login <provider>, or set the provider's API key.",
+    );
   });
 
   it('refuses the env of an account this machine does not hold, rather than run on the default sign-in', () => {

@@ -2,7 +2,9 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CONNECTORS } from '../harness/connectors';
+import { CONNECTORS, createPlannerAdapter, createTaskAdapter } from '../harness/connectors';
+import { addRunnerAccount } from '../RunnerAccounts';
+import { homeEnv, setEnv } from '../../testEnv';
 import { acpOrdewellBinding } from '../harness/acpOrdewell';
 import { acpRoles } from '../harness/acpRoles';
 import { modelsFromSession } from '../harness/acpModels';
@@ -156,7 +158,7 @@ async function taskToken(): Promise<{ mcp: McpClientConfig; completed: ReturnTyp
 }
 
 /** The variables the workspace holds: the key Ordewell holds, as `/key-set` writes it, unless a test says otherwise. */
-function kimi(steps: FakeAcpStep[], workspace: Record<string, string> = { OPENROUTER_API_KEY: KEY }, more: { profile?: AcpProfile; spawn?: FakeSpawnOptions } = {}) {
+function kimi(steps: FakeAcpStep[], workspace: Record<string, string> = { OPENROUTER_API_KEY: KEY }, more: { profile?: AcpProfile; spawn?: FakeSpawnOptions; runner?: string; role?: 'task' | 'planner' } = {}) {
   const spawned = fakeAcpSpawn(steps, more.spawn);
   const deps: AgentProcessDeps = {
     spawn: spawned.spawn,
@@ -167,7 +169,10 @@ function kimi(steps: FakeAcpStep[], workspace: Record<string, string> = { OPENRO
     exists: () => true,
     workspaceEnv: async () => workspace,
   };
-  const adapter = more.profile ? new AcpAdapter(deps, more.profile) : CONNECTORS['kimi-code'].create(deps);
+  const adapter = more.profile ? new AcpAdapter(deps, more.profile)
+    : more.runner && more.role === 'planner' ? createPlannerAdapter(more.runner, deps) as TaskModeAgentAdapter
+      : more.runner ? createTaskAdapter(more.runner, deps)
+        : CONNECTORS['kimi-code'].create(deps);
   adapters.push(adapter);
   return { spawned, agent: spawned.agent, adapter };
 }
@@ -599,6 +604,35 @@ describe('Kimi Code as a planner, replayed from Kimi Code 2.8.1 (ADR-0060, R3)',
     const { spawned, adapter } = kimi(replay('planner', EAGER_CONTACT), {});
     await expect(adapter.start(plannerStart(mcp))).rejects.toThrow(/plans in Ordewell only on a provider key Ordewell holds.*`kimi login` sign-in still runs tasks/);
     expect(spawned.processes).toHaveLength(0);
+  });
+});
+
+describe('Kimi Code on an account of its own (ADR-0082)', () => {
+  let restore: () => void;
+  afterEach(() => restore());
+  const account = () => {
+    restore = setEnv(homeEnv(mkdtempSync(join(tmpdir(), 'ordewell-kimi-account-'))));
+    return addRunnerAccount({ runner: 'kimi-code', label: 'Work' });
+  };
+
+  it("starts a task on the account's own sign-in, KIMI_CODE_HOME its folder over the workspace's", async () => {
+    const work = account();
+    const { mcp } = await taskToken();
+    const { spawned, adapter } = kimi(replay('signed-out'), { KIMI_CODE_HOME: '/repo/.kimi-team' }, { runner: 'kimi-code:work' });
+    await adapter.start(taskStart(mcp)).catch(() => {});
+    expect(spawned.lastEnv().KIMI_CODE_HOME).toBe(work.home);
+    expect(spawned.lastEnv().KIMI_MODEL_API_KEY).toBeUndefined();
+  });
+
+  it("still plans restricted: the planner's own home, not the account's folder, holds its config", async () => {
+    const work = account();
+    const mcp = await plannerToken();
+    const { spawned, adapter } = kimi(replay('planner', EAGER_CONTACT), undefined, { runner: 'kimi-code:work', role: 'planner' });
+    await adapter.start(plannerStart(mcp));
+    const env = spawned.lastEnv();
+    expect(env.KIMI_CODE_HOME).toBe(join(spawned.lastCwd()!, 'KIMI_CODE_HOME'));
+    expect(env.KIMI_CODE_HOME).not.toBe(work.home);
+    expect(readFileSync(join(env.KIMI_CODE_HOME ?? '', 'config.toml'), 'utf8')).toBe(KIMI_RESTRICTED_CONFIG);
   });
 });
 
