@@ -1,6 +1,7 @@
 import { spawn as nodeSpawn } from 'child_process';
 import { randomUUID } from 'crypto';
-import { resolve } from 'path';
+import { homedir } from 'os';
+import { resolve, sep } from 'path';
 import { WebSocket } from 'ws';
 import {
   AccountLimitMonitor,
@@ -1567,6 +1568,7 @@ function accountEntry(account: RunnerAccount, enabled: boolean, usability?: { us
     agentLabel,
     name: accountRunnerLabel(agentLabel, account.label),
     home: account.home,
+    shownHome: shownFolder(account.home),
     homeVariable: runnerAccountSupport(account.runner)?.homeVariable ?? '',
     enabled,
     plans: runnerPlans(account.runnerId),
@@ -1574,6 +1576,12 @@ function accountEntry(account: RunnerAccount, enabled: boolean, usability?: { us
     ...(usability && !usability.usable && usability.reason ? { reason: usability.reason } : {}),
     ...byHandOf(account),
   };
+}
+
+/** A folder as a person reads it, the home as `~`: a client does not know the daemon's home. */
+function shownFolder(folder: string): string {
+  const home = homedir();
+  return home && folder.startsWith(home + sep) ? `~${folder.slice(home.length)}` : folder;
 }
 
 function byHandOf(account: RunnerAccount): { byHand?: string } {

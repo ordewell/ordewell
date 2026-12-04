@@ -89,7 +89,7 @@ describe('the runner account endpoints', () => {
     const folder = join(home, '.ordewell', 'accounts', 'claude-code', 'work');
     expect(body.account).toEqual({
       runner: 'claude-code', id: 'work', runnerId: 'claude-code:work', label: 'Work',
-      agentLabel: 'Claude Code', name: 'Claude Code · Work', home: folder, homeVariable: 'CLAUDE_CONFIG_DIR',
+      agentLabel: 'Claude Code', name: 'Claude Code · Work', home: folder, shownHome: join('~', '.ordewell', 'accounts', 'claude-code', 'work'), homeVariable: 'CLAUDE_CONFIG_DIR',
       enabled: true, plans: true,
       auth: { state: 'signed-out', detail: 'not logged in', signIn: { runner: 'claude-code:work', label: 'claude-code:work' } },
     });
@@ -98,6 +98,14 @@ describe('the runner account endpoints', () => {
     expect(frames.filter((frame) => frame.type === 'accounts_changed')).toEqual([
       { type: 'accounts_changed', accounts: [{ runner: 'claude-code', id: 'work', runnerId: 'claude-code:work', label: 'Work' }] },
     ]);
+  });
+
+  it('shows a folder outside the home as it is', async () => {
+    const { call } = daemon();
+    const outside = mkdtempSync(join(tmpdir(), 'ordewell-account-folder-'));
+    const added = await (await call('POST', '', { runner: 'codex', label: 'Lab', home: outside })).json() as AccountChangeResponse;
+    rmSync(outside, { recursive: true, force: true });
+    expect(added.account).toMatchObject({ home: outside, shownHome: outside });
   });
 
   it('renames by the runner id, keeping the id', async () => {

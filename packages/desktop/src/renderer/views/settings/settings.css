@@ -79,10 +79,11 @@
 .settings-account { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ow-space-1) var(--ow-space-2); min-width: 0; padding: var(--ow-space-1) 0; }
 .settings-account + .settings-account { border-top: 1px solid var(--ow-surface-card-border); }
 .settings-account-toggle { flex: 1 1 240px; min-width: 0; }
-/* A long name or folder stays on its line and ends in an ellipsis; the whole of it is the title. */
+/* A long name stays on its line and ends in an ellipsis; a long folder loses its start instead, so the account's own folder stays in view. The whole of either is the title. */
 .settings-runner .settings-account-toggle > .settings-account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-account-detail { display: flex; flex-wrap: wrap; gap: 0 var(--ow-space-2); min-width: 0; }
-.settings-account-home { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ow-type-code-small); }
+.settings-account-home { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font: var(--ow-type-code-small); }
+.settings-account-home > bdi { direction: ltr; }
 .settings-account-actions { display: flex; flex-wrap: wrap; gap: var(--ow-space-1); }
 /* The add and rename form: the key entry's modal, with the existing-folder choice folded under the name. */
 /* The form holds focus only while it saves, so Escape still reaches it: no ring round the whole dialog. */

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_SETTINGS_DEFAULTS, type AccountAgent, type RunnerAccountEntry, type SettingsResponse } from '@ordewell/core';
@@ -163,6 +165,16 @@ describe('runner accounts in Settings', () => {
     const opencode = screen.getByRole('checkbox', { name: /OpenCode/ }).closest('li') as HTMLElement;
     expect(within(opencode).queryByRole('button', { name: 'Add account' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'OpenCode accounts' })).toBeNull();
+  });
+
+  it("shows each account's folder from the home as ~, cut at its start so the account's own folder stays, the whole path in its title", async () => {
+    const home = `${HOME}/.ordewell/accounts/claude-code/work`;
+    await mount({ accounts: [account('claude-code', 'work', 'Work', { home, shownHome: '~/.ordewell/accounts/claude-code/work' })] });
+    const work = within(await accountsOf('Claude Code')).getByRole('listitem', { name: 'Work' });
+    const folder = within(work).getByTitle(home);
+    expect(folder).toHaveTextContent(/^~\/\.ordewell\/accounts\/claude-code\/work$/);
+    const rules = readFileSync(resolve(__dirname, '../settings.css'), 'utf8');
+    expect(rules).toMatch(/\.settings-account-home \{[^}]*direction: rtl;/);
   });
 
   it('says what an agent with no accounts offers, and adds one from its name alone, at once in the planner picker', async () => {
