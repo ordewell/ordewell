@@ -2,24 +2,13 @@ import { executionSummary, type ExecutionSummary, type RunView, type SessionMess
 import { walkPlan } from '../services/PlanTree';
 import { isTaskRunning } from '../taskRow/status';
 import { providerRunnerLabel } from '../services/providerRunners';
-
-/**
- * The built-in runners by the names people know them by. Kept here rather than
- * read from the manifests, which pull in Node-only discovery code this
- * browser-safe module cannot load.
- */
-const RUNNER_NAMES: Readonly<Record<string, string>> = {
-  'claude-code': 'Claude Code',
-  codex: 'Codex',
-  opencode: 'OpenCode',
-  pi: 'Pi',
-};
+import { RUNNER_LABELS } from '../services/runnerCatalog';
 
 /** The conversation line for a task starting, worded the same on every surface. */
 export function taskStartedNotice(title: string, runner?: string): string {
   if (!runner) return `Started "${title}"`;
   // A runner Ordewell does not ship keeps its id: that is the only name it has.
-  const name = Object.hasOwn(RUNNER_NAMES, runner) ? RUNNER_NAMES[runner] : providerRunnerLabel(runner) ?? runner;
+  const name = Object.hasOwn(RUNNER_LABELS, runner) ? RUNNER_LABELS[runner] : providerRunnerLabel(runner) ?? runner;
   return `Started "${title}" · ${name}`;
 }
 

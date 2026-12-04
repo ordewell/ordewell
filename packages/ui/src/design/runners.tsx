@@ -1,22 +1,13 @@
 import { createContext, useCallback, useContext } from 'react';
-import { accountRunnerLabel, baseRunnerOf, isProviderRunner, splitRunnerId, VENDORS } from '@ordewell/core/plan-utils';
+import { accountRunnerLabel, baseRunnerOf, isProviderRunner, RUNNER_LABELS, splitRunnerId, VENDORS } from '@ordewell/core/plan-utils';
 
 /**
- * The runners Ordewell knows by name, and the badge that names one. A runner's
- * colour appears on this badge and nowhere else, and always beside its name
- * (docs/desktop/design.md, Visual language, rule 3; checklist C2).
+ * The runners that wear a colour of their own. A runner's colour appears on
+ * its badge and nowhere else, and always beside its name
+ * (docs/desktop/design.md, Visual language, rule 3; checklist C2); any other
+ * built-in runner is drawn neutral, by the name core's catalog gives it.
  */
-export const RUNNER_NAMES: Readonly<Record<string, string>> = {
-  'claude-code': 'Claude Code',
-  codex: 'Codex',
-  opencode: 'OpenCode',
-  'copilot-cli': 'GitHub Copilot CLI',
-  'qwen-code': 'Qwen Code',
-  'gemini-cli': 'Gemini CLI',
-  'cursor-agent': 'Cursor',
-  cline: 'Cline',
-  pi: 'Pi',
-};
+export const RUNNER_COLOURS: readonly string[] = ['claude-code', 'codex', 'opencode', 'copilot-cli', 'qwen-code', 'gemini-cli', 'cursor-agent', 'cline', 'pi'];
 
 /** The shortest a name may get in a narrow row: shortened, never dropped. */
 const SHORT_NAMES: Readonly<Record<string, string>> = { 'claude-code': 'Claude' };
@@ -44,8 +35,8 @@ export function runnerName(id: string, options: { short?: boolean; listed?: stri
   // A task that runs no agent, such as a script, has no id to name.
   if (!id) return id;
   const { runner, account } = splitRunnerId(id);
-  if (Object.hasOwn(RUNNER_NAMES, runner)) {
-    const agent = (options.short ? SHORT_NAMES[runner] : undefined) ?? RUNNER_NAMES[runner];
+  if (Object.hasOwn(RUNNER_LABELS, runner)) {
+    const agent = (options.short ? SHORT_NAMES[runner] : undefined) ?? RUNNER_LABELS[runner];
     if (account === undefined) return agent;
     return accountRunnerLabel(agent, (options.listed && accountPart(options.listed)) || account);
   }
@@ -75,7 +66,7 @@ export interface RunnerBadgeProps {
 export function RunnerBadge({ runner, short, className }: RunnerBadgeProps): JSX.Element {
   const nameOf = useRunnerName();
   const agent = baseRunnerOf(runner);
-  const known = Object.hasOwn(RUNNER_NAMES, agent);
+  const known = RUNNER_COLOURS.includes(agent);
   const classes = ['ow-badge', 'ow-runner-badge', known ? `ow-runner-${agent}` : 'ow-runner-other', className].filter(Boolean).join(' ');
   return (
     <span className={classes} data-runner={runner} title={nameOf(runner)}>
