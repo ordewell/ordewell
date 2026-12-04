@@ -320,19 +320,24 @@ everything below applies per repo of the group.
   after each attempt, each repo's install is checked: every name in the
   dependencies and devDependencies of the root and workspace manifests, optional
   ones aside, must resolve as Node resolves it to a folder holding a
-  package.json. A miss is a warning notice that names the packages and the
-  install command for the user to run. Ordewell never installs into the user's
+  package.json, upward past the workspace when it is a subfolder of its repo.
+  A probe reads at most 5,000 files. A miss is a warning notice that names the
+  packages and the install command for the user to run, that of the nearest
+  lockfile up. Ordewell never installs into the user's
   checkout and never holds a run for it. The notice is given once each time an
   install goes from whole to incomplete; one that goes during a run lists every
   task running since it was last whole and blames none, since a task beside the
   one that ended, or the user's own install, empties it as well
-  (`sharedInstall.ts`).
+  (`sharedInstall.ts`). A run the user goes on with from a dirty tree, without
+  isolation, is checked as it starts too.
 - **A task is told the install is the user's.** A task whose worktree links an
   install is told the install is the user's and shared by every task. It must
   never install into it or link it whole elsewhere, never delete through a
-  link, and remove the links in its own worktree before installing there. A
-  task in the user's checkout is told to install only where its brief says,
-  from the folder the install is for.
+  link, and remove the links in its own worktree before installing there, from
+  the repository's own worktree in a group. A task in the user's checkout is
+  told to install only where its brief says, from the folder the install is
+  for. In a child plan the checkout is its delegated task's worktree, whose
+  installs are links: its tasks are told so, and named the user's workspace.
 - **A start over what no record holds.** `prepare` prunes git's stale
   registrations, then keeps and removes whatever the task's own path and branch
   still hold when no live record does — a crashed attempt's, or one whose record
