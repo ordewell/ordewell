@@ -57,6 +57,12 @@ for (const name of ['diagnose', 'explore']) {
   check(builtin && builtin.appliesTo === 'planner' && builtin.modelInvocable, `built-in "${name}" is a model-invocable planner skill`);
 }
 
+for (const name of ['tdd', 'land-pr']) {
+  const builtin = svc.findSkill(name);
+  check(builtin !== undefined, `built-in "${name}" is seeded and found`);
+  check(builtin && builtin.appliesTo === 'task' && builtin.modelInvocable, `built-in "${name}" is a model-invocable task skill`);
+}
+
 if (failures > 0) {
   console.error(`\nverify-skills: ${failures} check(s) failed`);
   process.exit(1);

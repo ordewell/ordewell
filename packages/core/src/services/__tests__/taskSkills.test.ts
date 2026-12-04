@@ -5,7 +5,7 @@ import * as os from 'os';
 import { execFileSync } from 'child_process';
 import { createTask, keepExecutionState, skillNames } from '../../models/Task';
 import { BUILTIN_SKILL_NAMES, createSkillsService, SKILL_WORD_CAP, skillTooLarge, skillWords } from '../SkillsService';
-import { checkOpSkills, checkPlanSkills, checkTaskSkillsEdit, plannedSkillLookup, resolveTaskSkills, TaskSkillsError } from '../taskSkills';
+import { checkOpSkills, checkPlanSkills, checkTaskSkillsEdit, plannedSkillLookup, renderTaskSkills, resolveTaskSkills, TaskSkillsError } from '../taskSkills';
 import { parsePlanJson } from '../PlanValidator';
 import { applyTaskOps, opRefusalText } from '../TaskOps';
 import { PlanStore } from '../PlanStore';
@@ -133,12 +133,14 @@ describe('the built-in tdd skill', () => {
     expect(fs.existsSync(path.join(globalSkills(), 'tdd', 'SKILL.md'))).toBe(true);
   });
 
-  it('is the only built-in the planner is offered to attach', () => {
+  it('is, with land-pr, the only built-in the planner is offered to attach', () => {
     const skills = createSkillsService(workspace).listSkills();
     const text = buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, { harness: true, skills });
     const catalog = text.slice(text.indexOf('Task skills you may attach:'), text.indexOf('DEPENDENCY & PARALLELISM:'));
 
-    expect(catalog).toContain(`- tdd: ${skills.find((skill) => skill.name === 'tdd')?.description}`);
+    for (const name of ['tdd', 'land-pr']) {
+      expect(catalog).toContain(`- ${name}: ${skills.find((skill) => skill.name === name)?.description}`);
+    }
     expect(catalog).toContain('Attach one of these to a task only where its description says it applies.');
     expect(catalog).not.toMatch(/grilling|to-spec|improve-codebase-architecture|diagnose|explore/);
     for (const name of ['grilling', 'to-spec', 'improve-codebase-architecture']) {
@@ -171,6 +173,64 @@ describe('the built-in planner skills diagnose and explore', () => {
       expect(catalog).toContain(`- ${name}: ${skills.find((skill) => skill.name === name)?.description}`);
     }
     expect(catalog).not.toMatch(/grilling|to-spec|improve-codebase-architecture|tdd/);
+  });
+});
+
+describe('the built-in land-pr skill', () => {
+  beforeEach(() => {
+    h.builtinDir = path.resolve(__dirname, '..', '..', '..', 'skills');
+  });
+
+  const landPr = () => createSkillsService(workspace).findSkill('land-pr')!;
+
+  it('lists as a model-invocable task skill for the task that lands a pull request', () => {
+    const listed = createSkillsService(workspace).listSkills().find((skill) => skill.name === 'land-pr');
+
+    expect(listed).toMatchObject({ name: 'land-pr', source: 'global', appliesTo: 'task', modelInvocable: true, userInvocable: true });
+    expect(listed?.description).toMatch(/merged GitHub pull request/);
+    expect(listed?.description).toMatch(/Not to tasks that only open, review or fix-and-push a PR\./);
+    expect(fs.existsSync(path.join(globalSkills(), 'land-pr', 'SKILL.md'))).toBe(true);
+  });
+
+  it('keeps its body under the word cap', () => {
+    expect(skillWords(landPr())).toBeLessThan(SKILL_WORD_CAP);
+    expect(skillTooLarge(landPr())).toBeUndefined();
+  });
+
+  it('reaches a task that also has tdd with both bodies whole', () => {
+    const resolved = resolveTaskSkills({ title: 'Land the PR', skills: ['land-pr', 'tdd'] }, createSkillsService(worktree));
+    const prompt = renderTaskSkills(resolved);
+
+    expect(resolved.map((skill) => skill.name)).toEqual(['land-pr', 'tdd']);
+    expect(prompt).toContain(`### Skill: land-pr\n\n${landPr().content.trim()}`);
+    expect(prompt).toContain(`### Skill: tdd\n\n${createSkillsService(workspace).findSkill('tdd')!.content.trim()}`);
+    expect(prompt).toContain('Never use `--admin`');
+    expect(prompt).toContain('RED: Write ONE failing test');
+  });
+
+  // A runner blocks a command that starts with sleep, and `&&` and `$(` do not
+  // carry across shells (cmd.exe, PowerShell 5); `--admin` bypasses the rules.
+  it('gives no command it forbids, naming them only in the sentences that forbid them', () => {
+    const body = landPr().content;
+    const spans = (text: string) => [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1].trim());
+    expect(spans(body).length).toBeGreaterThan(20);
+    expect(body).not.toContain('```');
+
+    const sentences = body.split(/\n+/).flatMap((line) => line.split(/(?<=[.:])\s+(?=[A-Z])/));
+    const naming = sentences.filter((s) => /&&|\$\(|--admin/.test(s) || spans(s).some((c) => /^sleep\b/.test(c)));
+    expect(naming.length).toBeGreaterThan(0);
+    for (const sentence of naming) expect(sentence, sentence).toMatch(/\b(never|no|not)\b/i);
+  });
+
+  it('waits on every check, and asks GitHub before merging instead of trusting --required', () => {
+    const body = landPr().content;
+
+    expect(body).toMatch(/`gh pr checks <pr> --watch --fail-fast --interval \d+`/);
+    expect(body).not.toMatch(/--watch[^`]*--required|--required[^`]*--watch/);
+    expect(body).toContain('isInMergeQueue');
+    expect(body).toContain('--match-head-commit <sha>');
+    expect(body).toMatch(/TaskStop/);
+    expect(body).toMatch(/write_stdin/);
   });
 });
 
