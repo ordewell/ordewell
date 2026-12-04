@@ -4,6 +4,7 @@ import type { PreservedWork, PreviousWork } from '../interfaces/IWorktreeIsolati
 import { TASK_COMPLETE_TOOL } from './mcp/tools';
 import { SELF_REPO } from './isolationRecord';
 import { renderTaskSkills } from './taskSkills';
+import { renderInstallGuard, type InstallGuard } from './sharedInstall';
 import { joinPromptParts, type PromptPart } from '../models/PromptPart';
 import { betweenRounds, loopRoundOf, type TaskLoop } from '../models/Loop';
 import { quotedMessageArgs } from './landingMessage';
@@ -161,6 +162,8 @@ export interface ComposeOptions {
   beside?: LandingBeside;
   /** The run is at Act: a request its runner makes is decided with nobody asked (ADR-0029), so it is told what will be allowed. */
   actsForUser?: boolean;
+  /** The installed dependencies the attempt can reach, which are the user's and every task's (ADR-0013). */
+  installs?: InstallGuard;
 }
 
 /** Where a change task in an isolated run finds what lands beside it, read from the run's record as its attempt is spawned. */
@@ -411,6 +414,9 @@ export function composePromptParts(task: Task, allTasks: readonly Task[], opts?:
   if (opts?.skills?.length) parts.push({ kind: 'skills', title: 'Task skills', text: renderTaskSkills(opts.skills) });
 
   if (opts?.readOnly) parts.push({ kind: 'readOnly', title: 'Read-only task', text: `${READ_ONLY_PATCH_NOTE}\n\n${READ_ONLY_WEB_NOTE}` });
+
+  const guard = opts?.installs ? renderInstallGuard(opts.installs, opts.readOnly === true) : null;
+  if (guard) parts.push({ kind: 'installs', title: 'Installed dependencies', text: guard });
 
   if (opts?.beside) parts.push({ kind: 'landingBeside', title: 'Work landing beside yours', text: renderLandingBeside(opts.beside) });
 

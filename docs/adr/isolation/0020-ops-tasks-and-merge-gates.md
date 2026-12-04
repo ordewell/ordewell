@@ -53,6 +53,10 @@ that depends on.**
   and never gets a worktree. In the plan it is `ops: true`; absent means a
   change, so saved plans need no migration. An AI task can be ops; a user task
   (`type: 'user'`) never runs in a worktree anyway.
+- An ops task runs in the user's checkout, whose install every task uses. Its
+  prompt says to install there only when its brief asks, and to run an install
+  meant for another folder from that folder: `git worktree add` does not change
+  directory (ADR-0013).
 - A **script task** ([ADR-0035](../supervision/0035-effects-are-consented-and-recorded.md))
   is an ops task whose body is a literal script that Ordewell runs with no
   model. It is an ops task by its type, so it carries no `ops` mark, and
@@ -301,3 +305,4 @@ it.
 - 2026-11-01 — no ops task runs below the root, and a read-only script task passes no gate (ADR-0055 D2, D8).
 - 2026-11-12 — the user's own Merge all may go beside a running ops task after a confirmation naming it; every other merge keeps the hold, and the desktop preflight offers no Stash beside one (#113).
 - 2026-12-02 — at Act an ops task's tracked changes are attributed, the named kept and its own unrequested ones reverted after a patch is saved ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
+- 2026-12-04 — an ops task's prompt says the checkout's install is every task's, and where an install runs from (ADR-0013).

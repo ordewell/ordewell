@@ -17,7 +17,7 @@ import type { RunnerSpawnOptions } from '../AbstractRunner';
 import { FakeRunnerSession } from '../../testing';
 import { fakeNotification } from './sessionTestKit';
 import { recordedRunnerAuth, resetRunnerAuth } from '../runnerAuth';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { homeEnv, setEnv } from '../../testEnv';
@@ -154,6 +154,53 @@ describe('Attempts: a claim', () => {
     expect(env.attempts.sessionMap()).toEqual(new Map([['t1', 's1']]));
     expect(env.runner.spawn).toHaveBeenCalledWith(expect.objectContaining({ taskId: 't1', attempt: 3, cwd: '/repo/.ordewell/worktrees/t1' }));
     expect(env.notifications.info).toHaveBeenCalledWith('Task "One" started (Claude Code)');
+  });
+});
+
+describe('Attempts: the shared install a first message guards (ADR-0013)', () => {
+  const guardOf = (env: ReturnType<typeof setup>) => env.runner.spawn.mock.calls.at(-1)?.[0].promptParts?.find((p) => p.kind === 'installs')?.text;
+
+  it('tells an attempt in a worktree which install entries are links into whose checkout, each repo\'s', async () => {
+    const env = setup();
+    env.runs.taskRepos = () => [
+      { path: 'api', root: '/work/api', baseRef: 'b', worktree: '/wt/api', branch: 'x', integrationBranch: 'i', linked: ['node_modules', 'packages/core/node_modules', '.claude', '.env'] },
+      { path: 'web', root: '/work/web', baseRef: 'b', worktree: '/wt/web', branch: 'x', integrationBranch: 'i', linked: ['vendor'] },
+      { path: 'docs', root: '/work/docs', baseRef: 'b', worktree: '/wt/docs', branch: 'x', integrationBranch: 'i', linked: ['.envrc'] },
+    ];
+
+    await env.start();
+
+    expect(guardOf(env)).toContain('links into the user\'s own install in `/work/api` and `/work/web`, which every task shares: `api/node_modules`, `api/packages/core/node_modules` and `web/vendor`.');
+  });
+
+  it('starts the attempt without the guard when what it reads cannot be read', async () => {
+    const env = setup({ tasks: [createTask({ id: 't1', order: 1, title: 'Push', prompt: 'Push it', ops: true })] });
+    env.runs.skillLayout = () => { throw new TypeError('no workspace repos'); };
+
+    await env.start('t1', { isolationDecision: null });
+
+    expect(env.runner.spawn).toHaveBeenCalledOnce();
+    expect(guardOf(env)).toBeUndefined();
+  });
+
+  it('tells an ops attempt what its checkout has installed, and says nothing where it has none', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ordewell-installs-'));
+    mkdirSync(join(root, 'node_modules'));
+    mkdirSync(join(root, 'api', '.venv'), { recursive: true });
+    mkdirSync(join(root, 'web'));
+    const ops = [createTask({ id: 't1', order: 1, title: 'Push', prompt: 'Push it', ops: true })];
+    const env = setup({ tasks: ops });
+    env.runs.workspaceCwd = async () => ({ cwd: root, worktree: false });
+    env.runs.skillLayout = () => ({ repos: ['.', 'api', 'web'], worktrees: false });
+
+    await env.start('t1', { isolationDecision: null });
+
+    expect(guardOf(env)).toContain('Its installed dependencies (`node_modules` and `api/.venv`) are the user\'s install');
+    const bare = setup({ tasks: ops });
+    bare.runs.workspaceCwd = async () => ({ cwd: join(root, 'web'), worktree: false });
+    bare.runs.skillLayout = () => ({ repos: ['.'], worktrees: false });
+    await bare.start('t1', { isolationDecision: null });
+    expect(guardOf(bare)).toBeUndefined();
   });
 });
 

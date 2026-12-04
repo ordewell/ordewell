@@ -9,7 +9,7 @@ import type { MessageSection, MessageSectionGroup } from './blocks';
 const GROUPS: ReadonlyArray<{ title: string; kinds: readonly PromptPartKind[] }> = [
   { title: 'Handoffs from earlier tasks', kinds: ['priorOutputs', 'sinceLastRound', 'previousAttempt', 'carriedOver'] },
   // The unattended note and the checkpoint instruction exclusive: either opens the group.
-  { title: 'Ordewell\'s instructions to the runner', kinds: ['unattended', 'checkpoint', 'skills', 'readOnly', 'landingBeside', 'loopCheck', 'boardPins'] },
+  { title: 'Ordewell\'s instructions to the runner', kinds: ['unattended', 'checkpoint', 'skills', 'readOnly', 'installs', 'landingBeside', 'loopCheck', 'boardPins'] },
 ];
 
 const INSTRUCTIONS = GROUPS.length - 1;

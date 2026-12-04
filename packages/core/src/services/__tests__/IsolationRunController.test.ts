@@ -1,8 +1,11 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { IsolationRunController, refusedNotice, type IsolationRunListener } from '../IsolationRunController';
 import { createTask, type Task } from '../../models/Task';
 import type { IsolationOutcome } from '../../interfaces/IWorktreeIsolation';
-import { fakeConfig, FakeWorktreeIsolation } from '../../testing';
+import { fakeConfig, FakeWorktreeIsolation, removeDir } from '../../testing';
 import { PlanEditError } from '../PlanEditError';
 import { PrepareFailedError } from '../isolationRecord';
 import { fakeNotification } from './sessionTestKit';
@@ -936,5 +939,74 @@ describe('IsolationRunController', () => {
 
     expect(runs.takeResolver('r1')).toBe('t1');
     expect(runs.takeResolver('r1')).toBeUndefined();
+  });
+});
+
+describe('IsolationRunController: the shared install, checked and never repaired (ADR-0013)', () => {
+  const dirs: string[] = [];
+  afterEach(async () => { while (dirs.length) await removeDir(dirs.pop()!); });
+
+  /** A checkout with `a` declared and installed, as the user's own would be. */
+  function installedCheckout(): string {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'ordewell-run-install-')));
+    dirs.push(root);
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'app', dependencies: { a: '^1' } }));
+    writeFileSync(join(root, 'package-lock.json'), '{}');
+    mkdirSync(join(root, 'node_modules', 'a'), { recursive: true });
+    writeFileSync(join(root, 'node_modules', 'a', 'package.json'), '{"name":"a"}');
+    return root;
+  }
+  function controller(root: string) {
+    const listener: IsolationRunListener = { changed: vi.fn(), blocked: vi.fn(), handoff: vi.fn(), closed: vi.fn(), ended: vi.fn(), notice: vi.fn(), resolversEnded: vi.fn() };
+    const notifications = fakeNotification();
+    const live = new Set<string>();
+    const labels: Record<string, string> = { t1: '#1 (codex)', t2: '#2 (opencode)' };
+    const runs = new IsolationRunController({
+      isolation: new FakeWorktreeIsolation(), config: fakeConfig(), notifications, workspaceRoot: () => root, listener,
+      liveTasks: () => live, landedOn: () => [], taskLabel: (id) => labels[id],
+    });
+    const installNotices = () => vi.mocked(listener.notice).mock.calls.filter(([, message]) => message.includes('node_modules'));
+    return { runs, live, notifications, installNotices };
+  }
+
+  it('warns once as a run starts over an incomplete install, with what to run, and holds nothing', async () => {
+    const root = installedCheckout();
+    rmSync(join(root, 'node_modules', 'a', 'package.json'));
+    const { runs, notifications, installNotices } = controller(root);
+
+    expect(await runs.decide(async () => undefined)).toEqual({ epoch: 1, mode: 'isolated' });
+    await runs.decide(async () => undefined);
+
+    expect(installNotices()).toEqual([['warn', expect.stringContaining(`\`${join(root, 'node_modules')}\` is incomplete: 1 of 1 declared packages are missing (a). Tasks build and test against this install`)]]);
+    expect(notifications.warn).toHaveBeenCalledWith(expect.stringContaining('Run `npm ci`'));
+  });
+
+  it('starts a shared run whose host config names no workspace repos, as a hand-made one may not', async () => {
+    const isolation = new FakeWorktreeIsolation();
+    isolation.availability = { active: false, reason: 'disabled' };
+    const partial: Partial<ReturnType<typeof fakeConfig>> = fakeConfig();
+    delete partial.workspaceRepos;
+    const listener: IsolationRunListener = { changed: vi.fn(), blocked: vi.fn(), handoff: vi.fn(), closed: vi.fn(), ended: vi.fn(), notice: vi.fn(), resolversEnded: vi.fn() };
+    const runs = new IsolationRunController({
+      isolation, config: partial as ReturnType<typeof fakeConfig>, notifications: fakeNotification(), workspaceRoot: () => installedCheckout(), listener, liveTasks: () => new Set(), landedOn: () => [],
+    });
+
+    expect(await runs.decide(async () => undefined)).toEqual({ epoch: 1, mode: 'shared' });
+    expect(() => runs.checkInstallsAfter('t1')).not.toThrow();
+  });
+
+  it('warns once when an attempt ends with the install gone from whole, naming every task running and blaming none', async () => {
+    const root = installedCheckout();
+    const { runs, live, installNotices } = controller(root);
+    await runs.decide(async () => undefined);
+    live.add('t2');
+    expect(installNotices()).toEqual([]);
+
+    rmSync(join(root, 'node_modules'), { recursive: true });
+    mkdirSync(join(root, 'node_modules'));
+    runs.checkInstallsAfter('t1');
+    runs.checkInstallsAfter('t2');
+
+    expect(installNotices()).toEqual([['warn', `\`${join(root, 'node_modules')}\` became incomplete during this run (1 of 1 declared packages missing: a). Tasks running since it was last whole: #2 (opencode), #1 (codex). An install you ran yourself does this too. Run \`npm ci\` in \`${root}\` once no task is running.`]]);
   });
 });

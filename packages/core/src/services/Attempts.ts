@@ -26,6 +26,7 @@ import {
   composeAttemptPrompt, attemptWorkspace, checksConfig, checksTree, classifyAttempt, handoffKept, landsNothing, mergeExcludes, repairsChild, takesSkills, writesCommit,
   type AttemptKind, type Continuation, type TaskWork,
 } from './attemptKind';
+import { checkoutGuard, worktreeGuard, type InstallGuard } from './sharedInstall';
 import { resolveTaskSkills, TaskSkillsError, type SkillLookup } from './taskSkills';
 import { workspaceSkillRoots } from './SkillsService';
 import type { WorkspaceEnv } from './workspaceEnv';
@@ -1386,6 +1387,21 @@ export class Attempts {
   }
 
   /**
+   * What the attempt is told of the installed dependencies it can reach, the
+   * user's and every task's (ADR-0013): in a worktree, what was linked in; in
+   * the checkout, what each repository there has installed.
+   */
+  private installGuard(task: Task, cwd: string, worktree: boolean): { installs?: InstallGuard } {
+    try {
+      const installs = worktree ? worktreeGuard(this.deps.runs.taskRepos(task.id)) : checkoutGuard(cwd, this.deps.runs.skillLayout().repos);
+      return installs ? { installs } : {};
+    } catch {
+      // Advice only: an attempt is never held for what it could not be told.
+      return {};
+    }
+  }
+
+  /**
    * The runner's half of a start: the skills read where the attempt runs, the
    * prompt its kind is told, and the runner spawned on its model and mode. A
    * read-only attempt is given its shell, which may write its task workspace,
@@ -1412,6 +1428,7 @@ export class Attempts {
       previousRound: this.host.previousRound(task.id),
       ...(worktree && (kind.kind === 'change' || kind.kind === 'carryOver') ? this.landingBeside(task) : {}),
       ...(this.deps.actsForUser?.() ? { actsForUser: true } : {}),
+      ...this.installGuard(task, cwd, worktree),
     });
     // The one push down a tree, and only to an attempt its plan's prompt starts: a continuing one was told at its start (ADR-0057 R10).
     const { prompt, parts } = withBoardPins(composed, board && takesSkills(kind) ? board.pins() : []);

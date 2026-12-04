@@ -1,0 +1,275 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { lexists, matchLinks } from './worktreeBootstrap';
+
+/**
+ * The installed dependencies every task shares (ADR-0013): what a task is told
+ * of them, how a repository's install is checked, and the command the user
+ * runs to make it whole. Ordewell never installs into the user's checkout.
+ */
+
+/** The install directories a task can reach in the user's checkout, a whole link or a folder of links in a worktree. */
+export const INSTALL_NAMES: ReadonlySet<string> = new Set(['node_modules', '.venv', 'vendor']);
+
+/**
+ * What a task's first message says of the shared install: in a worktree, the
+ * install entries Ordewell linked in and the checkouts they lead to; in the
+ * user's checkout, the install directories it holds. Paths are relative to the
+ * task's working directory, posix-separated.
+ */
+export type InstallGuard =
+  | { readonly in: 'worktree'; readonly checkouts: readonly string[]; readonly links: readonly string[] }
+  | { readonly in: 'checkout'; readonly installs: readonly string[] };
+
+const listed = (items: readonly string[]): string => {
+  const quoted = items.map((item) => `\`${item}\``);
+  return quoted.length <= 1 ? quoted.join('') : `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}`;
+};
+
+const isInstall = (entry: string): boolean => INSTALL_NAMES.has(path.posix.basename(entry));
+
+const under = (repo: string, entry: string): string => path.posix.join(repo.replace(/\\/g, '/'), entry.replace(/\\/g, '/'));
+
+/**
+ * The guard for an attempt in a worktree: what Ordewell linked into each of
+ * its repositories' worktrees that is an install, and those repositories'
+ * checkouts. Undefined when nothing installed was linked.
+ */
+export function worktreeGuard(repos: ReadonlyArray<{ path: string; root: string; linked: readonly string[] }>): InstallGuard | undefined {
+  const linking = repos.map((repo) => ({ root: repo.root, links: repo.linked.map((l) => under(repo.path, l)).filter(isInstall) })).filter((r) => r.links.length > 0);
+  if (linking.length === 0) return undefined;
+  return { in: 'worktree', checkouts: linking.map((r) => r.root), links: linking.flatMap((r) => r.links) };
+}
+
+/**
+ * The guard for an attempt in the user's checkout, at `cwd`: the install
+ * directories each repository of the workspace holds, as `repos` lists them
+ * relative to it. Undefined when none has any.
+ */
+export function checkoutGuard(cwd: string, repos: readonly string[]): InstallGuard | undefined {
+  const installs = repos.flatMap((repo) => [...INSTALL_NAMES].map((name) => under(repo, name)).filter((rel) => lexists(path.join(cwd, rel))));
+  return installs.length > 0 ? { in: 'checkout', installs } : undefined;
+}
+
+/**
+ * The part's text, or null when there is nothing installed to guard. A sealed
+ * task has no network, so it is told never to start an install: `npm ci`
+ * deletes its links before it fails.
+ */
+export function renderInstallGuard(guard: InstallGuard, sealed: boolean): string | null {
+  if (guard.in === 'checkout') {
+    if (guard.installs.length === 0) return null;
+    return [
+      '## Installed dependencies',
+      `This is the user's own checkout. Its installed dependencies (${listed(guard.installs)}) are the user's install, and every task of this run uses it.`,
+      '- Install, update or delete dependencies here only when your brief asks for it: an install that fails or is stopped halfway leaves every task without dependencies.',
+      '- Never link this checkout\'s `node_modules`, `.venv` or `vendor` into another folder, and never write a trailing slash on a path you delete.',
+      '- An install meant for another folder runs from that folder: `cd <folder> && npm ci`. `git worktree add` does not change directory, so `git worktree add X && npm ci` installs here.',
+    ].join('\n');
+  }
+  const links = guard.links.filter(isInstall);
+  if (links.length === 0) return null;
+  const checkouts = listed(guard.checkouts);
+  const nodeModules = links.filter((l) => path.posix.basename(l) === 'node_modules');
+  // Without a trailing slash: through a link, `rm -rf .venv/` deletes the user's.
+  const removals = [
+    ...(nodeModules.length > 0 ? [`\`rm -rf ${nodeModules.join(' ')}\``] : []),
+    ...links.filter((l) => path.posix.basename(l) !== 'node_modules').map((l) => `\`rm ${l}\``),
+  ];
+  return [
+    '## Installed dependencies',
+    `The installed dependencies in this worktree are links into the user's own install in ${checkouts}, which every task shares: ${listed(links)}. Anything written through a link lands in the user's copy.`,
+    `- Never install, update or delete dependencies in ${checkouts}, and never link its \`node_modules\`, \`.venv\` or \`vendor\` into another folder.`,
+    '- If a dependency is missing or broken, do not repair the shared install: say so in a finding.',
+    sealed
+      ? '- Your commands run sealed, with no network: never start an install, since `npm ci` deletes your links before it fails.'
+      : `- Before any command that installs, adds, updates or removes dependencies here (npm, pnpm, yarn, bun, pip, uv, composer), remove the links first: ${removals.join(', ')}, then run it from this worktree's root. An install needs the network: where your commands have none, never start one, since \`npm ci\` deletes your links before it fails.`,
+    '- Never write a trailing slash on a path you delete (`rm -rf .venv/`): through a link, that deletes what the link points to.',
+    '- In a checkout you make yourself (`git worktree add`, `git clone`), install with `cd <that folder> && <install command>`: `git worktree add` does not change directory.',
+  ].join('\n');
+}
+
+/** What the probe reads through: `fs` itself, or a test's counting stand-in. */
+export interface ProbeFs {
+  existsSync(target: string): boolean;
+  readFileSync(target: string, encoding: 'utf8'): string;
+}
+
+/**
+ * A repository's install as the probe found it. `unchecked` when there is
+ * nothing it can judge: no manifest, Yarn PnP, or nothing installed and no
+ * lockfile to install from.
+ */
+export type InstallHealth =
+  | { readonly state: 'whole' }
+  | { readonly state: 'unchecked' }
+  | { readonly state: 'incomplete'; readonly missing: readonly string[]; readonly declared: number; readonly command: string }
+  | { readonly state: 'not-installed'; readonly lockfile: string; readonly command: string };
+
+const LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'] as const;
+
+/** A probe never walks further than this, however many names a monorepo declares. */
+const MAX_CHECKS = 5_000;
+
+function readJson(file: string, io: ProbeFs): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(io.readFileSync(file, 'utf8'));
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
+  } catch { return null; }
+}
+
+const keysOf = (value: unknown): string[] => (typeof value === 'object' && value !== null && !Array.isArray(value) ? Object.keys(value) : []);
+
+/** The workspace globs of package.json (an array, or yarn's `{ packages }`) and of pnpm-workspace.yaml, read line by line; a `!` one excludes. */
+function workspaceGlobs(root: string, manifest: Record<string, unknown>, io: ProbeFs): string[] {
+  const { workspaces } = manifest;
+  const listed: unknown = typeof workspaces === 'object' && workspaces !== null && 'packages' in workspaces ? workspaces.packages : workspaces;
+  const globs = Array.isArray(listed) ? listed.filter((g): g is string => typeof g === 'string') : [];
+  let yaml = '';
+  try { yaml = io.readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8'); } catch { /* not a pnpm workspace */ }
+  let inPackages = false;
+  for (const line of yaml.split(/\r?\n/)) {
+    if (/^packages:\s*$/.test(line)) { inPackages = true; continue; }
+    if (!inPackages) continue;
+    const item = /^\s+-\s*(.+?)\s*$/.exec(line);
+    if (item) globs.push(item[1].replace(/^['"]|['"]$/g, ''));
+    else if (line.trim() !== '' && !line.trim().startsWith('#')) inPackages = false;
+  }
+  return globs;
+}
+
+/** The folders of `root`'s workspace packages, relative to it, as its globs match them. */
+function workspaceDirs(root: string, globs: readonly string[]): string[] {
+  const excluded = new Set(matchLinks(root, globs.filter((g) => g.startsWith('!')).map((g) => g.slice(1))));
+  return matchLinks(root, globs.filter((g) => !g.startsWith('!'))).filter((rel) => !excluded.has(rel));
+}
+
+/**
+ * Whether `root`'s install is whole (ADR-0013): every name in the
+ * dependencies and devDependencies of its manifest and its workspaces'
+ * manifests, optional ones aside, resolves as Node resolves it, upward from
+ * the manifest's folder, to a folder holding a package.json. Only that file
+ * is looked for: a package's `exports` may refuse it to `require.resolve`, and
+ * `.bin` is absent from many a whole install. Pure file reads, no process,
+ * no network, and at most {@link MAX_CHECKS} lookups.
+ */
+export function installHealth(root: string, io: ProbeFs = fs): InstallHealth {
+  if (io.existsSync(path.join(root, '.pnp.cjs')) || io.existsSync(path.join(root, '.pnp.loader.mjs'))) return { state: 'unchecked' };
+  const manifest = readJson(path.join(root, 'package.json'), io);
+  if (!manifest) return { state: 'unchecked' };
+  const dirs = [root, ...workspaceDirs(root, workspaceGlobs(root, manifest, io)).map((rel) => path.join(root, rel))];
+  const declared = new Map<string, string[]>();
+  for (const dir of dirs) {
+    const own = dir === root ? manifest : readJson(path.join(dir, 'package.json'), io);
+    if (!own) continue;
+    const optional = new Set(keysOf(own.optionalDependencies));
+    const names = new Set([...keysOf(own.dependencies), ...keysOf(own.devDependencies)].filter((name) => !optional.has(name)));
+    for (const name of names) declared.set(name, [...(declared.get(name) ?? []), dir]);
+  }
+  if (declared.size === 0) return { state: 'unchecked' };
+
+  if (!io.existsSync(path.join(root, 'node_modules'))) {
+    const lockfile = LOCKFILES.find((name) => io.existsSync(path.join(root, name)));
+    return lockfile ? { state: 'not-installed', lockfile, command: installCommand(root, io) } : { state: 'unchecked' };
+  }
+
+  let checks = 0;
+  const found = new Map<string, boolean>();
+  const at = (dir: string, name: string): boolean => {
+    const file = path.join(dir, 'node_modules', name, 'package.json');
+    let hit = found.get(file);
+    if (hit === undefined) {
+      checks++;
+      hit = io.existsSync(file);
+      found.set(file, hit);
+    }
+    return hit;
+  };
+  const resolves = (from: string, name: string): boolean => {
+    for (let dir = from; ; dir = path.dirname(dir)) {
+      if (at(dir, name)) return true;
+      if (dir === root || path.dirname(dir) === dir) return false;
+    }
+  };
+  const missing: string[] = [];
+  for (const [name, from] of declared) {
+    if (checks >= MAX_CHECKS) break;
+    if (!from.every((dir) => resolves(dir, name))) missing.push(name);
+  }
+  return missing.length > 0 ? { state: 'incomplete', missing, declared: declared.size, command: installCommand(root, io) } : { state: 'whole' };
+}
+
+/**
+ * The command that makes `root`'s install whole, for the user to run: the
+ * manager `packageManager` names, else the one its lockfile is from, each in
+ * the mode that installs what the lockfile says and nothing else.
+ */
+export function installCommand(root: string, io: ProbeFs = fs): string {
+  const has = (name: string) => io.existsSync(path.join(root, name));
+  const yarnBerry = (): boolean => {
+    try { return /^__metadata:/m.test(io.readFileSync(path.join(root, 'yarn.lock'), 'utf8')); } catch { return false; }
+  };
+  const declared = readJson(path.join(root, 'package.json'), io)?.packageManager;
+  const named = typeof declared === 'string' ? /^(npm|pnpm|yarn|bun)@(\d+)?/.exec(declared) : null;
+  const manager = named?.[1] ?? (has('package-lock.json') || has('npm-shrinkwrap.json') ? 'npm' : has('pnpm-lock.yaml') ? 'pnpm' : has('yarn.lock') ? 'yarn' : has('bun.lock') || has('bun.lockb') ? 'bun' : 'npm');
+  switch (manager) {
+    case 'pnpm': return 'pnpm install --frozen-lockfile';
+    case 'bun': return 'bun install --frozen-lockfile';
+    case 'yarn': return (named ? Number(named[2] ?? 1) >= 2 : yarnBerry()) ? 'yarn install --immutable' : 'yarn install --frozen-lockfile';
+    default: return has('package-lock.json') || has('npm-shrinkwrap.json') ? 'npm ci' : 'npm install';
+  }
+}
+
+const named = (missing: readonly string[]): string => `${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ', …' : ''}`;
+
+/**
+ * Each repository's install across a run: checked at its start and after each
+ * attempt, with one warning each time one goes from whole to incomplete
+ * (ADR-0013). Nobody is blamed: a task beside the one that ended, or the
+ * user's own install while tasks ran, empties it as well, so the warning
+ * lists every task running since it was last seen whole.
+ */
+export class InstallWatch {
+  /** Each repository's last state, `true` for whole; absent until first checked. */
+  private readonly whole = new Map<string, boolean>();
+  private readonly since = new Map<string, Set<string>>();
+
+  constructor(private readonly probe: (root: string) => InstallHealth = (root) => installHealth(root)) {}
+
+  /** A run starts: every repository is checked afresh, and each install not whole is said again. */
+  start(roots: readonly string[], running: readonly string[]): string[] {
+    this.whole.clear();
+    this.since.clear();
+    return this.after(roots, running);
+  }
+
+  /** An attempt ended: `running` names it and every task still running, as `#2 (codex)`. */
+  after(roots: readonly string[], running: readonly string[]): string[] {
+    const notices: string[] = [];
+    for (const root of roots) {
+      const health = this.probe(root);
+      const was = this.whole.get(root);
+      const now = health.state !== 'incomplete' && health.state !== 'not-installed';
+      const since = new Set([...(now ? [] : this.since.get(root) ?? []), ...running]);
+      this.since.set(root, since);
+      this.whole.set(root, now);
+      if (now || was === false) continue;
+      notices.push(was === undefined ? installNotice(root, health) : installNotice(root, health, [...since]));
+    }
+    return notices;
+  }
+}
+
+/** The warning for an install not whole; `during` lists the tasks running since it was whole. */
+function installNotice(root: string, health: Extract<InstallHealth, { state: 'incomplete' | 'not-installed' }>, during?: readonly string[]): string {
+  const tasks = during?.length ? ` Tasks running since it was last whole: ${during.join(', ')}.` : '';
+  if (health.state === 'not-installed') {
+    const went = during ? ` It was there earlier in this run.${tasks} An install you ran yourself does this too.` : '';
+    return `\`${root}\` has a ${health.lockfile} but no node_modules, so tasks have no dependencies.${went} Run \`${health.command}\` in \`${root}\` (it uses the network).`;
+  }
+  const dir = path.join(root, 'node_modules');
+  if (!during) {
+    return `\`${dir}\` is incomplete: ${health.missing.length} of ${health.declared} declared packages are missing (${named(health.missing)}). Tasks build and test against this install, so theirs will fail. Run \`${health.command}\` in \`${root}\` (it uses the network) when no task is running. Ordewell does not install it for you.`;
+  }
+  return `\`${dir}\` became incomplete during this run (${health.missing.length} of ${health.declared} declared packages missing: ${named(health.missing)}).${tasks} An install you ran yourself does this too. Run \`${health.command}\` in \`${root}\` once no task is running.`;
+}

@@ -608,6 +608,11 @@ export class TaskOrchestrator {
       landedOn: (taskId) => landedOnOf(taskId, store.allTasks),
       ...(options.sessionId ? { sessionId: options.sessionId } : {}),
       ...(options.actsForUser ? { actsForUser: options.actsForUser } : {}),
+      taskLabel: (taskId) => {
+        const ref = taskRefOf(store.planTasks, taskId);
+        const task = store.get(taskId);
+        return ref && task ? `${ref} (${task.assignedRunner})` : undefined;
+      },
     });
     const landing = new Landing({ runs, config: options.config, tasks: store, ...(options.plannedWith ? { plannedWith: options.plannedWith } : {}), ...(options.inheritedProtectedPaths ? { inheritedProtectedPaths: options.inheritedProtectedPaths } : {}) });
     const pool = options.pool ?? new SlotPool(() => options.config.maxParallelSessions);
@@ -1616,6 +1621,8 @@ export class TaskOrchestrator {
    * and settles the run or ticks.
    */
   private async settle(ended: AttemptEnded): Promise<void> {
+    // However it ended: a task that emptied the shared install may have failed for it (ADR-0013).
+    this.runs.checkInstallsAfter('task' in ended ? ended.task.id : ended.taskId);
     // Anything but another wait ends a run of failed turns: the next one starts the delay over.
     if (ended.kind !== 'usage-limited' && ended.kind !== 'turn-failed') this.turnRetries.passed('task' in ended ? ended.task.id : ended.taskId);
     switch (ended.kind) {

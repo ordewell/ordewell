@@ -162,6 +162,15 @@ describe('ordewell run over a repo group', () => {
     expect(stderr).toContain('NOTES.md is shared live with every task, so edits to it are not isolated.');
   });
 
+  it('prints the warning that the shared install is incomplete, word for word (ADR-0013)', async () => {
+    const message = '`/work/app/node_modules` became incomplete during this run (1 of 120 declared packages missing: vitest). Tasks running since it was last whole: #2 (opencode). An install you ran yourself does this too. Run `npm ci` in `/work/app` once no task is running.';
+    const { client } = liveDaemon({ execute: [{ type: 'notice', level: 'warn', message }, complete] });
+
+    const { stderr } = await capture(() => handleRun(['--session-id', 's1'], client));
+
+    expect(stderr).toContain(`· ${message}`);
+  });
+
   it("says a task's signed-out agent in the shell's own command", async () => {
     const { client } = liveDaemon({ execute: [
       { type: 'notice', level: 'error', message: 'Failed to start task "One": Cursor is not signed in. Sign in with /login cursor-agent, or run cursor-agent login.' },

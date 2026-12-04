@@ -1,13 +1,16 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { TaskOrchestrator, TaskControlError } from '../TaskOrchestrator';
 import { createTask, type Task } from '../../models/Task';
 import type { IRunner } from '../../interfaces/IRunner';
 import type { IsolationHandoff } from '../../interfaces/IWorktreeIsolation';
-import { fakeConfig, FakeRunnerSession, FakeWorktreeIsolation, flushMicrotasks } from '../../testing';
+import { fakeConfig, FakeRunnerSession, FakeWorktreeIsolation, flushMicrotasks, removeDir } from '../../testing';
 import { fakeNotification } from './sessionTestKit';
 import { BufferedTaskOutputSource } from '../BufferedTaskOutputSource';
 
-function setup(isolation = new FakeWorktreeIsolation()) {
+function setup(isolation = new FakeWorktreeIsolation(), root = '/repo') {
   const sessions: FakeRunnerSession[] = [];
   const spawn = vi.fn(async (opts: Parameters<IRunner['spawn']>[0]) => {
     const session = new FakeRunnerSession(`s${sessions.length + 1}`, opts.taskId);
@@ -22,7 +25,7 @@ function setup(isolation = new FakeWorktreeIsolation()) {
     runner,
     output: new BufferedTaskOutputSource(),
     isolation,
-    workspaceRoot: () => '/repo',
+    workspaceRoot: () => root,
   });
   const notices: string[] = [];
   const handoffs: IsolationHandoff[] = [];
@@ -442,5 +445,58 @@ describe('TaskOrchestrator: ops tasks and merge gates (ADR-0020)', () => {
     expect(env.spawned('o1')[0].prompt).not.toContain('Previous attempt');
     expect(env.spawned('o1')[1].prompt).toContain('## Previous attempt');
     expect(env.spawned('o1')[1].prompt).toContain('created resource group rg-dev');
+  });
+});
+
+describe('TaskOrchestrator: the shared install as attempts end (ADR-0013)', () => {
+  const dirs: string[] = [];
+  afterEach(async () => { while (dirs.length) await removeDir(dirs.pop()!); });
+  /** The user's checkout, a git repository with `a` installed. */
+  function checkout(): string {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'ordewell-orch-install-')));
+    dirs.push(root);
+    mkdirSync(join(root, '.git'));
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'app', devDependencies: { a: '^1' } }));
+    writeFileSync(join(root, 'package-lock.json'), '{}');
+    mkdirSync(join(root, 'node_modules', 'a'), { recursive: true });
+    writeFileSync(join(root, 'node_modules', 'a', 'package.json'), '{"name":"a"}');
+    return root;
+  }
+  // What a stopped `npm ci` leaves: the folders, none of their files.
+  const hollow = (root: string) => rmSync(join(root, 'node_modules', 'a', 'package.json'));
+  const installNotices = (env: ReturnType<typeof setup>) => env.notices.filter((n) => n.includes('node_modules'));
+
+  it('warns once when a change task\'s attempt ends with the install it started over no longer whole', async () => {
+    const root = checkout();
+    const env = setup(new FakeWorktreeIsolation(), root);
+    const t1 = change('t1', 1);
+    const t2 = change('t2', 2, { dependencies: ['t1'] });
+    env.orchestrator.loadPlan([t1, t2]);
+    await env.orchestrator.approveReview();
+    await vi.waitFor(() => expect(env.spawned('t1')).toHaveLength(1));
+    expect(installNotices(env)).toEqual([]);
+
+    hollow(root);
+    env.pass(t1);
+    await vi.waitFor(() => expect(env.spawned('t2')).toHaveLength(1));
+    env.pass(t2);
+    await vi.waitFor(() => expect(env.status('t2')).toBe('completed'));
+
+    expect(installNotices(env)).toEqual([expect.stringMatching(/became incomplete during this run \(1 of 1 declared packages missing: a\)\. Tasks running since it was last whole: #1 \([a-z-]+\)\./)]);
+  });
+
+  it('warns after an ops task in the user\'s checkout leaves the install hollow, though no run decided anything', async () => {
+    const root = checkout();
+    const env = setup(new FakeWorktreeIsolation(), root);
+    const o1 = ops('o1', 1);
+    env.orchestrator.loadPlan([o1]);
+    await env.orchestrator.approveReview();
+    expect(env.spawned('o1')[0].prompt).toContain('This is the user\'s own checkout. Its installed dependencies (`node_modules`)');
+
+    hollow(root);
+    env.pass(o1);
+    await vi.waitFor(() => expect(env.status('o1')).toBe('completed'));
+
+    expect(installNotices(env)).toEqual([expect.stringContaining(`\`${join(root, 'node_modules')}\` is incomplete: 1 of 1 declared packages are missing (a).`)]);
   });
 });

@@ -47,6 +47,7 @@ import type { IsolatedExecution } from './plannerModes';
 import { PlanEditError } from './PlanEditError';
 import { SessionHeldError } from './sessionLease';
 import { workspaceRepoGroup } from './repoGroup';
+import { InstallWatch } from './sharedInstall';
 import type { SkillLayout } from './taskSkills';
 
 export type IsolationNoticeLevel = 'info' | 'warn' | 'error';
@@ -196,6 +197,8 @@ export interface IsolationRunControllerDeps {
    * it does not.
    */
   actsForUser?: () => boolean;
+  /** How a warning names a running task, `#2 (codex)`; one it cannot name is left out. */
+  taskLabel?: (taskId: string) => string | undefined;
 }
 
 type SharedRootReason = Exclude<IsolationInactiveReason, 'dirty'>;
@@ -310,6 +313,9 @@ export class IsolationRunController {
   private readonly landedOn: IsolationRunControllerDeps['landedOn'];
   private readonly sessionId: () => string;
   private readonly actsForUser: () => boolean;
+  private readonly taskLabel: (taskId: string) => string | undefined;
+  /** Each repository's install, checked at a run's start and after each attempt (ADR-0013). */
+  private readonly installs = new InstallWatch();
 
   private run: IsolationRun | null = null;
   /** See {@link mergedRun}. */
@@ -367,6 +373,7 @@ export class IsolationRunController {
     this.landedOn = deps.landedOn;
     this.sessionId = deps.sessionId ?? (() => '');
     this.actsForUser = deps.actsForUser ?? (() => false);
+    this.taskLabel = deps.taskLabel ?? (() => undefined);
   }
 
   /** What a child works through: this run's own, so a tree takes one admin lock (ADR-0055 D11). */
@@ -720,7 +727,7 @@ export class IsolationRunController {
   skillLayout(): SkillLayout {
     if (this.isolating && this.run) return { repos: this.run.repos.map((r) => r.path), worktrees: true };
     return {
-      repos: workspaceRepoGroup(this.workspaceRoot(), this.config.workspaceRepos),
+      repos: workspaceRepoGroup(this.workspaceRoot(), this.listedRepos()),
       worktrees: !this.decided && this.config.worktreeIsolation,
     };
   }
@@ -1364,6 +1371,7 @@ export class IsolationRunController {
     if (decision.mode === 'shared') {
       this.tell('info', sharedRootNotice(decision.reason, decision.repos));
       this.begin('shared');
+      this.checkInstalls();
       return this.decision;
     }
     const refusal = await this.isolation.commitRefusal?.(root, decision.layout.repos);
@@ -1380,10 +1388,12 @@ export class IsolationRunController {
         this.tell('info', `${err instanceof Error ? err.message : String(err)}: ${SHARED_ROOT_TAIL}`);
         this.listener.changed();
         this.begin('shared');
+        this.checkInstalls();
         return this.decision;
       }
     }
     this.begin('isolated');
+    this.checkInstalls();
     if (decision.dirtyFiles) this.tell('info', dirtyStartNotice(decision.dirtyFiles));
     await this.sweep();
     if (interrupted()) return ended();
@@ -1545,6 +1555,37 @@ export class IsolationRunController {
     this.gitShortfallSaid = true;
     const shortfall = await this.isolation.gitShortfall().catch((): null => null);
     if (shortfall) this.tell('warn', shortfall);
+  }
+
+  /**
+   * Check each repository's install as an attempt of `taskId` ends, and warn
+   * of one that is no longer whole, naming every task running since it was
+   * (ADR-0013). Synchronous file reads only; it holds nothing.
+   */
+  checkInstallsAfter(taskId: string): void {
+    this.checkInstalls(taskId);
+  }
+
+  /** `workspaceRepos`; a host's hand-made config may leave it out, which names none, as when it is empty. */
+  private listedRepos(): readonly string[] {
+    const listed: readonly string[] | undefined = this.config.workspaceRepos;
+    return listed ?? [];
+  }
+
+  /** At a run's start, without `ended`: every install is checked afresh. */
+  private checkInstalls(ended?: string): void {
+    // A child's checkout is its delegated task's worktree, whose install is the root's: the root's run checks that.
+    if (this.stateRoot !== undefined) return;
+    try {
+      const root = this.workspaceRoot();
+      const roots = this.isolating && this.run ? this.run.repos.map((r) => r.root) : workspaceRepoGroup(root, this.listedRepos()).map((p) => path.join(root, p));
+      const running = [...new Set([...this.liveTasks(), ...(ended ? [ended] : [])])].flatMap((id) => this.taskLabel(id) ?? []);
+      const notices = ended ? this.installs.after(roots, running) : this.installs.start(roots, running);
+      for (const notice of notices) this.tell('warn', notice);
+    } catch (err) {
+      // A probe that cannot read is no reason to stop a run.
+      this.tell('info', `Could not check the installed dependencies: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   private tell(level: IsolationNoticeLevel, message: string): void {
