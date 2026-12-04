@@ -536,7 +536,7 @@ describe('TaskOrchestrator', () => {
       sessions[0].emitExit(1);
       await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')!.status).toBe('awaiting_user'));
 
-      expect(warn).toHaveBeenCalledWith('Task "Test" stopped before it reported completion: claude-code hit its usage limit. Retry it once the limit resets.');
+      expect(warn).toHaveBeenCalledWith('Task "Test" stopped before it reported completion: Claude Code hit its usage limit. Retry it once the limit resets.');
     });
 
     it('pauses the run on a usage limit and resumes it when the task is retried', async () => {

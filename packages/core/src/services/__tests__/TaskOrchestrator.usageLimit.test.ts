@@ -206,7 +206,7 @@ describe('a task paused on a usage limit', () => {
     expect(task('t1').awaitingReason).toBe('usage-limit');
     expect(task('t1').resumeAt).toBeUndefined();
     expect(waits).toEqual([{ taskId: 't1', runner: 'claude-code', resumeAt: null }]);
-    expect(notifications.warn).toHaveBeenCalledWith('Task "Only" stopped before it reported completion: claude-code hit its usage limit. Retry it once the limit resets.');
+    expect(notifications.warn).toHaveBeenCalledWith('Task "Only" stopped before it reported completion: Claude Code hit its usage limit. Retry it once the limit resets.');
     await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
     expect(spawn).toHaveBeenCalledTimes(1);
   });
