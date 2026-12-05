@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { discoverAcpModels } from '../harness/acpModels';
+import { GROK_BUILD_MANIFEST } from '../../plugins/builtin/grok-build.manifest';
 
 /**
  * The real client against a stub ACP agent: a node script that records what it
@@ -155,5 +156,41 @@ describe('the ACP model client', () => {
     if (!Array.isArray(models)) expect.unreachable(`answered ${String(models)}, not a list`);
 
     expect(models.map((m) => m.modelId)).toEqual(['/accounts/work']);
+  });
+});
+
+describe('the ACP model client on Grok Build\'s own route', () => {
+  const check = GROK_BUILD_MANIFEST.modelDiscovery.acp?.signInCheck;
+  const home = () => join(dir, 'grok-home');
+  /**
+   * Grok 1.0.104 as probed: `_x.ai/auth/info` answers `methodId: null` signed
+   * out (`XAI_API_KEY` alone too), and `session/new` writes a session under
+   * `$GROK_HOME/sessions/<encoded cwd>/` before it refuses one.
+   */
+  const grok = (methodId: string | null, authInfo = true) => stub(`
+    if (msg.method === '_x.ai/auth/info') return ${authInfo ? `send({ id: msg.id, result: { methodId: ${JSON.stringify(methodId)}, email: null } })` : `send({ id: msg.id, error: { code: -32601, message: 'Method not found' } })`};
+    if (msg.method === 'session/new') {
+      fs.mkdirSync(require('path').join(process.env.GROK_HOME, 'sessions', encodeURIComponent(msg.params.cwd), 's'), { recursive: true });
+      if (${JSON.stringify(methodId)} === null) return send({ id: msg.id, error: { code: -32000, message: 'Authentication required', data: 'no auth method id provided' } });
+      return send({ id: msg.id, result: { sessionId: 's', configOptions: [{ type: 'select', id: 'model', name: 'Model', category: 'model', currentValue: 'grok-4.6', options: [{ value: 'grok-4.6', name: 'Grok 4.6' }] }] } });
+    }`);
+  const ask = (args: string[]) => discoverAcpModels(process.execPath, args, { timeout: 5000, env: { ...process.env, GROK_HOME: home() }, ...(check ? { signInCheck: check } : {}) });
+
+  it('asks whether Grok is signed in before any session, and opens none signed out, so nothing is left in its home', async () => {
+    expect(await ask(grok(null))).toBe('signed-out');
+    expect(seen().map((m) => m.method)).toEqual(['initialize', '_x.ai/auth/info']);
+    expect(existsSync(home())).toBe(false);
+  });
+
+  it('lists its models signed in, through the session as before', async () => {
+    const models = await ask(grok('grok.com'));
+    if (!Array.isArray(models)) expect.unreachable(`answered ${String(models)}, not a list`);
+    expect(models.map((m) => m.modelId)).toEqual(['grok-4.6']);
+    expect(seen().map((m) => m.method)).toEqual(['initialize', '_x.ai/auth/info', 'session/new']);
+  });
+
+  it('asks for a session as before where Grok does not know the check', async () => {
+    expect(await ask(grok(null, false))).toBe('signed-out');
+    expect(seen().map((m) => m.method)).toEqual(['initialize', '_x.ai/auth/info', 'session/new']);
   });
 });

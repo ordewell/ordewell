@@ -92,6 +92,12 @@ function routeModel(route: DshRoute, named: string | undefined): { model: string
   throw new Error(`DeepSeek Harness's model ${model} is on its ${provider} route, and the key Ordewell holds is for ${route.provider}: pick a ${route.provider} model, or none for ${route.defaultModel}.`);
 }
 
+/** dsh's sizes of a declared model, each only where the key's catalog states it. */
+function sizeLines(sizes: AcpKeyEndpoint['sizes']): string {
+  return (sizes?.contextWindow ? `            contextWindow: ${sizes.contextWindow}\n` : '')
+    + (sizes?.maxOutputTokens ? `            maxTokens: ${sizes.maxOutputTokens}\n` : '');
+}
+
 /**
  * The patch that mounts the one route the key is for at the endpoint Ordewell
  * reaches that vendor at, runs the session on it, and turns off every row
@@ -103,8 +109,10 @@ function routePatch(_dir: string, endpoint?: AcpKeyEndpoint): string {
   if (!endpoint || !route) throw new Error('DeepSeek Harness is started on a route only with a key Ordewell hands it.');
   const { model, declared } = routeModel(route, endpoint.model);
   const session = `  config:\n    provider: ${route.provider}\n    model: ${JSON.stringify(model)}\n`;
-  // The route then serves that one model, which is all a start runs.
-  const declaration = declared && route.declared ? `        api: ${route.declared.api}\n        models:\n          - id: ${JSON.stringify(model)}\n` : '';
+  // The route then serves that one model, which is all a start runs, sized
+  // as the key's catalog states it: dsh would otherwise assume a 1,000,000
+  // token window and its default output for a model it does not know.
+  const declaration = declared && route.declared ? `        api: ${route.declared.api}\n        models:\n          - id: ${JSON.stringify(model)}\n${sizeLines(endpoint.sizes)}` : '';
   return '# Written by Ordewell for one start of DeepSeek Harness (ADR-0060, R9).\n'
     + `- id: llm-pi-ai\n  config:\n    providers:\n      ${route.provider}:\n        apiKeyEnv: ${route.keyEnv}\n        baseURL: ${JSON.stringify(endpoint.baseUrl)}\n${declaration}`
     + `- id: acp\n${session}`
@@ -136,8 +144,18 @@ export const DSH_KEY_ROUTE: AcpKeyRoute = {
   reaches: (vendor) => ROUTES[vendor] !== undefined,
   env: (key, endpoint) => ({ [ROUTES[endpoint.vendor]!.keyEnv]: key }),
   files: [{ fileName: DSH_ROUTE_PATCH, render: routePatch, pass: { flag: '--patch' } }],
+  // dsh 0.2.2-rc.5 writes a session (`sessions/`, `storages/`) and rewrites
+  // its acp profile's `cordis.yml` on every `session/new`; asked in empty
+  // homes it lists the same route, as its unkeyed probe did.
+  listingDirs: ['DSH_HOME', 'DSH_AGENTS_HOME'],
   telemetryOff: { env: DEEPSEEK_HARNESS_TELEMETRY_OFF, files: [DSH_ROUTE_PATCH] },
   servesCatalog: (vendor) => catalogIds(ROUTES[vendor]),
+  declaredModel: (endpoint) => {
+    const route = ROUTES[endpoint.vendor];
+    if (!route) return undefined;
+    const { model, declared } = routeModel(route, endpoint.model);
+    return declared ? model : undefined;
+  },
   withoutKey: () => 'DeepSeek Harness runs in Ordewell only on a DeepSeek or OpenRouter key saved in Ordewell (/key-set): Ordewell hands it that key on a route it pins, with dsh\'s telemetry and session-log upload off, which its own sign-in would leave on.',
 };
 

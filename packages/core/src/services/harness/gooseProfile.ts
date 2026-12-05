@@ -1,9 +1,9 @@
-import { homedir } from 'os';
 import { join } from 'path';
 import { GOOSE_ACP_ARGS, GOOSE_MANIFEST } from '../../plugins/builtin/goose.manifest';
 import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
 import type { AcpProfile } from './acpProfiles';
 import type { AcpToolCall } from './acpSchema';
+import { GOOSE_HOME, GOOSE_KEY_ROUTE, gooseUserConfigFile } from './gooseKeyRoute';
 import { GOOSE_REPO_CONFIG } from './gooseRepoConfig';
 import { readText } from './repoConfig';
 
@@ -22,11 +22,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
-/**
- * The variable that moves goose's whole home, its config, permissions and
- * sessions, on every system; `XDG_CONFIG_HOME` moves it on Unix alone.
- */
-const GOOSE_HOME = 'GOOSE_PATH_ROOT';
+export { gooseUserConfigFile };
 
 /**
  * goose 1.57.0's bundled extensions (`fixtures/acp/goose/bundled-extensions.txt`),
@@ -38,14 +34,6 @@ const GOOSE_HOME = 'GOOSE_PATH_ROOT';
  * refused as `other`.
  */
 const BUNDLED_EXTENSIONS = ['analyze', 'apps', 'chatrecall', 'code_execution', 'developer', 'extensionmanager', 'scheduler', 'skills', 'summarize', 'summon', 'todo', 'tom'];
-
-/** Where goose keeps the user's own config file, as `goose info` names it: under its root where one is set, else the system's config folder. */
-export function gooseUserConfigFile(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
-  const root = env[GOOSE_HOME];
-  if (root) return join(root, 'config', 'config.yaml');
-  if (platform === 'win32') return join(env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'Block', 'goose', 'config', 'config.yaml');
-  return join(env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'goose', 'config.yaml');
-}
 
 /**
  * A restricted start's own config: the user's provider and model, which are
@@ -83,6 +71,9 @@ export const GOOSE_PROFILE: AcpProfile = {
   args: GOOSE_ACP_ARGS,
   // The version the recordings were made on.
   minVersion: '1.57.0',
+  // Ordewell's OpenRouter key, only for a goose with no provider of its own (R9).
+  keyRoute: GOOSE_KEY_ROUTE,
+  signInRoute: { provider: 'openrouter' },
   // goose has no instruction file it can be pointed at outside the
   // directory it starts in, nor a `_meta` slot for one, so the contract
   // rides in the first prompt, as the task's own words.
