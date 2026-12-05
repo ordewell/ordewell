@@ -6,6 +6,7 @@ import type { PlannerBackend } from '@ordewell/ui/protocol';
 import {
   AGENT_DEFAULT_MODEL, describeSignInWays, isProviderRunner, runnerEntryReadiness, setsUpKey, signInAction, signInOfVerdict,
   SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, TERMINAL_UI_SIGN_IN, type RunnerSignIn,
+  describeRefusedPlannerModel, plannerModelRefusal, plannerModels,
 } from '@ordewell/core/plan-utils';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { THEME_CHOICES, type ThemePref } from '../../frame/themePref';
@@ -100,10 +101,16 @@ function Planner({ settings, backends, models, modelsPending, busy, onPlanner, o
   onModel(model: string): void;
   onEffort(effort: string): void;
 }): JSX.Element {
-  const current = models ?? [];
+  const listed = models ?? [];
+  // Only what the planner can start is offered; a saved model it cannot start stays selected and marked.
+  const current = plannerModels(listed);
+  const refusal = plannerModelRefusal(listed, settings.orchestratorModel);
+  const saved = listed.find((candidate) => candidate.modelId === settings.orchestratorModel);
   const modelIds = new Set(current.map((model) => model.modelId));
   const choices = modelIds.has(settings.orchestratorModel) ? current : [
-    { modelId: settings.orchestratorModel, modelLabel: settings.orchestratorModel, variants: [] } as DiscoveredModel,
+    refusal && saved
+      ? { ...saved, modelLabel: `${saved.modelLabel || saved.modelId} (cannot plan)` }
+      : { modelId: settings.orchestratorModel, modelLabel: settings.orchestratorModel, variants: [] } as DiscoveredModel,
     ...current,
   ];
   const model = choices.find((candidate) => candidate.modelId === settings.orchestratorModel);
@@ -142,6 +149,7 @@ function Planner({ settings, backends, models, modelsPending, busy, onPlanner, o
           {choices.length === 0 && <option value={settings.orchestratorModel}>{settings.orchestratorModel || unassigned || 'No model listed'}</option>}
           {choices.map((candidate) => <option key={candidate.modelId} value={candidate.modelId}>{candidate.modelLabel || candidate.modelId || unassigned}</option>)}
         </select>
+        {refusal && <span className="settings-hint">{describeRefusedPlannerModel(settings.orchestratorModel, refusal)}</span>}
       </label>
       {efforts.length > 0 && (
         <label className="settings-field" htmlFor={effortId}>
@@ -201,6 +209,10 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
       modelLabel: option.label,
       variants: [],
     }));
+  // Why the planner's runner leaves it no model: its own reason first, as its tasks may still have some.
+  const noPlannerModel = plannerRunner !== undefined && runnerModels && plannerModels(runnerModels).length === 0
+    ? models?.plannerErrors?.[plannerRunner] ?? models?.runnerErrors?.[plannerRunner]
+    : undefined;
   const runnerRows = runnerRowsFor(runners, backends);
   const runnerHint = (row: RunnerRow): string => {
     // Listed only while its key is set, so its key is all there is to say (ADR-0070).
@@ -251,8 +263,8 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
           onEffort={(effort) => { void update({ plannerThinkingEffort: effort }); }}
         />
         {modelsLoading && <LoadingState inline label={models ? 'Refreshing models…' : 'Loading models…'} />}
-        {!modelsLoading && plannerRunner !== undefined && runnerModels?.length === 0 && models?.runnerErrors?.[plannerRunner] && (
-          <p className="settings-hint">{models.runnerErrors[plannerRunner]}</p>
+        {!modelsLoading && noPlannerModel && !plannerModelRefusal(runnerModels ?? [], settings.orchestratorModel) && (
+          <p className="settings-hint">{noPlannerModel}</p>
         )}
         {modelsError && <p className="settings-error" role="alert">Couldn't load models: {modelsError}{' '}<Button size="sm" onClick={() => { void rescan(); }}>Retry models</Button></p>}
       </section>

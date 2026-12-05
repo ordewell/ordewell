@@ -35,6 +35,7 @@ function makeDeps(overrides: Partial<SlashDeps> = {}): SlashDeps {
       invalidate: () => {},
       refreshRunnerModels: () => {},
       modelsForRunners: async () => ({}),
+      getPlannerDiscoveryErrors: () => ({}),
     },
     plannerBackends: async () => [],
     refreshPlannerState: async () => {},

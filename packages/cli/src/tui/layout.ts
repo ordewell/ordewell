@@ -14,6 +14,7 @@ import { cliVersion } from '../version';
 import { pulseActivity } from './plannerPulse';
 import { plannerNamesOr } from '../runnerNames';
 import { TASK_EDITOR_KEYS, planFooterHints, planKeysByGroup } from './planKeys';
+import { plannerRefusalOf } from '../plannerModelSwitch';
 import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, scriptTaskText, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, skippedLabel, hasHiddenDetail, loopRowParts, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type LoopCheckState, type TaskStatusKind } from '@ordewell/core';
 
 /**
@@ -1172,7 +1173,8 @@ function plannerRowValue(state: TuiState, label: string): string {
   const effort = plannerEffortLabel(state);
   // An agent with no model picked plans with its own default, a working
   // state; only a vendor, which has no default, is missing something.
-  const model = state.orchestratorModel
+  const refused = plannerRefusalOf(state.models, runnerForProvider(state.plannerProvider) ?? undefined, state.orchestratorModel);
+  const model = refused ? style.red(`${state.orchestratorModel} (cannot plan)`) : state.orchestratorModel
     ? paint(state.orchestratorModel)
     : isCliProvider(state.plannerProvider) ? paint(AGENT_DEFAULT_MODEL) : style.yellow('no model');
   return [paint(label), model, ...(effort ? [paint(effort)] : [])].join(style.grey(' · '));

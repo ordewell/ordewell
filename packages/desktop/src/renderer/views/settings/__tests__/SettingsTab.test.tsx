@@ -44,7 +44,7 @@ const RUNNERS = {
   orchestratorModel: 'claude-sonnet',
 };
 
-type Model = { modelId: string; modelLabel: string; variants: Array<{ id: string; label: string }> };
+type Model = { modelId: string; modelLabel: string; variants: Array<{ id: string; label: string }>; plannerRefusal?: string };
 
 /** Keyed by any runner id, so a case may add one runner's catalog. */
 const MODELS_BY_RUNNER: Record<string, Model[]> = {
@@ -94,7 +94,7 @@ interface WorldOptions {
   advancedOpen?: boolean;
   /** Refuse every settings write with this sentence. */
   refuse?: string;
-  models?: Partial<typeof MODELS> & { pendingRunners?: string[] };
+  models?: Partial<typeof MODELS> & { pendingRunners?: string[]; plannerErrors?: Record<string, string> };
   runners?: { runners: Array<Record<string, unknown>>; orchestratorModel?: string };
   /** A route that never answers, to prove a read is bounded. */
   hang?: 'settings' | 'runners' | 'models' | 'prefs' | 'accounts';
@@ -229,6 +229,41 @@ describe('the Settings view', () => {
     const model = await screen.findByRole('combobox', { name: 'Planner model' });
     expect(model).toHaveValue('');
     expect(within(model).getByRole('option', { name: 'Agent default' })).toBeInTheDocument();
+  });
+
+  it('offers a planner only what it can start, shows a saved model it cannot as such, and says why', async () => {
+    const refusal = 'Kimi Code plans in Ordewell only on a provider key Ordewell holds. Save one with /key-set.';
+    const kimi = [
+      { modelId: 'sign-in:kimi-code/k2', modelLabel: 'kimi k2', variants: [], plannerRefusal: refusal },
+      { modelId: 'moonshotai/kimi-k3', modelLabel: 'Kimi K3', variants: [] },
+    ];
+    const { w } = await mount('dark', {
+      settings: { aiProvider: 'kimi-code', orchestratorModel: 'sign-in:kimi-code/k2' },
+      runners: { runners: [...RUNNERS.runners, { id: 'kimi-code', name: 'Kimi Code', enabled: true, usable: true }] },
+      models: { modelsByRunner: { ...MODELS_BY_RUNNER, 'kimi-code': kimi } },
+    });
+
+    const model = await screen.findByRole('combobox', { name: 'Planner model' });
+    await waitFor(() => expect(within(model).getAllByRole('option').map((option) => option.textContent)).toEqual(['kimi k2 (cannot plan)', 'Kimi K3']));
+    expect(model).toHaveValue('sign-in:kimi-code/k2');
+    expect(screen.getByText(`The saved planner model sign-in:kimi-code/k2 cannot plan. ${refusal}`)).toBeInTheDocument();
+    expect(w.daemon.calls('settings.update')).toHaveLength(0);
+  });
+
+  it('says why a planner has no model to choose, though its runner still lists some for tasks', async () => {
+    const refusal = 'Kimi Code plans in Ordewell only on a provider key Ordewell holds. Save one with /key-set.';
+    await mount('dark', {
+      settings: { aiProvider: 'kimi-code', orchestratorModel: '' },
+      runners: { runners: [...RUNNERS.runners, { id: 'kimi-code', name: 'Kimi Code', enabled: true, usable: true }] },
+      models: {
+        modelsByRunner: { ...MODELS_BY_RUNNER, 'kimi-code': [{ modelId: 'sign-in:kimi-code/k2', modelLabel: 'kimi k2', variants: [], plannerRefusal: refusal }] },
+        plannerErrors: { 'kimi-code': refusal },
+      },
+    });
+
+    expect(await screen.findByText(refusal)).toBeInTheDocument();
+    const model = screen.getByRole('combobox', { name: 'Planner model' });
+    expect(within(model).getAllByRole('option').map((option) => option.textContent)).toEqual(['Agent default']);
   });
 
   it('re-detects the catalog after the planner changes, so the chat follows it', async () => {

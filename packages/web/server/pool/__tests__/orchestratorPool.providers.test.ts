@@ -60,6 +60,15 @@ describe('OrchestratorPool.getProviderModels — configured providers', () => {
     expect(runnerErrors).toEqual({ 'qwen-code': reason });
   });
 
+  it('tells the surface why a runner\'s planner has no model to choose, where the runner itself still lists some', async () => {
+    const reason = 'Kimi Code plans in Ordewell only on a provider key Ordewell holds. Save one with /key-set.';
+    vi.spyOn(ModelResolver.prototype, 'getPlannerDiscoveryErrors').mockReturnValue({ 'kimi-code': reason });
+
+    const { plannerErrors } = await new OrchestratorPool().getProviderModels();
+
+    expect(plannerErrors).toEqual({ 'kimi-code': reason });
+  });
+
   // Qwen Code started on a saved OpenRouter key is handed the model that key's
   // catalog says the account is served (ADR-0060 R9): discovered alongside the
   // fetch, its first list after `/key` named a model the account is refused.

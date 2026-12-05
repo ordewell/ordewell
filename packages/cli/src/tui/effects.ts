@@ -1,6 +1,6 @@
 import { execSync } from 'child_process';
 import {
-  clipboardCopyCommand, getProviderMeta, isApiProvider, isCliProvider, isUserMessage, plannerKeyNeeded, mergeOutcome, confirmedOverride, newTaskFields, taskActionCommand, TERMINAL_UI_COMMANDS, type HasBinFn, type SerializedConversationMessage, type SurfacePlan,
+  clipboardCopyCommand, getProviderMeta, isApiProvider, isCliProvider, isUserMessage, plannerKeyNeeded, runnerForProvider, describeRefusedPlannerModel, mergeOutcome, confirmedOverride, newTaskFields, taskActionCommand, TERMINAL_UI_COMMANDS, type HasBinFn, type SerializedConversationMessage, type SurfacePlan,
   type PlannerModelRecall,
   type RunnersResponse, type ExecutionSummary, type SettingsUpdateResponse, type AccountsResponse,
 } from '@ordewell/core';
@@ -249,6 +249,7 @@ function persistAfterDaemon(deps: EffectDeps, env: Record<string, string>): void
 
 /** Names which of the three model outcomes a planner switch landed on — one line, into the chat pane. */
 function plannerModelNotice(recall: PlannerModelRecall): string {
+  if (recall.refused) return `${describeRefusedPlannerModel(recall.model, recall.refused)} Pick another with /planner.`;
   switch (recall.source) {
     case 'remembered':
       return `Restored ${recall.model}.`;
@@ -577,11 +578,15 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       const recall = plannerSwitchRecall(settings);
       persistAfterDaemon(deps, { ...env, ORCHESTRATOR_MODEL: recall.model, ORDEWELL_PLANNER_EFFORT: recall.effort });
       dispatchSettings(deps, { aiProvider: effect.provider, orchestratorModel: recall.model, plannerThinkingEffort: recall.effort });
+      // A switch that landed on no model where the planner has none to choose says why, not that all is ready.
+      const runner = runnerForProvider(effect.provider);
+      const noPlannerModel = recall.source === 'none' && runner ? normalizeCatalog(await api.getModels()).plannerErrors[runner] : undefined;
+      const ready = noPlannerModel || !isCliProvider(effect.provider)
+        ? `Planner set to ${meta.label}.`
+        : `Planning with ${meta.label}: ${plannerKeyNeeded(effect.provider) ? `it plans on ${plannerKeyNeeded(effect.provider)} saved in Ordewell` : 'no API key needed'}.`;
       dispatch({
         type: 'notice',
-        message: `${isCliProvider(effect.provider)
-          ? `Planning with ${meta.label}: ${plannerKeyNeeded(effect.provider) ? `it plans on ${plannerKeyNeeded(effect.provider)} saved in Ordewell` : 'no API key needed'}.`
-          : `Planner set to ${meta.label}.`} ${plannerModelNotice(recall)}${effect.overrideNotice ? ` ${effect.overrideNotice}` : ''}`,
+        message: `${ready} ${noPlannerModel ?? plannerModelNotice(recall)}${effect.overrideNotice ? ` ${effect.overrideNotice}` : ''}`,
       });
       await loadModels(deps);
       return;

@@ -16,12 +16,16 @@ export interface PlannerModelChoice {
 export interface PlannerModelCandidate {
   id: string;
   variants?: { id: string }[];
+  /** Why this planner cannot start on it (`DiscoveredModel.plannerRefusal`): never a default, but a saved pick of it is still restored. */
+  refused?: string;
 }
 
 export interface PlannerModelRecall {
   model: string;
   effort: string;
   source: 'remembered' | 'catalog-default' | 'none';
+  /** Why the restored pick cannot plan, for the surface to say beside it. */
+  refused?: string;
 }
 
 /** The slice of `SettingsService` this needs, so tests can pass a plain object. */

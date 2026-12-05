@@ -25,7 +25,7 @@ import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
 import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask, DiscoveredModel, AiProvider } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, keyTipContext, orderByChoice, runnerChoice, runnerEntryChoice, setsUpKey, signInAction, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { accountLimitsOf, AGENT_DEFAULT_MODEL, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, plannerModelRefusal, plannerModels, keyTipContext, orderByChoice, runnerChoice, runnerEntryChoice, setsUpKey, signInAction, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
 import { useShortWindow } from './shortWindow';
@@ -154,7 +154,7 @@ export default function App({ layout = 'chat', selection, goal }: {
     conversation, plan, isExecuting, isResearchActive, error, models, modelsByRunner,
     runnerList, enabledRunnerIds, pendingRunners, pendingPlanner, modelAllowlist, held, unsent, modesByRunner, runnerNotice, modelConfig,
     modelOptions, configuredProviders, providersKnown, planner, plannerKnown, plannerDetecting, runnersKnown, detectionError, isReady, modelDiscoveryErrors,
-    runnerDiscoveryErrors, modelDiscovery,
+    runnerDiscoveryErrors, plannerDiscoveryErrors, modelDiscovery,
     skills, taskSkills, checkpoint, taskOutput, run, activity, starting, dockExpanded, dockHeight, settingsRequest, accountLimits, plannerTurnStartedAt,
   } = host;
   const setPlan = useCallback((v: Updatable<HostState['plan']>) => dispatch({ type: 'patchPlan', plan: v }), []);
@@ -861,10 +861,12 @@ export default function App({ layout = 'chat', selection, goal }: {
    * dropdown appear (ADR-0009). Offering it the vendor catalog would list
    * models it cannot run.
    */
-  const orchestratorModels = useMemo<DiscoveredModel[]>(
+  const listedPlannerModels = useMemo<DiscoveredModel[]>(
     () => (planner.runner ? modelsByRunner[planner.runner as RunnerId] ?? [] : vendorModels),
     [planner.runner, modelsByRunner, vendorModels],
   );
+  // Of those the runner lists, only what its planner can start: its tasks keep the rest.
+  const orchestratorModels = useMemo(() => plannerModels(listedPlannerModels), [listedPlannerModels]);
 
   const orchestratorModelApiMapping = useMemo<Record<string, AiProvider[]>>(() => {
     const mapping: Record<string, AiProvider[]> = {};
@@ -876,13 +878,21 @@ export default function App({ layout = 'chat', selection, goal }: {
 
   const orchestratorCurrentModel = useMemo<TaskModelAssignment | undefined>(() => {
     if (!modelConfig?.orchestrator) return undefined;
-    const discovered = orchestratorModels.find((m) => m.modelId === modelConfig.orchestrator);
+    // A saved model the planner cannot start stays shown, marked, rather than read as unset or another.
+    const discovered = listedPlannerModels.find((m) => m.modelId === modelConfig.orchestrator);
+    const label = discovered?.modelLabel ?? modelConfig.orchestrator;
     return {
       modelId: modelConfig.orchestrator,
-      modelLabel: discovered?.modelLabel ?? modelConfig.orchestrator,
+      modelLabel: discovered?.plannerRefusal ? `${label} (cannot plan)` : label,
       thinkingEffort: planner.effort as TaskModelAssignment['thinkingEffort'],
     };
-  }, [modelConfig, orchestratorModels, planner.effort]);
+  }, [modelConfig, listedPlannerModels, planner.effort]);
+
+  const refusedPlannerModel = useMemo(() => {
+    const saved = modelConfig?.orchestrator;
+    const refusal = planner.runner && saved ? plannerModelRefusal(listedPlannerModels, saved) : undefined;
+    return saved && refusal ? describeRefusedPlannerModel(saved, refusal) : null;
+  }, [planner.runner, modelConfig, listedPlannerModels]);
 
   const handleOrchestratorModelChange = useCallback((assignment: TaskModelAssignment) => {
     bridge.post({ type: 'setPlannerModel', modelId: assignment.modelId, effort: assignment.thinkingEffort });
@@ -1096,6 +1106,8 @@ export default function App({ layout = 'chat', selection, goal }: {
     if (!planner.runner) return <>No models available. Add an API key with <code>/key-set</code>, or pick a coding agent above.</>;
     const runner = planner.runner;
     const label = activeBackend?.label ?? runner;
+    // A key the planner lacks is said whatever its tasks' sign-in reads as: signing in would not fill this list.
+    if (plannerDiscoveryErrors[runner] && choiceByRunner[runner]?.status !== 'pending') return plannerDiscoveryErrors[runner];
     switch (choiceByRunner[runner]?.status) {
       case 'pending':
       case 'agent-default':
@@ -1107,7 +1119,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       default:
         return runnerDiscoveryErrors[runner] ?? <>No models discovered for this agent yet: run <code>/refresh</code>.</>;
     }
-  }, [planner.runner, activeBackend, choiceByRunner, runnerDiscoveryErrors, handleModelsRefresh]);
+  }, [planner.runner, activeBackend, choiceByRunner, runnerDiscoveryErrors, plannerDiscoveryErrors, handleModelsRefresh]);
 
   /**
    * A task card's Runner options: the choosable first, and a blocked runner
@@ -1497,7 +1509,10 @@ export default function App({ layout = 'chat', selection, goal }: {
                   <button type="button" className="btn-secondary" onClick={handleModelsRefresh}>Retry</button>
                 </div>
               )}
-              {!switchingTo && modelDiscovery?.state !== 'loading' && modelDiscovery?.state !== 'failed' && orchestratorModels.length === 0 && emptyModelsSay !== null && (
+              {!switchingTo && refusedPlannerModel && (
+                <div className="model-discovery-error" role="alert">{refusedPlannerModel}</div>
+              )}
+              {!switchingTo && !refusedPlannerModel && modelDiscovery?.state !== 'loading' && modelDiscovery?.state !== 'failed' && orchestratorModels.length === 0 && emptyModelsSay !== null && (
                 <div className="model-discovery-error" role="alert">{emptyModelsSay}</div>
               )}
               {!switchingTo && modelDiscovery?.state !== 'loading' && Object.keys(modelDiscoveryErrors).length > 0 && !planner.runner && (

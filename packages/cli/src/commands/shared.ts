@@ -34,6 +34,12 @@ export function headlessSignedOut(message: string): string {
   return rewordSignIn(message, TERMINAL_UI_COMMANDS, HEADLESS_CLI_COMMANDS);
 }
 
+/** A planner's route refusal, whose way back is a saved key, said in the shell's own command for that. */
+export function headlessPlannerModelRefusal(message: string): string {
+  // Every route that refuses a planner takes an OpenRouter key.
+  return headlessSignedOut(message).replaceAll(TERMINAL_UI_COMMANDS.setKey('openrouter'), `\`${HEADLESS_CLI_COMMANDS.setKey('openrouter')}\``);
+}
+
 /**
  * A planner refusal said in the shell's own commands, or null for any other
  * error. The daemon words it for the terminal UI, whose slash commands a shell

@@ -73,6 +73,7 @@ export class AgentDetection {
       type: 'setModelDiscoveryErrors',
       errors: models.providerErrors ?? {},
       runnerErrors: models.runnerErrors ?? {},
+      plannerErrors: models.plannerErrors ?? {},
     });
     this.emit({ type: 'modelDiscovery', state: models.pendingRunners?.length ? 'loading' : 'ready' });
   }

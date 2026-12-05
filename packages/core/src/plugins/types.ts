@@ -193,7 +193,15 @@ export interface RunnerKeyRouteContext {
  * route that refuses every start without a key throws its refusal, as a
  * credential hook does.
  */
-export type RunnerKeyRouteModels = (context: RunnerKeyRouteContext) => Promise<DiscoveredModel[] | 'no-key' | null>;
+export interface RunnerKeyRouteModels {
+  (context: RunnerKeyRouteContext): Promise<DiscoveredModel[] | 'no-key' | null>;
+  /**
+   * Why a planner started under `env` cannot run on a model of the agent's own
+   * sign-in, or undefined where it can; undefined for a route that never
+   * refuses one.
+   */
+  signInPlannerRefusal?(env: RunnerEnv): string | undefined;
+}
 
 export type ApiAuthMethod =
   | {

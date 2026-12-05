@@ -416,6 +416,7 @@ function reduceAction(state: TuiState, action: Action): Step {
             providersKnown: state.providersKnown || action.providers !== undefined,
             providerErrors: action.providerErrors ?? state.providerErrors,
             runnerErrors: action.runnerErrors ?? state.runnerErrors,
+            plannerErrors: action.plannerErrors ?? state.plannerErrors,
             modesByRunner: action.modesByRunner ?? state.modesByRunner,
           },
           ['set-task-model', 'set-task-effort', 'set-task-mode'],

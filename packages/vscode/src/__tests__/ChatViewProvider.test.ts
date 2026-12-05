@@ -73,11 +73,11 @@ describe('ChatViewProvider.setModelDiscoveryErrors', () => {
     const runnerErrors = { 'qwen-code': 'Qwen Code is not signed in. Run qwen and sign in there.' };
 
     provider.setModelDiscoveryErrors(errors, runnerErrors);
-    expect(posted).toEqual([{ type: 'setModelDiscoveryErrors', errors, runnerErrors }]);
+    expect(posted).toEqual([{ type: 'setModelDiscoveryErrors', errors, runnerErrors, plannerErrors: {} }]);
 
     posted.length = 0;
     provider.resendAllState();
-    expect(posted).toContainEqual({ type: 'setModelDiscoveryErrors', errors, runnerErrors });
+    expect(posted).toContainEqual({ type: 'setModelDiscoveryErrors', errors, runnerErrors, plannerErrors: {} });
   });
 });
 

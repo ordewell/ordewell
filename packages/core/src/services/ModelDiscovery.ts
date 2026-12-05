@@ -91,6 +91,12 @@ export const defaultAcpClient: AcpClientImpl = (command, args, options) =>
  */
 export type UnlistedReason = 'pending' | 'signed-out' | 'no-credential' | 'no-choice' | 'no-answer' | 'no-models';
 
+/** Why a runner's planner has no model to choose, with the route's own refusal where it is for want of a credential. */
+export interface PlannerUnlisted {
+  why: Exclude<UnlistedReason, 'pending'>;
+  refused?: string;
+}
+
 /** What one ACP ask said, before the manifest's other methods answer. */
 type AcpOutcome =
   | { kind: 'signed-in' | 'signed-out' | 'no-choice' | 'no-answer' }
@@ -517,6 +523,8 @@ export class ModelDiscovery {
   private unlisted: Map<string, Exclude<UnlistedReason, 'pending'>> = new Map();
   /** The credential hook's own refusal, for a runner unlisted as `no-credential`. */
   private refusals: Map<string, string> = new Map();
+  /** Why a runner whose tasks may still have models leaves its planner none, where its key route says so. */
+  private plannerUnlisted: Map<string, PlannerUnlisted> = new Map();
   /** Bumped by every `clear()`: a discovery begun before one answers its own lookups but fills no cache. */
   private generation = 0;
   /** Bumped per runner by {@link forget}, as `generation` is for every runner. */
@@ -646,6 +654,8 @@ export class ModelDiscovery {
     // Asked before a refresh: what the runner says now is the next lookup's to learn.
     if (generation !== this.generation || forgotten !== (this.forgotten.get(runner) ?? 0)) return models;
     this.refusals.delete(runner);
+    this.plannerUnlisted.delete(runner);
+    if (found.planner && models.every((model) => model.plannerRefusal)) this.plannerUnlisted.set(runner, found.planner);
     if (models.length > 0 || found.acp?.kind === 'signed-in') this.unlisted.delete(runner);
     // With no handshake to say why: a cacheable answer is the runner's own
     // complete, empty catalog; any other is a degraded one, which says nothing.
@@ -674,7 +684,7 @@ export class ModelDiscovery {
     else recordRunnerAuth(manifest.name, signedOutAuth(runnerSignIn(manifest)), workspace, options);
   }
 
-  private async discoverFromSources(manifest: RunnerManifest, env: RunnerEnv): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp?: AcpOutcome }> {
+  private async discoverFromSources(manifest: RunnerManifest, env: RunnerEnv): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp?: AcpOutcome; planner?: PlannerUnlisted }> {
     let cacheable = true;
     let acp: AcpOutcome | undefined;
     const discovery = manifest.modelDiscovery;
@@ -763,7 +773,7 @@ export class ModelDiscovery {
    * failed takes nothing from the other's list, and the whole is cached only
    * where neither failed, so the failed one is asked again.
    */
-  private async discoverAcpRoutes(manifest: RunnerManifest, acp: AcpDiscovery, env: RunnerEnv): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp: AcpOutcome }> {
+  private async discoverAcpRoutes(manifest: RunnerManifest, acp: AcpDiscovery, env: RunnerEnv): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp: AcpOutcome; planner?: PlannerUnlisted }> {
     const command = runnerCommand(manifest);
     const ask = async (args: readonly string[], extra: Readonly<Record<string, string>>): Promise<AcpModelsAnswer> =>
       (command ? this.acpClient(command, [...acp.args, ...args], { env: { ...env, ...acp.env, ...extra }, signal: this.abort.signal, ...signedOutWords(manifest) }) : null);
@@ -775,7 +785,10 @@ export class ModelDiscovery {
       ),
     ]);
     const label = manifest.displayName || manifest.name;
-    const ownModels = Array.isArray(own?.answer) ? own.answer.map((model) => signInListed(model, label)) : [];
+    const refused = acp.keyRoute!.signInPlannerRefusal?.(env);
+    const ownModels = Array.isArray(own?.answer)
+      ? own.answer.map((model) => ({ ...signInListed(model, label), ...(refused ? { plannerRefusal: refused } : {}) }))
+      : [];
     const keyModels = 'answer' in key && Array.isArray(key.answer) ? key.answer : [];
     const seen = new Set<string>();
     const models = [...ownModels, ...keyModels].filter((model) => !seen.has(model.modelId) && seen.add(model.modelId));
@@ -785,7 +798,12 @@ export class ModelDiscovery {
       : keyFailed ? { kind: 'no-answer' }
         : own ? own.outcome
           : { kind: 'no-credential', refused: 'refused' in key ? key.refused : null };
-    return { models: mergeCanonicalAliases(models, manifest), cacheable, acp: outcome };
+    // A planner the sign-in cannot serve has only the key's models: what became of them is why it has none.
+    const planner: PlannerUnlisted | undefined = !refused || keyModels.length > 0 ? undefined
+      : keyFailed ? { why: 'no-answer' }
+        : 'answer' in key && Array.isArray(key.answer) ? { why: 'no-models' }
+          : { why: 'no-credential', refused };
+    return { models: mergeCanonicalAliases(models, manifest), cacheable, acp: outcome, ...(planner ? { planner } : {}) };
   }
 
   /**
@@ -818,6 +836,7 @@ export class ModelDiscovery {
     this.misses.clear();
     this.unlisted.clear();
     this.refusals.clear();
+    this.plannerUnlisted.clear();
     // A refresh asks again at once; it must not join a run that began before it.
     this.inflight.clear();
   }
@@ -833,6 +852,7 @@ export class ModelDiscovery {
     this.misses.delete(runner);
     this.unlisted.delete(runner);
     this.refusals.delete(runner);
+    this.plannerUnlisted.delete(runner);
     this.inflight.delete(runner);
   }
 
@@ -845,6 +865,15 @@ export class ModelDiscovery {
     const why: Record<string, UnlistedReason> = Object.fromEntries(this.unlisted);
     for (const runner of this.inflight.keys()) if (!this.cache.has(runner)) why[runner] = 'pending';
     return why;
+  }
+
+  /**
+   * Why each runner's planner has no model to choose, for the runners whose
+   * key route says so apart from what their tasks may run; never triggers
+   * discovery.
+   */
+  whyPlannerUnlisted(): Record<string, PlannerUnlisted> {
+    return Object.fromEntries(this.plannerUnlisted);
   }
 
   /** The credential hook's own refusal for a runner unlisted as `no-credential`, credential-free by its type. */
