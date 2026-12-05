@@ -718,8 +718,8 @@ describe('the shipped profiles', () => {
     }
   });
 
-  it('but Kimi Code, which takes the key route with the plan\'s model at spawn, and none of the others', () => {
+  it('but Kimi Code, which takes the key route with the plan\'s model at spawn and meters a turn after its answer, and none of the others', () => {
     expect({ keyRoute: KIMI_CODE_PROFILE.keyRoute, modelAtSpawn: KIMI_CODE_PROFILE.modelAtSpawn, version: KIMI_CODE_PROFILE.version, usage: KIMI_CODE_PROFILE.usage, refusalMeta: KIMI_CODE_PROFILE.refusalMeta, mode: KIMI_CODE_PROFILE.mode?.kind })
-      .toEqual({ keyRoute: KIMI_KEY_ROUTE, modelAtSpawn: true, version: undefined, usage: undefined, refusalMeta: undefined, mode: 'session-mode' });
+      .toEqual({ keyRoute: KIMI_KEY_ROUTE, modelAtSpawn: true, version: undefined, usage: { from: 'after-answer' }, refusalMeta: undefined, mode: 'session-mode' });
   });
 });

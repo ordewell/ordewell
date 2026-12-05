@@ -37,6 +37,13 @@ export function providerRunnerNamed(named: string): AiProvider | undefined {
   return PROVIDER_RUNNER_IDS.find((id) => id === wanted || VENDORS[id].label.toLowerCase() === wanted);
 }
 
+/** Why a provider runner can neither start nor list its models: what sets its provider up is unset. */
+export function providerRunnerUnconfigured(provider: AiProvider, label: string = VENDORS[provider].label): string {
+  const { baseUrlEnvVar } = VENDORS[provider];
+  if (provider === 'openai_compatible') return `No ${label} endpoint is set: set ${baseUrlEnvVar}.`;
+  return `No ${label} key is set: add one with /key-set.`;
+}
+
 /**
  * What `/login` answers for a provider runner, on every surface: it has none,
  * since what lists it is its provider's key, or for Custom the endpoint, which

@@ -12,6 +12,8 @@ import { sharedProviderCredentials, withHostCredentials } from './hostCredential
 import { discoverAppServerModels, type AppServerModel } from './harness/appServerModels';
 import { discoverAcpModels, type AcpModelsAnswer } from './harness/acpModels';
 import { discoverProviderModels } from './harness/ordewell/models';
+import { vendorConfiguredIn } from './apiProviders';
+import { providerRunnerUnconfigured } from './providerRunners';
 import { recordRunnerAuth, runnerAuthClock, runnerSignIn, signedOutAuth } from './runnerAuth';
 import { withAccountEnv } from './RunnerAccounts';
 import { RunnerCredentialRefusal } from './signInHint';
@@ -659,7 +661,10 @@ export class ModelDiscovery {
     if (models.length > 0 || found.acp?.kind === 'signed-in') this.unlisted.delete(runner);
     // With no handshake to say why: a cacheable answer is the runner's own
     // complete, empty catalog; any other is a degraded one, which says nothing.
-    else if (!found.acp) this.unlisted.set(runner, found.cacheable ? 'no-models' : 'no-answer');
+    else if (found.unkeyed) {
+      this.unlisted.set(runner, 'no-credential');
+      this.refusals.set(runner, found.unkeyed);
+    } else if (!found.acp) this.unlisted.set(runner, found.cacheable ? 'no-models' : 'no-answer');
     else {
       this.unlisted.set(runner, found.acp.kind);
       if (found.acp.kind === 'no-credential' && found.acp.refused) this.refusals.set(runner, found.acp.refused);
@@ -684,7 +689,7 @@ export class ModelDiscovery {
     else recordRunnerAuth(manifest.name, signedOutAuth(runnerSignIn(manifest)), workspace, options);
   }
 
-  private async discoverFromSources(manifest: RunnerManifest, env: RunnerEnv): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp?: AcpOutcome; planner?: PlannerUnlisted }> {
+  private async discoverFromSources(manifest: RunnerManifest, env: RunnerEnv): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp?: AcpOutcome; planner?: PlannerUnlisted; unkeyed?: string }> {
     let cacheable = true;
     let acp: AcpOutcome | undefined;
     const discovery = manifest.modelDiscovery;
@@ -695,7 +700,10 @@ export class ModelDiscovery {
     // this time, and is not cached behind a key that works on the next lookup.
     if (discovery.method === 'providers') {
       const provider = inProcessProvider(manifest);
-      const models = provider ? await discoverProviderModels(withHostCredentials(env), provider, this.fetchImpl) : [];
+      const keyed = withHostCredentials(env);
+      // Unkeyed, it was asked nothing: it lacks a key, not an answer.
+      if (provider && !vendorConfiguredIn(keyed, provider)) return { models: [], cacheable: false, unkeyed: providerRunnerUnconfigured(provider, manifest.displayName) };
+      const models = provider ? await discoverProviderModels(keyed, provider, this.fetchImpl) : [];
       return { models, cacheable: models.length > 0 };
     }
 

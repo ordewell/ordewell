@@ -131,9 +131,10 @@ describe('DeepSeek Harness\'s models', () => {
 
     const models = await discovery.discover('deepseek-harness');
 
+    // Read against the key's catalog: see the test below.
     expect(models.map((m) => [m.modelId, m.runnerProvider])).toEqual([
-      ['["openrouter","~anthropic/claude-haiku-latest"]', 'openrouter'],
       ['["openrouter","amazon/nova-micro-v1"]', 'openrouter'],
+      ['["openrouter-catalog","moonshotai/kimi-k3"]', 'openrouter'],
     ]);
     // Its own route runs nothing in Ordewell, so dsh is asked once, on the key's.
     expect(seen).toHaveLength(1);
@@ -146,6 +147,33 @@ describe('DeepSeek Harness\'s models', () => {
     expect(asked.patch).toContain('- id: session-log-deepseek\n  disabled: true');
     // The patch is gone once dsh has answered.
     expect(existsSync(asked.args[3])).toBe(false);
+  });
+
+  it('lists the OpenRouter key\'s own tool models: none its bundled catalog has that the key cannot reach, and those it lacks as pairs a start declares', async () => {
+    // dsh 0.2.2-rc.5 listed 415 models on OpenRouter where the key's own catalog held 274; a start on one the key
+    // could not reach failed with OpenRouter's 404, and the key's models dsh lacked were not offered.
+    const BUNDLED = [
+      { modelId: '["openrouter","amazon/nova-micro-v1"]', modelLabel: 'Amazon: Nova Micro 1.0', variants: [{ id: 'high', label: 'High' }] },
+      { modelId: '["openrouter","google/gemini-2.5-flash"]', modelLabel: 'Google: Gemini 2.5 Flash', variants: [] },
+      { modelId: '["openrouter","example/no-tools"]', modelLabel: 'Example: No Tools', variants: [] },
+    ];
+    const asked: Array<{ url: string; auth: string | null }> = [];
+    const discovery = discoveryOf(DEEPSEEK_HARNESS_MANIFEST, { OPENROUTER_API_KEY: KEY }, vi.fn(async () => BUNDLED), openRouterCatalog(asked));
+
+    const models = await discovery.discover('deepseek-harness');
+
+    expect(models.map((m) => [m.modelId, m.modelLabel, m.variants.map((v) => v.id)])).toEqual([
+      ['["openrouter","amazon/nova-micro-v1"]', 'Amazon: Nova Micro 1.0', ['high']],
+      ['["openrouter-catalog","moonshotai/kimi-k3"]', 'MoonshotAI: Kimi K3', []],
+    ]);
+    expect(asked).toEqual([{ url: `${OPENROUTER}/models`, auth: `Bearer ${KEY}` }]);
+  });
+
+  it('lists nothing, and says it got no answer, where the key\'s catalog cannot be read: dsh\'s bundled list alone may offer what the key cannot run', async () => {
+    const down = (async () => new Response('upstream down', { status: 502 })) as unknown as typeof fetch;
+    const discovery = discoveryOf(DEEPSEEK_HARNESS_MANIFEST, { OPENROUTER_API_KEY: KEY }, vi.fn(async () => ON_OPENROUTER), down);
+    expect(await discovery.discover('deepseek-harness')).toEqual([]);
+    expect(discovery.whyUnlisted()['deepseek-harness']).toBe('no-answer');
   });
 
   it('lists nothing where Ordewell holds no key it can hand dsh, saying so in the route\'s own words, and starts nothing', async () => {

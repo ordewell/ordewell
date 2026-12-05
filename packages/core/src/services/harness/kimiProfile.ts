@@ -107,6 +107,9 @@ export const KIMI_CODE_PROFILE: AcpProfile = {
   modelAtSpawn: true,
   signInRoute: { provider: 'openrouter', others: 'any OpenAI-compatible provider' },
   repoConfig: KIMI_REPO_CONFIG,
+  // Kimi Code 2.8.1 meters the session in a `usage_update` after each prompt
+  // answer (every recording), never in the turn, and sends no tokens.
+  usage: { from: 'after-answer' },
   // `kimi acp` has no flag that takes a tool away, and neither of its modes
   // is a control: `default` runs edits, read-only commands and subagents
   // unasked, and `plan` lets a command through on approval. So a restricted

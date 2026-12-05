@@ -30,6 +30,9 @@ export const DEEPSEEK_HARNESS_MANIFEST: RunnerManifest = {
     // holds, so discovery asks it there: its route patch passed, a stand-in
     // for the key, no prompt and its telemetry off. dsh then lists what its
     // bundled catalog has for that route; its own routes run nothing here.
+    // On OpenRouter that list is read against the key's own catalog, so a
+    // model the key cannot reach is left out and one dsh lacks is added, as a
+    // pair the start declares to dsh (`openrouter-catalog`).
     // The profile's start reads either the pair or a bare model id (ADR-0040:
     // discovery never gates a pick).
     method: 'acp',

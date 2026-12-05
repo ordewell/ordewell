@@ -32,8 +32,9 @@ export const GOOSE_MANIFEST: RunnerManifest = {
   // and with no key for its provider it fails the first turn, each with ACP's
   // internal error naming the setting it could not find (the signed-out
   // recordings); no other failure names one.
-  auth: { loginArgs: ['configure'], signedOut: /Configuration value not found: (?:GOOSE_PROVIDER|[A-Z0-9_]+_API_KEY)\b/ },
-  signIn: 'run goose configure and choose a provider there',
+  // That setup is no sign-in, and Ordewell runs it as goose's login, so the
+  // hint names what is missing and offers it once.
+  auth: { loginArgs: ['configure'], signedOut: /Configuration value not found: (?:GOOSE_PROVIDER|[A-Z0-9_]+_API_KEY)\b/, setsUp: 'provider' },
   // goose's own session modes, set with `session/set_config_option`. Its
   // `smart_approve` lets a model judge which calls are sensitive, a decision
   // the plan's mode may not leave to a model, and `chat` runs no tool, so no

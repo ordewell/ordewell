@@ -356,6 +356,18 @@ describe('DeepSeek Harness key route (ADR-0060, R9)', () => {
     expect(rendered).toContain('model: "deepseek/deepseek-v4-flash"');
   });
 
+  it('declares an OpenRouter model its bundled catalog lacks, as discovery lists it from the key\'s catalog, and names it as the session\'s model', () => {
+    // dsh 0.2.2-rc.5 refuses `session/new` on such a model ("pi-ai provider \"openrouter\" has no configured model")
+    // and ran this declaration live, on OpenRouter's chat-completions protocol.
+    const rendered = routeFile.render('/private', { vendor: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: '["openrouter-catalog","qwen/qwen4-35b-a3b"]' });
+    expect(rendered).toContain('        baseURL: "https://openrouter.ai/api/v1"\n        api: openai-completions\n        models:\n          - id: "qwen/qwen4-35b-a3b"\n');
+    expect(rendered).toContain('- id: acp\n  config:\n    provider: openrouter\n    model: "qwen/qwen4-35b-a3b"\n');
+    // A model dsh lists, or a bare id a saved plan names, runs off dsh's own catalog, as recorded.
+    expect(routeFile.render('/private', { vendor: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: '["openrouter","openai/gpt-4.1"]' })).not.toContain('models:');
+    expect(routeFile.render('/private', { vendor: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: MODEL })).not.toContain('api:');
+    expect(() => routeFile.render('/private', { vendor: 'deepseek', baseUrl: VENDORS.deepseek.defaultBaseUrl, model: '["openrouter-catalog","qwen/qwen4-35b-a3b"]' })).toThrow(/on its openrouter-catalog route/);
+  });
+
   it('holds no start floor of its own: dsh\'s agentInfo names its ACP package, and its --version is the one discovery compares', () => {
     const initialized = recording('ordewell-tool').find((e) => e.dir === 'in' && e.line.id === 1)?.dir === 'in'
       ? ((recording('ordewell-tool').find((e) => e.dir === 'in' && e.line.id === 1) as { line: Line }).line.result as { agentInfo: { version: string } })

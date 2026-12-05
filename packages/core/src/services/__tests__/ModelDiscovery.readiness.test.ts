@@ -5,6 +5,7 @@ import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import type { RunnerManifest } from '../../plugins/types';
 import { CURSOR_AGENT_MANIFEST } from '../../plugins/builtin/cursor-agent.manifest';
 import { CLINE_MANIFEST } from '../../plugins/builtin/cline.manifest';
+import { ordewellManifest } from '../../plugins/builtin/ordewell.manifest';
 import { forgetRunnerAuth, recordedRunnerAuth, recordedRunnerEvidence, resetRunnerAuth } from '../runnerAuth';
 import { fakeConfig } from '../../testing';
 
@@ -111,6 +112,19 @@ describe('ModelDiscovery readiness (#46 F4–F6)', () => {
     expect(await worded(CURSOR_AGENT_MANIFEST, [])).toBe(`${CURSOR_AGENT_MANIFEST.displayName} offers no model to choose: it runs on its own default model.`);
     expect(await worded(bare, null)).toBe('Bare lists no model it can run. Set one up in Bare, then refresh the models.');
     expect(await worded(cli, null)).toBe('Bare did not answer when asked for its models. Check that it starts in a terminal, then refresh the models.');
+  });
+
+  it('says a built-in API runner with no key lacks one, with the way to add it, and asks its provider nothing', async () => {
+    const fetchImpl = vi.fn(async () => new Response('{}'));
+    const resolver = new ModelResolver(registryWith(ordewellManifest('openrouter')), fakeConfig(), { env: async () => ({}), fetchImpl: fetchImpl as unknown as typeof fetch, workspace: () => '/w' });
+
+    expect(await resolver.modelsForRunners(['openrouter'])).toEqual({ openrouter: [] });
+
+    expect(resolver.getRunnerUnlisted()).toEqual({ openrouter: 'no-credential' });
+    expect(resolver.getRunnerDiscoveryErrors().openrouter).toBe('No OpenRouter key is set: add one with /key-set.');
+    expect(fetchImpl).not.toHaveBeenCalled();
+    // It has no login, so no sign-in verdict is recorded that a key added later would have to clear.
+    expect(recordedRunnerAuth('openrouter', '/w')).toBeUndefined();
   });
 
   it('words a discovery still running as pending', async () => {
