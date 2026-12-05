@@ -58,6 +58,8 @@ describe('a write to a dying runner', () => {
 });
 
 describe('the environment a runner starts under', () => {
+  /** The user's own `ordewell mcp`, off in every OpenCode Ordewell starts (ADR-0083 S4.3). */
+  const SURFACE_OFF = { 'ordewell-plans': { enabled: false } };
   const HOST_ONLY = ['CLAUDECODE', 'NODE_OPTIONS', 'NODE_INSPECT', 'NODE_DEBUG'];
 
   afterEach(() => { vi.unstubAllEnvs(); });
@@ -103,7 +105,7 @@ describe('the environment a runner starts under', () => {
 
   // What each agent's shell tool sets for the commands it runs, read from the agents' own builds
   // (Claude Code 2.1.330, Codex 0.170.0, OpenCode), and seen set in an Antigravity CLI 1.5.22 shell
-  // command's environment: a daemon started from such a shell carries them.
+  // command's environment, and what VS Code hands an MCP server it starts: a daemon started from either carries them.
   const PARENT_SESSION = {
     CLAUDE_CODE_SESSION_ID: '925f0553-parent',
     CLAUDE_CODE_CHILD_SESSION: '1',
@@ -130,6 +132,15 @@ describe('the environment a runner starts under', () => {
     ANTIGRAVITY_AGENTAPI_EXE: '/opt/antigravity/antigravity-parent',
     ANTIGRAVITY_PROJECT_ID: 'default-cli-project-parent',
     ANTIGRAVITY_SOURCE_METADATA: '{"tool":{"conversationId":"parent"}}',
+    // What VS Code's extension host hands the MCP servers it starts, `ordewell mcp` among them (ADR-0083 S6).
+    VSCODE_IPC_HOOK: '/tmp/vscode-parent-main.sock',
+    VSCODE_IPC_HOOK_CLI: '/tmp/vscode-ipc-parent.sock',
+    VSCODE_PID: '4242-parent',
+    VSCODE_PARENT_PID: '4243-parent',
+    VSCODE_CRASH_REPORTER_PROCESS_TYPE: 'extensionHost-parent',
+    VSCODE_ESM_ENTRYPOINT: 'vs/workbench/api/node/extensionHostProcess-parent',
+    VSCODE_HANDLES_UNCAUGHT_ERRORS: 'true-parent',
+    VSCODE_CODE_CACHE_PATH: '/home/u/.config/Code/CachedData/parent',
   };
   // What a user sets on purpose to point an agent at an endpoint, a model, an account or a proxy.
   const AGENT_CONFIGURATION = {
@@ -193,7 +204,7 @@ describe('the environment a runner starts under', () => {
     const adapter = await start(spawned, deps(spawned, workspace, envs));
     expect(Object.values(envs[0]).some((value) => value?.includes('parent-synthetic'))).toBe(false);
     // The OpenCode planner's server carries Ordewell's own permission policy in place of any it inherited (ADR-0026), and no language server (ADR-0028).
-    const planner = label === 'the OpenCode adapter' ? { lsp: false, permission: OPENCODE_PLANNER_PERMISSION } : {};
+    const planner = label === 'the OpenCode adapter' ? { lsp: false, permission: OPENCODE_PLANNER_PERMISSION, mcp: SURFACE_OFF } : {};
     expect(JSON.parse(envs[0].OPENCODE_CONFIG_CONTENT ?? 'null')).toEqual({ model: 'host/model', ...planner });
     expect(JSON.parse(envs[0].Opencode_Config_Content ?? 'null')).toEqual({ model: 'workspace/model', mcp: { other: { type: 'local', command: ['x'] } } });
     adapter.dispose();
@@ -220,7 +231,7 @@ describe('the environment a runner starts under', () => {
     const spawned = fakeSpawn([]);
     const envs: NodeJS.ProcessEnv[] = [];
     const adapter = await onWindowsHost(() => start(spawned, deps(spawned, { Opencode_Config_Content: workspaceConfig }, envs)));
-    const planner = label === 'the OpenCode adapter' ? { lsp: false, permission: OPENCODE_PLANNER_PERMISSION } : {};
+    const planner = label === 'the OpenCode adapter' ? { lsp: false, permission: OPENCODE_PLANNER_PERMISSION, mcp: SURFACE_OFF } : {};
     expect(configsIn(envs[0])).toEqual([
       ['OPENCODE_CONFIG_CONTENT', { model: 'host/model', ...planner }],
       ['Opencode_Config_Content', { model: 'workspace/model', mcp: { other: { type: 'local', command: ['x'] } } }],
@@ -238,7 +249,7 @@ describe('the environment a runner starts under', () => {
     expect(Object.values(envs[0]).some((value) => value?.includes('parent-synthetic'))).toBe(false);
     const workspace = { model: 'workspace/model', mcp: { other: { type: 'local', command: ['x'] } } };
     expect(configsIn(envs[0])).toEqual(label === 'the OpenCode adapter'
-      ? [['OPENCODE_CONFIG_CONTENT', { ...workspace, lsp: false, permission: OPENCODE_PLANNER_PERMISSION }]]
+      ? [['OPENCODE_CONFIG_CONTENT', { ...workspace, lsp: false, permission: OPENCODE_PLANNER_PERMISSION, mcp: { ...workspace.mcp, ...SURFACE_OFF } }]]
       : [['Opencode_Config_Content', workspace]]);
     adapter.dispose();
   });

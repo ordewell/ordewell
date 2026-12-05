@@ -276,7 +276,8 @@ Core, daemon, TUI, CLI and VS Code.
 - **How a run isolates is told as a notice.** `Session` takes an `onNotice`
   dependency, fed by the orchestrator's `onIsolationNotice`, and the daemon sends
   each as a `notice` frame beside the session stream: the fallback to the
-  workspace root, shared paths, copies and the stash.
+  workspace root, shared paths, copies, the stash, and an incomplete shared
+  install.
 - **Merge all is worded once, in core** (`describeMergeResult`), for the
   orchestrator's notification, the TUI and the CLI. A group names the repo, the
   files, the repos that stay merged, and says each repo's integration branch can
@@ -404,3 +405,4 @@ Core, daemon, TUI, CLI and VS Code.
 - 2026-10-24 — Merge all's preflight also refuses over untracked collisions and staged changes, a failed merge says what git said, and a task workspace is cut between landings.
 - 2026-11-03 — *never resets a user branch* is about Ordewell's own account: a person's switch, commit or discard in their own branch through a host is ADR-0062's.
 - 2026-12-02 — at Act a dirty group starts from committed HEAD, and Merge all checks the branch only of repos with work (ADR-0078, ADR-0042).
+- 2026-12-04 — an incomplete shared install is among the notices (ADR-0013).

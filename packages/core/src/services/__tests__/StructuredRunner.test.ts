@@ -16,7 +16,7 @@ import type { TaskToolHandler } from '../mcp/tools';
 import { TASK_COMPLETION_CONTRACT, taskCompletionContract } from '../mcp';
 import { ClaudeCodeAdapter } from '../harness/ClaudeCodeAdapter';
 import { McpAttachTimeout } from '../harness/ordewellBinding';
-import { argvWithFiles, claudeTurnEndQueue, claudeSteerRecording, fakeSpawn, fixture, flagFile, type FakeSpawnResult, type ScriptedReply } from './harnessTestKit';
+import { argvWithFiles, claudeSteerAtOnce, claudeTurnEndQueue, claudeSteerRecording, fakeSpawn, fixture, flagFile, type FakeSpawnResult, type ScriptedReply } from './harnessTestKit';
 
 /**
  * The structured transport (ADR-0018) driven through the real Claude Code
@@ -173,7 +173,7 @@ describe('StructuredRunner spawn', () => {
     const args = spawned.lastArgs();
     expect(args[args.indexOf('--permission-mode') + 1]).toBe(expected);
     // Only the question tool: a task keeps every other tool its mode allows.
-    expect(args[args.indexOf('--disallowedTools') + 1]).toBe(mode === 'plan' ? 'AskUserQuestion,Edit,Write,MultiEdit,NotebookEdit,KillShell,Bash,Monitor,PowerShell,EnterPlanMode,ExitPlanMode' : 'AskUserQuestion');
+    expect(args[args.indexOf('--disallowedTools') + 1]).toBe(mode === 'plan' ? 'AskUserQuestion,mcp__ordewell-plans,Edit,Write,MultiEdit,NotebookEdit,KillShell,Bash,Monitor,PowerShell,EnterPlanMode,ExitPlanMode' : 'AskUserQuestion,mcp__ordewell-plans');
     // The one system prompt a task has: how it ends, which the CLI's compaction cannot summarise away.
     expect(flagFile(spawned.lastLaunch(), '--append-system-prompt-file')).toContain('call the `task_complete` tool with status `done`');
     expect(args).not.toContain('--dangerously-skip-permissions');
@@ -214,7 +214,7 @@ describe('StructuredRunner spawn', () => {
       '--replay-user-messages',
       '--permission-prompt-tool', 'stdio',
       '--permission-mode', 'acceptEdits',
-      '--disallowedTools', 'AskUserQuestion',
+      '--disallowedTools', 'AskUserQuestion,mcp__ordewell-plans',
       '--thinking', 'enabled', '--effort', 'high',
       '--model', 'sonnet',
       '--resume', 'sess-prev',
@@ -503,7 +503,8 @@ describe('StructuredSession messages', () => {
       const recording = fixture('claude-code', 'task-steer-after-result', { STEER_UUID: uuid });
       proc.emitStdout(recording.slice(before.length));
     }]);
-    const runner = new StructuredRunner({ process: {
+    // Written while the reply streams, as a write that misses a fast tool's result is.
+    const runner = new StructuredRunner({ createAdapter: claudeSteerAtOnce, process: {
       spawn: spawned.spawn, resolvePath: async () => '/usr/bin', platform: 'linux', isDirectory: () => true, exists: () => true,
     } });
     const turn = observe(await runner.spawn(options({ mode: 'bypassPermissions' })));

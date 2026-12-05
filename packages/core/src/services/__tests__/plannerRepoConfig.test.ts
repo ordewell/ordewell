@@ -428,7 +428,7 @@ describe('Codex planner launch (ADR-0028)', () => {
     const asked = approval.request.mock.calls.map(([req]) => req).filter((req) => req.kind === 'mcp_server');
     expect(asked.map((req) => req.subject)).toEqual(['probe: ./serve.sh --marker two words', 'docs: https://docs.example/mcp']);
     const servers = threadStart(spawned.processes[0]).params.config?.mcp_servers ?? {};
-    expect(Object.keys(servers).sort()).toEqual(['docs', 'ordewell', 'probe']);
+    expect(Object.keys(servers).sort()).toEqual(['docs', 'ordewell', 'ordewell-plans', 'probe']);
     expect(servers.probe).toEqual({ command: './serve.sh', args: ['--marker', 'two words'], env: { TOKEN: 'x' } });
     expect(servers.docs).toEqual({ url: 'https://docs.example/mcp', bearer_token_env_var: 'DOCS_TOKEN' });
   });
@@ -511,7 +511,8 @@ describe('OpenCode planner launch (ADR-0028)', () => {
     const env = spawned.lastEnv();
     expect(env.OPENCODE_DISABLE_PROJECT_CONFIG).toBe('1');
     expect(openCodeConfig(env).lsp).toBe(false);
-    expect(Object.keys(openCodeConfig(env).mcp ?? {})).toEqual(['ordewell']);
+    // The user's own `ordewell mcp` is off beside it (ADR-0083 S4.3).
+    expect(Object.keys(openCodeConfig(env).mcp ?? {})).toEqual(['ordewell', 'ordewell-plans']);
   });
 
   it('gives the planner the repository\'s AGENTS.md as text', async () => {
@@ -531,7 +532,7 @@ describe('OpenCode planner launch (ADR-0028)', () => {
     const asked = approval.request.mock.calls.map(([req]) => req).filter((req) => req.kind === 'mcp_server');
     expect(asked.map((req) => req.subject)).toEqual(['probe: ./serve.sh --marker', 'docs: https://docs.example/mcp']);
     const mcp = openCodeConfig(spawned.lastEnv()).mcp ?? {};
-    expect(Object.keys(mcp).sort()).toEqual(['docs', 'ordewell', 'probe']);
+    expect(Object.keys(mcp).sort()).toEqual(['docs', 'ordewell', 'ordewell-plans', 'probe']);
     expect(mcp.probe).toEqual({ type: 'local', command: ['./serve.sh', '--marker'], environment: { TOKEN: 'x' } });
   });
 
@@ -546,7 +547,7 @@ describe('OpenCode planner launch (ADR-0028)', () => {
 
     const asked = approval.request.mock.calls.map(([req]) => req).filter((req) => req.kind === 'mcp_server');
     expect(asked.map((req) => req.subject)).toEqual(['ordewell_x: ./serve.sh']);
-    expect(Object.keys(openCodeConfig(spawned.lastEnv()).mcp ?? {}).sort()).toEqual(['ordewell', 'ordewell_x']);
+    expect(Object.keys(openCodeConfig(spawned.lastEnv()).mcp ?? {}).sort()).toEqual(['ordewell', 'ordewell-plans', 'ordewell_x']);
     expect(openCodeConfig(spawned.lastEnv()).mcp?.ordewell).toMatchObject({ type: 'remote' });
     expect(posted[0].system).toContain('ordewell_task');
   });

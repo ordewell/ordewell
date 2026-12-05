@@ -56,6 +56,8 @@ import type {
   Task,
   TaskDiffResponse,
   GeneratePlanResponse,
+  CallerProcess,
+  PlanStartResponse,
   IsolationMergeResponse,
   IsolationPreviewResponse,
   MergeGateEntry,
@@ -363,6 +365,21 @@ export class ApiClient {
   }
 
   /**
+   * Start planning nobody watches (ADR-0083): answered with the session id once
+   * the goal is admitted, its first turn asking nobody. `ancestry` is the
+   * caller's process chain, which the daemon refuses when a runner leads it.
+   */
+  startUnattendedPlanning(
+    sessionId: string,
+    goal: string,
+    runners: string[] | undefined,
+    workspace: string,
+    ancestry: CallerProcess[],
+  ): Promise<PlanStartResponse> {
+    return this.call('plans.start', 'Planning failed', { params: { sessionId }, body: { goal, runners, workspace, ancestry }, query: { workspace } });
+  }
+
+  /**
    * Open the ADR-0002 planner dialogue. Unlike `generatePlan`, the returned plan
    * may be a question (empty `tasks`, last word in `conversationHistory`) rather
    * than a committed plan.
@@ -388,11 +405,14 @@ export class ApiClient {
     return this.planOf('plans.converseMessageNow', 'Send now failed', { params: { sessionId }, body: { message, surface: this.surface } });
   }
 
-  getRunners(workspace?: string, options?: { recheck?: string }): Promise<RunnersResponse> {
+  getRunners(workspace?: string, options?: { recheck?: string; cached?: boolean }): Promise<RunnersResponse> {
     // The login verdict is asked about the account the planner will use, so a
     // daemon started elsewhere judges this workspace's `.envrc`, not its cwd's.
-    // `recheck` is the user's recovery for one runner's sign-in (ADR-0052).
-    return this.call('runners.list', 'Failed to fetch runners', { query: { workspace: workspace ?? this.workspace, ...(options?.recheck ? { recheck: options.recheck } : {}) } });
+    // `recheck` is the user's recovery for one runner's sign-in (ADR-0052);
+    // `cached` answers from what the daemon's probes hold, asking no agent again.
+    return this.call('runners.list', 'Failed to fetch runners', {
+      query: { workspace: workspace ?? this.workspace, ...(options?.recheck ? { recheck: options.recheck } : {}), ...(options?.cached ? { cached: '1' } : {}) },
+    });
   }
 
   /** The full provider catalog the daemon has discovered (used by the TUI model picker). */

@@ -58,10 +58,10 @@ describe('queued task message rows on a narrow pane', () => {
     expect(plain(narrow)).toBe('❯ a short note · queued · esc takes back');
   });
 
-  it('names no key on a handed-over message, which only the current step can take', () => {
+  it('names ctrl-s on a handed-over message with nothing else to send', () => {
     const tv = view('a short note');
     const handed: TaskLogState = { ...tv, view: { ...tv.view, queued: [{ id: 'm1', text: 'a short note', forced: false, handedOver: true }] } };
 
-    expect(plain(taskQueuedRows(initialState({ taskView: handed }), 120)[0])).toBe('❯ a short note · waiting for the current step');
+    expect(plain(taskQueuedRows(initialState({ taskView: handed }), 120)[0])).toBe('❯ a short note · waiting for the current step · ctrl-s sends now');
   });
 });

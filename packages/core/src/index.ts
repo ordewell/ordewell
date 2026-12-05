@@ -142,7 +142,7 @@ export { forgetRunnerAuth, forgetSignedOutRunnerAuth, readRunnerAuth, recordRunn
 export type { RecordRunnerAuthOptions, RunnerAuth, RunnerAuthEvidence, RunnerAuthExec, RunnerAuthExecOptions, RunnerAuthExecResult, RunnerAuthSource, ReadRunnerAuthOptions } from './services/runnerAuth';
 export { checksSignInByHandshake, orderByChoice, recheckRunnerSignIn, refuseBlockedPick, runnerChoice, runnerSignInChecks, runnerChoiceRefusal, runnerEntryChoice, runnerEntryReadiness, runnerReadiness, verifyRunnerSignIn, RunnerNotReadyError, type RunnerChoice, type RunnerReadiness, type RunnerReadinessFields, type RunnerPickCheck, type RunnerRecheck, type RunnerRecoveryKind, type RunnerSignInCheck } from './services/runnerReadiness';
 export { workspaceEnvOf } from './services/workspaceEnv';
-export { withoutParentSession } from './services/harness/runnerEnv';
+export { withoutParentSession, RUNNER_MARKER_VARIABLE } from './services/harness/runnerEnv';
 export { AccountLimitMonitor } from './services/AccountLimitMonitor';
 export type { AccountLimitCollector, AccountLimitReading, AccountLimitListener, AccountLimitMonitorOptions } from './services/AccountLimitMonitor';
 export { codexAccountLimitCollector } from './services/harness/codexAccountLimits';
@@ -209,6 +209,7 @@ export { abbreviateHome, resolveSkillInvocation, plannerMessage, plannerTranscri
 export { PlanEditError } from './services/PlanEditError';
 export type * from './daemonContract';
 export { DaemonRefusal, refusalOf } from './utils/daemonRefusal';
+export { redactAgentText } from './utils/redactSecrets';
 export { DAEMON_ROUTES, type DaemonRoute, type DaemonRouteId, type HttpMethod, type RouteBody, type RouteResponse, type RouteSpec } from './daemonRoutes';
 export { StreamOrder, stampOf, type Placement } from './utils/streamOrder';
 export { DaemonStream, type ConnectedFrame, type DaemonFrame } from './utils/daemonStream';
@@ -221,7 +222,7 @@ export { describeSignInOutcome, loginEndOf, SIGN_IN_POLL_MS, SIGN_IN_TIMEOUT_MS,
 export { daemonWaitLine, daemonStillWaitingLine, DAEMON_STILL_WAITING_MS, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL } from './services/startupWait';
 export { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, describeUnusedPlanningKey, type AgentInstallRoute } from './services/plannerNotices';
 export { plannerNotReady, plannerNotReadyFor, describePlannerNotReady, PlannerNotReadyError, TERMINAL_UI_COMMANDS, CHAT_COMMANDS, HEADLESS_CLI_COMMANDS, type PlannerNotReady, type PlannerCommandSyntax, type PlannerReadinessConfig } from './services/plannerReadiness';
-export type { ChildPlacement, SessionDeps, SessionRuntimeSettings, SessionPlanner, SessionSignIn, SaveSession, ConversationFork, ConversationRewind } from './services/createSession';
+export type { ChildPlacement, SessionDeps, SessionRuntimeSettings, SessionPlanner, SessionSignIn, SaveSession, ConversationFork, ConversationRewind, GeneratePlanOptions } from './services/createSession';
 export type { TaskEditOptions } from './services/PlanEditor';
 export { cardEditPatch, isCardEdit, type CardEdit } from './services/CardEdit';
 export type { RevertPreviewTask, RevertRefusal, RevertRefusalReason, RevertScope, TaskRevertPreview } from './services/taskRevert';

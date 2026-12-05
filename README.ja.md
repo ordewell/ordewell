@@ -42,7 +42,7 @@
 3. 計画を編集してから実行します。独立したタスクは並行して実行されます。git リポジトリでは、各タスクが専用の worktree の専用ブランチで動きます。
 4. タスクは証拠があるときだけ合格します。証拠とは、エージェントの報告か、スクリプトの正常終了です。diff を読み、この実行を自分のブランチにマージするか、破棄します。
 
-[デスクトップアプリ](#デスクトップアプリのダウンロード)、[ターミナル](#ターミナルアプリのインストール)、[VS Code](#vs-code)、コマンドラインのいずれでも使えます。どれも同じ計画、ランナー、設定を操作します。この README は 0.15.4 について説明しています。インストールできるバージョンとそのリリースノートは、[公開済みのリリース](https://github.com/ordewell/ordewell/releases)を参照してください。
+[デスクトップアプリ](#デスクトップアプリのダウンロード)、[ターミナル](#ターミナルアプリのインストール)、[VS Code](#vs-code)、コマンドラインのいずれでも使えます。どれも同じ計画、ランナー、設定を操作します。この README は 0.15.7 について説明しています。インストールできるバージョンとそのリリースノートは、[公開済みのリリース](https://github.com/ordewell/ordewell/releases)を参照してください。
 
 <p align="center">
   <a href="https://ordewell.ai"><strong>ウェブサイト</strong></a> ·
@@ -158,6 +158,8 @@ npm install -g ordewell
 **VS Code**：プロジェクトのフォルダと Ordewell パネルを開き、目標を入力します。セットアップについては[拡張機能ガイド](packages/vscode/README.md)を参照してください。
 
 Ordewell は、スクリプトから使うための[コマンドラインのワークフロー](https://ordewell.ai/docs#first-plan)にも対応しています。
+
+Cursor や Zed などの MCP クライアントから使うには、[Ordewell over MCP](docs/mcp.md) を参照してください。
 
 試してみましたか？[初回実行がどうだったか教えてください](https://github.com/ordewell/ordewell/discussions/115)。
 

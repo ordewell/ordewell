@@ -5,7 +5,7 @@ import { createServer } from 'http';
 import { mkdirSync, unlinkSync, writeFileSync } from 'fs';
 import { dirname } from 'path';
 import { clearDaemonToken, mintDaemonToken, processLeaseHost, StructuredRunner, type LeaseHostKind } from '@ordewell/core';
-import { loadSavedCredentials } from './utils/savedCredentials';
+import { loadSavedCredentials, loadSavedPlannerChoice } from './utils/savedCredentials';
 
 /**
  * What another host's refusal names this one as, and the surface its planner
@@ -58,6 +58,10 @@ export function runDaemon(args: string[]): void {
   // Before anything reads a key: a daemon the desktop app started inherited
   // none of the keys saved since, which the CLI would have loaded for it.
   loadSavedCredentials();
+  // And the planner the user saved, which the CLI loads for a daemon it
+  // starts: without it, the desktop's daemon plans with the detected default
+  // and every settings read waits on that detection as if none were named.
+  loadSavedPlannerChoice();
 
   // Tasks run on the structured transport (ADR-0018) as plain child processes,
   // so one runner serves every plan whatever the host has.

@@ -46,7 +46,7 @@ No coding agent yet? `npx ordewell demo` plays a full Ordewell run in your termi
 
 Use it in the [desktop app](#download-the-desktop-app), the
 [terminal](#install-the-terminal-app), [VS Code](#vs-code) or the command line.
-All of them drive the same plans, runners and settings. This README describes 0.15.4; see the
+All of them drive the same plans, runners and settings. This README describes 0.15.7; see the
 [published releases](https://github.com/ordewell/ordewell/releases) for the
 versions you can install and their release notes.
 
@@ -203,6 +203,7 @@ See the [extension guide](packages/vscode/README.md) for setup.
 
 Ordewell also supports [command-line workflows](https://ordewell.ai/docs#first-plan)
 for scripting.
+From an MCP client such as Cursor or Zed, see [Ordewell over MCP](docs/mcp.md).
 
 Tried it? [Tell us how your first run went](https://github.com/ordewell/ordewell/discussions/115).
 

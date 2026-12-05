@@ -42,7 +42,7 @@
 3. 계획을 편집한 다음 실행합니다. 독립적인 작업은 나란히 실행되며, git 저장소에서는 각 작업이 자체 worktree의 자체 브랜치에서 실행됩니다.
 4. 작업은 증거가 있어야만 통과합니다. 증거는 에이전트의 보고 또는 스크립트의 정상 종료입니다. diff를 읽은 다음, 이 실행을 자신의 브랜치에 병합하거나 폐기합니다.
 
-[데스크톱 앱](#데스크톱-앱-다운로드), [터미널](#터미널-앱-설치), [VS Code](#vs-code) 또는 명령줄에서 사용할 수 있습니다. 모두 같은 계획, 러너, 설정을 다룹니다. 이 README는 0.15.4을 기준으로 합니다. 설치할 수 있는 버전과 릴리스 노트는 [게시된 릴리스](https://github.com/ordewell/ordewell/releases)를 참고하세요.
+[데스크톱 앱](#데스크톱-앱-다운로드), [터미널](#터미널-앱-설치), [VS Code](#vs-code) 또는 명령줄에서 사용할 수 있습니다. 모두 같은 계획, 러너, 설정을 다룹니다. 이 README는 0.15.7을 기준으로 합니다. 설치할 수 있는 버전과 릴리스 노트는 [게시된 릴리스](https://github.com/ordewell/ordewell/releases)를 참고하세요.
 
 <p align="center">
   <a href="https://ordewell.ai"><strong>웹사이트</strong></a> ·
@@ -158,6 +158,8 @@ npm install -g ordewell
 **VS Code:** 프로젝트 폴더와 Ordewell 패널을 연 다음 목표를 입력합니다. 설정 방법은 [확장 가이드](packages/vscode/README.md)를 참고하세요.
 
 Ordewell은 스크립트 작성을 위한 [명령줄 워크플로](https://ordewell.ai/docs#first-plan)도 지원합니다.
+
+Cursor나 Zed 같은 MCP 클라이언트에서 쓰려면 [Ordewell over MCP](docs/mcp.md)를 참고하세요.
 
 써 보셨나요? [첫 실행이 어땠는지 알려 주세요](https://github.com/ordewell/ordewell/discussions/115).
 

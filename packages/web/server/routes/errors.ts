@@ -21,7 +21,7 @@ import {
   type DaemonErrorCode,
   type ErrorBody,
 } from '@ordewell/core';
-import { SessionOpenElsewhereError } from '../pool/orchestratorPool';
+import { SessionExistsError, SessionOpenElsewhereError } from '../pool/orchestratorPool';
 
 interface Classified {
   status: ContentfulStatusCode;
@@ -79,6 +79,8 @@ function classify(err: unknown): Classified | undefined {
   if (err instanceof SessionHeldError) return { status: 409, code: 'session_held' };
   // 409: this workspace's session exists; the id is taken here by another workspace's, open now.
   if (err instanceof SessionOpenElsewhereError) return { status: 409, code: 'refused' };
+  // 409: the id names a saved session, which is continued, never planned anew.
+  if (err instanceof SessionExistsError) return { status: 409, code: 'session_exists' };
   // A runner account request (ADR-0082): a missing account is 404, one that clashes with another 409.
   if (err instanceof RunnerAccountError) return { status: err.status, code: err.status === 404 ? 'account_not_found' : 'refused' };
   if (err instanceof NoPlanError) return { status: 400, code: 'no_plan' };

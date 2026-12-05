@@ -60,6 +60,20 @@ describe('GET /api/settings', () => {
     expect(pool.getSettings).toHaveBeenCalled();
   });
 
+  it('answers at once while a probe is out when the user named the planner, which no probe can change', async () => {
+    vi.stubEnv('AI_PROVIDER', 'claude-code');
+    try {
+      void detectInstalledPlanner({ plannerUsability: () => new Promise<PlannerUsability>(() => undefined) });
+      vi.mocked(pool.getSettings).mockReturnValue(settingsState({ aiProvider: 'claude-code' }));
+
+      const result = await app.request('/api/settings', { method: 'GET' });
+      expect(result.status).toBe(200);
+      expect(await result.json()).toMatchObject({ aiProvider: 'claude-code' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('returns orchestratorModel and feature toggles', async () => {
     vi.mocked(pool.getSettings).mockReturnValue(settingsState({
       orchestratorModel: 'openai/gpt-4o',

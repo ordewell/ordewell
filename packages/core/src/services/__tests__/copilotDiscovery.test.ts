@@ -48,7 +48,7 @@ describe('copilot-cli model discovery', () => {
   it('starts Copilot as an ACP agent with the same arguments the task runner uses', () => {
     expect(COPILOT_CLI_MANIFEST.modelDiscovery.method).toBe('acp');
     expect(COPILOT_CLI_MANIFEST.modelDiscovery.acp).toEqual({ args: ['--acp', '--stdio'] });
-    expect(COPILOT_CLI_PROFILE.args).toBe(COPILOT_ACP_ARGS);
+    expect(COPILOT_CLI_PROFILE.args.slice(0, COPILOT_ACP_ARGS.length)).toEqual(COPILOT_ACP_ARGS);
   });
 
   it('finds no model choice in a signed-in Copilot 1.0.105 session, which offers mode and permissions only', async () => {

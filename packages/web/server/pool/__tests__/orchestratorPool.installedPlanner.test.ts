@@ -489,11 +489,12 @@ describe('OrchestratorPool default planner', () => {
     await pool.getInstalledRunners(ws);
 
     const installations = (pool as unknown as {
-      workspaceInstallations: Map<string, { env: () => Promise<Record<string, string>> }>;
+      workspaceInstallations: Map<string, { env: (workspace?: string) => Promise<Record<string, string>>; workspace: () => string | undefined }>;
     }).workspaceInstallations;
     const probe = installations.get(resolve(ws));
     expect(probe).toBeDefined();
-    expect(await probe!.env()).toEqual({ CLAUDE_CONFIG_DIR: '/accounts/a' });
+    // Asked as an auth probe asks it: for the workspace the probe judges.
+    expect(await probe!.env(probe!.workspace())).toEqual({ CLAUDE_CONFIG_DIR: '/accounts/a' });
     pool.destroyAll();
   });
 

@@ -22,7 +22,7 @@ function parseRun(value: unknown): SessionRunActivity | undefined {
   return isCount(value.done) && isCount(value.total) ? { live: true, done: value.done, total: value.total } : { live: true };
 }
 
-/** GET /api/sessions's `SessionListEntry[]`, newest first; undefined when the answer is not that list. */
+/** GET /api/sessions's `SessionListEntry[]`, newest first and one per id; undefined when the answer is not that list. */
 export function parseSessions(data: unknown): SessionRow[] | undefined {
   if (!Array.isArray(data)) return undefined;
   const rows: SessionRow[] = [];
@@ -38,5 +38,12 @@ export function parseSessions(data: unknown): SessionRow[] | undefined {
       ...(run ? { run } : {}),
     });
   }
-  return rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  // One row per id, the newest: a daemon from before one file per session can list an id twice.
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    if (seen.has(row.id)) return false;
+    seen.add(row.id);
+    return true;
+  });
 }

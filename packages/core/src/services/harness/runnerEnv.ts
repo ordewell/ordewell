@@ -17,6 +17,16 @@ import { WEB_SEARCH_CREDENTIAL_ENV } from '../webSearchEnv';
  * CLI 1.5.22 was seen setting for its shell commands. None of them configures
  * an agent: base URLs, models, accounts, proxies and agy's own data directory
  * (`ANTIGRAVITY_APP_DATA_DIR`) stay.
+ *
+ * An MCP client that starts `ordewell mcp` can start the daemon too, which
+ * every later surface then shares (ADR-0083 S6), so what each client hands
+ * the stdio servers it starts is here as well, read from their source:
+ * Claude Code passes its own environment and adds `CLAUDE_PROJECT_DIR`;
+ * VS Code (and Copilot's agent mode, which it hosts) passes its extension
+ * host's whole environment, and Zed its own, adding none of its own; Cline,
+ * Claude Desktop and Cursor since 1.0 pass the MCP SDK's short default list
+ * and the user's `env`; Windsurf documents none. `ELECTRON_RUN_AS_NODE`
+ * stays: it decides how the binary a daemon may be started with runs.
  */
 export const PARENT_SESSION_VARIABLES: readonly string[] = [
   // Claude Code: `claude` reads it as being nested in that session.
@@ -52,6 +62,20 @@ export const PARENT_SESSION_VARIABLES: readonly string[] = [
   'ANTIGRAVITY_AGENTAPI_EXE',
   'ANTIGRAVITY_PROJECT_ID',
   'ANTIGRAVITY_SOURCE_METADATA',
+  // VS Code's extension host, which starts its MCP servers with its own environment
+  // (src/vs/workbench/api/node/extHostMcpNode.ts): the IPC channels back into the
+  // window and the CLI, the main process's and its parent's ids, and how the
+  // extension host itself was started.
+  'VSCODE_IPC_HOOK',
+  'VSCODE_IPC_HOOK_CLI',
+  'VSCODE_PID',
+  'VSCODE_PARENT_PID',
+  'VSCODE_CRASH_REPORTER_PROCESS_TYPE',
+  'VSCODE_ESM_ENTRYPOINT',
+  'VSCODE_HANDLES_UNCAUGHT_ERRORS',
+  'VSCODE_CODE_CACHE_PATH',
+  // Claude Code as an MCP client: the project root it sets for each stdio server it starts.
+  'CLAUDE_PROJECT_DIR',
 ];
 const PARENT_SESSION = new Set(PARENT_SESSION_VARIABLES);
 
@@ -81,6 +105,15 @@ const HOST_ONLY = new Set(HOST_ONLY_VARIABLES);
  */
 export const MCP_TOKEN_VARIABLE_PREFIX = 'ORDEWELL_MCP_TOKEN_';
 
+/**
+ * The marker every runner and planner carries (ADR-0083 S4.1): the process id
+ * of the host that started it. `ordewell mcp` started inside a run sees it and
+ * refuses to plan. Only {@link runnerEnv} sets it, last, so neither the host's
+ * own (a host that is itself a runner's child) nor a workspace's or a launch's
+ * can name another host.
+ */
+export const RUNNER_MARKER_VARIABLE = 'ORDEWELL_RUNNER';
+
 /** The web-search key and URL are the user's and Ordewell's alone: no planner or task reads them (ADR-0027). */
 const SEARCH_CREDENTIAL = new Set(WEB_SEARCH_CREDENTIAL_ENV);
 
@@ -89,6 +122,7 @@ const isHostOnly = (key: string) => HOST_ONLY.has(key.toUpperCase()) || SEARCH_C
 const isSearchCredential = (key: string) => SEARCH_CREDENTIAL.has(key.toUpperCase());
 const isMcpToken = (key: string) => key.toUpperCase().startsWith(MCP_TOKEN_VARIABLE_PREFIX);
 const isOpenCodeConfig = (key: string) => key.toUpperCase() === OPENCODE_CONFIG_VARIABLE;
+const isRunnerMarker = (key: string) => key.toUpperCase() === RUNNER_MARKER_VARIABLE;
 
 /**
  * `source` minus what `drop` names, and with an OpenCode configuration
@@ -108,7 +142,8 @@ function inherited(source: Record<string, string | undefined>, drop: (key: strin
  * The environment a runner process is spawned under: the host's, minus
  * {@link HOST_ONLY}, any MCP token and the web-search key and URL; then the workspace's own variables
  * (ADR-0016), which still win if they set a host-only one on purpose but never
- * supply a token or the web-search key or URL; then the adapter's `launch` variables, the only source of one.
+ * supply a token or the web-search key or URL; then the adapter's `launch` variables, the only source of one;
+ * then {@link RUNNER_MARKER_VARIABLE}, which nothing else sets.
  * Neither inherited source keeps a parent Ordewell's OpenCode server entry.
  * `drop` removes what a launch must not carry from either inherited source,
  * such as the credentials a native-shell planner must not hold (ADR-0036 N2.2).
@@ -122,8 +157,10 @@ export function runnerEnv(
   drop?: (name: string) => boolean,
   platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
-  const host = inherited(process.env, (key) => isHostOnly(key) || isMcpToken(key) || drop?.(key) === true);
-  return withPath(host, resolvedPath, { ...inherited(workspace, (key) => isMcpToken(key) || isSearchCredential(key) || drop?.(key) === true), ...launch }, platform);
+  const host = inherited(process.env, (key) => isHostOnly(key) || isMcpToken(key) || isRunnerMarker(key) || drop?.(key) === true);
+  const workspaceKept = inherited(workspace, (key) => isMcpToken(key) || isSearchCredential(key) || isRunnerMarker(key) || drop?.(key) === true);
+  const launchKept = Object.fromEntries(Object.entries(launch).filter(([key]) => !isRunnerMarker(key)));
+  return withPath(host, resolvedPath, { ...workspaceKept, ...launchKept, [RUNNER_MARKER_VARIABLE]: String(process.pid) }, platform);
 }
 
 /**

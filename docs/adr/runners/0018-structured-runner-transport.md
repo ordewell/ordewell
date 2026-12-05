@@ -280,9 +280,10 @@ and completion evidence.
   `taskCompactWindow.ts` hold it; the pinning test is
   `compactionPerHarness.test.ts`.
 - **Talking to a task (M1).** Ordewell owns the message queue. A message sent
-  while a turn runs is handed to the runner at once and reaches the model at
-  the runner's next step boundary — after the tool call in flight, inside the
-  same turn — where the runner supports it (Claude Code, Codex, OpenCode 1.x;
+  while a turn runs is handed to the runner once it would read it no later
+  than if held — at once, or on Claude Code at the next main-thread tool
+  call — and reaches the model at the runner's next step boundary — after
+  the tool call in flight, inside the same turn — where the runner supports it (Claude Code, Codex, OpenCode 1.x;
   [ADR-0023](0023-messages-reach-a-running-task.md)). Otherwise, or when the
   runner refuses or lets go of it, the message waits in the queue and opens
   the next turn when this one ends. The queue shows each message as queued
@@ -850,3 +851,4 @@ transport is retained for take-over.
 - 2026-11-23 — K1: a stopped task whose attempt saved no session is refused as that — its stopped attempt left no saved session, and a fresh retry starts it over — not by the general list of statuses that can be continued, which named stopped among them.
 - 2026-12-02 — at Act a failed turn a wait fixes and a limit with no reset time retry from the saved session on a growing delay, requests have a ten-minute deadline, and Claude's other control requests are answered ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
 - 2026-12-02 — K1: the noted native session id is written as a changed status is, not with the next usage save (ADR-0081).
+- 2026-12-05 — M1: on Claude Code a message is handed over at the next main-thread tool call, removable until then ([ADR-0023](0023-messages-reach-a-running-task.md) D2).

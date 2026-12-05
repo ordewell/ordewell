@@ -14,7 +14,7 @@ import { privateTempDir } from '../../utils/privateTempDir';
 import type { AgentEvent, AgentStartOptions, PlannerAsk, PlannerStartOptions, TaskModeAgentAdapter, TaskStartOptions } from './AgentAdapter';
 import { StdioAgentAdapter, type SpawnSpec } from './StdioAgentAdapter';
 import { markedLines, structuredPatchText } from './fileDiff';
-import { ORDEWELL_MCP_SERVER_NAME, taskCompletionContract, type McpClientConfig } from '../mcp';
+import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME, taskCompletionContract, type McpClientConfig } from '../mcp';
 import { assertNoClaudeTaskCollision, CLAUDE_ORDEWELL } from './claudeOrdewell';
 import { PermissionLedger } from './permissionLedger';
 import { ReplyRuns } from './replyRuns';
@@ -244,6 +244,13 @@ function plannerAsk(name: string, input: Record<string, unknown>, server: string
  * refuses the tool anyway, so left on it only spent a call on a refusal.
  */
 const QUESTION_TOOLS = ['AskUserQuestion'];
+
+/**
+ * The user's own `ordewell mcp` (ADR-0083 S4.3): a rule naming the server
+ * alone denies every tool it serves, so neither a planner, which loads the
+ * user's servers, nor a task can plan from inside a run through it.
+ */
+const SURFACE_DENIED = [`mcp__${MCP_SURFACE_SERVER_NAME}`];
 
 /**
  * The flags that make Claude Code speak its bidirectional protocol, the same
@@ -662,6 +669,17 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
   private turnClosed = false;
   /** The model is working in a turn the CLI opened itself, after the last one closed: a background wake. */
   private runnerTurn = false;
+  /**
+   * The main thread's tool calls whose results are not all in. The CLI reads a
+   * message written meanwhile with the last of them, as it would one written
+   * while the model generated (checked on 2.1.335), so Ordewell holds one sent
+   * while the model generates until a call starts.
+   */
+  private readonly mainToolCalls = new Set<string>();
+  /** The model stopped at a held `result`: a message written now opens the CLI's next turn. */
+  private heldIdle = false;
+  private steerWindowListener: ((open: boolean) => void) | null = null;
+  private steerWindowOpen = false;
   /** The task's commands as the CLI last listed them, and what its `init` said of them (#66). */
   private listedCommands: ClaudeCommand[] = [];
   private skillNames = new Set<string>();
@@ -704,7 +722,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     const nativeShell = this.nativeShell;
     const allowedShell = nativeShell ? DISALLOWED_TOOLS.filter((tool) => !NATIVE_SHELL_TOOLS.has(tool)) : DISALLOWED_TOOLS;
     // Both names: 2.1.314 lists `Task`, and the flag takes it out of the session's tools (ADR-0056 M6).
-    const disallowed = [...QUESTION_TOOLS, ...allowedShell, ...(opts.noSubagents ? SUBAGENT_TOOLS : [])];
+    const disallowed = [...QUESTION_TOOLS, ...SURFACE_DENIED, ...allowedShell, ...(opts.noSubagents ? SUBAGENT_TOOLS : [])];
     const minimal = opts.runnerConfig === 'minimal';
     const nativeTools = [...SUBPLANNER_NATIVE_TOOLS, ...(nativeShell ? NATIVE_SHELL_TOOLS : []), ...(opts.noSubagents ? [] : ['Agent'])];
     const args = [
@@ -823,7 +841,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
       ...TASK_PROTOCOL_ARGS,
       '--permission-prompt-tool', 'stdio',
       '--permission-mode', this.requestedMode,
-      '--disallowedTools', [...QUESTION_TOOLS, ...(readOnly ? DISALLOWED_TOOLS : [])].join(','),
+      '--disallowedTools', [...QUESTION_TOOLS, ...SURFACE_DENIED, ...(readOnly ? DISALLOWED_TOOLS : [])].join(','),
       ...settingSources(readOnly, minimal, handed),
       ...(minimal && readOnly ? MINIMAL_READ_ONLY_ARGS : []),
       ...(opts.flags.effort ? claudeThinkingArgs(opts.flags.effort) : []),
@@ -963,6 +981,25 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
   }
 
   /**
+   * The CLI reads a message written mid-turn once a main-thread tool call's
+   * results are all in, or as a turn of its own after `result`, and never at a
+   * subagent's tool call (ADR-0023, D2; checked on 2.1.335). The window is open
+   * from such a call until its results, and while a held `result` waits on
+   * background work.
+   */
+  onSteerWindow(listener: (open: boolean) => void): void {
+    this.steerWindowListener = listener;
+  }
+
+  /** Said in the line that changed it: a fast tool's result follows its call by tens of milliseconds. */
+  private updateSteerWindow(): void {
+    const open = this.mainToolCalls.size > 0 || this.heldIdle;
+    if (open === this.steerWindowOpen) return;
+    this.steerWindowOpen = open;
+    this.steerWindowListener?.(open);
+  }
+
+  /**
    * Launch the process as an account query rather than a planner or a task,
    * from `cwd`, and ask it who is signed in (`initialize`). Then
    * {@link queryUsage} asks what the plan's limits stand at. Both go on the
@@ -1061,6 +1098,9 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     this.turnClosed = false;
     this.runnerTurn = false;
     this.clearFollowOnTimer();
+    this.mainToolCalls.clear();
+    this.heldIdle = false;
+    this.updateSteerWindow();
     // A turn names its own model on its first call; a command turn makes none,
     // and reading the last turn's id here would report its window against the
     // model the session has since switched to.
@@ -1165,6 +1205,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
         if (!subagentId) {
           this.clearFollowOnTimer();
           this.runnerTurn = this.turnClosed;
+          this.heldIdle = false;
         }
         if (subagentId) {
           this.handleSubagentMessage(msg, subagentId, emit);
@@ -1183,8 +1224,10 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
               const input = block.input ?? {};
               this.subagents.start({ id: block.id, brief: subagentBrief(input), model: typeof input.model === 'string' ? input.model : undefined }, emit);
             }
+            this.mainToolCalls.add(id);
           }
         }
+        this.updateSteerWindow();
         return;
 
       case 'user':
@@ -1208,7 +1251,9 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
             this.finishForegroundSubagent(id, msg.tool_use_result, output, block.is_error === true, emit);
           }
           emit({ type: 'tool_result', id, name: '', output: diff || output, success: block.is_error !== true, subagentId });
+          if (!subagentId) this.mainToolCalls.delete(id);
         }
+        this.updateSteerWindow();
         return;
 
       // `/clear` (and `/reset`, `/new`) emit this top-level line before their
@@ -1279,6 +1324,9 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
             : this.outcome.settle(failed ? 'interrupted' : 'completed');
           if (ending.type === 'turn_end' && !ending.interrupted && this.role === 'task' && this.backgroundTaskCount > 0) {
             this.resultHeld = true;
+            this.heldIdle = true;
+            this.mainToolCalls.clear();
+            this.updateSteerWindow();
           } else {
             this.resultHeld = false;
             this.closeTurn(ending, emit);
@@ -1290,6 +1338,10 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
         // Only the planner's own messages stream; a subagent's arrive whole.
         if (msg.event && !subagentId) {
           this.runnerTurn = this.turnClosed;
+          this.heldIdle = false;
+          // A model call starts only once every result of the last round is in.
+          if (msg.event.type === 'message_start') this.mainToolCalls.clear();
+          this.updateSteerWindow();
           this.handleStreamEvent(msg.event, emit);
         }
         return;
@@ -1400,6 +1452,9 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
   private closeTurn(end: AgentEvent, emit: (event: AgentEvent) => void): void {
     this.turnClosed = true;
     this.runnerTurn = false;
+    this.mainToolCalls.clear();
+    this.heldIdle = false;
+    this.updateSteerWindow();
     if (this.backgroundTaskCount === 0) this.permissions.endTurn(emit);
     emit(end);
   }

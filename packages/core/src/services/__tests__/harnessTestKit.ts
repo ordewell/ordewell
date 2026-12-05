@@ -622,6 +622,18 @@ export function claudeTurnEndQueue(runner: string, deps: AgentProcessDeps): Task
 }
 
 /**
+ * The structured runner's `createAdapter`, with Claude Code as it steered
+ * before Ordewell held a message for its steer window (ADR-0023, D2): written
+ * the moment it is sent. The CLI still reads a write only after its `result`
+ * when it just misses a fast tool's result, and the transcripts recorded with
+ * one written mid-reply keep covering that.
+ */
+export function claudeSteerAtOnce(runner: string, deps: AgentProcessDeps): TaskModeAgentAdapter {
+  const adapter = createTaskAdapter(runner, deps);
+  return adapter instanceof ClaudeCodeAdapter ? Object.assign(adapter, { onSteerWindow: undefined }) : adapter;
+}
+
+/**
  * A Claude Code task turn recorded from `claude` 2.1.291 under
  * `--replay-user-messages` (ADR-0023), cut where the steer was written so the
  * rest arrives only once it is, as from the CLI. `before` answers the prompt;

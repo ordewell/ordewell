@@ -33,6 +33,7 @@ import type {
   FileSaveRequest,
   FileTreeResponse,
   GeneratePlanResponse,
+  PlanStartResponse,
   GitActionResponse,
   GitBranchCreateRequest,
   GitBranchDeleteRequest,
@@ -130,6 +131,8 @@ const AT = ['workspace', 'repo', 'scope', 'sessionId', 'taskId'] as const;
 
 /** `surface`: the client the user typed in, so the planner names its controls (ADR-0030); an older client sends none. */
 interface GoalRequest { goal: string; runners?: string[]; workspace?: string; model?: string; surface?: ClientSurface }
+/** The caller's process chain (ADR-0083 S4): a runner's is refused. */
+interface PlanStartRequest { goal: string; runners?: string[]; workspace?: string; ancestry?: { pid: number; pgid: number }[] }
 interface MessageRequest { message: string }
 interface PlannerMessageRequest { message: string; surface?: ClientSurface }
 interface ChildCheckpointRequest { question: string; reason?: string }
@@ -164,6 +167,8 @@ export const DAEMON_ROUTES = {
   'children.checkpointReject': row<ChildTaskControlResponse, ChildCheckpointRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/checkpoint/reject', query: WS, live: 'id' }),
 
   'plans.generate': row<GeneratePlanResponse, GoalRequest>()({ method: 'POST', path: '/api/plans/:sessionId/generate', query: ['workspace', 'runners'], turn: true, live: 'sessionId' }),
+  // Planning `ordewell mcp` starts (ADR-0083): answered once the goal is admitted, its first turn asking nobody.
+  'plans.start': row<PlanStartResponse, PlanStartRequest>()({ method: 'POST', path: '/api/plans/:sessionId/start', query: WS, live: 'sessionId' }),
   'plans.execute': row<ExecuteResponse>()({ method: 'POST', path: '/api/plans/:sessionId/execute', query: WS, live: 'sessionId' }),
   'plans.stop': row<StopResponse>()({ method: 'POST', path: '/api/plans/:sessionId/stop', query: WS, live: 'sessionId' }),
   'plans.stopPlanning': row<CancelPlanningResponse>()({ method: 'POST', path: '/api/plans/:sessionId/planning/stop', query: WS, live: 'sessionId' }),
@@ -208,7 +213,8 @@ export const DAEMON_ROUTES = {
   'models.list': row<ModelsResponse>()({ method: 'GET', path: '/api/models', query: [...WS, 'cached'] }),
 
   // `recheck`: the runner whose sign-in its user asked to look at again (ADR-0052).
-  'runners.list': row<RunnersResponse>()({ method: 'GET', path: '/api/runners', query: ['workspace', 'recheck'] as const }),
+  // `cached=1` answers from what the probes hold, asking no CLI again.
+  'runners.list': row<RunnersResponse>()({ method: 'GET', path: '/api/runners', query: ['workspace', 'recheck', 'cached'] as const }),
   'skills.list': row<SkillsResponse>()({ method: 'GET', path: '/api/skills', query: WS }),
   'runners.setEnabled': row<OkResponse, { enabled: boolean }>()({ method: 'PUT', path: '/api/runners/:id', query: WS }),
 

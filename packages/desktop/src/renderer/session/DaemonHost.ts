@@ -191,6 +191,11 @@ function heldOf(error: unknown): SessionHeld | null {
   return error instanceof DaemonRefusal && error.code === 'session_held' ? error.sessionHeld ?? null : null;
 }
 
+/** The daemon's word that it holds no such session, as against no word from it at all. */
+function isNotFound(error: unknown): boolean {
+  return error instanceof DaemonRefusal && error.code === 'session_not_found';
+}
+
 /** Whether anything has happened in this plan: a run, or a task that left `pending`. */
 function hasRunHistory(plan: SurfacePlan): boolean {
   if (plan.status === 'running' || plan.status === 'completed') return true;
@@ -286,6 +291,12 @@ export class DaemonHost {
   private fresh = true;
   /** The first message of the fresh session, while the daemon has it: a Stop reaches the daemon, and its turn's start names the goal. */
   private firstMessage: string | null = null;
+  /**
+   * The fresh session whose first turn failed where the daemon could not be
+   * asked whether it kept the session: asked again before the next send
+   * ({@link continueKept}).
+   */
+  private unconfirmed: string | null = null;
   /**
    * Planner turns in flight, by the session each was asked in: a switch does
    * not end the last session's turn, and its end must not count against the
@@ -1034,6 +1045,10 @@ export class DaemonHost {
     let outcome: TurnOutcome = { ok: true };
     await this.plannerTurn(async (sessionId) => {
       let response: PlanResponse;
+      if (this.fresh && this.unconfirmed === sessionId) {
+        await this.continueKept(sessionId);
+        if (sessionId !== this.sessionId) return;
+      }
       if (this.fresh) {
         // The chat sends the runners its pills have on, including a click still
         // being saved; the daemon's list is only the fallback (as VS Code does).
@@ -1069,18 +1084,51 @@ export class DaemonHost {
    * gives the message back. Otherwise the daemon saved the session as it
    * admitted the goal and keeps it, goal and failure, so it is this window's
    * session from now on; a refusal that came before admission (no runner
-   * enabled, say) left the daemon none, which only it can say.
+   * enabled, say) left the daemon none, which only it can say. A daemon that
+   * cannot be asked (it died in the turn) is asked again before the next send.
    */
   private async firstTurnFailed(sessionId: string, goal: string, error: unknown): Promise<void> {
     if (error instanceof DaemonRefusal && error.code === 'planner_not_ready') return;
+    // A saved session under this id that the daemon does not hold: it is continued, not planned anew.
+    if (error instanceof DaemonRefusal && error.code === 'session_exists') {
+      this.unconfirmed = sessionId;
+      return;
+    }
     try {
       await callDaemon('sessions.get', { id: sessionId, workspace: this.workspace });
-    } catch {
+    } catch (lookup) {
+      if (sessionId === this.sessionId && !isNotFound(lookup)) this.unconfirmed = sessionId;
       return;
     }
     if (sessionId !== this.sessionId) return;
     this.fresh = false;
     this.update({ goal });
+  }
+
+  /**
+   * Before the next send after a first turn the daemon could not be asked
+   * about: a session it kept is loaded and continued, its goal still waiting
+   * in it for the planner, so a start can never plan anew over it. None kept
+   * leaves the session fresh, for the send to start; a daemon still away
+   * fails the send, and the one after asks again.
+   */
+  private async continueKept(sessionId: string): Promise<void> {
+    let adopted: AdoptSessionResponse;
+    try {
+      adopted = await callDaemon('sessions.load', { id: sessionId, workspace: this.workspace });
+    } catch (error) {
+      if (!isNotFound(error)) throw error;
+      if (sessionId === this.sessionId) this.unconfirmed = null;
+      return;
+    }
+    if (sessionId !== this.sessionId) return;
+    this.unconfirmed = null;
+    this.fresh = false;
+    this.update({ goal: adopted.goal });
+    this.showLoaded(adopted);
+    // The stream read nothing while the session was fresh: joined again, it reads the transcript the session kept.
+    this.dispose();
+    this.follow(sessionId);
   }
 
   /** Stop the planner's turn on the daemon. One it holds no session for has nothing to stop: the goal never reached it. */

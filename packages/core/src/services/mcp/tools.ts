@@ -393,7 +393,7 @@ export interface McpTool<H> {
   name: string;
   description: string;
   inputSchema: { type: 'object'; [key: string]: unknown };
-  annotations?: { readOnlyHint: boolean };
+  annotations?: { readOnlyHint: boolean; destructiveHint?: boolean };
   /** An older name a call may still use: it is in no list, so it costs nothing and breaks no prompt cache (ADR-0057 R11). */
   alias?: string;
   /** Validate `args` and hand them to the handler's method for this tool. */

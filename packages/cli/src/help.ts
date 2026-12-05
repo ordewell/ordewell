@@ -27,6 +27,20 @@ Exit status: 0 when the run passed, 1 when it could not run or did not pass,
 
 Options:
   -h, --help  Show this help`,
+  mcp: `Usage: ordewell mcp [--port N]
+
+Serve Ordewell to an MCP client (Cursor, VS Code, Claude Desktop and others)
+over stdio. Add it to the client under the key ordewell-plans, with the command
+\`ordewell mcp\`. Its tools start a planner on a goal, follow it to the plan,
+and read sessions, plans, runs and handoffs; none of them runs a plan: you run
+it with \`ordewell run\` or in the TUI. Its prompts, plan and status, are the
+commands a client shows you.
+
+stdout carries the MCP messages only; logs go to stderr.
+
+Options:
+  --port N    Talk to the daemon on port N
+  -h, --help  Show this help`,
   update: `Usage: ordewell update [--dry-run]
 
 Update Ordewell the way it was installed: the installer for a standalone
@@ -125,6 +139,7 @@ Other:
   ordewell setup                  Write a starter .env configuration file
   ordewell skills                 List installed skills and shadowed workspace duplicates
   ordewell update [--dry-run]     Update Ordewell the way it was installed (--dry-run: print the command, run nothing)
+  ordewell mcp                    Serve Ordewell's plan-and-read tools to an MCP client over stdio (key: ordewell-plans)
   ordewell --help               Show this help
   ordewell --version            Print the installed version (alias: version, -v)
 

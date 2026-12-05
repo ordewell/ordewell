@@ -90,6 +90,15 @@ export interface SettingsView {
   busy: boolean;
   settings: SettingsResponse | undefined;
   runners: readonly RunnerSetting[];
+  /**
+   * The first runner list is being read; the page itself waits only on the
+   * settings. A re-read keeps the rows already drawn, which are the daemon's
+   * word even when it listed no agent at all.
+   */
+  runnersLoading: boolean;
+  runnersError: string | undefined;
+  /** The runners whose switch is being saved: each row is held still until its write answers. */
+  savingRunners: readonly string[];
   models: ModelsResponse | undefined;
   modelsLoading: boolean;
   modelsError: string | undefined;
@@ -112,6 +121,21 @@ export type AccountChange = Promise<string | undefined>;
 function isAccounts(answer: unknown): answer is AccountsResponse {
   return typeof answer === 'object' && answer !== null
     && Array.isArray(Reflect.get(answer, 'accounts')) && Array.isArray(Reflect.get(answer, 'agents'));
+}
+
+/**
+ * The view with runner `id` switched as the user set it, its write `saving`
+ * or not. The switch shows at once: the write is all that can refuse it.
+ */
+function withRunner(view: SettingsView, id: string, enabled: boolean, saving: boolean): SettingsView {
+  const runners = view.runners.map((runner) => (runner.id === id ? { ...runner, enabled } : runner));
+  const others = view.savingRunners.filter((runner) => runner !== id);
+  return {
+    ...view,
+    runners,
+    savingRunners: saving ? [...others, id] : others,
+    backends: backendsOf(runners, view.models, view.accounts),
+  };
 }
 
 /** The planners for these runners, catalog and accounts, each account's right after its agent's. */
@@ -159,6 +183,9 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     busy: false,
     settings: undefined,
     runners: [],
+    runnersLoading: true,
+    runnersError: undefined,
+    savingRunners: [],
     models: undefined,
     modelsLoading: true,
     modelsError: undefined,
@@ -170,15 +197,21 @@ export function useSettings(host: DaemonHost, sessionId: string): {
   });
   const lastFocusRefresh = useRef(0);
   const readSequence = useRef(0);
+  /** A clock the runner switches tick, and the tick of each runner's last click or answer. */
+  const toggleClock = useRef(0);
+  const toggledAt = useRef(new Map<string, number>());
+  /** Whether a runner list has answered: until one has, no row can say what is installed. */
+  const runnersListed = useRef(false);
 
   const sessionParam = useCallback((): RouteParams => (sessionId ? { sessionId } : {}), [sessionId]);
 
   const read = useCallback(async (mode: 'load' | 'refresh' | 'quiet'): Promise<void> => {
     const sequence = ++readSequence.current;
     const current = (): boolean => sequence === readSequence.current;
+    const startedAt = toggleClock.current;
     if (mode === 'load') setView((current) => ({ ...current, loading: true, error: undefined }));
     if (mode === 'refresh') setView((current) => ({ ...current, busy: true, error: undefined }));
-    setView((current) => ({ ...current, modelsLoading: true, modelsError: undefined }));
+    setView((current) => ({ ...current, modelsLoading: true, modelsError: undefined, runnersLoading: !runnersListed.current, runnersError: undefined }));
     // The catalog can outlive the settings read: each region settles on its own answer.
     const catalog = within(callDaemon('models.list', { workspace: host.workspace }), SETTINGS_TIMEOUT_MS, 'its models').then(
       (models) => {
@@ -188,63 +221,89 @@ export function useSettings(host: DaemonHost, sessionId: string): {
         if (current()) setView((value) => ({ ...value, modelsLoading: false, modelsError: messageOf(error) }));
       },
     );
-    // Settled with the rest, so the accounts under each agent are drawn with
-    // it rather than pushing the page down a moment later; a failure is the
-    // accounts' own, said where they would be.
+    // Settled with the runners, so the accounts under each agent are drawn
+    // with them rather than pushing the page down a moment later; a failure
+    // is the accounts' own, said where they would be.
     const accounts = within(callDaemon('accounts.list', { workspace: host.workspace }), SETTINGS_TIMEOUT_MS, 'its accounts').then(
       (answer) => (isAccounts(answer)
         ? { answer, error: undefined }
         : { answer: undefined, error: 'the daemon answered without an accounts list' }),
       (error: unknown) => ({ answer: undefined, error: messageOf(error) }),
     );
+    // Only Refresh asks every agent again, which takes seconds on a real host;
+    // otherwise the daemon answers from what its probes hold, which expire by
+    // themselves (a sign-in, a new install), so opening and focus stay quick.
+    const fresh = mode === 'refresh';
+    const runnerList = within(
+      callDaemon('runners.list', { workspace: host.workspace, ...(fresh ? {} : { cached: '1' }) }),
+      SETTINGS_TIMEOUT_MS,
+      'its coding agents',
+    );
+    // The runners settle their own region: the page waits only on the settings.
+    const runnersRead = Promise.all([runnerList, accounts]).then(
+      ([runners, listed]) => {
+        if (!current()) return;
+        runnersListed.current = true;
+        setView((value) => {
+          // A switch made since this read began is newer than its answer, and
+          // so is one whose write is still out: the daemon may not have made it
+          // when it answered.
+          const list = (runners.runners ?? []).map((runner) => {
+            const shown = value.runners.find((row) => row.id === runner.id);
+            const newer = (toggledAt.current.get(runner.id) ?? 0) > startedAt || value.savingRunners.includes(runner.id);
+            return shown && newer ? { ...runner, enabled: shown.enabled } : runner;
+          });
+          // A failed re-read keeps the accounts already drawn, under its error.
+          const accountsNow = listed.answer ?? value.accounts;
+          return {
+            ...value,
+            runnersLoading: false,
+            runners: list,
+            accounts: accountsNow,
+            accountsError: listed.error,
+            backends: backendsOf(list, value.models, accountsNow),
+          };
+        });
+      },
+      (error: unknown) => {
+        if (current()) setView((value) => ({ ...value, runnersLoading: false, runnersError: messageOf(error) }));
+      },
+    );
     try {
-      const [settings, runners, prefs, listed] = await Promise.all([
+      const [settings, prefs] = await Promise.all([
         within(callDaemon('settings.get', { workspace: host.workspace, ...sessionParam() }), SETTINGS_TIMEOUT_MS, 'its settings'),
-        within(callDaemon('runners.list', { workspace: host.workspace }), SETTINGS_TIMEOUT_MS, 'its coding agents'),
         within(window.ordewell.prefs?.get() ?? Promise.resolve(EMPTY_PREFS), SETTINGS_TIMEOUT_MS, 'its preferences'),
-        accounts,
       ]);
-      if (!current()) return;
-      const list = runners.runners ?? [];
-      setView((value) => ({
-        ...value,
-        loading: false,
-        error: undefined,
-        busy: false,
-        settings,
-        runners: list,
-        prefs,
-        // A failed re-read keeps the accounts already drawn, under its error.
-        accounts: listed.answer ?? value.accounts,
-        accountsError: listed.error,
-        backends: backendsOf(list, value.models, listed.answer ?? value.accounts),
-      }));
+      if (current()) setView((value) => ({ ...value, loading: false, error: undefined, settings, prefs }));
     } catch (error) {
-      if (current()) setView((value) => ({ ...value, loading: false, busy: false, error: messageOf(error) }));
+      if (current()) setView((value) => ({ ...value, loading: false, error: messageOf(error) }));
     }
+    await runnersRead;
+    if (current()) setView((value) => ({ ...value, busy: false }));
     await catalog;
   }, [host.workspace, sessionParam]);
 
   const refresh = useCallback(() => read('load'), [read]);
   const rescan = useCallback(() => read('refresh'), [read]);
+  const reread = useCallback(() => read('quiet'), [read]);
 
   useEffect(() => { void refresh(); return () => { readSequence.current++; }; }, [refresh]);
   // A sign-in or a saved key changed the daemon's catalog: re-read it without
   // blanking the page, so the row that asked shows the answer where it stands.
   useEffect(() => host.onCatalogChange(() => { void read('quiet'); }), [host, read]);
   // A window that comes back is the moment a CLI the user just installed (or
-  // signed in to) should show. Throttled: alt-tabbing must not spawn eight
-  // agents' status commands over and over.
+  // signed in to) should show, once the daemon's probes have let it go.
+  // Throttled: alt-tabbing must not re-read over and over.
   useEffect(() => {
     const onFocus = (): void => {
       const now = Date.now();
       if (now - lastFocusRefresh.current < FOCUS_REFRESH_MS) return;
       lastFocusRefresh.current = now;
-      void rescan();
+      void reread();
     };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [rescan]);
+  }, [reread]);
   // The palette can change the theme while this tab is open.
   useEffect(() => onThemePref((theme) => {
     setView((current) => (current.prefs ? { ...current, prefs: { ...current.prefs, theme } } : current));
@@ -271,19 +330,24 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     await update({ run: change });
   }, [update]);
 
+  /**
+   * Switch one runner: the row shows it at once and is held still while its
+   * write is out. The write's answer is all there is to wait for: a refusal
+   * puts the row back with the daemon's sentence, and no list is read again.
+   */
   const setRunner = useCallback(async (id: string, enabled: boolean): Promise<void> => {
-    setView((current) => ({ ...current, busy: true, error: undefined }));
+    const tick = (): void => { toggledAt.current.set(id, ++toggleClock.current); };
+    tick();
+    setView((current) => ({ ...withRunner(current, id, enabled, true), error: undefined }));
     try {
       // The rows show this workspace's sign-in, so switching one on is judged
       // there too: a runner signed out here is a pick the daemon refuses (ADR-0052).
       await callDaemon('runners.setEnabled', { id, workspace: host.workspace }, { enabled });
-      const runners = await within(callDaemon('runners.list', { workspace: host.workspace }), SETTINGS_TIMEOUT_MS, 'its coding agents');
-      setView((current) => {
-        const list = runners.runners ?? [];
-        return { ...current, busy: false, runners: list, backends: backendsOf(list, current.models, current.accounts) };
-      });
+      tick();
+      setView((current) => withRunner(current, id, enabled, false));
     } catch (error) {
-      setView((current) => ({ ...current, busy: false, error: messageOf(error) }));
+      tick();
+      setView((current) => ({ ...withRunner(current, id, !enabled, false), error: messageOf(error) }));
     }
   }, [host.workspace]);
 

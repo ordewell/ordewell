@@ -177,23 +177,26 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
     () => child ? [] : (status?.queued ?? []).filter((m) => !m.handedOver && !m.forced && !m.from),
     [status?.queued, child],
   );
-  // Force send (ADR-0023, F1) needs a turn to interrupt; a finished task's box continues it instead.
-  // An empty box sends the queue, so it needs something removable to send.
-  const canSendNow = !child && working && !continues && (canSend ? !(commands.length > 0 && text.trim().startsWith('/')) : removable.length > 0);
+  // What an empty send-now names by id (ADR-0023, F1): the oldest one core can glue the queue into, else the
+  // oldest the runner already holds, which the interrupt makes it read next.
+  const forceTarget = removable[0] ?? (child ? undefined : status?.queued.find((m) => m.handedOver && !m.forced && !m.from));
+  // Force send needs a turn to interrupt; a finished task's box continues it instead.
+  // An empty box sends the queue, so it needs a message to name.
+  const canSendNow = !child && working && !continues && (canSend ? !(commands.length > 0 && text.trim().startsWith('/')) : forceTarget !== undefined);
+
+  // The group's own control sends what is queued only: a draft stays where it is, as in the planner chat.
+  const sendQueuedNow = (): void => {
+    if (forceTarget) bridge.post({ type: 'sendQueuedTaskMessageNow', id: forceTarget.id });
+  };
 
   const sendNow = (): void => {
     const value = text.trim();
     if (value) {
       bridge.post({ type: 'sendTaskMessageNow', text: value });
       setText('');
-    } else if (removable[0]) {
-      bridge.post({ type: 'sendQueuedTaskMessageNow', id: removable[0].id });
+    } else {
+      sendQueuedNow();
     }
-  };
-
-  // The group's own control sends what is queued only: a draft stays where it is, as in the planner chat.
-  const sendQueuedNow = (): void => {
-    if (removable[0]) bridge.post({ type: 'sendQueuedTaskMessageNow', id: removable[0].id });
   };
 
   // The newest one a person queued that is not already being taken back.
@@ -353,7 +356,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
 
       {stopArmed && <div className="stop-hint" role="status">Press Esc again to stop</div>}
 
-      {!script && <PendingMessages messages={pending} onSendAllNow={removable.length > 0 ? sendQueuedNow : undefined} />}
+      {!script && <PendingMessages messages={pending} onSendAllNow={forceTarget ? sendQueuedNow : undefined} />}
 
       {child?.note ? <div className="task-log-readonly" role="note">{child.note}</div> : script ? (
         <div className="task-log-readonly" role="note">

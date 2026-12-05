@@ -383,6 +383,7 @@ The TUI and the shared conversation view.
 | [0065](surfaces/0065-the-cli-also-ships-as-a-standalone-node-binary.md) | The CLI and TUI also ship as a standalone Node binary, installed by one command | accepted | [0048](platform/0048-a-daily-version-check-with-a-notice-first-and-one-install-per-machine.md), [0063](surfaces/0063-the-desktop-app-is-an-electron-client-of-the-shared-daemon.md) | — |
 | [0069](surfaces/0069-option-arrows-move-by-words-over-a-private-link-to-the-users-zsh.md) | Option+Left/Right moves by words over a private link to the user's zsh, and sends no bytes | accepted | — | — |
 | [0079](surfaces/0079-ordewell-demo-runs-the-real-engine-with-scripted-runners-in-a-throwaway-repository.md) | `ordewell demo` runs the real engine with scripted runners in a throwaway repository | accepted | — | — |
+| [0083](surfaces/0083-ordewell-mcp-is-a-stdio-surface-that-plans-and-reads-but-never-runs.md) | `ordewell mcp` is a stdio surface for any MCP client: it plans and reads, and never runs a plan | accepted, partly implemented | [0048](platform/0048-a-daily-version-check-with-a-notice-first-and-one-install-per-machine.md) | — |
 
 ### platform/
 
@@ -392,7 +393,7 @@ Windows, the per-workspace environment and what Ordewell sends from the machine.
 |---|---|---|---|---|
 | [0010](platform/0010-windows-support.md) | Windows support: one launch seam, one shell seam, one dialect | accepted | — | — |
 | [0016](platform/0016-per-workspace-environment.md) | Per-workspace environment for the planner and agents | accepted | — | [0082](runners/0082-a-runner-account-is-a-named-sign-in-folder-run-as-a-runner-of-its-own.md) |
-| [0048](platform/0048-a-daily-version-check-with-a-notice-first-and-one-install-per-machine.md) | A daily version check, with a notice first and one install per machine | accepted | — | [0065](surfaces/0065-the-cli-also-ships-as-a-standalone-node-binary.md) |
+| [0048](platform/0048-a-daily-version-check-with-a-notice-first-and-one-install-per-machine.md) | A daily version check, with a notice first and one install per machine | accepted | — | [0065](surfaces/0065-the-cli-also-ships-as-a-standalone-node-binary.md), [0083](surfaces/0083-ordewell-mcp-is-a-stdio-surface-that-plans-and-reads-but-never-runs.md) |
 | [0051](platform/0051-opencode-go-limits-from-the-selected-login-read-in-place.md) | OpenCode Go limits come from the selected login, read in place | accepted | — | — |
 | [0061](platform/0061-held-secrets-are-hidden-exactly-and-agent-text-by-name-in-depth.md) | Held secrets are hidden exactly at every sink; agent text is redacted by name as defence in depth | accepted | — | — |
 | [0075](platform/0075-the-first-run-that-passes-asks-for-feedback-once-per-machine.md) | The first run that passes asks for feedback, once per machine, and sends nothing | accepted | — | — |

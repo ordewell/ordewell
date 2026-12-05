@@ -33,6 +33,7 @@ npm test
 npm run test:coverage   # same tests, plus the per-file coverage floors CI enforces; writes coverage/ reports
 npm run ci              # every ci.yml step once, in its order, unsharded: run this before pushing
 npm run test:changed    # what a pull request owes, at CI's tiers, minus what this host cannot prove
+npm run test:floors     # the coverage floors of the core files you changed, judged from their own tests: PASS, FAIL or UNVERIFIED
 npm run test:quick      # every test except the real-git e2e files (*.e2e.test.ts, GitWorktreeIsolation)
 npm run test:containers # every harness's real binary in a real Docker engine; a skip is UNVERIFIED, not a pass
 node scripts/shellcheck.mjs # fetch the pinned shellcheck the installer tests lint with
@@ -51,13 +52,22 @@ Several full suites at once overload the machine, and the load-induced failures
 they cause (timeouts, container and sandbox tests) are unrelated to your change
 and send tasks back to re-run everything. Run only what proves your own change:
 vitest on the test files covering the files you changed, the typecheck, and lint
-on what you touched. A review task does the same. If you changed core, build it
+on what you touched. Before you commit a change to a core file with a floor in
+`packages/core/vitest.config.ts`, run `npm run test:floors` (after committing,
+`npm run test:floors -- --base=<the commit you started from>`). Fix a FAIL: it
+names the changed lines its tests miss where they decide the floor (they met
+it at the base, or now leave more uncovered), the coverage its tests lost since
+the base, or the test that failed. UNVERIFIED, or
+a test that fails on `listen EPERM` in a sandbox, leaves that floor to the
+integration check: name it in your handoff. Exit 0, PASS included, never
+promises CI's floors pass: CI's whole-suite run stays the gate.
+A review task does the same. If you changed core, build it
 first, since the other packages compile against its `dist/`. Write test output to a file under `.scratch/` in your
 worktree (gitignored) and wait on the PID you started. Never stop processes by
 name (`pkill`, `killall`): that also kills other tasks' copies. Outside such a run, or when your
 brief names no integration check, `test:changed` stays the inner loop. A parallel
 run shipping pull requests leaves the gate to their CI (no local `npm run ci`,
-coverage or full desktop e2e, one Electron run at a time), after `vitest run` in
+full coverage or desktop e2e, one Electron run at a time), after `vitest run` in
 each package touched, whose tests may pin counts or lists you changed.
 
 The integration check runs on the merged checkout, where there are no
@@ -79,71 +89,15 @@ with the reason when it cannot start, and otherwise runs CI's
 script's own setup UNVERIFIED when that script changed. Run the full suite
 before pushing.
 
-`scripts/change-scope.mjs` holds what a change has to prove, for `test:changed`
-and for CI alike. Only a pull request is narrowed: a merge-queue run, a push to
-main and a release tag always run everything, though a release of a commit
-main's push run already passed reuses that run (`reuse-main-proof`), and a push
-to main of the commit the merge queue's run passed reuses that one and runs only
-the seed jobs, which save the caches pull requests restore. A changed
-workspace owes its full suite and its dependents their quick ones, unless the change is to core's exported surface,
-which runs the dependents in full. A path outside the workspaces owes what reads
-it, as `ROOT_OWNERS` lists (`.eslintrc.js` lint, `vitest.setup.ts` the suites, a
-`bench/` fake the suites that start it), and one that list does not name means
-the full run. A new root config, a new `bench/` harness, a new package or a test
-that reads past its own package belongs in that file's decisions and its tests
-(`scripts/change-scope.test.mjs` fails on an unregistered one).
-`COVERAGE_SHARDS` there names each workspace whose full suite CI runs as several
-legs whose blobs `coverage merge` judges over the whole (core today); the
-Windows shards are packed from `scripts/windows-durations.json`. Refresh it with
-`node scripts/refresh-windows-durations.mjs <run-id> [...]` when the shards drift
-apart, as its own PR, never in a feature PR: a refresh moves files between shards.
-`Required checks` is the status to require on main, and it waits on every job
-that confirms steps, `desktop-tour` and `coverage-merge` included: a skipped job
-reads as a pass to GitHub, so that job judges the others by what the change owed
-them. For the same reason it must stay unskippable by a failed or skipped need;
-it stands down only for a cancelled pull-request run.
-
 `main` merges through a merge queue: `gh pr merge --auto` (or "Merge when ready"
 on GitHub) once the pull request is ready. Pull requests no longer need updating
 against `main`, since the queue proves each one merged with what is ahead of it;
 merge `main` in only to resolve a conflict. Pass `--match-head-commit <sha>`.
 
-Before pushing, run `npm run ci`. It runs what `.github/workflows/ci.yml`
-runs: beyond lint, typecheck and `test:coverage` (whose per-file floors in
-`packages/core/vitest.config.ts` plain `npm test` never checks), the verify
-scripts, the offline planner e2e, the VS Code integration test and packaging.
-It runs each step once, unsharded: CI's Windows shards, and core's coverage
-shards with the merge leg that judges their floors, are there to finish sooner,
-not to check anything extra. It refuses to start when ci.yml has a step it does
-not know, so add any new step to `scripts/ci.mjs` too, and give a step a verdict
-rests on an `id`, listed under its job in `STEPS_BY_JOB`
-(`scripts/change-scope.mjs`); a new job goes there too, and in `Required
-checks`' needs. Every job but `scope` and `Required checks` sets up through
-`.github/actions/setup`, which restores `node_modules` (on Linux; Windows runs
-`npm ci`), the workspace builds the job asks for and Electron's binary from
-caches before installing, building or downloading one, so a new job uses it
-rather than `npm ci`. The integration test downloads VS Code into
-`packages/vscode/.vscode-test` on its first run.
-
-The bench tests lint the installers with the shellcheck that
-`scripts/shellcheck.json` pins: `node scripts/shellcheck.mjs` fetches and
-checksum-verifies it into `.tools/` (gitignored), never the one on `PATH`, and
-`ORDEWELL_SHELLCHECK=<path>` judges with another binary; no Windows build is
-pinned. `ORDEWELL_REQUIRE_TOOLS` lists, space- or comma-separated, the tools a
-run means to prove with: a missing listed tool fails the test that needed it
-instead of skipping, as CI's bench step does with
-`shellcheck dash pwsh shasum ruby tar` and its sandbox step with `rg zsh`.
-`npm run ci` and `test:changed` read those lists from ci.yml, fetch the pin,
-require each listed tool the host has and name the rest UNVERIFIED.
-
-`scripts/test-path-portability.mjs`, which `test:bench` runs, fails an assertion
-that compares a native path with a POSIX spelling it would differ from on
-Windows, allowing an explicit Windows skip and `path.posix`; a path an API
-returns, a signal, a file mode or a dynamically built fixture is still the
-Windows jobs' to prove. A test that spawns `node --test` and parses its output
-must clear `NODE_OPTIONS`, since CI's bench steps load
-`scripts/node-test-annotations.mjs` there, and it writes each failing test into
-the job summary.
+Before a lone push run `npm run ci` (never in a parallel run). Changing CI,
+`scripts/`, a root config, or adding a package or a test that reads outside its
+package? Read [CONTRIBUTING.md](CONTRIBUTING.md#the-checks) first (register it in
+`scripts/change-scope.mjs`).
 
 A test that depends on the time of day (a usage-limit "resets 8:10pm") fails
 for the hour after that time; derive such a time from the clock, or fake it,
@@ -194,18 +148,8 @@ so two worktrees' runs never collide on 3799.
 
 ## Releasing
 
-[CONTRIBUTING.md](CONTRIBUTING.md#releasing) is the source of truth; release tasks
-also take the `ordewell-release` skill. Patch bump by default. Never publish, push
-a tag, or bump minor or major unless asked.
-
-- Work from a fresh `origin/main` in a separate worktree, never the user's checkout.
-- Use a `release/X.Y.Z` branch and PR. Required checks pass on its exact head, then
-  queue it (`gh pr merge --merge --auto --match-head-commit <sha>`), wait until
-  the PR reports `MERGED`, then main's CI must be green on the merge SHA.
-- Tag that SHA as prior releases did (annotated `vX.Y.Z`, changelog notes as message).
-  Watch `release.yml`; its version guard is `.github/workflows/verify-release-tag.mjs`.
-- Verify npm, GitHub Release assets, VS Code Marketplace, Open VSX, Homebrew and
-  winget (a submitted winget PR is not an approval).
+[CONTRIBUTING.md](CONTRIBUTING.md#releasing) and the `ordewell-release` skill.
+Patch by default; never publish, tag or bump minor or major unless asked.
 
 ## Conventions
 
@@ -239,50 +183,19 @@ a tag, or bump minor or major unless asked.
   Seatbelt, signals and process groups, file modes, `/dev`, a file name
   Windows cannot hold (a line break, a `"`), containers. The Windows suites run
   under Git Bash, as CI's do, so a test may use its `sh` as a tool.
+- **A copyable command hint must work in each platform's shell.** Single
+  quotes from a quoting helper are literal in Windows `cmd`.
 - **Check beyond the package you edited.** A core change runs the tests of its
   callers in cli, desktop, vscode and web, not only core's. A new runner or
   planner changes counts and id lists in tests and in
   `bench/live/acp-subagent-probe.mjs` (`ACP_PLANNERS`): grep every package.
+  Derive runner counts and lists from core's roster rather than hard-coding
+  them (desktop e2e `toHaveCount` too); after merging `main`, recount.
 
 ## Architecture decisions
 
-[docs/adr/README.md](docs/adr/README.md) is the full guide: read it before
-writing or changing an ADR. In short:
-
-- **A new ADR needs all three: hard to reverse, surprising without context, a
-  real trade-off.** A bug fix, a refactor that keeps the design, a tuning value,
-  a command that follows a recorded decision, and a plan or to-do list are not
-  ADRs. A term goes in CONTEXT.md and a how-to in `docs/`. The README lists
-  [what qualifies](docs/adr/README.md#should-this-be-an-adr), with examples.
-- **A change to a recorded decision edits the ADR that owns it.** Rewrite what is
-  no longer true and add one dated History line. A decision that stands on its
-  own gets its own ADR, with `amends` naming the one it changes.
-- **ADRs state the current decision, not a log of edits.** An ADR reads as
-  what is true now: *Decision* as if it had always been the design; *Considered
-  options* including any option once chosen and later dropped, with why; and a
-  *History* of one dated line per change, with no restated content. Do not
-  append `Update`/`Amendment` sections. When a later ADR changes an earlier
-  one, rewrite the affected part of the earlier ADR once the change is
-  implemented. Until then the earlier ADR carries one *Pending* line naming the
-  new ADR. Once it is implemented, fold the new ADR into the earlier one when
-  [its folding rules](docs/adr/README.md#folding-one-adr-into-another) allow
-  (small or fully overtaken, nothing citing its rule IDs); otherwise it keeps its
-  full reasoning as a separate ADR. CONTEXT.md follows the same rule: it
-  describes what is, with no dated notes.
-- **Where and how to write one.** `docs/adr/<folder>/NNNN-slug.md`, the folder
-  chosen as [the README says](docs/adr/README.md#where-it-goes), the number from
-  `node scripts/verify-adr.mjs --next`, written to the
-  [template](docs/adr/README.md#writing-one). Write it in the same change as the
-  code it describes, and cite it (`ADR-NNNN`) in a comment where the code
-  embodies it. A decision made ahead of its code is `implemented: none`, with a
-  *Pending* line on the ADR it changes ([the README](docs/adr/README.md#changing-an-existing-one)).
-- **ADR numbers and rule IDs are permanent.** Code and docs cite `ADR-NNNN` and
-  rule IDs such as `ADR-0018 M1`. Never reuse or renumber either: a folded ADR
-  keeps its number in the host's `folds`, and moving a file between folders
-  changes no citation.
-- **Run `node scripts/verify-adr.mjs` after touching `docs/adr/`.** `--write`
-  regenerates the README's index; CI runs the check. Never hand-merge that index:
-  on a conflict, regenerate it.
+Read [docs/adr/README.md](docs/adr/README.md) before writing or changing an ADR;
+edit the owning ADR, never renumber, run `node scripts/verify-adr.mjs`.
 
 ## Cautions
 

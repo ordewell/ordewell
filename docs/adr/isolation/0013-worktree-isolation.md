@@ -310,7 +310,47 @@ everything below applies per repo of the group.
   `worktreeLink.ts` (ADR-0010). The mirrored directory is recorded like a link
   and excluded from the task's commit; removal unlinks every link inside it
   before anything deletes the worktree, and finds the workspace packages'
-  directories again from `package.json` when a crash left no record.
+  directories again from `package.json` when a crash left no record. A package
+  manager's record of the install at its top level (`.package-lock.json`,
+  `.modules.yaml`, `.yarn-integrity`, `.yarn-state.yml`) is not linked: an
+  install in the worktree rewrites it, and through a link it would rewrite the
+  main checkout's, so the user's next install would trust a tree that is not on
+  disk.
+- **The shared install is checked, never repaired.** When a run starts, and
+  after each attempt, each repo's install is checked: every name in the
+  dependencies and devDependencies of the root and workspace manifests, optional
+  ones aside, must resolve as Node resolves it to a folder holding a
+  package.json, upward past the workspace when it is a subfolder of its repo.
+  A probe makes at most 5,000 reads, file lookups and folder listings to read
+  the manifests and look the names up; deciding which folder the install is
+  made in (a lookup per lockfile name in each folder up, that folder's manifest
+  and workspace globs, and a PnP check) and naming the install command cost a
+  few more. One that runs out
+  before it has looked at all says the install is unchecked, never whole. Yarn
+  PnP is not checked, and a node_modules holding only tools' caches is no
+  install. A miss is a warning notice
+  that names the packages and the install command for the user to run, that
+  of the folder the install is made in: the workspace's own when it holds a
+  lockfile, else the nearest one up holding one whose workspaces take it in.
+  Ordewell never installs into the user's
+  checkout and never holds a run for it. The notice is given once each time an
+  install goes from whole to incomplete; one that goes during a run lists every
+  task running since it was last whole and blames none, since a task beside the
+  one that ended, or the user's own install, empties it as well
+  (`sharedInstall.ts`). A run the user goes on with from a dirty tree, without
+  isolation, is checked as it starts too.
+- **A task is told the install is the user's.** A task whose worktree links an
+  install is told the install is the user's and shared by every task. It must
+  never install into it or link it whole elsewhere, never delete through a
+  link, and remove the links in its own worktree before installing there, from
+  the repository's own worktree in a group. A task in the user's checkout is
+  told to install only where its brief says, from the folder the install is
+  for. In a child plan the checkout is its delegated task's worktree, whose
+  installs are links: its tasks are told so, and named the user's workspace.
+  In a worktree the links named are every install entry Ordewell's record says
+  it linked. In a child plan, which holds no such record, only the install
+  directories that still link out of the delegated worktree are named: one a
+  task made there in their place is its own.
 - **A start over what no record holds.** `prepare` prunes git's stale
   registrations, then keeps and removes whatever the task's own path and branch
   still hold when no live record does — a crashed attempt's, or one whose record
@@ -627,6 +667,10 @@ literal git command lines or private fields.
   where, for every package manager that writes them; reading them avoids a
   second, drifting model of the workspace. Links inside a real package (pnpm's
   `.pnpm` store) still resolve to the main checkout.
+- **Install for the user when the check finds damage, or name the task that
+  did it.** Rejected: an install reaches the network and changes the user's
+  checkout unasked, and races their own; and a check at one attempt's end sees
+  what a task beside it, or the user, did as well.
 
 ## Consequences
 
@@ -717,3 +761,4 @@ literal git command lines or private fields.
 - 2026-11-24 — a run git finds wholly in the user's branch, with nothing live, unlanded, kept or seating a child left in it, the held task's own work included, is replaced rather than continued when a person's own start of a task in a worktree decides the next run, reverted or not; the planner's, the supervisor's and autorun's starts continue it, as they do a run whose ledger names a landing no record speaks for, and a merged run a held start is in stays at its clear-up; a hold for configuration in the checkout or linked from it, and the other ways configuration reaches a task with no person's start, are as they were (ADR-0028).
 - 2026-11-25 — a start is held for configuration where ADR-0028 still checks it, in Guarded and in Full outside a runner's Full mode; a start in Full in that mode goes ahead and says so; who replaces a spent run is as it was.
 - 2026-12-02 — at Act a dirty tree starts the run from committed HEAD, with a notice and an overlap advisory at each landing ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
+- 2026-12-04 — Two tasks emptied the shared node_modules: an ops task's `npm ci` in the user's checkout, and a task's `npm ci` through a whole-folder link. Tasks are told the install is shared; package managers' records are no longer linked; the install is checked at run start and after each attempt.

@@ -209,6 +209,7 @@ async function decideIn(c: Case, unread: Unread, where: ReturnType<typeof places
     skillLayout: () => ({ repos: [], worktrees: false }),
     inRepoGroup: false,
     inChildPlan: false,
+    userCheckout: undefined,
     epoch: 1,
     stillToLetGo: async () => undefined,
     landedConfigOf: () => [],

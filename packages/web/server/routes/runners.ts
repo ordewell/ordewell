@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { installedPlannerDetected, type OkResponse, type RunnersResponse } from '@ordewell/core';
+import type { OkResponse, RunnersResponse } from '@ordewell/core';
 import { OrchestratorPool } from '../pool/orchestratorPool';
 import { failure, jsonObject, refuse } from './errors';
 
@@ -7,8 +7,8 @@ export function runnersRoute(pool: OrchestratorPool) {
   const router = new Hono();
 
   router.get('/', async (c) => {
-    // getInstalledRunners re-probes the host first, so the state read after it
-    // reflects the fresh answer rather than the stale default. A workspace's
+    // getInstalledRunners re-probes the host first (unless `cached=1`), so the
+    // state read after it reflects the fresh answer rather than the stale default. A workspace's
     // own `.envrc` can choose the account, so the probe and the planner's
     // model are judged for the one that will plan rather than the daemon's cwd.
     try {
@@ -16,7 +16,10 @@ export function runnersRoute(pool: OrchestratorPool) {
       // `recheck=<runner>` is the user's recovery for that runner's sign-in
       // (a finished login, an explicit recheck), never a periodic list (ADR-0052).
       const recheck = c.req.query('recheck')?.split(',').filter(Boolean);
-      const runners = await pool.getInstalledRunners(workspace, ...(recheck?.length ? [{ recheck }] : []));
+      // `cached=1`: a surface reading again on its own takes what the probes hold.
+      const cached = c.req.query('cached') === '1';
+      const options = { ...(recheck?.length ? { recheck } : {}), ...(cached ? { cached } : {}) };
+      const runners = await pool.getInstalledRunners(workspace, ...(Object.keys(options).length ? [options] : []));
       await pool.discoverPlannerCatalogs(undefined, workspace);
       const state = pool.getRunnerState(workspace);
       return c.json({
@@ -30,9 +33,6 @@ export function runnersRoute(pool: OrchestratorPool) {
 
   router.put('/:id', async (c) => {
     try {
-      // A toggle saves the enabled set it changes; built on the stale default,
-      // it would save claude-code over the installed agents the probe finds.
-      await installedPlannerDetected();
       const id = c.req.param('id');
       const { enabled } = await jsonObject<{ enabled?: unknown }>(c);
       // A missing value is not `false`: before this, `{}` disabled the runner

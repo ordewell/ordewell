@@ -1008,6 +1008,16 @@ describe('a message the runner reads mid-turn (ADR-0023)', () => {
     expect(messagesOf(state).at(-1)).toMatchObject({ role: 'system', text: 'The runner already has that message; it can no longer be taken back.' });
   });
 
+  it('ctrl-s on an empty composer force sends the handed-over message once nothing else is queued', () => {
+    const alone = reduce(handedOver(), {
+      type: 'taskLog', taskId: 't1', attempt: 1, sessionId: 's1',
+      events: [{ type: 'message_removed', messageId: 'm2' }],
+    }).state;
+
+    expect(reduce(alone, { type: 'key', key: key('ctrl-s') }).effects)
+      .toEqual([{ type: 'forceSendQueuedTaskMessage', sessionId: 's1', taskId: 't1', messageId: 'm1' }]);
+  });
+
   it('draws the message in the transcript after the step it followed, and takes it off the queue', () => {
     const state = reduce(handedOver(), {
       type: 'taskLog', taskId: 't1', attempt: 1, sessionId: 's1',

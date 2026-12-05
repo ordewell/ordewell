@@ -42,7 +42,7 @@
 3. 你编辑计划，然后运行它。互不依赖的任务同时运行；在 git 仓库中，每个任务在自己的 worktree 里、自己的分支上运行。
 4. 任务只有凭证据才能通过：它的 Agent 的报告，或者脚本的正常退出。你阅读 diff，然后把这次运行合并到你的分支，或者丢弃它。
 
-你可以在[桌面应用](#下载桌面应用)、[终端](#安装终端应用)、[VS Code](#vs-code) 或命令行中使用它。它们驱动的都是同一套计划、Runner 和设置。本 README 描述的是 0.15.4；可安装的版本及其发布说明请见[已发布的版本](https://github.com/ordewell/ordewell/releases)。
+你可以在[桌面应用](#下载桌面应用)、[终端](#安装终端应用)、[VS Code](#vs-code) 或命令行中使用它。它们驱动的都是同一套计划、Runner 和设置。本 README 描述的是 0.15.7；可安装的版本及其发布说明请见[已发布的版本](https://github.com/ordewell/ordewell/releases)。
 
 <p align="center">
   <a href="https://ordewell.ai"><strong>官网</strong></a> ·
@@ -158,6 +158,8 @@ npm install -g ordewell
 **VS Code**：打开你的项目文件夹和 Ordewell 面板，然后输入目标。设置方法见[扩展指南](packages/vscode/README.md)。
 
 Ordewell 还支持用于编写脚本的[命令行工作流](https://ordewell.ai/docs#first-plan)。
+
+在 Cursor、Zed 等 MCP 客户端中使用，参见 [Ordewell over MCP](docs/mcp.md)。
 
 试过了吗？[告诉我们你的首次运行情况](https://github.com/ordewell/ordewell/discussions/115)。
 

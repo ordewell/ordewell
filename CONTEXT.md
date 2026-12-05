@@ -1524,7 +1524,12 @@ step boundary, after the tool call in flight and inside the same turn
 optional adapter capability (`steer`); without it — OpenCode 2.x — messages
 wait for the turn to end, the *turn-end queue*. Offered
 one message at a time, in the order sent; a refusal leaves the rest for the
-turn's end.
+turn's end. A message is handed over only once the runner would read it no
+later than if held, and stays queued and removable until then: at once on
+most runners, but Claude Code reads one only with a main-thread tool call's
+results, so its adapter's *steer window* (`onSteerWindow`) opens at the main
+thread's next tool call, never a subagent's, and the person's run of held
+messages goes glued into one then; a turn that ends first sends them as the next turn.
 *Avoid:* "interrupt" (nothing in flight is stopped — that is *force send*),
 "injection" (the rejected hook route), and "steer" outside the adapter seam
 and Codex's protocol (it names the call, not the delivery).
@@ -1532,7 +1537,8 @@ and Codex's protocol (it names the call, not the delivery).
 **Force send** (`forceSend`, `forceSendQueued`; "Send now" on the surfaces) — interrupt
 the running turn, stopping the tool call in flight, and deliver a message as
 the turn that replaces it, ahead of everything still queued (ADR-0023,
-F1–F4). Everything the person queued that the runner does not have yet goes
+F1–F4). Everything the person queued that the runner does not have yet — on
+Claude Code, what they sent while its model generated — goes
 with it: glued, in the order sent, ahead of the composer's text into one forced
 message, each glued one leaving the queue — never a handed-over or forced
 message, a **Runner command** or one Ordewell sent. The task stays
@@ -1600,6 +1606,17 @@ by running separate servers. Attachment is checked after spawn, with one
 respawn before failure. API planners use JSON envelopes instead of this server.
 *Avoid:* "the task server" / "the planner server" (there is one server; the
 token decides the role), "MCP bridge", "plugin".
+
+**MCP surface** (`ordewell mcp`, ADR-0083; decided, not yet built) — the
+stdio MCP server an outside MCP client (Cursor, VS Code Copilot, Cline, Zed,
+Claude Desktop) starts under the key `ordewell-plans`. It is a **Surface**, a
+client of the local daemon like `ordewell plan`, not the *Ordewell MCP server*:
+it carries no task or planner token and is never handed to a runner. Its tools
+start planning and read sessions, plans, runs and handoffs; none runs or
+approves a plan, answers a checkpoint, merges or changes a run setting.
+Running stays the person's step at a host, which `how_to_run` names.
+*Avoid:* "the Ordewell MCP server" for it (that is ADR-0022's token server),
+"`ordewell` server" (the injected server's name).
 
 **Task token** — the credential that binds one structured task attempt to the
 *Ordewell MCP server*: one session, one task, one attempt generation (the

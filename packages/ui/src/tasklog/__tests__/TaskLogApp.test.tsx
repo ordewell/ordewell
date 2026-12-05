@@ -648,8 +648,20 @@ describe('the task log tab (ADR-0018, V1)', () => {
       init({ working: true, queued: [{ id: 'q0', text: 'stop now', forced: true }, { id: 'q1', text: 'then add tests' }, { id: 'q2', text: 'handed', handedOver: true }] });
 
       const states = [...document.querySelectorAll('.pending-message-state')].map((el) => el.textContent);
-      expect(states).toEqual(['sending now…', 'queued', 'waiting for the current step']);
+      expect(states).toEqual(['sending now…', 'queued', 'waiting for the current step · can send now']);
       expect(screen.queryByLabelText(/^Send now: /)).toBeNull();
+    });
+
+    it('says a message the runner already has can be sent now, only where Send all now is offered', () => {
+      render(<TaskLogApp />);
+      init({ working: true, queued: [{ id: 'q1', text: 'handed', handedOver: true }] });
+      const state = () => document.querySelector('.pending-message-state')!;
+      expect(state().textContent).toBe('waiting for the current step · can send now');
+      expect(state().getAttribute('title')).toBe('The runner has this message and reads it after its current step. Send all now interrupts that step');
+
+      init({ working: true, queued: [{ id: 'q2', text: 'ordewell says', from: 'ordewell', handedOver: true }] });
+      expect(state().textContent).toBe('waiting for the current step');
+      expect(state().getAttribute('title')).toBe('The runner has this message and reads it after its current step');
     });
 
     it('offers × only on a message still in Ordewell\'s queue', () => {
@@ -746,9 +758,19 @@ describe('the task log tab (ADR-0018, V1)', () => {
       expect(api.post).toHaveBeenLastCalledWith({ type: 'sendQueuedTaskMessageNow', id: 'q1' });
     });
 
-    it('does nothing on the chord when the empty composer has nothing removable queued', () => {
+    it.each([['Meta', { metaKey: true }], ['Ctrl', { ctrlKey: true }]])('%s+Enter with nothing removable force-sends the oldest message the runner already has, by id', (_name, chord) => {
       render(<TaskLogApp />);
-      init({ working: true, queued: [{ id: 'q0', text: 'forced', forced: true }, { id: 'q1', text: 'handed', handedOver: true }, { id: 'q2', text: 'ordewell says', from: 'ordewell' }] });
+      init({ working: true, queued: [{ id: 'q0', text: 'forced', forced: true, handedOver: true }, { id: 'q1', text: 'ordewell says', from: 'ordewell', handedOver: true }, { id: 'q2', text: 'handed', handedOver: true }, { id: 'q3', text: 'handed later', handedOver: true }] });
+      expect(document.querySelector('.send-key-hint')?.textContent).toBe('Ctrl+Enter send all now');
+
+      act(() => { fireEvent.keyDown(boxOf(), { key: 'Enter', ...chord }); });
+      expect(api.post).toHaveBeenCalledTimes(2); // ready + one send
+      expect(api.post).toHaveBeenLastCalledWith({ type: 'sendQueuedTaskMessageNow', id: 'q2' });
+    });
+
+    it('does nothing on the chord when every queued message is already forced or is Ordewell\'s', () => {
+      render(<TaskLogApp />);
+      init({ working: true, queued: [{ id: 'q0', text: 'forced', forced: true }, { id: 'q1', text: 'handed and forced', handedOver: true, forced: true }, { id: 'q2', text: 'ordewell says', from: 'ordewell' }, { id: 'q3', text: 'ordewell handed', from: 'ordewell', handedOver: true }] });
       expect(document.querySelector('.send-key-hint')).toBeNull();
       act(() => { fireEvent.keyDown(boxOf(), { key: 'Enter', metaKey: true }); });
       expect(api.post).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'sendQueuedTaskMessageNow' }));
@@ -782,11 +804,31 @@ describe('the task log tab (ADR-0018, V1)', () => {
       expect(boxOf().value).toBe('half a thought');
     });
 
-    it('offers no group control when nothing is removable, nor on a child', () => {
+    it('the group control force-sends the oldest message the runner already has, by id, when nothing is removable', () => {
       render(<TaskLogApp />);
-      init({ working: true, queued: [{ id: 'q0', text: 'forced', forced: true }, { id: 'q1', text: 'handed', handedOver: true }] });
+      init({ working: true, queued: [{ id: 'q0', text: 'forced', forced: true, handedOver: true }, { id: 'q1', text: 'handed', handedOver: true }, { id: 'q2', text: 'handed later', handedOver: true }] });
+      act(() => { fireEvent.change(boxOf(), { target: { value: 'half a thought' } }); });
+      act(() => { fireEvent.click(screen.getByRole('button', { name: /Send all now/ })); });
+      expect(api.post).toHaveBeenLastCalledWith({ type: 'sendQueuedTaskMessageNow', id: 'q1' });
+      expect(boxOf().value).toBe('half a thought');
+    });
+
+    it('names a removable message ahead of an older one the runner already has', () => {
+      render(<TaskLogApp />);
+      init({ working: true, queued: [{ id: 'q1', text: 'handed', handedOver: true }, { id: 'q2', text: 'mine' }] });
+      act(() => { fireEvent.click(screen.getByRole('button', { name: /Send all now/ })); });
+      expect(api.post).toHaveBeenLastCalledWith({ type: 'sendQueuedTaskMessageNow', id: 'q2' });
+      act(() => { fireEvent.keyDown(boxOf(), { key: 'Enter', metaKey: true }); });
+      expect(api.post).toHaveBeenLastCalledWith({ type: 'sendQueuedTaskMessageNow', id: 'q2' });
+    });
+
+    it('offers no group control when every queued message is already forced or is Ordewell\'s, nor on a child', () => {
+      render(<TaskLogApp />);
+      init({ working: true, queued: [{ id: 'q0', text: 'forced', forced: true }, { id: 'q1', text: 'handed and forced', handedOver: true, forced: true }, { id: 'q2', text: 'ordewell handed', from: 'ordewell', handedOver: true }] });
       expect(screen.queryByRole('button', { name: /Send all now/ })).toBeNull();
       init({ child: { id: 'nested' }, working: true, queued: two });
+      expect(screen.queryByRole('button', { name: /Send all now/ })).toBeNull();
+      init({ child: { id: 'nested' }, working: true, queued: [{ id: 'q1', text: 'handed', handedOver: true }] });
       expect(screen.queryByRole('button', { name: /Send all now/ })).toBeNull();
     });
 
@@ -1064,7 +1106,7 @@ describe('a message the runner reads mid-turn (ADR-0023)', () => {
     const view = replayTaskLog([...before]);
     init({ working: true, queued: [...view.queued] }, [...view.blocks]);
 
-    expect(screen.getByText('waiting for the current step')).toBeTruthy();
+    expect(screen.getByText('waiting for the current step · can send now')).toBeTruthy();
     expect(screen.queryByLabelText('Send now: use Postgres')).toBeNull();
     const removes = screen.getAllByTitle('Take back (Esc)');
     expect(removes).toHaveLength(1);

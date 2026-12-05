@@ -21,12 +21,14 @@ function signInWords(auth: RunnerAccountEntry['auth']): string | undefined {
  * Rows are the daemon's answer as it stands; a change draws the list it
  * answers with, so nothing here holds a copy that could disagree.
  */
-export function AgentAccounts({ agent, accounts, runners, busy, workspace, platform, onAdd, onRename, onRemove, onEnable, onSignedIn }: {
+export function AgentAccounts({ agent, accounts, runners, busy, saving = [], workspace, platform, onAdd, onRename, onRemove, onEnable, onSignedIn }: {
   agent: AccountAgent;
   accounts: readonly RunnerAccountEntry[];
   /** The runner list, fresher than the accounts list for a runner's switch and sign-in. */
   runners: readonly RunnerSetting[];
   busy: boolean;
+  /** The runners whose switch is being saved, each held still until its write answers. */
+  saving?: readonly string[];
   workspace: string;
   platform: string;
   onAdd(label: string, home?: string): AccountChange;
@@ -85,7 +87,7 @@ export function AgentAccounts({ agent, accounts, runners, busy, workspace, platf
                   <input
                     type="checkbox"
                     checked={enabled}
-                    disabled={busy || account.reason !== undefined}
+                    disabled={busy || saving.includes(account.runnerId) || account.reason !== undefined}
                     onChange={(event) => onEnable(account.runnerId, event.target.checked)}
                   />
                   <span className="settings-account-name" title={account.name}>{account.label}</span>

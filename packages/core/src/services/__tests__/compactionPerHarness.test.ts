@@ -125,7 +125,9 @@ const codexKind: Kind = {
     const adapter = new CodexAdapter(processDeps(spawned.spawn));
     await adapter.start(codexTask());
     const params = threadStart(spawned.processes[0].written);
-    return { adapter, passed: params?.config, window: adapter.compactWindowTokens, start: adapter.compactStartTokens, said: [] };
+    // The thread config's compaction keys alone: every thread also has the user's `ordewell mcp` off (ADR-0083 S4.3).
+    const compaction = Object.fromEntries(Object.entries((params?.config ?? {}) as Record<string, unknown>).filter(([key]) => key !== 'mcp_servers'));
+    return { adapter, passed: Object.keys(compaction).length > 0 ? compaction : undefined, window: adapter.compactWindowTokens, start: adapter.compactStartTokens, said: [] };
   },
   async planner() {
     const spawned = fakeSpawn([fixture('codex', 'handshake'), fixture('codex', 'new-conversation')]);

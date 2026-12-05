@@ -655,6 +655,57 @@ describe('a line Ordewell owes (ADR-0057 R6)', () => {
   });
 });
 
+// A desktop window's first message waited in its session when the daemon died; the daemon came back and loaded it.
+describe('a message restored with a loaded session', () => {
+  const restored = (current: { plan: LegacyPlanState | null }) => {
+    current.plan!.pendingTurns = [{ id: 'p1', source: 'user', text: 'Add a login page', timestamp: '2026-10-11T00:00:01Z' }];
+  };
+
+  it('goes with the next message, in order', async () => {
+    const { host, turns, current } = fakeHost();
+    restored(current);
+    const runner = new PlanTurns(host);
+    runner.restoreResend();
+
+    const answered = runner.enqueue({ source: 'user', text: 'Keep the form small' });
+    await flushMicrotasks();
+
+    expect(turns.map((t) => t.prompt.text)).toEqual(['Add a login page\n\nKeep the form small']);
+    turns[0].land();
+    await answered;
+  });
+
+  it('is the message sent again (Try Again), not a second copy of it', async () => {
+    const { host, turns, current } = fakeHost();
+    restored(current);
+    const runner = new PlanTurns(host);
+    runner.restoreResend();
+
+    const answered = runner.enqueue({ source: 'user', text: 'Add a login page' });
+    await flushMicrotasks();
+
+    expect(turns.map((t) => t.prompt.text)).toEqual(['Add a login page']);
+    expect(current.plan!.pendingTurns!.map((t) => t.id)).toEqual(['p1']);
+    turns[0].land();
+    await expect(answered).resolves.toBe(current.plan);
+    expect(current.plan!.pendingTurns).toEqual([]);
+  });
+
+  it('is sent beside the same words once the session has had a message since its load', async () => {
+    const { host, turns } = fakeHost();
+    const runner = new PlanTurns(host);
+    const first = runner.enqueue({ source: 'user', text: 'yes' });
+    const second = runner.enqueue({ source: 'user', text: 'yes' });
+    turns[0].land();
+    await first;
+    await vi.waitFor(() => expect(turns).toHaveLength(2));
+
+    expect(turns[1].prompt.text).toBe('yes');
+    turns[1].land();
+    await second;
+  });
+});
+
 describe('an input about tasks the user stopped (ADR-0029)', () => {
   it('opens no turn, and rides with the next one', async () => {
     const { host, turns, current } = fakeHost();

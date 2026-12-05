@@ -166,7 +166,7 @@ jobs:
     needs: scope
     if: ${{ !cancelled() && needs.scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 18
     outputs:
       confirmed: ${{ steps.confirm.outputs.confirmed }}
 

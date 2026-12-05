@@ -82,7 +82,8 @@ async function main(): Promise<void> {
   }
   // The TUI starts its own, to draw it in its frame: one check per start either
   // way. `update` asks the tool it runs for the latest, and never pings (ADR-0048).
-  if (command !== 'tui' && command !== 'update' && !selfContained) startHeadlessVersionCheck();
+  // `mcp`'s stderr is a client log nobody reads, so its notice could never be shown first (ADR-0083 S5).
+  if (command !== 'tui' && command !== 'update' && command !== 'mcp' && !selfContained) startHeadlessVersionCheck();
   try {
     await handler(argv.slice(1));
   } catch (err) {

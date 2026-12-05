@@ -148,25 +148,45 @@ function sessionFilename(session: SessionMeta): string {
   return `${filenameStem(session)}_${session.id.replace(/^session-/, '').slice(0, 8)}.json`;
 }
 
-/** The name {@link sessionFilename} gave before, still on disk for sessions saved then. */
-function legacySessionFilename(session: SessionMeta): string {
-  return `${filenameStem(session)}_${session.id.slice(0, 8)}.json`;
-}
+/**
+ * The endings a session's file has had: the one {@link sessionFilename} gives,
+ * and the one it gave before, the id's first eight characters, still on disk
+ * for sessions saved then.
+ */
+const filenameEndings = (sessionId: string): string[] =>
+  [sessionId.replace(/^session-/, ''), sessionId].map((id) => `_${id.slice(0, 8)}.json`);
 
 /**
- * A session saved under the old name moves to the new one on its next save,
- * rather than living on as a second file with the same id. Only a file that
- * really holds this id is removed — the old name was shared, by the bug above.
+ * The name each id was last written under, per sessions directory. A save
+ * under the same name has nothing left behind to remove, so only a save whose
+ * name changed — a new goal or creation time, or the first in this process —
+ * looks for other files.
  */
-function dropLegacyFile(sessionsDir: string, meta: SessionMeta): void {
-  const legacy = path.join(sessionsDir, legacySessionFilename(meta));
-  if (legacy === path.join(sessionsDir, sessionFilename(meta)) || !fs.existsSync(legacy)) return;
-  try {
-    const held = (JSON.parse(fs.readFileSync(legacy, 'utf-8')) as SessionData).meta?.id;
-    if (held === meta.id) fs.unlinkSync(legacy);
-  } catch {
-    // Unreadable: not provably this session's, so it stays.
+const writtenNames = new Map<string, string>();
+
+/**
+ * One id, one file. A session's name follows its goal and creation time, so a
+ * save that changes either — a draft planned again under the same id, or a
+ * session saved under the older name — would otherwise leave the file it
+ * replaces beside it, and every surface would list the id twice and read
+ * whichever file came first. Only a file named for this id that really holds
+ * it is removed: a name's id part is a prefix, which another id can share.
+ * Removed after the new file is in place, so a crash between keeps both.
+ */
+function dropOtherFiles(sessionsDir: string, meta: SessionMeta, filename: string): void {
+  const key = path.join(sessionsDir, meta.id);
+  if (writtenNames.get(key) === filename) return;
+  const endings = filenameEndings(meta.id);
+  for (const other of fs.readdirSync(sessionsDir)) {
+    if (other === filename || !endings.some((ending) => other.endsWith(ending))) continue;
+    try {
+      const held = (JSON.parse(fs.readFileSync(path.join(sessionsDir, other), 'utf-8')) as SessionData).meta?.id;
+      if (held === meta.id) fs.unlinkSync(path.join(sessionsDir, other));
+    } catch {
+      // Unreadable, or gone already: not provably this session's, so it stays.
+    }
   }
+  writtenNames.set(key, filename);
 }
 
 /** The file a save writes: the header, and the plan without its research trace, which goes beside it. */
@@ -200,7 +220,7 @@ export function saveSession(plan: LegacyPlanState, goal: string, baseDir?: strin
   const filePath = path.join(sessionsDir, filename);
 
   writeFileAtomic(filePath, JSON.stringify(session));
-  dropLegacyFile(sessionsDir, meta);
+  dropOtherFiles(sessionsDir, meta, filename);
 
   return meta;
 }
@@ -240,7 +260,7 @@ export function listSessions(baseDir?: string, logger: ILogger = defaultLogger):
 
   const files = fs.readdirSync(sessionsDir).filter((f) => f.endsWith('.json'));
 
-  return files
+  const listed = files
     .map((f) => {
       let parsed: unknown;
       try {
@@ -265,7 +285,20 @@ export function listSessions(baseDir?: string, logger: ILogger = defaultLogger):
       return session.meta;
     })
     .filter((m): m is SessionMeta => m !== null)
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    .reduce(newestPerId, new Map<string, SessionMeta>());
+  return [...listed.values()].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
+const savedAt = (meta: SessionMeta | undefined): number => {
+  const at = Date.parse(meta?.updatedAt ?? '');
+  return Number.isNaN(at) ? -Infinity : at;
+};
+
+/** Two files holding one id, as older versions could leave (see {@link dropOtherFiles}), list as the one saved last. */
+function newestPerId(kept: Map<string, SessionMeta>, meta: SessionMeta): Map<string, SessionMeta> {
+  const other = kept.get(meta.id);
+  if (!other || savedAt(meta) > savedAt(other)) kept.set(meta.id, meta);
+  return kept;
 }
 
 /**
@@ -285,24 +318,52 @@ function moveAside(sessionsDir: string, file: string, reason: string, logger: IL
   return null;
 }
 
-/** The endings {@link sessionFilename} and {@link legacySessionFilename} give a session's file. */
-const filenameEndings = (sessionId: string): string[] =>
-  [sessionId.replace(/^session-/, ''), sessionId].map((id) => `_${id.slice(0, 8)}.json`);
-
-/** A session is read from the file named for it when there is one; a renamed file is still found by what it holds. */
-function findSessionFile(sessionsDir: string, sessionId: string, logger: ILogger): { file: string; session: SessionData } | null {
+/**
+ * A session is read from the file named for it when there is one; a renamed
+ * file is still found by what it holds. Of several files holding the id, as
+ * older versions could leave, the one saved last is the session; the rest are
+ * what a save would have removed.
+ */
+function sessionFiles(sessionsDir: string, sessionId: string, logger: ILogger): { file: string; session: SessionData }[] {
   const files = fs.readdirSync(sessionsDir).filter((f) => f.endsWith('.json'));
   const endings = filenameEndings(sessionId);
   const named = files.filter((f) => endings.some((ending) => f.endsWith(ending)));
-  for (const file of new Set([...named, ...files])) {
+  const holding = (candidates: string[]): { file: string; session: SessionData }[] => candidates.flatMap((file) => {
     try {
       const session = JSON.parse(fs.readFileSync(path.join(sessionsDir, file), 'utf-8')) as SessionData;
-      if (session.meta.id === sessionId) return { file, session };
+      return session.meta.id === sessionId ? [{ file, session }] : [];
     } catch (err: unknown) {
       logger.warn('sessionStore', `failed to read session file ${file}; skipping`, err);
+      return [];
     }
-  }
-  return null;
+  });
+  const found = holding(named);
+  return (found.length > 0 ? found : holding(files.filter((f) => !named.includes(f))))
+    .sort((a, b) => savedAt(b.session.meta) - savedAt(a.session.meta));
+}
+
+/**
+ * Whether a session is saved under this id, read only from the files named as
+ * a save names them now: a new conversation asks this before it takes an id,
+ * and parsing every session, or every one under the older name all ids shared,
+ * would cost each new one the whole directory.
+ */
+export function hasSavedSession(sessionId: string, baseDir?: string): boolean {
+  const sessionsDir = getSessionsDir(baseDir);
+  if (!fs.existsSync(sessionsDir)) return false;
+  const [ending] = filenameEndings(sessionId);
+  return fs.readdirSync(sessionsDir).some((file) => {
+    if (!file.endsWith(ending)) return false;
+    try {
+      return (JSON.parse(fs.readFileSync(path.join(sessionsDir, file), 'utf-8')) as SessionData).meta?.id === sessionId;
+    } catch {
+      return false;
+    }
+  });
+}
+
+function findSessionFile(sessionsDir: string, sessionId: string, logger: ILogger): { file: string; session: SessionData } | null {
+  return sessionFiles(sessionsDir, sessionId, logger)[0] ?? null;
 }
 
 /**
@@ -440,8 +501,9 @@ export function deleteSession(sessionId: string, baseDir?: string, logger: ILogg
     logger.warn('sessionStore', `failed to remove the task logs of ${sessionId}`, err);
   }
   try {
-    const found = findSessionFile(sessionsDir, sessionId, logger);
-    if (found) { fs.unlinkSync(path.join(sessionsDir, found.file)); return true; }
+    const found = sessionFiles(sessionsDir, sessionId, logger);
+    for (const { file } of found) fs.unlinkSync(path.join(sessionsDir, file));
+    if (found.length > 0) return true;
   } catch (err: unknown) {
     logger.warn('sessionStore', `failed to list sessions directory for deletion of ${sessionId}`, err);
   }

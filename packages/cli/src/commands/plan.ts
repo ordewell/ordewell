@@ -4,7 +4,7 @@ import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
 import { createApprovalHandler } from '../approvals';
 import { createStepLog, type LogLine } from './researchLog';
-import type { SerializedTask, DiscoveredModel } from '@ordewell/core';
+import type { SerializedTask, DiscoveredModel, RunnersResponse } from '@ordewell/core';
 import { AGENT_SIGN_IN_NOTE, agentInstallRoutes } from '@ordewell/core';
 import { AFTER_ALL, AFTER_ALL_TEXT, costText, formatTokenCount, loopRowParts, mintSessionId, scriptTaskText, taskOrderLabel, taskRowView } from '@ordewell/core';
 import type { PlanBody, WsEvent } from '../apiClient';
@@ -220,6 +220,42 @@ async function forwardPlannerEnv(api: ApiClient): Promise<void> {
   if (Object.keys(env).length > 0) await api.updateSettings({ env, inherited: true });
 }
 
+/**
+ * The runners a plan is made for, or the refusal: `--runner` picks among the
+ * enabled ones, none picked means all of them. The list is every installed
+ * runner, enabled or not; one that is installed but off is refused with the
+ * command that turns it on, as `ordewell runners` is where the enabled set is
+ * chosen. `ordewell mcp`'s start_plan refuses in these same words (ADR-0083).
+ */
+export function chooseRunners(state: Pick<RunnersResponse, 'runners'>, picked: readonly string[]): { runners: string[] } | { refusal: string[] } {
+  const enabledIds = state.runners.filter((r) => r.enabled).map((r) => r.id);
+  const enableHint = (id: string) => `Enable it with: ordewell runners ${id} on`;
+  if (picked.length === 0) {
+    if (enabledIds.length > 0) return { runners: enabledIds };
+    const installed = state.runners.map((r) => r.id);
+    if (installed.length > 0) return { refusal: ['No runner is enabled.', `Installed: ${installed.join(', ')}. ${enableHint(installed[0])}`] };
+    // Nothing installed: say the way on, as the terminal UI's welcome does.
+    return {
+      refusal: [
+        'No runner is enabled.',
+        'No supported coding agent is installed or on PATH. Install one (no API key needed):',
+        ...agentInstallRoutes(process.platform === 'win32' ? 'windows' : 'posix').flatMap((route) => [
+          `  ${route.label}: ${route.command}`,
+          ...(route.docs ? [`    ${route.docs}`] : []),
+        ]),
+        AGENT_SIGN_IN_NOTE,
+        'Or use an API key instead: ordewell key set <provider> <key>, then pick its planner model with ordewell planner.',
+      ],
+    };
+  }
+  for (const r of picked) {
+    if (enabledIds.includes(r)) continue;
+    if (state.runners.some((known) => known.id === r)) return { refusal: [`${r} is installed but not enabled. ${enableHint(r)}`] };
+    return { refusal: [`Unknown runner: "${r}". Enabled runners: ${enabledIds.join(', ')}`] };
+  }
+  return { runners: [...picked] };
+}
+
 export async function handlePlan(
   subArgs: string[],
   deps: { api?: ApiClient; reader?: Reader } = {},
@@ -242,38 +278,10 @@ export async function handlePlan(
   await forwardPlannerEnv(api);
 
   const state = await api.getRunners(workspace);
-  const enabledIds = state.runners.filter(r => r.enabled).map(r => r.id);
 
-  // The list is every installed runner, enabled or not. One that is installed
-  // but off is refused with the command that turns it on, as `ordewell runners`
-  // is where the enabled set is chosen; `--runner` picks among it.
-  const enableHint = (id: string) => `Enable it with: ordewell runners ${id} on`;
-  let runners: string[];
-  if (runnerFlags.length === 0) {
-    if (enabledIds.length === 0) {
-      const installed = state.runners.map((r) => r.id);
-      if (installed.length > 0) fail('No runner is enabled.', `Installed: ${installed.join(', ')}. ${enableHint(installed[0])}`);
-      // Nothing installed: say the way on, as the terminal UI's welcome does.
-      fail(
-        'No runner is enabled.',
-        'No supported coding agent is installed or on PATH. Install one (no API key needed):',
-        ...agentInstallRoutes(process.platform === 'win32' ? 'windows' : 'posix').flatMap((route) => [
-          `  ${route.label}: ${route.command}`,
-          ...(route.docs ? [`    ${route.docs}`] : []),
-        ]),
-        AGENT_SIGN_IN_NOTE,
-        'Or use an API key instead: ordewell key set <provider> <key>, then pick its planner model with ordewell planner.',
-      );
-    }
-    runners = enabledIds;
-  } else {
-    for (const r of runnerFlags) {
-      if (enabledIds.includes(r)) continue;
-      if (state.runners.some((known) => known.id === r)) fail(`${r} is installed but not enabled. ${enableHint(r)}`);
-      fail(`Unknown runner: "${r}". Enabled runners: ${enabledIds.join(', ')}`);
-    }
-    runners = runnerFlags;
-  }
+  const choice = chooseRunners(state, runnerFlags);
+  if ('refusal' in choice) fail(...choice.refusal);
+  const { runners } = choice;
 
   console.error(`Generating plan for: "${goal}"...`);
 

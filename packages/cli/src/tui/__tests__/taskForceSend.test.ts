@@ -81,8 +81,22 @@ describe('ctrl-s in the task view', () => {
     expect(lastSaid(alone.state)).toMatchObject({ text: expect.stringMatching(/^Nothing to send now/) });
   });
 
-  it('has nothing to send now when the runner already has every queued message', () => {
-    const { state, effects } = reduce(opened(log([...queued, { type: 'message_handed_over', messageId: 'm1' }, { type: 'message_handed_over', messageId: 'm2' }])), ctrlS);
+  it('force sends the oldest message the runner already has, by id, when nothing else is left to send', () => {
+    const handed = log([...queued, { type: 'message_handed_over', messageId: 'm1' }, { type: 'message_handed_over', messageId: 'm2' }], 1);
+    const { state, effects } = reduce(opened(handed), ctrlS);
+    expect(effects).toEqual([{ type: 'forceSendQueuedTaskMessage', sessionId: 's1', taskId: 't1', messageId: 'm1' }]);
+    expect(state.taskView?.queuedIndex).toBeNull();
+  });
+
+  it('has nothing to send now when every message is already forced or is Ordewell\'s', () => {
+    const spent = log([
+      { type: 'message_queued', messageId: 'm0', text: 'Call task_complete.', from: 'ordewell' },
+      { type: 'message_handed_over', messageId: 'm0' },
+      { type: 'message_queued', messageId: 'm1', text: 'use Postgres' },
+      { type: 'message_handed_over', messageId: 'm1' },
+      { type: 'message_queued', messageId: 'm1', text: 'use Postgres', forced: true },
+    ], null);
+    const { state, effects } = reduce(opened(spent), ctrlS);
     expect(effects).toEqual([]);
     expect(lastSaid(state)).toMatchObject({ text: expect.stringMatching(/^Nothing to send now/) });
   });
@@ -143,7 +157,15 @@ describe('what the task view shows for force send', () => {
     expect(picked).toContain('also tests · queued · esc takes back · ctrl-s sends all now');
   });
 
-  it('says a handed-over message waits for the current step, and offers no key on it', () => {
+  it('names ctrl-s on the handed-over message it would send, only with an empty composer and nothing else to send', () => {
+    const handed = log([...queued, { type: 'message_handed_over', messageId: 'm1' }, { type: 'message_handed_over', messageId: 'm2' }], null);
+    const out = plain(opened(handed));
+    expect(out).toContain('use Postgres · waiting for the current step · ctrl-s sends now');
+    expect(out).toMatch(/also tests · waiting for the current step(?! ·)/);
+    expect(plain(withDraft(opened(handed), 'one more'))).toMatch(/use Postgres · waiting for the current step(?! ·)/);
+  });
+
+  it('says a handed-over message waits for the current step, and offers no key on it while another is queued', () => {
     const out = plain(opened(log([...queued, { type: 'message_handed_over', messageId: 'm1' }], 0)));
     expect(out).toMatch(/use Postgres · waiting for the current step(?! ·)/);
     expect(out).not.toContain('handed over');

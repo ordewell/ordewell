@@ -34,9 +34,14 @@ import {
   type Task,
   type CancelPlanningResponse,
   type CancelResumeResponse,
+  type PlanStartResponse,
+  RUNNER_PLAN_REFUSAL,
+  callerInRunnerGroup,
   clientSurface,
+  liveRunnerGroups,
+  parseCallerAncestry,
 } from '@ordewell/core';
-import { OrchestratorPool } from '../pool/orchestratorPool';
+import { OrchestratorPool, scanWorkspaces } from '../pool/orchestratorPool';
 import { failure, jsonObject, refuse } from './errors';
 import { callerWorkspace, sameWorkspace } from './liveSession';
 
@@ -81,6 +86,27 @@ export function plansRoute(pool: OrchestratorPool) {
       return c.json({ plan: surfacePlanState(plan), models, modelsByRunner, ...(notes.length > 0 ? { notes } : {}) } satisfies GeneratePlanResponse);
     } catch (err) {
       return failure(c, err, 'generate', { message: 'Plan generation failed' });
+    }
+  });
+
+  // Planning `ordewell mcp` starts (ADR-0083): answered with the session id
+  // once the goal is admitted, refusals included, while its first turn runs on
+  // asking nobody. The caller's process chain is judged first (S4 layer 2): a
+  // runner a live host records never starts a plan of its own.
+  router.post('/:sessionId/start', async (c) => {
+    try {
+      const { goal, runners, workspace, ancestry } = await jsonObject<{ goal?: unknown; runners?: unknown; workspace?: unknown; ancestry?: unknown }>(c);
+      if (typeof goal !== 'string' || !goal.trim()) return c.json({ error: 'goal is required' }, 400);
+      const ws = (typeof workspace === 'string' && workspace) || c.req.query('workspace') || process.cwd();
+      const runnerList = Array.isArray(runners) && runners.every((r) => typeof r === 'string') ? runners as string[] : undefined;
+      // Every workspace a runner of this machine may be working for: the caller's runner need not be planning here.
+      const groups = liveRunnerGroups([ws, ...pool.workspacesHeld(), ...scanWorkspaces()]);
+      if (callerInRunnerGroup(parseCallerAncestry(ancestry), groups)) return refuse(c, 403, RUNNER_PLAN_REFUSAL, 'refused');
+      const sessionId = c.req.param('sessionId');
+      await pool.startUnattendedPlanning(sessionId, goal, runnerList, ws);
+      return c.json({ sessionId } satisfies PlanStartResponse);
+    } catch (err) {
+      return failure(c, err, 'start planning', { message: 'Planning failed' });
     }
   });
 

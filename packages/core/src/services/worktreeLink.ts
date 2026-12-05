@@ -51,12 +51,21 @@ export interface MirrorOptions {
  * (ADR-0013). Left out, each tool makes its own in the worktree's real
  * directory.
  */
-const TOOL_CACHES: ReadonlySet<string> = new Set(['.cache', '.vite', '.vite-temp', '.vitest']);
+export const TOOL_CACHES: ReadonlySet<string> = new Set(['.cache', '.vite', '.vite-temp', '.vitest']);
+
+/**
+ * A package manager's record of the install it made, kept at the install's top
+ * level. An install in the worktree rewrites it, and through a link would
+ * rewrite the main checkout's, whose next install would then trust a tree
+ * that is not on disk (ADR-0013). Left out, the manager reads the worktree's
+ * tree from disk.
+ */
+const INSTALL_RECORDS: ReadonlySet<string> = new Set(['.package-lock.json', '.modules.yaml', '.yarn-integrity', '.yarn-state.yml']);
 
 /**
  * Make `source`'s entries appear in a real directory at `target`, one link per
  * entry, going one level into `@scope` and `.bin` directories, and leaving out
- * {@link TOOL_CACHES}. Returns the entries that had to be copied, relative to
+ * {@link TOOL_CACHES} and {@link INSTALL_RECORDS}. Returns the entries that had to be copied, relative to
  * `target`.
  */
 export function mirrorDir(source: string, target: string, opts: MirrorOptions): string[] {
@@ -65,7 +74,7 @@ export function mirrorDir(source: string, target: string, opts: MirrorOptions): 
   const mirror = (from: string, to: string, prefix: string, top: boolean): void => {
     fs.mkdirSync(to, { recursive: true });
     for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
-      if (top && TOOL_CACHES.has(entry.name)) continue;
+      if (top && (TOOL_CACHES.has(entry.name) || INSTALL_RECORDS.has(entry.name))) continue;
       const name = path.join(prefix, entry.name);
       const at = { from: path.join(from, entry.name), to: path.join(to, entry.name), name };
       if (entry.isSymbolicLink()) links.push(at);

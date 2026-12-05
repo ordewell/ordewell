@@ -86,6 +86,7 @@ function builtinFixture(): string {
   writeSkill(dir, 'tdd', { name: 'tdd', description: 'Builtin T', 'applies-to': 'task', 'disable-model-invocation': true }, 'Builtin tdd body.');
   writeSkill(dir, 'diagnose', { name: 'diagnose', description: 'Builtin D' }, 'Builtin diagnose body.');
   writeSkill(dir, 'explore', { name: 'explore', description: 'Builtin E' }, 'Builtin explore body.');
+  writeSkill(dir, 'land-pr', { name: 'land-pr', description: 'Builtin L', 'applies-to': 'task' }, 'Builtin land-pr body.');
   return dir;
 }
 
@@ -279,7 +280,7 @@ describe('SkillsService', () => {
       writeSkill(path.join(workspaceRoot, '.ordewell', 'skills'), 'workspace-only', { name: 'workspace-only', description: 'W' }, 'Workspace.');
       const svc = createSkillsService(workspaceRoot);
       const names = svc.listSkills().map((s) => s.name).sort();
-      expect(names).toEqual(['diagnose', 'explore', 'grilling', 'improve-codebase-architecture', 'tdd', 'to-spec', 'workspace-only']);
+      expect(names).toEqual(['diagnose', 'explore', 'grilling', 'improve-codebase-architecture', 'land-pr', 'tdd', 'to-spec', 'workspace-only']);
     });
 
     it('skips a workspace skill a global one shadows and reports it', () => {
@@ -310,7 +311,7 @@ describe('SkillsService', () => {
     it('seeds built-in skills into the global dir when no user skills exist', () => {
       const svc = createSkillsService(workspaceRoot);
       const names = svc.listSkills().map((s) => s.name).sort();
-      expect(names).toEqual(['diagnose', 'explore', 'grilling', 'improve-codebase-architecture', 'tdd', 'to-spec']);
+      expect(names).toEqual(['diagnose', 'explore', 'grilling', 'improve-codebase-architecture', 'land-pr', 'tdd', 'to-spec']);
     });
 
     it('still lists and reads the built-ins when the global skills dir cannot be written', () => {
@@ -319,7 +320,7 @@ describe('SkillsService', () => {
       try {
         const svc = createSkillsService(workspaceRoot);
 
-        expect(svc.listSkills().map((s) => s.name).sort()).toEqual(['diagnose', 'explore', 'grilling', 'improve-codebase-architecture', 'tdd', 'to-spec']);
+        expect(svc.listSkills().map((s) => s.name).sort()).toEqual(['diagnose', 'explore', 'grilling', 'improve-codebase-architecture', 'land-pr', 'tdd', 'to-spec']);
         expect(svc.findSkill('tdd')?.content).toContain('Builtin tdd body.');
         // Read from the package, never seeded anywhere the home could not hold.
         expect(fs.existsSync(path.join(home, '.ordewell', 'skills', 'tdd'))).toBe(false);
@@ -341,7 +342,7 @@ describe('SkillsService', () => {
         const svc = createSkillsService(workspaceRoot);
 
         expect(svc.readCatalog().skills.map((s) => s.name).sort())
-          .toEqual(['diagnose', 'explore', 'grilling', 'improve-codebase-architecture', 'tdd', 'to-spec']);
+          .toEqual(['diagnose', 'explore', 'grilling', 'improve-codebase-architecture', 'land-pr', 'tdd', 'to-spec']);
         expect(svc.readCatalog().skills.every((s) => s.source === 'global')).toBe(true);
         expect(fs.existsSync(path.join(home, '.ordewell', 'skills'))).toBe(false);
       } finally {
@@ -357,7 +358,7 @@ describe('SkillsService', () => {
       }, 'Old grill-me body.');
       const svc = createSkillsService(workspaceRoot);
       const names = svc.listSkills().map((s) => s.name).sort();
-      expect(names).toEqual(['diagnose', 'explore', 'grilling', 'improve-codebase-architecture', 'tdd', 'to-spec']);
+      expect(names).toEqual(['diagnose', 'explore', 'grilling', 'improve-codebase-architecture', 'land-pr', 'tdd', 'to-spec']);
       expect(fs.existsSync(path.join(home, '.ordewell', 'skills', 'grill-me'))).toBe(false);
     });
 
@@ -394,7 +395,7 @@ describe('SkillsService', () => {
       }, 'My body.');
       const svc = createSkillsService(workspaceRoot);
       const names = svc.listSkills().map((s) => s.name).sort();
-      expect(names).toEqual(['diagnose', 'explore', 'grilling', 'improve-codebase-architecture', 'my-skill', 'tdd', 'to-spec']);
+      expect(names).toEqual(['diagnose', 'explore', 'grilling', 'improve-codebase-architecture', 'land-pr', 'my-skill', 'tdd', 'to-spec']);
     });
 
     it('does not prune a retired-name skill vendored in the workspace', () => {

@@ -26,6 +26,7 @@ import {
   composeAttemptPrompt, attemptWorkspace, checksConfig, checksTree, classifyAttempt, handoffKept, landsNothing, mergeExcludes, repairsChild, takesSkills, writesCommit,
   type AttemptKind, type Continuation, type TaskWork,
 } from './attemptKind';
+import { checkoutGuard, delegatedGuard, worktreeGuard, type InstallGuard } from './sharedInstall';
 import { resolveTaskSkills, TaskSkillsError, type SkillLookup } from './taskSkills';
 import { workspaceSkillRoots } from './SkillsService';
 import type { WorkspaceEnv } from './workspaceEnv';
@@ -362,7 +363,7 @@ export interface AttemptsDeps {
   store: PlanStore;
   output: TaskOutputSource;
   /** The run an attempt works in. */
-  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'landedConfigOf'>;
+  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'userCheckout' | 'landedConfigOf'>;
   /** What becomes of a workspace an attempt ended while opening, and how work kept elsewhere comes back to one. */
   leases: Pick<ExecutionBackend, 'letGo' | 'collect'>;
   /** This node's side of the tree's ledger; absent at the root, and on a flat run, which has none (ADR-0056 M5). */
@@ -1386,6 +1387,27 @@ export class Attempts {
   }
 
   /**
+   * What the attempt is told of the installed dependencies it can reach, the
+   * user's and every task's (ADR-0013): in a worktree, what was linked in; in
+   * the checkout, what each repository there has installed. In a child plan
+   * the checkout is its delegated task's worktree, whose installs are links
+   * into the user's (ADR-0055 D11), so it names the user's.
+   */
+  private installGuard(task: Task, cwd: string, worktree: boolean): { installs?: InstallGuard } {
+    try {
+      const { runs } = this.deps;
+      const user = runs.userCheckout;
+      const installs = worktree
+        ? worktreeGuard(runs.taskRepos(task.id).map((repo) => (user === undefined ? repo : { ...repo, root: path.join(user, repo.path) })))
+        : user === undefined ? checkoutGuard(cwd, runs.skillLayout().repos) : delegatedGuard(cwd, runs.skillLayout().repos, user);
+      return installs ? { installs } : {};
+    } catch {
+      // Advice only: an attempt is never held for what it could not be told.
+      return {};
+    }
+  }
+
+  /**
    * The runner's half of a start: the skills read where the attempt runs, the
    * prompt its kind is told, and the runner spawned on its model and mode. A
    * read-only attempt is given its shell, which may write its task workspace,
@@ -1412,6 +1434,7 @@ export class Attempts {
       previousRound: this.host.previousRound(task.id),
       ...(worktree && (kind.kind === 'change' || kind.kind === 'carryOver') ? this.landingBeside(task) : {}),
       ...(this.deps.actsForUser?.() ? { actsForUser: true } : {}),
+      ...this.installGuard(task, cwd, worktree),
     });
     // The one push down a tree, and only to an attempt its plan's prompt starts: a continuing one was told at its start (ADR-0057 R10).
     const { prompt, parts } = withBoardPins(composed, board && takesSkills(kind) ? board.pins() : []);

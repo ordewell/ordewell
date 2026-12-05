@@ -3302,15 +3302,28 @@ describe('AcpAdapter restricted start\'s own files (ADR-0060, R3)', () => {
 
       const dir = spawned.lastCwd()!;
       expect(spawned.lastCommand()).toBe('copilot');
-      expect(spawned.lastArgs()).toEqual(['--acp', '--stdio', '--deny-tool=write', '--deny-tool=shell', '--deny-tool=url', '--disable-builtin-mcps', '--excluded-tools', expect.stringContaining('task,')]);
+      expect(spawned.lastArgs()).toEqual(['--acp', '--stdio', '--disable-mcp-server', 'ordewell-plans', '--deny-tool=write', '--deny-tool=shell', '--deny-tool=url', '--disable-builtin-mcps', '--excluded-tools', expect.stringContaining('task,')]);
       // What the spawn adds to, or changes in, the environment it inherits; PATH
       // is the host's, under the host's own spelling (Windows names it `Path`).
       const added = Object.entries(spawned.lastEnv()).filter(([name, value]) => name.toUpperCase() !== 'PATH' && process.env[name] !== value);
-      expect(Object.fromEntries(added)).toEqual({ COPILOT_ALLOW_ALL: 'false', TMPDIR: dir, TMP: dir, TEMP: dir });
+      expect(Object.fromEntries(added)).toEqual({ COPILOT_ALLOW_ALL: 'false', TMPDIR: dir, TMP: dir, TEMP: dir, ORDEWELL_RUNNER: String(process.pid) });
       expect(dirname(dir)).toBe(temp);
       expect(readdirSync(dir)).toEqual(['AGENTS.md']);
       adapter.dispose();
     }
+  });
+});
+
+describe('Copilot and the user\'s `ordewell mcp`', () => {
+  // Copilot hands its stdio servers only PATH and a few platform variables, so the runner marker
+  // never reaches the user's `ordewell-plans`: every start switches that server off (ADR-0083 S4.3).
+  it('is switched off for a change task too', async () => {
+    const { adapter, spawned } = setup(handshake({ ...INITIALIZED, agentInfo: { name: 'Copilot', version: '1.0.105' } }), COPILOT_CLI_PROFILE);
+    await adapter.start(taskStart('allowAll', { flags: resolveTaskRunnerFlags(COPILOT_CLI_MANIFEST, { mode: 'allowAll' }) }));
+    const args = spawned.lastArgs();
+    expect(args.slice(0, 4)).toEqual(['--acp', '--stdio', '--disable-mcp-server', 'ordewell-plans']);
+    expect(args).toContain('--allow-all');
+    adapter.dispose();
   });
 });
 

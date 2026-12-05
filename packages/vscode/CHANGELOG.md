@@ -2,6 +2,41 @@
 
 ## [Unreleased]
 
+## [0.15.7] - 2026-12-05
+
+### Changed
+
+- On Claude Code, a message you send to a running task stays cancellable until the agent's next tool call.
+
+### Fixed
+
+- A session is kept as one file, so the session list no longer shows it twice.
+
+## [0.15.6] - 2026-12-05
+
+### Added
+
+- A run warns you when your installed dependencies, which every task shares, are incomplete. It names the missing packages and gives the command to run; Ordewell installs nothing.
+
+### Changed
+
+- A task is told that the dependencies it can reach are yours and every other task's, and how to install without touching them.
+
+### Fixed
+
+- An install run inside a task's worktree no longer rewrites your package manager's record of your own install.
+- Send now in a task log reaches a message the agent already holds: Send all now, or Cmd/Ctrl+Enter on an empty box, sends one that was waiting for the current step.
+
+## [0.15.5] - 2026-12-04
+
+### Added
+
+- A built-in `land-pr` task skill, which the planner attaches to the task that lands a GitHub pull request: it waits for the checks, merges the tested head and confirms the merge.
+
+### Changed
+
+- A task's or planner's agent cannot reach Ordewell's new MCP server, `ordewell-plans`: every launch turns it off.
+
 ## [0.15.4] - 2026-12-04
 
 ### Added

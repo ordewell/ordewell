@@ -76,6 +76,8 @@ export type DaemonErrorCode =
   | 'approval_not_outstanding'
   /** Another live Ordewell host runs this session (ADR-0049); `sessionHeld` names it. */
   | 'session_held'
+  /** A new conversation asked for under the id of a saved session: that session is loaded and continued instead. */
+  | 'session_exists'
   /** The tree does not hold that child plan: one id is refused like any other outside it (ADR-0055 D20). */
   | 'child_not_found'
   /** A runner account (ADR-0082) this machine does not hold. */
@@ -245,6 +247,11 @@ export interface ExecuteResponse extends Worded {
 
 export interface StopResponse extends Worded {
   status: 'stopped';
+}
+
+/** `POST …/start` (ADR-0083): planning nobody watches has started; its session is read for what it comes to. */
+export interface PlanStartResponse {
+  sessionId: string;
 }
 
 export interface CancelPlanningResponse {

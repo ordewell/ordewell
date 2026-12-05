@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { RunSettingsError, containersOffered, installedPlannerDetected, type ContainerChange, type ContainerChangeResponse, type ContainerStatus, type GlobalRunSettings, type SettingsResponse, type SettingsUpdateResponse } from '@ordewell/core';
+import { RunSettingsError, containersOffered, installedPlannerDetected, isPlannerBackend, type ContainerChange, type ContainerChangeResponse, type ContainerStatus, type GlobalRunSettings, type SettingsResponse, type SettingsUpdateResponse } from '@ordewell/core';
 import type { OrchestratorPool } from '../pool/orchestratorPool';
 import { failure, jsonObject, refuse } from './errors';
 
@@ -46,10 +46,12 @@ export function settingsRoute(pool: OrchestratorPool) {
 
   // Both wait for the startup probe (ADR-0009): the TUI reads the planner from
   // here the moment it opens, and a /planner switch is judged against the
-  // planner in effect, which the probe may be about to change.
+  // planner in effect, which the probe may be about to change. A read waits
+  // only while no planner is named: a named one is what plans whatever the
+  // probe finds, so Settings opened during a sweep need not wait it out.
   router.get('/', async (c) => {
     try {
-      await installedPlannerDetected();
+      if (!isPlannerBackend(process.env.AI_PROVIDER ?? '')) await installedPlannerDetected();
       // An open session answers with its own run settings; no id or an id it no
       // longer holds answers with the file's, which a new session starts from
       // (ADR-0030). The planner's model is judged against the runner catalog of
