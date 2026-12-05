@@ -322,11 +322,16 @@ banner and a status bar item (docs/desktop/design.md, *A newer version*):
   downloads, with its progress in the banner and the status bar; once the
   download is complete, Restart to update quits, installs it silently and
   starts the new version, and quitting any other way installs it too
-  (`autoInstallOnAppQuit` is set only then). Restarting stops what quitting
-  stops, so it asks first, as quitting does (H5): an owned daemon's live runs
-  are named and stop with their running tasks, an attached daemon's go on, and
-  a terminal's process ends. A failed check or download shows its error with
-  Update again and Download beside it.
+  (`autoInstallOnAppQuit` is on from the start of the download the person
+  asked for: on macOS that is what has Squirrel.Mac stage the update as it
+  downloads, and on Windows what adds the install on quit). Restarting stops
+  what quitting stops, so it asks first, as quitting does (H5): an owned
+  daemon's live runs are named and stop with their running tasks, an attached
+  daemon's go on, and a terminal's process ends. The daemon stops before the
+  hand-over, since Windows' installer ends the app's processes within seconds;
+  an install that fails, or has not quit the app a minute later, leaves it
+  open with its daemon found or started again. A failed check, download or
+  install shows its error with Update again and Download beside it.
 - **Any other build** (unsigned, the AppImage, the deb, or a signed build that
   lapsed) shows Download, which opens `https://ordewell.ai/download` in the
   browser. The Homebrew cask is not singled out: the cask installs a signed
@@ -634,3 +639,4 @@ allows script only from the app's own bundle, with no inline script.
 - 2026-11-17 — H9: no update check at launch; the update banner offers Update, then Restart to update after a confirm about live work, on a signed build and Download elsewhere, and Check for updates… asks on demand.
 - 2026-11-18 — H11: `homebrew-verify` also installs the release's cask on the macOS runners and checks its version and Gatekeeper.
 - 2026-11-25 — H11: the `winget` job syncs the token's fork before submitting and stops with GitHub's reason if it cannot, titles a submission `New version` once upstream holds the package, and closes the account's older open submissions as superseded (`scripts/winget-submit.mjs`).
+- 2026-12-05 — H9: `autoInstallOnAppQuit` is set before the download, so Squirrel.Mac stages it and Restart to update installs; an install that fails or never quits brings the daemon back and shows the error.

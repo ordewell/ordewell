@@ -17,7 +17,7 @@ function words(state: UpdateState, latest: string): Pick<Banner, 'body'> {
     case 'checking': return { body: 'Finding the download…' };
     case 'downloading': return { body: `Downloading… ${Math.round(updater.percent)}%` };
     case 'ready': return { body: 'Downloaded. Restart Ordewell to finish updating.' };
-    case 'error': return { body: `The update could not be downloaded: ${updater.message}` };
+    case 'error': return { body: `The update failed: ${updater.message}` };
     // The daily check names a release the updater has no build of yet (release.yml may skip the desktop).
     case 'up-to-date': return { body: `No desktop build of ${latest} is published yet.` };
     default: return {};
