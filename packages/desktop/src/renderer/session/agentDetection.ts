@@ -40,7 +40,10 @@ function runnerMeta(data: RunnersResponse): RunnerMeta[] {
  * each detection resolves, within {@link DETECTION_TIMEOUT_MS}, to the list or
  * to a failure the chat shows with Retry.
  *
- * The three reads land independently. The runner list alone decides who can
+ * The three reads land independently, each answered by the daemon within its
+ * bound: an agent whose probe is slower is named pending, and read again for
+ * on its own, so a slow machine shows what has answered rather than a failed
+ * detection. The runner list alone decides who can
  * plan without a key, so the planners are drawn the moment it names a usable
  * agent; the model catalog, which waits on every agent listing its models,
  * names the configured vendors, and until it has answered a list with no
@@ -117,18 +120,45 @@ export class AgentDetection {
       });
     };
 
-    const listed = within(callDaemon('runners.list', workspace), this.timeoutMs, 'its coding agents')
+    // `partial` so one slow agent's probe cannot hold the list past this window's bound.
+    const readRunners = (cached: boolean) => within(callDaemon('runners.list', { ...workspace, ...(cached ? { cached: '1' } : {}), partial: '1' }), this.timeoutMs, 'its coding agents')
       .then((answer) => {
         if (!isRunners(answer)) throw new Error('the daemon answered without a runner list');
-        const data = answer;
-        if (!current()) return;
-        runners = data;
-        this.emit({ type: 'setRunners', runners: runnerMeta(data) });
-        publish();
+        return answer;
       });
+    const applyRunners = (data: RunnersResponse, last = false) => {
+      if (!current()) return;
+      // An empty list while every agent is still probed would read as none
+      // installed: the chat keeps detecting until one answers, or the last read.
+      if (!last && data.runners.length === 0 && data.pendingRunners?.length) return;
+      runners = data;
+      this.emit({ type: 'setRunners', runners: runnerMeta(data) });
+      publish();
+    };
+    // Detached from the detection, which has its answer: the slow agents land on their own.
+    const followRunners = async (first: RunnersResponse) => {
+      let last = first;
+      await followPendingModels(first, {
+        read: () => readRunners(true),
+        current,
+        apply: (data) => { last = data; applyRunners(data); },
+        pollMs: this.pollMs,
+      });
+      if (!runners) applyRunners(last, true);
+    };
+    const runnersFailed = (error: unknown) => {
+      // A list already drawn stays: only a detection with nothing to show has failed.
+      if (!current() || runners) return;
+      this.emit({ type: 'agentDetection', state: 'failed', error: messageOf(error) });
+    };
+    const listed = readRunners(false).then((data) => {
+      applyRunners(data);
+      if (data.pendingRunners?.length) void followRunners(data).catch(runnersFailed);
+    });
     const readCatalog = (again: boolean) => within(callDaemon('models.list', modelsQuery(this.workspace, again)), this.timeoutMs, 'its models');
     const applyCatalog = (models: ModelsResponse) => {
-      providers = models.providers;
+      // A daemon that answers without the field names no vendor, rather than breaking every later draw.
+      providers = models.providers ?? [];
       this.showCatalog(models);
     };
     const catalogFailed = (error: unknown) => {
@@ -146,11 +176,9 @@ export class AgentDetection {
       // read lands before this one, so it cannot overwrite it.
       await listed.catch(() => {});
       if (!current()) return;
-      const answer = await within(callDaemon('runners.list', { ...workspace, cached: '1' }), this.timeoutMs, 'its coding agents');
-      if (!current() || !isRunners(answer)) return;
-      runners = answer;
-      this.emit({ type: 'setRunners', runners: runnerMeta(answer) });
-      publish();
+      const answer = await readRunners(true);
+      applyRunners(answer);
+      if (answer.pendingRunners?.length) await followRunners(answer);
     };
     const catalog = readCatalog(refresh)
       .then((models) => {

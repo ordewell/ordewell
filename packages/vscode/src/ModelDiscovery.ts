@@ -1,7 +1,7 @@
 import type * as vscode from 'vscode';
 import {
   codexSandboxNotice, detectInstalledPlanner, endpointUrlProblem, getProviderMeta, inProcessProvider, isProviderRunner, ModelResolver, PROVIDER_PRIORITY, PROVIDER_SHORT_LABEL, runnerForProvider, runnerReadiness,
-  type AiProvider, type PlannerBackendId, type CodexSandboxAvailability, type DiscoveredModel, type RunnerInstallation, type RunnerRegistry,
+  type AiProvider, type PlannerBackendId, type CodexSandboxAvailability, type DiscoveredModel, type RunnerId, type RunnerInstallation, type RunnerRegistry,
 } from '@ordewell/core';
 import type { ChatViewProvider } from './providers/ChatViewProvider';
 import type { VsCodeConfig } from './adapters/VsCodeConfig';
@@ -97,49 +97,43 @@ export class ModelDiscovery {
     // fallback then silently substituted another runner's models —
     // indistinguishable from that runner's own catalog to the user.
     const discoverable = [...new Set([...enabled, ...installedIds])];
-
-    const allModels: DiscoveredModel[] = [];
-    const byRunner = await d.modelResolver.modelsForRunners(discoverable);
-    // Read once discovery answered, so a list that came back empty is told from one still asked.
-    const unlisted = d.modelResolver.getRunnerUnlisted();
-    const degraded: string[] = [];
-    for (const r of discoverable) {
-      const models = byRunner[r] ?? [];
-      for (const m of models) {
-        if (!allModels.find((x) => x.modelId === m.modelId)) allModels.push(m);
-      }
-      // Provider breakdown in the output channel — a shrunken list here (e.g.
-      // only the runner's free tier) means the runner CLI couldn't see its own
-      // auth/config from this process, not a Ordewell-side filter.
-      const byProvider: Record<string, number> = {};
-      for (const m of models) {
-        const p = m.runnerProvider ?? m.modelId.split('/')[0];
-        byProvider[p] = (byProvider[p] ?? 0) + 1;
-      }
-      d.log(`Model discovery [${r}]: ${models.length} models (${Object.entries(byProvider).map(([p, n]) => `${p}: ${n}`).join(', ') || 'none'})`);
-      // An installed runner that discovers zero models means discovery degraded
-      // (cold CLI timeout, or a stale `@ordewell/core` build the extension
-      // requires at runtime) — NOT an empty catalog. Left silent, the model
-      // picker just looks short. Surface it so the user knows to retry/rebuild.
-      // An agent that offers no choice runs on its own default: nothing degraded.
-      if (models.length === 0 && installedIds.has(r) && unlisted[r] !== 'no-choice') degraded.push(r);
-    }
-    d.chatProvider.setModels(allModels);
-    d.chatProvider.setModelsByRunner(byRunner);
-    // A provider runner has no CLI to be cold: what failed is its catalog, read with its key.
-    const inProcess = new Map(allRunners.flatMap((p) => (inProcessProvider(p.manifest) ? [[p.manifest.name, p.manifest.displayName] as const] : [])));
-    this.warnDegradedDiscovery(degraded.filter((r) => !inProcess.has(r)), degraded.flatMap((r) => inProcess.get(r) ?? []), d.modelResolver.getRunnerDiscoveryErrors());
-
     const installedRunners = allRunners.filter((p) => installedIds.has(p.manifest.name));
-    // Each runner's readiness rides along (ADR-0052).
-    const runnerList = await Promise.all(installedRunners.map(async (p) => ({
-      id: p.manifest.name,
-      displayName: p.manifest.displayName,
-      readiness: runnerReadiness(await d.runnerInstallation.runnerUsability(p.manifest.name), unlisted[p.manifest.name]),
-    })));
-    d.chatProvider.setRunnerList(runnerList);
-    // The planner pills went out before discovery; their readiness reads its answers too.
-    void d.refreshPlannerState().catch((err) => d.log(`Planner state refresh failed: ${err}`));
+
+    // Each runner is asked on its own, and the picker shows every list as it
+    // lands: a cold CLI can take tens of seconds, and the runners that have
+    // answered must not wait for it. The picker says the catalog is still
+    // loading until the last one has.
+    const byRunner: Partial<Record<RunnerId, DiscoveredModel[]>> = {};
+    const showCatalog = (): void => {
+      const allModels: DiscoveredModel[] = [];
+      for (const r of discoverable) {
+        for (const m of byRunner[r] ?? []) {
+          if (!allModels.find((x) => x.modelId === m.modelId)) allModels.push(m);
+        }
+      }
+      d.chatProvider.setModels(allModels);
+      d.chatProvider.setModelsByRunner({ ...byRunner });
+    };
+    d.chatProvider.setModelDiscovery('loading');
+    const listing = Promise.all(discoverable.map(async (r) => {
+      const found = await d.modelResolver.modelsForRunners([r]);
+      byRunner[r] = found[r] ?? [];
+      showCatalog();
+    }));
+    // Awaited below, after what needs no catalog is shown: a failure meanwhile is not unhandled.
+    listing.catch(() => undefined);
+
+    // Each runner's readiness rides along (ADR-0052), read from what discovery
+    // has said so far, and again once it has answered.
+    const sendRunnerList = async (): Promise<void> => {
+      const unlisted = d.modelResolver.getRunnerUnlisted();
+      d.chatProvider.setRunnerList(await Promise.all(installedRunners.map(async (p) => ({
+        id: p.manifest.name,
+        displayName: p.manifest.displayName,
+        readiness: runnerReadiness(await d.runnerInstallation.runnerUsability(p.manifest.name), unlisted[p.manifest.name]),
+      }))));
+    };
+    await sendRunnerList();
     // Read again rather than reusing `enabled`: a runner switched on or off
     // while the CLIs answered is saved already, and a list from before it would
     // undo the pill the user just clicked.
@@ -167,6 +161,42 @@ export class ModelDiscovery {
       d.chatProvider.setModelDiscoveryErrors(errors, d.modelResolver.getRunnerDiscoveryErrors(), d.modelResolver.getPlannerDiscoveryErrors());
       this.warnProviderDiscoveryErrors(errors);
     }).catch((err) => d.log(`Model options discovery error: ${err}`));
+
+    try {
+      await listing;
+      // The whole catalog once more, so one with no runner to ask is sent too.
+      showCatalog();
+    } finally {
+      // Said even when a listing threw: the picker must not stay loading for good.
+      d.chatProvider.setModelDiscovery('ready');
+    }
+    // Read once discovery answered, so a list that came back empty is told from one still asked.
+    const unlisted = d.modelResolver.getRunnerUnlisted();
+    const degraded: string[] = [];
+    for (const r of discoverable) {
+      const models = byRunner[r] ?? [];
+      // Provider breakdown in the output channel — a shrunken list here (e.g.
+      // only the runner's free tier) means the runner CLI couldn't see its own
+      // auth/config from this process, not a Ordewell-side filter.
+      const byProvider: Record<string, number> = {};
+      for (const m of models) {
+        const p = m.runnerProvider ?? m.modelId.split('/')[0];
+        byProvider[p] = (byProvider[p] ?? 0) + 1;
+      }
+      d.log(`Model discovery [${r}]: ${models.length} models (${Object.entries(byProvider).map(([p, n]) => `${p}: ${n}`).join(', ') || 'none'})`);
+      // An installed runner that discovers zero models means discovery degraded
+      // (cold CLI timeout, or a stale `@ordewell/core` build the extension
+      // requires at runtime) — NOT an empty catalog. Left silent, the model
+      // picker just looks short. Surface it so the user knows to retry/rebuild.
+      // An agent that offers no choice runs on its own default: nothing degraded.
+      if (models.length === 0 && installedIds.has(r) && unlisted[r] !== 'no-choice') degraded.push(r);
+    }
+    // A provider runner has no CLI to be cold: what failed is its catalog, read with its key.
+    const inProcess = new Map(allRunners.flatMap((p) => (inProcessProvider(p.manifest) ? [[p.manifest.name, p.manifest.displayName] as const] : [])));
+    this.warnDegradedDiscovery(degraded.filter((r) => !inProcess.has(r)), degraded.flatMap((r) => inProcess.get(r) ?? []), d.modelResolver.getRunnerDiscoveryErrors());
+    await sendRunnerList();
+    // The planner pills went out before discovery; their readiness reads its answers too.
+    void d.refreshPlannerState().catch((err) => d.log(`Planner state refresh failed: ${err}`));
   }
 
   /** `cliRunners` by id; `providerRunners` by name, the built-in runner on each provider whose catalog came back empty; `reasons` as core words them. */
