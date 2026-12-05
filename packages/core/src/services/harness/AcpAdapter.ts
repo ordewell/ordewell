@@ -34,7 +34,7 @@ import { checkKeyRoute, grantKey, keyPinned, signInModel, withDeclaredSizes, typ
 import { PermissionLedger, type LedgerStance } from './permissionLedger';
 import { readOnlyTask } from './plannerPermissions';
 import { instructionsBlock, isRecord } from './repoConfig';
-import { awaitAttach, listed, MCP_ATTACH_TIMEOUT_MS, SessionNotResumable, type AttachState } from './ordewellBinding';
+import { AgentRefusedStart, awaitAttach, listed, MCP_ATTACH_TIMEOUT_MS, SessionNotResumable, type AttachState } from './ordewellBinding';
 import { settleWithin } from './settleWithin';
 import { compareVersions } from '../../utils/version';
 import { describeSignIn, RunnerSignedOutError, signInOf, TERMINAL_UI_SIGN_IN, type RunnerSignIn } from '../signInHint';
@@ -491,7 +491,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     }
     if (role === 'mode') {
       const set = await this.setupCall('session/set_mode', { sessionId: this.sessionId, modeId: value }, () => { this.currentMode = value; });
-      if (!set.ok) throw new Error(`${this.name} refused the mode "${value}": ${this.reason(set)}`);
+      if (!set.ok) throw new AgentRefusedStart(`${this.name} refused the mode "${value}": ${this.reason(set)}`);
       return true;
     }
     // A model given at spawn reached the agent already (Copilot).
@@ -528,7 +528,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
       this.configOptions = parsed.value.configOptions;
     });
     if (!response.ok) {
-      throw new Error(response.code === ACP_ERROR.invalidParams
+      throw new AgentRefusedStart(response.code === ACP_ERROR.invalidParams
         ? `${this.name} does not know the ${role} "${value}" (or its setting "${configId}"): ${this.reason(response)}`
         : `${this.name} refused the ${role} "${value}": ${this.reason(response)}`);
     }
@@ -582,7 +582,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     });
     if (!opened.ok) {
       this.sessionRefused = true;
-      throw isAuthRequired(opened) ? this.signedOutError() : new Error(`${this.name} could not open a session: ${this.reason(opened)}`);
+      throw isAuthRequired(opened) ? this.signedOutError() : new AgentRefusedStart(`${this.name} could not open a session: ${this.reason(opened)}`);
     }
   }
 

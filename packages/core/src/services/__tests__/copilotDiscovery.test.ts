@@ -47,7 +47,7 @@ require('readline').createInterface({ input: process.stdin }).on('line', (text) 
 describe('copilot-cli model discovery', () => {
   it('starts Copilot as an ACP agent with the same arguments the task runner uses', () => {
     expect(COPILOT_CLI_MANIFEST.modelDiscovery.method).toBe('acp');
-    expect(COPILOT_CLI_MANIFEST.modelDiscovery.acp).toEqual({ args: ['--acp', '--stdio'] });
+    expect(COPILOT_CLI_MANIFEST.modelDiscovery.acp?.args).toEqual(['--acp', '--stdio']);
     expect(COPILOT_CLI_PROFILE.args.slice(0, COPILOT_ACP_ARGS.length)).toEqual(COPILOT_ACP_ARGS);
   });
 
@@ -59,16 +59,28 @@ describe('copilot-cli model discovery', () => {
     expect(await discoverAcpModels(process.execPath, copilotReplaying('signed-out'), { timeout: 5000 })).toBe('signed-out');
   });
 
-  it('lists the models of `copilot help config` plus the auto alias when ACP offers none, signed in or out', async () => {
-    for (const answer of [[] as DiscoveredModel[], null]) {
-      const client: AcpClientImpl = async () => answer;
-      const exec: ExecImpl = async () => ({ stdout: HELP_CONFIG });
-      const registry = { getManifest: (id: string) => (id === 'copilot-cli' ? COPILOT_CLI_MANIFEST : undefined) } as unknown as RunnerRegistry;
-      const models = await new ModelDiscovery(registry, exec, undefined, undefined, undefined, undefined, undefined, client).discover('copilot-cli');
+  function discovery(answer: Awaited<ReturnType<AcpClientImpl>>): ModelDiscovery {
+    const client: AcpClientImpl = async () => answer;
+    const exec: ExecImpl = async () => ({ stdout: HELP_CONFIG });
+    const registry = { getManifest: (id: string) => (id === 'copilot-cli' ? COPILOT_CLI_MANIFEST : undefined) } as unknown as RunnerRegistry;
+    return new ModelDiscovery(registry, exec, undefined, undefined, undefined, undefined, undefined, client);
+  }
 
-      expect(models).toHaveLength(32);
-      expect(models.map((m) => m.modelId)).toContain('auto');
-      expect(models.every((m) => m.runnerId === 'copilot-cli')).toBe(true);
+  it('lists the models of `copilot help config` plus the auto alias when a session opened offering none', async () => {
+    const models = await discovery([] as DiscoveredModel[]).discover('copilot-cli');
+
+    expect(models).toHaveLength(32);
+    expect(models.map((m) => m.modelId)).toContain('auto');
+    expect(models.every((m) => m.runnerId === 'copilot-cli')).toBe(true);
+  });
+
+  // Signed out, Copilot 1.0.115 refused every model `help config` lists at `session/new`.
+  it('lists none of the build catalog while Copilot opens no session, and says why', async () => {
+    for (const [answer, why] of [['signed-out', 'signed-out'], [null, 'no-answer']] as const) {
+      const found = discovery(answer);
+
+      expect(await found.discover('copilot-cli')).toEqual([]);
+      expect(found.whyUnlisted()['copilot-cli']).toBe(why);
     }
   });
 });

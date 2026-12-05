@@ -32,13 +32,7 @@ import { redactSummaryText, type HeldValue } from '../utils/redactSecrets';
 import { PlannerContextExhaustedError } from './plannerContextBudget';
 import { boundedWakeUps } from './WakePolicy';
 import { lastWakeAccount, TASKS_UPDATED } from './wakeAccount';
-
-/**
- * Per-runner model cap for the always-on catalog block. Generous enough that
- * a typical single-agent catalog (dozens of models) is never truncated —
- * only runners that aggregate hundreds of models (e.g. OpenRouter) hit it.
- */
-const CATALOG_MODEL_CAP = 100;
+import { CATALOG_MODEL_CAP } from './PlanPrompts';
 
 /** Stands in for the catalog block where the planner pulls the catalog itself (ADR-0022, L3). */
 const PLANNER_TOOLS_REMINDER =

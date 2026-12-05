@@ -1,3 +1,4 @@
+import type { AiProvider } from '../../interfaces/IConfig';
 import type { DiscoveredModel } from '../../models/Task';
 import { SIGN_IN_MODEL_PREFIX } from '../plannerModels';
 import type { RunnerEnv, RunnerKeyRouteContext, RunnerKeyRouteModels } from '../../plugins/types';
@@ -167,22 +168,11 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
     const listing = listingGrant(route, env);
     if (!listing) return 'no-key';
     const { vendor } = listing.grant.endpoint;
-    const provider = { runnerProvider: vendor, runnerProviderLabel: VENDORS[vendor].label };
-    const catalog = async (): Promise<DiscoveredModel[] | null> => {
-      const infos = await fetchProviderModels(listing.env, vendor, fetch).catch(() => null);
-      if (!infos) return null;
-      return infos.filter((info) => !(info.known.supportsTools && !info.supportsTools)).map((info) => ({
-        modelId: info.model,
-        modelLabel: info.label,
-        ...provider,
-        variants: [],
-        ...(info.known.contextWindow ? { contextWindow: info.contextWindow } : {}),
-      }));
-    };
+    const catalog = () => toolModels(listing.env, vendor, fetch);
     if (source === 'catalog') return catalog();
     const listed = await askAgent(route, listing.grant.endpoint, ask);
     if (!listed) return null;
-    const own = listed.map((model) => ({ ...model, ...provider }));
+    const own = listed.map((model) => ({ ...model, runnerProvider: vendor, runnerProviderLabel: VENDORS[vendor].label }));
     const ids = route.servesCatalog?.(vendor);
     if (!ids) return own;
     // The agent's own catalog is bundled, not the key's: it lists models the
@@ -199,6 +189,23 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
   list.signInPlannerRefusal = (env) => (namesOwnProvider(route, env) ? undefined : route.withoutKey?.('planner'));
   if (route.standsIn) list.standsIn = true;
   return list;
+}
+
+/**
+ * The catalog of the vendor a key is for, less the models it says take no
+ * tools, as an agent handed that key lists them: null where the listing failed.
+ */
+export async function toolModels(env: RunnerEnv, vendor: AiProvider, fetchImpl?: typeof fetch): Promise<DiscoveredModel[] | null> {
+  const infos = await fetchProviderModels(env, vendor, fetchImpl).catch(() => null);
+  if (!infos) return null;
+  return infos.filter((info) => !(info.known.supportsTools && !info.supportsTools)).map((info) => ({
+    modelId: info.model,
+    modelLabel: info.label,
+    runnerProvider: vendor,
+    runnerProviderLabel: VENDORS[vendor].label,
+    variants: [],
+    ...(info.known.contextWindow ? { contextWindow: info.contextWindow } : {}),
+  }));
 }
 
 /**

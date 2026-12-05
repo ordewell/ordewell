@@ -6,7 +6,7 @@ import { BufferedTaskOutputSource } from '../BufferedTaskOutputSource';
 import { SkillsService } from '../SkillsService';
 import { Attempts, type AttemptEnded, type AttemptsDeps, type AttemptsHost } from '../Attempts';
 import { TaskControlError } from '../TaskControlError';
-import { McpAttachError, McpAttachTimeout, RunnerStartupExit } from '../harness/ordewellBinding';
+import { AgentRefusedStart, McpAttachError, McpAttachTimeout, RunnerStartupExit } from '../harness/ordewellBinding';
 import { TaskSkillsError } from '../taskSkills';
 import type { LandingOutcome } from '../Landing';
 import type { IsolationRunController } from '../IsolationRunController';
@@ -430,10 +430,13 @@ describe('Attempts: a runner that is not signed in', () => {
 });
 
 describe('Attempts: a spawn that fails is one report', () => {
+  const REFUSED = 'GitHub Copilot CLI could not open a session: session construction failed: Model "gpt-5.6-luna" is not available.';
   const failures: [string, unknown, object][] = [
     ['an error nothing else names', new Error('boom'), { leaves: 'held', hold: 'could not start: boom; start it again', settles: false, notice: { level: 'error', text: 'Failed to start task "One": Error: boom' } }],
     ['a runner that never connected', new McpAttachTimeout('never connected'), { leaves: 'held', settles: true, notice: { level: 'warn' } }],
     ['a runner that reported the server failed', new McpAttachError('the ordewell server failed'), { leaves: 'failed', keepWorktree: true, notice: { level: 'error', text: 'the ordewell server failed' } }],
+    // Held as "to do", Copilot's refusal of the plan's model left a pending task with no attempt and no reason.
+    ['an agent that refused the session the plan asked for', new AgentRefusedStart(REFUSED), { leaves: 'failed', keepWorktree: true, summary: { reviewReason: REFUSED }, notice: { level: 'error', text: REFUSED } }],
     ['a skill the plan names that is missing', new TaskSkillsError('Skill "deploy" was not found'), { leaves: 'failed', keepWorktree: false, summary: { reviewReason: 'Skill "deploy" was not found' } }],
   ];
 

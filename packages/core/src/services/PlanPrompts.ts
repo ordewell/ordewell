@@ -982,19 +982,46 @@ function getPlanTemplate(isolatedExecution: IsolatedExecution, tools: boolean): 
   ].join('\n');
 }
 
-function serializeModels(models: DiscoveredModel[]) {
-  return models.map((m) => ({ modelId: m.modelId, modelLabel: m.modelLabel, variants: m.variants }));
+/**
+ * Per-runner model cap for a catalog the planner is shown. Generous enough
+ * that a typical single-agent catalog (dozens of models) is never truncated:
+ * only runners that list a whole provider catalog (OpenRouter's hundreds) hit it.
+ */
+export const CATALOG_MODEL_CAP = 100;
+
+/** One model as the catalog shows it: its label only where it says more than the id, its efforts by id. */
+function modelEntry({ modelId, modelLabel, variants }: DiscoveredModel): string {
+  return JSON.stringify({
+    modelId,
+    ...(modelLabel && modelLabel !== modelId ? { modelLabel } : {}),
+    ...(variants.length > 0 ? { variants: variants.map((v) => v.id) } : {}),
+  });
 }
 
+/**
+ * The models each runner offers, keyed by runner, one model to a line. A list
+ * another runner already showed is named rather than repeated, and each is
+ * capped: every key route can list a provider's whole catalog, and shown whole
+ * for each, they once outgrew a 128k-token planner on a one-line goal.
+ */
 function modelsJsonFor(
   modelsByRunner: Partial<Record<RunnerId, DiscoveredModel[]>>,
   runners: RunnerId[]
 ): string {
-  const out: Record<string, ReturnType<typeof serializeModels>> = {};
-  for (const r of runners) {
-    out[r] = serializeModels(modelsByRunner[r] ?? []);
-  }
-  return JSON.stringify(out, null, 2);
+  const shown = new Map<string, RunnerId>();
+  const lines = runners.map((runner) => {
+    const models = modelsByRunner[runner] ?? [];
+    const entries = models.map(modelEntry);
+    const key = entries.join('\n');
+    const same = shown.get(key);
+    if (same !== undefined && entries.length > 0) return `${JSON.stringify(runner)}: ${JSON.stringify(`the same models as "${same}"`)}`;
+    shown.set(key, runner);
+    const capped = entries.slice(0, CATALOG_MODEL_CAP);
+    const more = entries.length - capped.length;
+    const items = [...capped, ...(more > 0 ? [JSON.stringify(`… +${more} more not shown`)] : [])];
+    return items.length > 0 ? `${JSON.stringify(runner)}: [\n${items.join(',\n')}\n]` : `${JSON.stringify(runner)}: []`;
+  });
+  return `{\n${lines.join(',\n')}\n}`;
 }
 
 function runnerInstruction(runners: RunnerId[]): string {
