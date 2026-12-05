@@ -90,3 +90,86 @@ describe('the parts of a first message', () => {
     expect(withBoardPins({ prompt: 'go on' }, ['[pin] x'])).toEqual({ prompt: 'go on\n\n[pin] x' });
   });
 });
+
+describe('the guard on the shared install', () => {
+  const found = (name: string) => {
+    const scenario = PROMPT_SCENARIOS.find((s) => s.name === name);
+    if (!scenario) throw new Error(`no scenario ${name}`);
+    return scenario;
+  };
+  const worktree = { in: 'worktree', checkouts: ['/work/app'], links: ['node_modules', 'packages/core/node_modules', '.venv', 'vendor'] } as const;
+  const WORKTREE_GUARD = [
+    '## Installed dependencies',
+    'The installed dependencies in this worktree are links into the user\'s own install in `/work/app`, which every task shares: `node_modules`, `packages/core/node_modules`, `.venv` and `vendor`. Anything written through a link lands in the user\'s copy.',
+    '- Never install, update or delete dependencies in `/work/app`, and never link its `node_modules`, `.venv` or `vendor` into another folder.',
+    '- If a dependency is missing or broken, do not repair the shared install: say so in a finding.',
+    '- Before any command that installs, adds, updates or removes dependencies here (npm, pnpm, yarn, bun, pip, uv, composer), remove the links first: `rm -rf node_modules packages/core/node_modules`, `rm .venv`, `rm vendor`, then run it from this worktree\'s root. An install needs the network: where your commands have none, never start one, since `npm ci` deletes your links before it fails.',
+    '- Never write a trailing slash on a path you delete (`rm -rf .venv/`): through a link, that deletes what the link points to.',
+    '- In a checkout you make yourself (`git worktree add`, `git clone`), install with `cd <that folder> && <install command>`: `git worktree add` does not change directory.',
+  ].join('\n');
+
+  it('tells a change, a repair and a carry-over in a worktree that its installed dependencies are the user\'s, before where work lands beside it', () => {
+    for (const name of ['change, beside and retried', 'repair', 'carried over']) {
+      const { kind, src } = found(name);
+      const { parts = [] } = composeAttemptPrompt(kind, { ...src, installs: worktree });
+
+      const guard = parts.filter((p) => p.kind === 'installs');
+      expect(guard).toEqual([{ kind: 'installs', title: 'Installed dependencies', text: WORKTREE_GUARD }]);
+      const kinds = parts.map((p) => p.kind);
+      if (kinds.includes('landingBeside')) expect(kinds.indexOf('installs')).toBe(kinds.indexOf('landingBeside') - 1);
+      expect(kinds.at(-1)).toBe('brief');
+    }
+  });
+
+  it('tells a read-only task, whose commands have no network, never to start an install', () => {
+    const { kind, src } = found('read-only');
+
+    const text = composeAttemptPrompt(kind, { ...src, installs: { in: 'worktree', checkouts: ['/work/app'], links: ['node_modules'] } }).parts?.find((p) => p.kind === 'installs')?.text;
+
+    expect(text?.split('\n')).toEqual([
+      '## Installed dependencies',
+      'The installed dependencies in this worktree are links into the user\'s own install in `/work/app`, which every task shares: `node_modules`. Anything written through a link lands in the user\'s copy.',
+      '- Never install, update or delete dependencies in `/work/app`, and never link its `node_modules`, `.venv` or `vendor` into another folder.',
+      '- If a dependency is missing or broken, do not repair the shared install: say so in a finding.',
+      '- Your commands run sealed, with no network: never start an install, since `npm ci` deletes your links before it fails.',
+      '- Never write a trailing slash on a path you delete (`rm -rf .venv/`): through a link, that deletes what the link points to.',
+      '- In a checkout you make yourself (`git worktree add`, `git clone`), install with `cd <that folder> && <install command>`: `git worktree add` does not change directory.',
+    ]);
+  });
+
+  it('names every repository\'s checkout in a group', () => {
+    const { kind, src } = found('change, beside and retried');
+
+    const text = composeAttemptPrompt(kind, { ...src, installs: { in: 'worktree', checkouts: ['/work/api', '/work/web'], links: ['api/node_modules', 'web/vendor'] } }).parts?.find((p) => p.kind === 'installs')?.text ?? '';
+
+    expect(text).toContain('links into the user\'s own install in `/work/api` and `/work/web`, which every task shares: `api/node_modules` and `web/vendor`.');
+    expect(text).toContain('remove the links first: `rm -rf api/node_modules`, `rm web/vendor`, then run it');
+  });
+
+  it('tells an ops task in the user\'s checkout to install there only when its brief asks, from the folder the install is for', () => {
+    const { kind, src } = found('ops');
+
+    const { parts = [] } = composeAttemptPrompt(kind, { ...src, installs: { in: 'checkout', installs: ['node_modules', '.venv'] } });
+
+    expect(parts.find((p) => p.kind === 'installs')).toEqual({
+      kind: 'installs',
+      title: 'Installed dependencies',
+      text: [
+        '## Installed dependencies',
+        'This is the user\'s own checkout. Its installed dependencies (`node_modules` and `.venv`) are the user\'s install, and every task of this run uses it.',
+        '- Install, update or delete dependencies here only when your brief asks for it: an install that fails or is stopped halfway leaves every task without dependencies.',
+        '- Never link this checkout\'s `node_modules`, `.venv` or `vendor` into another folder, and never write a trailing slash on a path you delete.',
+        '- An install meant for another folder runs from that folder: `cd <folder> && npm ci`. `git worktree add` does not change directory, so `git worktree add X && npm ci` installs here.',
+      ].join('\n'),
+    });
+  });
+
+  it('says nothing where nothing is installed, and nothing to a continue or a subplanner', () => {
+    const { kind, src } = found('change, beside and retried');
+
+    expect(composeAttemptPrompt(kind, { ...src, installs: { in: 'worktree', checkouts: ['/work/app'], links: [] } }).parts?.map((p) => p.kind)).not.toContain('installs');
+    expect(composeAttemptPrompt(found('ops').kind, { ...src, installs: { in: 'checkout', installs: [] } }).parts?.map((p) => p.kind)).not.toContain('installs');
+    expect(composeAttemptPrompt({ kind: 'continuation', work: 'change', message: 'go on', resumeSessionId: 's' }, { ...src, installs: worktree }).prompt).not.toContain('Installed dependencies');
+    expect(composeAttemptPrompt({ kind: 'delegated', readOnly: false }, { ...src, task: { ...src.task, goal: 'Ship it' }, installs: worktree })).toEqual({ prompt: 'Ship it' });
+  });
+});

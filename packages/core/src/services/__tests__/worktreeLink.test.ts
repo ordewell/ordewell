@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'fs';
+import { spawnSync } from 'child_process';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { linkPath, mirrorDir } from '../worktreeLink';
@@ -94,6 +95,58 @@ describe('mirrorDir', () => {
 
     expect(readdirSync(join(task, 'node_modules'))).toEqual(['left-pad']);
   });
+
+  it("leaves package managers' records of the install out, so an install in the worktree cannot rewrite the main checkout's (ADR-0013)", () => {
+    const { main, task } = checkouts();
+    const records = ['.package-lock.json', '.modules.yaml', '.yarn-integrity', '.yarn-state.yml'];
+    for (const record of records) writeFileSync(join(main, 'node_modules', record), 'record\n');
+
+    mirrorDir(join(main, 'node_modules'), join(task, 'node_modules'), { platform: 'linux', from: main, to: task });
+
+    expect(readdirSync(join(task, 'node_modules'))).toEqual(['left-pad']);
+  });
+
+  // The incident's shape with a real npm, offline: a task upgrades a package in
+  // its mirror, and the main checkout's hidden lockfile must not learn of it, or
+  // the user's install after the merge trusts a tree that is not on disk.
+  it("keeps the main checkout's hidden lockfile byte-identical through a real `npm install` in the mirror", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'ordewell-npm-mirror-')));
+    dirs.push(root);
+    // Nothing of the host's npm configuration: only this test's own, with a cache of its own.
+    writeFileSync(join(root, '.npmrc'), '');
+    const host = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_/i.test(key)));
+    const env = { ...host, npm_config_userconfig: join(root, '.npmrc'), npm_config_cache: join(root, 'cache'), npm_config_update_notifier: 'false' };
+    const npm = (cwd: string, ...args: string[]): string => {
+      const done = spawnSync('npm', [...args, '--offline', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd, env, encoding: 'utf8', shell: process.platform === 'win32' });
+      if (done.status !== 0) throw new Error(`npm ${args.join(' ')}: ${done.stderr}`);
+      return done.stdout.trim();
+    };
+    const src = join(root, 'src');
+    for (const version of ['1.0.0', '2.0.0']) {
+      const pkg = join(src, `a-${version}`);
+      mkdirSync(pkg, { recursive: true });
+      writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'a', version }));
+      writeFileSync(join(pkg, 'index.js'), `module.exports = '${version}';\n`);
+      npm(pkg, 'pack', '--pack-destination', src);
+    }
+    const main = join(root, 'main');
+    const task = join(root, 'task');
+    mkdirSync(main);
+    writeFileSync(join(main, 'package.json'), JSON.stringify({ name: 'app', version: '1.0.0', private: true }));
+    npm(main, 'install', join('..', 'src', 'a-1.0.0.tgz'));
+    const hidden = join(main, 'node_modules', '.package-lock.json');
+    const before = readFileSync(hidden);
+    // The task's checkout holds what the main one committed.
+    mkdirSync(task);
+    for (const file of ['package.json', 'package-lock.json']) writeFileSync(join(task, file), readFileSync(join(main, file)));
+    mirrorDir(join(main, 'node_modules'), join(task, 'node_modules'), { platform: process.platform, from: main, to: task });
+
+    npm(task, 'install', join('..', 'src', 'a-2.0.0.tgz'));
+
+    expect(JSON.parse(readFileSync(join(task, 'node_modules', 'a', 'package.json'), 'utf8')).version).toBe('2.0.0');
+    expect(readFileSync(hidden).equals(before)).toBe(true);
+    expect(JSON.parse(readFileSync(join(main, 'node_modules', 'a', 'package.json'), 'utf8')).version).toBe('1.0.0');
+  }, 60_000);
 
   it('goes one level into scope and .bin directories, so a scoped workspace link and a bin link resolve through the task checkout', () => {
     const { main, task } = checkouts();
