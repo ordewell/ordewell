@@ -1,5 +1,6 @@
 import type { AiProvider } from '../interfaces/IConfig';
 import type { RunnerId } from '../models/Task';
+import { VENDORS } from './apiProviders';
 
 /**
  * The built-in runners as a surface reads them: the id core keys everything by,
@@ -19,13 +20,17 @@ export interface RunnerCatalogEntry {
    */
   plans: boolean;
   /**
-   * The vendor whose key Ordewell must hold before this agent can plan: a
-   * planner whose restricted start leaves its own sign-in behind, so every
-   * surface says so instead of "no API key needed" (ADR-0060).
+   * The vendors whose key Ordewell must hold, one of them, before this agent
+   * can plan: a planner whose restricted start leaves its own sign-in behind,
+   * so every surface says so instead of "no API key needed" (ADR-0060). It
+   * repeats what the agent's key route says, which a renderer cannot load.
    */
-  plansOnKey?: AiProvider;
+  plansOnKey?: readonly AiProvider[];
   installDocs: string;
 }
+
+/** Every vendor with an OpenAI-compatible endpoint: all but Anthropic, which speaks its own protocol. */
+const OPENAI_COMPATIBLE = (Object.keys(VENDORS) as AiProvider[]).filter((vendor) => vendor !== 'anthropic');
 
 /** In manifest order, which is picker order on every surface. */
 export const RUNNER_CATALOG: readonly RunnerCatalogEntry[] = [
@@ -40,9 +45,9 @@ export const RUNNER_CATALOG: readonly RunnerCatalogEntry[] = [
   { id: 'cursor-agent', label: 'Cursor', plans: true, installDocs: 'https://cursor.com/docs/cli/installation' },
   { id: 'goose', label: 'goose', plans: true, installDocs: 'https://goose-docs.ai/docs/getting-started/installation' },
   { id: 'antigravity-cli', label: 'Antigravity CLI', plans: true, installDocs: 'https://antigravity.google/docs/cli' },
-  { id: 'deepseek-harness', label: 'DeepSeek Harness', plans: true, installDocs: 'https://github.com/deepseek-ai/deepseek-harness' },
-  { id: 'grok-build', label: 'Grok Build', plans: true, plansOnKey: 'openrouter', installDocs: 'https://docs.grok.com/build/overview' },
-  { id: 'kimi-code', label: 'Kimi Code', plans: true, installDocs: 'https://moonshotai.github.io/kimi-code/en/' },
+  { id: 'deepseek-harness', label: 'DeepSeek Harness', plans: true, plansOnKey: ['deepseek', 'openrouter'], installDocs: 'https://github.com/deepseek-ai/deepseek-harness' },
+  { id: 'grok-build', label: 'Grok Build', plans: true, plansOnKey: ['openrouter'], installDocs: 'https://docs.grok.com/build/overview' },
+  { id: 'kimi-code', label: 'Kimi Code', plans: true, plansOnKey: OPENAI_COMPATIBLE, installDocs: 'https://moonshotai.github.io/kimi-code/en/' },
 ];
 
 export const RUNNER_IDS: readonly RunnerId[] = RUNNER_CATALOG.map((runner) => runner.id);
@@ -55,8 +60,8 @@ export const RUNNER_INSTALL_DOCS: Readonly<Record<string, string>> = Object.from
   RUNNER_CATALOG.map((runner) => [runner.id, runner.installDocs]),
 );
 
-/** The vendor key a runner, or an account of it, plans on; undefined for one that plans with no API key. */
-export function plannerKeyOf(runner: string): AiProvider | undefined {
+/** The vendors a runner, or an account of it, plans on the key of; undefined for one that plans with no API key. */
+export function plannerKeysOf(runner: string): readonly AiProvider[] | undefined {
   const base = runner.includes(':') ? runner.slice(0, runner.indexOf(':')) : runner;
   return RUNNER_CATALOG.find((entry) => entry.id === base)?.plansOnKey;
 }

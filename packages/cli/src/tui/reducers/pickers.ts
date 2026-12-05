@@ -66,6 +66,11 @@ function noModelsRow(state: TuiState, runner: string | undefined): PickerItem {
     : { id: '', label: `No ${runner ?? 'runner'} models discovered yet`, detail: 'run /refresh', disabled: true };
 }
 
+/** Why the model saved for the planner in effect cannot start, where `provider` is that planner and it cannot. */
+export function refusedSavedModel(state: TuiState, provider: string): string | undefined {
+  return provider === state.plannerProvider ? plannerRefusalOf(state.models, runnerForProvider(provider) ?? undefined, state.orchestratorModel) : undefined;
+}
+
 /**
  * The planner-model catalog for `provider` (ADR-0009), with `selectedId`
  * marked. A harness planner runs a coding agent, so the only models it can
@@ -101,9 +106,10 @@ export function plannerModelItems(state: TuiState, provider: string, selectedId:
       ].filter(Boolean).join(' · '),
       selected: m.id === selectedId,
     }));
-  // A saved model the planner cannot start is shown as that, never as another row's selection.
-  const saved = provider === state.plannerProvider ? plannerRefusalOf(state.models, runner, state.orchestratorModel) : undefined;
-  const refused: PickerItem[] = saved ? [{ id: '', label: `Saved: ${state.orchestratorModel} cannot plan`, detail: saved, disabled: true }] : [];
+  // A saved model the planner cannot start is shown as that, never as another
+  // row's selection, and is a row of its own to keep: Enter on it writes nothing.
+  const saved = refusedSavedModel(state, provider);
+  const refused: PickerItem[] = saved ? [{ id: state.orchestratorModel, label: `Saved: ${state.orchestratorModel} cannot plan`, detail: saved, selected: state.orchestratorModel === selectedId }] : [];
   // A blank picker with no explanation reads as a broken command.
   if (items.length > 0) return [...refused, ...items];
   const why = state.plannerErrors[runner];

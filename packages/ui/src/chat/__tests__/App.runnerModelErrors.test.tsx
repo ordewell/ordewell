@@ -131,6 +131,8 @@ describe('a planner that plans only on a key', () => {
   it('says why it has none to choose and what to do, rather than /refresh', () => {
     kimiPlans([signIn], { 'kimi-code': refusal });
     expect(screen.getByRole('alert')).toHaveTextContent(refusal);
+    expect(screen.queryByText('Agent default')).toBeNull();
+    expect(screen.getByText('No model to choose')).toBeInTheDocument();
     expect(screen.queryByText(/run \/refresh/)).toBeNull();
   });
 
@@ -139,6 +141,12 @@ describe('a planner that plans only on a key', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(`The saved planner model sign-in:kimi-code/k2 cannot plan. ${refusal}`);
     expect(screen.getByText(/kimi k2 \(cannot plan\)/)).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'setPlannerModel' }));
+  });
+
+  it('marks a saved sign-in model the list no longer names', () => {
+    kimiPlans([onKey], undefined, 'sign-in:kimi-code/gone');
+    expect(screen.getByRole('alert')).toHaveTextContent('The saved planner model sign-in:kimi-code/gone cannot plan. Kimi Code plans only on an OpenAI-compatible provider key saved in Ordewell, not on its own sign-in. Pick a model on that key, or save one with /key-set.');
+    expect(screen.getByText(/sign-in:kimi-code\/gone \(cannot plan\)/)).toBeInTheDocument();
   });
 });
 

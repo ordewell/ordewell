@@ -311,4 +311,13 @@ describe('/planner wizard: a planner that plans only on a key', () => {
     qp.hide();
     await done;
   });
+
+  it('says so of a saved sign-in model the list no longer names', async () => {
+    const done = runPlannerWizard(onKimi({ current: () => ({ provider: 'kimi-code', model: 'sign-in:kimi-code/gone', effort: '' }) }));
+    (await step()).__accept(0);
+    const qp = await step();
+    expect(qp.placeholder).toBe('The saved planner model sign-in:kimi-code/gone cannot plan. Kimi Code plans only on an OpenAI-compatible provider key saved in Ordewell, not on its own sign-in. Pick a model on that key, or save one with /key-set.');
+    qp.hide();
+    await done;
+  });
 });

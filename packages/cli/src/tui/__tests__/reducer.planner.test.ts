@@ -89,6 +89,12 @@ describe('/planner', () => {
     expect(stepperOf(state).items.find((i) => i.id === 'claude-code')?.detail).toMatch(/no API key/i);
   });
 
+  it('does not head the picker with a claim that no coding agent needs a key', () => {
+    const { state } = run('/planner', ready);
+    expect(stepperOf(state).definition.hint).not.toContain('No API key.');
+    expect(stepperOf(state).definition.hint).toContain('one that needs a key says so');
+  });
+
   // ADR-0052: listed and flagged, below the choosable rows, and refused as a new pick.
   it('lists a signed-out agent, flags its row and names its own login', () => {
     const { state } = run('/planner', {

@@ -1,4 +1,5 @@
 import type { DiscoveredModel } from '../../models/Task';
+import { SIGN_IN_MODEL_PREFIX } from '../plannerModels';
 import type { RunnerEnv, RunnerKeyRouteContext, RunnerKeyRouteModels } from '../../plugins/types';
 import { VENDORS } from '../apiProviders';
 import { sharedProviderCredentials } from '../hostCredentials';
@@ -97,14 +98,6 @@ export function checkKeyRoute(profile: Pick<AcpProfile, 'manifest' | 'keyRoute' 
     throw new Error(`${name}'s restriction replaces ${replaced.join(', ')}, where its key route turns telemetry off, and does not say it keeps the telemetry off there.`);
   }
 }
-
-/**
- * What a model id of an agent with a key route starts with when it is one of
- * the agent's own, offered on its own sign-in rather than on the key: a bare
- * id is the key route's, as every id was before both were listed together,
- * so a saved plan's model keeps the route it ran on.
- */
-export const SIGN_IN_MODEL_PREFIX = 'sign-in:';
 
 /** The agent's own id of a model of its own sign-in, or null for a model of the key route. */
 export function signInModel(model: string): string | null {

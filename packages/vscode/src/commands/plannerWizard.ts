@@ -154,7 +154,7 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
         const active = backend.id === current.provider && candidates.some((c) => c.id === current.model)
           ? current.model
           : remembered;
-        const saved = backend.id === current.provider ? plannerModelRefusal(catalog?.listed ?? [], current.model) : undefined;
+        const saved = backend.id === current.provider ? plannerModelRefusal(catalog?.listed ?? [], current.model, backend.runner) : undefined;
         const outcome = await ask({
           step: 2,
           totalSteps: isHarness && candidates.some((c) => c.variants.length > 0) ? 3 : 2,
