@@ -25,6 +25,9 @@ const STATE_TITLE: Record<PendingState, string> = {
   sending: 'Goes as soon as the running step is interrupted',
 };
 
+/** A message the runner holds is past taking back, not past hurrying: said where the stack offers Send all now. */
+const HURRIED = { label: ' · can send now', title: '. Send all now interrupts that step' };
+
 // Webviews run in the host's own Electron, so its user agent names the platform.
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
 
@@ -79,27 +82,30 @@ export default function PendingMessages({ messages, onSendAllNow }: { messages: 
   if (messages.length === 0) return null;
   return (
     <ul className="pending-messages" aria-label="Pending messages">
-      {messages.map((m) => (
-        <li key={m.key} className={`pending-message ${m.state}`}
-          onKeyDown={(e) => {
-            if (!isSendNowKey(e) || !onSendAllNow) return;
-            e.preventDefault();
-            onSendAllNow();
-          }}>
-          <div className="pending-message-text" title={m.text}>{m.text}</div>
-          <div className="pending-message-meta">
-            <span className="pending-message-state" title={STATE_TITLE[m.state]}>{STATE_LABEL[m.state]}</span>
-            <span className="pending-message-actions">
-              {m.onRemove && (
-                <button type="button" className="pending-message-remove" onClick={m.onRemove}
-                  title={m.removeTitle ?? 'Remove this message'} aria-label={`Remove pending message: ${m.text}`}>
-                  ×
-                </button>
-              )}
-            </span>
-          </div>
-        </li>
-      ))}
+      {messages.map((m) => {
+        const hurried = m.state === 'waiting' && onSendAllNow ? HURRIED : undefined;
+        return (
+          <li key={m.key} className={`pending-message ${m.state}`}
+            onKeyDown={(e) => {
+              if (!isSendNowKey(e) || !onSendAllNow) return;
+              e.preventDefault();
+              onSendAllNow();
+            }}>
+            <div className="pending-message-text" title={m.text}>{m.text}</div>
+            <div className="pending-message-meta">
+              <span className="pending-message-state" title={`${STATE_TITLE[m.state]}${hurried?.title ?? ''}`}>{STATE_LABEL[m.state]}{hurried?.label}</span>
+              <span className="pending-message-actions">
+                {m.onRemove && (
+                  <button type="button" className="pending-message-remove" onClick={m.onRemove}
+                    title={m.removeTitle ?? 'Remove this message'} aria-label={`Remove pending message: ${m.text}`}>
+                    ×
+                  </button>
+                )}
+              </span>
+            </div>
+          </li>
+        );
+      })}
       {onSendAllNow && (
         <li className="pending-messages-actions">
           <button type="button" className="pending-messages-now" onClick={onSendAllNow}
