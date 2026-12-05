@@ -3,7 +3,7 @@ import { discoveryExec } from './discoveryExec';
 import * as fsSync from 'fs';
 import { DiscoveredModel } from '../models/Task';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
-import { inProcessProvider, runnerCommand, type RunnerManifest, type DiscoveryCommand, type ApiDiscoveryConfig, type ApiAuthMethod, type ModelDiscoveryParser, type RunnerEnv, type RunnerSettingsFiles } from '../plugins/types';
+import { inProcessProvider, runnerCommand, type RunnerManifest, type DiscoveryCommand, type ApiDiscoveryConfig, type ApiAuthMethod, type ModelDiscoveryParser, type RunnerEnv, type RunnerSettingsFiles, type AcpSignInCheck } from '../plugins/types';
 import { augmentedPath } from '../utils/shellPath';
 import { probeEnv } from './harness/runnerEnv';
 import { globalDataDir } from '../utils/globalDataDir';
@@ -74,11 +74,15 @@ export const defaultAppServerClient: AppServerClientImpl = (command, args, optio
 export type AcpClientImpl = (
   command: string,
   args: string[],
-  options?: { timeout?: number; env?: RunnerEnv; signal?: AbortSignal; signedOut?: RegExp }
+  options?: { timeout?: number; env?: RunnerEnv; signal?: AbortSignal; signedOut?: RegExp; signInCheck?: AcpSignInCheck }
 ) => Promise<AcpModelsAnswer>;
 
 export const defaultAcpClient: AcpClientImpl = (command, args, options) =>
-  discoverAcpModels(command, args, { timeout: options?.timeout, env: options?.env, signal: options?.signal, ...(options?.signedOut ? { signedOut: options.signedOut } : {}) });
+  discoverAcpModels(command, args, {
+    timeout: options?.timeout, env: options?.env, signal: options?.signal,
+    ...(options?.signedOut ? { signedOut: options.signedOut } : {}),
+    ...(options?.signInCheck ? { signInCheck: options.signInCheck } : {}),
+  });
 
 /**
  * Why a runner's last discovery listed nothing (ADR-0060, R9; #46 F6), or
@@ -764,7 +768,8 @@ export class ModelDiscovery {
   private async askOwnRoute(manifest: RunnerManifest, acp: AcpDiscovery, env: RunnerEnv): Promise<{ answer: AcpModelsAnswer; outcome: AcpOutcome }> {
     const started = await acpStartEnv(acp, env);
     const command = runnerCommand(manifest);
-    const asked = 'env' in started && command ? await this.acpClient(command, acp.args, { env: started.env, signal: this.abort.signal, ...signedOutWords(manifest) }) : null;
+    const check = acp.signInCheck ? { signInCheck: acp.signInCheck } : {};
+    const asked = 'env' in started && command ? await this.acpClient(command, acp.args, { env: started.env, signal: this.abort.signal, ...signedOutWords(manifest), ...check }) : null;
     const placeholders = acp.placeholders ?? [];
     const answer = Array.isArray(asked) ? asked.filter((model) => !placeholders.includes(model.modelId)) : asked;
     const outcome: AcpOutcome = 'refused' in started ? { kind: 'no-credential', refused: started.refused }

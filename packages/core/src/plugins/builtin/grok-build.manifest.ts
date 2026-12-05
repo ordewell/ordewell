@@ -25,6 +25,18 @@ export const GROK_FIRST_USE_NOTICE =
   + 'Ordewell never reads, copies or touches grok\'s sign-in or its credential files.';
 
 /**
+ * Grok 1.0.104 writes a session into `~/.grok/sessions/<encoded cwd>/` on
+ * every `session/new`, one it refuses signed out included, so discovery
+ * asks its `_x.ai/auth/info` first: `methodId` is null signed out, and
+ * with `XAI_API_KEY` alone, which opens no session either. Only that field
+ * is read; nothing else of the account is kept.
+ */
+export const GROK_SIGN_IN_CHECK = {
+  method: '_x.ai/auth/info',
+  signedOut: (result: unknown): boolean => typeof result === 'object' && result !== null && 'methodId' in result && result.methodId === null,
+};
+
+/**
  * xAI's Grok Build over ACP (`grok agent stdio`). Its id is the product's
  * name: `xai` is Ordewell's API vendor for xAI's models, a separate
  * integration, and a runner and a vendor must never share an id.
@@ -50,7 +62,7 @@ export const GROK_BUILD_MANIFEST: RunnerManifest = {
     // OpenRouter's that take tools, read with that key; Grok's own carry no
     // credential there (ADR-0040: discovery never gates a pick).
     method: 'acp',
-    acp: { args: GROK_ACP_ARGS, keyRoute: keyRouteModels(GROK_KEY_ROUTE, 'catalog') },
+    acp: { args: GROK_ACP_ARGS, keyRoute: keyRouteModels(GROK_KEY_ROUTE, 'catalog'), signInCheck: GROK_SIGN_IN_CHECK },
     discoveryCommands: [],
   },
 

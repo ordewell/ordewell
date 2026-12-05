@@ -103,6 +103,12 @@ export interface AcpKeyEndpoint {
   baseUrl: string;
   /** The plan's model, else Ordewell's planner model where the planner was named as this vendor; absent when neither names one. */
   model?: string;
+  /**
+   * What the key's catalog states of a model the route declares to the agent
+   * ({@link AcpKeyRoute.declaredModel}), read at the start; absent where it
+   * states neither or could not be read, and the agent's own default holds.
+   */
+  sizes?: { contextWindow?: number; maxOutputTokens?: number };
 }
 
 /**
@@ -169,6 +175,12 @@ export interface AcpKeyRoute {
   /** Variables moved to a home of the start's own on every start the route hands a key, as {@link AcpRestriction.configDirs} are. */
   configDirs?: readonly string[];
   /**
+   * Variables moved to a home of its own, gone with it, only where the agent
+   * is asked for the route's models: the homes it writes a session into on
+   * `session/new` alone (dsh), which a task's start keeps as the user's.
+   */
+  listingDirs?: readonly string[];
+  /**
    * Those homes hold the agent's saved sessions, which go with the process
    * that made them: a start the route hands a key takes up no earlier
    * session, and says so as an agent that offers no resume does, so a
@@ -193,6 +205,13 @@ export interface AcpKeyRoute {
    * none it can. Absent, or undefined for a vendor: the agent's list alone.
    */
   servesCatalog?(vendor: AiProvider): AcpCatalogIds | undefined;
+  /**
+   * The catalog id of the start's model where the route declares it to an
+   * agent that would otherwise size it by a guess of its own (a model dsh's
+   * bundled catalog lacks): the start reads its sizes from the key's catalog,
+   * the one the listing reads, into {@link AcpKeyEndpoint.sizes}.
+   */
+  declaredModel?(endpoint: AcpKeyEndpoint): string | undefined;
 }
 
 /** How a route's model ids and its vendor's catalog ids name the same model. */
