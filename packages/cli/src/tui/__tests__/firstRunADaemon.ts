@@ -108,7 +108,7 @@ export async function firstRunADaemon(agents: MachineAgents, options: FirstRunOp
   const dir = mkdtempSync(join(tmpdir(), 'ordewell-first-run-a-'));
   const workspace = join(dir, 'project');
   writeTwoFileProject(workspace);
-  const machine: StagedMachine = stageMachine(dir, agents);
+  const machine: StagedMachine = stageMachine(agents);
 
   const restoreEnv = setEnv({
     ...Object.fromEntries(hostVariables().map((key) => [key, undefined])),
