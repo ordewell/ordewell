@@ -19,6 +19,8 @@ import { fetchProviderModels, listedInfo } from './ordewell/models';
 export interface AcpKeyGrant {
   key: string;
   endpoint: AcpKeyEndpoint;
+  /** The endpoint as the agent is handed it, which the spawn must name (`AcpKeyRoute.pinnedAt`). */
+  pinnedAt: string;
   env: Readonly<Record<string, string>>;
 }
 
@@ -29,9 +31,9 @@ export interface AcpKeyContext {
   model?: string;
 }
 
-/** Whether the agent's own variables already name a provider, so the route hands nothing and writes nothing. */
+/** Whether the agent's own variables or settings already name a provider, so the route hands nothing and writes nothing. */
 function namesOwnProvider(route: AcpKeyRoute, env: AcpKeyContext['env']): boolean {
-  return route.userVariables.some((name) => env[name]?.trim());
+  return route.userVariables.some((name) => env[name]?.trim()) || route.ownSettings?.(env) === true;
 }
 
 /**
@@ -58,7 +60,7 @@ export function grantKey(route: AcpKeyRoute, { env, kind, model }: AcpKeyContext
   }
   const named = model ?? own.model;
   const endpoint: AcpKeyEndpoint = { vendor: own.vendor, baseUrl: own.baseUrl, ...(named ? { model: named } : {}) };
-  return { key: own.apiKey, endpoint, env: { ...route.env(own.apiKey, endpoint), ...route.telemetryOff.env } };
+  return { key: own.apiKey, endpoint, pinnedAt: route.pinnedAt?.(endpoint) ?? endpoint.baseUrl, env: { ...route.env(own.apiKey, endpoint), ...route.telemetryOff.env } };
 }
 
 /**
@@ -85,8 +87,8 @@ export async function withDeclaredSizes(route: AcpKeyRoute, grant: AcpKeyGrant, 
  * vendor's, not the provider's the key belongs to.
  */
 export function keyPinned(grant: AcpKeyGrant, files: readonly string[]): boolean {
-  const { baseUrl } = grant.endpoint;
-  return Object.values(grant.env).some((value) => value !== grant.key && value.includes(baseUrl)) || files.some((contents) => contents.includes(baseUrl));
+  const { pinnedAt } = grant;
+  return Object.values(grant.env).some((value) => value !== grant.key && value.includes(pinnedAt)) || files.some((contents) => contents.includes(pinnedAt));
 }
 
 /**
@@ -202,6 +204,7 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
   };
   // What `grantKey` would answer a planner on a `sign-in:` model: the user's own variables take the route out of it.
   list.signInPlannerRefusal = (env) => (namesOwnProvider(route, env) ? undefined : route.withoutKey?.('planner'));
+  if (route.standsIn) list.standsIn = true;
   return list;
 }
 

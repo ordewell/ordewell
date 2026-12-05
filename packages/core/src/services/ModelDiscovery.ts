@@ -799,8 +799,9 @@ export class ModelDiscovery {
     ]);
     const label = manifest.displayName || manifest.name;
     const refused = acp.keyRoute!.signInPlannerRefusal?.(env);
+    // A route that only stands in for a missing sign-in is never listed beside it, so the sign-in's ids stay bare.
     const ownModels = Array.isArray(own?.answer)
-      ? own.answer.map((model) => ({ ...signInListed(model, label), ...(refused ? { plannerRefusal: refused } : {}) }))
+      ? own.answer.map((model) => ({ ...(acp.keyRoute!.standsIn ? model : signInListed(model, label)), ...(refused ? { plannerRefusal: refused } : {}) }))
       : [];
     const keyModels = 'answer' in key && Array.isArray(key.answer) ? key.answer : [];
     const seen = new Set<string>();

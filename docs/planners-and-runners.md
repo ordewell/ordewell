@@ -244,9 +244,19 @@ mode, so a plan never gives it a read-only task
 
 goose uses the provider you set up with `goose configure`, or the one
 `GOOSE_PROVIDER` names with that provider's key in its own variable, such as
-`OPENROUTER_API_KEY`. Ordewell hands it no key. Its models are the ones goose
-lists for that provider, and the plan's model is set on each session. With no
-provider set up it lists none, and says it is not set up.
+`OPENROUTER_API_KEY`. Its models are then the ones goose lists for that
+provider, and the plan's model is set on each session. That provider always
+comes first: Ordewell hands goose nothing while it has one.
+
+A goose with no provider of its own runs on the OpenRouter key saved in
+Ordewell (`/key-set` and choose OpenRouter). Its models are then every
+OpenRouter model that takes tools, read with that key, and tasks, resumed
+tasks and planners all run on it. Ordewell starts goose with OpenRouter as its
+provider, the plan's model, OpenRouter's own host pinned, its telemetry off and
+the system keychain left alone. goose sends the key to OpenRouter and nowhere
+else, though the commands goose's shell runs can read it in their environment,
+as with every agent handed a key. With neither a provider nor that key, goose
+lists no models and says it has no provider set up.
 
 A task in `approve` asks you before every call of goose's own tools, its file
 writes and shell included; one in `auto` runs them without asking. Ordewell's
@@ -261,7 +271,8 @@ bundles (its file writes, shell, subagents and extension manager among them)
 and keeps the session in `approve`. Anything goose still asks to do with a tool
 of its own is refused, so the planner reads your repository through Ordewell's
 `run_command`. The repository's `AGENTS.md` and `.goosehints` reach it as text.
-A key in an environment variable, such as `OPENROUTER_API_KEY`, signs it in;
+A key in an environment variable, such as `OPENROUTER_API_KEY`, or Ordewell's
+saved OpenRouter key where goose has no provider, signs it in;
 a key goose keeps in its own `secrets.yaml` does not, and a provider set up
 with other settings, such as a host, needs them in its variables. Since the
 home goes with the process, a planner picked up again continues from
