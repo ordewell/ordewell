@@ -1524,7 +1524,12 @@ step boundary, after the tool call in flight and inside the same turn
 optional adapter capability (`steer`); without it — OpenCode 2.x — messages
 wait for the turn to end, the *turn-end queue*. Offered
 one message at a time, in the order sent; a refusal leaves the rest for the
-turn's end.
+turn's end. A message is handed over only once the runner would read it no
+later than if held, and stays queued and removable until then: at once on
+most runners, but Claude Code reads one only with a main-thread tool call's
+results, so its adapter's *steer window* (`onSteerWindow`) opens at the main
+thread's next tool call, never a subagent's, and the person's run of held
+messages goes glued into one then; a turn that ends first sends them as the next turn.
 *Avoid:* "interrupt" (nothing in flight is stopped — that is *force send*),
 "injection" (the rejected hook route), and "steer" outside the adapter seam
 and Codex's protocol (it names the call, not the delivery).
@@ -1532,7 +1537,8 @@ and Codex's protocol (it names the call, not the delivery).
 **Force send** (`forceSend`, `forceSendQueued`; "Send now" on the surfaces) — interrupt
 the running turn, stopping the tool call in flight, and deliver a message as
 the turn that replaces it, ahead of everything still queued (ADR-0023,
-F1–F4). Everything the person queued that the runner does not have yet goes
+F1–F4). Everything the person queued that the runner does not have yet — on
+Claude Code, what they sent while its model generated — goes
 with it: glued, in the order sent, ahead of the composer's text into one forced
 message, each glued one leaving the queue — never a handed-over or forced
 message, a **Runner command** or one Ordewell sent. The task stays

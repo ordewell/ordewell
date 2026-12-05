@@ -16,7 +16,7 @@ import type { TaskToolHandler } from '../mcp/tools';
 import { TASK_COMPLETION_CONTRACT, taskCompletionContract } from '../mcp';
 import { ClaudeCodeAdapter } from '../harness/ClaudeCodeAdapter';
 import { McpAttachTimeout } from '../harness/ordewellBinding';
-import { argvWithFiles, claudeTurnEndQueue, claudeSteerRecording, fakeSpawn, fixture, flagFile, type FakeSpawnResult, type ScriptedReply } from './harnessTestKit';
+import { argvWithFiles, claudeSteerAtOnce, claudeTurnEndQueue, claudeSteerRecording, fakeSpawn, fixture, flagFile, type FakeSpawnResult, type ScriptedReply } from './harnessTestKit';
 
 /**
  * The structured transport (ADR-0018) driven through the real Claude Code
@@ -503,7 +503,8 @@ describe('StructuredSession messages', () => {
       const recording = fixture('claude-code', 'task-steer-after-result', { STEER_UUID: uuid });
       proc.emitStdout(recording.slice(before.length));
     }]);
-    const runner = new StructuredRunner({ process: {
+    // Written while the reply streams, as a write that misses a fast tool's result is.
+    const runner = new StructuredRunner({ createAdapter: claudeSteerAtOnce, process: {
       spawn: spawned.spawn, resolvePath: async () => '/usr/bin', platform: 'linux', isDirectory: () => true, exists: () => true,
     } });
     const turn = observe(await runner.spawn(options({ mode: 'bypassPermissions' })));

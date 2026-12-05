@@ -470,6 +470,16 @@ export interface TaskModeAgentAdapter extends AgentAdapter {
    * mid-turn.
    */
   steer?(id: string, text: string): Promise<boolean>;
+  /**
+   * Present on a runner that reads a message handed to {@link steer} only at
+   * set points of its turn — Claude Code: once a main-thread tool call's
+   * results are in, or once the model has stopped — so one handed over while
+   * the model generates would wait in the runner, beyond taking back, as long
+   * as it would in Ordewell's queue (ADR-0023, D2). Ordewell holds it, queued,
+   * until `listener` hears `true`, and steers nothing once it hears `false`.
+   * Closed until first opened; the adapter closes it as a turn starts.
+   */
+  onSteerWindow?(listener: (open: boolean) => void): void;
   answerPermission(id: string, decision: ApprovalDecision): boolean | Promise<boolean>;
   /**
    * The slash commands the runner offers this session — its built-ins, the
