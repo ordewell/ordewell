@@ -13,7 +13,7 @@ import type { AgentEvent, AgentProcessDeps, AgentStartOptions, TaskModeAgentAdap
 import type { ApprovalDecision } from '../../interfaces/IApproval';
 import type { AttachState } from '../harness/ordewellBinding';
 import { OrdewellMcpServer, type CheckpointAnswer, type McpClientConfig } from '../mcp';
-import { claudeSteerRecording, fakeSpawn, fixture, sseResponse, type FakeAgentProcess, type FakeEventStream, type ScriptedReply } from './harnessTestKit';
+import { claudeSteerAtOnce, claudeSteerRecording, fakeSpawn, fixture, sseResponse, type FakeAgentProcess, type FakeEventStream, type ScriptedReply } from './harnessTestKit';
 
 /**
  * The `IRunnerSession` contract a structured task keeps (ADR-0018, O1a/S2):
@@ -122,9 +122,10 @@ function byHand(configure: (adapter: HandAdapter, index: number) => void = () =>
 }
 
 /** The real Claude Code adapter over a fake process. */
-function recorded(replies: ScriptedReply[]) {
+function recorded(replies: ScriptedReply[], createAdapter?: typeof claudeSteerAtOnce) {
   const spawned = fakeSpawn(replies);
   const runner = new StructuredRunner({
+    ...(createAdapter ? { createAdapter } : {}),
     process: { spawn: spawned.spawn, resolvePath: async () => '/usr/bin', platform: 'linux', isDirectory: () => true, exists: () => true },
   });
   return { runner, spawned };
@@ -1096,9 +1097,42 @@ describe('a message sent mid-turn (ADR-0023)', () => {
     turn.session.kill();
   });
 
+  it('holds a message sent while Claude Code generates, removable, and writes it within the line announcing the next main-thread tool call', async () => {
+    const recording = claudeSteerRecording('mid-turn');
+    const lines = recording.before.split('\n');
+    const call = lines.findIndex((l) => l.startsWith('{"type":"assistant"') && l.includes('"tool_use"'));
+    const { runner, spawned } = recorded([`${lines.slice(0, call).join('\n')}\n`, recording.answer]);
+    const turn = observe(await runner.spawn(options({ mode: 'bypassPermissions' })));
+    // Streaming its thinking, then the call's input: the call itself is not announced yet.
+    await until(() => spawned.processes[0]?.written.some((w) => w.includes('Do the task')));
+    await tick();
+    const cli = spawned.processes[0];
+    const steered = () => cli.written.filter((w) => w.includes('PINEAPPLE') || w.includes('never mind'));
+
+    const taken = turn.session.sendMessage('never mind');
+    const id = turn.session.sendMessage('Also include the word PINEAPPLE in your final reply.');
+    expect(turn.session.removeQueued(taken)).toBe(true);
+    await tick();
+    expect(steered()).toEqual([]);
+    expect(turn.session.queued()).toEqual([{ id, text: 'Also include the word PINEAPPLE in your final reply.' }]);
+
+    cli.emitStdout(lines.slice(call).join('\n'));
+    expect(steered()).toHaveLength(1);
+    expect(steered()[0]).toContain('PINEAPPLE');
+    await until(() => turn.turnEnds.length === 1);
+
+    const at = (match: (e: StructuredEvent) => boolean) => turn.events.findIndex(match);
+    expect(at((e) => e.type === 'message_delivered' && e.messageId === id)).toBeGreaterThan(at((e) => e.type === 'tool_call'));
+    expect(turn.events.filter((e) => e.type === 'turn_start')).toEqual([{ type: 'turn_start', text: 'Do the task' }]);
+    expect(turn.session.getOutput()).toContain('PINEAPPLE');
+    expect(turn.session.queued()).toEqual([]);
+    turn.session.kill();
+  });
+
   it('keeps a Claude Code task working past a turn end with a message owed, and gives the turn the CLI opens for it to that message', async () => {
     const recording = claudeSteerRecording('after-result');
-    const { runner, spawned } = recorded([recording.before, recording.answer]);
+    // Written while the reply streams, as a write that misses a fast tool's result is.
+    const { runner, spawned } = recorded([recording.before, recording.answer], claudeSteerAtOnce);
     const turn = observe(await runner.spawn(options({ mode: 'bypassPermissions' })));
     const states: string[] = [];
     turn.session.onTurnEnd(() => states.push(turn.session.turnState()));

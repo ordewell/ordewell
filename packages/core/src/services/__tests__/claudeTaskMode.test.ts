@@ -1209,6 +1209,95 @@ describe('ClaudeCodeAdapter steer', () => {
   });
 });
 
+/**
+ * When a written message would be read (ADR-0023, D2), as `claude` 2.1.335
+ * showed: once every result of a main-thread tool call is in, or after the
+ * turn's `result`; a subagent's calls, whose lines name the `Agent` call that
+ * spawned it in `parent_tool_use_id`, never. Only then is the window open.
+ */
+describe('ClaudeCodeAdapter steer window', () => {
+  const line = (msg: Record<string, unknown>) => `${JSON.stringify({ session_id: 's', parent_tool_use_id: null, ...msg })}\n`;
+  const toolUse = (id: string, name = 'Bash', parent: string | null = null) => line({
+    type: 'assistant', parent_tool_use_id: parent, message: { id: `msg_${id}`, role: 'assistant', content: [{ type: 'tool_use', id, name, input: {} }] },
+  });
+  const toolResult = (id: string, parent: string | null = null) => line({
+    type: 'user', parent_tool_use_id: parent, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] },
+  });
+
+  async function windowed() {
+    const { spawned, processDeps } = deps([]);
+    const adapter = new ClaudeCodeAdapter(processDeps);
+    await adapter.start(taskStart());
+    const log: string[] = [];
+    adapter.onSteerWindow((open) => log.push(open ? 'open' : 'closed'));
+    const events: AgentEvent[] = [];
+    void adapter.send('Do it', (e) => {
+      events.push(e);
+      if (e.type === 'tool_call' || e.type === 'tool_result') log.push(`${e.type} ${e.id}`);
+    });
+    const emit = (text: string) => spawned.processes[0].emitStdout(text);
+    return { adapter, log, events, emit, spawned };
+  }
+
+  it('opens at a main-thread tool call, once it is announced, and closes when its result is in', async () => {
+    const { adapter, log, emit } = await windowed();
+    emit(toolUse('toolu_1'));
+    emit(toolResult('toolu_1'));
+    expect(log).toEqual(['tool_call toolu_1', 'open', 'tool_result toolu_1', 'closed']);
+    adapter.dispose();
+  });
+
+  it('stays shut at a subagent\'s calls, and its Agent call holds it open until the Agent returns', async () => {
+    const { adapter, log, emit } = await windowed();
+    emit(toolUse('toolu_agent', 'Agent'));
+    emit(toolUse('toolu_sub', 'Bash', 'toolu_agent'));
+    emit(toolResult('toolu_sub', 'toolu_agent'));
+    expect(log).toEqual(['tool_call toolu_agent', 'open', 'tool_call toolu_sub', 'tool_result toolu_sub']);
+
+    emit(toolResult('toolu_agent'));
+    expect(log.slice(-2)).toEqual(['tool_result toolu_agent', 'closed']);
+    adapter.dispose();
+  });
+
+  it('never opens for a turn whose only calls are a subagent\'s', async () => {
+    const { adapter, log, emit } = await windowed();
+    emit(toolUse('toolu_sub', 'Bash', 'toolu_elsewhere'));
+    emit(toolResult('toolu_sub', 'toolu_elsewhere'));
+    expect(log).not.toContain('open');
+    adapter.dispose();
+  });
+
+  it('stays open across a batch of parallel calls until the last result is in', async () => {
+    const { adapter, log, emit } = await windowed();
+    emit(toolUse('toolu_fast') + toolUse('toolu_slow'));
+    emit(toolResult('toolu_fast'));
+    expect(log).toEqual(['tool_call toolu_fast', 'open', 'tool_call toolu_slow', 'tool_result toolu_fast']);
+    emit(toolResult('toolu_slow'));
+    expect(log.at(-1)).toBe('closed');
+    adapter.dispose();
+  });
+
+  it('opens when the CLI holds a result for background work, and closes when the model speaks again', async () => {
+    const { adapter, log, events, emit } = await windowed();
+    emit(line({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'bg-1' }] }));
+    emit(line({ type: 'result', subtype: 'success', is_error: false, result: 'Waiting on the build.' }));
+    expect(events.some((e) => e.type === 'turn_end')).toBe(false);
+    expect(log).toEqual(['open']);
+
+    emit(line({ type: 'assistant', message: { id: 'msg_wake', role: 'assistant', content: [{ type: 'text', text: 'The build passed.' }] } }));
+    expect(log).toEqual(['open', 'closed']);
+    adapter.dispose();
+  });
+
+  it('closes when the turn ends with a call still open', async () => {
+    const { adapter, log, emit } = await windowed();
+    emit(toolUse('toolu_1'));
+    emit(line({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['boom'] }));
+    expect(log.slice(-1)).toEqual(['closed']);
+    adapter.dispose();
+  });
+});
+
 describe('ClaudeCodeAdapter: a read-only task on a model alias', () => {
   /** The control requests the adapter wrote, in order. */
   function controlRequests(written: string[]): unknown[] {

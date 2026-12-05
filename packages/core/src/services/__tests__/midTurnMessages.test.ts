@@ -87,7 +87,7 @@ class TurnEndAdapter implements TaskModeAgentAdapter {
 
 /** The same, able to take a message into the running turn; each steer is answered as the test says. */
 class SteeringAdapter extends TurnEndAdapter {
-  override readonly agentId = 'codex';
+  override readonly agentId: string = 'codex';
   readonly steers: Array<{ id: string; text: string }> = [];
   /** How each next steer is answered, in turn; `accept` once these run out. */
   answers: SteerAnswer[] = [];
@@ -108,6 +108,19 @@ class SteeringAdapter extends TurnEndAdapter {
 
   deliver(id: string): void { this.emit({ type: 'message_delivered', id }); }
   drop(id: string): void { this.emit({ type: 'message_dropped', id }); }
+}
+
+/**
+ * Claude Code's way of taking a message: it reads one only when a main-thread
+ * tool call's results are in, or once the model has stopped, so Ordewell holds
+ * it until the adapter says that window is open (ADR-0023, D2).
+ */
+class WindowAdapter extends SteeringAdapter {
+  override readonly agentId = 'claude-code';
+  private window: ((open: boolean) => void) | null = null;
+  onSteerWindow(listener: (open: boolean) => void): void { this.window = listener; }
+  openWindow(): void { this.window?.(true); }
+  closeWindow(): void { this.window?.(false); }
 }
 
 const registry = new RunnerRegistry();
@@ -149,6 +162,14 @@ async function steering(configure: (adapter: SteeringAdapter) => void = () => {}
     return adapter;
   });
   const task = observe(await runner.spawn(options()));
+  await vi.waitFor(() => expect(adapters[0].sent).toEqual(['Do the task']));
+  return { ...task, adapter: adapters[0], adapters };
+}
+
+/** A running task on a runner that reads a handed-over message only in its window, its prompt already sent. */
+async function windowed() {
+  const { runner, adapters } = runnerOf(() => new WindowAdapter());
+  const task = observe(await runner.spawn(options({ runner: 'claude-code' })));
   await vi.waitFor(() => expect(adapters[0].sent).toEqual(['Do the task']));
   return { ...task, adapter: adapters[0], adapters };
 }
@@ -414,6 +435,101 @@ describe('a runner with no mid-turn delivery', () => {
     await flushMicrotasks();
     expect(adapters[0].sent).toEqual(['Do the task', 'one']);
     expect(of(task.events, 'message_handed_over', 'message_delivered')).toEqual([]);
+  });
+});
+
+describe('a message sent while the model generates, on a runner that reads one only at a tool call (Claude Code)', () => {
+  it('stays queued and removable, and is handed over when a main-thread tool call opens the window', async () => {
+    const task = await windowed();
+    const id = task.session.sendMessage('use Postgres');
+    await flushMicrotasks();
+
+    expect(task.adapter.steers).toEqual([]);
+    expect(task.session.queued()).toEqual([{ id, text: 'use Postgres' }]);
+
+    task.adapter.emit({ type: 'tool_call', id: 'c1', name: 'Bash', args: { command: 'sleep 20' } });
+    task.adapter.openWindow();
+    expect(task.adapter.steers).toEqual([{ id, text: 'use Postgres' }]);
+    await flushMicrotasks();
+    expect(task.session.queued()).toEqual([{ id, text: 'use Postgres', handedOver: true }]);
+    expect(task.session.removeQueued(id)).toBe(false);
+  });
+
+  it('is never written once taken back before the window opens', async () => {
+    const task = await windowed();
+    const taken = task.session.sendMessage('use Postgres');
+    expect(task.session.removeQueued(taken)).toBe(true);
+
+    task.adapter.openWindow();
+    task.adapter.endTurn();
+    await flushMicrotasks();
+
+    expect(task.adapter.steers).toEqual([]);
+    expect(task.adapter.sent).toEqual(['Do the task']);
+    expect(of(task.events, 'message_queued', 'message_removed')).toEqual([
+      { type: 'message_queued', messageId: taken, text: 'use Postgres' },
+      { type: 'message_removed', messageId: taken },
+    ]);
+  });
+
+  it('glues the person\'s messages sent before the window into one, under the oldest one\'s id', async () => {
+    const task = await windowed();
+    const one = task.session.sendMessage('one');
+    const two = task.session.sendMessage('two');
+    const supervisor = task.session.sendMessage('from the supervisor', 'ordewell');
+    expect(task.session.queued().map((m) => m.id)).toEqual([one, two, supervisor]);
+
+    task.adapter.openWindow();
+    await flushMicrotasks();
+
+    expect(task.adapter.steers).toEqual([{ id: one, text: 'one\ntwo' }, { id: supervisor, text: 'from the supervisor' }]);
+    expect(of(task.events, 'message_removed')).toEqual([{ type: 'message_removed', messageId: two }]);
+    expect(of(task.events, 'message_queued').at(-1)).toEqual({ type: 'message_queued', messageId: one, text: 'one\ntwo' });
+    expect(task.session.queued()).toEqual([
+      { id: one, text: 'one\ntwo', handedOver: true },
+      { id: supervisor, text: 'from the supervisor', handedOver: true, from: 'ordewell' },
+    ]);
+    task.adapter.deliver(one);
+    expect(of(task.events, 'message_delivered')).toEqual([{ type: 'message_delivered', messageId: one, text: 'one\ntwo' }]);
+  });
+
+  it('is handed over at once while the window is open, and held again once it closes', async () => {
+    const task = await windowed();
+    task.adapter.openWindow();
+    const during = task.session.sendMessage('during the tool');
+    expect(task.adapter.steers).toEqual([{ id: during, text: 'during the tool' }]);
+
+    task.adapter.closeWindow();
+    const after = task.session.sendMessage('after it');
+    await flushMicrotasks();
+    expect(task.adapter.steers.map((s) => s.id)).toEqual([during]);
+    expect(task.session.queued()).toEqual([{ id: during, text: 'during the tool', handedOver: true }, { id: after, text: 'after it' }]);
+  });
+
+  it('is force sent as before: the turn is interrupted and the message opens the next one', async () => {
+    const task = await windowed();
+    const held = task.session.sendMessage('held');
+    expect(task.session.forceSendQueued(held)).toBe(true);
+    await flushMicrotasks();
+
+    expect(task.turnEnds).toEqual(['interrupted']);
+    expect(task.adapter.steers).toEqual([]);
+    expect(task.adapter.sent).toEqual(['Do the task', 'held']);
+    expect(of(task.events, 'turn_start').at(-1)).toEqual({ type: 'turn_start', text: 'held', messageId: held, forced: true });
+  });
+
+  it('goes as the next turn, glued, when the turn ends with no tool call', async () => {
+    const task = await windowed();
+    const one = task.session.sendMessage('one');
+    task.session.sendMessage('two');
+
+    task.adapter.endTurn();
+    await flushMicrotasks();
+
+    expect(task.adapter.steers).toEqual([]);
+    expect(task.adapter.sent).toEqual(['Do the task', 'one\ntwo']);
+    expect(of(task.events, 'turn_start').at(-1)).toEqual({ type: 'turn_start', text: 'one\ntwo', messageId: one });
+    expect(task.statesAtTurnEnd).toEqual(['working']);
   });
 });
 

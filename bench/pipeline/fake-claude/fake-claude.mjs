@@ -21,7 +21,8 @@
  *   crash       exit non-zero before completing
  *   untilFile   a file to wait for before the work, for a task that must still run when something else ends
  *   calls       tool calls made on the Ordewell server before the file writes, each `[tool, arguments]`
- *   awaitMessage  after the file writes, wait for a message handed into the turn (a steer) before completing
+ *   awaitMessage  after the file writes, wait for a message handed into the turn (a steer) before completing,
+ *               inside a Bash call held open: the real CLI reads one only with a main-thread call's results
  *
  * A planner's first message may carry `turnsFrom` instead: a file holding one
  * entry per turn, made in order. An entry is a list of tool calls, each
@@ -388,12 +389,16 @@ async function runTurn(text, signal) {
   }
 
   if (cue.awaitMessage) {
+    // Ordewell holds a message for Claude Code until a main-thread tool call starts (ADR-0023, D2).
+    const id = `toolu_fake_${randomUUID()}`;
+    assistant([{ type: 'tool_use', id, name: 'Bash', input: { command: 'sleep 600', description: 'Wait for a message' } }]);
     const steer = await new Promise((resolve) => {
       steerWaiter = resolve;
       signal.addEventListener('abort', () => resolve(null), { once: true });
     });
     steerWaiter = null;
     if (signal.aborted) return;
+    toolResult(id, '', false);
     logged({ steer: promptText(steer.message) });
     assistant([{ type: 'text', text: 'Read your message.' }]);
   }

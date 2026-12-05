@@ -314,6 +314,8 @@ export class StructuredSession extends AbstractRunnerSession {
   private queue: PendingMessage[] = [];
   private messageCount = 0;
   private interrupting: Promise<void> | null = null;
+  /** Whether the adapter's steer window is open, on one that has one (ADR-0023, D2). */
+  private steerWindowOpen = false;
   /** The wind-down once {@link stop} was asked for: the same for every caller, and nothing new is sent meanwhile. */
   private stopping: Promise<void> | null = null;
   /** The wind-down is waiting for a reported turn's step to end by itself, which a second stop does not wait for. */
@@ -888,12 +890,20 @@ export class StructuredSession extends AbstractRunnerSession {
     this.adapter = adapter;
     this.adapterStarted = false;
     this.adapterAttached = false;
+    this.steerWindowOpen = false;
     this.startupExit = null;
     const generation = this.generation;
     await adapter.start(opts);
     this.adapterStarted = true;
     if (this.exited || generation !== this.generation) return;
     adapter.onOutOfTurn?.((event) => this.handleOutOfTurn(adapter, generation, event));
+    adapter.onSteerWindow?.((open) => {
+      if (generation !== this.generation) return;
+      this.steerWindowOpen = open;
+      // Steered in the same tick: a fast tool's result can follow its call by
+      // tens of milliseconds, and a message written after it waits for the next.
+      if (open) this.offerNext();
+    });
     // A turn this session opened itself (a background wake) owns what is spent while it runs.
     adapter.onUsage?.((record) => this.handleOutOfTurn(adapter, generation, { type: 'usage', record }));
     adapter.onProcessExit((code, lastWords) => {
@@ -959,22 +969,43 @@ export class StructuredSession extends AbstractRunnerSession {
   /**
    * Offer the oldest queued message to the running turn (ADR-0023, D2), one at
    * a time so the runner takes them in the order they were sent. A refusal
-   * leaves it, and everything behind it, for the turn's end.
+   * leaves it, and everything behind it, for the turn's end. On a runner with a
+   * steer window, only while it is open, the person's run of messages glued
+   * into one as a turn's end would: until then they are still theirs to take back.
    */
   private offerNext(): void {
     const adapter = this.adapter;
     const turn = this.turn;
     if (!adapter?.steer || !turn || turn.ended || turn.steerRefused || this.interrupting || this.exited || this.exiting || this.stopping) return;
+    if (adapter.onSteerWindow && !this.steerWindowOpen) return;
     if (this.queue.some((m) => m.stage === 'steering')) return;
-    const next = this.queue.find((m) => m.stage === 'queued');
+    let next = this.queue.find((m) => m.stage === 'queued');
     // A command handed into the turn would be read as text; it and whatever
     // was sent after it wait for the turn's end.
     if (!next || next.command) return;
+    if (adapter.onSteerWindow) next = this.glueRun(next);
     next.stage = 'steering';
     const generation = this.generation;
     adapter.steer(next.id, next.text).catch(() => false).then((accepted) => {
       if (generation === this.generation) this.steered(turn, next, accepted);
     });
+  }
+
+  /**
+   * `head` with the person's messages queued right behind it glued in, the
+   * others off the queue; the log hears it as one message under `head`'s id.
+   */
+  private glueRun(head: PendingMessage): PendingMessage {
+    if (!gluable(head)) return head;
+    const from = this.queue.indexOf(head);
+    const apart = this.queue.findIndex((m, i) => i > from && !gluable(m));
+    const run = this.queue.slice(from, apart < 0 ? this.queue.length : apart);
+    if (run.length === 1) return head;
+    this.queue = this.queue.filter((m) => m === head || !run.includes(m));
+    for (const { id } of run.slice(1)) this.emitEvent({ type: 'message_removed', messageId: id });
+    head.text = glued(run.map((m) => m.text));
+    this.emitEvent({ type: 'message_queued', messageId: head.id, text: head.text });
+    return head;
   }
 
   private steered(turn: OpenTurn, message: PendingMessage, accepted: boolean): void {

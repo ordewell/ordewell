@@ -24,9 +24,11 @@ running task is only useful if the task reads it while it still matters.
 
 ## Decision
 
-**A message sent to a running structured task is handed to the runner at once
-and reaches the model at the runner's next step boundary — after the tool call
-in flight, within the same turn. Where a runner cannot take a message
+**A message sent to a running structured task is handed to the runner as soon
+as it would read it no later than if held — at once on most runners, at the
+next main-thread tool call on Claude Code — and reaches the model at the
+runner's next step boundary: after the tool call in flight, within the same
+turn. Until it is handed over it can be taken back. Where a runner cannot take a message
 mid-turn, or refuses one, the message waits for the turn to end, as before.
 *Force send* interrupts the running tool call and delivers its message
 straight away, with everything the person still has queued glued ahead of it
@@ -43,12 +45,23 @@ and never touches the run's tasks.**
   *deliver into the running turn*. It is feature-detected, within the
   mandatory session contract (ADR-0018, S2); an adapter without it keeps the
   turn-end queue, and nothing upstream changes for it.
-- **Handed over at once, delivered at the boundary (D2).** A message sent
-  while a turn runs is passed to the runner immediately; the runner shows it
-  to the model after the tool call in flight completes. Ordewell does not wait
-  for the boundary itself — no runner exposes "between tool calls" as a moment
-  a client can act in, and each one already queues and injects on its own
-  (see *Per runner*). Messages are offered one at a time, in the order they
+- **Handed over when the runner would read it, delivered at the boundary
+  (D2).** A message sent while a turn runs is passed to the runner as soon as
+  handing it over costs no delivery time; the runner shows it to the model
+  after the tool call in flight completes. Ordewell does not wait for the
+  boundary itself — no runner exposes "between tool calls" as a moment a
+  client can act in, and each one already queues and injects on its own (see
+  *Per runner*). On most runners that is at once. An adapter whose runner
+  reads a handed-over message only at set points of its turn declares a
+  *steer window* (`onSteerWindow`) and says when it opens: there Ordewell
+  keeps the message queued, removable and gluable, while the window is shut,
+  and hands it over when it opens — the person's run of queued messages glued
+  into one, as a turn's end would (F1). On Claude Code the window opens when
+  the main thread announces a tool call and shuts once all that call's
+  results are in, and it is open while a `result` the CLI holds for
+  background work waits; a subagent's calls never open it. A turn that ends
+  with the window shut sends what is held as the next turn, the turn-end
+  queue's path. Messages are offered one at a time, in the order they
   were sent: the next goes once the runner has answered the last. A refusal
   ends offering for that turn — the refused message and every one behind it
   wait for the turn's end, so none overtakes another. Nothing is offered while
@@ -57,7 +70,8 @@ and never touches the run's tasks.**
   *delivered* when the runner reports that the model has it — not when the
   write, POST or request succeeded. Each runner has its own evidence (below).
   Until then the message is *handed over*: still in the queue, no longer
-  removable (no runner can recall it), and owed a delivery.
+  removable (no runner can recall it), and owed a delivery. Before it is
+  handed over it is *queued*, and removable.
 - **Fallback to the turn-end queue (D4).** A message goes to the turn-end
   queue when the adapter lacks the capability, when the runner refuses it
   (Codex: no active turn, or a different one), when the runner reports that
@@ -91,7 +105,8 @@ and never touches the run's tasks.**
 
 - **A message leaves the queue when the runner has it (Q1).** The queue lists
   messages not yet delivered: *queued* ones (removable, waiting for a turn to
-  end on a runner without the capability) and *handed over* ones (not
+  end on a runner without the capability, or for the steer window on Claude
+  Code: the next main-thread tool call) and *handed over* ones (not
   removable). Delivery removes the entry.
 - **Delivery is a task-log event (Q2).** A message read inside the running
   turn is a `message_delivered` event, logged where the model read it, not
@@ -196,7 +211,7 @@ and never touches the run's tasks.**
 
 | runner | mid-turn delivery | delivered when | force send |
 |---|---|---|---|
-| **Claude Code** (stream-json) | a `user` message written to stdin; native | the CLI echoes it (`isReplay: true`) under `--replay-user-messages`, after the tool result | `control_request` interrupt, then the message as the next `user` line |
+| **Claude Code** (stream-json) | a `user` message written to stdin when the steer window opens (the next main-thread tool call); native | the CLI echoes it (`isReplay: true`) under `--replay-user-messages`, after the tool result | `control_request` interrupt, then the message as the next `user` line |
 | **Codex** (app-server) | `turn/steer` with `expectedTurnId` and `clientUserMessageId`; native | a `userMessage` item whose `clientId` is that id | `turn/interrupt`, wait for `turn/completed: interrupted`, then `turn/start` |
 | **OpenCode 1.x** (serve) | `prompt_async` while the session is busy; native | an assistant message whose `parentID` is that user message or a later one | `POST /session/:id/abort`, then `prompt_async` |
 | **OpenCode 2.x** | not verified — no 2.x binary on the probe host | — | turn-end queue until verified |
@@ -205,7 +220,16 @@ and never touches the run's tasks.**
 - **Claude Code.** The CLI queues a `user` line that arrives mid-turn and
   attaches it to the next tool result as "The user sent a new message while
   you were working" (its transcript records it as `queued_command`, removed
-  with reason `absorbed_mid_turn`). If the model ends the turn without
+  with reason `absorbed_mid_turn`), once every result of the main thread's
+  tool call (or parallel batch) is in; a subagent's results never take it,
+  and one written during an `Agent` call waits for that call's own result.
+  A line written while the model generates is read at that same point, so
+  Ordewell holds it until the main thread announces a call — the
+  `assistant` line whose `parent_tool_use_id` is null — and writes it
+  synchronously while reading that line: a fast tool's result follows its
+  call by 30 to 90 ms, and a line written just after the result waits for
+  the next call's. A line written while a main-thread call runs goes at once.
+  If the model ends the turn without
   another tool call, the CLI runs the message as a turn of its own after
   `result` — delivery `turn_end`, and the adapter attributes that turn to the
   message instead of treating it as background work (ADR-0018, B1). The task
@@ -308,6 +332,23 @@ two more commands, and sent a message about four seconds into the sleep.
   stayed in the history, so the next loop read it ahead of the forced one;
   the new loop's assistant messages are parented on the forced message.
 
+- **Claude Code 2.1.335**, `haiku` (`claude-haiku-5-5`), 2026-12-05, with
+  the task's flags and a probe script writing a line at chosen events, two
+  runs each. A line written at the main-thread `assistant` tool_use was
+  echoed 9 to 13 ms after that tool's result, the same point as one written
+  earlier while text streamed (12 to 40 ms after it); one written two seconds
+  into a `sleep 10` was echoed 8 ms after its result. Fast tools: a Bash
+  `true` returned 51 to 66 ms after its call and a Read 28 to 36 ms; a line
+  written synchronously at the call made it every time (6 of 6), one written
+  100 ms later missed and waited 9.4 to 9.9 s for the next tool's result. With
+  a parallel `true` and `sleep 8`, the line was echoed only after the last
+  result. Written at a foreground `Agent` call, it was not echoed at the
+  subagent's own results (their lines carry the `Agent` call's id as
+  `parent_tool_use_id`), only 5 to 7 ms after the `Agent` result. Written
+  during a text-only reply, it ran as a new turn about a second after
+  `result`, as before. Not probed: a tool waiting on a permission prompt, and
+  a background `Agent`, whose result returns at launch.
+
 Not verified here: OpenCode 2.x (not installed — its `/api/session/:id/prompt`
 while active is the expected path); Codex in a sandboxed mode; whether a Codex
 steer accepted during the turn's final reply can be dropped without an
@@ -335,8 +376,15 @@ interrupt (D4 covers it either way).
 - **Ordewell waits for the boundary and sends the message then.** No runner
   reports "between tool calls" as a moment a client can act in before the
   next model call starts; by the time a tool result is seen, the next request
-  is already on its way. Handing the message over at once and letting the
-  runner inject it is what makes the boundary reachable.
+  is already on its way. Handing the message over before the boundary and
+  letting the runner inject it is what makes the boundary reachable. Claude
+  Code's steer window keeps that: it opens at a tool call's start, not its
+  result.
+- **Hand a Claude Code message over at once.** The first implementation. The
+  CLI reads it no sooner than at the next main-thread tool call's results, so
+  a message sent while the model wrote could not be taken back for the whole
+  of that, though it was still unread. Replaced by the steer window (D2):
+  held until the call starts, it reaches the model at the same point.
 - **Treat the write or POST as delivery.** Every runner accepts the message
   long before the model sees it, and Codex can still discard an accepted
   steer. The queue would claim a delivery that may not have happened.
@@ -370,8 +418,9 @@ interrupt (D4 covers it either way).
 ## Consequences
 
 - The structured capability's `sendMessage` means "handed over now,
-  delivered at the next step" on a capable adapter, "queued until the turn
-  ends" otherwise. `queued()` reports both states and marks forced messages;
+  delivered at the next step" on a capable adapter (on Claude Code, handed
+  over at the next main-thread tool call), "queued until the turn ends"
+  otherwise. `queued()` reports both states and marks forced messages;
   `removeQueued` refuses a handed-over message; `forceSendQueued` takes one,
   and is false only once the message was delivered. `forceSend`,
   `forceSendQueued` and the turn-end delivery glue the person's queued
@@ -380,7 +429,9 @@ interrupt (D4 covers it either way).
   `forceSend` and `forceSendQueued` join the capability.
 - A task-mode adapter's `steer(id, text)` is optional and answers whether the
   runner accepted the message; delivery and a drop come back as adapter
-  events (`message_delivered`, `message_dropped`).
+  events (`message_delivered`, `message_dropped`). An adapter may add
+  `onSteerWindow(listener)` (D2), which `StructuredRunner` heeds; Claude
+  Code's declares one.
 - The Claude task spawn adds `--replay-user-messages`; the adapter reads
   echoes as deliveries and attributes a turn the CLI starts for a queued
   message to that message. Tests that play transcripts recorded without the
@@ -413,3 +464,4 @@ interrupt (D4 covers it either way).
 - 2026-11-10 — F1: the task log draws the planner chat's queue control ("Send all now") instead of a bar of its own, and the TUI's ctrl-s with an empty composer sends the oldest queued message and so the whole queue, whatever row is picked.
 - 2026-11-14 — D6: only a message the person sent holds completion evidence; one of Ordewell's own still queued does not.
 - 2026-11-17 — F1: the TUI task view's footer names ctrl-s whenever the runner's turn is in flight, empty composer included, as the planner chat does; not at a checkpoint or in a delegated task's log.
+- 2026-12-05 — D2, D3, Q1: a message stays queued and removable until the runner would read it; Claude Code's steer window holds it until the next main-thread tool call, probed on Claude Code 2.1.335 (a line written at the call echoed 9 to 13 ms after its result, as one written earlier; fast tools return in 28 to 66 ms, so it is written within the line announcing the call).
