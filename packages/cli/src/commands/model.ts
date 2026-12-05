@@ -1,9 +1,9 @@
-import { HEADLESS_CLI_COMMANDS, runnerForProvider } from '@ordewell/core';
+import { describeRefusedPlannerModel, HEADLESS_CLI_COMMANDS, runnerForProvider } from '@ordewell/core';
 import { findEnvFile, writeEnvVar } from '../utils/env';
-import { vendorModelRefusal } from '../plannerModelSwitch';
+import { plannerModelsFor, plannerRefusalOf, vendorModelRefusal } from '../plannerModelSwitch';
 import type { ApiClient } from '../apiClient';
 import { positionals } from '../utils';
-import { connect, fail, fetchCatalog, headlessSignedOut } from './shared';
+import { connect, fail, fetchCatalog, headlessPlannerModelRefusal, headlessSignedOut } from './shared';
 
 const USAGE = 'Usage: ordewell model [show | set <model-id>]';
 
@@ -37,7 +37,10 @@ export async function handleModel(subArgs: string[], injectedApi?: ApiClient): P
   // has landed; a vendor's id is plainly not the agent's either way.
   const runner = runnerForProvider(provider);
   if (runner) {
-    const known = (await fetchCatalog(api)).models.filter((m) => m.runners?.includes(runner));
+    const catalog = await fetchCatalog(api);
+    const known = catalog.models.filter((m) => m.runners?.includes(runner));
+    const refused = plannerRefusalOf(known, runner, modelId);
+    if (refused) fail(`${modelId} cannot plan. ${headlessPlannerModelRefusal(refused)}`);
     if (known.length > 0 && !known.some((m) => m.id === modelId)) {
       fail(
         `${modelId} was not discovered for ${runner}.`,
@@ -68,14 +71,18 @@ async function showModels(api: ApiClient): Promise<void> {
   const current = typeof settings.orchestratorModel === 'string' ? settings.orchestratorModel : '';
   const runner = runnerForProvider(provider);
 
-  const options = runner
-    ? catalog.models.filter((m) => m.runners?.includes(runner))
-    : catalog.orchestratorModels;
+  const options = runner ? plannerModelsFor(catalog.models, runner) : catalog.orchestratorModels;
 
   console.log(`\nPlanner model: ${current || '(backend default)'}`);
   console.log(`Planner backend: ${provider || '(default)'}${runner ? `: showing ${runner} models only` : ''}\n`);
 
-  if (options.length === 0) {
+  const refused = plannerRefusalOf(catalog.models, runner ?? undefined, current);
+  if (refused) console.log(`  ${headlessPlannerModelRefusal(describeRefusedPlannerModel(current, refused))}\n`);
+
+  const noPlannerModel = runner ? catalog.plannerErrors[runner] : undefined;
+  if (options.length === 0 && noPlannerModel) {
+    console.log(`  No ${runner} planner model to choose: ${headlessPlannerModelRefusal(noPlannerModel)}`);
+  } else if (options.length === 0) {
     // A signed-out agent's list stays empty after any refresh, so its reason
     // replaces the refresh hint.
     const reason = runner ? catalog.runnerErrors[runner] : undefined;

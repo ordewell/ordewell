@@ -208,16 +208,31 @@ export class ModelResolver {
    * being asked is `pending`. Empty when no runner said why.
    */
   getRunnerDiscoveryErrors(): Record<string, string> {
-    return Object.fromEntries(Object.entries(this.discovery.whyUnlisted()).map(([runner, why]) => {
-      const manifest = this.registry.getManifest(runner);
-      const label = manifest?.displayName || runner;
-      if (why !== 'signed-out' && why !== 'no-credential') return [runner, unlistedRunnerMessage(label, why)];
-      const refused = why === 'no-credential' ? this.discovery.credentialRefusal(runner) : undefined;
-      if (refused) return [runner, refused];
-      // Worded as a refused start is, from the one RunnerSignIn every surface
-      // reads, so an empty list offers the same ways in (ADR-0052).
-      return [runner, manifest ? describeSignIn(runnerSignIn(manifest), TERMINAL_UI_SIGN_IN) : `${runner} is not signed in.`];
-    }));
+    return Object.fromEntries(Object.entries(this.discovery.whyUnlisted()).map(([runner, why]) => (
+      [runner, this.wordUnlisted(runner, why, why === 'no-credential' ? this.discovery.credentialRefusal(runner) : undefined)]
+    )));
+  }
+
+  /**
+   * Why a runner's planner has no model to choose, where that differs from
+   * what {@link getRunnerDiscoveryErrors} says of the runner: its tasks may
+   * run on a sign-in its planner cannot use. A planner picker reads this
+   * first, then the runner's own.
+   */
+  getPlannerDiscoveryErrors(): Record<string, string> {
+    return Object.fromEntries(Object.entries(this.discovery.whyPlannerUnlisted()).map(([runner, { why, refused }]) => (
+      [runner, this.wordUnlisted(runner, why, refused)]
+    )));
+  }
+
+  private wordUnlisted(runner: string, why: UnlistedReason, refused?: string): string {
+    const manifest = this.registry.getManifest(runner);
+    const label = manifest?.displayName || runner;
+    if (why !== 'signed-out' && why !== 'no-credential') return unlistedRunnerMessage(label, why);
+    if (refused) return refused;
+    // Worded as a refused start is, from the one RunnerSignIn every surface
+    // reads, so an empty list offers the same ways in (ADR-0052).
+    return manifest ? describeSignIn(runnerSignIn(manifest), TERMINAL_UI_SIGN_IN) : `${runner} is not signed in.`;
   }
 
   /**
@@ -342,5 +357,5 @@ export class ModelResolver {
 }
 
 function candidatesOf(models: DiscoveredModel[]): PlannerModelCandidate[] {
-  return models.map((m) => ({ id: m.modelId, variants: m.variants }));
+  return models.map((m) => ({ id: m.modelId, variants: m.variants, ...(m.plannerRefusal ? { refused: m.plannerRefusal } : {}) }));
 }

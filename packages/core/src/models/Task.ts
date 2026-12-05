@@ -735,6 +735,12 @@ export interface DiscoveredModel {
    * the prompt alone, the reply limited by `maxOutputTokens` apart from it.
    */
   contextWindow?: number;
+  /**
+   * Why the runner's planner cannot start on this model, which its tasks can:
+   * the route's own refusal. Absent where it can. Every planner model choice
+   * leaves such a model out (`plannerModels`); a task's keeps it.
+   */
+  plannerRefusal?: string;
   /** The longest reply the catalog says the model is served with, when it says. */
   maxOutputTokens?: number;
 }

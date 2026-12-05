@@ -110,7 +110,10 @@ model of its own sign-in has an id that starts with `sign-in:` and is grouped
 under that sign-in (`Kimi Code sign-in`); a task on it runs on that sign-in even
 while Ordewell holds a key. Every other model of such a runner runs on the key,
 as before, so a plan saved earlier keeps its route. A planner on these runners
-plans only on the key, so a `sign-in:` model is refused there.
+plans only on the key, so a `sign-in:` model is refused there: no planner model
+list offers one, and none is picked by default. With no other model to choose,
+the list says to save a key. A planner model saved earlier that its planner
+cannot start stays saved and is marked as such. Task model lists keep both.
 
 The planner gives each AI task a runner, a model, a thinking effort and a mode, and
 you can change any of them before the run. A model an API planner can use is not

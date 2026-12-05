@@ -106,6 +106,42 @@ describe('a runner that lists no models', () => {
   });
 });
 
+describe('a planner that plans only on a key', () => {
+  const refusal = 'Kimi Code plans in Ordewell only on a provider key Ordewell holds. Save one with /key-set.';
+  const signIn = { modelId: 'sign-in:kimi-code/k2', modelLabel: 'kimi k2', variants: [], plannerRefusal: refusal };
+  const onKey = { modelId: 'moonshotai/kimi-k3', modelLabel: 'Kimi K3', variants: [] };
+  const kimiPlans = (models: unknown[], plannerErrors?: Record<string, string>, orchestrator = '') => {
+    render(<App />);
+    post({ type: 'setConfiguredProviders', providers: [] });
+    post({ type: 'setPlannerBackends', backends: [{ id: 'kimi-code', label: 'Kimi Code', kind: 'harness', runner: 'kimi-code', usable: true }], provider: 'kimi-code', runner: 'kimi-code' });
+    post({ type: 'setModelsByRunner', modelsByRunner: { 'kimi-code': models } });
+    post({ type: 'setModelConfig', modelConfig: { orchestrator } });
+    post({ type: 'setModelDiscoveryErrors', errors: {}, runnerErrors: {}, ...(plannerErrors ? { plannerErrors } : {}) });
+    post({ type: 'modelDiscovery', state: 'ready' });
+  };
+
+  it('offers only the models its planner can start', () => {
+    kimiPlans([signIn, onKey]);
+    fireEvent.click(screen.getByText('Agent default'));
+    expect(screen.getByText('Kimi K3')).toBeInTheDocument();
+    expect(screen.queryByText('kimi k2')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says why it has none to choose and what to do, rather than /refresh', () => {
+    kimiPlans([signIn], { 'kimi-code': refusal });
+    expect(screen.getByRole('alert')).toHaveTextContent(refusal);
+    expect(screen.queryByText(/run \/refresh/)).toBeNull();
+  });
+
+  it('shows a saved model it cannot start as such, without choosing another', () => {
+    kimiPlans([signIn, onKey], undefined, 'sign-in:kimi-code/k2');
+    expect(screen.getByRole('alert')).toHaveTextContent(`The saved planner model sign-in:kimi-code/k2 cannot plan. ${refusal}`);
+    expect(screen.getByText(/kimi k2 \(cannot plan\)/)).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'setPlannerModel' }));
+  });
+});
+
 describe('asking for the models again', () => {
   const codex = () => {
     post({ type: 'setConfiguredProviders', providers: [] });

@@ -29,6 +29,11 @@ export interface AcpKeyContext {
   model?: string;
 }
 
+/** Whether the agent's own variables already name a provider, so the route hands nothing and writes nothing. */
+function namesOwnProvider(route: AcpKeyRoute, env: AcpKeyContext['env']): boolean {
+  return route.userVariables.some((name) => env[name]?.trim());
+}
+
 /**
  * The key the route hands this spawn, or null where it hands none: the
  * agent's own variables already name a provider, or Ordewell holds no key the
@@ -38,7 +43,7 @@ export interface AcpKeyContext {
  * variables lack, paired with its saved endpoint.
  */
 export function grantKey(route: AcpKeyRoute, { env, kind, model }: AcpKeyContext): AcpKeyGrant | null {
-  if (route.userVariables.some((name) => env[name]?.trim())) return null;
+  if (namesOwnProvider(route, env)) return null;
   // A model of the agent's own sign-in runs there, whatever key Ordewell holds.
   if (model !== undefined && signInModel(model) !== null) {
     const refusal = route.withoutKey?.(kind);
@@ -142,7 +147,7 @@ const LISTING_KEY = 'ordewell-model-discovery';
  * bundled one): it is asked no prompt and opens no connection.
  */
 export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'): RunnerKeyRouteModels {
-  return async ({ env, fetch, ask }) => {
+  const list: RunnerKeyRouteModels = async ({ env, fetch, ask }) => {
     const listing = listingGrant(route, env);
     if (!listing) return 'no-key';
     const { vendor } = listing.grant.endpoint;
@@ -177,4 +182,7 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
       dir.remove();
     }
   };
+  // What `grantKey` would answer a planner on a `sign-in:` model: the user's own variables take the route out of it.
+  list.signInPlannerRefusal = (env) => (namesOwnProvider(route, env) ? undefined : route.withoutKey?.('planner'));
+  return list;
 }

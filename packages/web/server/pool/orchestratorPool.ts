@@ -981,6 +981,7 @@ export class OrchestratorPool {
       : await this.discoverProviderModels(resolver, runnerIds, withinMs);
     const providerErrors = resolver.getDiscoveryErrors();
     const runnerErrors = resolver.getRunnerDiscoveryErrors();
+    const plannerErrors = resolver.getPlannerDiscoveryErrors();
 
     const allModels: DiscoveredModel[] = [];
     const seen = new Set<string>();
@@ -1012,6 +1013,7 @@ export class OrchestratorPool {
         ...Object.fromEntries(pending.filter((id) => !runnerErrors[id] && modelsByRunner[id]?.length === 0)
           .map((id) => [id, unlistedRunnerMessage(this.registry.getManifest(id)?.displayName ?? id, 'pending')])),
       },
+      ...(Object.keys(plannerErrors).length > 0 ? { plannerErrors } : {}),
       ...(pending.length > 0 ? { pendingRunners: pending } : {}),
     };
   }

@@ -7,6 +7,9 @@ import { GROK_BUILD_MANIFEST } from '../../plugins/builtin/grok-build.manifest';
 import { DEEPSEEK_HARNESS_MANIFEST } from '../../plugins/builtin/deepseek-harness.manifest';
 import { GOOSE_MANIFEST } from '../../plugins/builtin/goose.manifest';
 import { existsSync, readFileSync } from 'fs';
+import { keyRouteModels } from '../harness/acpKeyRoute';
+import type { AcpKeyRoute } from '../harness/acpProfiles';
+import { KIMI_KEY_ROUTE } from '../harness/kimiKeyRoute';
 
 /*
  * What a runner with a key route lists (ADR-0060, R9): every model a start on
@@ -152,6 +155,60 @@ describe('DeepSeek Harness\'s models', () => {
     expect(discovery.whyUnlisted()['deepseek-harness']).toBe('no-credential');
     expect(discovery.credentialRefusal('deepseek-harness')).toMatch(/only on a DeepSeek or OpenRouter key saved in Ordewell/);
     expect(client).not.toHaveBeenCalled();
+  });
+});
+
+describe('The sign-in models a planner cannot start', () => {
+  const SIGNED_IN: AcpClientImpl = async () => [{ modelId: 'kimi-code/kimi-for-coding', modelLabel: 'kimi-for-coding', variants: [] }];
+
+  it('are marked with the route\'s own refusal, and the key\'s models are not, while a task is offered both', async () => {
+    const models = await discoveryOf(KIMI_CODE_MANIFEST, { OPENROUTER_API_KEY: KEY }, SIGNED_IN, openRouterCatalog()).discover('kimi-code');
+    expect(models.map((m) => [m.modelId, m.plannerRefusal !== undefined])).toEqual([
+      ['sign-in:kimi-code/kimi-for-coding', true],
+      ['amazon/nova-micro-v1', false],
+      ['moonshotai/kimi-k3', false],
+    ]);
+    expect(models[0].plannerRefusal).toMatch(/Save an OpenAI-compatible provider key with \/key-set/);
+  });
+
+  it('leave a planner with none to choose, for want of a credential, where Ordewell holds no key', async () => {
+    const discovery = discoveryOf(KIMI_CODE_MANIFEST, {}, SIGNED_IN, openRouterCatalog());
+    await discovery.discover('kimi-code');
+    // A task still has the sign-in's model, so the runner itself is not unlisted.
+    expect(discovery.whyUnlisted()['kimi-code']).toBeUndefined();
+    expect(discovery.whyPlannerUnlisted()['kimi-code']).toEqual({ why: 'no-credential', refused: expect.stringMatching(/\/key-set/) });
+  });
+
+  it('say the key route is what the planner lacks where the agent is signed out too, not the sign-in that would not help it', async () => {
+    const discovery = discoveryOf(GROK_BUILD_MANIFEST, {}, async () => 'signed-out' as const, openRouterCatalog());
+    await discovery.discover('grok-build');
+    expect(discovery.whyUnlisted()['grok-build']).toBe('signed-out');
+    expect(discovery.whyPlannerUnlisted()['grok-build']).toEqual({ why: 'no-credential', refused: expect.stringMatching(/choose OpenRouter/) });
+  });
+
+  it('say the key\'s models got no answer, not that a key is missing, where its catalog fails', async () => {
+    const down = (async () => new Response('upstream down', { status: 502 })) as unknown as typeof fetch;
+    const discovery = discoveryOf(KIMI_CODE_MANIFEST, { OPENROUTER_API_KEY: KEY }, SIGNED_IN, down);
+    await discovery.discover('kimi-code');
+    expect(discovery.whyPlannerUnlisted()['kimi-code']).toEqual({ why: 'no-answer' });
+  });
+
+  it('are a planner\'s to choose where the user\'s own variables already name the agent\'s provider', async () => {
+    const discovery = discoveryOf(KIMI_CODE_MANIFEST, { KIMI_MODEL_NAME: 'mine' }, SIGNED_IN, openRouterCatalog());
+    const models = await discovery.discover('kimi-code');
+    expect(models.map((m) => [m.modelId, m.plannerRefusal])).toEqual([['sign-in:kimi-code/kimi-for-coding', undefined]]);
+    expect(discovery.whyPlannerUnlisted()['kimi-code']).toBeUndefined();
+  });
+
+  it('are a planner\'s to choose where the route refuses a planner nothing', async () => {
+    const route: AcpKeyRoute = { ...KIMI_KEY_ROUTE, withoutKey: undefined };
+    const manifest: RunnerManifest = {
+      ...KIMI_CODE_MANIFEST,
+      modelDiscovery: { ...KIMI_CODE_MANIFEST.modelDiscovery, acp: { args: ['acp'], keyRoute: keyRouteModels(route, 'catalog') } },
+    };
+    const discovery = discoveryOf(manifest, {}, SIGNED_IN, openRouterCatalog());
+    expect((await discovery.discover('kimi-code')).map((m) => m.plannerRefusal)).toEqual([undefined]);
+    expect(discovery.whyPlannerUnlisted()['kimi-code']).toBeUndefined();
   });
 });
 

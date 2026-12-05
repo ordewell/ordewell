@@ -355,6 +355,84 @@ describe('ordewell model', () => {
   });
 });
 
+describe('a coding-agent planner that plans only on a key', () => {
+  const refusal = 'Kimi Code plans in Ordewell only on a provider key Ordewell holds. Save an OpenAI-compatible provider key with /key-set (OpenRouter, for one) to plan with it.';
+  const signIn = { modelId: 'sign-in:kimi-code/k2', modelLabel: 'kimi k2', variants: [], plannerRefusal: refusal };
+  const onKey = { modelId: 'moonshotai/kimi-k3', modelLabel: 'Kimi K3', variants: [] };
+  const catalog = (models: unknown[], extra: Record<string, unknown> = {}) => ({
+    models, modelsByRunner: { 'kimi-code': models }, providers: [], orchestratorModels: [], runnerErrors: {}, ...extra,
+  });
+  const installed = { runners: [{ id: 'kimi-code', name: 'Kimi Code', enabled: true }], headless: false, orchestratorModel: '' };
+
+  it('shows only the models its planner can start, and says the saved one cannot plan and what to do', async () => {
+    const d = await fakeDaemon({ settings: { aiProvider: 'kimi-code', orchestratorModel: signIn.modelId }, models: catalog([signIn, onKey]) });
+    const { handleModel } = await import('../model');
+    const { stdout } = await capture(() => handleModel(['show'], new ApiClient(d.port)));
+
+    expect(stdout).toContain('    moonshotai/kimi-k3');
+    expect(stdout).not.toContain('  * sign-in:kimi-code/k2');
+    expect(stdout).toContain('The saved planner model sign-in:kimi-code/k2 cannot plan. Kimi Code plans');
+    expect(stdout).toContain('ordewell key set openrouter <key>');
+    expect(stdout).not.toContain('/key-set');
+    d.close();
+  });
+
+  it('says why it has none to choose, and how to get one, where only its sign-in lists models', async () => {
+    const d = await fakeDaemon({
+      settings: { aiProvider: 'kimi-code' },
+      models: catalog([signIn], { plannerErrors: { 'kimi-code': refusal } }),
+    });
+    const { handleModel } = await import('../model');
+    const { stdout } = await capture(() => handleModel(['show'], new ApiClient(d.port)));
+
+    expect(stdout).toContain('No kimi-code planner model to choose: Kimi Code plans in Ordewell only on a provider key Ordewell holds.');
+    expect(stdout).not.toContain('    sign-in:kimi-code/k2');
+    expect(stdout).not.toContain('ordewell refresh');
+    d.close();
+  });
+
+  it('refuses to save a model its planner cannot start, writing nothing', async () => {
+    const d = await fakeDaemon({ settings: { aiProvider: 'kimi-code' }, models: catalog([signIn, onKey]) });
+    const { handleModel } = await import('../model');
+    const { stderr, exitCode } = await capture(() => handleModel(['set', signIn.modelId], new ApiClient(d.port)));
+
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain('Kimi Code plans in Ordewell only on a provider key');
+    expect(d.sent).toEqual([]);
+    d.close();
+  });
+
+  it('says a restored pick cannot plan when a switch lands back on it', async () => {
+    const d = await fakeDaemon({
+      settings: {
+        aiProvider: 'openrouter',
+        switchRecall: { model: signIn.modelId, effort: '', source: 'remembered', refused: refusal },
+      },
+      models: catalog([signIn, onKey]),
+      runners: installed,
+    });
+    const { handlePlanner } = await import('../planner');
+    const { stdout } = await capture(() => handlePlanner(['kimi-code'], new ApiClient(d.port)));
+
+    expect(stdout).toContain('The saved planner model sign-in:kimi-code/k2 cannot plan.');
+    d.close();
+  });
+
+  it('says why a switch landed on no model where the planner has none to choose', async () => {
+    const d = await fakeDaemon({
+      settings: { aiProvider: 'openrouter', switchRecall: { model: '', effort: '', source: 'none' } },
+      models: catalog([signIn], { plannerErrors: { 'kimi-code': refusal } }),
+      runners: installed,
+    });
+    const { handlePlanner } = await import('../planner');
+    const { stdout } = await capture(() => handlePlanner(['kimi-code'], new ApiClient(d.port)));
+
+    expect(stdout).toContain('No kimi-code planner model to choose: Kimi Code plans');
+    expect(stdout).not.toContain('leave it on the default');
+    d.close();
+  });
+});
+
 describe('ordewell planner-effort', () => {
   it('refuses when the planner is a vendor, which has no effort knob', async () => {
     const d = await fakeDaemon({ settings: { aiProvider: 'openrouter' }, models: CATALOG });

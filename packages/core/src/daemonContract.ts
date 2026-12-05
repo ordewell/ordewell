@@ -235,6 +235,12 @@ export interface ModelsResponse {
    */
   runnerErrors: Record<string, string>;
   /**
+   * Why a runner's planner has no model to choose, where `runnerErrors` does
+   * not say it: its tasks may run on a sign-in its planner cannot use. A
+   * planner picker reads this first. Absent when none is.
+   */
+  plannerErrors?: Record<string, string>;
+  /**
    * The runners still being asked when a `partial=1` read answered: their
    * lists are what the daemon held, and a later read has the rest. Absent when
    * none is.

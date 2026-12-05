@@ -43,13 +43,14 @@ export function recallPlannerChoice(remembered: PlannerModelChoice | undefined, 
     // agent that never offered it.
     const level = remembered.effort ?? '';
     const survives = (match.variants ?? []).some((v) => v.id === level);
-    return { model: match.id, effort: survives ? level : '', source: 'remembered' };
+    // A saved pick the planner now refuses is restored all the same, to be shown as refused rather than swapped unsaid.
+    return { model: match.id, effort: survives ? level : '', source: 'remembered', ...(match.refused ? { refused: match.refused } : {}) };
   }
   // A planner switch should land on something runnable, so an unusable memory
-  // falls to the head of the catalog. An *empty* catalog means discovery is
-  // cold or the agent serves nothing, and an invented id would only fail
-  // later, at spawn.
-  const first = catalog[0];
+  // falls to the first model the planner can start. A catalog with none means
+  // discovery is cold or the planner serves nothing, and an invented id would
+  // only fail later, at spawn.
+  const first = catalog.find((c) => !c.refused);
   if (first) return { model: first.id, effort: '', source: 'catalog-default' };
   return { model: '', effort: '', source: 'none' };
 }

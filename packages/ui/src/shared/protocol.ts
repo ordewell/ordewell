@@ -362,7 +362,7 @@ export type HostToWebview =
   | { type: 'agentDetection'; state: 'detecting' | 'failed'; error?: string }
   /** A pending catalog is not an empty catalog, even when the runner list has already arrived. */
   | { type: 'modelDiscovery'; state: 'loading' | 'ready' | 'failed'; error?: string }
-  | { type: 'setModelDiscoveryErrors'; errors: Record<string, string>; runnerErrors?: Record<string, string> }
+  | { type: 'setModelDiscoveryErrors'; errors: Record<string, string>; runnerErrors?: Record<string, string>; plannerErrors?: Record<string, string> }
   /**
    * A session was (re)loaded: the webview drops the previous session's plan,
    * task output, isolation and any stuck busy state. The conversation itself

@@ -25,6 +25,6 @@ function plannerCatalog(
   vendorOptions: VendorModelOption[] | undefined,
 ): PlannerModelCandidate[] {
   return harnessModels
-    ? harnessModels.map((m) => ({ id: m.modelId, variants: m.variants }))
+    ? harnessModels.map((m) => ({ id: m.modelId, variants: m.variants, ...(m.plannerRefusal ? { refused: m.plannerRefusal } : {}) }))
     : (vendorOptions ?? []).map((o) => ({ id: o.id }));
 }
