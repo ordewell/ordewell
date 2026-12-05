@@ -53,6 +53,14 @@ describe('liveRunnerGroups', () => {
     expect([...groups].sort()).toEqual([4321, 4322, 5000]);
     expect(groups).not.toContain(777);
   });
+
+  it('finds a host\'s runners from a task\'s worktree or a subfolder of the workspace', () => {
+    const root = workspace();
+    writeLease(root, 'session-live', { pid: 777, runnerGroups: [4321] });
+    const probes = { now: () => NOW, alive: () => true, own: () => [] };
+    expect([...liveRunnerGroups([path.join(root, '.ordewell', 'worktrees', 'run1', 'task1')], probes)]).toEqual([4321]);
+    expect([...liveRunnerGroups([path.join(root, 'src')], probes)]).toEqual([4321]);
+  });
 });
 
 describe('callerAncestry', () => {

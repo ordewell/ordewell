@@ -131,6 +131,21 @@ describe('start_plan', () => {
     expect((await call('list_sessions', { workspace: WS }, context(api, { insideRun: true }))).isError).toBeUndefined();
   });
 
+  it('refuses where it cannot read its own ancestry, outside Windows, before the daemon', async () => {
+    const api = fakeApi();
+    const reply = await call('start_plan', { workspace: WS, goal: 'g' }, context(api, { ancestry: async () => [], platform: 'linux' }));
+    expect(reply.isError).toBe(true);
+    expect(reply.text).toContain('start_plan could not read this process\'s ancestors with `ps`');
+    expect(api.startUnattendedPlanning).not.toHaveBeenCalled();
+  });
+
+  it('starts on Windows, where no ancestry is read', async () => {
+    const api = fakeApi();
+    const reply = await call('start_plan', { workspace: WS, goal: 'g' }, context(api, { ancestry: async () => [], platform: 'win32' }));
+    expect(reply.isError).toBeFalsy();
+    expect(api.startUnattendedPlanning).toHaveBeenCalled();
+  });
+
   it('says the daemon\'s refusal of a caller a runner leads', async () => {
     const api = fakeApi();
     api.startUnattendedPlanning.mockRejectedValueOnce(new DaemonRefusal(RUNNER_PLAN_REFUSAL, 403, { code: 'refused' }));
@@ -199,6 +214,31 @@ describe('plan_status', () => {
     expect((await reply).text).toContain('Still planning');
     await vi.advanceTimersByTimeAsync(10_000);
     expect(api.getSession).toHaveBeenCalledTimes(reads);
+  });
+
+  it('says a first turn that ended with no answer, as a daemon restart leaves it, instead of waiting forever', async () => {
+    const cut = session({ history: [GOAL] });
+    const reply = await call('plan_status', { workspace: WS, session: SESSION, wait_seconds: 30 }, context(fakeApi([cut])));
+    const lines = reply.text.split('\n').slice(2);
+    expect(lines[0]).toBe('The planning stopped before the planner answered: the daemon was restarted or the turn was stopped.');
+    expect(reply.text).not.toContain('Still planning');
+  });
+
+  it('returns a plan made in one shot, with no dialogue, as finished', async () => {
+    const oneShot = session({ history: [], tasks: (PLANNED.plan as unknown as { tasks: object[] }).tasks });
+    const reply = await call('plan_status', { workspace: WS, session: SESSION, wait_seconds: 30 }, context(fakeApi([oneShot])));
+    expect(reply.text).toContain('Planning finished: the plan is ready.');
+  });
+
+  it('counts its cap from the call, the daemon\'s start included', async () => {
+    vi.useFakeTimers();
+    const api = fakeApi([session({ live: true })]);
+    const slow = context(api, { api: () => new Promise((resolve) => { setTimeout(() => resolve(api), 1_500); }) });
+    let settled = false;
+    const reply = call('plan_status', { workspace: WS, session: SESSION, wait_seconds: 2 }, slow).then((r) => { settled = true; return r; });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(settled).toBe(true);
+    expect((await reply).text).toContain('Still planning');
   });
 
   it('reads at once with no wait', async () => {

@@ -4,7 +4,7 @@ import {
   resolveUserTaskRef, serveStdioMcp, taskOrderLabel,
   type CallerProcess, type IsolationHandoff, type McpPrompt, type McpTool, type McpToolReply, type SessionResponse, type Task,
 } from '@ordewell/core';
-import { ensureDaemon, resolvePort } from '../daemon';
+import { ensureDaemonOwned, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
 import { cliVersion } from '../version';
 import { allTasksOf } from '../utils';
@@ -27,6 +27,8 @@ export interface McpSurfaceContext {
   insideRun?: boolean;
   /** The caller's process chain, which start_plan hands the daemon to judge (S4, layer 2). */
   ancestry?(): Promise<CallerProcess[]>;
+  /** Where this runs: outside Windows an ancestry `ps` could not read is refused. */
+  platform?: NodeJS.Platform;
   /** How often plan_status reads the session while it waits. */
   pollMs?: number;
 }
@@ -60,15 +62,21 @@ function stringArg(args: Args, name: string): string | undefined {
   return value.trim();
 }
 
+/** What a reply cut at its bound ends with, unless its tool names a narrower call. */
+const CUT = `Cut at ${REPLY_MAX_CHARS} characters.`;
+
 /** Redacted, then cut: a cut first could split a secret from the name that marks it (ADR-0061 C1). */
-function bounded(lines: string[]): string {
+function bounded(lines: string[], cut = CUT): string {
   const text = redactAgentText(lines.join('\n'));
   if (text.length <= REPLY_MAX_CHARS) return text;
-  const note = `\n[Cut at ${REPLY_MAX_CHARS} characters: ask for one task with task_result(task).]`;
+  const note = `\n[${cut}]`;
   return text.slice(0, REPLY_MAX_CHARS - note.length) + note;
 }
 
-type Answer = (context: McpSurfaceContext, workspace: string, args: Args, signal: AbortSignal) => Promise<string[]>;
+/** A reply's lines, and what its cut note says to ask for instead when it is cut. */
+type Answered = string[] | { lines: string[]; cut: string };
+
+type Answer = (context: McpSurfaceContext, workspace: string, args: Args, signal: AbortSignal) => Promise<Answered>;
 
 /** A tool: every one takes the workspace and echoes it first. */
 function tool(
@@ -90,11 +98,13 @@ function tool(
       try {
         workspace = workspaceOf(given);
         for (const key of required) if (stringArg(given, key) === undefined) throw new Refusal(`${key} is required.`);
-        const lines = await answer(context, workspace, given, signal);
-        return { text: bounded([`Workspace: ${workspace}`, ...lines]) };
+        const answered = await answer(context, workspace, given, signal);
+        const { lines, cut } = Array.isArray(answered) ? { lines: answered, cut: undefined } : answered;
+        return { text: bounded([`Workspace: ${workspace}`, ...lines], cut) };
       } catch (err) {
-        if (err instanceof Refusal) return { text: bounded([...(workspace ? [`Workspace: ${workspace}`] : []), err.message]), isError: true };
-        throw err;
+        // A daemon's error too: it may carry a secret or run long as any reply.
+        const message = err instanceof Error ? err.message : String(err);
+        return { text: bounded([...(workspace ? [`Workspace: ${workspace}`] : []), message]), isError: true };
       }
     },
   };
@@ -106,7 +116,7 @@ function readTool(
   description: string,
   properties: Record<string, object>,
   required: string[],
-  read: (api: McpSurfaceApi, workspace: string, args: Args) => Promise<string[]>,
+  read: (api: McpSurfaceApi, workspace: string, args: Args) => Promise<Answered>,
 ): McpTool<McpSurfaceContext> {
   return tool(name, description, properties, required, { readOnlyHint: true }, async (context, workspace, args) => read(await context.api(), workspace, args));
 }
@@ -165,17 +175,19 @@ function planLines(session: SessionResponse): string[] {
 type History = NonNullable<NonNullable<SessionResponse['conversation']>['conversationHistory']>;
 
 /**
- * Where the planning stands: over once no planner turn is live and the goal
- * has an answer after it, a committed plan or the planner's last word. A plan
- * counts as committed once the dialogue records one (`ordewell plan`'s
- * `hasCommittedPlan`): a task count cannot tell a research probe from a plan.
+ * Where the planning stands: over once no planner turn is live. A plan counts
+ * as committed once the dialogue records one (`ordewell plan`'s
+ * `hasCommittedPlan`): a task count cannot tell a research probe from a plan,
+ * save in a plan made in one shot, which has no dialogue. A turn that ended
+ * with no answer after the goal was cut, by a daemon restart or a stop.
  */
 function planningOutcome(session: SessionResponse): { over: false } | { over: true; committed: boolean; said?: History[number] } {
+  if (session.plannerTurnId !== undefined) return { over: false };
   const history: History = session.conversation?.conversationHistory ?? [];
   const lastAsked = history.map((entry) => entry.role).lastIndexOf('user');
   const said = history.slice(lastAsked + 1).filter((entry) => entry.role === 'assistant' && entry.kind !== 'skill_load' && entry.kind !== 'plan_generated').at(-1);
-  const committed = history.some((entry) => entry.kind === 'plan_generated');
-  if (session.plannerTurnId !== undefined || (!said && !committed)) return { over: false };
+  const oneShot = history.length === 0 && [...tasksOf(session.plan)].length > 0;
+  const committed = oneShot || history.some((entry) => entry.kind === 'plan_generated');
   return { over: true, committed, ...(said ? { said } : {}) };
 }
 
@@ -194,6 +206,12 @@ function planningLines(session: SessionResponse): string[] {
     ];
   }
   if (outcome.said?.kind === 'error') return [`Planning failed: ${outcome.said.content}`];
+  if (!outcome.said) {
+    return [
+      'The planning stopped before the planner answered: the daemon was restarted or the turn was stopped.',
+      'Tell the person: they continue it in the Ordewell TUI (`ordewell` in that folder, then /sessions and this session), the desktop app or VS Code, or start_plan starts it again.',
+    ];
+  }
   return [
     'The planner answered without a plan:',
     outcome.said?.content ?? '',
@@ -225,6 +243,9 @@ function runnersArg(args: Args): string[] {
   return value;
 }
 
+const NO_ANCESTRY = 'start_plan could not read this process\'s ancestors with `ps`, which it needs to check that no Ordewell run is asking, so it did not start. '
+  + 'Install `ps` (procps on Linux) where `ordewell mcp` runs, or plan from an Ordewell surface. The read tools stay available.';
+
 /** The daemon's refusal in the command line's words, which this surface's person reads too (ADR-0083). */
 function startRefusal(err: unknown): string {
   const planner = headlessPlannerRefusal(err);
@@ -233,8 +254,16 @@ function startRefusal(err: unknown): string {
   return message === RUNNER_PLAN_REFUSAL ? message : `Planning failed: ${headlessSignedOut(message)}`;
 }
 
-/** A copyable argument for any platform's shell: double quotes hold a space in POSIX shells, cmd and PowerShell alike. */
-const shellArg = (text: string) => (/^[\w./:\\-]+$/.test(text) ? text : `"${text}"`);
+/**
+ * A copyable argument for the person's shell, single-quoted: a POSIX shell
+ * and PowerShell, Windows' default, expand `$`, `$(...)` and backticks inside
+ * double quotes. POSIX closes, escapes and reopens a single quote; PowerShell
+ * doubles it, and reads the typographic single quotes as one too.
+ */
+function shellArg(text: string, platform: NodeJS.Platform = process.platform): string {
+  if (/^[\w./:\\-]+$/.test(text)) return text;
+  return platform === 'win32' ? `'${text.replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&')}'` : `'${text.replace(/'/g, `'\\''`)}'`;
+}
 
 /**
  * The tool registry: what `tools/list` answers, in ADR-0083 S2's order.
@@ -261,6 +290,8 @@ export const MCP_TOOLS: McpTool<McpSurfaceContext>[] = [
       if ('refusal' in choice) throw new Refusal(choice.refusal.join('\n'));
       const sessionId = mintSessionId();
       const ancestry = await (context.ancestry ?? callerAncestry)();
+      // Layer 2 judges by this chain, and an empty one passes it: outside Windows, where runners have groups, it is a `ps` that failed.
+      if (ancestry.length === 0 && (context.platform ?? process.platform) !== 'win32') throw new Refusal(NO_ANCESTRY);
       try {
         await api.startUnattendedPlanning(sessionId, goal, choice.runners, workspace, ancestry);
       } catch (err) {
@@ -284,15 +315,15 @@ export const MCP_TOOLS: McpTool<McpSurfaceContext>[] = [
     ['session'],
     { readOnlyHint: true },
     async (context, workspace, args, signal) => {
-      const wait = waitSeconds(args);
+      // From the call: a daemon's start counts against the client's own timeout too.
+      const deadline = Date.now() + waitSeconds(args) * 1000;
       const api = await context.api();
       const id = await sessionIdOf(api, workspace, stringArg(args, 'session')!);
-      const deadline = Date.now() + wait * 1000;
       for (;;) {
         const session = await api.getSession(id, workspace);
         const lines = planningLines(session);
         if (planningOutcome(session).over || signal.aborted || Date.now() >= deadline) return [sessionLine(session), ...lines];
-        await pause(Math.min(context.pollMs ?? POLL_MS, deadline - Date.now()), signal);
+        await pause(Math.max(0, Math.min(context.pollMs ?? POLL_MS, deadline - Date.now())), signal);
       }
     },
   ),
@@ -317,22 +348,35 @@ export const MCP_TOOLS: McpTool<McpSurfaceContext>[] = [
   }),
   readTool(
     'task_result',
-    "What finished tasks handed over: each summary and its findings. Give task (an order such as 2 or 1.1, or an id) for one.",
-    { session: SESSION, task: { type: 'string', description: 'One task, by its order (2, 1.1) or id. All tasks when left out.' } },
+    "What finished tasks handed over: each summary and its findings. Give task (an order such as 2 or 1.1, or an id) for one, and finding (F3) for one of its findings.",
+    {
+      session: SESSION,
+      task: { type: 'string', description: 'One task, by its order (2, 1.1) or id. All tasks when left out.' },
+      finding: { type: 'string', description: "One of that task's findings, as F3. Its whole handoff when left out." },
+    },
     ['session'],
     async (api, workspace, args) => {
       const session = await sessionOf(api, workspace, stringArg(args, 'session')!);
       const ref = stringArg(args, 'task');
+      const findingRef = stringArg(args, 'finding');
+      if (findingRef !== undefined && ref === undefined) throw new Refusal('finding needs task: the task whose finding it is.');
       let picked = [...tasksOf(session.plan)];
       if (ref !== undefined) {
         const found = resolveUserTaskRef(allTasksOf(session.plan as unknown as Record<string, unknown>), ref.replace(/^#/, ''));
         picked = picked.filter(({ task }) => task.id === found?.id);
         if (picked.length === 0) throw new Refusal(`No task "${ref}" in session ${session.meta.id}. plan_result lists them.`);
       }
+      if (findingRef !== undefined) {
+        const [{ task, parent }] = picked;
+        const finding = task.handoff?.findings.find((f) => f.id.toUpperCase() === findingRef.toUpperCase());
+        if (!finding) throw new Refusal(`No finding "${findingRef}" in task #${taskOrderLabel(task, parent)}. task_result(task) lists them.`);
+        return [sessionLine(session), '', `${label(task, parent)}: ${task.status}`, ...handoffLines({ ...task.handoff!, subtree: undefined, findings: [finding], findingCount: 1, report: undefined })];
+      }
       // The handoff alone: a transcript is the runner's and stays in its log.
-      return [sessionLine(session), ...picked.flatMap(({ task, parent }) => (task.handoff
+      const lines = [sessionLine(session), ...picked.flatMap(({ task, parent }) => (task.handoff
         ? ['', `${label(task, parent)}: ${task.status}`, ...handoffLines(task.handoff)]
         : [`${label(task, parent)}: ${task.status}. No handoff yet.`]))];
+      return { lines, cut: ref === undefined ? `${CUT.slice(0, -1)}: ask for one task with task_result(task).` : `${CUT.slice(0, -1)}: ask for one finding with task_result(task, finding).` };
     },
   ),
   readTool('how_to_run', 'How the person runs a plan. No tool here runs one: running a plan approves it.', { session: SESSION }, ['session'], async (api, workspace, args) => {
@@ -389,19 +433,24 @@ function quietStdout(): void {
   console.debug = toStderr;
 }
 
-export async function handleMcp(subArgs: string[]): Promise<void> {
-  quietStdout();
-  const port = resolvePort(subArgs);
+/** The tools' context: the daemon is started on the first call that needs it. */
+export function mcpContext(port: number): McpSurfaceContext {
   let client: Promise<McpSurfaceApi> | undefined;
-  const context: McpSurfaceContext = {
+  return {
     insideRun: Boolean(process.env[RUNNER_MARKER_VARIABLE]),
     api: () => {
-      client ??= ensureDaemon(port).then((started) => new ApiClient(started));
+      // Quiet: a start nobody answers throws, as the call's error, where a loud one exits the process and the client loses the server.
+      client ??= ensureDaemonOwned(port, { quiet: true }).then((started) => new ApiClient(started.port));
       // One that failed is tried again on the next call: the daemon may be up by then.
       client.catch(() => { client = undefined; });
       return client;
     },
   };
+}
+
+export async function handleMcp(subArgs: string[]): Promise<void> {
+  quietStdout();
+  const context = mcpContext(resolvePort(subArgs));
   await serveStdioMcp({ version: cliVersion(), tools: MCP_TOOLS, prompts: MCP_PROMPTS, handler: context });
   // The client closed stdin, so it is done; the daemon client's kept-alive socket must not hold the process open after it.
   await new Promise<void>((resolve) => process.stdout.write('', () => resolve()));

@@ -46,8 +46,8 @@ function psTable(): Promise<string> {
 
 /**
  * This process and each ancestor up to the root, with its process group.
- * Empty on Windows, and when `ps` cannot answer: the daemon then judges by
- * the other layers alone.
+ * Empty on Windows, and when `ps` cannot answer, which `ordewell mcp` then
+ * refuses to plan on (ADR-0083 S4.2).
  */
 export async function callerAncestry({ platform = process.platform, pid = process.pid, ps = psTable }: AncestryOptions = {}): Promise<CallerProcess[]> {
   if (platform === 'win32') return [];
@@ -86,16 +86,24 @@ export interface RunnerGroupProbes extends LiveHolderProbes {
   own?: () => number[];
 }
 
+/** A folder and each folder above it: a task's worktree and a subfolder both sit under the workspace whose sessions they belong to. */
+function* withAncestors(folder: string): Generator<string> {
+  for (let at = path.resolve(folder); ; at = path.dirname(at)) {
+    yield at;
+    if (path.dirname(at) === at) return;
+  }
+}
+
 /**
- * The runner groups every live host records for a session in `workspaces`,
- * with this host's own. A host's lease lists all its runner groups, whichever
- * session started them.
+ * The runner groups every live host records for a session in `workspaces`
+ * or a folder above one, with this host's own. A host's lease lists all its
+ * runner groups, whichever session started them.
  */
 export function liveRunnerGroups(workspaces: Iterable<string>, probes: RunnerGroupProbes = {}): Set<number> {
   const now = (probes.now ?? Date.now)();
   const alive = probes.alive ?? processAlive;
   const groups = new Set((probes.own ?? runnerGroups)());
-  for (const workspace of new Set(workspaces)) {
+  for (const workspace of new Set([...workspaces].flatMap((w) => [...withAncestors(w)]))) {
     const dir = getSessionsDir(workspace);
     let entries: fs.Dirent[];
     try {

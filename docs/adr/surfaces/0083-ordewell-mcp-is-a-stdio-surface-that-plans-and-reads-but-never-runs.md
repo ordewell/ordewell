@@ -92,21 +92,28 @@ to tell the person.
   1. `runnerEnv` sets `ORDEWELL_RUNNER=<host pid>` on every runner and planner.
      `ordewell mcp` that sees it refuses `start_plan` and points to delegation
      ([ADR-0055](../supervision/0055-a-delegated-task-is-a-child-plan-behind-the-runner-seam.md)).
-     Claude Code, OpenCode and the ACP agents pass their environment to the
-     stdio servers they start.
+     Claude Code, OpenCode and most ACP agents pass their environment to the
+     stdio servers they start. Cursor passes a short list, so the config
+     `docs/mcp.md` gives it forwards the marker with `${env:ORDEWELL_RUNNER}`.
+     Copilot passes only PATH and a few platform variables, so layer 3 covers
+     it.
   2. Codex gives a stdio server only a short whitelisted environment, so the
      marker does not reach it. The daemon therefore refuses a `start_plan`
      whose caller's ancestor PIDs include a runner process group recorded in a
      live session lease
-     ([ADR-0049](../isolation/0049-a-session-has-one-live-host.md)). It
+     ([ADR-0049](../isolation/0049-a-session-has-one-live-host.md)) of the
+     workspace or a folder above it, so a task's worktree and a subfolder
+     count as the workspace. It
      compares groups, never host PIDs, since a VS Code Copilot server may share
      the Ordewell extension's host. On Windows `spawnInOwnGroup` makes no
      process groups, so no lease records one and this layer holds nothing
-     there: layers 1 and 3 carry the guard.
+     there: layers 1 and 3 carry the guard. Elsewhere `ordewell mcp` refuses
+     `start_plan` when `ps` cannot give it the chain.
   3. Spawned runners and planners get the `ordewell-plans` key disabled: a
      deny rule for the whole server for Claude Code,
      `mcp_servers.ordewell-plans.enabled=false` in Codex's thread config, and
-     the same through `OPENCODE_CONFIG_CONTENT` for OpenCode.
+     the same through `OPENCODE_CONFIG_CONTENT` for OpenCode, and
+     `--disable-mcp-server ordewell-plans` for Copilot.
 - **Silent but for JSON-RPC (S5).** `ordewell mcp` starts no version check
   and sends no ping. Its stderr goes to a client log nobody reads, so
   [ADR-0048](../platform/0048-a-daily-version-check-with-a-notice-first-and-one-install-per-machine.md)'s
@@ -116,8 +123,9 @@ to tell the person.
 - **A daemon it starts is clean (S6).** A daemon first started by `ordewell mcp`
   is shared by every later surface, so it must not keep the MCP client's
   session variables. `PARENT_SESSION_VARIABLES`, which `withoutParentSession`
-  drops before the daemon starts, gains the variables Cursor, VS Code Copilot,
-  Cline, Zed, Windsurf and Claude Desktop set for the servers they start.
+  drops before the daemon starts, gains the variables Claude Code, Cursor, VS
+  Code Copilot, Cline, Zed, Windsurf and Claude Desktop set for the servers
+  they start.
 
 ## Planning that outlasts a tool call
 
@@ -134,7 +142,9 @@ the planner's last word, a question the person answers at a surface. The daemon
 answers the start once the goal is admitted, past every refusal, and the first
 turn runs on. Nobody is at a surface to answer that turn's approval prompts, so
 they are denied, as `--no-chat` denies them, and autorun does not start what it
-submits (S3). A later turn, the person's own, asks as before. A signed-out
+submits. No execution tool of the planner's runs in that turn either, whatever
+autonomy and autorun say: `run_plan`, `run_task`, `run_script` and the rest
+are refused at once, with no card (S3). A later turn, the person's own, asks as before. A signed-out
 planner ([ADR-0052](../routing/0052-a-signed-out-coding-agent-is-flagged-and-signs-in-from-the-chat.md))
 or no enabled runner is refused with the CLI's own words.
 
@@ -193,3 +203,4 @@ or no enabled runner is refused with the CLI's own words.
 - 2026-12-04 — accepted.
 - 2026-12-04 — `ordewell mcp` serves the read tools over stdio.
 - 2026-12-04 — `start_plan`, `plan_status`, the prompts and the daemon's ancestry check (S4 layer 2); planning starts as a dialogue with an unattended first turn.
+- 2026-12-04 — review fixes: the unattended turn refuses every execution tool; Copilot gets layer 3 and Cursor's config forwards the marker; layer 2 reads leases above the workspace and refuses an unreadable chain; daemon contract 5 for `plans.start`.

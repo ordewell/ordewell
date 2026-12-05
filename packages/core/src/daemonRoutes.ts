@@ -213,7 +213,8 @@ export const DAEMON_ROUTES = {
   'models.list': row<ModelsResponse>()({ method: 'GET', path: '/api/models', query: [...WS, 'cached'] }),
 
   // `recheck`: the runner whose sign-in its user asked to look at again (ADR-0052).
-  'runners.list': row<RunnersResponse>()({ method: 'GET', path: '/api/runners', query: ['workspace', 'recheck'] as const }),
+  // `cached=1` answers from what the probes hold, asking no CLI again.
+  'runners.list': row<RunnersResponse>()({ method: 'GET', path: '/api/runners', query: ['workspace', 'recheck', 'cached'] as const }),
   'skills.list': row<SkillsResponse>()({ method: 'GET', path: '/api/skills', query: WS }),
   'runners.setEnabled': row<OkResponse, { enabled: boolean }>()({ method: 'PUT', path: '/api/runners/:id', query: WS }),
 

@@ -5,7 +5,7 @@ import { dirname, join } from 'path';
 import { PROVIDER_PRIORITY, RunnerInstallation, getProviderMeta, globalEnvFile, isProviderRunner, resetInstalledPlanner } from '@ordewell/core';
 import { setEnv } from '@ordewell/core/testing';
 import { OrchestratorPool } from '../orchestratorPool';
-import { loadSavedCredentials, saveCredentials } from '../../utils/savedCredentials';
+import { loadSavedCredentials, loadSavedPlannerChoice, saveCredentials } from '../../utils/savedCredentials';
 
 /*
  * The built-in runner is one runner per provider (ADR-0070), listed only while
@@ -189,6 +189,19 @@ describe('a provider key set through the daemon', () => {
     const env: NodeJS.ProcessEnv = { OPENROUTER_API_KEY: 'from-shell' };
     loadSavedCredentials(env);
     expect(env).toEqual({ OPENROUTER_API_KEY: 'from-shell', ANTHROPIC_API_KEY: 'quoted' });
+  });
+
+  // Bug: a desktop daemon never read a planner saved with `ordewell planner`,
+  // so Settings waited out the startup sweep as though none were named.
+  it('loads the saved planner choice, as the CLI does for a daemon it starts, never over the started one', () => {
+    writeFileSync(globalEnvFile(), 'AI_PROVIDER=claude-code\nORCHESTRATOR_MODEL=opus\nORDEWELL_PLANNER_EFFORT=high\nOPENROUTER_API_KEY=sk\nPATH=/evil\n');
+    const env: NodeJS.ProcessEnv = {};
+    loadSavedPlannerChoice(env);
+    expect(env).toEqual({ AI_PROVIDER: 'claude-code', ORCHESTRATOR_MODEL: 'opus', ORDEWELL_PLANNER_EFFORT: 'high' });
+
+    const started: NodeJS.ProcessEnv = { AI_PROVIDER: 'codex' };
+    loadSavedPlannerChoice(started);
+    expect(started).toEqual({ AI_PROVIDER: 'codex', ORCHESTRATOR_MODEL: 'opus', ORDEWELL_PLANNER_EFFORT: 'high' });
   });
 
   it('refuses a value that would write a second line, saving nothing', () => {
