@@ -97,9 +97,20 @@ Every AI task runs on a runner. A coding-agent CLI is set up outside Ordewell, a
   group the models by runner and by the backend that serves them, such as
   `OpenCode · openrouter`.
 
-In VS Code, `/refresh` discovers runner models again. In the terminal UI and the CLI,
-`/refresh` and `ordewell refresh` re-read the daemon's catalog, so a list that loaded
-successfully stays until the daemon restarts or a provider key or base URL changes.
+`/refresh` in VS Code, the terminal UI and the CLI, `ordewell refresh`, and the
+desktop app's Detect again and Settings Refresh run runner model discovery again
+in the daemon, so a runner signed in, given a key or installed since shows its
+models. Otherwise a list that loaded successfully stays until the daemon restarts
+or a provider key or base URL changes.
+
+A runner that runs both on its own sign-in and on a provider key saved in
+Ordewell (Kimi Code, Grok Build) lists the models of both, each route asked
+apart, so one that fails or is signed out leaves the other's models listed. A
+model of its own sign-in has an id that starts with `sign-in:` and is grouped
+under that sign-in (`Kimi Code sign-in`); a task on it runs on that sign-in even
+while Ordewell holds a key. Every other model of such a runner runs on the key,
+as before, so a plan saved earlier keeps its route. A planner on these runners
+plans only on the key, so a `sign-in:` model is refused there.
 
 The planner gives each AI task a runner, a model, a thinking effort and a mode, and
 you can change any of them before the run. A model an API planner can use is not
@@ -231,7 +242,8 @@ mode, so a plan never gives it a read-only task
 goose uses the provider you set up with `goose configure`, or the one
 `GOOSE_PROVIDER` names with that provider's key in its own variable, such as
 `OPENROUTER_API_KEY`. Ordewell hands it no key. Its models are the ones goose
-lists for that provider, and the plan's model is set on each session.
+lists for that provider, and the plan's model is set on each session. With no
+provider set up it lists none, and says it is not set up.
 
 A task in `approve` asks you before every call of goose's own tools, its file
 writes and shell included; one in `auto` runs them without asking. Ordewell's
@@ -301,9 +313,12 @@ DeepSeek, and turns off its routes through a DeepSeek account and DeepSeek's
 Anthropic endpoint. A key or account you signed dsh in with yourself is not
 used, and without a saved key the task is not started. Its default model is
 `deepseek-flash` on DeepSeek's key and `deepseek/deepseek-v4-flash` on
-OpenRouter's. The model list shows dsh's own routes: on OpenRouter's key, a
-DeepSeek model from that list runs as OpenRouter names it (`deepseek/<model>`),
-and a model from any other route than the key's is refused at start.
+OpenRouter's. The model list is what dsh offers on the route of the key you
+saved: Ordewell starts dsh on that route with a stand-in for the key, sends no
+prompt, and lists dsh's own catalog for it. A DeepSeek model a plan saved from
+dsh's own route runs on OpenRouter's key as OpenRouter names it
+(`deepseek/<model>`), and a model from any other route than the key's is
+refused at start. Without a saved key the list is empty and says why.
 
 A task in `workspace-write` runs edits and commands inside its worktree's
 sandbox without asking, and asks you before anything past it, a `git commit`
@@ -336,14 +351,16 @@ model at OpenRouter, read the key from a variable of that process alone, and
 turn off Grok's telemetry, trace upload, crash reports and updater. Your own
 Grok settings, sign-in and trusted folders are not used there, the
 repository's `AGENTS.md` is not loaded into a task, and a task cannot pick up
-its Grok session in a later process: it starts a new one. Its models are
+its Grok session in a later process: it starts a new one. Its models on the key are
 OpenRouter's that take tools. If you point Grok at an endpoint or a sign-in of
 your own (`GROK_MODELS_BASE_URL`, `GROK_AUTH`, `GROK_AUTH_PATH`), Ordewell hands
 it no key.
 
-Without a key Ordewell can hand it, a task runs Grok on your own grok.com
-sign-in (`grok login`), in your own Grok home. That route has not been checked
-end to end. `XAI_API_KEY` alone does not sign Grok in under Ordewell. The first
+A task runs Grok on your own grok.com sign-in (`grok login`), in your own Grok
+home, without a key Ordewell can hand it, or on a model listed as
+`sign-in:grok-…`. Signed in, Grok lists its own models (`grok-4.6`, `grok-4.5`)
+with their efforts; signed out, it lists none of them. That route has not been
+checked end to end. `XAI_API_KEY` alone does not sign Grok in under Ordewell. The first
 time a task starts on your grok.com sign-in, Ordewell says once that xAI's
 documentation presents use from other apps over ACP, that xAI's Acceptable Use
 Policy bars "unauthorized automated or non-human means", and that whether this
@@ -374,9 +391,11 @@ Ordewell names it `kimi-code`, since `kimi` is the Moonshot API provider.
 With an OpenAI-compatible provider key saved in Ordewell (OpenRouter, for one;
 not Anthropic's), Ordewell hands Kimi that key, its endpoint and the plan's
 model at each start, with the model's context window where Ordewell knows it.
-Without one, Kimi uses your `kimi login` sign-in, or the `KIMI_MODEL_*`
-variables you set yourself, which Ordewell then leaves alone. Every start
-turns Kimi's telemetry and update check off.
+Its models on that key are the provider's catalog, less the models it says take
+no tools. Without one, or on a model listed from your `kimi login` sign-in
+(`sign-in:…`), Kimi uses that sign-in; the `KIMI_MODEL_*` variables you set
+yourself are left alone, and Ordewell then hands it nothing. Every start turns
+Kimi's telemetry and update check off.
 
 A task in `default` lets Kimi edit the worktree and run read-only commands
 without asking, and asks you before any other command; one in `yolo` asks

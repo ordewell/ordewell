@@ -1,9 +1,12 @@
-import type { RunnerCredentials } from '../../plugins/types';
+import type { DiscoveredModel } from '../../models/Task';
+import type { RunnerEnv, RunnerKeyRouteModels } from '../../plugins/types';
+import { VENDORS } from '../apiProviders';
 import { sharedProviderCredentials } from '../hostCredentials';
 import { RunnerCredentialRefusal } from '../signInHint';
 import type { AcpKeyEndpoint, AcpKeyRoute, AcpProfile } from './acpProfiles';
 import { ordewellProvider } from './ordewellProvider';
-import { sameFile } from './acpPrivateDir';
+import { acpPrivateDir, sameFile } from './acpPrivateDir';
+import { fetchProviderModels } from './ordewell/models';
 
 /*
  * The key configured in Ordewell, handed to one spawn by a profile's key route
@@ -36,6 +39,12 @@ export interface AcpKeyContext {
  */
 export function grantKey(route: AcpKeyRoute, { env, kind, model }: AcpKeyContext): AcpKeyGrant | null {
   if (route.userVariables.some((name) => env[name]?.trim())) return null;
+  // A model of the agent's own sign-in runs there, whatever key Ordewell holds.
+  if (model !== undefined && signInModel(model) !== null) {
+    const refusal = route.withoutKey?.(kind);
+    if (refusal) throw new RunnerCredentialRefusal(refusal);
+    return null;
+  }
   const own = ordewellProvider({ ...env, ...sharedProviderCredentials(env) }, (vendor, baseUrl) => route.reaches(vendor, baseUrl));
   if (!own) {
     const refusal = route.withoutKey?.(kind);
@@ -85,16 +94,87 @@ export function checkKeyRoute(profile: Pick<AcpProfile, 'manifest' | 'keyRoute' 
 }
 
 /**
- * The route as a credential hook, for the start model discovery makes
- * (`modelDiscovery.acp`), which carries variables only: the key is handed
- * there only where the variables alone pin it and turn the telemetry off,
- * and nothing otherwise, so discovery asks the agent on its own route.
+ * What a model id of an agent with a key route starts with when it is one of
+ * the agent's own, offered on its own sign-in rather than on the key: a bare
+ * id is the key route's, as every id was before both were listed together,
+ * so a saved plan's model keeps the route it ran on.
  */
-export function keyRouteCredentials(route: AcpKeyRoute): RunnerCredentials {
-  return async ({ env, kind, model }) => {
-    const off = route.telemetryOff;
-    if (off.args?.length || off.files?.length || route.files?.length || route.configDirs?.length) return null;
-    const grant = grantKey(route, { env, kind: kind ?? 'task', ...(model ? { model } : {}) });
-    return grant && keyPinned(grant, []) ? grant.env : null;
+export const SIGN_IN_MODEL_PREFIX = 'sign-in:';
+
+/** The agent's own id of a model of its own sign-in, or null for a model of the key route. */
+export function signInModel(model: string): string | null {
+  return model.startsWith(SIGN_IN_MODEL_PREFIX) && model.length > SIGN_IN_MODEL_PREFIX.length ? model.slice(SIGN_IN_MODEL_PREFIX.length) : null;
+}
+
+/** A model the agent offered on its own sign-in, as a list that also holds the key route's names it: its id marked, its provider that sign-in. */
+export function signInListed(model: DiscoveredModel, displayName: string): DiscoveredModel {
+  return { ...model, modelId: `${SIGN_IN_MODEL_PREFIX}${model.modelId}`, runnerProvider: 'sign-in', runnerProviderLabel: `${displayName} sign-in` };
+}
+
+/**
+ * The key a key route's listing reads: the one a task's start would be
+ * handed, with the variables the agent starts under and the shared store's.
+ */
+function listingGrant(route: AcpKeyRoute, env: RunnerEnv): { grant: AcpKeyGrant; env: RunnerEnv } | null {
+  const grant = grantKey(route, { env, kind: 'task' });
+  return grant ? { grant, env: { ...env, ...sharedProviderCredentials(env) } } : null;
+}
+
+/**
+ * The key stands in by this name where the agent is asked for the models it
+ * would offer on the route: discovery sends no prompt, so no request needs the
+ * key, and it never reaches a process that is not a task's or a planner's.
+ */
+const LISTING_KEY = 'ordewell-model-discovery';
+
+/**
+ * The models a start on `route` runs, for discovery (`modelDiscovery.acp.keyRoute`).
+ *
+ * `catalog`: the catalog of the vendor the key is for, less the models it
+ * says take no tools, for an agent handed one model by name, whose session on
+ * the route offers only that one (Kimi Code's variables, Grok Build's
+ * `config.toml`): the plan's model is any of them. Their efforts are the
+ * catalog's guess, not the agent's option, so none is offered.
+ *
+ * `agent`: the agent itself, started as the route starts it, its files
+ * written and passed, with a stand-in for the key, for an agent that lists
+ * what the route serves from a catalog of its own (DeepSeek Harness's
+ * bundled one): it is asked no prompt and opens no connection.
+ */
+export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'): RunnerKeyRouteModels {
+  return async ({ env, fetch, ask }) => {
+    const listing = listingGrant(route, env);
+    if (!listing) return 'no-key';
+    const { vendor } = listing.grant.endpoint;
+    const provider = { runnerProvider: vendor, runnerProviderLabel: VENDORS[vendor].label };
+    if (source === 'catalog') {
+      const infos = await fetchProviderModels(listing.env, vendor, fetch).catch(() => null);
+      if (!infos) return null;
+      return infos.filter((info) => !(info.known.supportsTools && !info.supportsTools)).map((info) => ({
+        modelId: info.model,
+        modelLabel: info.label,
+        ...provider,
+        variants: [],
+        ...(info.known.contextWindow ? { contextWindow: info.contextWindow } : {}),
+      }));
+    }
+    const dir = acpPrivateDir();
+    try {
+      const { endpoint } = listing.grant;
+      const args = [...route.telemetryOff.args ?? []];
+      const started: Record<string, string> = { ...route.env(LISTING_KEY, endpoint), ...route.telemetryOff.env };
+      for (const name of route.configDirs ?? []) started[name] = dir.subdir(name);
+      for (const file of route.files ?? []) {
+        const path = dir.write(file.fileName, file.render(dir.path, endpoint));
+        if (file.pass && 'env' in file.pass) started[file.pass.env] = path;
+        else if (file.pass) args.push(file.pass.flag, path);
+      }
+      const answer = await ask(args, started);
+      return Array.isArray(answer) ? answer.map((model) => ({ ...model, ...provider })) : null;
+    } catch {
+      return null;
+    } finally {
+      dir.remove();
+    }
   };
 }

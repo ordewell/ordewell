@@ -15,6 +15,7 @@ import { discoverProviderModels } from './harness/ordewell/models';
 import { recordRunnerAuth, runnerAuthClock, runnerSignIn, signedOutAuth } from './runnerAuth';
 import { withAccountEnv } from './RunnerAccounts';
 import { RunnerCredentialRefusal } from './signInHint';
+import { signInListed } from './harness/acpKeyRoute';
 
 export type { AppServerModel } from './harness/appServerModels';
 
@@ -71,11 +72,11 @@ export const defaultAppServerClient: AppServerClientImpl = (command, args, optio
 export type AcpClientImpl = (
   command: string,
   args: string[],
-  options?: { timeout?: number; env?: RunnerEnv; signal?: AbortSignal }
+  options?: { timeout?: number; env?: RunnerEnv; signal?: AbortSignal; signedOut?: RegExp }
 ) => Promise<AcpModelsAnswer>;
 
 export const defaultAcpClient: AcpClientImpl = (command, args, options) =>
-  discoverAcpModels(command, args, { timeout: options?.timeout, env: options?.env, signal: options?.signal });
+  discoverAcpModels(command, args, { timeout: options?.timeout, env: options?.env, signal: options?.signal, ...(options?.signedOut ? { signedOut: options.signedOut } : {}) });
 
 /**
  * Why a runner's last discovery listed nothing (ADR-0060, R9; #46 F6), or
@@ -102,7 +103,9 @@ type AcpOutcome =
  * spawned, carrying the hook's own words only when it refused in the shared
  * type: any other throw could quote what it read.
  */
-async function acpStartEnv(acp: NonNullable<RunnerManifest['modelDiscovery']['acp']>, env: RunnerEnv): Promise<{ env: RunnerEnv } | { refused: string | null }> {
+type AcpDiscovery = NonNullable<RunnerManifest['modelDiscovery']['acp']>;
+
+async function acpStartEnv(acp: AcpDiscovery, env: RunnerEnv): Promise<{ env: RunnerEnv } | { refused: string | null }> {
   const started = { ...env, ...acp.env };
   if (!acp.credentials) return { env: started };
   try {
@@ -112,6 +115,11 @@ async function acpStartEnv(acp: NonNullable<RunnerManifest['modelDiscovery']['ac
   } catch (err) {
     return { refused: err instanceof RunnerCredentialRefusal ? err.message : null };
   }
+}
+
+/** The words the agent refuses a session with while signed out, where its manifest names its own (goose with no provider). */
+function signedOutWords(manifest: RunnerManifest): { signedOut?: RegExp } {
+  return manifest.auth?.signedOut ? { signedOut: manifest.auth.signedOut } : {};
 }
 
 function effortVariant(effort: string): { id: string; label: string } {
@@ -695,20 +703,15 @@ export class ModelDiscovery {
     if (this.abort.signal.aborted) return { models: [], cacheable: false };
     // 0b. ACP discovery: the agent's own session options. A signed-out or
     //     silent agent offers nothing; the remaining methods answer instead.
+    if (discovery.method === 'acp' && discovery.acp?.keyRoute) return this.discoverAcpRoutes(manifest, discovery.acp, env);
     if (discovery.method === 'acp' && discovery.acp) {
-      const started = await acpStartEnv(discovery.acp, env);
-      const command = runnerCommand(manifest);
-      const asked = 'env' in started && command ? await this.acpClient(command, discovery.acp.args, { env: started.env, signal: this.abort.signal }) : null;
-      const placeholders = discovery.acp.placeholders ?? [];
-      const answer = Array.isArray(asked) ? asked.filter((model) => !placeholders.includes(model.modelId)) : asked;
-      if (Array.isArray(answer) && answer.length > 0) return { models: mergeCanonicalAliases(answer, manifest), cacheable: true, acp: { kind: 'signed-in' } };
+      const own = await this.askOwnRoute(manifest, discovery.acp, env);
+      if (Array.isArray(own.answer) && own.answer.length > 0) return { models: mergeCanonicalAliases(own.answer, manifest), cacheable: true, acp: own.outcome };
       // No answer (signed out, timeout, failed start) is transient and must
       // not be cached behind a working fallback; an agent that answered with
       // no model choice is a stable answer, so the fallback may be cached.
-      if (!Array.isArray(answer)) cacheable = false;
-      acp = 'refused' in started ? { kind: 'no-credential', refused: started.refused }
-        : answer === 'signed-out' ? { kind: 'signed-out' }
-          : Array.isArray(answer) ? { kind: 'no-choice' } : { kind: 'no-answer' };
+      if (!Array.isArray(own.answer)) cacheable = false;
+      acp = own.outcome;
     }
 
     if (this.abort.signal.aborted) return { models: [], cacheable: false };
@@ -733,6 +736,56 @@ export class ModelDiscovery {
       return { models: result.models, cacheable: cacheable && !result.fromFallback && !result.degraded, acp };
     }
     return { models: buildFallbackModels(manifest), cacheable, acp };
+  }
+
+  /**
+   * The agent asked on its own route: under its runner's variables, its
+   * profile's, and what its credential hook hands, less the option values
+   * that only stand in for a model its variables named.
+   */
+  private async askOwnRoute(manifest: RunnerManifest, acp: AcpDiscovery, env: RunnerEnv): Promise<{ answer: AcpModelsAnswer; outcome: AcpOutcome }> {
+    const started = await acpStartEnv(acp, env);
+    const command = runnerCommand(manifest);
+    const asked = 'env' in started && command ? await this.acpClient(command, acp.args, { env: started.env, signal: this.abort.signal, ...signedOutWords(manifest) }) : null;
+    const placeholders = acp.placeholders ?? [];
+    const answer = Array.isArray(asked) ? asked.filter((model) => !placeholders.includes(model.modelId)) : asked;
+    const outcome: AcpOutcome = 'refused' in started ? { kind: 'no-credential', refused: started.refused }
+      : answer === 'signed-out' ? { kind: 'signed-out' }
+        : !Array.isArray(answer) ? { kind: 'no-answer' }
+          : { kind: answer.length > 0 ? 'signed-in' : 'no-choice' };
+    return { answer, outcome };
+  }
+
+  /**
+   * An agent that runs on its own sign-in and on the key Ordewell holds
+   * (ADR-0060, R9) lists what both run, each asked apart: its own models under
+   * `sign-in:` ids, the key route's as the route names them. A route that
+   * failed takes nothing from the other's list, and the whole is cached only
+   * where neither failed, so the failed one is asked again.
+   */
+  private async discoverAcpRoutes(manifest: RunnerManifest, acp: AcpDiscovery, env: RunnerEnv): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp: AcpOutcome }> {
+    const command = runnerCommand(manifest);
+    const ask = async (args: readonly string[], extra: Readonly<Record<string, string>>): Promise<AcpModelsAnswer> =>
+      (command ? this.acpClient(command, [...acp.args, ...args], { env: { ...env, ...acp.env, ...extra }, signal: this.abort.signal, ...signedOutWords(manifest) }) : null);
+    const [own, key] = await Promise.all([
+      acp.ownRoute === false ? null : this.askOwnRoute(manifest, acp, env),
+      acp.keyRoute!({ env, ...(this.fetchImpl ? { fetch: this.fetchImpl } : {}), ask }).then(
+        (answer) => ({ answer }),
+        (err: unknown) => ({ refused: err instanceof RunnerCredentialRefusal ? err.message : null }),
+      ),
+    ]);
+    const label = manifest.displayName || manifest.name;
+    const ownModels = Array.isArray(own?.answer) ? own.answer.map((model) => signInListed(model, label)) : [];
+    const keyModels = 'answer' in key && Array.isArray(key.answer) ? key.answer : [];
+    const seen = new Set<string>();
+    const models = [...ownModels, ...keyModels].filter((model) => !seen.has(model.modelId) && seen.add(model.modelId));
+    const keyFailed = 'answer' in key && key.answer === null;
+    const cacheable = !keyFailed && (own === null || Array.isArray(own.answer));
+    const outcome: AcpOutcome = models.length > 0 ? { kind: 'signed-in' }
+      : keyFailed ? { kind: 'no-answer' }
+        : own ? own.outcome
+          : { kind: 'no-credential', refused: 'refused' in key ? key.refused : null };
+    return { models: mergeCanonicalAliases(models, manifest), cacheable, acp: outcome };
   }
 
   /**

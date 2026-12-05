@@ -450,7 +450,7 @@ describe('Kimi Code\'s key route (ADR-0060, R9)', () => {
     expect(KIMI_KEY_ROUTE.reaches('kimi', 'https://api.moonshot.cn/v1')).toBe(true);
   });
 
-  it('names a model for model discovery\'s start, which sends no prompt, and leaves the window out where the catalog does not know the model', () => {
+  it('names a stand-in model where none is named, which no start runs on, and leaves the window out where the catalog does not know the model', () => {
     const env = KIMI_KEY_ROUTE.env(KEY, { vendor: 'openai_compatible', baseUrl: 'https://llm.example/v1' });
     expect(env).toEqual({ KIMI_MODEL_NAME: 'ordewell-model-discovery', KIMI_MODEL_API_KEY: KEY, KIMI_MODEL_PROVIDER_TYPE: 'openai', KIMI_MODEL_BASE_URL: 'https://llm.example/v1' });
   });
@@ -481,6 +481,33 @@ describe('Kimi Code\'s key route (ADR-0060, R9)', () => {
       expect.objectContaining({ configId: 'mode', value: 'default' }),
       expect.objectContaining({ configId: 'model', value: 'kimi-for-coding' }),
     ]);
+  });
+
+  it('runs a model discovery listed from its own sign-in there, though Ordewell holds a key: the `sign-in:` id names the route', async () => {
+    const { mcp } = await taskToken();
+    const opened = recordedAnswer('ordewell-tool', 'session/new')?.result as { configOptions: Array<{ id: string; currentValue: string; options: Array<{ value: string; name: string }> }> };
+    const own = { ...opened, configOptions: opened.configOptions.map((o) => (o.id === 'model' ? { ...o, currentValue: 'kimi-code/kimi-for-coding', options: [{ value: 'kimi-code/kimi-for-coding', name: 'kimi-for-coding' }] } : o)) };
+    const answered = (configId: string, value: string) => ({ configOptions: own.configOptions.map((o) => (o.id === configId ? { ...o, currentValue: value } : o)) });
+    const { agent, spawned, adapter } = kimi([
+      { expect: 'initialize', reply: recordedAnswer('ordewell-tool', 'initialize')?.result },
+      { expect: 'session/new', reply: own },
+      { expect: 'session/set_config_option', reply: answered('mode', 'default') },
+      { expect: 'session/set_config_option', reply: answered('model', 'kimi-code/kimi-for-coding') },
+    ]);
+    await adapter.start(taskStart(mcp, 'default', { model: 'sign-in:kimi-code/kimi-for-coding' }));
+
+    expect(Object.keys(spawned.lastEnv()).filter((name) => name.startsWith('KIMI_MODEL_'))).toEqual([]);
+    expect(agent.requests('session/set_config_option').map((r) => r.params)).toEqual([
+      expect.objectContaining({ configId: 'mode', value: 'default' }),
+      expect.objectContaining({ configId: 'model', value: 'kimi-code/kimi-for-coding' }),
+    ]);
+  });
+
+  it('refuses to plan on a model of its own sign-in, whatever key Ordewell holds: its planner\'s home has no `kimi login`', async () => {
+    const mcp = await plannerToken();
+    const { spawned, adapter } = kimi(replay('planner', EAGER_CONTACT));
+    await expect(adapter.start(plannerStart(mcp, { model: 'sign-in:kimi-code/kimi-for-coding' }))).rejects.toThrow(/plans in Ordewell only on a provider key Ordewell holds/);
+    expect(spawned.processes).toHaveLength(0);
   });
 });
 

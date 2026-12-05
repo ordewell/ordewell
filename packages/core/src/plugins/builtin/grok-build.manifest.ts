@@ -1,5 +1,6 @@
 import type { RunnerManifest } from '../types';
-import { parseOpenRouterToolModels } from './grokModels';
+import { keyRouteModels } from '../../services/harness/acpKeyRoute';
+import { GROK_KEY_ROUTE } from '../../services/harness/grokKeyRoute';
 
 /**
  * How Grok Build is started as an ACP agent: `--no-leader` keeps it a local
@@ -41,22 +42,15 @@ export const GROK_BUILD_MANIFEST: RunnerManifest = {
   },
 
   modelDiscovery: {
-    // On Ordewell's OpenRouter key Grok runs the plan's model as an OpenRouter
-    // id, named in its own home's `config.toml`, which a discovery start, made
-    // with variables alone, cannot hand it (ADR-0060, R9); asked over ACP on
-    // its own route instead, it would list its own `grok-4.x`, which carry no
-    // credential on that key, and read a missing grok.com sign-in as signed
-    // out though the key would run it. So the models listed are OpenRouter's
-    // that take tools, read with that key, and none without it: on its own
-    // sign-in Grok runs its own default model (ADR-0040: discovery never
-    // gates a pick).
-    method: 'command',
-    apiDiscovery: {
-      url: 'https://openrouter.ai/api/v1/models',
-      // The shared store's key too, which its key route hands a start from there.
-      auth: [{ type: 'env', varName: 'OPENROUTER_API_KEY', header: 'Authorization', prefix: 'Bearer ', shared: true }],
-      parser: parseOpenRouterToolModels,
-    },
+    // Two routes, each asked apart (ADR-0060, R9). On its own grok.com
+    // sign-in Grok offers its own `grok-4.x`, named in `initialize`'s
+    // `_meta.modelState` and listed once a session opens, so none while it is
+    // signed out. On Ordewell's OpenRouter key it runs the plan's model as an
+    // OpenRouter id, named in a `config.toml` of its own home, so those are
+    // OpenRouter's that take tools, read with that key; Grok's own carry no
+    // credential there (ADR-0040: discovery never gates a pick).
+    method: 'acp',
+    acp: { args: GROK_ACP_ARGS, keyRoute: keyRouteModels(GROK_KEY_ROUTE, 'catalog') },
     discoveryCommands: [],
   },
 

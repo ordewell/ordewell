@@ -6,7 +6,8 @@ import { CONNECTORS } from '../harness/connectors';
 import { acpOrdewellBinding } from '../harness/acpOrdewell';
 import { acpRoles } from '../harness/acpRoles';
 import type { AcpToolCall } from '../harness/acpSchema';
-import { DEEPSEEK_HARNESS_PROFILE, DSH_RESTRICT_PATCH, DSH_ROUTE_PATCH, dshModel } from '../harness/deepseekHarnessProfile';
+import { DEEPSEEK_HARNESS_PROFILE, DSH_RESTRICT_PATCH } from '../harness/deepseekHarnessProfile';
+import { DSH_ROUTE_PATCH, dshModel } from '../harness/deepseekKeyRoute';
 import type { AgentEvent, AgentProcessDeps, PlannerStartOptions, TaskModeAgentAdapter, TaskStartOptions } from '../harness/AgentAdapter';
 import { DEEPSEEK_HARNESS_MANIFEST } from '../../plugins/builtin/deepseek-harness.manifest';
 import { BUILTIN_MANIFESTS } from '../../plugins/builtin';
@@ -510,6 +511,6 @@ describe('DeepSeek Harness roles (ADR-0060, R3)', () => {
     expect(Object.keys(VENDORS)).toContain('deepseek');
     expect(Object.keys(VENDORS)).not.toContain('deepseek-harness');
     expect(BUILTIN_MANIFESTS.map((m) => m.name)).toContain('deepseek-harness');
-    expect(DEEPSEEK_HARNESS_MANIFEST.modelDiscovery).toEqual(expect.objectContaining({ method: 'acp', acp: { args: ['--profile', 'acp'], env: { DSH_TELEMETRY_MODE: 'DISABLED' } } }));
+    expect(DEEPSEEK_HARNESS_MANIFEST.modelDiscovery).toEqual(expect.objectContaining({ method: 'acp', acp: expect.objectContaining({ args: ['--profile', 'acp'], env: { DSH_TELEMETRY_MODE: 'DISABLED' }, ownRoute: false }) }));
   });
 });

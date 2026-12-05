@@ -82,11 +82,11 @@ export interface RunnerConnector {
    */
   minVersion?: string;
   /**
-   * Whether a task started under these variables runs on the key Ordewell
+   * Whether a task started under these variables, on that model, runs on the key Ordewell
    * hands it rather than on the agent's own sign-in (an ACP profile's key
    * route, ADR-0060 R9). Absent: it never runs on one.
    */
-  handsKey?(env: Readonly<Record<string, string | undefined>>): boolean;
+  handsKey?(env: Readonly<Record<string, string | undefined>>, model?: string): boolean;
 }
 
 /** Claude's default, and what an API login gets; a subscription's runs recorded here write the hour-long kind. OpenAI's, which Codex uses, is 5 to 10 minutes idle. */
