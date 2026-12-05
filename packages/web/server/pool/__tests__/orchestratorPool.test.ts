@@ -2,8 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { listSessions, saveSession, Session, WorkspaceNotFoundError, type LegacyPlanState } from '@ordewell/core';
-import { OrchestratorPool } from '../orchestratorPool';
+import { listSessions, loadSession, saveSession, Session, WorkspaceNotFoundError, type LegacyPlanState } from '@ordewell/core';
+import { OrchestratorPool, SessionExistsError } from '../orchestratorPool';
 import { withReadyPlanner } from '../../__tests__/readyPlanner';
 
 withReadyPlanner();
@@ -65,6 +65,20 @@ describe('OrchestratorPool.adoptSavedSession', () => {
     pool.adoptSavedSession(meta.id, workspace);
 
     expect(pool.getGoal(meta.id)).toBe('Rate limiting');
+  });
+
+  // A desktop window whose first turn died with the daemon asked to start its session again: the goal and plan saved stay.
+  it('refuses to plan anew under the id of a session saved on disk that it does not hold', async () => {
+    const start = vi.spyOn(Session.prototype, 'startPlanning');
+    saveSession(savedPlan(), 'Rate limiting', workspace, 'session-saved');
+
+    await expect(pool.startPlanning('session-saved', 'Quick note', ['claude-code'], workspace)).rejects.toThrow(SessionExistsError);
+
+    expect(start).not.toHaveBeenCalled();
+    expect(pool.hasSession('session-saved')).toBe(false);
+    expect(listSessions(workspace).map((m) => [m.id, m.goal, m.taskCount])).toEqual([['session-saved', 'Rate limiting', 2]]);
+    expect(loadSession('session-saved', workspace)!.plan.tasks.map((t) => t.id)).toEqual(['t1', 't2']);
+    start.mockRestore();
   });
 
   it('keeps writing to the same session file rather than forking a new one', () => {

@@ -336,6 +336,65 @@ describe('sessionStore', () => {
       expect(fs.readdirSync(sessionsDir).filter((f) => f.endsWith('.json'))).toHaveLength(1);
       expect(loadSession('session-aaaaaaaaaaaaaaaa', tmpDir)!.plan.status).toBe('approved');
     });
+
+    // A draft whose first turn died, then planned again under the same id with a new goal and a new creation time.
+    it('keeps one file for one id when a later save changes its goal and creation time', () => {
+      const id = 'session-0f1e2d3c4b5a6978';
+      const sessionsDir = path.join(tmpDir, '.ordewell', 'sessions');
+      const draft = { ...createEmptyPlan(), runners: ['claude-code'], tasks: [], generatedAt: '2026-12-05T08:37:08.976Z' };
+      saveSession(draft, 'We recently shipped the desktop app', tmpDir, id);
+
+      const approved = {
+        ...createEmptyPlan(), runners: ['claude-code'], status: 'approved' as const, generatedAt: '2026-12-05T08:41:52.120Z',
+        tasks: [createTask({ id: 't1', order: 1, title: 'One', prompt: 'x' })],
+      };
+      saveSession(approved, 'Quick note on the session bar', tmpDir, id);
+
+      expect(listSessions(tmpDir).map((m) => [m.id, m.goal, m.taskCount])).toEqual([[id, 'Quick note on the session bar', 1]]);
+      expect(loadSession(id, tmpDir)!.plan.tasks.map((t) => t.id)).toEqual(['t1']);
+      expect(fs.readdirSync(sessionsDir).filter((f) => f.endsWith('.json'))).toHaveLength(1);
+    });
+
+    // As older versions left it: the stale draft's name sorts first.
+    it('reads two files holding one id as the newer, lists it once, and collapses them at the next save', () => {
+      const id = 'session-7a6b5c4d3e2f1a0b';
+      const sessionsDir = path.join(tmpDir, '.ordewell', 'sessions');
+      fs.mkdirSync(sessionsDir, { recursive: true });
+      const meta = { id, runners: ['claude-code'], status: 'draft' };
+      const stale = { ...createEmptyPlan(), runners: ['claude-code'], tasks: [], generatedAt: '2026-12-05T08:37:08.976Z' };
+      fs.writeFileSync(path.join(sessionsDir, '2026-12-05T08-37-08_we-recently_7a6b5c4d.json'), JSON.stringify({
+        meta: { ...meta, goal: 'We recently…', taskCount: 0, createdAt: stale.generatedAt, updatedAt: '2026-12-05T08:37:09.000Z' }, plan: stale,
+      }));
+      const current = { ...createEmptyPlan(), runners: ['claude-code'], status: 'approved' as const, generatedAt: '2026-12-05T08:41:52.120Z', tasks: [createTask({ id: 't1', order: 1, title: 'One', prompt: 'x' })] };
+      fs.writeFileSync(path.join(sessionsDir, '2026-12-05T08-41-52_quick-note_7a6b5c4d.json'), JSON.stringify({
+        meta: { ...meta, goal: 'Quick note…', taskCount: 1, status: 'approved', createdAt: current.generatedAt, updatedAt: '2026-12-05T08:45:00.000Z' }, plan: current,
+      }));
+
+      expect(listSessions(tmpDir).map((m) => [m.id, m.goal])).toEqual([[id, 'Quick note…']]);
+      const loaded = loadSession(id, tmpDir)!;
+      expect(loaded.plan.tasks.map((t) => t.id)).toEqual(['t1']);
+
+      saveSession(loaded.plan, loaded.meta.goal, tmpDir, id);
+
+      expect(fs.readdirSync(sessionsDir).filter((f) => f.endsWith('.json'))).toEqual(['2026-12-05T08-41-52_quick-note_7a6b5c4d.json']);
+      expect(loadSession(id, tmpDir)!.plan.tasks.map((t) => t.id)).toEqual(['t1']);
+    });
+
+    it('deletes the newer of two files holding one id, and the other with it', () => {
+      const id = 'session-1b2c3d4e5f6a7b8c';
+      const sessionsDir = path.join(tmpDir, '.ordewell', 'sessions');
+      fs.mkdirSync(sessionsDir, { recursive: true });
+      for (const [name, updatedAt] of [['2026-12-05T08-37-08_a_1b2c3d4e.json', '2026-12-05T08:37:09.000Z'], ['2026-12-05T08-41-52_b_1b2c3d4e.json', '2026-12-05T08:45:00.000Z']]) {
+        fs.writeFileSync(path.join(sessionsDir, name), JSON.stringify({
+          meta: { id, goal: name, runners: ['claude-code'], taskCount: 0, status: 'draft', createdAt: updatedAt, updatedAt }, plan: { ...createEmptyPlan(), runners: ['claude-code'] },
+        }));
+      }
+
+      expect(deleteSession(id, tmpDir)).toBe(true);
+
+      expect(fs.readdirSync(sessionsDir).filter((f) => f.endsWith('.json'))).toEqual([]);
+      expect(listSessions(tmpDir)).toEqual([]);
+    });
   });
 
   describe('state-directory ignore file', () => {

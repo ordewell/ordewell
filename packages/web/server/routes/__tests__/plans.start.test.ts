@@ -4,7 +4,7 @@ import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { Hono } from 'hono';
 import { PlannerNotReadyError, RUNNER_PLAN_REFUSAL } from '@ordewell/core';
-import type { OrchestratorPool } from '../../pool/orchestratorPool';
+import { SessionExistsError, type OrchestratorPool } from '../../pool/orchestratorPool';
 import { plansRoute } from '../plans';
 
 /** `POST /api/plans/:sessionId/start`: planning `ordewell mcp` starts and nobody watches (ADR-0083). */
@@ -53,6 +53,13 @@ describe('POST /:sessionId/start', () => {
     const res = await post(appFor(start), { goal: 'Add a CSV export', workspace: workspace() });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: 'planner_not_ready', plannerNotReady: { code: 'no_key' } });
+  });
+
+  it('says a saved session\'s id is taken with a code a client can continue the session on', async () => {
+    const start = vi.fn(async () => { throw new SessionExistsError('session-1'); });
+    const res = await post(appFor(start), { goal: 'Add a CSV export', workspace: workspace() });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'session_exists' });
   });
 
   // A runner's process group is POSIX's: on Windows none is recorded, and layers 1 and 3 carry the guard (ADR-0083 S4).
