@@ -134,8 +134,8 @@ export class UpdateService {
     return this.deps.updater.download();
   }
 
-  /** [Restart to update]; the caller has already asked about live work. */
-  install(): Promise<boolean> {
+  /** [Restart to update]; the caller has already asked about live work. Settles only if the app is still running after. */
+  install(): Promise<void> {
     return this.deps.updater.install();
   }
 

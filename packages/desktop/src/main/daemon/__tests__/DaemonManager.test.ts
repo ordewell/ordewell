@@ -211,6 +211,32 @@ describe('DaemonManager: own', () => {
     expect(w.children[0]?.stop).toHaveBeenCalledTimes(1);
   });
 
+  it('starts its daemon again when a shutdown is called off, as an update that did not install does', async () => {
+    const w = world({ kind: 'unreachable' });
+    const { daemon, statuses } = manager(w);
+    await daemon.connect();
+    await daemon.shutdown();
+    statuses.length = 0;
+    await daemon.resume();
+    expect(w.fork).toHaveBeenCalledTimes(2);
+    expect(w.holder).toMatchObject({ kind: 'daemon', identity: { pid: w.children[1]?.pid } });
+    expect(daemon.current()).toMatchObject({ state: 'connected', owned: true });
+    expect(statuses[0]).toMatchObject({ state: 'connecting' });
+    // Running again in full: a crash is restarted as before the shutdown.
+    w.children[1]?.exit(1);
+    await vi.waitFor(() => expect(w.fork).toHaveBeenCalledTimes(3));
+  });
+
+  it('attaches again to the daemon it left running when a shutdown is called off', async () => {
+    const w = world(foreign(CONTRACT));
+    const { daemon } = manager(w);
+    await daemon.connect();
+    await daemon.shutdown();
+    await daemon.resume();
+    expect(w.fork).not.toHaveBeenCalled();
+    expect(daemon.current()).toMatchObject({ state: 'connected', owned: false });
+  });
+
   it('stops its startup child before showing a token rejection that persists', async () => {
     const w = world({ kind: 'unreachable' });
     const fork = (): OwnedProcess => {
