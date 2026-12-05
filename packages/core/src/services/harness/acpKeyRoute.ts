@@ -6,7 +6,7 @@ import { RunnerCredentialRefusal } from '../signInHint';
 import type { AcpKeyEndpoint, AcpKeyRoute, AcpProfile } from './acpProfiles';
 import { ordewellProvider } from './ordewellProvider';
 import { acpPrivateDir, sameFile } from './acpPrivateDir';
-import { fetchProviderModels } from './ordewell/models';
+import { fetchProviderModels, listedInfo } from './ordewell/models';
 
 /*
  * The key configured in Ordewell, handed to one spawn by a profile's key route
@@ -59,6 +59,23 @@ export function grantKey(route: AcpKeyRoute, { env, kind, model }: AcpKeyContext
   const named = model ?? own.model;
   const endpoint: AcpKeyEndpoint = { vendor: own.vendor, baseUrl: own.baseUrl, ...(named ? { model: named } : {}) };
   return { key: own.apiKey, endpoint, env: { ...route.env(own.apiKey, endpoint), ...route.telemetryOff.env } };
+}
+
+/**
+ * The grant with the sizes the key's catalog states of a model the route
+ * declares to the agent ({@link AcpKeyRoute.declaredModel}), read from the
+ * listing discovery reads. A catalog that fails, is slow or states neither
+ * costs the start nothing: the agent's own default holds (ADR-0040).
+ */
+export async function withDeclaredSizes(route: AcpKeyRoute, grant: AcpKeyGrant, env: RunnerEnv, fetchImpl?: typeof fetch): Promise<AcpKeyGrant> {
+  const model = route.declaredModel?.(grant.endpoint);
+  if (model === undefined) return grant;
+  const info = await listedInfo(grant.endpoint.vendor, model, { ...env, ...sharedProviderCredentials(env) }, { fetchImpl });
+  const sizes = {
+    ...(info?.known.contextWindow ? { contextWindow: info.contextWindow } : {}),
+    ...(info?.known.maxOutputTokens ? { maxOutputTokens: info.maxOutputTokens } : {}),
+  };
+  return Object.keys(sizes).length ? { ...grant, endpoint: { ...grant.endpoint, sizes } } : grant;
 }
 
 /**
@@ -198,7 +215,7 @@ async function askAgent(route: AcpKeyRoute, endpoint: AcpKeyEndpoint, ask: Runne
   try {
     const args = [...route.telemetryOff.args ?? []];
     const started: Record<string, string> = { ...route.env(LISTING_KEY, endpoint), ...route.telemetryOff.env };
-    for (const name of route.configDirs ?? []) started[name] = dir.subdir(name);
+    for (const name of [...route.configDirs ?? [], ...route.listingDirs ?? []]) started[name] = dir.subdir(name);
     for (const file of route.files ?? []) {
       const path = dir.write(file.fileName, file.render(dir.path, endpoint));
       if (file.pass && 'env' in file.pass) started[file.pass.env] = path;

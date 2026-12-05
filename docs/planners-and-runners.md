@@ -322,6 +322,13 @@ prompt, and lists dsh's own catalog for it. A DeepSeek model a plan saved from
 dsh's own route runs on OpenRouter's key as OpenRouter names it
 (`deepseek/<model>`), and a model from any other route than the key's is
 refused at start. Without a saved key the list is empty and says why.
+dsh is asked in a dsh home and an agents home of its own, removed once it
+answers, so discovery leaves no session in `~/.dsh` and does not touch your
+profiles there. A model of the key's catalog that dsh's bundled catalog lacks
+is declared at start with the context window and maximum output OpenRouter's
+catalog states for it; dsh would otherwise assume a 1,000,000-token window and
+ask for 128,000 output tokens on every request. Where the catalog states
+neither, or cannot be read at start, dsh's own assumption stays.
 
 A task in `workspace-write` runs edits and commands inside its worktree's
 sandbox without asking, and asks you before anything past it, a `git commit`
@@ -362,7 +369,11 @@ it no key.
 A task runs Grok on your own grok.com sign-in (`grok login`), in your own Grok
 home, without a key Ordewell can hand it, or on a model listed as
 `sign-in:grok-…`. Signed in, Grok lists its own models (`grok-4.6`, `grok-4.5`)
-with their efforts; signed out, it lists none of them. That route has not been
+with their efforts; signed out, it lists none of them. Discovery asks Grok
+whether it is signed in before it opens a session, and opens none signed out,
+since Grok keeps even a session it refuses under `~/.grok/sessions/`. Earlier
+discoveries left such folders there, named after an `ordewell-acp-models-`
+scratch folder; Ordewell does not remove them, and you can. That route has not been
 checked end to end. `XAI_API_KEY` alone does not sign Grok in under Ordewell. The first
 time a task starts on your grok.com sign-in, Ordewell says once that xAI's
 documentation presents use from other apps over ACP, that xAI's Acceptable Use

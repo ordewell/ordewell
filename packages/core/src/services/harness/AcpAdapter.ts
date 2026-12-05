@@ -30,7 +30,7 @@ import { acpOrdewellBinding } from './acpOrdewell';
 import { currentValue, findOption, optionValues, type OptionRole } from './acpOptions';
 import type { AcpAskedCall, AcpExtensionHandler, AcpProfile } from './acpProfiles';
 import { acpAsk, acpRoles, decideRestricted } from './acpRoles';
-import { checkKeyRoute, grantKey, keyPinned, signInModel, type AcpKeyGrant } from './acpKeyRoute';
+import { checkKeyRoute, grantKey, keyPinned, signInModel, withDeclaredSizes, type AcpKeyGrant } from './acpKeyRoute';
 import { PermissionLedger, type LedgerStance } from './permissionLedger';
 import { readOnlyTask } from './plannerPermissions';
 import { instructionsBlock, isRecord } from './repoConfig';
@@ -299,7 +299,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   protected async spawnSpec(_opts: AgentStartOptions, workspace: Record<string, string>): Promise<SpawnSpec> {
     const started = this.requireStarted();
     const credential = await this.credential(started, workspace);
-    const grant = this.keyGrant(started, workspace);
+    const grant = await this.keyGrant(started, workspace);
     const { instructions, mode, restricted, mcpConfig, keyRoute } = this.profile;
     // A start the route hands no key signs the agent in on its own, whose
     // session offers its own models: the plan's is set over ACP, as for any
@@ -399,14 +399,16 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   /**
    * The key the profile's route hands this spawn, read afresh for each, kept
    * out of what the process says as the token is, and none under a placement,
-   * as for a hook.
+   * as for a hook. A model the route declares carries the sizes the key's catalog states.
    */
-  private keyGrant(started: Started, workspace: Record<string, string>): AcpKeyGrant | null {
+  private async keyGrant(started: Started, workspace: Record<string, string>): Promise<AcpKeyGrant | null> {
     const route = this.profile.keyRoute;
     if (!route || this.deps.placement) return null;
-    const grant = grantKey(route, { env: { ...process.env, ...workspace }, kind: started.kind, ...(this.planModel ? { model: this.planModel } : {}) });
-    if (grant) this.runner.withhold(grant.key);
-    return grant;
+    const env = { ...process.env, ...workspace };
+    const grant = grantKey(route, { env, kind: started.kind, ...(this.planModel ? { model: this.planModel } : {}) });
+    if (!grant) return null;
+    this.runner.withhold(grant.key);
+    return withDeclaredSizes(route, grant, env, this.deps.fetch);
   }
 
   /**

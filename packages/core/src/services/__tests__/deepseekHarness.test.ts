@@ -131,11 +131,11 @@ async function taskToken(): Promise<{ mcp: McpClientConfig; completed: ReturnTyp
   return { mcp: mcpClientConfig(credential), completed };
 }
 
-function dsh(steps: FakeAcpStep[]) {
+function dsh(steps: FakeAcpStep[], fetchImpl?: typeof fetch) {
   const spawned = fakeAcpSpawn(steps);
   const deps: AgentProcessDeps = {
     spawn: spawned.spawn,
-    fetch: (async () => { throw new Error('no HTTP for dsh'); }) as unknown as typeof fetch,
+    fetch: fetchImpl ?? (async () => { throw new Error('no HTTP for dsh'); }) as unknown as typeof fetch,
     resolvePath: async () => '/usr/bin',
     platform: 'darwin',
     isDirectory: () => true,
@@ -283,6 +283,35 @@ describe('DeepSeek Harness tasks, replayed from dsh 0.2.2-rc.5', () => {
 
     expect(refused).toContain('only on a DeepSeek or OpenRouter key saved in Ordewell');
     expect(spawned.processes).toHaveLength(0);
+  });
+
+  it('sizes a model its bundled catalog lacks from the key\'s catalog, as discovery lists it, so dsh assumes neither its window nor its output', async () => {
+    const declared = '["openrouter-catalog","qwen/qwen4-35b-a3b"]';
+    const asked: string[] = [];
+    const catalog = (async (url: string) => {
+      asked.push(url);
+      return new Response(JSON.stringify({ data: [
+        { id: 'qwen/qwen4-35b-a3b', name: 'Qwen: Qwen4 35B A3B', context_length: 262144, top_provider: { max_completion_tokens: 65536 }, supported_parameters: ['tools'] },
+        { id: 'example/unsized', name: 'Example: Unsized', context_length: 0, supported_parameters: ['tools'] },
+      ] }));
+    }) as unknown as typeof fetch;
+    const patchOf = async (model: string, fetchImpl: typeof fetch): Promise<string> => {
+      const { mcp } = await taskToken();
+      const { spawned, adapter } = dsh(replay('ordewell-tool'), fetchImpl);
+      await adapter.start(taskStart(mcp, 'workspace-write', { model, flags: resolveTaskRunnerFlags(DEEPSEEK_HARNESS_MANIFEST, { mode: 'workspace-write', model }) }));
+      return patchesOf(spawned.lastArgs())[0];
+    };
+
+    expect(await patchOf(declared, catalog)).toContain('        models:\n          - id: "qwen/qwen4-35b-a3b"\n            contextWindow: 262144\n            maxTokens: 65536\n');
+    expect(asked).toEqual(['https://openrouter.ai/api/v1/models']);
+    // A catalog that states no size, or cannot be read, leaves dsh's own default rather than stopping the start.
+    expect(await patchOf('["openrouter-catalog","example/unsized"]', catalog)).toContain('          - id: "example/unsized"\n- id: acp\n');
+    const down = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;
+    expect(await patchOf(declared, down)).toContain('          - id: "qwen/qwen4-35b-a3b"\n- id: acp\n');
+    // A model of dsh's own catalog is sized there: the start reads no catalog for it.
+    asked.length = 0;
+    expect(await patchOf(MODEL, catalog)).not.toContain('contextWindow');
+    expect(asked).toEqual([]);
   });
 
   it('reads the provider\'s 401 as signed out, and a turn that failed for another reason as not', () => {
