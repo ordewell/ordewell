@@ -426,7 +426,7 @@ export function queuedTarget(tv: TaskLogState): number {
 
 /**
  * A queued message of the person's the runner can still give back: not one Ordewell sent, not being sent now, not
- * handed over, not already on its way back. Esc takes back and an empty ctrl-s sends only these (ADR-0023 F1).
+ * handed over, not already on its way back. Esc takes back only these (ADR-0023 F1).
  */
 export const removable = (tv: TaskLogState, message: QueuedTaskMessage): boolean =>
   !message.from && !message.forced && !message.handedOver && !tv.removing?.includes(message.id);
@@ -435,6 +435,18 @@ export const removable = (tv: TaskLogState, message: QueuedTaskMessage): boolean
 export function newestRemovable(tv: TaskLogState): number {
   for (let i = tv.view.queued.length - 1; i >= 0; i--) if (removable(tv, tv.view.queued[i])) return i;
   return -1;
+}
+
+/**
+ * The index of the queued message an empty ctrl-s force sends by id (ADR-0023 F1): the oldest removable one, which
+ * takes the rest queued with it, else the oldest the runner already holds, which the interrupt makes it read next.
+ * -1 when neither is left.
+ */
+export function sendNowTarget(tv: TaskLogState): number {
+  const { queued } = tv.view;
+  const own = queued.findIndex((m) => removable(tv, m));
+  if (own >= 0) return own;
+  return queued.findIndex((m) => m.handedOver && !m.forced && !m.from && !tv.removing?.includes(m.id));
 }
 
 /** What a force send took out of the queue and the composer, glued into the one message it sent. */

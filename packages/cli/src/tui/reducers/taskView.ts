@@ -2,7 +2,7 @@ import { observeTaskServedModel } from '../accountLimits';
 import { EMPTY_TASK_LOG_FOLLOW, followTaskLog, parseCount, resumeLabel, runnerToolSubject, taskRowView, truncateCheckpointSummary, type ApprovalDecision, type QueuedTaskMessage } from '@ordewell/core';
 import { commit } from '../editor';
 import type { Key } from '../keys';
-import { continuesTask, findTask, newestRemovable, refFor, queuedTarget, removable, resumesTask, scriptTaskView, waitingApproval, waitingCheckpoint, type TaskLogState, type TuiState } from '../state';
+import { continuesTask, findTask, newestRemovable, refFor, queuedTarget, resumesTask, scriptTaskView, sendNowTarget, waitingApproval, waitingCheckpoint, type TaskLogState, type TuiState } from '../state';
 import { say } from '../transcript';
 import { fail, step, type Step, type Action } from './shared';
 
@@ -193,10 +193,10 @@ function answerWaiting(state: TuiState, tv: TaskLogState, sessionId: string, dec
 
 /**
  * Force send (ADR-0023, F1): the composer's text or, with the composer empty,
- * the oldest queued message the runner can still be handed, interrupting the
- * running turn to go next. The daemon glues the rest of the queue behind
- * either, in the order typed, so send now sends everything waiting at once and
- * a pick has nothing to choose.
+ * the message `sendNowTarget` names, interrupting the running turn to go next.
+ * The daemon glues what is still queued behind the text or a queued message,
+ * in the order typed, so send now sends everything waiting at once and a pick
+ * has nothing to choose.
  */
 function sendNow(state: TuiState, tv: TaskLogState, sessionId: string): Step {
   const text = state.editor.text.trim();
@@ -213,7 +213,7 @@ function sendNow(state: TuiState, tv: TaskLogState, sessionId: string): Step {
     }
     return step({ ...state, editor: commit(state.editor) }, [{ type: 'forceSendTaskMessage', sessionId, taskId: tv.taskId, text }]);
   }
-  const queued = tv.view.queued.find((m) => removable(tv, m));
+  const queued = tv.view.queued[sendNowTarget(tv)];
   if (!queued) return step(say(state, 'system', 'Nothing to send now: type a message first.'));
   // The forced message moves to the head of the queue, so a pick by index
   // would land on another one; the default follows the newest instead.
