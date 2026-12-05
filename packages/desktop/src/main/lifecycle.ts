@@ -151,3 +151,28 @@ function restartRuns(liveRuns: readonly LiveRun[] | undefined, owned: boolean): 
     confirmLabel: 'Restart',
   };
 }
+
+/** [Restart to update]'s steps once the person has agreed. */
+export interface UpdateHandOver {
+  /** Stop what the app owns, as quitting does: its runs, its terminals, its daemon. */
+  shutDown(): Promise<void>;
+  /** Hand over to the updater, which quits into the installer; settles only if the app is still running after it. */
+  install(): Promise<void>;
+  /** Bring back what an open app cannot do without: its daemon. */
+  resume(): Promise<void>;
+}
+
+/**
+ * [Restart to update] (ADR-0063 H9). The daemon stops before the hand-over,
+ * not in the quit the updater starts: on Windows the installer ends every
+ * process of the app about a second after it starts (electron-builder's
+ * allowOnlyOneInstallerInstance.nsh), the daemon's included, and a run cut
+ * off there records a crash, not a stop. An install that fails, or never
+ * quits the app, leaves it open, so the daemon comes back rather than leaving
+ * a window whose every request fails.
+ */
+export async function restartIntoUpdate(steps: UpdateHandOver): Promise<void> {
+  await steps.shutDown();
+  await steps.install();
+  await steps.resume();
+}
