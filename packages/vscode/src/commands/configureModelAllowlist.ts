@@ -7,10 +7,12 @@ function providerLabel(key: string | undefined, reported?: string): string {
   return reported || key || 'Unknown';
 }
 
-function groupModels(models: DiscoveredModel[]): Map<string, DiscoveredModel[]> {
+// A runner's own ids are read for no backend: they may hold a `/` of their own,
+// or be a JSON pair. One it names none for is listed under the runner.
+function groupModels(models: DiscoveredModel[], runnerDisplay: string): Map<string, DiscoveredModel[]> {
   const grouped = new Map<string, DiscoveredModel[]>();
   for (const m of models) {
-    const provider = m.runnerProvider || (m.modelId.includes('/') ? m.modelId.split('/')[0] : 'Other');
+    const provider = m.runnerProvider || (m.runnerId ? runnerDisplay : m.modelId.includes('/') ? m.modelId.split('/')[0] : 'Other');
     if (!grouped.has(provider)) grouped.set(provider, []);
     grouped.get(provider)!.push(m);
   }
@@ -54,14 +56,15 @@ export async function configureModelAllowlist(
   const discovered = byRunner?.[runnerName] || [];
 
   if (discovered.length === 0) {
+    const reason = modelResolver.getRunnerDiscoveryErrors?.()[runnerName];
     await win.showWarningMessage(
-      `No models discovered for ${runnerDisplay}. Is it installed and configured?`,
+      `No models discovered for ${runnerDisplay}. ${reason ?? 'Is it installed and configured?'}`,
     );
     return;
   }
 
   const currentAllowlist = settingsService.getModelAllowlist(runnerName) || [];
-  const grouped = groupModels(discovered);
+  const grouped = groupModels(discovered, runnerDisplay);
 
   const items: (vscode.QuickPickItem & { modelId?: string })[] = [];
   for (const [provider, providerModels] of grouped) {

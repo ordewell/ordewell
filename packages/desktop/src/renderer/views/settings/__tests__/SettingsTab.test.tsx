@@ -7,6 +7,7 @@ import { Frame } from '../../../frame/Frame';
 import { FrameProvider, FrameStore } from '../../../frame/store';
 import { daemonHost, resetDaemonHosts } from '../../../session/DaemonHost';
 import { fakeDaemon, ok, surfacePlan, surfaceTask } from '../../../session/__tests__/fakeDaemon';
+import { CATALOG_POLL_MS } from '../../../session/modelCatalog';
 import { register } from '../SettingsTab';
 import { SETTINGS_TIMEOUT_MS } from '../useSettings';
 
@@ -93,7 +94,7 @@ interface WorldOptions {
   advancedOpen?: boolean;
   /** Refuse every settings write with this sentence. */
   refuse?: string;
-  models?: Partial<typeof MODELS>;
+  models?: Partial<typeof MODELS> & { pendingRunners?: string[] };
   runners?: { runners: Array<Record<string, unknown>>; orchestratorModel?: string };
   /** A route that never answers, to prove a read is bounded. */
   hang?: 'settings' | 'runners' | 'models' | 'prefs' | 'accounts';
@@ -313,6 +314,33 @@ describe('the Settings view', () => {
 
     act(() => { window.dispatchEvent(new Event('focus')); });
     await waitFor(() => expect(w.daemon.calls('runners.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE, cached: '1' }));
+  });
+
+  it('has every runner asked for its models again only on Refresh', async () => {
+    const { w } = await mount();
+    await screen.findByRole('checkbox', { name: /Codex/ });
+    expect(w.daemon.calls('models.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE, partial: '1' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(w.daemon.calls('models.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE, partial: '1', refresh: '1' }));
+  });
+
+  it('shows the runners that answered while a slow one is still asked, then its models by itself', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { w } = await mount('dark', {
+      models: { modelsByRunner: { 'claude-code': MODELS_BY_RUNNER['claude-code'], codex: [] }, pendingRunners: ['codex'] },
+    });
+    const codex = (await screen.findByRole('checkbox', { name: /Codex/ })).closest('li') as HTMLElement;
+    const claude = screen.getByRole('checkbox', { name: /Claude Code/ }).closest('li') as HTMLElement;
+
+    await waitFor(() => expect(within(claude).getByRole('button', { name: 'Edit Claude Code models' })).toBeInTheDocument());
+    expect(within(codex).getByText('Loading Codex models…')).toBeInTheDocument();
+
+    w.daemon.answers['models.list'] = ok(MODELS);
+    await act(() => vi.advanceTimersByTimeAsync(CATALOG_POLL_MS));
+
+    await waitFor(() => expect(within(codex).queryByText('Loading Codex models…')).toBeNull());
+    expect(within(codex).getByRole('button', { name: 'Edit Codex models' })).toBeInTheDocument();
   });
 
   it('never stays on "Loading…": a settings read that does not answer times out into the error and Retry', async () => {

@@ -37,6 +37,8 @@ function posixBinDirs(): string[] {
     path.join(home, '.local', 'bin'),
     path.join(home, '.opencode', 'bin'),
     path.join(home, '.claude', 'bin'),
+    path.join(home, '.grok', 'bin'),
+    path.join(home, '.kimi-code', 'bin'),
     path.join(home, '.bun', 'bin'),
     path.join(home, '.volta', 'bin'),
     path.join(home, '.npm-global', 'bin'),
@@ -85,6 +87,8 @@ function windowsBinDirs(env: NodeJS.ProcessEnv, home: string): string[] {
     join(home, '.opencode', 'bin'),
     join(home, '.claude', 'bin'),
     join(home, '.codex', 'bin'),
+    join(home, '.grok', 'bin'),
+    join(home, '.kimi-code', 'bin'),
     ...under(localAppData, 'Programs', 'claude'),
 
     // Node package managers. npm's global prefix is `%APPDATA%\npm`; the

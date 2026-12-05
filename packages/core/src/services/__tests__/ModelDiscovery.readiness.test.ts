@@ -99,13 +99,30 @@ describe('ModelDiscovery readiness (#46 F4–F6)', () => {
     } });
   });
 
-  it('words only the blockers as discovery errors: an agent default or a pending ask is no error', async () => {
-    const resolver = new ModelResolver(registryWith(CURSOR_AGENT_MANIFEST), fakeConfig(), { env: async () => ({}), acpClient: vi.fn(async () => []), workspace: () => '/w' });
+  it('words every reason a runner lists nothing, not only the sign-in blockers', async () => {
+    const worded = async (manifest: RunnerManifest, answer: [] | null): Promise<string | undefined> => {
+      const resolver = new ModelResolver(registryWith(manifest), fakeConfig(), { env: async () => ({}), execImpl: vi.fn(async () => { throw new Error('exit 1'); }), acpClient: vi.fn(async () => answer), workspace: () => '/w' });
+      await resolver.modelsForRunners([manifest.name]);
+      return resolver.getRunnerDiscoveryErrors()[manifest.name];
+    };
+    const bare: RunnerManifest = { ...CLINE_MANIFEST, name: 'bare', displayName: 'Bare', modelDiscovery: { method: 'hardcoded' } };
+    const cli: RunnerManifest = { ...bare, modelDiscovery: { method: 'command', command: 'bare', args: ['models'] } };
 
-    await resolver.modelsForRunners(['cursor-agent']);
+    expect(await worded(CURSOR_AGENT_MANIFEST, [])).toBe(`${CURSOR_AGENT_MANIFEST.displayName} offers no model to choose: it runs on its own default model.`);
+    expect(await worded(bare, null)).toBe('Bare lists no model it can run. Set one up in Bare, then refresh the models.');
+    expect(await worded(cli, null)).toBe('Bare did not answer when asked for its models. Check that it starts in a terminal, then refresh the models.');
+  });
 
-    expect(resolver.getRunnerUnlisted()).toEqual({ 'cursor-agent': 'no-choice' });
-    expect(resolver.getRunnerDiscoveryErrors()).toEqual({});
+  it('words a discovery still running as pending', async () => {
+    let answer!: (models: []) => void;
+    const resolver = new ModelResolver(registryWith(CURSOR_AGENT_MANIFEST), fakeConfig(), { env: async () => ({}), acpClient: vi.fn(() => new Promise<[]>((resolve) => { answer = resolve; })), workspace: () => '/w' });
+
+    const running = resolver.modelsForRunners(['cursor-agent']);
+    await vi.waitFor(() => expect(answer).toBeDefined());
+
+    expect(resolver.getRunnerDiscoveryErrors()).toEqual({ 'cursor-agent': `${CURSOR_AGENT_MANIFEST.displayName} is still being asked for its models. They appear here when it answers.` });
+    answer([]);
+    await running;
   });
 
   it('drops an answer asked before the user signed in again, so a stale refusal is not recorded over the login', async () => {

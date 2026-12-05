@@ -1,7 +1,7 @@
 import { HEADLESS_CLI_SIGN_IN, SettingsService, autonomyLevelLabel, codexSandboxNotice, describeRunnerSignIn, parseAutonomyLevel } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { positionals } from '../utils';
-import { connect, fail, fetchCatalog } from './shared';
+import { connect, fail, fetchCatalog, headlessSignedOut } from './shared';
 
 const USAGE = 'Usage: ordewell runners [<runner-id> on|off]';
 
@@ -68,21 +68,24 @@ export function handleAuto(subArgs: string[]): void {
 }
 
 /**
- * Re-check runners and reread the daemon's cached model catalog. The runner
- * list re-probes installs; `/api/models` returns what the daemon already holds
- * and does not rediscover provider catalogs. This prints what came back, so a
- * cold or broken catalog is visible rather than inferred from a later command
- * behaving oddly.
+ * Re-check runners and have the daemon ask each for its models again; the
+ * provider catalogs are the daemon's cached ones. This prints what came back,
+ * so a cold or broken catalog is visible rather than inferred from a later
+ * command behaving oddly.
  */
 export async function handleRefresh(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   const api = await connect(subArgs, injectedApi);
-  const [runners, catalog] = await Promise.all([api.getRunners(), fetchCatalog(api)]);
+  const [runners, catalog] = await Promise.all([api.getRunners(), fetchCatalog(api, { refresh: true })]);
 
   const enabled = runners.runners.filter((r) => r.enabled).map((r) => r.id);
   console.log(`Runners: ${enabled.length} enabled${enabled.length ? ` (${enabled.join(', ')})` : ''} of ${runners.runners.length}.`);
   console.log(`Models: ${catalog.models.length} executor, ${catalog.orchestratorModels.length} planner.`);
   console.log(`Providers with a working key: ${catalog.providers.length ? catalog.providers.join(', ') : 'none'}.`);
 
+  for (const { id } of runners.runners) {
+    const reason = catalog.runnerErrors[id];
+    if (reason) console.error(`⚠ ${id}: ${headlessSignedOut(reason)}`);
+  }
   for (const [id, message] of Object.entries(catalog.providerErrors)) {
     console.error(`⚠ ${id}: ${message}`);
   }

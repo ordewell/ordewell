@@ -1748,6 +1748,15 @@ describe('catalogs and sessions', () => {
     expect(plain.api.getRunners).toHaveBeenCalledWith(undefined, undefined);
   });
 
+  it('has the daemon ask every runner again only for the user\'s own /refresh', async () => {
+    const asked = harness();
+    await runEffect({ type: 'refresh', announce: true }, asked.deps);
+    expect(asked.api.getModels).toHaveBeenCalledWith({ refresh: true });
+    const plain = harness();
+    await runEffect({ type: 'refresh' }, plain.deps);
+    expect(plain.api.getModels).toHaveBeenCalledWith(undefined);
+  });
+
   it('refresh stays silent unless announced', async () => {
     const h = harness();
     await runEffect({ type: 'refresh' }, h.deps);

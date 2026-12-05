@@ -8,6 +8,7 @@ import type { Prefs } from '../../../shared/bridge';
 import type { RouteParams } from '../../../shared/routes';
 import type { DaemonHost } from '../../session/DaemonHost';
 import { onThemePref, setThemePref, type ThemePref } from '../../frame/themePref';
+import { followPendingModels, modelsQuery } from '../../session/modelCatalog';
 import { plannerBackendsFor } from '../../session/plannerBackends';
 import { callDaemon, messageOf } from '../../session/daemon';
 
@@ -213,14 +214,22 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     if (mode === 'refresh') setView((current) => ({ ...current, busy: true, error: undefined }));
     setView((current) => ({ ...current, modelsLoading: true, modelsError: undefined, runnersLoading: !runnersListed.current, runnersError: undefined }));
     // The catalog can outlive the settings read: each region settles on its own answer.
-    const catalog = within(callDaemon('models.list', { workspace: host.workspace }), SETTINGS_TIMEOUT_MS, 'its models').then(
-      (models) => {
-        if (current()) setView((value) => ({ ...value, models, modelsLoading: false, backends: backendsOf(value.runners, models, value.accounts) }));
-      },
-      (error: unknown) => {
-        if (current()) setView((value) => ({ ...value, modelsLoading: false, modelsError: messageOf(error) }));
-      },
-    );
+    // The daemon answers it without waiting for a slow runner, which is read for until it answers.
+    const readModels = (again: boolean) => within(callDaemon('models.list', modelsQuery(host.workspace, again)), SETTINGS_TIMEOUT_MS, 'its models');
+    const showModels = (models: ModelsResponse): void => {
+      setView((value) => ({ ...value, models, modelsLoading: Boolean(models.pendingRunners?.length), backends: backendsOf(value.runners, models, value.accounts) }));
+      // The chat's pickers must not go on offering what the Refresh replaced.
+      if (mode === 'refresh') host.showModels(models);
+    };
+    const catalog = readModels(mode === 'refresh').then(async (models) => {
+      if (!current()) return;
+      showModels(models);
+      if (!models.pendingRunners?.length) return;
+      // The runners' readiness was read while one was still being asked.
+      if (await followPendingModels(models, { read: () => readModels(false), current, apply: showModels })) void read('quiet');
+    }).catch((error: unknown) => {
+      if (current()) setView((value) => ({ ...value, modelsLoading: false, modelsError: messageOf(error) }));
+    });
     // Settled with the runners, so the accounts under each agent are drawn
     // with them rather than pushing the page down a moment later; a failure
     // is the accounts' own, said where they would be.

@@ -448,3 +448,31 @@ describe('ModelSelector assigned model missing from discovery', () => {
     expect(screen.getByText('Select model...')).toBeInTheDocument();
   });
 });
+
+describe('ModelSelector with a runner\'s own model ids', () => {
+  const own = (modelId: string, modelLabel: string): DiscoveredModel => ({ modelId, modelLabel, runnerId: 'goose', runnerLabel: 'Goose', variants: [] });
+  const SLASHED = own('meta-llama/llama-4-scout', 'Llama 4 Scout');
+  const PAIR = own('["openrouter","qwen/qwen3-coder"]', 'Qwen3 Coder');
+  const headers = () => [...document.querySelectorAll('.model-picker-group-header')].map((el) => el.textContent);
+  const rows = () => [...document.querySelectorAll('.model-picker-item')].map((el) => el.textContent);
+
+  it('heads them with the runner and shows each by its label, reading no backend out of an id', () => {
+    render(<ModelSelector models={[SLASHED, PAIR]} currentModel={undefined} onChange={vi.fn()} />);
+    openDropdown();
+
+    expect(headers()).toEqual(['Goose']);
+    expect(rows()).toEqual(['Llama 4 Scout', 'Qwen3 Coder']);
+  });
+
+  it('names a picked one by its label alone', () => {
+    render(<ModelSelector models={[SLASHED, PAIR]} currentModel={{ modelId: PAIR.modelId, modelLabel: PAIR.modelLabel }} onChange={vi.fn()} />);
+
+    expect(document.querySelector('.model-picker-label')?.textContent).toBe('Qwen3 Coder');
+  });
+
+  it('keeps a paired id whole where it is assigned but no longer listed', () => {
+    render(<ModelSelector models={[SLASHED]} currentModel={{ modelId: PAIR.modelId, modelLabel: 'Qwen3 Coder' }} onChange={vi.fn()} />);
+
+    expect(document.querySelector('.model-picker-label')?.textContent).toBe('Qwen3 Coder');
+  });
+});

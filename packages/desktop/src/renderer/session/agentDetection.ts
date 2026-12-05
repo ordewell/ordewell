@@ -2,6 +2,7 @@ import type { ModelsResponse, RunnersResponse, SettingsResponse } from '@ordewel
 import { DELEGATION_OFFERED, RUNNER_LABELS } from '@ordewell/core/plan-utils';
 import type { HostToWebview, RunnerMeta } from '@ordewell/ui/protocol';
 import { callDaemon, messageOf } from './daemon';
+import { CATALOG_POLL_MS, followPendingModels, modelsQuery } from './modelCatalog';
 import { plannerBackendsFor, plannerRunnerFor } from './plannerBackends';
 
 /**
@@ -43,7 +44,9 @@ function runnerMeta(data: RunnersResponse): RunnerMeta[] {
  * plan without a key, so the planners are drawn the moment it names a usable
  * agent; the model catalog, which waits on every agent listing its models,
  * names the configured vendors, and until it has answered a list with no
- * agent is held back rather than drawn as "nothing can plan".
+ * agent is held back rather than drawn as "nothing can plan". The daemon
+ * answers the catalog without waiting for a slow runner, whose models are
+ * read for as they come.
  */
 export class AgentDetection {
   private run = 0;
@@ -56,10 +59,30 @@ export class AgentDetection {
     private readonly timeoutMs = DETECTION_TIMEOUT_MS,
     /** The session whose settings answer, so the Run block shows that session's values. */
     private readonly sessionId?: () => string,
+    private readonly pollMs = CATALOG_POLL_MS,
   ) {}
 
-  /** Detect again; a detection still under way is overtaken, its late answers dropped. */
-  async detect(): Promise<void> {
+  /** Draw a catalog the daemon answered, here or to another reader of this window's. */
+  showCatalog(models: ModelsResponse): void {
+    this.emit({ type: 'setModels', models: models.models });
+    this.emit({ type: 'setModelsByRunner', modelsByRunner: models.modelsByRunner });
+    this.emit({ type: 'setModesByRunner', modesByRunner: models.modesByRunner });
+    this.emit({ type: 'setModelOptions', modelOptions: models.orchestratorModels ?? [] });
+    this.emit({ type: 'setModelConfig', modelConfig: { orchestrator: models.orchestratorModel } });
+    this.emit({
+      type: 'setModelDiscoveryErrors',
+      errors: models.providerErrors ?? {},
+      runnerErrors: models.runnerErrors ?? {},
+    });
+    this.emit({ type: 'modelDiscovery', state: models.pendingRunners?.length ? 'loading' : 'ready' });
+  }
+
+  /**
+   * Detect again; a detection still under way is overtaken, its late answers
+   * dropped. `refresh` is the user asking: the daemon then asks every runner
+   * for its models again rather than answering from what it holds.
+   */
+  async detect({ refresh = false }: { refresh?: boolean } = {}): Promise<void> {
     const run = ++this.run;
     const current = () => run === this.run;
     this.offStatus?.();
@@ -102,25 +125,40 @@ export class AgentDetection {
         this.emit({ type: 'setRunners', runners: runnerMeta(data) });
         publish();
       });
-    const catalog = within(callDaemon('models.list', workspace), this.timeoutMs, 'its models')
+    const readCatalog = (again: boolean) => within(callDaemon('models.list', modelsQuery(this.workspace, again)), this.timeoutMs, 'its models');
+    const applyCatalog = (models: ModelsResponse) => {
+      providers = models.providers;
+      this.showCatalog(models);
+    };
+    const catalogFailed = (error: unknown) => {
+      if (current()) this.emit({ type: 'modelDiscovery', state: 'failed', error: messageOf(error) });
+    };
+    // Detached from the detection, which has its answer: the slow runners land on their own.
+    const followCatalog = async (first: ModelsResponse) => {
+      await followPendingModels(first, {
+        read: () => readCatalog(false),
+        current,
+        apply: (models) => { applyCatalog(models); publish(); },
+        pollMs: this.pollMs,
+      });
+      // A runner's readiness was read while it was still being asked; the first
+      // read lands before this one, so it cannot overwrite it.
+      await listed.catch(() => {});
+      if (!current()) return;
+      const answer = await within(callDaemon('runners.list', { ...workspace, cached: '1' }), this.timeoutMs, 'its coding agents');
+      if (!current() || !isRunners(answer)) return;
+      runners = answer;
+      this.emit({ type: 'setRunners', runners: runnerMeta(answer) });
+      publish();
+    };
+    const catalog = readCatalog(refresh)
       .then((models) => {
         if (!current()) return;
-        providers = models.providers;
-        this.emit({ type: 'setModels', models: models.models });
-        this.emit({ type: 'setModelsByRunner', modelsByRunner: models.modelsByRunner });
-        this.emit({ type: 'setModesByRunner', modesByRunner: models.modesByRunner });
-        this.emit({ type: 'setModelOptions', modelOptions: models.orchestratorModels ?? [] });
-        this.emit({ type: 'setModelConfig', modelConfig: { orchestrator: models.orchestratorModel } });
-        this.emit({
-          type: 'setModelDiscoveryErrors',
-          errors: models.providerErrors ?? {},
-          runnerErrors: models.runnerErrors ?? {},
-        });
-        this.emit({ type: 'modelDiscovery', state: 'ready' });
+        applyCatalog(models);
+        // A Detect again has every runner asked anew while the runner list is read.
+        if (refresh || models.pendingRunners?.length) void followCatalog(models).catch(catalogFailed);
       })
-      .catch((error: unknown) => {
-        if (current()) this.emit({ type: 'modelDiscovery', state: 'failed', error: messageOf(error) });
-      })
+      .catch(catalogFailed)
       .finally(() => { catalogSettled = true; publish(); });
     const chosen = within(callDaemon('settings.get', settingsQuery), this.timeoutMs, 'its settings')
       .then((data) => {

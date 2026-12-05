@@ -999,8 +999,13 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
 
     case 'refresh':
-      await Promise.all([loadRunnersThenSettings(deps, effect.sessionId, effect.recheck?.length ? { recheck: effect.recheck.join(',') } : undefined), loadModels(deps), loadIsolationPreview(deps)]);
-      if (effect.announce) dispatch({ type: 'notice', message: 'Refreshed runners, settings, models and repositories.' });
+      // Only the announced one is the user's `/refresh`, which has every runner asked for its models again.
+      await Promise.all([loadRunnersThenSettings(deps, effect.sessionId, effect.recheck?.length ? { recheck: effect.recheck.join(',') } : undefined), loadModels(deps, effect.announce), loadIsolationPreview(deps)]);
+      if (effect.announce) {
+        // The runners' readiness was read while they were still being asked.
+        await loadRunners(deps, { cached: true });
+        dispatch({ type: 'notice', message: 'Refreshed runners, settings, models and repositories.' });
+      }
       return;
 
     case 'exit':
@@ -1321,8 +1326,8 @@ async function accountsChanged(deps: EffectDeps, { accounts, agents }: AccountsR
   await loadModels(deps);
 }
 
-async function loadModels(deps: EffectDeps): Promise<void> {
-  deps.dispatch({ type: 'modelsLoaded', ...normalizeCatalog(await deps.api.getModels()) });
+async function loadModels(deps: EffectDeps, rediscover = false): Promise<void> {
+  deps.dispatch({ type: 'modelsLoaded', ...normalizeCatalog(await deps.api.getModels(rediscover ? { refresh: true } : undefined)) });
 }
 
 async function loadSessions(deps: EffectDeps): Promise<void> {

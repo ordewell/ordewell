@@ -14,8 +14,8 @@ export async function connect(subArgs: string[], injected?: ApiClient): Promise<
   return injected ?? new ApiClient(await ensureDaemon(resolvePort(subArgs)), workspaceOf(subArgs));
 }
 
-export async function fetchCatalog(api: ApiClient): Promise<Catalog> {
-  return normalizeCatalog(await api.getModels());
+export async function fetchCatalog(api: ApiClient, options?: { refresh?: boolean }): Promise<Catalog> {
+  return normalizeCatalog(await api.getModels(options));
 }
 
 /** Prints to stderr and exits non-zero. Typed `never` so callers need no `return` after it. */

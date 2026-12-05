@@ -37,7 +37,8 @@ export interface ChatHostPort {
   /** The chat mounted, or mounted again: it is owed the host's state. */
   ready(): void | Promise<void>;
   /** Detect coding agents and discover models again. */
-  refreshModels(): void | Promise<void>;
+  /** `rediscover`: the user asked, so what a host holds of each runner's models is asked again. */
+  refreshModels(rediscover: boolean): void | Promise<void>;
   /** A built-in slash command (`isBuiltinSlashCommand`), trimmed. Its alias is the host's to resolve. */
   slashCommand(text: string): Promise<void>;
   /** Stop the planner turn in flight, if any. */
@@ -121,7 +122,7 @@ export class ChatRouter {
       // A per-task model dropdown opened: a runner cold at activation would
       // otherwise keep showing an empty catalog until the next reconnect.
       case 'refreshModels':
-        await port.refreshModels();
+        await port.refreshModels(msg.rediscover === true);
         return;
       case 'sendMessage':
         if (msg.again) await this.chat.sendAgain(msg.text, msg.runners);

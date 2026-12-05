@@ -181,7 +181,7 @@ describe('every planner status, in the shared words', () => {
       api.post.mockClear();
       expect(recovery(plannerItem(label))?.textContent).toBe(words);
       fireEvent.click(recovery(plannerItem(label))!);
-      expect(api.post).toHaveBeenCalledWith({ type: 'refreshModels' });
+      expect(api.post).toHaveBeenCalledWith({ type: 'refreshModels', rediscover: true });
       expect(api.post).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'setPlanner' }));
     }
   });
@@ -294,7 +294,7 @@ describe("the planner's model list, by why it is empty", () => {
     expect(alerts().map((a) => a.textContent)).toEqual(["Couldn't load models for Pi. Retry"]);
     api.post.mockClear();
     fireEvent.click(alerts()[0].querySelector('button')!);
-    expect(api.post).toHaveBeenCalledWith({ type: 'refreshModels' });
+    expect(api.post).toHaveBeenCalledWith({ type: 'refreshModels', rediscover: true });
 
     planOn(harness('opencode', 'OpenCode', { kind: 'no-usable-model' }, { state: 'signed-in' }));
     expect(alerts().map((a) => a.textContent)).toEqual(['OpenCode lists no usable model. Refresh models']);

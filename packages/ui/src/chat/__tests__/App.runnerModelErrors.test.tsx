@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import App from '../../test/ChatApp';
-import { post } from './webview';
+import { api, post } from './webview';
 
 // A signed-out agent's empty catalog is fixed by signing in, not by `/refresh`,
 // so the setup panel shows core's own reason instead of the generic hint.
@@ -103,5 +103,25 @@ describe('a runner that lists no models', () => {
     post({ type: 'setModelDiscoveryErrors', errors: {}, runnerErrors: {} });
 
     expect(screen.getByText(/No models discovered for this agent yet: run/)).toBeInTheDocument();
+  });
+});
+
+describe('asking for the models again', () => {
+  const codex = () => {
+    post({ type: 'setConfiguredProviders', providers: [] });
+    post({ type: 'setPlannerBackends', backends: [{ id: 'codex', label: 'Codex', kind: 'harness', runner: 'codex', usable: true }], provider: 'codex', runner: 'codex' });
+    post({ type: 'setModelsByRunner', modelsByRunner: { codex: [{ modelId: 'gpt-5', modelLabel: 'GPT-5', variants: [] }] } });
+  };
+
+  it('does not have every runner asked again for a dropdown merely opening, only for a Retry', () => {
+    render(<App />);
+    codex();
+    api.post.mockClear();
+    fireEvent.click(screen.getByText('Agent default'));
+    expect(api.post).not.toHaveBeenCalledWith(expect.objectContaining({ rediscover: true }));
+
+    post({ type: 'modelDiscovery', state: 'failed', error: 'The daemon did not answer.' });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(api.post).toHaveBeenCalledWith({ type: 'refreshModels', rediscover: true });
   });
 });

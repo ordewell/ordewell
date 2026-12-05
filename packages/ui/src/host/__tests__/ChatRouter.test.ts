@@ -230,7 +230,8 @@ describe('ChatRouter: what the host answers', () => {
   const escalation = { type: 'answerEscalation', requestId: 'r1', id: 'e1', option: 'retry' } as const;
   it.each<[string, WebviewToHost, Call[]]>([
     ['ready', { type: 'ready' }, [['ready']]],
-    ['refreshModels', { type: 'refreshModels' }, [['refreshModels']]],
+    ['refreshModels', { type: 'refreshModels' }, [['refreshModels', false]]],
+    ['refreshModels asked for by the user', { type: 'refreshModels', rediscover: true }, [['refreshModels', true]]],
     ['stopResearch', { type: 'stopResearch' }, [['stopPlanning']]],
     ['loginPlanner', { type: 'loginPlanner', runner: 'codex' }, [['loginPlanner', 'codex']]],
     ['setPlanner', { type: 'setPlanner', provider: 'claude-code', requestId: 'p1' }, [['setPlanner', 'claude-code', 'p1']]],
