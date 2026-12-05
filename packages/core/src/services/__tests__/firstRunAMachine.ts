@@ -1,4 +1,6 @@
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { threadId } from 'worker_threads';
 import { delimiter, join } from 'path';
 import { BUILTIN_MANIFESTS } from '../../plugins/builtin';
 import { runnerCommand } from '../../plugins/types';
@@ -44,6 +46,7 @@ export function machineBSignIns(): MachineAgents {
 }
 
 export interface StagedMachine {
+  /** Where the fakes are: shared by every machine this test file stages, one at a time. */
   bin: string;
   /** The PATH on which every built-in agent's command starts its fake here. */
   PATH: string;
@@ -87,34 +90,102 @@ function agentCommands(): string[] {
 }
 
 /**
- * Write the fakes into `<dir>/agents-bin` and return the PATH that starts
- * them: a POSIX shim beside a `.cmd` and a `.ps1`, so Windows starts the same
- * script (ADR-0010). The caller puts `PATH` on the environment.
+ * The fakes, written once for the test worker and reused by every machine it
+ * stages, in every test file it runs. macOS assesses an executable the first time it runs, one at a time
+ * (about a quarter of a second each, unloaded): a machine staged afresh
+ * for each test paid that for every agent's shim on the detection that
+ * starts its daemon, which a loaded machine stretched past the probes' limit,
+ * and the default planner and the signed-out agents came out wrong.
+ *
+ * On POSIX every command is a link to one shim, which reads its command from
+ * the name it was started under, so one file is assessed rather than one per
+ * agent; Windows, which assesses none and links only with a privilege, has a
+ * `.cmd` and a `.ps1` per command that start the same script (ADR-0010). An agent the machine lacks starts no Node at
+ * all: its shim finds no `installed/<command>` mark and exits 127, so a probe
+ * of every agent at once does not crowd out the ones that are installed.
  */
-export function stageMachine(dir: string, agents: MachineAgents): StagedMachine {
-  const bin = join(dir, 'agents-bin');
-  mkdirSync(bin, { recursive: true });
+let shared: { bin: string; PATH: string } | undefined;
+
+const SHARED_PREFIX = 'ordewell-fake-agents-';
+
+/**
+ * Remove the fakes of workers that have ended. A worker is stopped without
+ * running its exit handlers, so it cannot remove its own; the next one to
+ * stage a machine does, leaving those of the workers still running.
+ */
+function sweepEndedWorkers(): void {
+  for (const entry of readdirSync(tmpdir())) {
+    const pid = Number(/^ordewell-fake-agents-(\d+)-\d+$/.exec(entry)?.[1]);
+    if (!pid || pid === process.pid || running(pid)) continue;
+    rmSync(join(tmpdir(), entry), { recursive: true, force: true });
+  }
+}
+
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM: alive, and someone else's.
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+function sharedBin(): { bin: string; PATH: string } {
+  if (shared) return shared;
+  // One folder per worker, which runs its files one at a time: a file run
+  // earlier in this worker left the shims there, already assessed. Written
+  // only where missing, since a rewritten file is assessed anew.
+  const bin = join(tmpdir(), `${SHARED_PREFIX}${process.pid}-${threadId}`);
+  // What the shims were written from, so a folder a crashed run left under a reused PID is written again.
+  const ready = join(bin, 'ready');
+  const installed = join(bin, 'installed');
   const script = join(bin, 'fake-agent.cjs');
-  writeFileSync(script, FAKE);
+  const shim = 'fake-agent.sh';
+  const shimText = `#!/bin/sh\ncommand=\${0##*/}\n[ -f "${installed}/$command" ] || exit 127\nexec "${process.execPath}" "${script}" "$command" "$@"\n`;
+  const written = JSON.stringify([FAKE, shimText, process.execPath, agentCommands()]);
+  const fresh = !existsSync(ready) || readFileSync(ready, 'utf8') !== written;
+  if (fresh) {
+    rmSync(bin, { recursive: true, force: true });
+    mkdirSync(join(bin, 'installed'), { recursive: true });
+  }
+  sweepEndedWorkers();
+  if (fresh) {
+    writeFileSync(script, FAKE);
+    writeFileSync(join(bin, shim), shimText);
+    chmodSync(join(bin, shim), 0o755);
+  }
+  let PATH = process.env.PATH ?? '';
+  for (const command of agentCommands()) {
+    PATH = pathWithFake(bin, command, PATH);
+    if (!fresh) continue;
+    const mark = join(installed, command);
+    if (process.platform !== 'win32') symlinkSync(shim, join(bin, command));
+    writeFileSync(join(bin, `${command}.cmd`), `@if not exist "${mark}" exit /b 127\r\n@"${process.execPath}" "${script}" ${command} %*\r\n`);
+    writeFileSync(join(bin, `${command}.ps1`), `if (-not (Test-Path -LiteralPath "${mark}")) { exit 127 }\r\n& "${process.execPath}" "${script}" ${command} @args\r\nexit $LASTEXITCODE\r\n`);
+  }
+  if (fresh) writeFileSync(ready, written);
+  // Each call put the directory first again; once is enough.
+  PATH = [bin, ...PATH.split(delimiter).filter((entry) => entry && entry !== bin)].join(delimiter);
+  shared = { bin, PATH };
+  return shared;
+}
+
+/**
+ * Stage `agents` on the fakes and return the PATH that starts them; the
+ * caller puts `PATH` on the environment. Only the agents staged here answer
+ * as installed, as before: `set` changes what they say, never which they are.
+ * The fakes are the test file's, so one machine is staged at a time.
+ */
+export function stageMachine(agents: MachineAgents): StagedMachine {
+  const { bin, PATH } = sharedBin();
+  const installed = join(bin, 'installed');
+  rmSync(installed, { recursive: true, force: true });
+  mkdirSync(installed);
+  for (const command of Object.keys(agents)) writeFileSync(join(installed, command), '');
   const state = join(bin, 'agents.json');
   const set = (next: MachineAgents) => writeFileSync(state, JSON.stringify(next));
   set(agents);
-
-  let PATH = process.env.PATH ?? '';
-  for (const command of agentCommands()) {
-    // An agent the machine lacks starts no Node at all: a probe of every
-    // agent at once must not crowd out the ones that are installed. One the
-    // machine has is the script, so a test can install it later with `set`.
-    const posix = join(bin, command);
-    const node = command in agents;
-    writeFileSync(posix, node ? `#!/bin/sh\nexec "${process.execPath}" "${script}" ${command} "$@"\n` : '#!/bin/sh\nexit 127\n');
-    chmodSync(posix, 0o755);
-    writeFileSync(join(bin, `${command}.cmd`), node ? `@"${process.execPath}" "${script}" ${command} %*\r\n` : '@exit /b 127\r\n');
-    writeFileSync(join(bin, `${command}.ps1`), node ? `& "${process.execPath}" "${script}" ${command} @args\r\nexit $LASTEXITCODE\r\n` : 'exit 127\r\n');
-    PATH = pathWithFake(bin, command, PATH);
-  }
-  // Each call put the directory first again; once is enough.
-  PATH = [bin, ...PATH.split(delimiter).filter((entry) => entry && entry !== bin)].join(delimiter);
 
   return {
     bin,

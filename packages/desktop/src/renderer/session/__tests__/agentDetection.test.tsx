@@ -40,8 +40,8 @@ describe('the desktop\'s agent detection', () => {
     await detection(emitted).detect({ refresh: true });
 
     await expect.poll(() => daemon.calls('runners.list').map(([params]) => params)).toEqual([
-      { workspace: '/work' },
-      { workspace: '/work', cached: '1' },
+      { workspace: '/work', partial: '1' },
+      { workspace: '/work', cached: '1', partial: '1' },
     ]);
     await expect.poll(() => emitted.flatMap((msg) => (msg.type === 'setRunners' ? [msg.runners[0]?.readiness] : [])).at(-1)).toEqual({ state: 'ready' });
   });
@@ -72,8 +72,49 @@ describe('the desktop\'s agent detection', () => {
     ]);
     // The runners' readiness was read while one was still being asked.
     await expect.poll(() => daemon.calls('runners.list').map(([params]) => params)).toEqual([
-      { workspace: '/work' },
-      { workspace: '/work', cached: '1' },
+      { workspace: '/work', partial: '1' },
+      { workspace: '/work', cached: '1', partial: '1' },
     ]);
+  });
+
+  // Bug: on a slow machine the list waited for every agent's probe, past the window's 20 s, and the chat said "Couldn't detect coding agents".
+  it('draws the agents that have answered while one is still being probed, then the rest without a user step', async () => {
+    const codex = { id: 'codex', name: 'Codex', enabled: true };
+    const claude = { id: 'claude-code', name: 'Claude Code', enabled: true };
+    const lists = [
+      ok({ runners: [codex], orchestratorModel: '', pendingRunners: ['claude-code'] }),
+      ok({ runners: [codex], orchestratorModel: '', pendingRunners: ['claude-code'] }),
+      ok({ runners: [claude, codex], orchestratorModel: '' }),
+    ];
+    const daemon = fakeDaemon({ 'runners.list': () => lists.shift()!, 'models.list': catalog({}) });
+    const emitted: HostToWebview[] = [];
+
+    await detection(emitted).detect();
+
+    const drawn = () => emitted.flatMap((msg) => (msg.type === 'setRunners' ? [msg.runners.map((runner) => runner.id)] : []));
+    expect(drawn()[0]).toEqual(['codex']);
+    expect(emitted.some((msg) => msg.type === 'agentDetection' && msg.state === 'failed')).toBe(false);
+    await expect.poll(() => drawn().at(-1)).toEqual(['claude-code', 'codex']);
+    // Read again from what the probes hold: asking every agent anew would start the slow one over.
+    expect(daemon.calls('runners.list').map(([params]) => params)).toEqual([
+      { workspace: '/work', partial: '1' },
+      { workspace: '/work', cached: '1', partial: '1' },
+      { workspace: '/work', cached: '1', partial: '1' },
+    ]);
+  });
+
+  it('keeps detecting, rather than drawing no agents, while every agent is still being probed', async () => {
+    const codex = { id: 'codex', name: 'Codex', enabled: true };
+    const lists = [
+      ok({ runners: [], orchestratorModel: '', pendingRunners: ['codex'] }),
+      ok({ runners: [codex], orchestratorModel: '' }),
+    ];
+    fakeDaemon({ 'runners.list': () => lists.shift()!, 'models.list': catalog({}) });
+    const emitted: HostToWebview[] = [];
+
+    await detection(emitted).detect();
+
+    const drawn = () => emitted.flatMap((msg) => (msg.type === 'setRunners' ? [msg.runners.map((runner) => runner.id)] : []));
+    await expect.poll(() => drawn()).toEqual([['codex']]);
   });
 });

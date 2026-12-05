@@ -58,6 +58,24 @@ describe('RunnerInstallation', () => {
     expect(await inst.isInstalled('claude-code')).toBe(false);
   });
 
+  // Bug: on a loaded machine a CLI slower than the probe's limit read as not installed, and its agent vanished from every list.
+  it('treats a probe that timed out as installed, not missing, and asks for the version again on the next look', async () => {
+    let slow = true;
+    const exec: ExecImpl = vi.fn(async () => {
+      if (slow) throw Object.assign(new Error('Discovery command timed out after 8000ms'), { killed: true, signal: 'SIGKILL' });
+      return { stdout: 'GitHub Copilot CLI 1.0.50' };
+    });
+    const inst = new RunnerInstallation(registryWith(COPILOT_CLI_MANIFEST), exec, Date.now, { launch: POSIX });
+
+    expect(await inst.isInstalled('copilot-cli')).toBe(true);
+    slow = false;
+    const usability = await inst.runnerUsability('copilot-cli');
+
+    expect(exec).toHaveBeenCalledTimes(2);
+    // The version the second look read decides, as it would have at first.
+    expect(usability).toMatchObject({ usable: false, reason: expect.stringContaining('found 1.0.50') });
+  });
+
   it('filterInstalled returns only the installed subset', async () => {
     const exec: ExecImpl = vi.fn(async (command: string) => {
       if (command.startsWith('opencode')) return { stdout: 'ok' };

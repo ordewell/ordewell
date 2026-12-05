@@ -19,14 +19,15 @@ export function modelsQuery(workspace: string, refresh = false): RouteParams {
  * Read again while the daemon names runners still being asked, handing each
  * answer to `apply`, until none is or `current` says a newer read took over.
  * `read` never asks for a refresh: that would start the slow runner over.
- * Answers whether the last read left none pending.
+ * Answers whether the last read left none pending. The catalog and the runner
+ * list are both followed this way.
  */
-export async function followPendingModels(
-  first: ModelsResponse,
+export async function followPendingModels<T extends Pick<ModelsResponse, 'pendingRunners'> = ModelsResponse>(
+  first: T,
   { read, current, apply, pollMs = CATALOG_POLL_MS }: {
-    read: () => Promise<ModelsResponse>;
+    read: () => Promise<T>;
     current: () => boolean;
-    apply: (models: ModelsResponse) => void;
+    apply: (answer: T) => void;
     pollMs?: number;
   },
 ): Promise<boolean> {

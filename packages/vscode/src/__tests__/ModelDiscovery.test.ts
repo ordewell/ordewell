@@ -265,3 +265,60 @@ describe('reading the runners again after a change', () => {
     expect(filterInstalled).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('a catalog with one slow runner', () => {
+  // Bug: the model picker and the runner list waited for the slowest runner's CLI before showing anything.
+  it('shows the runners and the models that have answered while a slow runner still lists, then its models', async () => {
+    const posted: { type: string; value: unknown }[] = [];
+    const record = (type: string) => (value: unknown) => { posted.push({ type, value }); };
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    const gpt = { modelId: 'gpt-5', modelLabel: 'GPT-5', variants: [] };
+    const sonnet = { modelId: 'sonnet', modelLabel: 'Sonnet', variants: [] };
+    const discovery = new ModelDiscovery(anything<ModelDiscoveryDeps>({
+      vscodeApi: { window: { showWarningMessage: vi.fn() } },
+      codexSandbox: undefined,
+      config: anything({ enabledRunners: [], configuredProviders: [], orchestratorModel: '', rawOrchestratorModel: '', aiProvider: 'codex', reloadSavedCredentials: () => false }),
+      runnerRegistry: new RunnerRegistry(),
+      runnerInstallation: anything({
+        plannerUsability: async () => ({ usable: false }),
+        runnerUsability: async () => ({ usable: true }),
+        filterInstalled: async () => ['claude-code', 'codex'],
+      }),
+      modelResolver: anything({
+        modelsForRunners: async (runners: string[]) => {
+          if (runners.includes('claude-code')) await slow;
+          return Object.fromEntries(runners.map((r) => [r, r === 'codex' ? [gpt] : [sonnet]]));
+        },
+        pickerOptions: async () => [],
+        refresh: async () => {},
+        getDiscoveryErrors: () => ({}),
+        getRunnerDiscoveryErrors: () => ({}),
+        getPlannerDiscoveryErrors: () => ({}),
+        getRunnerUnlisted: () => ({}),
+        getCachedPickerOptions: () => [],
+      }),
+      chatProvider: anything({
+        setModelsByRunner: record('modelsByRunner'),
+        setRunnerList: record('runners'),
+        setModelDiscovery: record('discovery'),
+      }),
+      modelAllowlist: () => ({}),
+      refreshPlannerState: async () => {},
+      log: () => {},
+    }));
+    const of = (type: string) => posted.filter((p) => p.type === type).map((p) => p.value);
+
+    const done = discovery.refresh();
+
+    await vi.waitFor(() => expect(of('modelsByRunner').at(-1)).toEqual({ codex: [gpt] }));
+    expect((of('runners')[0] as { id: string }[]).map((r) => r.id)).toEqual(['claude-code', 'codex']);
+    expect(of('discovery')).toEqual(['loading']);
+
+    release();
+    await done;
+
+    expect(of('modelsByRunner').at(-1)).toEqual({ codex: [gpt], 'claude-code': [sonnet] });
+    expect(of('discovery').at(-1)).toBe('ready');
+  });
+});
