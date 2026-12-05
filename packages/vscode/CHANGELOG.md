@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.15.6] - 2026-12-05
+
+### Added
+
+- A run warns you when your installed dependencies, which every task shares, are incomplete. It names the missing packages and gives the command to run; Ordewell installs nothing.
+
+### Changed
+
+- A task is told that the dependencies it can reach are yours and every other task's, and how to install without touching them.
+
+### Fixed
+
+- An install run inside a task's worktree no longer rewrites your package manager's record of your own install.
+
 ## [0.15.5] - 2026-12-04
 
 ### Added

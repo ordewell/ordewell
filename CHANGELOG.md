@@ -8,6 +8,45 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.15.6] - 2026-12-05
+
+**On macOS, with 0.14.18 to 0.15.5: Update inside the app cannot install this
+release**, because the bug is in the version you have. Quit Ordewell and
+download 0.15.6 from [ordewell.ai/download](https://ordewell.ai/download)
+instead. From 0.15.6 on, in-app updates work. You need to do this only once.
+
+### Added
+
+- **Ordewell warns you when your installed dependencies are incomplete.** Tasks
+  share the install in your checkout. A run checks each repository's
+  `node_modules` when it starts and after each task attempt, names the packages
+  that are missing and gives the command to run. Ordewell installs nothing
+  (#334).
+
+### Changed
+
+- A task is told that the dependencies it can reach are yours and every other
+  task's, and how to install without touching them (#334).
+- **Contributors:** `npm run test:floors` checks the coverage floors of the
+  files you changed, using only their own tests (#333).
+
+### Fixed
+
+- **In-app updates on macOS now install.** Before, Restart to update did nothing
+  and stopped Ordewell's background daemon, so agents could not be detected
+  until you quit and reopened. If an update fails now, Ordewell says why, offers
+  Download and keeps working (#339).
+- On Windows, quitting after an update has downloaded now installs it (#339).
+- An install run inside a task's worktree no longer rewrites your package
+  manager's record of your own install, which could leave your next install
+  saying "up to date" with the old version still on disk (#334).
+- Settings in the desktop app opens without waiting for the list of coding
+  agents, and turning an agent on or off shows at once. The terminal UI's
+  `/runners` no longer checks every agent again after a switch (#338).
+- The desktop app now uses the planner you saved with `ordewell planner` or
+  `/planner`. Opened from the Dock, it planned with the detected default
+  instead (#338).
+
 ## [0.15.5] - 2026-12-04
 
 ### Added
