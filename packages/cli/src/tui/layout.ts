@@ -4,7 +4,7 @@ import { cursorInLines, type CursorPosition } from './editor';
 import { assignmentFlagText, checkpointCardLines, conversationLength, conversationTail, subplannerCardLines, tokenLine } from './blocks';
 import { bodyMode, chatEditorRoomFor, chatPaneWidth, planPaneWidth, stackRows, type BodyMode, type PaneRect } from './geometry';
 import { slashCommandTable, type SlashCategory } from './slash';
-import { checkpointsBelow, continuesTask, findTask, isTaskRunning, newestRemovable, planPaneOpen, planRows, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, selectedPlanRow, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PlanRow, type RunnerView, type TaskView, type TuiState } from './state';
+import { checkpointsBelow, continuesTask, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, planRows, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, selectedPlanRow, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PlanRow, type RunnerView, type TaskView, type TuiState } from './state';
 import { runnerRowChoice } from './runnerChoice';
 import { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, DELEGATION_OFFERED, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_COMMANDS, describeUnusedPlanningKey, isCliProvider, type DecisionRecordEntry, type DiscoveredModel } from '@ordewell/core';
 import { RECORD_EMPTY, recordView } from '../decisionRecordView';
@@ -255,7 +255,8 @@ function queuedBubble(text: string, parts: string[], cols: number): string[] {
  * step; sending now — forced, until it is delivered. Esc takes the newest
  * removable one back and ctrl-s, with the composer empty, sends every queued
  * one at once, as the planner chat's queue does, so only the newest names
- * them. A message picked with ctrl-n/ctrl-p is highlighted and names ctrl-r.
+ * them. With none removable, ctrl-s hurries a handed-over one instead, which
+ * then names it. A message picked with ctrl-n/ctrl-p is highlighted and names ctrl-r.
  */
 export function taskQueuedRows(state: TuiState, cols: number): string[] {
   const tv = state.taskView;
@@ -265,16 +266,17 @@ export function taskQueuedRows(state: TuiState, cols: number): string[] {
     picked: tv.queuedIndex === null ? -1 : target,
     newest: state.child ? -1 : newestRemovable(tv),
     sends: !state.editor.text.trim(),
+    target: sendNowTarget(tv),
   };
   return tv.view.queued.flatMap((message, i) => queuedTaskBubble(message, i, i === target, keys, cols));
 }
 
-/** Which rows name which keys: the picked one ctrl-r, the newest removable one Esc and ctrl-s. */
-interface QueuedTaskKeys { picked: number; newest: number; sends: boolean }
+/** Which rows name which keys: the picked one ctrl-r, the newest removable one Esc and ctrl-s, a handed-over `target` ctrl-s. */
+interface QueuedTaskKeys { picked: number; newest: number; sends: boolean; target: number }
 
 function queuedTaskParts({ handedOver, forced }: QueuedTaskMessage, i: number, keys: QueuedTaskKeys): string[] {
   if (forced) return [' · sending now…'];
-  if (handedOver) return [' · waiting for the current step'];
+  if (handedOver) return [' · waiting for the current step', ...(keys.sends && i === keys.target ? [' · ctrl-s sends now'] : [])];
   const newest = i === keys.newest ? [' · esc takes back', ...(keys.sends ? [' · ctrl-s sends all now'] : [])] : [];
   return [' · queued', ...newest, ...(i === keys.picked ? [' · ctrl-r removes'] : [])];
 }
