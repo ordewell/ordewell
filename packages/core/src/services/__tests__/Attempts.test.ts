@@ -214,7 +214,8 @@ describe('Attempts: the shared install a first message guards (ADR-0013)', () =>
 
     await env.start();
 
-    expect(guardOf(env)).toContain('links into the user\'s own install in `/work`, which every task shares: `node_modules`.');
+    // The checkout is named as the host writes its paths: `\work` on Windows.
+    expect(guardOf(env)).toContain(`links into the user's own install in \`${join('/work')}\`, which every task shares: \`node_modules\`.`);
     expect(guardOf(env)).not.toContain('worktrees/run/t9');
   });
 
@@ -232,7 +233,7 @@ describe('Attempts: the shared install a first message guards (ADR-0013)', () =>
     await env.start('t1', { isolationDecision: null });
 
     expect(guardOf(env)).not.toContain('This is the user\'s own checkout');
-    expect(guardOf(env)).toContain('links into the user\'s own install in `/work`, which every task shares: `node_modules` and `.venv`.');
+    expect(guardOf(env)).toContain(`links into the user's own install in \`${join('/work')}\`, which every task shares: \`node_modules\` and \`.venv\`.`);
     expect(guardOf(env)).toContain('remove the links first: `rm -rf node_modules`, `rm .venv`, then run it from this worktree\'s root.');
   });
 
