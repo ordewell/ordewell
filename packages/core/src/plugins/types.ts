@@ -176,6 +176,25 @@ export type RunnerEnv = Readonly<Record<string, string | undefined>>;
  */
 export type RunnerCredentials = (context: { env: RunnerEnv; kind?: 'planner' | 'task'; model?: string }) => Promise<Readonly<Record<string, string>> | null>;
 
+/** What an ACP agent answered when asked for its models: its list, `signed-out`, or null on any other failure. */
+export type RunnerAcpModelsAnswer = DiscoveredModel[] | 'signed-out' | null;
+
+/** What a key route's listing may use: the runner's environment, discovery's fetch, and an ACP ask of the agent itself. */
+export interface RunnerKeyRouteContext {
+  env: RunnerEnv;
+  fetch?: typeof fetch;
+  /** The agent asked as discovery asks it, with `args` added and `env` over the start's variables. */
+  ask(args: readonly string[], env: Readonly<Record<string, string>>): Promise<RunnerAcpModelsAnswer>;
+}
+
+/**
+ * The models a start on Ordewell's key runs: `no-key` where Ordewell holds
+ * none the route hands, null where it holds one and the listing failed. A
+ * route that refuses every start without a key throws its refusal, as a
+ * credential hook does.
+ */
+export type RunnerKeyRouteModels = (context: RunnerKeyRouteContext) => Promise<DiscoveredModel[] | 'no-key' | null>;
+
 export type ApiAuthMethod =
   | {
     type: 'env'; varName: string; header: string; prefix?: string;
@@ -248,6 +267,16 @@ export interface RunnerModelDiscovery {
      * with no choice.
      */
     placeholders?: readonly string[];
+    /**
+     * The models a start on the provider key Ordewell holds runs, for an agent
+     * whose ACP profile has a key route (ADR-0060, R9). They are listed
+     * beside what the agent offers on its own sign-in, asked apart from it, so
+     * a route that fails takes nothing from the other; the agent's own are then
+     * listed under `sign-in:` ids, which the start runs on that sign-in.
+     */
+    keyRoute?: RunnerKeyRouteModels;
+    /** False for an agent Ordewell starts only on its key route: its own sign-in runs nothing, so it is not asked. */
+    ownRoute?: boolean;
   };
   /**
    * Optional last-resort list for a CLI that cannot enumerate

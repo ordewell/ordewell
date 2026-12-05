@@ -11,11 +11,11 @@ import type { AcpToolCall } from '../harness/acpSchema';
 import type { AcpKeyEndpoint } from '../harness/acpProfiles';
 import { SessionNotResumable } from '../harness/ordewellBinding';
 import { decidePlannerPermission } from '../harness/plannerPermissions';
-import { GROK_BUILD_PROFILE, GROK_KEY_VARIABLE } from '../harness/grokProfile';
+import { GROK_BUILD_PROFILE } from '../harness/grokProfile';
+import { GROK_KEY_VARIABLE } from '../harness/grokKeyRoute';
 import { GROK_REPO_CONFIG } from '../harness/grokRepoConfig';
 import { type AgentEvent, type AgentProcessDeps, type PlannerStartOptions, type TaskModeAgentAdapter, type TaskStartOptions } from '../harness/AgentAdapter';
 import { GROK_ACP_ARGS, GROK_BUILD_MANIFEST, GROK_FIRST_USE_NOTICE } from '../../plugins/builtin/grok-build.manifest';
-import { parseOpenRouterToolModels } from '../../plugins/builtin/grokModels';
 import { BUILTIN_MANIFESTS } from '../../plugins/builtin';
 import { resolveTaskRunnerFlags } from '../../plugins/resolveArgs';
 import { OrdewellMcpServer, mcpClientConfig, type McpClientConfig } from '../mcp';
@@ -25,7 +25,7 @@ import { VENDORS } from '../apiProviders';
 import { fakeAcpSpawn, type FakeAcpAgent, type FakeAcpStep } from './fakeAcpAgent';
 import { setEnv } from '../../testing';
 import { setSharedProviderCredentials } from '../hostCredentials';
-import { ModelDiscovery, type ExecImpl } from '../ModelDiscovery';
+import { ModelDiscovery, type AcpClientImpl, type ExecImpl } from '../ModelDiscovery';
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 
 /**
@@ -669,28 +669,34 @@ describe('Grok Build\'s first-use notice (xAI\'s terms)', () => {
     expect(claimRunnerFirstUseNotice('grok-build', { stateDir: state, env: { OPENROUTER_API_KEY: KEY } })).toBeUndefined();
     expect(claimRunnerFirstUseNotice('grok-build', { stateDir: state, env: {} })).toBe(GROK_FIRST_USE_NOTICE);
   });
+
+  it('says it for a task on a model of Grok\'s own sign-in, though Ordewell holds a key: that task runs on grok.com', () => {
+    expect(claimRunnerFirstUseNotice('grok-build', { stateDir: state, env: { OPENROUTER_API_KEY: KEY }, model: MODEL })).toBeUndefined();
+    expect(claimRunnerFirstUseNotice('grok-build', { stateDir: state, env: { OPENROUTER_API_KEY: KEY }, model: 'sign-in:grok-4.6' })).toBe(GROK_FIRST_USE_NOTICE);
+  });
 });
 
 describe('Grok Build model discovery', () => {
-  it('lists OpenRouter\'s models that may take tools, with Ordewell\'s key, and none of Grok\'s own grok-4.x', () => {
-    const models = parseOpenRouterToolModels(JSON.stringify({
+  it('lists OpenRouter\'s models that may take tools, with Ordewell\'s key, and none of Grok\'s own grok-4.x where Grok is signed out', async () => {
+    const fetchImpl = (async () => new Response(JSON.stringify({
       data: [
         { id: 'openai/gpt-4.1', name: 'OpenAI: GPT-4.1', context_length: 1047576, supported_parameters: ['tools', 'temperature'] },
         { id: 'some/no-tools', name: 'No tools', supported_parameters: ['temperature'] },
         { id: 'other/unknown', name: 'Unknown' },
       ],
-    }));
+    }))) as unknown as typeof fetch;
+    const registry = { getManifest: (id: string) => (id === 'grok-build' ? GROK_BUILD_MANIFEST : undefined) } as unknown as RunnerRegistry;
+    const exec: ExecImpl = async () => { throw new Error('grok has no model listing command'); };
+    const signedOut: AcpClientImpl = async () => 'signed-out';
+
+    const models = await new ModelDiscovery(registry, exec, fetchImpl, undefined, undefined, undefined, async () => ({ OPENROUTER_API_KEY: KEY }), signedOut).discover('grok-build');
+
     // A model OpenRouter says nothing of may take tools, and is listed.
     expect(models).toEqual([
       expect.objectContaining({ modelId: 'openai/gpt-4.1', modelLabel: 'OpenAI: GPT-4.1', runnerProvider: 'openrouter', contextWindow: 1047576 }),
       expect.objectContaining({ modelId: 'other/unknown', modelLabel: 'Unknown' }),
     ]);
-    expect(parseOpenRouterToolModels('not json')).toEqual([]);
-    expect(parseOpenRouterToolModels('{"data":"none"}')).toEqual([]);
-    expect(parseOpenRouterToolModels(JSON.stringify({ data: [{ name: 'No id' }, { id: 'a/b', context_length: 0, supported_parameters: ['tools'] }] })))
-      .toEqual([{ modelId: 'a/b', modelLabel: 'a/b', runnerProvider: 'openrouter', runnerProviderLabel: 'OpenRouter', variants: [] }]);
-    expect(GROK_BUILD_MANIFEST.modelDiscovery).toEqual(expect.objectContaining({ method: 'command', discoveryCommands: [] }));
-    expect(GROK_BUILD_MANIFEST.modelDiscovery?.apiDiscovery?.auth).toEqual([expect.objectContaining({ varName: 'OPENROUTER_API_KEY' })]);
+    expect(GROK_BUILD_MANIFEST.modelDiscovery).toEqual(expect.objectContaining({ method: 'acp', discoveryCommands: [], acp: expect.objectContaining({ args: GROK_ACP_ARGS }) }));
   });
 });
 
@@ -708,7 +714,8 @@ describe('Grok Build model discovery with the key in the shared store', () => {
     const registry = { getManifest: (id: string) => (id === 'grok-build' ? GROK_BUILD_MANIFEST : undefined) } as unknown as RunnerRegistry;
     const exec: ExecImpl = async () => { throw new Error('grok has no model listing command'); };
 
-    const models = await new ModelDiscovery(registry, exec, fetchImpl, undefined, undefined, undefined, async () => ({ PATH: process.env.PATH })).discover('grok-build');
+    const signedOut: AcpClientImpl = async () => 'signed-out';
+    const models = await new ModelDiscovery(registry, exec, fetchImpl, undefined, undefined, undefined, async () => ({ PATH: process.env.PATH }), signedOut).discover('grok-build');
 
     expect(asked).toEqual([{ url: 'https://openrouter.ai/api/v1/models', auth: `Bearer ${KEY}` }]);
     expect(models.map((m) => m.modelId)).toEqual(['openai/gpt-4.1']);

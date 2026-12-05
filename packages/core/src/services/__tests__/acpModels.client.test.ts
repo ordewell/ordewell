@@ -13,7 +13,7 @@ let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'ordewell-acpmodels-')); });
 afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
 
-function stub(body: string): string[] {
+function stub(body: string, initialized: unknown = { protocolVersion: 1, agentInfo: { name: 'stub', version: '1' } }): string[] {
   const file = join(dir, 'stub.cjs');
   writeFileSync(file, `
 const readline = require('readline');
@@ -23,7 +23,7 @@ const send = (value) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ..
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const msg = JSON.parse(line);
   log(msg);
-  if (msg.method === 'initialize') return send({ id: msg.id, result: { protocolVersion: 1, agentInfo: { name: 'stub', version: '1' } } });
+  if (msg.method === 'initialize') return send({ id: msg.id, result: ${JSON.stringify(initialized)} });
   ${body}
 });
 `);
@@ -60,6 +60,47 @@ describe('the ACP model client', () => {
   it('answers signed-out for an agent that will not open a session until signed in (-32000), instead of throwing', async () => {
     const models = await discoverAcpModels(process.execPath, stub(`
       if (msg.method === 'session/new') return send({ id: msg.id, error: { code: -32000, message: 'Authentication required' } });`), { timeout: 5000 });
+
+    expect(models).toBe('signed-out');
+  });
+
+  // Grok Build 1.0.98's `initialize`, as the probe read it: its models and each one's efforts in `_meta.modelState`.
+  const GROK_INITIALIZED = {
+    protocolVersion: 1,
+    _meta: {
+      agentVersion: '1.0.98',
+      modelState: {
+        currentModelId: 'grok-4.6',
+        availableModels: [
+          { modelId: 'grok-4.6', name: 'Grok 4.6', _meta: { totalContextTokens: 500000, reasoningEfforts: [{ value: 'xhigh' }, { value: 'high', default: true }, { value: 'medium' }, { value: 'low' }] } },
+          { modelId: 'grok-4.5', name: 'Grok 4.5', _meta: { reasoningEfforts: [{ value: 'high', default: true }, { value: 'medium' }, { value: 'low' }] } },
+        ],
+      },
+    },
+  };
+
+  it('reads the models an agent names in initialize\'s _meta.modelState, with each one\'s efforts, where its session offers no model option', async () => {
+    const models = await discoverAcpModels(process.execPath, stub(`
+      if (msg.method === 'session/new') return send({ id: msg.id, result: { sessionId: 's' } });`, GROK_INITIALIZED), { timeout: 5000 });
+
+    if (!Array.isArray(models)) expect.unreachable(`answered ${String(models)}, not a list`);
+    expect(models).toEqual([
+      { modelId: 'grok-4.6', modelLabel: 'Grok 4.6', variants: ['xhigh', 'high', 'medium', 'low'].map((id) => ({ id, label: id.charAt(0).toUpperCase() + id.slice(1) })), contextWindow: 500000 },
+      { modelId: 'grok-4.5', modelLabel: 'Grok 4.5', variants: ['high', 'medium', 'low'].map((id) => ({ id, label: id.charAt(0).toUpperCase() + id.slice(1) })) },
+    ]);
+  });
+
+  it('answers signed-out where the agent refuses the session in words its manifest says mean signed out, as goose 1.57.0 does with no provider', async () => {
+    const GOOSE = `
+      if (msg.method === 'session/new') return send({ id: msg.id, error: { code: -32603, message: 'Internal error', data: 'Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER' } });`;
+    expect(await discoverAcpModels(process.execPath, stub(GOOSE), { timeout: 5000, signedOut: /Configuration value not found: GOOSE_PROVIDER/ })).toBe('signed-out');
+    // Any other internal error says nothing of the sign-in.
+    expect(await discoverAcpModels(process.execPath, stub(GOOSE), { timeout: 5000, signedOut: /not signed in/ })).toBeNull();
+  });
+
+  it('lists none of them where the agent will not open a session until signed in: they would not run', async () => {
+    const models = await discoverAcpModels(process.execPath, stub(`
+      if (msg.method === 'session/new') return send({ id: msg.id, error: { code: -32000, message: 'Authentication required', data: 'no auth method id provided' } });`, GROK_INITIALIZED), { timeout: 5000 });
 
     expect(models).toBe('signed-out');
   });

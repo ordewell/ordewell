@@ -148,18 +148,7 @@ export function providerCredentials(env: RunnerEnv, provider: AiProvider): { api
 
 /** One provider's catalog as model infos; empty where `env` does not set the provider up. */
 export async function listProviderModels(env: RunnerEnv, provider: AiProvider, fetchImpl?: typeof fetch): Promise<ModelInfo[]> {
-  const credentials = providerCredentials(env, provider);
-  if (!credentials) return [];
-  // Imported here: ProviderRouting reaches back into ModelDiscovery, which
-  // imports this module for the runner's discovery branch.
-  const { fetchAllProviderModels } = await import('../../ProviderRouting');
-  // Only this provider's credentials go in, so no other catalog is fetched.
-  const { models } = await fetchAllProviderModels({
-    apiKeys: credentials.apiKey ? { [provider]: credentials.apiKey } : {},
-    baseUrls: credentials.baseUrl ? { [provider]: credentials.baseUrl } : {},
-    ...(fetchImpl ? { fetchImpl } : {}),
-  });
-  return (models[provider] ?? []).map((entry) => modelInfoFromCatalog(provider, entry));
+  return fetchProviderModels(env, provider, fetchImpl).catch(() => []);
 }
 
 /** The model list of the runner on `provider`, each model marked with it through `runnerProvider`. */
@@ -191,6 +180,26 @@ export function resetModelListings(): void {
   listings.clear();
 }
 
+/**
+ * One provider's catalog as model infos, refused where the listing failed:
+ * empty only where `env` does not set the provider up or it listed none.
+ */
+export async function fetchProviderModels(env: RunnerEnv, provider: AiProvider, fetchImpl?: typeof fetch): Promise<ModelInfo[]> {
+  const credentials = providerCredentials(env, provider);
+  if (!credentials) return [];
+  // Imported here: ProviderRouting reaches back into ModelDiscovery, which
+  // imports this module for the runner's discovery branch.
+  const { fetchAllProviderModels } = await import('../../ProviderRouting');
+  // Only this provider's credentials go in, so no other catalog is fetched.
+  const { models, errors } = await fetchAllProviderModels({
+    apiKeys: credentials.apiKey ? { [provider]: credentials.apiKey } : {},
+    baseUrls: credentials.baseUrl ? { [provider]: credentials.baseUrl } : {},
+    ...(fetchImpl ? { fetchImpl } : {}),
+  });
+  if (errors[provider] !== undefined) throw new Error(errors[provider]);
+  return (models[provider] ?? []).map((entry) => modelInfoFromCatalog(provider, entry));
+}
+
 function sessionListing(env: RunnerEnv, provider: AiProvider, fetchImpl: typeof fetch | undefined): Listing {
   const credentials = providerCredentials(env, provider);
   if (!credentials) return Promise.resolve([]);
@@ -200,16 +209,7 @@ function sessionListing(env: RunnerEnv, provider: AiProvider, fetchImpl: typeof 
   const key = `${provider}\n${credentials.baseUrl}\n${credentials.apiKey}`;
   const held = byKey.get(key);
   if (held) return held;
-  const fetched = (async () => {
-    const { fetchAllProviderModels } = await import('../../ProviderRouting');
-    const { models, errors } = await fetchAllProviderModels({
-      apiKeys: credentials.apiKey ? { [provider]: credentials.apiKey } : {},
-      baseUrls: credentials.baseUrl ? { [provider]: credentials.baseUrl } : {},
-      ...(fetchImpl ? { fetchImpl } : {}),
-    });
-    if (errors[provider] !== undefined) throw new Error(errors[provider]);
-    return (models[provider] ?? []).map((entry) => modelInfoFromCatalog(provider, entry));
-  })();
+  const fetched = fetchProviderModels(env, provider, fetchImpl);
   byKey.set(key, fetched);
   fetched.catch(() => { if (byKey.get(key) === fetched) byKey.delete(key); });
   return fetched;

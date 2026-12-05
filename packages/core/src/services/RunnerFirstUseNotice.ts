@@ -22,11 +22,11 @@ const STATE_DIR = 'runner-notices';
  * said each time, since a notice about the terms a runner runs under is
  * better repeated than lost. Never throws.
  */
-export function claimRunnerFirstUseNotice(runner: string, options: { stateDir?: string; now?: () => number; env?: Readonly<Record<string, string | undefined>> } = {}): string | undefined {
+export function claimRunnerFirstUseNotice(runner: string, options: { stateDir?: string; now?: () => number; env?: Readonly<Record<string, string | undefined>>; model?: string } = {}): string | undefined {
   const manifest = builtinManifestOf(runner);
   const notice = manifest?.firstUseNotice;
   if (!notice) return undefined;
-  if (manifest.firstUseNoticeWhen === 'own-sign-in' && connectorFor(runner)?.handsKey?.(options.env ?? process.env)) return undefined;
+  if (manifest.firstUseNoticeWhen === 'own-sign-in' && connectorFor(runner)?.handsKey?.(options.env ?? process.env, options.model)) return undefined;
   const dir = join(options.stateDir ?? globalDataDir(), STATE_DIR);
   try {
     ensurePrivateDir(dir);

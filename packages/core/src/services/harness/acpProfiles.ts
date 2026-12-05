@@ -474,14 +474,14 @@ export function acpConnector(profile: AcpProfile): RunnerConnector {
     ...(profile.promptCacheTtlMs !== undefined ? { promptCacheTtlMs: profile.promptCacheTtlMs } : {}),
     ...(profile.signInRoute ? { signInRoute: profile.signInRoute } : {}),
     ...(profile.minVersion ? { minVersion: profile.minVersion } : {}),
-    ...(profile.keyRoute ? { handsKey: (env) => handsKey(profile.keyRoute!, env) } : {}),
+    ...(profile.keyRoute ? { handsKey: (env, model) => handsKey(profile.keyRoute!, env, model) } : {}),
   };
 }
 
-/** Whether the route hands a task started under `env` a key; a start it would refuse hands none. */
-function handsKey(route: AcpKeyRoute, env: Readonly<Record<string, string | undefined>>): boolean {
+/** Whether the route hands a task started under `env` on `model` a key; a start it would refuse hands none. */
+function handsKey(route: AcpKeyRoute, env: Readonly<Record<string, string | undefined>>, model?: string): boolean {
   try {
-    return grantKey(route, { env, kind: 'task' }) !== null;
+    return grantKey(route, { env, kind: 'task', ...(model ? { model } : {}) }) !== null;
   } catch {
     return false;
   }
