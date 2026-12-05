@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { threadId } from 'worker_threads';
 import { delimiter, join } from 'path';
@@ -97,8 +97,10 @@ function agentCommands(): string[] {
  * starts its daemon, which a loaded machine stretched past the probes' limit,
  * and the default planner and the signed-out agents came out wrong.
  *
- * Each shim is a POSIX script beside a `.cmd` and a `.ps1`, so Windows starts
- * the same script (ADR-0010). An agent the machine lacks starts no Node at
+ * On POSIX every command is a link to one shim, which reads its command from
+ * the name it was started under, so one file is assessed rather than one per
+ * agent; Windows, which assesses none and links only with a privilege, has a
+ * `.cmd` and a `.ps1` per command that start the same script (ADR-0010). An agent the machine lacks starts no Node at
  * all: its shim finds no `installed/<command>` mark and exits 127, so a probe
  * of every agent at once does not crowd out the ones that are installed.
  */
@@ -137,24 +139,28 @@ function sharedBin(): { bin: string; PATH: string } {
   const bin = join(tmpdir(), `${SHARED_PREFIX}${process.pid}-${threadId}`);
   // What the shims were written from, so a folder a crashed run left under a reused PID is written again.
   const ready = join(bin, 'ready');
-  const written = JSON.stringify([FAKE, process.execPath, agentCommands()]);
+  const installed = join(bin, 'installed');
+  const script = join(bin, 'fake-agent.cjs');
+  const shim = 'fake-agent.sh';
+  const shimText = `#!/bin/sh\ncommand=\${0##*/}\n[ -f "${installed}/$command" ] || exit 127\nexec "${process.execPath}" "${script}" "$command" "$@"\n`;
+  const written = JSON.stringify([FAKE, shimText, process.execPath, agentCommands()]);
   const fresh = !existsSync(ready) || readFileSync(ready, 'utf8') !== written;
   if (fresh) {
     rmSync(bin, { recursive: true, force: true });
     mkdirSync(join(bin, 'installed'), { recursive: true });
   }
   sweepEndedWorkers();
-  const script = join(bin, 'fake-agent.cjs');
-  if (fresh) writeFileSync(script, FAKE);
-  const installed = join(bin, 'installed');
+  if (fresh) {
+    writeFileSync(script, FAKE);
+    writeFileSync(join(bin, shim), shimText);
+    chmodSync(join(bin, shim), 0o755);
+  }
   let PATH = process.env.PATH ?? '';
   for (const command of agentCommands()) {
     PATH = pathWithFake(bin, command, PATH);
     if (!fresh) continue;
     const mark = join(installed, command);
-    const posix = join(bin, command);
-    writeFileSync(posix, `#!/bin/sh\n[ -f "${mark}" ] || exit 127\nexec "${process.execPath}" "${script}" ${command} "$@"\n`);
-    chmodSync(posix, 0o755);
+    if (process.platform !== 'win32') symlinkSync(shim, join(bin, command));
     writeFileSync(join(bin, `${command}.cmd`), `@if not exist "${mark}" exit /b 127\r\n@"${process.execPath}" "${script}" ${command} %*\r\n`);
     writeFileSync(join(bin, `${command}.ps1`), `if (-not (Test-Path -LiteralPath "${mark}")) { exit 127 }\r\n& "${process.execPath}" "${script}" ${command} @args\r\nexit $LASTEXITCODE\r\n`);
   }
