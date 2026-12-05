@@ -344,6 +344,8 @@ const ROOT_OWNERS = [
   // itself, ci-scope.mjs and the rest of
   // what decides what CI runs are not here: they mean the full run.
   [/^scripts\/(change-scope|test-changed)\.test\.mjs$|^scripts\/test-path-portability(\.test)?\.mjs$/, owes('bench')],
+  // npm run test:floors: run by hand, read by its own test alone.
+  [/^scripts\/floor-check(\.test)?\.mjs$/, owes('bench')],
   // build-and-test's verify-scripts step runs each on every change, so only
   // windows-harness, which runs them too, is owed.
   [/^scripts\/verify-(adr|fresh-install|migration|notice|skills)\.mjs$/, owes('harness')],

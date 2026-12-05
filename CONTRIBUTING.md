@@ -101,6 +101,40 @@ planner loop, the standalone binary on Linux or macOS, and the VSIX packaging.
 A prose-only change still builds, because a suite tested against a stale
 `dist/` proves nothing.
 
+`npm run test:floors` checks the per-file coverage floors in
+`packages/core/vitest.config.ts` for the files you changed, for the floored
+files a test you changed or deleted covers, and for each file whose floor that
+config raised or added since the base, in seconds rather than the full
+suite's minutes. It runs only the tests that import each such file, its
+directory or its index, are named after it, or that you touched (no e2e or
+enumeration test unless named or touched), with the floors stripped from
+vitest's config, and judges each floor from the coverage report itself.
+PASS means every floor is met. FAIL names a test that failed, or a file the
+report left out. Any other missed floor, a raised one too (it is set at what
+the whole suite reads, so the run names the raise), is then
+compared with the same selection run at the base, unpacked into a temp folder:
+FAIL if those tests leave more of the file uncovered than they did there, as
+when a change makes old code unreachable or a test is deleted, or if they met
+the floor there, as when covered code is removed. Changed code lines no
+selected test reaches are named, and FAIL unless those tests missed the floor
+at the base by as much: other tests then decide it. They are UNVERIFIED instead
+when the file is new since the base, every floor it misses was raised or added
+since, and a file of its workspace that is not a test imports it or its
+directory: that file's tests may run them. A file no test reaches any
+more FAILs when the base's tests covered it, or when its floor was raised or
+added since the base and no file of its workspace imports it or its directory:
+it reads 0%. UNVERIFIED means none of these
+decides it: CI judges it over the whole suite. A touched file under
+`__tests__/` or `fixtures/` that is not itself a test is not checked: the run
+names it on an `UNVERIFIED: test inputs that are not tests are not checked`
+line. Exit 0 (PASS, UNVERIFIED, or nothing to check) never promises that CI's
+floors pass: CI's whole-suite run stays the gate. An interrupted run removes its
+temp folders. It reads
+your uncommitted changes; after committing, pass
+`npm run test:floors -- --base=<the commit you started from>`, with or without
+file names (a named file needs an uncommitted change or `--base`). The `--`
+matters: without it npm keeps `--base`, and the script refuses to run.
+
 `npm run test:changed -- --list` prints the selection without running it. A run
 ends with `Owed CI checks not run here (UNVERIFIED):` and one line per check it
 left to CI, with the reason: a display, Windows, a container engine, a download
