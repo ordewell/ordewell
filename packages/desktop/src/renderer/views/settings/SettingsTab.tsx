@@ -251,6 +251,9 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
           onEffort={(effort) => { void update({ plannerThinkingEffort: effort }); }}
         />
         {modelsLoading && <LoadingState inline label={models ? 'Refreshing models…' : 'Loading models…'} />}
+        {!modelsLoading && plannerRunner !== undefined && runnerModels?.length === 0 && models?.runnerErrors?.[plannerRunner] && (
+          <p className="settings-hint">{models.runnerErrors[plannerRunner]}</p>
+        )}
         {modelsError && <p className="settings-error" role="alert">Couldn't load models: {modelsError}{' '}<Button size="sm" onClick={() => { void rescan(); }}>Retry models</Button></p>}
       </section>
 
@@ -297,7 +300,7 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
                   hint={runnerHint(row) || undefined}
                   onChange={(enabled) => { void setRunner(row.id, enabled); }}
                 />
-                {row.installed && !models && modelsLoading ? <LoadingState inline label={`Loading ${row.name} models…`} /> : row.installed && !models && modelsError ? null : row.installed ? (
+                {row.installed && ((!models && modelsLoading) || (modelsLoading && models?.pendingRunners?.includes(row.id))) ? <LoadingState inline label={`Loading ${row.name} models…`} /> : row.installed && !models && modelsError ? null : row.installed ? (
                   <ModelAllowlist
                     runnerName={row.name}
                     models={models?.modelsByRunner[row.id] ?? []}

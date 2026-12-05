@@ -4222,6 +4222,13 @@ body.vscode-high-contrast-light .task-card.expanded {
   font-size: 12px;
 }
 
+/* Why the runner's list is empty, under its picker. */
+.model-picker-note {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
 .model-selector-row .variant-select {
   flex: none;
   width: 80px;

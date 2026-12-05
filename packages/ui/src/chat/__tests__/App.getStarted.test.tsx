@@ -52,7 +52,7 @@ describe('the first screen when nothing can plan', () => {
 
   it('runs detection again on Detect again, and says so until the host answers', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Detect again' }));
-    expect(sent()).toContainEqual({ type: 'refreshModels' });
+    expect(sent()).toContainEqual({ type: 'refreshModels', rediscover: true });
     expect(screen.getByRole('button', { name: 'Detecting…' })).toBeDisabled();
 
     nothingCanPlan();
@@ -89,14 +89,14 @@ describe('Try Again on a no-planner error', () => {
   it('runs agent detection again and clears the error', () => {
     post({ type: 'showError', error: 'No planner is ready. Pick one with /planner.', code: 'planner_not_ready' });
     fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
-    expect(sent()).toContainEqual({ type: 'refreshModels' });
+    expect(sent()).toContainEqual({ type: 'refreshModels', rediscover: true });
     expect(screen.queryByText('No planner is ready. Pick one with /planner.')).toBeNull();
   });
 
   it('only clears any other error', () => {
     post({ type: 'showError', error: 'Planner failed: socket hang up' });
     fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
-    expect(sent()).not.toContainEqual({ type: 'refreshModels' });
+    expect(sent()).not.toContainEqual({ type: 'refreshModels', rediscover: true });
     expect(screen.queryByText('Planner failed: socket hang up')).toBeNull();
   });
 });

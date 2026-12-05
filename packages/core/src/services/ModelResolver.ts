@@ -10,6 +10,7 @@ import { ORCHESTRATOR_SHORTCUTS } from './ModelShortcuts';
 import { PROVIDER_PRIORITY, isApiProvider, prefixModelId, runnerForProvider, stripModelPrefix } from './ProviderRegistry';
 import { runnerSignIn } from './runnerAuth';
 import { describeSignIn, TERMINAL_UI_SIGN_IN } from './signInHint';
+import { unlistedRunnerMessage } from './runnerChoice';
 
 export interface ModelResolverDeps {
   fetchImpl?: typeof fetch;
@@ -201,16 +202,18 @@ export class ModelResolver {
 
   /**
    * Why each runner whose catalog the last `modelsForRunners` found empty
-   * offers nothing, keyed by runner id, in this resolver's environment: a
-   * signed-out runner is told with the ways to sign it in, since a refresh
-   * alone cannot fill its list. Empty when no runner said why.
+   * offers nothing, keyed by runner id, in this resolver's environment, in the
+   * words every surface shows: a signed-out runner is told with the ways to
+   * sign it in, since a refresh alone cannot fill its list. A runner still
+   * being asked is `pending`. Empty when no runner said why.
    */
   getRunnerDiscoveryErrors(): Record<string, string> {
-    const blocked = Object.entries(this.discovery.whyUnlisted()).filter(([, why]) => why === 'signed-out' || why === 'no-credential');
-    return Object.fromEntries(blocked.map(([runner, why]) => {
+    return Object.fromEntries(Object.entries(this.discovery.whyUnlisted()).map(([runner, why]) => {
+      const manifest = this.registry.getManifest(runner);
+      const label = manifest?.displayName || runner;
+      if (why !== 'signed-out' && why !== 'no-credential') return [runner, unlistedRunnerMessage(label, why)];
       const refused = why === 'no-credential' ? this.discovery.credentialRefusal(runner) : undefined;
       if (refused) return [runner, refused];
-      const manifest = this.registry.getManifest(runner);
       // Worded as a refused start is, from the one RunnerSignIn every surface
       // reads, so an empty list offers the same ways in (ADR-0052).
       return [runner, manifest ? describeSignIn(runnerSignIn(manifest), TERMINAL_UI_SIGN_IN) : `${runner} is not signed in.`];
@@ -219,7 +222,7 @@ export class ModelResolver {
 
   /**
    * Why each runner lists nothing in this resolver's environment, every kind
-   * told apart (#46 F6): the blockers {@link getRunnerDiscoveryErrors} words,
+   * told apart (#46 F6): the blockers among them,
    * `pending` while discovery runs, `no-answer`, and `no-choice`, an agent
    * that runs on its own default model. Never triggers discovery.
    */

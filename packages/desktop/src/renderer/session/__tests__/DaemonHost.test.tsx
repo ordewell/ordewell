@@ -251,7 +251,8 @@ describe('DaemonHost', () => {
     listing = ok({ runners: [{ id: 'codex', name: 'Codex', enabled: true }], orchestratorModel: '' });
     fireEvent.click(screen.getAllByRole('button', { name: 'Retry' })[0]!);
     await waitFor(() => expect(host.getSnapshot().state.plannerKnown).toBe(true));
-    expect(daemon.calls('runners.list')).toHaveLength(2);
+    // The Retry also reads the probes' own answers again once the catalog is in.
+    expect(daemon.calls('runners.list').filter(([params]) => !(params as { cached?: string }).cached)).toHaveLength(2);
     expect(screen.queryByText(/Couldn't detect coding agents/)).toBeNull();
     expect(screen.queryByText('Detecting coding agents…')).toBeNull();
   });

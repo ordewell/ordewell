@@ -89,6 +89,7 @@ import {
   recheckRunnerSignIn,
   refuseBlockedPick,
   runnerReadiness,
+  unlistedRunnerMessage,
   type RunnerRecheck,
   type PlannerBackendId,
   type PlannerModelCandidate,
@@ -163,6 +164,15 @@ export class SessionExistsError extends Error {
  * has it, and a refresh then re-probes a CLI installed since the last look.
  */
 type RunnerInstall = Pick<RunnerInstallation, 'filterInstalled' | 'plannerUsability' | 'runnerUsability'> & Partial<Pick<RunnerInstallation, 'refresh' | 'recheck'>>;
+
+/** `work`'s answer, or none once `ms` have passed; the work runs on either way. */
+async function withinTime<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), ms); });
+  // A failure after the answer has gone is nobody's to await.
+  work.catch(() => undefined);
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
 
 export interface OrchestratorPoolDeps {
   /** Inject acquisition boundaries without reading real accounts in host lifecycle tests. */
@@ -946,21 +956,29 @@ export class OrchestratorPool {
    * follows the `CLAUDE_CONFIG_DIR` that workspace's environment sets.
    * Without a workspace the daemon's cwd stands in.
    *
+   * A list once discovered is held for the daemon's life, so `refresh`, the
+   * user's own, asks every runner again.
+   *
    * `cached` answers from what discovery already holds, spawning no runner's
    * CLI and fetching no catalog: a runner never discovered lists nothing. A
    * read that only flags assignments asks this way, since one cold or broken
    * CLI (an `opencode` that cannot start its service fails only after tens of
    * seconds) would otherwise hold it up, as `SessionCatalog.scope()` is never
    * held up either.
+   *
+   * `withinMs` bounds the wait for a client that gives up on its read: the
+   * runners still being asked are named in `pendingRunners`, and their
+   * discovery runs on for the next read to find.
    */
-  async getProviderModels(workspace?: string, { cached = false }: { cached?: boolean } = {}): Promise<ModelsResponse> {
+  async getProviderModels(workspace?: string, { cached = false, refresh = false, withinMs }: { cached?: boolean; refresh?: boolean; withinMs?: number } = {}): Promise<ModelsResponse> {
     const config = new WebConfig();
     const resolver = this.resolverFor(workspace);
+    if (refresh && !cached) resolver.refreshRunnerModels();
 
     const runnerIds = this.registry.list().map((p) => p.manifest.name);
-    const { runnerModels, orchestratorModels } = cached
-      ? { runnerModels: Object.fromEntries(runnerIds.map((id) => [id, resolver.getCachedRunnerModels(id)])), orchestratorModels: resolver.getCachedPickerOptions() }
-      : await this.discoverProviderModels(resolver, runnerIds);
+    const { runnerModels, orchestratorModels, pending } = cached
+      ? { runnerModels: Object.fromEntries(runnerIds.map((id) => [id, resolver.getCachedRunnerModels(id)])), orchestratorModels: resolver.getCachedPickerOptions(), pending: [] as RunnerId[] }
+      : await this.discoverProviderModels(resolver, runnerIds, withinMs);
     const providerErrors = resolver.getDiscoveryErrors();
     const runnerErrors = resolver.getRunnerDiscoveryErrors();
 
@@ -988,27 +1006,52 @@ export class OrchestratorPool {
       providers,
       orchestratorModels,
       providerErrors,
-      runnerErrors,
+      runnerErrors: {
+        ...runnerErrors,
+        // A runner not asked yet, the vendor catalogs still loading ahead of it, has said nothing of itself.
+        ...Object.fromEntries(pending.filter((id) => !runnerErrors[id] && modelsByRunner[id]?.length === 0)
+          .map((id) => [id, unlistedRunnerMessage(this.registry.getManifest(id)?.displayName ?? id, 'pending')])),
+      },
+      ...(pending.length > 0 ? { pendingRunners: pending } : {}),
     };
   }
 
-  private async discoverProviderModels(resolver: ModelResolver, runnerIds: RunnerId[]): Promise<{ runnerModels: Partial<Record<RunnerId, DiscoveredModel[]>>; orchestratorModels: OrchestratorOption[] }> {
+  private async discoverProviderModels(resolver: ModelResolver, runnerIds: RunnerId[], withinMs?: number): Promise<{ runnerModels: Partial<Record<RunnerId, DiscoveredModel[]>>; orchestratorModels: OrchestratorOption[]; pending: RunnerId[] }> {
     const sandbox = this.codexSandbox.ensure();
     // Awaited below; marked handled now, so a failed catalog load before then
     // does not leave its rejection unhandled.
     sandbox.catch(() => {});
-    // The vendor catalogs first: a runner started on a key Ordewell holds can
-    // be handed the model that key's catalog says its account is served
-    // (Qwen's, ADR-0060 R9), and a discovery begun before the catalog is held
-    // would list a model the account may be refused, until the next refresh.
-    const providerLists = await resolver.refresh();
-    const [runnerModels] = await Promise.all([resolver.modelsForRunners(runnerIds), sandbox]);
+    const answered: Partial<Record<RunnerId, DiscoveredModel[]>> = {};
+    const discovery = (async (): Promise<OrchestratorOption[]> => {
+      // The vendor catalogs first: a runner started on a key Ordewell holds can
+      // be handed the model that key's catalog says its account is served
+      // (Qwen's, ADR-0060 R9), and a discovery begun before the catalog is held
+      // would list a model the account may be refused, until the next refresh.
+      const providerLists = await resolver.refresh();
+      // A bounded read asks one runner at a time, all at once, so an answer is
+      // held as it comes rather than when the slowest does.
+      const asks = withinMs === undefined ? [runnerIds] : runnerIds.map((id) => [id]);
+      await Promise.all([
+        ...asks.map(async (ids) => {
+          const found = await resolver.modelsForRunners(ids);
+          for (const id of ids) answered[id] = found[id] ?? [];
+        }),
+        sandbox,
+      ]);
+      // `refresh()` populates the picker cache, so this is the same fetch — no
+      // second network round-trip. Errors are whatever that fetch recorded.
+      const orchestratorModels = await resolver.pickerOptions();
+      this.cachedProviderLists = providerLists;
+      return orchestratorModels;
+    })();
 
-    // `refresh()` populates the picker cache, so this is the same fetch — no
-    // second network round-trip. Errors are whatever that fetch recorded.
-    const orchestratorModels = await resolver.pickerOptions();
-    this.cachedProviderLists = providerLists;
-    return { runnerModels, orchestratorModels };
+    const orchestratorModels = withinMs === undefined ? await discovery : await withinTime(discovery, withinMs);
+
+    return {
+      runnerModels: Object.fromEntries(runnerIds.map((id) => [id, answered[id] ?? resolver.getCachedRunnerModels(id)])),
+      orchestratorModels: orchestratorModels ?? resolver.getCachedPickerOptions(),
+      pending: runnerIds.filter((id) => answered[id] === undefined),
+    };
   }
 
   getRunnerState(workspace?: string): { enabledRunners: RunnerId[]; orchestratorModel: string } {

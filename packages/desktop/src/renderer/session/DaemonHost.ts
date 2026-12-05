@@ -1,5 +1,5 @@
 import type {
-  AdoptSessionResponse, AiProvider, AnswerEscalationRequest, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, PlanResponse, RunnerId, RunTask,
+  AdoptSessionResponse, AiProvider, AnswerEscalationRequest, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, ModelsResponse, PlanResponse, RunnerId, RunTask,
   SessionHeld, SessionMessage, RunnerCommand, SessionResponse, SettingsResponse, SettingsUpdateResponse, StreamStamp, SurfacePlan,
   SurfacePlanState, Task, RunnerSignIn,
 } from '@ordewell/core';
@@ -417,6 +417,11 @@ export class DaemonHost {
    */
   accountsChanged(): void {
     this.accountsReread.request();
+  }
+
+  /** A catalog Settings read, after its Refresh: the chat's pickers draw it too, asking nothing again. */
+  showModels(models: ModelsResponse): void {
+    this.agents.showCatalog(models);
   }
 
   /** Detect the agents again and tell every catalog reader, after a save that changed them. */
@@ -970,7 +975,7 @@ export class DaemonHost {
         void this.readIsolationPreview();
         if (!this.catalogRead) { this.catalogRead = true; await Promise.all([this.agents.detect(), this.sendSkills()]); }
       },
-      refreshModels: () => this.agents.detect(),
+      refreshModels: (rediscover) => this.agents.detect({ refresh: rediscover }),
       slashCommand: (text) => {
         const [word, ...args] = text.split(/\s+/);
         return this.slashCommand(resolveSlashAlias(word ?? ''), args);
@@ -1197,7 +1202,7 @@ export class DaemonHost {
         return;
       }
       case '/refresh':
-        await this.agents.detect();
+        await this.agents.detect({ refresh: true });
         return;
       case '/sessions':
         if (this.navigator?.showSessions) this.navigator.showSessions();

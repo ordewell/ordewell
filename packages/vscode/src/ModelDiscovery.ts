@@ -100,6 +100,8 @@ export class ModelDiscovery {
 
     const allModels: DiscoveredModel[] = [];
     const byRunner = await d.modelResolver.modelsForRunners(discoverable);
+    // Read once discovery answered, so a list that came back empty is told from one still asked.
+    const unlisted = d.modelResolver.getRunnerUnlisted();
     const degraded: string[] = [];
     for (const r of discoverable) {
       const models = byRunner[r] ?? [];
@@ -119,18 +121,17 @@ export class ModelDiscovery {
       // (cold CLI timeout, or a stale `@ordewell/core` build the extension
       // requires at runtime) — NOT an empty catalog. Left silent, the model
       // picker just looks short. Surface it so the user knows to retry/rebuild.
-      if (models.length === 0 && installedIds.has(r)) degraded.push(r);
+      // An agent that offers no choice runs on its own default: nothing degraded.
+      if (models.length === 0 && installedIds.has(r) && unlisted[r] !== 'no-choice') degraded.push(r);
     }
     d.chatProvider.setModels(allModels);
     d.chatProvider.setModelsByRunner(byRunner);
     // A provider runner has no CLI to be cold: what failed is its catalog, read with its key.
     const inProcess = new Map(allRunners.flatMap((p) => (inProcessProvider(p.manifest) ? [[p.manifest.name, p.manifest.displayName] as const] : [])));
-    this.warnDegradedDiscovery(degraded.filter((r) => !inProcess.has(r)), degraded.flatMap((r) => inProcess.get(r) ?? []));
+    this.warnDegradedDiscovery(degraded.filter((r) => !inProcess.has(r)), degraded.flatMap((r) => inProcess.get(r) ?? []), d.modelResolver.getRunnerDiscoveryErrors());
 
     const installedRunners = allRunners.filter((p) => installedIds.has(p.manifest.name));
-    // Each runner's readiness rides along (ADR-0052), read after discovery
-    // answered, so a catalog that listed nothing is told from one still asked.
-    const unlisted = d.modelResolver.getRunnerUnlisted();
+    // Each runner's readiness rides along (ADR-0052).
     const runnerList = await Promise.all(installedRunners.map(async (p) => ({
       id: p.manifest.name,
       displayName: p.manifest.displayName,
@@ -168,18 +169,17 @@ export class ModelDiscovery {
     }).catch((err) => d.log(`Model options discovery error: ${err}`));
   }
 
-  /** `cliRunners` by id; `providerRunners` by name, the built-in runner on each provider whose catalog came back empty. */
-  private warnDegradedDiscovery(cliRunners: string[], providerRunners: string[]): void {
+  /** `cliRunners` by id; `providerRunners` by name, the built-in runner on each provider whose catalog came back empty; `reasons` as core words them. */
+  private warnDegradedDiscovery(cliRunners: string[], providerRunners: string[], reasons: Record<string, string>): void {
     const { vscodeApi } = this.deps;
     if (cliRunners.length === 0 && providerRunners.length === 0) return;
     if (Date.now() - this.lastDegradedWarnAt < DEGRADED_WARN_COOLDOWN_MS) return;
     this.lastDegradedWarnAt = Date.now();
     const said: string[] = [];
     if (cliRunners.length > 0) {
-      said.push(
-        `Ordewell discovered no models for installed runner${cliRunners.length > 1 ? 's' : ''}: ${cliRunners.join(', ')}. ` +
-        `The CLI may be cold (try again in a moment) or the core build may be stale (run "npm run build:core").`,
-      );
+      const why = cliRunners.flatMap((r) => reasons[r] ?? []);
+      if (why.length < cliRunners.length) why.push('The CLI may be cold (try again in a moment) or the core build may be stale (run "npm run build:core").');
+      said.push(`Ordewell discovered no models for installed runner${cliRunners.length > 1 ? 's' : ''}: ${cliRunners.join(', ')}. ${why.join(' ')}`);
     }
     if (providerRunners.length > 0) {
       said.push(`Ordewell could not list the models of the built-in runner on ${providerRunners.join(', ')}: check the API key and base URL.`);

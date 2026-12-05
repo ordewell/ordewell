@@ -515,8 +515,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
           // parent's — reusing the parent's `models`/`modes` here would
           // show the wrong runner's catalog (or none at all).
           const subRunner = sub.assignedRunner;
-          const subRunnerModels = subRunner ? modelsByRunner?.[subRunner] : undefined;
-          const subModels = subRunnerModels && subRunnerModels.length > 0 ? subRunnerModels : models;
+          const subModels = subRunner ? modelsByRunner?.[subRunner] ?? [] : models;
           const subModes = subRunner ? (modesByRunner?.[subRunner] ?? []) : [];
           return (
             <SubTaskCard key={sub.id} task={sub} parentTask={{ ...parent, label: parentLabel }} tasks={siblings} models={subModels}
@@ -854,8 +853,8 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
               </div>
             )}
 
-            {canEdit && task.type === 'ai' && models.length > 0 && onModelChange && (
-              <ModelSelector models={models} currentModel={task.assignedModel}
+            {canEdit && task.type === 'ai' && (models.length > 0 || task.assignedRunner) && onModelChange && (
+              <ModelSelector models={models} runner={task.assignedRunner} currentModel={task.assignedModel}
                 configuredProviders={configuredProviders} modelApiMapping={modelApiMapping}
                 onChange={(assignment) => onModelChange(task.id, assignment)}
                 onOpen={onModelsRefreshNeeded} />

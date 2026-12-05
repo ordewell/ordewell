@@ -248,16 +248,14 @@ describe('PlanCardGroup — no dedicated merge or split controls', () => {
   });
 });
 
-describe('PlanCardGroup — per-task model list fallback', () => {
+describe('PlanCardGroup — a runner that discovered no models', () => {
   const flatModels: DiscoveredModel[] = [
     { modelId: 'claude-code/opus', modelLabel: 'Opus', runnerProvider: 'claude-code', variants: [] },
     { modelId: 'claude-code/sonnet', modelLabel: 'Sonnet', runnerProvider: 'claude-code', variants: [] },
   ];
 
-  // An empty array is truthy — the old `?? models` guard would have handed the
-  // picker `[]` and rendered nothing. The length check must fall back to the
-  // flat merged list so a degraded/empty runner never shows an empty picker.
-  it('falls back to the flat model list when the runner discovered zero models', () => {
+  // Another runner's models would be refused at the task's start, so none stand in.
+  it('offers nothing from the flat model list', () => {
     render(
       <PlanCardGroup run={EMPTY_RUN}
         tasks={[makeTask({ assignedRunner: 'claude-code' })]}
@@ -273,8 +271,9 @@ describe('PlanCardGroup — per-task model list fallback', () => {
     act(() => {
       fireEvent.click(screen.getByText('Select model...'));
     });
-    expect(screen.getByText('Opus')).toBeTruthy();
-    expect(screen.getByText('Sonnet')).toBeTruthy();
+    expect(screen.queryByText('Opus')).toBeNull();
+    expect(screen.queryByText('Sonnet')).toBeNull();
+    expect(screen.getByText('No models listed for this agent.')).toBeInTheDocument();
   });
 });
 

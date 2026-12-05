@@ -4,7 +4,7 @@ import { assignedModelFor, effortsForTask, modelsForTask, modesForTask, runnerAc
 import { findTask, type TaskView } from '../tui/state';
 import type { ApiClient } from '../apiClient';
 import { positionals, workspaceOf } from '../utils';
-import { fail, fetchCatalog, taskViews } from './shared';
+import { fail, fetchCatalog, headlessSignedOut, taskViews } from './shared';
 import { withResolvedTask } from './task-control';
 
 /**
@@ -78,7 +78,10 @@ export async function handleTaskModel(subArgs: string[], injectedApi?: ApiClient
 
     if (!modelId) {
       console.log(`\nModel · ${namedOf(tasks, task)}${task.assignedRunner ? ` (${task.assignedRunner})` : ''}\n`);
-      if (options.length === 0) console.log('  No models discovered for this runner: try `ordewell refresh`.');
+      if (options.length === 0) {
+        const reason = catalog.runnerErrors[task.assignedRunner ?? ''];
+        console.log(`  No models discovered for this runner: ${reason ? headlessSignedOut(reason) : 'try `ordewell refresh`.'}`);
+      }
       for (const m of options) {
         const detail = [m.provider, m.variants?.length ? `${m.variants.length} effort levels` : 'runner default effort']
           .filter(Boolean).join(' · ');

@@ -39,7 +39,7 @@ import { isBuiltinSlashCommand, slashHelp } from '../shared/slashCommands';
 import type { EscalationAnswer, HostToWebview, PlannerBackend, SettingsChange } from '../shared/protocol';
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks } from '../shared/conversationPatch';
 import { useChatBridge } from '../bridge';
-import { ModelDiscoveryContext } from './modelLoading';
+import { ModelDiscoveryContext, RunnerModelNotesContext } from './modelLoading';
 import { RunnerNamesContext } from '../design/runners';
 
 const STOP_ARM_MS = 2_000;
@@ -504,13 +504,18 @@ export default function App({ layout = 'chat', selection, goal }: {
     bridge.post({ type: 'refreshModels' });
   }, []);
 
+  /** A Retry or Refresh the user clicked: a host that holds a list asks the runner again. */
+  const handleModelsRefresh = useCallback(() => {
+    bridge.post({ type: 'refreshModels', rediscover: true });
+  }, []);
+
   // The host's refresh re-probes every agent and re-reads the login shell's
   // PATH, so an agent installed while the window was open is found; the next
   // planner list or failure is its answer.
   const [redetect, setRedetect] = useState<RedetectState>('idle');
   const handleDetectAgain = useCallback(() => {
     setRedetect('running');
-    bridge.post({ type: 'refreshModels' });
+    bridge.post({ type: 'refreshModels', rediscover: true });
   }, []);
   useEffect(() => {
     setRedetect((current) => (current === 'running' ? 'none-found' : current));
@@ -521,7 +526,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   // A turn that failed is tried again by sending its message again, which
   // the conversation shows already.
   const handleTryAgain = useCallback(() => {
-    if (host.errorCode === 'planner_not_ready') bridge.post({ type: 'refreshModels' });
+    if (host.errorCode === 'planner_not_ready') bridge.post({ type: 'refreshModels', rediscover: true });
     setError('');
     if (host.errorResend === undefined) return;
     dispatch({ type: 'turnRequested' });
@@ -1062,11 +1067,11 @@ export default function App({ layout = 'chat', selection, goal }: {
       }
       case 'refresh-models':
       case 'retry':
-        return { run: handleModelsRefreshNeeded };
+        return { run: handleModelsRefresh };
       default:
         return undefined;
     }
-  }, [signInByRunner, pendingLogin, runners, handleModelsRefreshNeeded]);
+  }, [signInByRunner, pendingLogin, runners, handleModelsRefresh]);
 
   /**
    * The longer words behind a row's status: for an agent set up by its own
@@ -1096,13 +1101,13 @@ export default function App({ layout = 'chat', selection, goal }: {
       case 'agent-default':
         return null;
       case 'discovery-failed':
-        return <>Couldn't load models for {label}.{' '}<button type="button" className="btn-secondary" onClick={handleModelsRefreshNeeded}>Retry</button></>;
+        return <>Couldn't load models for {label}.{' '}<button type="button" className="btn-secondary" onClick={handleModelsRefresh}>Retry</button></>;
       case 'no-usable-model':
-        return <>{label} lists no usable model.{' '}<button type="button" className="btn-secondary" onClick={handleModelsRefreshNeeded}>Refresh models</button></>;
+        return <>{label} lists no usable model.{' '}<button type="button" className="btn-secondary" onClick={handleModelsRefresh}>Refresh models</button></>;
       default:
         return runnerDiscoveryErrors[runner] ?? <>No models discovered for this agent yet: run <code>/refresh</code>.</>;
     }
-  }, [planner.runner, activeBackend, choiceByRunner, runnerDiscoveryErrors, handleModelsRefreshNeeded]);
+  }, [planner.runner, activeBackend, choiceByRunner, runnerDiscoveryErrors, handleModelsRefresh]);
 
   /**
    * A task card's Runner options: the choosable first, and a blocked runner
@@ -1324,6 +1329,7 @@ export default function App({ layout = 'chat', selection, goal }: {
     return (
       <RunnerNamesContext.Provider value={runnerLabelMap}>
       <ModelDiscoveryContext.Provider value={modelDiscovery}>
+      <RunnerModelNotesContext.Provider value={runnerDiscoveryErrors}>
       <DelegationOfferedContext.Provider value={delegationOffered}>
       <OpenPatchContext.Provider value={handleOpenPatch}>
       <div className="plan-list" ref={planListRef}>
@@ -1333,6 +1339,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       </div>
       </OpenPatchContext.Provider>
       </DelegationOfferedContext.Provider>
+      </RunnerModelNotesContext.Provider>
       </ModelDiscoveryContext.Provider>
       </RunnerNamesContext.Provider>
     );
@@ -1341,6 +1348,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   return (
     <RunnerNamesContext.Provider value={runnerLabelMap}>
     <ModelDiscoveryContext.Provider value={modelDiscovery}>
+    <RunnerModelNotesContext.Provider value={runnerDiscoveryErrors}>
     <DelegationOfferedContext.Provider value={delegationOffered}>
     <OpenPatchContext.Provider value={handleOpenPatch}>
     {/* Focus targets for a mouse selection, never tab stops. VS Code 1.143+
@@ -1486,7 +1494,7 @@ export default function App({ layout = 'chat', selection, goal }: {
               {!switchingTo && modelDiscovery?.state === 'failed' && (
                 <div className="model-discovery-error" role="alert">
                   Couldn't load models: {modelDiscovery.error}{' '}
-                  <button type="button" className="btn-secondary" onClick={handleModelsRefreshNeeded}>Retry</button>
+                  <button type="button" className="btn-secondary" onClick={handleModelsRefresh}>Retry</button>
                 </div>
               )}
               {!switchingTo && modelDiscovery?.state !== 'loading' && modelDiscovery?.state !== 'failed' && orchestratorModels.length === 0 && emptyModelsSay !== null && (
@@ -1506,7 +1514,7 @@ export default function App({ layout = 'chat', selection, goal }: {
             <span className="setup-block-empty">
               {plannerKnown
                 ? <>No planner available — install {orNames(agentNames, 'a coding agent')}, or add a key with <code>/key-set</code>.</>
-                : <Detecting error={detectionError} onRetry={handleModelsRefreshNeeded} />}
+                : <Detecting error={detectionError} onRetry={handleModelsRefresh} />}
             </span>
           )}
         </section>
@@ -1566,7 +1574,7 @@ export default function App({ layout = 'chat', selection, goal }: {
               );
             })}
             {runnerList.length === 0 && !runnersKnown && (
-              <span className="setup-block-empty"><Detecting error={detectionError} onRetry={handleModelsRefreshNeeded} /></span>
+              <span className="setup-block-empty"><Detecting error={detectionError} onRetry={handleModelsRefresh} /></span>
             )}
             {runnerList.length === 0 && runnersKnown && (
               <span className="setup-block-empty">
@@ -1615,7 +1623,7 @@ export default function App({ layout = 'chat', selection, goal }: {
         {!hasContent && isReady && !canPlan && !plannerKnown && (
           <div className="loading-state">
             {detectionError === null && <div className="loading-pulse" />}
-            <p><Detecting error={detectionError} onRetry={handleModelsRefreshNeeded} /></p>
+            <p><Detecting error={detectionError} onRetry={handleModelsRefresh} /></p>
             {detectionError === null && <p className="loading-detail">{DETECTING_AGENTS_DETAIL}</p>}
           </div>
         )}
@@ -1737,6 +1745,7 @@ export default function App({ layout = 'chat', selection, goal }: {
     </SpeakerLabelsContext.Provider>
     </OpenPatchContext.Provider>
     </DelegationOfferedContext.Provider>
+    </RunnerModelNotesContext.Provider>
     </ModelDiscoveryContext.Provider>
     </RunnerNamesContext.Provider>
   );

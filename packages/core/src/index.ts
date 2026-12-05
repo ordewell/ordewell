@@ -134,6 +134,7 @@ export type { PlanRequest } from './services/Planner';
 export { ContextCollector } from './services/ContextCollector';
 export { discoverGeminiModels } from './services/ModelDiscovery';
 export type { ExecImpl, UnlistedReason } from './services/ModelDiscovery';
+export { unlistedRunnerMessage } from './services/runnerChoice';
 export { ModelResolver } from './services/ModelResolver';
 export type { ModelResolverDeps } from './services/ModelResolver';
 export { RunnerInstallation } from './services/RunnerInstallation';

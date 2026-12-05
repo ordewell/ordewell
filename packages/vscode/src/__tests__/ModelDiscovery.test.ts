@@ -159,37 +159,37 @@ describe('the key wizard', () => {
   });
 });
 
-describe('the empty-catalog warning', () => {
-  function discoveryOver(empty: string[]) {
-    const registry = new RunnerRegistry();
-    const showWarningMessage = vi.fn();
-    const models: DiscoveredModel[] = [{ modelId: 'm', modelLabel: 'M', variants: [] }];
-    const discovery = new ModelDiscovery(anything<ModelDiscoveryDeps>({
-      vscodeApi: { window: { showWarningMessage } },
-      codexSandbox: undefined,
-      config: anything({ enabledRunners: [], configuredProviders: [], orchestratorModel: '', rawOrchestratorModel: '', aiProvider: 'claude-code' }),
-      runnerRegistry: registry,
-      runnerInstallation: anything({
-        plannerUsability: async () => ({ usable: false }),
-        runnerUsability: async () => ({ usable: true }),
-        filterInstalled: async () => ['claude-code', 'codex', 'openrouter'],
-      }),
-      modelResolver: anything({
-        modelsForRunners: async (runners: string[]) => Object.fromEntries(runners.map((r) => [r, empty.includes(r) ? [] : models])),
-        pickerOptions: async () => [],
-        refresh: async () => {},
-        getDiscoveryErrors: () => ({}),
-        getRunnerDiscoveryErrors: () => ({}),
-        getRunnerUnlisted: () => ({}),
-        getCachedPickerOptions: () => [],
-      }),
-      chatProvider: anything(),
-      modelAllowlist: () => ({}),
-      refreshPlannerState: async () => {},
-    }));
-    return { discovery, showWarningMessage };
-  }
+function discoveryOver(empty: string[], errors: Record<string, string> = {}, unlisted: Record<string, string> = {}) {
+  const registry = new RunnerRegistry();
+  const showWarningMessage = vi.fn();
+  const models: DiscoveredModel[] = [{ modelId: 'm', modelLabel: 'M', variants: [] }];
+  const discovery = new ModelDiscovery(anything<ModelDiscoveryDeps>({
+    vscodeApi: { window: { showWarningMessage } },
+    codexSandbox: undefined,
+    config: anything({ enabledRunners: [], configuredProviders: [], orchestratorModel: '', rawOrchestratorModel: '', aiProvider: 'claude-code' }),
+    runnerRegistry: registry,
+    runnerInstallation: anything({
+      plannerUsability: async () => ({ usable: false }),
+      runnerUsability: async () => ({ usable: true }),
+      filterInstalled: async () => ['claude-code', 'codex', 'openrouter'],
+    }),
+    modelResolver: anything({
+      modelsForRunners: async (runners: string[]) => Object.fromEntries(runners.map((r) => [r, empty.includes(r) ? [] : models])),
+      pickerOptions: async () => [],
+      refresh: async () => {},
+      getDiscoveryErrors: () => ({}),
+      getRunnerDiscoveryErrors: () => errors,
+      getRunnerUnlisted: () => unlisted,
+      getCachedPickerOptions: () => [],
+    }),
+    chatProvider: anything(),
+    modelAllowlist: () => ({}),
+    refreshPlannerState: async () => {},
+  }));
+  return { discovery, showWarningMessage };
+}
 
+describe('the empty-catalog warning', () => {
   // Bug: a provider runner whose catalog came back empty was told its CLI might be cold, and to rebuild core.
   it('words an empty provider runner catalog as a key or endpoint failure, not a cold CLI', async () => {
     const { discovery, showWarningMessage } = discoveryOver(['openrouter']);
@@ -212,6 +212,27 @@ describe('the empty-catalog warning', () => {
     expect(said).toContain('Ordewell discovered no models for installed runner: codex.');
     expect(said).toContain('The CLI may be cold');
     expect(said).not.toContain('built-in runner');
+  });
+});
+
+describe('the empty-catalog warning with the runner\'s own reason', () => {
+  it('says why the runner listed nothing in place of the cold-CLI guess', async () => {
+    const reason = 'Codex is not signed in. Run codex login.';
+    const { discovery, showWarningMessage } = discoveryOver(['codex'], { codex: reason }, { codex: 'signed-out' });
+
+    await discovery.refresh();
+
+    const [said] = showWarningMessage.mock.calls[0] as [string];
+    expect(said).toContain(`Ordewell discovered no models for installed runner: codex. ${reason}`);
+    expect(said).not.toContain('The CLI may be cold');
+  });
+
+  it('warns of nothing for an agent that runs on its own default model', async () => {
+    const { discovery, showWarningMessage } = discoveryOver(['codex'], { codex: 'Codex offers no model to choose.' }, { codex: 'no-choice' });
+
+    await discovery.refresh();
+
+    expect(showWarningMessage).not.toHaveBeenCalled();
   });
 });
 

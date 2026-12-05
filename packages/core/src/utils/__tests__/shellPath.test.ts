@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as path from 'path';
 import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { augmentedPath, clearAugmentedPathCache, wellKnownBinDirs, withPath } from '../shellPath';
 
 const posixOnly = process.platform === 'win32' ? describe.skip : describe;
@@ -48,6 +48,14 @@ posixOnly('augmentedPath', () => {
     const segments = (await augmentedPath(exec)).split(path.delimiter);
     expect(segments.some((s) => s.endsWith('/.local/bin'))).toBe(true);
     expect(segments.some((s) => s.endsWith('/.opencode/bin'))).toBe(true);
+  });
+
+  it('finds Grok and Kimi Code where their installers put them, when the login shell fails', async () => {
+    const exec = async () => { throw new Error('shell blew up'); };
+
+    const segments = (await augmentedPath(exec)).split(path.delimiter);
+    expect(segments).toContain(path.join(homedir(), '.grok', 'bin'));
+    expect(segments).toContain(path.join(homedir(), '.kimi-code', 'bin'));
   });
 
   it('caches the resolution for the process lifetime', async () => {
@@ -121,6 +129,11 @@ describe('wellKnownBinDirs on Windows', () => {
   it('emits no duplicates, since APPDATA usually restates the literal npm path', () => {
     const d = dirs();
     expect(new Set(d).size).toBe(d.length);
+  });
+
+  it('covers Grok and Kimi Code, whose installers keep their own bin dirs', () => {
+    expect(dirs()).toContain('C:\\Users\\me\\.grok\\bin');
+    expect(dirs()).toContain('C:\\Users\\me\\.kimi-code\\bin');
   });
 
   it('leaves the POSIX list alone', () => {
