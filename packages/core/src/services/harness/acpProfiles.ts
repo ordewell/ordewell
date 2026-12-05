@@ -154,8 +154,17 @@ export interface AcpTelemetryOff {
 export interface AcpKeyRoute {
   /** The agent's own variables that already name its provider: where any is set, the route hands nothing and writes nothing. */
   userVariables: readonly string[];
+  /** Whether the agent's own settings files already name its provider, so the route hands nothing, as for {@link userVariables}. */
+  ownSettings?(env: Readonly<Record<string, string | undefined>>): boolean;
   /** Whether the agent can be pinned to Ordewell's `vendor` at `baseUrl`, the endpoint Ordewell reaches it at. */
   reaches(vendor: AiProvider, baseUrl: string): boolean;
+  /**
+   * The endpoint as the agent is handed it, for an agent that takes the
+   * vendor's host and adds the API's path itself (goose's `OPENROUTER_HOST`):
+   * what the spawn must name for the key to count as pinned. The base URL
+   * when absent.
+   */
+  pinnedAt?(endpoint: AcpKeyEndpoint): string;
   /**
    * The variables that carry the key, in the agent's own names, and with it
    * the endpoint and the model where the agent reads them from its variables.
@@ -176,6 +185,12 @@ export interface AcpKeyRoute {
    */
   homeHoldsSessions?: boolean;
   telemetryOff: AcpTelemetryOff;
+  /**
+   * The key only stands in for a provider the agent lacks (goose): a start the
+   * agent's own settings sign in is never handed it, so its own models and the
+   * route's are never listed together, and its own keep their bare ids.
+   */
+  standsIn?: boolean;
   /** The refusal of a start that needs a key the route cannot hand, as a planner whose controls move the home its own sign-in is in; none when absent. */
   withoutKey?(kind: 'planner' | 'task'): string | undefined;
   /**
