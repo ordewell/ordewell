@@ -48,6 +48,8 @@ import { failedRestrictionCheck } from './acpRestrictionCheck';
 const DEFAULT_INIT_TIMEOUT_MS = 30_000;
 
 const MODEL_COMMAND = 'model';
+/** How long an answered turn waits for the meter an `after-answer` agent sends next; Kimi Code's came 0 to 50 ms after, in every recording. */
+const ACP_TRAILING_USAGE_MS = 1_000;
 
 /** Where a process finds its temp directory: POSIX's, then Windows's. */
 const TEMP_DIR_VARIABLES = ['TMPDIR', 'TMP', 'TEMP'] as const;
@@ -186,6 +188,8 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   private context: AcpContextReading | null = null;
   /** Whether this turn's message was a command: a `/clear` or `/compact` the user asked for empties the context on purpose. */
   private commandTurn = false;
+  /** An answered turn whose end waits for the meter the agent sends after its answer (`AcpProfile.usage`'s `after-answer`). */
+  private trailing: { turn: AcpTurn; end: () => void; timer: ReturnType<typeof setTimeout> } | null = null;
 
   constructor(deps: AgentProcessDeps, profile: AcpProfile) {
     super(deps);
@@ -212,6 +216,8 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
       });
     }
     void this.processEnded.then(() => {
+      // Its exit ends a turn still waiting for the meter, as it ends any open one.
+      this.dropTrailing();
       this.rpc.close('The agent exited.');
       this.cancelPermissions();
     });
@@ -780,6 +786,25 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
       return;
     }
     this.cancelPermissions();
+    if (turn && response.ok && this.profile.usage?.from === 'after-answer' && !this.outcome.requested) {
+      // Ended when the meter arrives, or once it has had its moment.
+      const end = () => {
+        this.dropTrailing();
+        this.endAnswered(turn, response, answered);
+      };
+      this.trailing = { turn, end, timer: setTimeout(end, ACP_TRAILING_USAGE_MS) };
+      return;
+    }
+    this.endAnswered(turn, response, answered);
+  }
+
+  /** Forgets the turn waiting for its meter, which then ends some other way or not at all. */
+  private dropTrailing(): void {
+    if (this.trailing) clearTimeout(this.trailing.timer);
+    this.trailing = null;
+  }
+
+  private endAnswered(turn: AcpTurn | null, response: RpcResponse, answered: ((answered: boolean) => void) | null): void {
     if (turn) {
       if (response.ok) {
         const parsed = parseAcp(promptResponseSchema, response.result);
@@ -803,7 +828,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   /** The turn's tokens where the profile says the agent puts them in the answer's `_meta`; nothing it cannot read. */
   private metaUsage(meta: Record<string, unknown> | null | undefined): AcpTokenUsage | undefined {
     const source = this.profile.usage;
-    if (!source || !meta) return undefined;
+    if (source?.from !== 'meta' || !meta) return undefined;
     const usage = parseAcp(tokenUsageSchema, meta[source.key]);
     return usage.ok ? usage.value : undefined;
   }
@@ -846,6 +871,13 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
         this.fail(`${this.name} reported a call of its own tool "${foreign}", which this start does not register`);
         return;
       }
+    }
+    const trailing = this.trailing;
+    if (trailing && update.sessionUpdate === 'usage_update' && parentCall(update) === undefined) {
+      this.noteContext({ used: update.used, size: update.size });
+      for (const event of reduceUpdate(trailing.turn, update).events) this.announce(event);
+      trailing.end();
+      return;
     }
     if (this.turn) {
       if (update.sessionUpdate === 'tool_call' && !this.reports.has(update.toolCallId)) this.reports.set(update.toolCallId, update);
@@ -1103,6 +1135,11 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
    * prompt, false when it does not within `timeoutMs` or the process ends.
    */
   async interrupt(timeoutMs: number): Promise<boolean> {
+    // The agent has answered already: its turn ends as it answered, without the meter.
+    if (this.trailing) {
+      this.trailing.end();
+      return true;
+    }
     if (!this.process || this.exited || !this.turn || !this.turnAnswered) return false;
     this.outcome.request();
     this.rpc.notify('session/cancel', { sessionId: this.sessionId });
@@ -1142,6 +1179,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
 
   override dispose(): void {
     if (this.isDisposed) return;
+    this.dropTrailing();
     // Answered on the wire now: the process goes with this call, before a
     // promise-settled answer could be written.
     for (const { rpcId } of this.held.values()) this.rpc.respond(rpcId, { outcome: CANCELLED });

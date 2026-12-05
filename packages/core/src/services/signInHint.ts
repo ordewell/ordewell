@@ -30,6 +30,8 @@ export interface RunnerSignIn {
   key?: { provider: AiProvider; label: string; others?: string; paid?: true };
   /** How the agent signs in where Ordewell runs nothing for it, as a clause. */
   byHand?: string;
+  /** What its login sets up where that is no sign-in (`RunnerAuthSpec.setsUp`). */
+  setsUp?: string;
   /**
    * Its credential hook found no key Ordewell could hand it (ADR-0060, R9):
    * the agent was never asked, so this is no sign-out, and a way in counts
@@ -113,6 +115,7 @@ export function signInOf(manifest: RunnerManifest, keyRoute?: KeySignInRoute): R
     ...(login ? { login } : {}),
     ...(key ? { key } : {}),
     ...(manifest.signIn ? { byHand: manifest.signIn } : {}),
+    ...(login && manifest.auth?.setsUp ? { setsUp: manifest.auth.setsUp } : {}),
   };
 }
 
@@ -128,7 +131,8 @@ export function describeSignIn(signIn: RunnerSignIn, syntax: SignInSyntax): stri
 
 /** The hint's first sentence alone: what keeps the agent out, before any way in. */
 export function describeSignInLead(signIn: RunnerSignIn): string {
-  return setsUpKey(signIn) ? `${signIn.label} has no provider API key Ordewell can hand it.` : `${signIn.label} is not signed in.`;
+  if (setsUpKey(signIn)) return `${signIn.label} has no provider API key Ordewell can hand it.`;
+  return signIn.setsUp ? `${signIn.label} has no ${signIn.setsUp} set up.` : `${signIn.label} is not signed in.`;
 }
 
 /**
@@ -138,7 +142,7 @@ export function describeSignInLead(signIn: RunnerSignIn): string {
  * the agent itself was never asked and reported nothing.
  */
 export function describeLoginStillBlocked(label: string, signIn: RunnerSignIn | undefined, syntax: SignInSyntax): string {
-  if (!setsUpKey(signIn)) return `${label} still reports not logged in.`;
+  if (!setsUpKey(signIn)) return signIn?.setsUp ? `${label} still has no ${signIn.setsUp} set up.` : `${label} still reports not logged in.`;
   return `The ${label} setup finished, but Ordewell still has no provider API key it can hand ${label}. ${describeSignInWays(signIn, syntax)}`;
 }
 
@@ -163,8 +167,9 @@ export function describeSignInWays(signIn: RunnerSignIn, syntax: SignInSyntax): 
     const surface = syntax.login(signIn.runner);
     // The headless CLI's way in is the agent's command; naming it twice would
     // read as two routes where there is one.
-    if (surface) routes.push(ownNamed ? `sign in with ${surface}, or run ${own}` : `sign in with ${surface}`);
-    else if (ownNamed) routes.push(`run ${own} to sign in`);
+    const verb = signIn.setsUp ? 'set it up' : 'sign in';
+    if (surface) routes.push(ownNamed ? `${verb} with ${surface}, or run ${own}` : `${verb} with ${surface}`);
+    else if (ownNamed) routes.push(`run ${own} to ${verb}`);
   }
   if (signIn.key) {
     const others = signIn.key.others ? ` (or ${signIn.key.others})` : '';

@@ -296,6 +296,32 @@ describe('Kimi Code, replayed from Kimi Code 2.8.1', () => {
     await agent.finished;
   });
 
+  it('records the turn\'s model and context from the meter Kimi sends just after its answer, before the turn ends', async () => {
+    const { mcp } = await taskToken();
+    const { agent, adapter } = kimi(replay('ordewell-tool', completing('ordewell-tool')));
+    await adapter.start(taskStart(mcp));
+    const events = await turn(adapter);
+
+    // Recorded: the answer, then `usage_update` 23 ms later; Kimi sends neither tokens nor a meter in the turn.
+    const usage = events.flatMap((e) => (e.type === 'usage' ? [e.record] : []));
+    expect(usage).toEqual([expect.objectContaining({ model: MODEL, contextTokens: 14050, contextWindow: 1047576 })]);
+    expect(events.findIndex((e) => e.type === 'usage')).toBeLessThan(events.findIndex((e) => e.type === 'turn_end'));
+    expect(agent.problems).toEqual([]);
+    await agent.finished;
+  });
+
+  it('ends a turn whose meter never comes once it has waited a moment, as answered', async () => {
+    const { mcp } = await taskToken();
+    const steps = replay('ordewell-tool', completing('ordewell-tool')).filter((step) => !('notify' in step && JSON.stringify(step.params).includes('usage_update')));
+    const { adapter } = kimi(steps);
+    await adapter.start(taskStart(mcp));
+    const events = await turn(adapter);
+
+    expect(events.filter((e) => e.type === 'usage')).toEqual([]);
+    expect(events.at(-1)).toEqual(expect.objectContaining({ type: 'turn_end' }));
+    expect(events.some((e) => e.type === 'error')).toBe(false);
+  });
+
   it('runs a write unasked in Kimi\'s default mode inside a git workspace, as its manifest says, and asks only for task_complete', async () => {
     const { mcp, completed } = await taskToken();
     const { agent, adapter } = kimi(replay('edit', completing('edit')));
@@ -555,6 +581,16 @@ describe('Kimi Code as a planner, replayed from Kimi Code 2.8.1 (ADR-0060, R3)',
     expect(summaryOf('planner')).toEqual(expect.objectContaining({ calls: ['list_runners', 'list_models', 'submit_plan'], leftBehind: [] }));
     expect(summaryOf('planner').toolsOffered.every((tool) => tool.startsWith('mcp__ordewell__'))).toBe(true);
     expect(agent.problems).toEqual([]);
+    await agent.finished;
+  });
+
+  it('records a planner turn\'s model and context from the meter Kimi sends after its answer', async () => {
+    const mcp = await plannerToken();
+    const { agent, adapter } = kimi(replay('planner', EAGER_CONTACT));
+    await adapter.start(plannerStart(mcp));
+    const events = await turn(adapter);
+
+    expect(events.flatMap((e) => (e.type === 'usage' ? [e.record] : []))).toEqual([expect.objectContaining({ model: MODEL, contextTokens: 16059 })]);
     await agent.finished;
   });
 

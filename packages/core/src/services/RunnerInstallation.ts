@@ -8,9 +8,10 @@ import { compareVersions } from '../utils/version';
 import type { ExecImpl } from './ModelDiscovery';
 import { connectorFor } from './harness/connectors';
 import { forgetRunnerAuth, readRunnerAuth, recordedRunnerAuth, recordRunnerAuth, runnerAuthClock, type RunnerAuth, type RunnerAuthExec } from './runnerAuth';
-import { VENDORS, vendorConfiguredIn } from './apiProviders';
+import { vendorConfiguredIn } from './apiProviders';
 import { withHostCredentials } from './hostCredentials';
 import { unregisteredRunnerMessage, withAccountEnv } from './RunnerAccounts';
+import { providerRunnerUnconfigured } from './providerRunners';
 import { runnerEnv } from './harness/runnerEnv';
 
 
@@ -82,8 +83,7 @@ export interface RunnerUsability { usable: boolean; reason?: string; auth?: Runn
 /** Why an in-process runner cannot start: what configures its provider is unset. */
 function unconfiguredReason(manifest: RunnerManifest): string {
   const provider = inProcessProvider(manifest);
-  if (provider === 'openai_compatible') return `No ${manifest.displayName} endpoint is set: set ${VENDORS.openai_compatible.baseUrlEnvVar}.`;
-  return `No ${manifest.displayName} key is set: add one with /key-set.`;
+  return provider ? providerRunnerUnconfigured(provider, manifest.displayName) : `${manifest.displayName ?? manifest.name} cannot be started here.`;
 }
 
 /**

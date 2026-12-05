@@ -1,5 +1,5 @@
 import type { DiscoveredModel } from '../../models/Task';
-import type { RunnerEnv, RunnerKeyRouteModels } from '../../plugins/types';
+import type { RunnerEnv, RunnerKeyRouteContext, RunnerKeyRouteModels } from '../../plugins/types';
 import { VENDORS } from '../apiProviders';
 import { sharedProviderCredentials } from '../hostCredentials';
 import { RunnerCredentialRefusal } from '../signInHint';
@@ -144,7 +144,11 @@ const LISTING_KEY = 'ordewell-model-discovery';
  * `agent`: the agent itself, started as the route starts it, its files
  * written and passed, with a stand-in for the key, for an agent that lists
  * what the route serves from a catalog of its own (DeepSeek Harness's
- * bundled one): it is asked no prompt and opens no connection.
+ * bundled one): it is asked no prompt and opens no connection. Where the
+ * route runs the key's whole catalog (`servesCatalog`), the list is that
+ * catalog's models that take tools, each as the agent names it where it lists
+ * it, so the bundled catalog neither offers a model the key cannot reach nor
+ * hides one it can.
  */
 export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'): RunnerKeyRouteModels {
   const list: RunnerKeyRouteModels = async ({ env, fetch, ask }) => {
@@ -152,7 +156,7 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
     if (!listing) return 'no-key';
     const { vendor } = listing.grant.endpoint;
     const provider = { runnerProvider: vendor, runnerProviderLabel: VENDORS[vendor].label };
-    if (source === 'catalog') {
+    const catalog = async (): Promise<DiscoveredModel[] | null> => {
       const infos = await fetchProviderModels(listing.env, vendor, fetch).catch(() => null);
       if (!infos) return null;
       return infos.filter((info) => !(info.known.supportsTools && !info.supportsTools)).map((info) => ({
@@ -162,27 +166,49 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
         variants: [],
         ...(info.known.contextWindow ? { contextWindow: info.contextWindow } : {}),
       }));
-    }
-    const dir = acpPrivateDir();
-    try {
-      const { endpoint } = listing.grant;
-      const args = [...route.telemetryOff.args ?? []];
-      const started: Record<string, string> = { ...route.env(LISTING_KEY, endpoint), ...route.telemetryOff.env };
-      for (const name of route.configDirs ?? []) started[name] = dir.subdir(name);
-      for (const file of route.files ?? []) {
-        const path = dir.write(file.fileName, file.render(dir.path, endpoint));
-        if (file.pass && 'env' in file.pass) started[file.pass.env] = path;
-        else if (file.pass) args.push(file.pass.flag, path);
-      }
-      const answer = await ask(args, started);
-      return Array.isArray(answer) ? answer.map((model) => ({ ...model, ...provider })) : null;
-    } catch {
-      return null;
-    } finally {
-      dir.remove();
-    }
+    };
+    if (source === 'catalog') return catalog();
+    const listed = await askAgent(route, listing.grant.endpoint, ask);
+    if (!listed) return null;
+    const own = listed.map((model) => ({ ...model, ...provider }));
+    const ids = route.servesCatalog?.(vendor);
+    if (!ids) return own;
+    // The agent's own catalog is bundled, not the key's: it lists models the
+    // key's account cannot reach and misses some it can.
+    const reachable = await catalog();
+    if (!reachable) return null;
+    const byCatalogId = new Map(own.flatMap((model) => {
+      const id = ids.catalogId(model.modelId);
+      return id === undefined ? [] : [[id, model] as const];
+    }));
+    return reachable.map((model) => byCatalogId.get(model.modelId) ?? { ...model, modelId: ids.unlisted(model.modelId) });
   };
   // What `grantKey` would answer a planner on a `sign-in:` model: the user's own variables take the route out of it.
   list.signInPlannerRefusal = (env) => (namesOwnProvider(route, env) ? undefined : route.withoutKey?.('planner'));
   return list;
+}
+
+/**
+ * The agent asked for what the route serves, started as the route starts it,
+ * its files written and passed, with a stand-in for the key: null where it
+ * gives no list.
+ */
+async function askAgent(route: AcpKeyRoute, endpoint: AcpKeyEndpoint, ask: RunnerKeyRouteContext['ask']): Promise<DiscoveredModel[] | null> {
+  const dir = acpPrivateDir();
+  try {
+    const args = [...route.telemetryOff.args ?? []];
+    const started: Record<string, string> = { ...route.env(LISTING_KEY, endpoint), ...route.telemetryOff.env };
+    for (const name of route.configDirs ?? []) started[name] = dir.subdir(name);
+    for (const file of route.files ?? []) {
+      const path = dir.write(file.fileName, file.render(dir.path, endpoint));
+      if (file.pass && 'env' in file.pass) started[file.pass.env] = path;
+      else if (file.pass) args.push(file.pass.flag, path);
+    }
+    const answer = await ask(args, started);
+    return Array.isArray(answer) ? answer : null;
+  } catch {
+    return null;
+  } finally {
+    dir.remove();
+  }
 }

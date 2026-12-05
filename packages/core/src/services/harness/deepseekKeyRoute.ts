@@ -1,6 +1,6 @@
 import type { AiProvider } from '../../interfaces/IConfig';
 import { VENDORS } from '../apiProviders';
-import type { AcpKeyEndpoint, AcpKeyRoute } from './acpProfiles';
+import type { AcpCatalogIds, AcpKeyEndpoint, AcpKeyRoute } from './acpProfiles';
 
 /**
  * What turns dsh's own telemetry off: its OpenTelemetry export reads its mode
@@ -22,6 +22,13 @@ interface DshRoute {
   defaultModel: string;
   sameModels: readonly string[];
   prefixedModels?: Readonly<Record<string, string>>;
+  /**
+   * Where the route runs every model of the key's catalog: the pair route a
+   * model dsh's bundled catalog lacks is listed under, and the wire protocol
+   * a start declares it with, since dsh refuses a model its catalog does not
+   * describe unless the route names one.
+   */
+  declared?: { route: string; api: string };
 }
 
 const ROUTES: Partial<Record<AiProvider, DshRoute>> = {
@@ -29,7 +36,10 @@ const ROUTES: Partial<Record<AiProvider, DshRoute>> = {
   openrouter: { provider: 'openrouter', keyEnv: VENDORS.openrouter.apiKeyEnvVar, defaultModel: 'deepseek/deepseek-v4-flash', sameModels: ['openrouter'],
     // Discovery once asked dsh on its own routes, so a saved plan may name DeepSeek's
     // models as `deepseek-official` pairs; OpenRouter serves them as `deepseek/<id>`.
-    prefixedModels: { 'deepseek-official': 'deepseek/', deepseek: 'deepseek/' } },
+    prefixedModels: { 'deepseek-official': 'deepseek/', deepseek: 'deepseek/' },
+    // OpenRouter speaks the chat-completions protocol for every model it
+    // serves, as dsh 0.2.2-rc.5's catalog speaks it for most of them.
+    declared: { route: 'openrouter-catalog', api: 'openai-completions' } },
 };
 
 /** The patch a start that hands a key is given, by `--patch`, applied after every profile and home patch of dsh's. */
@@ -55,17 +65,30 @@ export const disabled = (rows: readonly string[]): string => rows.map((id) => `-
  * pair of route and model) or as a bare id, else the route's default. A pair
  * of a route of dsh's own that the key's route serves is named as that route
  * names it (DeepSeek's on OpenRouter); one of any other route is refused: dsh would send its
- * request where Ordewell holds no key.
+ * request where Ordewell holds no key. A pair of the route's declared catalog
+ * (`openrouter-catalog`) is the key's catalog id itself, declared by the patch.
  */
 export function dshModel(route: DshRoute, named: string | undefined): string {
-  if (!named) return route.defaultModel;
+  return routeModel(route, named).model;
+}
+
+/** dsh's JSON pair of route and model, or null for any other id. */
+function pairOf(named: string): [string, string] | null {
   let pair: unknown;
-  try { pair = JSON.parse(named); } catch { return named; }
-  if (!Array.isArray(pair) || pair.length !== 2 || !pair.every((part) => typeof part === 'string')) return named;
-  const [provider, model] = pair as [string, string];
-  if (route.sameModels.includes(provider)) return model;
+  try { pair = JSON.parse(named); } catch { return null; }
+  return Array.isArray(pair) && pair.length === 2 && pair.every((part) => typeof part === 'string') ? pair as [string, string] : null;
+}
+
+/** {@link dshModel}, and whether the start declares it: a catalog model dsh's own catalog lacks. */
+function routeModel(route: DshRoute, named: string | undefined): { model: string; declared: boolean } {
+  if (!named) return { model: route.defaultModel, declared: false };
+  const pair = pairOf(named);
+  if (!pair) return { model: named, declared: false };
+  const [provider, model] = pair;
+  if (provider === route.declared?.route) return { model, declared: true };
+  if (route.sameModels.includes(provider)) return { model, declared: false };
   const prefix = route.prefixedModels?.[provider];
-  if (prefix !== undefined) return `${prefix}${model}`;
+  if (prefix !== undefined) return { model: `${prefix}${model}`, declared: false };
   throw new Error(`DeepSeek Harness's model ${model} is on its ${provider} route, and the key Ordewell holds is for ${route.provider}: pick a ${route.provider} model, or none for ${route.defaultModel}.`);
 }
 
@@ -78,13 +101,28 @@ export function dshModel(route: DshRoute, named: string | undefined): string {
 function routePatch(_dir: string, endpoint?: AcpKeyEndpoint): string {
   const route = endpoint && ROUTES[endpoint.vendor];
   if (!endpoint || !route) throw new Error('DeepSeek Harness is started on a route only with a key Ordewell hands it.');
-  const model = JSON.stringify(dshModel(route, endpoint.model));
-  const session = `  config:\n    provider: ${route.provider}\n    model: ${model}\n`;
+  const { model, declared } = routeModel(route, endpoint.model);
+  const session = `  config:\n    provider: ${route.provider}\n    model: ${JSON.stringify(model)}\n`;
+  // The route then serves that one model, which is all a start runs.
+  const declaration = declared && route.declared ? `        api: ${route.declared.api}\n        models:\n          - id: ${JSON.stringify(model)}\n` : '';
   return '# Written by Ordewell for one start of DeepSeek Harness (ADR-0060, R9).\n'
-    + `- id: llm-pi-ai\n  config:\n    providers:\n      ${route.provider}:\n        apiKeyEnv: ${route.keyEnv}\n        baseURL: ${JSON.stringify(endpoint.baseUrl)}\n`
+    + `- id: llm-pi-ai\n  config:\n    providers:\n      ${route.provider}:\n        apiKeyEnv: ${route.keyEnv}\n        baseURL: ${JSON.stringify(endpoint.baseUrl)}\n${declaration}`
     + `- id: acp\n${session}`
     + `- id: agent-default-model\n${session}`
     + disabled(ROWS_OFF);
+}
+
+/** How dsh's pairs on a route that runs its key's whole catalog name that catalog's models. */
+function catalogIds(route: DshRoute | undefined): AcpCatalogIds | undefined {
+  const declared = route?.declared;
+  if (!route || !declared) return undefined;
+  return {
+    catalogId: (listed) => {
+      const pair = pairOf(listed);
+      return pair && route.sameModels.includes(pair[0]) ? pair[1] : undefined;
+    },
+    unlisted: (catalogId) => JSON.stringify([declared.route, catalogId]),
+  };
 }
 
 /**
@@ -99,6 +137,7 @@ export const DSH_KEY_ROUTE: AcpKeyRoute = {
   env: (key, endpoint) => ({ [ROUTES[endpoint.vendor]!.keyEnv]: key }),
   files: [{ fileName: DSH_ROUTE_PATCH, render: routePatch, pass: { flag: '--patch' } }],
   telemetryOff: { env: DEEPSEEK_HARNESS_TELEMETRY_OFF, files: [DSH_ROUTE_PATCH] },
+  servesCatalog: (vendor) => catalogIds(ROUTES[vendor]),
   withoutKey: () => 'DeepSeek Harness runs in Ordewell only on a DeepSeek or OpenRouter key saved in Ordewell (/key-set): Ordewell hands it that key on a route it pins, with dsh\'s telemetry and session-log upload off, which its own sign-in would leave on.',
 };
 

@@ -10,7 +10,7 @@ import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import { CLAUDE_CODE_MANIFEST } from '../../plugins/builtin/claude-code.manifest';
 import { recordRunnerAuth, resetRunnerAuth } from '../../services/runnerAuth';
 import { describePlannerNotReady, plannerNotReadyFor, TERMINAL_UI_COMMANDS } from '../../services/plannerReadiness';
-import { BaseConfig } from '../BaseConfig';
+import { BaseConfig, isAgentPick, isVendorModelFor } from '../BaseConfig';
 import { EnvConfig } from '../EnvConfig';
 import { AiProvider, PlannerBackendId } from '../IConfig';
 
@@ -309,6 +309,41 @@ describe('BaseConfig', () => {
         process.env.ORCHESTRATOR_MODEL = 'anthropic/claude-sonnet-4';
         expect(new EnvConfig().aiProvider).toBe('claude-code');
       });
+    });
+
+    describe('a named agent\'s saved model, at a restart', () => {
+      // Grok Build and Kimi Code run OpenRouter's ids on the key route, as `ordewell planner` saves them.
+      it.each([['grok-build', 'deepseek/deepseek-v4.1-flash-1017'], ['kimi-code', 'z-ai/glm-5.4']] as const)('%s keeps the OpenRouter id it was saved with', (agent, model) => {
+        process.env.AI_PROVIDER = agent;
+        process.env.ORCHESTRATOR_MODEL = model;
+        expect(new EnvConfig().orchestratorModel).toBe(model);
+        expect(isVendorModelFor(agent, model)).toBe(false);
+        expect(isAgentPick(agent, model)).toBe(true);
+      });
+
+      it('an agent that cannot run an OpenRouter id is still not handed one left from an old setup', () => {
+        process.env.AI_PROVIDER = 'claude-code';
+        process.env.ORCHESTRATOR_MODEL = 'deepseek/deepseek-v4.1-flash-1017';
+        expect(new EnvConfig().orchestratorModel).toBe('');
+        expect(isVendorModelFor('claude-code', 'deepseek/deepseek-v4.1-flash-1017')).toBe(true);
+      });
+
+      it.each([['kimi-code', 'z-ai/glm-5.4'], ['grok-build', 'qwen/qwen4-35b-a3b']] as const)(
+        '%s keeps an OpenRouter id it remembers as its own pick, where the configured model is another\'s',
+        (agent, model) => {
+          // `rememberedChoice` read such a pick as a vendor slug and dropped it.
+          new SettingsService().setPlannerModel(agent, { model, effort: 'high' });
+          try {
+            process.env.AI_PROVIDER = agent;
+            process.env.ORCHESTRATOR_MODEL = 'openai:gpt-4o';
+            const config = new EnvConfig();
+            expect(config.orchestratorModel).toBe(model);
+            expect(config.plannerThinkingEffort).toBe('high');
+          } finally {
+            new SettingsService().setPlannerModel(agent, undefined);
+          }
+        },
+      );
     });
 
     it('an installed coding agent plans when nothing was chosen and no key is set (ADR-0009)', () => {

@@ -140,6 +140,12 @@ export interface RunnerAuthSpec {
    * judge of either.
    */
   read?: (answer: RunnerAuthStatus) => 'signed-in' | 'signed-out' | null;
+  /**
+   * What the login sets up where it is no sign-in, as a noun ("provider"
+   * for goose's `goose configure`): a hint then says that is missing, not
+   * that the user is signed out.
+   */
+  setsUp?: string;
 }
 
 export interface RunnerFeatures {

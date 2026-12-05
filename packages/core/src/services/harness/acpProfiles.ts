@@ -184,6 +184,23 @@ export interface AcpKeyRoute {
    * the agent would pick (Kimi Code). Absent: the route names its own default.
    */
   modelRequired?: boolean;
+  /**
+   * For a vendor whose whole catalog a start on the route can run, by the
+   * vendor's own ids (dsh's OpenRouter route, whose patch declares a model its
+   * bundled catalog lacks): how the agent's listing meets that catalog. Its
+   * listing is then the catalog's models that take tools, each as the agent
+   * lists it where it does, so it offers none the key cannot reach and misses
+   * none it can. Absent, or undefined for a vendor: the agent's list alone.
+   */
+  servesCatalog?(vendor: AiProvider): AcpCatalogIds | undefined;
+}
+
+/** How a route's model ids and its vendor's catalog ids name the same model. */
+export interface AcpCatalogIds {
+  /** The catalog id of a model the agent listed, or undefined for one of a route the key is not for. */
+  catalogId(listed: string): string | undefined;
+  /** The id a start names a catalog model the agent did not list by. */
+  unlisted(catalogId: string): string;
 }
 
 /** Spawn-level controls that take the agent's own write, shell and web tools away. */
@@ -423,10 +440,12 @@ export interface AcpProfile {
   /**
    * Where the agent puts a turn's tokens when its prompt answer has no
    * `usage` of its own: under `key` in that answer's `_meta` (Grok Build),
-   * read in ACP's token-usage shape. The answer's own `usage` comes first;
-   * absent, only that is read.
+   * read in ACP's token-usage shape. `after-answer`: the agent's one report
+   * of the turn, its context meter, is a `usage_update` sent just after the
+   * answer (Kimi Code), so the turn's end waits a moment for it. The
+   * answer's own `usage` comes first; absent, only that is read.
    */
-  usage?: { from: 'meta'; key: string };
+  usage?: { from: 'meta'; key: string } | { from: 'after-answer' };
   usageLimitReset?(tail: string, now: Date): Date | null;
   promptCacheTtlMs?: number;
   /** Absent: writable tasks only. */

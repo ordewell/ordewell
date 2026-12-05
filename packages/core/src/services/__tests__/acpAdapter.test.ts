@@ -966,6 +966,50 @@ describe('AcpAdapter interrupt', () => {
   });
 });
 
+describe('AcpAdapter, for an agent that meters a turn just after its answer (Kimi Code)', () => {
+  const AFTER: AcpProfile = { ...PROFILE, usage: { from: 'after-answer' } };
+  const answered = (): FakeAcpStep[] => [...handshake(), { expect: 'session/prompt' }, { answer: { stopReason: 'end_turn' }, to: 'session/prompt' }];
+  const waiting = (adapter: AcpAdapter) => vi.waitFor(() => expect(Reflect.get(adapter, 'trailing')).not.toBeNull());
+
+  it('ends a turn waiting for its meter at once when interrupted, as answered, and cancels nothing', async () => {
+    const { adapter, agent } = setup(answered(), AFTER);
+    await adapter.start(taskStart());
+    const events: AgentEvent[] = [];
+    const sent = adapter.send('go', (e) => events.push(e));
+    await waiting(adapter);
+
+    expect(await adapter.interrupt(1000)).toBe(true);
+    await sent;
+    expect(events).toEqual([{ type: 'turn_end' }]);
+    expect(agent.requests('session/cancel')).toEqual([]);
+  });
+
+  it('lets the agent\'s exit end a turn waiting for its meter, with nothing after it', async () => {
+    const { adapter } = setup([...answered(), { run: (agent) => { void agent.close(1); } }], AFTER);
+    await adapter.start(taskStart());
+    const events: AgentEvent[] = [];
+    const outOfTurn = vi.fn();
+    adapter.onOutOfTurn(outOfTurn);
+    await adapter.send('go', (e) => events.push(e));
+
+    expect(events.map((e) => e.type)).toEqual(['error']);
+    expect(Reflect.get(adapter, 'trailing')).toBeNull();
+    expect(outOfTurn).not.toHaveBeenCalled();
+  });
+
+  it('forgets a turn waiting for its meter when disposed', async () => {
+    const { adapter } = setup(answered(), AFTER);
+    await adapter.start(taskStart());
+    const events: AgentEvent[] = [];
+    void adapter.send('go', (e) => events.push(e));
+    await waiting(adapter);
+
+    adapter.dispose();
+    expect(Reflect.get(adapter, 'trailing')).toBeNull();
+    expect(events).toEqual([]);
+  });
+});
+
 describe('AcpAdapter attach', () => {
   async function issued(server: OrdewellMcpServer, taskComplete = async () => ({ ok: true as const })) {
     return mcpClientConfig(await server.issueTaskToken({ sessionId: 's1', taskId: 't1', attempt: 1 }, { taskComplete } as never));
