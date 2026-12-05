@@ -24,7 +24,7 @@ import {
   type IConfig,
   type IRunner,
 } from '@ordewell/core';
-import { FakeRunnerSession, homeEnv, removeDir, setEnv } from '@ordewell/core/testing';
+import { FakeRunnerSession, homeEnv, patient, removeDir, setEnv } from '@ordewell/core/testing';
 import { stageMachine, writeTwoFileProject, type MachineAgents, type StagedMachine } from '../../../../core/src/services/__tests__/firstRunAMachine';
 import { attachWsHandler, createApp } from '../../../../web/server/app';
 import { createRequestListener } from '../../../../web/server/nodeAdapter';
@@ -52,6 +52,9 @@ export interface OpenedTurn {
   /** The planner's own tools, answered by the session. */
   tools: Handler;
 }
+
+/** How long a fake agent's `--version` or status command may take: past any load a suite puts on the machine. */
+export const FAKE_AGENT_TIMEOUT_MS = patient(60_000);
 
 export const toolContext: { signal: AbortSignal } = { signal: new AbortController().signal };
 
@@ -134,10 +137,14 @@ export async function firstRunADaemon(agents: MachineAgents, options: FirstRunOp
   vi.spyOn(GeminiService.prototype, 'startConversation').mockImplementation(hold('vendor'));
 
   // The probe production builds for a workspace (`installationFor`), on the
-  // machine's PATH: its verdicts are recorded under this workspace.
+  // machine's PATH: its verdicts are recorded under this workspace. Each fake
+  // agent starts a Node, which a loaded machine can keep past the product's
+  // eight seconds; these journeys judge what the agents answer, never how
+  // fast, so a slow answer must still be the answer.
   const installation = new RunnerInstallation(new RunnerRegistry(), undefined, undefined, {
     env: async () => ({}),
     workspace: () => workspace,
+    timeoutMs: FAKE_AGENT_TIMEOUT_MS,
   });
   const pool = new OrchestratorPool({
     accountLimitCollectors: () => [],

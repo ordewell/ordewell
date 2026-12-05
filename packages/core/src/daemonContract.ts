@@ -465,6 +465,12 @@ export interface SkillsResponse {
 export interface RunnersResponse {
   runners: RunnerEntry[];
   orchestratorModel: string;
+  /**
+   * The runners whose install or sign-in probe was still out when a
+   * `partial=1` list answered: not listed yet, and a later `cached=1` read
+   * has them. Absent when none is.
+   */
+  pendingRunners?: string[];
 }
 
 type PlannerCompactionMessage = Extract<SessionMessage, { type: 'planner_compaction' }>;

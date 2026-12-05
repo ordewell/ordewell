@@ -2,12 +2,21 @@ import { Hono } from 'hono';
 import type { OkResponse, RunnersResponse } from '@ordewell/core';
 import { OrchestratorPool } from '../pool/orchestratorPool';
 import { failure, jsonObject, refuse } from './errors';
+import { PARTIAL_CATALOG_MS } from './models';
+
+/**
+ * How long a `partial=1` list waits for the agents' probes: as long as a
+ * partial catalog does, well inside the desktop's 20 s bound on detection and
+ * its proxy's 30 s, so a slow machine is shown what is known rather than
+ * "Couldn't detect coding agents".
+ */
+export const PARTIAL_RUNNERS_MS = PARTIAL_CATALOG_MS;
 
 export function runnersRoute(pool: OrchestratorPool) {
   const router = new Hono();
 
   router.get('/', async (c) => {
-    // getInstalledRunners re-probes the host first (unless `cached=1`), so the
+    // getRunnerList re-probes the host first (unless `cached=1`), so the
     // state read after it reflects the fresh answer rather than the stale default. A workspace's
     // own `.envrc` can choose the account, so the probe and the planner's
     // model are judged for the one that will plan rather than the daemon's cwd.
@@ -18,14 +27,14 @@ export function runnersRoute(pool: OrchestratorPool) {
       const recheck = c.req.query('recheck')?.split(',').filter(Boolean);
       // `cached=1`: a surface reading again on its own takes what the probes hold.
       const cached = c.req.query('cached') === '1';
-      const options = { ...(recheck?.length ? { recheck } : {}), ...(cached ? { cached } : {}) };
-      const runners = await pool.getInstalledRunners(workspace, ...(Object.keys(options).length ? [options] : []));
-      await pool.discoverPlannerCatalogs(undefined, workspace);
-      const state = pool.getRunnerState(workspace);
-      return c.json({
-        runners,
-        orchestratorModel: state.orchestratorModel,
-      } satisfies RunnersResponse);
+      // `partial=1`: a surface that gives up on its read is answered within it, naming the runners still asked.
+      const partial = c.req.query('partial') === '1';
+      const list: RunnersResponse = await pool.getRunnerList(workspace, {
+        ...(recheck?.length ? { recheck } : {}),
+        ...(cached ? { cached } : {}),
+        ...(partial ? { withinMs: PARTIAL_RUNNERS_MS } : {}),
+      });
+      return c.json(list);
     } catch (err) {
       return failure(c, err, 'list runners');
     }

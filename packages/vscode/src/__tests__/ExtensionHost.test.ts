@@ -86,6 +86,7 @@ function fakeChat() {
     setModelConfig: vi.fn(),
     setModelOptions: vi.fn(),
     setModelDiscoveryErrors: vi.fn(),
+    setModelDiscovery: vi.fn(),
     setPlannerBackends: vi.fn(),
     clearIsolationHandoff: vi.fn(),
     reveal: vi.fn(),

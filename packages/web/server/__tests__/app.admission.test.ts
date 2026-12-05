@@ -29,7 +29,7 @@ function fakePool(overrides: Partial<OrchestratorPool> = {}): OrchestratorPool {
     getSettings: vi.fn().mockReturnValue({}),
     discoverPlannerCatalogs: vi.fn(async () => undefined),
     getRunnerState: vi.fn().mockReturnValue({ runners: [], headless: false, orchestratorModel: 'm' }),
-    getInstalledRunners: vi.fn().mockReturnValue([]),
+    getRunnerList: vi.fn().mockResolvedValue({ runners: [], orchestratorModel: 'm' }),
     subscribe: vi.fn(),
     unsubscribe: vi.fn(),
     runSnapshot: vi.fn().mockReturnValue(null),
@@ -205,15 +205,15 @@ describe('daemon admission control', () => {
     });
 
     it('hands a runner list\'s recheck to the pool as the user\'s recovery, and a plain list none (ADR-0052)', async () => {
-      const getInstalledRunners = vi.fn().mockReturnValue([]);
-      const own = await startDaemon(fakePool({ getInstalledRunners }));
+      const getRunnerList = vi.fn().mockResolvedValue({ runners: [], orchestratorModel: 'm' });
+      const own = await startDaemon(fakePool({ getRunnerList }));
       try {
         await request(own.port, '/api/runners?workspace=%2Fw&recheck=cursor-agent%2Cqwen-code', { headers: AUTH });
         await request(own.port, '/api/runners?workspace=%2Fw', { headers: AUTH });
       } finally {
         await own.close();
       }
-      expect(getInstalledRunners.mock.calls).toEqual([['/w', { recheck: ['cursor-agent', 'qwen-code'] }], ['/w']]);
+      expect(getRunnerList.mock.calls).toEqual([['/w', { recheck: ['cursor-agent', 'qwen-code'] }], ['/w', {}]]);
     });
 
     it('reaches the API when it dials localhost by name', async () => {

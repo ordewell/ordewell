@@ -61,6 +61,12 @@ export interface RunnerInstallationOptions {
   authExec?: RunnerAuthExec;
   /** How the CLI is located and started, for the spawnability check and the status command alike; a test pins the host's. */
   launch?: LaunchDeps;
+  /**
+   * How long `--version` and the status command may take; {@link CHECK_TIMEOUT_MS}
+   * unless set. A test whose fake CLIs start a Node each, on a machine a whole
+   * suite loads, sets a longer one: what it judges is the answer, not the speed.
+   */
+  timeoutMs?: number;
 }
 
 /**
@@ -78,6 +84,11 @@ export function parseCliVersion(stdout: string): string | undefined {
   return /\bv?(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?)/.exec(stdout)?.[1];
 }
 /** Whether an agent can be started, why not, and its login verdict beside it. */
+/** Whether a probe failed because it ran past its limit (both probe supervisors and `execFile` mark it `killed`). */
+function timedOut(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && Reflect.get(err, 'killed') === true;
+}
+
 export interface RunnerUsability { usable: boolean; reason?: string; auth?: RunnerAuth; version?: string }
 
 /** Why an in-process runner cannot start: what configures its provider is unset. */
@@ -98,7 +109,8 @@ function withWaysIn(recorded: RunnerAuth | undefined, probed: RunnerAuth): Runne
 }
 
 export class RunnerInstallation {
-  private cache: Map<string, { installed: boolean; at: number; version?: string }> = new Map();
+  /** `timedOut`: the CLI was started but did not answer in time, so it is installed with its version unread. */
+  private cache: Map<string, { installed: boolean; at: number; version?: string; timedOut?: boolean }> = new Map();
   private inflight: Map<string, Promise<boolean>> = new Map();
   private authCache: Map<string, { auth: RunnerAuth; at: number }> = new Map();
   private authInflight: Map<string, Promise<RunnerAuth>> = new Map();
@@ -118,6 +130,7 @@ export class RunnerInstallation {
   private workspace: () => string | undefined;
   private authExec: RunnerAuthExec | undefined;
   private launch: LaunchDeps;
+  private timeoutMs: number;
 
   constructor(
     registry: RunnerRegistry,
@@ -132,6 +145,7 @@ export class RunnerInstallation {
     this.workspace = options.workspace ?? (() => undefined);
     this.authExec = options.authExec;
     this.launch = options.launch ?? {};
+    this.timeoutMs = options.timeoutMs ?? CHECK_TIMEOUT_MS;
   }
 
   /**
@@ -147,6 +161,7 @@ export class RunnerInstallation {
       workspace: () => workspace,
       ...(this.authExec ? { authExec: this.authExec } : {}),
       launch: this.launch,
+      timeoutMs: this.timeoutMs,
     });
     // Whether a CLI is installed is the host's; an auth verdict is keyed by its workspace.
     view.cache = this.cache;
@@ -181,7 +196,8 @@ export class RunnerInstallation {
     if (provider) return this.providerConfigured(provider);
 
     const cached = this.cache.get(runner);
-    if (cached && (cached.installed || this.now() - cached.at < NEGATIVE_TTL_MS)) return cached.installed;
+    // A timed-out answer is held only while its probe is out: the next look asks for the version again.
+    if (cached && !cached.timedOut && (cached.installed || this.now() - cached.at < NEGATIVE_TTL_MS)) return cached.installed;
 
     const existing = this.inflight.get(runner);
     if (existing) return existing;
@@ -194,13 +210,18 @@ export class RunnerInstallation {
 
     const probe = (async () => {
       try {
-        const { stdout } = await this.execImpl(`${command} --version`, { timeout: CHECK_TIMEOUT_MS, signal: this.installSignal });
+        const { stdout } = await this.execImpl(`${command} --version`, { timeout: this.timeoutMs, signal: this.installSignal });
         return { installed: true, version: parseCliVersion(String(stdout ?? '')) };
-      } catch {
+      } catch (err) {
+        // A CLI that was started and did not answer in time is there, only
+        // slow (a loaded machine, a cold start): calling it missing would hide
+        // an installed agent from every list until the next probe. One that
+        // is not on PATH fails at once, with the shell's own exit status.
+        if (timedOut(err) && !this.installSignal.aborted) return { installed: true, version: undefined, timedOut: true };
         return { installed: false, version: undefined };
       }
-    })().then(({ installed, version }) => {
-      this.cache.set(runner, { installed, at: this.now(), ...(version ? { version } : {}) });
+    })().then(({ installed, version, timedOut: late }: { installed: boolean; version: string | undefined; timedOut?: boolean }) => {
+      this.cache.set(runner, { installed, at: this.now(), ...(version ? { version } : {}), ...(late ? { timedOut: true } : {}) });
       this.inflight.delete(runner);
       return installed;
     });
@@ -322,6 +343,7 @@ export class RunnerInstallation {
           env: withAccountEnv(manifest, await this.env(workspace)),
           launch: this.launch,
           signal: this.abort.signal,
+          timeoutMs: this.timeoutMs,
         });
       } catch {
         // A workspace env or status probe that fails is no answer about the

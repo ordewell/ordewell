@@ -81,6 +81,19 @@ describe('ChatViewProvider.setModelDiscoveryErrors', () => {
   });
 });
 
+describe('ChatViewProvider.setModelDiscovery', () => {
+  it('says the catalog is still loading, and replays it to a webview that loads meanwhile', () => {
+    const { provider, posted } = providerWithCapture();
+
+    provider.setModelDiscovery('loading');
+    expect(posted).toEqual([{ type: 'modelDiscovery', state: 'loading' }]);
+
+    posted.length = 0;
+    provider.resendAllState();
+    expect(posted).toContainEqual({ type: 'modelDiscovery', state: 'loading' });
+  });
+});
+
 describe('ChatViewProvider after its webview is disposed', () => {
   it('stops posting to the dead webview and focuses the view again on reveal', () => {
     const { provider, posted, view, dispose } = providerWithCapture();
