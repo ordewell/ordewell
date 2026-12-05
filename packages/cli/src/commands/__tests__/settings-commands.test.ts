@@ -152,6 +152,19 @@ describe('ordewell planner', () => {
     d.close();
   });
 
+  it('names the key beside each agent in the list that plans only on one, and no key beside the rest', async () => {
+    const d = await fakeDaemon({ models: CATALOG, runners: INSTALLED });
+    const { handlePlanner } = await import('../planner');
+    const { stdout } = await capture(() => handlePlanner([], new ApiClient(d.port)));
+
+    const row = (id: string) => stdout.split('\n').find((line) => line.includes(` ${id} `))!;
+    expect(stdout).not.toContain('Coding agents (no API key');
+    expect(row('kimi-code')).toContain('needs an OpenAI-compatible provider key');
+    expect(row('deepseek-harness')).toContain('needs a DeepSeek or OpenRouter key');
+    expect(row('claude-code')).not.toContain('needs');
+    d.close();
+  });
+
   it('writes the daemon-returned model to .env, not an empty string', async () => {
     // The fake daemon's PATCH handler just merges the request body into its
     // settings and echoes them back, so presetting orchestratorModel here
@@ -280,6 +293,15 @@ describe('ordewell planner', () => {
 });
 
 describe('ordewell model', () => {
+  it('says a saved sign-in model cannot plan though the list no longer names it, in the shell\'s own command', async () => {
+    const d = await fakeDaemon({ settings: { aiProvider: 'kimi-code', orchestratorModel: 'sign-in:kimi-code/gone' }, models: CATALOG });
+    const { handleModel } = await import('../model');
+    const { stdout } = await capture(() => handleModel(['show'], new ApiClient(d.port)));
+    expect(stdout).toContain('The saved planner model sign-in:kimi-code/gone cannot plan.');
+    expect(stdout).toContain('save one with `ordewell key set openrouter <key>`');
+    d.close();
+  });
+
   it('refuses a model the harness planner runner was not discovered with', async () => {
     const d = await fakeDaemon({ settings: { aiProvider: 'claude-code' }, models: CATALOG });
     const { handleModel } = await import('../model');

@@ -6,7 +6,7 @@ import type { PlannerBackend } from '@ordewell/ui/protocol';
 import {
   AGENT_DEFAULT_MODEL, describeSignInWays, isProviderRunner, runnerEntryReadiness, setsUpKey, signInAction, signInOfVerdict,
   SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, TERMINAL_UI_SIGN_IN, type RunnerSignIn,
-  describeRefusedPlannerModel, plannerModelRefusal, plannerModels,
+  describeRefusedPlannerModel, NO_PLANNER_MODEL, plannerModelRefusal, plannerModels,
 } from '@ordewell/core/plan-utils';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { THEME_CHOICES, type ThemePref } from '../../frame/themePref';
@@ -91,10 +91,14 @@ function RestoreRunDefaults({ disabled, onRestore }: { disabled: boolean; onRest
   );
 }
 
-function Planner({ settings, backends, models, modelsPending, busy, onPlanner, onModel, onEffort }: {
+function Planner({ settings, backends, runner, models, noModel, modelsPending, busy, onPlanner, onModel, onEffort }: {
   settings: SettingsResponse;
   backends: readonly PlannerBackend[];
+  /** The agent that plans; undefined for a vendor. */
+  runner: string | undefined;
   models: DiscoveredModel[] | undefined;
+  /** The planner has no model it can start, so its agent default is none either. */
+  noModel: boolean;
   modelsPending: boolean;
   busy: boolean;
   onPlanner(provider: string): void;
@@ -104,13 +108,12 @@ function Planner({ settings, backends, models, modelsPending, busy, onPlanner, o
   const listed = models ?? [];
   // Only what the planner can start is offered; a saved model it cannot start stays selected and marked.
   const current = plannerModels(listed);
-  const refusal = plannerModelRefusal(listed, settings.orchestratorModel);
-  const saved = listed.find((candidate) => candidate.modelId === settings.orchestratorModel);
+  const refusal = plannerModelRefusal(listed, settings.orchestratorModel, runner);
+  const saved = listed.find((candidate) => candidate.modelId === settings.orchestratorModel)
+    ?? { modelId: settings.orchestratorModel, modelLabel: settings.orchestratorModel, variants: [] } as DiscoveredModel;
   const modelIds = new Set(current.map((model) => model.modelId));
   const choices = modelIds.has(settings.orchestratorModel) ? current : [
-    refusal && saved
-      ? { ...saved, modelLabel: `${saved.modelLabel || saved.modelId} (cannot plan)` }
-      : { modelId: settings.orchestratorModel, modelLabel: settings.orchestratorModel, variants: [] } as DiscoveredModel,
+    refusal ? { ...saved, modelLabel: `${saved.modelLabel || saved.modelId} (cannot plan)` } : saved,
     ...current,
   ];
   const model = choices.find((candidate) => candidate.modelId === settings.orchestratorModel);
@@ -126,7 +129,8 @@ function Planner({ settings, backends, models, modelsPending, busy, onPlanner, o
   const active = backends.find((backend) => backend.id === settings.aiProvider);
   // An agent with no model picked plans with its own default, a working
   // choice; a vendor has none, so its blank stays a blank.
-  const unassigned = active?.kind === 'harness' ? AGENT_DEFAULT_MODEL[0].toUpperCase() + AGENT_DEFAULT_MODEL.slice(1) : '';
+  const agentDefault = AGENT_DEFAULT_MODEL[0].toUpperCase() + AGENT_DEFAULT_MODEL.slice(1);
+  const unassigned = noModel ? NO_PLANNER_MODEL : active?.kind === 'harness' ? agentDefault : '';
   return (
     <>
       <label className="settings-field" htmlFor={plannerId}>
@@ -255,7 +259,9 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
         <Planner
           settings={settings}
           backends={backends}
+          runner={plannerRunner}
           models={runnerModels as DiscoveredModel[] | undefined}
+          noModel={plannerRunner !== undefined && Boolean(models?.plannerErrors?.[plannerRunner])}
           busy={busy}
           modelsPending={!models && (modelsLoading || modelsError !== undefined)}
           onPlanner={(provider) => { void update({ env: { AI_PROVIDER: provider } }); }}
@@ -263,7 +269,7 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
           onEffort={(effort) => { void update({ plannerThinkingEffort: effort }); }}
         />
         {modelsLoading && <LoadingState inline label={models ? 'Refreshing models…' : 'Loading models…'} />}
-        {!modelsLoading && noPlannerModel && !plannerModelRefusal(runnerModels ?? [], settings.orchestratorModel) && (
+        {!modelsLoading && noPlannerModel && !plannerModelRefusal(runnerModels ?? [], settings.orchestratorModel, plannerRunner) && (
           <p className="settings-hint">{noPlannerModel}</p>
         )}
         {modelsError && <p className="settings-error" role="alert">Couldn't load models: {modelsError}{' '}<Button size="sm" onClick={() => { void rescan(); }}>Retry models</Button></p>}

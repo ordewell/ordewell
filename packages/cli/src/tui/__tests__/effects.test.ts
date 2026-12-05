@@ -1109,6 +1109,19 @@ describe('planner switch', () => {
     expect(notice.message).not.toContain('no API key needed');
   });
 
+  it('says a switch to Kimi Code plans on a key, not that it needs none', async () => {
+    const h = harness({
+      getRunners: vi.fn().mockResolvedValue({ runners: [{ id: 'kimi-code', name: 'Kimi Code', enabled: true }], orchestratorModel: '' }),
+      updateSettings: vi.fn().mockResolvedValue({ orchestratorModel: 'moonshotai/kimi-k3', switchRecall: { model: 'moonshotai/kimi-k3', effort: '', source: 'remembered' } }),
+    });
+
+    await runEffect({ type: 'setPlanner', provider: 'kimi-code' }, h.deps);
+
+    const notice = h.actions.find((a) => a.type === 'notice') as Extract<Action, { type: 'notice' }>;
+    expect(notice.message).toContain('Planning with Kimi Code: it plans on an OpenAI-compatible provider key saved in Ordewell.');
+    expect(notice.message).not.toContain('no API key needed');
+  });
+
   it('says a shell AI_PROVIDER overrides the planner it just switched to', async () => {
     const h = harness({
       getRunners: vi.fn().mockResolvedValue({ runners: [{ id: 'opencode', name: 'OpenCode', enabled: true }], orchestratorModel: '' }),

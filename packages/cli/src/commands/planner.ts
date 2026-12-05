@@ -90,11 +90,12 @@ async function showPlanners(api: ApiClient): Promise<void> {
   const [settings, catalog] = await Promise.all([api.getSettings(), fetchCatalog(api)]);
   const current = typeof settings.aiProvider === 'string' ? settings.aiProvider : '';
 
-  console.log('\nCoding agents (no API key; they use their own subscription)');
+  console.log('\nCoding agents (they use their own subscription and no API key, unless one is named)');
   for (const id of CLI_PROVIDERS) {
     const runner = runnerForProvider(id);
     const discovered = runner ? catalog.models.some((m) => m.runners?.includes(runner)) : false;
-    console.log(`  ${marker(id === current)} ${id.padEnd(14)} ${getProviderMeta(id)?.label ?? id}${discovered ? '' : '  (not detected)'}`);
+    const key = plannerKeyNeeded(id);
+    console.log(`  ${marker(id === current)} ${id.padEnd(14)} ${getProviderMeta(id)?.label ?? id}${key ? `  (needs ${key})` : ''}${discovered ? '' : '  (not detected)'}`);
   }
 
   console.log('\nAPI providers');

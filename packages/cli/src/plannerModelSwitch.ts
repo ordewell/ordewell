@@ -1,4 +1,4 @@
-import { baseRunnerOf, CLI_PROVIDERS, describeRefusedPlannerModel, getProviderMeta, isPlannerBackend, isVendorModelFor, runnerForProvider } from '@ordewell/core';
+import { baseRunnerOf, CLI_PROVIDERS, describeRefusedPlannerModel, getProviderMeta, isPlannerBackend, isVendorModelFor, plannerModelRefusal, runnerForProvider } from '@ordewell/core';
 import type { PlannerModelRecall, SettingsUpdateResponse } from '@ordewell/core';
 import { missingAccount } from './accountWords';
 import type { ModelView } from './tui/state';
@@ -8,9 +8,11 @@ export function plannerModelsFor(models: readonly ModelView[], runner: string): 
   return models.filter((m) => m.runners?.includes(runner) && !m.plannerRefusals?.[runner]);
 }
 
-/** Why `runner`'s planner cannot start on `modelId`, or undefined where it can or the catalog does not list it. */
+/** Why `runner`'s planner cannot start on `modelId`, or undefined where it can or nothing says it cannot. */
 export function plannerRefusalOf(models: readonly ModelView[], runner: string | undefined, modelId: string): string | undefined {
-  return runner ? models.find((m) => m.id === modelId)?.plannerRefusals?.[runner] : undefined;
+  if (!runner) return undefined;
+  const listed = models.filter((m) => m.runners?.includes(runner)).map((m) => ({ modelId: m.id, plannerRefusal: m.plannerRefusals?.[runner] }));
+  return plannerModelRefusal(listed, modelId, runner);
 }
 
 /** What is said of a saved or restored planner model its planner cannot start, or null for one it can. */

@@ -403,7 +403,7 @@ export {
   type PlannerModelRecall,
   type PlannerModelStore,
 } from './services/PlannerModelMemory';
-export { describeRefusedPlannerModel, plannerModelRefusal, plannerModels } from './services/plannerModels';
+export { describeRefusedPlannerModel, NO_PLANNER_MODEL, plannerModelRefusal, plannerModels } from './services/plannerModels';
 export {
   selectPlanner,
   type PlannerModelLookup,

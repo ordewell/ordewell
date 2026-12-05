@@ -250,6 +250,18 @@ describe('the Settings view', () => {
     expect(w.daemon.calls('settings.update')).toHaveLength(0);
   });
 
+  it('marks a saved sign-in model its runner no longer lists', async () => {
+    await mount('dark', {
+      settings: { aiProvider: 'kimi-code', orchestratorModel: 'sign-in:kimi-code/gone' },
+      runners: { runners: [...RUNNERS.runners, { id: 'kimi-code', name: 'Kimi Code', enabled: true, usable: true }] },
+      models: { modelsByRunner: { ...MODELS_BY_RUNNER, 'kimi-code': [{ modelId: 'moonshotai/kimi-k3', modelLabel: 'Kimi K3', variants: [] }] } },
+    });
+
+    const model = await screen.findByRole('combobox', { name: 'Planner model' });
+    await waitFor(() => expect(within(model).getAllByRole('option').map((option) => option.textContent)).toEqual(['sign-in:kimi-code/gone (cannot plan)', 'Kimi K3']));
+    expect(screen.getByText('The saved planner model sign-in:kimi-code/gone cannot plan. Kimi Code plans only on an OpenAI-compatible provider key saved in Ordewell, not on its own sign-in. Pick a model on that key, or save one with /key-set.')).toBeInTheDocument();
+  });
+
   it('says why a planner has no model to choose, though its runner still lists some for tasks', async () => {
     const refusal = 'Kimi Code plans in Ordewell only on a provider key Ordewell holds. Save one with /key-set.';
     await mount('dark', {
@@ -263,7 +275,8 @@ describe('the Settings view', () => {
 
     expect(await screen.findByText(refusal)).toBeInTheDocument();
     const model = screen.getByRole('combobox', { name: 'Planner model' });
-    expect(within(model).getAllByRole('option').map((option) => option.textContent)).toEqual(['Agent default']);
+    // No "Agent default" beside a reason that says to save a key: there is nothing for it to start.
+    expect(within(model).getAllByRole('option').map((option) => option.textContent)).toEqual(['No model to choose']);
   });
 
   it('re-detects the catalog after the planner changes, so the chat follows it', async () => {

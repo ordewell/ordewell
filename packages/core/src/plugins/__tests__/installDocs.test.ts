@@ -6,6 +6,11 @@ import { builtinPlannerBackends } from '../../services/plannerBackends';
 import { PROVIDER_RUNNER_IDS, isProviderRunner, providerRunnerLabel } from '../../plan-utils';
 import { inProcessProvider } from '../types';
 import { connectorFor } from '../../services/harness/connectors';
+import { VENDORS } from '../../services/apiProviders';
+import { DSH_KEY_ROUTE } from '../../services/harness/deepseekKeyRoute';
+import { GROK_KEY_ROUTE } from '../../services/harness/grokKeyRoute';
+import { KIMI_KEY_ROUTE } from '../../services/harness/kimiKeyRoute';
+import type { AiProvider } from '../../interfaces/IConfig';
 
 // The catalog a renderer can read (the manifests carry Node-only readers) must
 // say what every built-in manifest says, or a surface would offer a runner the
@@ -38,6 +43,25 @@ describe('the built-in runner catalog', () => {
       // A task-only runner is listed, and never offered as a planner (ADR-0060, R3).
       expect(entry?.plans, manifest.name).toBe(connectorFor(manifest.name)?.plans === true);
       expect(isProviderRunner(manifest.name), manifest.name).toBe(false);
+    }
+  });
+
+  it('says an agent plans on a key exactly where its key route starts no planner without one', () => {
+    for (const manifest of BUILTIN_MANIFESTS) {
+      const keyOnly = manifest.modelDiscovery.acp?.keyRoute?.signInPlannerRefusal?.({}) !== undefined;
+      const entry = RUNNER_CATALOG.find((runner) => runner.id === manifest.name);
+      expect(entry?.plansOnKey !== undefined, manifest.name).toBe(keyOnly);
+    }
+  });
+
+  it('names for each of those the vendors its key route can be pinned to', () => {
+    const routes = { 'deepseek-harness': DSH_KEY_ROUTE, 'grok-build': GROK_KEY_ROUTE, 'kimi-code': KIMI_KEY_ROUTE };
+    const keyed = RUNNER_CATALOG.filter((runner) => runner.plansOnKey);
+    expect(keyed.map((runner) => runner.id).sort()).toEqual(Object.keys(routes).sort());
+    for (const runner of keyed) {
+      const route = routes[runner.id as keyof typeof routes];
+      const reached = (Object.keys(VENDORS) as AiProvider[]).filter((vendor) => route.reaches(vendor, VENDORS[vendor].defaultBaseUrl));
+      expect([...runner.plansOnKey!].sort(), runner.id).toEqual(reached.sort());
     }
   });
 

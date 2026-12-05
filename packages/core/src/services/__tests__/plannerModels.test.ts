@@ -66,3 +66,24 @@ describe('a planner\'s model choices', () => {
     expect(describeRefusedPlannerModel(next.model, recall!.refused!)).toMatch(/^The saved planner model sign-in:kimi-code\/kimi-for-coding cannot plan\. Kimi Code plans/);
   });
 });
+
+describe('a saved model of the agent\'s own sign-in that is no longer listed', () => {
+  // Signed out, or discovery still cold: the list says nothing, but the planner still cannot run on that sign-in.
+  const saved = 'sign-in:kimi-code/kimi-for-coding';
+  const words = 'Kimi Code plans only on an OpenAI-compatible provider key saved in Ordewell, not on its own sign-in. Pick a model on that key, or save one with /key-set.';
+
+  it('is refused for a planner that plans only on a key, an account of it too', () => {
+    expect(plannerModelRefusal([], saved, 'kimi-code')).toBe(words);
+    expect(plannerModelRefusal([{ modelId: 'moonshotai/kimi-k3' }], saved, 'kimi-code:work')).toBe(words);
+  });
+
+  it('is not refused where the list names it and refuses nothing: the user\'s own variables take the route out', () => {
+    expect(plannerModelRefusal([{ modelId: saved }], saved, 'kimi-code')).toBeUndefined();
+  });
+
+  it('leaves alone a model on the key, and a planner that needs no key', () => {
+    expect(plannerModelRefusal([], 'moonshotai/kimi-k3', 'kimi-code')).toBeUndefined();
+    expect(plannerModelRefusal([], 'sign-in:anything', 'claude-code')).toBeUndefined();
+    expect(plannerModelRefusal([], 'sign-in:anything')).toBeUndefined();
+  });
+});

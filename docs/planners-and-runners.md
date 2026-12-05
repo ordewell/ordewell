@@ -17,7 +17,10 @@ A **harness planner** is a coding agent planning: pick a runner such as `claude-
 ([ADR-0009](adr/planner/0009-coding-agents-as-planners.md)). Ordewell asks for no API
 key, because the agent is signed in on its own and the account you already use with
 it pays for planning. The planner's models and effort levels come from the same list
-Ordewell discovers for that runner's tasks, described below.
+Ordewell discovers for that runner's tasks, described below. Kimi Code, Grok Build and
+DeepSeek Harness are the exception: each starts its planner apart from its own sign-in,
+so it plans only on a provider key saved in Ordewell, and the planner pickers say which
+key it needs.
 
 A harness planner explores with its own subagents within its turn: Claude Code's
 `Agent` tool, Codex's subagents. OpenCode's own would run with whatever permission their
@@ -111,9 +114,11 @@ under that sign-in (`Kimi Code sign-in`); a task on it runs on that sign-in even
 while Ordewell holds a key. Every other model of such a runner runs on the key,
 as before, so a plan saved earlier keeps its route. A planner on these runners
 plans only on the key, so a `sign-in:` model is refused there: no planner model
-list offers one, and none is picked by default. With no other model to choose,
-the list says to save a key. A planner model saved earlier that its planner
-cannot start stays saved and is marked as such. Task model lists keep both.
+list offers one, none is picked by default, and a settings change naming one is
+refused. With no other model to choose, the list says to save a key. A planner
+model saved earlier that its planner cannot start stays saved and is marked as
+such, even while the list no longer names it, until you pick another. Task model
+lists keep both.
 
 The planner gives each AI task a runner, a model, a thinking effort and a mode, and
 you can change any of them before the run. A model an API planner can use is not
@@ -626,7 +631,7 @@ exactly those models, and `ORDEWELL_SMOKE_TIMEOUT_MS` sets the time per task.
 | A task's runner, model and effort | `/task-runner <id>`, `/task-model <id>`, `/task-effort <id>` | `ordewell task-runner <id> [runner]`, `ordewell task-model <id> [model]`, `ordewell task-effort <id> [level]`; leave out the last value to list the choices | The task's card |
 | Which of a runner's models tasks may be given | `/allowlist` | `ordewell allowlist set\|clear\|show` | `/allowlist`, or **Ordewell: Configure Model Allowlist** |
 | A newly installed runner | `/refresh` | `ordewell refresh` | `/refresh` |
-| A runner's models, discovered again | When the daemon restarts or a provider key or base URL changes | The same | `/refresh` |
+| A runner's models, discovered again | `/refresh` | `ordewell refresh` | `/refresh` |
 
 The desktop app's planner chat takes the same `/key-set`, `/login` and `/refresh`, and
 its Settings tab holds the planner, the runners and each runner's models. **Set API

@@ -1,7 +1,7 @@
 import type { AiProvider, PlannerBackendId } from '../interfaces/IConfig';
 import type { RunnerId } from '../models/Task';
 import { PROVIDER_PRIORITY, VENDORS } from './apiProviders';
-import { plannerKeyOf, RUNNER_CATALOG } from './runnerCatalog';
+import { plannerKeysOf, RUNNER_CATALOG } from './runnerCatalog';
 import type { RunnerAuth } from './runnerAuth';
 import { accountRunnerLabel, type RunnerAccountRef } from './runnerAccountIds';
 
@@ -60,9 +60,11 @@ function usableReason(state: RunnerAuth['state'] | undefined, runner: string): s
 
 /** "an OpenRouter key" for a runner (or an account of it) that plans only on one; undefined for one that needs none. */
 export function plannerKeyNeeded(runner: string): string | undefined {
-  const key = plannerKeyOf(runner);
-  if (!key) return undefined;
-  const label = VENDORS[key].label;
+  const keys = plannerKeysOf(runner);
+  if (!keys) return undefined;
+  // Too many to name: say the kind they are.
+  if (keys.length > 2) return keys.includes('anthropic') ? 'a provider key' : 'an OpenAI-compatible provider key';
+  const label = keys.map((key) => VENDORS[key].label).join(' or ');
   return `${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label} key`;
 }
 

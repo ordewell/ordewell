@@ -25,7 +25,7 @@ import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
 import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask, DiscoveredModel, AiProvider } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, plannerModelRefusal, plannerModels, keyTipContext, orderByChoice, runnerChoice, runnerEntryChoice, setsUpKey, signInAction, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { accountLimitsOf, AGENT_DEFAULT_MODEL, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, NO_PLANNER_MODEL, plannerModelRefusal, plannerModels, keyTipContext, orderByChoice, runnerChoice, runnerEntryChoice, setsUpKey, signInAction, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
 import { useShortWindow } from './shortWindow';
@@ -881,16 +881,17 @@ export default function App({ layout = 'chat', selection, goal }: {
     // A saved model the planner cannot start stays shown, marked, rather than read as unset or another.
     const discovered = listedPlannerModels.find((m) => m.modelId === modelConfig.orchestrator);
     const label = discovered?.modelLabel ?? modelConfig.orchestrator;
+    const refused = planner.runner && plannerModelRefusal(listedPlannerModels, modelConfig.orchestrator, planner.runner);
     return {
       modelId: modelConfig.orchestrator,
-      modelLabel: discovered?.plannerRefusal ? `${label} (cannot plan)` : label,
+      modelLabel: refused ? `${label} (cannot plan)` : label,
       thinkingEffort: planner.effort as TaskModelAssignment['thinkingEffort'],
     };
-  }, [modelConfig, listedPlannerModels, planner.effort]);
+  }, [modelConfig, listedPlannerModels, planner.runner, planner.effort]);
 
   const refusedPlannerModel = useMemo(() => {
     const saved = modelConfig?.orchestrator;
-    const refusal = planner.runner && saved ? plannerModelRefusal(listedPlannerModels, saved) : undefined;
+    const refusal = planner.runner && saved ? plannerModelRefusal(listedPlannerModels, saved, planner.runner) : undefined;
     return saved && refusal ? describeRefusedPlannerModel(saved, refusal) : null;
   }, [planner.runner, modelConfig, listedPlannerModels]);
 
@@ -1501,7 +1502,7 @@ export default function App({ layout = 'chat', selection, goal }: {
                 onChange={handleOrchestratorModelChange}
                 label={planner.runner ? 'Model & thinking effort' : 'Model'}
                 unavailable={switchingTo ? `Switching to ${switchingTo}…` : undefined}
-                unassigned={planner.runner ? AGENT_DEFAULT_LABEL : undefined}
+                unassigned={planner.runner ? (plannerDiscoveryErrors[planner.runner] ? NO_PLANNER_MODEL : AGENT_DEFAULT_LABEL) : undefined}
               />
               {!switchingTo && modelDiscovery?.state === 'failed' && (
                 <div className="model-discovery-error" role="alert">
