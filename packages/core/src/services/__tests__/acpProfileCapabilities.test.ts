@@ -621,6 +621,21 @@ describe('a key route: Ordewell\'s key handed with its endpoint pinned and the a
       await expect(keyRouteModels(CONFIG_HOME, 'agent')({ env: { OPENROUTER_API_KEY: KEY }, ask })).resolves.toBeNull();
     });
 
+    it('names a file the route passes by a variable in that variable, and answers null where a file cannot be written for the route, removing what was', async () => {
+      const byVariable: AcpKeyRoute = { ...PATCH, files: [{ fileName: 'agent.yml', render: (_dir, endpoint) => `baseUrl: ${endpoint?.baseUrl}\n`, pass: { env: 'FAKE_CONFIG' } }] };
+      const seen: Array<Readonly<Record<string, string>>> = [];
+      const ask = vi.fn(async (_args: readonly string[], env: Readonly<Record<string, string>>) => {
+        seen.push(env);
+        return readFileSync(env.FAKE_CONFIG, 'utf8') === `baseUrl: ${OPENROUTER}\n` ? [] : null;
+      });
+      await expect(keyRouteModels(byVariable, 'agent')({ env: { OPENROUTER_API_KEY: KEY }, ask })).resolves.toEqual([]);
+      expect(existsSync(seen[0].FAKE_CONFIG)).toBe(false);
+
+      const unwritable: AcpKeyRoute = { ...PATCH, files: [{ fileName: 'agent.yml', render: () => { throw new Error('no endpoint to name'); } }] };
+      await expect(keyRouteModels(unwritable, 'agent')({ env: { OPENROUTER_API_KEY: KEY }, ask })).resolves.toBeNull();
+      expect(ask).toHaveBeenCalledTimes(1);
+    });
+
     it('throws the route\'s refusal where it starts nothing without a key', async () => {
       const ask = vi.fn(async () => null);
       await expect(keyRouteModels({ ...VARIABLES, withoutKey: () => 'needs a key' }, 'catalog')({ env: {}, ask })).rejects.toThrow('needs a key');
