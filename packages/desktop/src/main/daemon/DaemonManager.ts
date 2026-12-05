@@ -202,6 +202,19 @@ export class DaemonManager {
     if (child) await child.stop();
   }
 
+  /**
+   * A shutdown whose quit never came, as when an update did not install: the
+   * app is still open, so find the daemon again, or start one where the app
+   * stopped its own.
+   */
+  async resume(): Promise<void> {
+    if (!this.shuttingDown) return;
+    this.shuttingDown = false;
+    if (this.holding === 'owned') this.holding = 'none';
+    this.restartedUnasked = false;
+    await this.connect();
+  }
+
   private async apply(decision: AttachDecision): Promise<void> {
     if (this.shuttingDown) return;
     switch (decision.action) {

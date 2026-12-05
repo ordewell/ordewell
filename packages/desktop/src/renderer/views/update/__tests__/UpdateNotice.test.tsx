@@ -165,7 +165,7 @@ describe('a new version, on a signed build', () => {
     const w = main({ ...SIGNED, updater: { phase: 'error', message: 'net::ERR_INTERNET_DISCONNECTED' } });
     mount();
     const shown = await banner();
-    expect(shown).toHaveTextContent('The update could not be downloaded: net::ERR_INTERNET_DISCONNECTED');
+    expect(shown).toHaveTextContent('The update failed: net::ERR_INTERNET_DISCONNECTED');
     fireEvent.click(within(shown).getByRole('button', { name: 'Download' }));
     await waitFor(() => expect(w.openExternal).toHaveBeenCalledWith('https://ordewell.ai/download'));
     expect(within(shown).getByRole('button', { name: 'Update' })).toBeInTheDocument();

@@ -28,6 +28,8 @@ export interface UpdaterPort {
   downloadUpdate(): Promise<unknown>;
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void;
   on(event: 'download-progress', listener: (progress: { percent: number }) => void): unknown;
+  /** Also how an install that fails after quitAndInstall returned is told: Squirrel.Mac's, which MacUpdater passes on. */
+  on(event: 'error', listener: (error: Error) => void): unknown;
 }
 
 export interface UpdaterDeps {
@@ -37,6 +39,8 @@ export interface UpdaterDeps {
   /** Loaded only once the gate is open, so a disabled build never evaluates electron-updater. */
   load: () => UpdaterPort | Promise<UpdaterPort>;
   log: (message: string) => void;
+  /** How long the app may still be running after asking the updater to quit into the installer; a minute by default. */
+  installTimeoutMs?: number;
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -51,6 +55,8 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 export class UpdateController {
   private current: UpdaterStatus = { phase: 'idle' };
   private updater: Promise<UpdaterPort> | undefined;
+  private handingOver: Promise<void> | undefined;
+  private abandonHandOver: ((message: string) => void) | undefined;
   private readonly listeners = new Set<(status: UpdaterStatus) => void>();
 
   constructor(private readonly deps: UpdaterDeps) {}
@@ -90,24 +96,70 @@ export class UpdateController {
     if (found.phase !== 'available') return;
     const { version } = found;
     this.set({ phase: 'downloading', version, percent: 0 });
+    let updater: UpdaterPort | undefined;
     try {
-      const updater = await this.port();
-      await updater.downloadUpdate();
-      // Downloaded at the person's word, so quitting installs it even without the restart.
+      updater = await this.port();
+      // Downloaded at the person's word, so quitting installs it even without
+      // the restart. Set before the download, as electron-updater reads it
+      // there: MacUpdater hands the zip to Squirrel.Mac to stage only while it
+      // is on, and its quitAndInstall then waits for that staging rather than
+      // asking again; NsisUpdater adds its install-on-quit handler only then.
       updater.autoInstallOnAppQuit = true;
+      await updater.downloadUpdate();
       this.set({ phase: 'ready', version });
     } catch (error) {
+      if (updater) updater.autoInstallOnAppQuit = false;
       this.deps.log(`Update download failed: ${messageOf(error)}`);
       this.set({ phase: 'error', message: messageOf(error) });
     }
   }
 
-  /** Quit, install the downloaded release and start it. False when nothing is downloaded. */
-  async install(): Promise<boolean> {
-    if (this.current.phase !== 'ready') return false;
-    // Silent, and started again after: the person asked to restart, not to walk through an installer.
-    (await this.port()).quitAndInstall(true, true);
-    return true;
+  /**
+   * Quit, install the downloaded release and start it. When that works the
+   * app ends and this never settles. It resolves only when the app is still
+   * here after all: nothing was downloaded, or the updater reported an error,
+   * or it had not quit the app within `installTimeoutMs`, and in those two
+   * the status is `error`, so the banner offers the download instead.
+   */
+  install(): Promise<void> {
+    if (this.current.phase !== 'ready') return Promise.resolve();
+    this.handingOver ??= this.handOver().finally(() => { this.handingOver = undefined; });
+    return this.handingOver;
+  }
+
+  private async handOver(): Promise<void> {
+    const updater = await this.port();
+    const message = await new Promise<string>((resolve) => {
+      const timer = setTimeout(() => resolve('Ordewell did not restart into the update.'), this.deps.installTimeoutMs ?? 60_000);
+      this.abandonHandOver = (reason) => {
+        clearTimeout(timer);
+        resolve(reason);
+      };
+      try {
+        // Silent, and started again after: the person asked to restart, not to walk through an installer.
+        updater.quitAndInstall(true, true);
+      } catch (error) {
+        this.abandonHandOver(messageOf(error));
+      }
+    });
+    this.abandonHandOver = undefined;
+    this.deps.log(`Update install failed: ${message}`);
+    this.set({ phase: 'error', message });
+  }
+
+  /**
+   * The updater's `error` event. A check or a download that fails also
+   * rejects, and is reported there; what only this event tells is a failure
+   * past the download: Squirrel.Mac refusing what it staged, or the install.
+   */
+  private failed(error: Error): void {
+    if (this.abandonHandOver) {
+      this.abandonHandOver(messageOf(error));
+      return;
+    }
+    if (this.current.phase !== 'ready') return;
+    this.deps.log(`Update failed: ${messageOf(error)}`);
+    this.set({ phase: 'error', message: messageOf(error) });
   }
 
   private busy(): boolean {
@@ -125,6 +177,7 @@ export class UpdateController {
           if (this.current.phase !== 'downloading') return;
           this.set({ ...this.current, percent: Math.max(0, Math.min(100, Math.floor(progress.percent))) });
         });
+        updater.on('error', (error) => this.failed(error));
         return updater;
       });
       // A load that failed is tried again on the next ask.

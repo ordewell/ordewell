@@ -17,7 +17,9 @@ const port = (overrides: Partial<UpdaterPort> = {}, latest?: string): Port => {
     checkForUpdates: vi.fn(async () => (latest ? { isUpdateAvailable: true, updateInfo: { version: latest } } : null)),
     downloadUpdate: vi.fn(async () => []),
     quitAndInstall: vi.fn(),
-    on: vi.fn((_event: 'download-progress', listener: (progress: { percent: number }) => void) => { listeners.push(listener); }),
+    on: vi.fn((event: string, listener: (value: never) => void) => {
+      if (event === 'download-progress') listeners.push(listener as (progress: { percent: number }) => void);
+    }),
     progress: (percent) => { for (const listener of listeners) listener({ percent }); },
     ...overrides,
   };
@@ -41,7 +43,7 @@ describe('auto-update gate', () => {
     expect(controller.enabled).toBe(false);
     await controller.check();
     await controller.download();
-    expect(await controller.install()).toBe(false);
+    await controller.install();
     expect(load).not.toHaveBeenCalled();
     expect(controller.status()).toEqual({ phase: 'idle' });
   });
@@ -98,7 +100,7 @@ describe('UpdateController when enabled', () => {
     expect(controller.status()).toEqual({ phase: 'up-to-date' });
   });
 
-  it('downloads on Update, checking first, with its progress, then installs on quit once it is downloaded', async () => {
+  it('downloads on Update, checking first, with its progress, installing on quit from the start of the download', async () => {
     let finish: () => void = () => undefined;
     const updater = port({ downloadUpdate: vi.fn(() => new Promise<unknown>((resolve) => { finish = () => resolve([]); })) }, '1.4.0');
     const controller = new UpdateController({ enabled: true, packaged: true, load: () => updater, log: vi.fn() });
@@ -107,7 +109,8 @@ describe('UpdateController when enabled', () => {
     const downloaded = controller.download();
     await vi.waitFor(() => expect(controller.status()).toEqual({ phase: 'downloading', version: '1.4.0', percent: 0 }));
     expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
-    expect(updater.autoInstallOnAppQuit).toBe(false);
+    // electron-updater reads it during the download (MacUpdater.js updateDownloaded, BaseUpdater.js addQuitHandler).
+    expect(updater.autoInstallOnAppQuit).toBe(true);
     updater.progress(41.7);
     expect(controller.status()).toEqual({ phase: 'downloading', version: '1.4.0', percent: 41 });
     finish();
@@ -120,10 +123,23 @@ describe('UpdateController when enabled', () => {
   it('restarts into the update only once it is downloaded', async () => {
     const updater = port({}, '1.4.0');
     const controller = new UpdateController({ enabled: true, packaged: true, load: () => updater, log: vi.fn() });
-    expect(await controller.install()).toBe(false);
+    await controller.install();
+    expect(updater.quitAndInstall).not.toHaveBeenCalled();
     await controller.download();
-    expect(await controller.install()).toBe(true);
-    expect(updater.quitAndInstall).toHaveBeenCalledWith(true, true);
+    void controller.install();
+    await vi.waitFor(() => expect(updater.quitAndInstall).toHaveBeenCalledWith(true, true));
+  });
+
+  it('gives up on an install that has not quit the app in time, and says so', async () => {
+    // quitAndInstall that neither quits nor reports: MacUpdater.js:244-254 waiting on a Squirrel that never stages.
+    const updater = port({}, '1.4.0');
+    const log = vi.fn();
+    const controller = new UpdateController({ enabled: true, packaged: true, load: () => updater, log, installTimeoutMs: 20 });
+    await controller.download();
+    await controller.install();
+    expect(updater.quitAndInstall).toHaveBeenCalledTimes(1);
+    expect(controller.status()).toEqual({ phase: 'error', message: 'Ordewell did not restart into the update.' });
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/^Update install failed: /));
   });
 
   it('reports a failed download, and lets Update try again', async () => {
@@ -134,6 +150,7 @@ describe('UpdateController when enabled', () => {
     await controller.download();
     expect(controller.status()).toEqual({ phase: 'error', message: 'disk full' });
     expect(log).toHaveBeenCalledWith('Update download failed: disk full');
+    expect(updater.autoInstallOnAppQuit).toBe(false);
     await controller.download();
     expect(controller.status()).toEqual({ phase: 'ready', version: '1.4.0' });
   });

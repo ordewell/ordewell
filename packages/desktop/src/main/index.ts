@@ -28,7 +28,7 @@ import { fileSystemPlacement } from './terminal/placement';
 import { shellName } from './terminal/shellChoice';
 import { TerminalHost, type PtySpawn } from './terminal/TerminalHost';
 import { openWordLink } from './terminal/wordLink';
-import { closePrompt, onLastWindowClosed, quitPrompt, restartPrompt, runsQuitStops, type QuitPrompt } from './lifecycle';
+import { closePrompt, onLastWindowClosed, quitPrompt, restartIntoUpdate, restartPrompt, runsQuitStops, type QuitPrompt } from './lifecycle';
 import { droppedFolder } from './droppedFolder';
 import { launchAction, launchDataOf, OpenProjectsMemory, parseLaunchArgs, type LaunchData } from './launch';
 import { menuTemplate } from './menu';
@@ -370,7 +370,6 @@ async function main(): Promise<void> {
     }
     hideTray();
     terminalHost.killAll();
-    updates.stop();
     await daemon.shutdown();
     startupLog.record('quit.finished');
     // The log is best effort even on a disk that stopped answering.
@@ -386,6 +385,7 @@ async function main(): Promise<void> {
       const prompt = quitPrompt(live, daemon.owned, terminalHost.busy(shellName));
       if (prompt && !(await ask(prompt))) return;
       quitting = true;
+      updates.stop();
       await shutDown(live);
       app.exit(0);
     })();
@@ -395,7 +395,9 @@ async function main(): Promise<void> {
    * [Restart to update] (ADR-0063 H9): asks as quitting does, naming the runs
    * whose running tasks stop, then shuts down as quitting does and hands over
    * to the installer. `quitting` is set first, so the quit the installer
-   * starts passes the before-quit handler instead of asking again.
+   * starts passes the before-quit handler instead of asking again. An install
+   * that fails or never quits leaves the app open, with the error in the
+   * banner: its daemon comes back and the restart can be asked for again.
    */
   const restartToUpdate = async (): Promise<boolean> => {
     if (quitting || updates.state().updater.phase !== 'ready') return false;
@@ -403,10 +405,16 @@ async function main(): Promise<void> {
     const prompt = restartPrompt(live, daemon.owned, terminalHost.busy(shellName));
     if (prompt && !(await ask(prompt))) return false;
     quitting = true;
-    await shutDown(live);
-    // The daemon is already down: an app left open on a failed hand-over would be a shell of itself.
-    if (!(await updates.install())) app.exit(0);
-    return true;
+    await restartIntoUpdate({
+      shutDown: () => shutDown(live),
+      install: () => updates.install(),
+      resume: async () => {
+        quitting = false;
+        wm.show();
+        await daemon.resume();
+      },
+    });
+    return false;
   };
 
   app.on('activate', () => wm.show());
