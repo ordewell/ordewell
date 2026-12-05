@@ -165,13 +165,54 @@ describe('buildResearchPrompt model catalog', () => {
     };
     const p = buildResearchPrompt('goal', '', modelsByRunner, ['opencode'], undefined, modes());
 
-    expect(p).toContain('opencode/deepseek-v4-pro');
-    expect(p).toContain('"id": "low"');
-    expect(p).toContain('"id": "high"');
+    expect(p).toContain('{"modelId":"opencode/deepseek-v4-pro","modelLabel":"DeepSeek V4 Pro","variants":["low","high"]}');
+    expect(p).toContain('{"modelId":"opencode/claude-sonnet-4","modelLabel":"Claude Sonnet 4"}');
 
     const pAll = buildResearchPrompt('goal', '', modelsByRunner, ['opencode', 'opencode-go', 'openrouter'], undefined, modes());
     expect(pAll).toContain('opencode-go/deepseek-v4-pro');
     expect(pAll).toContain('openrouter/~anthropic/claude-sonnet-latest');
+  });
+});
+
+describe('the model catalog a planner is shown', () => {
+  /** A provider's whole catalog, as every key route on one key lists it. */
+  const catalog = (count: number, prefix = ''): DiscoveredModel[] => Array.from({ length: count }, (_, i) => ({
+    modelId: `${prefix}vendor-${i % 40}/model-${i}`,
+    modelLabel: `Vendor ${i % 40}: Model ${i}`,
+    runnerProvider: 'openrouter',
+    variants: [],
+  }));
+  const own: DiscoveredModel[] = [{ modelId: 'haiku', modelLabel: 'Haiku', variants: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }] }, { modelId: 'sonnet', modelLabel: 'sonnet', variants: [] }];
+
+  // With an OpenRouter key, six key routes each listed the whole catalog, and a
+  // one-line goal sent the built-in planner about 124k input tokens.
+  it('shows a list several runners share once, caps each, and stays small', () => {
+    const shared = catalog(231);
+    const models: Partial<Record<RunnerId, DiscoveredModel[]>> = { 'claude-code': own, goose: shared, 'grok-build': shared, 'kimi-code': shared, openrouter: catalog(231, 'openrouter:'), cline: catalog(314, 'cline-') };
+    const runners = Object.keys(models) as RunnerId[];
+    const bare = buildConversationSystemPrompt('Plan one tiny task', '', {}, runners);
+    const shown = buildConversationSystemPrompt('Plan one tiny task', '', models, runners);
+
+    expect(shown).toContain('{"modelId":"haiku","modelLabel":"Haiku","variants":["low","high"]}');
+    expect(shown).toContain('{"modelId":"sonnet"}');
+    expect(shown).toContain('"grok-build": "the same models as \\"goose\\""');
+    expect(shown).toContain('"kimi-code": "the same models as \\"goose\\""');
+    expect(shown).toContain('{"modelId":"vendor-19/model-99","modelLabel":"Vendor 19: Model 99"}');
+    expect(shown).not.toContain('vendor-20/model-100"');
+    expect(shown).toContain('"… +131 more not shown"');
+    expect(shown).toContain('"… +214 more not shown"');
+    // 1240 models listed; three catalogs of at most 100 shown, about 20k characters.
+    expect(shown.length - bare.length).toBeLessThan(25_000);
+    // Read back as JSON, the block is still the object keyed by runner the prompt describes.
+    const block = /Available models:\n(\{[\s\S]*?\n\})\n/.exec(shown)?.[1];
+    expect(Object.keys(JSON.parse(block ?? '{}') as object)).toEqual(runners);
+  });
+
+  it('shows each runner its own list where the lists differ, and an empty one as empty', () => {
+    const p = buildConversationSystemPrompt('goal', '', { 'claude-code': own, codex: [] , gemini: own.slice(1) }, ['claude-code', 'codex', 'gemini']);
+
+    expect(p).toContain('"codex": []');
+    expect(p).toMatch(/"gemini": \[\n\{"modelId":"sonnet"\}\n\]/);
   });
 });
 

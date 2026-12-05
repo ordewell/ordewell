@@ -10,6 +10,8 @@ import { VENDORS } from '../apiProviders';
 import { BUILTIN_MANIFESTS } from '../../plugins/builtin';
 import { QWEN_ACP_ARGS, QWEN_CODE_MANIFEST } from '../../plugins/builtin/qwen.manifest';
 import { QWEN_CODE_PROFILE } from '../harness/qwenProfile';
+import { qwenKeyModels } from '../harness/qwenCredentials';
+import { ModelCatalog } from '../ModelCatalog';
 import { connectorFor } from '../harness/connectors';
 import type { DiscoveredModel } from '../../models/Task';
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
@@ -23,7 +25,10 @@ const FIXTURES = join(__dirname, 'fixtures/acp/qwen-code');
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'ordewell-qwen-discovery-')); });
-afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+  ModelCatalog.clearCache('https://openrouter.ai/api/v1');
+});
 
 /** What the recording has Qwen say after each request, by method. */
 function repliesOf(name: string): Record<string, unknown[]> {
@@ -85,6 +90,15 @@ require('readline').createInterface({ input: process.stdin }).on('line', (text) 
 
 const KEY = 'sk-or-v1-saved-by-key-command';
 
+/** The catalog OpenRouter serves the key: two models that take tools, one that takes none. */
+const served: typeof fetch = async () => new Response(JSON.stringify({ data: [
+  { id: 'qwen/qwen3.7-max', name: 'Qwen: Qwen3.7 Max', supported_parameters: ['tools'] },
+  { id: 'openai/gpt-4o-mini', name: 'OpenAI: GPT-4o-mini', supported_parameters: ['tools'] },
+  { id: 'some/chat-only', name: 'Chat only', supported_parameters: ['temperature'] },
+] }));
+/** What a start on the key runs: any of the catalog's models that take tools, in Qwen's runtime form. */
+const ON_THE_KEY = ['$runtime|openai|qwen/qwen3.7-max(openai)', '$runtime|openai|openai/gpt-4o-mini(openai)'];
+
 /** The ACP client discovery would be, with the stand-in `qwen` run as the agent. */
 const clientOf = (qwen: string[]): AcpClientImpl => (_command, args, options) => discoverAcpModels(process.execPath, [...qwen, ...args], { ...options, timeout: 10_000 });
 const exec: ExecImpl = async () => { throw new Error('qwen has no model listing command'); };
@@ -92,13 +106,13 @@ const registry = { getManifest: (id: string) => (id === 'qwen-code' ? QWEN_CODE_
 
 /** Discovery of qwen-code under `env`, its agent the stand-in `qwen` runs as. */
 function discoveryOfQwen(qwen: string[], env: Record<string, string>): ModelDiscovery {
-  return new ModelDiscovery(registry, exec, undefined, undefined, () => null, undefined, async () => env, clientOf(qwen));
+  return new ModelDiscovery(registry, exec, served, undefined, () => null, undefined, async () => env, clientOf(qwen));
 }
 
 describe('qwen-code model discovery', () => {
   it('starts Qwen as an ACP agent with the same arguments the task runner uses', () => {
     expect(QWEN_CODE_MANIFEST.modelDiscovery.method).toBe('acp');
-    expect(QWEN_CODE_MANIFEST.modelDiscovery.acp).toEqual({ args: ['--acp'], credentials: QWEN_CODE_PROFILE.credentials });
+    expect(QWEN_CODE_MANIFEST.modelDiscovery.acp).toEqual({ args: ['--acp'], credentials: QWEN_CODE_PROFILE.credentials, keyRoute: qwenKeyModels });
     expect(QWEN_CODE_PROFILE.args).toBe(QWEN_ACP_ARGS);
   });
 
@@ -131,10 +145,12 @@ describe('qwen-code model discovery', () => {
   // What the user saw: a Qwen with no sign-in of its own listed nothing, even
   // with an OpenRouter key saved in Ordewell, because discovery handed it the
   // key and the endpoint but no model.
-  it('lists the model Qwen signs in on from a key saved in Ordewell, which it is handed as a start is (ADR-0060, R9)', async () => {
+  // Then, signed in on the key, it listed only the one model its variables
+  // named, though a start runs any of the key's catalog.
+  it('lists the models a start on a key saved in Ordewell runs, the one Qwen signs in on among them (ADR-0060, R9)', async () => {
     const models = await discoveryOfQwen(qwenSigningInFromEnv(), { OPENROUTER_API_KEY: KEY, AI_PROVIDER: 'qwen-code' }).discover('qwen-code');
 
-    expect(models.map((m) => m.modelId)).toEqual(['$runtime|openai|qwen/qwen3.7-max(openai)']);
+    expect(models.map((m) => m.modelId)).toEqual(ON_THE_KEY);
   });
 
   it('says a Qwen that lists nothing is signed out, until a key signs it in', async () => {
@@ -150,7 +166,7 @@ describe('qwen-code model discovery', () => {
 
   it('tells a surface why a Qwen that lists nothing does, in the words a signed-out start gets, until a saved key signs it in', async () => {
     let env: Record<string, string> = { AI_PROVIDER: 'qwen-code' };
-    const resolver = new ModelResolver(registry, fakeConfig(), { execImpl: exec, env: async () => env, acpClient: clientOf(qwenSigningInFromEnv()) });
+    const resolver = new ModelResolver(registry, fakeConfig(), { execImpl: exec, fetchImpl: served, env: async () => env, acpClient: clientOf(qwenSigningInFromEnv()) });
 
     expect(await resolver.modelsForRunners(['qwen-code'])).toEqual({ 'qwen-code': [] });
     // What the user was told when Qwen, signed out, was asked to plan.
@@ -161,7 +177,7 @@ describe('qwen-code model discovery', () => {
     // As the daemon does on a saved key: the variable is set, then the catalogs are forgotten.
     env = { ...env, OPENROUTER_API_KEY: KEY };
     resolver.invalidate();
-    expect((await resolver.modelsForRunners(['qwen-code']))['qwen-code']?.map((m) => m.modelId)).toEqual(['$runtime|openai|qwen/qwen3.7-max(openai)']);
+    expect((await resolver.modelsForRunners(['qwen-code']))['qwen-code']?.map((m) => m.modelId)).toEqual(ON_THE_KEY);
     expect(resolver.getRunnerDiscoveryErrors()).toEqual({});
   });
 

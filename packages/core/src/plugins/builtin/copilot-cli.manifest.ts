@@ -17,7 +17,9 @@ export const COPILOT_CLI_MANIFEST: RunnerManifest = {
     // and `help config` below answers; a build that lists models over ACP is
     // taken up without a change here (ADR-0040: discovery never gates a pick).
     method: 'acp',
-    acp: { args: COPILOT_ACP_ARGS },
+    // `help config` lists the build's whole catalog: signed out, Copilot
+    // 1.0.115 refused every model of it but `auto` at `session/new`.
+    acp: { args: COPILOT_ACP_ARGS, fallbackNeedsSession: true },
     discoveryCommands: [{ command: 'copilot', args: ['help', 'config'], parser: parseCopilotModels }],
     // `auto` lets Copilot route the task itself; the help text names it only
     // in prose, so it is added rather than discovered.

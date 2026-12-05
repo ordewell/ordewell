@@ -734,6 +734,9 @@ export class ModelDiscovery {
       // no model choice is a stable answer, so the fallback may be cached.
       if (!Array.isArray(own.answer)) cacheable = false;
       acp = own.outcome;
+      // An agent that opened no session starts on none of the build catalog
+      // its other methods print: a signed-out account can run none of it.
+      if (discovery.acp.fallbackNeedsSession && acp.kind !== 'no-choice') return { models: [], cacheable: false, acp };
     }
 
     if (this.abort.signal.aborted) return { models: [], cacheable: false };

@@ -300,6 +300,12 @@ export interface RunnerModelDiscovery {
     /** False for an agent Ordewell starts only on its key route: its own sign-in runs nothing, so it is not asked. */
     ownRoute?: boolean;
     /**
+     * The manifest's other methods print the agent's build catalog, not what
+     * its account runs (Copilot's `help config`): they answer only once the
+     * agent opened a session, so one signed out or refusing lists nothing.
+     */
+    fallbackNeedsSession?: boolean;
+    /**
      * A request the agent answers before any session, whose answer says
      * whether it is signed in, for an agent whose `session/new` writes a
      * session into its home even when it refuses one (Grok Build): its own

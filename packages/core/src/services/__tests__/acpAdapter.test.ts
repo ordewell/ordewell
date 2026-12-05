@@ -17,7 +17,7 @@ import type { UsageRecord } from '../../models/Usage';
 import { StructuredRunner } from '../StructuredRunner';
 import { OrdewellMcpServer, mcpClientConfig, type McpClientConfig } from '../mcp';
 import type { TaskCompleteArgs } from '../mcp';
-import { McpAttachTimeout, RunnerStartupExit, spawnAttached } from '../harness/ordewellBinding';
+import { AgentRefusedStart, McpAttachTimeout, RunnerStartupExit, spawnAttached } from '../harness/ordewellBinding';
 import { fakeAcpSpawn, type FakeAcpAgentOptions, type FakeAcpStep } from './fakeAcpAgent';
 import { planJson, type FakeSpawnOptions } from './harnessTestKit';
 import { fakeConfig, setEnv } from '../../testing';
@@ -252,7 +252,10 @@ describe('AcpAdapter start', () => {
       { expect: 'initialize', reply: INITIALIZED },
       { expect: 'session/new', error: { code: ACP_ERROR.internalError, message: 'no provider configured' } },
     ]);
-    await expect(adapter.start(taskStart())).rejects.toThrow('Fake Agent could not open a session: no provider configured');
+    const refused = adapter.start(taskStart());
+    await expect(refused).rejects.toThrow('Fake Agent could not open a session: no provider configured');
+    // A refusal, not a spawn that failed: the task fails with these words rather than going back to "to do".
+    await expect(refused).rejects.toBeInstanceOf(AgentRefusedStart);
   });
 
   it('reports an agent that exits before it answers initialize with its last words', async () => {
@@ -2135,9 +2138,9 @@ describe('AcpAdapter config options held to the plan (B2)', () => {
       ...withOptions([select('model', 'model', 'm-0', ['m-0'])]),
       { expect: 'session/set_config_option', error: { code: ACP_ERROR.invalidParams, message: 'Invalid value' } },
     ]);
-    await expect(adapter.start(taskStart('ask', { model: 'gpt-9' }))).rejects.toThrow(
-      'Fake Agent does not know the model "gpt-9" (or its setting "model"): Invalid value',
-    );
+    const refused = adapter.start(taskStart('ask', { model: 'gpt-9' }));
+    await expect(refused).rejects.toThrow('Fake Agent does not know the model "gpt-9" (or its setting "model"): Invalid value');
+    await expect(refused).rejects.toBeInstanceOf(AgentRefusedStart);
   });
 
   it('fails with the agent\'s own refusal for any other error', async () => {

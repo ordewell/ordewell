@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ModelCatalog } from '../../ModelCatalog';
-import { qwenCredentials } from '../qwenCredentials';
+import { QWEN_CODE_MANIFEST } from '../../../plugins/builtin/qwen.manifest';
+import { ModelDiscovery, type AcpClientImpl } from '../../ModelDiscovery';
+import type { RunnerRegistry } from '../../../plugins/RunnerRegistry';
+import { qwenCredentials, qwenKeyModels } from '../qwenCredentials';
 
 const KEY = 'sk-or-v1-ordewell-own-key-never-shown';
 
@@ -69,5 +72,47 @@ describe('qwenCredentials', () => {
   it('adds nothing when Ordewell holds no OpenAI-compatible key, so Qwen signs in from its own settings', async () => {
     expect(await read({})).toBeNull();
     expect(await read({ GEMINI_API_KEY: KEY, AI_PROVIDER: 'google', OPENAI_COMPATIBLE_API_KEY: KEY })).toBeNull();
+  });
+});
+
+describe('qwenKeyModels', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    ModelCatalog.clearCache(OPENROUTER);
+  });
+
+  const catalog = [
+    { id: 'openai/gpt-4o-mini', name: 'OpenAI: GPT-4o-mini', supported_parameters: ['tools'] },
+    { id: 'qwen/qwen4-35b-a3b', name: 'Qwen: Qwen4 35B A3B', supported_parameters: ['tools'] },
+    { id: 'some/chat-only', name: 'Chat only', supported_parameters: ['temperature'] },
+  ];
+  const served: typeof fetch = async () => new Response(JSON.stringify({ data: catalog }));
+  const ask: Parameters<typeof qwenKeyModels>[0]['ask'] = async () => null;
+
+  // Asked on Ordewell's key, Qwen offers only the model OPENAI_MODEL started it on, though a start runs any of the key's catalog.
+  it('lists every model of the key\'s catalog that takes tools, in the runtime form a start hands to OPENAI_MODEL', async () => {
+    const models = await qwenKeyModels({ env: { OPENROUTER_API_KEY: KEY }, fetch: served, ask });
+
+    expect(Array.isArray(models) && models.map((m) => m.modelId)).toEqual(['$runtime|openai|openai/gpt-4o-mini(openai)', '$runtime|openai|qwen/qwen4-35b-a3b(openai)']);
+    expect(Array.isArray(models) && models[0]).toMatchObject({ modelLabel: 'OpenAI: GPT-4o-mini', runnerProvider: 'openrouter' });
+    // The id each start reads back is the one the catalog names.
+    expect(await qwenCredentials({ env: { OPENROUTER_API_KEY: KEY }, kind: 'task', model: '$runtime|openai|openai/gpt-4o-mini(openai)' })).toMatchObject({ OPENAI_MODEL: 'openai/gpt-4o-mini' });
+  });
+
+  it('lists nothing where a start hands no key, and fails where the catalog does', async () => {
+    expect(await qwenKeyModels({ env: {}, fetch: served, ask })).toBe('no-key');
+    expect(await qwenKeyModels({ env: { OPENAI_API_KEY: 'sk-the-users-own', OPENAI_BASE_URL: 'https://llm.example/v1', OPENROUTER_API_KEY: KEY }, fetch: served, ask })).toBe('no-key');
+    expect(await qwenKeyModels({ env: { OPENROUTER_API_KEY: KEY }, fetch: async () => new Response('down', { status: 503 }), ask })).toBeNull();
+    expect(qwenKeyModels.standsIn).toBe(true);
+  });
+
+  it('is what discovery lists for Qwen on the key, beside the one model Qwen itself offers there', async () => {
+    const offered = [{ modelId: '$runtime|openai|qwen/qwen4-35b-a3b(openai)', modelLabel: 'qwen/qwen4-35b-a3b', variants: [] }];
+    const client: AcpClientImpl = async () => offered;
+    const registry = { getManifest: (id: string) => (id === 'qwen-code' ? QWEN_CODE_MANIFEST : undefined) } as unknown as RunnerRegistry;
+    const env = async () => ({ ...process.env, OPENROUTER_API_KEY: KEY, OPENAI_BASE_URL: undefined, OPENAI_API_KEY: undefined });
+    const models = await new ModelDiscovery(registry, undefined, served, undefined, undefined, undefined, env, client).discover('qwen-code');
+
+    expect(models.map((m) => m.modelId).sort()).toEqual(['$runtime|openai|openai/gpt-4o-mini(openai)', '$runtime|openai|qwen/qwen4-35b-a3b(openai)']);
   });
 });
