@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.15.7] - 2026-12-05
+
+### Changed
+
+- On Claude Code, a message you send to a running task stays cancellable until the agent's next tool call.
+
+### Fixed
+
+- A session is kept as one file, so the session list no longer shows it twice.
+
 ## [0.15.6] - 2026-12-05
 
 ### Added

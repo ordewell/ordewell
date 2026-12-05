@@ -8,6 +8,24 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.15.7] - 2026-12-05
+
+**On macOS, with 0.14.18 to 0.15.5: Update inside the app cannot install this
+release**, because the bug is in the version you have. Quit Ordewell and
+download 0.15.7 from [ordewell.ai/download](https://ordewell.ai/download)
+instead. From 0.15.6 on, in-app updates install. You need to do this only once.
+
+### Changed
+
+- On Claude Code, a message you send to a running task stays cancellable until
+  the agent's next tool call (#342).
+
+### Fixed
+
+- A session no longer shows up twice in the session list after Ordewell restarts
+  mid-conversation, and your first message is no longer lost when that happens
+  (#343).
+
 ## [0.15.6] - 2026-12-05
 
 **On macOS, with 0.14.18 to 0.15.5: Update inside the app cannot install this
