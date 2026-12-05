@@ -15,6 +15,7 @@
 ### Fixed
 
 - An install run inside a task's worktree no longer rewrites your package manager's record of your own install.
+- Send now in a task log reaches a message the agent already holds: Send all now, or Cmd/Ctrl+Enter on an empty box, sends one that was waiting for the current step.
 
 ## [0.15.5] - 2026-12-04
 

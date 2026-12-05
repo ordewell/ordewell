@@ -46,6 +46,10 @@ instead. From 0.15.6 on, in-app updates work. You need to do this only once.
 - The desktop app now uses the planner you saved with `ordewell planner` or
   `/planner`. Opened from the Dock, it planned with the detected default
   instead (#338).
+- Send now reaches a message the agent already holds. A message could sit on
+  "waiting for the current step" with no way to hurry it: Send all now in the
+  task log, Cmd/Ctrl+Enter on an empty box, or ctrl-s in the terminal UI now
+  sends it (#340).
 
 ## [0.15.5] - 2026-12-04
 
