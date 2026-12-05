@@ -1,6 +1,12 @@
 import type { AiProvider } from '../interfaces/IConfig';
 import type { DiscoveredModel } from '../models/Task';
 
+/** See `modelDiscovery.acp.signInCheck`. An error, or an answer it does not read as signed out, opens the session as before. */
+export interface AcpSignInCheck {
+  method: string;
+  signedOut(result: unknown): boolean;
+}
+
 export interface RunnerManifest {
   name: string;
   displayName: string;
@@ -207,6 +213,8 @@ export interface RunnerKeyRouteModels {
    * refuses one.
    */
   signInPlannerRefusal?(env: RunnerEnv): string | undefined;
+  /** The route stands in only where the agent has no sign-in of its own, so that sign-in's models keep their bare ids (`AcpKeyRoute.standsIn`). */
+  standsIn?: boolean;
 }
 
 export type ApiAuthMethod =
@@ -291,6 +299,13 @@ export interface RunnerModelDiscovery {
     keyRoute?: RunnerKeyRouteModels;
     /** False for an agent Ordewell starts only on its key route: its own sign-in runs nothing, so it is not asked. */
     ownRoute?: boolean;
+    /**
+     * A request the agent answers before any session, whose answer says
+     * whether it is signed in, for an agent whose `session/new` writes a
+     * session into its home even when it refuses one (Grok Build): its own
+     * route is then asked for no session while it is signed out.
+     */
+    signInCheck?: AcpSignInCheck;
   };
   /**
    * Optional last-resort list for a CLI that cannot enumerate

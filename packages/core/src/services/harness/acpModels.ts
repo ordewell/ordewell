@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { DiscoveredModel } from '../../models/Task';
-import type { RunnerEnv } from '../../plugins/types';
+import type { AcpSignInCheck, RunnerEnv } from '../../plugins/types';
 import { openAppServer } from './appServerModels';
 import { currentValue, findOption, optionValues } from './acpOptions';
 import { ACP_INITIALIZE_PARAMS, isAuthRequired, newSessionResponseSchema, parseAcp, type AcpSessionState } from './acpSchema';
@@ -83,6 +83,8 @@ export interface AcpModelsOptions {
    * `auth.signedOut`: goose with no provider configured).
    */
   signedOut?: RegExp;
+  /** Asked after `initialize`: where it says signed out, the answer is `'signed-out'` and no session is opened. */
+  signInCheck?: AcpSignInCheck;
 }
 
 function definedOnly(env: RunnerEnv): Record<string, string> {
@@ -129,6 +131,10 @@ export async function discoverAcpModels(command: string, args: string[], options
     const asked = (async (): Promise<AcpModelsAnswer> => {
       const initialized = await agent.rpc.call('initialize', { ...ACP_INITIALIZE_PARAMS });
       if (!initialized.ok) return null;
+      if (options.signInCheck) {
+        const checked = await agent.rpc.call(options.signInCheck.method, {});
+        if (checked.ok && options.signInCheck.signedOut(checked.result)) return 'signed-out';
+      }
       const session = await agent.rpc.call('session/new', { cwd: scratch, mcpServers: [] });
       if (!session.ok) {
         const said = [session.message, session.details].filter(Boolean).join('\n');

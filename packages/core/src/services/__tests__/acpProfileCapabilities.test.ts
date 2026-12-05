@@ -1,5 +1,6 @@
 import { KIMI_CODE_PROFILE } from '../harness/kimiProfile';
 import { KIMI_KEY_ROUTE } from '../harness/kimiKeyRoute';
+import { GOOSE_KEY_ROUTE } from '../harness/gooseKeyRoute';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'fs';
 import { tmpdir } from 'os';
@@ -711,10 +712,10 @@ describe('the shipped profiles', () => {
   // Claude Code, Codex, OpenCode and Pi have native connectors and no ACP profile.
   const SHIPPED = [COPILOT_CLI_PROFILE, QWEN_CODE_PROFILE, CLINE_PROFILE, GEMINI_CLI_PROFILE, CURSOR_AGENT_PROFILE, GOOSE_PROFILE, ANTIGRAVITY_CLI_PROFILE];
 
-  it('use none of these capabilities, so each spawns and runs as before', () => {
+  it('use none of these capabilities, so each spawns and runs as before, but goose\'s key route for a goose with no provider', () => {
     for (const profile of SHIPPED) {
       expect({ name: profile.manifest.name, keyRoute: profile.keyRoute, modelAtSpawn: profile.modelAtSpawn, version: profile.version, usage: profile.usage, refusalMeta: profile.refusalMeta, envMode: profile.mode?.kind === 'env' })
-        .toEqual({ name: profile.manifest.name, keyRoute: undefined, modelAtSpawn: undefined, version: undefined, usage: undefined, refusalMeta: undefined, envMode: false });
+        .toEqual({ name: profile.manifest.name, keyRoute: profile === GOOSE_PROFILE ? GOOSE_KEY_ROUTE : undefined, modelAtSpawn: undefined, version: undefined, usage: undefined, refusalMeta: undefined, envMode: false });
     }
   });
 

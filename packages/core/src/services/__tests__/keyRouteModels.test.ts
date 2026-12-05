@@ -3,10 +3,11 @@ import { ModelDiscovery, type AcpClientImpl, type ExecImpl } from '../ModelDisco
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import type { RunnerManifest } from '../../plugins/types';
 import { KIMI_CODE_MANIFEST } from '../../plugins/builtin/kimi-code.manifest';
-import { GROK_BUILD_MANIFEST } from '../../plugins/builtin/grok-build.manifest';
+import { GROK_BUILD_MANIFEST, GROK_SIGN_IN_CHECK } from '../../plugins/builtin/grok-build.manifest';
 import { DEEPSEEK_HARNESS_MANIFEST } from '../../plugins/builtin/deepseek-harness.manifest';
 import { GOOSE_MANIFEST } from '../../plugins/builtin/goose.manifest';
 import { existsSync, readFileSync } from 'fs';
+import { dirname } from 'path';
 import { keyRouteModels } from '../harness/acpKeyRoute';
 import type { AcpKeyRoute } from '../harness/acpProfiles';
 import { KIMI_KEY_ROUTE } from '../harness/kimiKeyRoute';
@@ -91,7 +92,8 @@ describe('Grok Build\'s models', () => {
     const client: AcpClientImpl = vi.fn(async () => 'signed-out' as const);
     const discovery = discoveryOf(GROK_BUILD_MANIFEST, { OPENROUTER_API_KEY: KEY }, client, openRouterCatalog());
     expect((await discovery.discover('grok-build')).map((m) => m.modelId)).toEqual(['amazon/nova-micro-v1', 'moonshotai/kimi-k3']);
-    expect(client).toHaveBeenCalledWith('grok', ['agent', '--no-leader', 'stdio'], expect.anything());
+    // Its own route is asked whether it is signed in before any session, which Grok writes into its home even when it refuses one.
+    expect(client).toHaveBeenCalledWith('grok', ['agent', '--no-leader', 'stdio'], expect.objectContaining({ signInCheck: GROK_SIGN_IN_CHECK }));
     expect(discovery.whyUnlisted()['grok-build']).toBeUndefined();
   });
 
@@ -147,6 +149,13 @@ describe('DeepSeek Harness\'s models', () => {
     expect(asked.patch).toContain('- id: session-log-deepseek\n  disabled: true');
     // The patch is gone once dsh has answered.
     expect(existsSync(asked.args[3])).toBe(false);
+    // dsh is asked in homes of the listing's own, gone with it: asked in the user's, it left a session there
+    // (`~/.dsh/sessions`, `storages`) and rewrote its acp profile's `cordis.yml` on every discovery.
+    for (const name of ['DSH_HOME', 'DSH_AGENTS_HOME']) {
+      expect(asked.env[name], name).toEqual(expect.stringContaining(name));
+      expect(existsSync(asked.env[name]!), name).toBe(false);
+    }
+    expect(dirname(asked.env.DSH_HOME!)).toBe(dirname(asked.args[3]));
   });
 
   it('lists the OpenRouter key\'s own tool models: none its bundled catalog has that the key cannot reach, and those it lacks as pairs a start declares', async () => {

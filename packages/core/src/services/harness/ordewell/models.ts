@@ -259,7 +259,11 @@ export async function lookupModelInfo(
   return info;
 }
 
-async function listedInfo(
+/**
+ * One model's info as the provider's own listing states it, held for the
+ * session; undefined where the listing fails, is slow or lacks the model.
+ */
+export async function listedInfo(
   provider: AiProvider,
   model: string,
   env: RunnerEnv,

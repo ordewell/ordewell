@@ -244,9 +244,19 @@ mode, so a plan never gives it a read-only task
 
 goose uses the provider you set up with `goose configure`, or the one
 `GOOSE_PROVIDER` names with that provider's key in its own variable, such as
-`OPENROUTER_API_KEY`. Ordewell hands it no key. Its models are the ones goose
-lists for that provider, and the plan's model is set on each session. With no
-provider set up it lists none, and says it is not set up.
+`OPENROUTER_API_KEY`. Its models are then the ones goose lists for that
+provider, and the plan's model is set on each session. That provider always
+comes first: Ordewell hands goose nothing while it has one.
+
+A goose with no provider of its own runs on the OpenRouter key saved in
+Ordewell (`/key-set` and choose OpenRouter). Its models are then every
+OpenRouter model that takes tools, read with that key, and tasks, resumed
+tasks and planners all run on it. Ordewell starts goose with OpenRouter as its
+provider, the plan's model, OpenRouter's own host pinned, its telemetry off and
+the system keychain left alone. goose sends the key to OpenRouter and nowhere
+else, though the commands goose's shell runs can read it in their environment,
+as with every agent handed a key. With neither a provider nor that key, goose
+lists no models and says it has no provider set up.
 
 A task in `approve` asks you before every call of goose's own tools, its file
 writes and shell included; one in `auto` runs them without asking. Ordewell's
@@ -261,7 +271,8 @@ bundles (its file writes, shell, subagents and extension manager among them)
 and keeps the session in `approve`. Anything goose still asks to do with a tool
 of its own is refused, so the planner reads your repository through Ordewell's
 `run_command`. The repository's `AGENTS.md` and `.goosehints` reach it as text.
-A key in an environment variable, such as `OPENROUTER_API_KEY`, signs it in;
+A key in an environment variable, such as `OPENROUTER_API_KEY`, or Ordewell's
+saved OpenRouter key where goose has no provider, signs it in;
 a key goose keeps in its own `secrets.yaml` does not, and a provider set up
 with other settings, such as a host, needs them in its variables. Since the
 home goes with the process, a planner picked up again continues from
@@ -322,6 +333,13 @@ prompt, and lists dsh's own catalog for it. A DeepSeek model a plan saved from
 dsh's own route runs on OpenRouter's key as OpenRouter names it
 (`deepseek/<model>`), and a model from any other route than the key's is
 refused at start. Without a saved key the list is empty and says why.
+dsh is asked in a dsh home and an agents home of its own, removed once it
+answers, so discovery leaves no session in `~/.dsh` and does not touch your
+profiles there. A model of the key's catalog that dsh's bundled catalog lacks
+is declared at start with the context window and maximum output OpenRouter's
+catalog states for it; dsh would otherwise assume a 1,000,000-token window and
+ask for 128,000 output tokens on every request. Where the catalog states
+neither, or cannot be read at start, dsh's own assumption stays.
 
 A task in `workspace-write` runs edits and commands inside its worktree's
 sandbox without asking, and asks you before anything past it, a `git commit`
@@ -362,7 +380,11 @@ it no key.
 A task runs Grok on your own grok.com sign-in (`grok login`), in your own Grok
 home, without a key Ordewell can hand it, or on a model listed as
 `sign-in:grok-…`. Signed in, Grok lists its own models (`grok-4.6`, `grok-4.5`)
-with their efforts; signed out, it lists none of them. That route has not been
+with their efforts; signed out, it lists none of them. Discovery asks Grok
+whether it is signed in before it opens a session, and opens none signed out,
+since Grok keeps even a session it refuses under `~/.grok/sessions/`. Earlier
+discoveries left such folders there, named after an `ordewell-acp-models-`
+scratch folder; Ordewell does not remove them, and you can. That route has not been
 checked end to end. `XAI_API_KEY` alone does not sign Grok in under Ordewell. The first
 time a task starts on your grok.com sign-in, Ordewell says once that xAI's
 documentation presents use from other apps over ACP, that xAI's Acceptable Use

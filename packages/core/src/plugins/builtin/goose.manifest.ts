@@ -1,4 +1,6 @@
 import type { RunnerManifest } from '../types';
+import { keyRouteModels } from '../../services/harness/acpKeyRoute';
+import { GOOSE_KEY_ROUTE } from '../../services/harness/gooseKeyRoute';
 
 /** How goose is started as an ACP agent; the profile runs it and discovery asks it with the same words. */
 export const GOOSE_ACP_ARGS = ['acp'];
@@ -18,9 +20,12 @@ export const GOOSE_MANIFEST: RunnerManifest = {
   modelDiscovery: {
     // goose lists the models of its configured provider in `session/new`'s
     // `model` option, so ACP answers and there is no command to fall back to
-    // (ADR-0040: discovery never gates a pick).
+    // (ADR-0040: discovery never gates a pick). With no provider of its own it
+    // runs on Ordewell's OpenRouter key, any of OpenRouter's models that take
+    // tools, read with that key; goose's own list there is a short one of its
+    // known models (ADR-0060, R9).
     method: 'acp',
-    acp: { args: GOOSE_ACP_ARGS },
+    acp: { args: GOOSE_ACP_ARGS, keyRoute: keyRouteModels(GOOSE_KEY_ROUTE, 'catalog') },
     discoveryCommands: [],
   },
 

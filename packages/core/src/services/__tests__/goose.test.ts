@@ -1,13 +1,15 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { join } from 'path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONNECTORS } from '../harness/connectors';
 import { acpOrdewellBinding } from '../harness/acpOrdewell';
 import { acpRoles } from '../harness/acpRoles';
 import { modelsFromSession } from '../harness/acpModels';
 import { newSessionResponseSchema, parseAcp, type AcpToolCall } from '../harness/acpSchema';
 import { GOOSE_PROFILE, gooseUserConfigFile } from '../harness/gooseProfile';
+import { gooseConfigFiles } from '../harness/gooseKeyRoute';
+import { checkKeyRoute, grantKey, keyPinned } from '../harness/acpKeyRoute';
 import type { AgentEvent, AgentProcessDeps, PlannerStartOptions, TaskModeAgentAdapter, TaskStartOptions } from '../harness/AgentAdapter';
 import { GOOSE_MANIFEST } from '../../plugins/builtin/goose.manifest';
 import { BUILTIN_MANIFESTS } from '../../plugins/builtin';
@@ -17,6 +19,8 @@ import { signedOutFromFailure } from '../runnerAuth';
 import { VENDORS } from '../apiProviders';
 import { fakeAcpSpawn, type FakeAcpAgent, type FakeAcpStep } from './fakeAcpAgent';
 import { setEnv } from '../../testing';
+import { ModelDiscovery, type AcpClientImpl, type ExecImpl } from '../ModelDiscovery';
+import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 
 /**
  * The goose connector against goose 1.57.0 as it was recorded over ACP
@@ -592,6 +596,134 @@ describe('goose recordings', () => {
   });
 });
 
+describe('goose on Ordewell\'s OpenRouter key (ADR-0060, R9)', () => {
+  const KEY = 'sk-or-v1-test-key';
+  let home: string;
+  let restore: () => void;
+  beforeEach(() => {
+    // A goose with no provider of its own: no config file where goose looks, and none of its variables.
+    home = mkdtempSync(join(tmpdir(), 'goose-key-'));
+    restore = setEnv({ OPENROUTER_API_KEY: KEY, XDG_CONFIG_HOME: home, APPDATA: home, GOOSE_PATH_ROOT: undefined, GOOSE_PROVIDER: undefined, GOOSE_ADDITIONAL_CONFIG_FILES: undefined });
+  });
+  afterEach(() => {
+    restore();
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  it('runs a task on the plan\'s model at OpenRouter\'s own host, telemetry and the keychain off, in the user\'s own goose home', async () => {
+    const { mcp } = await taskToken();
+    const { spawned, agent, adapter } = goose(replay('ordewell-tool', EAGER_CONTACT));
+    await adapter.start(taskStart(mcp));
+
+    expect(spawned.lastEnv()).toEqual(expect.objectContaining({
+      GOOSE_PROVIDER: 'openrouter',
+      GOOSE_MODEL: MODEL,
+      OPENROUTER_API_KEY: KEY,
+      OPENROUTER_HOST: 'https://openrouter.ai',
+      GOOSE_TELEMETRY_ENABLED: 'false',
+      GOOSE_TELEMETRY_OFF: '1',
+      GOOSE_DISABLE_KEYRING: '1',
+    }));
+    // A task keeps goose's home, so its sessions are there for a resume.
+    expect(spawned.lastEnv().GOOSE_PATH_ROOT).toBeUndefined();
+    expect(spawned.lastCwd()).toBe(CWD);
+    expect(agent.requests('session/set_config_option').map((r) => r.params)).toEqual([
+      expect.objectContaining({ configId: 'mode', value: 'approve' }),
+      expect.objectContaining({ configId: 'model', value: MODEL }),
+    ]);
+    expect(agent.problems).toEqual([]);
+  });
+
+  it('steps aside for a provider of the user\'s own, in GOOSE_PROVIDER or any config file goose reads, which goose runs on as before', async () => {
+    const route = GOOSE_PROFILE.keyRoute!;
+    expect(grantKey(route, { env: process.env, kind: 'task', model: MODEL })).not.toBeNull();
+    expect(grantKey(route, { env: { ...process.env, GOOSE_PROVIDER: 'anthropic' }, kind: 'task', model: MODEL })).toBeNull();
+    const own = process.platform === 'win32' ? join(home, 'Block', 'goose', 'config') : join(home, 'goose');
+    mkdirSync(own, { recursive: true });
+    writeFileSync(join(own, 'config.yaml'), 'GOOSE_MODE: auto\n');
+    expect(grantKey(route, { env: process.env, kind: 'task', model: MODEL })).not.toBeNull();
+    writeFileSync(join(own, 'config.yaml'), 'GOOSE_PROVIDER: ollama\nGOOSE_MODEL: qwen3\n');
+    expect(grantKey(route, { env: process.env, kind: 'task', model: MODEL })).toBeNull();
+    rmSync(join(own, 'config.yaml'));
+    const extra = join(home, 'extra.yaml');
+    writeFileSync(extra, 'GOOSE_PROVIDER: openai\n');
+    expect(grantKey(route, { env: { ...process.env, GOOSE_ADDITIONAL_CONFIG_FILES: extra }, kind: 'task', model: MODEL })).toBeNull();
+
+    // A task under the user's provider is spawned with none of the route's variables.
+    const { mcp } = await taskToken();
+    process.env.GOOSE_PROVIDER = 'openrouter';
+    const { spawned, adapter } = goose(replay('ordewell-tool', EAGER_CONTACT));
+    await adapter.start(taskStart(mcp));
+    expect(spawned.lastEnv()).not.toHaveProperty('OPENROUTER_HOST');
+    expect(spawned.lastEnv()).not.toHaveProperty('GOOSE_DISABLE_KEYRING');
+    expect(CONNECTORS.goose.handsKey?.(process.env, MODEL)).toBe(false);
+  });
+
+  it('resumes a task\'s session on the key with session/load: the home that holds goose\'s sessions is the user\'s, not moved', async () => {
+    const { mcp, completed } = await taskToken();
+    const [loaded] = recordedOut('load', 'session/load') as Array<{ sessionId: string }>;
+    const { spawned, agent, adapter } = goose(replay('load', completing('load')));
+    await adapter.start(taskStart(mcp, 'approve', { resumeSessionId: loaded.sessionId }));
+    await turn(adapter);
+
+    expect(spawned.lastEnv()).toEqual(expect.objectContaining({ OPENROUTER_API_KEY: KEY, GOOSE_PROVIDER: 'openrouter' }));
+    expect(agent.requests('session/load').map((r) => (r.params as { sessionId: string }).sessionId)).toEqual([loaded.sessionId]);
+    expect(completed).toHaveBeenCalledWith(expect.objectContaining({ status: 'done' }), expect.anything());
+    await agent.finished;
+  });
+
+  it('plans on the key in the restricted start\'s own home, every bundled extension off and approve held, the key only in its variables', async () => {
+    const mcp = await plannerToken();
+    const { spawned, agent, adapter } = goose(replay('planner', EAGER_CONTACT));
+    await adapter.start(plannerStart(mcp));
+
+    const env = spawned.lastEnv();
+    const startDir = spawned.lastCwd()!;
+    expect(startDir).not.toBe(CWD);
+    expect(env).toEqual(expect.objectContaining({
+      GOOSE_MODE: 'approve', GOOSE_PROVIDER: 'openrouter', GOOSE_MODEL: MODEL, OPENROUTER_API_KEY: KEY, OPENROUTER_HOST: 'https://openrouter.ai',
+      GOOSE_TELEMETRY_ENABLED: 'false', GOOSE_TELEMETRY_OFF: '1', GOOSE_DISABLE_KEYRING: '1', GOOSE_PATH_ROOT: join(startDir, 'GOOSE_PATH_ROOT'),
+    }));
+    const config = readFileSync(join(env.GOOSE_PATH_ROOT ?? '', 'config', 'config.yaml'), 'utf8');
+    expect(config).not.toContain(KEY);
+    expect(config).not.toMatch(/^GOOSE_PROVIDER:/m);
+    for (const extension of ['developer', 'summon', 'extensionmanager']) expect(config).toContain(`  ${extension}:\n    enabled: false\n`);
+    expect(agent.requests('session/set_config_option').map((r) => r.params)).toEqual([
+      expect.objectContaining({ configId: 'mode', value: 'approve' }),
+      expect.objectContaining({ configId: 'model', value: MODEL }),
+    ]);
+    expect(agent.problems).toEqual([]);
+  });
+
+  it('starts on goose\'s own OpenRouter default where nothing names a model, since goose opens no session without one', () => {
+    const grant = grantKey(GOOSE_PROFILE.keyRoute!, { env: process.env, kind: 'planner' });
+    expect(grant?.env.GOOSE_MODEL).toBe('anthropic/claude-sonnet-5.5');
+  });
+
+  it('passes the load-time check, and is pinned to OpenRouter\'s own host, never another vendor\'s or a proxy\'s', () => {
+    const route = GOOSE_PROFILE.keyRoute!;
+    expect(() => checkKeyRoute(GOOSE_PROFILE)).not.toThrow();
+    expect(route.reaches('openrouter', VENDORS.openrouter.defaultBaseUrl)).toBe(true);
+    expect(route.reaches('openrouter', `${VENDORS.openrouter.defaultBaseUrl}/`)).toBe(true);
+    expect(route.reaches('openrouter', 'https://proxy.example.com/api/v1')).toBe(false);
+    expect(route.reaches('openai', VENDORS.openai.defaultBaseUrl)).toBe(false);
+    const grant = grantKey(route, { env: process.env, kind: 'task', model: MODEL })!;
+    expect(keyPinned(grant, [])).toBe(true);
+    // Without the host the key would go to whatever OPENROUTER_HOST the user's config names.
+    const unpinned = Object.fromEntries(Object.entries(grant.env).filter(([name]) => name !== 'OPENROUTER_HOST'));
+    expect(keyPinned({ ...grant, env: unpinned }, [])).toBe(false);
+    expect(CONNECTORS.goose.handsKey?.(process.env, MODEL)).toBe(true);
+    expect(CONNECTORS.goose.handsKey?.({ ...process.env, OPENROUTER_API_KEY: undefined }, MODEL)).toBe(false);
+  });
+
+  it('reads every config file goose merges: the system\'s, the additional ones, then the user\'s', () => {
+    expect(gooseConfigFiles({ GOOSE_ADDITIONAL_CONFIG_FILES: ['/a.yaml', '/b.yaml'].join(':'), XDG_CONFIG_HOME: '/x' }, 'linux')).toEqual(['/etc/goose/config.yaml', '/a.yaml', '/b.yaml', join('/x', 'goose', 'config.yaml')]);
+    expect(gooseConfigFiles({ PROGRAMDATA: 'D:\\Data', APPDATA: 'C:/Roaming', GOOSE_ADDITIONAL_CONFIG_FILES: 'C:/a.yaml;C:/b.yaml' }, 'win32')).toEqual([
+      join('D:\\Data', 'goose', 'config.yaml'), 'C:/a.yaml', 'C:/b.yaml', join('C:/Roaming', 'Block', 'goose', 'config', 'config.yaml'),
+    ]);
+  });
+});
+
 describe('goose model discovery', () => {
   it('lists the models goose 1.57.0 offers for its provider in session/new\'s model option', () => {
     const parsed = parseAcp(newSessionResponseSchema, recordedAnswer('discovery', 'session/new')?.result);
@@ -599,7 +731,52 @@ describe('goose model discovery', () => {
     const models = parsed.ok ? modelsFromSession(parsed.value) : [];
     expect(models.length).toBeGreaterThan(0);
     expect(models.map((m) => m.modelId)).toContain('openai/gpt-4.1-mini');
-    expect(GOOSE_MANIFEST.modelDiscovery).toEqual(expect.objectContaining({ method: 'acp', acp: { args: ['acp'] } }));
+    expect(GOOSE_MANIFEST.modelDiscovery).toEqual(expect.objectContaining({ method: 'acp', acp: expect.objectContaining({ args: ['acp'] }) }));
+  });
+});
+
+describe('goose model discovery on Ordewell\'s OpenRouter key (ADR-0060, R9)', () => {
+  const KEY = 'sk-or-v1-test-key';
+  const registry = { getManifest: (id: string) => (id === 'goose' ? GOOSE_MANIFEST : undefined) } as unknown as RunnerRegistry;
+  const exec: ExecImpl = async () => { throw new Error('goose has no model listing command'); };
+  const catalog = (asked: string[]) => (async (url: string) => {
+    asked.push(url);
+    return new Response(JSON.stringify({ data: [
+      { id: 'openai/gpt-4.1', name: 'OpenAI: GPT-4.1', context_length: 1047576, supported_parameters: ['tools', 'temperature'] },
+      { id: 'some/no-tools', name: 'No tools', supported_parameters: ['temperature'] },
+    ] }));
+  }) as unknown as typeof fetch;
+  let home: string;
+  beforeEach(() => { home = mkdtempSync(join(tmpdir(), 'goose-discovery-')); });
+  afterEach(() => rmSync(home, { recursive: true, force: true }));
+  const runnerEnv = (more: Record<string, string> = {}) => async () => ({ OPENROUTER_API_KEY: KEY, XDG_CONFIG_HOME: home, APPDATA: home, ...more });
+
+  it('lists OpenRouter\'s models that take tools where goose has no provider of its own, so goose is not \'not set up\'', async () => {
+    const asked: string[] = [];
+    const signedOut: AcpClientImpl = async () => 'signed-out';
+    const discovery = new ModelDiscovery(registry, exec, catalog(asked), undefined, undefined, undefined, runnerEnv(), signedOut);
+
+    const models = await discovery.discover('goose');
+    expect(models.map((m) => [m.modelId, m.runnerProvider])).toEqual([['openai/gpt-4.1', 'openrouter']]);
+    expect(asked).toEqual(['https://openrouter.ai/api/v1/models']);
+    expect(discovery.whyUnlisted().goose).toBeUndefined();
+  });
+
+  it('lists only goose\'s own models, by the ids it gives them, where it has a provider of its own, and never asks OpenRouter with the key', async () => {
+    const asked: string[] = [];
+    const own: AcpClientImpl = async () => [{ modelId: 'claude-x', modelLabel: 'Claude X', variants: [] }];
+    const discovery = new ModelDiscovery(registry, exec, catalog(asked), undefined, undefined, undefined, runnerEnv({ GOOSE_PROVIDER: 'anthropic' }), own);
+
+    expect((await discovery.discover('goose')).map((m) => m.modelId)).toEqual(['claude-x']);
+    expect(asked).toEqual([]);
+  });
+
+  it('is not set up where it has neither a provider nor Ordewell\'s key', async () => {
+    const signedOut: AcpClientImpl = async () => 'signed-out';
+    const discovery = new ModelDiscovery(registry, exec, catalog([]), undefined, undefined, undefined, async () => ({ XDG_CONFIG_HOME: home, APPDATA: home }), signedOut);
+
+    expect(await discovery.discover('goose')).toEqual([]);
+    expect(discovery.whyUnlisted().goose).toBe('signed-out');
   });
 });
 
