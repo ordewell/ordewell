@@ -30,7 +30,7 @@ import { acpOrdewellBinding } from './acpOrdewell';
 import { currentValue, findOption, optionValues, type OptionRole } from './acpOptions';
 import type { AcpAskedCall, AcpExtensionHandler, AcpProfile } from './acpProfiles';
 import { acpAsk, acpRoles, decideRestricted } from './acpRoles';
-import { checkKeyRoute, grantKey, keyPinned, type AcpKeyGrant } from './acpKeyRoute';
+import { checkKeyRoute, grantKey, keyPinned, signInModel, type AcpKeyGrant } from './acpKeyRoute';
 import { PermissionLedger, type LedgerStance } from './permissionLedger';
 import { readOnlyTask } from './plannerPermissions';
 import { instructionsBlock, isRecord } from './repoConfig';
@@ -108,6 +108,12 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   /** Each request the agent waits on, by the ledger's id for it, with its own JSON-RPC id, the call it asks for and what settles its answer. */
   private readonly held = new Map<string, { rpcId: number | string; asked: AcpAskedCall; resolve(outcome: PermissionOutcome, meta?: Record<string, unknown>): void }>();
   private started: Started | null = null;
+  /**
+   * The plan's model as the plan names it, which says the route a profile
+   * with a key route starts on: a `sign-in:` id runs on the agent's own
+   * sign-in, under the agent's own id, which `started` holds.
+   */
+  private planModel: string | undefined;
   /**
    * A planner's start or a read-only task's: the profile's restricted
    * controls are on, and Ordewell answers every request the agent still
@@ -241,7 +247,9 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     if (this.profile.mcpConfig && this.deps.placement) {
       throw new Error(`${this.name} cannot run in a container: it takes Ordewell's MCP server from a settings file on this machine, which the container does not see.`);
     }
-    this.started = { ...opts, mcp: opts.mcp };
+    const own = this.profile.keyRoute && opts.model !== undefined ? signInModel(opts.model) : null;
+    this.started = { ...opts, ...(own !== null ? { model: own } : {}), mcp: opts.mcp };
+    this.planModel = opts.model;
     this.restricted = restricted;
     // The token goes over stdin, not the environment, so the process is told it to keep out of messages.
     this.runner.withhold(...Object.values(opts.mcp.headers).flatMap((value) => [value, value.replace(/^Bearer\s+/i, '')]));
@@ -390,7 +398,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   private keyGrant(started: Started, workspace: Record<string, string>): AcpKeyGrant | null {
     const route = this.profile.keyRoute;
     if (!route || this.deps.placement) return null;
-    const grant = grantKey(route, { env: { ...process.env, ...workspace }, kind: started.kind, ...(started.model ? { model: started.model } : {}) });
+    const grant = grantKey(route, { env: { ...process.env, ...workspace }, kind: started.kind, ...(this.planModel ? { model: this.planModel } : {}) });
     if (grant) this.runner.withhold(grant.key);
     return grant;
   }

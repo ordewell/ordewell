@@ -38,12 +38,51 @@ export function modelsFromSession(state: AcpSessionState): DiscoveredModel[] {
   return (state.models?.availableModels ?? []).map((m) => ({ modelId: m.modelId, modelLabel: m.name || m.modelId, variants: [] }));
 }
 
+function record(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+/**
+ * The models an agent names in `initialize`'s `_meta.modelState`, each with
+ * the efforts its own `_meta.reasoningEfforts` lists (Grok Build 1.0.98, which
+ * names them there before any session, signed in or not). Read only once a
+ * session opened that offers no model option, so a signed-out agent lists none.
+ */
+export function modelsFromInitialize(initialized: unknown): DiscoveredModel[] {
+  const available = record(record(record(initialized)?._meta)?.modelState)?.availableModels;
+  if (!Array.isArray(available)) return [];
+  return available.flatMap((entry: unknown) => {
+    const model = record(entry);
+    const id = model?.modelId;
+    if (typeof id !== 'string' || !id) return [];
+    const meta = record(model?._meta);
+    const efforts = Array.isArray(meta?.reasoningEfforts) ? meta.reasoningEfforts : [];
+    const variants = efforts.flatMap((effort: unknown) => {
+      const value = record(effort)?.value;
+      return typeof value === 'string' && value ? [{ id: value, label: titleCase(value) }] : [];
+    });
+    const window = meta?.totalContextTokens;
+    return [{
+      modelId: id,
+      modelLabel: typeof model?.name === 'string' && model.name ? model.name : id,
+      variants,
+      ...(typeof window === 'number' && window > 0 ? { contextWindow: window } : {}),
+    }];
+  });
+}
+
 export interface AcpModelsOptions {
   /** How long the whole handshake gets before the call answers `null`. */
   timeout?: number;
   signal?: AbortSignal;
   /** The environment the agent is launched with, which can name its account and home. */
   env?: RunnerEnv;
+  /**
+   * What the agent says, refusing `session/new`, when it is signed out in
+   * words of its own rather than ACP's auth-required error (its manifest's
+   * `auth.signedOut`: goose with no provider configured).
+   */
+  signedOut?: RegExp;
 }
 
 function definedOnly(env: RunnerEnv): Record<string, string> {
@@ -91,9 +130,14 @@ export async function discoverAcpModels(command: string, args: string[], options
       const initialized = await agent.rpc.call('initialize', { ...ACP_INITIALIZE_PARAMS });
       if (!initialized.ok) return null;
       const session = await agent.rpc.call('session/new', { cwd: scratch, mcpServers: [] });
-      if (!session.ok) return isAuthRequired(session) ? 'signed-out' : null;
+      if (!session.ok) {
+        const said = [session.message, session.details].filter(Boolean).join('\n');
+        return isAuthRequired(session) || (options.signedOut?.test(said) ?? false) ? 'signed-out' : null;
+      }
       const parsed = parseAcp(newSessionResponseSchema, session.result);
-      return parsed.ok ? modelsFromSession(parsed.value) : null;
+      if (!parsed.ok) return null;
+      const offered = modelsFromSession(parsed.value);
+      return offered.length > 0 ? offered : modelsFromInitialize(initialized.result);
     })();
     return await settleWithin(asked, {
       timeoutMs: options.timeout ?? DEFAULT_TIMEOUT_MS,

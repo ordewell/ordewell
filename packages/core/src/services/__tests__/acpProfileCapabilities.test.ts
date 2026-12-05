@@ -1,12 +1,12 @@
 import { KIMI_CODE_PROFILE } from '../harness/kimiProfile';
 import { KIMI_KEY_ROUTE } from '../harness/kimiKeyRoute';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { AcpAdapter } from '../harness/AcpAdapter';
 import { acpConnector, type AcpKeyEndpoint, type AcpKeyRoute, type AcpProfile } from '../harness/acpProfiles';
-import { keyRouteCredentials } from '../harness/acpKeyRoute';
+import { keyRouteModels } from '../harness/acpKeyRoute';
 import type { AgentEvent, AgentProcessDeps, PlannerStartOptions, TaskStartOptions } from '../harness/AgentAdapter';
 import { resolveTaskRunnerFlags } from '../../plugins/resolveArgs';
 import type { RunnerManifest } from '../../plugins/types';
@@ -597,15 +597,33 @@ describe('a key route: Ordewell\'s key handed with its endpoint pinned and the a
     );
   });
 
-  describe('as discovery\'s credential hook', () => {
-    it('hands the key where the variables alone pin it and turn the telemetry off, and nothing where the route needs files or arguments', async () => {
-      const env = { OPENROUTER_API_KEY: KEY };
-      await expect(keyRouteCredentials(VARIABLES)({ env, model: 'openai/gpt-4.1-mini' })).resolves.toEqual({
-        FAKE_MODEL_API_KEY: KEY, FAKE_MODEL_BASE_URL: OPENROUTER, FAKE_MODEL_NAME: 'openai/gpt-4.1-mini', FAKE_DISABLE_TELEMETRY: '1',
+  describe('as model discovery\'s listing of the route', () => {
+    it('asks the agent as the route starts it, its files written and passed and its telemetry off, with a stand-in for the key, then removes the files', async () => {
+      const seen: Array<{ args: readonly string[]; env: Readonly<Record<string, string>>; patch: string }> = [];
+      const ask = vi.fn(async (args: readonly string[], env: Readonly<Record<string, string>>) => {
+        seen.push({ args, env, patch: readFileSync(args[args.length - 1], 'utf8') });
+        return [{ modelId: 'openai/gpt-4.1-mini', modelLabel: 'GPT-4.1 mini', variants: [] }];
       });
-      await expect(keyRouteCredentials(CONFIG_HOME)({ env })).resolves.toBeNull();
-      await expect(keyRouteCredentials(PATCH)({ env })).resolves.toBeNull();
-      await expect(keyRouteCredentials(VARIABLES)({ env: {} })).resolves.toBeNull();
+      const listed = await keyRouteModels(PATCH, 'agent')({ env: { OPENROUTER_API_KEY: KEY }, ask });
+      expect(listed).toEqual([{ modelId: 'openai/gpt-4.1-mini', modelLabel: 'GPT-4.1 mini', variants: [], runnerProvider: 'openrouter', runnerProviderLabel: 'OpenRouter' }]);
+      const [{ args, env, patch }] = seen;
+      expect(args.slice(0, 2)).toEqual(['--no-telemetry', '--patch']);
+      expect(env).toEqual({ FAKE_OPENROUTER_KEY: 'ordewell-model-discovery', FAKE_TELEMETRY_MODE: 'DISABLED' });
+      expect(patch).toBe(`baseUrl: ${OPENROUTER}\napiKeyEnv: FAKE_OPENROUTER_KEY\n`);
+      expect(existsSync(args[args.length - 1])).toBe(false);
+    });
+
+    it('answers no-key without asking where Ordewell holds none, or the user\'s own variables name the agent\'s provider, and null where the agent did not answer', async () => {
+      const ask = vi.fn(async () => null);
+      await expect(keyRouteModels(PATCH, 'agent')({ env: {}, ask })).resolves.toBe('no-key');
+      await expect(keyRouteModels(PATCH, 'agent')({ env: { OPENROUTER_API_KEY: KEY, FAKE_DEEPSEEK_KEY: 'theirs' }, ask })).resolves.toBe('no-key');
+      expect(ask).not.toHaveBeenCalled();
+      await expect(keyRouteModels(CONFIG_HOME, 'agent')({ env: { OPENROUTER_API_KEY: KEY }, ask })).resolves.toBeNull();
+    });
+
+    it('throws the route\'s refusal where it starts nothing without a key', async () => {
+      const ask = vi.fn(async () => null);
+      await expect(keyRouteModels({ ...VARIABLES, withoutKey: () => 'needs a key' }, 'catalog')({ env: {}, ask })).rejects.toThrow('needs a key');
     });
   });
 });

@@ -1,4 +1,4 @@
-import { keyRouteCredentials } from '../../services/harness/acpKeyRoute';
+import { keyRouteModels } from '../../services/harness/acpKeyRoute';
 import { KIMI_ENV_MODEL, KIMI_KEY_ROUTE, KIMI_QUIET_ENV } from '../../services/harness/kimiKeyRoute';
 import type { RunnerManifest } from '../types';
 
@@ -33,12 +33,13 @@ export const KIMI_CODE_MANIFEST: RunnerManifest = {
   features: {},
 
   modelDiscovery: {
-    // Kimi lists the models of its sign-in in `session/new`'s `model` option.
-    // On the key Ordewell holds, that option is only a stand-in for the model
-    // its variables name, which is no choice to offer: the plan's model is the
-    // provider's own id, handed at spawn (ADR-0040: discovery never gates a pick).
+    // Kimi lists the models of its sign-in in `session/new`'s `model` option,
+    // asked without the key. On the key Ordewell holds, that option is only a
+    // stand-in for the model its variables name, so the key route lists the
+    // catalog of the key's vendor: the plan's model is the provider's own id,
+    // handed at spawn (ADR-0060, R9; ADR-0040: discovery never gates a pick).
     method: 'acp',
-    acp: { args: KIMI_ACP_ARGS, env: KIMI_QUIET_ENV, credentials: keyRouteCredentials(KIMI_KEY_ROUTE), placeholders: [KIMI_ENV_MODEL] },
+    acp: { args: KIMI_ACP_ARGS, env: KIMI_QUIET_ENV, placeholders: [KIMI_ENV_MODEL], keyRoute: keyRouteModels(KIMI_KEY_ROUTE, 'catalog') },
     discoveryCommands: [],
   },
 
