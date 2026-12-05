@@ -54,13 +54,39 @@ describe('GET /api/sessions: whether each session is at work now', () => {
     for (const dir of [workspace, other, settingsDir]) rmSync(dir, { recursive: true, force: true });
   });
 
-  async function list(ws = workspace): Promise<Record<string, SessionListResponse[number]>> {
+  /** The rows as the route sends them, before anything keys them by id and so hides two of one id. */
+  async function rawList(ws = workspace): Promise<SessionListResponse> {
     const app = new Hono();
     app.route('/api/sessions', sessionsRoute(pool));
     const response = await app.request(`/api/sessions?workspace=${encodeURIComponent(ws)}`);
     expect(response.status).toBe(200);
-    return Object.fromEntries(((await response.json()) as SessionListResponse).map((m) => [m.id, m]));
+    return (await response.json()) as SessionListResponse;
   }
+
+  async function list(ws = workspace): Promise<Record<string, SessionListResponse[number]>> {
+    return Object.fromEntries((await rawList(ws)).map((m) => [m.id, m]));
+  }
+
+  // Two files for one id, as a draft planned again under its id left them: one row, the newer, its run said once.
+  it('lists a session two files hold once, as the newer says, with its run', async () => {
+    const sessionsDir = join(workspace, '.ordewell', 'sessions');
+    mkdirSync(sessionsDir, { recursive: true });
+    const id = 'session-1a2b3c4d5e6f7a8b';
+    const meta = { id, runners: ['claude-code'], status: 'approved' };
+    writeFileSync(join(sessionsDir, '2026-12-05T08-37-08_we-recently_1a2b3c4d.json'), JSON.stringify({
+      meta: { ...meta, goal: 'We recently…', taskCount: 0, status: 'draft', createdAt: '2026-12-05T08:37:08.976Z', updatedAt: '2026-12-05T08:37:09.000Z' },
+      plan: { ...savedPlan('draft', []), generatedAt: '2026-12-05T08:37:08.976Z' },
+    }));
+    writeFileSync(join(sessionsDir, '2026-12-05T08-41-52_quick-note_1a2b3c4d.json'), JSON.stringify({
+      meta: { ...meta, goal: 'Quick note…', taskCount: 1, createdAt: '2026-12-05T08:41:52.120Z', updatedAt: '2026-12-05T08:45:00.000Z' },
+      plan: { ...savedPlan('approved'), generatedAt: '2026-12-05T08:41:52.120Z' },
+    }));
+    writeLease(id, workspace, { pid: process.ppid, runLive: true });
+
+    const rows = await rawList();
+
+    expect(rows.map((m) => [m.id, m.goal, m.run])).toEqual([[id, 'Quick note…', { live: true }]]);
+  });
 
   it('says a held run is live, counted as the open plan counts it, and no longer once it settles', async () => {
     // Four rows behind a run: t2 skipped, t3 and its subtask passed, t1 still to go.

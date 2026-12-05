@@ -454,14 +454,17 @@ export class PlanTurns {
   private admit(input: PlanTurnInput, forced: boolean): Promise<LegacyPlanState> {
     const plan = this.host.plan();
     if (!plan) return Promise.reject(new Error('No planning conversation to continue'));
-    const entry = this.pending(input, forced);
+    const copy = this.restored && !forced ? this.restoredCopy(plan, input) : undefined;
+    const entry = copy ?? this.pending(input, forced);
     this.restored = false;
     this.quiet = false;
     if (this.resend.arrived()) this.host.announce();
-    const pending = plan.pendingTurns ?? [];
-    const at = forced ? pending.findIndex((t) => !t.forced && !this.running?.ids.has(t.id)) : -1;
-    plan.pendingTurns = at === -1 ? [...pending, entry] : [...pending.slice(0, at), entry, ...pending.slice(at)];
-    this.host.persist();
+    if (!copy) {
+      const pending = plan.pendingTurns ?? [];
+      const at = forced ? pending.findIndex((t) => !t.forced && !this.running?.ids.has(t.id)) : -1;
+      plan.pendingTurns = at === -1 ? [...pending, entry] : [...pending.slice(0, at), entry, ...pending.slice(at)];
+      this.host.persist();
+    }
     // Its sender is answered now, not hours from now at the reset: the message
     // is saved, and the turn that sends it is nobody's call to wait on.
     if (input.source === 'user' && (this.resend.holds() || this.paused())) {
@@ -473,6 +476,19 @@ export class PlanTurns {
     });
     this.pump();
     return settled;
+  }
+
+  /**
+   * The first message after a load, when it is one the session saved unanswered
+   * and nobody waits on: the same words sent again, as the desktop's Try Again
+   * sends a first message whose turn died with its daemon. That copy is this
+   * message, so the planner is told it once and the transcript holds it once.
+   */
+  private restoredCopy(plan: LegacyPlanState, input: PlanTurnInput): PendingPlanTurn | undefined {
+    if (input.source !== 'user') return undefined;
+    const skills = JSON.stringify(input.skills ?? []);
+    return this.queued(plan).find((t) => t.source === 'user' && !t.forced && !this.waiters.has(t.id)
+      && t.text === input.text && JSON.stringify(t.skills ?? []) === skills);
   }
 
   private pending(input: PlanTurnInput, forced: boolean): PendingPlanTurn {

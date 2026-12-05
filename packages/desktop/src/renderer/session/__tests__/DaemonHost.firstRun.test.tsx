@@ -189,6 +189,101 @@ describe('DaemonHost on a first run with nothing that can plan', () => {
 
       expect(drawn()).toEqual([GOAL]);
     });
+
+    /**
+     * The daemon died in the first turn, after it saved the goal and before
+     * the window could ask whether it had: it comes back holding the session,
+     * its goal still waiting for the planner.
+     */
+    function diedInFirstTurn() {
+      let back = false;
+      const away = { ok: false, error: 'The daemon is not running.' } as const;
+      const kept = {
+        ...surfacePlan([], 'draft'),
+        pendingTurns: [{ id: 'p1', source: 'user', text: GOAL, timestamp: at(1) }],
+      };
+      const daemon = fakeDaemon({
+        'plans.converseStart': () => (back ? ok({ plan: surfacePlan([], 'draft') }) : { ok: false, error: 'socket hang up' }),
+        'sessions.get': () => (back ? ok({ meta: { id: 'kept', goal: GOAL }, plan: kept }) : away),
+        'sessions.load': () => (back ? ok({ ok: true, plan: kept, goal: GOAL }) : away),
+        'plans.converseMessage': ok({ plan: surfacePlan([], 'draft') }),
+      });
+      return { daemon, comeBack: () => { back = true; } };
+    }
+
+    it('on a first message the daemon died in: the next message continues the session it kept', async () => {
+      const { daemon, comeBack } = diedInFirstTurn();
+      const { host, seen } = started();
+      const drawn = mirror(seen);
+
+      await act(() => host.handle({ type: 'sendMessage', text: GOAL, typed: true }));
+      expect(seen.filter((m) => m.type === 'showError')).toEqual([{ type: 'showError', error: 'socket hang up', resend: GOAL }]);
+      const [[started_]] = daemon.calls('plans.converseStart') as [[{ sessionId: string }, unknown]];
+
+      comeBack();
+      await act(() => host.handle({ type: 'sendMessage', text: LATER, typed: true }));
+      await act(async () => { daemon.push(started_.sessionId, { type: 'connected', sessionId: started_.sessionId }); });
+      await settle();
+
+      expect(daemon.calls('plans.converseStart')).toHaveLength(1);
+      expect(daemon.calls('plans.converseMessage')).toEqual([[{ sessionId: started_.sessionId }, expect.objectContaining({ message: LATER })]]);
+      expect(host.getSnapshot()).toMatchObject({ sessionId: started_.sessionId, goal: GOAL });
+      // The goal waits in the session it kept, for the turn this message opens.
+      expect(drawn()).toContain(GOAL);
+    });
+
+    it('on a first message the daemon died in: Try Again continues the session it kept', async () => {
+      const { daemon, comeBack } = diedInFirstTurn();
+      const { host, seen } = started();
+      const drawn = mirror(seen);
+
+      await act(() => host.handle({ type: 'sendMessage', text: GOAL, typed: true }));
+      const [[started_]] = daemon.calls('plans.converseStart') as [[{ sessionId: string }, unknown]];
+
+      comeBack();
+      await act(() => host.handle({ type: 'sendMessage', text: GOAL, typed: true, again: true }));
+      await act(async () => { daemon.push(started_.sessionId, { type: 'connected', sessionId: started_.sessionId }); });
+      await settle();
+
+      expect(daemon.calls('plans.converseStart')).toHaveLength(1);
+      expect(daemon.calls('plans.converseMessage')).toEqual([[{ sessionId: started_.sessionId }, expect.objectContaining({ message: GOAL })]]);
+      expect(drawn()).toEqual([GOAL]);
+    });
+
+    it('on a start the daemon refused for the session it has saved: Try Again continues that session', async () => {
+      const { daemon, comeBack } = diedInFirstTurn();
+      comeBack();
+      daemon.answers['plans.converseStart'] = { ok: false, status: 409, error: 'refused', data: { error: 'Session is saved already.', code: 'session_exists' } };
+      const { host, seen } = started();
+      const drawn = mirror(seen);
+
+      await act(() => host.handle({ type: 'sendMessage', text: GOAL, typed: true }));
+      const [[started_]] = daemon.calls('plans.converseStart') as [[{ sessionId: string }, unknown]];
+      await act(() => host.handle({ type: 'sendMessage', text: GOAL, typed: true, again: true }));
+      await act(async () => { daemon.push(started_.sessionId, { type: 'connected', sessionId: started_.sessionId }); });
+      await settle();
+
+      expect(daemon.calls('plans.converseStart')).toHaveLength(1);
+      expect(daemon.calls('plans.converseMessage')).toEqual([[{ sessionId: started_.sessionId }, expect.objectContaining({ message: GOAL })]]);
+      expect(drawn()).toEqual([GOAL]);
+    });
+
+    it('on a first message the daemon died in before it kept anything: the next message starts the session', async () => {
+      const daemon = fakeDaemon({
+        'plans.converseStart': { ok: false, error: 'socket hang up' },
+        'sessions.get': { ok: false, error: 'The daemon is not running.' },
+      });
+      const { host } = started();
+
+      await act(() => host.handle({ type: 'sendMessage', text: GOAL, typed: true }));
+      daemon.answers['plans.converseStart'] = ok({ plan: surfacePlan([], 'draft') });
+      daemon.answers['sessions.load'] = { ok: false, status: 404, error: 'Session not found', data: { error: 'Session not found', code: 'session_not_found' } };
+      await act(() => host.handle({ type: 'sendMessage', text: LATER, typed: true }));
+
+      const starts = daemon.calls('plans.converseStart') as Array<[{ sessionId: string }, { goal: string }]>;
+      expect(starts.map(([params, body]) => [params.sessionId, body.goal])).toEqual([[starts[0][0].sessionId, GOAL], [starts[0][0].sessionId, LATER]]);
+      expect(daemon.calls('plans.converseMessage')).toEqual([]);
+    });
   });
 
   it('opens an install guide in the browser through main', async () => {

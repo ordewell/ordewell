@@ -48,6 +48,7 @@ import {
   removedPluginNotice,
   RunnerInstallation,
   listSessions,
+  hasSavedSession,
   loadSession,
   appendUserAction,
   processLeaseHost,
@@ -139,6 +140,20 @@ export class SessionOpenElsewhereError extends Error {
   constructor(sessionId: string, workspace: string) {
     super(`Session "${sessionId}" is open in this daemon for ${workspace}. Close it there before opening this workspace's copy.`);
     this.name = 'SessionOpenElsewhereError';
+  }
+}
+
+/**
+ * A new planning conversation asked for under the id of a session saved in its
+ * workspace that this daemon does not hold, as a window does whose first turn
+ * died with the daemon. Planned anew, the saved goal and plan would be
+ * replaced, and the message still waiting in it would never reach the planner:
+ * the session is loaded and continued instead.
+ */
+export class SessionExistsError extends Error {
+  constructor(sessionId: string) {
+    super(`Session "${sessionId}" is saved already. Open it to continue it.`);
+    this.name = 'SessionExistsError';
   }
 }
 
@@ -1318,6 +1333,8 @@ export class OrchestratorPool {
    * assistant message lives in conversationHistory).
    */
   async startPlanning(sessionId: string, goal: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string, options?: Pick<GeneratePlanOptions, 'surface' | 'unattended' | 'admitted'>): Promise<LegacyPlanState> {
+    // Another workspace's open under the id is refused as such first; one held here is this conversation's own, its goal sent again before the opening answered.
+    if (!this.live(sessionId, workspace) && hasSavedSession(sessionId, workspace)) throw new SessionExistsError(sessionId);
     const opening = this.openPlanningSession(sessionId, runners, workspace, modelOverride);
     const session = opening instanceof Promise ? await opening : opening;
     return this.firstTurn(sessionId, session, () => session.startPlanning(goal, runners, options));

@@ -155,6 +155,23 @@ describe('Sessions', () => {
     expect(running.querySelector('.ow-status')).toHaveAttribute('data-status', 'running');
   });
 
+  // As a daemon from before one file per session could list a draft planned again under its id.
+  it('draws one row, the newer, for two entries with one id', async () => {
+    fakeDaemon({
+      'sessions.list': () => ok([
+        { id: 's3', goal: 'We recently…', status: 'draft', taskCount: 0, updatedAt: '2026-12-05T08:37:09.000Z', run: { live: true } },
+        { id: 's3', goal: 'Quick note…', status: 'approved', taskCount: 1, updatedAt: '2026-12-05T08:45:00.000Z', run: { live: true } },
+      ]),
+    });
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    render(<Sessions host={host} />);
+
+    expect(await screen.findByRole('button', { name: /Quick note…/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /We recently…/ })).not.toBeInTheDocument();
+  });
+
   it('says when nothing has been planned yet', async () => {
     fakeDaemon({ 'sessions.list': () => ok([]) });
     const host = new DaemonHost('/work/acme');
