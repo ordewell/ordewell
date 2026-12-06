@@ -213,6 +213,24 @@ describe('a model row', () => {
     expect(id).toHaveAttribute('title', 'opencode-go/deepseek-v4.1-flash');
   });
 
+  // #13 F3: DeepSeek Harness names each model by a JSON pair of route and model, which the row printed as it came.
+  it("prints a runner's JSON pair of route and model as the model it names, keeping the pair as the title and the tick", () => {
+    const onCommit = vi.fn(async () => undefined);
+    const pair = '["openrouter","upstage/solar-mini-4-5"]';
+    setup({ models: [{ modelId: pair, modelLabel: 'Upstage: Solar Mini', variants: [] }], ids: ['["openrouter-catalog","gone/model"]'], onCommit });
+    expect(screen.getByText('1 of 2 models: gone/model')).toBeInTheDocument();
+    openPicker();
+    const row = option(/Upstage: Solar Mini/);
+    const id = row.querySelector('.allowlist-id');
+    expect(id).toHaveTextContent(/^upstage\/solar-mini-4-5$/);
+    expect(id).toHaveAttribute('title', pair);
+    expect(row.textContent).not.toContain('[');
+    expect(option(/gone\/model/).textContent).not.toContain('[');
+    fireEvent.click(row);
+    fireEvent.click(screen.getByRole('button', { name: 'Done editing Claude Code models' }));
+    expect(onCommit).toHaveBeenCalledWith(['["openrouter-catalog","gone/model"]', pair]);
+  });
+
   it('distinguishes shared labels in the rows and summary, including retained models', () => {
     const models = [
       { modelId: 'opencode-go/flash', modelLabel: 'flash', variants: [] },

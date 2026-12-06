@@ -63,7 +63,10 @@ describe('per-task runner change', () => {
     // model that cannot be spawned until the real plan arrives.
     act(() => { fireEvent.change(screen.getByLabelText('Runner'), { target: { value: 'codex' } }); });
 
-    expect(screen.getByText(/Claude Sonnet 4\.5/)).toBeTruthy();
+    // The card and its picker both still name the assignment, and nothing else is offered.
+    expect(screen.getAllByText(/Claude Sonnet 4\.5/).length).toBeGreaterThan(0);
+    act(() => { fireEvent.click(document.querySelector('.model-picker-trigger')!); });
+    expect(document.querySelector('.model-picker-item')).toBeNull();
   });
 });
 

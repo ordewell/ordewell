@@ -5,6 +5,7 @@ import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import type { RunnerManifest } from '../../plugins/types';
 import { CURSOR_AGENT_MANIFEST } from '../../plugins/builtin/cursor-agent.manifest';
 import { CLINE_MANIFEST } from '../../plugins/builtin/cline.manifest';
+import { ordewellManifest } from '../../plugins/builtin/ordewell.manifest';
 import { forgetRunnerAuth, recordedRunnerAuth, recordedRunnerEvidence, resetRunnerAuth } from '../runnerAuth';
 import { fakeConfig } from '../../testing';
 
@@ -99,13 +100,43 @@ describe('ModelDiscovery readiness (#46 F4–F6)', () => {
     } });
   });
 
-  it('words only the blockers as discovery errors: an agent default or a pending ask is no error', async () => {
-    const resolver = new ModelResolver(registryWith(CURSOR_AGENT_MANIFEST), fakeConfig(), { env: async () => ({}), acpClient: vi.fn(async () => []), workspace: () => '/w' });
+  it('words every reason a runner lists nothing, not only the sign-in blockers', async () => {
+    const worded = async (manifest: RunnerManifest, answer: [] | null): Promise<string | undefined> => {
+      const resolver = new ModelResolver(registryWith(manifest), fakeConfig(), { env: async () => ({}), execImpl: vi.fn(async () => { throw new Error('exit 1'); }), acpClient: vi.fn(async () => answer), workspace: () => '/w' });
+      await resolver.modelsForRunners([manifest.name]);
+      return resolver.getRunnerDiscoveryErrors()[manifest.name];
+    };
+    const bare: RunnerManifest = { ...CLINE_MANIFEST, name: 'bare', displayName: 'Bare', modelDiscovery: { method: 'hardcoded' } };
+    const cli: RunnerManifest = { ...bare, modelDiscovery: { method: 'command', command: 'bare', args: ['models'] } };
 
-    await resolver.modelsForRunners(['cursor-agent']);
+    expect(await worded(CURSOR_AGENT_MANIFEST, [])).toBe(`${CURSOR_AGENT_MANIFEST.displayName} offers no model to choose: it runs on its own default model.`);
+    expect(await worded(bare, null)).toBe('Bare lists no model it can run. Set one up in Bare, then refresh the models.');
+    expect(await worded(cli, null)).toBe('Bare did not answer when asked for its models. Check that it starts in a terminal, then refresh the models.');
+  });
 
-    expect(resolver.getRunnerUnlisted()).toEqual({ 'cursor-agent': 'no-choice' });
-    expect(resolver.getRunnerDiscoveryErrors()).toEqual({});
+  it('says a built-in API runner with no key lacks one, with the way to add it, and asks its provider nothing', async () => {
+    const fetchImpl = vi.fn(async () => new Response('{}'));
+    const resolver = new ModelResolver(registryWith(ordewellManifest('openrouter')), fakeConfig(), { env: async () => ({}), fetchImpl: fetchImpl as unknown as typeof fetch, workspace: () => '/w' });
+
+    expect(await resolver.modelsForRunners(['openrouter'])).toEqual({ openrouter: [] });
+
+    expect(resolver.getRunnerUnlisted()).toEqual({ openrouter: 'no-credential' });
+    expect(resolver.getRunnerDiscoveryErrors().openrouter).toBe('No OpenRouter key is set: add one with /key-set.');
+    expect(fetchImpl).not.toHaveBeenCalled();
+    // It has no login, so no sign-in verdict is recorded that a key added later would have to clear.
+    expect(recordedRunnerAuth('openrouter', '/w')).toBeUndefined();
+  });
+
+  it('words a discovery still running as pending', async () => {
+    let answer!: (models: []) => void;
+    const resolver = new ModelResolver(registryWith(CURSOR_AGENT_MANIFEST), fakeConfig(), { env: async () => ({}), acpClient: vi.fn(() => new Promise<[]>((resolve) => { answer = resolve; })), workspace: () => '/w' });
+
+    const running = resolver.modelsForRunners(['cursor-agent']);
+    await vi.waitFor(() => expect(answer).toBeDefined());
+
+    expect(resolver.getRunnerDiscoveryErrors()).toEqual({ 'cursor-agent': `${CURSOR_AGENT_MANIFEST.displayName} is still being asked for its models. They appear here when it answers.` });
+    answer([]);
+    await running;
   });
 
   it('drops an answer asked before the user signed in again, so a stale refusal is not recorded over the login', async () => {

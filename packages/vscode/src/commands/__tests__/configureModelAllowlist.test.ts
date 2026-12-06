@@ -76,6 +76,35 @@ describe('configureModelAllowlist', () => {
     expect(mockWin.showQuickPick).toHaveBeenCalledTimes(1);
   });
 
+  it('says why the runner listed nothing, as core words it', async () => {
+    const runnerName = registry.list()[0].manifest.name;
+    const runnerDisplay = registry.list()[0].manifest.displayName;
+    mockWin.showQuickPick.mockResolvedValue({ runner: runnerName, displayName: runnerDisplay });
+    mockWin.withProgress.mockImplementation(async (_opts: unknown, fn: () => Promise<unknown>) => fn());
+    (modelResolver.modelsForRunners as import('vitest').Mock).mockResolvedValue({ [runnerName]: [] });
+    modelResolver.getRunnerDiscoveryErrors = () => ({ [runnerName]: 'It is not signed in.' });
+
+    await configureModelAllowlist(registry, installation, modelResolver, settingsService, mockWin);
+
+    expect(mockWin.showWarningMessage).toHaveBeenCalledWith(`No models discovered for ${runnerDisplay}. It is not signed in.`);
+  });
+
+  it('groups a runner\'s own ids under the runner, reading no backend out of them', async () => {
+    const runnerName = registry.list()[0].manifest.name;
+    const runnerDisplay = registry.list()[0].manifest.displayName;
+    mockWin.showQuickPick.mockResolvedValueOnce({ runner: runnerName, displayName: runnerDisplay }).mockResolvedValueOnce(undefined);
+    mockWin.withProgress.mockImplementation(async (_opts: unknown, fn: () => Promise<unknown>) => fn());
+    (modelResolver.modelsForRunners as import('vitest').Mock).mockResolvedValue({ [runnerName]: [
+      { modelId: 'meta-llama/llama-4', modelLabel: 'Llama 4', runnerId: runnerName, variants: [] },
+      { modelId: '["openrouter","qwen/qwen3"]', modelLabel: 'Qwen3', runnerId: runnerName, variants: [] },
+    ] });
+
+    await configureModelAllowlist(registry, installation, modelResolver, settingsService, mockWin);
+
+    const items = mockWin.showQuickPick.mock.calls[1][0] as Array<{ label: string }>;
+    expect(items.map((item) => item.label)).toEqual([runnerDisplay, 'Llama 4', 'Qwen3']);
+  });
+
   it('when discovery returns models, shows multi-select with pre-checked items from current allowlist', async () => {
     const runnerName = registry.list()[0].manifest.name;
     const runnerDisplay = registry.list()[0].manifest.displayName;

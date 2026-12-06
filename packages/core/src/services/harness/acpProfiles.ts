@@ -103,6 +103,12 @@ export interface AcpKeyEndpoint {
   baseUrl: string;
   /** The plan's model, else Ordewell's planner model where the planner was named as this vendor; absent when neither names one. */
   model?: string;
+  /**
+   * What the key's catalog states of a model the route declares to the agent
+   * ({@link AcpKeyRoute.declaredModel}), read at the start; absent where it
+   * states neither or could not be read, and the agent's own default holds.
+   */
+  sizes?: { contextWindow?: number; maxOutputTokens?: number };
 }
 
 /**
@@ -154,8 +160,17 @@ export interface AcpTelemetryOff {
 export interface AcpKeyRoute {
   /** The agent's own variables that already name its provider: where any is set, the route hands nothing and writes nothing. */
   userVariables: readonly string[];
+  /** Whether the agent's own settings files already name its provider, so the route hands nothing, as for {@link userVariables}. */
+  ownSettings?(env: Readonly<Record<string, string | undefined>>): boolean;
   /** Whether the agent can be pinned to Ordewell's `vendor` at `baseUrl`, the endpoint Ordewell reaches it at. */
   reaches(vendor: AiProvider, baseUrl: string): boolean;
+  /**
+   * The endpoint as the agent is handed it, for an agent that takes the
+   * vendor's host and adds the API's path itself (goose's `OPENROUTER_HOST`):
+   * what the spawn must name for the key to count as pinned. The base URL
+   * when absent.
+   */
+  pinnedAt?(endpoint: AcpKeyEndpoint): string;
   /**
    * The variables that carry the key, in the agent's own names, and with it
    * the endpoint and the model where the agent reads them from its variables.
@@ -169,6 +184,12 @@ export interface AcpKeyRoute {
   /** Variables moved to a home of the start's own on every start the route hands a key, as {@link AcpRestriction.configDirs} are. */
   configDirs?: readonly string[];
   /**
+   * Variables moved to a home of its own, gone with it, only where the agent
+   * is asked for the route's models: the homes it writes a session into on
+   * `session/new` alone (dsh), which a task's start keeps as the user's.
+   */
+  listingDirs?: readonly string[];
+  /**
    * Those homes hold the agent's saved sessions, which go with the process
    * that made them: a start the route hands a key takes up no earlier
    * session, and says so as an agent that offers no resume does, so a
@@ -176,6 +197,12 @@ export interface AcpKeyRoute {
    */
   homeHoldsSessions?: boolean;
   telemetryOff: AcpTelemetryOff;
+  /**
+   * The key only stands in for a provider the agent lacks (goose): a start the
+   * agent's own settings sign in is never handed it, so its own models and the
+   * route's are never listed together, and its own keep their bare ids.
+   */
+  standsIn?: boolean;
   /** The refusal of a start that needs a key the route cannot hand, as a planner whose controls move the home its own sign-in is in; none when absent. */
   withoutKey?(kind: 'planner' | 'task'): string | undefined;
   /**
@@ -184,6 +211,30 @@ export interface AcpKeyRoute {
    * the agent would pick (Kimi Code). Absent: the route names its own default.
    */
   modelRequired?: boolean;
+  /**
+   * For a vendor whose whole catalog a start on the route can run, by the
+   * vendor's own ids (dsh's OpenRouter route, whose patch declares a model its
+   * bundled catalog lacks): how the agent's listing meets that catalog. Its
+   * listing is then the catalog's models that take tools, each as the agent
+   * lists it where it does, so it offers none the key cannot reach and misses
+   * none it can. Absent, or undefined for a vendor: the agent's list alone.
+   */
+  servesCatalog?(vendor: AiProvider): AcpCatalogIds | undefined;
+  /**
+   * The catalog id of the start's model where the route declares it to an
+   * agent that would otherwise size it by a guess of its own (a model dsh's
+   * bundled catalog lacks): the start reads its sizes from the key's catalog,
+   * the one the listing reads, into {@link AcpKeyEndpoint.sizes}.
+   */
+  declaredModel?(endpoint: AcpKeyEndpoint): string | undefined;
+}
+
+/** How a route's model ids and its vendor's catalog ids name the same model. */
+export interface AcpCatalogIds {
+  /** The catalog id of a model the agent listed, or undefined for one of a route the key is not for. */
+  catalogId(listed: string): string | undefined;
+  /** The id a start names a catalog model the agent did not list by. */
+  unlisted(catalogId: string): string;
 }
 
 /** Spawn-level controls that take the agent's own write, shell and web tools away. */
@@ -423,10 +474,12 @@ export interface AcpProfile {
   /**
    * Where the agent puts a turn's tokens when its prompt answer has no
    * `usage` of its own: under `key` in that answer's `_meta` (Grok Build),
-   * read in ACP's token-usage shape. The answer's own `usage` comes first;
-   * absent, only that is read.
+   * read in ACP's token-usage shape. `after-answer`: the agent's one report
+   * of the turn, its context meter, is a `usage_update` sent just after the
+   * answer (Kimi Code), so the turn's end waits a moment for it. The
+   * answer's own `usage` comes first; absent, only that is read.
    */
-  usage?: { from: 'meta'; key: string };
+  usage?: { from: 'meta'; key: string } | { from: 'after-answer' };
   usageLimitReset?(tail: string, now: Date): Date | null;
   promptCacheTtlMs?: number;
   /** Absent: writable tasks only. */
@@ -474,14 +527,14 @@ export function acpConnector(profile: AcpProfile): RunnerConnector {
     ...(profile.promptCacheTtlMs !== undefined ? { promptCacheTtlMs: profile.promptCacheTtlMs } : {}),
     ...(profile.signInRoute ? { signInRoute: profile.signInRoute } : {}),
     ...(profile.minVersion ? { minVersion: profile.minVersion } : {}),
-    ...(profile.keyRoute ? { handsKey: (env) => handsKey(profile.keyRoute!, env) } : {}),
+    ...(profile.keyRoute ? { handsKey: (env, model) => handsKey(profile.keyRoute!, env, model) } : {}),
   };
 }
 
-/** Whether the route hands a task started under `env` a key; a start it would refuse hands none. */
-function handsKey(route: AcpKeyRoute, env: Readonly<Record<string, string | undefined>>): boolean {
+/** Whether the route hands a task started under `env` on `model` a key; a start it would refuse hands none. */
+function handsKey(route: AcpKeyRoute, env: Readonly<Record<string, string | undefined>>, model?: string): boolean {
   try {
-    return grantKey(route, { env, kind: 'task' }) !== null;
+    return grantKey(route, { env, kind: 'task', ...(model ? { model } : {}) }) !== null;
   } catch {
     return false;
   }

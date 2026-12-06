@@ -14,8 +14,8 @@ export async function connect(subArgs: string[], injected?: ApiClient): Promise<
   return injected ?? new ApiClient(await ensureDaemon(resolvePort(subArgs)), workspaceOf(subArgs));
 }
 
-export async function fetchCatalog(api: ApiClient): Promise<Catalog> {
-  return normalizeCatalog(await api.getModels());
+export async function fetchCatalog(api: ApiClient, options?: { refresh?: boolean }): Promise<Catalog> {
+  return normalizeCatalog(await api.getModels(options));
 }
 
 /** Prints to stderr and exits non-zero. Typed `never` so callers need no `return` after it. */
@@ -32,6 +32,12 @@ export function fail(...lines: string[]): never {
  */
 export function headlessSignedOut(message: string): string {
   return rewordSignIn(message, TERMINAL_UI_COMMANDS, HEADLESS_CLI_COMMANDS);
+}
+
+/** A planner's route refusal, whose way back is a saved key, said in the shell's own command for that. */
+export function headlessPlannerModelRefusal(message: string): string {
+  // Every route that refuses a planner takes an OpenRouter key.
+  return headlessSignedOut(message).replaceAll(TERMINAL_UI_COMMANDS.setKey('openrouter'), `\`${HEADLESS_CLI_COMMANDS.setKey('openrouter')}\``);
 }
 
 /**

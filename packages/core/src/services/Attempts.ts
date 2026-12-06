@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'util';
 import * as path from 'path';
 import { autonomyLevelLabel, launchMode, offeredForFull, resolveDefaultMode, taggedReadOnlyMode, unavailableTaskModeMessage } from './ModeResolver';
-import { McpAttachError, McpAttachTimeout, RunnerStartupExit, SessionNotResumable } from './harness/ordewellBinding';
+import { AgentRefusedStart, McpAttachError, McpAttachTimeout, RunnerStartupExit, SessionNotResumable } from './harness/ordewellBinding';
 import type { Parked, RunnerId, Task, TaskOutputSummary, TaskSkillSnapshot, TurnAuthority, Verdict } from '../models/Task';
 import type { INotification } from '../interfaces/INotification';
 import type { IRunner, IRunnerSession, QueuedTaskMessage, StructuredTurnEnd } from '../interfaces/IRunner';
@@ -1354,7 +1354,9 @@ export class Attempts {
       return failed({ leaves: 'failed', summary: summarizeOutput(message, ''), keepWorktree: false, notice: { level: 'error', text: message } });
     }
     const signedOut = this.signedOut(attempt, message, err);
-    if (err instanceof McpAttachError || err instanceof RunnerStartupExit) {
+    // A refusal the agent answered is its word on this plan, kept as why the
+    // task failed: held as "to do", it read as a start that never happened.
+    if (err instanceof McpAttachError || err instanceof RunnerStartupExit || err instanceof AgentRefusedStart) {
       const said = signedOut ? withSignIn(signedOut, message) : message;
       return failed({ leaves: 'failed', summary: summarizeOutput(said, message), keepWorktree: true, notice: { level: 'error', text: said } });
     }

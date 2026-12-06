@@ -1079,6 +1079,49 @@ describe('planner switch', () => {
     expect(notice.message).toContain('Pick a model with /planner.');
   });
 
+  it('says a restored model cannot plan, in place of calling it restored and ready', async () => {
+    const refused = 'Kimi Code plans in Ordewell only on a provider key Ordewell holds. Save one with /key-set.';
+    const h = harness({
+      getRunners: vi.fn().mockResolvedValue({ runners: [{ id: 'kimi-code', name: 'Kimi Code', enabled: true }], orchestratorModel: '' }),
+      updateSettings: vi.fn().mockResolvedValue({ orchestratorModel: 'sign-in:k2', switchRecall: { model: 'sign-in:k2', effort: '', source: 'remembered', refused } }),
+    });
+
+    await runEffect({ type: 'setPlanner', provider: 'kimi-code' }, h.deps);
+
+    const notice = h.actions.find((a) => a.type === 'notice') as Extract<Action, { type: 'notice' }>;
+    expect(notice.message).toContain(`The saved planner model sign-in:k2 cannot plan. ${refused}`);
+    expect(notice.message).not.toContain('Restored');
+  });
+
+  it('says why a switch landed on no model where the planner has none to choose', async () => {
+    const reason = 'Kimi Code plans in Ordewell only on a provider key Ordewell holds. Save one with /key-set.';
+    const h = harness({
+      getRunners: vi.fn().mockResolvedValue({ runners: [{ id: 'kimi-code', name: 'Kimi Code', enabled: true }], orchestratorModel: '' }),
+      updateSettings: vi.fn().mockResolvedValue({ orchestratorModel: '', switchRecall: { model: '', effort: '', source: 'none' } }),
+      getModels: vi.fn().mockResolvedValue({ models: [], modelsByRunner: {}, plannerErrors: { 'kimi-code': reason } }),
+    });
+
+    await runEffect({ type: 'setPlanner', provider: 'kimi-code' }, h.deps);
+
+    const notice = h.actions.find((a) => a.type === 'notice') as Extract<Action, { type: 'notice' }>;
+    expect(notice.message).toContain(reason);
+    expect(notice.message).not.toContain('Pick a model');
+    expect(notice.message).not.toContain('no API key needed');
+  });
+
+  it('says a switch to Kimi Code plans on a key, not that it needs none', async () => {
+    const h = harness({
+      getRunners: vi.fn().mockResolvedValue({ runners: [{ id: 'kimi-code', name: 'Kimi Code', enabled: true }], orchestratorModel: '' }),
+      updateSettings: vi.fn().mockResolvedValue({ orchestratorModel: 'moonshotai/kimi-k3', switchRecall: { model: 'moonshotai/kimi-k3', effort: '', source: 'remembered' } }),
+    });
+
+    await runEffect({ type: 'setPlanner', provider: 'kimi-code' }, h.deps);
+
+    const notice = h.actions.find((a) => a.type === 'notice') as Extract<Action, { type: 'notice' }>;
+    expect(notice.message).toContain('Planning with Kimi Code: it plans on an OpenAI-compatible provider key saved in Ordewell.');
+    expect(notice.message).not.toContain('no API key needed');
+  });
+
   it('says a shell AI_PROVIDER overrides the planner it just switched to', async () => {
     const h = harness({
       getRunners: vi.fn().mockResolvedValue({ runners: [{ id: 'opencode', name: 'OpenCode', enabled: true }], orchestratorModel: '' }),
@@ -1746,6 +1789,15 @@ describe('catalogs and sessions', () => {
     const plain = harness();
     await runEffect({ type: 'refresh' }, plain.deps);
     expect(plain.api.getRunners).toHaveBeenCalledWith(undefined, undefined);
+  });
+
+  it('has the daemon ask every runner again only for the user\'s own /refresh', async () => {
+    const asked = harness();
+    await runEffect({ type: 'refresh', announce: true }, asked.deps);
+    expect(asked.api.getModels).toHaveBeenCalledWith({ refresh: true });
+    const plain = harness();
+    await runEffect({ type: 'refresh' }, plain.deps);
+    expect(plain.api.getModels).toHaveBeenCalledWith(undefined);
   });
 
   it('refresh stays silent unless announced', async () => {

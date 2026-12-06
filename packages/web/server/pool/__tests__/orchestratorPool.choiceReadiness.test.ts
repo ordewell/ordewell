@@ -145,6 +145,54 @@ describe('the daemon refuses a new pick of a runner that cannot run (ADR-0052)',
     expect((await list(send)).runners.find((r) => r.id === 'cursor-agent')?.enabled).toBe(false);
   });
 
+  // #13 F1: Copilot 1.0.121 on a GitHub token with no Copilot access refused every model it lists, and a
+  // switch to it ran its discovery for the catalog, then again for the sign-in check: 39-41 s, past the
+  // desktop's 30 s. One discovery says both, and none opens a session Copilot keeps for nothing.
+  describe('a switch to Copilot where its account runs none of its models', () => {
+    const MODELS = ['claude-sonnet-5.5', 'gpt-6.2-sol', 'gpt-5.3-codex', 'mai-code-2', 'gemini-4-neon', 'grok-4.7'];
+    const HELP_CONFIG = `  \`model\`: AI model to use for Copilot CLI.\n${MODELS.map((m) => `    - "${m}"`).join('\n')}\n\n`;
+    function copilotRefusingAll() {
+      process.env.AI_PROVIDER = 'cursor-agent';
+      const registry = new RunnerRegistry();
+      vi.spyOn(RunnerInstallation.prototype, 'isInstalled').mockImplementation(async (runner: string) => runner === 'cursor-agent' || runner === 'copilot-cli');
+      const installation = new RunnerInstallation(registry, async () => ({ stdout: '1.0.121' }), Date.now, { launch: { platform: 'linux' }, workspace: () => ws, env: async () => ({}) });
+      const asked: Array<string | undefined> = [];
+      const acpClient = vi.fn(async (_command: string, args: string[]) => {
+        const at = args.indexOf('--model');
+        asked.push(at < 0 ? undefined : args[at + 1]);
+        // As probed: a session opens on `auto`, and a start on any listed model is refused.
+        return at < 0 ? [] : 'signed-out' as const;
+      });
+      const execImpl = async (command: string) => ({ stdout: command.startsWith('copilot') ? HELP_CONFIG : '' });
+      const modelResolver = new ModelResolver(registry, new WebConfig(), { env: async () => ({}), acpClient, workspace: () => ws, execImpl });
+      pool = new OrchestratorPool({ runnerInstallation: installation, modelResolver, codexSandbox: { ensure: async () => undefined, refresh: async () => undefined } });
+      const app = new Hono();
+      app.route('/api/settings', settingsRoute(pool));
+      const pick = () => app.request('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ env: { AI_PROVIDER: 'copilot-cli' }, workspace: ws }) });
+      return { pick, asked };
+    }
+
+    it('refuses with the sign-in reason, having asked each listed model once and opened no session on none', async () => {
+      const { pick, asked } = copilotRefusingAll();
+
+      const res = await pick();
+
+      expect(res.status).toBe(409);
+      expect(((await res.json()) as ErrorBody).error).toBe('GitHub Copilot CLI is not signed in. Sign in with /login copilot-cli, or run copilot login. Then pick it again.');
+      expect(process.env.AI_PROVIDER).toBe('cursor-agent');
+      expect([...asked].sort()).toEqual([...MODELS].sort());
+    });
+
+    it('asks again, once, at a later pick, so a sign-in done since lets it through', async () => {
+      const { pick, asked } = copilotRefusingAll();
+      await pick();
+      asked.length = 0;
+
+      expect((await pick()).status).toBe(409);
+      expect([...asked].sort()).toEqual([...MODELS].sort());
+    });
+  });
+
   function plan(): LegacyPlanState {
     const at = '2026-11-25T10:00:00.000Z';
     const task = (id: string, order: number, runner: string) =>

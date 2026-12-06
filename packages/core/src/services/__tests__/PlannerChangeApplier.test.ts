@@ -193,3 +193,55 @@ describe('PlannerChangeApplier', () => {
     expect(store.remembered).toEqual({});
   });
 });
+
+describe('PlannerChangeApplier, an explicit model the planner cannot start', () => {
+  const why = 'Kimi Code plans in Ordewell only on a provider key Ordewell holds. Save one with /key-set.';
+  const kimi = [{ id: 'sign-in:kimi-code/k2', refused: why }, { id: 'moonshotai/kimi-k3' }];
+  const onKimi = () => new InMemoryPlannerChoiceStore({ provider: 'kimi-code', model: 'moonshotai/kimi-k3', effort: '' });
+
+  it('refuses it with the planner\'s own reason, saving and remembering nothing', async () => {
+    const store = onKimi();
+    const { source } = catalogs({ 'kimi-code': kimi });
+
+    await expect(new PlannerChangeApplier().apply({ model: 'sign-in:kimi-code/k2' }, { store, catalogs: source }))
+      .rejects.toThrow(`sign-in:kimi-code/k2 cannot plan. ${why}`);
+
+    expect(store.saves).toEqual([]);
+    expect(store.picks).toEqual([]);
+    expect(store.remembered).toEqual({});
+  });
+
+  it('refuses it when it comes with a switch to that planner', async () => {
+    const store = new InMemoryPlannerChoiceStore({ provider: 'claude-code', model: 'opus', effort: '' });
+    const { source } = catalogs({ 'kimi-code': kimi });
+
+    await expect(new PlannerChangeApplier().apply({ provider: 'kimi-code', model: 'sign-in:kimi-code/k2' }, { store, catalogs: source }))
+      .rejects.toThrow('cannot plan');
+    expect(store.saves).toEqual([]);
+  });
+
+  it('asks the agent before judging a sign-in model while its catalog is cold', async () => {
+    const store = onKimi();
+    const { source, discovered } = catalogs({}, { 'kimi-code': kimi });
+
+    await expect(new PlannerChangeApplier().apply({ model: 'sign-in:kimi-code/k2' }, { store, catalogs: source }))
+      .rejects.toThrow(why);
+    expect(discovered).toEqual(['kimi-code']);
+  });
+
+  it('takes a model on the key without waiting for a catalog, and a sign-in model the list does not refuse', async () => {
+    const cold = catalogs({});
+    await new PlannerChangeApplier().apply({ model: 'moonshotai/kimi-k3' }, { store: onKimi(), catalogs: cold.source });
+    expect(cold.discovered).toEqual([]);
+
+    const store = onKimi();
+    await new PlannerChangeApplier().apply({ model: 'sign-in:kimi-code/k2' }, { store, catalogs: catalogs({ 'kimi-code': [{ id: 'sign-in:kimi-code/k2' }] }).source });
+    expect(store.saves).toEqual([{ model: 'sign-in:kimi-code/k2', effort: '' }]);
+  });
+
+  it('still takes an effort alone, leaving a saved model it cannot start as it is', async () => {
+    const store = new InMemoryPlannerChoiceStore({ provider: 'kimi-code', model: 'sign-in:kimi-code/k2', effort: '' });
+    await new PlannerChangeApplier().apply({ effort: '' }, { store, catalogs: catalogs({ 'kimi-code': kimi }).source });
+    expect(store.saves).toEqual([{ effort: '' }]);
+  });
+});

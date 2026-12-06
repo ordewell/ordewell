@@ -77,19 +77,14 @@ describe('the settings route given a malformed body', () => {
 
 describe('the runner list', () => {
   it('asks the login probe and the planner model of the workspace that will plan', async () => {
-    const getInstalledRunners = vi.fn(async () => []);
-    const getRunnerState = vi.fn(() => ({ enabledRunners: [], orchestratorModel: '' }));
-    const discoverPlannerCatalogs = vi.fn(async () => undefined);
-    const pool = { getInstalledRunners, getRunnerState, discoverPlannerCatalogs } as unknown as OrchestratorPool;
+    const getRunnerList = vi.fn(async () => ({ runners: [], orchestratorModel: '' }));
+    const pool = { getRunnerList } as unknown as OrchestratorPool;
 
     const res = await new Hono().route('/api/runners', runnersRoute(pool))
       .request('/api/runners?workspace=%2Fprojects%2Fa');
 
     expect(res.status).toBe(200);
-    expect(getInstalledRunners).toHaveBeenCalledWith('/projects/a');
-    expect(getRunnerState).toHaveBeenCalledWith('/projects/a');
-    expect(discoverPlannerCatalogs).toHaveBeenCalledWith(undefined, '/projects/a');
-    expect(discoverPlannerCatalogs.mock.invocationCallOrder[0]).toBeLessThan(getRunnerState.mock.invocationCallOrder[0]);
+    expect(getRunnerList).toHaveBeenCalledWith('/projects/a', {});
   });
 
   it('carries an installed but unavailable runner through, with its reason', async () => {
@@ -101,9 +96,7 @@ describe('the runner list', () => {
       reason: 'GitHub Copilot CLI is too old for Ordewell: found 1.0.104, needs 1.0.105 or later.',
     };
     const pool = {
-      getInstalledRunners: vi.fn(async () => [unavailable]),
-      getRunnerState: vi.fn(() => ({ enabledRunners: [], orchestratorModel: '' })),
-      discoverPlannerCatalogs: vi.fn(async () => undefined),
+      getRunnerList: vi.fn(async () => ({ runners: [unavailable], orchestratorModel: '' })),
     } as unknown as OrchestratorPool;
 
     const res = await new Hono().route('/api/runners', runnersRoute(pool)).request('/api/runners');

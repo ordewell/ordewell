@@ -209,12 +209,14 @@ export const DAEMON_ROUTES = {
   'approvals.list': row<ApprovalsResponse>()({ method: 'GET', path: '/api/approvals/:sessionId', query: WS, live: 'sessionId' }),
   'approvals.decide': row<ApprovalAnswerResponse, ApprovalDecideRequest>()({ method: 'POST', path: '/api/approvals/:sessionId/:approvalId', query: WS, live: 'sessionId' }),
 
-  // `cached=1` reads only what discovery holds, starting none.
-  'models.list': row<ModelsResponse>()({ method: 'GET', path: '/api/models', query: [...WS, 'cached'] }),
+  // `cached=1` reads only what discovery holds, starting none. `refresh=1` is
+  // the user's Refresh: every runner is asked again. `partial=1` answers within
+  // a client's patience with what it has, naming the runners still being asked.
+  'models.list': row<ModelsResponse>()({ method: 'GET', path: '/api/models', query: [...WS, 'cached', 'refresh', 'partial'] }),
 
   // `recheck`: the runner whose sign-in its user asked to look at again (ADR-0052).
   // `cached=1` answers from what the probes hold, asking no CLI again.
-  'runners.list': row<RunnersResponse>()({ method: 'GET', path: '/api/runners', query: ['workspace', 'recheck', 'cached'] as const }),
+  'runners.list': row<RunnersResponse>()({ method: 'GET', path: '/api/runners', query: ['workspace', 'recheck', 'cached', 'partial'] as const }),
   'skills.list': row<SkillsResponse>()({ method: 'GET', path: '/api/skills', query: WS }),
   'runners.setEnabled': row<OkResponse, { enabled: boolean }>()({ method: 'PUT', path: '/api/runners/:id', query: WS }),
 

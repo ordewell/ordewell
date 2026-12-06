@@ -277,12 +277,8 @@ export default function PlanCardGroup({
       <div className={`task-list${rows ? ' task-list-rows' : ''}`} onKeyDown={rows ? (e) => rowKeys(e, sorted, (id, open) => setExpandedTaskId(open ? id : null)) : undefined}>
         {sorted.map((task, index) => {
           const effectiveRunner = task.assignedRunner;
-          // Prefer this runner's discovered set; fall back to the flat merged
-          // list only when the runner has NO models (an empty array is truthy —
-          // guard on length so a degraded/empty runner doesn't render an empty
-          // picker instead of the superset).
-          const runnerModels = effectiveRunner ? modelsByRunner?.[effectiveRunner] : undefined;
-          const taskModels = runnerModels && runnerModels.length > 0 ? runnerModels : models;
+          // Only what this task's runner can run: another's models would be refused at its start.
+          const taskModels = effectiveRunner ? modelsByRunner?.[effectiveRunner] ?? [] : models;
           const taskModes = effectiveRunner ? (modesByRunner?.[effectiveRunner] ?? []) : [];
 
           const stage = stages?.get(task.id);

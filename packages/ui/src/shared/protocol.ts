@@ -183,7 +183,8 @@ export type WebviewToHost =
    * Detect again and a no-planner error's Try Again, for an agent installed
    * since the last look.
    */
-  | { type: 'refreshModels' }
+  /** `rediscover` is the user asking (Detect again, a Retry), not a picker opening: every runner is asked again. */
+  | { type: 'refreshModels'; rediscover?: boolean }
   /** Open an https page in the user's browser, such as an agent's install guide: a desktop window does not follow a link itself. */
   | { type: 'openLink'; url: string }
   | { type: 'stopResearch' }
@@ -361,7 +362,7 @@ export type HostToWebview =
   | { type: 'agentDetection'; state: 'detecting' | 'failed'; error?: string }
   /** A pending catalog is not an empty catalog, even when the runner list has already arrived. */
   | { type: 'modelDiscovery'; state: 'loading' | 'ready' | 'failed'; error?: string }
-  | { type: 'setModelDiscoveryErrors'; errors: Record<string, string>; runnerErrors?: Record<string, string> }
+  | { type: 'setModelDiscoveryErrors'; errors: Record<string, string>; runnerErrors?: Record<string, string>; plannerErrors?: Record<string, string> }
   /**
    * A session was (re)loaded: the webview drops the previous session's plan,
    * task output, isolation and any stuck busy state. The conversation itself

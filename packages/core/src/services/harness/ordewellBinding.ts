@@ -45,6 +45,19 @@ export class RunnerStartupExit extends Error {
 }
 
 /**
+ * An agent that answered a request of its start with a refusal, in its own
+ * words: the session it was asked to open (Copilot's "Model X is not
+ * available"), or a mode or model of the plan on it. Nothing ran, and a start
+ * on the same plan would be refused the same way, so it is no spawn to retry.
+ */
+export class AgentRefusedStart extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AgentRefusedStart';
+  }
+}
+
+/**
  * A runner whose agent offers no way to take a saved session up again, found
  * only once it has said what it can: a Continue it was started for cannot
  * happen on it, now or later (ADR-0018 K1).

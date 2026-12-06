@@ -229,9 +229,23 @@ export interface ModelsResponse {
   /**
    * Why a runner whose catalog is empty lists nothing, keyed by runner id, as
    * its resolver words it: a signed-out runner names its sign-in routes, which
-   * a refresh alone cannot take. Absent for a runner that said nothing.
+   * a refresh alone cannot take. Every reason is here, an agent on its own
+   * default and one still being asked included. Absent for a runner that said
+   * nothing.
    */
   runnerErrors: Record<string, string>;
+  /**
+   * Why a runner's planner has no model to choose, where `runnerErrors` does
+   * not say it: its tasks may run on a sign-in its planner cannot use. A
+   * planner picker reads this first. Absent when none is.
+   */
+  plannerErrors?: Record<string, string>;
+  /**
+   * The runners still being asked when a `partial=1` read answered: their
+   * lists are what the daemon held, and a later read has the rest. Absent when
+   * none is.
+   */
+  pendingRunners?: string[];
 }
 
 /** One-shot planning answers in the phase-tagged shape a saved session is read back in. */
@@ -451,6 +465,12 @@ export interface SkillsResponse {
 export interface RunnersResponse {
   runners: RunnerEntry[];
   orchestratorModel: string;
+  /**
+   * The runners whose install or sign-in probe was still out when a
+   * `partial=1` list answered: not listed yet, and a later `cached=1` read
+   * has them. Absent when none is.
+   */
+  pendingRunners?: string[];
 }
 
 type PlannerCompactionMessage = Extract<SessionMessage, { type: 'planner_compaction' }>;

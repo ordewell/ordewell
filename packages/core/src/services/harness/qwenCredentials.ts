@@ -1,6 +1,7 @@
 import type { AiProvider } from '../../interfaces/IConfig';
-import type { RunnerCredentials } from '../../plugins/types';
+import type { RunnerCredentials, RunnerEnv, RunnerKeyRouteModels } from '../../plugins/types';
 import { ModelCatalog } from '../ModelCatalog';
+import { keyCatalogFailed, toolModels } from './acpKeyRoute';
 import { ordewellProvider, type OrdewellProvider } from './ordewellProvider';
 
 /**
@@ -34,12 +35,25 @@ function defaultModel(own: OrdewellProvider): string | undefined {
 /** `$runtime|<auth>|<id>(<auth>)`: how Qwen 0.26.6 lists a model its environment started it on. */
 const RUNTIME_ID = /^\$runtime\|([^|]+)\|(.+)\(\1\)$/;
 
+/** A vendor's model as Qwen lists it when its `openai` auth was started on that model. */
+function runtimeId(model: string): string {
+  return `$runtime|openai|${model}(openai)`;
+}
+
 /**
  * The vendor's own id inside a model Qwen listed in its runtime form, which is
  * the id `--model` and OPENAI_MODEL take; undefined for any other form.
  */
 export function qwenVendorModel(model: string): string | undefined {
   return RUNTIME_ID.exec(model)?.[2];
+}
+
+/** The vendor of Ordewell's whose key a start hands Qwen, or null where it hands none. */
+function handedProvider(env: RunnerEnv): OrdewellProvider | null {
+  // The user's own route: a key alone in OPENAI_API_KEY is also Ordewell's
+  // `openai` vendor, but an endpoint of their own says the variables are Qwen's.
+  if (env.OPENAI_BASE_URL) return null;
+  return ordewellProvider(env, () => true);
 }
 
 /**
@@ -49,10 +63,7 @@ export function qwenVendorModel(model: string): string | undefined {
  * given, so every such vendor of Ordewell's qualifies.
  */
 export const qwenCredentials: RunnerCredentials = async ({ env, model: planned }) => {
-  // The user's own route: a key alone in OPENAI_API_KEY is also Ordewell's
-  // `openai` vendor, but an endpoint of their own says the variables are Qwen's.
-  if (env.OPENAI_BASE_URL) return null;
-  const own = ordewellProvider(env, () => true);
+  const own = handedProvider(env);
   // Qwen reads its own settings and sign-in where Ordewell has none to hand it,
   // and says so itself when it has none either.
   if (!own) return null;
@@ -61,4 +72,26 @@ export const qwenCredentials: RunnerCredentials = async ({ env, model: planned }
   const fromPlan = planned ? qwenVendorModel(planned) : undefined;
   const model = env.OPENAI_MODEL ? undefined : fromPlan ?? own.model ?? defaultModel(own);
   return { OPENAI_API_KEY: own.apiKey, OPENAI_BASE_URL: own.baseUrl, ...(model ? { OPENAI_MODEL: model } : {}) };
+};
+
+/**
+ * The models a start on Ordewell's key runs (ADR-0060, R9). Asked, Qwen
+ * offers only the one model its variables started it on, but a start hands
+ * any of the key's catalog to OPENAI_MODEL, so the list is that catalog's
+ * models that take tools, in the runtime form the start reads the model from.
+ * A route that only stands in: with no key handed, Qwen's own settings answer.
+ */
+export const qwenKeyModels: RunnerKeyRouteModels = async ({ env, fetch }) => {
+  const own = handedProvider(env);
+  if (!own) return 'no-key';
+  const models = await toolModels(env, own.vendor, fetch);
+  return models ? models.map((model) => ({ ...model, modelId: runtimeId(model.modelId) })) : keyCatalogFailed(own.vendor);
+};
+qwenKeyModels.standsIn = true;
+// Started on a model its own settings list, Qwen keeps that entry, listed as
+// `<id>(<auth>)`, and makes no runtime one, so it refuses the runtime id: the
+// settings' entry is listed alone.
+qwenKeyModels.ownModelId = (model) => {
+  const runtime = RUNTIME_ID.exec(model);
+  return runtime ? `${runtime[2]}(${runtime[1]})` : undefined;
 };

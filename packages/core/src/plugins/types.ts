@@ -1,6 +1,13 @@
 import type { AiProvider } from '../interfaces/IConfig';
 import type { DiscoveredModel } from '../models/Task';
 
+/** See `modelDiscovery.acp.signInCheck`. An error, or an answer it does not read as signed out, opens the session as before. */
+export interface AcpSignInCheck {
+  method: string;
+  /** Whether `result` says signed out for the agent launched with `env`, whose stored login it may look for. */
+  signedOut(result: unknown, env: RunnerEnv): boolean;
+}
+
 export interface RunnerManifest {
   name: string;
   displayName: string;
@@ -140,6 +147,12 @@ export interface RunnerAuthSpec {
    * judge of either.
    */
   read?: (answer: RunnerAuthStatus) => 'signed-in' | 'signed-out' | null;
+  /**
+   * What the login sets up where it is no sign-in, as a noun ("provider"
+   * for goose's `goose configure`): a hint then says that is missing, not
+   * that the user is signed out.
+   */
+  setsUp?: string;
 }
 
 export interface RunnerFeatures {
@@ -175,6 +188,48 @@ export type RunnerEnv = Readonly<Record<string, string | undefined>>;
  * when model discovery asks.
  */
 export type RunnerCredentials = (context: { env: RunnerEnv; kind?: 'planner' | 'task'; model?: string }) => Promise<Readonly<Record<string, string>> | null>;
+
+/** What an ACP agent answered when asked for its models: its list, `signed-out`, or null on any other failure. */
+export type RunnerAcpModelsAnswer = DiscoveredModel[] | 'signed-out' | null;
+
+/** What a key route's listing may use: the runner's environment, discovery's fetch, and an ACP ask of the agent itself. */
+export interface RunnerKeyRouteContext {
+  env: RunnerEnv;
+  fetch?: typeof fetch;
+  /** The agent asked as discovery asks it, with `args` added and `env` over the start's variables. */
+  ask(args: readonly string[], env: Readonly<Record<string, string>>): Promise<RunnerAcpModelsAnswer>;
+}
+
+/** A key route's listing that failed at the catalog of the vendor its key is for, named by that vendor's label: the agent was not what failed. */
+export interface RunnerKeyCatalogFailure {
+  catalogFailed: string;
+}
+
+/**
+ * The models a start on Ordewell's key runs: `no-key` where Ordewell holds
+ * none the route hands, a {@link RunnerKeyCatalogFailure} where it holds one
+ * and the key's catalog could not be read, null where the agent gave no list.
+ * A route that refuses every start without a key throws its refusal, as a
+ * credential hook does.
+ */
+export interface RunnerKeyRouteModels {
+  (context: RunnerKeyRouteContext): Promise<DiscoveredModel[] | 'no-key' | RunnerKeyCatalogFailure | null>;
+  /**
+   * Why a planner started under `env` cannot run on a model of the agent's own
+   * sign-in, or undefined where it can; undefined for a route that never
+   * refuses one.
+   */
+  signInPlannerRefusal?(env: RunnerEnv): string | undefined;
+  /** The route stands in only where the agent has no sign-in of its own, so that sign-in's models keep their bare ids (`AcpKeyRoute.standsIn`). */
+  standsIn?: boolean;
+  /**
+   * The id the agent's own listing names one of the route's models by, where
+   * the agent refuses the route's form of a model it already lists under that
+   * id: such a model is left to the agent's own entry. Undefined for a model
+   * the route names as the agent does.
+   */
+  ownModelId?(modelId: string): string | undefined;
+}
 
 export type ApiAuthMethod =
   | {
@@ -248,6 +303,40 @@ export interface RunnerModelDiscovery {
      * with no choice.
      */
     placeholders?: readonly string[];
+    /**
+     * The models a start on the provider key Ordewell holds runs, for an agent
+     * whose ACP profile has a key route (ADR-0060, R9). They are listed
+     * beside what the agent offers on its own sign-in, asked apart from it, so
+     * a route that fails takes nothing from the other; the agent's own are then
+     * listed under `sign-in:` ids, which the start runs on that sign-in.
+     */
+    keyRoute?: RunnerKeyRouteModels;
+    /** False for an agent Ordewell starts only on its key route: its own sign-in runs nothing, so it is not asked. */
+    ownRoute?: boolean;
+    /**
+     * The manifest's other methods print the agent's build catalog, not what
+     * its account runs (Copilot's `help config`): they answer only once the
+     * agent opened a session, so one signed out or refusing lists nothing.
+     */
+    fallbackNeedsSession?: boolean;
+    /**
+     * How the agent is started on one model, and its words refusing it at
+     * `session/new`, for an agent whose session offers no model to choose
+     * whether or not its account runs any (Copilot): with
+     * `fallbackNeedsSession`, the other methods' catalog is then listed only
+     * once a start on one of its models opens a session, and those starts are
+     * its handshake: no session is opened with no model. Copilot 1.0.121 on a
+     * GitHub token with no Copilot access opened one on `auto` alone, refusing
+     * every model `help config` printed.
+     */
+    modelStart?: { args(model: string): string[]; refused: RegExp };
+    /**
+     * A request the agent answers before any session, whose answer says
+     * whether it is signed in, for an agent whose `session/new` writes a
+     * session into its home even when it refuses one (Grok Build): its own
+     * route is then asked for no session while it is signed out.
+     */
+    signInCheck?: AcpSignInCheck;
   };
   /**
    * Optional last-resort list for a CLI that cannot enumerate

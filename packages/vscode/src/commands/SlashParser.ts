@@ -20,7 +20,7 @@ export function isKnownSlashCommand(text: string): boolean {
 export interface SlashDeps {
   /** Read when used, not when the command starts: `/key-set` reads who plans after the key is saved. */
   config: { orchestratorModel: string; aiProvider: PlannerBackendId; plannerThinkingEffort?: string };
-  modelResolver: { pickerOptions(): Promise<{ id: string; label: string; provider: string; apiProvider?: AiProvider; description?: string; pricing?: string }[]>; refresh(): Promise<unknown>; invalidate(): void; refreshRunnerModels(): void; modelsForRunners(runners: string[]): Promise<Partial<Record<string, DiscoveredModel[]>>>; };
+  modelResolver: { pickerOptions(): Promise<{ id: string; label: string; provider: string; apiProvider?: AiProvider; description?: string; pricing?: string }[]>; refresh(): Promise<unknown>; invalidate(): void; refreshRunnerModels(): void; modelsForRunners(runners: string[]): Promise<Partial<Record<string, DiscoveredModel[]>>>; getPlannerDiscoveryErrors(): Record<string, string>; };
   /** Every planner the user could pick, with the reason an unusable one can't be (ADR-0009). */
   plannerBackends(): Promise<PlannerBackend[]>;
   /** Re-push planner provider/model/effort to the webview after a change. */
@@ -51,6 +51,7 @@ function wizardDeps(deps: SlashDeps): PlannerWizardDeps {
     }),
     plannerBackends: deps.plannerBackends,
     modelsForRunner: async (runner) => (await deps.modelResolver.modelsForRunners([runner]))[runner] ?? [],
+    plannerError: (runner) => deps.modelResolver.getPlannerDiscoveryErrors()[runner],
     vendorModels: async (provider) => (await deps.modelResolver.pickerOptions()).filter((o) => o.apiProvider === provider),
     recall: deps.recallPlannerModel,
     applyChoice: deps.applyPlannerChoice,

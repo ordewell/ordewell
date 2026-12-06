@@ -61,7 +61,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'accounts', usage: '/accounts', description: 'More sign-ins for one coding agent: add, sign in, rename or remove an account', category: 'models' },
   { name: 'login', usage: '/login [<runner>]', description: 'Sign the active coding agent in, or the one named, in this terminal', category: 'models' },
   { name: 'settings', usage: '/settings', description: `Run settings: autonomy, supervisor, merging, autorun, parallel tasks${DELEGATION_OFFERED ? ' and delegation' : ''}`, category: 'models' },
-  { name: 'refresh', usage: '/refresh', description: 'Re-check runners; reread settings and cached models', category: 'models' },
+  { name: 'refresh', usage: '/refresh', description: 'Re-check runners and ask them for their models again', category: 'models' },
 
   // Sessions
   { name: 'sessions', usage: '/sessions', description: 'List saved sessions', category: 'session' },

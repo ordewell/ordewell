@@ -17,10 +17,11 @@ describe.skipIf(process.platform === 'win32')('discovery process cleanup', () =>
     let pid = 0;
     try {
       const registry = { getManifest: () => ({ runner: { command: file } }) } as never;
-      const result = await new RunnerInstallation(registry).isInstalled('fake');
+      const result = await new RunnerInstallation(registry, undefined, undefined, { timeoutMs: 1_000 }).isInstalled('fake');
       expect(existsSync(pidfile)).toBe(true);
       pid = Number(readFileSync(pidfile, 'utf8'));
-      expect(result).toBe(false);
+      // Started and slow, so installed: a timeout is not a missing CLI.
+      expect(result).toBe(true);
       for (let i = 0; i < 50 && alive(pid); i++) await new Promise(r => setTimeout(r, 20));
       expect(alive(pid)).toBe(false);
     } finally { if (pid && alive(pid)) process.kill(pid, 'SIGKILL'); rmSync(dir, { recursive: true, force: true }); }

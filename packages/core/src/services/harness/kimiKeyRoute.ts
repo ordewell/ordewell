@@ -20,10 +20,10 @@ export const KIMI_QUIET_ENV: Readonly<Record<string, string>> = {
 export const KIMI_ENV_MODEL = '__kimi_env_model__';
 
 /**
- * The name model discovery's start is given when Ordewell holds a key but no
- * model is named: discovery sends no prompt, so the provider never sees it,
- * and Kimi answers with no choice of its own. A task or a planner always
- * carries its model (`AcpAdapter` refuses a key route start without one).
+ * The name Kimi's variables carry where no model is named. No start runs on
+ * it: a task or a planner always carries its model (`AcpAdapter` refuses a
+ * key route start without one), and discovery lists the key's catalog
+ * without starting Kimi on the key at all.
  */
 const DISCOVERY_MODEL = 'ordewell-model-discovery';
 

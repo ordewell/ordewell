@@ -99,6 +99,8 @@ export interface HostState {
   modelDiscovery: { state: 'loading' | 'ready' | 'failed'; error?: string } | null;
   /** Why a runner's catalog lists nothing, keyed by runner id: a signed-out agent names its sign-in, not a refresh. */
   runnerDiscoveryErrors: Record<string, string>;
+  /** Why a runner's planner has no model to choose, where {@link runnerDiscoveryErrors} does not say it. */
+  plannerDiscoveryErrors: Record<string, string>;
   skills: { name: string; description: string; appliesTo?: 'planner' | 'task' }[];
   taskSkills: { name: string; description: string }[];
   checkpoint: OpenCheckpoint | null;
@@ -199,6 +201,7 @@ export const INITIAL_HOST_STATE: HostState = {
   modelDiscoveryErrors: {},
   modelDiscovery: null,
   runnerDiscoveryErrors: {},
+  plannerDiscoveryErrors: {},
   skills: [],
   taskSkills: [],
   checkpoint: null,
@@ -525,6 +528,7 @@ export function reduceHost(state: HostState, action: HostAction): HostState {
         ...state,
         modelDiscoveryErrors: action.errors ?? {},
         runnerDiscoveryErrors: action.runnerErrors ?? {},
+        plannerDiscoveryErrors: action.plannerErrors ?? {},
       };
 
     case 'modelDiscovery':

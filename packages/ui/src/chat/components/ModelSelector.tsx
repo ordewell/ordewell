@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef, useContext } from 'react';
 import type { DiscoveredModel, TaskModelAssignment } from '@ordewell/core';
 import { clampThinkingEffort } from '@ordewell/core/plan-utils';
-import { ModelDiscoveryContext } from '../modelLoading';
+import { ModelDiscoveryContext, RunnerModelNotesContext } from '../modelLoading';
 import { LoadingState } from '../../design/LoadingState';
 
 type ApiProvider = 'openrouter' | 'google' | 'openai_compatible' | 'openai' | 'xai' | 'groq' | 'deepseek' | 'together' | 'mistral' | 'anthropic' | 'fireworks' | 'perplexity' | 'zhipu' | 'kimi' | 'cerebras' | 'deepinfra' | 'doubao' | 'qwen' | 'hunyuan' | 'baichuan' | 'minimax' | 'yi' | 'stepfun' | 'siliconflow' | 'cohere' | 'novita';
@@ -16,6 +16,8 @@ interface ModelSelectorProps {
   /** Called when the dropdown opens, so a stale/degraded catalog can self-heal
    *  the way the TUI's model picker already does (it re-fetches on every open). */
   onOpen?: () => void;
+  /** The runner these are for: an empty list says why that runner has none. */
+  runner?: string;
   /**
    * Why no model can be picked right now, shown in place of one: the models
    * and assignment on hand belong to something being replaced, so neither the
@@ -59,9 +61,18 @@ export const API_PROVIDER_LABELS: Record<ApiProvider, string> = {
   novita: 'Novita',
 };
 
-/** The backend a model is served by, as its source reported it. */
-function backendOf(m: DiscoveredModel): string {
-  return m.runnerProvider || (m.modelId.includes('/') ? m.modelId.split('/')[0] : 'Other');
+/** Whether an id is a runner's own encoding rather than a name to cut at its slashes. */
+const isEncodedId = (modelId: string): boolean => modelId.startsWith('[') || modelId.startsWith('{');
+
+/**
+ * The backend a model is served by, as its source reported it, else the
+ * `provider/model` prefix of its id. A runner's own ids are read for none:
+ * they may hold a `/` of their own, or be a JSON pair.
+ */
+function backendOf(m: DiscoveredModel): string | undefined {
+  if (m.runnerProvider) return m.runnerProvider;
+  if (m.runnerId || isEncodedId(m.modelId)) return undefined;
+  return m.modelId.includes('/') ? m.modelId.split('/')[0] : undefined;
 }
 
 /**
@@ -69,10 +80,13 @@ function backendOf(m: DiscoveredModel): string {
  * backend serving the model — "OpenCode · openrouter". A runner's catalog names
  * its backends, not itself (OpenCode reports 339 of its 414 models as
  * `openrouter`), so the backend alone never told the user which agent runs it.
- * Vendor-catalog models have no runner, and keep the plain provider label.
+ * A runner that names no backend heads its models alone, and a vendor-catalog
+ * model, which has no runner, keeps the plain provider label.
  */
 export function groupHeader(m: DiscoveredModel): string {
-  const backend = providerLabel(backendOf(m), m.runnerProviderLabel);
+  const key = backendOf(m);
+  if (key === undefined) return m.runnerLabel ?? 'Other';
+  const backend = providerLabel(key, m.runnerProviderLabel);
   return m.runnerLabel ? `${m.runnerLabel} · ${backend}` : backend;
 }
 
@@ -122,6 +136,7 @@ export default function ModelSelector({
   modelApiMapping = {},
   label = 'Model',
   onOpen,
+  runner,
   unavailable: unavailableReason,
   unassigned,
 }: ModelSelectorProps) {
@@ -129,6 +144,10 @@ export default function ModelSelector({
   const loading = discovery?.state === 'loading' && models.length === 0 && unavailableReason === undefined;
   const failed = discovery?.state === 'failed' && models.length === 0 && unavailableReason === undefined;
   const unavailable = unavailableReason ?? (loading ? 'Loading models…' : failed ? 'Models unavailable' : undefined);
+  const notes = useContext(RunnerModelNotesContext);
+  const emptyNote = models.length === 0 && unavailable === undefined && runner
+    ? notes[runner] ?? 'No models listed for this agent.'
+    : undefined;
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
   const [selectedProvider, setSelectedProvider] = useState<ApiProvider | null>(
@@ -197,7 +216,8 @@ export default function ModelSelector({
         const rect = triggerRef.current.getBoundingClientRect();
         setDropdownPos({ top: rect.bottom + 2, left: rect.left, width: rect.width });
       }
-      setFrozen({ models, mapping: modelApiMapping });
+      // An empty list is not worth freezing: what the open fetches should show.
+      setFrozen(models.length > 0 ? { models, mapping: modelApiMapping } : null);
       onOpen?.();
     } else {
       setFrozen(null);
@@ -234,15 +254,14 @@ export default function ModelSelector({
   // discovery) is still real — the spawn will pass it. Show it rather than
   // pretending nothing is assigned.
   // A plan saved without a label still names its model: by the id's last segment, never a bare provider.
-  const assignedLabel = currentModel ? currentModel.modelLabel || currentModel.modelId.split('/').at(-1) || currentModel.modelId : '';
+  const assignedLabel = currentModel ? currentModel.modelLabel || (isEncodedId(currentModel.modelId) ? '' : currentModel.modelId.split('/').at(-1)) || currentModel.modelId : '';
+  const withBackend = (label: string, key: string | undefined, reported?: string) => (key ? `${label} · ${providerLabel(key, reported)}` : label);
   const triggerText = unavailable !== undefined
     ? unavailable
     : selectedModel
-    ? `${selectedModel.modelLabel || assignedLabel} · ${providerLabel(selectedModel.runnerProvider || selectedModel.modelId.split('/')[0] || '', selectedModel.runnerProviderLabel)}`
+    ? withBackend(selectedModel.modelLabel || assignedLabel, backendOf(selectedModel), selectedModel.runnerProviderLabel)
     : currentModel
-      ? currentModel.modelId.includes('/')
-        ? `${assignedLabel} · ${providerLabel(currentModel.modelId.split('/')[0])}`
-        : assignedLabel
+      ? withBackend(assignedLabel, backendOf({ modelId: currentModel.modelId, modelLabel: assignedLabel, variants: [] }))
       : unassigned ?? 'Select model...';
   const closeDropdown = () => {
     setOpen(false);
@@ -263,17 +282,20 @@ export default function ModelSelector({
     closeDropdown();
   };
 
-  const renderModelItem = (m: DiscoveredModel) => (
-    <div
-      key={m.modelId}
-      className={`model-picker-item ${m.modelId === currentModel?.modelId ? 'selected' : ''}`}
-      onClick={() => handleSelect(m)}
-      title={`${m.modelLabel}\n${m.modelId}`}
-    >
-      <span className="model-picker-item-label">{m.modelLabel}</span>
-      <span className="model-picker-item-id">{providerLabel(m.runnerProvider || m.modelId.split('/')[0] || '', m.runnerProviderLabel)}</span>
-    </div>
-  );
+  const renderModelItem = (m: DiscoveredModel) => {
+    const key = backendOf(m);
+    return (
+      <div
+        key={m.modelId}
+        className={`model-picker-item ${m.modelId === currentModel?.modelId ? 'selected' : ''}`}
+        onClick={() => handleSelect(m)}
+        title={`${m.modelLabel}\n${m.modelId}`}
+      >
+        <span className="model-picker-item-label">{m.modelLabel}</span>
+        {key && <span className="model-picker-item-id">{providerLabel(key, m.runnerProviderLabel)}</span>}
+      </div>
+    );
+  };
 
   return (
     <div className="model-selector">
@@ -346,7 +368,7 @@ export default function ModelSelector({
                   </div>
                 ))}
                 {groups.length === 0 && (
-                  <div className="model-picker-empty">No models found</div>
+                  <div className="model-picker-empty">{emptyNote === undefined ? 'No models found' : 'No models to pick'}</div>
                 )}
               </div>
             </div>
@@ -383,6 +405,7 @@ export default function ModelSelector({
           </select>
         )}
       </div>
+      {emptyNote !== undefined && <p className="model-picker-note">{emptyNote}</p>}
       {discovery?.state === 'loading' && models.length > 0 && unavailableReason === undefined && <LoadingState inline label="Refreshing models…" />}
       {failed && onOpen && <button type="button" className="btn-secondary" onClick={onOpen}>Retry models</button>}
     </div>

@@ -3511,7 +3511,7 @@ export class TaskOrchestrator {
     // The one point every start passes: Execute's fresh chance and a force start never call `retry` (ADR-0055 D8).
     if (continuing === null && !opts.autoResumed && !this.landing.nextRepair(taskId)) this.store.takeBackChecks(taskId);
     const decision = opts.decision ?? (this.runs.decided ? this.runs.decision : 'checkout');
-    const notice = task.type === 'script' ? undefined : claimRunnerFirstUseNotice(task.assignedRunner);
+    const notice = task.type === 'script' ? undefined : claimRunnerFirstUseNotice(task.assignedRunner, task.assignedModel?.modelId ? { model: task.assignedModel.modelId } : {});
     if (notice) this.tell('info', notice);
     return { spawned: this.attempts.start(task, { admission, continuation: continuing, autoResumed: opts.autoResumed === true, lease: reserved.lease, isolationDecision: decision === 'checkout' ? null : decision }) };
   }

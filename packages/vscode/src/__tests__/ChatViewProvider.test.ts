@@ -73,11 +73,36 @@ describe('ChatViewProvider.setModelDiscoveryErrors', () => {
     const runnerErrors = { 'qwen-code': 'Qwen Code is not signed in. Run qwen and sign in there.' };
 
     provider.setModelDiscoveryErrors(errors, runnerErrors);
-    expect(posted).toEqual([{ type: 'setModelDiscoveryErrors', errors, runnerErrors }]);
+    expect(posted).toEqual([{ type: 'setModelDiscoveryErrors', errors, runnerErrors, plannerErrors: {} }]);
 
     posted.length = 0;
     provider.resendAllState();
-    expect(posted).toContainEqual({ type: 'setModelDiscoveryErrors', errors, runnerErrors });
+    expect(posted).toContainEqual({ type: 'setModelDiscoveryErrors', errors, runnerErrors, plannerErrors: {} });
+  });
+
+  // Bug: a signed-in Kimi Code with no key has a reason for its planner alone, and a reloaded webview lost it.
+  it('replays a reason only a planner has', () => {
+    const { provider, posted } = providerWithCapture();
+    const plannerErrors = { 'kimi-code': 'Kimi Code plans only on a key.' };
+
+    provider.setModelDiscoveryErrors({}, {}, plannerErrors);
+    posted.length = 0;
+    provider.resendAllState();
+
+    expect(posted).toContainEqual({ type: 'setModelDiscoveryErrors', errors: {}, runnerErrors: {}, plannerErrors });
+  });
+});
+
+describe('ChatViewProvider.setModelDiscovery', () => {
+  it('says the catalog is still loading, and replays it to a webview that loads meanwhile', () => {
+    const { provider, posted } = providerWithCapture();
+
+    provider.setModelDiscovery('loading');
+    expect(posted).toEqual([{ type: 'modelDiscovery', state: 'loading' }]);
+
+    posted.length = 0;
+    provider.resendAllState();
+    expect(posted).toContainEqual({ type: 'modelDiscovery', state: 'loading' });
   });
 });
 

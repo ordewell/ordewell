@@ -185,6 +185,8 @@ export interface ModelView {
   variants?: { id: string; label: string }[];
   /** Executor runners that exposed this model during discovery. */
   runners?: string[];
+  /** Why each runner's planner cannot start on it, keyed by runner id; its tasks can. */
+  plannerRefusals?: Record<string, string>;
 }
 
 export interface PickerItem {
@@ -563,6 +565,8 @@ export interface TuiState {
   providerErrors: Record<string, string>;
   /** Why a runner with an empty catalog lists nothing, keyed by runner id: what its empty picker says in place of a refresh. */
   runnerErrors: Record<string, string>;
+  /** Why a runner's planner has no model to choose, where {@link runnerErrors} does not say it: its tasks may still have some. */
+  plannerErrors: Record<string, string>;
   orchestratorModel: string;
   /**
    * Who plans (ADR-0009): a vendor provider id, or one of the three harness
@@ -928,6 +932,7 @@ export const STATE_SCOPE = {
   orchestratorModels: 'workspace',
   providerErrors: 'workspace',
   runnerErrors: 'workspace',
+  plannerErrors: 'workspace',
   orchestratorModel: 'workspace',
   plannerProvider: 'workspace',
   plannerEnvOverride: 'workspace',
@@ -1040,6 +1045,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     orchestratorModels: [],
     providerErrors: {},
     runnerErrors: {},
+    plannerErrors: {},
     orchestratorModel: '',
     plannerProvider: '',
     plannerEnvOverride: '',

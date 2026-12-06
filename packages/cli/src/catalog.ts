@@ -14,6 +14,8 @@ export interface Catalog {
   providerErrors: Record<string, string>;
   /** Why a runner with an empty catalog lists nothing, keyed by runner id, as the daemon words it. */
   runnerErrors: Record<string, string>;
+  /** Why a runner's planner has no model to choose, where `runnerErrors` does not say it. */
+  plannerErrors: Record<string, string>;
   modesByRunner: Record<string, ModeView[]>;
 }
 
@@ -29,10 +31,12 @@ export interface Catalog {
  */
 export function normalizeCatalog(result: RawCatalog): Catalog {
   const runnersByModel = new Map<string, string[]>();
+  const refusalsByModel = new Map<string, Record<string, string>>();
   for (const [runner, entries] of Object.entries(result.modelsByRunner ?? {})) {
     for (const entry of entries ?? []) {
       const id = String(entry.modelId);
       runnersByModel.set(id, [...new Set([...(runnersByModel.get(id) ?? []), runner])]);
+      if (entry.plannerRefusal) refusalsByModel.set(id, { ...refusalsByModel.get(id), [runner]: String(entry.plannerRefusal) });
     }
   }
 
@@ -46,6 +50,7 @@ export function normalizeCatalog(result: RawCatalog): Catalog {
         ? m.variants.map((v) => ({ id: String(v.id), label: String(v.label ?? v.id) }))
         : [],
       runners: runnersByModel.get(id) ?? [],
+      ...(refusalsByModel.has(id) ? { plannerRefusals: refusalsByModel.get(id) } : {}),
     };
   });
 
@@ -64,6 +69,7 @@ export function normalizeCatalog(result: RawCatalog): Catalog {
     providers: result.providers ?? [],
     providerErrors: result.providerErrors ?? {},
     runnerErrors: result.runnerErrors ?? {},
+    plannerErrors: result.plannerErrors ?? {},
     modesByRunner: Object.fromEntries(
       Object.entries(result.modesByRunner ?? {}).map(([runner, modes]) => [
         runner,

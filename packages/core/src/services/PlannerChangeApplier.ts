@@ -2,6 +2,9 @@ import type { PlannerBackendId } from '../interfaces/IConfig';
 import { isAgentPick } from '../interfaces/BaseConfig';
 import { isPlannerBackend, runnerForProvider } from './ProviderRegistry';
 import type { PlannerModelCandidate, PlannerModelMemory } from './PlannerModelMemory';
+import { plannerKeyNeeded } from './plannerBackends';
+import { runnerAuthClock } from './runnerAuth';
+import { plannerModelRefusal, SIGN_IN_MODEL_PREFIX } from './plannerModels';
 import { selectPlanner, type PlannerSelectionChange, type PlannerSelectionCurrent, type PlannerSelectionResult, type PlannerSelectionState } from './selectPlanner';
 
 /**
@@ -33,8 +36,12 @@ export interface PlannerCatalogSource {
 export interface PlannerChangeHost {
   store: PlannerChoiceStore;
   catalogs: PlannerCatalogSource;
-  /** Throws to refuse a switch to a coding agent whose readiness blocks a new pick (ADR-0052). */
-  refuseBlockedRunner?: (runner: string) => Promise<void>;
+  /**
+   * Throws to refuse a switch to a coding agent whose readiness blocks a new
+   * pick (ADR-0052). A verdict asked at or after `askedSince` (a
+   * {@link runnerAuthClock} reading) is this change's own, so it is current.
+   */
+  refuseBlockedRunner?: (runner: string, askedSince: number) => Promise<void>;
 }
 
 /**
@@ -42,7 +49,8 @@ export interface PlannerChangeHost {
  * and this applies its answer to the host's store, in the order routing reads
  * it. Changes land one after another, so two quick picks land as the later
  * one; and a change waits for a catalog only where that catalog decides its
- * answer (ADR-0040).
+ * answer (ADR-0040). A change naming a model the planner cannot start is
+ * refused whole, whoever made it: it throws, and nothing is saved.
  */
 export class PlannerChangeApplier {
   private changes: Promise<unknown> = Promise.resolve();
@@ -61,11 +69,14 @@ async function applyChange(change: PlannerSelectionChange, host: PlannerChangeHo
   // be read past at routing, and remembering a pick for it means nothing.
   if (change.provider !== undefined && !isPlannerBackend(change.provider)) return { next: stateOf(before) };
   const judging = catalogJudging(change, before.provider);
+  // The catalog's discovery asks the agent whether it is signed in too: its
+  // answer is what the check below reads, not a reason to ask again (#13 F1).
+  const askedSince = runnerAuthClock();
   const discovered = judging ? await catalogs.plannerCatalog(judging) : undefined;
   // A switch to a coding agent is a new pick; staying on the planner in
   // effect, whatever has become of it since, is not (ADR-0052).
   const incoming = change.provider !== undefined && change.provider !== before.provider ? runnerForProvider(change.provider) : undefined;
-  if (incoming) await host.refuseBlockedRunner?.(incoming);
+  if (incoming) await host.refuseBlockedRunner?.(incoming, askedSince);
 
   // Read once the waits above are over, so the change is judged against what
   // is in effect when it lands.
@@ -73,6 +84,7 @@ async function applyChange(change: PlannerSelectionChange, host: PlannerChangeHo
   const { memory } = store;
   const provider = change.provider ?? current.provider;
   const catalog = discovered && provider === judging ? discovered : catalogs.cachedPlannerCatalog(provider);
+  refuseUnstartableModel(provider, change.model?.trim(), catalog);
   const result = selectPlanner(current, change, memory, catalog);
   const { next, remember } = result;
   // A detected default is never saved; a provider the user named is a choice,
@@ -107,16 +119,29 @@ async function applyChange(change: PlannerSelectionChange, host: PlannerChangeHo
   return result;
 }
 
+/** A picker never offers such a model, so one is only ever named by hand or by an API client. */
+function refuseUnstartableModel(provider: PlannerBackendId, model: string | undefined, catalog: PlannerModelCandidate[]): void {
+  const runner = runnerForProvider(provider);
+  if (!runner || !model) return;
+  const listed = catalog.map((candidate) => ({ modelId: candidate.id, plannerRefusal: candidate.refused }));
+  const refusal = plannerModelRefusal(listed, model, runner);
+  if (refusal) throw new Error(`${model} cannot plan. ${refusal}`);
+}
+
 /**
  * The provider whose catalog decides `change`, so the one worth waiting for:
  * a switch with no model of its own restores the remembered pick only from
  * the incoming catalog, and an agent's effort alone survives only where its
  * model in effect offers it. An explicit model is the user's word whatever
- * the catalog lists, and a cold catalog refuses no effort, so it waits for none.
+ * the catalog lists, and a cold catalog refuses no effort, so it waits for
+ * none: except a sign-in model of a planner on a key, which only the list can
+ * say the planner takes.
  */
 function catalogJudging(change: PlannerSelectionChange, current: PlannerBackendId): PlannerBackendId | undefined {
   const provider = change.provider ?? current;
   const model = change.model?.trim();
+  const runner = runnerForProvider(provider);
+  if (runner && model?.startsWith(SIGN_IN_MODEL_PREFIX) && plannerKeyNeeded(runner)) return provider;
   if (provider !== current) return model ? undefined : provider;
   return model === undefined && change.effort !== undefined && runnerForProvider(provider) ? provider : undefined;
 }

@@ -1,5 +1,9 @@
-import type { RunnerManifest } from '../types';
-import { parseOpenRouterToolModels } from './grokModels';
+import { existsSync } from 'fs';
+import { join } from 'path';
+import type { AcpSignInCheck, RunnerEnv, RunnerManifest } from '../types';
+import { runnerHomeDir } from '../../utils/runnerHome';
+import { keyRouteModels } from '../../services/harness/acpKeyRoute';
+import { GROK_KEY_ROUTE } from '../../services/harness/grokKeyRoute';
 
 /**
  * How Grok Build is started as an ACP agent: `--no-leader` keeps it a local
@@ -24,6 +28,33 @@ export const GROK_FIRST_USE_NOTICE =
   + 'Ordewell never reads, copies or touches grok\'s sign-in or its credential files.';
 
 /**
+ * Whether Grok holds a login of its own for `env`: its docs keep one in
+ * `$GROK_HOME/auth.json` (default `~/.grok`), or the file `GROK_AUTH_PATH`
+ * names, or take one from `GROK_AUTH`. Only that something is there is
+ * looked at, never what it holds.
+ */
+function grokStoredLogin(env: RunnerEnv): boolean {
+  if (env.GROK_AUTH) return true;
+  const file = env.GROK_AUTH_PATH || join(env.GROK_HOME || join(runnerHomeDir(env), '.grok'), 'auth.json');
+  return existsSync(file);
+}
+
+/**
+ * Grok 1.0.104 writes a session into `~/.grok/sessions/<encoded cwd>/` on
+ * every `session/new`, one it refuses signed out included, so discovery
+ * asks its `_x.ai/auth/info` first: `methodId` is null signed out, and
+ * with `XAI_API_KEY` alone, which opens no session either. Only that field
+ * is read; nothing else of the account is kept. Only the signed-out answer
+ * was ever seen, so a null is trusted only with no stored login: a signed-in
+ * Grok that answered null too would otherwise lose its models, which matter
+ * more than a session left in its home.
+ */
+export const GROK_SIGN_IN_CHECK: AcpSignInCheck = {
+  method: '_x.ai/auth/info',
+  signedOut: (result, env) => typeof result === 'object' && result !== null && 'methodId' in result && result.methodId === null && !grokStoredLogin(env),
+};
+
+/**
  * xAI's Grok Build over ACP (`grok agent stdio`). Its id is the product's
  * name: `xai` is Ordewell's API vendor for xAI's models, a separate
  * integration, and a runner and a vendor must never share an id.
@@ -41,22 +72,15 @@ export const GROK_BUILD_MANIFEST: RunnerManifest = {
   },
 
   modelDiscovery: {
-    // On Ordewell's OpenRouter key Grok runs the plan's model as an OpenRouter
-    // id, named in its own home's `config.toml`, which a discovery start, made
-    // with variables alone, cannot hand it (ADR-0060, R9); asked over ACP on
-    // its own route instead, it would list its own `grok-4.x`, which carry no
-    // credential on that key, and read a missing grok.com sign-in as signed
-    // out though the key would run it. So the models listed are OpenRouter's
-    // that take tools, read with that key, and none without it: on its own
-    // sign-in Grok runs its own default model (ADR-0040: discovery never
-    // gates a pick).
-    method: 'command',
-    apiDiscovery: {
-      url: 'https://openrouter.ai/api/v1/models',
-      // The shared store's key too, which its key route hands a start from there.
-      auth: [{ type: 'env', varName: 'OPENROUTER_API_KEY', header: 'Authorization', prefix: 'Bearer ', shared: true }],
-      parser: parseOpenRouterToolModels,
-    },
+    // Two routes, each asked apart (ADR-0060, R9). On its own grok.com
+    // sign-in Grok offers its own `grok-4.x`, named in `initialize`'s
+    // `_meta.modelState` and listed once a session opens, so none while it is
+    // signed out. On Ordewell's OpenRouter key it runs the plan's model as an
+    // OpenRouter id, named in a `config.toml` of its own home, so those are
+    // OpenRouter's that take tools, read with that key; Grok's own carry no
+    // credential there (ADR-0040: discovery never gates a pick).
+    method: 'acp',
+    acp: { args: GROK_ACP_ARGS, keyRoute: keyRouteModels(GROK_KEY_ROUTE, 'catalog'), signInCheck: GROK_SIGN_IN_CHECK },
     discoveryCommands: [],
   },
 

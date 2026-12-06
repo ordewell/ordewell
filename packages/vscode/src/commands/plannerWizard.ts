@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { AGENT_DEFAULT_MODEL, type PlannerBackendId, type DiscoveredModel, type PlannerModelRecall } from '@ordewell/core';
+import { AGENT_DEFAULT_MODEL, describeRefusedPlannerModel, plannerModelRefusal, plannerModels, type PlannerBackendId, type DiscoveredModel, type PlannerModelRecall } from '@ordewell/core';
 import type { PlannerBackend } from '@ordewell/ui/protocol';
 import type { VendorModelOption } from '../plan/PlannerModelSwitch';
 
@@ -15,6 +15,8 @@ export interface PlannerWizardDeps {
   /** Every planner the user could pick; unusable ones are filtered from the steps. */
   plannerBackends(): Promise<PlannerBackend[]>;
   modelsForRunner(runner: string): Promise<DiscoveredModel[]>;
+  /** Why that runner's planner has no model to choose, once its models were read; undefined where it has some. */
+  plannerError?(runner: string): string | undefined;
   vendorModels(provider: PlannerBackendId): Promise<PlannerVendorModel[]>;
   recall(provider: PlannerBackendId, harnessModels: DiscoveredModel[] | undefined, vendorOptions: VendorModelOption[] | undefined): PlannerModelRecall;
   /** Writes provider, model and effort together and tells the webview once. */
@@ -42,7 +44,18 @@ interface Candidate {
   variants: { id: string; label: string }[];
 }
 
+interface Catalog {
+  candidates: Candidate[];
+  recall: PlannerModelRecall;
+  /** The runner's whole list, for what is said of a saved model its planner cannot start. */
+  listed: readonly DiscoveredModel[];
+  /** Why there is nothing to choose, where the agent's own default would be refused too. */
+  empty?: string;
+}
+
 const RUNNER_DEFAULT = '';
+/** The key of the row that keeps a saved model the planner cannot start: no model id begins with a NUL. */
+const KEEP_SAVED = '\u0000keep-saved';
 
 /**
  * A coding agent's own default model, offered first: an agent with no model
@@ -82,6 +95,7 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
   try {
     let backend: PlannerBackend | undefined;
     let candidates: Candidate[] = [];
+    let catalog: Catalog | undefined;
     let recall: PlannerModelRecall | undefined;
     let modelId: string | undefined;
     let step: 'harness' | 'model' | 'effort' = 'harness';
@@ -90,11 +104,12 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
     // is already chosen, and Back still reaches the list.
     const start = options.start ? backends.find((b) => b.id === options.start) : undefined;
     if (start) {
-      const catalog = await loadCatalog(start, deps);
-      if (catalog.candidates.length > 0) {
+      const opened = await loadCatalog(start, deps);
+      if (opened.candidates.length > 0) {
         backend = start;
-        candidates = catalog.candidates;
-        recall = catalog.recall;
+        catalog = opened;
+        candidates = opened.candidates;
+        recall = opened.recall;
         step = 'model';
       }
     }
@@ -119,14 +134,14 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
         if (!picked) continue;
         if (backend?.id !== picked.id) {
           modelId = undefined;
-          const catalog = await loadCatalog(picked, deps);
+          catalog = await loadCatalog(picked, deps);
           candidates = catalog.candidates;
           recall = catalog.recall;
         }
         backend = picked;
-        // Only a vendor can have nothing to offer: an agent always has its own default.
+        // A vendor can have nothing to offer, and so can an agent that plans only on a key Ordewell lacks.
         if (candidates.length === 0) {
-          vscode.window.showWarningMessage(`No ${picked.label} models discovered yet. Run /refresh.`);
+          vscode.window.showWarningMessage(catalog?.empty ?? `No ${picked.label} models discovered yet. Run /refresh.`);
           return;
         }
         step = 'model';
@@ -141,16 +156,22 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
         const active = backend.id === current.provider && candidates.some((c) => c.id === current.model)
           ? current.model
           : remembered;
+        const saved = backend.id === current.provider ? plannerModelRefusal(catalog?.listed ?? [], current.model, backend.runner) : undefined;
+        // A saved model the planner cannot start is a row of its own to keep,
+        // opened on, so Enter never writes another model over it; as in the
+        // terminal UI, keeping it writes nothing.
+        const kept: Item[] = saved ? [{ key: KEEP_SAVED, label: `Saved: ${current.model} cannot plan`, detail: saved }] : [];
         const outcome = await ask({
           step: 2,
           totalSteps: isHarness && candidates.some((c) => c.variants.length > 0) ? 3 : 2,
-          placeholder: `Pick the planner model for ${backend.label}`,
-          items: candidates.map((c) => ({ key: c.id, label: c.label, description: c.id, detail: c.detail })),
-          active: modelId ?? active,
+          placeholder: saved ? describeRefusedPlannerModel(current.model, saved) : `Pick the planner model for ${backend.label}`,
+          items: [...kept, ...candidates.map((c) => ({ key: c.id, label: c.label, description: c.id, detail: c.detail }))],
+          active: modelId ?? (saved ? KEEP_SAVED : active),
           back: true,
         });
         if (outcome.kind === 'cancel') return;
         if (outcome.kind === 'back') { step = 'harness'; continue; }
+        if (outcome.key === KEEP_SAVED) return;
         modelId = outcome.key;
         const chosen = candidates.find((c) => c.id === modelId);
         if (isHarness && chosen && chosen.variants.length > 0) {
@@ -192,10 +213,15 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
 async function loadCatalog(
   backend: PlannerBackend,
   deps: PlannerWizardDeps,
-): Promise<{ candidates: Candidate[]; recall: PlannerModelRecall }> {
+): Promise<Catalog> {
   if (backend.kind === 'harness' && backend.runner) {
-    const models = await deps.modelsForRunner(backend.runner);
+    const listed = await deps.modelsForRunner(backend.runner);
+    const models = plannerModels(listed);
+    const recall = deps.recall(backend.id, listed, undefined);
+    const empty = models.length === 0 ? deps.plannerError?.(backend.runner) : undefined;
+    if (empty) return { candidates: [], recall, listed, empty };
     return {
+      listed,
       candidates: [AGENT_DEFAULT, ...models.map((m) => ({
         id: m.modelId,
         label: m.modelLabel,
@@ -204,11 +230,12 @@ async function loadCatalog(
           : 'runner default effort',
         variants: m.variants.map((v) => ({ id: v.id, label: v.label })),
       }))],
-      recall: deps.recall(backend.id, models, undefined),
+      recall,
     };
   }
   const options = await deps.vendorModels(backend.id);
   return {
+    listed: [],
     candidates: options.map((o) => ({
       id: o.id,
       label: o.label,

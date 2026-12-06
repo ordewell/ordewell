@@ -272,9 +272,8 @@ describe('TaskCard — a subtask on a different runner than its parent', () => {
     render(
       <TaskCard
         task={makeTask({ assignedRunner: 'claude-code', subtasks: [subtask] })}
-        // The parent-scoped flat list intentionally carries no models, so the
-        // parent's own selector doesn't render — only `modelsByRunner['opencode']`
-        // can be the source of the subtask's options.
+        // The parent-scoped flat list intentionally carries no models, so only
+        // `modelsByRunner['opencode']` can be the source of the subtask's options.
         models={emptyModels}
         modelsByRunner={{
           opencode: [{ modelId: 'opencode/x', modelLabel: 'X Model', runnerProvider: 'opencode', variants: [] }],
@@ -284,7 +283,7 @@ describe('TaskCard — a subtask on a different runner than its parent', () => {
     );
     act(() => { fireEvent.click(screen.getByText('Test task')); });
     act(() => { fireEvent.click(screen.getByText('Subtask one')); });
-    const trigger = document.querySelector('.model-picker-trigger');
+    const trigger = [...document.querySelectorAll('.model-picker-trigger')].at(-1);
     expect(trigger).toBeTruthy();
     act(() => { fireEvent.click(trigger!); });
     expect(document.querySelector('.model-picker-item-label')?.textContent).toBe('X Model');

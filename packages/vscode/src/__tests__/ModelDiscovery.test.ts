@@ -159,37 +159,38 @@ describe('the key wizard', () => {
   });
 });
 
-describe('the empty-catalog warning', () => {
-  function discoveryOver(empty: string[]) {
-    const registry = new RunnerRegistry();
-    const showWarningMessage = vi.fn();
-    const models: DiscoveredModel[] = [{ modelId: 'm', modelLabel: 'M', variants: [] }];
-    const discovery = new ModelDiscovery(anything<ModelDiscoveryDeps>({
-      vscodeApi: { window: { showWarningMessage } },
-      codexSandbox: undefined,
-      config: anything({ enabledRunners: [], configuredProviders: [], orchestratorModel: '', rawOrchestratorModel: '', aiProvider: 'claude-code' }),
-      runnerRegistry: registry,
-      runnerInstallation: anything({
-        plannerUsability: async () => ({ usable: false }),
-        runnerUsability: async () => ({ usable: true }),
-        filterInstalled: async () => ['claude-code', 'codex', 'openrouter'],
-      }),
-      modelResolver: anything({
-        modelsForRunners: async (runners: string[]) => Object.fromEntries(runners.map((r) => [r, empty.includes(r) ? [] : models])),
-        pickerOptions: async () => [],
-        refresh: async () => {},
-        getDiscoveryErrors: () => ({}),
-        getRunnerDiscoveryErrors: () => ({}),
-        getRunnerUnlisted: () => ({}),
-        getCachedPickerOptions: () => [],
-      }),
-      chatProvider: anything(),
-      modelAllowlist: () => ({}),
-      refreshPlannerState: async () => {},
-    }));
-    return { discovery, showWarningMessage };
-  }
+function discoveryOver(empty: string[], errors: Record<string, string> = {}, unlisted: Record<string, string> = {}) {
+  const registry = new RunnerRegistry();
+  const showWarningMessage = vi.fn();
+  const models: DiscoveredModel[] = [{ modelId: 'm', modelLabel: 'M', variants: [] }];
+  const discovery = new ModelDiscovery(anything<ModelDiscoveryDeps>({
+    vscodeApi: { window: { showWarningMessage } },
+    codexSandbox: undefined,
+    config: anything({ enabledRunners: [], configuredProviders: [], orchestratorModel: '', rawOrchestratorModel: '', aiProvider: 'claude-code' }),
+    runnerRegistry: registry,
+    runnerInstallation: anything({
+      plannerUsability: async () => ({ usable: false }),
+      runnerUsability: async () => ({ usable: true }),
+      filterInstalled: async () => ['claude-code', 'codex', 'openrouter'],
+    }),
+    modelResolver: anything({
+      modelsForRunners: async (runners: string[]) => Object.fromEntries(runners.map((r) => [r, empty.includes(r) ? [] : models])),
+      pickerOptions: async () => [],
+      refresh: async () => {},
+      getDiscoveryErrors: () => ({}),
+      getRunnerDiscoveryErrors: () => errors,
+      getPlannerDiscoveryErrors: () => ({}),
+      getRunnerUnlisted: () => unlisted,
+      getCachedPickerOptions: () => [],
+    }),
+    chatProvider: anything(),
+    modelAllowlist: () => ({}),
+    refreshPlannerState: async () => {},
+  }));
+  return { discovery, showWarningMessage };
+}
 
+describe('the empty-catalog warning', () => {
   // Bug: a provider runner whose catalog came back empty was told its CLI might be cold, and to rebuild core.
   it('words an empty provider runner catalog as a key or endpoint failure, not a cold CLI', async () => {
     const { discovery, showWarningMessage } = discoveryOver(['openrouter']);
@@ -215,6 +216,27 @@ describe('the empty-catalog warning', () => {
   });
 });
 
+describe('the empty-catalog warning with the runner\'s own reason', () => {
+  it('says why the runner listed nothing in place of the cold-CLI guess', async () => {
+    const reason = 'Codex is not signed in. Run codex login.';
+    const { discovery, showWarningMessage } = discoveryOver(['codex'], { codex: reason }, { codex: 'signed-out' });
+
+    await discovery.refresh();
+
+    const [said] = showWarningMessage.mock.calls[0] as [string];
+    expect(said).toContain(`Ordewell discovered no models for installed runner: codex. ${reason}`);
+    expect(said).not.toContain('The CLI may be cold');
+  });
+
+  it('warns of nothing for an agent that runs on its own default model', async () => {
+    const { discovery, showWarningMessage } = discoveryOver(['codex'], { codex: 'Codex offers no model to choose.' }, { codex: 'no-choice' });
+
+    await discovery.refresh();
+
+    expect(showWarningMessage).not.toHaveBeenCalled();
+  });
+});
+
 describe('reading the runners again after a change', () => {
   // Bug it guards: a refresh already running had listed the runners before an account was added, and joining it left the account out.
   it('does not settle for a refresh that was already running', async () => {
@@ -224,7 +246,7 @@ describe('reading the runners again after a change', () => {
       config: { enabledRunners: [], configuredProviders: [], reloadSavedCredentials: () => false },
       runnerInstallation: { filterInstalled, refresh: () => {}, isInstalled: async () => false },
       runnerRegistry: { list: () => [] },
-      modelResolver: { refreshRunnerModels: () => {}, modelsForRunners: async () => ({}), getRunnerUnlisted: () => ({}), pickerOptions: async () => [], refresh: async () => {}, getDiscoveryErrors: () => ({}), getRunnerDiscoveryErrors: () => ({}), getCachedPickerOptions: () => [] },
+      modelResolver: { refreshRunnerModels: () => {}, modelsForRunners: async () => ({}), getRunnerUnlisted: () => ({}), pickerOptions: async () => [], refresh: async () => {}, getDiscoveryErrors: () => ({}), getRunnerDiscoveryErrors: () => ({}), getPlannerDiscoveryErrors: () => ({}), getCachedPickerOptions: () => [] },
       chatProvider: anything(),
       refreshPlannerState: async () => {},
       modelAllowlist: () => ({}),
@@ -241,5 +263,115 @@ describe('reading the runners again after a change', () => {
     await Promise.all([first, anew]);
 
     expect(filterInstalled).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a catalog with one slow runner', () => {
+  // Bug: the model picker and the runner list waited for the slowest runner's CLI before showing anything.
+  it('shows the runners and the models that have answered while a slow runner still lists, then its models', async () => {
+    const posted: { type: string; value: unknown }[] = [];
+    const record = (type: string) => (value: unknown) => { posted.push({ type, value }); };
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    const gpt = { modelId: 'gpt-5', modelLabel: 'GPT-5', variants: [] };
+    const sonnet = { modelId: 'sonnet', modelLabel: 'Sonnet', variants: [] };
+    const discovery = new ModelDiscovery(anything<ModelDiscoveryDeps>({
+      vscodeApi: { window: { showWarningMessage: vi.fn() } },
+      codexSandbox: undefined,
+      config: anything({ enabledRunners: [], configuredProviders: [], orchestratorModel: '', rawOrchestratorModel: '', aiProvider: 'codex', reloadSavedCredentials: () => false }),
+      runnerRegistry: new RunnerRegistry(),
+      runnerInstallation: anything({
+        plannerUsability: async () => ({ usable: false }),
+        runnerUsability: async () => ({ usable: true }),
+        filterInstalled: async () => ['claude-code', 'codex'],
+      }),
+      modelResolver: anything({
+        modelsForRunners: async (runners: string[]) => {
+          if (runners.includes('claude-code')) await slow;
+          return Object.fromEntries(runners.map((r) => [r, r === 'codex' ? [gpt] : [sonnet]]));
+        },
+        pickerOptions: async () => [],
+        refresh: async () => {},
+        getDiscoveryErrors: () => ({}),
+        getRunnerDiscoveryErrors: () => ({}),
+        getPlannerDiscoveryErrors: () => ({}),
+        getRunnerUnlisted: () => ({}),
+        getCachedPickerOptions: () => [],
+      }),
+      chatProvider: anything({
+        setModelsByRunner: record('modelsByRunner'),
+        setRunnerList: record('runners'),
+        setModelDiscovery: record('discovery'),
+      }),
+      modelAllowlist: () => ({}),
+      refreshPlannerState: async () => {},
+      log: () => {},
+    }));
+    const of = (type: string) => posted.filter((p) => p.type === type).map((p) => p.value);
+
+    const done = discovery.refresh();
+
+    await vi.waitFor(() => expect(of('modelsByRunner').at(-1)).toEqual({ codex: [gpt] }));
+    expect((of('runners')[0] as { id: string }[]).map((r) => r.id)).toEqual(['claude-code', 'codex']);
+    expect(of('discovery')).toEqual(['loading']);
+
+    release();
+    await done;
+
+    expect(of('modelsByRunner').at(-1)).toEqual({ codex: [gpt], 'claude-code': [sonnet] });
+    expect(of('discovery').at(-1)).toBe('ready');
+  });
+});
+
+describe('the discovery reasons of a slow runner', () => {
+  // Bug: the reasons went out once, when the provider catalogs came back, while a
+  // runner was still being asked: its sign-in hint and its planner's reason never followed.
+  it('sends the runner and planner reasons again once the runner has answered', async () => {
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    let answered = false;
+    const sent: { runnerErrors: Record<string, string>; plannerErrors: Record<string, string> }[] = [];
+    const discovery = new ModelDiscovery(anything<ModelDiscoveryDeps>({
+      vscodeApi: { window: { showWarningMessage: vi.fn() } },
+      codexSandbox: undefined,
+      config: anything({ enabledRunners: [], configuredProviders: [], orchestratorModel: '', rawOrchestratorModel: '', aiProvider: 'kimi-code', reloadSavedCredentials: () => false }),
+      runnerRegistry: new RunnerRegistry(),
+      runnerInstallation: anything({
+        plannerUsability: async () => ({ usable: false }),
+        runnerUsability: async () => ({ usable: true }),
+        filterInstalled: async () => ['kimi-code'],
+      }),
+      modelResolver: anything({
+        modelsForRunners: async () => {
+          await slow;
+          answered = true;
+          return { 'kimi-code': [{ modelId: 'sign-in:kimi-k2', modelLabel: 'Kimi K2', variants: [] }] };
+        },
+        pickerOptions: async () => [],
+        refresh: async () => {},
+        getDiscoveryErrors: () => ({}),
+        getRunnerDiscoveryErrors: () => (answered ? {} : { 'kimi-code': 'Kimi Code is still being asked for its models.' }),
+        getPlannerDiscoveryErrors: () => (answered ? { 'kimi-code': 'Kimi Code plans only on a key.' } : {}),
+        getRunnerUnlisted: () => ({}),
+        getCachedPickerOptions: () => [],
+      }),
+      chatProvider: anything({
+        setModelDiscoveryErrors: (_errors: unknown, runnerErrors: Record<string, string>, plannerErrors: Record<string, string>) => {
+          sent.push({ runnerErrors, plannerErrors });
+        },
+      }),
+      modelAllowlist: () => ({}),
+      refreshPlannerState: async () => {},
+      log: () => {},
+    }));
+
+    const done = discovery.refresh();
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({ runnerErrors: { 'kimi-code': 'Kimi Code is still being asked for its models.' }, plannerErrors: {} });
+
+    release();
+    await done;
+
+    expect(sent.at(-1)).toEqual({ runnerErrors: {}, plannerErrors: { 'kimi-code': 'Kimi Code plans only on a key.' } });
   });
 });

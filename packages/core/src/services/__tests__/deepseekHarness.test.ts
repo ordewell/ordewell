@@ -6,7 +6,8 @@ import { CONNECTORS } from '../harness/connectors';
 import { acpOrdewellBinding } from '../harness/acpOrdewell';
 import { acpRoles } from '../harness/acpRoles';
 import type { AcpToolCall } from '../harness/acpSchema';
-import { DEEPSEEK_HARNESS_PROFILE, DSH_RESTRICT_PATCH, DSH_ROUTE_PATCH, dshModel } from '../harness/deepseekHarnessProfile';
+import { DEEPSEEK_HARNESS_PROFILE, DSH_RESTRICT_PATCH } from '../harness/deepseekHarnessProfile';
+import { DSH_ROUTE_PATCH, dshModel } from '../harness/deepseekKeyRoute';
 import type { AgentEvent, AgentProcessDeps, PlannerStartOptions, TaskModeAgentAdapter, TaskStartOptions } from '../harness/AgentAdapter';
 import { DEEPSEEK_HARNESS_MANIFEST } from '../../plugins/builtin/deepseek-harness.manifest';
 import { BUILTIN_MANIFESTS } from '../../plugins/builtin';
@@ -130,11 +131,11 @@ async function taskToken(): Promise<{ mcp: McpClientConfig; completed: ReturnTyp
   return { mcp: mcpClientConfig(credential), completed };
 }
 
-function dsh(steps: FakeAcpStep[]) {
+function dsh(steps: FakeAcpStep[], fetchImpl?: typeof fetch) {
   const spawned = fakeAcpSpawn(steps);
   const deps: AgentProcessDeps = {
     spawn: spawned.spawn,
-    fetch: (async () => { throw new Error('no HTTP for dsh'); }) as unknown as typeof fetch,
+    fetch: fetchImpl ?? (async () => { throw new Error('no HTTP for dsh'); }) as unknown as typeof fetch,
     resolvePath: async () => '/usr/bin',
     platform: 'darwin',
     isDirectory: () => true,
@@ -284,6 +285,35 @@ describe('DeepSeek Harness tasks, replayed from dsh 0.2.2-rc.5', () => {
     expect(spawned.processes).toHaveLength(0);
   });
 
+  it('sizes a model its bundled catalog lacks from the key\'s catalog, as discovery lists it, so dsh assumes neither its window nor its output', async () => {
+    const declared = '["openrouter-catalog","qwen/qwen4-35b-a3b"]';
+    const asked: string[] = [];
+    const catalog = (async (url: string) => {
+      asked.push(url);
+      return new Response(JSON.stringify({ data: [
+        { id: 'qwen/qwen4-35b-a3b', name: 'Qwen: Qwen4 35B A3B', context_length: 262144, top_provider: { max_completion_tokens: 65536 }, supported_parameters: ['tools'] },
+        { id: 'example/unsized', name: 'Example: Unsized', context_length: 0, supported_parameters: ['tools'] },
+      ] }));
+    }) as unknown as typeof fetch;
+    const patchOf = async (model: string, fetchImpl: typeof fetch): Promise<string> => {
+      const { mcp } = await taskToken();
+      const { spawned, adapter } = dsh(replay('ordewell-tool'), fetchImpl);
+      await adapter.start(taskStart(mcp, 'workspace-write', { model, flags: resolveTaskRunnerFlags(DEEPSEEK_HARNESS_MANIFEST, { mode: 'workspace-write', model }) }));
+      return patchesOf(spawned.lastArgs())[0];
+    };
+
+    expect(await patchOf(declared, catalog)).toContain('        models:\n          - id: "qwen/qwen4-35b-a3b"\n            contextWindow: 262144\n            maxTokens: 65536\n');
+    expect(asked).toEqual(['https://openrouter.ai/api/v1/models']);
+    // A catalog that states no size, or cannot be read, leaves dsh's own default rather than stopping the start.
+    expect(await patchOf('["openrouter-catalog","example/unsized"]', catalog)).toContain('          - id: "example/unsized"\n- id: acp\n');
+    const down = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;
+    expect(await patchOf(declared, down)).toContain('          - id: "qwen/qwen4-35b-a3b"\n- id: acp\n');
+    // A model of dsh's own catalog is sized there: the start reads no catalog for it.
+    asked.length = 0;
+    expect(await patchOf(MODEL, catalog)).not.toContain('contextWindow');
+    expect(asked).toEqual([]);
+  });
+
   it('reads the provider\'s 401 as signed out, and a turn that failed for another reason as not', () => {
     const failed = recording('deepseek-route').find((e) => e.dir === 'in' && e.line.error)?.dir === 'in'
       ? (recording('deepseek-route').find((e) => e.dir === 'in' && e.line.error) as { line: Line }).line.error!
@@ -353,6 +383,18 @@ describe('DeepSeek Harness key route (ADR-0060, R9)', () => {
     // An unkeyed discovery start (`dsh --profile acp`, empty DSH_HOME) offered this pair live.
     const rendered = routeFile.render('/private', { vendor: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: '["deepseek-official","deepseek-v4-flash"]' });
     expect(rendered).toContain('model: "deepseek/deepseek-v4-flash"');
+  });
+
+  it('declares an OpenRouter model its bundled catalog lacks, as discovery lists it from the key\'s catalog, and names it as the session\'s model', () => {
+    // dsh 0.2.2-rc.5 refuses `session/new` on such a model ("pi-ai provider \"openrouter\" has no configured model")
+    // and ran this declaration live, on OpenRouter's chat-completions protocol.
+    const rendered = routeFile.render('/private', { vendor: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: '["openrouter-catalog","qwen/qwen4-35b-a3b"]' });
+    expect(rendered).toContain('        baseURL: "https://openrouter.ai/api/v1"\n        api: openai-completions\n        models:\n          - id: "qwen/qwen4-35b-a3b"\n');
+    expect(rendered).toContain('- id: acp\n  config:\n    provider: openrouter\n    model: "qwen/qwen4-35b-a3b"\n');
+    // A model dsh lists, or a bare id a saved plan names, runs off dsh's own catalog, as recorded.
+    expect(routeFile.render('/private', { vendor: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: '["openrouter","openai/gpt-4.1"]' })).not.toContain('models:');
+    expect(routeFile.render('/private', { vendor: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: MODEL })).not.toContain('api:');
+    expect(() => routeFile.render('/private', { vendor: 'deepseek', baseUrl: VENDORS.deepseek.defaultBaseUrl, model: '["openrouter-catalog","qwen/qwen4-35b-a3b"]' })).toThrow(/on its openrouter-catalog route/);
   });
 
   it('holds no start floor of its own: dsh\'s agentInfo names its ACP package, and its --version is the one discovery compares', () => {
@@ -510,6 +552,6 @@ describe('DeepSeek Harness roles (ADR-0060, R3)', () => {
     expect(Object.keys(VENDORS)).toContain('deepseek');
     expect(Object.keys(VENDORS)).not.toContain('deepseek-harness');
     expect(BUILTIN_MANIFESTS.map((m) => m.name)).toContain('deepseek-harness');
-    expect(DEEPSEEK_HARNESS_MANIFEST.modelDiscovery).toEqual(expect.objectContaining({ method: 'acp', acp: { args: ['--profile', 'acp'], env: { DSH_TELEMETRY_MODE: 'DISABLED' } } }));
+    expect(DEEPSEEK_HARNESS_MANIFEST.modelDiscovery).toEqual(expect.objectContaining({ method: 'acp', acp: expect.objectContaining({ args: ['--profile', 'acp'], env: { DSH_TELEMETRY_MODE: 'DISABLED' }, ownRoute: false }) }));
   });
 });

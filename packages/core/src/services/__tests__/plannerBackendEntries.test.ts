@@ -84,6 +84,13 @@ describe('plannerBackendEntries', () => {
     }
   });
 
+  it('names the keys Kimi Code and DeepSeek Harness plan on, as their key routes reach them', () => {
+    const entries = plannerBackendEntries({ 'kimi-code': { usable: true }, 'deepseek-harness': { usable: true, auth: { state: 'unknown' } } }, []);
+    const reason = (id: string) => entries.find((e) => e.id === id)!.reason;
+    expect(reason('kimi-code')).toBe('coding agent · needs an OpenAI-compatible provider key');
+    expect(reason('deepseek-harness')).toBe('coding agent · needs a DeepSeek or OpenRouter key');
+  });
+
   it('offers vendors with their API-key variable as the reason, always usable', () => {
     const vendors = plannerBackendEntries({}, ['openrouter', 'google'])
       .filter((e) => e.kind === 'vendor');

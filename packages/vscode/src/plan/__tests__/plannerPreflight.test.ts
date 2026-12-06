@@ -33,7 +33,7 @@ describe('plannerPreflightError', () => {
 
   it('sends a vendor planner with no key to /planner first, then offers /key-set', () => {
     expect(plannerPreflightError(config('openrouter', '', 'openai/gpt-5'), '/repo')).toBe(
-      'No planner is ready. Pick one with /planner: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI, DeepSeek Harness and Kimi Code plan with no API key, and Grok Build on an OpenRouter key. ' +
+      'No planner is ready. Pick one with /planner: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose and Antigravity CLI plan with no API key, and DeepSeek Harness on a DeepSeek or OpenRouter key, Grok Build on an OpenRouter key and Kimi Code on an OpenAI-compatible provider key. ' +
       'To plan with OpenRouter instead, add OPENROUTER_API_KEY with /key-set.',
     );
   });
@@ -117,7 +117,7 @@ describe('plannerPreflightError on the extension\'s own config', () => {
     const config = new VsCodeConfig(await store({ openrouterKey: 'sk-or-secret' }));
 
     expect(plannerPreflightError(config, '/repo')).toBe(
-      'No planner is ready. Pick one with /planner: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI, DeepSeek Harness and Kimi Code plan with no API key, and Grok Build on an OpenRouter key. ' +
+      'No planner is ready. Pick one with /planner: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose and Antigravity CLI plan with no API key, and DeepSeek Harness on a DeepSeek or OpenRouter key, Grok Build on an OpenRouter key and Kimi Code on an OpenAI-compatible provider key. ' +
       'To plan with OpenAI instead, add OPENAI_API_KEY with /key-set.',
     );
   });

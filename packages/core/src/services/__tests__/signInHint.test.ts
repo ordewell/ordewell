@@ -16,6 +16,8 @@ const TERMINAL: Record<string, string> = {
   'cursor-agent': 'Cursor is not signed in. Sign in with /login cursor-agent, or run cursor-agent login.',
   cline: 'Cline is not signed in. Sign in with /login cline, or run cline auth.',
   'qwen-code': 'Qwen Code is not signed in. Run /key-set and choose OpenRouter (or any OpenAI-compatible provider) to hand it a key, or run qwen and sign in there.',
+  // goose's login sets up a provider, and Ordewell runs it: named once, as what is missing. Ordewell's OpenRouter key stands in for one.
+  goose: 'goose has no provider set up. Set it up with /login goose, or run goose configure, or run /key-set and choose OpenRouter to hand it a key.',
   'gemini-cli': 'Gemini CLI is not signed in. Run /key-set and choose Google Gemini to hand it a paid key, or run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; if one is saved there, run /auth inside gemini and switch to the API key).',
 };
 
@@ -27,6 +29,7 @@ const HEADLESS: Record<string, string> = {
   'cursor-agent': 'Cursor is not signed in. Run cursor-agent login to sign in.',
   cline: 'Cline is not signed in. Run cline auth to sign in.',
   'qwen-code': 'Qwen Code is not signed in. Run ordewell key set openrouter <key> (or any OpenAI-compatible provider) to hand it a key, or run qwen and sign in there.',
+  goose: 'goose has no provider set up. Run goose configure to set it up, or run ordewell key set openrouter <key> to hand it a key.',
   'gemini-cli': 'Gemini CLI is not signed in. Run ordewell key set google <key> to hand it a paid key, or run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; if one is saved there, run /auth inside gemini and switch to the API key).',
 };
 
@@ -128,6 +131,7 @@ describe('the sign-in hint', () => {
     );
     expect(describeLoginStillBlocked('Cline', cline, TERMINAL_UI_COMMANDS)).toBe('Cline still reports not logged in.');
     expect(describeLoginStillBlocked('Cursor', undefined, TERMINAL_UI_COMMANDS)).toBe('Cursor still reports not logged in.');
+    expect(describeLoginStillBlocked('goose', runnerSignIn('goose'), TERMINAL_UI_COMMANDS)).toBe('goose still has no provider set up.');
   });
 
   it('leaves a message that names no sign-in as it was', () => {

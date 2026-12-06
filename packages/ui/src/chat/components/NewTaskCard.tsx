@@ -47,10 +47,10 @@ export default function NewTaskCard({
   // The first runner is the default, per the plan's own runner ordering.
   const effectiveRunner = runner || runnerOptions[0]?.id || '';
 
-  const runnerModels = useMemo(() => {
-    const scoped = effectiveRunner ? modelsByRunner?.[effectiveRunner] : undefined;
-    return scoped && scoped.length > 0 ? scoped : models;
-  }, [effectiveRunner, modelsByRunner, models]);
+  const runnerModels = useMemo(
+    () => (effectiveRunner ? modelsByRunner?.[effectiveRunner] ?? [] : models),
+    [effectiveRunner, modelsByRunner, models],
+  );
 
   const modes = effectiveRunner ? (modesByRunner?.[effectiveRunner] ?? []) : [];
 
@@ -117,8 +117,8 @@ export default function NewTaskCard({
         </div>
       )}
 
-      {runnerModels.length > 0 && (
-        <ModelSelector models={runnerModels} currentModel={effectiveModel}
+      {(runnerModels.length > 0 || effectiveRunner) && (
+        <ModelSelector models={runnerModels} runner={effectiveRunner || undefined} currentModel={effectiveModel}
           configuredProviders={configuredProviders} modelApiMapping={modelApiMapping}
           onChange={setModel} />
       )}

@@ -194,10 +194,16 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     this._configuredProviders = providers;
     this.postMessage({ type: 'setConfiguredProviders', providers });
   }
-  setModelDiscoveryErrors(errors: Record<string, string>, runnerErrors: Record<string, string> = {}): void {
+  /** Whether the catalog is still being listed, so the picker says it is loading rather than short. */
+  setModelDiscovery(state: 'loading' | 'ready'): void {
+    this._modelDiscovery = state;
+    this.postMessage({ type: 'modelDiscovery', state });
+  }
+  setModelDiscoveryErrors(errors: Record<string, string>, runnerErrors: Record<string, string> = {}, plannerErrors: Record<string, string> = {}): void {
     this._modelDiscoveryErrors = errors;
     this._runnerDiscoveryErrors = runnerErrors;
-    this.postMessage({ type: 'setModelDiscoveryErrors', errors, runnerErrors });
+    this._plannerDiscoveryErrors = plannerErrors;
+    this.postMessage({ type: 'setModelDiscoveryErrors', errors, runnerErrors, plannerErrors });
   }
   /** Every runner account's limits as the host's monitor last published them; kept to replay to a webview that loads later. */
   setAccountLimits(limits: readonly AccountLimitSnapshot[]): void {
@@ -227,7 +233,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   private _modelOptions: ModelOption[] = [];
   private _configuredProviders: ApiProvider[] = [];
   private _modelDiscoveryErrors: Record<string, string> = {};
+  private _modelDiscovery: 'loading' | 'ready' | null = null;
   private _runnerDiscoveryErrors: Record<string, string> = {};
+  private _plannerDiscoveryErrors: Record<string, string> = {};
   private _plannerState: { backends: PlannerBackend[]; provider: string; runner?: string; effort?: string; unusedPlanningKey?: AiProvider } | null = null;
   private _accountLimits: readonly AccountLimitSnapshot[] | null = null;
 
@@ -261,9 +269,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     if (this._configuredProviders.length > 0) {
       this.postMessage({ type: 'setConfiguredProviders', providers: this._configuredProviders });
     }
-    if (Object.keys(this._modelDiscoveryErrors).length > 0 || Object.keys(this._runnerDiscoveryErrors).length > 0) {
-      this.postMessage({ type: 'setModelDiscoveryErrors', errors: this._modelDiscoveryErrors, runnerErrors: this._runnerDiscoveryErrors });
+    if ([this._modelDiscoveryErrors, this._runnerDiscoveryErrors, this._plannerDiscoveryErrors].some((e) => Object.keys(e).length > 0)) {
+      this.postMessage({ type: 'setModelDiscoveryErrors', errors: this._modelDiscoveryErrors, runnerErrors: this._runnerDiscoveryErrors, plannerErrors: this._plannerDiscoveryErrors });
     }
+    if (this._modelDiscovery) this.postMessage({ type: 'modelDiscovery', state: this._modelDiscovery });
     if (this._modesByRunner && Object.keys(this._modesByRunner).length > 0) {
       this.postMessage({ type: 'setModesByRunner', modesByRunner: this._modesByRunner, notice: this._runnerNotice });
     }

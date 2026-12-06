@@ -30,7 +30,7 @@ const faultAsync = async () => { throw new Error('pool fault'); };
 // one without that wrapper gave a text/plain 500 the CLI showed as noise.
 describe('a route whose call throws', () => {
   const pool = {
-    getInstalledRunners: vi.fn(faultAsync),
+    getRunnerList: vi.fn(faultAsync),
     getProviderModels: vi.fn(faultAsync),
     discoverPlannerCatalogs: vi.fn(faultAsync),
     getSettings: vi.fn(fault),

@@ -7,6 +7,7 @@ import { Frame } from '../../../frame/Frame';
 import { FrameProvider, FrameStore } from '../../../frame/store';
 import { daemonHost, resetDaemonHosts } from '../../../session/DaemonHost';
 import { fakeDaemon, ok, surfacePlan, surfaceTask } from '../../../session/__tests__/fakeDaemon';
+import { CATALOG_POLL_MS } from '../../../session/modelCatalog';
 import { register } from '../SettingsTab';
 import { SETTINGS_TIMEOUT_MS } from '../useSettings';
 
@@ -43,7 +44,7 @@ const RUNNERS = {
   orchestratorModel: 'claude-sonnet',
 };
 
-type Model = { modelId: string; modelLabel: string; variants: Array<{ id: string; label: string }> };
+type Model = { modelId: string; modelLabel: string; variants: Array<{ id: string; label: string }>; plannerRefusal?: string };
 
 /** Keyed by any runner id, so a case may add one runner's catalog. */
 const MODELS_BY_RUNNER: Record<string, Model[]> = {
@@ -93,7 +94,7 @@ interface WorldOptions {
   advancedOpen?: boolean;
   /** Refuse every settings write with this sentence. */
   refuse?: string;
-  models?: Partial<typeof MODELS>;
+  models?: Partial<typeof MODELS> & { pendingRunners?: string[]; plannerErrors?: Record<string, string> };
   runners?: { runners: Array<Record<string, unknown>>; orchestratorModel?: string };
   /** A route that never answers, to prove a read is bounded. */
   hang?: 'settings' | 'runners' | 'models' | 'prefs' | 'accounts';
@@ -230,6 +231,54 @@ describe('the Settings view', () => {
     expect(within(model).getByRole('option', { name: 'Agent default' })).toBeInTheDocument();
   });
 
+  it('offers a planner only what it can start, shows a saved model it cannot as such, and says why', async () => {
+    const refusal = 'Kimi Code plans in Ordewell only on a provider key Ordewell holds. Save one with /key-set.';
+    const kimi = [
+      { modelId: 'sign-in:kimi-code/k2', modelLabel: 'kimi k2', variants: [], plannerRefusal: refusal },
+      { modelId: 'moonshotai/kimi-k3', modelLabel: 'Kimi K3', variants: [] },
+    ];
+    const { w } = await mount('dark', {
+      settings: { aiProvider: 'kimi-code', orchestratorModel: 'sign-in:kimi-code/k2' },
+      runners: { runners: [...RUNNERS.runners, { id: 'kimi-code', name: 'Kimi Code', enabled: true, usable: true }] },
+      models: { modelsByRunner: { ...MODELS_BY_RUNNER, 'kimi-code': kimi } },
+    });
+
+    const model = await screen.findByRole('combobox', { name: 'Planner model' });
+    await waitFor(() => expect(within(model).getAllByRole('option').map((option) => option.textContent)).toEqual(['kimi k2 (cannot plan)', 'Kimi K3']));
+    expect(model).toHaveValue('sign-in:kimi-code/k2');
+    expect(screen.getByText(`The saved planner model sign-in:kimi-code/k2 cannot plan. ${refusal}`)).toBeInTheDocument();
+    expect(w.daemon.calls('settings.update')).toHaveLength(0);
+  });
+
+  it('marks a saved sign-in model its runner no longer lists', async () => {
+    await mount('dark', {
+      settings: { aiProvider: 'kimi-code', orchestratorModel: 'sign-in:kimi-code/gone' },
+      runners: { runners: [...RUNNERS.runners, { id: 'kimi-code', name: 'Kimi Code', enabled: true, usable: true }] },
+      models: { modelsByRunner: { ...MODELS_BY_RUNNER, 'kimi-code': [{ modelId: 'moonshotai/kimi-k3', modelLabel: 'Kimi K3', variants: [] }] } },
+    });
+
+    const model = await screen.findByRole('combobox', { name: 'Planner model' });
+    await waitFor(() => expect(within(model).getAllByRole('option').map((option) => option.textContent)).toEqual(['sign-in:kimi-code/gone (cannot plan)', 'Kimi K3']));
+    expect(screen.getByText('The saved planner model sign-in:kimi-code/gone cannot plan. Kimi Code plans only on an OpenAI-compatible provider key saved in Ordewell, not on its own sign-in. Pick a model on that key, or save one with /key-set.')).toBeInTheDocument();
+  });
+
+  it('says why a planner has no model to choose, though its runner still lists some for tasks', async () => {
+    const refusal = 'Kimi Code plans in Ordewell only on a provider key Ordewell holds. Save one with /key-set.';
+    await mount('dark', {
+      settings: { aiProvider: 'kimi-code', orchestratorModel: '' },
+      runners: { runners: [...RUNNERS.runners, { id: 'kimi-code', name: 'Kimi Code', enabled: true, usable: true }] },
+      models: {
+        modelsByRunner: { ...MODELS_BY_RUNNER, 'kimi-code': [{ modelId: 'sign-in:kimi-code/k2', modelLabel: 'kimi k2', variants: [], plannerRefusal: refusal }] },
+        plannerErrors: { 'kimi-code': refusal },
+      },
+    });
+
+    expect(await screen.findByText(refusal)).toBeInTheDocument();
+    const model = screen.getByRole('combobox', { name: 'Planner model' });
+    // No "Agent default" beside a reason that says to save a key: there is nothing for it to start.
+    expect(within(model).getAllByRole('option').map((option) => option.textContent)).toEqual(['No model to choose']);
+  });
+
   it('re-detects the catalog after the planner changes, so the chat follows it', async () => {
     const { w } = await mount();
     const planner = await screen.findByRole('combobox', { name: 'Planner' });
@@ -313,6 +362,33 @@ describe('the Settings view', () => {
 
     act(() => { window.dispatchEvent(new Event('focus')); });
     await waitFor(() => expect(w.daemon.calls('runners.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE, cached: '1' }));
+  });
+
+  it('has every runner asked for its models again only on Refresh', async () => {
+    const { w } = await mount();
+    await screen.findByRole('checkbox', { name: /Codex/ });
+    expect(w.daemon.calls('models.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE, partial: '1' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(w.daemon.calls('models.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE, partial: '1', refresh: '1' }));
+  });
+
+  it('shows the runners that answered while a slow one is still asked, then its models by itself', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { w } = await mount('dark', {
+      models: { modelsByRunner: { 'claude-code': MODELS_BY_RUNNER['claude-code'], codex: [] }, pendingRunners: ['codex'] },
+    });
+    const codex = (await screen.findByRole('checkbox', { name: /Codex/ })).closest('li') as HTMLElement;
+    const claude = screen.getByRole('checkbox', { name: /Claude Code/ }).closest('li') as HTMLElement;
+
+    await waitFor(() => expect(within(claude).getByRole('button', { name: 'Edit Claude Code models' })).toBeInTheDocument());
+    expect(within(codex).getByText('Loading Codex models…')).toBeInTheDocument();
+
+    w.daemon.answers['models.list'] = ok(MODELS);
+    await act(() => vi.advanceTimersByTimeAsync(CATALOG_POLL_MS));
+
+    await waitFor(() => expect(within(codex).queryByText('Loading Codex models…')).toBeNull());
+    expect(within(codex).getByRole('button', { name: 'Edit Codex models' })).toBeInTheDocument();
   });
 
   it('never stays on "Loading…": a settings read that does not answer times out into the error and Retry', async () => {

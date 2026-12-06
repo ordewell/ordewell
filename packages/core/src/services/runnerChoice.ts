@@ -141,6 +141,29 @@ export function orderByChoice<T>(rows: readonly T[], choiceOf: (row: T) => Runne
 }
 
 /**
+ * What a surface says of a runner whose list is empty for any reason but a
+ * sign-in, which {@link describeSignIn} words with its ways in. "Refresh" is
+ * the verb every surface has, so no one command is named.
+ */
+export function unlistedRunnerMessage(label: string, why: Exclude<UnlistedReason, 'signed-out' | 'no-credential'>): string {
+  switch (why) {
+    case 'pending': return `${label} is still being asked for its models. They appear here when it answers.`;
+    case 'no-answer': return `${label} did not answer when asked for its models. Check that it starts in a terminal, then refresh the models.`;
+    case 'no-models': return `${label} lists no model it can run. Set one up in ${label}, then refresh the models.`;
+    case 'no-choice': return `${label} offers no model to choose: it runs on its own default model.`;
+  }
+}
+
+/**
+ * What a surface says where `label`'s models on the key Ordewell holds are
+ * unlisted because `vendor`'s catalog could not be read: the agent answered,
+ * so it is not the thing to check.
+ */
+export function keyCatalogFailedMessage(label: string, vendor: string): string {
+  return `${vendor} did not list its models for ${label} on your ${vendor} key. Check the key and the connection, then refresh the models.`;
+}
+
+/**
  * Why a host refuses a new pick of `label`'s runner, worded with its way back,
  * or null where nothing blocks one. The daemon words for the terminal.
  */

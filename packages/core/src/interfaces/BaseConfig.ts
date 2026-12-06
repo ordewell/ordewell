@@ -442,7 +442,17 @@ function discoveryOf(provider: PlannerBackendId): RunnerModelDiscovery | undefin
 function vendorOfModel(agent: PlannerBackendId, model: string): AiProvider | null {
   const prefixed = resolveProviderFromPrefix(model);
   if (prefixed) return prefixed;
-  return !discoveryOf(agent)?.providerQualifiedIds && SLUG_SHAPE.test(model) ? 'openrouter' : null;
+  return !namesSlugsItself(agent) && SLUG_SHAPE.test(model) ? 'openrouter' : null;
+}
+
+/**
+ * An agent an `org/model` id can belong to: one that names its own models
+ * that way (OpenCode), or one whose key route runs OpenRouter's ids as the
+ * plan names them (Grok Build, Kimi Code), so a slug is what it is started on.
+ */
+function namesSlugsItself(agent: PlannerBackendId): boolean {
+  const discovery = discoveryOf(agent);
+  return Boolean(discovery?.providerQualifiedIds || discovery?.acp?.keyRoute);
 }
 
 function isStableAlias(provider: PlannerBackendId, model: string): boolean {
@@ -459,7 +469,7 @@ const SLUG_SHAPE = /^[\w.-]+\//;
  */
 export function isVendorModelFor(agent: PlannerBackendId, model: string): boolean {
   if (resolveProviderFromPrefix(model)) return true;
-  return !discoveryOf(agent)?.providerQualifiedIds && SLUG_SHAPE.test(model);
+  return !namesSlugsItself(agent) && SLUG_SHAPE.test(model);
 }
 
 /**

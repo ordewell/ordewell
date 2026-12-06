@@ -7,7 +7,7 @@ import {
   clearAugmentedPathCache, getProviderMeta, installedPlannerAnswered, PROVIDER_DETECT_PRIORITY, resetInstalledPlanner, RunnerInstallation, type PlannerUsability,
 } from '@ordewell/core';
 import { OrchestratorPool } from '../orchestratorPool';
-import { runnersRoute } from '../../routes/runners';
+import { PARTIAL_RUNNERS_MS, runnersRoute } from '../../routes/runners';
 
 /**
  * What a runner list costs on a host whose agents are slow to answer: every
@@ -113,18 +113,27 @@ describe('the runner list on a slow host', () => {
     pool.destroyAll();
   });
 
+  it('judges the planner model of the workspace that will plan, after discovering the catalog it consults', async () => {
+    const { pool } = slowHost();
+    const discover = vi.spyOn(pool, 'discoverPlannerCatalogs');
+    const state = vi.spyOn(pool, 'getRunnerState');
+
+    await pool.getRunnerList(workspace);
+
+    expect(discover).toHaveBeenCalledWith(undefined, workspace);
+    expect(state).toHaveBeenCalledWith(workspace);
+    expect(discover.mock.invocationCallOrder[0]).toBeLessThan(state.mock.invocationCallOrder[0]);
+    pool.destroyAll();
+  });
+
   it('takes cached=1 from the route to the list', async () => {
-    const getInstalledRunners = vi.fn(async () => []);
-    const route = runnersRoute({
-      getInstalledRunners,
-      getRunnerState: () => ({ enabledRunners: [], orchestratorModel: '' }),
-      discoverPlannerCatalogs: async () => undefined,
-    } as unknown as OrchestratorPool);
+    const getRunnerList = vi.fn(async () => ({ runners: [], orchestratorModel: '' }));
+    const route = runnersRoute({ getRunnerList } as unknown as OrchestratorPool);
 
     await new Hono().route('/api/runners', route).request('/api/runners?workspace=%2Fw&cached=1');
     await new Hono().route('/api/runners', route).request('/api/runners?workspace=%2Fw');
 
-    expect(getInstalledRunners.mock.calls).toEqual([['/w', { cached: true }], ['/w']]);
+    expect(getRunnerList.mock.calls).toEqual([['/w', { cached: true }], ['/w', {}]]);
   });
 
   /** A probe whose every agent answers only when the test says, so a detection stays out. */
@@ -161,5 +170,92 @@ describe('the runner list on a slow host', () => {
 
     expect(await toggle(pool, 'codex', false)).toBe('still waiting');
     pool.destroyAll();
+  });
+});
+
+/**
+ * A list a surface cannot wait on (`partial=1`): a slow machine's probes can
+ * outlast the desktop's bound on its read, and the list must still answer
+ * within it, with what the probes already said, naming the rest.
+ */
+describe('a runner list that answers within a bound', () => {
+  const saved = { ...process.env };
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'ordewell-runner-list-partial-'));
+    process.env.ORDEWELL_SETTINGS_PATH = join(dir, 'settings.json');
+    delete process.env.AI_PROVIDER;
+    delete process.env.ORCHESTRATOR_MODEL;
+    delete process.env.ORDEWELL_ENABLED_RUNNERS;
+    // No key: no built-in runner is installed, so the list is the agents' alone.
+    for (const provider of PROVIDER_DETECT_PRIORITY) {
+      const meta = getProviderMeta(provider);
+      for (const key of [...meta.detectEnvVars, meta.baseUrlEnvVar]) if (key) delete process.env[key];
+    }
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    resetInstalledPlanner();
+    process.env = { ...saved };
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** Codex answers at once; Claude Code's `--version` hangs until `release`. */
+  function oneSlowAgent() {
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    const exec = async (command: string) => {
+      if (command.startsWith('claude ')) await slow;
+      if (command.startsWith('claude ') || command.startsWith('codex ')) return { stdout: '9.9.9', stderr: '' };
+      throw new Error('not found');
+    };
+    const authExec = async () => ({ code: 0, stdout: '{"loggedIn":true}', stderr: '' });
+    const pool = new OrchestratorPool({ codexSandbox: { ensure: async () => undefined, refresh: async () => undefined } });
+    const internals = pool as unknown as { registry: ConstructorParameters<typeof RunnerInstallation>[0]; runnerInstallation: RunnerInstallation };
+    internals.runnerInstallation = new RunnerInstallation(internals.registry, exec, Date.now, { authExec, launch: { platform: 'linux' } });
+    return { pool, release: () => release() };
+  }
+
+  it('answers within the bound with the agents judged so far, names the one still asked, and has it on the next read', async () => {
+    const { pool, release } = oneSlowAgent();
+
+    const first = await pool.getRunnerList(undefined, { withinMs: 200 });
+
+    expect(first.runners.map((runner) => runner.id)).toEqual(['codex']);
+    expect(first.pendingRunners).toEqual(['claude-code']);
+
+    release();
+    await vi.waitFor(async () => {
+      const next = await pool.getRunnerList(undefined, { cached: true, withinMs: 200 });
+      expect(next.runners.map((runner) => runner.id)).toEqual(['claude-code', 'codex']);
+      expect(next.pendingRunners).toBeUndefined();
+    });
+    pool.destroyAll();
+  });
+
+  it('names nothing pending when every agent answered in time', async () => {
+    const { pool, release } = oneSlowAgent();
+    release();
+
+    const list = await pool.getRunnerList(undefined, { withinMs: 5_000 });
+
+    expect(list.runners.map((runner) => runner.id)).toEqual(['claude-code', 'codex']);
+    expect(list.pendingRunners).toBeUndefined();
+    pool.destroyAll();
+  });
+
+  it('takes partial=1 from the route as a bound, and passes the rest through', async () => {
+    const getRunnerList = vi.fn(async () => ({ runners: [], orchestratorModel: '' }));
+    const route = runnersRoute({ getRunnerList } as unknown as OrchestratorPool);
+
+    await new Hono().route('/api/runners', route).request('/api/runners?workspace=%2Fw&cached=1&partial=1');
+    await new Hono().route('/api/runners', route).request('/api/runners?workspace=%2Fw&recheck=codex');
+
+    expect(getRunnerList.mock.calls).toEqual([
+      ['/w', { cached: true, withinMs: PARTIAL_RUNNERS_MS }],
+      ['/w', { recheck: ['codex'] }],
+    ]);
   });
 });

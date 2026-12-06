@@ -30,11 +30,12 @@ import { acpOrdewellBinding } from './acpOrdewell';
 import { currentValue, findOption, optionValues, type OptionRole } from './acpOptions';
 import type { AcpAskedCall, AcpExtensionHandler, AcpProfile } from './acpProfiles';
 import { acpAsk, acpRoles, decideRestricted } from './acpRoles';
-import { checkKeyRoute, grantKey, keyPinned, type AcpKeyGrant } from './acpKeyRoute';
+import { loopbackNoProxy } from './loopbackNoProxy';
+import { checkKeyRoute, grantKey, keyPinned, signInModel, withDeclaredSizes, type AcpKeyGrant } from './acpKeyRoute';
 import { PermissionLedger, type LedgerStance } from './permissionLedger';
 import { readOnlyTask } from './plannerPermissions';
 import { instructionsBlock, isRecord } from './repoConfig';
-import { awaitAttach, listed, MCP_ATTACH_TIMEOUT_MS, SessionNotResumable, type AttachState } from './ordewellBinding';
+import { AgentRefusedStart, awaitAttach, listed, MCP_ATTACH_TIMEOUT_MS, SessionNotResumable, type AttachState } from './ordewellBinding';
 import { settleWithin } from './settleWithin';
 import { compareVersions } from '../../utils/version';
 import { describeSignIn, RunnerSignedOutError, signInOf, TERMINAL_UI_SIGN_IN, type RunnerSignIn } from '../signInHint';
@@ -48,6 +49,8 @@ import { failedRestrictionCheck } from './acpRestrictionCheck';
 const DEFAULT_INIT_TIMEOUT_MS = 30_000;
 
 const MODEL_COMMAND = 'model';
+/** How long an answered turn waits for the meter an `after-answer` agent sends next; Kimi Code's came 0 to 50 ms after, in every recording. */
+const ACP_TRAILING_USAGE_MS = 1_000;
 
 /** Where a process finds its temp directory: POSIX's, then Windows's. */
 const TEMP_DIR_VARIABLES = ['TMPDIR', 'TMP', 'TEMP'] as const;
@@ -108,6 +111,12 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   /** Each request the agent waits on, by the ledger's id for it, with its own JSON-RPC id, the call it asks for and what settles its answer. */
   private readonly held = new Map<string, { rpcId: number | string; asked: AcpAskedCall; resolve(outcome: PermissionOutcome, meta?: Record<string, unknown>): void }>();
   private started: Started | null = null;
+  /**
+   * The plan's model as the plan names it, which says the route a profile
+   * with a key route starts on: a `sign-in:` id runs on the agent's own
+   * sign-in, under the agent's own id, which `started` holds.
+   */
+  private planModel: string | undefined;
   /**
    * A planner's start or a read-only task's: the profile's restricted
    * controls are on, and Ordewell answers every request the agent still
@@ -180,6 +189,8 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   private context: AcpContextReading | null = null;
   /** Whether this turn's message was a command: a `/clear` or `/compact` the user asked for empties the context on purpose. */
   private commandTurn = false;
+  /** An answered turn whose end waits for the meter the agent sends after its answer (`AcpProfile.usage`'s `after-answer`). */
+  private trailing: { turn: AcpTurn; end: () => void; timer: ReturnType<typeof setTimeout> } | null = null;
 
   constructor(deps: AgentProcessDeps, profile: AcpProfile) {
     super(deps);
@@ -206,6 +217,8 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
       });
     }
     void this.processEnded.then(() => {
+      // Its exit ends a turn still waiting for the meter, as it ends any open one.
+      this.dropTrailing();
       this.rpc.close('The agent exited.');
       this.cancelPermissions();
     });
@@ -241,7 +254,9 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     if (this.profile.mcpConfig && this.deps.placement) {
       throw new Error(`${this.name} cannot run in a container: it takes Ordewell's MCP server from a settings file on this machine, which the container does not see.`);
     }
-    this.started = { ...opts, mcp: opts.mcp };
+    const own = this.profile.keyRoute && opts.model !== undefined ? signInModel(opts.model) : null;
+    this.started = { ...opts, ...(own !== null ? { model: own } : {}), mcp: opts.mcp };
+    this.planModel = opts.model;
     this.restricted = restricted;
     // The token goes over stdin, not the environment, so the process is told it to keep out of messages.
     this.runner.withhold(...Object.values(opts.mcp.headers).flatMap((value) => [value, value.replace(/^Bearer\s+/i, '')]));
@@ -285,7 +300,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   protected async spawnSpec(_opts: AgentStartOptions, workspace: Record<string, string>): Promise<SpawnSpec> {
     const started = this.requireStarted();
     const credential = await this.credential(started, workspace);
-    const grant = this.keyGrant(started, workspace);
+    const grant = await this.keyGrant(started, workspace);
     const { instructions, mode, restricted, mcpConfig, keyRoute } = this.profile;
     // A start the route hands no key signs the agent in on its own, whose
     // session offers its own models: the plan's is set over ACP, as for any
@@ -304,6 +319,9 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     ];
     const modeEnv = started.kind === 'task' && !this.restricted && mode?.kind === 'env' ? mode.env(started.flags) : {};
     const env: Record<string, string> = { ...this.profile.env, ...(this.restricted ? restricted?.env : {}), ...modeEnv, ...credential, ...grant?.env };
+    // The agent reaches Ordewell's server on loopback, which a proxy of the user's must not carry.
+    // A container is handed none of this host's variables but what its lease says (ADR-0059 L5).
+    if (!this.deps.placement) Object.assign(env, loopbackNoProxy(started.mcp.url, { ...process.env, ...workspace, ...env }, this.deps.platform));
     const files: string[] = [];
     const startsOutside = this.restricted && restricted?.privateCwd === true;
     // A restricted file written to the same file as the route's is the one written: it renders the route's settings with its own.
@@ -385,14 +403,16 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   /**
    * The key the profile's route hands this spawn, read afresh for each, kept
    * out of what the process says as the token is, and none under a placement,
-   * as for a hook.
+   * as for a hook. A model the route declares carries the sizes the key's catalog states.
    */
-  private keyGrant(started: Started, workspace: Record<string, string>): AcpKeyGrant | null {
+  private async keyGrant(started: Started, workspace: Record<string, string>): Promise<AcpKeyGrant | null> {
     const route = this.profile.keyRoute;
     if (!route || this.deps.placement) return null;
-    const grant = grantKey(route, { env: { ...process.env, ...workspace }, kind: started.kind, ...(started.model ? { model: started.model } : {}) });
-    if (grant) this.runner.withhold(grant.key);
-    return grant;
+    const env = { ...process.env, ...workspace };
+    const grant = grantKey(route, { env, kind: started.kind, ...(this.planModel ? { model: this.planModel } : {}) });
+    if (!grant) return null;
+    this.runner.withhold(grant.key);
+    return withDeclaredSizes(route, grant, env, this.deps.fetch);
   }
 
   /**
@@ -475,7 +495,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     }
     if (role === 'mode') {
       const set = await this.setupCall('session/set_mode', { sessionId: this.sessionId, modeId: value }, () => { this.currentMode = value; });
-      if (!set.ok) throw new Error(`${this.name} refused the mode "${value}": ${this.reason(set)}`);
+      if (!set.ok) throw new AgentRefusedStart(`${this.name} refused the mode "${value}": ${this.reason(set)}`);
       return true;
     }
     // A model given at spawn reached the agent already (Copilot).
@@ -512,7 +532,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
       this.configOptions = parsed.value.configOptions;
     });
     if (!response.ok) {
-      throw new Error(response.code === ACP_ERROR.invalidParams
+      throw new AgentRefusedStart(response.code === ACP_ERROR.invalidParams
         ? `${this.name} does not know the ${role} "${value}" (or its setting "${configId}"): ${this.reason(response)}`
         : `${this.name} refused the ${role} "${value}": ${this.reason(response)}`);
     }
@@ -566,7 +586,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     });
     if (!opened.ok) {
       this.sessionRefused = true;
-      throw isAuthRequired(opened) ? this.signedOutError() : new Error(`${this.name} could not open a session: ${this.reason(opened)}`);
+      throw isAuthRequired(opened) ? this.signedOutError() : new AgentRefusedStart(`${this.name} could not open a session: ${this.reason(opened)}`);
     }
   }
 
@@ -772,6 +792,25 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
       return;
     }
     this.cancelPermissions();
+    if (turn && response.ok && this.profile.usage?.from === 'after-answer' && !this.outcome.requested) {
+      // Ended when the meter arrives, or once it has had its moment.
+      const end = () => {
+        this.dropTrailing();
+        this.endAnswered(turn, response, answered);
+      };
+      this.trailing = { turn, end, timer: setTimeout(end, ACP_TRAILING_USAGE_MS) };
+      return;
+    }
+    this.endAnswered(turn, response, answered);
+  }
+
+  /** Forgets the turn waiting for its meter, which then ends some other way or not at all. */
+  private dropTrailing(): void {
+    if (this.trailing) clearTimeout(this.trailing.timer);
+    this.trailing = null;
+  }
+
+  private endAnswered(turn: AcpTurn | null, response: RpcResponse, answered: ((answered: boolean) => void) | null): void {
     if (turn) {
       if (response.ok) {
         const parsed = parseAcp(promptResponseSchema, response.result);
@@ -795,7 +834,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   /** The turn's tokens where the profile says the agent puts them in the answer's `_meta`; nothing it cannot read. */
   private metaUsage(meta: Record<string, unknown> | null | undefined): AcpTokenUsage | undefined {
     const source = this.profile.usage;
-    if (!source || !meta) return undefined;
+    if (source?.from !== 'meta' || !meta) return undefined;
     const usage = parseAcp(tokenUsageSchema, meta[source.key]);
     return usage.ok ? usage.value : undefined;
   }
@@ -838,6 +877,13 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
         this.fail(`${this.name} reported a call of its own tool "${foreign}", which this start does not register`);
         return;
       }
+    }
+    const trailing = this.trailing;
+    if (trailing && update.sessionUpdate === 'usage_update' && parentCall(update) === undefined) {
+      this.noteContext({ used: update.used, size: update.size });
+      for (const event of reduceUpdate(trailing.turn, update).events) this.announce(event);
+      trailing.end();
+      return;
     }
     if (this.turn) {
       if (update.sessionUpdate === 'tool_call' && !this.reports.has(update.toolCallId)) this.reports.set(update.toolCallId, update);
@@ -1095,6 +1141,11 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
    * prompt, false when it does not within `timeoutMs` or the process ends.
    */
   async interrupt(timeoutMs: number): Promise<boolean> {
+    // The agent has answered already: its turn ends as it answered, without the meter.
+    if (this.trailing) {
+      this.trailing.end();
+      return true;
+    }
     if (!this.process || this.exited || !this.turn || !this.turnAnswered) return false;
     this.outcome.request();
     this.rpc.notify('session/cancel', { sessionId: this.sessionId });
@@ -1134,6 +1185,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
 
   override dispose(): void {
     if (this.isDisposed) return;
+    this.dropTrailing();
     // Answered on the wire now: the process goes with this call, before a
     // promise-settled answer could be written.
     for (const { rpcId } of this.held.values()) this.rpc.respond(rpcId, { outcome: CANCELLED });

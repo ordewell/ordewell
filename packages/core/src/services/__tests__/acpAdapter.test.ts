@@ -17,7 +17,7 @@ import type { UsageRecord } from '../../models/Usage';
 import { StructuredRunner } from '../StructuredRunner';
 import { OrdewellMcpServer, mcpClientConfig, type McpClientConfig } from '../mcp';
 import type { TaskCompleteArgs } from '../mcp';
-import { McpAttachTimeout, RunnerStartupExit, spawnAttached } from '../harness/ordewellBinding';
+import { AgentRefusedStart, McpAttachTimeout, RunnerStartupExit, spawnAttached } from '../harness/ordewellBinding';
 import { fakeAcpSpawn, type FakeAcpAgentOptions, type FakeAcpStep } from './fakeAcpAgent';
 import { planJson, type FakeSpawnOptions } from './harnessTestKit';
 import { fakeConfig, setEnv } from '../../testing';
@@ -252,7 +252,10 @@ describe('AcpAdapter start', () => {
       { expect: 'initialize', reply: INITIALIZED },
       { expect: 'session/new', error: { code: ACP_ERROR.internalError, message: 'no provider configured' } },
     ]);
-    await expect(adapter.start(taskStart())).rejects.toThrow('Fake Agent could not open a session: no provider configured');
+    const refused = adapter.start(taskStart());
+    await expect(refused).rejects.toThrow('Fake Agent could not open a session: no provider configured');
+    // A refusal, not a spawn that failed: the task fails with these words rather than going back to "to do".
+    await expect(refused).rejects.toBeInstanceOf(AgentRefusedStart);
   });
 
   it('reports an agent that exits before it answers initialize with its last words', async () => {
@@ -963,6 +966,50 @@ describe('AcpAdapter interrupt', () => {
     const { adapter } = setup(handshake());
     await adapter.start(taskStart());
     expect(await adapter.interrupt(20)).toBe(false);
+  });
+});
+
+describe('AcpAdapter, for an agent that meters a turn just after its answer (Kimi Code)', () => {
+  const AFTER: AcpProfile = { ...PROFILE, usage: { from: 'after-answer' } };
+  const answered = (): FakeAcpStep[] => [...handshake(), { expect: 'session/prompt' }, { answer: { stopReason: 'end_turn' }, to: 'session/prompt' }];
+  const waiting = (adapter: AcpAdapter) => vi.waitFor(() => expect(Reflect.get(adapter, 'trailing')).not.toBeNull());
+
+  it('ends a turn waiting for its meter at once when interrupted, as answered, and cancels nothing', async () => {
+    const { adapter, agent } = setup(answered(), AFTER);
+    await adapter.start(taskStart());
+    const events: AgentEvent[] = [];
+    const sent = adapter.send('go', (e) => events.push(e));
+    await waiting(adapter);
+
+    expect(await adapter.interrupt(1000)).toBe(true);
+    await sent;
+    expect(events).toEqual([{ type: 'turn_end' }]);
+    expect(agent.requests('session/cancel')).toEqual([]);
+  });
+
+  it('lets the agent\'s exit end a turn waiting for its meter, with nothing after it', async () => {
+    const { adapter } = setup([...answered(), { run: (agent) => { void agent.close(1); } }], AFTER);
+    await adapter.start(taskStart());
+    const events: AgentEvent[] = [];
+    const outOfTurn = vi.fn();
+    adapter.onOutOfTurn(outOfTurn);
+    await adapter.send('go', (e) => events.push(e));
+
+    expect(events.map((e) => e.type)).toEqual(['error']);
+    expect(Reflect.get(adapter, 'trailing')).toBeNull();
+    expect(outOfTurn).not.toHaveBeenCalled();
+  });
+
+  it('forgets a turn waiting for its meter when disposed', async () => {
+    const { adapter } = setup(answered(), AFTER);
+    await adapter.start(taskStart());
+    const events: AgentEvent[] = [];
+    void adapter.send('go', (e) => events.push(e));
+    await waiting(adapter);
+
+    adapter.dispose();
+    expect(Reflect.get(adapter, 'trailing')).toBeNull();
+    expect(events).toEqual([]);
   });
 });
 
@@ -2091,9 +2138,9 @@ describe('AcpAdapter config options held to the plan (B2)', () => {
       ...withOptions([select('model', 'model', 'm-0', ['m-0'])]),
       { expect: 'session/set_config_option', error: { code: ACP_ERROR.invalidParams, message: 'Invalid value' } },
     ]);
-    await expect(adapter.start(taskStart('ask', { model: 'gpt-9' }))).rejects.toThrow(
-      'Fake Agent does not know the model "gpt-9" (or its setting "model"): Invalid value',
-    );
+    const refused = adapter.start(taskStart('ask', { model: 'gpt-9' }));
+    await expect(refused).rejects.toThrow('Fake Agent does not know the model "gpt-9" (or its setting "model"): Invalid value');
+    await expect(refused).rejects.toBeInstanceOf(AgentRefusedStart);
   });
 
   it('fails with the agent\'s own refusal for any other error', async () => {

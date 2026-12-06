@@ -276,3 +276,69 @@ describe('/planner wizard: starting point', () => {
     await done;
   });
 });
+
+describe('/planner wizard: a planner that plans only on a key', () => {
+  const KIMI: PlannerBackend = { id: 'kimi-code', label: 'Kimi Code', kind: 'harness', runner: 'kimi-code', usable: true };
+  const refusal = 'Kimi Code plans in Ordewell only on a provider key Ordewell holds. Save one with /key-set.';
+  const signIn: DiscoveredModel = { ...model('sign-in:kimi-code/k2', 'kimi k2'), plannerRefusal: refusal };
+  const onKey = model('moonshotai/kimi-k3', 'Kimi K3');
+  const onKimi = (over: Partial<PlannerWizardDeps> = {}) => makeDeps({ plannerBackends: async () => [KIMI], modelsForRunner: async () => [signIn, onKey], ...over });
+
+  it('offers only the models it can start', async () => {
+    const done = runPlannerWizard(onKimi());
+    (await step()).__accept(0);
+    const qp = await step();
+    expect(labels(qp)).toEqual(['Agent default', 'Kimi K3']);
+    qp.hide();
+    await done;
+  });
+
+  it('says why it has none to choose, with the way back, and switches nothing', async () => {
+    const deps = onKimi({ modelsForRunner: async () => [signIn], plannerError: () => refusal });
+    const done = runPlannerWizard(deps);
+    (await step()).__accept(0);
+    await done;
+    expect(warn).toHaveBeenCalledWith(refusal);
+    expect(deps.applyChoice).not.toHaveBeenCalled();
+  });
+
+  it('says the saved model cannot plan, and does not pre-select another in its name', async () => {
+    const deps = onKimi({ current: () => ({ provider: 'kimi-code', model: 'sign-in:kimi-code/k2', effort: '' }) });
+    const done = runPlannerWizard(deps);
+    (await step()).__accept(0);
+    const qp = await step();
+    expect(qp.placeholder).toBe(`The saved planner model sign-in:kimi-code/k2 cannot plan. ${refusal}`);
+    qp.hide();
+    await done;
+  });
+
+  it('keeps the saved model, marked as one that cannot plan, where Enter accepts what the step opened on', async () => {
+    const deps = onKimi({ current: () => ({ provider: 'kimi-code', model: 'sign-in:kimi-code/k2', effort: '' }) });
+    const done = runPlannerWizard(deps);
+    (await step()).__accept(0);
+    const qp = await step();
+    expect(labels(qp)).toEqual(['Saved: sign-in:kimi-code/k2 cannot plan', 'Agent default', 'Kimi K3']);
+    expect(qp.items[0]).toEqual(expect.objectContaining({ detail: refusal }));
+    qp.__accept();
+    await done;
+    expect(deps.applyChoice).not.toHaveBeenCalled();
+  });
+
+  it('writes another model over the refused saved one only when the user picks it', async () => {
+    const deps = onKimi({ current: () => ({ provider: 'kimi-code', model: 'sign-in:kimi-code/k2', effort: '' }) });
+    const done = runPlannerWizard(deps);
+    (await step()).__accept(0);
+    (await step()).__accept(2);
+    await done;
+    expect(deps.applyChoice).toHaveBeenCalledWith('kimi-code', 'moonshotai/kimi-k3', '');
+  });
+
+  it('says so of a saved sign-in model the list no longer names', async () => {
+    const done = runPlannerWizard(onKimi({ current: () => ({ provider: 'kimi-code', model: 'sign-in:kimi-code/gone', effort: '' }) }));
+    (await step()).__accept(0);
+    const qp = await step();
+    expect(qp.placeholder).toBe('The saved planner model sign-in:kimi-code/gone cannot plan. Kimi Code plans only on an OpenAI-compatible provider key saved in Ordewell, not on its own sign-in. Pick a model on that key, or save one with /key-set.');
+    qp.hide();
+    await done;
+  });
+});

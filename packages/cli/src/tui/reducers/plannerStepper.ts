@@ -1,18 +1,24 @@
 import { getProviderMeta, runnerForProvider } from '@ordewell/core';
 import { plannerSwitchOverrideNotice } from '../../plannerModelSwitch';
 import { signedOutWithWayIn, type PickerItem, type TuiState } from '../state';
-import { DEFAULT_EFFORT, plannerEffortItems, plannerHarnessModel, plannerItems, plannerModelItems } from './pickers';
+import { DEFAULT_EFFORT, plannerEffortItems, plannerHarnessModel, plannerItems, plannerModelItems, refusedSavedModel } from './pickers';
 import { step } from './shared';
 import type { StepChoices, StepperDefinition } from './stepper';
 
 const offered = (items: PickerItem[]): Set<string> => new Set(items.filter((i) => !i.disabled).map((i) => i.id));
 
+/** The saved model the planner cannot start, left as it is until the user picks another. */
+const keptRefused = (state: TuiState, provider: string, modelId: string): boolean =>
+  modelId === state.orchestratorModel && refusedSavedModel(state, provider) !== undefined;
+
 /**
  * The model a backend would open on: what the user last picked for it, else
  * the current model when it is the current backend — whichever its catalog
- * still lists. The stepper falls through to the catalog's first row.
+ * still lists. The stepper falls through to the catalog's first row. A saved
+ * model the planner cannot start comes first, so Enter never swaps it.
  */
 function preferredModel(state: TuiState, provider: string): string {
+  if (refusedSavedModel(state, provider)) return state.orchestratorModel;
   const listed = offered(plannerModelItems(state, provider, ''));
   const current = provider === state.plannerProvider ? state.orchestratorModel : undefined;
   return [state.plannerModels[provider]?.model, current].find((id) => id && listed.has(id)) ?? '';
@@ -28,7 +34,7 @@ function preferredEffort(state: TuiState, provider: string, modelId: string): st
 }
 
 const hasEfforts = (state: TuiState, choices: StepChoices): boolean =>
-  (plannerHarnessModel(state, choices.harness, choices.model)?.variants?.length ?? 0) > 0;
+  !keptRefused(state, choices.harness, choices.model) && (plannerHarnessModel(state, choices.harness, choices.model)?.variants?.length ?? 0) > 0;
 
 /**
  * `/planner` with no argument: harness, model and effort in one pass
@@ -43,7 +49,7 @@ const effortLabel = (label: string): string => (/\beffort$/i.test(label) ? label
 export const plannerStepper: StepperDefinition = {
   title: 'Planner',
   afterSave: 'advance',
-  hint: 'Who researches your goal and writes the plan. Coding agents use their own subscription. No API key.',
+  hint: 'Who researches your goal and writes the plan. A coding agent uses its own subscription; one that needs a key says so.',
   steps: [
     {
       id: 'harness',
@@ -68,7 +74,8 @@ export const plannerStepper: StepperDefinition = {
     const provider = choices.harness;
     const modelId = choices.model;
     // An empty or not yet loaded catalog offers no model to pair the harness with.
-    if (!modelId) return step(state);
+    // A write naming a model the planner cannot start is one the daemon refuses.
+    if (!modelId || keptRefused(state, provider, modelId)) return step(state);
     const effort = choices.effort && choices.effort !== DEFAULT_EFFORT ? choices.effort : '';
     if (provider === state.plannerProvider && modelId === state.orchestratorModel && effort === state.plannerEffort) return step(state);
     const model = plannerModelItems(state, provider, '').find((m) => m.id === modelId);

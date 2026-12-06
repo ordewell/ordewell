@@ -521,11 +521,28 @@ the judge.
     default.
 
   The key is withheld from what the process says, whatever the variable it
-  is in is called, and none of it is handed under a placement. Discovery's
-  start takes the route as a hook (`keyRouteCredentials`) only where its
-  variables alone pin the key and turn the telemetry off, since that start
-  carries no files or arguments of the route's; otherwise discovery asks the
-  agent on its own route. A profile without a route spawns as before.
+  is in is called, and none of it is handed under a placement. A profile
+  without a route spawns as before.
+
+  **Two routes, one list.** An agent with a key route runs on the agent's own
+  sign-in and on Ordewell's key, so its model list holds every model either
+  starts, each route asked apart (`modelDiscovery.acp.keyRoute`,
+  `keyRouteModels`): one that fails, times out or is signed out leaves the
+  other's models listed, and the list is cached only where neither failed. The
+  own route is the agent asked with no key, as a start on its sign-in is; an
+  agent Ordewell starts on the key alone skips it (`ownRoute: false`, DeepSeek
+  Harness). The key route lists either the catalog of the vendor the key is
+  for, less the models it says take no tools (`catalog`: Kimi Code, Grok Build,
+  whose session on the key offers only the one model it was handed), or the
+  agent itself, started as the route starts it, its files written and passed
+  with a stand-in for the key and no prompt (`agent`: DeepSeek Harness, whose
+  bundled catalog answers with no connection made); the key itself never
+  reaches discovery's start. The model id says the route: a model of the
+  agent's own sign-in is listed as `sign-in:<id>`, labelled as that sign-in,
+  and a start on one hands no key, sets `<id>` over ACP, and is refused where
+  the route refuses a start without a key (a planner of Kimi Code or Grok
+  Build); a bare id runs on the key route as every id did before, so a saved
+  plan keeps its route. `handsKey` reads the model too.
   A route whose config home holds the agent's sessions says so
   (`homeHoldsSessions`): that home goes with the process, so a resume on a
   start that hands the key is refused as not resumable before anything is
@@ -1029,7 +1046,7 @@ under R2. It runs writable tasks only.
 | Ordewell's tools | the turn's report of the call: `_meta.goose.toolCall` names the extension `ordewell` and the tool `ordewell__<tool>`. The request names neither: its title is goose's words for the call (`ordewell: task complete`) and its kind is `other` |
 | MCP server | `session/new`, over HTTP, which goose advertises; it contacts the server while `session/new` runs, which is the attach (R5) |
 | `minVersion` | 1.57.0 |
-| credentials | none: goose uses its own provider, from `goose configure` or `GOOSE_PROVIDER` and the provider's key variable |
+| credentials | goose's own provider, from `goose configure`, any config file it reads or `GOOSE_PROVIDER` and the provider's key variable; only where it has none, a key route (R9): Ordewell's OpenRouter key |
 | roles | the planner, on the restricted start (R3); no mode is read-only, so no read-only task |
 
 `initialize` answers protocol 1, `mcpCapabilities.http`, `loadSession` and
@@ -1057,9 +1074,53 @@ goose with no provider refuses `session/new` with ACP's internal error,
 provider and no key it opens the session and fails the first turn with
 "Configuration value not found: OPENROUTER_API_KEY" (`signed-out-key.jsonl`).
 Neither is `-32000`, so the manifest's `signedOut` reads that phrase, and the
-sign-in is `goose configure`. Its models come from ACP discovery alone:
-`session/new` lists the configured provider's models in its `model` option
-(`discovery.jsonl`).
+sign-in is `goose configure`, or `/key-set` with an OpenRouter key (below).
+On its own provider its models come from ACP discovery: `session/new` lists
+the configured provider's models in its `model` option (`discovery.jsonl`).
+
+**The key route (R9).** A goose with no provider of its own, none in
+`GOOSE_PROVIDER` and none in any config file goose 1.57.0 merges (the
+system's, `GOOSE_ADDITIONAL_CONFIG_FILES`'s and the user's, `ownSettings`),
+runs on the OpenRouter key saved in Ordewell, and only one whose base URL is
+OpenRouter's own. A provider the user set up always comes first, and the
+route hands nothing beside it, so goose's own models keep their bare ids
+(`standsIn`). The route is variables alone: `GOOSE_PROVIDER=openrouter`,
+`GOOSE_MODEL` the plan's model (goose refuses `session/new` without one, so a
+start naming none runs goose's own OpenRouter default,
+`anthropic/claude-sonnet-5.5`), `OPENROUTER_API_KEY`, `OPENROUTER_HOST`
+pinned to `https://openrouter.ai` (goose adds `api/v1/...` itself, so that
+host is what `pinnedAt` names), `GOOSE_DISABLE_KEYRING=1`, and
+`GOOSE_TELEMETRY_ENABLED=false` and `GOOSE_TELEMETRY_OFF=1`. goose reads every
+variable before its config files, so a user's `OPENROUTER_HOST` in a file
+cannot move the key. A task's home is not moved, so a resume finds its session;
+a planner's restricted start moves it as above, its config copying no
+provider where the user has none. Its models on the key are OpenRouter's that
+take tools, read with the key (the route's `catalog` listing): goose's own
+`model` option on OpenRouter lists only a few known models, though it runs
+any OpenRouter id set on the session.
+
+Where the key goes, from goose 1.57.0's source (tag `v1.57.0`,
+`30bba951`) and live, on 2026-12-05 with a spend-capped key. Source:
+`openrouter_def.rs` builds the OpenRouter client from `OPENROUTER_API_KEY` and
+`OPENROUTER_HOST` (default `https://openrouter.ai`) with the key as a bearer
+token; `api_client.rs` refuses a redirect that leaves that origin;
+`config/base.rs` reads a variable before the keychain, the secrets file and
+every config file; the models.dev catalog fetch (`model_catalog.rs`,
+`canonical/registry.rs`) is a bare client sending a user agent and an ETag
+and nothing else; PostHog telemetry is opt-in and both switches above turn it
+off. Live: with `OPENROUTER_HOST` on a local mock, every request carrying
+`Authorization` (`GET /api/v1/models`, `POST /api/v1/chat/completions`, a task
+and a resume in a second process) went to the mock with the key, no request
+body held it, and the only other connection, through a logging proxy, was
+`models.dev:443`, with no proxy credential. On OpenRouter itself goose
+connected to `openrouter.ai:443` and `models.dev:443` alone; the same held for
+discovery, a task, its resume and a planner turn through Ordewell's own
+adapter (`gooseKeyRouteLive.smoke.test.ts`, OpenRouter `openai/gpt-4.1-mini`,
+not goose's default). No file goose left in its home (its sessions database,
+its logs and its `llm_request` logs) held the key, and none was written to its
+secrets file. The key is in goose's environment, so the commands its shell
+runs and the stdio extensions it starts inherit it, as with every route that
+hands a key by variable.
 
 goose plans (R3), on recordings of goose 1.57.0 made on 2026-12-03 through
 Ordewell's own adapter, MCP server and planner service
@@ -1108,7 +1169,7 @@ was inconclusive, the model never reading the marker.
 The home goes with the process, its sessions database included, so a
 respawned planner cannot `session/load` the session it had, and the
 conversation picks up from its transcript (ADR-0009, T4). A key the
-environment holds signs a restricted start in, as the recordings were made;
+environment holds, or the key route's, signs a restricted start in, as the recordings were made;
 one in goose's own `secrets.yaml` (`GOOSE_DISABLE_KEYRING`) stays in the
 user's home, so that start fails signed out, and one in the system keychain is
 not recorded. A provider whose other settings (a host, an endpoint) sit in
@@ -1334,10 +1395,15 @@ start whose patch failed open would be, replays as a planner start whose
 write and command are refused by kind. The homes go with the process, so a
 respawned planner picks up from its transcript (ADR-0009, T4).
 
-dsh's `session/new` lists the models of its own routes, so discovery, which
-starts dsh with no key and no patch, lists `deepseek-official` pairs; an
-OpenRouter start runs one as `deepseek/<model>`, which OpenRouter refuses
-where it serves no model of that name. On a Node.js older than 24.9 `dsh` exits printing
+dsh's `session/new` lists the models of the routes it was started with.
+Discovery starts it as a task's start does, its route patch written and
+passed, with a stand-in for the key and no prompt (the route's `agent`
+listing), so it lists what its bundled catalog has for the key's route: 415
+`["openrouter",…]` pairs on OpenRouter's, with no connection made, against
+one `deepseek-official` pair on its own route, which runs nothing here (the
+2026-12-05 probe). A `deepseek-official` pair a plan saved earlier runs on an
+OpenRouter start as `deepseek/<model>`, which OpenRouter refuses where it
+serves no model of that name. On a Node.js older than 24.9 `dsh` exits printing
 nothing, so its `--version` names no number and the start fails as an agent
 that never answered `initialize`. A tool a later dsh adds in a row the
 restrict patch does not name would run unasked under `read-only` inside the
@@ -1394,10 +1460,12 @@ recording the key was in neither the home's files nor what Grok printed, and
 Grok connected to `openrouter.ai:443` alone. The home also holds Grok's
 sessions and goes with the process, so a later process cannot load the session
 (`load-first.jsonl`, `load.jsonl`: refused before anything is sent,
-`homeHoldsSessions`). Its models are OpenRouter's that take tools, read with
-the key Ordewell holds (`apiDiscovery`), and none without it: asked over ACP,
-Grok would list its own `grok-4.x` and read a missing grok.com sign-in as
-signed out though the key would run it.
+`homeHoldsSessions`). Its models on the key are OpenRouter's that take tools,
+read with the key Ordewell holds (the route's `catalog` listing). Asked over
+ACP on its own route, apart, a signed-in Grok lists its own `grok-4.x` from
+`initialize`'s `_meta.modelState` with their `reasoningEfforts`, under
+`sign-in:` ids; signed out it refuses `session/new` and lists none, though
+`initialize` still names them (the 2026-12-05 probe).
 
 **Its own sign-in.** With no key to hand, a task runs Grok in its own home,
 on the user's grok.com sign-in, its own config and its trusted folders; no
@@ -1505,10 +1573,12 @@ resumed session remembered the word from the first process
 (`resume-first.jsonl`, `resume.jsonl`). Kimi with no key and no `kimi login`
 refuses `session/new` with `-32000` "Authentication required"
 (`signed-out.jsonl`); the sign-in is `kimi login`, or a key saved with
-`/key-set`. Its models come from ACP discovery: on its own sign-in
-`session/new`'s `model` option lists the account's models; on the key route it
-offers only the stand-in, which discovery drops, so the plan names the
-provider's own model id.
+`/key-set`. On its own sign-in `session/new`'s `model` option lists the
+account's models, which discovery asks for without the key and lists under
+`sign-in:` ids; on the key route it offers only the stand-in, so the key route
+lists the catalog of the key's vendor (the route's `catalog` listing) and the
+plan names the provider's own model id, which the probe ran
+(`amazon/nova-micro-v1` on OpenRouter).
 
 Moonshot's Community Guidelines say "Kimi Code subscriptions are for personal
 interactive use only. Using it for non-interactive purposes, such as scripted
@@ -1664,8 +1734,9 @@ route's shape.
 - **Agents beyond Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor,
   goose, Antigravity CLI and DeepSeek Harness.** Each waits for the same live probe those passed before it is
   admitted at all.
-- **goose handed the key configured in Ordewell.** goose reads its own
-  provider and key; no credential hook hands it Ordewell's (R9).
+- **goose handed a key of Ordewell's other than OpenRouter's.** Its key
+  route hands only the OpenRouter key, and only to a goose with no provider
+  of its own (R9).
 - **Gemini CLI signed in with a Google account or Vertex AI.** The recordings
   use a Gemini API key. No recording shows a task run on another sign-in.
 - **A Gemini subagent under a restricted start.** Gemini checks a subagent's
@@ -2069,3 +2140,5 @@ route's shape.
 - 2026-12-03 — Grok Build (`grok-build`) is admitted on its recordings of Grok Build 1.0.98, as a writable runner and, on Ordewell's OpenRouter key, a planner (R3): a home of its own with permission rules, an agent profile of four tools, its subagents, workflows and Claude Code and Cursor loaders off, a private start directory. A profile may name Ordewell's tools in the contract (`namesTools`); a key route may hold the agent's sessions in its home (`homeHoldsSessions`); a first-use notice may be said only on the agent's own sign-in (`firstUseNoticeWhen`, the connector's `handsKey`).
 - 2026-12-03 — R3: `restricted.check` (a command of the agent's own that must pass on the restricting files before the agent is spawned) and `restricted.ordewellToolsOnly` (a report of any tool but Ordewell's ends the session), for Kimi Code, whose failed-open config let its `Agent` and a read-only `Bash` run unasked, past any refusal by title.
 - 2026-12-03 — Kimi Code (`kimi-code`) is admitted on its recordings of Kimi Code 2.8.1, for writable tasks and, on the key route alone, as a planner: its home moved with `KIMI_CODE_HOME` to one whose config registers Ordewell's tools alone, held in `default`, a private start directory, its write, shell and subagent refused by title under a config that failed open. Telemetry is off on every start; a `firstUseNotice` is said only on a start Ordewell hands no key (`firstUseNoticeWhen: 'own-sign-in'`); `modelAtSpawn` applies only where a key or an argument carries the model, and a key start with no model is refused (`modelRequired`).
+- 2026-12-05 — R9: an agent with a key route lists the models of its own sign-in and of Ordewell's key, each route asked apart (`keyRouteModels`), its own under `sign-in:` ids, which start it with no key; `keyRouteCredentials` is gone, so no discovery start carries the key. Kimi Code and Grok Build list the key vendor's tool models; DeepSeek Harness is asked on its route patch with a stand-in key. Grok's own models are read from `initialize`'s `_meta.modelState` once a session opens; a manifest's `auth.signedOut` words a refused `session/new` as signed out (goose with no provider).
+- 2026-12-05 — R9: goose runs on Ordewell's OpenRouter key where it has no provider of its own, in a variable or any config file it reads (`ownSettings`), its host pinned (`pinnedAt`), telemetry and the keychain off, its home kept for a resume; its own models keep their ids (`standsIn`). Shown from goose 1.57.0's source and live: the key went to OpenRouter alone, models.dev got none.

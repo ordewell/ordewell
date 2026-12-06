@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { recordedRunnerAuth, resetRunnerAuth } from '../runnerAuth';
 import { discoverAcpModels } from '../harness/acpModels';
 import { ModelDiscovery, type AcpClientImpl, type ExecImpl } from '../ModelDiscovery';
 import { COPILOT_ACP_ARGS, COPILOT_CLI_MANIFEST } from '../../plugins/builtin/copilot-cli.manifest';
@@ -19,17 +20,18 @@ const HELP_CONFIG = readFileSync(join(FIXTURES, 'help-config.txt'), 'utf8');
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'ordewell-copilot-discovery-')); });
-afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+afterEach(() => { rmSync(dir, { recursive: true, force: true }); resetRunnerAuth(); });
 
 /** A stand-in for `copilot --acp --stdio`: answers each request with what the recording has Copilot say next. */
-function copilotReplaying(name: string): string[] {
+function copilotReplaying(name: string, overrides: Record<string, unknown[]> = {}): string[] {
   const entries = readFileSync(join(FIXTURES, `${name}.jsonl`), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { dir: string; line?: { method?: string } });
-  const replies: Record<string, unknown[]> = {};
+  const recorded: Record<string, unknown[]> = {};
   let current = '';
   for (const entry of entries) {
-    if (entry.dir === 'out' && entry.line?.method) { current = entry.line.method; replies[current] = []; }
-    else if (entry.dir === 'in' && current) replies[current].push(entry.line);
+    if (entry.dir === 'out' && entry.line?.method) { current = entry.line.method; recorded[current] = []; }
+    else if (entry.dir === 'in' && current) recorded[current].push(entry.line);
   }
+  const replies = { ...recorded, ...overrides };
   const file = join(dir, 'copilot.cjs');
   writeFileSync(file, `
 const replies = ${JSON.stringify(replies)};
@@ -47,7 +49,7 @@ require('readline').createInterface({ input: process.stdin }).on('line', (text) 
 describe('copilot-cli model discovery', () => {
   it('starts Copilot as an ACP agent with the same arguments the task runner uses', () => {
     expect(COPILOT_CLI_MANIFEST.modelDiscovery.method).toBe('acp');
-    expect(COPILOT_CLI_MANIFEST.modelDiscovery.acp).toEqual({ args: ['--acp', '--stdio'] });
+    expect(COPILOT_CLI_MANIFEST.modelDiscovery.acp?.args).toEqual(['--acp', '--stdio']);
     expect(COPILOT_CLI_PROFILE.args.slice(0, COPILOT_ACP_ARGS.length)).toEqual(COPILOT_ACP_ARGS);
   });
 
@@ -59,16 +61,119 @@ describe('copilot-cli model discovery', () => {
     expect(await discoverAcpModels(process.execPath, copilotReplaying('signed-out'), { timeout: 5000 })).toBe('signed-out');
   });
 
-  it('lists the models of `copilot help config` plus the auto alias when ACP offers none, signed in or out', async () => {
-    for (const answer of [[] as DiscoveredModel[], null]) {
-      const client: AcpClientImpl = async () => answer;
-      const exec: ExecImpl = async () => ({ stdout: HELP_CONFIG });
-      const registry = { getManifest: (id: string) => (id === 'copilot-cli' ? COPILOT_CLI_MANIFEST : undefined) } as unknown as RunnerRegistry;
-      const models = await new ModelDiscovery(registry, exec, undefined, undefined, undefined, undefined, undefined, client).discover('copilot-cli');
+  function discovery(answer: Awaited<ReturnType<AcpClientImpl>>, client: AcpClientImpl = async () => answer): ModelDiscovery {
+    const exec: ExecImpl = async () => ({ stdout: HELP_CONFIG });
+    const registry = { getManifest: (id: string) => (id === 'copilot-cli' ? COPILOT_CLI_MANIFEST : undefined) } as unknown as RunnerRegistry;
+    return new ModelDiscovery(registry, exec, undefined, undefined, undefined, undefined, undefined, client);
+  }
+
+  it('lists the models of `copilot help config` plus the auto alias when a session opened offering none', async () => {
+    const models = await discovery([] as DiscoveredModel[]).discover('copilot-cli');
+
+    expect(models).toHaveLength(32);
+    expect(models.map((m) => m.modelId)).toContain('auto');
+    expect(models.every((m) => m.runnerId === 'copilot-cli')).toBe(true);
+  });
+
+  // Signed out, Copilot 1.0.115 refused every model `help config` lists at `session/new`.
+  it('lists none of the build catalog while Copilot opens no session, and says why', async () => {
+    for (const [answer, why] of [['signed-out', 'signed-out'], [null, 'no-answer']] as const) {
+      const found = discovery(answer);
+
+      expect(await found.discover('copilot-cli')).toEqual([]);
+      expect(found.whyUnlisted()['copilot-cli']).toBe(why);
+    }
+  });
+
+  // #13 F1: Copilot 1.0.121 on a GitHub token from `gh` with no Copilot access opened a session offering
+  // no model (as a signed-in one does), then refused every model `help config` printed: only `auto` opened.
+  describe('when the session opened offering no model', () => {
+    type Ask = { model: string | undefined; signedOut: RegExp | undefined };
+    function startsAnswering(byModel: (model: string) => Awaited<ReturnType<AcpClientImpl>>): { client: AcpClientImpl; asked: Ask[][]; bare: () => number } {
+      const asked: Ask[][] = [];
+      let batch: Ask[] = [];
+      let flush: Promise<void> | null = null;
+      let bare = 0;
+      const client: AcpClientImpl = async (_command, args, options) => {
+        const at = args.indexOf('--model');
+        // A session with no model opens on `auto`, whatever the account runs.
+        if (at < 0) { bare += 1; return []; }
+        batch.push({ model: args[at + 1], signedOut: options?.signedOut });
+        // The starts asked together are one batch.
+        flush ??= Promise.resolve().then(() => { asked.push(batch); batch = []; flush = null; });
+        await flush;
+        return byModel(args[at + 1]);
+      };
+      return { client, asked, bare: () => bare };
+    }
+
+    it('lists nothing and reads Copilot signed out where every start on a listed model is refused, asking none of them twice and never auto', async () => {
+      const { client, asked, bare } = startsAnswering(() => 'signed-out');
+      const found = discovery([], client);
+
+      expect(await found.discover('copilot-cli')).toEqual([]);
+      expect(found.whyUnlisted()['copilot-cli']).toBe('signed-out');
+      expect(recordedRunnerAuth('copilot-cli')).toMatchObject({ state: 'signed-out', loginCommand: ['copilot', 'login'] });
+      const models = asked.flat().map((ask) => ask.model);
+      expect(models).toHaveLength(31);
+      expect(new Set(models).size).toBe(31);
+      expect(models).not.toContain('auto');
+      // The first alone, then four, then the rest: a switch to Copilot waits for this (#13 F1).
+      expect(asked.map((batch) => batch.length)).toEqual([1, 4, 26]);
+      // The starts are the handshake: a session on `auto` proves nothing, and Copilot keeps it in its home.
+      expect(bare()).toBe(0);
+      // A start is refused in Copilot's own words for a model, which only these starts read as a refusal.
+      expect(asked[0][0].signedOut?.test('Request session.create failed with message: session construction failed: Model "claude-sonnet-5.5" is not available.')).toBe(true);
+    });
+
+    it('lists the whole catalog once a start on one of its models opens, and opens no more sessions than that takes', async () => {
+      const { client, asked } = startsAnswering((model) => (model === 'gpt-5.4' ? [] : 'signed-out'));
+      const found = discovery([], client);
+
+      const models = await found.discover('copilot-cli');
 
       expect(models).toHaveLength(32);
-      expect(models.map((m) => m.modelId)).toContain('auto');
-      expect(models.every((m) => m.runnerId === 'copilot-cli')).toBe(true);
-    }
+      expect(found.whyUnlisted()['copilot-cli']).toBeUndefined();
+      const batchOpened = asked.findIndex((batch) => batch.some((ask) => ask.model === 'gpt-5.4'));
+      expect(asked).toHaveLength(batchOpened + 1);
+    });
+
+    it('asks one start, and opens one session, where the first model opens', async () => {
+      const { client, asked, bare } = startsAnswering(() => []);
+
+      expect(await discovery([], client).discover('copilot-cli')).toHaveLength(32);
+      expect(asked.flat()).toHaveLength(1);
+      expect(bare()).toBe(0);
+    });
+
+    it('reads a start refused as signed out in Copilot\'s own sign-in words too', async () => {
+      const { client, asked } = startsAnswering(() => 'signed-out');
+      await discovery([], client).discover('copilot-cli');
+
+      expect(asked[0][0].signedOut?.test('Authentication required')).toBe(true);
+    });
+
+    it('lists nothing, without calling Copilot signed out, where a start got no answer and none opened', async () => {
+      const { client } = startsAnswering((model) => (model === 'gpt-5.4' ? null : 'signed-out'));
+      const found = discovery([], client);
+
+      expect(await found.discover('copilot-cli')).toEqual([]);
+      expect(found.whyUnlisted()['copilot-cli']).toBe('no-answer');
+      expect(recordedRunnerAuth('copilot-cli')?.state).not.toBe('signed-out');
+    });
+
+    it("reads Copilot's refusal of a model at session/new as a refusal, through a real ACP handshake", async () => {
+      const refused = { jsonrpc: '2.0', id: 0, error: { code: -32603, message: 'Request session.create failed with message: session construction failed: Model "claude-sonnet-5.5" is not available.' } };
+      const start = COPILOT_CLI_MANIFEST.modelDiscovery.acp!.modelStart!;
+      const agent = copilotReplaying('discovery', { 'session/new': [refused] });
+
+      expect(await discoverAcpModels(process.execPath, [...agent, ...start.args('claude-sonnet-5.5')], { timeout: 5000, signedOut: start.refused })).toBe('signed-out');
+      // Without the model's words, the same refusal is no answer, as for any other runner.
+      expect(await discoverAcpModels(process.execPath, agent, { timeout: 5000 })).toBeNull();
+    });
+
+    it('starts a task on a model with the same arguments discovery checks it with', () => {
+      expect(COPILOT_CLI_PROFILE.modelArgs?.('gpt-5.4')).toEqual(COPILOT_CLI_MANIFEST.modelDiscovery.acp?.modelStart?.args('gpt-5.4'));
+    });
   });
 });

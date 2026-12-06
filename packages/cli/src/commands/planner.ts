@@ -1,6 +1,7 @@
 import {
   CLI_PROVIDERS,
   HEADLESS_CLI_COMMANDS,
+  describeRefusedPlannerModel,
   PROVIDER_PRIORITY,
   getProviderMeta,
   isApiProvider,
@@ -11,7 +12,7 @@ import {
 } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { positionals } from '../utils';
-import { connect, fail, fetchCatalog, persistEnv, writeEnv } from './shared';
+import { connect, fail, fetchCatalog, headlessPlannerModelRefusal, persistEnv, writeEnv } from './shared';
 import { plannerSwitchOverrideNotice, plannerSwitchRecall, taskOnlyRunnerRefusal, uninstalledPlannerRefusal } from '../plannerModelSwitch';
 import { plannerIdChoice } from '../runnerNames';
 import { shellEnvValue } from '../utils/env';
@@ -56,14 +57,18 @@ export async function handlePlanner(subArgs: string[], injectedApi?: ApiClient):
 
   const catalog = await fetchCatalog(api);
   const override = plannerSwitchOverrideNotice(provider, inherited);
+  // A switch that landed on no model where the planner has none to choose says why, not that all is ready.
+  const runner = runnerForProvider(provider);
+  const noPlannerModel = recall.source === 'none' && runner ? catalog.plannerErrors[runner] : undefined;
   console.log(
-    override ?? (isCliProvider(provider)
+    override ?? (noPlannerModel ? `Planner set to ${meta.label}.` : isCliProvider(provider)
       ? (plannerKeyNeeded(provider)
         ? `Planning with ${meta.label}: it plans on ${plannerKeyNeeded(provider)} saved in Ordewell.`
         : `Planning with ${meta.label}: no API key needed, it uses that agent's own subscription.`)
       : `Planner set to ${meta.label}.`),
   );
-  console.log(plannerModelLine(recall));
+  console.log(noPlannerModel ? `  No ${runner} planner model to choose: ${headlessPlannerModelRefusal(noPlannerModel)}` : plannerModelLine(recall));
+  if (recall.refused) console.log(`  ${headlessPlannerModelRefusal(describeRefusedPlannerModel(recall.model, recall.refused))}`);
   if (isApiProvider(provider) && !catalog.providers.includes(provider)) {
     console.log(`  No ${meta.apiKeyEnvVar} configured yet: set one with \`ordewell key set ${provider} <key>\`.`);
   }
@@ -85,11 +90,12 @@ async function showPlanners(api: ApiClient): Promise<void> {
   const [settings, catalog] = await Promise.all([api.getSettings(), fetchCatalog(api)]);
   const current = typeof settings.aiProvider === 'string' ? settings.aiProvider : '';
 
-  console.log('\nCoding agents (no API key; they use their own subscription)');
+  console.log('\nCoding agents (they use their own subscription and no API key, unless one is named)');
   for (const id of CLI_PROVIDERS) {
     const runner = runnerForProvider(id);
     const discovered = runner ? catalog.models.some((m) => m.runners?.includes(runner)) : false;
-    console.log(`  ${marker(id === current)} ${id.padEnd(14)} ${getProviderMeta(id)?.label ?? id}${discovered ? '' : '  (not detected)'}`);
+    const key = plannerKeyNeeded(id);
+    console.log(`  ${marker(id === current)} ${id.padEnd(14)} ${getProviderMeta(id)?.label ?? id}${key ? `  (needs ${key})` : ''}${discovered ? '' : '  (not detected)'}`);
   }
 
   console.log('\nAPI providers');

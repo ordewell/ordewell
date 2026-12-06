@@ -196,8 +196,8 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
               </div>
             )}
 
-            {canEdit && task.type === 'ai' && models.length > 0 && onModelChange && (
-              <ModelSelector models={models} currentModel={task.assignedModel}
+            {canEdit && task.type === 'ai' && (models.length > 0 || task.assignedRunner) && onModelChange && (
+              <ModelSelector models={models} runner={task.assignedRunner} currentModel={task.assignedModel}
                 configuredProviders={configuredProviders} modelApiMapping={modelApiMapping}
                 onChange={(assignment) => onModelChange(task.id, assignment)}
                 onOpen={onModelsRefreshNeeded} />

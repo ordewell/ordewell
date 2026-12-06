@@ -1,14 +1,11 @@
+import { DEEPSEEK_HARNESS_TELEMETRY_OFF, DSH_KEY_ROUTE } from '../../services/harness/deepseekKeyRoute';
+import { keyRouteModels } from '../../services/harness/acpKeyRoute';
 import type { RunnerManifest } from '../types';
 
 /** How DeepSeek Harness is started as an ACP agent; the profile runs it and discovery asks it with the same words. */
 export const DEEPSEEK_HARNESS_ACP_ARGS = ['--profile', 'acp'];
 
-/**
- * What turns dsh's own telemetry off: its OpenTelemetry export reads its mode
- * from this variable, `FEEDBACK_ONLY` when unset. Every start Ordewell makes
- * sets it, discovery's included (ADR-0060, R9).
- */
-export const DEEPSEEK_HARNESS_TELEMETRY_OFF = { DSH_TELEMETRY_MODE: 'DISABLED' } as const;
+export { DEEPSEEK_HARNESS_TELEMETRY_OFF };
 
 /**
  * DeepSeek Harness over ACP (`dsh --profile acp`). Its id is the product's
@@ -28,12 +25,18 @@ export const DEEPSEEK_HARNESS_MANIFEST: RunnerManifest = {
 
   modelDiscovery: {
     // dsh lists its routes' models in `session/new`'s `model` option, each
-    // value a JSON pair of route and model (`["deepseek-official","deepseek-flash"]`),
-    // grouped by route. Discovery starts dsh on its own routes, with no
-    // prompt and its telemetry off; the profile's start reads either the
-    // pair or a bare model id (ADR-0040: discovery never gates a pick).
+    // value a JSON pair of route and model (`["openrouter","amazon/nova-micro-v1"]`),
+    // grouped by route. Ordewell starts dsh only on the route of the key it
+    // holds, so discovery asks it there: its route patch passed, a stand-in
+    // for the key, no prompt and its telemetry off. dsh then lists what its
+    // bundled catalog has for that route; its own routes run nothing here.
+    // On OpenRouter that list is read against the key's own catalog, so a
+    // model the key cannot reach is left out and one dsh lacks is added, as a
+    // pair the start declares to dsh (`openrouter-catalog`).
+    // The profile's start reads either the pair or a bare model id (ADR-0040:
+    // discovery never gates a pick).
     method: 'acp',
-    acp: { args: DEEPSEEK_HARNESS_ACP_ARGS, env: DEEPSEEK_HARNESS_TELEMETRY_OFF },
+    acp: { args: DEEPSEEK_HARNESS_ACP_ARGS, env: DEEPSEEK_HARNESS_TELEMETRY_OFF, ownRoute: false, keyRoute: keyRouteModels(DSH_KEY_ROUTE, 'agent') },
     discoveryCommands: [],
   },
 

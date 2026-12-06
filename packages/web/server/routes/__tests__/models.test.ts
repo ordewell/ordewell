@@ -101,6 +101,16 @@ describe('GET /api/models', () => {
     expect(vi.mocked(pool.getProviderModels).mock.calls).toEqual([['/work/b', { cached: false }], [undefined, { cached: false }]]);
   });
 
+  it('passes a Refresh and a client that cannot wait on to the pool', async () => {
+    vi.mocked(pool.getProviderModels).mockResolvedValue({
+      models: [], modelsByRunner: {}, modesByRunner: {}, orchestratorModel: '', providers: [], orchestratorModels: [], providerErrors: {}, runnerErrors: {},
+    });
+
+    await app.request('/api/models?refresh=1&partial=1', { method: 'GET' });
+
+    expect(vi.mocked(pool.getProviderModels).mock.calls).toEqual([[undefined, { cached: false, refresh: true, withinMs: 8_000 }]]);
+  });
+
   it('returns empty models when no API keys are configured', async () => {
     vi.mocked(pool.getProviderModels).mockResolvedValue({
       models: [],

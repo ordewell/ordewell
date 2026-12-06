@@ -70,6 +70,7 @@ import {
   type LegacyPlanState,
   migratePlanState,
   type RunnerId,
+  type RunnerUsability,
   type DiscoveredModel,
   type OrchestratorOption,
   type ModelsResponse,
@@ -89,6 +90,7 @@ import {
   recheckRunnerSignIn,
   refuseBlockedPick,
   runnerReadiness,
+  unlistedRunnerMessage,
   type RunnerRecheck,
   type PlannerBackendId,
   type PlannerModelCandidate,
@@ -163,6 +165,15 @@ export class SessionExistsError extends Error {
  * has it, and a refresh then re-probes a CLI installed since the last look.
  */
 type RunnerInstall = Pick<RunnerInstallation, 'filterInstalled' | 'plannerUsability' | 'runnerUsability'> & Partial<Pick<RunnerInstallation, 'refresh' | 'recheck'>>;
+
+/** `work`'s answer, or none once `ms` have passed; the work runs on either way. */
+async function withinTime<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), ms); });
+  // A failure after the answer has gone is nobody's to await.
+  work.catch(() => undefined);
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
 
 export interface OrchestratorPoolDeps {
   /** Inject acquisition boundaries without reading real accounts in host lifecycle tests. */
@@ -819,7 +830,7 @@ export class OrchestratorPool {
         notePick: (model, provider) => { this.pickedModel = { model, provider, workspace: workspaceKey(workspace) }; },
       }),
       catalogs: this.resolverFor(workspace),
-      refuseBlockedRunner: (runner) => this.refuseBlockedRunner(runner, workspace),
+      refuseBlockedRunner: (runner, askedSince) => this.refuseBlockedRunner(runner, workspace, askedSince),
     };
   }
 
@@ -946,23 +957,32 @@ export class OrchestratorPool {
    * follows the `CLAUDE_CONFIG_DIR` that workspace's environment sets.
    * Without a workspace the daemon's cwd stands in.
    *
+   * A list once discovered is held for the daemon's life, so `refresh`, the
+   * user's own, asks every runner again.
+   *
    * `cached` answers from what discovery already holds, spawning no runner's
    * CLI and fetching no catalog: a runner never discovered lists nothing. A
    * read that only flags assignments asks this way, since one cold or broken
    * CLI (an `opencode` that cannot start its service fails only after tens of
    * seconds) would otherwise hold it up, as `SessionCatalog.scope()` is never
    * held up either.
+   *
+   * `withinMs` bounds the wait for a client that gives up on its read: the
+   * runners still being asked are named in `pendingRunners`, and their
+   * discovery runs on for the next read to find.
    */
-  async getProviderModels(workspace?: string, { cached = false }: { cached?: boolean } = {}): Promise<ModelsResponse> {
+  async getProviderModels(workspace?: string, { cached = false, refresh = false, withinMs }: { cached?: boolean; refresh?: boolean; withinMs?: number } = {}): Promise<ModelsResponse> {
     const config = new WebConfig();
     const resolver = this.resolverFor(workspace);
+    if (refresh && !cached) resolver.refreshRunnerModels();
 
     const runnerIds = this.registry.list().map((p) => p.manifest.name);
-    const { runnerModels, orchestratorModels } = cached
-      ? { runnerModels: Object.fromEntries(runnerIds.map((id) => [id, resolver.getCachedRunnerModels(id)])), orchestratorModels: resolver.getCachedPickerOptions() }
-      : await this.discoverProviderModels(resolver, runnerIds);
+    const { runnerModels, orchestratorModels, pending } = cached
+      ? { runnerModels: Object.fromEntries(runnerIds.map((id) => [id, resolver.getCachedRunnerModels(id)])), orchestratorModels: resolver.getCachedPickerOptions(), pending: [] as RunnerId[] }
+      : await this.discoverProviderModels(resolver, runnerIds, withinMs);
     const providerErrors = resolver.getDiscoveryErrors();
     const runnerErrors = resolver.getRunnerDiscoveryErrors();
+    const plannerErrors = resolver.getPlannerDiscoveryErrors();
 
     const allModels: DiscoveredModel[] = [];
     const seen = new Set<string>();
@@ -988,27 +1008,53 @@ export class OrchestratorPool {
       providers,
       orchestratorModels,
       providerErrors,
-      runnerErrors,
+      runnerErrors: {
+        ...runnerErrors,
+        // A runner not asked yet, the vendor catalogs still loading ahead of it, has said nothing of itself.
+        ...Object.fromEntries(pending.filter((id) => !runnerErrors[id] && modelsByRunner[id]?.length === 0)
+          .map((id) => [id, unlistedRunnerMessage(this.registry.getManifest(id)?.displayName ?? id, 'pending')])),
+      },
+      ...(Object.keys(plannerErrors).length > 0 ? { plannerErrors } : {}),
+      ...(pending.length > 0 ? { pendingRunners: pending } : {}),
     };
   }
 
-  private async discoverProviderModels(resolver: ModelResolver, runnerIds: RunnerId[]): Promise<{ runnerModels: Partial<Record<RunnerId, DiscoveredModel[]>>; orchestratorModels: OrchestratorOption[] }> {
+  private async discoverProviderModels(resolver: ModelResolver, runnerIds: RunnerId[], withinMs?: number): Promise<{ runnerModels: Partial<Record<RunnerId, DiscoveredModel[]>>; orchestratorModels: OrchestratorOption[]; pending: RunnerId[] }> {
     const sandbox = this.codexSandbox.ensure();
     // Awaited below; marked handled now, so a failed catalog load before then
     // does not leave its rejection unhandled.
     sandbox.catch(() => {});
-    // The vendor catalogs first: a runner started on a key Ordewell holds can
-    // be handed the model that key's catalog says its account is served
-    // (Qwen's, ADR-0060 R9), and a discovery begun before the catalog is held
-    // would list a model the account may be refused, until the next refresh.
-    const providerLists = await resolver.refresh();
-    const [runnerModels] = await Promise.all([resolver.modelsForRunners(runnerIds), sandbox]);
+    const answered: Partial<Record<RunnerId, DiscoveredModel[]>> = {};
+    const discovery = (async (): Promise<OrchestratorOption[]> => {
+      // The vendor catalogs first: a runner started on a key Ordewell holds can
+      // be handed the model that key's catalog says its account is served
+      // (Qwen's, ADR-0060 R9), and a discovery begun before the catalog is held
+      // would list a model the account may be refused, until the next refresh.
+      const providerLists = await resolver.refresh();
+      // A bounded read asks one runner at a time, all at once, so an answer is
+      // held as it comes rather than when the slowest does.
+      const asks = withinMs === undefined ? [runnerIds] : runnerIds.map((id) => [id]);
+      await Promise.all([
+        ...asks.map(async (ids) => {
+          const found = await resolver.modelsForRunners(ids);
+          for (const id of ids) answered[id] = found[id] ?? [];
+        }),
+        sandbox,
+      ]);
+      // `refresh()` populates the picker cache, so this is the same fetch — no
+      // second network round-trip. Errors are whatever that fetch recorded.
+      const orchestratorModels = await resolver.pickerOptions();
+      this.cachedProviderLists = providerLists;
+      return orchestratorModels;
+    })();
 
-    // `refresh()` populates the picker cache, so this is the same fetch — no
-    // second network round-trip. Errors are whatever that fetch recorded.
-    const orchestratorModels = await resolver.pickerOptions();
-    this.cachedProviderLists = providerLists;
-    return { runnerModels, orchestratorModels };
+    const orchestratorModels = withinMs === undefined ? await discovery : await withinTime(discovery, withinMs);
+
+    return {
+      runnerModels: Object.fromEntries(runnerIds.map((id) => [id, answered[id] ?? resolver.getCachedRunnerModels(id)])),
+      orchestratorModels: orchestratorModels ?? resolver.getCachedPickerOptions(),
+      pending: runnerIds.filter((id) => answered[id] === undefined),
+    };
   }
 
   getRunnerState(workspace?: string): { enabledRunners: RunnerId[]; orchestratorModel: string } {
@@ -1062,59 +1108,108 @@ export class OrchestratorPool {
    */
   async getInstalledRunners(
     workspace?: string,
-    { recheck = [], cached = false }: { recheck?: readonly string[]; cached?: boolean } = {},
+    options: { recheck?: readonly string[]; cached?: boolean } = {},
   ): Promise<RunnersResponse['runners']> {
-    // The user's own recovery (a finished login, or a recheck asked for) is
-    // asked before the list, so the list it answers already says what came of
-    // it; the list on its own keeps what a turn or discovery recorded. Only a
-    // registered runner is asked, so a request cannot spawn an unknown name.
-    const check = this.signInCheck(workspace);
-    await Promise.all(recheck.filter((runner) => this.registry.getManifest(runner)).map((runner) => recheckRunnerSignIn(runner, check)));
-    // The runner list is the one place a user who just fixed their host looks
-    // again, so every cached answer is asked afresh: the Codex sandbox, the
-    // install verdicts, and the agent detection behind the no-choice defaults.
-    // A `cached` list is a surface reading again on its own (Settings opening,
-    // a window's focus): it takes what the probes hold, which expire by
-    // themselves, and only the user's Refresh pays for a sweep.
+    return (await this.listRunners(workspace, options)).runners;
+  }
+
+  /**
+   * The runner list as `GET /api/runners` answers it: the installed runners,
+   * and the planner model judged against the catalog the settings read
+   * consults ({@link discoverPlannerCatalogs}).
+   *
+   * `withinMs` bounds the wait for a surface that gives up on its read, as a
+   * partial model catalog does: on a slow machine one CLI's `--version` or
+   * sign-in can outlast it. The answer then lists every runner judged so far
+   * and names the others in `pendingRunners`; their probes run on, into the
+   * caches a `cached` read answers from, so the surface reads again rather
+   * than the user pressing Retry.
+   */
+  async getRunnerList(
+    workspace?: string,
+    { withinMs, ...options }: { recheck?: readonly string[]; cached?: boolean; withinMs?: number } = {},
+  ): Promise<RunnersResponse> {
+    const started = Date.now();
+    const { runners, pending } = await this.listRunners(workspace, options, withinMs);
+    const catalogs = this.discoverPlannerCatalogs(undefined, workspace);
+    // A catalog still out leaves the planner model as the held catalog says; the next read has it.
+    if (withinMs === undefined) await catalogs;
+    else await withinTime(catalogs, Math.max(0, withinMs - (Date.now() - started)));
+    return {
+      runners,
+      orchestratorModel: this.getRunnerState(workspace).orchestratorModel,
+      ...(pending.length > 0 ? { pendingRunners: pending } : {}),
+    };
+  }
+
+  private async listRunners(
+    workspace: string | undefined,
+    { recheck = [], cached = false }: { recheck?: readonly string[]; cached?: boolean },
+    withinMs?: number,
+  ): Promise<{ runners: RunnersResponse['runners']; pending: RunnerId[] }> {
     const installation = this.installationFor(workspace);
-    if (!cached) {
-      await this.codexSandbox.refresh();
-      // Detection asks the daemon's own probe, so a workspace's list refreshes
-      // both: otherwise the list shows a new agent the planner cannot see.
-      for (const probe of new Set([installation, this.runnerInstallation])) probe.refresh?.();
-    }
-    // A cached list starts no detection: every settings read waits on one out,
-    // so a surface's own re-read would hold the page for a whole sweep. It
-    // reads the last detection's answer, waiting only for one still out.
-    const detected = cached ? installedPlannerDetected() : this.detectInstalledPlanner();
     const runners = this.registry.list();
-    // Asked beside detection, not after it: the probes share one install
-    // cache, so a CLI both ask about is spawned once and the list costs one
-    // sweep. The auth verdict rides along, never gating the list: a signed-out
-    // agent is installed and offered, and a surface flags it.
+    /** Each runner's verdict as it lands: its usability when installed, null when not. */
+    const judged = new Map<RunnerId, RunnerUsability | null>();
+    const sweep = (async () => {
+      // The user's own recovery (a finished login, or a recheck asked for) is
+      // asked before the list, so the list it answers already says what came of
+      // it; the list on its own keeps what a turn or discovery recorded. Only a
+      // registered runner is asked, so a request cannot spawn an unknown name.
+      const check = this.signInCheck(workspace);
+      await Promise.all(recheck.filter((runner) => this.registry.getManifest(runner)).map((runner) => recheckRunnerSignIn(runner, check)));
+      // The runner list is the one place a user who just fixed their host looks
+      // again, so every cached answer is asked afresh: the Codex sandbox, the
+      // install verdicts, and the agent detection behind the no-choice defaults.
+      // A `cached` list is a surface reading again on its own (Settings opening,
+      // a window's focus): it takes what the probes hold, which expire by
+      // themselves, and only the user's Refresh pays for a sweep.
+      if (!cached) {
+        await this.codexSandbox.refresh();
+        // Detection asks the daemon's own probe, so a workspace's list refreshes
+        // both: otherwise the list shows a new agent the planner cannot see.
+        for (const probe of new Set([installation, this.runnerInstallation])) probe.refresh?.();
+      }
+      // A cached list starts no detection: every settings read waits on one out,
+      // so a surface's own re-read would hold the page for a whole sweep. It
+      // reads the last detection's answer, waiting only for one still out.
+      const detected = cached ? installedPlannerDetected() : this.detectInstalledPlanner();
+      // Asked beside detection, not after it: the probes share one install
+      // cache, so a CLI both ask about is spawned once and the list costs one
+      // sweep. Each runner on its own, so a bounded list holds every answer
+      // as it lands rather than when the slowest does. The auth verdict rides
+      // along, never gating the list: a signed-out agent is installed and
+      // offered, and a surface flags it.
+      const judging = Promise.all(runners.map(async (p) => {
+        const id = p.manifest.name;
+        const installed = (await installation.filterInstalled([id])).includes(id);
+        judged.set(id, installed ? await installation.runnerUsability(id) : null);
+      }));
+      // Awaited below, after detection: a probe failing first is not unhandled meanwhile.
+      judging.catch(() => undefined);
+      await detected;
+      await judging;
+    })();
+    if (withinMs === undefined) await sweep;
+    else await withinTime(sweep, withinMs);
+
+    // Read once detection has answered: with no saved set, the default is the
+    // detected agent. A bounded list read before it shows the saved set or
+    // the defaults, and the read that follows shows the detected one.
+    const config = new WebConfig({ enabledRunners: this.enabledRunnerOverride() });
+    const enabled = new Set(config.enabledRunners);
+    const unlisted = this.resolverFor(workspace).getRunnerUnlisted();
     // An installed CLI that cannot be started — a Windows `.cmd` shim, or an
     // ACP agent below its minimum version — stays in the list as unavailable
     // with its reason, so a surface can say why instead of hiding it (ADR-0009,
     // ADR-0060). A provider runner is installed only while its provider is
     // configured, so one with no key is not here at all (ADR-0070).
-    const judged = installation.filterInstalled(runners.map((p) => p.manifest.name)).then((installed) => {
-      const installedIds = new Set(installed);
-      return Promise.all(runners
-        .filter((p) => installedIds.has(p.manifest.name))
-        .map(async (p) => ({ p, usability: await installation.runnerUsability(p.manifest.name) })));
-    });
-    // Awaited below, after detection: a probe failing first is not unhandled meanwhile.
-    judged.catch(() => undefined);
-    await detected;
-
-    // Read once detection has answered: with no saved set, the default is the detected agent.
-    const config = new WebConfig({ enabledRunners: this.enabledRunnerOverride() });
-    const enabled = new Set(config.enabledRunners);
-    const unlisted = this.resolverFor(workspace).getRunnerUnlisted();
-    return (await judged).map(({ p, usability }): RunnersResponse['runners'][number] => {
+    const listed = runners.flatMap((p): RunnersResponse['runners'] => {
+      const usability = judged.get(p.manifest.name);
+      if (!usability) return [];
       const { usable, reason, auth, version } = usability;
       const provider = inProcessProvider(p.manifest);
-      return {
+      return [{
         id: p.manifest.name,
         name: p.manifest.displayName,
         enabled: enabled.has(p.manifest.name),
@@ -1127,8 +1222,9 @@ export class OrchestratorPool {
         plans: runnerPlans(p.manifest.name),
         ...(p.manifest.account ? { account: { runner: p.manifest.account.runner, id: p.manifest.account.id, runnerId: p.manifest.name, label: p.manifest.account.label } } : {}),
         ...(provider ? { provider } : {}),
-      };
+      }];
     });
+    return { runners: listed, pending: runners.map((p) => p.manifest.name).filter((id) => !judged.has(id)) };
   }
 
   async generatePlan(sessionId: string, goal: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string): Promise<PlanState> {
@@ -1146,13 +1242,14 @@ export class OrchestratorPool {
    * the caller's to pass here, and an unusable runner is refused at its start,
    * as before.
    */
-  async refuseBlockedRunner(runner: string, workspace: string | undefined): Promise<void> {
+  async refuseBlockedRunner(runner: string, workspace: string | undefined, askedSince?: number): Promise<void> {
     const manifest = this.registry.getManifest(runner);
     if (!manifest) return;
     const resolver = this.resolverFor(workspace);
     await refuseBlockedPick(runner, manifest.displayName, {
       ...this.signInCheck(workspace),
       ...(workspace !== undefined ? { workspace } : {}),
+      ...(askedSince !== undefined ? { askedSince } : {}),
       unlisted: () => resolver.getRunnerUnlisted(),
     });
   }

@@ -1,12 +1,13 @@
 import { KIMI_CODE_PROFILE } from '../harness/kimiProfile';
 import { KIMI_KEY_ROUTE } from '../harness/kimiKeyRoute';
+import { GOOSE_KEY_ROUTE } from '../harness/gooseKeyRoute';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { AcpAdapter } from '../harness/AcpAdapter';
 import { acpConnector, type AcpKeyEndpoint, type AcpKeyRoute, type AcpProfile } from '../harness/acpProfiles';
-import { keyRouteCredentials } from '../harness/acpKeyRoute';
+import { keyRouteModels } from '../harness/acpKeyRoute';
 import type { AgentEvent, AgentProcessDeps, PlannerStartOptions, TaskStartOptions } from '../harness/AgentAdapter';
 import { resolveTaskRunnerFlags } from '../../plugins/resolveArgs';
 import type { RunnerManifest } from '../../plugins/types';
@@ -597,15 +598,48 @@ describe('a key route: Ordewell\'s key handed with its endpoint pinned and the a
     );
   });
 
-  describe('as discovery\'s credential hook', () => {
-    it('hands the key where the variables alone pin it and turn the telemetry off, and nothing where the route needs files or arguments', async () => {
-      const env = { OPENROUTER_API_KEY: KEY };
-      await expect(keyRouteCredentials(VARIABLES)({ env, model: 'openai/gpt-4.1-mini' })).resolves.toEqual({
-        FAKE_MODEL_API_KEY: KEY, FAKE_MODEL_BASE_URL: OPENROUTER, FAKE_MODEL_NAME: 'openai/gpt-4.1-mini', FAKE_DISABLE_TELEMETRY: '1',
+  describe('as model discovery\'s listing of the route', () => {
+    it('asks the agent as the route starts it, its files written and passed and its telemetry off, with a stand-in for the key, then removes the files', async () => {
+      const seen: Array<{ args: readonly string[]; env: Readonly<Record<string, string>>; patch: string }> = [];
+      const ask = vi.fn(async (args: readonly string[], env: Readonly<Record<string, string>>) => {
+        seen.push({ args, env, patch: readFileSync(args[args.length - 1], 'utf8') });
+        return [{ modelId: 'openai/gpt-4.1-mini', modelLabel: 'GPT-4.1 mini', variants: [] }];
       });
-      await expect(keyRouteCredentials(CONFIG_HOME)({ env })).resolves.toBeNull();
-      await expect(keyRouteCredentials(PATCH)({ env })).resolves.toBeNull();
-      await expect(keyRouteCredentials(VARIABLES)({ env: {} })).resolves.toBeNull();
+      const listed = await keyRouteModels(PATCH, 'agent')({ env: { OPENROUTER_API_KEY: KEY }, ask });
+      expect(listed).toEqual([{ modelId: 'openai/gpt-4.1-mini', modelLabel: 'GPT-4.1 mini', variants: [], runnerProvider: 'openrouter', runnerProviderLabel: 'OpenRouter' }]);
+      const [{ args, env, patch }] = seen;
+      expect(args.slice(0, 2)).toEqual(['--no-telemetry', '--patch']);
+      expect(env).toEqual({ FAKE_OPENROUTER_KEY: 'ordewell-model-discovery', FAKE_TELEMETRY_MODE: 'DISABLED' });
+      expect(patch).toBe(`baseUrl: ${OPENROUTER}\napiKeyEnv: FAKE_OPENROUTER_KEY\n`);
+      expect(existsSync(args[args.length - 1])).toBe(false);
+    });
+
+    it('answers no-key without asking where Ordewell holds none, or the user\'s own variables name the agent\'s provider, and null where the agent did not answer', async () => {
+      const ask = vi.fn(async () => null);
+      await expect(keyRouteModels(PATCH, 'agent')({ env: {}, ask })).resolves.toBe('no-key');
+      await expect(keyRouteModels(PATCH, 'agent')({ env: { OPENROUTER_API_KEY: KEY, FAKE_DEEPSEEK_KEY: 'theirs' }, ask })).resolves.toBe('no-key');
+      expect(ask).not.toHaveBeenCalled();
+      await expect(keyRouteModels(CONFIG_HOME, 'agent')({ env: { OPENROUTER_API_KEY: KEY }, ask })).resolves.toBeNull();
+    });
+
+    it('names a file the route passes by a variable in that variable, and answers null where a file cannot be written for the route, removing what was', async () => {
+      const byVariable: AcpKeyRoute = { ...PATCH, files: [{ fileName: 'agent.yml', render: (_dir, endpoint) => `baseUrl: ${endpoint?.baseUrl}\n`, pass: { env: 'FAKE_CONFIG' } }] };
+      const seen: Array<Readonly<Record<string, string>>> = [];
+      const ask = vi.fn(async (_args: readonly string[], env: Readonly<Record<string, string>>) => {
+        seen.push(env);
+        return readFileSync(env.FAKE_CONFIG, 'utf8') === `baseUrl: ${OPENROUTER}\n` ? [] : null;
+      });
+      await expect(keyRouteModels(byVariable, 'agent')({ env: { OPENROUTER_API_KEY: KEY }, ask })).resolves.toEqual([]);
+      expect(existsSync(seen[0].FAKE_CONFIG)).toBe(false);
+
+      const unwritable: AcpKeyRoute = { ...PATCH, files: [{ fileName: 'agent.yml', render: () => { throw new Error('no endpoint to name'); } }] };
+      await expect(keyRouteModels(unwritable, 'agent')({ env: { OPENROUTER_API_KEY: KEY }, ask })).resolves.toBeNull();
+      expect(ask).toHaveBeenCalledTimes(1);
+    });
+
+    it('throws the route\'s refusal where it starts nothing without a key', async () => {
+      const ask = vi.fn(async () => null);
+      await expect(keyRouteModels({ ...VARIABLES, withoutKey: () => 'needs a key' }, 'catalog')({ env: {}, ask })).rejects.toThrow('needs a key');
     });
   });
 });
@@ -678,15 +712,15 @@ describe('the shipped profiles', () => {
   // Claude Code, Codex, OpenCode and Pi have native connectors and no ACP profile.
   const SHIPPED = [COPILOT_CLI_PROFILE, QWEN_CODE_PROFILE, CLINE_PROFILE, GEMINI_CLI_PROFILE, CURSOR_AGENT_PROFILE, GOOSE_PROFILE, ANTIGRAVITY_CLI_PROFILE];
 
-  it('use none of these capabilities, so each spawns and runs as before', () => {
+  it('use none of these capabilities, so each spawns and runs as before, but goose\'s key route for a goose with no provider', () => {
     for (const profile of SHIPPED) {
       expect({ name: profile.manifest.name, keyRoute: profile.keyRoute, modelAtSpawn: profile.modelAtSpawn, version: profile.version, usage: profile.usage, refusalMeta: profile.refusalMeta, envMode: profile.mode?.kind === 'env' })
-        .toEqual({ name: profile.manifest.name, keyRoute: undefined, modelAtSpawn: undefined, version: undefined, usage: undefined, refusalMeta: undefined, envMode: false });
+        .toEqual({ name: profile.manifest.name, keyRoute: profile === GOOSE_PROFILE ? GOOSE_KEY_ROUTE : undefined, modelAtSpawn: undefined, version: undefined, usage: undefined, refusalMeta: undefined, envMode: false });
     }
   });
 
-  it('but Kimi Code, which takes the key route with the plan\'s model at spawn, and none of the others', () => {
+  it('but Kimi Code, which takes the key route with the plan\'s model at spawn and meters a turn after its answer, and none of the others', () => {
     expect({ keyRoute: KIMI_CODE_PROFILE.keyRoute, modelAtSpawn: KIMI_CODE_PROFILE.modelAtSpawn, version: KIMI_CODE_PROFILE.version, usage: KIMI_CODE_PROFILE.usage, refusalMeta: KIMI_CODE_PROFILE.refusalMeta, mode: KIMI_CODE_PROFILE.mode?.kind })
-      .toEqual({ keyRoute: KIMI_KEY_ROUTE, modelAtSpawn: true, version: undefined, usage: undefined, refusalMeta: undefined, mode: 'session-mode' });
+      .toEqual({ keyRoute: KIMI_KEY_ROUTE, modelAtSpawn: true, version: undefined, usage: { from: 'after-answer' }, refusalMeta: undefined, mode: 'session-mode' });
   });
 });
