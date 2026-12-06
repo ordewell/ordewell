@@ -5,8 +5,6 @@ import { lastMessage } from './chat';
 
 const key = (name: string, char?: string) => ({ type: 'key' as const, key: { name, char } });
 const press = (state: TuiState, name: string, char?: string): Step => reduce(state, key(name, char));
-const runSlash = (state: TuiState, text: string): Step =>
-  reduce({ ...state, focus: 'chat', editor: { ...state.editor, text, cursor: text.length } }, key('enter'));
 
 function task(over: Partial<TaskView> = {}): TaskView {
   return {
@@ -50,7 +48,7 @@ describe('task skills picker (K)', () => {
 
   it('offers unresolved attachments when the task skill catalog is empty', () => {
     const state = planPane({ taskSkills: [], tasks: [task({ skills: ['not-created'] })] });
-    const picker = pickerOf(runSlash(state, '/task-skills 1').state);
+    const picker = pickerOf(press(state, 'char', 'K').state);
     expect(picker.items.map((item) => item.label)).toEqual(['not-created (not found)']);
     expect(picker.chosen).toEqual(['not-created']);
   });
@@ -86,33 +84,6 @@ describe('task skills picker (K)', () => {
 
     expect(asked.state.overlay).toBeNull();
     expect(lastMessage(asked.state)!.text).toContain('Manual tasks');
-  });
-});
-
-describe('/task-skills', () => {
-  it('opens the picker without a list', () => {
-    expect(pickerOf(runSlash(planPane(), '/task-skills 1').state).title).toContain('Skills');
-  });
-
-  it('sets the named skills', () => {
-    const done = runSlash(planPane(), '/task-skills 2 TDD,API-CONVENTIONS tdd');
-
-    expect(done.effects).toMatchObject([
-      { type: 'updateTask', taskId: 't2', changes: { skills: ['tdd', 'api-conventions'] } },
-    ]);
-  });
-
-  it('clears with none', () => {
-    expect(runSlash(planPane(), '/task-skills 1 none').effects).toMatchObject([
-      { type: 'updateTask', taskId: 't1', changes: { skills: [] } },
-    ]);
-  });
-
-  it('refuses a name that is not a task skill', () => {
-    const done = runSlash(planPane(), '/task-skills 1 nope');
-
-    expect(done.effects).toEqual([]);
-    expect(lastMessage(done.state)!.text).toContain('No task skill named "nope"');
   });
 });
 

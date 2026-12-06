@@ -1,9 +1,8 @@
 import { codexSandboxNotice } from '@ordewell/core';
 import { noExecutorRefusal, dependentsNotice, dependentsOf, loopLeaveNotice, loopRemovalRefusal, pastGateConfirmation, titledRefs, resolveUserTaskRef } from '@ordewell/core/plan-utils';
-import { findTask, refFor, titledRefFor, type ModelView, type TaskView, type TuiState } from '../state';
-import { assignedModelFor, effortsForTask, modesForTask, runnerAccepts } from '../taskAssignment';
+import { refFor, titledRefFor, type ModelView, type TaskView, type TuiState } from '../state';
+import { assignedModelFor, modesForTask } from '../taskAssignment';
 import { picker, pickerItemsFor } from './pickers';
-import { runnerPickRefusal } from '../runnerChoice';
 import { fail, step, withSession, type Step } from './shared';
 
 const noExecutor = (task: TaskView, manual: string, script: string): string => noExecutorRefusal(task.type, manual, script);
@@ -255,88 +254,6 @@ export function assignTaskEffort(
     changes: { assignedModel },
     message: `Task ${refFor(state, task)} thinking effort set to ${thinkingEffort ?? 'runner default'}.`,
   }]);
-}
-
-export function taskModelCommand(state: TuiState, args: string[]): Step {
-  return taskCommand(state, args[0], (sessionId, taskId) => {
-    const task = findTask(state.tasks, taskId)!;
-    // The picker is where a task with no model is refused, so a named one never reaches an update.
-    if (!args[1] || task.type !== 'ai') return openTaskModelPicker(state, task);
-    const model = state.models.find((candidate) => candidate.id === args[1]) ?? {
-      id: args[1],
-      label: args[1],
-      provider: '',
-      variants: [],
-    };
-    if (!runnerAccepts(task, model)) {
-      return fail(state, `${model.label} was not discovered for ${task.assignedRunner}.`);
-    }
-    return assignTaskModel(state, sessionId, task, model);
-  });
-}
-
-export function taskRunnerCommand(state: TuiState, args: string[]): Step {
-  return taskCommand(state, args[0], (sessionId, taskId) => {
-    const task = findTask(state.tasks, taskId)!;
-    if (!args[1] || task.type !== 'ai') return openTaskRunnerPicker(state, task);
-    const runner = state.runners.find((candidate) => candidate.id === args[1]);
-    if (!runner) return fail(state, `Unknown runner "${args[1]}".`);
-    // Moving the task onto a blocked runner is a new pick (ADR-0052).
-    const refusal = runner.id === task.assignedRunner ? null : runnerPickRefusal(runner);
-    if (refusal) return fail(state, refusal);
-    return assignTaskRunner(state, sessionId, task, runner.id, runner.name);
-  });
-}
-
-export function taskModeCommand(state: TuiState, args: string[]): Step {
-  return taskCommand(state, args[0], (sessionId, taskId) => {
-    const task = findTask(state.tasks, taskId)!;
-    if (!args[1] || task.type !== 'ai') return openTaskModePicker(state, task);
-    const mode = modesForTask(state.modesByRunner, task).find((candidate) => candidate.id === args[1]);
-    if (!mode) return fail(state, `Unsupported mode "${args[1]}" for ${task.assignedRunner}.`);
-    if (mode.unavailable) return fail(state, `Mode "${mode.id}" of ${task.assignedRunner} is unavailable on this host: ${mode.unavailable}`);
-    return assignTaskMode(state, sessionId, task, mode.id, mode.label);
-  });
-}
-
-export function taskEffortCommand(state: TuiState, args: string[]): Step {
-  return taskCommand(state, args[0], (sessionId, taskId) => {
-    const task = findTask(state.tasks, taskId)!;
-    if (!args[1] || task.type !== 'ai') return openTaskEffortPicker(state, task);
-    if (!task.assignedModel) return fail(state, 'Choose a model for this task before setting its thinking effort.');
-    const effort = args[1].toLowerCase();
-    const value = effort === 'default' || effort === 'none' ? undefined : args[1];
-    const supported = effortsForTask(state.models, task);
-    if (value && supported.length > 0 && !supported.some((variant) => variant.id === value)) {
-      return fail(state, `Unsupported effort "${value}" for ${task.assignedModel.modelLabel}.`);
-    }
-    return assignTaskEffort(state, sessionId, task, value);
-  });
-}
-
-export function taskSkillsCommand(state: TuiState, args: string[]): Step {
-  return taskCommand(state, args[0], (sessionId, taskId) => {
-    const task = findTask(state.tasks, taskId)!;
-    if (args.length < 2) return openTaskSkillsPicker(state, task);
-    if (task.type !== 'ai') return fail(state, noExecutor(task, 'they take no skills.', 'it takes no skills.'));
-    const value = args.slice(1).join(' ');
-    const names = value.toLowerCase() === 'none' ? [] : [...new Set(value.toLowerCase().split(/[,\s]+/).filter(Boolean))];
-    const unknown = names.filter((name) => !state.taskSkills.some((s) => s.name === name));
-    if (unknown.length > 0) {
-      return fail(state, `No task skill named ${unknown.map((n) => `"${n}"`).join(', ')}. Task skills: ${state.taskSkills.map((s) => s.name).join(', ') || 'none'}.`);
-    }
-    return assignTaskSkills(state, sessionId, task, names);
-  });
-}
-
-export function taskOpsCommand(state: TuiState, args: string[]): Step {
-  return taskCommand(state, args[0], (_sessionId, taskId) => {
-    const task = findTask(state.tasks, taskId)!;
-    const subtask = !state.tasks.some((t) => t.id === taskId);
-    const value = args[1]?.toLowerCase();
-    if (value !== undefined && value !== 'on' && value !== 'off') return fail(state, 'Usage: /task-ops <id> [on|off]');
-    return toggleTaskOps(state, task, subtask, value === undefined ? !task.ops : value === 'on');
-  });
 }
 
 export function addTask(state: TuiState, title: string): Step {

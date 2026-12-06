@@ -79,7 +79,6 @@ export type Effect =
   | { type: 'isolationContinue'; sessionId: string; mode: 'stash' | 'shared' }
   /** `watch`: the resolver may start now, and no stream is open to show it. */
   | { type: 'resolveConflict'; sessionId: string; taskId: string; watch?: true }
-  | { type: 'saveSession'; sessionId: string }
   | { type: 'closeSession'; sessionId: string }
   | { type: 'execute'; sessionId: string }
   | { type: 'stopExecution'; sessionId: string }

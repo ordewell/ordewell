@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import {
   parseSlash, SLASH_COMMANDS, findCommand, completions, registerSkillCommands,
   slashTokens, activeToken, skillMatchKind, tokenCompletions,
-  slashCommandTable, canonicalCommandName, renamedNotice, composerCompletions, parseRunnerCommand,
+  slashCommandTable, canonicalCommandName, COMMAND_ALIASES, listedNow, listingContext, renamedNotice, composerCompletions, parseRunnerCommand,
 } from '../slash';
 
 describe('parseSlash', () => {
@@ -27,16 +27,26 @@ describe('SLASH_COMMANDS', () => {
   // capability the webview exposes must be reachable from the TUI.
   const REQUIRED = [
     'help', 'planner', 'key-set', 'allowlist', 'refresh', 'login',
-    'sessions', 'new', 'save', 'load', 'delete',
+    // No save and no load: sessions persist as they change, and /sessions loads one.
+    'sessions', 'new', 'delete',
     'runners', 'settings',
     // No 'plan': typing the goal starts planning, so an alias would only
     // shadow /planner on completion.
     'run', 'stop', 'approve',
-    'add-task', 'remove-task', 'complete', 'revert', 'skip', 'retry', 'cancel', 'force-start',
-    // Per-task assignment editors, in the order each choice constrains the next.
-    'task-runner', 'task-model', 'task-effort', 'task-mode', 'task-deps', 'task-skills',
+    // Kept: an empty plan hides the plan pane, so no `a` key reaches it to add the first task.
+    'add-task', 'complete', 'revert', 'skip', 'retry', 'cancel', 'force-start',
     'quit',
   ];
+
+  // Each has a route that is not a command: the plan pane's keys assign and
+  // edit a task (R o e M D K O, a, d), /sessions loads one, and a session saves itself.
+  it.each(['remove-task', 'save', 'load', 'task-runner', 'task-model', 'task-effort', 'task-mode', 'task-deps', 'task-skills', 'task-ops'])(
+    'no longer exposes /%s',
+    (name) => {
+      expect(findCommand(name)).toBeUndefined();
+      expect(SLASH_COMMANDS.map((c) => c.name)).not.toContain(name);
+    },
+  );
 
   it.each(REQUIRED)('exposes /%s', (name) => {
     expect(findCommand(name)).toBeDefined();
@@ -73,7 +83,7 @@ describe('completions', () => {
 
   it('filters by prefix', () => {
     const names = completions('/re').map((c) => c.name);
-    expect(names).toContain('remove-task');
+    expect(names).toContain('refresh');
     expect(names).not.toContain('verify');
   });
 
@@ -88,7 +98,7 @@ describe('completions', () => {
   });
 
   it('stops suggesting once the command is complete and args are being typed', () => {
-    expect(completions('/task-model 2 gpt')).toEqual([]);
+    expect(completions('/continue 2 gpt')).toEqual([]);
   });
 });
 
@@ -309,7 +319,7 @@ describe('/model, a plain alias of /planner', () => {
     expect(renamedNotice('/model')).toBeNull();
     expect(completions('/pl').map((c) => c.name)).not.toContain('model');
     expect(completions('/pla').map((c) => c.name)).not.toContain('model');
-    expect(canonicalCommandName('task-model')).toBe('task-model');
+    expect(canonicalCommandName('planner')).toBe('planner');
   });
 });
 
@@ -321,12 +331,12 @@ describe('/merge and its deprecated alias /handoff', () => {
     expect(SLASH_COMMANDS.map((c) => c.name)).not.toContain('handoff');
   });
 
-  it('keeps /handoff as an alias of /merge that says it is deprecated', () => {
+  it('keeps /handoff as a hidden alias of /merge that says in one line what it is now', () => {
     expect(canonicalCommandName('/handoff')).toBe('merge');
-    const alias = slashCommandTable().find((c) => c.name === 'handoff');
-    expect(alias?.description).toMatch(/deprecated: use \/merge/i);
-    const table = slashCommandTable().map((c) => c.name);
-    expect(table.indexOf('handoff')).toBe(table.indexOf('merge') + 1);
+    expect(findCommand('handoff')).toBeDefined();
+    expect(renamedNotice('/handoff')).toBe('`/handoff` is now `/merge`.');
+    expect(slashCommandTable().map((c) => c.name)).not.toContain('handoff');
+    expect(completions('/hand').map((c) => c.name)).not.toContain('handoff');
   });
 
   it('a skill named handoff or merge may not shadow them', () => {
@@ -347,12 +357,12 @@ describe('/key-set and its deprecated alias /key', () => {
     expect(SLASH_COMMANDS.map((c) => c.name)).not.toContain('key');
   });
 
-  it('keeps /key as an alias of /key-set that says it is deprecated', () => {
+  it('keeps /key as a hidden alias of /key-set that says in one line what it is now', () => {
     expect(canonicalCommandName('/key')).toBe('key-set');
-    const alias = slashCommandTable().find((c) => c.name === 'key');
-    expect(alias?.description).toMatch(/deprecated: use \/key-set/i);
-    const table = slashCommandTable().map((c) => c.name);
-    expect(table.indexOf('key')).toBe(table.indexOf('key-set') + 1);
+    expect(findCommand('key')).toBeDefined();
+    expect(renamedNotice('/key')).toBe('`/key` is now `/key-set`.');
+    expect(slashCommandTable().map((c) => c.name)).not.toContain('key');
+    expect(completions('/key').map((c) => c.name)).toEqual(['key-set']);
   });
 });
 
@@ -372,5 +382,44 @@ describe('/approve, a hidden alias of /run', () => {
     registerSkillCommands([{ name: 'approve', description: 'A skill pretending to be approve' }]);
     expect(findCommand('approve')?.source).toBeUndefined();
     registerSkillCommands([]);
+  });
+});
+
+describe('every deprecated alias', () => {
+  it.each(COMMAND_ALIASES.filter((a) => a.deprecated).map((a) => a.name))('/%s is hidden, still runs and cannot be shadowed by a skill', (name) => {
+    expect(COMMAND_ALIASES.find((a) => a.name === name)?.hidden).toBe(true);
+    expect(slashCommandTable().map((c) => c.name)).not.toContain(name);
+    expect(completions('/').map((c) => c.name)).not.toContain(name);
+    expect(findCommand(name)).toBeDefined();
+    registerSkillCommands([{ name, description: 'A skill pretending to be it' }]);
+    expect(findCommand(name)?.source).toBeUndefined();
+    registerSkillCommands([]);
+  });
+});
+
+describe('/resend, listed only while a planner turn waits on its usage limit', () => {
+  const waiting = { resendPending: true };
+  const idle = { resendPending: false };
+  const token = (text: string) => activeToken(text, text.length)!;
+
+  it('always runs when typed, whatever the state', () => {
+    expect(findCommand('resend')).toBeDefined();
+  });
+
+  it('is offered to Tab and the grey hint only while a turn waits', () => {
+    expect(composerCompletions(token('/res'), null, idle)).not.toContain('resend');
+    expect(composerCompletions(token('/res'), null, waiting)).toContain('resend');
+    expect(composerCompletions(token('/re'), null, idle)).toContain('refresh');
+  });
+
+  it('leaves completions() state-free, and the other commands unconditional', () => {
+    expect(completions('/res').map((c) => c.name)).toContain('resend');
+    expect(SLASH_COMMANDS.filter((c) => c.listedWhen).map((c) => c.name)).toEqual(['resend']);
+    expect(SLASH_COMMANDS.every((c) => listedNow(c, idle) === !c.listedWhen)).toBe(true);
+  });
+
+  it('is built from the TUI state by listingContext', () => {
+    expect(listingContext({ plannerResend: null })).toEqual(idle);
+    expect(listingContext({ plannerResend: { at: '2030-01-01T00:00:00Z' } })).toEqual(waiting);
   });
 });

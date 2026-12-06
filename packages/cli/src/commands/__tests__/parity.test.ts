@@ -14,8 +14,6 @@ const TUI_ONLY: Record<string, string> = {
   help: '`ordewell --help`, which is not a subcommand',
   quit: 'nothing to exit — a CLI command has already returned',
   new: 'every `ordewell plan` already starts a fresh session',
-  save: 'plans are persisted server-side as they change; there is nothing to flush',
-  load: '`ordewell sessions load <id>`',
   delete: '`ordewell sessions delete <id>`',
   settings: 'a stepped panel over the headless `ordewell auto`, `supervisor`, `automerge`, `trailer`, `autorun`, `delegation` and `parallel` commands',
   open: 'it opens a task\'s view in the full-screen terminal; a shell has no view to switch to, and `ordewell checkpoint` answers from one',
@@ -37,6 +35,8 @@ const CLI_ONLY = [
   'model', 'planner-effort',
   // A checkout's own setup, for the daemon's Docker; a task's container is not a thing to manage from a run.
   'containers',
+  // The headless form of the plan pane's keys (R o e M D K O, d), which replaced these slash commands.
+  'remove-task', 'task-runner', 'task-model', 'task-effort', 'task-mode', 'task-deps', 'task-skills', 'task-ops',
   // A scripted run in a throwaway repository, for someone with no coding agent yet; the TUI already has one.
   'demo',
   // Runner accounts (ADR-0082): the user's sign-ins, kept by the daemon; the TUI's own screen for them is its next step.

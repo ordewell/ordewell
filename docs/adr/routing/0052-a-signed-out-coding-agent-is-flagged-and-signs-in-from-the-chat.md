@@ -190,7 +190,7 @@ The TUI words each blocked row as the status and the usual command:
 needed · /login cline` for Cline's setup),
 `No usable model · /refresh`, `Couldn't load models · /refresh`, with no other
 ornament; its label is red. Enter on a blocked row, ticking it on in `/runners`,
-`/runners <id> on` and `/task-runner <task> <id>` say the refusal with its way in
+`/runners <id> on` and the plan pane's `R` picker say the refusal with its way in
 and change nothing. A pick the daemon refuses reads the planner and the runner
 rows again, so the stepper's early display of it is undone.
 

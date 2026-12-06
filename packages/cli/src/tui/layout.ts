@@ -3,7 +3,7 @@ import { firstGrapheme, nextBoundary, pad, palette, previousBoundary, sanitize, 
 import { cursorInLines, type CursorPosition } from './editor';
 import { assignmentFlagText, checkpointCardLines, conversationLength, conversationTail, subplannerCardLines, tokenLine } from './blocks';
 import { bodyMode, chatEditorRoomFor, chatPaneWidth, planPaneWidth, stackRows, type BodyMode, type PaneRect } from './geometry';
-import { slashCommandTable, type SlashCategory } from './slash';
+import { listedNow, listingContext, slashCommandTable, type ListingContext, type SlashCategory } from './slash';
 import { checkpointsBelow, continuesTask, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, planRows, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, selectedPlanRow, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PlanRow, type RunnerView, type TaskView, type TuiState } from './state';
 import { runnerRowChoice } from './runnerChoice';
 import { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, DELEGATION_OFFERED, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_COMMANDS, describeUnusedPlanningKey, isCliProvider, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel } from '@ordewell/core';
@@ -1828,7 +1828,7 @@ function taskLines(state: PlanInputs, planRow: PlanRow, index: number, cols: num
     // are named as what leaving the editor gets you, not as keys that work here
     // — while the prompt is open every letter types into it.
     lines.push(style.grey(`${bodyPad}enter save · esc cancel`));
-    lines.push(style.grey(truncate(`${bodyPad}then R runner · o model · e effort · M mode · D deps · K skills`, cols)));
+    lines.push(style.grey(truncate(`${bodyPad}then R runner · o model · e effort · M mode · D deps · K skills · O ops`, cols)));
   }
 
   return { lines, editorLine, spins };
@@ -1930,10 +1930,10 @@ function keySheetBody(cols: number): string[] {
   return body;
 }
 
-function commandSheetBody(cols: number): string[] {
+function commandSheetBody(cols: number, listing: ListingContext): string[] {
   const body: string[] = [];
   for (const [category, title] of Object.entries(CATEGORY_TITLE) as [SlashCategory, string][]) {
-    const commands = slashCommandTable().filter((c) => c.category === category);
+    const commands = slashCommandTable().filter((c) => c.category === category && listedNow(c, listing));
     if (commands.length === 0) continue;
     body.push(style.bold(title));
     for (const command of commands) {
@@ -1969,8 +1969,8 @@ function commandSheetBody(cols: number): string[] {
   return body;
 }
 
-export function helpLayout(rows: number, cols: number, sheet: HelpSheet = 'commands'): HelpLayout {
-  const body = sheet === 'keys' ? keySheetBody(cols) : commandSheetBody(cols);
+export function helpLayout(rows: number, cols: number, sheet: HelpSheet = 'commands', listing: ListingContext = { resendPending: false }): HelpLayout {
+  const body = sheet === 'keys' ? keySheetBody(cols) : commandSheetBody(cols, listing);
 
   // The sheet is a table: clip long descriptions to one row each rather than
   // wrapping them, which would break the two-column alignment.
@@ -2096,5 +2096,5 @@ export function approvalScrollMax(state: TuiState): number {
 /** How far the help sheet can scroll at the size it is about to be painted. */
 export function helpScrollMax(state: TuiState): number {
   const sheet = state.overlay?.kind === 'help' ? state.overlay.sheet : undefined;
-  return helpLayout(bodyRows(state), state.cols, sheet).maxScroll;
+  return helpLayout(bodyRows(state), state.cols, sheet, listingContext(state)).maxScroll;
 }
