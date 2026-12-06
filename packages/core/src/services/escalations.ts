@@ -400,6 +400,15 @@ function stranded(row: TaskWithParent, start: Extract<CheckStart, { kind: 'fix-u
 }
 
 /**
+ * Why a task failed: its verdict's reason, or where it never reached one (a
+ * start the agent refused) the reason its attempt recorded, which is the
+ * runner's words and so redacted as all its text is.
+ */
+function failedReason(task: Task): string {
+  return task.verdict?.reason || redactAgentText(task.outputSummary?.reviewReason ?? '').trim() || 'It failed.';
+}
+
+/**
  * A failed task, but for a loop's check that is no failure yet because its
  * loop goes on (ADR-0045 L3), and one stopped by a body task that is listed in
  * its place: retrying that task is what lets the loop go on (L7), so the check
@@ -409,7 +418,7 @@ function failed(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait |
   const { task } = row;
   if (outOfRounds(task)) return { kind: 'out-of-rounds', ...ended(row, `Its loop ran out of rounds: it failed round ${loopRoundOf(task)} of ${task.loop?.maxRounds}.`, input, rows) };
   if (!betweenRounds(task)) {
-    const wait: Wait = { kind: 'failed', ...ended(row, task.verdict?.reason || 'It failed.', input, rows) };
+    const wait: Wait = { kind: 'failed', ...ended(row, failedReason(task), input, rows) };
     return task.verdict?.modeRefusal ? withModeSwitch(row, wait, task.verdict.modeRefusal, input, rows) : wait;
   }
   const repeating = waitOf(input.waits.get(task.id) ?? [], 'repeating');
