@@ -878,7 +878,12 @@ export class ModelDiscovery {
     const ownModels = Array.isArray(own?.answer)
       ? own.answer.map((model) => ({ ...(acp.keyRoute!.standsIn ? model : signInListed(model, label)), ...(refused ? { plannerRefusal: refused } : {}) }))
       : [];
-    const keyModels = 'answer' in key && Array.isArray(key.answer) ? key.answer : [];
+    // A model the agent lists under its own id may refuse the route's form of it (Qwen's settings): the agent's entry is the one that starts.
+    const ownIds = new Set(ownModels.map((model) => model.modelId));
+    const ownModelId = acp.keyRoute!.ownModelId;
+    const keyModels = 'answer' in key && Array.isArray(key.answer)
+      ? key.answer.filter((model) => !ownIds.has(ownModelId?.(model.modelId) ?? ''))
+      : [];
     const seen = new Set<string>();
     const models = [...ownModels, ...keyModels].filter((model) => !seen.has(model.modelId) && seen.add(model.modelId));
     const keyAnswer = 'answer' in key ? key.answer : undefined;

@@ -104,6 +104,22 @@ describe('what the list reads', () => {
   });
 });
 
+describe('a task that failed before it reached a verdict', () => {
+  // A start the agent refused records why only in its output summary: "It failed." named nothing to act on.
+  it('says why from what its attempt recorded, redacted as the runner\'s words are', () => {
+    const said = 'Qwen Code does not know the model "x" on key sk-or-v1-0123456789abcdef0123456789abcdef';
+    const [entry] = listFor([task('t1', 1, { status: 'failed', outputSummary: { reviewReason: said, logTail: said, capturedAt: '' } })], { attempts: { t1: 1 } });
+    expect(entry).toMatchObject({ kind: 'failed', reason: redactAgentText(said) });
+    expect(entry.reason).not.toContain('0123456789abcdef');
+  });
+
+  it('keeps the verdict\'s reason first, and says only that it failed when nothing was recorded', () => {
+    const recorded = { reviewReason: 'an older summary', logTail: '', capturedAt: '' };
+    expect(listFor([task('t1', 1, { status: 'failed', verdict: failedVerdict('failed'), outputSummary: recorded })], { attempts: { t1: 1 } })[0].reason).toBe('it did not hold');
+    expect(listFor([task('t1', 1, { status: 'failed' })], { attempts: { t1: 1 } })[0].reason).toBe('It failed.');
+  });
+});
+
 describe('a loop\'s check between rounds that nothing will run (ADR-0045 L5)', () => {
   const check = (bodyStatus: Task['status'] = 'completed') => [
     task('c', 1, { status: 'failed', verdict: failedVerdict('failed'), loop: { body: ['b'], maxRounds: 3 } }),

@@ -222,6 +222,13 @@ export interface RunnerKeyRouteModels {
   signInPlannerRefusal?(env: RunnerEnv): string | undefined;
   /** The route stands in only where the agent has no sign-in of its own, so that sign-in's models keep their bare ids (`AcpKeyRoute.standsIn`). */
   standsIn?: boolean;
+  /**
+   * The id the agent's own listing names one of the route's models by, where
+   * the agent refuses the route's form of a model it already lists under that
+   * id: such a model is left to the agent's own entry. Undefined for a model
+   * the route names as the agent does.
+   */
+  ownModelId?(modelId: string): string | undefined;
 }
 
 export type ApiAuthMethod =

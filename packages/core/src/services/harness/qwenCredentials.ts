@@ -88,3 +88,10 @@ export const qwenKeyModels: RunnerKeyRouteModels = async ({ env, fetch }) => {
   return models ? models.map((model) => ({ ...model, modelId: runtimeId(model.modelId) })) : keyCatalogFailed(own.vendor);
 };
 qwenKeyModels.standsIn = true;
+// Started on a model its own settings list, Qwen keeps that entry, listed as
+// `<id>(<auth>)`, and makes no runtime one, so it refuses the runtime id: the
+// settings' entry is listed alone.
+qwenKeyModels.ownModelId = (model) => {
+  const runtime = RUNTIME_ID.exec(model);
+  return runtime ? `${runtime[2]}(${runtime[1]})` : undefined;
+};

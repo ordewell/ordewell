@@ -115,4 +115,23 @@ describe('qwenKeyModels', () => {
 
     expect(models.map((m) => m.modelId).sort()).toEqual(['$runtime|openai|openai/gpt-4o-mini(openai)', '$runtime|openai|qwen/qwen4-35b-a3b(openai)']);
   });
+
+  // Started with OPENAI_MODEL on a model its ~/.qwen settings list, Qwen keeps
+  // that entry and refuses the runtime id ("not found for authType 'openai'").
+  it('leaves a model the user\'s own Qwen settings list to that entry, so no listed model fails to start', async () => {
+    const own = [
+      { modelId: '$runtime|openai|qwen/qwen4-35b-a3b(openai)', modelLabel: 'qwen/qwen4-35b-a3b', variants: [] },
+      // How Qwen 0.26.6 lists a modelProviders.openai entry of its settings.
+      { modelId: 'openai/gpt-4o-mini(openai)', modelLabel: 'openai/gpt-4o-mini (OpenRouter)', variants: [] },
+    ];
+    const client: AcpClientImpl = async () => own;
+    const registry = { getManifest: (id: string) => (id === 'qwen-code' ? QWEN_CODE_MANIFEST : undefined) } as unknown as RunnerRegistry;
+    const env = async () => ({ ...process.env, OPENROUTER_API_KEY: KEY, OPENAI_BASE_URL: undefined, OPENAI_API_KEY: undefined });
+    const models = await new ModelDiscovery(registry, undefined, served, undefined, undefined, undefined, env, client).discover('qwen-code');
+
+    expect(models.map((m) => m.modelId).sort()).toEqual(['$runtime|openai|qwen/qwen4-35b-a3b(openai)', 'openai/gpt-4o-mini(openai)']);
+    expect(models.find((m) => m.modelId === 'openai/gpt-4o-mini(openai)')?.modelLabel).toBe('openai/gpt-4o-mini (OpenRouter)');
+    expect(qwenKeyModels.ownModelId?.('$runtime|openai|openai/gpt-4o-mini(openai)')).toBe('openai/gpt-4o-mini(openai)');
+    expect(qwenKeyModels.ownModelId?.('openai/gpt-4o-mini(openai)')).toBeUndefined();
+  });
 });
