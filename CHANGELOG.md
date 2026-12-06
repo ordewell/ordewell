@@ -8,6 +8,48 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.15.8] - 2026-12-06
+
+**On macOS, with 0.14.18 to 0.15.5: Update inside the app cannot install this
+release**, because the bug is in the version you have. Quit Ordewell and
+download 0.15.8 from [ordewell.ai/download](https://ordewell.ai/download)
+instead. From 0.15.6 on, in-app updates install. You need to do this only once.
+
+### Added
+
+- goose can run on the OpenRouter key saved in Ordewell when it has no provider
+  of its own set up (#345).
+
+### Changed
+
+- Kimi Code, Grok Build and DeepSeek Harness list the models of the route their
+  tasks run on. With both the agent's own sign-in and a provider key saved in
+  Ordewell, you see both lists, and sign-in models have ids that start with
+  `sign-in:` (#345).
+- A planner is offered only models it can start. Ordewell says which planners
+  need a key, and a saved planner model the agent refuses stays marked instead
+  of being swapped for another (#345).
+- `/refresh` and `ordewell refresh` ask every agent for its models again (#345).
+- On a busy machine, the list of coding agents shows the ones that have
+  answered and fills in the rest, in the desktop app and in VS Code (#345).
+
+### Fixed
+
+- An empty model list now says why (#345).
+- A task whose agent refuses to start now shows the agent's reason, instead of
+  staying pending or saying only "It failed." (#345).
+- Copilot lists its models only once one of them starts, so a GitHub account
+  without Copilot access no longer offers models that all fail (#345).
+- Qwen Code on a provider key lists the key's models. A model your own Qwen
+  settings also list is left to that entry, so it no longer fails at start
+  (#345).
+- A provider key with a large model catalog no longer makes the planner's
+  prompt too long for models with a small context window (#345).
+- A coding agent that is slow to report its version is no longer shown as
+  missing (#345).
+- Checking Grok Build and DeepSeek Harness for models no longer leaves sessions
+  in your home folder (#345).
+
 ## [0.15.7] - 2026-12-05
 
 **On macOS, with 0.14.18 to 0.15.5: Update inside the app cannot install this

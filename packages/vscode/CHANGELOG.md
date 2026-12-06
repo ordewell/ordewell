@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## [0.15.8] - 2026-12-06
+
+### Added
+
+- goose can run on the OpenRouter key saved in Ordewell when it has no provider of its own set up.
+
+### Changed
+
+- Kimi Code, Grok Build and DeepSeek Harness list the models of the route their tasks run on. With both the agent's own sign-in and a provider key, you see both lists, and sign-in models have ids that start with `sign-in:`.
+- A planner is offered only models it can start. Ordewell says which planners need a key, and a saved planner model the agent refuses stays marked.
+- Each agent's models show as soon as that agent answers, instead of after all of them.
+
+### Fixed
+
+- An empty model list now says why.
+- A task whose agent refuses to start now shows the agent's reason.
+- Copilot lists its models only once one of them starts, so an account without Copilot access no longer offers models that all fail.
+- Qwen Code on a provider key lists the key's models, and a model your own Qwen settings also list no longer fails at start.
+- A coding agent that is slow to report its version is no longer shown as missing.
+
 ## [0.15.7] - 2026-12-05
 
 ### Changed
