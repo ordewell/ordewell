@@ -594,7 +594,8 @@ describe('goose behind a proxy', () => {
   afterEach(() => restore());
 
   it('reaches Ordewell\'s loopback server off the proxy, keeping the user\'s own NO_PROXY entries', async () => {
-    restore = setEnv({ HTTP_PROXY: 'http://proxy.example:3128', ALL_PROXY: undefined, NO_PROXY: 'corp.example, .internal', no_proxy: undefined });
+    // The lower-case spelling is cleared first: on Windows it is the same variable, and clearing it last would erase the entries set here.
+    restore = setEnv({ HTTP_PROXY: 'http://proxy.example:3128', ALL_PROXY: undefined, no_proxy: undefined, NO_PROXY: 'corp.example, .internal' });
     const { mcp } = await taskToken();
     expect(new URL(mcp.url).hostname).toBe('127.0.0.1');
     const { spawned, adapter } = goose(replay('ordewell-tool', EAGER_CONTACT));
