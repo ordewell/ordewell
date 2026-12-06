@@ -10,7 +10,7 @@ get their models and credentials in different ways, described below.
 ## Who plans
 
 `ordewell planner` lists the two kinds of planner. `/planner` (or `/model`, its alias) in the terminal UI or in
-VS Code, or the planner bar in VS Code, picks one. `/task-model` is a different command: it sets one task's model.
+VS Code, or the planner bar in VS Code, picks one. A task's own model is a different choice: in the terminal UI, press `o` on the task in the plan pane.
 
 A **harness planner** is a coding agent planning: pick a runner such as `claude-code`,
 `codex`, `opencode` or `pi`, and the planner conversation runs through that agent
@@ -640,7 +640,7 @@ exactly those models, and `ORDEWELL_SMOKE_TIMEOUT_MS` sets the time per task.
 | Which runners are on | `/runners` | `ordewell runners [<id> on\|off]` | **Ordewell: Toggle Runner** |
 | Sign a runner in | `/login` | The runner's own CLI | `/login` |
 | Several accounts for one agent | `/accounts` | `ordewell accounts [list\|add\|rename\|remove\|login]` | **Ordewell: Manage accounts…** |
-| A task's runner, model and effort | `/task-runner <id>`, `/task-model <id>`, `/task-effort <id>` | `ordewell task-runner <id> [runner]`, `ordewell task-model <id> [model]`, `ordewell task-effort <id> [level]`; leave out the last value to list the choices | The task's card |
+| A task's runner, model and effort | `R`, `o` and `e` on the task in the plan pane | `ordewell task-runner <id> [runner]`, `ordewell task-model <id> [model]`, `ordewell task-effort <id> [level]`; leave out the last value to list the choices | The task's card |
 | Which of a runner's models tasks may be given | `/allowlist` | `ordewell allowlist set\|clear\|show` | `/allowlist`, or **Ordewell: Configure Model Allowlist** |
 | A newly installed runner | `/refresh` | `ordewell refresh` | `/refresh` |
 | A runner's models, discovered again | `/refresh` | `ordewell refresh` | `/refresh` |

@@ -973,11 +973,6 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
     }
 
-    case 'saveSession':
-      // Plans are persisted server-side as they change; this only confirms it.
-      dispatch({ type: 'notice', message: `Session ${effect.sessionId} saved.` });
-      return;
-
     case 'closeSession':
       sessionLink(deps, effect.sessionId).close();
       // Local state already moved on; a failure here must not surface as an

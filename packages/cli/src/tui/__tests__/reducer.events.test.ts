@@ -194,7 +194,7 @@ describe('execution', () => {
     expect(s.tasks.map((t) => t.status)).toEqual(['completed', 'in_progress']);
     expect(lastMessage(s)?.text).toContain('Lost the connection');
     expect(lastMessage(s)?.text).not.toContain('Restart the daemon');
-    expect(lastMessage(s)?.text).toContain('/load');
+    expect(lastMessage(s)?.text).toContain('/sessions');
   });
 
   // The follow socket is open while nothing runs, so losing it is only news

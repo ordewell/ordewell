@@ -5,8 +5,6 @@ import { lastMessage } from './chat';
 
 const key = (name: string, char?: string) => ({ type: 'key' as const, key: { name, char } });
 const press = (state: TuiState, name: string, char?: string): Step => reduce(state, key(name, char));
-const runSlash = (state: TuiState, text: string): Step =>
-  reduce({ ...state, focus: 'chat', editor: { ...state.editor, text, cursor: text.length } }, key('enter'));
 
 function task(over: Partial<TaskView> = {}): TaskView {
   return {
@@ -174,11 +172,6 @@ describe('plan pane — dependency picker (D)', () => {
     expect(pickerOf(press(state, 'char', 'D').state).chosen).toEqual(['t1', 't3']);
   });
 
-  it('opens from /task-deps with a task number', () => {
-    const picker = pickerOf(runSlash(planPane(), '/task-deps 3').state);
-
-    expect(picker.action).toEqual({ kind: 'set-task-deps', taskId: 't3' });
-  });
 });
 
 describe('plan pane — add (a)', () => {

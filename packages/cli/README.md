@@ -82,8 +82,11 @@ to the selected task.
 
 Most commands in the terminal UI are also subcommands. The exceptions: `/help`
 is `ordewell --help`; `/quit`, `/new` (every `ordewell plan` starts a fresh
-session) and `/save` (plans persist as they change) have no subcommand; `/load`
-and `/delete` are `ordewell sessions load|delete`; `/open` opens a task's view
+session) have no subcommand, and a session saves itself as the plan changes; `/delete` is
+`ordewell sessions delete`, and `/sessions` picks a saved one to load (`ordewell sessions load`); a task's runner, model,
+effort, mode, dependencies, skills and ops flag are the plan pane's `R o e M D K O` keys, and `d` removes a task
+(`ordewell task-runner`, `task-model`, `task-effort`, `task-mode`, `task-deps`, `task-skills`, `task-ops` and `remove-task` are the
+subcommands); `/open` opens a task's view
 in the full-screen terminal, where a shell has no view to switch to
 (`ordewell checkpoint` answers from one); `/inbox` lists everything waiting on you
 and answers it in place, with a count on the status row while anything waits; `/mouse` configures that terminal; and

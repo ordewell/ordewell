@@ -776,20 +776,11 @@ describe('TUI end to end', () => {
     });
   });
 
-  it('/save confirms persistence without a daemon round-trip', async () => {
-    const h = harness();
-    h.type('Build the login flow');
-    h.type('\r');
-    await vi.waitFor(() => expect(h.app.getState().sessionId).toBe('session-1'));
-
-    h.type('/save');
-    h.type('\r');
-    await vi.waitFor(() => expect(h.transcript()).toContain('Session session-1 saved.'));
-  });
-
   it('adopting a saved session loads its plan and makes it live', async () => {
     const h = harness();
-    h.type('/load saved-1');
+    h.type('/sessions');
+    h.type('\r');
+    await vi.waitFor(() => expect(h.screen()).toContain('Earlier goal'));
     h.type('\r');
 
     await vi.waitFor(() => {
@@ -1128,7 +1119,9 @@ describe('TUI end to end', () => {
       goal: 'Build the login flow',
       plan: planPayload(tasks({ t1: continued, t2: attempts.t2, t3: attempts.t3 }), 'Plan drafted — anything to change?', { plannerUsage }),
     });
-    h.type('/load saved-1');
+    h.type('/sessions');
+    h.type('\r');
+    await vi.waitFor(() => expect(h.screen()).toContain('Earlier goal'));
     h.type('\r');
     await vi.waitFor(() => expect(h.screen()).toContain('Loaded "Build the login flow".'));
     expect(h.transcript()).toContain('Planner ctx 61k (6%) · ≈$7.89 API-equivalent');

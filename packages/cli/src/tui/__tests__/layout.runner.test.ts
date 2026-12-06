@@ -41,21 +41,21 @@ describe('the runner a task shows', () => {
   });
 });
 
-describe('assigning a non-AI task from the composer', () => {
-  const run = (text: string, t: TaskView) => {
-    const base = plan([t], { focus: 'chat' });
-    return reduce({ ...base, editor: { ...base.editor, text, cursor: text.length } }, { type: 'key', key: { name: 'enter' } });
-  };
+describe('assigning a non-AI task from the plan pane', () => {
+  const press = (char: string, t: TaskView) =>
+    reduce(plan([t], { selectedTask: 0 }), { type: 'key', key: { name: 'char', char } });
 
-  it.each(['/task-model 1 gpt-5', '/task-mode 1 build', '/task-effort 1 high', '/task-runner 1 opencode'])('%s is refused for a script task, with no update sent', (text) => {
-    const { state, effects } = run(text, task({ type: 'script', commands: [['git', 'push']], assignedModel: { modelId: 'gpt-5', modelLabel: 'GPT-5' } }));
-    expect(effects.filter((e) => e.type === 'updateTask')).toEqual([]);
+  it.each(['o', 'M', 'e', 'R'])('%s is refused for a script task, with no picker and no update', (char) => {
+    const { state, effects } = press(char, task({ type: 'script', commands: [['git', 'push']], assignedModel: { modelId: 'gpt-5', modelLabel: 'GPT-5' } }));
+    expect(effects).toEqual([]);
+    expect(state.overlay).toBeNull();
     expect(lastMessage(state)?.text).toContain('A script task runs no model');
   });
 
-  it.each(['/task-model 1 gpt-5', '/task-mode 1 build', '/task-effort 1 high'])('%s is refused for a manual task, with no update sent', (text) => {
-    const { state, effects } = run(text, task({ type: 'user' }));
-    expect(effects.filter((e) => e.type === 'updateTask')).toEqual([]);
+  it.each(['o', 'M', 'e'])('%s is refused for a manual task, with no picker and no update', (char) => {
+    const { state, effects } = press(char, task({ type: 'user' }));
+    expect(effects).toEqual([]);
+    expect(state.overlay).toBeNull();
     expect(lastMessage(state)?.text).toContain('Manual tasks do not run an executor');
   });
 });

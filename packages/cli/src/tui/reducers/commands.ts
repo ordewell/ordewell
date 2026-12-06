@@ -18,9 +18,7 @@ import { openAccounts } from './accounts';
 import { openStepper } from './stepper';
 import { confirmMark, startPlan, taskActionEffect } from './planPane';
 import { answerCheckpoint, continueTaskStep, openTaskView } from './taskView';
-import {
-  addTask, confirmForceStartPastGate, openTaskDepsPicker, taskCommand, taskOpsCommand, taskEffortCommand, taskModeCommand, taskModelCommand, taskRunnerCommand, taskSkillsCommand,
-} from './taskEdits';
+import { addTask, confirmForceStartPastGate, taskCommand } from './taskEdits';
 import { stopPlanning } from './turnQueue';
 import { leaveSession } from './incoming';
 import { openSettings } from './settings';
@@ -122,12 +120,6 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
       );
     case 'new':
       return requestNewSession(state);
-    case 'save':
-      return withSession(state, (sessionId) => step(state, [{ type: 'saveSession', sessionId }]));
-    case 'load':
-      return args[0]
-        ? step(state, [{ type: 'loadSession', sessionId: args[0] }])
-        : fail(state, 'Usage: /load <session-id>: or run /sessions to pick one.');
     case 'delete':
       return args[0]
         ? step(state, [{ type: 'deleteSession', sessionId: args[0] }])
@@ -135,10 +127,6 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
 
     case 'add-task':
       return addTask(state, args.join(' '));
-    case 'remove-task':
-      return taskCommand(state, args[0], (sessionId, taskId) =>
-        step(state, [{ type: 'removeTask', sessionId, taskId }]),
-      );
     case 'continue':
       return taskCommand(state, args[0], (sessionId, taskId) => {
         const text = args.slice(1).join(' ').trim();
@@ -160,22 +148,6 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
       });
     case 'revert':
       return taskCommand(state, args[0], (sessionId, taskId) => step(state, [{ type: 'previewRevert', sessionId, taskId }]));
-    case 'task-runner':
-      return taskRunnerCommand(state, args);
-    case 'task-model':
-      return taskModelCommand(state, args);
-    case 'task-effort':
-      return taskEffortCommand(state, args);
-    case 'task-mode':
-      return taskModeCommand(state, args);
-    case 'task-ops':
-      return taskOpsCommand(state, args);
-    case 'task-skills':
-      return taskSkillsCommand(state, args);
-    case 'task-deps':
-      return taskCommand(state, args[0], (_sessionId, taskId) =>
-        openTaskDepsPicker(state, findTask(state.tasks, taskId)!),
-      );
     case 'complete':
     case 'uncomplete':
     case 'skip':
