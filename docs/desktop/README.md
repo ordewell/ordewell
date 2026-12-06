@@ -56,6 +56,12 @@ Windows (PowerShell 5.1 or 7):
 irm https://raw.githubusercontent.com/ordewell/ordewell/main/scripts/install/desktop.ps1 | iex
 ```
 
+The terminal app and the desktop app together (macOS and Linux):
+
+```bash
+curl -fsSL https://ordewell.ai/install.sh | sh -s -- --desktop
+```
+
 Run the same command again to upgrade. Both scripts are short and readable;
 read one before you pipe it into a shell, as you would any other. To pass an
 option through the pipe:

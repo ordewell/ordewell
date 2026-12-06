@@ -14,15 +14,26 @@
 このドキュメントは README.md の日本語訳です。内容に相違がある場合は、英語版の README が優先されます。
 
 <p align="center">
+  <a href="https://ordewell.ai"><strong>ウェブサイト</strong></a> ·
+  <a href="https://ordewell.ai/docs">ドキュメント</a> ·
+  <a href="https://ordewell.ai/news">ニュース</a>
+  <br>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0"></a>
+  <a href="https://www.npmjs.com/package/@ordewell/cli"><img src="https://img.shields.io/npm/v/@ordewell/cli" alt="npm"></a>
+  <a href="https://github.com/ordewell/ordewell/actions/workflows/ci.yml"><img src="https://github.com/ordewell/ordewell/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/ordewell/ordewell/stargazers"><img src="https://img.shields.io/github/stars/ordewell/ordewell?style=flat" alt="GitHub stars"></a>
+</p>
+
+<p align="center">
   Ordewell は、1つの目標をタスクの計画に変えるオープンソースツールです。タスクはコーディングエージェントが並列で実行し、あなたがレビューしてマージします。
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/how-it-works-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/readme/how-it-works-light.svg">
-    <img src="assets/readme/how-it-works-light.svg" width="800" alt="One goal becomes a plan you can edit. Its tasks run in parallel, each on its own agent, such as Claude Code, Codex or OpenCode, and its own git branch, and each passes only on evidence. Then you review and merge.">
-  </picture>
+  計画を編集し、タスクごとにエージェントを選べます。タスクは証拠があるときだけ合格します。
+</p>
+
+<p align="center">
+  <img src="assets/readme/hero-plan-to-run.gif" width="800" alt="One goal becomes a plan you can edit. Its tasks run in parallel, each on its own agent and its own git branch, and each passes only on evidence. Then you review and merge.">
 </p>
 
 | 使う場所 | インストール |
@@ -44,22 +55,10 @@
 
 [デスクトップアプリ](#デスクトップアプリのダウンロード)、[ターミナル](#ターミナルアプリのインストール)、[VS Code](#vs-code)、コマンドラインのいずれでも使えます。どれも同じ計画、ランナー、設定を操作します。この README は 0.15.8 について説明しています。インストールできるバージョンとそのリリースノートは、[公開済みのリリース](https://github.com/ordewell/ordewell/releases)を参照してください。
 
-<p align="center">
-  <a href="https://ordewell.ai"><strong>ウェブサイト</strong></a> ·
-  <a href="https://ordewell.ai/docs">ドキュメント</a> ·
-  <a href="https://ordewell.ai/news">ニュース</a>
-  <br>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0"></a>
-  <a href="https://www.npmjs.com/package/@ordewell/cli"><img src="https://img.shields.io/npm/v/@ordewell/cli" alt="npm"></a>
-  <a href="https://github.com/ordewell/ordewell/actions/workflows/ci.yml"><img src="https://github.com/ordewell/ordewell/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-</p>
-
 ## Ordewell を使う理由
 
 1. **編集できる計画**。実行前に、どのタスクについてもプロンプト、依存関係、エージェント、モデル、推論の強さ、モードを変更できます。デスクトップアプリは計画をリストまたはグラフで表示します。
-2. **タスクごとにエージェントを選べる**。Claude Code、Codex、OpenCode、Pi、GitHub Copilot CLI、Qwen Code、Cline、Gemini CLI、Cursor、goose、Antigravity CLI、DeepSeek Harness、Grok Build、Kimi Code を1つの計画の中で自由に組み合わせられ、サインイン済みのエージェントには追加の API キーは不要です。プロバイダーの API キーがあれば組み込みランナーが加わり、こちらはコーディングエージェントのインストールが不要です（[プランナーとランナー](docs/planners-and-runners.md#the-built-in-runner)）。
-   Gemini CLI には、有料の Gemini API キー、Vertex AI、または Gemini Code Assist Standard か Enterprise のライセンスが必要です。Google は 2026-06-18 に無料、AI Pro、AI Ultra の各アカウントへの提供を終了しました。
-   DeepSeek Harness は、Ordewell に保存した DeepSeek または OpenRouter の API キーで動きます（`/key-set`）。
+2. **タスクごとにエージェントを選べる**。Claude Code、Codex、OpenCode とほかの 11 個のエージェントを、1つの計画の中で自由に組み合わせられます。サインイン済みのエージェントに追加の API キーは不要です。[対応エージェント](docs/planners-and-runners.md#supported-agents)を参照してください。
 3. **並列でも、混乱しない**。依存するタスクは必要な作業が終わるのを待ちます。マージでコンフリクトが起きたら、あなたに確認する前に修復を試みます。git リポジトリがない場合、タスクはあなたのフォルダを共有します。
 4. **完了には証拠が必要**。報告のないまま正常終了したタスクは失敗扱いになり、別のモデルが判定することはありません。チェックと修正のループは、チェックが通るかラウンドの上限に達するまで、チェックとその修正を繰り返します。
 5. **どこまで任せるかはあなた次第**。デフォルトでは、計画の実行、チェックポイントへの回答、マージはあなたが行います。自動実行、自動マージ、Act supervisor をオンにすると、実行からマージまで自動で進みます。マージでコンフリクトが起きた場合は、作業ツリーには手を付けずにあなたを待ちます。
@@ -98,31 +97,7 @@
 | Linux | [Ordewell-linux-x64.AppImage](https://github.com/ordewell/ordewell/releases/latest/download/Ordewell-linux-x64.AppImage) または [Ordewell-linux-x64.deb](https://github.com/ordewell/ordewell/releases/latest/download/Ordewell-linux-x64.deb) |
 | チェックサム | [SHA256SUMS](https://github.com/ordewell/ordewell/releases/latest/download/SHA256SUMS) |
 
-1つのコマンドでインストールすることもできます。このコマンドは適切なインストーラーを選び、インストール前にリリースのチェックサムと照合します。
-
-```bash
-# macOS and Linux
-curl -fsSL https://raw.githubusercontent.com/ordewell/ordewell/main/scripts/install/desktop.sh | sh
-
-# the terminal app and the desktop app together
-curl -fsSL https://ordewell.ai/install.sh | sh -s -- --desktop
-```
-
-```powershell
-# Windows (PowerShell 5.1 or 7)
-irm https://raw.githubusercontent.com/ordewell/ordewell/main/scripts/install/desktop.ps1 | iex
-```
-
-パッケージマネージャーを使う場合（そのパッケージマネージャーでリリースが公開された後）：
-
-```bash
-brew install --cask ordewell/tap/ordewell-desktop   # macOS
-winget install Ordewell.Ordewell                    # Windows
-```
-
-公式の macOS インストーラーは Developer ID で署名され、Apple の公証を受けています。Windows インストーラーは **Alessandro Costanzo Ciano** が署名しています。macOS と Windows のビルドはアプリ内アップデートに対応しています。Linux では次のリリースをインストールしてアップデートします。新しい証明書の評価が蓄積されるまでの間は、Windows SmartScreen が警告を表示することがあります。各プラットフォーム、チェックサム、アップデートについては[デスクトップガイド](docs/desktop/README.md#install)で説明しています。
-
-winget への最初の申請は Microsoft の審査待ちです。利用できるようになるまでは、上記のインストーラーを使ってください。デスクトップアプリに Node.js は不要です。
+ワンコマンドでのインストール、Homebrew、winget、署名、アップデートについては[デスクトップガイド](docs/desktop/README.md#install)を参照してください。
 
 ## ターミナルアプリのインストール
 
@@ -185,13 +160,7 @@ grilling、spec、architecture、TDD の各スキルは、[Matt Pocock のスキ
 
 ## Ordewell が送信するもの
 
-Ordewell は毎日アップデートを確認します。一度だけ通知を表示した後、バージョンとランダムなインストール ID を ordewell.ai に送信し、それ以外は何も送信しません。デスクトップアプリも同じ毎日の確認を送信します。応答に新しいリリースが含まれている場合、デスクトップアプリ、ターミナル UI、VS Code、ターミナルのコマンドは、アップデートするまでそのことを表示します。`ordewell update` と `/update` はアップデートを実行します。これらは ordewell.ai に何も送信しません。確認をオフにするには、`ORDEWELL_NO_VERSION_CHECK=1` または `DO_NOT_TRACK=1` を設定するか、デスクトップアプリの Settings で **Check for new versions** をオフにするか、VS Code でこの拡張機能のテレメトリーをオフにしてください。[バージョン確認の詳細](https://ordewell.ai/docs#version-check)を参照してください。
-
-あなたのマシンで、ある実行がすべてのタスクの合格で初めて終わったとき、ターミナル UI、デスクトップアプリ、または VS Code が、どうだったかを一度だけ尋ねます。その際、[フィードバック用のディスカッション](https://github.com/ordewell/ordewell/discussions/115)とリポジトリへのリンクが表示されます。これは何も送信しません。ブラウザーが開くのはリンクを選んだときだけです。このことは `~/.ordewell/first-run-feedback.json` に記録されるため、そのマシンで再び表示されることはなく、CI やヘッドレスのコマンドでも表示されません。オフにするには `ORDEWELL_NO_FEEDBACK_NOTICE=1` を設定してください。
-
-署名済みのデスクトップビルドは GitHub Releases から自身のアップデートをダウンロードし、GitHub に接続するのはあなたが求めたとき、つまり **Update** を押すか **Check for updates…** を選んだときだけです。デスクトップガイドの[アップデート](docs/desktop/README.md#updates)を参照してください。
-
-各モデルのコンテキストサイズ、料金、機能を表示するために、Ordewell は [models.dev](https://models.dev) から公開のモデルカタログを取得します。これはあなたやあなたの作業に関するデータを含まない、単純なリクエストです。`ORDEWELL_NO_MODELS_DEV=1` を設定するとオフになり、代わりに Ordewell に同梱されたスナップショットが使われます。
+Ordewell が行うすべてのネットワークリクエストと、それぞれをオフにする方法：[Ordewell が送信するもの](docs/what-ordewell-sends.md)。
 
 Ordewell は 1.0 より前の段階にあるため、マイナーリリースにも破壊的変更が含まれることがあります。アップグレードの前に[変更履歴](CHANGELOG.md)をお読みください。
 

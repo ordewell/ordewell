@@ -10,16 +10,27 @@
 </p>
 
 <p align="center">
+  <a href="https://ordewell.ai"><strong>Website</strong></a> ·
+  <a href="https://ordewell.ai/docs">Documentation</a> ·
+  <a href="https://ordewell.ai/news">News</a>
+  <br>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0"></a>
+  <a href="https://www.npmjs.com/package/@ordewell/cli"><img src="https://img.shields.io/npm/v/@ordewell/cli" alt="npm"></a>
+  <a href="https://github.com/ordewell/ordewell/actions/workflows/ci.yml"><img src="https://github.com/ordewell/ordewell/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/ordewell/ordewell/stargazers"><img src="https://img.shields.io/github/stars/ordewell/ordewell?style=flat" alt="GitHub stars"></a>
+</p>
+
+<p align="center">
   Ordewell is an open-source tool that turns one goal into a plan of tasks that
   your coding agents run in parallel, for you to review and merge.
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/how-it-works-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/readme/how-it-works-light.svg">
-    <img src="assets/readme/how-it-works-light.svg" width="800" alt="One goal becomes a plan you can edit. Its tasks run in parallel, each on its own agent, such as Claude Code, Codex or OpenCode, and its own git branch, and each passes only on evidence. Then you review and merge.">
-  </picture>
+  Edit the plan, give each task its own agent, and a task passes only on evidence.
+</p>
+
+<p align="center">
+  <img src="assets/readme/hero-plan-to-run.gif" width="800" alt="One goal becomes a plan you can edit. Its tasks run in parallel, each on its own agent and its own git branch, and each passes only on evidence. Then you review and merge.">
 </p>
 
 | Use it in | Install |
@@ -50,28 +61,14 @@ All of them drive the same plans, runners and settings. This README describes 0.
 [published releases](https://github.com/ordewell/ordewell/releases) for the
 versions you can install and their release notes.
 
-<p align="center">
-  <a href="https://ordewell.ai"><strong>Website</strong></a> ·
-  <a href="https://ordewell.ai/docs">Documentation</a> ·
-  <a href="https://ordewell.ai/news">News</a>
-  <br>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0"></a>
-  <a href="https://www.npmjs.com/package/@ordewell/cli"><img src="https://img.shields.io/npm/v/@ordewell/cli" alt="npm"></a>
-  <a href="https://github.com/ordewell/ordewell/actions/workflows/ci.yml"><img src="https://github.com/ordewell/ordewell/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-</p>
-
 ## Why Ordewell
 
 1. **A plan you can edit.** Change any task's prompt, dependencies, agent,
    model, effort or mode before it runs. The desktop app shows the plan as a
    list or as a graph.
-2. **Every task picks its own agent.** Claude Code, Codex, OpenCode, Pi, GitHub
-   Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI, DeepSeek Harness, Grok Build and Kimi Code mix freely in one plan,
-   and a signed-in agent needs no extra API key. A provider API key adds the
-   built-in runner, which needs no coding agent installed
-   ([planners and runners](docs/planners-and-runners.md#the-built-in-runner)).
-   Gemini CLI needs a paid Gemini API key, Vertex AI or a Gemini Code Assist Standard or Enterprise licence; Google stopped serving free, AI Pro and AI Ultra accounts on 2026-06-18.
-   DeepSeek Harness runs on a DeepSeek or OpenRouter API key saved in Ordewell (`/key-set`).
+2. **Every task picks its own agent.** Claude Code, Codex, OpenCode and 11
+   more mix freely in one plan, and a signed-in agent needs no extra API key.
+   See the [supported agents](docs/planners-and-runners.md#supported-agents).
 3. **Parallel, without the pile-up.** Dependent tasks wait for the work they
    need, and a merge conflict gets a repair attempt before you are asked.
    Without a git repository, tasks share your folder.
@@ -118,38 +115,8 @@ or straight from the latest release:
 | Linux | [Ordewell-linux-x64.AppImage](https://github.com/ordewell/ordewell/releases/latest/download/Ordewell-linux-x64.AppImage) or [Ordewell-linux-x64.deb](https://github.com/ordewell/ordewell/releases/latest/download/Ordewell-linux-x64.deb) |
 | Checksums | [SHA256SUMS](https://github.com/ordewell/ordewell/releases/latest/download/SHA256SUMS) |
 
-Or install it with one command, which picks the right installer and checks it
-against the release's checksums before installing:
-
-```bash
-# macOS and Linux
-curl -fsSL https://raw.githubusercontent.com/ordewell/ordewell/main/scripts/install/desktop.sh | sh
-
-# the terminal app and the desktop app together
-curl -fsSL https://ordewell.ai/install.sh | sh -s -- --desktop
-```
-
-```powershell
-# Windows (PowerShell 5.1 or 7)
-irm https://raw.githubusercontent.com/ordewell/ordewell/main/scripts/install/desktop.ps1 | iex
-```
-
-With a package manager, once the release has been published there:
-
-```bash
-brew install --cask ordewell/tap/ordewell-desktop   # macOS
-winget install Ordewell.Ordewell                    # Windows
-```
-
-Official macOS installers are signed with a Developer ID and notarized by
-Apple. The Windows installer is signed by **Alessandro Costanzo Ciano**.
-macOS and Windows builds support in-app updates; Linux updates by installing
-the next release. Windows SmartScreen may still warn while the new certificate
-builds reputation. The [desktop guide](docs/desktop/README.md#install) covers
-each platform, checksums and updates.
-
-winget's first submission is waiting on Microsoft's review; the installer
-above works until it is available. The desktop app needs no Node.js.
+One-command install, Homebrew, winget, signing and updates are in the
+[desktop guide](docs/desktop/README.md#install).
 
 ## Install the terminal app
 
@@ -255,33 +222,8 @@ adapted from [Matt Pocock's skills](https://github.com/mattpocock/skills) (MIT).
 
 ## What Ordewell sends
 
-Ordewell checks for updates daily, sending its version and a random install ID
-to ordewell.ai after a one-time notice, and nothing else. The desktop app sends
-the same daily check. When the answer names a newer release, the desktop app,
-the terminal UI, VS Code and terminal commands say so until you update.
-`ordewell update` and `/update` run the update; they send nothing to
-ordewell.ai. To turn the check off, set `ORDEWELL_NO_VERSION_CHECK=1` or
-`DO_NOT_TRACK=1`, turn off **Check for new versions** in the desktop app's
-Settings, or turn off VS Code's telemetry for the extension. See
-[version check details](https://ordewell.ai/docs#version-check).
-
-The first time a run on your machine ends with every task passed, the terminal
-UI, the desktop app or VS Code asks once how it went, with links to the
-[feedback discussion](https://github.com/ordewell/ordewell/discussions/115) and
-the repository. It sends nothing: a browser opens only if you pick a link. It is
-recorded in `~/.ordewell/first-run-feedback.json`, so it never appears again on
-that machine, and never in CI or a headless command. Set
-`ORDEWELL_NO_FEEDBACK_NOTICE=1` to turn it off.
-
-A signed desktop build downloads its own updates from GitHub Releases, and
-contacts GitHub only when you ask: when you press **Update** or choose **Check
-for updates…**. See the
-desktop guide's [updates](docs/desktop/README.md#updates).
-
-To show each model's context size, prices and capabilities, Ordewell fetches the
-public model catalog from [models.dev](https://models.dev), a plain request
-that carries no data about you or your work. Set `ORDEWELL_NO_MODELS_DEV=1` to
-turn it off; a snapshot bundled with Ordewell is used instead.
+Every network request Ordewell makes, and how to turn each off:
+[what Ordewell sends](docs/what-ordewell-sends.md).
 
 Ordewell is pre-1.0, so minor releases can include breaking changes. Read the
 [changelog](CHANGELOG.md) before you upgrade.
