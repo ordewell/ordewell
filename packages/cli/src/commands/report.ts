@@ -135,7 +135,8 @@ const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/
 function scrub(text: string, { workspace, home = homedir() }: ReportContext): string {
   let out = redactAgentText(text);
   for (const root of [workspace, home].filter((root) => root.length > 1)) {
-    const base = escapeRegExp(root.replace(/[\\/]+$/, ''));
+    // Either slash style: a path in a task's words need not be spelled as the OS resolved the workspace.
+    const base = root.replace(/[\\/]+$/, '').split(/[\\/]+/).map(escapeRegExp).join('[\\\\/]+');
     const replacement = root === workspace ? '' : '~/';
     out = out.replace(new RegExp(`${base}[\\\\/]+`, 'g'), replacement).replace(new RegExp(`${base}(?![\\w.-])`, 'g'), root === workspace ? '.' : '~');
   }

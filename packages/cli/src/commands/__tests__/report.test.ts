@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import http from 'http';
 import { readFileSync, mkdtempSync, rmSync } from 'fs';
-import { join } from 'path';
+import { join, resolve } from 'path';
 import { tmpdir } from 'os';
 import { ApiClient } from '../../apiClient';
 
@@ -10,7 +10,8 @@ vi.mock('../../utils', async (importOriginal) => ({
   readLastSession: () => null,
 }));
 
-const WORKSPACE = '/Users/someone/projects/shop';
+// Resolved as the command resolves --workspace, so on Windows it is a drive path.
+const WORKSPACE = resolve('/Users/someone/projects/shop');
 
 function startServer(handler: (req: http.IncomingMessage, res: http.ServerResponse) => void): Promise<{ port: number; close: () => void }> {
   return new Promise((resolve) => {
