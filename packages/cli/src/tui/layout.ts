@@ -1206,6 +1206,7 @@ function noPlannerNotice(cols: number): string[] {
     ...wrap(style.grey(AGENT_SIGN_IN_NOTE), room),
     ...wrap(style.grey(`Any agent /planner lists plans once installed: ${plannerNamesOr()}.`), room),
     ...wrap(style.yellow('Or add an API key with /key-set, then pick its planner model.'), room),
+    ...wrap(style.grey('Just looking? Run `npx ordewell demo` in another terminal to watch a scripted run, no agent needed.'), room),
     '',
   ];
 }

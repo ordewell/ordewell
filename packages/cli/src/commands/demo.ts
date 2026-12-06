@@ -46,7 +46,7 @@ export interface DemoOptions {
 
 /** `git merge-tree --write-tree`, which worktree isolation lands with. */
 const MINIMUM_GIT: readonly [number, number] = [2, 38];
-const INSTALL_GIT = 'Install git (https://git-scm.com/downloads) and run `ordewell demo` again.';
+const GIT_PAGE = '(https://git-scm.com/downloads) and run `ordewell demo` again.';
 /** Far past a run at full pace: only a demo that stopped making progress reaches it. */
 const GIVE_UP_MS = 5 * 60_000;
 
@@ -63,12 +63,12 @@ export async function handleDemo(_args: string[]): Promise<void> {
 
 /** What `git --version` says is too old or missing, or null when the demo can run. */
 export function gitProblem(version: string | null): string | null {
-  if (version === null) return `ordewell demo needs git, and no git was found on PATH. ${INSTALL_GIT}`;
+  if (version === null) return `ordewell demo needs git, and no git was found on PATH. Install git ${GIT_PAGE}`;
   const match = /(\d+)\.(\d+)/.exec(version);
   const [major, minor] = match ? [Number(match[1]), Number(match[2])] : [0, 0];
   const [needMajor, needMinor] = MINIMUM_GIT;
   if (major > needMajor || (major === needMajor && minor >= needMinor)) return null;
-  return `ordewell demo needs git ${needMajor}.${needMinor} or newer; this one is ${match ? `${major}.${minor}` : 'unrecognised'}. ${INSTALL_GIT}`;
+  return `ordewell demo needs git ${needMajor}.${needMinor} or newer; this one is ${match ? `${major}.${minor}` : 'unrecognised'}. Update git ${GIT_PAGE}`;
 }
 
 function gitVersion(): string | null {
@@ -80,7 +80,7 @@ export async function runDemo(options: DemoOptions = {}): Promise<number> {
   const out = options.out ?? process.stdout;
   const err = options.err ?? process.stderr;
   if (!out.isTTY) {
-    err.write(`ordewell demo plays a run to watch, and needs an interactive terminal: run it in one. ${SCRIPTED}\n`);
+    err.write(`ordewell demo plays a run to watch, and needs an interactive terminal: run it in your terminal itself, not piped or in CI. ${SCRIPTED}\n`);
     return 1;
   }
   const problem = gitProblem(gitVersion());
@@ -116,7 +116,7 @@ export async function runDemo(options: DemoOptions = {}): Promise<number> {
     removed = `The throwaway repository could not be deleted (${(error as Error)?.message ?? error}): remove ${root} by hand.`;
     code = code === 0 ? 1 : code;
   }
-  print(['', code === 130 ? `Stopped. ${removed}` : removed, ...runForReal(p)]);
+  print(['', code === 130 ? `Stopped. ${removed}` : removed, ...runForReal(p, process.platform)]);
   return code;
 }
 
