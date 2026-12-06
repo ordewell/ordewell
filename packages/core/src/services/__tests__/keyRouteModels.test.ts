@@ -11,6 +11,7 @@ import { dirname } from 'path';
 import { keyRouteModels } from '../harness/acpKeyRoute';
 import type { AcpKeyRoute } from '../harness/acpProfiles';
 import { KIMI_KEY_ROUTE } from '../harness/kimiKeyRoute';
+import { DSH_KEY_ROUTE, DSH_ROUTE_PATCH } from '../harness/deepseekKeyRoute';
 
 /*
  * What a runner with a key route lists (ADR-0060, R9): every model a start on
@@ -156,6 +157,27 @@ describe('DeepSeek Harness\'s models', () => {
       expect(existsSync(asked.env[name]!), name).toBe(false);
     }
     expect(dirname(asked.env.DSH_HOME!)).toBe(dirname(asked.args[3]));
+  });
+
+  // Those homes hide none of the user's models a task could run: a model the user adds in their own dsh
+  // profile is an `llm-pi-ai` provider entry, and "a Cordis config override replaces the complete entry
+  // config" (dsh 0.2.2-rc.5, docs/user/guide/providers.md). Every start on the key, a task's in the user's
+  // own home included, passes this patch, whose `llm-pi-ai` entry is the key's route alone. Live, in a
+  // DSH_HOME whose `cordis.patch.yml` added a model on dsh's `deepseek` route and a provider of its own,
+  // dsh listed both without the patch and neither with it.
+  it('lists in its own homes what a task on the key runs: the same `llm-pi-ai` entry, which replaces the user\'s', async () => {
+    let listed = '';
+    const client: AcpClientImpl = vi.fn(async (_command, args) => {
+      listed = readFileSync(args[args.indexOf('--patch') + 1], 'utf8');
+      return ON_OPENROUTER;
+    });
+    await discoveryOf(DEEPSEEK_HARNESS_MANIFEST, { OPENROUTER_API_KEY: KEY }, client, openRouterCatalog()).discover('deepseek-harness');
+    const routeFile = DSH_KEY_ROUTE.files!.find((file) => file.fileName === DSH_ROUTE_PATCH)!;
+    const taskStart = routeFile.render('', { vendor: 'openrouter', baseUrl: OPENROUTER, model: '["openrouter","amazon/nova-micro-v1"]' });
+    const piAi = (patch: string) => /- id: llm-pi-ai\n(?: {2}.*\n)+/.exec(patch)?.[0];
+
+    expect(piAi(listed)).toMatch(/^- id: llm-pi-ai\n {2}config:\n {4}providers:\n {6}openrouter:\n/);
+    expect(piAi(listed)).toBe(piAi(taskStart));
   });
 
   it('lists the OpenRouter key\'s own tool models: none its bundled catalog has that the key cannot reach, and those it lacks as pairs a start declares', async () => {

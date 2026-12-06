@@ -89,24 +89,26 @@ describe('copilot-cli model discovery', () => {
   // no model (as a signed-in one does), then refused every model `help config` printed: only `auto` opened.
   describe('when the session opened offering no model', () => {
     type Ask = { model: string | undefined; signedOut: RegExp | undefined };
-    function startsAnswering(byModel: (model: string) => Awaited<ReturnType<AcpClientImpl>>): { client: AcpClientImpl; asked: Ask[][] } {
+    function startsAnswering(byModel: (model: string) => Awaited<ReturnType<AcpClientImpl>>): { client: AcpClientImpl; asked: Ask[][]; bare: () => number } {
       const asked: Ask[][] = [];
       let batch: Ask[] = [];
       let flush: Promise<void> | null = null;
+      let bare = 0;
       const client: AcpClientImpl = async (_command, args, options) => {
         const at = args.indexOf('--model');
-        if (at < 0) return [];
+        // A session with no model opens on `auto`, whatever the account runs.
+        if (at < 0) { bare += 1; return []; }
         batch.push({ model: args[at + 1], signedOut: options?.signedOut });
         // The starts asked together are one batch.
         flush ??= Promise.resolve().then(() => { asked.push(batch); batch = []; flush = null; });
         await flush;
         return byModel(args[at + 1]);
       };
-      return { client, asked };
+      return { client, asked, bare: () => bare };
     }
 
     it('lists nothing and reads Copilot signed out where every start on a listed model is refused, asking none of them twice and never auto', async () => {
-      const { client, asked } = startsAnswering(() => 'signed-out');
+      const { client, asked, bare } = startsAnswering(() => 'signed-out');
       const found = discovery([], client);
 
       expect(await found.discover('copilot-cli')).toEqual([]);
@@ -116,8 +118,10 @@ describe('copilot-cli model discovery', () => {
       expect(models).toHaveLength(31);
       expect(new Set(models).size).toBe(31);
       expect(models).not.toContain('auto');
-      // The first alone, then a few at a time.
-      expect(asked.map((batch) => batch.length)).toEqual([1, 4, 4, 4, 4, 4, 4, 4, 2]);
+      // The first alone, then four, then the rest: a switch to Copilot waits for this (#13 F1).
+      expect(asked.map((batch) => batch.length)).toEqual([1, 4, 26]);
+      // The starts are the handshake: a session on `auto` proves nothing, and Copilot keeps it in its home.
+      expect(bare()).toBe(0);
       // A start is refused in Copilot's own words for a model, which only these starts read as a refusal.
       expect(asked[0][0].signedOut?.test('Request session.create failed with message: session construction failed: Model "claude-sonnet-5.5" is not available.')).toBe(true);
     });
@@ -135,10 +139,18 @@ describe('copilot-cli model discovery', () => {
     });
 
     it('asks one start, and opens one session, where the first model opens', async () => {
-      const { client, asked } = startsAnswering(() => []);
+      const { client, asked, bare } = startsAnswering(() => []);
 
       expect(await discovery([], client).discover('copilot-cli')).toHaveLength(32);
       expect(asked.flat()).toHaveLength(1);
+      expect(bare()).toBe(0);
+    });
+
+    it('reads a start refused as signed out in Copilot\'s own sign-in words too', async () => {
+      const { client, asked } = startsAnswering(() => 'signed-out');
+      await discovery([], client).discover('copilot-cli');
+
+      expect(asked[0][0].signedOut?.test('Authentication required')).toBe(true);
     });
 
     it('lists nothing, without calling Copilot signed out, where a start got no answer and none opened', async () => {

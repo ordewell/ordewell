@@ -192,8 +192,13 @@ const GEMINI_MODELS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
  */
 const NEGATIVE_TTL_MS = 60_000;
 
-/** How many starts `startsAnyModel` asks at once after its first: an agent per start, each a full process. */
-const MODEL_START_BATCH = 4;
+/**
+ * How many starts `startsAnyModel` asks in each round, the last size for
+ * every round after: each start is a process of the agent's own. A round of
+ * Copilot 1.0.121's refused starts took 1.8 s for one and 4.6 s for thirty,
+ * so its 35 models are three rounds, well inside a client's 30 s wait (#13 F1).
+ */
+const MODEL_START_ROUNDS = [1, 4, 32];
 
 interface GeminiApiModel {
   name: string;
@@ -730,6 +735,9 @@ export class ModelDiscovery {
     //     silent agent offers nothing; the remaining methods answer instead.
     if (discovery.method === 'acp' && discovery.acp?.keyRoute) return this.discoverAcpRoutes(manifest, discovery.acp, env);
     if (discovery.method === 'acp' && discovery.acp) {
+      const start = discovery.acp.modelStart;
+      const started = start && discovery.acp.fallbackNeedsSession ? await this.discoverByModelStarts(manifest, discovery.acp, start, env) : undefined;
+      if (started) return started;
       const own = await this.askOwnRoute(manifest, discovery.acp, env);
       if (Array.isArray(own.answer) && own.answer.length > 0) return { models: mergeCanonicalAliases(own.answer, manifest), cacheable: true, acp: own.outcome };
       // No answer (signed out, timeout, failed start) is transient and must
@@ -757,14 +765,6 @@ export class ModelDiscovery {
     // 2. Command-based discovery (CLI subcommand or --help parsing).
     if ((discovery.method === 'command' || discovery.method === 'acp') && (discovery.command || discovery.discoveryCommands?.length)) {
       const result = await discoverFromCommand(manifest, this.execImpl, env, this.abort.signal);
-      // A session that opened offering no model says nothing of what the
-      // account runs (#13 F1): one that refuses every model is signed out to
-      // all of them, and one whose starts got no answer lists nothing yet.
-      const start = discovery.acp?.modelStart;
-      if (acp?.kind === 'no-choice' && discovery.acp?.fallbackNeedsSession && start) {
-        const runs = await this.startsAnyModel(manifest, discovery.acp, start, env, result.models);
-        if (runs !== 'runs') return { models: [], cacheable: false, acp: { kind: runs === 'none' ? 'signed-out' : 'no-answer' } };
-      }
       // A fallback-only or degraded result means the CLI (or its richer
       // catalog command) wasn't reachable — don't cache it, so a transient
       // failure (PATH, network, cold start) heals on the next lookup instead
@@ -794,28 +794,51 @@ export class ModelDiscovery {
   }
 
   /**
-   * Whether a start on any of `models` opens a session (`acp.modelStart`):
-   * the first asked alone, as an account that runs any usually runs it, then
-   * a few at a time until one opens. Each opened session is one the agent
-   * keeps in its home, so no more are opened than it takes to know. `none`
-   * only where every start was refused in the agent's own words; a stable
-   * alias (Copilot's `auto`) proves nothing, and is not asked.
+   * An agent whose session offers no model to choose whether or not its
+   * account runs any (`acp.modelStart`, Copilot), asked by starts on the
+   * models its other methods list, which answer for the agent's own
+   * handshake: a session with no model opens on a stable alias whatever the
+   * account runs, so it proves nothing, and leaves a session in the agent's
+   * home for nothing (#13 F1, F2). Undefined where those methods list none,
+   * so the handshake asks as for any agent.
    */
-  private async startsAnyModel(manifest: RunnerManifest, acp: AcpDiscovery, start: NonNullable<AcpDiscovery['modelStart']>, env: RunnerEnv, models: readonly DiscoveredModel[]): Promise<'runs' | 'none' | 'unknown'> {
+  private async discoverByModelStarts(manifest: RunnerManifest, acp: AcpDiscovery, start: NonNullable<AcpDiscovery['modelStart']>, env: RunnerEnv): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp: AcpOutcome } | undefined> {
+    const listed = await discoverFromCommand(manifest, this.execImpl, env, this.abort.signal);
     const aliases = new Set((manifest.modelDiscovery.canonicalAliases ?? []).map((alias) => alias.modelId));
-    const ids = models.map((model) => model.modelId).filter((id) => !aliases.has(id));
-    if (ids.length === 0) return 'runs';
+    const ids = listed.models.map((model) => model.modelId).filter((id) => !aliases.has(id));
+    if (ids.length === 0) return undefined;
+    const opened = await this.startsAnyModel(manifest, acp, start, env, ids);
+    if (opened === 'none') return { models: [], cacheable: false, acp: { kind: 'signed-out' } };
+    if (opened === 'unknown') return { models: [], cacheable: false, acp: { kind: 'no-answer' } };
+    const placeholders = acp.placeholders ?? [];
+    const offered = opened.filter((model) => !placeholders.includes(model.modelId));
+    if (offered.length > 0) return { models: mergeCanonicalAliases(offered, manifest), cacheable: true, acp: { kind: 'signed-in' } };
+    return { models: listed.models, cacheable: !listed.fromFallback && !listed.degraded, acp: { kind: 'no-choice' } };
+  }
+
+  /**
+   * What the session offers of the first start on one of `ids` that opens
+   * one: the first asked alone, as an account that runs any usually runs it,
+   * then four, then the rest a round at a time ({@link MODEL_START_ROUNDS}).
+   * Each opened session is one the agent keeps in its home, so no more are
+   * opened than it takes to know; a refused start leaves none. `none` only where every start was
+   * refused, in the agent's own words for a model or as signed out.
+   */
+  private async startsAnyModel(manifest: RunnerManifest, acp: AcpDiscovery, start: NonNullable<AcpDiscovery['modelStart']>, env: RunnerEnv, ids: readonly string[]): Promise<DiscoveredModel[] | 'none' | 'unknown'> {
     const command = runnerCommand(manifest);
     const started = await acpStartEnv(acp, env);
     if (!command || !('env' in started)) return 'unknown';
+    const words = [start.refused, manifest.auth?.signedOut].filter((word): word is RegExp => word !== undefined);
+    const signedOut = new RegExp(words.map((word) => `(?:${word.source})`).join('|'), words.some((word) => word.flags.includes('i')) ? 'i' : '');
     let unanswered = false;
-    for (let at = 0; at < ids.length;) {
+    for (let at = 0, round = 0; at < ids.length; round += 1) {
       if (this.abort.signal.aborted) return 'unknown';
-      const batch = ids.slice(at, at === 0 ? 1 : at + MODEL_START_BATCH);
+      const batch = ids.slice(at, at + MODEL_START_ROUNDS[Math.min(round, MODEL_START_ROUNDS.length - 1)]);
       at += batch.length;
       const answers = await Promise.all(batch.map((id) =>
-        this.acpClient(command, [...acp.args, ...start.args(id)], { env: started.env, signal: this.abort.signal, signedOut: start.refused })));
-      if (answers.some((answer) => Array.isArray(answer))) return 'runs';
+        this.acpClient(command, [...acp.args, ...start.args(id)], { env: started.env, signal: this.abort.signal, signedOut })));
+      const opened = answers.find((answer): answer is DiscoveredModel[] => Array.isArray(answer));
+      if (opened) return opened;
       if (answers.some((answer) => answer !== 'signed-out')) unanswered = true;
     }
     return unanswered ? 'unknown' : 'none';

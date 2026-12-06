@@ -54,6 +54,8 @@ interface Catalog {
 }
 
 const RUNNER_DEFAULT = '';
+/** The key of the row that keeps a saved model the planner cannot start: no model id begins with a NUL. */
+const KEEP_SAVED = '\u0000keep-saved';
 
 /**
  * A coding agent's own default model, offered first: an agent with no model
@@ -155,16 +157,21 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
           ? current.model
           : remembered;
         const saved = backend.id === current.provider ? plannerModelRefusal(catalog?.listed ?? [], current.model, backend.runner) : undefined;
+        // A saved model the planner cannot start is a row of its own to keep,
+        // opened on, so Enter never writes another model over it; as in the
+        // terminal UI, keeping it writes nothing.
+        const kept: Item[] = saved ? [{ key: KEEP_SAVED, label: `Saved: ${current.model} cannot plan`, detail: saved }] : [];
         const outcome = await ask({
           step: 2,
           totalSteps: isHarness && candidates.some((c) => c.variants.length > 0) ? 3 : 2,
           placeholder: saved ? describeRefusedPlannerModel(current.model, saved) : `Pick the planner model for ${backend.label}`,
-          items: candidates.map((c) => ({ key: c.id, label: c.label, description: c.id, detail: c.detail })),
-          active: modelId ?? active,
+          items: [...kept, ...candidates.map((c) => ({ key: c.id, label: c.label, description: c.id, detail: c.detail }))],
+          active: modelId ?? (saved ? KEEP_SAVED : active),
           back: true,
         });
         if (outcome.kind === 'cancel') return;
         if (outcome.kind === 'back') { step = 'harness'; continue; }
+        if (outcome.key === KEEP_SAVED) return;
         modelId = outcome.key;
         const chosen = candidates.find((c) => c.id === modelId);
         if (isHarness && chosen && chosen.variants.length > 0) {

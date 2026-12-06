@@ -89,7 +89,10 @@ Every AI task runs on a runner. A coding-agent CLI is set up outside Ordewell, a
 [built-in runner](#the-built-in-runner) needs only a provider key:
 
 - **Installed.** The runner's CLI must be on your PATH. `ordewell runners` lists the
-  runners and marks the ones offered to the planner.
+  runners and marks the ones offered to the planner. On a slow machine the runner
+  list shows the agents that answered within a few seconds and fills in the rest as
+  they answer. An agent whose `--version` times out is listed as installed, and is
+  asked again the next time the list is read.
 - **Signed in.** A runner uses its own login, set up with its own CLI. `/login`, in
   the terminal UI or VS Code, runs the sign-in command of an agent that has one.
 - **Its own models.** A task's model comes from its runner's choices. Ordewell

@@ -30,6 +30,7 @@ import { acpOrdewellBinding } from './acpOrdewell';
 import { currentValue, findOption, optionValues, type OptionRole } from './acpOptions';
 import type { AcpAskedCall, AcpExtensionHandler, AcpProfile } from './acpProfiles';
 import { acpAsk, acpRoles, decideRestricted } from './acpRoles';
+import { loopbackNoProxy } from './loopbackNoProxy';
 import { checkKeyRoute, grantKey, keyPinned, signInModel, withDeclaredSizes, type AcpKeyGrant } from './acpKeyRoute';
 import { PermissionLedger, type LedgerStance } from './permissionLedger';
 import { readOnlyTask } from './plannerPermissions';
@@ -318,6 +319,9 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     ];
     const modeEnv = started.kind === 'task' && !this.restricted && mode?.kind === 'env' ? mode.env(started.flags) : {};
     const env: Record<string, string> = { ...this.profile.env, ...(this.restricted ? restricted?.env : {}), ...modeEnv, ...credential, ...grant?.env };
+    // The agent reaches Ordewell's server on loopback, which a proxy of the user's must not carry.
+    // A container is handed none of this host's variables but what its lease says (ADR-0059 L5).
+    if (!this.deps.placement) Object.assign(env, loopbackNoProxy(started.mcp.url, { ...process.env, ...workspace, ...env }, this.deps.platform));
     const files: string[] = [];
     const startsOutside = this.restricted && restricted?.privateCwd === true;
     // A restricted file written to the same file as the route's is the one written: it renders the route's settings with its own.

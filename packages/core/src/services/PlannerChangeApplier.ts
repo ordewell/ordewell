@@ -3,6 +3,7 @@ import { isAgentPick } from '../interfaces/BaseConfig';
 import { isPlannerBackend, runnerForProvider } from './ProviderRegistry';
 import type { PlannerModelCandidate, PlannerModelMemory } from './PlannerModelMemory';
 import { plannerKeyNeeded } from './plannerBackends';
+import { runnerAuthClock } from './runnerAuth';
 import { plannerModelRefusal, SIGN_IN_MODEL_PREFIX } from './plannerModels';
 import { selectPlanner, type PlannerSelectionChange, type PlannerSelectionCurrent, type PlannerSelectionResult, type PlannerSelectionState } from './selectPlanner';
 
@@ -35,8 +36,12 @@ export interface PlannerCatalogSource {
 export interface PlannerChangeHost {
   store: PlannerChoiceStore;
   catalogs: PlannerCatalogSource;
-  /** Throws to refuse a switch to a coding agent whose readiness blocks a new pick (ADR-0052). */
-  refuseBlockedRunner?: (runner: string) => Promise<void>;
+  /**
+   * Throws to refuse a switch to a coding agent whose readiness blocks a new
+   * pick (ADR-0052). A verdict asked at or after `askedSince` (a
+   * {@link runnerAuthClock} reading) is this change's own, so it is current.
+   */
+  refuseBlockedRunner?: (runner: string, askedSince: number) => Promise<void>;
 }
 
 /**
@@ -64,11 +69,14 @@ async function applyChange(change: PlannerSelectionChange, host: PlannerChangeHo
   // be read past at routing, and remembering a pick for it means nothing.
   if (change.provider !== undefined && !isPlannerBackend(change.provider)) return { next: stateOf(before) };
   const judging = catalogJudging(change, before.provider);
+  // The catalog's discovery asks the agent whether it is signed in too: its
+  // answer is what the check below reads, not a reason to ask again (#13 F1).
+  const askedSince = runnerAuthClock();
   const discovered = judging ? await catalogs.plannerCatalog(judging) : undefined;
   // A switch to a coding agent is a new pick; staying on the planner in
   // effect, whatever has become of it since, is not (ADR-0052).
   const incoming = change.provider !== undefined && change.provider !== before.provider ? runnerForProvider(change.provider) : undefined;
-  if (incoming) await host.refuseBlockedRunner?.(incoming);
+  if (incoming) await host.refuseBlockedRunner?.(incoming, askedSince);
 
   // Read once the waits above are over, so the change is judged against what
   // is in effect when it lands.
