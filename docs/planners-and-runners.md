@@ -327,6 +327,24 @@ through ACP and from another harness, and that enforcing them is Google's.
 Breaking them, for example by using agy's sign-in in other software or sharing
 one account's entitlements across people, may suspend your Antigravity access.
 
+## GitHub Copilot CLI
+
+[GitHub Copilot CLI](https://docs.github.com/en/copilot) (`copilot`) runs tasks
+over its own ACP server (`copilot --acp --stdio`), and plans. Sign in with
+`copilot login`. Copilot has no status command, so Ordewell learns of a signed-out
+account only when a session is refused with an authentication error.
+
+A task in `Ask before actions` waits for your approval before every edit and
+command; one in `Read-only` runs native reads and Ordewell commands and lands
+nothing; one in `Allow all` runs edits and commands without asking (it passes
+`--allow-all`).
+
+Models come from `copilot help config`, the catalog that command prints, plus an
+`Auto` entry that lets Copilot route the task itself. The catalog is Copilot's
+whole list, not what your account may use, so a listed model can still be
+refused when a task runs. Instructions are read from `AGENTS.md`, or
+`.github/copilot-instructions.md`.
+
 ## DeepSeek Harness
 
 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 0.2.2-rc.5
