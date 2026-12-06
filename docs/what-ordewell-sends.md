@@ -1,0 +1,29 @@
+# What Ordewell sends
+
+Ordewell checks for updates daily, sending its version and a random install ID
+to ordewell.ai after a one-time notice, and nothing else. The desktop app sends
+the same daily check. When the answer names a newer release, the desktop app,
+the terminal UI, VS Code and terminal commands say so until you update.
+`ordewell update` and `/update` run the update; they send nothing to
+ordewell.ai. To turn the check off, set `ORDEWELL_NO_VERSION_CHECK=1` or
+`DO_NOT_TRACK=1`, turn off **Check for new versions** in the desktop app's
+Settings, or turn off VS Code's telemetry for the extension. See
+[version check details](https://ordewell.ai/docs#version-check).
+
+The first time a run on your machine ends with every task passed, the terminal
+UI, the desktop app or VS Code asks once how it went, with links to the
+[feedback discussion](https://github.com/ordewell/ordewell/discussions/115) and
+the repository. It sends nothing: a browser opens only if you pick a link. It is
+recorded in `~/.ordewell/first-run-feedback.json`, so it never appears again on
+that machine, and never in CI or a headless command. Set
+`ORDEWELL_NO_FEEDBACK_NOTICE=1` to turn it off.
+
+A signed desktop build downloads its own updates from GitHub Releases, and
+contacts GitHub only when you ask: when you press **Update** or choose **Check
+for updates…**. See the
+desktop guide's [updates](desktop/README.md#updates).
+
+To show each model's context size, prices and capabilities, Ordewell fetches the
+public model catalog from [models.dev](https://models.dev), a plain request
+that carries no data about you or your work. Set `ORDEWELL_NO_MODELS_DEV=1` to
+turn it off; a snapshot bundled with Ordewell is used instead.

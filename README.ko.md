@@ -14,15 +14,26 @@
 이 문서는 README.md의 한국어 번역본이며, 두 문서의 내용이 다르면 영어 README가 우선합니다.
 
 <p align="center">
+  <a href="https://ordewell.ai"><strong>웹사이트</strong></a> ·
+  <a href="https://ordewell.ai/docs">문서</a> ·
+  <a href="https://ordewell.ai/news">뉴스</a>
+  <br>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0"></a>
+  <a href="https://www.npmjs.com/package/@ordewell/cli"><img src="https://img.shields.io/npm/v/@ordewell/cli" alt="npm"></a>
+  <a href="https://github.com/ordewell/ordewell/actions/workflows/ci.yml"><img src="https://github.com/ordewell/ordewell/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/ordewell/ordewell/stargazers"><img src="https://img.shields.io/github/stars/ordewell/ordewell?style=flat" alt="GitHub stars"></a>
+</p>
+
+<p align="center">
   Ordewell은 하나의 목표를 작업 계획으로 바꾸는 오픈소스 도구입니다. 계획의 작업은 사용하는 코딩 에이전트가 병렬로 실행하고, 사용자가 검토하고 병합합니다.
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/how-it-works-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/readme/how-it-works-light.svg">
-    <img src="assets/readme/how-it-works-light.svg" width="800" alt="One goal becomes a plan you can edit. Its tasks run in parallel, each on its own agent, such as Claude Code, Codex or OpenCode, and its own git branch, and each passes only on evidence. Then you review and merge.">
-  </picture>
+  계획을 편집하고, 작업마다 에이전트를 고르세요. 작업은 증거가 있을 때만 통과합니다.
+</p>
+
+<p align="center">
+  <img src="assets/readme/hero-plan-to-run.gif" width="800" alt="One goal becomes a plan you can edit. Its tasks run in parallel, each on its own agent and its own git branch, and each passes only on evidence. Then you review and merge.">
 </p>
 
 | 사용 환경 | 설치 |
@@ -44,22 +55,10 @@
 
 [데스크톱 앱](#데스크톱-앱-다운로드), [터미널](#터미널-앱-설치), [VS Code](#vs-code) 또는 명령줄에서 사용할 수 있습니다. 모두 같은 계획, 러너, 설정을 다룹니다. 이 README는 0.15.8을 기준으로 합니다. 설치할 수 있는 버전과 릴리스 노트는 [게시된 릴리스](https://github.com/ordewell/ordewell/releases)를 참고하세요.
 
-<p align="center">
-  <a href="https://ordewell.ai"><strong>웹사이트</strong></a> ·
-  <a href="https://ordewell.ai/docs">문서</a> ·
-  <a href="https://ordewell.ai/news">뉴스</a>
-  <br>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0"></a>
-  <a href="https://www.npmjs.com/package/@ordewell/cli"><img src="https://img.shields.io/npm/v/@ordewell/cli" alt="npm"></a>
-  <a href="https://github.com/ordewell/ordewell/actions/workflows/ci.yml"><img src="https://github.com/ordewell/ordewell/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-</p>
-
 ## Ordewell을 쓰는 이유
 
 1. **편집할 수 있는 계획.** 실행 전에 어떤 작업이든 프롬프트, 의존 관계, 에이전트, 모델, 추론 강도, 모드를 바꿀 수 있습니다. 데스크톱 앱은 계획을 목록이나 그래프로 보여 줍니다.
-2. **작업마다 에이전트를 고릅니다.** Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI, DeepSeek Harness, Grok Build, Kimi Code를 한 계획 안에서 자유롭게 섞어 쓸 수 있고, 로그인한 에이전트는 따로 API 키가 필요 없습니다. 제공업체 API 키를 넣으면 내장 러너가 추가되며, 내장 러너는 코딩 에이전트를 설치하지 않아도 됩니다([플래너와 러너](docs/planners-and-runners.md#the-built-in-runner)).
-   Gemini CLI를 쓰려면 유료 Gemini API 키, Vertex AI, 또는 Gemini Code Assist Standard나 Enterprise 라이선스가 필요합니다. Google은 2026-06-18에 무료, AI Pro, AI Ultra 계정에 대한 지원을 중단했습니다.
-   DeepSeek Harness는 Ordewell에 저장한 DeepSeek 또는 OpenRouter API 키로 실행됩니다(`/key-set`).
+2. **작업마다 에이전트를 고릅니다.** Claude Code, Codex, OpenCode와 11개의 에이전트를 한 계획 안에서 자유롭게 섞어 쓸 수 있고, 로그인한 에이전트는 별도의 API 키가 필요 없습니다. [지원하는 에이전트](docs/planners-and-runners.md#supported-agents)를 참고하세요.
 3. **병렬로, 엉키지 않게.** 의존하는 작업은 필요한 작업이 끝날 때까지 기다리고, 병합 충돌이 생기면 사용자에게 묻기 전에 먼저 복구를 시도합니다. git 저장소가 없으면 작업들이 사용자의 폴더를 함께 씁니다.
 4. **완료는 증거로 판단합니다.** 보고 없이 정상 종료하면 실패로 처리하며, 다른 모델이 판정하지 않습니다. 검사-수정 루프는 검사를 통과하거나 라운드 한도에 이를 때까지 검사와 수정을 반복합니다.
 5. **자율성은 사용자가 정합니다.** 기본적으로는 사용자가 계획을 실행하고, 체크포인트에 답하고, 병합합니다. 자동 실행, 자동 병합, Act supervisor를 켜면 알아서 실행하고 병합합니다. 병합 충돌이 생기면 작업 트리를 건드리지 않고 사용자를 기다립니다.
@@ -98,31 +97,7 @@
 | Linux | [Ordewell-linux-x64.AppImage](https://github.com/ordewell/ordewell/releases/latest/download/Ordewell-linux-x64.AppImage) 또는 [Ordewell-linux-x64.deb](https://github.com/ordewell/ordewell/releases/latest/download/Ordewell-linux-x64.deb) |
 | 체크섬 | [SHA256SUMS](https://github.com/ordewell/ordewell/releases/latest/download/SHA256SUMS) |
 
-또는 명령 하나로 설치할 수도 있습니다. 이 명령은 알맞은 설치 파일을 고르고, 설치 전에 릴리스의 체크섬과 대조합니다.
-
-```bash
-# macOS and Linux
-curl -fsSL https://raw.githubusercontent.com/ordewell/ordewell/main/scripts/install/desktop.sh | sh
-
-# the terminal app and the desktop app together
-curl -fsSL https://ordewell.ai/install.sh | sh -s -- --desktop
-```
-
-```powershell
-# Windows (PowerShell 5.1 or 7)
-irm https://raw.githubusercontent.com/ordewell/ordewell/main/scripts/install/desktop.ps1 | iex
-```
-
-패키지 관리자를 쓰는 경우(해당 패키지 관리자에 릴리스가 게시된 뒤):
-
-```bash
-brew install --cask ordewell/tap/ordewell-desktop   # macOS
-winget install Ordewell.Ordewell                    # Windows
-```
-
-공식 macOS 설치 파일은 Developer ID로 서명되고 Apple의 공증을 받았습니다. Windows 설치 파일은 **Alessandro Costanzo Ciano**가 서명했습니다. macOS와 Windows 빌드는 앱 내 업데이트를 지원하며, Linux는 다음 릴리스를 설치해 업데이트합니다. 새 인증서가 평판을 쌓는 동안에는 Windows SmartScreen이 여전히 경고를 표시할 수 있습니다. 플랫폼별 설치, 체크섬, 업데이트는 [데스크톱 가이드](docs/desktop/README.md#install)에서 다룹니다.
-
-winget 첫 제출은 Microsoft의 검토를 기다리고 있습니다. 사용할 수 있게 될 때까지는 위의 설치 방법을 이용하세요. 데스크톱 앱에는 Node.js가 필요 없습니다.
+한 줄 설치, Homebrew, winget, 서명, 업데이트는 [데스크톱 가이드](docs/desktop/README.md#install)를 참고하세요.
 
 ## 터미널 앱 설치
 
@@ -185,13 +160,7 @@ grilling, spec, architecture, TDD 스킬은 [Matt Pocock의 스킬](https://gith
 
 ## Ordewell이 보내는 정보
 
-Ordewell은 매일 업데이트를 확인합니다. 처음 한 번 안내한 뒤 버전과 무작위 설치 ID를 ordewell.ai로 보내며, 그 밖에는 아무것도 보내지 않습니다. 데스크톱 앱도 같은 일일 확인을 보냅니다. 응답에 더 새로운 릴리스가 있으면 데스크톱 앱, 터미널 UI, VS Code, 터미널 명령이 업데이트할 때까지 그 사실을 알려 줍니다. `ordewell update`와 `/update`는 업데이트를 실행하며, ordewell.ai로 아무것도 보내지 않습니다. 확인을 끄려면 `ORDEWELL_NO_VERSION_CHECK=1` 또는 `DO_NOT_TRACK=1`을 설정하거나, 데스크톱 앱의 Settings에서 **Check for new versions**를 끄거나, VS Code에서 이 확장의 텔레메트리를 끄세요. [버전 확인 상세 정보](https://ordewell.ai/docs#version-check)를 참고하세요.
-
-사용자의 컴퓨터에서 모든 작업이 통과한 채로 끝나는 실행이 처음 나오면, 터미널 UI, 데스크톱 앱 또는 VS Code가 어땠는지 한 번 묻고 [피드백 토론](https://github.com/ordewell/ordewell/discussions/115)과 저장소 링크를 보여 줍니다. 이 질문은 아무것도 보내지 않으며, 링크를 골랐을 때만 브라우저가 열립니다. 이 사실은 `~/.ordewell/first-run-feedback.json`에 기록되므로 그 컴퓨터에서는 다시 나타나지 않고, CI나 헤드리스 명령에서도 나타나지 않습니다. 끄려면 `ORDEWELL_NO_FEEDBACK_NOTICE=1`을 설정하세요.
-
-서명된 데스크톱 빌드는 GitHub Releases에서 자체 업데이트를 내려받으며, 사용자가 요청할 때만 GitHub에 연결합니다. 즉 **Update**를 누르거나 **Check for updates…** 항목을 고를 때입니다. 데스크톱 가이드의 [업데이트](docs/desktop/README.md#updates)를 참고하세요.
-
-각 모델의 컨텍스트 크기, 가격, 기능을 보여 주기 위해 Ordewell은 [models.dev](https://models.dev)에서 공개 모델 카탈로그를 가져옵니다. 이는 사용자나 사용자의 작업에 관한 데이터를 담지 않은 일반 요청입니다. `ORDEWELL_NO_MODELS_DEV=1`을 설정하면 끌 수 있으며, 그 경우 Ordewell에 포함된 스냅샷을 대신 사용합니다.
+Ordewell이 보내는 모든 네트워크 요청과 각각을 끄는 방법: [Ordewell이 보내는 정보](docs/what-ordewell-sends.md).
 
 Ordewell은 아직 1.0 이전이므로 마이너 릴리스에도 호환되지 않는 변경이 포함될 수 있습니다. 업그레이드하기 전에 [변경 로그](CHANGELOG.md)를 읽어 주세요.
 

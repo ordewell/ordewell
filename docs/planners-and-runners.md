@@ -83,6 +83,15 @@ to Gemini CLI as `GEMINI_API_KEY` unless an explicit Gemini credential route
 is already configured. Where Ordewell holds no applicable key, each agent uses
 its own sign-in.
 
+## Supported agents
+
+Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI, DeepSeek Harness, Grok Build and Kimi Code mix freely in one plan,
+and a signed-in agent needs no extra API key. A provider API key adds the
+built-in runner, which needs no coding agent installed
+([the built-in runner](#the-built-in-runner)).
+Gemini CLI needs a paid Gemini API key, Vertex AI or a Gemini Code Assist Standard or Enterprise licence; Google stopped serving free, AI Pro and AI Ultra accounts on 2026-06-18.
+DeepSeek Harness runs on a DeepSeek or OpenRouter API key saved in Ordewell (`/key-set`).
+
 ## Who runs tasks
 
 Every AI task runs on a runner. A coding-agent CLI is set up outside Ordewell, and the
