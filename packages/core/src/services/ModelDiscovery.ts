@@ -192,6 +192,9 @@ const GEMINI_MODELS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
  */
 const NEGATIVE_TTL_MS = 60_000;
 
+/** How many starts `startsAnyModel` asks at once after its first: an agent per start, each a full process. */
+const MODEL_START_BATCH = 4;
+
 interface GeminiApiModel {
   name: string;
   displayName: string;
@@ -754,6 +757,14 @@ export class ModelDiscovery {
     // 2. Command-based discovery (CLI subcommand or --help parsing).
     if ((discovery.method === 'command' || discovery.method === 'acp') && (discovery.command || discovery.discoveryCommands?.length)) {
       const result = await discoverFromCommand(manifest, this.execImpl, env, this.abort.signal);
+      // A session that opened offering no model says nothing of what the
+      // account runs (#13 F1): one that refuses every model is signed out to
+      // all of them, and one whose starts got no answer lists nothing yet.
+      const start = discovery.acp?.modelStart;
+      if (acp?.kind === 'no-choice' && discovery.acp?.fallbackNeedsSession && start) {
+        const runs = await this.startsAnyModel(manifest, discovery.acp, start, env, result.models);
+        if (runs !== 'runs') return { models: [], cacheable: false, acp: { kind: runs === 'none' ? 'signed-out' : 'no-answer' } };
+      }
       // A fallback-only or degraded result means the CLI (or its richer
       // catalog command) wasn't reachable — don't cache it, so a transient
       // failure (PATH, network, cold start) heals on the next lookup instead
@@ -780,6 +791,34 @@ export class ModelDiscovery {
         : !Array.isArray(answer) ? { kind: 'no-answer' }
           : { kind: answer.length > 0 ? 'signed-in' : 'no-choice' };
     return { answer, outcome };
+  }
+
+  /**
+   * Whether a start on any of `models` opens a session (`acp.modelStart`):
+   * the first asked alone, as an account that runs any usually runs it, then
+   * a few at a time until one opens. Each opened session is one the agent
+   * keeps in its home, so no more are opened than it takes to know. `none`
+   * only where every start was refused in the agent's own words; a stable
+   * alias (Copilot's `auto`) proves nothing, and is not asked.
+   */
+  private async startsAnyModel(manifest: RunnerManifest, acp: AcpDiscovery, start: NonNullable<AcpDiscovery['modelStart']>, env: RunnerEnv, models: readonly DiscoveredModel[]): Promise<'runs' | 'none' | 'unknown'> {
+    const aliases = new Set((manifest.modelDiscovery.canonicalAliases ?? []).map((alias) => alias.modelId));
+    const ids = models.map((model) => model.modelId).filter((id) => !aliases.has(id));
+    if (ids.length === 0) return 'runs';
+    const command = runnerCommand(manifest);
+    const started = await acpStartEnv(acp, env);
+    if (!command || !('env' in started)) return 'unknown';
+    let unanswered = false;
+    for (let at = 0; at < ids.length;) {
+      if (this.abort.signal.aborted) return 'unknown';
+      const batch = ids.slice(at, at === 0 ? 1 : at + MODEL_START_BATCH);
+      at += batch.length;
+      const answers = await Promise.all(batch.map((id) =>
+        this.acpClient(command, [...acp.args, ...start.args(id)], { env: started.env, signal: this.abort.signal, signedOut: start.refused })));
+      if (answers.some((answer) => Array.isArray(answer))) return 'runs';
+      if (answers.some((answer) => answer !== 'signed-out')) unanswered = true;
+    }
+    return unanswered ? 'unknown' : 'none';
   }
 
   /**

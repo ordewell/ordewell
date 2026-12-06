@@ -12,6 +12,8 @@ const SUMMARY_NAMES = 2;
 
 interface Row {
   id: string;
+  /** The id as the row prints it: {@link shownId}. */
+  shown: string;
   label: string;
   /** Allowed, but the runner's catalog no longer lists it. */
   unlisted: boolean;
@@ -22,15 +24,28 @@ const matches = (row: Row, query: string): boolean => {
   return !needle || row.label.toLowerCase().includes(needle) || row.id.toLowerCase().includes(needle);
 };
 
+/**
+ * An id as a person reads it: a runner's own encoding of route and model
+ * (DeepSeek Harness's JSON pair, `["openrouter","amazon/nova-micro-v1"]`) is
+ * printed as the model it names, as every other runner's id is (#13 F3).
+ */
+const shownId = (id: string): string => {
+  if (!id.startsWith('[')) return id;
+  let pair: unknown;
+  try { pair = JSON.parse(id); } catch { return id; }
+  const model: unknown = Array.isArray(pair) ? pair[pair.length - 1] : undefined;
+  return typeof model === 'string' && model ? model : id;
+};
+
 /** A runner that labels a model by its own id prints it once, not twice on one row. */
-const repeatsLabel = (row: Row): boolean => row.id === row.label || row.id.split('/').pop() === row.label;
+const repeatsLabel = (row: Row): boolean => row.shown === row.label || row.shown.split('/').pop() === row.label;
 
 const distinguishingLength = (id: string, peers: readonly Row[]): number => {
   let length = id.includes('/') ? id.indexOf('/') + 1 : 1;
   for (const peer of peers) {
-    if (peer.id === id) continue;
+    if (peer.shown === id) continue;
     let at = 0;
-    while (at < id.length && id[at] === peer.id[at]) at++;
+    while (at < id.length && id[at] === peer.shown[at]) at++;
     length = Math.max(length, Math.min(id.length, at + 1));
   }
   return length;
@@ -78,8 +93,8 @@ export function ModelAllowlist({ runnerName, models, ids, disabled, error, onCom
   const rows = useMemo((): Row[] => {
     const listed = new Set(models.map((model) => model.modelId));
     return [
-      ...selected.filter((id) => !listed.has(id)).map((id): Row => ({ id, label: id, unlisted: true })),
-      ...models.map((model): Row => ({ id: model.modelId, label: model.modelLabel || model.modelId, unlisted: false })),
+      ...selected.filter((id) => !listed.has(id)).map((id): Row => ({ id, shown: shownId(id), label: shownId(id), unlisted: true })),
+      ...models.map((model): Row => ({ id: model.modelId, shown: shownId(model.modelId), label: model.modelLabel || shownId(model.modelId), unlisted: false })),
     ];
   }, [models, selected]);
   const byLabel = useMemo(() => {
@@ -161,7 +176,7 @@ export function ModelAllowlist({ runnerName, models, ids, disabled, error, onCom
 
   const names = selected.map((id) => {
     const row = rows.find((candidate) => candidate.id === id);
-    return row && (byLabel.get(row.label)?.length ?? 0) < 2 ? row.label : id;
+    return row && (byLabel.get(row.label)?.length ?? 0) < 2 ? row.label : shownId(id);
   });
   const summary = selected.length === 0
     ? 'All models'
@@ -240,7 +255,7 @@ export function ModelAllowlist({ runnerName, models, ids, disabled, error, onCom
                 const on = selectedSet.has(row.id);
                 const peers = byLabel.get(row.label) ?? [];
                 const ambiguous = peers.length > 1;
-                const prefixLength = ambiguous ? distinguishingLength(row.id, peers) : 0;
+                const prefixLength = ambiguous ? distinguishingLength(row.shown, peers) : 0;
                 return (
                   <div
                     key={row.id}
@@ -253,8 +268,8 @@ export function ModelAllowlist({ runnerName, models, ids, disabled, error, onCom
                   >
                     <span className={`allowlist-box${on ? ' on' : ''}`} aria-hidden="true">{on && <Check size={12} />}</span>
                     <span className="allowlist-name">
-                      {!(ambiguous && row.id === row.label) && <span className="allowlist-label">{row.label}</span>}
-                      {(ambiguous || !repeatsLabel(row)) && <code className={`allowlist-id${ambiguous ? ' is-ambiguous' : ''}${ambiguous && row.id === row.label ? ' allowlist-label' : ''}`} title={row.id}><span className="allowlist-id-prefix">{row.id.slice(0, prefixLength)}</span><span className="allowlist-id-rest">{row.id.slice(prefixLength)}</span></code>}
+                      {!(ambiguous && row.shown === row.label) && <span className="allowlist-label">{row.label}</span>}
+                      {(ambiguous || !repeatsLabel(row)) && <code className={`allowlist-id${ambiguous ? ' is-ambiguous' : ''}${ambiguous && row.shown === row.label ? ' allowlist-label' : ''}`} title={row.id}><span className="allowlist-id-prefix">{row.shown.slice(0, prefixLength)}</span><span className="allowlist-id-rest">{row.shown.slice(prefixLength)}</span></code>}
                     </span>
                     {row.unlisted && <span className="allowlist-unlisted">Not listed by this runner</span>}
                   </div>

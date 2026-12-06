@@ -1,4 +1,4 @@
-import { COPILOT_ACP_ARGS, COPILOT_CLI_MANIFEST } from '../../plugins/builtin/copilot-cli.manifest';
+import { COPILOT_ACP_ARGS, COPILOT_CLI_MANIFEST, copilotModelArgs } from '../../plugins/builtin/copilot-cli.manifest';
 import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
 import type { AcpProfile } from './acpProfiles';
 import { COPILOT_REPO_CONFIG } from './copilotRepoConfig';
@@ -49,7 +49,7 @@ export const COPILOT_CLI_PROFILE: AcpProfile = {
   ordewellTool: ({ request, report }) =>
     request.title !== undefined && report?.title === `${SERVER_PREFIX}${request.title}` ? request.title : null,
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
-  modelArgs: (model) => ['--model', model],
+  modelArgs: copilotModelArgs,
   // A denied tool is refused by Copilot itself, ahead of any allow and with
   // no request, which the planner and read-only-in-worktree recordings show
   // holding under ACP. The variable is cleared because an inherited "true"

@@ -183,7 +183,13 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
       const id = ids.catalogId(model.modelId);
       return id === undefined ? [] : [[id, model] as const];
     }));
-    return reachable.map((model) => byCatalogId.get(model.modelId) ?? { ...model, modelId: ids.unlisted(model.modelId) });
+    // The agent names the model and offers its efforts; the key's catalog
+    // still knows its window where the agent's bundled list states none.
+    return reachable.map((model) => {
+      const named = byCatalogId.get(model.modelId);
+      if (!named) return { ...model, modelId: ids.unlisted(model.modelId) };
+      return named.contextWindow === undefined && model.contextWindow !== undefined ? { ...named, contextWindow: model.contextWindow } : named;
+    });
   };
   // What `grantKey` would answer a planner on a `sign-in:` model: the user's own variables take the route out of it.
   list.signInPlannerRefusal = (env) => (namesOwnProvider(route, env) ? undefined : route.withoutKey?.('planner'));
