@@ -97,8 +97,10 @@ describe('completions', () => {
     expect(completions('build me an app')).toEqual([]);
   });
 
-  it('stops suggesting once the command is complete and args are being typed', () => {
+  // Command names only: what follows the name is `argCompletions`' (argCompletions.test.ts).
+  it('stops suggesting command names once the name is complete and args are being typed', () => {
     expect(completions('/continue 2 gpt')).toEqual([]);
+    expect(completions('/login cl')).toEqual([]);
   });
 });
 
