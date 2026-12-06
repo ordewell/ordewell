@@ -8,6 +8,32 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.15.9] - 2026-12-06
+
+### Added
+
+- `ordewell report` prints a Markdown summary of a finished run to paste into a
+  pull request or a chat: the goal, each task's agent and model, the checks
+  behind each pass, the counts and the elapsed time. It reads your local
+  session only, sends nothing, and leaves out credentials and your home paths.
+  The first-passed-run notice and `ordewell --help` mention it, and
+  [Sharing a run](docs/sharing-a-run.md) has a README badge and a pull request
+  snippet (#356).
+
+### Changed
+
+- `ordewell demo` now ends with a next step: install a coding agent, then
+  `npm i -g ordewell` (and the install script, except on Windows), with a link
+  to the source. Its terminal and git failures are one line saying what to do
+  (#354).
+- The welcome screen, when no planner is installed, offers `npx ordewell demo`
+  so you can see a run before setting anything up (#354).
+- The Node-version error on Windows points at `winget` and nodejs.org instead
+  of `curl | sh` (#354).
+- The README opens with the demo GIF, a one-line summary and the badges. The
+  agent list, desktop install details and the network disclosure moved to
+  `docs/`, with a link each, in all four languages (#347).
+
 ## [0.15.8] - 2026-12-06
 
 **On macOS, with 0.14.18 to 0.15.5: Update inside the app cannot install this
