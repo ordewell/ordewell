@@ -104,6 +104,11 @@ describe('the welcome while the coding agents are detected', () => {
     ]) expect(text).toContain(expected);
   });
 
+  it('offers the demo for anyone who wants to see a run before installing an agent', () => {
+    const text = rows(after(settings('openrouter'), runners(), models())).map((l) => l.trim()).join(' ').replace(/\s+/g, ' ');
+    expect(text).toContain('Just looking? Run `npx ordewell demo` in another terminal to watch a scripted run, no agent needed.');
+  });
+
   it('wraps an install command too long for the pane under its label, never cutting it', () => {
     const narrow = after(settings('openrouter'), runners(), models(), { type: 'resize', rows: 40, cols: 64 });
     const lines = rows(narrow);
