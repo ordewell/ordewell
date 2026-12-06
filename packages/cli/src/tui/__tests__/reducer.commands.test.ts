@@ -821,3 +821,50 @@ describe('/update', () => {
     expect(lastMessage(state)).toMatchObject({ role: 'error' });
   });
 });
+
+describe('Tab completes command arguments', () => {
+  const runners: RunnerView[] = [
+    { id: 'claude-code', name: 'Claude Code', enabled: true },
+    { id: 'codex', name: 'Codex', enabled: true },
+  ];
+  const tab = (text: string, over: Partial<TuiState> = {}, cursor = text.length) => {
+    const base = initialState({ runners, ...over });
+    return reduce({ ...base, editor: { ...base.editor, text, cursor } }, { type: 'key', key: { name: 'tab' } }).state;
+  };
+
+  it('replaces the last word with the first match and leaves the caret after it', () => {
+    const done = tab('/login cl');
+    expect(done.editor.text).toBe('/login claude-code ');
+    expect(done.editor.cursor).toBe('/login claude-code '.length);
+  });
+
+  it('goes through an alias, and completes the second argument', () => {
+    expect(tab('/model anth').editor.text).toBe('/model anthropic ');
+    expect(tab('/runners codex o').editor.text).toBe('/runners codex on ');
+  });
+
+  it('keeps text after the caret and adds no second space', () => {
+    expect(tab('/login cl later', {}, '/login cl'.length).editor.text).toBe('/login claude-code later');
+  });
+
+  it('completes a task by the number the plan pane shows', () => {
+    const task = (id: string, order: number, status: string): TaskView => ({ id, order, title: `T${order}`, status, dependencies: [], type: 'ai' } as TaskView);
+    expect(tab('/retry ', { tasks: [task('a-1', 1, 'completed'), task('b-2', 2, 'failed')] }).editor.text).toBe('/retry 2 ');
+  });
+
+  it('never completes past /key-set\'s provider: the next word is a secret key', () => {
+    const typed = '/key-set openai sk-';
+    const done = tab(typed);
+    expect(done.editor.text).toBe(typed);
+  });
+
+  it('adds nothing inside a task view, where the slash namespace is the runner\'s', () => {
+    const inTask = { taskView: { taskId: 'a', view: { entries: [], working: false }, attempts: [1], attempt: 1, pending: [], loaded: true, followLatest: true, queuedIndex: 0 } } as unknown as Partial<TuiState>;
+    expect(tab('/login cl', inTask).editor.text).toBe('/login cl');
+  });
+
+  it('with nothing to complete, Tab still moves focus to the plan', () => {
+    const task = { id: 'a-1', order: 1, title: 'T', status: 'pending', dependencies: [], type: 'ai' } as TaskView;
+    expect(tab('/accounts ', { tasks: [task] }).focus).toBe('plan');
+  });
+});

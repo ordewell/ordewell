@@ -760,6 +760,30 @@ describe('input line', () => {
     expect(out.join('\n')).toContain('planner');
   });
 
+  describe('argument suggestions', () => {
+    const runners = [{ id: 'claude-code', name: 'Claude Code', enabled: true }, { id: 'codex', name: 'Codex', enabled: true }];
+    const typed = (text: string, over: Partial<TuiState> = {}) => {
+      const s = initialState({ rows: 24, cols: 100, runners, ...over });
+      return render({ ...s, editor: { ...s.editor, text, cursor: text.length } }).join('\n');
+    };
+
+    it('greys in the runner ids that fit what follows /login', () => {
+      expect(typed('/login c')).toContain('claude-code codex');
+      expect(typed('/login cl')).not.toContain('codex');
+    });
+
+    it('shows nothing once /key-set has its provider, and never echoes the key into a hint', () => {
+      const out = stripAnsi(typed('/key-set openai sk-secret'));
+      expect(out.match(/sk-secret/g)).toHaveLength(1);
+      expect(out).not.toContain('brave');
+    });
+
+    it('shows nothing in a task view', () => {
+      const view = { taskId: 'a', view: EMPTY_TASK_LOG, attempts: [1], attempt: 1, pending: [], loaded: true, followLatest: true, queuedIndex: 0 };
+      expect(typed('/login c', { taskView: view })).not.toContain('claude-code codex');
+    });
+  });
+
   describe('mid-prompt skill suggestions', () => {
     afterEach(() => registerSkillCommands([]));
 
