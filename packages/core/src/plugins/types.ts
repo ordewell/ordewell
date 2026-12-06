@@ -306,6 +306,16 @@ export interface RunnerModelDiscovery {
      */
     fallbackNeedsSession?: boolean;
     /**
+     * How the agent is started on one model, and its words refusing it at
+     * `session/new`, for an agent whose session offers no model to choose
+     * whether or not its account runs any (Copilot): with
+     * `fallbackNeedsSession`, the other methods' catalog is then listed only
+     * once a start on one of its models opens a session. Copilot 1.0.121 on a
+     * GitHub token with no Copilot access opened one on `auto` alone, refusing
+     * every model `help config` printed.
+     */
+    modelStart?: { args(model: string): string[]; refused: RegExp };
+    /**
      * A request the agent answers before any session, whose answer says
      * whether it is signed in, for an agent whose `session/new` writes a
      * session into its home even when it refuses one (Grok Build): its own

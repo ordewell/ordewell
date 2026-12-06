@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readRunnerAuth, recordRunnerAuth, resetRunnerAuth, signedOutFromFailure, type RunnerAuthExec } from '../runnerAuth';
+import { forgetRunnerAuth, readRunnerAuth, recordRunnerAuth, recordedRunnerEvidence, resetRunnerAuth, runnerAuthClock, signedOutFromFailure, type RunnerAuthExec } from '../runnerAuth';
 import { plannerNotReadyFor } from '../plannerReadiness';
 import { CLAUDE_CODE_MANIFEST } from '../../plugins/builtin/claude-code.manifest';
 import { CODEX_MANIFEST } from '../../plugins/builtin/codex.manifest';
@@ -543,5 +543,38 @@ describe('signedOutFromFailure', () => {
     };
 
     expect(signedOutFromFailure(manifest, 'anything')).toBeUndefined();
+  });
+});
+
+describe('recordRunnerAuth', () => {
+  afterEach(() => resetRunnerAuth());
+
+  // #13 F2: Kimi Code and DeepSeek Harness have no status command, so the
+  // runner list's probe records `unknown` at once, while discovery, begun
+  // earlier, is still starting the agent and reading the key's catalog.
+  it("records a discovery's verdict asked before a status probe that could only answer unknown", () => {
+    const discoveryAsOf = runnerAuthClock();
+    expect(recordRunnerAuth('kimi-code', { state: 'unknown' }, '/ws', { source: 'status' })).toBe(true);
+
+    expect(recordRunnerAuth('kimi-code', { state: 'signed-in' }, '/ws', { source: 'discovery', asOf: discoveryAsOf })).toBe(true);
+    expect(recordedRunnerEvidence('kimi-code', '/ws')).toMatchObject({ auth: { state: 'signed-in' }, source: 'discovery' });
+  });
+
+  it('still drops an answer asked before a status verdict that said something, or before a recheck', () => {
+    const olderAsOf = runnerAuthClock();
+    recordRunnerAuth('codex', { state: 'signed-in' }, '/ws', { source: 'status' });
+    expect(recordRunnerAuth('codex', { state: 'signed-out' }, '/ws', { source: 'discovery', asOf: olderAsOf })).toBe(false);
+
+    const beforeRecheck = runnerAuthClock();
+    forgetRunnerAuth('kimi-code', '/ws');
+    recordRunnerAuth('kimi-code', { state: 'unknown' }, '/ws', { source: 'status' });
+    expect(recordRunnerAuth('kimi-code', { state: 'signed-in' }, '/ws', { source: 'discovery', asOf: beforeRecheck })).toBe(false);
+    expect(recordedRunnerEvidence('kimi-code', '/ws')?.auth.state).toBe('unknown');
+  });
+
+  it('keeps a newer unknown over an older unknown', () => {
+    const olderAsOf = runnerAuthClock();
+    recordRunnerAuth('qwen-code', { state: 'unknown' }, '/ws', { source: 'status' });
+    expect(recordRunnerAuth('qwen-code', { state: 'unknown' }, '/ws', { source: 'discovery', asOf: olderAsOf })).toBe(false);
   });
 });

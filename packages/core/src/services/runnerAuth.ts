@@ -307,7 +307,11 @@ export function recordRunnerAuth(runner: string, auth: RunnerAuth, workspace?: s
   if (asOf < (clearedAt.get(key) ?? 0)) return false;
   if (auth.state === 'signed-out' && asOf < signedOutClearedAt) return false;
   const held = recorded.get(key);
-  if (held && asOf < held.asOf) return false;
+  // A status probe's `unknown` is no evidence, so an answer asked before it
+  // still says more (#13 F2: a status-less agent's instant probe outran the
+  // slower discovery that found it signed in, and the row read unknown).
+  const heldSaysNothing = held?.source === 'status' && held.auth.state === 'unknown';
+  if (held && asOf < held.asOf && !(heldSaysNothing && auth.state !== 'unknown')) return false;
   if (held && auth.state === 'unknown' && held.source !== 'status' && held.auth.state !== 'unknown') return false;
   recorded.set(key, { auth, source, asOf });
   return true;

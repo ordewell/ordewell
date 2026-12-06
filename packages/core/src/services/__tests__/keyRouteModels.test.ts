@@ -178,6 +178,25 @@ describe('DeepSeek Harness\'s models', () => {
     expect(asked).toEqual([{ url: `${OPENROUTER}/models`, auth: `Bearer ${KEY}` }]);
   });
 
+  it('gives a model dsh names itself the window the key\'s catalog states, as one it lacks has (#13 F3)', async () => {
+    // dsh's model option states no window, so 217 of 231 models listed none and a planner guessed their size.
+    const discovery = discoveryOf(DEEPSEEK_HARNESS_MANIFEST, { OPENROUTER_API_KEY: KEY }, vi.fn(async () => ON_OPENROUTER), openRouterCatalog());
+
+    const models = await discovery.discover('deepseek-harness');
+
+    expect(models.map((m) => [m.modelId, m.contextWindow])).toEqual([
+      ['["openrouter","amazon/nova-micro-v1"]', 128000],
+      ['["openrouter-catalog","moonshotai/kimi-k3"]', 262144],
+    ]);
+  });
+
+  it('keeps a window dsh states itself over the catalog\'s', async () => {
+    const stated = [{ modelId: '["openrouter","amazon/nova-micro-v1"]', modelLabel: 'Amazon: Nova Micro 1.0', variants: [], contextWindow: 300000 }];
+    const discovery = discoveryOf(DEEPSEEK_HARNESS_MANIFEST, { OPENROUTER_API_KEY: KEY }, vi.fn(async () => stated), openRouterCatalog());
+
+    expect((await discovery.discover('deepseek-harness'))[0]).toMatchObject({ modelId: '["openrouter","amazon/nova-micro-v1"]', contextWindow: 300000 });
+  });
+
   it('lists nothing, and says it got no answer, where the key\'s catalog cannot be read: dsh\'s bundled list alone may offer what the key cannot run', async () => {
     const down = (async () => new Response('upstream down', { status: 502 })) as unknown as typeof fetch;
     const discovery = discoveryOf(DEEPSEEK_HARNESS_MANIFEST, { OPENROUTER_API_KEY: KEY }, vi.fn(async () => ON_OPENROUTER), down);

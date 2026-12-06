@@ -4,6 +4,9 @@ import { parseCopilotModels } from './copilotModels';
 /** How Copilot is started as an ACP agent; the profile runs it and discovery asks it with the same words. */
 export const COPILOT_ACP_ARGS = ['--acp', '--stdio'];
 
+/** How Copilot is started on a model; the profile starts a task so and discovery checks the account runs one so. */
+export const copilotModelArgs = (model: string): string[] => ['--model', model];
+
 export const COPILOT_CLI_MANIFEST: RunnerManifest = {
   name: 'copilot-cli',
   displayName: 'GitHub Copilot CLI',
@@ -18,8 +21,14 @@ export const COPILOT_CLI_MANIFEST: RunnerManifest = {
     // taken up without a change here (ADR-0040: discovery never gates a pick).
     method: 'acp',
     // `help config` lists the build's whole catalog: signed out, Copilot
-    // 1.0.115 refused every model of it but `auto` at `session/new`.
-    acp: { args: COPILOT_ACP_ARGS, fallbackNeedsSession: true },
+    // 1.0.115 refused every model of it but `auto` at `session/new`. Its
+    // session offers no model even signed in, so one that opens says nothing
+    // of what the account runs until a start on one of its models opens too.
+    acp: {
+      args: COPILOT_ACP_ARGS,
+      fallbackNeedsSession: true,
+      modelStart: { args: copilotModelArgs, refused: /Model "[^"]*" is not available/ },
+    },
     discoveryCommands: [{ command: 'copilot', args: ['help', 'config'], parser: parseCopilotModels }],
     // `auto` lets Copilot route the task itself; the help text names it only
     // in prose, so it is added rather than discovered.
