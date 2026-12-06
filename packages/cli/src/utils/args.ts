@@ -57,7 +57,7 @@ export function hasFlag(args: string[], name: string): boolean {
 const VALUE_FLAGS = new Set([
   '--session-id', '--port', '--workspace', '--goal', '--runner', '--model',
   '--title', '--description', '--prompt', '--depends-on', '--type', '--output', '--reason', '--raise', '--answer',
-  '--id', '--home',
+  '--id', '--home', '--run',
 ]);
 
 /**

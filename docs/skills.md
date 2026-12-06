@@ -136,7 +136,7 @@ planner the same text even if the file changes later.
 
 In planner chat, a `/word` that names no skill, or a skill that is not
 user-invocable, is ordinary text. In the TUI task view an unknown `/word` is
-refused as an unknown command, and a skill name there points to `/task-skills`.
+refused as an unknown command, and a skill name there points to the `K` key in the plan pane.
 
 When the planner has tools attached, it is also told which model-invocable
 planner skills exist (name and description) and can load one itself with the
@@ -157,7 +157,7 @@ The planner is the only model that attaches them:
 - In VS Code, skills appear as chips on task and subtask cards. Add or remove
   them there; they are locked while the plan executes, like a task's model and
   mode.
-- In the TUI, press `K` on a task, or type `/task-skills <id> [a,b|none]`.
+- In the TUI, press `K` on a task.
 - From a shell, run `ordewell task-skills <id> [a,b|none]`. With no names it
   lists the task skills and marks the attached ones.
 

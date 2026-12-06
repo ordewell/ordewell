@@ -99,9 +99,9 @@ describe('the composer sits on the grey band', () => {
   });
 
   it('shows the suggestion hint in a grey that stays legible on the band, band intact after it', () => {
-    const [, text] = bandRows(typed('/task-m'));
+    const [, text] = bandRows(typed('/pla'));
     expect(text).toContain(`${GREY_ON_BAND}  `);
-    expect(stripAnsi(text)).toContain('task-model');
+    expect(stripAnsi(text)).toContain('planner');
     expect(width(text)).toBe(80);
     expect(text.endsWith(RESET)).toBe(true);
   });

@@ -1,6 +1,6 @@
 import { firstGrapheme, graphemes, pad, sanitize, stripAnsi, style, truncate, width, wrap } from './ansi';
 import { cursorInLines } from './editor';
-import { SLASH_COMMANDS, activeToken, composerCompletions, runnerCommandFor, skillMatchKind, slashTokens } from './slash';
+import { SLASH_COMMANDS, activeToken, composerCompletions, listingContext, runnerCommandFor, skillMatchKind, slashTokens, type ListingContext } from './slash';
 import {
   approvalLayout, bodyPanes, bodyRows, composerView, selectionArea, selectionColumns, chatLayout, footerHints, helpLayout, recordLayout, type HelpSheet, packHints, planLayout, planOffset,
   stopHint,
@@ -469,7 +469,7 @@ function suggest(state: TuiState, room: number): string {
   if (state.focus === 'plan' || room <= 2) return '';
   const token = activeToken(state.editor.text, state.editor.cursor);
   if (!token) return '';
-  const matches = composerCompletions(token, state.taskView ? taskLogCommands(state.taskView.view) : null);
+  const matches = composerCompletions(token, state.taskView ? taskLogCommands(state.taskView.view) : null, listingContext(state));
   if (matches.length === 0) return '';
   const names = matches.join(' ');
   return style.bandGrey(`  ${truncate(names, Math.max(0, room - 2))}`);
@@ -555,7 +555,7 @@ function renderPlan(state: TuiState, rows: number, cols: number): string[] {
 
 function renderOverlay(state: TuiState, rows: number, cols: number): string[] {
   const overlay = state.overlay!;
-  if (overlay.kind === 'help') return renderHelp(overlay.scroll ?? 0, overlay.sheet ?? 'commands', rows, cols);
+  if (overlay.kind === 'help') return renderHelp(overlay.scroll ?? 0, overlay.sheet ?? 'commands', rows, cols, listingContext(state));
   if (overlay.kind === 'record') return renderRecord(state, overlay, rows, cols);
   if (overlay.kind === 'approval') {
     return frame('Approval needed', approvalLayout(state, overlay.request, overlay.scroll ?? 0, rows, cols).lines, rows, cols);
@@ -797,8 +797,8 @@ function keyHints(hints: readonly (readonly [string, string])[]): string {
   return hints.map(([key, meaning]) => `${style.bold(key)} ${style.grey(meaning)}`).join(style.grey(' · '));
 }
 
-function renderHelp(scroll: number, sheet: HelpSheet, rows: number, cols: number): string[] {
-  const { lines, room, maxScroll } = helpLayout(rows, cols, sheet);
+function renderHelp(scroll: number, sheet: HelpSheet, rows: number, cols: number, listing: ListingContext): string[] {
+  const { lines, room, maxScroll } = helpLayout(rows, cols, sheet, listing);
   const offset = Math.min(scroll, maxScroll);
   const footer = style.grey(offset < maxScroll ? '↑↓ scroll · any other key closes' : 'any key closes');
 
