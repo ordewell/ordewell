@@ -327,6 +327,23 @@ through ACP and from another harness, and that enforcing them is Google's.
 Breaking them, for example by using agy's sign-in in other software or sharing
 one account's entitlements across people, may suspend your Antigravity access.
 
+## Cursor
+
+[Cursor](https://cursor.com/docs/cli) (`cursor-agent`) runs tasks over its own
+ACP server (`cursor-agent acp`), and plans. The runner id is `cursor-agent`, not
+`cursor`. The installer also links the same binary as `agent`, a name too
+generic to start, so Ordewell starts the longer name. Sign in with
+`cursor-agent login`. `cursor-agent status` exits 0 whether you are signed in or
+not, so Ordewell learns of a sign-out from the authentication error on a new
+session.
+
+A task in `Ask before commands` — the default — waits for approval before every
+command and MCP tool outside your Cursor allowlist, while Cursor writes file
+edits without asking. One in `Allow all` runs commands and tools without asking
+(it passes `--force`). One in `Read-only` keeps Cursor's own tools off, so it
+lands nothing; it is not Cursor's `plan` or `ask` mode. Models are listed by
+Cursor itself when a session opens.
+
 ## DeepSeek Harness
 
 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 0.2.2-rc.5
