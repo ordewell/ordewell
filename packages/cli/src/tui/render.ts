@@ -1,6 +1,6 @@
 import { firstGrapheme, graphemes, pad, sanitize, stripAnsi, style, truncate, width, wrap } from './ansi';
 import { cursorInLines } from './editor';
-import { SLASH_COMMANDS, activeToken, composerCompletions, listingContext, runnerCommandFor, skillMatchKind, slashTokens, type ListingContext } from './slash';
+import { SLASH_COMMANDS, activeToken, argCompletions, argContext, composerCompletions, listingContext, runnerCommandFor, skillMatchKind, slashTokens, type ListingContext } from './slash';
 import {
   approvalLayout, bodyPanes, bodyRows, composerView, selectionArea, selectionColumns, chatLayout, footerHints, helpLayout, recordLayout, type HelpSheet, packHints, planLayout, planOffset,
   stopHint,
@@ -464,15 +464,17 @@ function composerTipHint(state: TuiState, room: number): string {
   return text ? style.bandGrey(` ${truncate(text, room - 1)}`) : '';
 }
 
-/** Inline hint of matching commands, shown right after a `/word` being actively typed. */
+/** Inline hint of matching commands, or of the arguments of one, shown right after the word being actively typed. */
 function suggest(state: TuiState, room: number): string {
   if (state.focus === 'plan' || room <= 2) return '';
-  const token = activeToken(state.editor.text, state.editor.cursor);
-  if (!token) return '';
-  const matches = composerCompletions(token, state.taskView ? taskLogCommands(state.taskView.view) : null, listingContext(state));
-  if (matches.length === 0) return '';
-  const names = matches.join(' ');
-  return style.bandGrey(`  ${truncate(names, Math.max(0, room - 2))}`);
+  const { text, cursor } = state.editor;
+  const token = activeToken(text, cursor);
+  // A task view's slash namespace is its runner's: it never completes Ordewell's arguments.
+  const names = token
+    ? composerCompletions(token, state.taskView ? taskLogCommands(state.taskView.view) : null, listingContext(state))
+    : state.taskView ? [] : (argCompletions(text, cursor, argContext(state))?.values ?? []);
+  if (names.length === 0) return '';
+  return style.bandGrey(`  ${truncate(names.join(' '), Math.max(0, room - 2))}`);
 }
 
 /**
