@@ -16,10 +16,13 @@ export interface FeedbackAction {
 export const FIRST_RUN_FEEDBACK: {
   readonly title: string;
   readonly text: string;
+  /** The shell command that prints a run's Markdown summary; only a surface with a shell says it (docs/sharing-a-run.md). */
+  readonly shareTip: string;
   readonly actions: readonly [feedback: FeedbackAction, star: FeedbackAction];
 } = {
   title: 'How did it go?',
   text: 'Ordewell is open source and built in the open, and feedback from a first run is what it needs most.',
+  shareTip: 'Share this run: ordewell report',
   actions: [
     { label: 'Tell us how it went', url: FEEDBACK_DISCUSSION_URL },
     { label: 'Star on GitHub', url: REPOSITORY_URL },

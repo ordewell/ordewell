@@ -29,7 +29,7 @@ const TUI_ONLY: Record<string, string> = {
 
 /** CLI-only commands: a daemon, a wizard or a catalog has no slash equivalent, or the TUI's `/settings` and `/planner` panels cover it. */
 const CLI_ONLY = [
-  'web', 'setup', 'models', 'skills', 'tui', 'status',
+  'web', 'setup', 'models', 'skills', 'tui', 'status', 'report',
   'stop-server', 'run-task', 'mark-complete', 'plan',
   // The headless form of the `/settings` panel's rows.
   'auto', 'supervisor', 'automerge', 'trailer', 'autorun', 'delegation', 'parallel',
