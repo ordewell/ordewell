@@ -1,9 +1,10 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { discoverAcpModels } from '../harness/acpModels';
 import { GROK_BUILD_MANIFEST } from '../../plugins/builtin/grok-build.manifest';
+import { homeEnv } from '../../testing';
 
 /**
  * The real client against a stub ACP agent: a node script that records what it
@@ -192,5 +193,45 @@ describe('the ACP model client on Grok Build\'s own route', () => {
   it('asks for a session as before where Grok does not know the check', async () => {
     expect(await ask(grok(null, false))).toBe('signed-out');
     expect(seen().map((m) => m.method)).toEqual(['initialize', '_x.ai/auth/info', 'session/new']);
+  });
+
+  /**
+   * Only the signed-out `methodId: null` was ever seen. Grok's docs keep its
+   * login in `$GROK_HOME/auth.json` (or the file `GROK_AUTH_PATH` names, or
+   * `GROK_AUTH`): with one there, a null answer is not trusted, and the
+   * session says, so a signed-in Grok answering null still lists its models.
+   */
+  describe('where it answers null but holds a stored login', () => {
+    const signedInAnsweringNull = () => stub(`
+      if (msg.method === '_x.ai/auth/info') return send({ id: msg.id, result: { methodId: null } });
+      if (msg.method === 'session/new') return send({ id: msg.id, result: { sessionId: 's', configOptions: [{ type: 'select', id: 'model', name: 'Model', category: 'model', currentValue: 'grok-4.6', options: [{ value: 'grok-4.6', name: 'Grok 4.6' }] }] } });`);
+    const askWith = (env: Record<string, string | undefined>) => discoverAcpModels(process.execPath, signedInAnsweringNull(), { timeout: 5000, env: { ...process.env, GROK_HOME: home(), ...env }, ...(check ? { signInCheck: check } : {}) });
+    const listed = async (answer: Awaited<ReturnType<typeof discoverAcpModels>>) => {
+      if (!Array.isArray(answer)) expect.unreachable(`answered ${String(answer)}, not a list`);
+      expect(answer.map((m) => m.modelId)).toEqual(['grok-4.6']);
+      expect(seen().map((m) => m.method)).toEqual(['initialize', '_x.ai/auth/info', 'session/new']);
+    };
+
+    it('in $GROK_HOME/auth.json', async () => {
+      mkdirSync(home(), { recursive: true });
+      writeFileSync(join(home(), 'auth.json'), '{}');
+      await listed(await askWith({}));
+    });
+
+    it('in ~/.grok/auth.json, with no GROK_HOME', async () => {
+      const user = join(dir, 'user');
+      mkdirSync(join(user, '.grok'), { recursive: true });
+      writeFileSync(join(user, '.grok', 'auth.json'), '{}');
+      await listed(await askWith({ GROK_HOME: undefined, ...homeEnv(user) }));
+    });
+
+    it('in the file GROK_AUTH_PATH names', async () => {
+      writeFileSync(join(dir, 'elsewhere.json'), '{}');
+      await listed(await askWith({ GROK_AUTH_PATH: join(dir, 'elsewhere.json') }));
+    });
+
+    it('in GROK_AUTH', async () => {
+      await listed(await askWith({ GROK_AUTH: 'stand-in' }));
+    });
   });
 });

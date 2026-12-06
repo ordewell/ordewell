@@ -1,4 +1,7 @@
-import type { RunnerManifest } from '../types';
+import { existsSync } from 'fs';
+import { join } from 'path';
+import type { AcpSignInCheck, RunnerEnv, RunnerManifest } from '../types';
+import { runnerHomeDir } from '../../utils/runnerHome';
 import { keyRouteModels } from '../../services/harness/acpKeyRoute';
 import { GROK_KEY_ROUTE } from '../../services/harness/grokKeyRoute';
 
@@ -25,15 +28,30 @@ export const GROK_FIRST_USE_NOTICE =
   + 'Ordewell never reads, copies or touches grok\'s sign-in or its credential files.';
 
 /**
+ * Whether Grok holds a login of its own for `env`: its docs keep one in
+ * `$GROK_HOME/auth.json` (default `~/.grok`), or the file `GROK_AUTH_PATH`
+ * names, or take one from `GROK_AUTH`. Only that something is there is
+ * looked at, never what it holds.
+ */
+function grokStoredLogin(env: RunnerEnv): boolean {
+  if (env.GROK_AUTH) return true;
+  const file = env.GROK_AUTH_PATH || join(env.GROK_HOME || join(runnerHomeDir(env), '.grok'), 'auth.json');
+  return existsSync(file);
+}
+
+/**
  * Grok 1.0.104 writes a session into `~/.grok/sessions/<encoded cwd>/` on
  * every `session/new`, one it refuses signed out included, so discovery
  * asks its `_x.ai/auth/info` first: `methodId` is null signed out, and
  * with `XAI_API_KEY` alone, which opens no session either. Only that field
- * is read; nothing else of the account is kept.
+ * is read; nothing else of the account is kept. Only the signed-out answer
+ * was ever seen, so a null is trusted only with no stored login: a signed-in
+ * Grok that answered null too would otherwise lose its models, which matter
+ * more than a session left in its home.
  */
-export const GROK_SIGN_IN_CHECK = {
+export const GROK_SIGN_IN_CHECK: AcpSignInCheck = {
   method: '_x.ai/auth/info',
-  signedOut: (result: unknown): boolean => typeof result === 'object' && result !== null && 'methodId' in result && result.methodId === null,
+  signedOut: (result, env) => typeof result === 'object' && result !== null && 'methodId' in result && result.methodId === null && !grokStoredLogin(env),
 };
 
 /**

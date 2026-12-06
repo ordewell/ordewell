@@ -146,7 +146,9 @@ export const DSH_KEY_ROUTE: AcpKeyRoute = {
   files: [{ fileName: DSH_ROUTE_PATCH, render: routePatch, pass: { flag: '--patch' } }],
   // dsh 0.2.2-rc.5 writes a session (`sessions/`, `storages/`) and rewrites
   // its acp profile's `cordis.yml` on every `session/new`; asked in empty
-  // homes it lists the same route, as its unkeyed probe did.
+  // homes it lists the same route, as its unkeyed probe did. A model the user
+  // adds in their own profile is an `llm-pi-ai` entry, which the patch's
+  // replaces whole on every start, a task's too, so none is hidden that runs.
   listingDirs: ['DSH_HOME', 'DSH_AGENTS_HOME'],
   telemetryOff: { env: DEEPSEEK_HARNESS_TELEMETRY_OFF, files: [DSH_ROUTE_PATCH] },
   servesCatalog: (vendor) => catalogIds(ROUTES[vendor]),

@@ -133,7 +133,7 @@ export async function discoverAcpModels(command: string, args: string[], options
       if (!initialized.ok) return null;
       if (options.signInCheck) {
         const checked = await agent.rpc.call(options.signInCheck.method, {});
-        if (checked.ok && options.signInCheck.signedOut(checked.result)) return 'signed-out';
+        if (checked.ok && options.signInCheck.signedOut(checked.result, env ?? process.env)) return 'signed-out';
       }
       const session = await agent.rpc.call('session/new', { cwd: scratch, mcpServers: [] });
       if (!session.ok) {

@@ -312,6 +312,27 @@ describe('/planner wizard: a planner that plans only on a key', () => {
     await done;
   });
 
+  it('keeps the saved model, marked as one that cannot plan, where Enter accepts what the step opened on', async () => {
+    const deps = onKimi({ current: () => ({ provider: 'kimi-code', model: 'sign-in:kimi-code/k2', effort: '' }) });
+    const done = runPlannerWizard(deps);
+    (await step()).__accept(0);
+    const qp = await step();
+    expect(labels(qp)).toEqual(['Saved: sign-in:kimi-code/k2 cannot plan', 'Agent default', 'Kimi K3']);
+    expect(qp.items[0]).toEqual(expect.objectContaining({ detail: refusal }));
+    qp.__accept();
+    await done;
+    expect(deps.applyChoice).not.toHaveBeenCalled();
+  });
+
+  it('writes another model over the refused saved one only when the user picks it', async () => {
+    const deps = onKimi({ current: () => ({ provider: 'kimi-code', model: 'sign-in:kimi-code/k2', effort: '' }) });
+    const done = runPlannerWizard(deps);
+    (await step()).__accept(0);
+    (await step()).__accept(2);
+    await done;
+    expect(deps.applyChoice).toHaveBeenCalledWith('kimi-code', 'moonshotai/kimi-k3', '');
+  });
+
   it('says so of a saved sign-in model the list no longer names', async () => {
     const done = runPlannerWizard(onKimi({ current: () => ({ provider: 'kimi-code', model: 'sign-in:kimi-code/gone', effort: '' }) }));
     (await step()).__accept(0);

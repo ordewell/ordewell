@@ -830,7 +830,7 @@ export class OrchestratorPool {
         notePick: (model, provider) => { this.pickedModel = { model, provider, workspace: workspaceKey(workspace) }; },
       }),
       catalogs: this.resolverFor(workspace),
-      refuseBlockedRunner: (runner) => this.refuseBlockedRunner(runner, workspace),
+      refuseBlockedRunner: (runner, askedSince) => this.refuseBlockedRunner(runner, workspace, askedSince),
     };
   }
 
@@ -1242,13 +1242,14 @@ export class OrchestratorPool {
    * the caller's to pass here, and an unusable runner is refused at its start,
    * as before.
    */
-  async refuseBlockedRunner(runner: string, workspace: string | undefined): Promise<void> {
+  async refuseBlockedRunner(runner: string, workspace: string | undefined, askedSince?: number): Promise<void> {
     const manifest = this.registry.getManifest(runner);
     if (!manifest) return;
     const resolver = this.resolverFor(workspace);
     await refuseBlockedPick(runner, manifest.displayName, {
       ...this.signInCheck(workspace),
       ...(workspace !== undefined ? { workspace } : {}),
+      ...(askedSince !== undefined ? { askedSince } : {}),
       unlisted: () => resolver.getRunnerUnlisted(),
     });
   }

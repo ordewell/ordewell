@@ -587,6 +587,36 @@ describe('goose roles (ADR-0060, R3)', () => {
   });
 });
 
+// goose 1.57.0 under an HTTP_PROXY with no loopback NO_PROXY sent its calls to Ordewell's local MCP
+// server through the proxy, so its Ordewell tools never loaded.
+describe('goose behind a proxy', () => {
+  let restore: () => void;
+  afterEach(() => restore());
+
+  it('reaches Ordewell\'s loopback server off the proxy, keeping the user\'s own NO_PROXY entries', async () => {
+    restore = setEnv({ HTTP_PROXY: 'http://proxy.example:3128', ALL_PROXY: undefined, NO_PROXY: 'corp.example, .internal', no_proxy: undefined });
+    const { mcp } = await taskToken();
+    expect(new URL(mcp.url).hostname).toBe('127.0.0.1');
+    const { spawned, adapter } = goose(replay('ordewell-tool', EAGER_CONTACT));
+    await adapter.start(taskStart(mcp));
+
+    const env = spawned.lastEnv();
+    expect(env.NO_PROXY).toBe('corp.example,.internal,127.0.0.1,localhost');
+    expect(env.no_proxy).toBe('corp.example,.internal,127.0.0.1,localhost');
+    expect(env.HTTP_PROXY).toBe('http://proxy.example:3128');
+  });
+
+  it('sets no NO_PROXY where no proxy is set', async () => {
+    restore = setEnv({ HTTP_PROXY: undefined, HTTPS_PROXY: undefined, ALL_PROXY: undefined, http_proxy: undefined, https_proxy: undefined, all_proxy: undefined, NO_PROXY: undefined, no_proxy: undefined });
+    const { mcp } = await taskToken();
+    const { spawned, adapter } = goose(replay('ordewell-tool', EAGER_CONTACT));
+    await adapter.start(taskStart(mcp));
+
+    expect(spawned.lastEnv()).not.toHaveProperty('NO_PROXY');
+    expect(spawned.lastEnv()).not.toHaveProperty('no_proxy');
+  });
+});
+
 describe('goose recordings', () => {
   it('keep none of the user\'s own slash commands: goose lists their recipes and prompts in available_commands_update', () => {
     const names = readdirSync(FIXTURES).filter((f) => f.endsWith('.jsonl')).map((f) => f.replace(/\.jsonl$/, ''));

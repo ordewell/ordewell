@@ -4,7 +4,8 @@ import type { DiscoveredModel } from '../models/Task';
 /** See `modelDiscovery.acp.signInCheck`. An error, or an answer it does not read as signed out, opens the session as before. */
 export interface AcpSignInCheck {
   method: string;
-  signedOut(result: unknown): boolean;
+  /** Whether `result` says signed out for the agent launched with `env`, whose stored login it may look for. */
+  signedOut(result: unknown, env: RunnerEnv): boolean;
 }
 
 export interface RunnerManifest {
@@ -310,7 +311,8 @@ export interface RunnerModelDiscovery {
      * `session/new`, for an agent whose session offers no model to choose
      * whether or not its account runs any (Copilot): with
      * `fallbackNeedsSession`, the other methods' catalog is then listed only
-     * once a start on one of its models opens a session. Copilot 1.0.121 on a
+     * once a start on one of its models opens a session, and those starts are
+     * its handshake: no session is opened with no model. Copilot 1.0.121 on a
      * GitHub token with no Copilot access opened one on `auto` alone, refusing
      * every model `help config` printed.
      */

@@ -3,7 +3,7 @@ import { builtinManifestOf } from './RunnerAccounts';
 import type { RunnerInstallation, RunnerUsability } from './RunnerInstallation';
 import type { ModelResolver } from './ModelResolver';
 import type { UnlistedReason } from './ModelDiscovery';
-import { recordedRunnerAuth } from './runnerAuth';
+import { recordedRunnerEvidence } from './runnerAuth';
 import type { SignInWaitPort } from './signInWait';
 import { runnerChoice, runnerChoiceRefusal, runnerEntryReadiness, runnerReadiness, RunnerNotReadyError } from './runnerChoice';
 
@@ -83,6 +83,8 @@ export function runnerSignInChecks(runner: string, check: RunnerRecheck): Pick<S
 export interface RunnerPickCheck extends RunnerSignInCheck {
   workspace?: string;
   unlisted: () => Readonly<Record<string, UnlistedReason>>;
+  /** A {@link runnerAuthClock} reading: a sign-out asked at or after it is the pick's own evidence, not asked again. */
+  askedSince?: number;
 }
 
 /**
@@ -93,7 +95,13 @@ export interface RunnerPickCheck extends RunnerSignInCheck {
  * lets the pick through. A choice already made is never the caller's to pass.
  */
 export async function refuseBlockedPick(runner: string, label: string, check: RunnerPickCheck): Promise<void> {
-  const usability = recordedRunnerAuth(runner, check.workspace)?.state === 'signed-out'
+  const evidence = recordedRunnerEvidence(runner, check.workspace);
+  // Asked again only when recorded before the pick: a check the pick itself
+  // just ran is as current as another would be, and an agent whose check
+  // starts it on each of its models (Copilot) takes long enough that two in
+  // a row outlast a client's wait (#13 F1).
+  const current = check.askedSince !== undefined && evidence !== undefined && evidence.asOf >= check.askedSince;
+  const usability = evidence?.auth.state === 'signed-out' && !current
     ? await verifyRunnerSignIn(runner, check)
     : await check.installation.runnerUsability(runner);
   // A verdict with only a login command still names its way in, so the
