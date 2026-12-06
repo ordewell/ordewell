@@ -52,6 +52,67 @@ be read, and `ordewell skills` reports it. On
 Windows, git checks a symlink out as a plain text file unless `core.symlinks` is
 on, so prefer real folders in skills you commit.
 
+## Try it: a planner skill in five minutes
+
+This walkthrough creates one workspace planner skill, lists it, and invokes it.
+The example, `release-notes`, interviews you about what changed since the last
+tag and who will read the notes, before a plan is written. A skill body may have
+at most 2,000 words; this one is far under that cap (see [Size cap](#size-cap)).
+
+In a git repo (any project, not only this one), create the skill folder and
+`SKILL.md`:
+
+```sh
+mkdir -p .ordewell/skills/release-notes
+```
+
+Put this in `.ordewell/skills/release-notes/SKILL.md`:
+
+````markdown
+---
+name: release-notes
+applies-to: planner
+description: Before planning a release-notes task, ask what changed since the last tag and who will read the notes.
+---
+
+# Release notes
+
+Use this skill when the user wants to write or plan release notes.
+
+Before you draft a plan:
+
+1. Ask what changed since the last git tag (or since a date they name).
+2. Ask who will read the notes — customers, operators, or other developers — so the tone and the level of detail fit the audience.
+3. Ask whether the notes should cover breaking changes only, or every user-visible change.
+
+Keep the interview short. Then propose a plan that gathers the changes, groups them for that audience, and produces a draft the user can edit.
+````
+
+From the repo root, list skills:
+
+```sh
+ordewell skills --workspace .
+```
+
+The new skill is printed on its own line. This is the real line from running the
+built CLI (`node packages/cli/dist/main.js skills --workspace /tmp/demo`) after
+creating the same folder under `/tmp/demo`:
+
+```
+release-notes                  workspace  planner     both        /tmp/demo/.ordewell/skills/release-notes/SKILL.md
+```
+
+In your repo the `SKILL.md` path will be that workspace's
+`.ordewell/skills/release-notes/SKILL.md`. Built-in skills are listed as `global`
+in the same table; see [Listing skills](#listing-skills).
+
+To use it, type `/release-notes` in a message to the planner. Your text is kept;
+the skill's instructions are sent with it (see [Using a skill in the planner](#using-a-skill-in-the-planner)).
+
+A workspace skill is shared by committing the `.ordewell/skills/release-notes/`
+folder. If a global skill has the same name, the global one wins; that rule is
+in [Scopes and precedence](#scopes-and-precedence).
+
 ## Size cap
 
 A skill body may have at most 2,000 words (the frontmatter is not counted). The
