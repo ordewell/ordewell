@@ -748,9 +748,11 @@ describe('goose on Ordewell\'s OpenRouter key (ADR-0060, R9)', () => {
 
   it('reads every config file goose merges: the system\'s, the additional ones, then the user\'s', () => {
     expect(gooseConfigFiles({ GOOSE_ADDITIONAL_CONFIG_FILES: ['/a.yaml', '/b.yaml'].join(':'), XDG_CONFIG_HOME: '/x' }, 'linux')).toEqual(['/etc/goose/config.yaml', '/a.yaml', '/b.yaml', join('/x', 'goose', 'config.yaml')]);
-    expect(gooseConfigFiles({ PROGRAMDATA: 'D:\\Data', APPDATA: 'C:/Roaming', GOOSE_ADDITIONAL_CONFIG_FILES: 'C:/a.yaml;C:/b.yaml' }, 'win32')).toEqual([
+    // Windows keeps `ProgramData` in that spelling, and a copied environment is a plain object, case and all.
+    expect(gooseConfigFiles({ ProgramData: 'D:\\Data', AppData: 'C:/Roaming', GOOSE_ADDITIONAL_CONFIG_FILES: 'C:/a.yaml;C:/b.yaml' }, 'win32')).toEqual([
       join('D:\\Data', 'goose', 'config.yaml'), 'C:/a.yaml', 'C:/b.yaml', join('C:/Roaming', 'Block', 'goose', 'config', 'config.yaml'),
     ]);
+    expect(gooseConfigFiles({ Goose_Path_Root: 'C:/g' }, 'win32').at(-1)).toBe(join('C:/g', 'config', 'config.yaml'));
   });
 });
 

@@ -224,6 +224,14 @@ describe('DeepSeek Harness\'s models', () => {
     const discovery = discoveryOf(DEEPSEEK_HARNESS_MANIFEST, { OPENROUTER_API_KEY: KEY }, vi.fn(async () => ON_OPENROUTER), down);
     expect(await discovery.discover('deepseek-harness')).toEqual([]);
     expect(discovery.whyUnlisted()['deepseek-harness']).toBe('no-answer');
+    expect(discovery.failedCatalog('deepseek-harness')).toBe('OpenRouter');
+  });
+
+  it('says the agent gave no answer, naming no catalog, where dsh itself lists nothing', async () => {
+    const discovery = discoveryOf(DEEPSEEK_HARNESS_MANIFEST, { OPENROUTER_API_KEY: KEY }, vi.fn(async () => null), openRouterCatalog());
+    expect(await discovery.discover('deepseek-harness')).toEqual([]);
+    expect(discovery.whyUnlisted()['deepseek-harness']).toBe('no-answer');
+    expect(discovery.failedCatalog('deepseek-harness')).toBeUndefined();
   });
 
   it('lists nothing where Ordewell holds no key it can hand dsh, saying so in the route\'s own words, and starts nothing', async () => {
@@ -264,11 +272,12 @@ describe('The sign-in models a planner cannot start', () => {
     expect(discovery.whyPlannerUnlisted()['grok-build']).toEqual({ why: 'no-credential', refused: expect.stringMatching(/choose OpenRouter/) });
   });
 
-  it('say the key\'s models got no answer, not that a key is missing, where its catalog fails', async () => {
+  // Bug: a failed catalog was worded as the agent not answering, though it had, so the user debugged a CLI that works.
+  it('say the key\'s catalog got no answer, naming it, not that a key is missing or the agent is silent, where its catalog fails', async () => {
     const down = (async () => new Response('upstream down', { status: 502 })) as unknown as typeof fetch;
     const discovery = discoveryOf(KIMI_CODE_MANIFEST, { OPENROUTER_API_KEY: KEY }, SIGNED_IN, down);
     await discovery.discover('kimi-code');
-    expect(discovery.whyPlannerUnlisted()['kimi-code']).toEqual({ why: 'no-answer' });
+    expect(discovery.whyPlannerUnlisted()['kimi-code']).toEqual({ why: 'no-answer', catalog: 'OpenRouter' });
   });
 
   it('are a planner\'s to choose where the user\'s own variables already name the agent\'s provider', async () => {
@@ -298,5 +307,13 @@ describe('goose\'s models', () => {
     const discovery = discoveryOf(GOOSE_MANIFEST, {}, client, openRouterCatalog());
     expect(await discovery.discover('goose')).toEqual([]);
     expect(discovery.whyUnlisted().goose).toBe('signed-out');
+  });
+
+  it('names OpenRouter\'s catalog as what failed where goose has no provider and that catalog is down', async () => {
+    const down = (async () => new Response('upstream down', { status: 502 })) as unknown as typeof fetch;
+    const discovery = discoveryOf(GOOSE_MANIFEST, { OPENROUTER_API_KEY: KEY }, async () => 'signed-out' as const, down);
+    expect(await discovery.discover('goose')).toEqual([]);
+    expect(discovery.whyUnlisted().goose).toBe('no-answer');
+    expect(discovery.failedCatalog('goose')).toBe('OpenRouter');
   });
 });

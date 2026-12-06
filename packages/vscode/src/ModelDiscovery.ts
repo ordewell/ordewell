@@ -114,11 +114,20 @@ export class ModelDiscovery {
       d.chatProvider.setModels(allModels);
       d.chatProvider.setModelsByRunner({ ...byRunner });
     };
+    // Each reason is read afresh: a runner's (and its planner's) is only known
+    // once that runner has answered, so the pair read when the provider
+    // catalogs came back may still say it is being asked.
+    const sendDiscoveryErrors = (): Record<string, string> => {
+      const errors = d.modelResolver.getDiscoveryErrors();
+      d.chatProvider.setModelDiscoveryErrors(errors, d.modelResolver.getRunnerDiscoveryErrors(), d.modelResolver.getPlannerDiscoveryErrors());
+      return errors;
+    };
     d.chatProvider.setModelDiscovery('loading');
     const listing = Promise.all(discoverable.map(async (r) => {
       const found = await d.modelResolver.modelsForRunners([r]);
       byRunner[r] = found[r] ?? [];
       showCatalog();
+      sendDiscoveryErrors();
     }));
     // Awaited below, after what needs no catalog is shown: a failure meanwhile is not unhandled.
     listing.catch(() => undefined);
@@ -157,9 +166,7 @@ export class ModelDiscovery {
       this.sendModelConfig();
       // Flag any configured provider whose catalog fetch failed — both in the
       // webview (persistent banner) and as a one-shot toast.
-      const errors = d.modelResolver.getDiscoveryErrors();
-      d.chatProvider.setModelDiscoveryErrors(errors, d.modelResolver.getRunnerDiscoveryErrors(), d.modelResolver.getPlannerDiscoveryErrors());
-      this.warnProviderDiscoveryErrors(errors);
+      this.warnProviderDiscoveryErrors(sendDiscoveryErrors());
     }).catch((err) => d.log(`Model options discovery error: ${err}`));
 
     try {
@@ -169,6 +176,7 @@ export class ModelDiscovery {
     } finally {
       // Said even when a listing threw: the picker must not stay loading for good.
       d.chatProvider.setModelDiscovery('ready');
+      sendDiscoveryErrors();
     }
     // Read once discovery answered, so a list that came back empty is told from one still asked.
     const unlisted = d.modelResolver.getRunnerUnlisted();

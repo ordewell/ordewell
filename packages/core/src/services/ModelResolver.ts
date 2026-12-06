@@ -10,7 +10,7 @@ import { ORCHESTRATOR_SHORTCUTS } from './ModelShortcuts';
 import { PROVIDER_PRIORITY, isApiProvider, prefixModelId, runnerForProvider, stripModelPrefix } from './ProviderRegistry';
 import { runnerSignIn } from './runnerAuth';
 import { describeSignIn, TERMINAL_UI_SIGN_IN } from './signInHint';
-import { unlistedRunnerMessage } from './runnerChoice';
+import { keyCatalogFailedMessage, unlistedRunnerMessage } from './runnerChoice';
 
 export interface ModelResolverDeps {
   fetchImpl?: typeof fetch;
@@ -209,7 +209,7 @@ export class ModelResolver {
    */
   getRunnerDiscoveryErrors(): Record<string, string> {
     return Object.fromEntries(Object.entries(this.discovery.whyUnlisted()).map(([runner, why]) => (
-      [runner, this.wordUnlisted(runner, why, why === 'no-credential' ? this.discovery.credentialRefusal(runner) : undefined)]
+      [runner, this.wordUnlisted(runner, why, why === 'no-credential' ? this.discovery.credentialRefusal(runner) : undefined, why === 'no-answer' ? this.discovery.failedCatalog(runner) : undefined)]
     )));
   }
 
@@ -220,14 +220,15 @@ export class ModelResolver {
    * first, then the runner's own.
    */
   getPlannerDiscoveryErrors(): Record<string, string> {
-    return Object.fromEntries(Object.entries(this.discovery.whyPlannerUnlisted()).map(([runner, { why, refused }]) => (
-      [runner, this.wordUnlisted(runner, why, refused)]
+    return Object.fromEntries(Object.entries(this.discovery.whyPlannerUnlisted()).map(([runner, { why, refused, catalog }]) => (
+      [runner, this.wordUnlisted(runner, why, refused, catalog)]
     )));
   }
 
-  private wordUnlisted(runner: string, why: UnlistedReason, refused?: string): string {
+  private wordUnlisted(runner: string, why: UnlistedReason, refused?: string, catalog?: string): string {
     const manifest = this.registry.getManifest(runner);
     const label = manifest?.displayName || runner;
+    if (why === 'no-answer' && catalog) return keyCatalogFailedMessage(label, catalog);
     if (why !== 'signed-out' && why !== 'no-credential') return unlistedRunnerMessage(label, why);
     if (refused) return refused;
     // Worded as a refused start is, from the one RunnerSignIn every surface

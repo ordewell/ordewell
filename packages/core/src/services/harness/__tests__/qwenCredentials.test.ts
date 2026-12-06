@@ -99,10 +99,10 @@ describe('qwenKeyModels', () => {
     expect(await qwenCredentials({ env: { OPENROUTER_API_KEY: KEY }, kind: 'task', model: '$runtime|openai|openai/gpt-4o-mini(openai)' })).toMatchObject({ OPENAI_MODEL: 'openai/gpt-4o-mini' });
   });
 
-  it('lists nothing where a start hands no key, and fails where the catalog does', async () => {
+  it('lists nothing where a start hands no key, and names the catalog where it fails', async () => {
     expect(await qwenKeyModels({ env: {}, fetch: served, ask })).toBe('no-key');
     expect(await qwenKeyModels({ env: { OPENAI_API_KEY: 'sk-the-users-own', OPENAI_BASE_URL: 'https://llm.example/v1', OPENROUTER_API_KEY: KEY }, fetch: served, ask })).toBe('no-key');
-    expect(await qwenKeyModels({ env: { OPENROUTER_API_KEY: KEY }, fetch: async () => new Response('down', { status: 503 }), ask })).toBeNull();
+    expect(await qwenKeyModels({ env: { OPENROUTER_API_KEY: KEY }, fetch: async () => new Response('down', { status: 503 }), ask })).toEqual({ catalogFailed: 'OpenRouter' });
     expect(qwenKeyModels.standsIn).toBe(true);
   });
 
