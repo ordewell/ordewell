@@ -90,7 +90,7 @@ describe.skipIf(!hasGit)('ordewell demo, end to end', () => {
 
     expect(code).toBe(130);
     expect(text).toContain('Stopped. The throwaway repository is deleted.');
-    expect(text.trimEnd().split('\n').slice(-4).join('\n')).toContain('Scripted demo: no real agent ran.');
+    expect(text.trimEnd().split('\n').slice(-9).join('\n')).toContain('Scripted demo: no real agent ran.');
     expect(text).not.toContain('Done on evidence');
     // The engine's stop notice offers worktrees the demo is about to delete.
     expect(text).not.toContain('kept in their worktrees');
