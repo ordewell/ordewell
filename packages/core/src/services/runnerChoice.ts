@@ -155,6 +155,15 @@ export function unlistedRunnerMessage(label: string, why: Exclude<UnlistedReason
 }
 
 /**
+ * What a surface says where `label`'s models on the key Ordewell holds are
+ * unlisted because `vendor`'s catalog could not be read: the agent answered,
+ * so it is not the thing to check.
+ */
+export function keyCatalogFailedMessage(label: string, vendor: string): string {
+  return `${vendor} did not list its models for ${label} on your ${vendor} key. Check the key and the connection, then refresh the models.`;
+}
+
+/**
  * Why a host refuses a new pick of `label`'s runner, worded with its way back,
  * or null where nothing blocks one. The daemon words for the terminal.
  */

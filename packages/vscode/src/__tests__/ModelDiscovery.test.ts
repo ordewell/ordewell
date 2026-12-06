@@ -322,3 +322,56 @@ describe('a catalog with one slow runner', () => {
     expect(of('discovery').at(-1)).toBe('ready');
   });
 });
+
+describe('the discovery reasons of a slow runner', () => {
+  // Bug: the reasons went out once, when the provider catalogs came back, while a
+  // runner was still being asked: its sign-in hint and its planner's reason never followed.
+  it('sends the runner and planner reasons again once the runner has answered', async () => {
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    let answered = false;
+    const sent: { runnerErrors: Record<string, string>; plannerErrors: Record<string, string> }[] = [];
+    const discovery = new ModelDiscovery(anything<ModelDiscoveryDeps>({
+      vscodeApi: { window: { showWarningMessage: vi.fn() } },
+      codexSandbox: undefined,
+      config: anything({ enabledRunners: [], configuredProviders: [], orchestratorModel: '', rawOrchestratorModel: '', aiProvider: 'kimi-code', reloadSavedCredentials: () => false }),
+      runnerRegistry: new RunnerRegistry(),
+      runnerInstallation: anything({
+        plannerUsability: async () => ({ usable: false }),
+        runnerUsability: async () => ({ usable: true }),
+        filterInstalled: async () => ['kimi-code'],
+      }),
+      modelResolver: anything({
+        modelsForRunners: async () => {
+          await slow;
+          answered = true;
+          return { 'kimi-code': [{ modelId: 'sign-in:kimi-k2', modelLabel: 'Kimi K2', variants: [] }] };
+        },
+        pickerOptions: async () => [],
+        refresh: async () => {},
+        getDiscoveryErrors: () => ({}),
+        getRunnerDiscoveryErrors: () => (answered ? {} : { 'kimi-code': 'Kimi Code is still being asked for its models.' }),
+        getPlannerDiscoveryErrors: () => (answered ? { 'kimi-code': 'Kimi Code plans only on a key.' } : {}),
+        getRunnerUnlisted: () => ({}),
+        getCachedPickerOptions: () => [],
+      }),
+      chatProvider: anything({
+        setModelDiscoveryErrors: (_errors: unknown, runnerErrors: Record<string, string>, plannerErrors: Record<string, string>) => {
+          sent.push({ runnerErrors, plannerErrors });
+        },
+      }),
+      modelAllowlist: () => ({}),
+      refreshPlannerState: async () => {},
+      log: () => {},
+    }));
+
+    const done = discovery.refresh();
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({ runnerErrors: { 'kimi-code': 'Kimi Code is still being asked for its models.' }, plannerErrors: {} });
+
+    release();
+    await done;
+
+    expect(sent.at(-1)).toEqual({ runnerErrors: {}, plannerErrors: { 'kimi-code': 'Kimi Code plans only on a key.' } });
+  });
+});

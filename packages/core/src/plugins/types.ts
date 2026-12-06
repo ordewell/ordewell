@@ -200,14 +200,20 @@ export interface RunnerKeyRouteContext {
   ask(args: readonly string[], env: Readonly<Record<string, string>>): Promise<RunnerAcpModelsAnswer>;
 }
 
+/** A key route's listing that failed at the catalog of the vendor its key is for, named by that vendor's label: the agent was not what failed. */
+export interface RunnerKeyCatalogFailure {
+  catalogFailed: string;
+}
+
 /**
  * The models a start on Ordewell's key runs: `no-key` where Ordewell holds
- * none the route hands, null where it holds one and the listing failed. A
- * route that refuses every start without a key throws its refusal, as a
+ * none the route hands, a {@link RunnerKeyCatalogFailure} where it holds one
+ * and the key's catalog could not be read, null where the agent gave no list.
+ * A route that refuses every start without a key throws its refusal, as a
  * credential hook does.
  */
 export interface RunnerKeyRouteModels {
-  (context: RunnerKeyRouteContext): Promise<DiscoveredModel[] | 'no-key' | null>;
+  (context: RunnerKeyRouteContext): Promise<DiscoveredModel[] | 'no-key' | RunnerKeyCatalogFailure | null>;
   /**
    * Why a planner started under `env` cannot run on a model of the agent's own
    * sign-in, or undefined where it can; undefined for a route that never

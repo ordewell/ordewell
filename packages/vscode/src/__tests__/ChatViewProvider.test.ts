@@ -79,6 +79,18 @@ describe('ChatViewProvider.setModelDiscoveryErrors', () => {
     provider.resendAllState();
     expect(posted).toContainEqual({ type: 'setModelDiscoveryErrors', errors, runnerErrors, plannerErrors: {} });
   });
+
+  // Bug: a signed-in Kimi Code with no key has a reason for its planner alone, and a reloaded webview lost it.
+  it('replays a reason only a planner has', () => {
+    const { provider, posted } = providerWithCapture();
+    const plannerErrors = { 'kimi-code': 'Kimi Code plans only on a key.' };
+
+    provider.setModelDiscoveryErrors({}, {}, plannerErrors);
+    posted.length = 0;
+    provider.resendAllState();
+
+    expect(posted).toContainEqual({ type: 'setModelDiscoveryErrors', errors: {}, runnerErrors: {}, plannerErrors });
+  });
 });
 
 describe('ChatViewProvider.setModelDiscovery', () => {

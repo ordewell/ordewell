@@ -97,15 +97,21 @@ export const defaultAcpClient: AcpClientImpl = (command, args, options) =>
  */
 export type UnlistedReason = 'pending' | 'signed-out' | 'no-credential' | 'no-choice' | 'no-answer' | 'no-models';
 
-/** Why a runner's planner has no model to choose, with the route's own refusal where it is for want of a credential. */
+/**
+ * Why a runner's planner has no model to choose, with the route's own refusal
+ * where it is for want of a credential, and the vendor whose catalog failed
+ * where that, not the agent, gave no answer.
+ */
 export interface PlannerUnlisted {
   why: Exclude<UnlistedReason, 'pending'>;
   refused?: string;
+  catalog?: string;
 }
 
 /** What one ACP ask said, before the manifest's other methods answer. */
 type AcpOutcome =
-  | { kind: 'signed-in' | 'signed-out' | 'no-choice' | 'no-answer' }
+  | { kind: 'signed-in' | 'signed-out' | 'no-choice' }
+  | { kind: 'no-answer'; catalog?: string }
   | { kind: 'no-credential'; refused: string | null };
 
 /**
@@ -537,6 +543,8 @@ export class ModelDiscovery {
   private unlisted: Map<string, Exclude<UnlistedReason, 'pending'>> = new Map();
   /** The credential hook's own refusal, for a runner unlisted as `no-credential`. */
   private refusals: Map<string, string> = new Map();
+  /** The vendor whose catalog failed, for a runner unlisted as `no-answer` because its key's catalog did, not the agent. */
+  private failedCatalogs: Map<string, string> = new Map();
   /** Why a runner whose tasks may still have models leaves its planner none, where its key route says so. */
   private plannerUnlisted: Map<string, PlannerUnlisted> = new Map();
   /** Bumped by every `clear()`: a discovery begun before one answers its own lookups but fills no cache. */
@@ -668,6 +676,7 @@ export class ModelDiscovery {
     // Asked before a refresh: what the runner says now is the next lookup's to learn.
     if (generation !== this.generation || forgotten !== (this.forgotten.get(runner) ?? 0)) return models;
     this.refusals.delete(runner);
+    this.failedCatalogs.delete(runner);
     this.plannerUnlisted.delete(runner);
     if (found.planner && models.every((model) => model.plannerRefusal)) this.plannerUnlisted.set(runner, found.planner);
     if (models.length > 0 || found.acp?.kind === 'signed-in') this.unlisted.delete(runner);
@@ -680,6 +689,7 @@ export class ModelDiscovery {
     else {
       this.unlisted.set(runner, found.acp.kind);
       if (found.acp.kind === 'no-credential' && found.acp.refused) this.refusals.set(runner, found.acp.refused);
+      if (found.acp.kind === 'no-answer' && found.acp.catalog) this.failedCatalogs.set(runner, found.acp.catalog);
     }
     if (found.cacheable && models.length > 0) this.cache.set(runner, models);
     else this.misses.set(runner, { models, at: this.now() });
@@ -871,15 +881,18 @@ export class ModelDiscovery {
     const keyModels = 'answer' in key && Array.isArray(key.answer) ? key.answer : [];
     const seen = new Set<string>();
     const models = [...ownModels, ...keyModels].filter((model) => !seen.has(model.modelId) && seen.add(model.modelId));
-    const keyFailed = 'answer' in key && key.answer === null;
+    const keyAnswer = 'answer' in key ? key.answer : undefined;
+    // What failed is the key's catalog, not the agent, where the route says so: it is named, so no one debugs a CLI that works.
+    const catalog = keyAnswer && typeof keyAnswer === 'object' && 'catalogFailed' in keyAnswer ? { catalog: keyAnswer.catalogFailed } : {};
+    const keyFailed = keyAnswer === null || 'catalog' in catalog;
     const cacheable = !keyFailed && (own === null || Array.isArray(own.answer));
     const outcome: AcpOutcome = models.length > 0 ? { kind: 'signed-in' }
-      : keyFailed ? { kind: 'no-answer' }
+      : keyFailed ? { kind: 'no-answer', ...catalog }
         : own ? own.outcome
           : { kind: 'no-credential', refused: 'refused' in key ? key.refused : null };
     // A planner the sign-in cannot serve has only the key's models: what became of them is why it has none.
     const planner: PlannerUnlisted | undefined = !refused || keyModels.length > 0 ? undefined
-      : keyFailed ? { why: 'no-answer' }
+      : keyFailed ? { why: 'no-answer', ...catalog }
         : 'answer' in key && Array.isArray(key.answer) ? { why: 'no-models' }
           : { why: 'no-credential', refused };
     return { models: mergeCanonicalAliases(models, manifest), cacheable, acp: outcome, ...(planner ? { planner } : {}) };
@@ -915,6 +928,7 @@ export class ModelDiscovery {
     this.misses.clear();
     this.unlisted.clear();
     this.refusals.clear();
+    this.failedCatalogs.clear();
     this.plannerUnlisted.clear();
     // A refresh asks again at once; it must not join a run that began before it.
     this.inflight.clear();
@@ -931,6 +945,7 @@ export class ModelDiscovery {
     this.misses.delete(runner);
     this.unlisted.delete(runner);
     this.refusals.delete(runner);
+    this.failedCatalogs.delete(runner);
     this.plannerUnlisted.delete(runner);
     this.inflight.delete(runner);
   }
@@ -958,6 +973,11 @@ export class ModelDiscovery {
   /** The credential hook's own refusal for a runner unlisted as `no-credential`, credential-free by its type. */
   credentialRefusal(runner: string): string | undefined {
     return this.refusals.get(runner);
+  }
+
+  /** The vendor whose catalog failed for a runner unlisted as `no-answer` on its key's catalog, not the agent. */
+  failedCatalog(runner: string): string | undefined {
+    return this.failedCatalogs.get(runner);
   }
 
   /** Whatever `discover()` has already cached for `runner` — never triggers discovery. */

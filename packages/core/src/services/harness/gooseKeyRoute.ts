@@ -10,11 +10,24 @@ import { readText } from './repoConfig';
  */
 export const GOOSE_HOME = 'GOOSE_PATH_ROOT';
 
+type Env = Readonly<Record<string, string | undefined>>;
+
+/**
+ * A variable as goose reads it. Windows names are case-insensitive, and a
+ * copied environment is a plain object that keeps the system's spelling
+ * (`ProgramData`): the last spelling is the one a later source set.
+ */
+function variable(env: Env, name: string, platform: NodeJS.Platform): string | undefined {
+  if (platform !== 'win32') return env[name];
+  const key = Object.keys(env).filter((k) => k.toUpperCase() === name).pop();
+  return key === undefined ? undefined : env[key];
+}
+
 /** Where goose keeps the user's own config file, as `goose info` names it: under its root where one is set, else the system's config folder. */
-export function gooseUserConfigFile(env: Readonly<Record<string, string | undefined>> = process.env, platform: NodeJS.Platform = process.platform): string {
-  const root = env[GOOSE_HOME];
+export function gooseUserConfigFile(env: Env = process.env, platform: NodeJS.Platform = process.platform): string {
+  const root = variable(env, GOOSE_HOME, platform);
   if (root) return join(root, 'config', 'config.yaml');
-  if (platform === 'win32') return join(env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'Block', 'goose', 'config', 'config.yaml');
+  if (platform === 'win32') return join(variable(env, 'APPDATA', platform) || join(homedir(), 'AppData', 'Roaming'), 'Block', 'goose', 'config', 'config.yaml');
   return join(env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'goose', 'config.yaml');
 }
 
@@ -22,9 +35,9 @@ export function gooseUserConfigFile(env: Readonly<Record<string, string | undefi
  * Every config file goose 1.57.0 merges, in its order (`config/base.rs`): the
  * system's, those `GOOSE_ADDITIONAL_CONFIG_FILES` lists, then the user's.
  */
-export function gooseConfigFiles(env: Readonly<Record<string, string | undefined>> = process.env, platform: NodeJS.Platform = process.platform): string[] {
-  const system = platform === 'win32' ? join(env.PROGRAMDATA || 'C:\\ProgramData', 'goose', 'config.yaml') : '/etc/goose/config.yaml';
-  const additional = (env.GOOSE_ADDITIONAL_CONFIG_FILES ?? '').split(platform === 'win32' ? ';' : ':').filter(Boolean);
+export function gooseConfigFiles(env: Env = process.env, platform: NodeJS.Platform = process.platform): string[] {
+  const system = platform === 'win32' ? join(variable(env, 'PROGRAMDATA', platform) || 'C:\\ProgramData', 'goose', 'config.yaml') : '/etc/goose/config.yaml';
+  const additional = (variable(env, 'GOOSE_ADDITIONAL_CONFIG_FILES', platform) ?? '').split(platform === 'win32' ? ';' : ':').filter(Boolean);
   return [system, ...additional, gooseUserConfigFile(env, platform)];
 }
 

@@ -1,7 +1,7 @@
 import type { AiProvider } from '../../interfaces/IConfig';
 import type { DiscoveredModel } from '../../models/Task';
 import { SIGN_IN_MODEL_PREFIX } from '../plannerModels';
-import type { RunnerEnv, RunnerKeyRouteContext, RunnerKeyRouteModels } from '../../plugins/types';
+import type { RunnerEnv, RunnerKeyCatalogFailure, RunnerKeyRouteContext, RunnerKeyRouteModels } from '../../plugins/types';
 import { VENDORS } from '../apiProviders';
 import { sharedProviderCredentials } from '../hostCredentials';
 import { RunnerCredentialRefusal } from '../signInHint';
@@ -169,7 +169,7 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
     if (!listing) return 'no-key';
     const { vendor } = listing.grant.endpoint;
     const catalog = () => toolModels(listing.env, vendor, fetch);
-    if (source === 'catalog') return catalog();
+    if (source === 'catalog') return (await catalog()) ?? keyCatalogFailed(vendor);
     const listed = await askAgent(route, listing.grant.endpoint, ask);
     if (!listed) return null;
     const own = listed.map((model) => ({ ...model, runnerProvider: vendor, runnerProviderLabel: VENDORS[vendor].label }));
@@ -178,7 +178,7 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
     // The agent's own catalog is bundled, not the key's: it lists models the
     // key's account cannot reach and misses some it can.
     const reachable = await catalog();
-    if (!reachable) return null;
+    if (!reachable) return keyCatalogFailed(vendor);
     const byCatalogId = new Map(own.flatMap((model) => {
       const id = ids.catalogId(model.modelId);
       return id === undefined ? [] : [[id, model] as const];
@@ -195,6 +195,11 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
   list.signInPlannerRefusal = (env) => (namesOwnProvider(route, env) ? undefined : route.withoutKey?.('planner'));
   if (route.standsIn) list.standsIn = true;
   return list;
+}
+
+/** A key route's listing that failed at `vendor`'s catalog, not at the agent. */
+export function keyCatalogFailed(vendor: AiProvider): RunnerKeyCatalogFailure {
+  return { catalogFailed: VENDORS[vendor].label };
 }
 
 /**

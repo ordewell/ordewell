@@ -1,7 +1,7 @@
 import type { AiProvider } from '../../interfaces/IConfig';
 import type { RunnerCredentials, RunnerEnv, RunnerKeyRouteModels } from '../../plugins/types';
 import { ModelCatalog } from '../ModelCatalog';
-import { toolModels } from './acpKeyRoute';
+import { keyCatalogFailed, toolModels } from './acpKeyRoute';
 import { ordewellProvider, type OrdewellProvider } from './ordewellProvider';
 
 /**
@@ -85,6 +85,6 @@ export const qwenKeyModels: RunnerKeyRouteModels = async ({ env, fetch }) => {
   const own = handedProvider(env);
   if (!own) return 'no-key';
   const models = await toolModels(env, own.vendor, fetch);
-  return models && models.map((model) => ({ ...model, modelId: runtimeId(model.modelId) }));
+  return models ? models.map((model) => ({ ...model, modelId: runtimeId(model.modelId) })) : keyCatalogFailed(own.vendor);
 };
 qwenKeyModels.standsIn = true;

@@ -44,6 +44,17 @@ describe('a planner\'s model choices', () => {
     expect(kimi.getPlannerDiscoveryErrors()['kimi-code']).toMatch(/Save an OpenAI-compatible provider key with \/key-set/);
   });
 
+  // Bug: the agent answered and only OpenRouter's catalog failed, yet the planner was said to have an agent that "did not answer".
+  it('name the key\'s catalog, not the agent, as what failed where only that catalog did', async () => {
+    const down = (async () => new Response('upstream down', { status: 502 })) as unknown as typeof fetch;
+    const registry = { getManifest: (id: string) => (id === 'kimi-code' ? KIMI_CODE_MANIFEST : undefined) } as unknown as RunnerRegistry;
+    const kimi = new ModelResolver(registry, {} as IConfig, { execImpl: noCommands, fetchImpl: down, acpClient: SIGNED_IN, env: async () => ({ OPENROUTER_API_KEY: KEY }) });
+    await kimi.modelsForRunners(['kimi-code']);
+    const said = kimi.getPlannerDiscoveryErrors()['kimi-code'];
+    expect(said).toBe('OpenRouter did not list its models for Kimi Code on your OpenRouter key. Check the key and the connection, then refresh the models.');
+    expect(said).not.toMatch(/did not answer/);
+  });
+
   it('default to the first model the planner can start when none was chosen', async () => {
     const catalog = await resolver({ OPENROUTER_API_KEY: KEY }).plannerCatalog('kimi-code');
     expect(selectPlanner(on, { provider: 'kimi-code' }, noMemory, catalog).next.model).toBe('moonshotai/kimi-k3');

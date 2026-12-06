@@ -269,7 +269,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     if (this._configuredProviders.length > 0) {
       this.postMessage({ type: 'setConfiguredProviders', providers: this._configuredProviders });
     }
-    if (Object.keys(this._modelDiscoveryErrors).length > 0 || Object.keys(this._runnerDiscoveryErrors).length > 0) {
+    if ([this._modelDiscoveryErrors, this._runnerDiscoveryErrors, this._plannerDiscoveryErrors].some((e) => Object.keys(e).length > 0)) {
       this.postMessage({ type: 'setModelDiscoveryErrors', errors: this._modelDiscoveryErrors, runnerErrors: this._runnerDiscoveryErrors, plannerErrors: this._plannerDiscoveryErrors });
     }
     if (this._modelDiscovery) this.postMessage({ type: 'modelDiscovery', state: this._modelDiscovery });
