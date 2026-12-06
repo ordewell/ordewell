@@ -8,6 +8,36 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.15.10] - 2026-12-06
+
+### Added
+
+- In the terminal app's chat, Tab completes a command's argument, and the grey
+  hint shows it: runner ids for `/runners`, `/login` and `/allowlist`, planner
+  backends for `/planner`, provider names for `/key-set`, the fixed choices of
+  commands such as `/merge`, and a task, by its plan-pane number, for commands
+  that take one (#366). `/key-set` completes only the provider, never the key
+  after it.
+
+### Changed
+
+- The terminal app lists fewer slash commands, so `/help` and the menu show what
+  you need (#365). These are gone, and each has a replacement:
+  - `/task-runner`, `/task-model`, `/task-effort`, `/task-mode`, `/task-deps`,
+    `/task-skills` and `/task-ops`: use the plan pane keys `R`, `o`, `e`, `M`,
+    `D`, `K` and `O`. `?` lists them.
+  - `/load`: `/sessions` now opens a picker, and Enter loads the session.
+  - `/save`: a session saves itself as the plan changes.
+  - `/remove-task`: select the task in the plan pane and press `d`.
+- `/delete` and `/add-task` stay, because the `/sessions` picker cannot delete
+  and the `a` key cannot add the first task to an empty plan.
+- `/handoff` and `/key` still work, but they are no longer listed. Use `/merge`
+  and `/key-set`.
+- `/resend` is listed only while the planner is waiting on its usage limit. It
+  still runs whenever you type it.
+- `ordewell task-runner`, `task-model`, `task-effort`, `task-mode`,
+  `task-deps`, `task-skills`, `task-ops` and `remove-task` are unchanged.
+
 ## [0.15.9] - 2026-12-06
 
 ### Added
