@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LANDED_BLOCKER_ADVICE, RETRY_ESCALATION, Supervisor, wakeUpDigest, type RunEventInput, type SupervisedRun, type SupervisorHost } from '../Supervisor';
 import { boundedWakeUps, WAKE_MAX_CHARS, type RunEvent } from '../WakePolicy';
+import { isSelfResolvingWait } from '../selfResolvingWaits';
 
 const describeTask = (taskId: string) => `#${taskId.slice(1)} "Task ${taskId}"`;
 
@@ -36,6 +37,15 @@ describe('wakeUpDigest', () => {
     const digest = wakeUpDigest({ attention: [{ kind: 'auto_merge_stopped', at: 0, detail: 'it conflicts in .: a.ts' }], sinceLast: [] }, describeTask);
 
     expect(digest.split('\n')[1]).toBe('- automatic Merge all at the end of the run stopped: it conflicts in .: a.ts; the run is handed over to the user to merge');
+  });
+
+  it('names every task an automatic merge waits for, a wait that ends by itself', () => {
+    const held: RunEvent = { kind: 'auto_merge_held', taskId: 't2', taskIds: ['t3', 't4'], at: 0 };
+
+    expect(wakeUpDigest({ attention: [held], sinceLast: [] }, describeTask).split('\n')[1]).toBe(
+      '- automatic Merge all at the merge gate of task #2 "Task t2" waits for task #3 "Task t3" and task #4 "Task t4", which run in the user\'s checkout; it merges when those end, and until then only the user may Merge all',
+    );
+    expect(isSelfResolvingWait(held)).toBe(true);
   });
 
   it('cuts a long detail to one short line', () => {

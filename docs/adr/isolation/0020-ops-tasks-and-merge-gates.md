@@ -128,6 +128,12 @@ that depends on.**
   resumes. The timeline records
   "auto-merged for task N", attributed to Ordewell setting. A supervisor at Act
   may also call `merge_all`.
+- **A held automatic merge says so.** While an ops task runs, a ready gate's
+  automatic merge waits for it (below). Ordewell says which task it waits for,
+  once for each gated task and holding task, wakes the supervisor with
+  `auto_merge_held`, and lists the gate as waiting on the user until it ends,
+  so the user can merge beside it
+  ([ADR-0053](../supervision/0053-what-waits-on-a-person-is-derived-and-answered-in-one-call.md)).
 - The plan shows it: an ops task carries an `ops` mark, and a gated task "waits
   for Merge all". Status updates carry each task's gate and a `RunMergeView`
   whenever landed work is not merged into the user's branch yet. It names that
@@ -306,3 +312,4 @@ it.
 - 2026-11-12 — the user's own Merge all may go beside a running ops task after a confirmation naming it; every other merge keeps the hold, and the desktop preflight offers no Stash beside one (#113).
 - 2026-12-02 — at Act an ops task's tracked changes are attributed, the named kept and its own unrequested ones reverted after a patch is saved ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
 - 2026-12-04 — an ops task's prompt says the checkout's install is every task's, and where an install runs from (ADR-0013).
+- 2026-12-07: an automatic merge that waits for a running ops task is said, wakes the supervisor and lists its gate; it had waited in silence, with the gate hidden as one that merges by itself.

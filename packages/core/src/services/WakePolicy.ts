@@ -31,6 +31,7 @@ export type RunEventKind =
   | 'usage_limit'
   | 'turn_retry'
   | 'auto_merge_stopped'
+  | 'auto_merge_held'
   | 'start_refused'
   | 'run_finished'
   | 'run_held'
@@ -48,7 +49,7 @@ export type RunEvent = {
   runner?: string;
   /** `usage_limit`: when its tasks resume on their own (ISO time), null when they wait for a manual retry; `turn_retry`: the task's first try. */
   resumeAt?: string | null;
-  /** `usage_limit` in a batch: every task the runner's limit paused in it, in arrival order. */
+  /** `usage_limit` in a batch: every task the runner's limit paused in it, in arrival order. `auto_merge_held`: the tasks the gate's merge waits for. */
   taskIds?: string[];
   /** `task_report` only: the result the planner asked for. */
   report?: TaskReportEvent;

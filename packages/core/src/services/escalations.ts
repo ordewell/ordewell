@@ -115,7 +115,7 @@ export interface EscalationRun {
   advancing: boolean;
   /** A Merge all is under way. */
   merging: boolean;
-  /** Ordewell merges at gates by itself: the setting is on, and no merge has stopped it. */
+  /** Ordewell merges at gates by itself: the setting is on, and no merge has stopped it. While {@link opsInCheckout} names a task, it waits for that task first. */
   autoMerges: boolean;
   /** The run's close merges what landed by itself, so nobody has to; a Stop or a merge that stopped ends this, and the wait is real. */
   mergesAtClose: boolean;
@@ -507,7 +507,7 @@ function unstarted(row: TaskWithParent, input: EscalationInput, rows: Rows): Wai
   }
   const gate = waitOf(waits, 'merge-gate');
   if (gate) {
-    if (input.run.autoMerges) return null;
+    if (input.run.autoMerges && !heldByOps(input.run)) return null;
     const refs = gate.unmerged.map((id) => rows.get(id)?.ref ?? id);
     return {
       kind: 'merge-gate',
@@ -607,8 +607,14 @@ export function escalations(input: EscalationInput): Escalation[] {
   return [...blocked, ...tasks, ...merge, ...planner];
 }
 
-/** Why the automatic merge is held back and that it goes ahead by itself, as a sentence to append; empty when it is not waited out. */
+/** An automatic merge never goes beside work in the user's checkout, so theirs is the only merge until it ends (ADR-0020). */
+function heldByOps(run: EscalationRun): boolean {
+  return run.autoMerges && run.opsInCheckout.length > 0;
+}
+
+/** Why the automatic merge is held back and that it goes ahead by itself, as a sentence to append; empty when nothing holds it. */
 function mergeWaitNote(run: EscalationRun): string {
+  if (heldByOps(run)) return ` Automatic merging waits for ${andList(run.opsInCheckout)}, which ${run.opsInCheckout.length === 1 ? 'runs' : 'run'} in your checkout.`;
   if (!run.mergeWait?.length) return '';
   return ` It is held back because ${blockNotices(run.mergeWait).join('; ')}; Ordewell looks again by itself and merges once that clears.`;
 }
