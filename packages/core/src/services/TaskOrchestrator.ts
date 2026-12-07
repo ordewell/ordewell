@@ -2220,19 +2220,47 @@ export class TaskOrchestrator {
     await this.tick();
   }
 
+  /** Whether anything of the task runs or lands, which {@link stopForRemoval} ends before the task may leave the plan. */
+  busyForRemoval(taskId: string): boolean {
+    return this.completing.has(taskId) || this.attempts.has(taskId) || this.store.get(taskId)?.status === 'in_progress'
+      || this.landing.liveResolvers(taskId).some((resolver) => this.attempts.has(resolver.id));
+  }
+
+  /**
+   * Stop what runs of a task that is about to leave the plan, its runner and
+   * its resolver's, as a Stop does: every worktree is kept, so a removal
+   * refused after this has deleted nothing. Its landings settle first.
+   * Returns the ids it stopped.
+   */
+  async stopForRemoval(taskId: string): Promise<string[]> {
+    for (let holds = this.completing.get(taskId); holds; holds = this.completing.get(taskId)) await Promise.allSettled(holds);
+    this.releasing.add(taskId);
+    try {
+      const running = this.landing.liveResolvers(taskId).map((resolver) => resolver.id).filter((id) => this.attempts.has(id));
+      if (this.attempts.has(taskId) || this.store.get(taskId)?.status === 'in_progress') running.push(taskId);
+      for (const id of running) await this.cancelAttempt(id, 'cancelled');
+      return running;
+    } finally {
+      this.releasing.delete(taskId);
+    }
+  }
+
   /**
    * Let go of a task that is leaving the plan. A live runner is cancelled
    * as {@link cancelTask} does, but its worktree goes: no task is left to land
-   * it into. A spawn still in flight just loses its attempt,
+   * it into. So does the worktree of a resolver in `stopped`, which
+   * {@link stopForRemoval} kept. A spawn still in flight just loses its attempt,
    * which is what makes {@link Attempts} kill the session it is about to
    * receive. Every landing of it in flight — Mark complete's, its resolver's —
    * settles first, so its worktree is not torn down under a merge, and none
    * begins while it goes; a repair a landing claims is cancelled as any
-   * running attempt is. The id's cross-attempt bookkeeping
+   * running attempt is. With nothing of the task running or landing, all that
+   * reads it in the plan is done on return, so the caller can take it out with
+   * no wait between. The id's cross-attempt bookkeeping
    * goes too — a hold or retry count kept for a task that no longer exists
    * would be inherited by nothing.
    */
-  async releaseTask(taskId: string): Promise<void> {
+  async releaseTask(taskId: string, stopped: readonly string[] = []): Promise<void> {
     this.limitPauses.cancel(taskId);
     this.turnRetries.cancel(taskId);
     // Every landing holding it, including one begun while an earlier one
@@ -2241,8 +2269,10 @@ export class TaskOrchestrator {
     this.releasing.add(taskId);
     try {
       // The user deleting the task means it: its resolver has nothing left to merge.
+      const gone: Promise<void>[] = [];
       for (const resolver of this.landing.liveResolvers(taskId)) {
         if (this.attempts.has(resolver.id)) await this.cancelAttempt(resolver.id, 'released');
+        else if (stopped.includes(resolver.id)) gone.push(this.ender.end(resolver.id, 'released').released);
       }
       this.retireResolvers(taskId);
       this.runs.takeResolver(taskId);
@@ -2252,19 +2282,13 @@ export class TaskOrchestrator {
         // Not left in progress while its worktree goes: it is leaving the plan, not running.
         await this.ender.end(taskId, 'released').released;
       }
+      await Promise.all(gone);
     } finally {
       this.releasing.delete(taskId);
     }
     this.starts.left(taskId);
     this.retryCounts.delete(taskId);
     this.attempts.forget(taskId);
-  }
-
-  /** A removal refused after {@link releaseTask} stopped the task: it stays stopped, on a cancel's hold. */
-  holdStopped(taskId: string): void {
-    if (this.store.get(taskId)?.status !== 'pending') return;
-    this.starts.hold(taskId, CANCELLED_HOLD, 'chosen');
-    this.emit('onTaskChanged');
   }
 
   async markTaskComplete(taskId: string): Promise<void> {

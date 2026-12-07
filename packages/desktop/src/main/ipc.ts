@@ -479,19 +479,40 @@ function registerRemote(deps: IpcDeps, handle: (channel: string, fn: (event: Ipc
     }
     return hosts;
   });
-  handle(CHANNELS.remoteConnect, (_event, target) => remotes.connect(targetArg(target)));
-  handle(CHANNELS.remoteListFolder, (_event, target, path) => remotes.listFolder(targetArg(target), pathArg(path)));
   /** The folders being opened: a picker that lets its machine go meanwhile calls its own off. */
   const opening = new Set<{ page: number; target: string; calledOff: boolean }>();
-  handle(CHANNELS.remoteRelease, (event, rawTarget) => {
-    const target = targetArg(rawTarget);
-    for (const asked of opening) if (asked.page === event.sender.id && asked.target === target) asked.calledOff = true;
+  const letGo = (page: number, target: string): void => {
+    for (const asked of opening) if (asked.page === page && asked.target === target) asked.calledOff = true;
     remotes.release(target);
+  };
+  /** The machines each page's picker asked for. A page taken down runs no cleanup, so main lets them go for it. */
+  const pickers = new Map<number, Set<string>>();
+  const askedFor = (contents: WebContents, target: string): void => {
+    const id = contents.id;
+    let targets = pickers.get(id);
+    if (!targets) {
+      pickers.set(id, targets = new Set());
+      const letGoAll = (): void => {
+        for (const asked of pickers.get(id) ?? []) letGo(id, asked);
+        pickers.get(id)?.clear();
+      };
+      contents.on('destroyed', () => { letGoAll(); pickers.delete(id); });
+      contents.on('did-start-navigation', (details) => { if (details.isMainFrame && !details.isSameDocument) letGoAll(); });
+    }
+    targets.add(target);
+  };
+  handle(CHANNELS.remoteConnect, (event, rawTarget) => {
+    const target = targetArg(rawTarget);
+    askedFor(event.sender, target);
+    return remotes.connect(target);
   });
+  handle(CHANNELS.remoteListFolder, (_event, target, path) => remotes.listFolder(targetArg(target), pathArg(path)));
+  handle(CHANNELS.remoteRelease, (event, rawTarget) => { letGo(event.sender.id, targetArg(rawTarget)); });
   handle(CHANNELS.remoteOpenFolder, async (event, rawTarget, rawPath): Promise<RemoteConnectView> => {
     const target = targetArg(rawTarget);
     const asked = { page: event.sender.id, target, calledOff: false };
     const cancelled = { ok: false as const, message: 'Cancelled.' };
+    askedFor(event.sender, target);
     opening.add(asked);
     try {
       const connected = await remotes.connect(target);

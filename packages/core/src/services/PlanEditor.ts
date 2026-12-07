@@ -59,7 +59,7 @@ export interface PlanEditorDeps {
    * there is no plan or `op` changed nothing.
    */
   mutate: (op: () => boolean, notify?: () => void) => LegacyPlanState | null;
-  scheduler: Pick<TaskOrchestrator, 'tick' | 'releaseTask' | 'holdStopped' | 'releaseMovedResume' | 'planEdited' | 'resolverRefusal' | 'startWhenAllowed'>;
+  scheduler: Pick<TaskOrchestrator, 'tick' | 'busyForRemoval' | 'stopForRemoval' | 'releaseTask' | 'releaseMovedResume' | 'planEdited' | 'resolverRefusal' | 'startWhenAllowed'>;
   runs: Pick<IsolationRunController, 'taskState' | 'conflictOf' | 'handoffBranch' | 'linkResolver'>;
   broadcast: SessionBroadcaster;
   /** The workspace's skill catalog under its repo group's layout, which a hand-set skill list is checked against. */
@@ -402,33 +402,38 @@ export class PlanEditor {
   async removeTask(taskId: string, options: PlanEditRevision = {}): Promise<LegacyPlanState | null> {
     const task = this.store.get(taskId);
     if (!this.plan() || !task) return null;
-    // Before any runner is released: a refused removal must leave the task running.
+    // Before any runner is stopped: a refused removal must leave the task running.
     this.refuseOutdated(options);
     // Its body would be left to run on its own (ADR-0045 L8); a body task leaves its loop as it goes.
     const refused = loopRemovalRefusal(task);
     if (refused) throw new PlanEditError(refused);
+    const ids = [...subtreeIds(this.store.planTasks, taskId)];
     const stopped: string[] = [];
-    for (const id of subtreeIds(this.store.planTasks, taskId)) {
-      const running = this.store.get(id)?.status === 'in_progress';
-      await this.scheduler.releaseTask(id);
-      if (running) stopped.push(id);
-      this.refuseOvertakenRemoval(options, stopped);
+    // Until none is busy: a stop frees a slot, which can start one already passed.
+    while (ids.some((id) => this.scheduler.busyForRemoval(id))) {
+      for (const id of ids) {
+        stopped.push(...await this.scheduler.stopForRemoval(id));
+        this.refuseOvertakenRemoval(options, stopped.length > 0);
+      }
     }
-    return this.commit(() => (this.store.remove(taskId), true), undefined, options);
+    // No wait from the last check to the removal: nothing refuses it past here, so the worktrees can go.
+    const released = ids.map((id) => this.scheduler.releaseTask(id, stopped));
+    const committed = this.commit(() => (this.store.remove(taskId), true), undefined, options);
+    const [plan] = await Promise.all([committed, Promise.all(released)]);
+    return plan;
   }
 
   /**
    * Another client may have changed the plan while a runner was being stopped.
-   * The removal is then refused like any stale edit, and what it already
-   * stopped waits for the user, as after a Stop: nothing starts again unasked.
+   * The removal is then refused like any stale edit, and says what it had
+   * already stopped, which waits for the user as after a Stop.
    */
-  private refuseOvertakenRemoval(options: PlanEditRevision, stopped: readonly string[]): void {
+  private refuseOvertakenRemoval(options: PlanEditRevision, stopped: boolean): void {
     try {
       this.refuseOutdated(options);
     } catch (err) {
-      if (!(err instanceof PlanOutdatedError) || stopped.length === 0) throw err;
-      for (const id of stopped) this.scheduler.holdStopped(id);
-      throw new PlanOutdatedError('Not removed: the plan changed while the task\'s runner was being stopped. The runner stays stopped and its unmerged work was discarded. Here is the newer plan.');
+      if (!(err instanceof PlanOutdatedError) || !stopped) throw err;
+      throw new PlanOutdatedError('Not removed: the plan changed while the task\'s runner was being stopped. The runner stays stopped and its work is kept. Here is the newer plan.');
     }
   }
 
