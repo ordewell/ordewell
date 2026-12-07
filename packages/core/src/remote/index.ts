@@ -1,7 +1,8 @@
 /**
  * Remote control over SSH (ADR-0084): the hosts to offer, the system's ssh
  * behind a seam, the forward to a remote daemon, and the start, probe and
- * contract check that connect to it. Node only, with no UI, so the desktop
+ * contract check that connect to it, with the pieces of the setup helper that
+ * gets a machine ready for that. Node only, with no UI, so the desktop
  * app's main process and the CLI's `tui --ssh` share it.
  */
 export { parseSshConfigHosts, readSshConfigHosts } from './sshConfig';
@@ -12,6 +13,12 @@ export { sshProblem, systemSsh } from './ssh';
 export type { Ssh, SshForward, SshProblem, SshProblemKind, SshRun, SystemSshOptions } from './ssh';
 export { ORDEWELL_SEARCH_DIRS, POSIX_SHELL, parseConnectOutput, parseFolderOutput, shQuote } from './remoteShell';
 export type { ConnectOutput, FolderOutput, RemoteShell } from './remoteShell';
+export {
+  aliasTaken, appendSshHost, copyKeyCommand, findOnPath, findSshKey, hasSshAlias, keygenCommand, parseSetupInput, testSshAlias,
+} from './setup';
+export type { SetupCommand, SetupInput, SshHostAppend, SshHostEntry, SshKey } from './setup';
+export { SSH_SETUP_STEPS } from './setupSteps';
+export type { SshSetupSteps } from './setupSteps';
 export { INSTALL_COMMAND, REMOTE_DAEMON_PORT, connectRemote, freeLoopbackPort, listRemoteFolder } from './connect';
 export type {
   ConnectStep, RemoteConnectDeps, RemoteConnectResult, RemoteDaemon, RemoteFolder, RemoteProblem, RemoteProblemKind,

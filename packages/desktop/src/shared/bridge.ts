@@ -260,6 +260,11 @@ export interface TerminalOpenSpec {
    * program to run (ADR-0052).
    */
   login?: { runner: string };
+  /**
+   * Run the setup helper's current step instead of a shell (ADR-0084 M13),
+   * from the welcome window. Main chose the program when the setup started.
+   */
+  setup?: true;
 }
 
 export type TerminalOpenResult =
@@ -312,6 +317,24 @@ export type RemoteConnectView =
 export type RemoteFolderView =
   | { ok: true; path: string; folders: string[] }
   | { ok: false; message: string };
+
+/**
+ * Where the setup helper stands (ADR-0084 M13). `key` and `copy` are run by the
+ * person in a terminal, `test` logs in by the saved name, `done` once it did.
+ */
+export interface MachineSetupView {
+  /** `user@host`, as typed. */
+  target: string;
+  /** The name saved in `~/.ssh/config`. */
+  alias: string;
+  step: 'key' | 'copy' | 'test' | 'done';
+  /** Why the step has not passed, and the one command that puts it right, when there is one. */
+  problem?: { message: string; command?: string };
+}
+
+export type MachineSetupResult =
+  | { ok: true; setup: MachineSetupView }
+  | { ok: false; message: string; command?: string };
 
 export interface OrdewellBridge {
   app: {
@@ -377,6 +400,16 @@ export interface OrdewellBridge {
     openFolder(target: string, path: string): Promise<RemoteConnectView>;
     /** The picker closed without opening a folder there. */
     release(target: string): Promise<void>;
+    /**
+     * The setup helper (ADR-0084 M13), from the welcome window. `setupStart`
+     * names the machine and the name; its terminal steps run through
+     * `terminal.open` with `setup`.
+     */
+    setupStart(userAtHost: string, name: string): Promise<MachineSetupResult>;
+    setupStatus(): Promise<MachineSetupResult>;
+    /** Log in by the saved name without a prompt. */
+    setupTest(): Promise<MachineSetupResult>;
+    setupCancel(): Promise<void>;
   };
   dialog: {
     confirm(spec: ConfirmSpec): Promise<boolean>;
@@ -486,6 +519,10 @@ export const CHANNELS = {
   remoteListFolder: 'ordewell:remote.listFolder',
   remoteOpenFolder: 'ordewell:remote.openFolder',
   remoteRelease: 'ordewell:remote.release',
+  remoteSetupStart: 'ordewell:remote.setupStart',
+  remoteSetupStatus: 'ordewell:remote.setupStatus',
+  remoteSetupTest: 'ordewell:remote.setupTest',
+  remoteSetupCancel: 'ordewell:remote.setupCancel',
   dialogConfirm: 'ordewell:dialog.confirm',
   prefsGet: 'ordewell:prefs.get',
   prefsSet: 'ordewell:prefs.set',

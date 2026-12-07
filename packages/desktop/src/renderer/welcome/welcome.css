@@ -237,3 +237,10 @@
 .welcome-connect-input:focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: var(--ow-focus-offset); }
 .welcome-connect-command { display: flex; align-items: center; gap: var(--ow-space-2); padding: var(--ow-space-2); background: var(--ow-bg); border: 1px solid var(--ow-border); border-radius: var(--ow-radius-sm); }
 .welcome-connect-command code { flex: 1; font: var(--ow-type-code-small); overflow-wrap: anywhere; user-select: text; }
+
+/* Set up a new machine (ADR-0084 M13): the steps for the other side, then the same fields and terminal. */
+.welcome-connect-setup { align-self: flex-start; }
+.welcome-setup { max-height: calc(100vh - var(--ow-space-8)); overflow: auto; }
+.welcome-setup-steps { font: var(--ow-type-small); color: var(--ow-fg-secondary); user-select: text; }
+.welcome-setup-steps h3 { margin: var(--ow-space-2) 0 var(--ow-space-1); font: var(--ow-type-body-strong); color: var(--ow-fg); }
+.welcome-setup-steps ul { margin: 0; padding-left: var(--ow-space-4); display: flex; flex-direction: column; gap: var(--ow-space-half); }

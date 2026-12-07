@@ -4,6 +4,8 @@
  * import runtime values from here instead of the main barrel, which bundles the
  * Gemini/OpenAI services and their `fs`/`child_process` imports.
  */
+// The setup steps for another machine (ADR-0084 M13), which the connect picker shows.
+export { SSH_SETUP_STEPS, type SshSetupSteps } from './remote/setupSteps';
 export { canSetDependencies, dependencyCandidates, dependentsOf } from './services/PlanTree';
 export { summarizeToolCall } from './services/researchStepSummary';
 // A daemon refusal flattened once, so the desktop renderer reads it as the CLI does.

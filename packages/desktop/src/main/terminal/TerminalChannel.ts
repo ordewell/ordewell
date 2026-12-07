@@ -1,6 +1,7 @@
 import { accountEnv, planDirectLaunch, runnerSignIn, workspaceEnvOf } from '@ordewell/core';
 import type { TerminalEvent, TerminalOpenResult } from '../../shared/bridge';
 import { TerminalHost, validSize, type WordChannel } from './TerminalHost';
+import type { SetupTerminalStep } from '../remote/MachineSetup';
 import { placeTerminal, type PlacementDeps } from './placement';
 import { shellFor, shellName, terminalEnv } from './shellChoice';
 
@@ -22,6 +23,8 @@ export interface TerminalChannelDeps {
   home: string;
   /** A word link for a shell that can take one (ADR-0069); absent, Option+Left/Right does nothing. */
   words?(file: string, env: Record<string, string>): Promise<(WordChannel & { env: Record<string, string> }) | undefined>;
+  /** The program the setup helper's current step runs for a window (ADR-0084 M13). */
+  setupStep?(owner: number): Promise<SetupTerminalStep>;
 }
 
 export interface Caller {
@@ -51,6 +54,7 @@ export class TerminalChannel {
     const { id, repo, scope, cols, rows } = raw as Record<string, unknown>;
     const size = validSize(cols, rows);
     if (!validNumber(id) || !size) return { ok: false, message: 'open takes { id, repo, scope, cols, rows }.' };
+    if ((raw as Record<string, unknown>).setup === true) return this.openSetup(caller, size, id);
 
     const login = (raw as Record<string, unknown>).login === undefined ? null : loginOf(raw as Record<string, unknown>);
     if ((raw as Record<string, unknown>).login !== undefined && !login) return { ok: false, message: 'login takes { runner }.' };
@@ -136,6 +140,38 @@ export class TerminalChannel {
       return { ok: false, message: `Could not start ${argv[0]}: ${err instanceof Error ? err.message : String(err)}` };
     }
     return { ok: true, id, cwd, shell: argv[0] };
+  }
+
+  /**
+   * The setup helper's ssh-keygen or ssh-copy-id, run directly so that the
+   * passphrase and the password are typed into their own prompts. Main chose
+   * the program, and hears how it ended before the page does.
+   */
+  private async openSetup(caller: Caller, size: { cols: number; rows: number }, id: number): Promise<TerminalOpenResult> {
+    if (caller.workspace) return { ok: false, message: 'The setup runs from the welcome window.' };
+    const step = await this.deps.setupStep?.(caller.owner);
+    if (!step) return { ok: false, message: 'There is no setup to run.' };
+    if (!step.ok) return step;
+    const name = shellName(step.file);
+    try {
+      const plan = await planDirectLaunch(step.file, step.args);
+      this.deps.host.start({
+        id,
+        owner: caller.owner,
+        file: plan.file,
+        args: plan.args,
+        cwd: this.deps.home,
+        env: terminalEnv(await this.deps.env()),
+        ...size,
+        send: (terminal, event) => {
+          if (event.kind === 'exit') step.exited(event.exitCode, event.signal);
+          caller.send(terminal, event);
+        },
+      });
+    } catch (err) {
+      return { ok: false, message: `Could not start ${name}: ${err instanceof Error ? err.message : String(err)}` };
+    }
+    return { ok: true, id, cwd: this.deps.home, shell: name };
   }
 
   write(caller: Caller, id: unknown, data: unknown): void {
