@@ -625,7 +625,7 @@ describe('Session.updateTask — model of a task with a live runner', () => {
     // Haiku offers no effort, so the plan's `high` does not ride onto it.
     const followed = { modelId: 'claude-haiku-4-5', modelLabel: 'Claude Haiku 4.5', availableVariants: [] };
     await vi.waitFor(() => expect(taskOf(session, 'only')?.assignedModel).toEqual(followed));
-    expect(broadcast).toHaveBeenCalledWith({ type: 'task_updated', taskId: 'only', changes: { assignedModel: followed } });
+    expect(broadcast).toHaveBeenCalledWith({ type: 'task_updated', taskId: 'only', changes: { assignedModel: followed }, revision: expect.any(String) });
     // The log says what the plan took, under the catalog's name for it.
     await vi.waitFor(() => expect(logged()).toEqual([
       { type: 'model_switched', from: sonnet, to: haikuRef, plan: { model: { model: 'claude-haiku-4-5', label: 'Claude Haiku 4.5' } } },
@@ -739,7 +739,7 @@ describe('Session.updateTask — what a field patch saves and announces', () => 
 
     await session.updateTask('t1', { title: 'Renamed' });
 
-    expect(broadcast).toHaveBeenCalledWith({ type: 'task_updated', taskId: 't1', changes: { title: 'Renamed' } });
+    expect(broadcast).toHaveBeenCalledWith({ type: 'task_updated', taskId: 't1', changes: { title: 'Renamed' }, revision: expect.any(String) });
     expect(order.indexOf('save')).toBeLessThan(order.indexOf('task_updated'));
     expect(order).not.toContain('plan_generated');
   });

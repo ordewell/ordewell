@@ -316,8 +316,8 @@ describe('stopDaemonAt', () => {
 
 describe('the daemon contract', () => {
   // A 0.15.4 daemon answers contract 4 and serves no `plans.start`, which `ordewell mcp`'s start_plan needs:
-  // an upgraded CLI must not attach to it (ADR-0063 H3).
-  it('is past the 0.15.4 daemon\'s, which lacks plans.start', () => {
-    expect(DAEMON_CONTRACT).toBe(5);
+  // an upgraded CLI must not attach to it (ADR-0063 H3). A contract-5 one serves no planner queue (ADR-0084).
+  it('is past the daemons that lack plans.start and the planner queue', () => {
+    expect(DAEMON_CONTRACT).toBe(6);
   });
 });

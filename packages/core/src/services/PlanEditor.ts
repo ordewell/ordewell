@@ -7,7 +7,8 @@ import { liveRunnerRefusal, resolveAssignment, type AssignmentAdjustment, type A
 import { clampThinkingEffort } from './ModelAllowlistResolver';
 import { conflictResolverTask } from './Landing';
 import { newBreaches, type PlanTaskError } from './PlannedTask';
-import { PlanEditError } from './PlanEditError';
+import { PlanEditError, PlanOutdatedError } from './PlanEditError';
+import { planRevision } from './planRevision';
 import type { SessionCatalog } from './SessionCatalog';
 import type { PlanStore } from './PlanStore';
 import type { TaskOrchestrator } from './TaskOrchestrator';
@@ -24,6 +25,14 @@ import { resolveDefaultMode } from './ModeResolver';
 /** The catalogs an edit reads, as the session holds them at the moment of the edit. */
 export type PlanEditCatalog = Pick<SessionCatalog, 'edit' | 'runner' | 'admit'>;
 
+/** What a client says of the plan it edited, and hears of the one its edit left. */
+export interface PlanEditRevision {
+  /** The plan the edit was made on, as that plan named itself; absent from a caller with no view of it. */
+  baseRevision?: string;
+  /** Told the revision this edit left the plan at, before anything else can change it. */
+  landed?: (revision: string) => void;
+}
+
 /**
  * How a surface's direct edit is admitted. The task card offers its editors
  * only on a task that has not started, so its edit must not land on one the
@@ -31,7 +40,7 @@ export type PlanEditCatalog = Pick<SessionCatalog, 'edit' | 'runner' | 'admit'>;
  * Other direct callers (the TUI, the API, the runner's own model switch) keep
  * the wider direct-edit contract and pass nothing.
  */
-export interface TaskEditOptions {
+export interface TaskEditOptions extends PlanEditRevision {
   /** Refuse the edit once the task is live or its status has left the unstarted set. */
   requireUnstarted?: boolean;
 }
@@ -173,6 +182,7 @@ export class PlanEditor {
   private async applyTaskUpdate(taskId: string, patch: Partial<Task>, options: TaskEditOptions = {}): Promise<LegacyPlanState | null> {
     const target = this.store.get(taskId);
     if (!target) return null;
+    this.refuseOutdated(options);
     const changes = directChanges(patch, target);
     if (Object.keys(changes).length === 0) return this.plan();
     // Asked before discovery too: listing a runner's models spawns its CLI
@@ -199,7 +209,8 @@ export class PlanEditor {
         return true;
       },
       // Admitting a runner to the plan is carried only by the whole plan's announcement.
-      admits ? undefined : () => this.broadcast({ type: 'task_updated', taskId, changes: edit as Record<string, unknown> }),
+      admits ? undefined : () => this.announceTask(taskId, edit),
+      options,
     );
     if (plan) {
       this.tellAdjusted(adjustments);
@@ -217,7 +228,9 @@ export class PlanEditor {
     const before = this.store.get(taskId);
     if (!before) return null;
     // Re-read after every wait: the scheduler may have claimed the task while
-    // its runner's catalog or its skills were being checked.
+    // its runner's catalog or its skills were being checked, and another client
+    // may have changed the plan.
+    this.refuseOutdated(options);
     this.refuseStartedCardEdit(before, options);
     const catalog = this.assignmentCatalog(changes.assignedRunner ?? before.assignedRunner, discovered);
     const prep = prepareTaskEdit('direct', this.store.planTasks, taskId, changes, catalog);
@@ -258,8 +271,17 @@ export class PlanEditor {
         changes = this.scheduler.releaseMovedResume(taskId, changes);
         return Boolean(this.store.update(taskId, changes));
       },
-      () => this.broadcast({ type: 'task_updated', taskId, changes: changes as Record<string, unknown> }),
+      () => this.announceTask(taskId, changes),
     );
+  }
+
+  /** The patch and the revision it left, which a client names with its next edit. */
+  private announceTask(taskId: string, changes: Partial<Task>): void {
+    this.broadcast({ type: 'task_updated', taskId, changes: changes as Record<string, unknown>, revision: planRevision(this.store.planTasks) });
+  }
+
+  private refuseOutdated({ baseRevision }: PlanEditRevision): void {
+    if (baseRevision !== undefined && baseRevision !== planRevision(this.store.planTasks)) throw new PlanOutdatedError();
   }
 
   /**
@@ -299,9 +321,10 @@ export class PlanEditor {
    * the caller is a picker over the current plan, so a stale id means the plan
    * moved on, not that the whole task should be refused.
    */
-  async addTask(given: Partial<Task>): Promise<LegacyPlanState | null> {
+  async addTask(given: Partial<Task>, options: PlanEditRevision = {}): Promise<LegacyPlanState | null> {
     const plan = this.plan();
     if (!plan) return null;
+    this.refuseOutdated(options);
     const draft = editableFields(given);
     // Left out, or null, it is an AI task, as createTask makes it.
     if (draft.type !== undefined && draft.type !== null && !isTaskType(draft.type)) throw new PlanEditError(`This task ${unknownTypeRefusal(draft.type)}`);
@@ -318,11 +341,12 @@ export class PlanEditor {
     // refused the same way (CONTEXT.md, "Hand-added task").
     this.refuseAddedBreach(outcome.task, catalog);
 
+    this.refuseOutdated(options);
     const added = await this.commit(() => {
       this.approve([this.store.add({ ...draft, id: written.id, assignedModel, taskMode, taskModeSource, assignedRunner: runner, dependencies }).id]);
       if (discovered) this.admitRunner(runner, discovered.models);
       return true;
-    });
+    }, undefined, options);
     if (added) this.tellAdjusted(outcome.adjustments);
     return added;
   }
@@ -372,14 +396,16 @@ export class PlanEditor {
    * planner-driven path refuses instead (see `applyTaskOps`); a user
    * deleting their own task means it.
    */
-  async removeTask(taskId: string): Promise<LegacyPlanState | null> {
+  async removeTask(taskId: string, options: PlanEditRevision = {}): Promise<LegacyPlanState | null> {
     const task = this.store.get(taskId);
     if (!this.plan() || !task) return null;
+    // Before any runner is released: a refused removal must leave the task running.
+    this.refuseOutdated(options);
     // Its body would be left to run on its own (ADR-0045 L8); a body task leaves its loop as it goes.
     const refused = loopRemovalRefusal(task);
     if (refused) throw new PlanEditError(refused);
     for (const id of subtreeIds(this.store.planTasks, taskId)) await this.scheduler.releaseTask(id);
-    return this.commit(() => (this.store.remove(taskId), true));
+    return this.commit(() => (this.store.remove(taskId), true), undefined, options);
   }
 
   /**
@@ -457,7 +483,7 @@ export class PlanEditor {
    * costs nothing during plain planning. A planner edit is rescheduled by its
    * turn's end instead (`PlanTurns`); it must not tick twice.
    */
-  private async commit(op: () => boolean, notify?: () => void): Promise<LegacyPlanState | null> {
+  private async commit(op: () => boolean, notify?: () => void, { landed }: PlanEditRevision = {}): Promise<LegacyPlanState | null> {
     // The plan as it was, so the scheduler can see a loop this edit ends:
     // `updateTaskInPlan` copies every task, so this view stays what it read.
     const before = this.store.planTasks;
@@ -468,6 +494,8 @@ export class PlanEditor {
       return true;
     }, notify);
     if (!plan) return null;
+    // Before the reschedule's wait, during which another client's edit may land.
+    landed?.(planRevision(this.store.planTasks));
     await this.scheduler.tick();
     return plan;
   }

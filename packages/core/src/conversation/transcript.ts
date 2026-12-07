@@ -177,7 +177,8 @@ export function fromTranscript(
   // The conversation answers it where it stands and never writes it twice
   // (PlannerConversation.replyTurn): its pending input is that line.
   let opening = history;
-  for (const input of pendingTurns) {
+  // A queued one is drawn by the queue, which every client is told of (ADR-0084 M8).
+  for (const input of pendingTurns.filter((p) => !p.queued)) {
     const start = blocks.length;
     if (input.source === 'user' && repeatsUnansweredOpening(opening, input)) {
       opening = [];

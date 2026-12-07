@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import SkillChips from './SkillChips';
 import ModelSelector from './ModelSelector';
 import TaskAssignment, { TaskAssignmentReadout } from './TaskAssignment';
@@ -10,6 +10,7 @@ import { RunnerOptionItem, StatusBadge, TaskActions, TaskMarkControl, TaskRevert
 import { AssignmentFlag, IsolationBadges, TaskCheck } from './TaskSummary';
 import type { RunnerMode, RunnerOption, RunnerSignInView, TaskCardRun } from './TaskCard';
 import { checkLabel, verdictSummary } from '../checkLabel';
+import { PlanRevisionContext } from '../planRevision';
 
 interface SubTaskCardProps {
   task: Task;
@@ -41,7 +42,8 @@ interface SubTaskCardProps {
   taskSkills?: { name: string; description: string }[];
   onSkillsChange?: (taskId: string, skills: string[]) => void;
   onRemoveTask?: (taskId: string) => void;
-  onPromptChange?: (taskId: string, prompt: string) => void;
+  /** `revision`: the plan the editor opened on. */
+  onPromptChange?: (taskId: string, prompt: string, revision?: string) => void;
   onRetry?: (taskId: string) => void;
   runnerSignIn?: Readonly<Record<string, RunnerSignInView>>;
   onSkip?: (taskId: string) => void;
@@ -69,6 +71,8 @@ const DEFAULT_MODES: RunnerMode[] = [
 export default function SubTaskCard({ task, parentTask, tasks, children, models, modes, runners, runnerScope, configuredProviders, modelApiMapping, isExecuting, runActive, run, onRunnerChange, onModelChange, onModelsRefreshNeeded, onModeChange, taskSkills, onSkillsChange, onRemoveTask, onPromptChange, onRetry, runnerSignIn, onSkip, onCancel, onCancelResume, onResumeNow, onForceStart, onMarkComplete, onMarkIncomplete, onRevert, onRunTask, onOpenLog }: SubTaskCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [editingPrompt, setEditingPrompt] = useState<string | null>(null);
+  const planRevision = useContext(PlanRevisionContext);
+  const openedOn = useRef<{ revision: string | undefined; prompt: string }>({ revision: undefined, prompt: '' });
 
   const activeModes = modes && modes.length > 0 ? modes : DEFAULT_MODES;
   const runnerOptions = runnerOptionsFor(runners, task.assignedRunner);
@@ -117,10 +121,17 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
   const chatAvailable = row.chatAvailable;
 
   const handlePromptSave = () => {
-    if (editingPrompt !== null && editingPrompt !== task.prompt) {
-      onPromptChange?.(task.id, editingPrompt);
+    // An editor left as it opened writes nothing, however the task changed under it.
+    const opened = openedOn.current;
+    if (editingPrompt !== null && editingPrompt !== task.prompt && editingPrompt !== opened.prompt) {
+      onPromptChange?.(task.id, editingPrompt, ...(opened.revision === undefined ? [] : [opened.revision] as const));
     }
     setEditingPrompt(null);
+  };
+
+  const openPromptEditor = () => {
+    openedOn.current = { revision: planRevision, prompt: task.prompt ?? '' };
+    setEditingPrompt(task.prompt ?? '');
   };
 
   const handlePromptKeyDown = (e: React.KeyboardEvent) => {
@@ -161,7 +172,7 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
             {canEdit && task.type === 'ai' && task.prompt && (
               editingPrompt === null ? (
                 <button type="button" className="subtask-prompt subtask-prompt-editable" aria-label={`Edit subtask prompt: ${task.prompt}`}
-                  onClick={(e) => { e.stopPropagation(); setEditingPrompt(task.prompt ?? ''); }} title="Click to edit prompt">
+                  onClick={(e) => { e.stopPropagation(); openPromptEditor(); }} title="Click to edit prompt">
                   {task.prompt}
                   <span className="task-prompt-edit-icon">&#9998;</span>
                 </button>

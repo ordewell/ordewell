@@ -337,7 +337,7 @@ export async function handlePlan(
     if (event.type === 'planner_usage') spent = event;
     renderStep(event);
     // A run snapshot, a child list or an account change is not a planner message; this stream ignores them.
-    if (event.type !== 'run_snapshot' && event.type !== 'account_limits' && event.type !== 'child_tree' && event.type !== 'accounts_changed') void handleApproval(event);
+    if (event.type !== 'run_snapshot' && event.type !== 'account_limits' && event.type !== 'child_tree' && event.type !== 'accounts_changed' && event.type !== 'planner_queue' && event.type !== 'settings_changed') void handleApproval(event);
   });
 
   try {

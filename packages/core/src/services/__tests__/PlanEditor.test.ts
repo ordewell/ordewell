@@ -231,7 +231,7 @@ describe('PlanEditor.updateTask', () => {
     await editor.updateTask('t2', { title: 'Build it' });
 
     expect(task('t2')!.title).toBe('Build it');
-    expect(sent).toEqual([{ type: 'task_updated', taskId: 't2', changes: { title: 'Build it' } }]);
+    expect(sent).toEqual([{ type: 'task_updated', taskId: 't2', changes: { title: 'Build it' }, revision: expect.any(String) }]);
     expect(events).toEqual(['saved', 'task_updated', 'tick']);
   });
 

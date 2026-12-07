@@ -55,6 +55,13 @@ export interface ModelOption {
   pricing?: string;
 }
 
+/** One message of the shared planner queue; `own` marks this client's. */
+export interface SharedPrompt {
+  id: string;
+  text: string;
+  own: boolean;
+}
+
 /**
  * The plan and its run only. Whether a planner turn is out is not here: that
  * is `plannerTurn`, so a run started or stopped inside a turn leaves it open.
@@ -135,10 +142,14 @@ export type WebviewToHost =
       again?: boolean;
     }
   | { type: 'sendSystemCommand'; command: SystemCommand; taskId?: string; requestId?: number }
-  | { type: 'editTask'; taskId: string; edit: TaskEdit }
+  // `revision`: the plan the edit was made on, which a host sharing the session
+  // refuses once it has changed (ADR-0084 M8).
+  | { type: 'editTask'; taskId: string; edit: TaskEdit; revision?: string }
   /** Asks the host to remove a task; the host confirms first, naming what depends on it. */
-  | { type: 'removeTask'; taskId: string }
-  | { type: 'addTask'; draft: TaskDraft }
+  | { type: 'removeTask'; taskId: string; revision?: string }
+  | { type: 'addTask'; draft: TaskDraft; revision?: string }
+  /** Remove a message from the queue every client of the session shares, whoever queued it. */
+  | { type: 'unqueuePrompt'; id: string; toComposer: boolean }
   /** The user's answer to a task paused at a checkpoint; a rejection resumes the agent with the reason. A delegated task's approval may carry words and a raise of its budget (ADR-0056 M5, M8). */
   | { type: 'answerCheckpoint'; /** This answer's own identity, which its `checkpointResult` names back. */ answerId: string; taskId: string; approved: boolean; reason?: string; raiseTokens?: number }
   /** A user message to a structured task (ADR-0018): queued behind its turn, or delivered at once if it waits for input. */
@@ -291,6 +302,8 @@ export type HostToWebview =
   | { type: 'taskOutput'; taskId: string; text: string }
   /** The queued prompts the host is holding for the next planner turn, oldest first. */
   | { type: 'heldPrompts'; prompts: PromptHold }
+  /** The planner queue every client of the session shares, oldest first (ADR-0084 M8). */
+  | { type: 'sharedQueue'; queue: SharedPrompt[] }
   /** Queued text the host gave back, to go above whatever is in the input. */
   | { type: 'promptUnsent'; text: string }
   /**

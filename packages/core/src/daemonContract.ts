@@ -6,7 +6,7 @@ import type { DiscoveredModel } from './models/Task';
 import type { PlannerNotReady } from './services/plannerReadiness';
 import type { SessionHeld } from './services/sessionLease';
 import type { PendingApproval } from './services/PendingApprovals';
-import type { AccountLimitsMessage, ChildMessageOutcome, ChildPlanEntry, ChildPlanView, RunView, SessionMessage, SessionNotice, SurfacePlan, SurfacePlanState } from './services/SessionMessage';
+import type { AccountLimitsMessage, ChildMessageOutcome, ChildPlanEntry, ChildPlanView, QueuedPlannerMessage, RunView, SessionMessage, SessionNotice, SurfacePlan, SurfacePlanState } from './services/SessionMessage';
 import type { ConversationCompaction, RewindTarget } from './services/PlannerConversation';
 import type { PlannerModelRecall } from './services/PlannerModelMemory';
 import type { OrchestratorOption } from './services/ProviderRouting';
@@ -54,6 +54,8 @@ export type DaemonErrorCode =
   | 'conversation_busy'
   /** The user stopped the planner turn: the turn ended as asked, so a client stays quiet. */
   | 'planner_turn_stopped'
+  /** A plan edit made on a plan that has changed since (ADR-0084 M8); `plan` is the newer one. */
+  | 'plan_outdated'
   /** The planner turn settled after its plan was dropped; nothing it produced was kept. */
   | 'planner_turn_discarded'
   /** The selected planner cannot plan yet (no key, no base URL, no model); `plannerNotReady` says which. */
@@ -113,6 +115,8 @@ export type DaemonErrorCode =
 export interface ErrorBody {
   error: string;
   code?: DaemonErrorCode;
+  /** Set with `plan_outdated`: the plan as it is now, for the client to show instead of the one it edited. */
+  plan?: SurfacePlan;
   /** Set with `planner_not_ready`: the reason as data, so a client can word it in its own commands. */
   plannerNotReady?: PlannerNotReady;
   /** Set with `runner_not_ready`: the runner and its readiness, for a client to word and offer its recovery (`runnerChoice`). */
@@ -140,6 +144,11 @@ export interface Worded {
 
 export interface OkResponse extends Worded {
   ok: boolean;
+}
+
+/** A plan edit's answer: `revision` is the plan this edit left, which the client's next edit is made on. */
+export interface PlanEditResponse extends OkResponse {
+  revision?: string;
 }
 
 /**
@@ -275,6 +284,8 @@ export interface PlanStartResponse {
 
 export interface CancelPlanningResponse {
   cancelled: boolean;
+  /** What the stopping client had queued, for its composer; absent from a daemon older than the queue. */
+  returned?: string[];
 }
 
 /** `POST …/converse/resend/cancel`: `cancelled` is false when nothing waited. */
@@ -453,6 +464,37 @@ export interface AccountLoginResponse {
 export interface AccountsChangedFrame {
   type: 'accounts_changed';
   accounts: RunnerAccountRef[];
+}
+
+/**
+ * Sent on every session socket after a settings write the daemon takes, and
+ * when the settings file changes under it (ADR-0084 M8), unstamped: it only
+ * says to read them again, since what a client reads depends on its session.
+ */
+export interface SettingsChangedFrame {
+  type: 'settings_changed';
+}
+
+/**
+ * The messages waiting for the session's planner, whole each time and
+ * unstamped, so it replaces what a client holds. Sent on every change, and on
+ * join when any wait: a socket's `connected` starts from an empty queue.
+ */
+export interface PlannerQueueFrame {
+  type: 'planner_queue';
+  sessionId: string;
+  queue: QueuedPlannerMessage[];
+}
+
+/** A queued message's id; absent while it waits behind an opening that has none to give yet. */
+export interface QueueMessageResponse {
+  id?: string;
+}
+
+/** `removed` is false when a turn already had the message, which then must not come back to a composer. */
+export interface UnqueueMessageResponse {
+  removed: boolean;
+  text?: string;
 }
 
 /** One skill as a composer lists it: never its body (a task card shows the name, the planner reads the rest). */

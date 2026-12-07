@@ -8,6 +8,8 @@ import { TaskControls, type TaskControlPort } from './TaskControls';
 /** How one planner turn is asked for: a Send now stops the turn in flight and is answered in the one replacing it. */
 export interface ChatTurn {
   readonly now: boolean;
+  /** A Send now that takes the shared queue along, ahead of its own text. */
+  readonly queued?: boolean;
   /** The runners a fresh session's first turn plans with, as the chat's pills had them. */
   readonly runners?: readonly RunnerId[];
 }
@@ -22,6 +24,8 @@ export type TurnOutcome = { readonly ok: true } | { readonly ok: false; readonly
  * are {@link MergePort}.
  */
 export interface SessionPort extends TaskControlPort, MergePort {
+  /** The queue every client of the session shares; absent where the chat is the session's only client. */
+  readonly queue?: SharedQueuePort;
   /**
    * Whether a planner turn holds the session as the surface last saw it: a
    * prompt typed now is held, and Send now stops that turn.
@@ -40,6 +44,15 @@ export interface SessionPort extends TaskControlPort, MergePort {
    * the turn ended.
    */
   converse(text: string, turn: ChatTurn): Promise<TurnOutcome>;
+}
+
+/** A planner queue the session keeps for all its clients (ADR-0084 M8). */
+export interface SharedQueuePort {
+  /** Whether a turn the session itself runs is there to wait behind; before it is seen, the chat holds. */
+  ready(): boolean;
+  add(text: string): Promise<void>;
+  /** What the removed message said; undefined once a turn already has it. */
+  remove(id: string): Promise<string | undefined>;
 }
 
 /**
@@ -71,7 +84,7 @@ export class ChatSessionHost {
    */
   async send(text: string, typed: boolean, runners?: readonly RunnerId[]): Promise<void> {
     if (typed && this.port.generating()) {
-      this.conversation.holdPrompt(text);
+      await this.holdOrQueue(text);
       return;
     }
     await this.answer(text, typed, runners);
@@ -89,14 +102,46 @@ export class ChatSessionHost {
    * here is the surface's call; false means that turn has ended since, and the
    * surface sends it as typed.
    */
-  hold(text: string): boolean {
+  async hold(text: string): Promise<boolean> {
     if (!this.port.generating()) return false;
-    this.conversation.holdPrompt(text);
+    await this.holdOrQueue(text);
     return true;
   }
 
-  unsend(toComposer: boolean): void {
-    this.conversation.unsendPrompt(toComposer);
+  /** Esc: the newest this client typed, held here or in the shared queue; another client's stays. */
+  async unsend(toComposer: boolean): Promise<void> {
+    if (this.conversation.holding) {
+      this.conversation.unsendPrompt(toComposer);
+      return;
+    }
+    const own = this.conversation.newestOwnQueued();
+    if (own) await this.unqueue(own.id, toComposer);
+  }
+
+  /** A queued row's ×, whoever queued it. It refills an empty composer only. */
+  async unqueue(id: string, toComposer: boolean): Promise<void> {
+    const text = await this.port.queue?.remove(id);
+    if (text !== undefined && toComposer) this.conversation.giveBack(text);
+  }
+
+  /** What was held before the session's turn was seen joins the queue every client is shown. */
+  async shareHeld(): Promise<void> {
+    if (!this.port.queue?.ready()) return;
+    for (const text of this.conversation.takeHeld()) await this.holdOrQueue(text);
+  }
+
+  private async holdOrQueue(text: string): Promise<void> {
+    const queue = this.port.queue;
+    if (!queue?.ready()) {
+      this.conversation.holdPrompt(text);
+      return;
+    }
+    try {
+      await queue.add(text);
+    } catch (error) {
+      this.conversation.giveBack(text);
+      throw error;
+    }
   }
 
   /**
@@ -108,14 +153,17 @@ export class ChatSessionHost {
    */
   async sendNow(draft: string): Promise<void> {
     const text = this.conversation.takeAll(draft);
-    if (!text.trim()) return;
-    if (!this.port.generating()) {
+    // The session glues its queue ahead of this; what the chat draws and gives back is both.
+    const queued = this.conversation.takeQueued();
+    const whole = [...queued, ...(text.trim() ? [text] : [])].join('\n');
+    if (!whole.trim()) return;
+    if (!this.port.generating() && queued.length === 0) {
       await this.answer(text, true);
       return;
     }
-    this.conversation.note('user', text);
-    const outcome = await this.port.converse(text, { now: true });
-    if (!outcome.ok && sendNowGivesBack(outcome.code)) this.conversation.giveBack(text);
+    this.conversation.note('user', whole);
+    const outcome = await this.port.converse(text, { now: true, ...(queued.length > 0 ? { queued: true } : {}) });
+    if (!outcome.ok && sendNowGivesBack(outcome.code)) this.conversation.giveBack(whole);
     await this.turnEnded();
   }
 

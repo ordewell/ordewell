@@ -203,12 +203,12 @@ describe('ChatSessionHost', () => {
     expect(h.userNotes()).toEqual([]);
   });
 
-  it('holds what the chat held only while a turn still holds the session', () => {
+  it('holds what the chat held only while a turn still holds the session', async () => {
     const h = harness();
     h.state.busy = true;
-    expect(h.chat.hold('one')).toBe(true);
+    expect(await h.chat.hold('one')).toBe(true);
     h.state.busy = false;
-    expect(h.chat.hold('two')).toBe(false);
+    expect(await h.chat.hold('two')).toBe(false);
 
     expect(h.held()).toEqual(['one']);
   });
