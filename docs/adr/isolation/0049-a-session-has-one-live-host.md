@@ -5,6 +5,11 @@ amends: ["0013"]
 
 # 0049 — A session has one live host: the session lease
 
+*Pending:* [ADR-0084](../surfaces/0084-another-machine-drives-a-session-over-ssh-and-the-session-stays-where-it-runs.md)
+lets a TUI's daemon outlive the TUI, keeping its run and its lease, and has a
+later `ordewell tui` in that folder rejoin it: the private daemon per TUI no
+longer stays as it is.
+
 ## Problem
 
 Nothing stopped two Ordewell processes from running one session at once.

@@ -5,6 +5,12 @@ note: "Settles the host half of #129 and #136; the design is docs/desktop/design
 
 # 0063 — The desktop app is an Electron client of the shared daemon, and its renderer never holds the token
 
+*Pending:* [ADR-0084](0084-another-machine-drives-a-session-over-ssh-and-the-session-stays-where-it-runs.md)
+opens a folder on another machine in a window of its own (H6), whose main
+reaches that machine's shared daemon over SSH and leaves it running (H1, H2),
+joins a held session there through H8's check carried over SSH, and acts on
+that machine for the terminal, Restart and Open in editor.
+
 ## Problem
 
 Issue #129 asks for an orchestration-first desktop app: a window that shows the
