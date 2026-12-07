@@ -241,6 +241,18 @@ records without a starting commit report the missing evidence. Shared runs
 without task-specific recorded changes report that a diff is not available;
 the workspace's current diff is never attributed to one task.
 
+Once a run has closed, its records and task branches are gone, and a completed
+task is read from the merge commits that landed it, which its handoff keeps
+([ADR-0013](../isolation/0013-worktree-isolation.md)): each against its first
+parent. They are read only while the checked-out HEAD holds them. A landing
+discarded, reset away or left on another branch is named, with the command that
+shows it, and never shown as the user's. A verdict reads none of this.
+
+Only a read that failed is a failed call. A task with no diff to give, because
+its run is shared, it is read-only or ops, it has not started, or its landing
+cannot be attributed, answers `available: false` with a `cause` and a `reason`
+and no error, so no surface shows an expected state as a failure.
+
 Both tools use the same handlers and read budget for MCP and API planners.
 These reads disclose captured logs and task-owned git changes, never log file
 paths or an arbitrary filesystem read. Git reads disable external diff,
@@ -317,3 +329,4 @@ ADR-0008's exploration envelope is unchanged.
 - 2026-10-31 — T10: the plan block has a size cap, past which it lists live and waiting tasks, a count of the rest and a pointer (ADR-0057 R5).
 - 2026-11-01 — the runner's tool is `read`, with `read_task` an alias at the call ([ADR-0057](../supervision/0057-information-moves-by-reference.md) R11).
 - 2026-11-02 — T4: one answer is bounded, stopping at a task and naming what it left unread, and a task named twice is read once.
+- 2026-12-08 — a completed task is still read after its run closes, from its landing merges, and a task with no diff to give answers `available: false` instead of an error. Seen live: an Act supervisor asked after the automatic Merge all, and the user was shown a red "this session has no isolated run".

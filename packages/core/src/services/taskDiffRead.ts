@@ -6,7 +6,8 @@ import { git, isAncestor, tryGit, type GitInvoker } from './gitExec';
 import { integratedIn } from './LandingLedger';
 import { stateRootOf } from './stateRoot';
 import { realPathOf } from '../utils/realPath';
-import type { HandoffChange, HandoffPatch } from '../models/Handoff';
+import type { HandoffChange, HandoffLanding, HandoffPatch } from '../models/Handoff';
+import { runsAsOps, type Task } from '../models/Task';
 
 export interface TaskDiffRead {
   /**
@@ -48,6 +49,10 @@ export const TASK_DIFF_NO_RUN = 'Task diff is not available: this session has no
 
 /** A live run that shares the checkout among its tasks. */
 export const TASK_DIFF_SHARED = 'Task diff is not available: this run shares the checkout among its tasks, so their changes cannot be told apart by task.';
+
+export const TASK_DIFF_RUN_MERGED = 'Task diff is not available: this session\'s run was merged and closed, and its task records went with it. See the change in your branch with: git log --first-parent --stat';
+
+export const TASK_DIFF_RUN_CLOSED = 'Task diff is not available: the run that landed this task has closed, and its task records went with it. If its work reached your branch, see it with: git log --first-parent --stat';
 
 export const TASK_DIFF_READ_ONLY = 'Task diff is not available for a read-only task: it lands nothing, and Ordewell runs no git in its worktree. Its report is its result.';
 
@@ -266,6 +271,116 @@ export async function taskForkPoint(invoker: GitInvoker, cwd: string, common: re
   return (await isAncestor(reading, cwd, of.start, base)) === 'yes' ? base : of.start;
 }
 
+const REFUSED_PATH = 'Refused task_diff path: use a literal repo-relative file path from the file list, without traversal or Ordewell state paths.';
+
+const failed = (err: unknown): TaskDiffResult => taskDiffUnavailable('error', `Task diff is not available: ${err instanceof Error ? err.message : String(err)}`);
+
+/** What `task_diff` answers of the files a task changed: their list, their names, or the patch of the one `path` names. */
+async function answered(files: DiffFile[], options: TaskDiffRead): Promise<TaskDiffResult> {
+  if (options.path !== undefined) {
+    const selected = files.filter((f) => f.path === options.path);
+    if (selected.length === 0) return taskDiffUnavailable('error', `No changed file matches "${options.path}"${options.repo ? ` in repository ${options.repo}` : ''}. Read the file list first.`);
+    const patches: string[] = [];
+    for (const file of selected) patches.push(`[repo ${file.repo}] ${file.path}\n${await file.patch()}`);
+    return { available: true, text: patches.join('\n') };
+  }
+  // NUL-joined for a reader that is no person, since a path can hold anything else.
+  if (options.names) return { available: true, text: files.map((f) => (f.repo === '.' ? f.path : `${f.repo}/${f.path}`)).join('\0') };
+  return { available: true, text: files.length ? files.map((f) => `[repo ${f.repo}] ${f.path}: ${f.added === '-' ? 'binary change' : `+${f.added} -${f.removed}`}\n`).join('') : 'No files changed since this task started.\n' };
+}
+
+/** A read of git that takes no lock a person's own git command would then wait on. */
+const lockFree = (invoker: GitInvoker): GitInvoker => ({
+  ...invoker,
+  exec: (file, args, opts) => invoker.exec(file, args, { ...opts, env: { ...opts.env, GIT_OPTIONAL_LOCKS: '0' } }),
+});
+
+/**
+ * What a task changed, read from the merges that landed it, in the checkout
+ * under `workspace`: each against the tip it merged onto, which is its first
+ * parent. A file two of its landings changed counts both and shows both
+ * patches.
+ */
+export async function readLandedDiff(invoker: GitInvoker, workspace: string, landings: readonly HandoffLanding[], options: TaskDiffRead): Promise<TaskDiffResult> {
+  if (options.path !== undefined && !allowedPath(options.path)) return taskDiffUnavailable('error', REFUSED_PATH);
+  const wanted = landings.filter((landing) => options.repo === undefined || landing.repo === options.repo);
+  if (wanted.length === 0) return taskDiffUnavailable('error', `No repository matches "${options.repo}" in this task's landed work.`);
+  const reader = lockFree(invoker);
+  try {
+    const root = fs.realpathSync(workspace);
+    const merges = wanted.map(({ repo, merge }) => {
+      // The plan is a file a task's commands can write, so what it names is checked before git is handed it.
+      if (!/^[a-f0-9]{40,64}$/.test(merge)) throw new Error('Invalid recorded landing commit.');
+      const cwd = fs.realpathSync(path.resolve(root, repo));
+      if (!inside(root, cwd)) throw new Error('The recorded task repository is outside the workspace.');
+      return { repo, merge, cwd };
+    });
+    // A landing discarded, reset away or left on another branch is not what the person's files hold, so it is named, not shown as theirs.
+    const absent: typeof merges = [];
+    for (const landing of merges) {
+      const held = await isAncestor(reader, landing.cwd, landing.merge, 'HEAD');
+      if (held === 'no') absent.push(landing);
+      else if (held === 'unknown') {
+        const kept = await tryGit(reader, landing.cwd, ['cat-file', '-e', `${landing.merge}^{commit}`]);
+        if (kept.ok) throw new Error('git could not say whether the checkout holds the landing.');
+        return taskDiffUnavailable('not-attributable', `Task diff is not available: the run that landed this task has closed, and git no longer has the merge commit that landed it, ${landing.merge.slice(0, 12)}.`);
+      }
+    }
+    if (absent.length > 0) {
+      // Copied into a shell, so a repository with a space is double-quoted: single quotes are literal in Windows `cmd`.
+      const at = (repo: string) => (repo === '.' ? '' : `-C ${/^[\w./-]+$/.test(repo) ? repo : `"${repo}"`} `);
+      const shown = absent.map(({ repo, merge }) => `git ${at(repo)}show -m --first-parent ${merge.slice(0, 12)}`);
+      return taskDiffUnavailable('not-attributable', `Task diff is not available: the run that landed this task has closed, and its merge is not in the branch you have checked out. See it with: ${shown.join(' and ')}`);
+    }
+    const files = new Map<string, DiffFile>();
+    for (const { repo, merge, cwd } of merges) {
+      const common = await readOnlyGitArgs(reader, cwd);
+      const prefix = (await git(reader, cwd, ['rev-parse', '--show-prefix'])).trim();
+      const diffArgs = [...common, 'diff', '--no-ext-diff', '--no-textconv', '--no-renames', `--relative=${prefix}`, `${merge}^1`, merge];
+      for (const file of stats(await git(reader, cwd, [...diffArgs, '--numstat', '-z'])).filter((f) => allowedPath(f.path))) {
+        const key = `${repo}\0${file.path}`;
+        const patch = () => git(reader, cwd, [...diffArgs, '--', `:(top,literal)${prefix}${file.path}`]);
+        const earlier = files.get(key);
+        files.set(key, earlier
+          ? { ...earlier, added: summed(earlier.added, file.added), removed: summed(earlier.removed, file.removed), patch: async () => `${await earlier.patch()}${await patch()}` }
+          : { ...file, repo, patch });
+      }
+    }
+    return await answered([...files.values()], options);
+  } catch (err: unknown) {
+    return failed(err);
+  }
+}
+
+/** The merges a completed task landed as, where its plan kept them. A later attempt clears them with its handoff. */
+export function landingsKept(task: Readonly<Task>): readonly HandoffLanding[] {
+  return task.status === 'completed' ? task.handoff?.change?.landings ?? [] : [];
+}
+
+/**
+ * A task's diff where the run holds no record of it, or why there is none, by
+ * what the plan says of the task: what tells one that works in the checkout, or
+ * lands nothing, from one whose worktree is not saved yet, or whose run has
+ * closed. A task's status cannot tell a preparing task from an ended one:
+ * loading a session fails every task that was running, so a surface judges
+ * that by the live status. `landed` reads merges, where the host can.
+ */
+export async function diffWithoutRecord(
+  task: Readonly<Task>,
+  at: { runOpen: boolean; merged: boolean },
+  landed?: (landings: readonly HandoffLanding[]) => Promise<TaskDiffResult>,
+): Promise<TaskDiffResult> {
+  if (runsAsOps(task)) return taskDiffUnavailable('not-attributable', 'Task diff is not available for an ops task: it works in the checkout, where its changes are not told apart from anyone else\'s.');
+  if (task.readOnly) return taskDiffUnavailable('read-only', TASK_DIFF_READ_ONLY);
+  const landings = landingsKept(task);
+  if (landings.length > 0 && landed) return landed(landings);
+  const merged = at.merged && !at.runOpen;
+  if (task.status === 'completed' && task.handoff?.change && !merged) return taskDiffUnavailable('not-attributable', TASK_DIFF_RUN_CLOSED);
+  if (at.runOpen) return taskDiffUnavailable('no-record', TASK_DIFF_NO_RECORD);
+  if (merged) return taskDiffUnavailable('not-attributable', TASK_DIFF_RUN_MERGED);
+  return taskDiffUnavailable('no-run', TASK_DIFF_NO_RUN);
+}
+
 export async function readTaskDiff(invoker: GitInvoker, run: IsolationRun, taskId: string, options: TaskDiffRead): Promise<TaskDiffResult> {
   const record = run.tasks[taskId];
   if (!record) return taskDiffUnavailable('no-record', TASK_DIFF_NO_RECORD);
@@ -274,15 +389,12 @@ export async function readTaskDiff(invoker: GitInvoker, run: IsolationRun, taskI
   // runs no git in such a worktree (ADR-0046); the task's report is its result.
   if (record.readOnly) return taskDiffUnavailable('read-only', TASK_DIFF_READ_ONLY);
   if (options.path !== undefined && !allowedPath(options.path)) {
-    return taskDiffUnavailable('error', 'Refused task_diff path: use a literal repo-relative file path from the file list, without traversal or Ordewell state paths.');
+    return taskDiffUnavailable('error', REFUSED_PATH);
   }
   if (options.repo !== undefined && !run.repos.some((r) => r.path === options.repo)) {
     return taskDiffUnavailable('error', `No repository matches "${options.repo}" in this run.`);
   }
-  const reader: GitInvoker = {
-    ...invoker,
-    exec: (file, args, opts) => invoker.exec(file, args, { ...opts, env: { ...opts.env, GIT_OPTIONAL_LOCKS: '0' } }),
-  };
+  const reader = lockFree(invoker);
   try {
     const files: DiffFile[] = [];
     // A child's worktrees and its code root both sit under the state root (ADR-0055 D11).
@@ -348,17 +460,8 @@ export async function readTaskDiff(invoker: GitInvoker, run: IsolationRun, taskI
         }
       }
     }
-    if (options.path !== undefined) {
-      const selected = files.filter((f) => f.path === options.path);
-      if (selected.length === 0) return taskDiffUnavailable('error', `No changed file matches "${options.path}"${options.repo ? ` in repository ${options.repo}` : ''}. Read the file list first.`);
-      const patches: string[] = [];
-      for (const file of selected) patches.push(`[repo ${file.repo}] ${file.path}\n${await file.patch()}`);
-      return { available: true, text: patches.join('\n') };
-    }
-    // NUL-joined for a reader that is no person, since a path can hold anything else.
-    if (options.names) return { available: true, text: files.map((f) => (f.repo === '.' ? f.path : `${f.repo}/${f.path}`)).join('\0') };
-    return { available: true, text: files.length ? files.map((f) => `[repo ${f.repo}] ${f.path}: ${f.added === '-' ? 'binary change' : `+${f.added} -${f.removed}`}\n`).join('') : 'No files changed since this task started.\n' };
+    return await answered(files, options);
   } catch (err: unknown) {
-    return taskDiffUnavailable('error', `Task diff is not available: ${err instanceof Error ? err.message : String(err)}`);
+    return failed(err);
   }
 }

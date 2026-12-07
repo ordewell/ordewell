@@ -2405,7 +2405,9 @@ describe('saved attempt reads through MCP', () => {
       answers.push(await call(mcp, 'task_diff', { task: '#9' }));
     });
     expect(answers[0]).toEqual({ isError: true, body: { ok: false, error: 'No saved log for attempt 9.', attempts: [1, 2] } });
-    expect(answers[1]).toMatchObject({ isError: true, body: { error: expect.stringContaining('this session has no isolated run') } });
+    // A session with nothing isolated to read from is how it is, not a failed call.
+    expect(answers[1]).toMatchObject({ isError: false, body: { available: false, cause: 'no-run', reason: expect.stringContaining('this session has no isolated run') } });
+    expect(answers[1].body).not.toHaveProperty('ok');
     expect(answers[2]).toMatchObject({ isError: true, body: { error: expect.stringContaining('No task matches') } });
     expect(JSON.stringify(answers)).not.toContain('.ordewell/sessions');
   });

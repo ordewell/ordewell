@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { DisplayBlock, MessageBlock, ToolBlock } from '@ordewell/core';
+import { toolHeadline, type DisplayBlock, type MessageBlock, type ToolBlock } from '@ordewell/core';
 import { stripAnsi, style } from '../ansi';
 import { conversationLines } from '../blocks';
 
@@ -198,6 +198,37 @@ describe('a command that ran sealed (ADR-0036 S4)', () => {
   it('leads a failure with its own reason', () => {
     const failed = sealedRun({ status: 'error', outcome: 'failure', output: 'Command exited 6:\ncurl: (6) Could not resolve host' });
     expect(plainRows(failed)[1]).toBe('  ⎿  Error: Command exited 6:');
+  });
+});
+
+describe('a task diff the planner was told it cannot have', () => {
+  const reason = 'Task diff is not available: this session\'s run was merged and closed, and its task records went with it. See the change in your branch with: git log --first-parent --stat';
+  const asked = (over: Partial<ToolBlock> = {}): ToolBlock => ({
+    // As a harness planner's call is held: the generic tool, named in the headline by the agent's own label.
+    type: 'tool', id: 'b1', tool: 'agent_tool', headline: toolHeadline('agent_tool', '{"task":"fix"}', 'mcp__ordewell__task_diff'),
+    args: '{"task":"fix"}', status: 'ok', outcome: 'success', outputLineCount: 1,
+    output: JSON.stringify({ task: { id: 'fix', ref: '#3', title: 'Fix slugify', status: 'completed' }, available: false, cause: 'not-attributable', reason }),
+    ...over,
+  });
+
+  it('shows the whole reason, wrapped between words and not in red', () => {
+    const drawn = conversationLines([asked()], 60, false).filter((row) => row !== '');
+    const under = drawn.slice(1).map((row) => stripAnsi(row).slice(5));
+
+    expect(under.length).toBeGreaterThan(1);
+    expect(under.join(' ')).toBe(reason);
+    for (const row of drawn.slice(1)) expect(stripAnsi(row).length).toBeLessThanOrEqual(60);
+    expect(drawn.join('')).not.toContain('\x1b[31m');
+  });
+
+  it('leaves another tool\'s output, and a diff that was read, as they are', () => {
+    const other = asked({ headline: toolHeadline('agent_tool', '{"task":"fix"}', 'mcp__ordewell__task_query') });
+    const read = asked({ output: JSON.stringify({ task: {}, output: '[repo .] a.txt: +1 -0' }) });
+    for (const block of [other, read]) {
+      const drawn = conversationLines([block], 60, false).map(stripAnsi).filter((row) => row !== '');
+      expect(drawn).toHaveLength(2);
+      expect(drawn[1]).toContain('{"task":');
+    }
   });
 });
 
