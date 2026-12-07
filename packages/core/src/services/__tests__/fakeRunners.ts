@@ -1041,6 +1041,8 @@ function grokBuild(script: FakeRunnerScript): FakeRunner {
   ];
   const update = (body: Record<string, unknown>) => ({ sessionId: GROK_SESSION, update: body });
   const spawn: SpawnFn = (cmd, argv, options) => {
+    // `grok --version`, a restricted start's check of the build: the kit answers it.
+    if (isProbe(argv, cmd)) return kit.spawn(cmd, argv, options);
     const proc = kit.spawn(cmd, argv, options);
     const agent = new FakeAcpAgent(steps());
     agent.attach(proc as unknown as FakeAgentProcess);

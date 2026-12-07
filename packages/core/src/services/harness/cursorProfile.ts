@@ -2,6 +2,7 @@ import { CURSOR_ACP_ARGS, CURSOR_AGENT_MANIFEST } from '../../plugins/builtin/cu
 import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
 import type { AcpProfile } from './acpProfiles';
 import { CURSOR_EXTENSION_REQUESTS } from './cursorRequests';
+import { isUnifiedGrokFile, unifiedGrokRefusal } from './unifiedGrokBuild';
 
 /** Cursor titles its request to call an MCP tool `<server>-<tool>: <tool>`. */
 const SERVER_PREFIX = `${ORDEWELL_MCP_SERVER_NAME}-`;
@@ -114,6 +115,13 @@ export const CURSOR_AGENT_PROFILE: AcpProfile = {
   // `toolSearch`: Cursor calls Ordewell's tools without loading them first.
   restricted: {
     args: ['--sandbox', 'disabled'],
+    // The unified build takes the name `cursor-agent` where nothing has it.
+    // Told by its file alone: the vendor says nothing of what it prints under
+    // that name, and its installer makes no `cursor-agent` on Windows.
+    untestedBuild: {
+      file: isUnifiedGrokFile,
+      refusal: () => unifiedGrokRefusal('cursor-agent', 'cursor-agent', 'the Cursor CLI (2026.10.22)', '`curl https://cursor.com/install -fsS | bash`'),
+    },
     privateCwd: true,
     configDirs: [CURSOR_CONFIG_HOME],
     files: [
