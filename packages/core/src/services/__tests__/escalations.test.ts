@@ -298,6 +298,8 @@ describe('what only a person can start', () => {
   it.each<[string, Task[], Setup, ReturnType<typeof shape>]>([
     ['a task at its merge gate', gated, { unmerged: ['t1'], run: { merge: { ...merge, waitingAtGate: true }, id: 'r1' } },
       [{ id: AT_GATE, kind: 'merge-gate', options: ['merge-all', 'force-start'] }]],
+    ['a gate whose automatic merge waits for an ops task in the checkout', gated, { unmerged: ['t1'], run: { autoMerges: true, opsInCheckout: ['#3 "Deploy"'], merge: { ...merge, waitingAtGate: true }, id: 'r1' } },
+      [{ id: AT_GATE, kind: 'merge-gate', options: ['merge-all', 'force-start'] }]],
     ['a user task at its merge gate', [task('t1', 1, { status: 'completed' }), task('t2', 2, { type: 'user', dependencies: ['t1'] })], { unmerged: ['t1'], run: { merge: { ...merge, waitingAtGate: true }, id: 'r1' } },
       [{ id: AT_GATE, kind: 'merge-gate', options: ['merge-all', 'complete'] }]],
     ['a user task done by hand', [task('t1', 1, { type: 'user' })], {},

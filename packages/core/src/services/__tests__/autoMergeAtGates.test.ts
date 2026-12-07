@@ -197,6 +197,117 @@ describe('Merge at gates automatically', () => {
     await vi.waitFor(() => expect(merged(iso)).toHaveLength(1));
   });
 
+  const poll = createTask({ id: 'o3', order: 3, title: 'Poll CI', ops: true, prompt: 'poll' });
+  const waitsFor = (named: string) => ({
+    type: 'notice', level: 'warn',
+    message: `Automatic merging waits for task ${named}, which runs in your checkout. Use Merge all to merge now, or it merges when that task ends.`,
+  });
+  const holds = (notices: SessionNotice[]) => notices.filter((n) => n.message.startsWith('Automatic merging waits'));
+
+  it('says once what it waits for while a running ops task holds a ready gate', async () => {
+    const iso = new FakeWorktreeIsolation();
+    const { session, pass, notices } = harness(iso);
+    mergesAtGatesIn(session, true);
+    session.loadPlan(plans([change, ops, poll]), 'goal', '/repo');
+    await session.execute({ command: 'run_plan' }, { kind: 'user' });
+    pass();
+    await vi.waitFor(() => expect(holds(notices)).toEqual([waitsFor('#3 "Poll CI"')]));
+    await session.reschedule();
+    await session.reschedule();
+    expect(holds(notices)).toHaveLength(1);
+    expect(merged(iso)).toHaveLength(0);
+    pass('o3');
+    await vi.waitFor(() => expect(merged(iso)).toHaveLength(1));
+    expect(holds(notices)).toHaveLength(1);
+  });
+
+  it('says again when another task is what holds the gate', async () => {
+    const iso = new FakeWorktreeIsolation();
+    const { session, sessions, pass, notices } = harness(iso);
+    const go = createTask({ id: 'u4', order: 4, title: 'Go', type: 'user' });
+    const watch = createTask({ id: 'o5', order: 5, title: 'Watch deploy', ops: true, prompt: 'watch', dependencies: ['u4'] });
+    mergesAtGatesIn(session, true);
+    session.loadPlan(plans([change, ops, poll, go, watch]), 'goal', '/repo');
+    await session.execute({ command: 'run_plan' }, { kind: 'user' });
+    pass();
+    await vi.waitFor(() => expect(holds(notices)).toEqual([waitsFor('#3 "Poll CI"')]));
+    await session.execute({ command: 'mark_complete', task: 'u4' }, { kind: 'user' });
+    await vi.waitFor(() => expect(sessions.map((s) => s.taskId)).toContain('o5'));
+    pass('o3');
+
+    await vi.waitFor(() => expect(holds(notices)).toEqual([waitsFor('#3 "Poll CI"'), waitsFor('#5 "Watch deploy"')]));
+    expect(merged(iso)).toHaveLength(0);
+  });
+
+  it('names every task that holds the gate at once', async () => {
+    const iso = new FakeWorktreeIsolation();
+    const { session, pass, notices } = harness(iso);
+    const sleep = createTask({ id: 'o4', order: 4, title: 'Sleep', ops: true, prompt: 'sleep' });
+    mergesAtGatesIn(session, true);
+    session.loadPlan(plans([change, ops, poll, sleep]), 'goal', '/repo');
+    await session.execute({ command: 'run_plan' }, { kind: 'user' });
+    pass();
+
+    await vi.waitFor(() => expect(holds(notices).map((n) => n.message)).toEqual([
+      'Automatic merging waits for task #3 "Poll CI" and task #4 "Sleep", which run in your checkout. Use Merge all to merge now, or it merges when those tasks end.',
+    ]));
+    pass('o3');
+    await vi.waitFor(() => expect(session.planTasks.find((t) => t.id === 'o3')!.status).toBe('completed'));
+    await session.reschedule();
+    expect(holds(notices)).toHaveLength(1);
+  });
+
+  it('lists the gate as needing you while an ops task holds it, and merges past it on your yes', async () => {
+    const iso = new FakeWorktreeIsolation();
+    const { session, pass } = harness(iso);
+    mergesAtGatesIn(session, true);
+    session.loadPlan(plans([change, user, poll]), 'goal', '/repo');
+    await session.execute({ command: 'run_plan' }, { kind: 'user' });
+    const gate = () => session.escalations().filter((e) => e.kind === 'merge-gate');
+    expect(gate()).toEqual([]);
+    pass();
+
+    await vi.waitFor(() => expect(gate()).toHaveLength(1));
+    expect(gate()[0]).toMatchObject({
+      task: { ref: '#2' },
+      reason: 'Waits for Merge all: the work of #1 is not merged into your branch yet. Automatic merging waits for #3 "Poll CI", which runs in your checkout.',
+    });
+    expect(gate()[0].options[0]).toMatchObject({ id: 'merge-all', confirm: expect.stringContaining('#3 "Poll CI"') });
+
+    expect(await session.answerEscalation(gate()[0].id, 'merge-all', undefined, true)).toMatchObject({ ok: true });
+    expect(merged(iso)).toHaveLength(1);
+    expect(gate()).toEqual([]);
+  });
+
+  it('says nothing about an ops task the gated task itself depends on', async () => {
+    const iso = new FakeWorktreeIsolation();
+    const { session, pass, notices } = harness(iso);
+    const after = createTask({ id: 'u4', order: 4, title: 'After', type: 'user', dependencies: ['c1', 'o3'] });
+    mergesAtGatesIn(session, true);
+    session.loadPlan(plans([change, poll, after]), 'goal', '/repo');
+    await session.execute({ command: 'run_plan' }, { kind: 'user' });
+    pass();
+    await vi.waitFor(() => expect(session.planTasks[0].status).toBe('completed'));
+    pass('o3');
+
+    await vi.waitFor(() => expect(merged(iso)).toHaveLength(1));
+    expect(holds(notices)).toEqual([]);
+  });
+
+  it.each([false, true])('says nothing about waiting with automatic merging off, or with nothing to merge (setting %s)', async (enabled) => {
+    const iso = new FakeWorktreeIsolation();
+    const { session, pass, notices } = harness(iso);
+    mergesAtGatesIn(session, enabled);
+    // With the setting on, nothing waits at a gate: the ops task alone holds nothing back.
+    session.loadPlan(plans(enabled ? [change, poll] : [change, ops, poll]), 'goal', '/repo');
+    await session.execute({ command: 'run_plan' }, { kind: 'user' });
+    pass();
+    await vi.waitFor(() => expect(session.planTasks[0].status).toBe('completed'));
+    await session.reschedule();
+
+    expect(holds(notices)).toEqual([]);
+  });
+
   it('emits an observer event on refusal, leaves the gate waiting and does not retry on ticks', async () => {
     const iso = new FakeWorktreeIsolation();
     iso.mergeResult = { outcome: 'blocked', blocked: [{ repo: '.', reason: 'conflict', files: ['x'] }] };

@@ -9,6 +9,7 @@ import { CONTEXT_FLOOR_TOKENS, CONTEXT_SHARE, RUNNING_LONG_FACTOR, RUNNING_LONG_
 import { formatElapsed } from '../conversation/elapsed';
 import { runawayPauseMs, WAKE_UP_RATE, wakeUpRateTripped, type WakeUpRate } from './LoopGuards';
 import { isSelfResolvingWait } from './selfResolvingWaits';
+import { andList } from './modeRefusal';
 import { PlannerContextPausedError, PlannerTurnDiscardedError, PlannerTurnFailedError, PlannerTurnStoppedError, PlannerUsageLimitError, type PlanChange, type WakeBrief, type WakeUpTurn } from './PlannerConversation';
 
 /** How long an event due at once waits for others to join its wake-up: what "at once" means (ADR-0057 R4). */
@@ -933,6 +934,7 @@ const OVERFLOW_WORDS: Record<RunEventKind, string> = {
   usage_limit: 'at a usage limit',
   turn_retry: 'retrying a failed turn',
   auto_merge_stopped: 'with a merge stopped',
+  auto_merge_held: 'with a merge waiting',
   start_refused: 'refused a start',
   run_finished: 'ended',
   run_held: 'holding the run',
@@ -1061,6 +1063,11 @@ function attentionLine(event: RunEvent, describe: (taskId: string) => string, bl
     case 'auto_merge_stopped': return event.taskId === undefined
       ? `automatic Merge all at the end of the run stopped${colon}; the run is handed over to the user to merge`
       : `automatic Merge all at the merge gate of ${task} stopped${colon}; the gate waits for the user`;
+    case 'auto_merge_held': {
+      const holders = event.taskIds ?? [];
+      const one = holders.length === 1;
+      return `automatic Merge all at the merge gate of ${task} waits for ${andList(holders.map((id) => `task ${describe(id)}`))}, which ${one ? 'runs' : 'run'} in the user's checkout; it merges when ${one ? 'that ends' : 'those end'}, and until then only the user may Merge all`;
+    }
     case 'start_refused': return `work could not start${colon}. Ask the plan above for more with checkpoint, or end this with task_complete`;
     case 'run_finished': return `the run finished${colon}`;
     // Each hold whole, with what it holds back and who put it there: what the supervisor decides on (ADR-0057 R4).

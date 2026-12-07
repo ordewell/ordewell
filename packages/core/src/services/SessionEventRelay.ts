@@ -111,7 +111,7 @@ export interface SessionEventRelayDeps {
  * ({@link SessionEventRelay.executionComplete}). A model switch is a plan edit,
  * which Session's editor announces as one.
  */
-export type RelayObserver = Required<Omit<OrchestratorObserver, 'onTaskSettled' | 'onRunStarted' | 'onAutoMerge' | 'onUsageLimitWait' | 'onRetryWait' | 'onModelSwitched' | 'onTaskIdle' | 'onTaskRunningLong' | 'onIsolationHandoff' | 'onRunClosed' | 'onWaitingOnUser' | 'onScriptClaimed' | 'onRunnerSessionNoted' | 'onExecutionComplete'>>;
+export type RelayObserver = Required<Omit<OrchestratorObserver, 'onTaskSettled' | 'onRunStarted' | 'onAutoMerge' | 'onAutoMergeHeld' | 'onUsageLimitWait' | 'onRetryWait' | 'onModelSwitched' | 'onTaskIdle' | 'onTaskRunningLong' | 'onIsolationHandoff' | 'onRunClosed' | 'onWaitingOnUser' | 'onScriptClaimed' | 'onRunnerSessionNoted' | 'onExecutionComplete'>>;
 
 /**
  * Status updates held back until what they announce is saved, and let go

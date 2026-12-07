@@ -1999,6 +1999,9 @@ export class Session {
         // One the user's checkout alone stopped is looked at again by itself: nothing for the supervisor to do.
         if (result.outcome !== 'merged' && !waitedOut) this.supervision.observe({ kind: 'auto_merge_stopped', ...(taskId === undefined ? {} : { taskId }), detail: mergeStopped(result) });
       },
+      onAutoMergeHeld: ({ taskId, holders }) => {
+        this.supervision.observe({ kind: 'auto_merge_held', taskId, taskIds: [...holders] });
+      },
       onCheckpoint: (data) => {
         // A child that asks pays first for the answer (ADR-0056 M5).
         this.funds.woken(this.runs.childSession(data.taskId) ?? '');
