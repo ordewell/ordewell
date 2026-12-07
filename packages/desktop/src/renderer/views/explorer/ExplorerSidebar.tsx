@@ -179,6 +179,7 @@ function Tree({ api, target, session, onGone, reloadKey, onRepository }: TreePro
               onActivate={activate}
               opensRepository={onRepository !== undefined}
               onTask={openTask}
+              local={api.host === undefined}
               onReveal={(entry) => void shellAction(api, 'reveal', target.repo, entry.path)}
               onEditor={(entry) => void shellAction(api, 'openInEditor', target.repo, entry.path)}
             />
@@ -207,6 +208,8 @@ interface RowProps {
   /** Whether a repository row opens that repository, rather than sitting inert. */
   opensRepository: boolean;
   onTask(taskId: string): void;
+  /** The folder is on this machine, where Reveal and Open in editor act (ADR-0084 M10). */
+  local: boolean;
   onReveal(entry: TreeEntry): void;
   onEditor(entry: TreeEntry): void;
 }
@@ -216,7 +219,7 @@ interface RowProps {
  * thing that shrinks and nothing can be drawn under an icon (design.md, Layout
  * rules that prevent overlap).
  */
-function TreeRow({ row, index, total, focused, checkout, platform, session, onFocus, onActivate, opensRepository, onTask, onReveal, onEditor }: RowProps): JSX.Element {
+function TreeRow({ row, index, total, focused, checkout, platform, session, onFocus, onActivate, opensRepository, onTask, local, onReveal, onEditor }: RowProps): JSX.Element {
   const top = index * ROW_HEIGHT;
   const guides = Array.from({ length: row.depth }, (_, level) => <span key={level} className="ex-guide" aria-hidden="true" />);
   if (row.type === 'note') {
@@ -274,7 +277,7 @@ function TreeRow({ row, index, total, focused, checkout, platform, session, onFo
             </span>
           )}
         </span>
-        {checkout && entry.kind !== 'symlink' && (
+        {checkout && local && entry.kind !== 'symlink' && (
           <span className="ex-actions">
             <button type="button" tabIndex={-1} title={revealLabel(platform)} aria-label={`${revealLabel(platform)}: ${entry.name}`} onClick={(event) => { event.stopPropagation(); onReveal(entry); }}>
               <Icon icon={FolderOpen} size={14} />

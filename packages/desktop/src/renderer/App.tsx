@@ -11,7 +11,7 @@ import { registerViews } from './views';
 import { Welcome } from './Welcome';
 
 /** A workspace window: the frame, with every view module registered into it. */
-function WorkspaceWindow({ path, status }: { path: string; status: DaemonStatus | undefined }): JSX.Element | null {
+function WorkspaceWindow({ path, host, status }: { path: string; host?: string; status: DaemonStatus | undefined }): JSX.Element | null {
   const [store, setStore] = useState<FrameStore>();
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
@@ -19,17 +19,21 @@ function WorkspaceWindow({ path, status }: { path: string; status: DaemonStatus 
   useEffect(() => {
     let live = true;
     setError(undefined);
+    // A remote folder's layout is kept apart from the same path on this machine.
+    const layoutKey = host !== undefined ? `ssh://${host}${path}` : path;
     void Promise.all([window.ordewell.app.info(), window.ordewell.prefs.get()]).then(([info, prefs]) => {
       if (!live) return;
       setStore(new FrameStore({
         workspace: path,
+        ...(host !== undefined ? { host } : {}),
         platform: info.platform,
         viewport: { width: window.innerWidth, height: window.innerHeight },
-        layout: prefs.layouts[path],
+        layout: prefs.layouts[layoutKey],
         // Only this workspace's entry: main merges it into the others'.
-        persistLayout: (saved) => { void window.ordewell.prefs.set('layouts', { [path]: saved }); },
+        persistLayout: (saved) => { void window.ordewell.prefs.set('layouts', { [layoutKey]: saved }); },
         projects: {
-          recents: () => window.ordewell.app.recentWorkspaces(),
+          // A remote folder reopens through the welcome window's picker, which connects first.
+          recents: async () => (await window.ordewell.app.recentWorkspaces()).filter((entry) => entry.host === undefined),
           onRecentsChange: (cb) => window.ordewell.app.onRecentsChange(cb),
           // Main answers with a dialog of its own when it cannot; nothing comes back for the page to show.
           open: (folder, options) => { void window.ordewell.app.openWorkspace(folder, options).catch(() => undefined); },
@@ -39,7 +43,7 @@ function WorkspaceWindow({ path, status }: { path: string; status: DaemonStatus 
       }));
     }).catch((reason: unknown) => { if (live) setError(reason instanceof Error ? reason.message : String(reason)); });
     return () => { live = false; };
-  }, [path, attempt]);
+  }, [path, host, attempt]);
 
   useEffect(() => {
     if (!store) return;
@@ -76,7 +80,7 @@ export function App(): JSX.Element | null {
     return () => { live = false; };
   }, [attempt]);
 
-  if (context?.kind === 'workspace') return <WorkspaceWindow path={context.path} status={status} />;
+  if (context?.kind === 'workspace') return <WorkspaceWindow path={context.path} {...(context.host !== undefined ? { host: context.host } : {})} status={status} />;
   if (context?.kind !== 'welcome') return error
     ? <EmptyState title="Ordewell could not open" body={error} action={<Button onClick={() => setAttempt((value) => value + 1)}>Retry</Button>} />
     : <LoadingState label="Opening Ordewell…" />;

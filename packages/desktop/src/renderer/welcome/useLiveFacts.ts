@@ -68,7 +68,8 @@ export function useLiveFacts(recents: RecentWorkspace[] | undefined, status: Dae
       return;
     }
     for (const entry of recents ?? []) {
-      if (entry.missing || asked.current.has(entry.path)) continue;
+      // A remote folder's facts are its machine's daemon's to give, not this one's (ADR-0084 M5).
+      if (entry.missing || entry.host !== undefined || asked.current.has(entry.path)) continue;
       asked.current.add(entry.path);
       void readLive(entry.path).catch(() => undefined).then((read) => {
         if (read && (read.facts.git || read.lastSession)) {

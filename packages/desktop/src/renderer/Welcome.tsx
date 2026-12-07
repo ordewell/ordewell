@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
-import { FolderOpen } from 'lucide-react';
+import { FolderOpen, Monitor } from 'lucide-react';
 import { Button, Kbd } from '@ordewell/ui/design';
 import type { AppInfo, DaemonStatus, RecentWorkspace } from '../shared/bridge';
 import { LogoMark, Wordmark } from './brand/Logo';
+import { ConnectDialog } from './welcome/ConnectDialog';
 import { MAX_CARDS, modKey } from './welcome/model';
 import { ErrorBanner, Skeleton } from './welcome/parts';
 import { RecentCard } from './welcome/RecentCard';
@@ -62,6 +63,8 @@ export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.E
   const [showAll, setShowAll] = useState(false);
   const [toast, setToast] = useState<Toast>();
   const [dragging, setDragging] = useState(false);
+  /** The connect picker, and the recent remote folder it reopens when one was clicked. */
+  const [connecting, setConnecting] = useState<{ reopen?: { target: string; path: string } }>();
   const [now, setNow] = useState(() => new Date());
   const dragDepth = useRef(0);
   const toastIds = useRef(0);
@@ -102,10 +105,13 @@ export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.E
   }, [loadRecents]);
 
   const forget = useCallback(async (entry: RecentWorkspace) => {
-    setRecents({ kind: 'ready', entries: await window.ordewell.app.forgetWorkspace(entry.path) });
+    const { app } = window.ordewell;
+    const remote = entry.host;
+    setRecents({ kind: 'ready', entries: await (remote !== undefined ? app.forgetWorkspace(entry.path, remote) : app.forgetWorkspace(entry.path)) });
     say(`Forgot ${entry.name}.`, () => {
       setToast(undefined);
-      void window.ordewell.app.unforgetWorkspace(entry.path).then((restored) => setRecents({ kind: 'ready', entries: restored }));
+      void (remote !== undefined ? app.unforgetWorkspace(entry.path, remote) : app.unforgetWorkspace(entry.path))
+        .then((restored) => setRecents({ kind: 'ready', entries: restored }));
     });
   }, [say]);
 
@@ -184,6 +190,7 @@ export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.E
                 Open folder…
                 {info && <span className="welcome-button-kbd" aria-hidden="true"><Kbd>{mod}O</Kbd></span>}
               </Button>
+              <Button size="lg" icon={Monitor} onClick={() => setConnecting({})}>Connect to a machine…</Button>
               <span className="welcome-muted">or drop a folder on this window</span>
             </div>
           </header>
@@ -211,11 +218,14 @@ export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.E
                   {shown
                     ? shown.map((entry) => (
                       <RecentCard
-                        key={entry.path}
+                        key={`${entry.host ?? ''}\0${entry.path}`}
                         entry={entry}
-                        live={live(entry.path)}
+                        live={entry.host !== undefined ? { state: 'unavailable' } : live(entry.path)}
                         now={now}
-                        onOpen={(path) => { void open(path); }}
+                        onOpen={(path) => {
+                          if (entry.host !== undefined) setConnecting({ reopen: { target: entry.host, path } });
+                          else void open(path);
+                        }}
                         onForget={(gone) => { void forget(gone); }}
                       />
                     ))
@@ -248,6 +258,8 @@ export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.E
           {toast.undo && <Button size="sm" variant="ghost" onClick={toast.undo}>Undo</Button>}
         </div>
       )}
+
+      {connecting && <ConnectDialog onClose={() => setConnecting(undefined)} {...(connecting.reopen ? { reopen: connecting.reopen } : {})} />}
 
       {dragging && (
         <div className="welcome-drop" aria-hidden="true">

@@ -21,7 +21,7 @@ function signInWords(auth: RunnerAccountEntry['auth']): string | undefined {
  * Rows are the daemon's answer as it stands; a change draws the list it
  * answers with, so nothing here holds a copy that could disagree.
  */
-export function AgentAccounts({ agent, accounts, runners, busy, saving = [], workspace, platform, onAdd, onRename, onRemove, onEnable, onSignedIn }: {
+export function AgentAccounts({ agent, accounts, runners, busy, saving = [], workspace, platform, onAdd, onRename, onRemove, onEnable, onSignedIn, canSignIn: signInHere = true }: {
   agent: AccountAgent;
   accounts: readonly RunnerAccountEntry[];
   /** The runner list, fresher than the accounts list for a runner's switch and sign-in. */
@@ -37,6 +37,8 @@ export function AgentAccounts({ agent, accounts, runners, busy, saving = [], wor
   onRemove(runnerId: string): AccountChange;
   onEnable(runnerId: string, enabled: boolean): void;
   onSignedIn(): void;
+  /** False where a sign-in's terminal would run on another machine than the accounts' (ADR-0084 M10). */
+  canSignIn?: boolean;
 }): JSX.Element {
   const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'rename'; account: RunnerAccountEntry } | null>(null);
   const [login, setLogin] = useState<RunnerAccountEntry | null>(null);
@@ -80,7 +82,7 @@ export function AgentAccounts({ agent, accounts, runners, busy, saving = [], wor
             const auth = runner?.auth ?? account.auth;
             const status = [signInWords(auth), account.reason].filter(Boolean).join(' · ');
             // Where Ordewell runs no login for the agent, the account says how to sign in by hand (ADR-0082).
-            const canSignIn = auth?.state !== 'signed-in' && !account.reason && !account.byHand;
+            const canSignIn = signInHere && auth?.state !== 'signed-in' && !account.reason && !account.byHand;
             return (
               <li key={account.runnerId} className="settings-account" aria-label={account.label}>
                 <label className="settings-toggle settings-account-toggle">

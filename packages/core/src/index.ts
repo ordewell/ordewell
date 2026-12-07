@@ -357,6 +357,7 @@ export {
   daemonHttpGet,
   isDaemonRunning,
   probeDaemon,
+  probeForwardedDaemon,
   stopDaemonAt,
 } from './utils/daemonProcess';
 export type { DaemonHttpResponse, DaemonIdentity, DaemonProbe, DaemonStopOutcome } from './utils/daemonProcess';
@@ -431,3 +432,4 @@ export type { TreeTask, TaskPlacement } from './services/PlanTree';
 // The OpenCode 2.x login research agent's parts (ADR-0066), for its live probe in bench/live.
 export { confinedRead } from './services/ResearchSubagents';
 export { loginResearchAgent, startResearchServe, lazyServe, openCodeResearchAgent, researchToolNames } from './services/harness/openCodeResearchAgent';
+export * from './remote';

@@ -47,6 +47,9 @@ export function TitleBar(): JSX.Element {
             ))}
           </ol>
         </nav>
+        {store.api.host !== undefined && (
+          <span className="frame-chip frame-remote-badge" title={`This folder is on ${store.api.host}`}>On {store.api.host}</span>
+        )}
         {scopes.map((view) => <div key={view.id} className="frame-title-slot frame-title-scope">{view.render()}</div>)}
         <div className="frame-title-drag" />
         <div className="frame-title-anchor">

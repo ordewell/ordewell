@@ -46,6 +46,8 @@ describe('a window\'s daemon calls name its workspace', () => {
       windows: { contextOf: () => context, openWelcome: welcomed, broadcast: () => undefined },
       proxy,
       holders: { route: () => undefined },
+      remotes: inert(),
+      sshHosts: () => [],
       onDaemonRead,
     } as unknown as IpcDeps);
   });
@@ -86,5 +88,147 @@ describe('a window\'s daemon calls name its workspace', () => {
     await invoke(CHANNELS.daemonCall, 'plans.stop', { sessionId: 's1' });
 
     expect(calls.map((c) => c.path)).toEqual(['/api/plans/s1/stop']);
+  });
+});
+
+/**
+ * A window on another machine (ADR-0084): every call and socket goes to that
+ * machine's daemon, and nothing it asks for acts on this one (M10).
+ */
+describe('a remote window', () => {
+  const local = { call: vi.fn(), stream: vi.fn() };
+  const remoteCalls: Array<{ host: string; path: string }> = [];
+  const remoteStreams: Array<{ host: string; path: string }> = [];
+  const terminalOpen = vi.fn();
+  const openInEditor = vi.fn();
+  const daemonRestart = vi.fn();
+  const remotes = {
+    proxy: (host: string) => ({
+      call: (request: { path: string }) => { remoteCalls.push({ host, path: request.path }); return Promise.resolve({ ok: true, status: 200, data: {} }); },
+      stream: (path: string) => { remoteStreams.push({ host, path }); return () => undefined; },
+    }),
+    status: (host: string) => ({ state: 'connected', port: 3742, owned: false, host, daemon: {} }),
+    retry: vi.fn(async () => ({ ok: true })),
+    onStatus: () => () => undefined,
+    connect: vi.fn(async (target: string) => ({ ok: true, target, home: '/home/me' })),
+    listFolder: vi.fn(async (_target: string, path: string) => ({ ok: true, path: path === '~/app' ? '/home/me/app' : path, folders: [] })),
+    release: vi.fn(),
+  };
+  const openRemoteWorkspace = vi.fn();
+  const touch = vi.fn();
+
+  beforeEach(() => {
+    handlers.clear();
+    remoteCalls.length = 0;
+    remoteStreams.length = 0;
+    for (const fn of [terminalOpen, openInEditor, daemonRestart, openRemoteWorkspace, touch, local.call, local.stream, remotes.connect]) fn.mockClear();
+    const inert = (): unknown => new Proxy(() => inert(), { get: (_target, key) => (key === 'then' ? undefined : inert()) });
+    registerIpc({
+      appVersion: '0', contract: 1, devOrigin: undefined,
+      daemon: { restart: daemonRestart, onStatus: () => undefined }, projects: inert(), prefs: inert(), updates: inert(), notifications: inert(),
+      terminals: { channel: { open: terminalOpen }, host: inert() },
+      recents: {
+        list: () => [
+          { path: '/srv/app', host: 'devbox', name: 'app', displayPath: '/srv/app', openedAt: '', missing: false },
+          { path: '/here', name: 'here', displayPath: '/here', openedAt: '', missing: false },
+        ],
+        touch,
+      },
+      windows: { contextOf: () => ({ kind: 'workspace', path: '/srv/app', host: 'me@devbox' }), all: () => [], openRemoteWorkspace },
+      proxy: local,
+      holders: { route: () => undefined },
+      remotes,
+      sshHosts: () => ['devbox', 'laptop', '-oProxyCommand=x'],
+    } as unknown as IpcDeps);
+  });
+
+  const event = { senderFrame: { parent: null, url: 'app://renderer/index.html' }, sender: { id: 2, on: () => undefined, isDestroyed: () => false, send: () => undefined } } as unknown as IpcMainInvokeEvent;
+  const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)!(event, ...args);
+
+  it('sends its calls and sockets to its machine\'s daemon, naming the folder there', async () => {
+    await invoke(CHANNELS.daemonCall, 'plans.stop', { sessionId: 's1' });
+    invoke(CHANNELS.daemonSubscribe, { sessionId: 's1' });
+    expect(remoteCalls).toEqual([{ host: 'me@devbox', path: '/api/plans/s1/stop?workspace=%2Fsrv%2Fapp' }]);
+    expect(remoteStreams).toEqual([{ host: 'me@devbox', path: '/ws/session/s1?workspace=%2Fsrv%2Fapp' }]);
+    expect(local.call).not.toHaveBeenCalled();
+    expect(local.stream).not.toHaveBeenCalled();
+  });
+
+  it('shows its machine\'s connection, and Retry connects to that machine again', async () => {
+    expect(await invoke(CHANNELS.daemonStatus)).toMatchObject({ host: 'me@devbox' });
+    await invoke(CHANNELS.daemonRetry);
+    expect(remotes.retry).toHaveBeenCalledWith('me@devbox');
+  });
+
+  it('refuses the terminal, Open in editor, Reveal, Restart and a join, each of which would act on this machine', async () => {
+    expect(await invoke(CHANNELS.terminalOpen, { repo: '.', scope: { kind: 'checkout' }, cols: 80, rows: 24 })).toMatchObject({ ok: false });
+    expect(await invoke(CHANNELS.shellOpenInEditor, { repo: '.', path: 'a.ts' })).toMatchObject({ ok: false });
+    expect(await invoke(CHANNELS.shellReveal, { repo: '.' })).toMatchObject({ ok: false });
+    expect(await invoke(CHANNELS.daemonRestart)).toMatchObject({ ok: false });
+    expect(await invoke(CHANNELS.daemonStart)).toMatchObject({ ok: false });
+    expect(await invoke(CHANNELS.daemonJoin, 's1')).toMatchObject({ ok: false, reason: 'no-host' });
+    expect(terminalOpen).not.toHaveBeenCalled();
+    expect(daemonRestart).not.toHaveBeenCalled();
+  });
+});
+
+describe('the connect picker', () => {
+  const remotes = {
+    onStatus: () => () => undefined,
+    connect: vi.fn(async (target: string) => ({ ok: true, target, home: '/home/me' })),
+    listFolder: vi.fn(async (_target: string, path: string) => (path === '/nope'
+      ? { ok: false, message: 'There is no folder /nope on devbox.' }
+      : { ok: true, path: path === '~/app' ? '/home/me/app' : path, folders: [] })),
+    release: vi.fn(),
+  };
+  const openRemoteWorkspace = vi.fn();
+  const touch = vi.fn();
+
+  beforeEach(() => {
+    handlers.clear();
+    for (const fn of [openRemoteWorkspace, touch, remotes.connect]) fn.mockClear();
+    const inert = (): unknown => new Proxy(() => inert(), { get: (_target, key) => (key === 'then' ? undefined : inert()) });
+    registerIpc({
+      appVersion: '0', contract: 1, devOrigin: undefined,
+      daemon: { onStatus: () => undefined }, projects: inert(), prefs: inert(), updates: inert(), notifications: inert(), terminals: inert(),
+      recents: {
+        list: () => [
+          { path: '/srv/app', host: 'devbox', name: 'app', displayPath: '/srv/app', openedAt: '', missing: false },
+          { path: '/here', name: 'here', displayPath: '/here', openedAt: '', missing: false },
+        ],
+        touch,
+      },
+      windows: { contextOf: () => ({ kind: 'welcome' }), all: () => [], openRemoteWorkspace },
+      proxy: inert(),
+      holders: inert(),
+      remotes,
+      sshHosts: () => ['devbox', 'laptop', '-oProxyCommand=x', 'laptop'],
+    } as unknown as IpcDeps);
+  });
+
+  const event = { senderFrame: { parent: null, url: 'app://renderer/index.html' }, sender: { id: 3, on: () => undefined, isDestroyed: () => false, send: () => undefined } } as unknown as IpcMainInvokeEvent;
+  const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)!(event, ...args);
+
+  it('offers machines connected before, then ~/.ssh/config\'s aliases, once each, and never one ssh would read as an option', () => {
+    expect(invoke(CHANNELS.remoteHosts)).toEqual([
+      { target: 'devbox', source: 'recent' },
+      { target: 'laptop', source: 'ssh-config' },
+    ]);
+  });
+
+  it('refuses a machine name ssh could read as an option before running anything', () => {
+    expect(() => invoke(CHANNELS.remoteConnect, '-oProxyCommand=touch /tmp/x')).toThrow('cannot start with -');
+    expect(remotes.connect).not.toHaveBeenCalled();
+  });
+
+  it('opens the folder by the real path its machine gives, in a window of its own, and keeps it in recents', async () => {
+    expect(await invoke(CHANNELS.remoteOpenFolder, 'devbox', '~/app')).toEqual({ ok: true, target: 'devbox', home: '/home/me' });
+    expect(openRemoteWorkspace).toHaveBeenCalledWith('devbox', '/home/me/app');
+    expect(touch).toHaveBeenCalledWith('/home/me/app', 'devbox');
+  });
+
+  it('opens nothing when the machine says there is no such folder', async () => {
+    expect(await invoke(CHANNELS.remoteOpenFolder, 'devbox', '/nope')).toEqual({ ok: false, message: 'There is no folder /nope on devbox.' });
+    expect(openRemoteWorkspace).not.toHaveBeenCalled();
   });
 });

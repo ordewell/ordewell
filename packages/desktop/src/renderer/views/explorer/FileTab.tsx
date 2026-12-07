@@ -34,6 +34,8 @@ function FileTab({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
   const { repo, path } = parseFileTabId(tab.id);
   const scope = tab.scope ?? CHECKOUT;
   const editable = scope.kind === 'checkout';
+  // Reveal and Open in editor act on this machine, where a remote window's file is not (ADR-0084 M10).
+  const local = api.host === undefined;
   const { store, state } = useScope(api);
   const target: ReadTarget = { workspace: api.workspace, repo, scope };
   const targetRef = useRef(target);
@@ -251,8 +253,8 @@ function FileTab({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
           <>
             {canEdit && dirty && <Button size="sm" onClick={discardEdits}>Revert</Button>}
             {canEdit && <Button variant="primary" size="sm" icon={Save} disabled={!dirty || saving} onClick={() => void save()}>Save</Button>}
-            {editable && <IconButton icon={SquareArrowOutUpRight} label="Open in editor" onClick={() => void shell('openInEditor')} />}
-            {editable && <IconButton icon={FolderOpen} label={revealLabel(api.platform)} onClick={() => void shell('reveal')} />}
+            {editable && local && <IconButton icon={SquareArrowOutUpRight} label="Open in editor" onClick={() => void shell('openInEditor')} />}
+            {editable && local && <IconButton icon={FolderOpen} label={revealLabel(api.platform)} onClick={() => void shell('reveal')} />}
           </>
         )}
       />
@@ -297,7 +299,7 @@ function FileTab({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
             body={content.kind === 'binary'
               ? `This is a binary file (${formatSize(content.size)}), so it is not shown.`
               : `This file is ${formatSize(content.size)}, over the ${formatSize(content.limit)} the viewer opens.`}
-            action={editable ? <Button size="sm" icon={SquareArrowOutUpRight} onClick={() => void shell('openInEditor')}>Open in editor</Button> : undefined}
+            action={editable && local ? <Button size="sm" icon={SquareArrowOutUpRight} onClick={() => void shell('openInEditor')}>Open in editor</Button> : undefined}
           />
         </div>
       )}

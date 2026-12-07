@@ -1,0 +1,228 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ArrowUp, CircleX, Folder, Monitor } from 'lucide-react';
+import { Button, Icon } from '@ordewell/ui/design';
+import type { RemoteHost } from '../../shared/bridge';
+import { writeClipboardText } from '../clipboard';
+
+type Phase =
+  | { kind: 'host' }
+  | { kind: 'connecting'; target: string }
+  | { kind: 'folder'; target: string; path: string; folders: string[]; problem?: string; busy?: boolean }
+  | { kind: 'opening'; target: string; path: string }
+  | { kind: 'failed'; target: string; message: string; command?: string };
+
+/** The parent of a remote path, which is always POSIX (ADR-0084 M11: macOS and Linux remotes first). */
+function parentOf(path: string): string {
+  const trimmed = path.replace(/\/+$/, '');
+  const at = trimmed.lastIndexOf('/');
+  return at <= 0 ? '/' : trimmed.slice(0, at);
+}
+
+function joinPath(path: string, name: string): string {
+  return path.endsWith('/') ? `${path}${name}` : `${path}/${name}`;
+}
+
+/**
+ * *Connect to a machine…* (ADR-0084 M2, M5): pick a host, connect over the
+ * system's ssh, then pick a folder there, which opens in a window of its own.
+ * Main runs ssh and checks every name the page sends; this dialog never sees
+ * a password, a token or a prompt.
+ */
+export function ConnectDialog({ onClose, reopen }: {
+  onClose(): void;
+  /** A recent remote folder: open it at once, connecting first. */
+  reopen?: { target: string; path: string };
+}): JSX.Element {
+  const [hosts, setHosts] = useState<RemoteHost[]>();
+  const [typed, setTyped] = useState('');
+  const [phase, setPhase] = useState<Phase>(reopen ? { kind: 'opening', ...reopen } : { kind: 'host' });
+  const [folderField, setFolderField] = useState('');
+  const [copied, setCopied] = useState(false);
+  const live = useRef(true);
+  const connected = useRef<string | undefined>(undefined);
+  const opened = useRef(false);
+
+  useEffect(() => {
+    live.current = true;
+    void window.ordewell.remote.hosts().then((list) => { if (live.current) setHosts(list); }, () => { if (live.current) setHosts([]); });
+    return () => {
+      live.current = false;
+      // The window went away with the picker open: nothing will open there now.
+      if (connected.current !== undefined && !opened.current) void window.ordewell.remote.release(connected.current);
+    };
+  }, []);
+
+  const open = async (target: string, path: string): Promise<void> => {
+    setPhase({ kind: 'opening', target, path });
+    const result = await window.ordewell.remote.openFolder(target, path);
+    if (!live.current) return;
+    if (result.ok) {
+      opened.current = true;
+      onClose();
+      return;
+    }
+    setPhase({ kind: 'failed', target, message: result.message, ...(result.command !== undefined ? { command: result.command } : {}) });
+  };
+
+  // Once, for the folder it was opened with.
+  const reopened = useRef(false);
+  useEffect(() => {
+    if (!reopen || reopened.current) return;
+    reopened.current = true;
+    void open(reopen.target, reopen.path);
+  });
+
+  const browse = async (target: string, path: string): Promise<void> => {
+    setPhase((now) => (now.kind === 'folder' ? { ...now, busy: true } : now));
+    const listed = await window.ordewell.remote.listFolder(target, path);
+    if (!live.current) return;
+    if (listed.ok) {
+      setFolderField(listed.path);
+      setPhase({ kind: 'folder', target, path: listed.path, folders: listed.folders });
+      return;
+    }
+    setPhase((now) => (now.kind === 'folder' ? { ...now, busy: false, problem: listed.message } : { kind: 'failed', target, message: listed.message }));
+  };
+
+  const connect = async (target: string): Promise<void> => {
+    if (target.trim() === '') return;
+    setPhase({ kind: 'connecting', target });
+    let result;
+    try {
+      result = await window.ordewell.remote.connect(target.trim());
+    } catch (error) {
+      result = { ok: false as const, message: error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, '') : String(error) };
+    }
+    if (!live.current) return;
+    if (!result.ok) {
+      setPhase({ kind: 'failed', target, message: result.message, ...(result.command !== undefined ? { command: result.command } : {}) });
+      return;
+    }
+    // Back, then another machine: the first one's forward is let go.
+    if (connected.current !== undefined && connected.current !== result.target) void window.ordewell.remote.release(connected.current);
+    connected.current = result.target;
+    await browse(result.target, result.home);
+  };
+
+  const close = (): void => {
+    if (connected.current !== undefined && !opened.current) void window.ordewell.remote.release(connected.current);
+    connected.current = undefined;
+    onClose();
+  };
+
+  const submitHost = (event: FormEvent): void => {
+    event.preventDefault();
+    void connect(typed);
+  };
+
+  const submitFolder = (event: FormEvent): void => {
+    event.preventDefault();
+    if (phase.kind === 'folder' && folderField.trim() !== '') void browse(phase.target, folderField.trim());
+  };
+
+  const copy = (command: string): void => {
+    void writeClipboardText(command).then(() => { if (live.current) setCopied(true); }, () => undefined);
+  };
+
+  return (
+    <div className="frame-scrim welcome-login-scrim">
+      <div
+        className="welcome-login welcome-connect"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="welcome-connect-title"
+        onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); close(); } }}
+      >
+        <p id="welcome-connect-title" className="welcome-login-title">
+          {phase.kind === 'host' ? 'Connect to a machine' : `On ${phase.target}`}
+        </p>
+
+        {phase.kind === 'host' && (
+          <>
+            <p className="welcome-login-hint">Ordewell uses your ssh, with your keys and ~/.ssh/config. It never asks for a password.</p>
+            {hosts && hosts.length > 0 && (
+              <ul className="welcome-connect-hosts" aria-label="Machines">
+                {hosts.map((host) => (
+                  <li key={host.target}>
+                    <Button size="sm" variant="ghost" icon={Monitor} onClick={() => { void connect(host.target); }}>{host.target}</Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form className="welcome-connect-row" onSubmit={submitHost}>
+              <label className="welcome-connect-field">
+                <span>Host</span>
+                <input
+                  className="welcome-connect-input"
+                  value={typed}
+                  placeholder="user@host or an ssh alias"
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  autoFocus
+                  onChange={(event) => setTyped(event.target.value)}
+                />
+              </label>
+              <Button type="submit" variant="primary" size="sm" disabled={typed.trim() === ''}>Connect</Button>
+            </form>
+          </>
+        )}
+
+        {phase.kind === 'connecting' && <p className="welcome-login-status" role="status">Connecting to {phase.target}…</p>}
+        {phase.kind === 'opening' && <p className="welcome-login-status" role="status">Opening {phase.path} on {phase.target}…</p>}
+
+        {phase.kind === 'failed' && (
+          <>
+            <p className="welcome-login-status welcome-login-failed" role="alert">
+              <Icon icon={CircleX} size={16} />
+              <span>{phase.message}</span>
+            </p>
+            {phase.command !== undefined && (
+              <div className="welcome-connect-command">
+                <code>{phase.command}</code>
+                <Button size="sm" variant="ghost" onClick={() => copy(phase.command ?? '')}>{copied ? 'Copied' : 'Copy command'}</Button>
+              </div>
+            )}
+          </>
+        )}
+
+        {phase.kind === 'folder' && (
+          <>
+            <form className="welcome-connect-row" onSubmit={submitFolder}>
+              <label className="welcome-connect-field">
+                <span>Folder</span>
+                <input
+                  className="welcome-connect-input"
+                  value={folderField}
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  onChange={(event) => setFolderField(event.target.value)}
+                />
+              </label>
+              <Button type="submit" size="sm" disabled={phase.busy === true}>Go</Button>
+            </form>
+            {phase.problem !== undefined && <p className="welcome-login-status welcome-login-failed" role="alert"><Icon icon={CircleX} size={16} /><span>{phase.problem}</span></p>}
+            <p className="welcome-login-hint">{phase.path}</p>
+            <ul className="welcome-connect-folders" aria-label={`Folders in ${phase.path}`} aria-busy={phase.busy === true}>
+              {phase.path !== '/' && (
+                <li><Button size="sm" variant="ghost" icon={ArrowUp} disabled={phase.busy === true} onClick={() => { void browse(phase.target, parentOf(phase.path)); }}>Up</Button></li>
+              )}
+              {phase.folders.map((name) => (
+                <li key={name}>
+                  <Button size="sm" variant="ghost" icon={Folder} disabled={phase.busy === true} onClick={() => { void browse(phase.target, joinPath(phase.path, name)); }}>{name}</Button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+
+        <div className="welcome-login-actions">
+          {phase.kind === 'failed' && !reopen && <Button size="sm" onClick={() => { setCopied(false); setPhase({ kind: 'host' }); }}>Back</Button>}
+          <Button size="sm" onClick={close}>{phase.kind === 'failed' ? 'Close' : 'Cancel'}</Button>
+          {phase.kind === 'folder' && (
+            <Button size="sm" variant="primary" disabled={phase.busy === true} onClick={() => { void open(phase.target, phase.path); }}>Open this folder</Button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
