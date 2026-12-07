@@ -1,6 +1,6 @@
 import type { DaemonErrorCode, RunnerId } from '@ordewell/core';
 // The browser-safe entry: the desktop renderer runs this too.
-import { sendNowGivesBack } from '@ordewell/core/plan-utils';
+import { glued, sendNowGivesBack } from '@ordewell/core/plan-utils';
 import type { ConversationViewHost } from './ConversationViewHost';
 import { MergeAll, type MergePort } from './MergeAll';
 import { TaskControls, type TaskControlPort } from './TaskControls';
@@ -127,10 +127,12 @@ export class ChatSessionHost {
   /** What was held before the session's turn was seen joins the queue every client is shown. */
   async shareHeld(): Promise<void> {
     if (!this.port.queue?.ready()) return;
-    for (const text of this.conversation.takeHeld()) await this.holdOrQueue(text);
+    const held = this.conversation.takeHeld();
+    for (const [at, text] of held.entries()) await this.holdOrQueue(text, held.slice(at + 1));
   }
 
-  private async holdOrQueue(text: string): Promise<void> {
+  /** `behind`: taken from the hold with `text` and not tried yet, so a refusal returns them too. */
+  private async holdOrQueue(text: string, behind: readonly string[] = []): Promise<void> {
     const queue = this.port.queue;
     if (!queue?.ready()) {
       this.conversation.holdPrompt(text);
@@ -139,7 +141,7 @@ export class ChatSessionHost {
     try {
       await queue.add(text);
     } catch (error) {
-      this.conversation.giveBack(text);
+      this.conversation.giveBack(glued([text, ...behind]));
       throw error;
     }
   }

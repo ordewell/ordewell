@@ -384,7 +384,7 @@ The TUI and the shared conversation view.
 | [0069](surfaces/0069-option-arrows-move-by-words-over-a-private-link-to-the-users-zsh.md) | Option+Left/Right moves by words over a private link to the user's zsh, and sends no bytes | accepted | — | — |
 | [0079](surfaces/0079-ordewell-demo-runs-the-real-engine-with-scripted-runners-in-a-throwaway-repository.md) | `ordewell demo` runs the real engine with scripted runners in a throwaway repository | accepted | — | — |
 | [0083](surfaces/0083-ordewell-mcp-is-a-stdio-surface-that-plans-and-reads-but-never-runs.md) | `ordewell mcp` is a stdio surface for any MCP client: it plans and reads, and never runs a plan | accepted, partly implemented | [0048](platform/0048-a-daily-version-check-with-a-notice-first-and-one-install-per-machine.md) | — |
-| [0084](surfaces/0084-another-machine-drives-a-session-over-ssh-and-the-session-stays-where-it-runs.md) | Another machine drives a session over SSH, and the session stays on the machine that does the work | accepted, not yet implemented | [0017](surfaces/0017-shared-conversation-view.md), [0029](supervision/0029-the-supervisor.md), [0049](isolation/0049-a-session-has-one-live-host.md), [0063](surfaces/0063-the-desktop-app-is-an-electron-client-of-the-shared-daemon.md) | — |
+| [0084](surfaces/0084-another-machine-drives-a-session-over-ssh-and-the-session-stays-where-it-runs.md) | Another machine drives a session over SSH, and the session stays on the machine that does the work | accepted, partly implemented | [0017](surfaces/0017-shared-conversation-view.md), [0029](supervision/0029-the-supervisor.md), [0049](isolation/0049-a-session-has-one-live-host.md), [0063](surfaces/0063-the-desktop-app-is-an-electron-client-of-the-shared-daemon.md) | — |
 
 ### platform/
 

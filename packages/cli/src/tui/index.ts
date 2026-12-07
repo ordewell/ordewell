@@ -147,9 +147,10 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
     const found = outlives ? await findLeftDaemon(workspace).catch(() => null) : null;
     const wanted = explicitPort ? resolvePort(subArgs) : undefined;
     left = found && (wanted === undefined || wanted === found.port) ? found : null;
+    // Claimed before anything else is asked of it: unclaimed, it may go as idle.
+    // Refused, another TUI that found it too has it, and this one starts its own.
+    if (left && !claimDaemon(left.port, process.pid)) left = null;
     const targetPort = left?.port ?? wanted ?? await findFreePort();
-    // Before anything else is asked of it: unclaimed, it may go as idle.
-    if (left) claimDaemon(left.port, process.pid);
     ({ port, owned: startedHere } = await ensureDaemonOwned(targetPort, { tui: true, cwd: workspace }));
   }
   // Not const: a daemon we did not start can die and be replaced by one we

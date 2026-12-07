@@ -34,6 +34,7 @@ function setup(tasks: Task[], runners: RunnerId[]) {
       releaseMovedResume: (_id: string, c: Partial<Task>) => c,
       tick: vi.fn(async () => {}),
       releaseTask: vi.fn(async () => {}),
+      holdStopped: vi.fn(),
       planEdited: vi.fn(),
       resolverRefusal: vi.fn((): string | null => null),
       startWhenAllowed: vi.fn(),

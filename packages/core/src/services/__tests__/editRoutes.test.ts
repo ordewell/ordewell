@@ -172,6 +172,7 @@ function editor(tasks: Task[]): { editor: PlanEditor; store: PlanStore } {
         releaseMovedResume: (_taskId: string, changes: Partial<Task>) => changes,
         tick: vi.fn(async () => {}),
         releaseTask: vi.fn(async () => {}),
+        holdStopped: vi.fn(),
         planEdited: vi.fn(),
         resolverRefusal: vi.fn((): string | null => null),
         startWhenAllowed: vi.fn(),

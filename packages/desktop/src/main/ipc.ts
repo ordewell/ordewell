@@ -481,16 +481,31 @@ function registerRemote(deps: IpcDeps, handle: (channel: string, fn: (event: Ipc
   });
   handle(CHANNELS.remoteConnect, (_event, target) => remotes.connect(targetArg(target)));
   handle(CHANNELS.remoteListFolder, (_event, target, path) => remotes.listFolder(targetArg(target), pathArg(path)));
-  handle(CHANNELS.remoteRelease, (_event, target) => { remotes.release(targetArg(target)); });
-  handle(CHANNELS.remoteOpenFolder, async (_event, rawTarget, rawPath): Promise<RemoteConnectView> => {
+  /** The folders being opened: a picker that lets its machine go meanwhile calls its own off. */
+  const opening = new Set<{ page: number; target: string; calledOff: boolean }>();
+  handle(CHANNELS.remoteRelease, (event, rawTarget) => {
     const target = targetArg(rawTarget);
-    const connected = await remotes.connect(target);
-    if (!connected.ok) return connected;
-    const folder = await remotes.listFolder(target, pathArg(rawPath));
-    if (!folder.ok) return { ok: false, message: folder.message };
-    windows.openRemoteWorkspace(target, folder.path);
-    recents.touch(folder.path, target);
-    return connected;
+    for (const asked of opening) if (asked.page === event.sender.id && asked.target === target) asked.calledOff = true;
+    remotes.release(target);
+  });
+  handle(CHANNELS.remoteOpenFolder, async (event, rawTarget, rawPath): Promise<RemoteConnectView> => {
+    const target = targetArg(rawTarget);
+    const asked = { page: event.sender.id, target, calledOff: false };
+    const cancelled = { ok: false as const, message: 'Cancelled.' };
+    opening.add(asked);
+    try {
+      const connected = await remotes.connect(target);
+      if (asked.calledOff) return cancelled;
+      if (!connected.ok) return connected;
+      const folder = await remotes.listFolder(target, pathArg(rawPath));
+      if (asked.calledOff) return cancelled;
+      if (!folder.ok) return { ok: false, message: folder.message };
+      windows.openRemoteWorkspace(target, folder.path);
+      recents.touch(folder.path, target);
+      return connected;
+    } finally {
+      opening.delete(asked);
+    }
   });
 }
 

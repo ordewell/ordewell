@@ -33,15 +33,21 @@ export function ConnectDialog({ onClose, reopen, platform }: {
   const [folderField, setFolderField] = useState('');
   const [copied, setCopied] = useState(false);
   const live = useRef(true);
-  const connected = useRef<string | undefined>(undefined);
+  /** The machine the picker has asked for, from the moment it asks: what a cancel lets go. */
+  const asked = useRef<string | undefined>(undefined);
   const opened = useRef(false);
+  // A name main would not take was never connected, so its refusal to release it says nothing.
+  const letGo = (target: string): void => { void window.ordewell.remote.release(target).catch(() => undefined); };
 
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
-      // The window went away with the picker open: nothing will open there now.
-      if (connected.current !== undefined && !opened.current) void window.ordewell.remote.release(connected.current);
+      // Taken down with the picker open: nothing will open there now. Asked a moment
+      // later, since StrictMode takes every effect down once and puts it straight back.
+      queueMicrotask(() => {
+        if (!live.current && asked.current !== undefined && !opened.current) letGo(asked.current);
+      });
     };
   }, []);
 
@@ -53,6 +59,7 @@ export function ConnectDialog({ onClose, reopen, platform }: {
   }, [picking]);
 
   const open = async (target: string, path: string): Promise<void> => {
+    asked.current = target;
     setPhase({ kind: 'opening', target, path });
     const result = await window.ordewell.remote.openFolder(target, path);
     if (!live.current) return;
@@ -85,11 +92,15 @@ export function ConnectDialog({ onClose, reopen, platform }: {
   };
 
   const connect = async (target: string): Promise<void> => {
-    if (target.trim() === '') return;
+    const name = target.trim();
+    if (name === '') return;
+    // Back, then another machine: the first one's forward is let go.
+    if (asked.current !== undefined && asked.current !== name) letGo(asked.current);
+    asked.current = name;
     setPhase({ kind: 'connecting', target });
     let result;
     try {
-      result = await window.ordewell.remote.connect(target.trim());
+      result = await window.ordewell.remote.connect(name);
     } catch (error) {
       result = { ok: false as const, message: error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, '') : String(error) };
     }
@@ -98,15 +109,13 @@ export function ConnectDialog({ onClose, reopen, platform }: {
       setPhase({ kind: 'failed', target, message: result.message, ...(result.command !== undefined ? { command: result.command } : {}) });
       return;
     }
-    // Back, then another machine: the first one's forward is let go.
-    if (connected.current !== undefined && connected.current !== result.target) void window.ordewell.remote.release(connected.current);
-    connected.current = result.target;
+    asked.current = result.target;
     await browse(result.target, result.home);
   };
 
   const close = (): void => {
-    if (connected.current !== undefined && !opened.current) void window.ordewell.remote.release(connected.current);
-    connected.current = undefined;
+    if (asked.current !== undefined && !opened.current) letGo(asked.current);
+    asked.current = undefined;
     onClose();
   };
 

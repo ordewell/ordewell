@@ -2260,6 +2260,13 @@ export class TaskOrchestrator {
     this.attempts.forget(taskId);
   }
 
+  /** A removal refused after {@link releaseTask} stopped the task: it stays stopped, on a cancel's hold. */
+  holdStopped(taskId: string): void {
+    if (this.store.get(taskId)?.status !== 'pending') return;
+    this.starts.hold(taskId, CANCELLED_HOLD, 'chosen');
+    this.emit('onTaskChanged');
+  }
+
   async markTaskComplete(taskId: string): Promise<void> {
     const task = this.store.get(taskId);
     if (!task || task.status === 'completed') return;

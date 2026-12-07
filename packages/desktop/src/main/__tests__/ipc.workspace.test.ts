@@ -229,6 +229,27 @@ describe('the connect picker', () => {
     expect(touch).toHaveBeenCalledWith('/home/me/app', 'devbox');
   });
 
+  it.each(['connect', 'listFolder'] as const)('opens nothing when the picker is cancelled while %s is under way', async (step) => {
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    const real = remotes[step].getMockImplementation() as (...args: string[]) => Promise<unknown>;
+    remotes[step].mockImplementationOnce((async (...args: string[]) => { await held; return real(...args); }) as never);
+
+    const opening = invoke(CHANNELS.remoteOpenFolder, 'devbox', '~/app');
+    await invoke(CHANNELS.remoteRelease, 'devbox');
+    answer();
+
+    expect(await opening).toMatchObject({ ok: false });
+    expect(openRemoteWorkspace).not.toHaveBeenCalled();
+    expect(touch).not.toHaveBeenCalled();
+  });
+
+  it('opens the folder when asked again after a cancel', async () => {
+    await invoke(CHANNELS.remoteRelease, 'devbox');
+    await invoke(CHANNELS.remoteOpenFolder, 'devbox', '~/app');
+    expect(openRemoteWorkspace).toHaveBeenCalledWith('devbox', '/home/me/app');
+  });
+
   it('opens nothing when the machine says there is no such folder', async () => {
     expect(await invoke(CHANNELS.remoteOpenFolder, 'devbox', '/nope')).toEqual({ ok: false, message: 'There is no folder /nope on devbox.' });
     expect(openRemoteWorkspace).not.toHaveBeenCalled();

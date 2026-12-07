@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OrdewellBridge, RemoteConnectView, RemoteFolderView, RemoteHost } from '../../../shared/bridge';
+import { StrictMode } from 'react';
 import { ConnectDialog } from '../ConnectDialog';
 
 function installBridge({
@@ -86,6 +87,47 @@ describe('ConnectDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(remote.release).toHaveBeenCalledWith('devbox');
     expect(onClose).toHaveBeenCalled();
+  });
+
+  const never = <T,>() => new Promise<T>(() => {});
+
+  it('lets the machine go when cancelled while still connecting', async () => {
+    const { remote } = installBridge({ connect: () => never() });
+    const onClose = vi.fn();
+    render(<ConnectDialog onClose={onClose} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'devbox' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(remote.release.mock.calls).toEqual([['devbox']]);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('lets the machine go when it is taken down while still connecting', async () => {
+    const { remote } = installBridge({ connect: () => never() });
+    const view = render(<ConnectDialog onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'devbox' }));
+    view.unmount();
+    await waitFor(() => expect(remote.release.mock.calls).toEqual([['devbox']]));
+  });
+
+  it('calls off a folder being opened when cancelled', async () => {
+    const { remote } = installBridge({ open: () => never() });
+    render(<ConnectDialog onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'devbox' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open this folder' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(remote.release).toHaveBeenCalledWith('devbox');
+  });
+
+  it('calls off a recent folder being reopened when cancelled, and only then', async () => {
+    const { remote } = installBridge({ open: () => never() });
+    // As the app renders it: StrictMode takes every effect down once and puts it back.
+    render(<StrictMode><ConnectDialog onClose={() => {}} reopen={{ target: 'devbox', path: '/srv/app' }} /></StrictMode>);
+    await waitFor(() => expect(remote.openFolder).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(remote.release).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(remote.release.mock.calls).toEqual([['devbox']]);
   });
 
   it('reopens a recent remote folder straight away, and shows the problem when it cannot', async () => {

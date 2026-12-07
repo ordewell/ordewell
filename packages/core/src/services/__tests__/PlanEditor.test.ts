@@ -68,6 +68,7 @@ function setup(opts: { tasks?: Task[]; runners?: RunnerId[]; plan?: boolean; all
     releaseMovedResume: (_taskId: string, changes: Partial<Task>) => changes,
     tick: vi.fn(async () => { events.push('tick'); }),
     releaseTask: vi.fn(async (taskId: string) => { events.push(`release:${taskId}`); }),
+    holdStopped: vi.fn(),
     planEdited: vi.fn(),
     resolverRefusal: vi.fn((): string | null => null),
     startWhenAllowed: vi.fn(),

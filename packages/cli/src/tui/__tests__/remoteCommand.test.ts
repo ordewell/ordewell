@@ -40,9 +40,9 @@ describe('/remote', () => {
     expect(said('/remote plan9', onLinux)).toContain('Usage: /remote [macos|linux|windows]');
   });
 
-  it('says a terminal UI with its own server cannot be joined yet', () => {
+  it('says ordewell tui --ssh cannot join a terminal UI with its own server yet', () => {
     expect(said('/remote', { ...onLinux, reachedAs: { platform: 'linux', user: 'ada', hostname: 'box', port: 51000 } }))
-      .toContain('another machine cannot join yet');
+      .toContain('ordewell tui --ssh cannot yet');
   });
 
   it('connected over ssh, names that machine and asks nothing to be turned on', () => {
