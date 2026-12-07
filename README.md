@@ -30,7 +30,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/hero-plan-to-run.gif" width="800" alt="One goal becomes a plan you can edit. Its tasks run in parallel, each on its own agent and its own git branch, and each passes only on evidence. Then you review and merge.">
+  <img src="assets/readme/hero-plan-to-run.webp" width="800" alt="A real run in the Ordewell terminal app: one goal becomes a plan of five tasks, Claude Code, Codex and OpenCode run three of them in parallel, each on its own git branch, a failing test check is fixed, and the work merges.">
 </p>
 
 | Use it in | Install |
