@@ -1,5 +1,5 @@
 import {
-  PROVIDER_PRIORITY, TERMINAL_UI_COMMANDS, TERMINAL_UI_SIGN_IN, describeSignInWays, endpointUrlProblem, getProviderMeta, isApiProvider, isPlannerBackend, isProviderRunner, providerRunnerLoginNote,
+  DEFAULT_DAEMON_PORT, PROVIDER_PRIORITY, SSH_OSES, remoteControlGuide, remoteGuideText, sshOsOf, TERMINAL_UI_COMMANDS, TERMINAL_UI_SIGN_IN, describeSignInWays, endpointUrlProblem, getProviderMeta, isApiProvider, isPlannerBackend, isProviderRunner, providerRunnerLoginNote,
   providerRunnerNamed, runnerForProvider, type AiProvider,
 } from '@ordewell/core';
 import { missingAccount } from '../../accountWords';
@@ -90,6 +90,8 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
       return setMouseCapture(state, args[0]);
     case 'update':
       return requestUpdate(state);
+    case 'remote':
+      return remoteGuide(state, args[0]);
     // The first-run feedback notice's actions (ADR-0075), there whenever someone wants them.
     case 'feedback':
     case 'star':
@@ -199,6 +201,21 @@ export function updateRefusal(state: TuiState): string | null {
   if (state.status !== 'idle') return 'A run is live: /update once it ends, or /stop it first.';
   if (plannerInFlight(state)) return 'The planner is still answering: /update once it replies, or /stop it first.';
   return null;
+}
+
+/** `/remote`: how to control this session from another machine (ADR-0084 M12), said where it can be copied. */
+function remoteGuide(state: TuiState, asked: string | undefined): Step {
+  const os = asked === undefined ? sshOsOf(state.reachedAs.platform) : SSH_OSES.find((name) => name === asked.toLowerCase());
+  if (!os) return fail(state, 'Usage: /remote [macos|linux|windows]');
+  const { user, hostname, port } = state.reachedAs;
+  const guide = remoteControlGuide({
+    client: 'tui',
+    folder: state.workspace,
+    ...(state.remoteHost ? { remote: state.remoteHost } : { os, user, hostname }),
+    port,
+    sharedPort: DEFAULT_DAEMON_PORT,
+  });
+  return step(say(state, 'system', remoteGuideText(guide)));
 }
 
 function requestUpdate(state: TuiState): Step {

@@ -24,6 +24,8 @@ const apiClient = vi.hoisted(() => ({
   // Swapped per test to shape the runner rows, auth included.
   getRunners: vi.fn(async (): Promise<Record<string, unknown>> => ({ runners: [], orchestratorModel: '' })),
   accountLogin: vi.fn(),
+  listSkills: vi.fn(async () => ({ skills: [] as Array<Record<string, unknown>> })),
+  updateSettings: vi.fn(async (_changes: Record<string, unknown>): Promise<Record<string, unknown>> => ({})),
   adoptSession: vi.fn(async (_sessionId: string) => ({ goal: 'The run left behind', plan: { tasks: [] } })),
   ApiClient: vi.fn(function stub() {
     return {
@@ -32,6 +34,8 @@ const apiClient = vi.hoisted(() => ({
       accountLogin: (id: string) => apiClient.accountLogin(id),
       getRunners: () => apiClient.getRunners(),
       getSettings: () => apiClient.getSettings(),
+      listSkills: () => apiClient.listSkills(),
+      updateSettings: (changes: Record<string, unknown>) => apiClient.updateSettings(changes),
       getModels: async () => ({ models: [] }),
     };
   }),
@@ -78,6 +82,9 @@ import { handleTui, type LoginSpawn } from '../index';
 import type { SelfUpdateDeps } from '../../selfUpdate';
 import { augmentedPath, clearAugmentedPathCache, daemonClaimedBy, releaseDaemonClaim, startVersionCheck } from '@ordewell/core';
 import { fakeSea } from '@ordewell/core/testing';
+import { findCommand, registerSkillCommands } from '../slash';
+import { saveEnvVar } from '../../utils/env';
+import { fakeRemote, type FakeRemote } from './fakeRemote';
 
 type SignalName = 'SIGINT' | 'SIGTERM' | 'SIGHUP' | 'SIGCONT' | 'uncaughtException';
 const SIGNALS: SignalName[] = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGCONT', 'uncaughtException'];
@@ -973,6 +980,139 @@ describe('handleTui', () => {
       expect(frame()).not.toContain('Update Ordewell?');
       expect(copy.events).toEqual([]);
       expect(exitSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('over ssh', () => {
+    let remote: FakeRemote;
+    let log: MockInstance<(...args: unknown[]) => void>;
+
+    beforeEach(() => {
+      remote = fakeRemote('/srv/app');
+      log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      vi.stubEnv('NO_COLOR', '1');
+      apiClient.getSettings.mockImplementation(async () => ({ autonomousMode: true }));
+    });
+    afterEach(() => {
+      remote.dispose();
+      log.mockRestore();
+      vi.unstubAllEnvs();
+      registerSkillCommands([]);
+    });
+
+    const start = async (args = ['--ssh', 'box', 'app']): Promise<void> => {
+      void handleTui(args, { ssh: remote });
+      await vi.waitFor(() => expect(fakeTerminal.draw).toHaveBeenCalled());
+    };
+
+    it('drives the folder there through the forward, starting no server here, and says On <host>', async () => {
+      await start();
+
+      expect(daemon.ensureDaemonOwned).not.toHaveBeenCalled();
+      expect(daemon.findFreePort).not.toHaveBeenCalled();
+      expect(leftDaemon.findLeftDaemon).not.toHaveBeenCalled();
+      const [port, workspace, surface, forwarded] = apiClient.ApiClient.mock.calls[0] as unknown as [number, string, string, { hostPort: number; token(): string }];
+      expect([port, workspace, surface]).toEqual([remote.forwards[0].localPort, '/srv/app', 'tui']);
+      expect([forwarded.hostPort, forwarded.token()]).toEqual([3742, 'remote-token']);
+      expect(frame().split('\n')[0].trim()).toBe('On box · /srv/app');
+      // The server there says what its own settings are.
+      expect(frame()).toMatch(/Autonomy\s+Full/);
+    });
+
+    it('offers the skills of the folder there as commands', async () => {
+      apiClient.listSkills.mockImplementationOnce(async () => ({ skills: [{ name: 'far-skill', description: 'Over there', appliesTo: 'planner' }] }));
+      await start();
+
+      expect(findCommand('far-skill')).toBeDefined();
+    });
+
+    it('leaves the server there running on quit, without asking, and ends the forward', async () => {
+      await start();
+      fakeTerminal.onKey!({ name: 'ctrl-c' });
+
+      await vi.waitFor(() => expect(exitSpy).toHaveBeenCalledWith(0));
+      expect(daemon.stopDaemon).not.toHaveBeenCalled();
+      expect(leftDaemon.daemonHasLiveRun).not.toHaveBeenCalled();
+      expect(remote.forwards[0].closed).toBe(true);
+      expect(log).toHaveBeenCalledWith('Disconnected from box. Ordewell keeps running there.');
+    });
+
+    it('ends the forward when the terminal goes away', async () => {
+      await start();
+      const added = listenersFor('SIGHUP').filter((l) => !priorListeners.get('SIGHUP')!.includes(l));
+      (added[0] as () => void)();
+
+      expect(remote.forwards[0].closed).toBe(true);
+      expect(daemon.stopDaemon).not.toHaveBeenCalled();
+    });
+
+    it('says when the connection drops', async () => {
+      await start();
+      remote.forwards[0].drop();
+
+      await vi.waitFor(() => expect(frame().replace(/\s+/g, ' ')).toContain('Lost the connection to box'));
+    });
+
+    it('says how to sign a runner in there, and runs nothing on this computer', async () => {
+      apiClient.getSettings.mockImplementation(async () => ({ aiProvider: 'claude-code' }));
+      apiClient.getRunners.mockImplementation(async () => ({
+        runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true, auth: { state: 'signed-out', loginCommand: ['claude', 'auth', 'login'] } }],
+        orchestratorModel: '',
+      }));
+      const spawn = vi.fn();
+      void handleTui(['--ssh', 'box'], { ssh: remote, spawn: spawn as unknown as LoginSpawn });
+      await vi.waitFor(() => expect(frame()).toContain('Claude Code is not signed in'));
+      type('/login');
+
+      await vi.waitFor(() => expect(frame().replace(/\s+/g, ' ')).toContain('Sign in on box itself'));
+      expect(frame().replace(/\s+/g, ' ')).toContain('`claude auth login`');
+      expect(spawn).not.toHaveBeenCalled();
+      expect(fakeTerminal.suspend).not.toHaveBeenCalled();
+    });
+
+    it('does not update this computer from a session on another', async () => {
+      await start();
+      type('/update');
+
+      await vi.waitFor(() => expect(frame().replace(/\s+/g, ' ')).toContain('To update Ordewell on box'));
+    });
+
+    it('keeps its mouse choice here and writes nothing else of this computer', async () => {
+      await start();
+      type('/mouse off');
+
+      await vi.waitFor(() => expect(saveEnvVar).toHaveBeenCalledWith('ORDEWELL_TUI_MOUSE', 'false'));
+      type('/key-set deepseek sk-remote');
+      await vi.waitFor(() => expect(apiClient.updateSettings).toHaveBeenCalledWith({ env: { DEEPSEEK_API_KEY: 'sk-remote' } }));
+      expect(saveEnvVar).toHaveBeenCalledTimes(1);
+    });
+
+    const refused = async (args: string[]): Promise<string> => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      exitSpy.mockImplementation((() => { throw new Error('exit'); }) as never);
+      await expect(handleTui(args, { ssh: remote })).rejects.toThrow('exit');
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(fakeTerminal.draw).not.toHaveBeenCalled();
+      const message = String(error.mock.calls[0][0]);
+      error.mockRestore();
+      return message;
+    };
+
+    it('prints how to connect once from a terminal when ssh would prompt', async () => {
+      remote.answers.connect = { code: 255, stdout: '', stderr: 'Permission denied (publickey).' };
+
+      const message = await refused(['--ssh', 'box', '/srv/app']);
+
+      expect(message).toContain('Connect once from a terminal');
+      expect(message).toContain('  1. Run: ssh box');
+      expect(message).toContain('  3. Run: ordewell tui --ssh box /srv/app');
+    });
+
+    it('refuses --port beside --ssh before running ssh', async () => {
+      const message = await refused(['--ssh', 'box', '--port', '4000']);
+
+      expect(message).toContain('--port does not apply with --ssh');
+      expect(remote.scripts).toEqual([]);
     });
   });
 });

@@ -16,7 +16,7 @@ import { wantsHelp } from './utils/args';
 import { suggestForLongDash } from './utils/longDash';
 import { suggestCommand } from './utils/commandSuggestion';
 
-const TUI_FLAGS = new Set(['--workspace', '--port']);
+const TUI_FLAGS = new Set(['--workspace', '--port', '--ssh']);
 
 /**
  * The demo reads, moves and writes nothing of the user's, and starts no
