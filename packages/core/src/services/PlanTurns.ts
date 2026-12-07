@@ -52,6 +52,8 @@ export interface TurnPrompt extends SkillInvocation {
   authority?: TurnAuthority;
   /** The message was force sent: the turn replaces the one it stopped. */
   forced?: true;
+  /** The turn took messages from the queue that no call waits on: only the stream says how it ends. */
+  queued?: true;
   /** The turn is the user's Retry compaction of a planner paused on its context, on the inputs the pause kept. */
   recovery?: PlannerContextPause;
 }
@@ -806,8 +808,9 @@ export class PlanTurns {
     const ids = new Set(batch.map((t) => t.id));
     const running: Running = { release: this.host.holdStarts(), ids, batch, ...(opts.recovery ? { recovery: true } : {}) };
     this.running = running;
-    const prompt = turnPrompt(batch);
     const fromQueue = new Set(batch.filter((t) => t.queued).map((t) => t.id));
+    const unanswered = fromQueue.size > 0 && !batch.some((t) => this.waiters.has(t.id));
+    const prompt: TurnPrompt = { ...turnPrompt(batch), ...(unanswered ? { queued: true } : {}) };
     // Taken: out of the queue for good, so a usage limit that keeps them shows none twice.
     // Whatever another client's Stop left now waits behind this turn.
     for (const t of plan.pendingTurns ?? []) delete t.parked;

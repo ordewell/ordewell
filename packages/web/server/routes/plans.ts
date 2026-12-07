@@ -186,7 +186,10 @@ export function plansRoute(pool: OrchestratorPool) {
       const body: unknown = await c.req.json().catch(() => ({}));
       const from = sender(typeof body === 'object' && body !== null ? Reflect.get(body, 'client') : undefined);
       const sessionId = c.req.param('sessionId');
-      if (from) return c.json(pool.stopPlanner(sessionId, callerWorkspace(c), from) satisfies CancelPlanningResponse);
+      if (from) {
+        const { cancelled, returned } = pool.stopPlanner(sessionId, callerWorkspace(c), from);
+        return c.json({ cancelled, ...(returned?.length ? { returned } : {}) } satisfies CancelPlanningResponse);
+      }
       return c.json({ cancelled: pool.cancelPlanning(sessionId, callerWorkspace(c)) } satisfies CancelPlanningResponse);
     } catch (err) {
       return failure(c, err, 'stop planning');

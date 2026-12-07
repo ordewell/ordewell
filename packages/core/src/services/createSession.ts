@@ -1090,7 +1090,7 @@ export class Session {
       },
       run: async (prompt, { taken, signal }) => {
         const reply = (turnSignal: AbortSignal | undefined, wakeUp?: WakeUpTurn) => this.conversation.reply(prompt, {
-          signal: turnSignal, onCommit: taken, wakeUps: prompt.wakeUps, asides: prompt.asides, forced: prompt.forced, ...(wakeUp ? { wakeUp } : {}), ...(prompt.recovery ? { recovery: prompt.recovery } : {}),
+          signal: turnSignal, onCommit: taken, wakeUps: prompt.wakeUps, asides: prompt.asides, forced: prompt.forced, queued: prompt.queued, ...(wakeUp ? { wakeUp } : {}), ...(prompt.recovery ? { recovery: prompt.recovery } : {}),
         });
         // Wake-ups that ride with a user's message are context for the user's turn, which answers them, a failed one's retry included.
         const carries = prompt.wakeUps.length > (prompt.asides?.length ?? 0);

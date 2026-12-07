@@ -263,7 +263,7 @@ export type SessionMessage =
    * `startedAt` (ISO) is when it began, which a surface counts its elapsed
    * time from (#81); an older daemon sends none.
    */
-  | { type: 'planner_turn_started'; turnId: string; prompt?: string; skills?: SkillLoadNotice[]; wakeUps?: string[]; supervisor?: true; forced?: true; startedAt?: string }
+  | { type: 'planner_turn_started'; turnId: string; prompt?: string; skills?: SkillLoadNotice[]; wakeUps?: string[]; supervisor?: true; forced?: true; queued?: true; startedAt?: string }
   | { type: 'planner_skill_loaded'; turnId: string; skill: SkillLoadNotice }
   /**
    * A planner turn is over; nothing more carries its `turnId`. Emitted exactly

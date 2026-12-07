@@ -236,6 +236,13 @@ export type PickerAction =
   | { kind: 'inbox' }
   | { kind: 'inbox-answer'; escalationId: string };
 
+/** One message of the planner queue the daemon holds. */
+export interface SharedPrompt {
+  id: string;
+  text: string;
+  own: boolean;
+}
+
 export interface PickerState {
   title: string;
   hint?: string;
@@ -695,6 +702,10 @@ export interface TuiState {
    * settling turn, oldest first.
    */
   queuedPrompts: PromptHold;
+  /** The plan an open editor or picker was opened on, which the edit it makes names (ADR-0084 M8). */
+  editBase: string | null;
+  /** The planner queue as the daemon last told it, every client's messages; `own` marks this terminal's (ADR-0084 M8). */
+  sharedQueue: readonly SharedPrompt[];
   /**
    * A first Esc during a planner turn: the stop is armed and one more Esc
    * commits it. Cleared by `stopDisarmed`, which the runtime schedules, or by
@@ -975,6 +986,8 @@ export const STATE_SCOPE = {
   overlay: 'screen',
   pendingApprovals: 'session',
   queuedPrompts: 'session',
+  sharedQueue: 'session',
+  editBase: 'session',
   stopArmed: 'session',
   stopArmToken: 'screen',
   stopRequested: 'session',
@@ -1082,6 +1095,8 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     overlay: null,
     pendingApprovals: [],
     queuedPrompts: EMPTY_HOLD,
+    sharedQueue: [],
+    editBase: null,
     stopArmed: false,
     stopArmToken: 0,
     stopRequested: false,

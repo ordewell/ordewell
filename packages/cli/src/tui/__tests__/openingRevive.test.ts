@@ -110,8 +110,7 @@ describe('an opening retried after a revived daemon', () => {
     h.fire({ type: 'loadSession', sessionId: 'B' });
     await vi.waitFor(() => expect(h.state.sessionId).toBe('B'));
     expect(h.state.planner).toBe('joined');
-    h.type("B's next prompt");
-    expect(h.state.queuedPrompts).toEqual(["B's next prompt"]);
+    h.deps.dispatch({ type: 'queueChanged', sessionId: 'B', queue: [{ id: 'q-b', text: "B's next prompt", own: true }] });
     const transcript = messagesOf(h.state).map((m) => [m.role, m.text]);
 
     revive.resolve(true);
@@ -121,18 +120,18 @@ describe('an opening retried after a revived daemon', () => {
     expect(h.state.goal).toBe('Plan B');
     expect(h.state.planner).toBe('joined');
     expect(h.state.turnGate.open).toBe('turn-b');
-    expect(h.state.queuedPrompts).toEqual(["B's next prompt"]);
+    expect(h.state.sharedQueue.map((p) => p.text)).toEqual(["B's next prompt"]);
     expect(messagesOf(h.state).map((m) => [m.role, m.text]).slice(0, transcript.length)).toEqual(transcript);
     expect(messagesOf(h.state).some((m) => m.text === 'Opening goal')).toBe(false);
     expect(h.api.sendConversationMessage).not.toHaveBeenCalled();
     // The welcome that asked for it is gone, so the goal is not opened behind B's back.
     expect(h.api.startConversation).toHaveBeenCalledTimes(1);
 
-    // B's own turn ending is what sends B's prompt, to B.
+    // B's own turn ending frees B; its prompt is in the daemon's queue, which sends it.
     h.deps.dispatch({ type: 'sessionMessage', sessionId: 'B', message: { type: 'planner_turn_ended', turnId: 'turn-b', outcome: 'message' } });
     await h.settle();
-    expect(h.api.sendConversationMessage).toHaveBeenCalledTimes(1);
-    expect(h.api.sendConversationMessage).toHaveBeenCalledWith('B', "B's next prompt");
+    expect(h.state.planner).toBe('idle');
+    expect(h.api.sendConversationMessage).not.toHaveBeenCalled();
   });
 
   it('retries an opening still on screen, in the same session, and drains what was typed behind it there', async () => {
