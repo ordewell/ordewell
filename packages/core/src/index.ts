@@ -210,6 +210,8 @@ export { abbreviateHome, resolveSkillInvocation, plannerMessage, plannerTranscri
 export { PlanEditError, PlanOutdatedError } from './services/PlanEditError';
 export { planRevision } from './services/planRevision';
 export type { PlanEditRevision } from './services/PlanEditor';
+export type { PlanSender } from './models/Task';
+export type { QueuedPlannerMessage } from './services/SessionMessage';
 export type * from './daemonContract';
 export { DaemonRefusal, refusalOf } from './utils/daemonRefusal';
 export { redactAgentText } from './utils/redactSecrets';

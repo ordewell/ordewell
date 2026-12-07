@@ -37,6 +37,9 @@ import {
   type PlanStartResponse,
   PlanOutdatedError,
   type PlanEditResponse,
+  type PlanSender,
+  type QueueMessageResponse,
+  type UnqueueMessageResponse,
   type PlanEditRevision,
   RUNNER_PLAN_REFUSAL,
   callerInRunnerGroup,
@@ -60,6 +63,18 @@ async function runUserCommand(session: ReturnType<OrchestratorPool['session']>, 
   const outcome = await session.execute(command, { kind: 'user' });
   if (!outcome.ok) throw new TaskControlError(outcome.message);
   return outcome;
+}
+
+/** The client a request names itself as, which an older one does not. */
+function sender(client: unknown): PlanSender | undefined {
+  return typeof client === 'string' && client ? { client } : undefined;
+}
+
+/** What a planner message's request adds to its words; empty for an older client, so nothing is passed on. */
+function messageExtras(client: unknown, queued?: unknown): [{ sender?: PlanSender; takeQueued?: boolean }] | [] {
+  const from = sender(client);
+  if (!from && queued !== true) return [];
+  return [{ ...(from ? { sender: from } : {}), ...(queued === true ? { takeQueued: true } : {}) }];
 }
 
 /**
@@ -165,10 +180,14 @@ export function plansRoute(pool: OrchestratorPool) {
   // Distinct from the stop route above, which halts *execution* (running
   // tasks). This aborts a planning turn in flight — a harmless no-op, not a
   // 404, when the session simply isn't planning right now.
-  router.post('/:sessionId/planning/stop', (c) => {
+  router.post('/:sessionId/planning/stop', async (c) => {
     try {
-      const cancelled = pool.cancelPlanning(c.req.param('sessionId'), callerWorkspace(c));
-      return c.json({ cancelled } satisfies CancelPlanningResponse);
+      // An older client sends no body at all.
+      const body: unknown = await c.req.json().catch(() => ({}));
+      const from = sender(typeof body === 'object' && body !== null ? Reflect.get(body, 'client') : undefined);
+      const sessionId = c.req.param('sessionId');
+      if (from) return c.json(pool.stopPlanner(sessionId, callerWorkspace(c), from) satisfies CancelPlanningResponse);
+      return c.json({ cancelled: pool.cancelPlanning(sessionId, callerWorkspace(c)) } satisfies CancelPlanningResponse);
     } catch (err) {
       return failure(c, err, 'stop planning');
     }
@@ -437,9 +456,9 @@ export function plansRoute(pool: OrchestratorPool) {
   // The planner decides what happens next.
   router.post('/:sessionId/converse/message', async (c) => {
     try {
-      const { message, surface } = await jsonObject<{ message?: string; surface?: unknown }>(c);
+      const { message, surface, client } = await jsonObject<{ message?: string; surface?: unknown; client?: unknown }>(c);
       if (!message) return c.json({ error: 'message is required' }, 400);
-      const plan = await pool.continuePlanning(c.req.param('sessionId'), message, callerWorkspace(c), clientSurface(surface));
+      const plan = await pool.continuePlanning(c.req.param('sessionId'), message, callerWorkspace(c), clientSurface(surface), ...messageExtras(client));
       return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
     } catch (err) {
       return failure(c, err, 'conversation message');
@@ -451,10 +470,34 @@ export function plansRoute(pool: OrchestratorPool) {
   // anything waiting. With no turn in flight it is the plain send above.
   router.post('/:sessionId/converse/message/now', async (c) => {
     try {
-      const { message, surface } = await jsonObject<{ message?: string; surface?: unknown }>(c);
-      if (!message) return c.json({ error: 'message is required' }, 400);
-      const plan = await pool.forceSendPrompt(c.req.param('sessionId'), message, callerWorkspace(c), clientSurface(surface));
+      const { message, surface, client, queued } = await jsonObject<{ message?: string; surface?: unknown; client?: unknown; queued?: unknown }>(c);
+      if (!message && queued !== true) return c.json({ error: 'message is required' }, 400);
+      const plan = await pool.forceSendPrompt(c.req.param('sessionId'), message ?? '', callerWorkspace(c), clientSurface(surface), ...messageExtras(client, queued));
       return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
+    } catch (err) {
+      return failure(c, err, 'conversation message');
+    }
+  });
+
+  // A message typed behind a turn waits in the queue every client of the
+  // session is shown (ADR-0084 M8). Answered at once: the stream says what
+  // becomes of it.
+  router.post('/:sessionId/converse/queue', async (c) => {
+    try {
+      const { message, surface, client } = await jsonObject<{ message?: string; surface?: unknown; client?: unknown }>(c);
+      if (!message) return c.json({ error: 'message is required' }, 400);
+      const from = sender(client);
+      const id = pool.session(c.req.param('sessionId'), callerWorkspace(c)).queuePrompt(message, { surface: clientSurface(surface), ...(from ? { sender: from } : {}) });
+      return c.json({ ...(id ? { id } : {}) } satisfies QueueMessageResponse);
+    } catch (err) {
+      return failure(c, err, 'conversation message');
+    }
+  });
+
+  router.delete('/:sessionId/converse/queue/:queueId', (c) => {
+    try {
+      const text = pool.session(c.req.param('sessionId'), callerWorkspace(c)).unqueuePrompt(c.req.param('queueId'));
+      return c.json((text === undefined ? { removed: false } : { removed: true, text }) satisfies UnqueueMessageResponse);
     } catch (err) {
       return failure(c, err, 'conversation message');
     }

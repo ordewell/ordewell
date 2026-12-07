@@ -6,7 +6,7 @@ import type { DiscoveredModel } from './models/Task';
 import type { PlannerNotReady } from './services/plannerReadiness';
 import type { SessionHeld } from './services/sessionLease';
 import type { PendingApproval } from './services/PendingApprovals';
-import type { AccountLimitsMessage, ChildMessageOutcome, ChildPlanEntry, ChildPlanView, RunView, SessionMessage, SessionNotice, SurfacePlan, SurfacePlanState } from './services/SessionMessage';
+import type { AccountLimitsMessage, ChildMessageOutcome, ChildPlanEntry, ChildPlanView, QueuedPlannerMessage, RunView, SessionMessage, SessionNotice, SurfacePlan, SurfacePlanState } from './services/SessionMessage';
 import type { ConversationCompaction, RewindTarget } from './services/PlannerConversation';
 import type { PlannerModelRecall } from './services/PlannerModelMemory';
 import type { OrchestratorOption } from './services/ProviderRouting';
@@ -279,6 +279,8 @@ export interface PlanStartResponse {
 
 export interface CancelPlanningResponse {
   cancelled: boolean;
+  /** What the stopping client had queued, for its composer; absent from a daemon older than the queue. */
+  returned?: string[];
 }
 
 /** `POST …/converse/resend/cancel`: `cancelled` is false when nothing waited. */
@@ -457,6 +459,37 @@ export interface AccountLoginResponse {
 export interface AccountsChangedFrame {
   type: 'accounts_changed';
   accounts: RunnerAccountRef[];
+}
+
+/**
+ * Sent on every session socket after a settings write the daemon takes, and
+ * when the settings file changes under it (ADR-0084 M8), unstamped: it only
+ * says to read them again, since what a client reads depends on its session.
+ */
+export interface SettingsChangedFrame {
+  type: 'settings_changed';
+}
+
+/**
+ * The messages waiting for the session's planner, whole each time and
+ * unstamped, so it replaces what a client holds. Sent on every change, and on
+ * join when any wait: a socket's `connected` starts from an empty queue.
+ */
+export interface PlannerQueueFrame {
+  type: 'planner_queue';
+  sessionId: string;
+  queue: QueuedPlannerMessage[];
+}
+
+/** A queued message's id; absent while it waits behind an opening that has none to give yet. */
+export interface QueueMessageResponse {
+  id?: string;
+}
+
+/** `removed` is false when a turn already had the message, which then must not come back to a composer. */
+export interface UnqueueMessageResponse {
+  removed: boolean;
+  text?: string;
 }
 
 /** One skill as a composer lists it: never its body (a task card shows the name, the planner reads the rest). */

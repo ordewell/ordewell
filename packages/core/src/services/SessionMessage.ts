@@ -1,6 +1,6 @@
 import type { AccountLimitSnapshot } from '../models/AccountLimits';
 import type { RunnerSignIn } from './signInHint';
-import { rejoinPlanTree, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type LegacyPlanState, type PlanState, type PendingPlanTurn, type PlannerCompaction, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
+import { rejoinPlanTree, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type LegacyPlanState, type PlanState, type PendingPlanTurn, type PlannerCompaction, type PlanSender, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
 import { planRevision } from './planRevision';
 import type { SessionBilling, AttemptUsage, ContextFill, ModelUsage, PlanUsage, UsageTotals } from '../models/Usage';
 import type { ExecutionRecord } from '../models/Execution';
@@ -165,6 +165,14 @@ export type SerializedTask = {
 /** Skill loads go out as notices: their bodies are for the planner, and stay in the session. */
 export type SerializedConversationMessage = Omit<ConversationMessage, 'skill'> & { skill?: SkillLoadNotice };
 export type SerializedPendingTurn = Omit<PendingPlanTurn, 'skills'> & { skills?: SkillLoadNotice[] };
+
+/** A message waiting for the planner, as every client of the session is shown it (ADR-0084 M8). */
+export interface QueuedPlannerMessage {
+  id: string;
+  /** As its sender typed it, so a client that takes it back can edit it. */
+  text: string;
+  sender?: PlanSender;
+}
 
 /**
  * A task as a surface is sent it: its attempt's skills are notices, whole in

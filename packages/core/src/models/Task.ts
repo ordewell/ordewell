@@ -983,6 +983,11 @@ export interface QueuedMessage {
 /** Who a planner turn answers (ADR-0029): the user's message, or a wake-up batch the supervisor is given. */
 export type PlanTurnSource = 'user' | 'supervisor';
 
+/** Which client sent something, as the client says: no credential, only a way to tell two apart. */
+export interface PlanSender {
+  client: string;
+}
+
 /**
  * A planner turn's input not yet answered by a turn that ended. It leaves the
  * plan with the change its turn made, in the same save, so a reload replays
@@ -993,6 +998,14 @@ export type PlanTurnSource = 'user' | 'supervisor';
 export interface PendingPlanTurn {
   id: string;
   source: PlanTurnSource;
+  /** The client a user's message came from, when it named itself (ADR-0084 M8); absent on one saved before. */
+  sender?: PlanSender;
+  /** Waiting in the queue every client is shown, until a turn takes it. */
+  queued?: true;
+  /** Another client's Stop left it queued: it waits behind the next turn something else opens. */
+  parked?: true;
+  /** A queued message as its sender typed it, where `text` is what its skills left of it. */
+  typed?: string;
   /** The user's message, or a wake-up batch's digest. */
   text: string;
   timestamp: string;

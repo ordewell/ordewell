@@ -20,6 +20,10 @@ import {
   type AccountChangeResponse,
   type AccountLoginResponse,
   type AccountsChangedFrame,
+  type CancelPlanningResponse,
+  type PlannerQueueFrame,
+  type PlanSender,
+  type SettingsChangedFrame,
   type AccountsResponse,
   type AddAccountRequest,
   type RunnerAccount,
@@ -207,6 +211,9 @@ export interface OrchestratorPoolDeps {
   isolationPreview?: IIsolationPreview;
 }
 
+/** Long enough for a write and the file watch's report of it to be told once. */
+const SETTINGS_TELL_MS = 100;
+
 export class OrchestratorPool {
   // A daemon serves several workspaces; login selection must never follow
   // whichever session was opened most recently (ADR-0051).
@@ -243,6 +250,8 @@ export class OrchestratorPool {
   private workspaceInstallations = new Map<string, RunnerInstall>();
   private cachedProviderLists: Record<string, string[]> | undefined;
   private settingsService = new SettingsService();
+  private settingsWatch: { dispose(): void } | null = null;
+  private settingsTelling: ReturnType<typeof setTimeout> | null = null;
   private plannerModelMemory = new PlannerModelMemory(this.settingsService);
   /**
    * The model a settings write picked in this daemon, and the workspace it was
@@ -370,12 +379,48 @@ export class OrchestratorPool {
     this.connectAccountLimits(sessionId, ws);
     const session = this.sessions.get(sessionId);
     if (session) void this.tellTree(sessionId, session, [ws]);
+    // A new socket starts from an empty queue, so only a waiting one is news.
+    if (session?.queuedPrompts().length) this.tellQueue(sessionId, session, [ws]);
+    this.watchSettings();
   }
 
   unsubscribe(sessionId: string, ws: WebSocket): void {
     this.clients.get(sessionId)?.delete(ws);
     if (this.clients.get(sessionId)?.size === 0) this.clients.delete(sessionId);
     this.releaseUnusedAccountLimits();
+    if (this.clients.size === 0) this.stopWatchingSettings();
+  }
+
+  /** The planner queue as it stands, to the session's sockets (ADR-0084 M8). */
+  private tellQueue(sessionId: string, session: Session, sockets?: WebSocket[]): void {
+    if (this.sessions.get(sessionId) !== session) return;
+    const payload = JSON.stringify({ type: 'planner_queue', sessionId, queue: session.queuedPrompts() } satisfies PlannerQueueFrame);
+    this.send(sessionId, this.sessionWorkspaces.get(sessionId), payload, sockets);
+  }
+
+  /**
+   * Every connected client reads its settings again (ADR-0084 M8). Told once
+   * for the writes that land together, as one write and the file watch's own
+   * word on it do.
+   */
+  private settingsChanged(): void {
+    if (this.settingsTelling) return;
+    this.settingsTelling = setTimeout(() => {
+      this.settingsTelling = null;
+      const payload = JSON.stringify({ type: 'settings_changed' } satisfies SettingsChangedFrame);
+      for (const sessionId of this.clients.keys()) this.send(sessionId, undefined, payload);
+    }, SETTINGS_TELL_MS);
+    this.settingsTelling.unref?.();
+  }
+
+  /** Another process writes the same file (the CLI, a TUI, another daemon): watched while anyone is connected to hear it. */
+  private watchSettings(): void {
+    this.settingsWatch ??= this.settingsService.watch(() => this.settingsChanged());
+  }
+
+  private stopWatchingSettings(): void {
+    this.settingsWatch?.dispose();
+    this.settingsWatch = null;
   }
 
   private connectAccountLimits(sessionId: string, ws: WebSocket): void {
@@ -428,6 +473,8 @@ export class OrchestratorPool {
     if (clients?.size === 0) this.clients.delete(sessionId);
     for (const ws of this.clients.get(sessionId) ?? []) this.connectAccountLimits(sessionId, ws);
     session.children.onChange(() => void this.tellTree(sessionId, session));
+    session.onQueueChange(() => this.tellQueue(sessionId, session));
+    if (session.queuedPrompts().length) this.tellQueue(sessionId, session);
   }
 
   /** The tree as it stands. A failed read tells nothing: the list route is where a surface hears why. */
@@ -696,6 +743,7 @@ export class OrchestratorPool {
         ? (current.includes(id) ? current : [...current, id])
         : current.filter((r) => r !== id);
     });
+    this.settingsChanged();
   }
 
   /**
@@ -744,6 +792,7 @@ export class OrchestratorPool {
     const live = sessionId ? this.live(sessionId, workspace) : undefined;
     this.settingsService.updateRunSettings(changes);
     live?.applyRunSettings(changes);
+    this.settingsChanged();
     return this.getSettings(sessionId, workspace);
   }
 
@@ -756,6 +805,7 @@ export class OrchestratorPool {
   /** The way a surface changes that setting, and where it then stands; a running Session keeps what it opened with. */
   async changeContainers(change: ContainerChange, workspace?: string): Promise<ContainerChangeResponse> {
     const refused = await changeContainers(change, { settings: this.settingsService, ...this.docker() });
+    this.settingsChanged();
     return { refused, status: await this.containerStatus(false, workspace) };
   }
 
@@ -929,6 +979,7 @@ export class OrchestratorPool {
     if (rejectedEnvKeys.length > 0) settings.rejectedEnvKeys = rejectedEnvKeys;
     if (unsavedEnvKeys.length > 0) settings.unsavedEnvKeys = unsavedEnvKeys;
     if (selection?.recall) settings.switchRecall = selection.recall;
+    this.settingsChanged();
     return settings;
   }
 
@@ -949,6 +1000,7 @@ export class OrchestratorPool {
 
   setOrchestratorModel(model: string): string {
     process.env.ORCHESTRATOR_MODEL = model;
+    this.settingsChanged();
     return model;
   }
 
@@ -1464,9 +1516,9 @@ export class OrchestratorPool {
    * session's own planner gate waits for the probe, asks a planner recorded
    * signed out again, and judges the planner, as it does for every turn.
    */
-  async continuePlanning(sessionId: string, message: string, workspace: string | undefined, surface?: ClientSurface): Promise<LegacyPlanState> {
+  async continuePlanning(sessionId: string, message: string, workspace: string | undefined, surface?: ClientSurface, extras?: { sender?: PlanSender }): Promise<LegacyPlanState> {
     const session = this.session(sessionId, workspace);
-    return session.continueConversation(message, { surface });
+    return session.continueConversation(message, { surface, ...extras });
   }
 
   /** Condense a session's conversation. The summary turn is a planner turn, so `cancelPlanning` stops it. */
@@ -1481,9 +1533,9 @@ export class OrchestratorPool {
    * answers this message in the turn that replaces it, ahead of anything
    * waiting.
    */
-  async forceSendPrompt(sessionId: string, message: string, workspace: string | undefined, surface?: ClientSurface): Promise<LegacyPlanState> {
+  async forceSendPrompt(sessionId: string, message: string, workspace: string | undefined, surface?: ClientSurface, extras?: { sender?: PlanSender; takeQueued?: boolean }): Promise<LegacyPlanState> {
     const session = this.session(sessionId, workspace);
-    return session.forceSendPrompt(message, { surface });
+    return session.forceSendPrompt(message, { surface, ...extras });
   }
 
   /** Retry a compaction paused on the planner's context: a planner turn, and gated as one. */
@@ -1500,6 +1552,11 @@ export class OrchestratorPool {
   cancelPlanning(sessionId: string, workspace: string | undefined): boolean {
     // A first turn still waiting for the probe is the session's to stop too.
     return this.live(sessionId, workspace)?.abortPlannerTurn() ?? false;
+  }
+
+  /** {@link cancelPlanning} by a client that named itself: its queued messages come back, others' stay (ADR-0084 M8). */
+  stopPlanner(sessionId: string, workspace: string | undefined, by: PlanSender): CancelPlanningResponse {
+    return this.live(sessionId, workspace)?.stopPlanner(by) ?? { cancelled: false, returned: [] };
   }
 
   /**
@@ -1634,7 +1691,12 @@ export class OrchestratorPool {
     return reclaimContainers(sessionId, this.settingsService.getAll().containers);
   }
 
-  destroyAll(): void { for (const id of this.sessions.keys()) this.destroy(id); }
+  destroyAll(): void {
+    for (const id of this.sessions.keys()) this.destroy(id);
+    this.stopWatchingSettings();
+    if (this.settingsTelling) clearTimeout(this.settingsTelling);
+    this.settingsTelling = null;
+  }
 }
 
 export const scanWorkspaces = scanWorkspacesImpl;
