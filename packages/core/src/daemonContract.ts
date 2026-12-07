@@ -54,6 +54,8 @@ export type DaemonErrorCode =
   | 'conversation_busy'
   /** The user stopped the planner turn: the turn ended as asked, so a client stays quiet. */
   | 'planner_turn_stopped'
+  /** A plan edit made on a plan that has changed since (ADR-0084 M8); `plan` is the newer one. */
+  | 'plan_outdated'
   /** The planner turn settled after its plan was dropped; nothing it produced was kept. */
   | 'planner_turn_discarded'
   /** The selected planner cannot plan yet (no key, no base URL, no model); `plannerNotReady` says which. */
@@ -113,6 +115,8 @@ export type DaemonErrorCode =
 export interface ErrorBody {
   error: string;
   code?: DaemonErrorCode;
+  /** Set with `plan_outdated`: the plan as it is now, for the client to show instead of the one it edited. */
+  plan?: SurfacePlan;
   /** Set with `planner_not_ready`: the reason as data, so a client can word it in its own commands. */
   plannerNotReady?: PlannerNotReady;
   /** Set with `runner_not_ready`: the runner and its readiness, for a client to word and offer its recovery (`runnerChoice`). */
@@ -140,6 +144,11 @@ export interface Worded {
 
 export interface OkResponse extends Worded {
   ok: boolean;
+}
+
+/** A plan edit's answer: `revision` is the plan this edit left, which the client's next edit is made on. */
+export interface PlanEditResponse extends OkResponse {
+  revision?: string;
 }
 
 /**

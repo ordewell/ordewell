@@ -207,7 +207,9 @@ export { changeContainers, containerStatus, describeContainers, type ContainerCh
 export { describeProblems, type ContainerProblem } from './services/container/containerPreflight';
 export type { DockerCli } from './services/container/dockerCli';
 export { abbreviateHome, resolveSkillInvocation, plannerMessage, plannerTranscript, type SkillInvocation } from './services/skillInvocation';
-export { PlanEditError } from './services/PlanEditError';
+export { PlanEditError, PlanOutdatedError } from './services/PlanEditError';
+export { planRevision } from './services/planRevision';
+export type { PlanEditRevision } from './services/PlanEditor';
 export type * from './daemonContract';
 export { DaemonRefusal, refusalOf } from './utils/daemonRefusal';
 export { redactAgentText } from './utils/redactSecrets';

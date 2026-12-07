@@ -1,6 +1,7 @@
 import type { AccountLimitSnapshot } from '../models/AccountLimits';
 import type { RunnerSignIn } from './signInHint';
-import { resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type LegacyPlanState, type PlanState, type PendingPlanTurn, type PlannerCompaction, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
+import { rejoinPlanTree, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type LegacyPlanState, type PlanState, type PendingPlanTurn, type PlannerCompaction, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
+import { planRevision } from './planRevision';
 import type { SessionBilling, AttemptUsage, ContextFill, ModelUsage, PlanUsage, UsageTotals } from '../models/Usage';
 import type { ExecutionRecord } from '../models/Execution';
 import type { TaskLoop } from '../models/Loop';
@@ -180,14 +181,19 @@ export type SurfacePlan = Omit<LegacyPlanState, 'tasks' | 'conversationHistory' 
   tasks: SurfaceTask[];
   conversationHistory?: SerializedConversationMessage[];
   pendingTurns?: SerializedPendingTurn[];
+  /** Named by a client with an edit it makes on this plan; see {@link planRevision}. */
+  revision?: string;
 };
 
 /** The phase-tagged shape of {@link SurfacePlan}. */
-export type SurfacePlanState =
+export type SurfacePlanState = (
   | (Omit<Extract<PlanState, { phase: 'planning' }>, 'pendingTasks'> & { pendingTasks: SurfaceTask[] })
-  | (Omit<Extract<PlanState, { phase: 'executing' }>, 'pendingTasks' | 'executionLog'> & { pendingTasks: SurfaceTask[]; executionLog: SurfaceTask<TaskSnapshot>[] });
+  | (Omit<Extract<PlanState, { phase: 'executing' }>, 'pendingTasks' | 'executionLog'> & { pendingTasks: SurfaceTask[]; executionLog: SurfaceTask<TaskSnapshot>[] })
+) & { revision?: string };
 
 export type SerializedPlan = {
+  /** As on {@link SurfacePlan}. */
+  revision?: string;
   runSettings?: LegacyPlanState['runSettings'];
   /** What waits on the planner's usage limit, and when it goes, so a surface can say so and offer to cancel it. */
   plannerResend?: LegacyPlanState['plannerResend'];
@@ -354,7 +360,7 @@ export type SessionMessage =
   // A call at the command seam (ADR-0029), with who made it: `text` is the
   // line the transcript keeps for it, so a reload shows what was shown live.
   | { type: 'execution_action'; record: ExecutionRecord; text: string }
-  | { type: 'task_updated'; taskId: string; changes: Record<string, unknown> }
+  | { type: 'task_updated'; taskId: string; changes: Record<string, unknown>; revision?: string }
   | { type: 'task_started'; taskId: string; order: number; title: string; runner: RunnerId; modelId?: string }
   | { type: 'task_output'; taskId: string; text: string }
   /**
@@ -491,6 +497,8 @@ export interface RunView {
   activity?: RunActivity;
   /** What will not move without a person (ADR-0053), as the newest status update said; absent from an older daemon's snapshot. */
   escalations?: Escalation[];
+  /** The plan these tasks are, as it named itself last: what an edit of them is made on. */
+  revision?: string;
 }
 
 export type RunInput = SessionMessage | PlanSnapshot;
@@ -651,6 +659,7 @@ export function surfacePlan({ queuedMessages: _carriedOverAtLoad, plannerSession
   return {
     ...plan,
     tasks: plan.tasks.map(surfaceTask),
+    revision: planRevision(plan.tasks),
     conversationHistory: surfaceConversation(plan.conversationHistory),
     pendingTurns: surfacePendingTurns(plan.pendingTurns),
     researchLog: plan.researchLog?.map((e) => ('type' in e ? e : surfaceStep(e))),
@@ -658,9 +667,10 @@ export function surfacePlan({ queuedMessages: _carriedOverAtLoad, plannerSession
 }
 
 export function surfacePlanState(state: PlanState): SurfacePlanState {
+  const revision = planRevision(rejoinPlanTree<Task>(state.pendingTasks, state.phase === 'executing' ? state.executionLog : []));
   return state.phase === 'planning'
-    ? { ...state, pendingTasks: state.pendingTasks.map(surfaceTask) }
-    : { ...state, pendingTasks: state.pendingTasks.map(surfaceTask), executionLog: state.executionLog.map(surfaceTask) };
+    ? { ...state, revision, pendingTasks: state.pendingTasks.map(surfaceTask) }
+    : { ...state, revision, pendingTasks: state.pendingTasks.map(surfaceTask), executionLog: state.executionLog.map(surfaceTask) };
 }
 
 /**
@@ -728,6 +738,7 @@ export type ChildControlOutcome =
 export function serializePlan(plan: LegacyPlanState): SerializedPlan {
   return {
     tasks: plan.tasks.map(serializeTask),
+    revision: planRevision(plan.tasks),
     runners: plan.runners,
     generatedAt: plan.generatedAt,
     runSettings: plan.runSettings,

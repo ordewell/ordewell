@@ -57,6 +57,7 @@ import type {
   MergePreflightResponse,
   ModelsResponse,
   OkResponse,
+  PlanEditResponse,
   PlanResponse,
   PrdResponse,
   ResolveConflictResponse,
@@ -126,6 +127,8 @@ function row<Response, Body = undefined>() {
 }
 
 const WS = ['workspace'] as const;
+/** `revision`: the plan the edit was made on; absent from a client with no view of it, whose edit lands as made. */
+const EDIT = ['workspace', 'revision'] as const;
 /** What the file and git reads take to pick the tree (ADR-0064 R2): the repo and the view scope. */
 const AT = ['workspace', 'repo', 'scope', 'sessionId', 'taskId'] as const;
 
@@ -190,10 +193,10 @@ export const DAEMON_ROUTES = {
   'plans.checkpointApprove': row<OkResponse, CheckpointRequest | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/checkpoint/approve', query: WS, live: 'sessionId' }),
   'plans.checkpointReject': row<OkResponse, CheckpointRequest | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/checkpoint/reject', query: WS, live: 'sessionId' }),
   'plans.resolveConflict': row<ResolveConflictResponse>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/resolve-conflict', query: WS, live: 'sessionId' }),
-  'plans.addTask': row<OkResponse, Partial<Task>>()({ method: 'POST', path: '/api/plans/:sessionId/tasks', query: WS, live: 'sessionId' }),
-  'plans.cardEdit': row<OkResponse, CardEdit>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/card-edit', query: WS, live: 'sessionId' }),
-  'plans.updateTask': row<OkResponse, Partial<Task>>()({ method: 'PUT', path: '/api/plans/:sessionId/tasks/:taskId', query: WS, live: 'sessionId' }),
-  'plans.deleteTask': row<OkResponse>()({ method: 'DELETE', path: '/api/plans/:sessionId/tasks/:taskId', query: WS, live: 'sessionId' }),
+  'plans.addTask': row<PlanEditResponse, Partial<Task>>()({ method: 'POST', path: '/api/plans/:sessionId/tasks', query: EDIT, live: 'sessionId' }),
+  'plans.cardEdit': row<PlanEditResponse, CardEdit>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/card-edit', query: EDIT, live: 'sessionId' }),
+  'plans.updateTask': row<PlanEditResponse, Partial<Task>>()({ method: 'PUT', path: '/api/plans/:sessionId/tasks/:taskId', query: EDIT, live: 'sessionId' }),
+  'plans.deleteTask': row<PlanEditResponse>()({ method: 'DELETE', path: '/api/plans/:sessionId/tasks/:taskId', query: EDIT, live: 'sessionId' }),
   'plans.approveReview': row<ApproveReviewResponse>()({ method: 'POST', path: '/api/plans/:sessionId/review/approve', query: WS, live: 'sessionId' }),
   'plans.converseStart': row<PlanResponse, GoalRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/start', query: WS, turn: true, live: 'sessionId' }),
   'plans.converseMessage': row<PlanResponse, PlannerMessageRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/message', query: WS, turn: true, live: 'sessionId' }),

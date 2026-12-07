@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import {
   flattenTasks,
   isCardEdit,
@@ -35,6 +35,9 @@ import {
   type CancelPlanningResponse,
   type CancelResumeResponse,
   type PlanStartResponse,
+  PlanOutdatedError,
+  type PlanEditResponse,
+  type PlanEditRevision,
   RUNNER_PLAN_REFUSAL,
   callerInRunnerGroup,
   clientSurface,
@@ -57,6 +60,26 @@ async function runUserCommand(session: ReturnType<OrchestratorPool['session']>, 
   const outcome = await session.execute(command, { kind: 'user' });
   if (!outcome.ok) throw new TaskControlError(outcome.message);
   return outcome;
+}
+
+/**
+ * The plan the client says it edited, and the one its edit left. With none
+ * named there is nothing to check, so no third argument is passed on.
+ */
+function editRevision(c: Context): { passed: [PlanEditRevision] | []; answer: () => PlanEditResponse } {
+  const baseRevision = c.req.query('revision') || undefined;
+  let revision: string | undefined;
+  return {
+    passed: baseRevision === undefined ? [] : [{ baseRevision, landed: (left) => { revision = left; } }],
+    answer: () => ({ ok: true, ...(revision !== undefined ? { revision } : {}) }),
+  };
+}
+
+/** A stale edit is answered with the plan as it is now (ADR-0084 M8); every other refusal as `failure` says it. */
+function editFailure(c: Context, pool: OrchestratorPool, err: unknown) {
+  if (!(err instanceof PlanOutdatedError)) return failure(c, err, 'task edit');
+  const plan = pool.live(c.req.param('sessionId') ?? '', callerWorkspace(c))?.planState;
+  return c.json({ error: err.message, code: 'plan_outdated', ...(plan ? { plan: surfacePlan(plan) } : {}) } satisfies ErrorBody, 409);
 }
 
 export function plansRoute(pool: OrchestratorPool) {
@@ -331,11 +354,12 @@ export function plansRoute(pool: OrchestratorPool) {
       // edit may set, moves the runner with what it scopes, checks the
       // dependency list against the whole plan, and lands it as one save. An
       // empty patch still asks whether the task exists at all.
-      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).updateTask(c.req.param('taskId'), changes);
+      const revision = editRevision(c);
+      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).updateTask(c.req.param('taskId'), changes, ...revision.passed);
       if (!result) return refuse(c, 404, 'Task not found', 'task_not_found');
-      return c.json({ ok: true } satisfies OkResponse);
+      return c.json(revision.answer());
     } catch (err) {
-      return failure(c, err, 'task edit');
+      return editFailure(c, pool, err);
     }
   });
 
@@ -346,32 +370,35 @@ export function plansRoute(pool: OrchestratorPool) {
       const edit = await jsonObject(c);
       if (!isCardEdit(edit)) return refuse(c, 400, 'Unknown card edit');
       if (edit.kind === 'runner') await pool.refuseBlockedTaskRunner(c.req.param('sessionId'), callerWorkspace(c), c.req.param('taskId'), edit.runner);
-      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).cardEdit(c.req.param('taskId'), edit);
+      const revision = editRevision(c);
+      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).cardEdit(c.req.param('taskId'), edit, ...revision.passed);
       if (!result) return refuse(c, 404, 'Task not found', 'task_not_found');
-      return c.json({ ok: true } satisfies OkResponse);
+      return c.json(revision.answer());
     } catch (err) {
-      return failure(c, err, 'task edit');
+      return editFailure(c, pool, err);
     }
   });
 
   router.delete('/:sessionId/tasks/:taskId', async (c) => {
     try {
-      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).removeTask(c.req.param('taskId'));
+      const revision = editRevision(c);
+      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).removeTask(c.req.param('taskId'), ...revision.passed);
       if (!result) return refuse(c, 404, 'Task not found', 'task_not_found');
-      return c.json({ ok: true } satisfies OkResponse);
+      return c.json(revision.answer());
     } catch (err) {
-      return failure(c, err, 'task edit');
+      return editFailure(c, pool, err);
     }
   });
 
   router.post('/:sessionId/tasks', async (c) => {
     try {
       const body = await jsonObject<Partial<Task>>(c);
-      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).addTask(body);
+      const revision = editRevision(c);
+      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).addTask(body, ...revision.passed);
       if (!result) return refuse(c, 404, 'Session not found', 'session_not_found');
-      return c.json({ ok: true } satisfies OkResponse);
+      return c.json(revision.answer());
     } catch (err) {
-      return failure(c, err, 'task edit');
+      return editFailure(c, pool, err);
     }
   });
 

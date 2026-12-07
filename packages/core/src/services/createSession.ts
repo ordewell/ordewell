@@ -100,7 +100,7 @@ import type { IRunner } from '../interfaces/IRunner';
 import type { TaskOutputSource } from '../interfaces/TaskOutputSource';
 import type { IsolationHandoff, IsolationMergeResult, IsolationView, IWorktreeIsolation } from '../interfaces/IWorktreeIsolation';
 import type { IsolationRunController } from './IsolationRunController';
-import { PlanEditor, type TaskEditOptions } from './PlanEditor';
+import { PlanEditor, type PlanEditRevision, type TaskEditOptions } from './PlanEditor';
 import { cardEditPatch, type CardEdit } from './CardEdit';
 import { cardEditNeedsUnstarted, runHoldsEditors } from '../taskRow';
 import type { PlannerDelegation, SubplannerBrief } from './PlanPrompts';
@@ -3306,11 +3306,11 @@ export class Session {
    * untouched and the edit is refused. A settled task of an idle plan, a failed
    * one a run ended on included, keeps the wider direct-edit contract.
    */
-  async cardEdit(taskId: string, edit: CardEdit): Promise<LegacyPlanState | null> {
+  async cardEdit(taskId: string, edit: CardEdit, revision: PlanEditRevision = {}): Promise<LegacyPlanState | null> {
     const target = flattenTasks(this.store.planTasks as Task[]).find((t) => t.id === taskId);
     const held = runHoldsEditors(this.isExecuting, this.activity);
     const requireUnstarted = target ? cardEditNeedsUnstarted(held, target) : held;
-    return this.editor.updateTask(taskId, cardEditPatch(edit), { requireUnstarted });
+    return this.editor.updateTask(taskId, cardEditPatch(edit), { ...revision, requireUnstarted });
   }
 
   /** Move one task onto a different runner, re-deriving what is scoped to it; see {@link PlanEditor.setTaskRunner}. */
@@ -3324,13 +3324,13 @@ export class Session {
   }
 
   /** Delete one task, cancelling its runner first if it runs; see {@link PlanEditor.removeTask}. */
-  async removeTask(taskId: string): Promise<LegacyPlanState | null> {
-    return this.editor.removeTask(taskId);
+  async removeTask(taskId: string, revision?: PlanEditRevision): Promise<LegacyPlanState | null> {
+    return this.editor.removeTask(taskId, revision);
   }
 
   /** Add one task, deriving what the caller left unset; see {@link PlanEditor.addTask}. */
-  async addTask(draft: Partial<Task>): Promise<LegacyPlanState | null> {
-    return this.editor.addTask(draft);
+  async addTask(draft: Partial<Task>, revision?: PlanEditRevision): Promise<LegacyPlanState | null> {
+    return this.editor.addTask(draft, revision);
   }
 
   loadPlan(plan: LegacyPlanState, goal: string, workspace: string, opts?: { sessionId?: string; persist?: boolean }): void {

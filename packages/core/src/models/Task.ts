@@ -1640,3 +1640,9 @@ export function keepExecutionState(current: readonly Task[], rewrite: Task[]): T
 
   return renumberTasks(overlay(rewrite, current));
 }
+
+/** The fields a task edit may set, the planner's and a user's alike. */
+export const UPDATABLE_FIELDS: (keyof Task)[] = [
+  'title', 'description', 'prompt', 'dependencies', 'assignedRunner', 'assignedModel', 'taskMode', 'type', 'userSteps', 'autonomy', 'sliceType', 'ops', 'skills',
+  'commands', 'script', 'timeoutMs', 'loop', 'research',
+];
