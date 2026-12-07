@@ -43,7 +43,7 @@ import { jsonlEventStore, treeEventLogFile } from '../utils/treeEventLog';
 import { ensureStateDirIgnored } from '../utils/fsHelpers';
 import { PendingApprovals, type PendingApproval } from './PendingApprovals';
 import { RunnerApprovals } from './RunnerApprovals';
-import { approvalScopes, isRunnerApproval, type ApprovalAnswer, type ApprovalRequest } from '../interfaces/IApproval';
+import { approvalScopes, isRunnerApproval, toApprovalDecision, type ApprovalAnswer, type ApprovalRequest } from '../interfaces/IApproval';
 import { HttpWebFetcher, type WebTransport } from './HttpWebFetcher';
 import type { ResolveAll } from './egressGuard';
 import type { ISearchProvider } from '../interfaces/ISearchProvider';
@@ -86,6 +86,7 @@ import { TurnBudgets, contextLine, taskReadsLine, webReadsLine } from './Planner
 import { mintSessionId } from '../utils/sessionId';
 import { savePrdMarkdown, extractPrdBlock } from '../utils/prdStore';
 import { takeUserActions } from '../utils/userActionLog';
+import { mergeLabels, type MachineLabel } from '../models/Machine';
 import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, wakeUpReply, type LegacyPlanState, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted, type PlanSender } from '../models/Task';
 import { AlreadyExecutingError, NoPlanError } from './SessionErrors';
 import { describeHeld, describeLost, SessionHeldError, type LeaseHost, type SessionHeld, type SessionLease } from './sessionLease';
@@ -140,6 +141,8 @@ export interface GeneratePlanOptions {
   sender?: PlanSender;
   /** A Send now takes everything queued along, ahead of its own text, which may be empty. */
   takeQueued?: boolean;
+  /** The machine the user sent this from (ADR-0084 M9). */
+  from?: MachineLabel;
 }
 
 /** A message sent behind the conversation's opening while it waits at the planner gate. */
@@ -1275,8 +1278,8 @@ export class Session {
   }
 
   /** The user's answer to an escalation; see {@link ExecutionCommands.answerEscalation}. `raiseTokens` goes with an Approve of a delegated task (ADR-0056 M5). */
-  async answerEscalation(id: string, option: string, note?: string, confirmed?: boolean, raiseTokens?: number): Promise<CommandOutcome> {
-    return this.commands.answerEscalation(id, option, note, confirmed, raiseTokens);
+  async answerEscalation(id: string, option: string, note?: string, confirmed?: boolean, raiseTokens?: number, from?: MachineLabel): Promise<CommandOutcome> {
+    return this.commands.answerEscalation(id, option, note, confirmed, raiseTokens, from);
   }
 
   /** Run one planner turn with its own {@link TurnEffects}, which only a turn that lands hands back. */
@@ -1690,8 +1693,46 @@ export class Session {
    * server's HTTP route, the VS Code webview, the TUI prompt — so the decision
    * path is identical regardless of who is looking.
    */
-  resolveApproval(id: string, answer: ApprovalAnswer): boolean {
-    return this.approvals.resolve(id, answer);
+  resolveApproval(id: string, answer: ApprovalAnswer, from?: MachineLabel): boolean {
+    const request = from && this.approvals.outstanding().find((pending) => pending.id === id)?.request;
+    if (!this.approvals.resolve(id, answer)) return false;
+    if (from && request) {
+      const denied = toApprovalDecision(answer).decision === 'deny';
+      this.recordMachineAction(`${denied ? 'Denied' : 'Allowed'} from ${from.machine}: ${request.subject}`, from);
+    }
+    return true;
+  }
+
+  /** A user's act that nothing else records, kept and announced with its machine (ADR-0084 M9). */
+  private recordMachineAction(text: string, from: MachineLabel): void {
+    if (!this.plan) return;
+    this.mutatePlan(() => {
+      this.conversation.recordMachineAction(text, from, new Date().toISOString());
+      return true;
+    }, () => this.broadcast({ type: 'machine_action', text, from }), 'after');
+  }
+
+  /**
+   * A plan edit that names its machine is recorded once it lands, and only
+   * then: one refused, or that changed nothing, leaves no line.
+   */
+  private labelledEdit<T extends PlanEditRevision>(options: T | undefined, done: () => string): T | undefined {
+    const from = options?.from;
+    if (!options || !from) return options;
+    return {
+      ...options,
+      landed: (revision: string) => {
+        options.landed?.(revision);
+        this.recordMachineAction(`${done()} from ${from.machine}.`, from);
+      },
+    };
+  }
+
+  /** How a line about one task names it: its number in the plan and its title. */
+  private editedTask(taskId: string): string {
+    const task = this.store.get(taskId);
+    if (!task) return 'Task';
+    return `Task ${taskRefOf(this.store.planTasks, taskId) ?? `#${task.order}`} "${task.title}"`;
   }
 
   /** Requests still waiting for an answer, replayed to a surface that connects mid-prompt. */
@@ -2419,6 +2460,7 @@ export class Session {
     return {
       source: 'user', ...this.resolveSkillInvocation(text), signal: options?.signal,
       ...(options?.sender ? { sender: options.sender, typed: text } : {}),
+      ...(options?.from ? { from: options.from } : {}),
     };
   }
 
@@ -2520,7 +2562,7 @@ export class Session {
     this.opening = pending;
     let opened: Promise<{ landed: LegacyPlanState; effects: TurnEffects }>;
     let draft: LegacyPlanState | null = null;
-    const sent = this.resolveSkillInvocation(goal);
+    const sent = { ...this.resolveSkillInvocation(goal), ...(options?.from ? { from: options.from } : {}) };
     try {
       // Wrapped: what this waits on is the opening's admission, not the opening.
       ({ opened } = await this.gate.admit('goal', options?.signal, () => {
@@ -2593,7 +2635,7 @@ export class Session {
     if (!goal) return;
     const failure = err instanceof PlannerTurnStoppedError ? undefined : (err instanceof Error ? err.message : String(err)) || 'The planner\'s first turn failed.';
     this.mutatePlan(() => {
-      this.conversation.recordUnansweredOpening({ text: goal.text, skills: goal.skills ?? [] }, goal.timestamp, failure);
+      this.conversation.recordUnansweredOpening({ text: goal.text, skills: goal.skills ?? [], ...(goal.from ? { from: goal.from } : {}) }, goal.timestamp, failure);
       return true;
     });
   }
@@ -2648,7 +2690,8 @@ export class Session {
       if (!this.plan) throw new Error('No planning conversation to continue');
       return this.plan;
     }
-    const input = this.userInput(whole, options);
+    const from = mergeLabels([...(taken?.from ?? []), ...(text.trim() ? [options?.from] : [])]);
+    const input = this.userInput(whole, from ? { ...options, from } : options);
     // Before the opening opens there is no turn to stop: it goes first behind it.
     if (!this.opening?.held && !this.plan) throw new Error('No planning conversation to continue');
     const sent = this.opening?.held ? this.behindOpening(input, true)! : this.turns.forceSend(input);
@@ -3365,7 +3408,7 @@ export class Session {
 
   /** Patch one task's fields, checked as the planner's task ops are; see {@link PlanEditor.updateTask}. */
   async updateTask(taskId: string, changes: Partial<Task>, options?: TaskEditOptions): Promise<LegacyPlanState | null> {
-    return this.editor.updateTask(taskId, changes, options);
+    return this.editor.updateTask(taskId, changes, this.labelledEdit(options, () => `${this.editedTask(taskId)} edited`));
   }
 
   /**
@@ -3382,7 +3425,7 @@ export class Session {
     const target = flattenTasks(this.store.planTasks as Task[]).find((t) => t.id === taskId);
     const held = runHoldsEditors(this.isExecuting, this.activity);
     const requireUnstarted = target ? cardEditNeedsUnstarted(held, target) : held;
-    return this.editor.updateTask(taskId, cardEditPatch(edit), { ...revision, requireUnstarted });
+    return this.editor.updateTask(taskId, cardEditPatch(edit), this.labelledEdit({ ...revision, requireUnstarted }, () => `${this.editedTask(taskId)} edited`));
   }
 
   /** Move one task onto a different runner, re-deriving what is scoped to it; see {@link PlanEditor.setTaskRunner}. */
@@ -3397,12 +3440,15 @@ export class Session {
 
   /** Delete one task, cancelling its runner first if it runs; see {@link PlanEditor.removeTask}. */
   async removeTask(taskId: string, revision?: PlanEditRevision): Promise<LegacyPlanState | null> {
-    return this.editor.removeTask(taskId, revision);
+    // Named before it goes.
+    const removed = this.editedTask(taskId);
+    return this.editor.removeTask(taskId, this.labelledEdit(revision, () => `${removed} removed`));
   }
 
   /** Add one task, deriving what the caller left unset; see {@link PlanEditor.addTask}. */
   async addTask(draft: Partial<Task>, revision?: PlanEditRevision): Promise<LegacyPlanState | null> {
-    return this.editor.addTask(draft, revision);
+    const title = typeof draft.title === 'string' && draft.title ? ` "${draft.title}"` : '';
+    return this.editor.addTask(draft, this.labelledEdit(revision, () => `Task${title} added`));
   }
 
   loadPlan(plan: LegacyPlanState, goal: string, workspace: string, opts?: { sessionId?: string; persist?: boolean }): void {

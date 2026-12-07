@@ -41,6 +41,7 @@ import {
   type QueueMessageResponse,
   type UnqueueMessageResponse,
   type PlanEditRevision,
+  type MachineLabel,
   RUNNER_PLAN_REFUSAL,
   callerInRunnerGroup,
   clientSurface,
@@ -50,6 +51,7 @@ import {
 import { OrchestratorPool, scanWorkspaces } from '../pool/orchestratorPool';
 import { failure, jsonObject, refuse } from './errors';
 import { callerWorkspace, sameWorkspace } from './liveSession';
+import { callerMachine, recordedMachine, userActor } from './machine';
 
 const NO_CHECKPOINT = 'The task is not waiting at a checkpoint: it was answered already, withdrawn, or has no runner left to hear it.';
 
@@ -59,8 +61,8 @@ function idOfRef(session: ReturnType<OrchestratorPool['session']>, ref: string):
 }
 
 /** One execution button's command, run as the user (ADR-0029): a refusal becomes the 400 the surface already shows. */
-async function runUserCommand(session: ReturnType<OrchestratorPool['session']>, command: ExecutionCommand): Promise<Extract<CommandOutcome, { ok: true }>> {
-  const outcome = await session.execute(command, { kind: 'user' });
+async function runUserCommand(session: ReturnType<OrchestratorPool['session']>, command: ExecutionCommand, from: MachineLabel | undefined): Promise<Extract<CommandOutcome, { ok: true }>> {
+  const outcome = await session.execute(command, userActor(from));
   if (!outcome.ok) throw new TaskControlError(outcome.message);
   return outcome;
 }
@@ -71,21 +73,23 @@ function sender(client: unknown): PlanSender | undefined {
 }
 
 /** What a planner message's request adds to its words; empty for an older client, so nothing is passed on. */
-function messageExtras(client: unknown, queued?: unknown): [{ sender?: PlanSender; takeQueued?: boolean }] | [] {
-  const from = sender(client);
-  if (!from && queued !== true) return [];
-  return [{ ...(from ? { sender: from } : {}), ...(queued === true ? { takeQueued: true } : {}) }];
+function messageExtras(client: unknown, from: MachineLabel | undefined, queued?: unknown): [{ sender?: PlanSender; takeQueued?: boolean; from?: MachineLabel }] | [] {
+  const by = sender(client);
+  if (!by && !from && queued !== true) return [];
+  return [{ ...(by ? { sender: by } : {}), ...(from ? { from } : {}), ...(queued === true ? { takeQueued: true } : {}) }];
 }
 
 /**
  * The plan the client says it edited, and the one its edit left. With none
  * named there is nothing to check, so no third argument is passed on.
  */
-function editRevision(c: Context): { passed: [PlanEditRevision] | []; answer: () => PlanEditResponse } {
+function editRevision(c: Context, pool: OrchestratorPool): { passed: [PlanEditRevision] | []; answer: () => PlanEditResponse } {
   const baseRevision = c.req.query('revision') || undefined;
+  const from = recordedMachine(c, pool, c.req.param('sessionId') ?? '');
   let revision: string | undefined;
+  const checked = baseRevision === undefined ? undefined : { baseRevision, landed: (left: string) => { revision = left; } };
   return {
-    passed: baseRevision === undefined ? [] : [{ baseRevision, landed: (left) => { revision = left; } }],
+    passed: checked || from ? [{ ...checked, ...(from ? { from } : {}) }] : [],
     answer: () => ({ ok: true, ...(revision !== undefined ? { revision } : {}) }),
   };
 }
@@ -155,7 +159,7 @@ export function plansRoute(pool: OrchestratorPool) {
       // seam refuses either way, so the code it cannot carry is kept here. A
       // run under way is no refusal: executing then approves what waits (#95).
       if (!session.planState || session.planTasks.length === 0) throw new NoPlanError('execute');
-      const { message } = await runUserCommand(session, { command: 'run_plan' });
+      const { message } = await runUserCommand(session, { command: 'run_plan' }, callerMachine(c, pool));
       return c.json({ status: 'running', message } satisfies ExecuteResponse);
     } catch (err) {
       return failure(c, err, 'execute');
@@ -166,7 +170,7 @@ export function plansRoute(pool: OrchestratorPool) {
     try {
       const session = pool.live(c.req.param('sessionId'), callerWorkspace(c));
       if (session) {
-        const outcome = await session.execute({ command: 'stop_run' }, { kind: 'user' });
+        const outcome = await session.execute({ command: 'stop_run' }, userActor(callerMachine(c, pool)));
         // A refused stop is no failure while nothing can start: "stopped" is still true (ADR-0029).
         if (!outcome.ok && (session.isExecuting || session.startsPending)) throw new TaskControlError(outcome.message);
         return c.json({ status: 'stopped', message: outcome.message } satisfies StopResponse);
@@ -205,7 +209,7 @@ export function plansRoute(pool: OrchestratorPool) {
     try {
       const parsed = parseExecutionCommand(await jsonObject(c));
       if (!parsed.ok) return refuse(c, 400, parsed.message, 'refused');
-      const outcome = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).execute(parsed.command, { kind: 'user' });
+      const outcome = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).execute(parsed.command, userActor(callerMachine(c, pool)));
       if (!outcome.ok) {
         // Not through TaskControlError: a Merge all that git stopped keeps the result it stopped with.
         return c.json({ error: outcome.message, code: 'refused', ...(outcome.payload ? { payload: outcome.payload } : {}) } satisfies ErrorBody, 400);
@@ -229,7 +233,10 @@ export function plansRoute(pool: OrchestratorPool) {
     try {
       const { id, option, note, confirmed } = await jsonObject<Partial<AnswerEscalationRequest>>(c);
       if (typeof id !== 'string' || typeof option !== 'string') return refuse(c, 400, 'id and option are required', 'refused');
-      const outcome = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).answerEscalation(id, option, typeof note === 'string' ? note : undefined, confirmed === true);
+      const from = callerMachine(c, pool);
+      // No raise here, only the machine, and neither argument for a client that names none.
+      const labelled: [raiseTokens?: number, from?: MachineLabel] = from ? [undefined, from] : [];
+      const outcome = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).answerEscalation(id, option, typeof note === 'string' ? note : undefined, confirmed === true, ...labelled);
       if (!outcome.ok) return c.json({ error: outcome.message, code: 'refused', ...(outcome.payload ? { payload: outcome.payload } : {}) } satisfies ErrorBody, 400);
       return c.json({ ok: true, message: outcome.message, ...(outcome.payload ? { payload: outcome.payload } : {}) } satisfies ExecuteCommandResponse);
     } catch (err) {
@@ -271,7 +278,7 @@ export function plansRoute(pool: OrchestratorPool) {
         // Resolved once: the pre-check and the seam judge the same task, the
         // user's unique id prefix included (ADR-0029).
         if (!session.awaitsCheckpoint(taskId)) return refuse(c, 409, NO_CHECKPOINT, 'checkpoint_not_waiting');
-        const { message } = await runUserCommand(session, { command: 'answer_checkpoint', task: taskId, answer, ...(reason ? { reason } : {}), ...(raise !== undefined ? { raiseTokens: raise } : {}) });
+        const { message } = await runUserCommand(session, { command: 'answer_checkpoint', task: taskId, answer, ...(reason ? { reason } : {}), ...(raise !== undefined ? { raiseTokens: raise } : {}) }, callerMachine(c, pool));
         return c.json({ ok: true, message } satisfies OkResponse);
       } catch (err) {
         return failure(c, err, 'task edit');
@@ -326,7 +333,7 @@ export function plansRoute(pool: OrchestratorPool) {
         command: 'merge_all',
         ...(yes('pastChecks') ? { pastChecks: true } : {}),
         ...(yes('besideOps') ? { besideOps: true } : {}),
-      }, { kind: 'user' });
+      }, userActor(callerMachine(c, pool)));
       if (outcome.payload?.kind === 'merge') return c.json(outcome.payload.result satisfies IsolationMergeResponse);
       // Not a refusal of the request: the user is asked, the checks or ops tasks named, and the yes comes in the body.
       if (outcome.payload?.kind === 'merge_hold') return refuse(c, 409, outcome.message, 'merge_past_check');
@@ -376,7 +383,7 @@ export function plansRoute(pool: OrchestratorPool) {
       // edit may set, moves the runner with what it scopes, checks the
       // dependency list against the whole plan, and lands it as one save. An
       // empty patch still asks whether the task exists at all.
-      const revision = editRevision(c);
+      const revision = editRevision(c, pool);
       const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).updateTask(c.req.param('taskId'), changes, ...revision.passed);
       if (!result) return refuse(c, 404, 'Task not found', 'task_not_found');
       return c.json(revision.answer());
@@ -392,7 +399,7 @@ export function plansRoute(pool: OrchestratorPool) {
       const edit = await jsonObject(c);
       if (!isCardEdit(edit)) return refuse(c, 400, 'Unknown card edit');
       if (edit.kind === 'runner') await pool.refuseBlockedTaskRunner(c.req.param('sessionId'), callerWorkspace(c), c.req.param('taskId'), edit.runner);
-      const revision = editRevision(c);
+      const revision = editRevision(c, pool);
       const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).cardEdit(c.req.param('taskId'), edit, ...revision.passed);
       if (!result) return refuse(c, 404, 'Task not found', 'task_not_found');
       return c.json(revision.answer());
@@ -403,7 +410,7 @@ export function plansRoute(pool: OrchestratorPool) {
 
   router.delete('/:sessionId/tasks/:taskId', async (c) => {
     try {
-      const revision = editRevision(c);
+      const revision = editRevision(c, pool);
       const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).removeTask(c.req.param('taskId'), ...revision.passed);
       if (!result) return refuse(c, 404, 'Task not found', 'task_not_found');
       return c.json(revision.answer());
@@ -415,7 +422,7 @@ export function plansRoute(pool: OrchestratorPool) {
   router.post('/:sessionId/tasks', async (c) => {
     try {
       const body = await jsonObject<Partial<Task>>(c);
-      const revision = editRevision(c);
+      const revision = editRevision(c, pool);
       const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).addTask(body, ...revision.passed);
       if (!result) return refuse(c, 404, 'Session not found', 'session_not_found');
       return c.json(revision.answer());
@@ -429,7 +436,7 @@ export function plansRoute(pool: OrchestratorPool) {
       const session = pool.session(c.req.param('sessionId'), callerWorkspace(c));
       const plan = session.planState;
       if (!plan) throw new NoPlanError('review');
-      const { message } = await runUserCommand(session, { command: 'approve_review' });
+      const { message } = await runUserCommand(session, { command: 'approve_review' }, callerMachine(c, pool));
       return c.json({ plan: surfacePlan(plan), message } satisfies ApproveReviewResponse);
     } catch (err) {
       return failure(c, err, 'review approve');
@@ -448,7 +455,8 @@ export function plansRoute(pool: OrchestratorPool) {
       const ws = workspace || c.req.query('workspace') || process.cwd();
       // As in generate: none requested is read by the session, after its gate.
       const runnerList: string[] | undefined = Array.isArray(runners) ? runners : (runners ? [runners] : undefined);
-      const plan = await pool.startPlanning(c.req.param('sessionId'), goal, runnerList, ws, model, { surface: clientSurface(surface) });
+      const from = callerMachine(c, pool);
+      const plan = await pool.startPlanning(c.req.param('sessionId'), goal, runnerList, ws, model, { surface: clientSurface(surface), ...(from ? { from } : {}) });
       return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
     } catch (err) {
       return failure(c, err, 'converse start', { message: 'Planning failed' });
@@ -461,7 +469,7 @@ export function plansRoute(pool: OrchestratorPool) {
     try {
       const { message, surface, client } = await jsonObject<{ message?: string; surface?: unknown; client?: unknown }>(c);
       if (!message) return c.json({ error: 'message is required' }, 400);
-      const plan = await pool.continuePlanning(c.req.param('sessionId'), message, callerWorkspace(c), clientSurface(surface), ...messageExtras(client));
+      const plan = await pool.continuePlanning(c.req.param('sessionId'), message, callerWorkspace(c), clientSurface(surface), ...messageExtras(client, callerMachine(c, pool)));
       return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
     } catch (err) {
       return failure(c, err, 'conversation message');
@@ -475,7 +483,7 @@ export function plansRoute(pool: OrchestratorPool) {
     try {
       const { message, surface, client, queued } = await jsonObject<{ message?: string; surface?: unknown; client?: unknown; queued?: unknown }>(c);
       if (!message && queued !== true) return c.json({ error: 'message is required' }, 400);
-      const plan = await pool.forceSendPrompt(c.req.param('sessionId'), message ?? '', callerWorkspace(c), clientSurface(surface), ...messageExtras(client, queued));
+      const plan = await pool.forceSendPrompt(c.req.param('sessionId'), message ?? '', callerWorkspace(c), clientSurface(surface), ...messageExtras(client, callerMachine(c, pool), queued));
       return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
     } catch (err) {
       return failure(c, err, 'conversation message');
@@ -489,8 +497,9 @@ export function plansRoute(pool: OrchestratorPool) {
     try {
       const { message, surface, client } = await jsonObject<{ message?: string; surface?: unknown; client?: unknown }>(c);
       if (!message) return c.json({ error: 'message is required' }, 400);
-      const from = sender(client);
-      const id = pool.session(c.req.param('sessionId'), callerWorkspace(c)).queuePrompt(message, { surface: clientSurface(surface), ...(from ? { sender: from } : {}) });
+      const by = sender(client);
+      const from = callerMachine(c, pool);
+      const id = pool.session(c.req.param('sessionId'), callerWorkspace(c)).queuePrompt(message, { surface: clientSurface(surface), ...(by ? { sender: by } : {}), ...(from ? { from } : {}) });
       return c.json({ ...(id ? { id } : {}) } satisfies QueueMessageResponse);
     } catch (err) {
       return failure(c, err, 'conversation message');

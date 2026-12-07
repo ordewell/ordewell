@@ -197,6 +197,7 @@ export function reduceRun(view: RunView, input: RunInput): RunView {
     case 'approval_request':
     case 'approval_settled':
     case 'approval_decided':
+    case 'machine_action':
       return view;
     default: {
       // Listed rather than defaulted, so a new message fails to compile until

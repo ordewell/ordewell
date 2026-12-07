@@ -86,6 +86,7 @@ export default function ChatMessage({ block }: { block: MessageBlock }) {
         <div className="chat-msg-bubble">
           {labelled && <span className="chat-msg-speaker">You</span>}
           {block.forced && <span className="chat-msg-forced" title="Sent now: it stopped the planner turn in flight">sent now</span>}
+          {block.from && <span className="chat-msg-machine">from {block.from}</span>}
           <FoldedUserText text={block.text}>{block.skills ? <SkillMarkedText text={block.text} skills={block.skills} /> : block.text}</FoldedUserText>
         </div>
       </div>

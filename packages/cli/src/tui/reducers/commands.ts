@@ -1,3 +1,4 @@
+import { DISCONNECT_NOTE } from '@ordewell/core';
 import {
   DEFAULT_DAEMON_PORT, PROVIDER_PRIORITY, SSH_OSES, remoteControlGuide, remoteGuideText, sshOsOf, TERMINAL_UI_COMMANDS, TERMINAL_UI_SIGN_IN, describeSignInWays, endpointUrlProblem, getProviderMeta, isApiProvider, isPlannerBackend, isProviderRunner, providerRunnerLoginNote,
   providerRunnerNamed, runnerForProvider, type AiProvider,
@@ -91,7 +92,7 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
     case 'update':
       return requestUpdate(state);
     case 'remote':
-      return remoteGuide(state, args[0]);
+      return remote(state, args[0]);
     // The first-run feedback notice's actions (ADR-0075), there whenever someone wants them.
     case 'feedback':
     case 'star':
@@ -203,8 +204,18 @@ export function updateRefusal(state: TuiState): string | null {
   return null;
 }
 
-/** `/remote`: how to control this session from another machine (ADR-0084 M12), said where it can be copied. */
-function remoteGuide(state: TuiState, asked: string | undefined): Step {
+/**
+ * `/remote`: who is connected now, where anyone is (ADR-0084 M9), each of
+ * whom can be disconnected; otherwise, or for a system named, how to connect.
+ */
+function remote(state: TuiState, asked: string | undefined): Step {
+  if (asked !== undefined || !state.presence[state.sessionId ?? '']) return remoteGuide(state, asked);
+  const action = { kind: 'connected' as const };
+  return step({ ...state, overlay: { kind: 'picker', picker: picker('Connected now', pickerItemsFor(state, action), action, { hint: DISCONNECT_NOTE }) } });
+}
+
+/** How to control this session from another machine (ADR-0084 M12), said where it can be copied. */
+export function remoteGuide(state: TuiState, asked: string | undefined): Step {
   const os = asked === undefined ? sshOsOf(state.reachedAs.platform) : SSH_OSES.find((name) => name === asked.toLowerCase());
   if (!os) return fail(state, 'Usage: /remote [macos|linux|windows]');
   const { user, hostname, port } = state.reachedAs;

@@ -129,6 +129,7 @@ export class SessionView {
       case 'approval_settled':
       case 'approval_decided':
       case 'execution_action':
+      case 'machine_action':
         return null;
       default: {
         const exhaustive: never = msg;

@@ -1,5 +1,6 @@
 import { flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, waitsOnFailedTurn, type RetryNote, type Task, type TaskReportTo, type TaskStatus } from '../models/Task';
 import { resolveTaskRef, resolveUserTaskRef } from './TaskRefs';
+import { shownMachine, type MachineLabel } from '../models/Machine';
 import { actorAuthority, type ExecutionActor, type ExecutionCommandName, type ExecutionRecord, type ScriptConsent, type ScriptResult, type SupervisorLevel } from '../models/Execution';
 import { sameScriptBody, scriptBodyOf, scriptBodyText, type ScriptBody } from '../models/ScriptTask';
 import { reportEnded, scriptResultOf, taskReport } from './taskReport';
@@ -160,6 +161,8 @@ const LEVEL_REFUSAL: Record<SupervisorLevel, string> = {
  * told — or null to let the call through. Run once the call is valid and
  * consented to, before anyone is asked.
  */
+type UserActor = Extract<ExecutionActor, { kind: 'user' }>;
+
 export type LoopGuard = (actor: ExecutionActor, command: ExecutionCommand, target: GuardTarget | undefined) => GuardTrip | null;
 
 /** A runner request waiting on a task, as the caller is shown it. */
@@ -512,7 +515,8 @@ export class ExecutionCommands {
    * it, and the supervisor keeps its own tools. `confirmed` is the user's yes to
    * an option's `confirm`, which a choice cannot imply.
    */
-  async answerEscalation(id: string, option: string, note?: string, confirmed = false, raiseTokens?: number): Promise<CommandOutcome> {
+  async answerEscalation(id: string, option: string, note?: string, confirmed = false, raiseTokens?: number, from?: MachineLabel): Promise<CommandOutcome> {
+    const user: UserActor = { kind: 'user', ...(from ? { from } : {}) };
     const refused = (message: string): CommandOutcome => ({ ok: false, outcome: 'refused', message });
     const escalation = this.host.escalations().find((e) => e.id === id);
     if (!escalation) return refused(ESCALATION_GONE);
@@ -523,8 +527,8 @@ export class ExecutionCommands {
     }
     if (chosen.confirm && !confirmed) return refused(`${chosen.confirm} Nothing was changed: it needs your explicit yes.`);
     const act = escalationAct(escalation, chosen.id, note, raiseTokens);
-    if (act.kind === 'command') return this.run(act.command, { kind: 'user' });
-    if (act.kind === 'switch-mode') return this.switchModeAndRetry(escalation, act.task);
+    if (act.kind === 'command') return this.run(act.command, user);
+    if (act.kind === 'switch-mode') return this.switchModeAndRetry(escalation, act.task, user);
     if (act.kind === 'move-change') return this.moveChangeAndRetry(escalation, act.task);
     try {
       if (act.kind === 'continue-run') {
@@ -557,7 +561,7 @@ export class ExecutionCommands {
   }
 
   /** The mode switch, then the retry the option names, both as the user: the retry keeps every check the Retry button has. */
-  private async switchModeAndRetry(escalation: Escalation, taskId: string): Promise<CommandOutcome> {
+  private async switchModeAndRetry(escalation: Escalation, taskId: string, user: UserActor): Promise<CommandOutcome> {
     const label = `task ${escalation.task?.ref} "${escalation.task?.title}"`;
     let switched: { label: string; count: number } | null;
     try {
@@ -566,7 +570,7 @@ export class ExecutionCommands {
       return { ok: false, outcome: 'refused', message: err instanceof Error ? err.message : String(err) };
     }
     if (!switched) return { ok: false, outcome: 'refused', message: `${capitalize(label)} has no mode left to switch: it did not fail on its mode, or that mode is gone. Nothing was changed.` };
-    const retried = await this.run({ command: 'retry_task', task: taskId, from: 'fresh' }, { kind: 'user' });
+    const retried = await this.run({ command: 'retry_task', task: taskId, from: 'fresh' }, user);
     const what = switched.count === 1 ? `${capitalize(label)}` : `${switched.count} tasks`;
     return { ...retried, message: `Switched ${what} to ${switched.label}. ${retried.message}` };
   }
@@ -1812,6 +1816,7 @@ export class ExecutionCommands {
       actor: actor.kind,
       ...(actor.kind === 'supervisor' ? { level: actor.level } : {}),
       ...(actor.kind === 'subplanner' && actor.person ? { person: true } : {}),
+      ...(actor.kind === 'user' && actor.from ? { from: actor.from } : {}),
       ...(located ? { task: { id: located.task.id, ref: located.ref, title: located.task.title } } : {}),
       outcome,
       ...(detail ? { detail } : {}),
@@ -2089,6 +2094,13 @@ const WHO: Record<ExecutionActor['kind'], string> = {
 
 /** The timeline's line for one call: who asked, what, and how it ended. */
 function describeExecution(record: ExecutionRecord, command: ExecutionCommand, fromSession: FromSession = 'continue'): string {
+  const line = executionLine(record, command, fromSession);
+  // Only a machine other than the one doing the work is named (ADR-0084 M9).
+  const elsewhere = shownMachine(record.from);
+  return elsewhere ? `${line} (from ${elsewhere})` : line;
+}
+
+function executionLine(record: ExecutionRecord, command: ExecutionCommand, fromSession: FromSession): string {
   const who = record.person ? 'A person' : WHO[record.actor];
   // A refusal for a task the plan does not have names it as the caller did.
   const label = record.task ? `task ${record.task.ref} "${record.task.title}"` : 'task' in command ? `"${command.task}"` : '';

@@ -1,4 +1,5 @@
 import type { ApprovalDecision } from './interfaces/IApproval';
+import type { ConnectedMachine } from './models/Machine';
 import type { AiProvider, PlannerBackendId } from './interfaces/IConfig';
 import type { IsolationMergeResult, IsolationPreview } from './interfaces/IWorktreeIsolation';
 import type { SessionMeta } from './models/Session';
@@ -486,6 +487,28 @@ export interface PlannerQueueFrame {
   queue: QueuedPlannerMessage[];
 }
 
+/**
+ * The other machines with a socket open on a session (ADR-0084 M9), whole each
+ * time and unstamped. Sent only to sockets of the machine doing the work, for
+ * every session of the daemon: on each change, and on join where any are
+ * connected, so a socket's `connected` starts from none.
+ */
+export interface PresenceFrame {
+  type: 'presence';
+  sessionId: string;
+  machines: ConnectedMachine[];
+}
+
+/** `POST /api/sessions/:id/presence/disconnect`: the id of a machine in a {@link PresenceFrame}. */
+export interface DisconnectRequest {
+  machine: string;
+}
+
+/** How many of that machine's sockets were closed, on every session of this daemon. */
+export interface DisconnectResponse {
+  disconnected: number;
+}
+
 /** A queued message's id; absent while it waits behind an opening that has none to give yet. */
 export interface QueueMessageResponse {
   id?: string;
@@ -636,8 +659,11 @@ export interface SessionRunActivity {
   total?: number;
 }
 
-/** A listed session: its saved record, and `run` while it is at work. No `run` means none, or a daemon that predates it. */
-export type SessionListEntry = SessionMeta & { run?: SessionRunActivity };
+/**
+ * A listed session: its saved record, and `run` while it is at work. No `run` means none, or a daemon that predates it.
+ * `connected` is the other machines on it, told only to a caller on the machine doing the work.
+ */
+export type SessionListEntry = SessionMeta & { run?: SessionRunActivity; connected?: ConnectedMachine[] };
 
 export type SessionListResponse = SessionListEntry[];
 

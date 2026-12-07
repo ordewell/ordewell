@@ -2,7 +2,7 @@ import http from 'http';
 import { randomUUID } from 'crypto';
 import WebSocket from 'ws';
 import { DEFAULT_PORT, isConnectionRefused } from './daemon';
-import { type ClientSurface, bearerHeaderValue, readDaemonToken, tokenSubprotocols, mintSessionId, DAEMON_ROUTES, DaemonRefusal, refusalOf } from '@ordewell/core';
+import { type ClientSurface, bearerHeaderValue, readDaemonToken, tokenSubprotocols, mintSessionId, DAEMON_ROUTES, DaemonRefusal, refusalOf, machineHeaders, thisMachine } from '@ordewell/core';
 import { routeRequest, sessionOf, socketPath, type CallParts, type QueryKeys, type RouteRequest } from './routeRequest';
 import type {
   AccountChangeResponse,
@@ -10,6 +10,9 @@ import type {
   AccountsChangedFrame,
   PlanEditResponse,
   PlannerQueueFrame,
+  PresenceFrame,
+  DisconnectResponse,
+  MachineIdentity,
   QueueMessageResponse,
   SettingsChangedFrame,
   UnqueueMessageResponse,
@@ -193,7 +196,7 @@ export type { SessionMeta };
  * broadcast carries its place in the session's stream, for a client holding
  * several sockets to tell one broadcast's copies from two broadcasts.
  */
-export type WsEvent = SessionFrame | RunSnapshotFrame | AccountLimitsFrame | ChildTreeFrame | AccountsChangedFrame | PlannerQueueFrame | SettingsChangedFrame;
+export type WsEvent = SessionFrame | RunSnapshotFrame | AccountLimitsFrame | ChildTreeFrame | AccountsChangedFrame | PlannerQueueFrame | SettingsChangedFrame | PresenceFrame;
 
 /**
  * How a held socket ended: its close code, and the error that led there when
@@ -202,6 +205,8 @@ export type WsEvent = SessionFrame | RunSnapshotFrame | AccountLimitsFrame | Chi
  */
 export interface SocketEnd {
   code: number;
+  /** The close frame's words, when it had any. */
+  reason?: string;
   error?: Error;
 }
 
@@ -257,6 +262,7 @@ export class ApiClient {
   private readonly surface: ClientSurface;
   /** Which client this is, among those sharing a session: it tells its own queued messages from another's (ADR-0084 M8). */
   readonly clientId = randomUUID();
+  private identity: MachineIdentity | undefined;
   /** A session's open execution stream, so a new one can end it: one run is reported once. */
   private executionStreams = new Map<string, () => void>();
 
@@ -277,6 +283,17 @@ export class ApiClient {
 
   private hostHeader(): { Host?: string } {
     return this.forwarded ? { Host: `127.0.0.1:${this.forwarded.hostPort}` } : {};
+  }
+
+  /** Which machine this client is on (ADR-0084 M9), said with every request and socket. */
+  private machine(): Record<string, string> {
+    this.identity ??= thisMachine();
+    return machineHeaders(this.identity);
+  }
+
+  /** Close every connection another machine holds on the daemon that has this session. */
+  disconnectMachine(sessionId: string, machine: string): Promise<DisconnectResponse> {
+    return this.call('sessions.disconnect', 'Could not disconnect it', { params: { id: sessionId }, body: { machine } });
   }
 
   /**
@@ -338,6 +355,7 @@ export class ApiClient {
         agent: daemonAgent,
         headers: {
           ...this.hostHeader(),
+          ...this.machine(),
           ...(body ? { 'Content-Type': 'application/json' } : {}),
           ...(token ? { Authorization: bearerHeaderValue(token) } : {}),
         },
@@ -853,7 +871,7 @@ export class ApiClient {
     const socket = new WebSocket(
       `ws://127.0.0.1:${this.port}${socketPath}`,
       token ? tokenSubprotocols(token) : undefined,
-      { headers: this.hostHeader() },
+      { headers: { ...this.hostHeader(), ...this.machine() } },
     );
 
     // Left to itself `ws` reports a refused upgrade as "Unexpected server
@@ -926,7 +944,10 @@ export class ApiClient {
       socket.once('close', () => resolve(false));
     });
     const ended = new Promise<SocketEnd | null>((resolve) => {
-      socket.once('close', (code: number) => resolve(closing ? null : { code, ...(error ? { error } : {}) }));
+      socket.once('close', (code: number, why: Buffer) => {
+        const reason = why.toString();
+        resolve(closing ? null : { code, ...(reason ? { reason } : {}), ...(error ? { error } : {}) });
+      });
     });
     socket.on('message', (data: Buffer) => {
       if (closing) return;
