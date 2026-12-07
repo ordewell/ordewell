@@ -1,0 +1,179 @@
+# Remote control
+
+Work on one machine from another over SSH. The session stays on the machine
+whose folder it works in. If the machine you connect from sleeps or
+disconnects, the run goes on.
+
+Ordewell uses your own `ssh`, with your keys and `~/.ssh/config`. It never asks
+for or stores a password. There is no Ordewell server in between.
+
+## Before you start
+
+- Ordewell is installed on both machines, in the same version.
+  On macOS and Linux: `curl -fsSL https://ordewell.ai/install.sh | sh`.
+  On Windows: `npm install -g ordewell`.
+- `ssh <host>` works from your computer without asking anything: no password, no
+  passphrase prompt, no host key question. Run it once in a terminal to accept
+  the host key. Use a key, and `ssh-add` it if it has a passphrase.
+- Never open SSH to the internet. Use the same network, or a VPN such as
+  Tailscale.
+
+## Connect from the desktop app
+
+1. On the Welcome window, choose **Connect to a machine…**.
+2. Pick a machine from the list (machines you connected to before and the
+   aliases in `~/.ssh/config`), or type `user@host` in **Host** and choose
+   **Connect**.
+3. Browse to the folder, or type its path in **Folder** and choose **Go**. Then
+   choose **Open this folder**.
+
+The folder opens in a window of its own, marked **On \<host>**. Its sessions,
+plans, files and git are that machine's. Recent projects keep the machine with
+the folder.
+
+In that window, buttons act on that machine:
+
+- The terminal opens there.
+- A runner's sign-in runs in that terminal. It does not read the folder's
+  `.ordewell/env`.
+- **Open in VS Code** or **Open in Cursor** uses the editor's SSH mode. Other
+  editors are not offered.
+- **Restart daemon** restarts Ordewell's server there. It shows only when a
+  restart would help, and is refused while work is running there.
+- **Reveal in Finder** and the like are hidden.
+
+Links you click, copy and paste, and notifications stay on your computer.
+**Open folder…** still opens a folder on your computer.
+
+If the connection drops, the window says **Not connected to \<host>**. Choose
+**Reconnect**. Closing the window or quitting the app stops nothing there.
+
+## Connect from the terminal
+
+```bash
+ordewell tui --ssh <host> [path]
+```
+
+- With no path it opens your home folder there. A relative path starts from it.
+- Do not write `~` unquoted: your shell turns it into your own home folder. On a
+  Windows machine write `C:/path/to/project`.
+- The header reads `On <host> · <folder>`.
+- `/sessions` opens a session there. `/refresh` connects again after a drop.
+- Quitting leaves Ordewell running there.
+- `/login` and `/update` only tell you what to run. To sign in to Codex or Grok
+  there, add `--device-auth` to the login command.
+- `--port` and `--workspace` do not go with `--ssh`.
+
+## Set up a new machine
+
+For a machine you cannot SSH into without a password yet, the desktop app can
+set up your side. In **Connect to a machine…**, choose
+**Set up a new machine…**.
+
+First turn SSH on at the other machine yourself. The dialog shows the steps.
+Then enter the **Machine** (`user@host`) and a **Short name**, and choose
+**Continue**. Ordewell:
+
+1. makes an SSH key if you have none,
+2. copies the public key there (you type the password at `ssh`'s own prompt),
+3. saves the short name in `~/.ssh/config`,
+4. tests it, then offers **Connect**.
+
+It changes nothing about the other machine's SSH service or your network.
+
+## Control this session from another machine
+
+On the machine doing the work, get the exact steps and commands:
+
+- Desktop app: **More actions** (⋯) → **Control from another machine**, or the
+  command palette.
+- Terminal UI: `/remote`. Add `macos`, `linux` or `windows` for another
+  system's steps.
+
+Which sessions the other machine can use:
+
+| The session runs in | Desktop app, remote window | `ordewell tui --ssh` |
+| --- | --- | --- |
+| The shared server: the desktop app, or `ordewell tui --port 3742` | Yes | Yes |
+| A plain `ordewell tui` (its own server) | Yes | No |
+| VS Code | Read-only | No |
+
+In a remote window, such a session is listed as **Held by TUI (pid N)**. Open it
+to join. Nothing has to be switched on. If the holder exits, choose
+**Continue here**.
+
+The in-app steps may still say that a terminal UI's session cannot be joined.
+From a remote desktop window it can.
+
+If the desktop app on the working machine started its own server, keep the app
+open. That server stops when the app quits.
+
+## Use one session from two machines
+
+Both can chat, edit the plan and run it at the same time.
+
+On the machine doing the work:
+
+- The Sessions list and the top of the chat read
+  **Controlled from \<machine> · N connected**.
+- In the desktop app, choose that line for the list of connected machines. In the
+  terminal UI, `/remote` shows it as **Connected now**.
+- **Disconnect** closes that machine's connection. Anyone who can SSH in can
+  connect again. To lock a machine out, remove its SSH key.
+
+A disconnected window or terminal says **Disconnected on \<name>** and stays
+disconnected until you act there.
+
+What both machines see:
+
+- A planner message from another machine is marked **from \<machine>**. Its plan
+  edits and approval answers get a line of their own.
+- Queued planner messages show everywhere. Anyone can remove one (× in the app,
+  ctrl-r in the terminal UI). Stop takes back only your own.
+- An edit made on an outdated plan is refused: *Not saved: the plan changed
+  since you opened it. Here is the newer plan.* Edits are not merged.
+- A settings change reaches every connected client.
+
+A machine's name is its host name, as that machine reports it.
+
+## A terminal UI run keeps going
+
+On macOS and Linux, a run in `ordewell tui` does not need the terminal.
+
+- Quitting during a run asks **Keep running in the background, or stop the
+  run?** Keep is the default.
+- A closed tab or a dropped SSH session always keeps the run.
+- Run `ordewell tui` in the same folder to get back to it.
+- The background server exits by itself once nothing is running and nobody is
+  connected.
+
+With no work running, quitting stops that server as before. This includes a run
+that only waits for your answer.
+
+On Windows, closing the terminal UI stops the run. On a Linux system that kills
+your processes at logout (`KillUserProcesses=yes`), logging out ends it too.
+
+## Windows machines (preview)
+
+You can connect to a Windows machine over its OpenSSH Server. It is marked
+**(preview)** because it has not been verified on a real Windows machine yet.
+
+- Install Ordewell there with `npm install -g ordewell`.
+- The terminal opens in the SSH server's default shell, or `cmd`.
+- A sign-in reads neither direnv nor `.ordewell/env`.
+- If Ordewell cannot start its server over SSH, run `ordewell web --daemon`
+  there, then connect again.
+
+## Limits
+
+- Ordewell must already be installed on the other machine. It is not installed
+  or updated over SSH.
+- SSH must work. There is no relay and no phone app yet.
+- Ordewell connects to the server on port 3742 there, whatever that machine's
+  `ORDEWELL_PORT` says.
+- The VS Code extension cannot connect to another machine.
+- A session cannot be moved to another machine.
+- Nothing reconnects by itself after a dropped connection.
+
+See [SECURITY.md](../SECURITY.md#remote-control-over-ssh) for what this gives
+access to.
