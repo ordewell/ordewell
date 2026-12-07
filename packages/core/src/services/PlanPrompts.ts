@@ -394,6 +394,7 @@ function opsTaskSection(conversation: boolean): string[] {
         '- A question is not a task: answer it in this conversation, from your research.',
         '- A change to the world takes one of three shapes. A script task when you can state the exact commands: a push, a tag, one setting on a cloud resource. An ops task when the work needs judgment: watching a pipeline and reacting to it. A change task for files.',
         '- A script task is an ops task in where and when it runs: at the workspace root, behind a merge gate when it depends on change tasks. Chain script tasks that build or write there too.',
+        '- A running script or ops task holds automatic merging, so a long-running wait or poll script delays every merge gate behind it.',
       ]
       : []),
   ];

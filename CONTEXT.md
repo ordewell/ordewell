@@ -2721,7 +2721,10 @@ aborts with the user's tree untouched, and the gate waits for the user with a
 notice. At Act a merge only the checkout stopped (wrong branch, merge in
 progress, uncommitted overlap) is looked at again until it can go ahead, and
 none runs while landed runner configuration no brief names is held outside Full. The orchestrator's `onAutoMerge` observer event carries the gated task
-and merge result for a supervisor's wake-up; otherwise a failed automatic merge waits for
+and merge result for a supervisor's wake-up. A gate's merge also waits while an
+ops task runs: Ordewell says which task, wakes the supervisor and lists the gate
+as an **Escalation** until it ends (ADR-0020). A failed automatic merge that is
+not looked at again waits for
 a user merge or the next run before automatic merging resumes. The run's copy
 is in `runSettings`, which the scheduler reads as it decides each merge (it
 holds no copy of its own); a change applies to it at once in the session it is
@@ -4249,7 +4252,7 @@ setting), "autopilot".
 
 **Wake-up turn** — a planner turn opened by a `WakePolicy` batch rather than by
 the user: a task failed, waiting for input or approval, idle, a landing
-conflict, an automatic Merge all that stopped, a usage-limit pause (one entry
+conflict, an automatic Merge all that stopped or waits for an ops task, a usage-limit pause (one entry
 per runner, however many tasks it paused), or the run finished, with passes
 since the last wake-up as context. Events within `WAKE_DEBOUNCE_MS` of the first
 one due at once join it; the run's end flushes at once; a **Held event** waits.

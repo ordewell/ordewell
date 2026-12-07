@@ -29,7 +29,7 @@ import type {
 import { createWorktreeIsolation } from './GitWorktreeIsolation';
 import { SELF_REPO } from './isolationRecord';
 import { taskRefOf } from './TaskRefs';
-import { refusedAlike, refusedAlikeHold, refusedAlikeNotice, type ModeRefusal } from './modeRefusal';
+import { andList, refusedAlike, refusedAlikeHold, refusedAlikeNotice, type ModeRefusal } from './modeRefusal';
 import { lostWaits, owedPark, parkPastUnrun, waitsOnTask } from './Parking';
 import { IsolationRunController, isRefused, type IsolationDecision, type IsolationStart } from './IsolationRunController';
 import { completesTask, Landing, type LandingMessage, type LandingOutcome, type UnlandedOutcome } from './Landing';
@@ -161,6 +161,12 @@ export interface OrchestratorObserver {
    * the user's checkout alone, and Ordewell looks again by itself.
    */
   onAutoMerge?(data: { trigger: AutoMergeTrigger; result: IsolationMergeResult; waitedOut?: true }): void;
+  /**
+   * A gate is ready and only work in the user's checkout holds its automatic
+   * merge back (ADR-0020): `taskId` is the gated task, `holders` the tasks it
+   * waits for. Once for each gate and holding task.
+   */
+  onAutoMergeHeld?(data: { taskId: string; holders: readonly string[] }): void;
   onTick?(): void;
   onUsageChanged?(): void;
   onExecutionComplete?(): void;
@@ -415,6 +421,8 @@ export class TaskOrchestrator {
   private admissions = 0;
   private reviewApproved = false;
   private autoMergeBlocked = false;
+  /** Each gate and holding task {@link sayMergeWaits} has said, so a tick that finds the same wait says nothing. */
+  private readonly mergeWaitsSaid = new Set<string>();
   /** An automatic merge the user's checkout stopped, looked at again until it can go ahead. */
   private readonly mergeBlockWait = new MergeBlockWait({
     blocks: () => this.runs.mergeBlocks(),
@@ -2118,6 +2126,7 @@ export class TaskOrchestrator {
     if (!opening) return;
     this.autoMergeBlocked = false;
     this.mergeBlockWait.end();
+    this.mergeWaitsSaid.clear();
     this.emit('onRunStarted', { origin });
   }
 
@@ -3126,10 +3135,12 @@ export class TaskOrchestrator {
       readiness = this.readiness();
     }
     if (!this.startsOnTick) return;
-    if (this.mergesAtGates && !this.merging && this.attempts.excludingMerge() === undefined) {
+    if (this.mergesAtGates && !this.merging) {
       // Only for a task the merge lets start, or lets the user do: nothing else holds it back.
       const gate = readiness.gated[0];
-      if (gate) {
+      const holders = this.attempts.excludingMergeAll();
+      if (gate && holders.length > 0) this.sayMergeWaits(gate.id, holders);
+      else if (gate) {
         // Another landing must not repeatedly attempt a merge the user now
         // needs to resolve. A user merge or a new run releases this hold.
         this.autoMergeBlocked = true;
@@ -3151,6 +3162,16 @@ export class TaskOrchestrator {
     const refused = this.refusedStart;
     if (refused) this.deps.startRefused(refused);
     this.emit('onTick');
+  }
+
+  /** A ready gate's automatic merge waits for the work in the user's checkout (ADR-0020): said once, as nothing else would. */
+  private sayMergeWaits(gate: string, holders: readonly string[]): void {
+    const unsaid = holders.map((id) => JSON.stringify([gate, id])).filter((wait) => !this.mergeWaitsSaid.has(wait));
+    if (unsaid.length === 0) return;
+    for (const wait of unsaid) this.mergeWaitsSaid.add(wait);
+    const one = holders.length === 1;
+    this.tell('warn', `Automatic merging waits for ${andList(holders.map((id) => `task ${this.namedTasks([id])}`))}, which ${one ? 'runs' : 'run'} in your checkout. Use Merge all to merge now, or it merges when ${one ? 'that task ends' : 'those tasks end'}.`);
+    this.emit('onAutoMergeHeld', { taskId: gate, holders });
   }
 
   /** Why what is ready cannot start, with nothing live to free room for it: no event will tick this again (ADR-0056 M5). Null otherwise. */

@@ -150,7 +150,7 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   | wakes at once | events |
   |---|---|
   | a child plan ended | a delegated task's verdict, or its Stop |
-  | a person is needed | `waiting_input`, `waiting_approval`, `landing_conflict` left waiting, `auto_merge_stopped`, `usage_limit`, `run_held`, `failure_standing` |
+  | a person is needed | `waiting_input`, `waiting_approval`, `landing_conflict` left waiting, `auto_merge_stopped`, `auto_merge_held`, `usage_limit`, `run_held`, `failure_standing` |
   | something is open | a question from a child, or a report with `open` |
   | a report arrived | `task_report` ([ADR-0037](0037-research-tasks-wake-the-planner.md)) |
   | the run ended | `run_finished`, with no merge window |
@@ -557,3 +557,4 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 - 2026-11-22 — R4: a call that starts a task again ends the catch-up's leaving out of its hold, so a hold its failed start leaves is caught up.
 - 2026-11-23 — R5: a wake-up carries Ordewell's one-line account of what the last wake-up turn executed, within the cap.
 - 2026-11-24 — the wait tool's rejection states Codex's tool deadline as 0.171.0's source has it, 300s (ADR-0022 T5).
+- 2026-12-07: R4: `auto_merge_held` tells of a gate whose automatic merge waits for an ops task (ADR-0020); the wait ends by itself, so the wake-up rate guard does not count it.

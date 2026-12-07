@@ -22,7 +22,7 @@ describe('createWakePolicy', () => {
     expect(policy.poll(1_000_000)).toBeNull();
   });
 
-  it.each(['task_failed', 'waiting_input', 'waiting_approval', 'task_idle', 'running_long', 'landing_conflict', 'auto_merge_stopped'] as const)(
+  it.each(['task_failed', 'waiting_input', 'waiting_approval', 'task_idle', 'running_long', 'landing_conflict', 'auto_merge_stopped', 'auto_merge_held'] as const)(
     'wakes for %s',
     (kind) => {
       const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => DUE });
@@ -281,7 +281,7 @@ describe('wakeDue (ADR-0057 R4)', () => {
   const facts = (over: Partial<WakeFacts> = {}) => () => ({ ...QUIET, ...over });
   const none = () => { throw new Error('The plan is not walked for an event due at once.'); };
 
-  it.each(['waiting_input', 'waiting_approval', 'landing_conflict', 'auto_merge_stopped', 'usage_limit', 'task_report'] as const)('%s wakes at once, and the plan is not read', (kind) => {
+  it.each(['waiting_input', 'waiting_approval', 'landing_conflict', 'auto_merge_stopped', 'auto_merge_held', 'usage_limit', 'task_report'] as const)('%s wakes at once, and the plan is not read', (kind) => {
     expect(wakeDue([event(kind, 500, 't1')], none, DEBOUNCE)).toEqual({ at: 500 + DEBOUNCE, reason: 'at_once' });
   });
 
