@@ -47,6 +47,7 @@ describe('abortScope', () => {
 
     const freshCaller = new AbortController();
     const later = abortScope(freshCaller.signal);
+    firstCaller.abort();
     expect(later.signal.aborted).toBe(false);
   });
 });
