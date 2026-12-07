@@ -87,6 +87,27 @@ describe('two windows on one session', () => {
     await act(async () => { answer(); await turn; });
   });
 
+  // The error box offers Try Again, which would draw the failed message a second
+  // time once the conversation has moved on to a queued one.
+  it.each(['before', 'after'])('keeps no Try Again for a failed turn once a queued message goes, its start heard %s the failure', async (order) => {
+    let fail = (): void => undefined;
+    const { daemon, a } = await twoWindows({
+      'plans.converseMessage': () => new Promise((resolve) => { fail = () => resolve({ ok: false, status: 500, error: 'boom', data: { error: 'the planner crashed' } }); }),
+    });
+    let turn: Promise<void> = Promise.resolve();
+    await act(async () => { turn = a.handle({ type: 'sendMessage', text: 'go', typed: true }); });
+    await turnStarts(daemon);
+    const queuedStarts = () => act(async () => {
+      daemon.push('s1', { type: 'planner_turn_ended', turnId: 'u1', outcome: 'error' }, { type: 'planner_turn_started', turnId: 'u2', prompt: 'use sqlite', queued: true });
+    });
+    const answers = () => act(async () => { fail(); await turn; });
+
+    if (order === 'before') { await queuedStarts(); await answers(); } else { await answers(); await queuedStarts(); }
+    await settle();
+
+    expect(a.getSnapshot().state.error).toBe('');
+  });
+
   it('names itself on Stop, so the other window keeps its queued message', async () => {
     const { daemon, a, b } = await twoWindows({ 'plans.stopPlanning': () => ok({ cancelled: true }) });
     await turnStarts(daemon);

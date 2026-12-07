@@ -261,14 +261,14 @@ class Coalesced {
  * the session is fresh only the run is taken from what was read.
  */
 class SessionStream extends DaemonSessionStream {
-  constructor(private readonly sessionView: SessionView, post: (msg: HostToWebview) => void, hooks: ConstructorParameters<typeof DaemonSessionStream>[2], private readonly fresh: () => boolean, private readonly turnSeen: () => void) {
+  constructor(private readonly sessionView: SessionView, post: (msg: HostToWebview) => void, hooks: ConstructorParameters<typeof DaemonSessionStream>[2], private readonly fresh: () => boolean, private readonly turnSeen: (queued: boolean) => void) {
     super(sessionView, post, hooks);
   }
 
   // A hook rather than a look at the socket: a frame behind a load is applied only after it.
   protected override broadcast(frame: Parameters<DaemonSessionStream['broadcast']>[0]): void {
     super.broadcast(frame);
-    if (frame.type === 'planner_turn_started' && frame.prompt !== undefined) this.turnSeen();
+    if (frame.type === 'planner_turn_started' && frame.prompt !== undefined) this.turnSeen(frame.queued === true);
   }
 
   protected override loaded(state: DaemonSessionState): StreamStamp | undefined {
@@ -364,6 +364,8 @@ export class DaemonHost {
   /** How the daemon tells this window's queued messages and Stop from another client's. */
   private readonly clientId = randomHex();
   private readonly edits = planEditChain();
+  /** Turns the daemon has opened from its queue, so a failure answered after one is not shown over it. */
+  private queuedTurns = 0;
 
   constructor(readonly workspace: string, private readonly ask: Confirm = askInWindow, options: DaemonHostOptions = {}) {
     this.options = options;
@@ -1094,6 +1096,7 @@ export class DaemonHost {
    */
   private async turn(text: string, { now, queued, runners }: ChatTurn): Promise<TurnOutcome> {
     let outcome: TurnOutcome = { ok: true };
+    const queuedBefore = this.queuedTurns;
     await this.plannerTurn(async (sessionId) => {
       let response: PlanResponse;
       if (this.fresh && this.unconfirmed === sessionId) {
@@ -1125,8 +1128,9 @@ export class DaemonHost {
       }
       this.showPlan(response.plan);
     }, (error) => {
-      // A Send now's message the chat gives back to the composer instead.
-      this.showError(error, now ? undefined : text);
+      // A Send now's message the chat gives back to the composer instead. The
+      // socket can say a queued turn opened before this answer arrives.
+      if (this.queuedTurns === queuedBefore) this.showError(error, now ? undefined : text);
       outcome = { ok: false, ...(error instanceof DaemonRefusal ? { code: error.code } : {}) };
     });
     return outcome;
@@ -1947,7 +1951,13 @@ export class DaemonHost {
       cue: (cue) => this.cue(cue),
       notice: (notice) => this.view.conversation.note('system', notice.message),
       failed: (error) => this.showError(error),
-    }, () => this.fresh, () => {
+    }, () => this.fresh, (queued) => {
+      // A queued message going ends what a failed turn offered (ADR-0017 Q2):
+      // the conversation has moved on, and Try Again would draw it twice.
+      if (queued) {
+        this.queuedTurns++;
+        this.emit({ type: 'heldPromptsSent' });
+      }
       // What was typed before the daemon's turn was seen joins its queue now.
       void this.chat.shareHeld().catch((error: unknown) => this.showError(error));
     });
