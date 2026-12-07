@@ -80,7 +80,7 @@ vi.mock('../terminal', async (importOriginal) => ({
 
 import { handleTui, type LoginSpawn } from '../index';
 import type { SelfUpdateDeps } from '../../selfUpdate';
-import { augmentedPath, clearAugmentedPathCache, daemonClaimedBy, releaseDaemonClaim, startVersionCheck } from '@ordewell/core';
+import { augmentedPath, claimDaemon, clearAugmentedPathCache, daemonClaimedBy, releaseDaemonClaim, startVersionCheck } from '@ordewell/core';
 import { fakeSea } from '@ordewell/core/testing';
 import { findCommand, registerSkillCommands } from '../slash';
 import { saveEnvVar } from '../../utils/env';
@@ -596,6 +596,22 @@ describe('handleTui', () => {
 
         await exitedZero();
         expect(daemon.stopDaemon).toHaveBeenCalledWith(4555);
+      });
+
+      // Two TUIs can find the same daemon before either has claimed it: the first claim wins.
+      it('starts its own daemon when another TUI claimed the one it found, and never stops that one', async () => {
+        claimDaemon(4555, process.ppid);
+        daemon.ensureDaemonOwned.mockImplementation(async () => ({ port: 4000, owned: true }));
+
+        await started();
+        fakeTerminal.onKey!({ name: 'ctrl-c' });
+        await exitedZero();
+
+        expect(daemon.findFreePort).toHaveBeenCalled();
+        expect(daemon.ensureDaemonOwned).not.toHaveBeenCalledWith(4555, expect.anything());
+        expect(daemon.stopDaemon).not.toHaveBeenCalledWith(4555);
+        expect(daemonClaimedBy(4555)).toBe(process.ppid);
+        expect(apiClient.adoptSession).not.toHaveBeenCalled();
       });
 
       it('keeps to the port it was told to use', async () => {

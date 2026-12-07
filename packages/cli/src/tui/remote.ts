@@ -2,7 +2,7 @@ import { homedir } from 'os';
 import { sep } from 'path';
 import {
   DAEMON_CONTRACT, connectRemote, folderWord, isWindowsPath, listRemoteFolder, parseSshTarget,
-  psQuote, remoteShellFor, shQuote, type RemoteDaemon, type RemoteProblem, type Ssh,
+  psQuote, remoteLoginArgv, remoteShellFor, shQuote, type RemoteDaemon, type RemoteProblem, type Ssh,
 } from '@ordewell/core';
 import type { ApiClient, ForwardedDaemon } from '../apiClient';
 import { flag, flagGiven, positionals } from '../utils/args';
@@ -197,7 +197,7 @@ export function remoteEffects(
   link: RemoteFolderLink,
   api: Pick<ApiClient, 'updateSettings'>,
   setLocalEnvVar: EffectDeps['setEnvVar'],
-): Pick<EffectDeps, 'setEnvVar' | 'saveAutonomy' | 'reviveDaemon' | 'lost' | 'login' | 'hasLiveRun' | 'update'> {
+): Pick<EffectDeps, 'setEnvVar' | 'saveAutonomy' | 'reviveDaemon' | 'lost' | 'login' | 'loginArgv' | 'hasLiveRun' | 'update'> {
   const { host } = link;
   return {
     setEnvVar: (key, value) => {
@@ -206,6 +206,8 @@ export function remoteEffects(
     saveAutonomy: async (enabled) => ({ overridden: (await api.updateSettings({ autonomousMode: enabled })).autonomousMode !== enabled }),
     reviveDaemon: () => link.reconnect(),
     lost: { unreachable: () => link.unreachable(), revived: `Connected to ${host} again and retried.` },
+    // The browser is on this computer, so a login there that waits for a localhost callback never ends.
+    loginArgv: remoteLoginArgv,
     login: async (command, env) => {
       throw new Error(`Sign in on ${host} itself: run \`ssh -t ${host}\`, then ${typedThere(link.workspace, command, env ?? {})} there. Then type /refresh here.`);
     },

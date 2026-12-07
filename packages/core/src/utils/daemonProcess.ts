@@ -14,7 +14,9 @@ import { homedir } from 'os';
 import { join } from 'path';
 import { globalDataDir } from './globalDataDir';
 import { bearerHeaderValue, clearDaemonToken, readDaemonToken } from './daemonToken';
-import { writePrivateFile } from './privateFile';
+import { ensurePrivateDir, writePrivateFile } from './privateFile';
+import { withFileLock } from './fileLock';
+import { processAlive } from './processTree';
 
 export const DEFAULT_DAEMON_PORT = 3742;
 
@@ -70,12 +72,21 @@ function claimFile(port: number): string {
 }
 
 /**
- * A TUI that rejoined a daemon an earlier one left names itself here: it is
+ * A TUI that rejoins a daemon an earlier one left names itself here: it is
  * not the daemon's parent, so this is how the daemon knows someone is at it,
- * and how a third TUI knows not to take it too (ADR-0084).
+ * and how a third TUI knows not to take it too (ADR-0084). False, with the
+ * claim left as it is, while another live process holds it: of two TUIs that
+ * found the daemon together, one takes it.
  */
-export function claimDaemon(port: number, pid: number): void {
-  writePrivateFile(claimFile(port), String(pid));
+export function claimDaemon(port: number, pid: number): boolean {
+  const file = claimFile(port);
+  ensurePrivateDir(globalDataDir());
+  return withFileLock(file, () => {
+    const holder = readPidFile(file);
+    if (holder !== undefined && holder !== pid && processAlive(holder)) return false;
+    writePrivateFile(file, String(pid));
+    return true;
+  }, "claim the terminal UI's server");
 }
 
 export function daemonClaimedBy(port: number): number | undefined {

@@ -59,7 +59,7 @@ export interface PlanEditorDeps {
    * there is no plan or `op` changed nothing.
    */
   mutate: (op: () => boolean, notify?: () => void) => LegacyPlanState | null;
-  scheduler: Pick<TaskOrchestrator, 'tick' | 'releaseTask' | 'releaseMovedResume' | 'planEdited' | 'resolverRefusal' | 'startWhenAllowed'>;
+  scheduler: Pick<TaskOrchestrator, 'tick' | 'releaseTask' | 'holdStopped' | 'releaseMovedResume' | 'planEdited' | 'resolverRefusal' | 'startWhenAllowed'>;
   runs: Pick<IsolationRunController, 'taskState' | 'conflictOf' | 'handoffBranch' | 'linkResolver'>;
   broadcast: SessionBroadcaster;
   /** The workspace's skill catalog under its repo group's layout, which a hand-set skill list is checked against. */
@@ -407,8 +407,29 @@ export class PlanEditor {
     // Its body would be left to run on its own (ADR-0045 L8); a body task leaves its loop as it goes.
     const refused = loopRemovalRefusal(task);
     if (refused) throw new PlanEditError(refused);
-    for (const id of subtreeIds(this.store.planTasks, taskId)) await this.scheduler.releaseTask(id);
+    const stopped: string[] = [];
+    for (const id of subtreeIds(this.store.planTasks, taskId)) {
+      const running = this.store.get(id)?.status === 'in_progress';
+      await this.scheduler.releaseTask(id);
+      if (running) stopped.push(id);
+      this.refuseOvertakenRemoval(options, stopped);
+    }
     return this.commit(() => (this.store.remove(taskId), true), undefined, options);
+  }
+
+  /**
+   * Another client may have changed the plan while a runner was being stopped.
+   * The removal is then refused like any stale edit, and what it already
+   * stopped waits for the user, as after a Stop: nothing starts again unasked.
+   */
+  private refuseOvertakenRemoval(options: PlanEditRevision, stopped: readonly string[]): void {
+    try {
+      this.refuseOutdated(options);
+    } catch (err) {
+      if (!(err instanceof PlanOutdatedError) || stopped.length === 0) throw err;
+      for (const id of stopped) this.scheduler.holdStopped(id);
+      throw new PlanOutdatedError('Not removed: the plan changed while the task\'s runner was being stopped. The runner stays stopped and its unmerged work was discarded. Here is the newer plan.');
+    }
   }
 
   /**

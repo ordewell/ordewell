@@ -1,6 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { homedir } from 'os';
 import { join } from 'path';
+import { runnerSignIn } from '@ordewell/core';
+import { runEffect, type EffectDeps, type OrdewellApi } from '../effects';
 import { openRemoteFolder, parseRemoteArgs, remoteEffects, type RemoteFolderLink } from '../remote';
 import { fakeRemote, REMOTE_TOKEN, type FakeRemote } from './fakeRemote';
 
@@ -167,6 +169,41 @@ describe('openRemoteFolder', () => {
     link.close();
     expect(await link.reconnect()).toBe(false);
     expect(ssh.forwards).toHaveLength(1);
+  });
+});
+
+describe('/login on another machine', () => {
+  const link = { host: 'box', workspace: '/srv/app' } as RemoteFolderLink;
+
+  async function said(effect: Parameters<typeof runEffect>[0], api: Partial<OrdewellApi> = {}): Promise<string[]> {
+    const notices: string[] = [];
+    await runEffect(effect, {
+      ...remoteEffects(link, { updateSettings: async () => { throw new Error('unused'); } }, () => {}),
+      api: api as OrdewellApi,
+      dispatch: (action) => { if (action.type === 'notice') notices.push(action.message); },
+    } as EffectDeps);
+    return notices;
+  }
+
+  // The plain Codex and Grok logins wait for a callback on localhost, which the browser here cannot reach.
+  it.each([
+    ['codex', 'codex login --device-auth'],
+    ['grok-build', 'grok login --device-auth'],
+    ['claude-code', 'claude auth login'],
+  ])('names the %s login that finishes from another machine', async (runner, command) => {
+    const plain = runnerSignIn(runner)!.login!;
+
+    expect(await said({ type: 'plannerLogin', command: plain, label: runner, runner })).toEqual([
+      `Sign in on box itself: run \`ssh -t box\`, then \`${command}\` there. Then type /refresh here.`,
+    ]);
+  });
+
+  it("names that login for an account too, under the account's folder there", async () => {
+    const accountLogin = vi.fn(async () => ({ runner: 'codex:work', label: 'Codex · Work', argv: ['codex', 'login'], env: { CODEX_HOME: '/home/ada/.codex-work' } }));
+
+    expect(await said({ type: 'accountLogin', runner: 'codex:work', label: 'Codex · Work' }, { accountLogin })).toEqual([
+      'Sign in on box itself: run `ssh -t box`, then `CODEX_HOME=/home/ada/.codex-work codex login --device-auth` there. Then type /refresh here.',
+    ]);
   });
 });
 

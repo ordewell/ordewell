@@ -60,8 +60,7 @@ ordewell tui --ssh <host> [path]
 - The header reads `On <host> · <folder>`.
 - `/sessions` opens a session there. `/refresh` connects again after a drop.
 - Quitting leaves Ordewell running there.
-- `/login` and `/update` only tell you what to run. To sign in to Codex or Grok
-  there, add `--device-auth` to the login command.
+- `/login` and `/update` only tell you what to run.
 - `--port` and `--workspace` do not go with `--ssh`.
 
 ## Set up a new machine
@@ -101,9 +100,6 @@ Which sessions the other machine can use:
 In a remote window, such a session is listed as **Held by TUI (pid N)**. Open it
 to join. Nothing has to be switched on. If the holder exits, choose
 **Continue here**.
-
-The in-app steps may still say that a terminal UI's session cannot be joined.
-From a remote desktop window it can.
 
 If the desktop app on the working machine started its own server, keep the app
 open. That server stops when the app quits.

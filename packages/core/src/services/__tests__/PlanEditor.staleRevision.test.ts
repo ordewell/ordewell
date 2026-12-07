@@ -25,7 +25,7 @@ function setup() {
     plan: () => plan,
     catalog,
     mutate: (op) => (op() ? plan : null),
-    scheduler: { releaseMovedResume: (_id, changes) => changes, tick: async () => {}, releaseTask, planEdited: () => {}, resolverRefusal: () => null, startWhenAllowed: () => {} },
+    scheduler: { releaseMovedResume: (_id, changes) => changes, tick: async () => {}, releaseTask, holdStopped: () => {}, planEdited: () => {}, resolverRefusal: () => null, startWhenAllowed: () => {} },
     runs: { taskState: () => undefined, conflictOf: () => null, handoffBranch: null, linkResolver: () => {} },
     broadcast: () => {},
     taskSkills: () => ({ findSkill: () => undefined, searchedDirs: () => [] }),
@@ -74,6 +74,21 @@ describe('an edit made on an outdated plan', () => {
     await expect(editor.removeTask('t1', { baseRevision: before })).rejects.toThrow(PlanOutdatedError);
     expect(store.get('t1')).toBeDefined();
     expect(releaseTask).not.toHaveBeenCalled();
+  });
+
+  it('refuses a removal the plan changed under while its task was being released', async () => {
+    const { editor, store, releaseTask, seen } = setup();
+    const bothSee = seen();
+    let finishRelease!: () => void;
+    releaseTask.mockImplementationOnce(() => new Promise<void>((resolve) => { finishRelease = resolve; }));
+
+    const removal = editor.removeTask('t2', { baseRevision: bothSee });
+    await vi.waitFor(() => expect(releaseTask).toHaveBeenCalled());
+    await editor.updateTask('t2', { prompt: 'edited' }, { baseRevision: bothSee });
+    finishRelease();
+
+    await expect(removal).rejects.toThrow(PlanOutdatedError);
+    expect(store.get('t2')!.prompt).toBe('edited');
   });
 
   it('adds nothing when stale', async () => {

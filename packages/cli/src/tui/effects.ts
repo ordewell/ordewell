@@ -76,6 +76,8 @@ export interface EffectDeps {
    * Injected so no test starts a real agent.
    */
   login(command: readonly string[], env?: Record<string, string>): Promise<LoginEnd>;
+  /** `runner`'s login where it is run, when that is not the command the daemon names for this computer. */
+  loginArgv?(runner: string): readonly string[] | undefined;
   /** Writes raw bytes to the terminal — the OSC 52 fallback's only route out. */
   writeTerminal(data: string): void;
   exit(): void;
@@ -1410,7 +1412,8 @@ async function signIn(
   const { dispatch } = deps;
   let end: LoginEnd;
   try {
-    end = await (env ? deps.login(command, env) : deps.login(command));
+    const argv = deps.loginArgv?.(runner) ?? command;
+    end = await (env ? deps.login(argv, env) : deps.login(argv));
   } catch (err) {
     // Nothing ran, so there is no sign-in to wait for: the reason is the answer.
     dispatch({ type: 'notice', message: explain(err) });

@@ -100,14 +100,11 @@ function sharing({ client, remote, port, sharedPort }: RemoteGuideInput): GuideL
     if (port !== sharedPort) {
       return [say(`This app's server is on port ${port}, but another machine connects to port ${sharedPort} and cannot join it. Start the app without ORDEWELL_PORT.`)];
     }
-    return [
-      say('Keep this app open: a server it started stops when it quits.'),
-      say('A session that a terminal UI holds cannot be joined from another machine yet.'),
-    ];
+    return [say('Keep this app open: a server it started stops when it quits.')];
   }
   if (port === sharedPort) return [both];
   return [
-    say('This terminal UI has its own server, which another machine cannot join yet. To use this session from both, quit once no run is live, then run these here and open it with /sessions:'),
+    say('This terminal UI has its own server. The desktop app on another machine can join this session, but ordewell tui --ssh cannot yet. To use it from there too, quit once no run is live, then run these here and open it with /sessions:'),
     run('ordewell web --daemon'),
     run(`ordewell tui --port ${sharedPort}`),
   ];

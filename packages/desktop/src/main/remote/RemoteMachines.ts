@@ -137,6 +137,11 @@ export class RemoteMachines {
     } catch (error) {
       result = { ok: false, step: 'ssh', problem: { kind: 'ssh', message: error instanceof Error ? error.message : String(error) } };
     }
+    // Let go while it connected: no window or quit can reach this machine again, so its forward ends here.
+    if (this.machines.get(target) !== machine) {
+      if (result.ok) result.connection.close();
+      return { ok: false, message: `Disconnected from ${target}.` };
+    }
     if (!result.ok) {
       const { message, command, restartable } = result.problem;
       this.set(target, machine, { state: 'failed', port: 0, message, logPath: '', host: target, ...(restartable ? { restartable } : {}) });

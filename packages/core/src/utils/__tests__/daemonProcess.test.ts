@@ -4,7 +4,7 @@ import * as path from 'path';
 import * as os from 'os';
 import http from 'http';
 import net from 'net';
-import { spawn, type ChildProcess } from 'child_process';
+import { execFileSync, spawn, type ChildProcess } from 'child_process';
 import type { AddressInfo } from 'net';
 
 let home = '';
@@ -101,6 +101,22 @@ describe('a daemon claim', () => {
     releaseDaemonClaim(4100);
     expect(daemonClaimedBy(4100)).toBeUndefined();
     releaseDaemonClaim(4100);
+  });
+
+  it('is refused while another live process holds it, and taken over once that one is gone', () => {
+    const live = process.pid;
+    const gone = Number(execFileSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8' }).trim());
+    expect(claimDaemon(4102, live)).toBe(true);
+
+    expect(claimDaemon(4102, gone)).toBe(false);
+    expect(daemonClaimedBy(4102)).toBe(live);
+    expect(claimDaemon(4102, live)).toBe(true);
+
+    releaseDaemonClaim(4102);
+    expect(claimDaemon(4102, gone)).toBe(true);
+    expect(claimDaemon(4102, live)).toBe(true);
+    expect(daemonClaimedBy(4102)).toBe(live);
+    releaseDaemonClaim(4102);
   });
 });
 

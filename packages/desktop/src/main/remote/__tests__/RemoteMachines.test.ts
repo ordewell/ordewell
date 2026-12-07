@@ -23,7 +23,7 @@ function connection(target: string, os: 'posix' | 'windows' = 'posix'): FakeConn
   return conn;
 }
 
-function setup(results: Array<RemoteConnectResult | (() => RemoteConnectResult)> = [], restarts: RemoteConnectResult[] = []) {
+function setup(results: Array<RemoteConnectResult | (() => RemoteConnectResult | Promise<RemoteConnectResult>)> = [], restarts: Array<RemoteConnectResult | Promise<RemoteConnectResult>> = []) {
   const made: FakeConnection[] = [];
   const proxies: Array<{ port: number; hostPort: number; token: string }> = [];
   const deps: RemoteMachinesDeps = {
@@ -152,6 +152,64 @@ describe('RemoteMachines', () => {
     expect((await machines.restart('devbox')).ok).toBe(false);
     expect((await machines.restart('never-connected')).ok).toBe(false);
     expect(deps.restart).not.toHaveBeenCalled();
+  });
+});
+
+describe('a connection that comes up after its machine was let go', () => {
+  const later = () => {
+    let resolve: (result: RemoteConnectResult) => void = () => {};
+    const promise = new Promise<RemoteConnectResult>((done) => { resolve = done; });
+    return { promise, resolve };
+  };
+
+  it('is closed at once, when the last window on it closed while it was connecting again', async () => {
+    const first = connection('devbox');
+    const slow = later();
+    const { machines, statuses } = setup([{ ok: true, connection: first }, () => slow.promise]);
+    await machines.connect('devbox');
+    machines.inUse(['devbox']);
+    first.drop('Connection closed.');
+    await vi.waitFor(() => expect(machines.status('devbox').state).toBe('failed'));
+    const retried = machines.retry('devbox');
+    machines.inUse([]);
+    const said = statuses.length;
+
+    const second = connection('devbox');
+    slow.resolve({ ok: true, connection: second });
+
+    expect(await retried).toEqual({ ok: false, message: 'Disconnected from devbox.' });
+    expect(second.closedByUs).toBe(true);
+    expect(machines.isConnected('devbox')).toBe(false);
+    expect(statuses).toHaveLength(said);
+  });
+
+  it('is closed at once when a restart was under way', async () => {
+    const slow = later();
+    const old: RemoteConnectResult = { ok: false, step: 'contract', problem: { kind: 'mismatch', message: 'An old daemon.', restartable: true } };
+    const { machines } = setup([old], [slow.promise]);
+    await machines.connect('devbox');
+    const restarted = machines.restart('devbox');
+    machines.closeAll();
+
+    const conn = connection('devbox');
+    slow.resolve({ ok: true, connection: conn });
+
+    expect((await restarted).ok).toBe(false);
+    expect(conn.closedByUs).toBe(true);
+  });
+
+  it('says nothing about the machine when it fails, so a newer connection keeps its own state', async () => {
+    const slow = later();
+    const { machines, statuses } = setup([() => slow.promise]);
+    const first = machines.connect('devbox');
+    machines.release('devbox');
+    await machines.connect('devbox');
+
+    slow.resolve({ ok: false, step: 'ssh', problem: { kind: 'unreachable', message: 'devbox did not answer.' } });
+    await first;
+
+    // A window is told what the listeners hear, not only what status() reads.
+    expect(statuses.at(-1)?.status.state).toBe('connected');
   });
 });
 

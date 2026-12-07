@@ -90,6 +90,21 @@ describe('the shared queue behind the chat', () => {
     expect(posted('heldPrompts').at(-1)).toEqual({ type: 'heldPrompts', prompts: [] });
   });
 
+  it('gives back, in the order typed, everything it held from the first prompt the daemon would not take', async () => {
+    const { chat, queue, state, posted } = harness();
+    state.ready = false;
+    for (const text of ['one', 'two', 'three']) await chat.send(text, true);
+    state.ready = true;
+    queue.add.mockImplementation(async (text: string) => {
+      if (text === 'two') throw new Error('daemon away');
+    });
+
+    await expect(chat.shareHeld()).rejects.toThrow('daemon away');
+
+    expect(queue.add.mock.calls).toEqual([['one'], ['two']]);
+    expect(posted('promptUnsent')).toEqual([{ type: 'promptUnsent', text: 'two\nthree' }]);
+  });
+
   it('drops the queue with the session it belonged to', () => {
     const { conversation, posted } = harness();
     conversation.showQueue(both);

@@ -59,15 +59,15 @@ describe('remoteControlGuide', () => {
     expect(out).toContain('ssh <user>@<address>');
   });
 
-  it('says a terminal UI with its own server cannot be joined, and how to share the session', () => {
+  it('says which client cannot join a terminal UI with its own server, and how to share the session', () => {
     const out = text({ port: 51515 });
-    expect(out).toContain('another machine cannot join yet');
+    expect(out).toContain('The desktop app on another machine can join this session, but ordewell tui --ssh cannot yet.');
     expect(out).toContain('  ordewell web --daemon\n  ordewell tui --port 3742');
   });
 
   it('says both machines share the session when the terminal UI is on the shared server', () => {
     const out = text();
-    expect(out).not.toContain('cannot join yet.');
+    expect(out).not.toContain('cannot yet.');
     expect(out).toContain('Both machines can use this session at the same time.');
   });
 
@@ -75,6 +75,8 @@ describe('remoteControlGuide', () => {
     const out = text({ client: 'desktop' });
     expect(out).toContain('Keep this app open');
     expect(out).not.toContain('ordewell tui --port');
+    // A remote desktop window joins a session a terminal UI holds here.
+    expect(out).not.toContain('cannot be joined');
   });
 
   it('says the other machine cannot reach a Desktop server on another port', () => {
