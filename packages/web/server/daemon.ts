@@ -1,10 +1,11 @@
 import { createApp, attachWsHandler } from './app';
 import { createRequestListener } from './nodeAdapter';
 import { OrchestratorPool } from './pool/orchestratorPool';
+import { exitWhenIdle } from './idleExit';
 import { createServer } from 'http';
 import { mkdirSync, unlinkSync, writeFileSync } from 'fs';
 import { dirname } from 'path';
-import { clearDaemonToken, mintDaemonToken, processLeaseHost, StructuredRunner, type LeaseHostKind } from '@ordewell/core';
+import { clearDaemonToken, daemonClaimedBy, mintDaemonToken, processAlive, processLeaseHost, releaseDaemonClaim, StructuredRunner, type LeaseHostKind } from '@ordewell/core';
 import { loadSavedCredentials, loadSavedPlannerChoice } from './utils/savedCredentials';
 
 /**
@@ -37,14 +38,14 @@ export function runDaemon(args: string[]): void {
     port = parseInt(args[portIdx + 1], 10) || 3742;
   }
 
-  // Set only for a daemon owned by one CLI invocation (e.g. `ordewell tui`),
-  // which spawns it non-detached expecting it to die with the caller. A
-  // closed terminal delivers SIGHUP to both via the shared process group, but
-  // that misses a caller killed by PID directly or a multiplexer that doesn't
-  // relay the signal — this poll is the fallback so an owned daemon never
-  // outlives its CLI and orphans don't accumulate.
+  // Set only for a daemon one `ordewell tui` started. With `--exit-when-idle`
+  // it is detached and outlives that TUI, to finish its run, and goes once
+  // nothing uses it (ADR-0084 M7). Without (Windows) it shares the TUI's
+  // console and dies with it: this poll covers a caller killed by PID, which no
+  // terminal signal reaches. Either way no daemon is left over for good.
   const watchParentIdx = args.indexOf('--watch-parent');
   const watchParentPid = watchParentIdx !== -1 ? parseInt(args[watchParentIdx + 1], 10) : undefined;
+  const outlivesParent = args.includes('--exit-when-idle');
 
   // Written by the daemon itself only once it is listening, and removed on
   // shutdown, so `ordewell stop --server` never reads an entry belonging to a
@@ -77,6 +78,8 @@ export function runDaemon(args: string[]): void {
     // This callback installs admission before the event loop can serve a request.
     const { token, file: tokenFile } = mintDaemonToken(port);
     ownsToken = true;
+    // A claim left from an earlier daemon on this port says nothing of this one.
+    releaseDaemonClaim(port);
     if (pidFile) {
       mkdirSync(dirname(pidFile), { recursive: true });
       writeFileSync(pidFile, String(process.pid), { mode: 0o600 });
@@ -86,7 +89,19 @@ export function runDaemon(args: string[]): void {
     const app = createApp(pool, admission);
     app.get('/', (c) => c.json({ message: 'Ordewell API', docs: '/api/workspaces' }));
     server.on('request', createRequestListener(app, admission));
-    attachWsHandler(server, pool, admission);
+    const sockets = attachWsHandler(server, pool, admission);
+    if (watchParentPid && outlivesParent) {
+      exitWhenIdle({
+        inUse: () => {
+          const claimedBy = daemonClaimedBy(port);
+          return processAlive(watchParentPid)
+            || (claimedBy !== undefined && processAlive(claimedBy))
+            || sockets() > 0
+            || pool.workLive();
+        },
+        exit: shutdown,
+      });
+    }
     // A desktop window asks for its workspace's models itself. Warming the
     // daemon's home catalog starts every agent again under a different scope,
     // competing with that first project load and doing unused work on welcome.
@@ -99,7 +114,10 @@ export function runDaemon(args: string[]): void {
   });
 
   function shutdown(): void {
-    if (ownsToken) clearDaemonToken(port);
+    if (ownsToken) {
+      clearDaemonToken(port);
+      releaseDaemonClaim(port);
+    }
     if (ownsPidFile && pidFile) {
       try { unlinkSync(pidFile); } catch { /* already gone */ }
     }
@@ -114,7 +132,7 @@ export function runDaemon(args: string[]): void {
     console.error(`[web] unhandled rejection: ${reason instanceof Error ? reason.stack ?? reason.message : String(reason)}`);
   });
 
-  // A daemon this CLI owns shares its foreground process group. Ctrl-C while a
+  // A daemon a TUI owns on Windows shares its console. Ctrl-C while a
   // login child holds the terminal is a SIGINT to that whole group, and the TUI
   // ignores it so the child alone is cancelled; shutting down here would take
   // every in-memory session with it. The owner stops us with SIGTERM, and the
@@ -123,7 +141,7 @@ export function runDaemon(args: string[]): void {
   process.on('SIGTERM', () => { shutdown(); });
   process.on('SIGHUP', () => { shutdown(); });
 
-  if (watchParentPid) {
+  if (watchParentPid && !outlivesParent) {
     const parentCheck = setInterval(() => {
       try {
         process.kill(watchParentPid, 0);

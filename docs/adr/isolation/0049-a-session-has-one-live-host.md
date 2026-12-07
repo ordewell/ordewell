@@ -5,11 +5,6 @@ amends: ["0013"]
 
 # 0049 — A session has one live host: the session lease
 
-*Pending:* [ADR-0084](../surfaces/0084-another-machine-drives-a-session-over-ssh-and-the-session-stays-where-it-runs.md)
-lets a TUI's daemon outlive the TUI, keeping its run and its lease, and has a
-later `ordewell tui` in that folder rejoin it: the private daemon per TUI no
-longer stays as it is.
-
 ## Problem
 
 Nothing stopped two Ordewell processes from running one session at once.
@@ -125,13 +120,40 @@ lets go of nothing.
   Sessions of that session, so a daemon replacing a live Session under its id
   keeps it.
 
+## A TUI's daemon
+
+Each TUI starts a private daemon, and on macOS and Linux that daemon outlives
+it ([ADR-0084](../surfaces/0084-another-machine-drives-a-session-over-ssh-and-the-session-stays-where-it-runs.md)
+M7), still holding its sessions' leases.
+
+- It is detached, in a session of its own, so a terminal hangup does not reach
+  it.
+- Quitting a TUI while the daemon has a live run asks whether to keep the run
+  going or stop it, keeping by default. A signal or a crash takes that default,
+  and a hangup always leaves the daemon. With no live run, a quit stops it. A
+  TUI asks nothing of a daemon it neither started nor rejoined, which goes on
+  without it.
+- Left behind, it exits by itself once no run or planner turn is under way and
+  no client is at it: neither the TUI that started it nor one that rejoined it
+  lives, and no socket follows it.
+- A later `ordewell tui` in the folder finds it by its leases there and rejoins
+  it and its session instead of starting another: a holder that is a TUI's
+  daemon, whose TUI is gone, that no other TUI has rejoined, that answers as the
+  lease's process and speaks the same daemon contract. While the first TUI
+  lives, a second starts its own. A rejoining TUI names itself in
+  `~/.ordewell/server-<port>.tui`, since the lease keeps naming the TUI that
+  started the daemon.
+- On Windows the daemon shares the TUI's console and goes with it. Detached
+  there it would have no console, and each runner it started would open a window
+  of its own.
+
 ## The lease file
 
 | Field | What it is |
 | --- | --- |
 | `hostId` | Minted per process, so a restarted process at a reused pid is not the holder. |
 | `pid` | Probed with signal 0; `EPERM` counts as alive. |
-| `host` | `{ kind: 'daemon', port, ownerPid? }` or `{ kind: 'vscode' }`; absent when unknown. |
+| `host` | `{ kind: 'daemon', port, ownerPid? }` or `{ kind: 'vscode' }`; absent when unknown. `ownerPid` is the TUI that started the daemon, which may be gone. |
 | `since` | When this host took the lease. |
 | `heartbeatAt` | Refreshed every `LEASE_HEARTBEAT_MS` by a timer that never keeps the host up. |
 | `runnerGroups` | `runnerGroups()` from `processTree`: the groups this host leads that still have members, refreshed with every heartbeat and as each runner starts. |
@@ -156,7 +178,6 @@ throwaway HTTP server, the TUI effect and the CLI command against a refusal.
 ## Out of scope
 
 - Locking across machines or over network filesystems.
-- The private daemon per TUI, which stays as it is.
 - Cleaning up the worktrees the incident orphaned.
 - Read-only viewing of a held session beyond what `GET /api/sessions/:id`
   already serves from the file.
@@ -167,8 +188,8 @@ throwaway HTTP server, the TUI effect and the CLI command against a refusal.
 - **Build on the daemon's port ownership (`ensureDaemonOwned`).** Rejected: it
   answers whether a daemon listens on a port, and every TUI's private daemon is
   on its own port; VS Code is no daemon at all.
-- **One daemon per workspace.** Rejected here: it changes the private daemon per
-  TUI, and still leaves VS Code as a second host.
+- **One daemon per workspace.** Rejected here: it changes which daemon every
+  TUI uses, and still leaves VS Code as a second host.
 - **The in-process isolation locks (`IsolationLocks`).** Rejected: promise
   chains in one process; the hosts are two processes.
 - **A pid file with no heartbeat.** Rejected: a dead holder's pid can be handed
@@ -221,3 +242,4 @@ throwaway HTTP server, the TUI effect and the CLI command against a refusal.
 - 2026-11-03 — L5 lets a host read a held session's run files, diffs and branches without the lease (ADR-0064).
 - 2026-11-03 — the record carries `runLive`, for ADR-0062 G7's interlock in another host.
 - 2026-11-03 — L5's one exception: a non-holder appends a user-action line to `user-actions.jsonl` under the lock (ADR-0062 G6).
+- 2026-12-07 — a TUI's daemon outlives it, retires once idle, and a later TUI in the folder rejoins it (ADR-0084 M7).

@@ -14,6 +14,7 @@ import { homedir } from 'os';
 import { join } from 'path';
 import { globalDataDir } from './globalDataDir';
 import { bearerHeaderValue, clearDaemonToken, readDaemonToken } from './daemonToken';
+import { writePrivateFile } from './privateFile';
 
 export const DEFAULT_DAEMON_PORT = 3742;
 
@@ -60,6 +61,27 @@ export function legacyDaemonPidFilePath(port: number): string {
 
 function pidFileIn(dir: string, port: number): string {
   return port === DEFAULT_DAEMON_PORT ? join(dir, 'server.pid') : join(dir, `server-${port}.pid`);
+}
+
+function claimFile(port: number): string {
+  return join(globalDataDir(), `server-${port}.tui`);
+}
+
+/**
+ * A TUI that rejoined a daemon an earlier one left names itself here: it is
+ * not the daemon's parent, so this is how the daemon knows someone is at it,
+ * and how a third TUI knows not to take it too (ADR-0084).
+ */
+export function claimDaemon(port: number, pid: number): void {
+  writePrivateFile(claimFile(port), String(pid));
+}
+
+export function daemonClaimedBy(port: number): number | undefined {
+  return readPidFile(claimFile(port));
+}
+
+export function releaseDaemonClaim(port: number): void {
+  removeQuietly(claimFile(port));
 }
 
 export function daemonLogPath(): string {
@@ -167,6 +189,8 @@ export interface DaemonIdentity {
   contract?: number;
   /** Work is under way in a session it holds; absent from a daemon older than the field, which cannot say. */
   live?: boolean;
+  /** A run is live in a session it holds, a planner turn not counted; absent from a daemon older than the field. */
+  runLive?: boolean;
 }
 
 export type DaemonProbe =
@@ -242,14 +266,15 @@ function parseIdentity(body: string): DaemonIdentity | undefined {
     return undefined;
   }
   if (typeof parsed !== 'object' || parsed === null) return undefined;
-  const fields = parsed as Partial<Record<'pid' | 'version' | 'contract' | 'live', unknown>>;
-  const { pid, version, contract, live } = fields;
+  const fields = parsed as Partial<Record<'pid' | 'version' | 'contract' | 'live' | 'runLive', unknown>>;
+  const { pid, version, contract, live, runLive } = fields;
   if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) return undefined;
   return {
     pid,
     ...(typeof version === 'string' ? { version } : {}),
     ...(typeof contract === 'number' && Number.isInteger(contract) ? { contract } : {}),
     ...(typeof live === 'boolean' ? { live } : {}),
+    ...(typeof runLive === 'boolean' ? { runLive } : {}),
   };
 }
 

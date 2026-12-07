@@ -566,6 +566,10 @@ export class OrchestratorPool {
   }
 
   isExecuting(sessionId: string): boolean { return this.sessions.get(sessionId)?.isExecuting ?? false; }
+  /** A run not settled in any session held here: what a TUI asks about before it quits (ADR-0084 M7). */
+  runLive(): boolean {
+    return [...this.sessions.values()].some((session) => session.runIsLive);
+  }
   /** Work under way in any session held here, which stopping this daemon would cut off: a run not settled, or a planner turn answering. */
   workLive(): boolean {
     for (const session of this.sessions.values()) {

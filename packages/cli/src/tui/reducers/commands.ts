@@ -22,7 +22,7 @@ import { addTask, confirmForceStartPastGate, taskCommand } from './taskEdits';
 import { stopPlanning } from './turnQueue';
 import { leaveSession } from './incoming';
 import { openSettings } from './settings';
-import { fail, step, withSession, type Action, type Effect, type Step, type TaskAction } from './shared';
+import { fail, requestQuit, step, withSession, type Action, type Effect, type Step, type TaskAction } from './shared';
 
 export const unknownCommand = (state: TuiState, name: string): Step =>
   fail(state, `Unknown command: /${name}. Type /help to see what's available.`);
@@ -48,7 +48,7 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
         ? fail(state, 'Usage: /decisions [all]')
         : step({ ...state, overlay: { kind: 'record', scroll: 0, ...(args[0] ? { all: true } : {}) } });
     case 'quit':
-      return step({ ...state, exiting: true }, [{ type: 'exit' }]);
+      return requestQuit(state);
     case 'refresh': {
       // An explicit /refresh is the user's retry for every agent a refusal
       // left signed out: a periodic reload keeps the refusal (ADR-0052).
