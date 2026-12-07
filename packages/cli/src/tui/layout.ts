@@ -596,6 +596,18 @@ interface ChatParts {
   space: number;
 }
 
+/**
+ * *On <host>*, pinned over the chat of a TUI connected over ssh (ADR-0084 M5),
+ * so what every key acts on is never off screen. A pane of one row keeps it
+ * for the conversation.
+ */
+function remoteHeaderLines(state: TuiState, rows: number, cols: number): string[] {
+  if (!state.remoteHost || rows <= 1) return [];
+  const on = `On ${state.remoteHost}`;
+  const folder = truncate(` · ${sanitize(state.workspace)}`, Math.max(0, cols - width(on)));
+  return [`${style.bold(style.brand(truncate(on, cols)))}${style.grey(folder)}`];
+}
+
 function chatParts(state: TuiState, rows: number, cols: number): ChatParts {
   const tv = state.taskView;
   // The task view draws the runner's own blocks; the planner chat draws the
@@ -619,7 +631,7 @@ function chatParts(state: TuiState, rows: number, cols: number): ChatParts {
   // turns that have not gone out yet, and they travel where a sent message
   // would have appeared. A task's queue is its own, taken back one at a time.
   const bubbles = tv ? taskQueuedRows(state, cols) : queuedPromptRows(state, cols);
-  const taskHeader = [...childHeaderLines(state, cols), ...(tv ? taskHeaderLines(state, tv, cols) : [])];
+  const taskHeader = [...remoteHeaderLines(state, rows, cols), ...childHeaderLines(state, cols), ...(tv ? taskHeaderLines(state, tv, cols) : [])];
   // The usage rows are the session's (or the opened task's), not lines of the
   // transcript: they keep the pane's bottom rows while everything above them
   // scrolls — unless the pane is a single row, which belongs to the conversation.

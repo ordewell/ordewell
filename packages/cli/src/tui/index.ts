@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
+import { hostname, userInfo } from 'os';
 import { resolve } from 'path';
-import { assertWorkspaceExists, augmentedPath, claimDaemon, claimFirstRunFeedback, createSkillsService, EnvConfig, loginEndOf, mintSessionId, planDirectLaunch, SettingsService, withPath, workspaceEnvOf } from '@ordewell/core';
+import { assertWorkspaceExists, augmentedPath, claimDaemon, claimFirstRunFeedback, createSkillsService, EnvConfig, loginEndOf, mintSessionId, planDirectLaunch, SettingsService, systemSsh, withPath, workspaceEnvOf, type Ssh } from '@ordewell/core';
 import { ensureDaemonOwned, findFreePort, resolvePort, stopDaemon, tuiDaemonOutlives } from '../daemon';
 import { daemonHasLiveRun, findLeftDaemon } from '../leftDaemon';
 import { ApiClient } from '../apiClient';
@@ -10,6 +11,8 @@ import { createApp } from './app';
 import { runEffect } from './effects';
 import { registerSkillCommands } from './slash';
 import { openTerminal, windowsInputNotice } from './terminal';
+import { openRemoteFolder, parseRemoteArgs, remoteEffects, type RemoteFolderLink } from './remote';
+import { cliVersion } from '../version';
 import { startCliVersionCheck } from '../versionCheck';
 import { openLink } from '../openLink';
 import { carryOutUpdate, planUpdate, updateHint, type SelfUpdateDeps, type UpdatePlan } from '../selfUpdate';
@@ -51,6 +54,48 @@ export interface HandleTuiOptions {
   spawn?: LoginSpawn;
   /** Injected so a test drives `/update` without updating this machine's Ordewell. */
   selfUpdate?: SelfUpdateDeps;
+  /** Injected so a test connects without a second machine; the system's `ssh` otherwise. */
+  ssh?: Ssh;
+}
+
+/** The connection `--ssh` asks for, or none; a refusal or a failure is printed and ends the process. */
+async function connectIfRemote(subArgs: string[], ssh: Ssh | undefined): Promise<RemoteFolderLink | undefined> {
+  const parsed = parseRemoteArgs(subArgs);
+  if (parsed.ok && !parsed.remote) return undefined;
+  const opened = parsed.ok
+    ? await openRemoteFolder(parsed.remote!, { ssh: ssh ?? systemSsh(), appVersion: cliVersion(), say: (line) => console.log(line) })
+    : parsed;
+  if (opened.ok) return opened.link;
+  console.error(opened.message);
+  process.exit(1);
+}
+
+function localWorkspace(subArgs: string[]): string {
+  // Resolved once: the daemon is started with this as its cwd, so a relative
+  // `--workspace` sent on every request would be resolved again against it.
+  const workspace = resolve(flag(subArgs, '--workspace') || process.cwd());
+  try {
+    assertWorkspaceExists(workspace);
+  } catch {
+    // A shell whose own cwd was deleted still reports the stale path here —
+    // `process.cwd()` returns a string, not a live handle — so this is the
+    // one place that catches it before it turns into a pile of unrelated
+    // ENOENTs from every tool the TUI tries to use.
+    console.error(
+      `Workspace "${workspace}" does not exist.\n\n` +
+      `cd into a directory that exists, or pass --workspace <path> naming one that does.`,
+    );
+    process.exit(1);
+  }
+  return workspace;
+}
+
+function userName(): string {
+  try {
+    return userInfo().username;
+  } catch {
+    return '';
+  }
 }
 
 /**
@@ -69,6 +114,8 @@ type Leaving = 'stop' | 'keep' | 'default' | 'hangup';
  * terminal. (The VS Code extension runs core's `Session` in-process; a plan
  * travels between it and the terminal through the saved-session store, not the
  * daemon.)
+ * With `--ssh <host> [path]` it drives that machine's shared daemon instead,
+ * which it leaves running (ADR-0084).
  */
 export async function handleTui(subArgs: string[], options: HandleTuiOptions = {}): Promise<void> {
   if (!process.stdin.isTTY) {
@@ -76,30 +123,12 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
     process.exit(1);
   }
 
-  // Resolved once: the daemon is started with this as its cwd, so a relative
-  // `--workspace` sent on every request would be resolved again against it.
-  const workspace = resolve(flag(subArgs, '--workspace') || process.cwd());
-  try {
-    assertWorkspaceExists(workspace);
-  } catch {
-    // A shell whose own cwd was deleted still reports the stale path here —
-    // `process.cwd()` returns a string, not a live handle — so this is the
-    // one place that catches it before it turns into a pile of unrelated
-    // ENOENTs from every tool the TUI tries to use.
-    console.error(
-      `Workspace "${workspace}" does not exist.\n\n` +
-      `cd into a directory that exists, or pass --workspace <path> naming one that does.`,
-    );
-    process.exit(1);
-  }
-  // Skills become slash commands for this run: completions, Tab, and dispatch
-  // all read from the one registry in slash.ts (registerSkillCommands).
-  const discoveredSkills = createSkillsService(workspace, new EnvConfig().workspaceRepos).listSkills();
-  registerSkillCommands(discoveredSkills);
-  // A user-only skill is still attachable by hand, so no userInvocable filter.
-  const taskSkills = discoveredSkills
-    .filter((s) => s.appliesTo === 'task')
-    .map((s) => ({ name: s.name, description: s.description }));
+  // `--ssh` drives a folder on another machine through its shared daemon
+  // (ADR-0084): nothing below starts, stops or reads anything of one here.
+  const link = await connectIfRemote(subArgs, options.ssh);
+  // Whatever ends this process, the forward's `ssh` must not outlive it.
+  if (link) process.once('exit', () => link.close());
+  const workspace = link ? link.workspace : localWorkspace(subArgs);
 
   // Two `tui` instances that both defaulted to DEFAULT_PORT would share one
   // daemon's process-wide session map, so a task added in one shows up live
@@ -108,19 +137,39 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
   // into the shared daemon (e.g. to pick up a plan from another CLI or TUI).
   const explicitPort = flag(subArgs, '--port') || process.env.ORDEWELL_PORT;
   // Whether this TUI's daemon keeps its run going without it (ADR-0084 M7).
-  const outlives = tuiDaemonOutlives();
-  const found = outlives ? await findLeftDaemon(workspace).catch(() => null) : null;
-  const wanted = explicitPort ? resolvePort(subArgs) : undefined;
-  const left = found && (wanted === undefined || wanted === found.port) ? found : null;
-  const targetPort = left?.port ?? wanted ?? await findFreePort();
-  // Before anything else is asked of it: unclaimed, it may go as idle.
-  if (left) claimDaemon(left.port, process.pid);
-  const { port, owned: startedHere } = await ensureDaemonOwned(targetPort, { tui: true, cwd: workspace });
+  const outlives = !link && tuiDaemonOutlives();
+  let port: number;
+  let startedHere = false;
+  let left: Awaited<ReturnType<typeof findLeftDaemon>> = null;
+  if (link) {
+    port = link.port;
+  } else {
+    const found = outlives ? await findLeftDaemon(workspace).catch(() => null) : null;
+    const wanted = explicitPort ? resolvePort(subArgs) : undefined;
+    left = found && (wanted === undefined || wanted === found.port) ? found : null;
+    const targetPort = left?.port ?? wanted ?? await findFreePort();
+    // Before anything else is asked of it: unclaimed, it may go as idle.
+    if (left) claimDaemon(left.port, process.pid);
+    ({ port, owned: startedHere } = await ensureDaemonOwned(targetPort, { tui: true, cwd: workspace }));
+  }
   // Not const: a daemon we did not start can die and be replaced by one we
   // did. Only the one we started, or rejoined as ours, may be stopped on the
   // way out.
   let owned = startedHere || left !== null;
-  const api = new ApiClient(port, workspace, 'tui');
+  const api = link ? new ApiClient(port, workspace, 'tui', link.daemon) : new ApiClient(port, workspace, 'tui');
+  // The other machine's daemon says what its own settings are.
+  const there = link ? await api.getSettings().catch(() => undefined) : undefined;
+
+  // Skills become slash commands for this run: completions, Tab, and dispatch
+  // all read from the one registry in slash.ts (registerSkillCommands).
+  const discoveredSkills = link
+    ? await api.listSkills().then((answer) => answer.skills, () => [])
+    : createSkillsService(workspace, new EnvConfig().workspaceRepos).listSkills();
+  registerSkillCommands(discoveredSkills);
+  // A user-only skill is still attachable by hand, so no userInvocable filter.
+  const taskSkills = discoveredSkills
+    .filter((s) => s.appliesTo === 'task')
+    .map((s) => ({ name: s.name, description: s.description }));
 
   // eslint-disable-next-line prefer-const
   let terminal: ReturnType<typeof openTerminal> | undefined;
@@ -168,7 +217,7 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
         }
       },
     },
-    { howToUpdate: updateHint('type /update', selfUpdate) },
+    { howToUpdate: updateHint(link ? 'quit and run `ordewell update`' : 'type /update', selfUpdate) },
     selfUpdate,
   );
 
@@ -183,10 +232,13 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
     // file, so the welcome stays silent until its own settings arrive.
     initial: {
       workspace,
-      autonomous: settings.autonomousMode(),
-      plannerEnvOverride: shellEnvValue('AI_PROVIDER') ?? '',
-      customEndpoint: new EnvConfig().openaiCompatibleBaseUrl,
+      autonomous: link ? there?.autonomousMode ?? false : settings.autonomousMode(),
+      plannerEnvOverride: link ? '' : shellEnvValue('AI_PROVIDER') ?? '',
+      customEndpoint: link ? '' : new EnvConfig().openaiCompatibleBaseUrl,
       ...(startedHere ? { runSettings: settings.getRunSettings(), runSettingsKnown: true } : {}),
+      ...(there?.run ? { runSettings: there.run, runSettingsKnown: true } : {}),
+      remoteHost: link?.host ?? '',
+      reachedAs: { platform: process.platform, user: userName(), hostname: hostname(), port },
       mouseCapture,
       taskSkills,
       versionCheckNotice,
@@ -267,12 +319,15 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
           },
           run: runSelfUpdate,
         },
+        ...(link ? remoteEffects(link, api, saveEnvVar) : {}),
       }),
     onExit: () => quit(),
     // The same pointer `ordewell plan` leaves, so `ordewell merge`,
     // The one-shot commands act on the session this
     // TUI is showing instead of saying there is none.
     onSessionChange: (sessionId, state) => {
+      // The pointer is a file in the workspace, which is on the other machine.
+      if (link) return;
       try {
         saveLastSession(sessionId, state.goal, state.runners.filter((r) => r.enabled).map((r) => r.id), workspace);
       } catch {
@@ -293,13 +348,15 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
   // The runners and the allowlist are saved in a file the extension host and
   // other TUIs write too; without this a toggle made there would flag tasks
   // here, and tick the pickers, against the old list until the next /refresh.
-  const watchingSettings = settings.watch(() => app.dispatch({ type: 'sharedSettingsChanged' }));
+  // This machine's file says nothing of another's settings.
+  const watchingSettings = link ? undefined : settings.watch(() => app.dispatch({ type: 'sharedSettingsChanged' }));
 
   const { rows, cols } = terminal.size();
   app.dispatch({ type: 'resize', rows, cols });
   app.start();
   appStarted = true;
   if (left) app.dispatch({ type: 'rejoin', sessionId: left.sessionId });
+  link?.onDrop((message) => app.dispatch({ type: 'notice', message }));
   // Again, though `initial` carried it: an answer that came between `createApp`
   // and here would otherwise reach neither.
   if (knownUpdate) app.dispatch({ type: 'updateKnown', ...knownUpdate });
@@ -322,6 +379,8 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
   function shutdown(code: number, how: Leaving): void {
     if (exiting) return process.exit(code);
     leaveTerminal();
+    // The server over there is never this TUI's to stop (ADR-0084 M4).
+    if (link && how !== 'hangup') console.log(`Disconnected from ${link.host}. Ordewell keeps running there.`);
     // A terminal that went away always keeps the run, and has no one to tell.
     if (!owned || (outlives && how === 'hangup')) return process.exit(code);
     void leaveDaemon(how).then(() => process.exit(code));
@@ -335,7 +394,8 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
 
   function leaveTerminal(): void {
     exiting = true;
-    watchingSettings.dispose();
+    watchingSettings?.dispose();
+    link?.close();
     terminal?.close();
   }
 
