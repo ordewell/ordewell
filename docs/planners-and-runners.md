@@ -354,20 +354,23 @@ so Ordewell hands them its instruction files as text:
 
 ## Cursor
 
-[Cursor](https://cursor.com/docs/cli) (`cursor-agent`) runs tasks over its own
-ACP server (`cursor-agent acp`), and plans. The runner id is `cursor-agent`, not
-`cursor`. The installer also links the same binary as `agent`, a name too
-generic to start, so Ordewell starts the longer name. Sign in with
-`cursor-agent login`. `cursor-agent status` exits 0 whether you are signed in or
-not, so Ordewell learns of a sign-out from the authentication error on a new
-session.
+Ordewell's Cursor runner drives the earlier Cursor CLI (`cursor-agent`), which
+`curl https://cursor.com/install -fsS | bash` installs on macOS and Linux.
+Cursor is now Grok Build, and its new unified CLI is not tested with Ordewell.
+The runner runs tasks over the earlier CLI's own ACP server (`cursor-agent acp`),
+and plans. The runner id is `cursor-agent`, not `cursor`. The installer also
+links the same binary as `agent`, a name too generic to start, so Ordewell
+starts the longer name. Sign in with `cursor-agent login`. `cursor-agent status`
+exits 0 whether you are signed in or not, so Ordewell learns of a sign-out from
+the authentication error on a new session.
 
-A task in `Ask before commands` — the default — waits for approval before every
-command and MCP tool outside your Cursor allowlist, while Cursor writes file
-edits without asking. One in `Allow all` runs commands and tools without asking
-(it passes `--force`). One in `Read-only` keeps Cursor's own tools off, so it
-lands nothing; it is not Cursor's `plan` or `ask` mode. Models are listed by
-Cursor itself when a session opens.
+A task in `Ask before commands`, the default under Guarded autonomy, waits for
+approval before every command and MCP tool outside your Cursor allowlist, while
+Cursor writes file edits without asking. Under Full autonomy, tasks get
+`Allow all`, which runs commands and tools without asking (it passes `--force`).
+One in `Read-only` keeps Cursor's own tools off, so it lands nothing; it is not
+Cursor's `plan` or `ask` mode. Ordewell's own tools are allowed without asking
+in every mode. Models are listed by Cursor itself when a session opens.
 
 ## DeepSeek Harness
 
