@@ -4,6 +4,10 @@ status: accepted
 
 # 0017 — The shared conversation view, drawn once in core
 
+*Pending:* [ADR-0084](0084-another-machine-drives-a-session-over-ssh-and-the-session-stays-where-it-runs.md)
+shows a prompt queued on one client on every client of the session (Q1, Q2), and
+a Stop on one client leaves another client's queued prompts queued.
+
 ## Problem
 
 The planner conversation existed for a long time (ADR-0002), but what a surface
