@@ -45,6 +45,7 @@ import { completeMacInstall } from './installCompletion';
 import { StartupLog } from './startupLog';
 import { PrefsStore } from './prefs';
 import { RecentsStore } from './recents';
+import { MachineSetup } from './remote/MachineSetup';
 import { RemoteMachines } from './remote/RemoteMachines';
 import { AUTO_UPDATE_ENABLED, UpdateController, autoUpdaterOf, type UpdaterPort } from './updater';
 import { UpdateService } from './updates';
@@ -238,6 +239,13 @@ async function main(): Promise<void> {
   const terminalHost = new TerminalHost(spawnPty);
   // Whatever ends this process, no shell outlives it.
   process.on('exit', () => terminalHost.killAll());
+  // The setup helper for a machine ssh cannot log into without a password yet (ADR-0084 M13).
+  const setup = new MachineSetup({
+    home: app.getPath('home'),
+    platform: process.platform,
+    ssh,
+    path: augmentedPath,
+  });
   const terminalChannel = new TerminalChannel({
     host: terminalHost,
     placement: { ...fileSystemPlacement, call: get },
@@ -247,6 +255,7 @@ async function main(): Promise<void> {
     // The same PATH the daemon and its runners get, not the GUI launch's.
     env: async () => withPath(process.env, await augmentedPath()),
     words: (file, env) => openWordLink(process.platform, file, env),
+    setupStep: (owner) => setup.terminalStep(owner),
     remote: {
       shell: POSIX_SHELL,
       call: async (host, routeId, params) => {
@@ -341,6 +350,7 @@ async function main(): Promise<void> {
     terminals: { channel: terminalChannel, host: terminalHost },
     remotes,
     sshHosts: () => readSshConfigHosts(),
+    setup,
     onDaemonRead: (route) => startupLog.request(route),
   });
 

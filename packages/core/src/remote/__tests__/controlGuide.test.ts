@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { remoteControlGuide, remoteGuideText, sshOsOf, type RemoteGuideInput } from '../controlGuide';
+import { otherMachineGuide, remoteControlGuide, remoteGuideText, sshOsOf, type RemoteGuideInput } from '../controlGuide';
 
 const here = (input: Partial<RemoteGuideInput> = {}): RemoteGuideInput => ({
   client: 'tui',
@@ -95,5 +95,24 @@ describe('remoteControlGuide', () => {
 
   it.each([['darwin', 'macos'], ['win32', 'windows'], ['linux', 'linux'], ['freebsd', 'linux']])('reads %s as %s', (platform, os) => {
     expect(sshOsOf(platform)).toBe(os);
+  });
+});
+
+describe('otherMachineGuide', () => {
+  const guide = otherMachineGuide();
+  const out = remoteGuideText(guide);
+
+  it('turns SSH on for each system the other machine may run, as the guide for this computer does', () => {
+    expect(guide.map((section) => section.title)).toEqual([
+      'Turn SSH on there: macOS', 'Turn SSH on there: Linux', 'Turn SSH on there: Windows', 'Reach it over the network',
+    ]);
+    expect(out).toContain('turn on Remote Login.');
+    expect(out).toContain('  sudo systemctl enable --now ssh');
+    expect(out).toContain('  Start-Service sshd');
+  });
+
+  it('keeps SSH off the internet', () => {
+    expect(guide.at(-1)?.lines).toEqual([{ text: 'Never open SSH to the internet. Use the same network, or a VPN such as Tailscale.' }]);
+    expect(out).not.toMatch(/[–—]/);
   });
 });

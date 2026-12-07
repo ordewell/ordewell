@@ -56,6 +56,7 @@ describe('a remote window acts on its machine, never on this one', () => {
     release: vi.fn(),
   };
   const inert = (): unknown => new Proxy(() => inert(), { get: (_target, key) => (key === 'then' ? undefined : inert()) });
+  const setup = { start: vi.fn(), status: vi.fn(), test: vi.fn(), cancel: vi.fn(), terminalStep: vi.fn() };
   const target = { repo: '.', path: 'src/my file#1.ts', line: 12 };
   const terminal = { repo: '.', scope: { kind: 'checkout' }, cols: 80, rows: 24 };
 
@@ -70,6 +71,8 @@ describe('a remote window acts on its machine, never on this one', () => {
     updateState: [[]], updateCheck: [[]], updateDownload: [[]], updateRestart: [[]], updateDismissNotice: [[]],
     feedbackClaim: [[{}]], notifyShow: [[{ id: 'n', title: 't', body: 'b' }]], notifySetBadge: [[1]],
     remoteHosts: [[]], remoteConnect: [[HOST]], remoteListFolder: [[HOST, '~']], remoteRelease: [[HOST]], remoteOpenFolder: [[HOST, '~']],
+    // The setup helper writes this machine's ssh config, so only the welcome window drives it.
+    remoteSetupStart: [['me@box', 'box']], remoteSetupStatus: [[]], remoteSetupTest: [[]], remoteSetupCancel: [[]],
     shellOpenInEditor: [[target], [{ repo: '.' }], [{ repo: '..', path: 'x' }]],
     shellReveal: [[target], [{ repo: '.' }]],
     // A web link the person clicked opens here, and nothing else does (M10).
@@ -78,6 +81,7 @@ describe('a remote window acts on its machine, never on this one', () => {
       [{ ...terminal, id: 1 }],
       [{ ...terminal, id: 2, login: { runner: 'claude-code' } }],
       [{ ...terminal, id: 3, login: { runner: 'claude-code:work' } }],
+      [{ ...terminal, id: 4, setup: true }],
     ],
     terminalWrite: [[1, 'ls\r']], terminalResize: [[1, 100, 30]], terminalWord: [[1, 'left']],
     terminalOpenLink: [['file:///etc/passwd']], terminalClose: [[1]],
@@ -109,6 +113,7 @@ describe('a remote window acts on its machine, never on this one', () => {
           platform: 'darwin',
           home: '/home/here',
           env: async () => ({ PATH: '/usr/bin' }),
+          setupStep: setup.terminalStep,
           remote: {
             shell: POSIX_SHELL,
             call: async () => ({ ok: true, data: { accounts: [{ runnerId: 'claude-code:work', home: '/home/me/work', homeVariable: 'CLAUDE_CONFIG_DIR' }] } }),
@@ -118,6 +123,7 @@ describe('a remote window acts on its machine, never on this one', () => {
       windows: { contextOf: () => ({ kind: 'workspace', path: WORKSPACE, host: HOST }), all: () => [], openWelcome: vi.fn(), openRemoteWorkspace: vi.fn() },
       remotes,
       sshHosts: () => [],
+      setup,
     } as unknown as IpcDeps);
   });
 
@@ -155,6 +161,7 @@ describe('a remote window acts on its machine, never on this one', () => {
       ['vscode://vscode-remote/ssh-remote+me@devbox/srv/app'],
     ]);
     expect(remotes.restart).toHaveBeenCalledWith(HOST);
+    for (const fn of Object.values(setup)) expect(fn).not.toHaveBeenCalled();
   });
 
   it('tells the page which editor opens its folder', () => {

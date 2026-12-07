@@ -205,6 +205,70 @@ describe('TerminalChannel (ADR-0062 G11)', () => {
   });
 });
 
+describe('the setup helper\'s terminal (ADR-0084 M13)', () => {
+  function setupWorld(found: { ok: false; message: string } | undefined = undefined) {
+    const fake = fakeSpawn();
+    const host = new TerminalHost(fake.spawn, { set: (fn) => { fn(); return 0; }, clear: () => undefined });
+    const order: string[] = [];
+    const exited = vi.fn((_code: number, _signal?: number) => { order.push('main'); });
+    const asked: number[] = [];
+    const channel = new TerminalChannel({
+      host,
+      placement: { ...fileSystemPlacement, call: vi.fn() },
+      platform: 'darwin',
+      home: root,
+      env: async () => ({ PATH: '/fixed/path', ELECTRON_RUN_AS_NODE: '1' }),
+      setupStep: async (owner) => { asked.push(owner); return found ?? { ok: true, file: 'ssh-keygen', args: ['-t', 'ed25519'], exited }; },
+      remote: { shell: POSIX_SHELL, call: async () => { throw new Error('the setup asked another machine'); } },
+    });
+    const sent: TerminalEvent[] = [];
+    const launcher: Caller = { owner: 7, send: (_id, event) => { order.push(`page:${event.kind}`); sent.push(event); } };
+    return { channel, fake, order, exited, asked, sent, launcher };
+  }
+  const setupSpec = { id: 1, repo: '.', scope: { kind: 'checkout' }, cols: 80, rows: 24, setup: true };
+
+  it('runs the program main chose for that window, directly and in home, never one the page names', async () => {
+    const { channel, fake, asked, launcher } = setupWorld();
+    const result = await onBarePath(() => channel.open(launcher, { ...setupSpec, file: 'sh', args: ['-c', 'x'] }));
+    expect(result).toEqual({ ok: true, id: 1, cwd: root, shell: 'ssh-keygen' });
+    expect(asked).toEqual([7]);
+    expect(fake.calls[0]).toMatchObject({ file: 'ssh-keygen', args: ['-t', 'ed25519'], cwd: root });
+    expect(fake.calls[0]!.env).not.toHaveProperty('ELECTRON_RUN_AS_NODE');
+  });
+
+  it('hears how the program ended before the page does, so the page reads the next step', async () => {
+    const { channel, fake, order, exited, launcher } = setupWorld();
+    await onBarePath(() => channel.open(launcher, setupSpec));
+    channel.write(launcher, 1, 'hunter2\n');
+    expect(fake.ptys[0]!.write).toHaveBeenCalledWith('hunter2\n');
+    fake.ptys[0]!.exit(0, 1);
+    expect(exited).toHaveBeenCalledWith(0, 1);
+    expect(order).toEqual(['main', 'page:exit']);
+  });
+
+  it('refuses a project window, and passes on why there is nothing to run', async () => {
+    const { channel, fake, launcher } = setupWorld();
+    expect(await channel.open({ ...launcher, workspace: root }, setupSpec)).toEqual({ ok: false, message: 'The setup runs from the welcome window.' });
+    const idle = setupWorld({ ok: false, message: 'Start the setup first.' });
+    expect(await idle.channel.open(idle.launcher, setupSpec)).toEqual({ ok: false, message: 'Start the setup first.' });
+    expect(fake.calls).toHaveLength(0);
+    expect(idle.fake.calls).toHaveLength(0);
+  });
+
+  it('is refused where the app offers no setup', async () => {
+    const { channel, fake } = setup();
+    expect(await channel.open({ owner: 7, send: () => undefined }, setupSpec)).toEqual({ ok: false, message: 'There is no setup to run.' });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it('refuses a window on another machine, which runs nothing here but ssh to it (M10)', async () => {
+    const { channel, fake, asked, launcher } = setupWorld();
+    expect((await channel.open({ ...launcher, workspace: '/srv/app', host: 'me@devbox' }, setupSpec)).ok).toBe(false);
+    expect(asked).toEqual([]);
+    expect(fake.calls).toHaveLength(0);
+  });
+});
+
 describe('a terminal in a window on another machine (ADR-0084 M10)', () => {
   const HOST = 'me@devbox';
   function remote(session: unknown = {}, worktrees: unknown[] = []) {
