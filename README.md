@@ -171,6 +171,7 @@ See the [extension guide](packages/vscode/README.md) for setup.
 Ordewell also supports [command-line workflows](https://ordewell.ai/docs#first-plan)
 for scripting.
 From an MCP client such as Cursor or Zed, see [Ordewell over MCP](docs/mcp.md).
+To start or follow runs on another machine over SSH, see [remote control](docs/remote.md).
 
 Tried it? [Tell us how your first run went](https://github.com/ordewell/ordewell/discussions/115).
 
