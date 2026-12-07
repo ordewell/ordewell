@@ -212,6 +212,22 @@ describe('the supervisor at Watch: what wakes it', () => {
     expect(env.planner.calls[0].message).toMatch(/- automatic Merge all at the merge gate of task #2 "Deploy" stopped: it conflicts in \.: src\/a\.ts; the gate waits for the user/);
   });
 
+  it('wakes when a running ops task holds the automatic merge at a gate', async () => {
+    const isolation = new FakeWorktreeIsolation();
+    const deploy = task('o2', 2, { title: 'Deploy', ops: true, dependencies: ['t1'] });
+    const poll = task('o3', 3, { title: 'Poll CI', ops: true });
+    const env = await supervised([task('t1', 1), deploy, poll], { isolation, config: { worktreeIsolation: true }, settings: { mergeAtGatesAutomatically: true } });
+
+    await until(() => env.run.spawnedIds().includes('t1'));
+    env.run.of('t1').reportComplete({ status: 'done', summary: '' });
+    await until(() => env.notices.some((n) => n.message.startsWith('Automatic merging waits')));
+    await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+
+    await until(() => env.planner.calls.length === 1);
+    expect(env.planner.calls[0].message).toMatch(/- automatic Merge all at the merge gate of task #2 "Deploy" waits for task #3 "Poll CI", which runs in the user's checkout; it merges when that ends, and until then only the user may Merge all/);
+    expect(isolation.calls.some((c) => c.op === 'mergeIntoCheckedOut')).toBe(false);
+  });
+
   it('never wakes for a pass: passes ride along as context with the next wake-up', async () => {
     const env = await supervised();
 

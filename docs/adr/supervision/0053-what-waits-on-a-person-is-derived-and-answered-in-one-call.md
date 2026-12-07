@@ -139,7 +139,7 @@ would be after, Retry and Force start included.
 | `usage-limit`, `merging`, `completing`, `resolver` | Each clears by itself, or its cause is listed. |
 | `started`, `repeating` | A task under way, or a check between rounds, listed above by whether anything will run it. |
 | A task with any of these besides a wait of its own | Its turn comes once they clear: it waits on a person only then. |
-| A merge gate while Ordewell merges at gates by itself | The scheduler merges it, unless a merge stopped, which lists it again. |
+| A merge gate while Ordewell merges at gates by itself | The scheduler merges it, unless a merge stopped, which lists it again, or an ops task running in the checkout holds the merge, which lists it until that task ends ([ADR-0020](../isolation/0020-ops-tasks-and-merge-gates.md)). |
 | Landed work while anything could still land more | Merge all is offered at a gate or once nothing moves. |
 | Landed work the run's close merges by itself | The run says it has ended just before it closes, and nobody has to answer that merge. A Stop, or a merge that stopped, leaves the work to the user, and it is listed. |
 | A planner approval | It times out by itself into a denial, and belongs to the conversation the user is told of it in, not to a task. |
@@ -546,3 +546,4 @@ reader takes it (`workspaceEnv.test.ts`, `VsCodeConfig.test.ts`).
 - 2026-11-24 — `--unattended` returns on a landing conflict, a landing git refused, an ops task that changed tracked files and a usage limit with no reset time, and the CLI classes every escalation kind in one table.
 - 2026-12-02 — at Act a request and a checkpoint have a deadline that only denies, ops reverts and failed turns have their own entries, and the notify command also hears a paused supervisor and a first retry ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).
 - 2026-12-02 — a task saved in progress whose attempt reached a verdict loads settled by it, not interrupted (ADR-0081).
+- 2026-12-07: a merge gate is listed while a running ops task holds its automatic merge.

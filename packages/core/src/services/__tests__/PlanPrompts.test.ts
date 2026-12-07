@@ -692,25 +692,26 @@ describe('the coordinator role and its defaults (#5)', () => {
   // Raised by 50 for WORKFLOW step 2's "no question tool" and READ-ONLY TASKS' limits: planners called a refused question tool, and routed listeners and multi-repo prototypes to read-only tasks that could not run them.
   // Raised by 85 for LOOPS' later rounds and non-converging check, and READ-ONLY TASKS' sealed time limit: review loops re-audited the whole change for up to 13 rounds, and full suites ran out a read-only task's clock.
   // ADR-0029's narrow allow took 21 more: who may allow a request, and what goes in a script task because a runner would ask.
+  // 22 more to say a running script or ops task holds automatic merging: a sleep and a poll script kept two merge gates closed for over a day.
   it('keeps the harness prompt within its word budget', () => {
     const p = buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, {
       harness: true, runner: 'claude-code', autorun: true, execution: true, isolatedExecution: { repos: ['.'], shared: [] },
     });
-    expect(words(p)).toBeLessThanOrEqual(5366);
+    expect(words(p)).toBeLessThanOrEqual(5388);
   });
 
   it('keeps a Codex planner, named its spawn_agent tool, within the same budget', () => {
     const p = buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, {
       harness: true, runner: 'codex', autorun: true, execution: true, isolatedExecution: { repos: ['.'], shared: [] },
     });
-    expect(words(p)).toBeLessThanOrEqual(5366);
+    expect(words(p)).toBeLessThanOrEqual(5388);
   });
 
   it('keeps an OpenCode planner with the research agent within the same budget (ADR-0066)', () => {
     const p = buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, {
       harness: true, runner: 'opencode', researchAgent: true, autorun: true, execution: true, isolatedExecution: { repos: ['.'], shared: [] },
     });
-    expect(words(p)).toBeLessThanOrEqual(5366);
+    expect(words(p)).toBeLessThanOrEqual(5388);
   });
 });
 
@@ -1134,6 +1135,10 @@ describe('script tasks in the conversation prompt (ADR-0035)', () => {
     expect(p).toMatch(/A script task when you can state the exact commands.*An ops task when the work needs judgment.*A change task for files\./);
     expect(p).toMatch(/A script task is an ops task in where and when it runs/);
     expect(oneShot(LONE_REPO)).not.toMatch(/script task/i);
+  });
+
+  it('says a running script or ops task holds automatic merging', () => {
+    expect(conversation(LONE_REPO)).toContain('- A running script or ops task holds automatic merging, so a long-running wait or poll script delays every merge gate behind it.');
   });
 });
 

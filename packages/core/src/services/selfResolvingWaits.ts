@@ -12,6 +12,8 @@ const SELF_RESOLVING: { readonly [K in RunEventKind]?: (event: Pick<RunEvent, 'k
   usage_limit: (event) => typeof event.resumeAt === 'string',
   // A runner's request a person may answer, which RunnerApprovals denies by itself at its deadline.
   waiting_approval: () => true,
+  // A gate's merge behind work in the checkout, which Ordewell makes itself once that work ends (ADR-0020).
+  auto_merge_held: () => true,
   // A failed turn's task, tried again from its saved session on the retry delay at Act (TurnRetries).
   turn_retry: (event) => typeof event.resumeAt === 'string',
 };
