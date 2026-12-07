@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { clearAugmentedPathCache } from '@ordewell/core';
+import { clearAugmentedPathCache, remoteShellForPath } from '@ordewell/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TerminalEvent } from '../../../shared/bridge';
 import { fileSystemPlacement } from '../placement';
@@ -33,7 +33,7 @@ function setup(platform: NodeJS.Platform = 'darwin', words?: (file: string, env:
     home: root,
     env: async () => ({ SHELL: '/bin/zsh', PATH: '/fixed/path:/usr/bin', ELECTRON_RUN_AS_NODE: '1' }),
     ...(words ? { words } : {}),
-    remote: { shell: POSIX_SHELL, call: async () => { throw new Error('this machine\'s terminal asked another'); } },
+    remote: { shellFor: () => POSIX_SHELL, call: async () => { throw new Error('this machine\'s terminal asked another'); } },
   });
   const sent: Array<{ id: number; event: TerminalEvent }> = [];
   const caller = (owner = 1): Caller => ({ owner, workspace: root, send: (id, event) => sent.push({ id, event }) });
@@ -219,7 +219,7 @@ describe('the setup helper\'s terminal (ADR-0084 M13)', () => {
       home: root,
       env: async () => ({ PATH: '/fixed/path', ELECTRON_RUN_AS_NODE: '1' }),
       setupStep: async (owner) => { asked.push(owner); return found ?? { ok: true, file: 'ssh-keygen', args: ['-t', 'ed25519'], exited }; },
-      remote: { shell: POSIX_SHELL, call: async () => { throw new Error('the setup asked another machine'); } },
+      remote: { shellFor: () => POSIX_SHELL, call: async () => { throw new Error('the setup asked another machine'); } },
     });
     const sent: TerminalEvent[] = [];
     const launcher: Caller = { owner: 7, send: (_id, event) => { order.push(`page:${event.kind}`); sent.push(event); } };
@@ -284,7 +284,7 @@ describe('a terminal in a window on another machine (ADR-0084 M10)', () => {
       env: async () => ({ PATH: '/usr/bin', ELECTRON_RUN_AS_NODE: '1' }),
       words: async () => { throw new Error('a word link is for a shell on this machine'); },
       remote: {
-        shell: { terminal: (cwd) => `TERMINAL ${cwd}`, login: (cwd, login) => `LOGIN ${cwd} ${JSON.stringify(login)}` },
+        shellFor: () => ({ terminal: (cwd) => `TERMINAL ${cwd}`, login: (cwd, login) => `LOGIN ${cwd} ${JSON.stringify(login)}` }),
         call: async (target, route) => {
           asked.push({ host: target, route });
           if (route === 'accounts.list') return { ok: true, data: { accounts: [{ runnerId: 'codex:work', home: '/home/me/.ordewell/accounts/codex/work', homeVariable: 'CODEX_HOME' }] } };
@@ -361,5 +361,24 @@ describe('a terminal in a window on another machine (ADR-0084 M10)', () => {
     await channel.open(caller, spec());
     expect(host.busy((file) => file)).toBe(1);
     expect(host.busy((file) => file, 2)).toBe(0);
+  });
+});
+
+describe('a terminal in a window on a Windows machine', () => {
+  it('runs PowerShell there, in the folder written as that machine writes it', async () => {
+    const fake = fakeSpawn();
+    const channel = new TerminalChannel({
+      host: new TerminalHost(fake.spawn),
+      placement: { ...fileSystemPlacement, call: async () => { throw new Error('asked this machine\'s daemon'); } },
+      platform: 'darwin',
+      home: '/home/here',
+      env: async () => ({ PATH: '/usr/bin' }),
+      remote: { shellFor: remoteShellForPath, call: async () => { throw new Error('a shell asks nothing'); } },
+    });
+    const result = await channel.open({ owner: 1, workspace: 'C:\\code\\app', host: 'winbox', send: () => undefined }, spec({ repo: 'api' }));
+    expect(result).toEqual({ ok: true, id: 1, cwd: 'C:\\code\\app\\api', shell: 'ssh' });
+    const command = fake.calls[0]!.args.at(-1)!;
+    expect(command).toMatch(/^powershell -NoLogo -NoProfile -EncodedCommand [A-Za-z0-9+/=]+$/);
+    expect(Buffer.from(command.split(' ').at(-1)!, 'base64').toString('utf16le')).toContain("Set-Location -LiteralPath 'C:\\code\\app\\api'");
   });
 });

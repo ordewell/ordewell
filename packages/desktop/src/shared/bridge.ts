@@ -86,8 +86,9 @@ export type DaemonStatus =
    * `owned`: this app started it and stops it on quit (ADR-0063 H2). `host`,
    * on this and the other states that carry it: a remote window's daemon, on
    * that machine, reached over ssh (ADR-0084).
+   * `preview`: that machine runs Windows, not yet verified (ADR-0084 M11).
    */
-  | { state: 'connected'; port: number; owned: boolean; daemon: DaemonIdentityView; host?: string }
+  | { state: 'connected'; port: number; owned: boolean; daemon: DaemonIdentityView; host?: string; preview?: boolean }
   /** An attached daemon went away: main probes again. `canStart` once the port is free. */
   | { state: 'reconnecting'; port: number; attempt: number; canStart: boolean }
   | { state: 'mismatch'; port: number; daemon: DaemonIdentityView; app: { version: string; contract: number } }

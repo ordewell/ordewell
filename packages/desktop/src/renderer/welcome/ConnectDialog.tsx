@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowUp, CircleX, Folder, Monitor } from 'lucide-react';
 import { Button, Icon } from '@ordewell/ui/design';
+import { onMachine, remoteJoin, remoteParent } from '@ordewell/core/plan-utils';
 import type { RemoteHost } from '../../shared/bridge';
 import { writeClipboardText } from '../clipboard';
 import { SetupDialog } from './SetupDialog';
@@ -12,17 +13,6 @@ type Phase =
   | { kind: 'folder'; target: string; path: string; folders: string[]; problem?: string; busy?: boolean }
   | { kind: 'opening'; target: string; path: string }
   | { kind: 'failed'; target: string; message: string; command?: string };
-
-/** The parent of a remote path, which is always POSIX (ADR-0084 M11: macOS and Linux remotes first). */
-function parentOf(path: string): string {
-  const trimmed = path.replace(/\/+$/, '');
-  const at = trimmed.lastIndexOf('/');
-  return at <= 0 ? '/' : trimmed.slice(0, at);
-}
-
-function joinPath(path: string, name: string): string {
-  return path.endsWith('/') ? `${path}${name}` : `${path}/${name}`;
-}
 
 /**
  * *Connect to a machine…* (ADR-0084 M2, M5): pick a host, connect over the
@@ -134,6 +124,8 @@ export function ConnectDialog({ onClose, reopen, platform }: {
     void writeClipboardText(command).then(() => { if (live.current) setCopied(true); }, () => undefined);
   };
 
+  const parent = phase.kind === 'folder' ? remoteParent(phase.path) : undefined;
+
   if (phase.kind === 'setup') {
     return (
       <SetupDialog
@@ -155,7 +147,7 @@ export function ConnectDialog({ onClose, reopen, platform }: {
         onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); close(); } }}
       >
         <p id="welcome-connect-title" className="welcome-login-title">
-          {phase.kind === 'host' ? 'Connect to a machine' : `On ${phase.target}`}
+          {phase.kind === 'host' ? 'Connect to a machine' : onMachine(phase.target, 'path' in phase ? phase.path : undefined)}
         </p>
 
         {phase.kind === 'host' && (
@@ -225,12 +217,12 @@ export function ConnectDialog({ onClose, reopen, platform }: {
             {phase.problem !== undefined && <p className="welcome-login-status welcome-login-failed" role="alert"><Icon icon={CircleX} size={16} /><span>{phase.problem}</span></p>}
             <p className="welcome-login-hint">{phase.path}</p>
             <ul className="welcome-connect-folders" aria-label={`Folders in ${phase.path}`} aria-busy={phase.busy === true}>
-              {phase.path !== '/' && (
-                <li><Button size="sm" variant="ghost" icon={ArrowUp} disabled={phase.busy === true} onClick={() => { void browse(phase.target, parentOf(phase.path)); }}>Up</Button></li>
+              {parent !== undefined && (
+                <li><Button size="sm" variant="ghost" icon={ArrowUp} disabled={phase.busy === true} onClick={() => { void browse(phase.target, parent); }}>Up</Button></li>
               )}
               {phase.folders.map((name) => (
                 <li key={name}>
-                  <Button size="sm" variant="ghost" icon={Folder} disabled={phase.busy === true} onClick={() => { void browse(phase.target, joinPath(phase.path, name)); }}>{name}</Button>
+                  <Button size="sm" variant="ghost" icon={Folder} disabled={phase.busy === true} onClick={() => { void browse(phase.target, remoteJoin(phase.path, name)); }}>{name}</Button>
                 </li>
               ))}
             </ul>

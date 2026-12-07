@@ -9,11 +9,11 @@ interface FakeConnection extends RemoteDaemon {
   closedByUs: boolean;
 }
 
-function connection(target: string): FakeConnection {
+function connection(target: string, os: 'posix' | 'windows' = 'posix'): FakeConnection {
   let settle: (reason: string | undefined) => void = () => {};
   const closed = new Promise<string | undefined>((resolve) => { settle = resolve; });
   const conn: FakeConnection = {
-    target, localPort: 50123, remotePort: 3742, token: 'tok', home: '/home/me',
+    target, localPort: 50123, remotePort: 3742, token: 'tok', os, home: os === 'windows' ? 'C:\\Users\\me' : '/home/me',
     identity: { pid: 9, version: '0.15.11', contract: 5 },
     closed,
     closedByUs: false,
@@ -152,5 +152,23 @@ describe('RemoteMachines', () => {
     expect((await machines.restart('devbox')).ok).toBe(false);
     expect((await machines.restart('never-connected')).ok).toBe(false);
     expect(deps.restart).not.toHaveBeenCalled();
+  });
+});
+
+describe('a Windows machine', () => {
+  it('is said to be a preview, and has its folders listed as Windows ones', async () => {
+    const { machines, deps } = setup([{ ok: true, connection: connection('winbox', 'windows') }]);
+    expect(await machines.connect('winbox')).toEqual({ ok: true, target: 'winbox', home: 'C:\\Users\\me' });
+    expect(machines.status('winbox')).toMatchObject({ state: 'connected', host: 'winbox', preview: true });
+    await machines.listFolder('winbox', 'C:\\code');
+    expect(deps.listFolder).toHaveBeenCalledWith('winbox', 'C:\\code', 'windows');
+  });
+
+  it('is no preview for a macOS or Linux one', async () => {
+    const { machines, deps } = setup();
+    await machines.connect('devbox');
+    expect(machines.status('devbox')).not.toHaveProperty('preview');
+    await machines.listFolder('devbox', '/srv');
+    expect(deps.listFolder).toHaveBeenCalledWith('devbox', '/srv', 'posix');
   });
 });

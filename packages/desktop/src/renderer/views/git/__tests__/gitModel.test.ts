@@ -19,6 +19,10 @@ describe('naming', () => {
     expect(repoDisplay('/work/acme/', '.')).toEqual({ name: 'acme', path: '/work/acme' });
     expect(repoDisplay('/work/acme', 'web')).toEqual({ name: 'web', path: '/work/acme/web' });
     expect(repoDisplay('/work/acme', '/elsewhere/api')).toEqual({ name: '/elsewhere/api', path: '/elsewhere/api' });
+    // A folder on a Windows machine, or on this one when it is Windows.
+    expect(repoDisplay('C:\\work\\acme\\', '.')).toEqual({ name: 'acme', path: 'C:\\work\\acme' });
+    expect(repoDisplay('C:\\work\\acme', 'apps/web')).toEqual({ name: 'apps/web', path: 'C:\\work\\acme\\apps\\web' });
+    expect(repoDisplay('C:\\work\\acme', 'D:\\elsewhere')).toEqual({ name: 'D:\\elsewhere', path: 'D:\\elsewhere' });
   });
 
   it('labels a stash by the words written, without the branch git puts first', () => {

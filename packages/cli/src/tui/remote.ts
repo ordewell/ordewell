@@ -1,8 +1,8 @@
 import { homedir } from 'os';
 import { sep } from 'path';
 import {
-  DAEMON_CONTRACT, connectRemote, folderWord, listRemoteFolder, parseSshTarget,
-  shQuote, type RemoteDaemon, type RemoteProblem, type Ssh,
+  DAEMON_CONTRACT, connectRemote, folderWord, isWindowsPath, listRemoteFolder, parseSshTarget,
+  psQuote, remoteShellFor, shQuote, type RemoteDaemon, type RemoteProblem, type Ssh,
 } from '@ordewell/core';
 import type { ApiClient, ForwardedDaemon } from '../apiClient';
 import { flag, flagGiven, positionals } from '../utils/args';
@@ -140,6 +140,18 @@ function link(first: RemoteDaemon, workspace: string, deps: RemoteDeps): RemoteF
   };
 }
 
+/** What this computer's shell may have done to a folder that was not found there. */
+function pathHint({ target, path }: RemoteArgs): string {
+  if (path === undefined) return '';
+  // `~/app` unquoted reaches us already expanded to a home on this machine.
+  if (path === homedir() || path.startsWith(`${homedir()}${sep}`)) {
+    return `\nYour shell may have turned ~ into this computer's home folder. Write the path without it: a relative path starts from your home on ${target}.`;
+  }
+  // `C:\Users\you` unquoted reaches us as `C:Usersyou`.
+  if (/^[A-Za-z]:[^\\/]/.test(path)) return '\nYour shell may have removed the backslashes. Write the path with forward slashes, as C:/Users/you, or in quotes.';
+  return '';
+}
+
 /**
  * Connect to the host, start its shared daemon if none runs, check its contract
  * and resolve the folder there. Every failure comes back worded to print.
@@ -152,19 +164,28 @@ export async function openRemoteFolder(
   const result = await dial(remote.target, deps);
   if (!result.ok) return { ok: false, message: describeProblem(result.problem, remote) };
 
-  const folder = await listRemoteFolder(deps.ssh, remote.target, remote.path ?? '~');
+  const folder = await listRemoteFolder(deps.ssh, remote.target, remote.path ?? '~', remoteShellFor(result.connection.os));
   if (!folder.ok) {
     result.connection.close();
-    // `~/app` unquoted reaches us already expanded to a home on this machine.
-    const expanded = remote.path !== undefined && (remote.path === homedir() || remote.path.startsWith(`${homedir()}${sep}`));
-    const hint = expanded ? `\nYour shell may have turned ~ into this computer's home folder. Write the path without it: a relative path starts from your home on ${remote.target}.` : '';
-    return { ok: false, message: `${folder.message}${hint}` };
+    return { ok: false, message: `${folder.message}${pathHint(remote)}` };
   }
   return { ok: true, link: link(result.connection, folder.path, deps) };
 }
 
+const BARE_WORD = /^[A-Za-z0-9_./:@=+-]+$/;
+
 /** One word of the other machine's `sh`, quoted only where it needs to be. */
-const word = (value: string): string => (/^[A-Za-z0-9_./:@=+-]+$/.test(value) ? value : shQuote(value));
+const word = (value: string): string => (BARE_WORD.test(value) ? value : shQuote(value));
+
+/** A command as it is typed on the machine `workspace` is on. A Windows one may open cmd, which sets no variable this way. */
+function typedThere(workspace: string, command: readonly string[], env: Record<string, string>): string {
+  const variables = Object.entries(env);
+  if (!isWindowsPath(workspace)) {
+    return `\`${[...variables.map(([name, value]) => `${name}=${word(value)}`), ...command.map(word)].join(' ')}\``;
+  }
+  const line = [...variables.map(([name, value]) => `$env:${name}=${psQuote(value)};`), ...command.map((part) => (BARE_WORD.test(part) ? part : psQuote(part)))].join(' ');
+  return variables.length > 0 ? `\`powershell\`, then \`${line}\`` : `\`${line}\``;
+}
 
 /**
  * What a TUI on another machine's folder does in place of what a local one does
@@ -186,8 +207,7 @@ export function remoteEffects(
     reviveDaemon: () => link.reconnect(),
     lost: { unreachable: () => link.unreachable(), revived: `Connected to ${host} again and retried.` },
     login: async (command, env) => {
-      const typed = [...Object.entries(env ?? {}).map(([name, value]) => `${name}=${word(value)}`), ...command.map(word)].join(' ');
-      throw new Error(`Sign in on ${host} itself: run \`ssh -t ${host}\`, then \`${typed}\` there. Then type /refresh here.`);
+      throw new Error(`Sign in on ${host} itself: run \`ssh -t ${host}\`, then ${typedThere(link.workspace, command, env ?? {})} there. Then type /refresh here.`);
     },
     // The server there goes on without this TUI, so quitting asks nothing.
     hasLiveRun: async () => false,

@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writ
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { appendSshHost, copyKeyCommand, findOnPath, findSshKey, keygenCommand, parseSetupInput, testSshAlias } from '../setup';
+import { appendSshHost, copyKeyCommand, findOnPath, findSshKey, isWindowsSshServer, keygenCommand, parseSetupInput, testSshAlias } from '../setup';
 import type { Ssh, SshRun } from '../ssh';
 
 let home: string;
@@ -173,6 +173,19 @@ describe('the commands run in a terminal', () => {
     expect(remote).toMatch(/^exec sh -c '[^'\\!\n]*'$/);
   });
 
+  it('to a Windows machine, runs PowerShell there, whatever this computer has to copy keys with', () => {
+    const command = copyKeyCommand({ target: 'me@box', publicKeyPath: '/p', publicKey: PUB, sshCopyId: '/usr/bin/ssh-copy-id', windows: true });
+    expect(command?.file).toBe('ssh');
+    // -n: ssh asks for the password at the terminal itself, and PowerShell there gets no input to wait on.
+    expect(command?.args.slice(0, 5)).toEqual(['-n', '-o', 'ConnectTimeout=15', '--', 'me@box']);
+    expect(command?.args).toHaveLength(6);
+    const [line] = command?.args.slice(5) ?? [];
+    expect(line).toMatch(/^powershell( -[A-Za-z]+)+( Text)? -EncodedCommand [A-Za-z0-9+/=]+$/);
+    const script = Buffer.from(line?.split(' ').at(-1) ?? '', 'base64').toString('utf16le');
+    expect(script).toContain(`$line = '${PUB}'`);
+    expect(script).toContain('administrators_authorized_keys');
+  });
+
   it.each(['', 'not a key', 'ssh-ed25519', 'ssh-ed25519 AAA"; rm -rf ~; "', '-----BEGIN OPENSSH PRIVATE KEY-----'])('copies nothing that is not a public key: %j', (publicKey) => {
     expect(copyKeyCommand({ target: 'me@box', publicKeyPath: '/p', publicKey })).toBeUndefined();
   });
@@ -231,18 +244,22 @@ describe.skipIf(process.platform === 'win32')('findOnPath (execute bits are POSI
 
 describe('testSshAlias', () => {
   function sshSaying(run: Partial<SshRun>) {
-    const calls: Array<{ target: string; script: string }> = [];
+    const calls: Array<{ target: string; script: string; command?: readonly string[]; verbose?: boolean }> = [];
     const ssh: Ssh = {
-      run: async (target, script) => { calls.push({ target, script }); return { code: 0, stdout: '', stderr: '', ...run }; },
+      run: async (target, script, options) => {
+        calls.push({ target, script, ...(options?.command ? { command: options.command } : {}), ...(options?.verbose ? { verbose: true } : {}) });
+        return { code: 0, stdout: '', stderr: '', ...run };
+      },
       forward: () => { throw new Error('the test of an alias forwards nothing'); },
     };
     return { ssh, calls };
   }
 
+  // `exit 0` is a command sh, cmd and PowerShell all take, so the test needs no knowing which the machine has.
   it('logs in by the saved name, with nothing to do there', async () => {
     const { ssh, calls } = sshSaying({});
     expect(await testSshAlias(ssh, 'devbox')).toEqual({ ok: true });
-    expect(calls).toEqual([{ target: 'devbox', script: 'exit 0\n' }]);
+    expect(calls).toEqual([{ target: 'devbox', script: '', command: ['exit', '0'] }]);
   });
 
   it('says plainly that ssh would still ask for something', async () => {
@@ -253,5 +270,38 @@ describe('testSshAlias', () => {
   it('fails on any exit but 0', async () => {
     const { ssh } = sshSaying({ code: 1 });
     expect(await testSshAlias(ssh, 'devbox')).toMatchObject({ ok: false, problem: { kind: 'ssh' } });
+  });
+});
+
+describe('isWindowsSshServer', () => {
+  // The server names itself before any login, so no password is asked to learn this.
+  const banner = (name: string): string => `debug1: Local version string SSH-2.0-OpenSSH_10.2\ndebug1: Remote protocol version 2.0, remote software version ${name}\r\n`;
+
+  function answering(stderr: string) {
+    const calls: unknown[] = [];
+    const ssh: Ssh = {
+      run: async (target, script, options) => { calls.push({ target, script, options }); return { code: 255, stdout: '', stderr }; },
+      forward: () => { throw new Error('nothing is forwarded'); },
+    };
+    return { ssh, calls };
+  }
+
+  it('knows Windows\' own server by its name, without logging in', async () => {
+    const { ssh, calls } = answering(`${banner('OpenSSH_for_Windows_9.5')}me@box: Permission denied (publickey,password).`);
+    expect(await isWindowsSshServer(ssh, 'me@box')).toBe(true);
+    expect(calls).toEqual([{ target: 'me@box', script: '', options: { command: ['exit'], verbose: true, timeoutMs: 30_000 } }]);
+  });
+
+  it.each(['OpenSSH_9.6p1 Ubuntu-3ubuntu13', 'dropbear_2022.83'])('takes %s for no Windows', async (name) => {
+    expect(await isWindowsSshServer(answering(banner(name)).ssh, 'me@box')).toBe(false);
+  });
+
+  it('judges the machine asked for, not one jumped through', async () => {
+    expect(await isWindowsSshServer(answering(banner('OpenSSH_for_Windows_8.1') + banner('OpenSSH_9.6')).ssh, 'me@box')).toBe(false);
+    expect(await isWindowsSshServer(answering(banner('OpenSSH_9.6') + banner('OpenSSH_for_Windows_8.1')).ssh, 'me@box')).toBe(true);
+  });
+
+  it('is false when the machine did not answer', async () => {
+    expect(await isWindowsSshServer(answering('ssh: connect to host box port 22: Connection refused').ssh, 'me@box')).toBe(false);
   });
 });

@@ -338,3 +338,11 @@ describe('prefs', () => {
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ theme: 'neon' });
   });
 });
+
+describe('RecentsStore, a Windows machine', () => {
+  it('names a folder by its last part, drive letter and backslashes and all', () => {
+    const store = new RecentsStore(join(dir, 'recents.json'), () => true);
+    store.touch('C:\\code\\my app', 'winbox');
+    expect(store.list()[0]).toMatchObject({ name: 'my app', displayPath: 'C:\\code\\my app', host: 'winbox', missing: false });
+  });
+});

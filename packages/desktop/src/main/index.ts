@@ -11,8 +11,9 @@ import {
   probeDaemon,
   readDaemonToken,
   listRemoteFolder,
-  POSIX_SHELL,
   readLiveHolder,
+  remoteShellFor,
+  remoteShellForPath,
   restartRemoteDaemon,
   readSshConfigHosts,
   resolveDaemonPort,
@@ -181,7 +182,7 @@ async function main(): Promise<void> {
   const remotes = new RemoteMachines({
     connect: (target, onStep) => connectRemote(target, { ...remoteDeps, onStep }),
     restart: (target) => restartRemoteDaemon(target, remoteDeps),
-    listFolder: (target, path) => listRemoteFolder(ssh, target, path),
+    listFolder: (target, path, os) => listRemoteFolder(ssh, target, path, remoteShellFor(os)),
     proxyOf: (connection) => new DaemonProxy({
       port: () => connection.localPort,
       hostPort: () => connection.remotePort,
@@ -260,7 +261,7 @@ async function main(): Promise<void> {
     words: (file, env) => openWordLink(process.platform, file, env),
     setupStep: (owner) => setup.terminalStep(owner),
     remote: {
-      shell: POSIX_SHELL,
+      shellFor: remoteShellForPath,
       call: async (host, routeId, params) => {
         const built = buildRequest(routeId, params);
         return built.ok ? remotes.proxy(host).call(built.request) : { ok: false };

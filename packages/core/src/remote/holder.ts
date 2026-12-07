@@ -1,8 +1,9 @@
-import { posix } from 'path';
 import { holderLives, leaseParts, parseLeaseRecord, type SessionLeaseRecord } from '../utils/leaseRecord';
 import { parseSshTarget } from './sshArgs';
-import { POSIX_SHELL, parseHolderOutput, type RemoteShell } from './remoteShell';
+import { remoteJoin } from './paths';
+import { parseHolderOutput, type RemoteShell } from './remoteShell';
 import { sshProblem, type Ssh } from './ssh';
+import { remoteShellForPath } from './windowsShell';
 
 export type RemoteHolder =
   /** `record` is null when no live host holds the session; `token` is its daemon's, when that file could be read. */
@@ -16,12 +17,12 @@ export type RemoteHolder =
  * judges one here, by that machine's own clock and processes.
  */
 export async function readRemoteHolder(
-  ssh: Ssh, target: string, workspace: string, sessionId: string, shell: RemoteShell = POSIX_SHELL,
+  ssh: Ssh, target: string, workspace: string, sessionId: string, shell: RemoteShell = remoteShellForPath(workspace),
 ): Promise<RemoteHolder> {
   const parsed = parseSshTarget(target);
   if (!parsed.ok) return { ok: false, message: parsed.message };
-  const lease = posix.join(workspace, ...leaseParts(sessionId));
-  const run = await ssh.run(parsed.target, shell.holder(lease), { timeoutMs: 30_000 });
+  const lease = remoteJoin(workspace, leaseParts(sessionId).join('/'));
+  const run = await ssh.run(parsed.target, shell.holder(lease), { timeoutMs: 30_000, command: shell.command });
   const answer = parseHolderOutput(run.stdout);
   if (answer.kind === 'unreadable') return { ok: false, message: sshProblem(parsed.target, run).message };
   if (answer.kind === 'none') return { ok: true, record: null };

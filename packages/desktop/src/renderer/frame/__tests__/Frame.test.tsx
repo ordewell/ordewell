@@ -19,10 +19,10 @@ function sizeWindow(width: number, height: number): void {
 }
 beforeEach(() => sizeWindow(1512, 982));
 
-function mount(platform = 'linux', host?: string): { store: FrameStore; persist: ReturnType<typeof vi.fn> } {
+function mount(platform = 'linux', host?: string, workspace?: string): { store: FrameStore; persist: ReturnType<typeof vi.fn> } {
   const persist = vi.fn();
   const store = new FrameStore({
-    workspace: '/work/acme', platform, viewport: { width: window.innerWidth, height: window.innerHeight }, persistLayout: persist,
+    workspace: workspace ?? '/work/acme', platform, viewport: { width: window.innerWidth, height: window.innerHeight }, persistLayout: persist,
     ...(host !== undefined ? { host } : {}),
   });
   const { api } = store;
@@ -535,6 +535,11 @@ describe('a window on another machine (ADR-0084)', () => {
   it('says which machine in the title bar', () => {
     mount('linux', 'devbox');
     expect(screen.getByRole('banner')).toHaveTextContent('On devbox');
+  });
+
+  it('says a Windows machine is a preview', () => {
+    mount('linux', 'winbox', 'C:\\work\\acme');
+    expect(screen.getByRole('banner')).toHaveTextContent('On winbox (preview)');
   });
 
   it('offers the terminal, which main opens on that machine', () => {

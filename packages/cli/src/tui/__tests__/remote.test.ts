@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { homedir } from 'os';
 import { join } from 'path';
-import { openRemoteFolder, parseRemoteArgs, type RemoteFolderLink } from '../remote';
+import { openRemoteFolder, parseRemoteArgs, remoteEffects, type RemoteFolderLink } from '../remote';
 import { fakeRemote, REMOTE_TOKEN, type FakeRemote } from './fakeRemote';
 
 describe('parseRemoteArgs', () => {
@@ -167,5 +167,49 @@ describe('openRemoteFolder', () => {
     link.close();
     expect(await link.reconnect()).toBe(false);
     expect(ssh.forwards).toHaveLength(1);
+  });
+});
+
+describe('a Windows machine', () => {
+  let ssh: FakeRemote;
+  const links: RemoteFolderLink[] = [];
+  beforeEach(() => {
+    ssh = fakeRemote('C:\\code\\app');
+    ssh.answers.windows = true;
+  });
+  afterEach(() => {
+    for (const link of links.splice(0)) link.close();
+    ssh.dispose();
+  });
+
+  const open = (path: string) => openRemoteFolder({ target: 'box', path }, { ssh, appVersion: '0.15.11', say: () => {} });
+
+  it('has its folder resolved with PowerShell, drive letter and all', async () => {
+    const result = await open('C:/code/app');
+    if (!result.ok) throw new Error(result.message);
+    links.push(result.link);
+    expect(result.link.workspace).toBe('C:\\code\\app');
+    expect(ssh.commands.at(-1)?.[0]).toBe('powershell');
+    expect(ssh.scripts.at(-1)).toContain("$path = 'C:/code/app'");
+  });
+
+  it('says when the shell has eaten the backslashes of a Windows path', async () => {
+    ssh.answers.folder = () => ({ stdout: 'ordewell-remote missing\n' });
+    const result = await open('C:codeapp');
+    expect(result).toEqual({
+      ok: false,
+      message: 'There is no folder C:codeapp on box.\nYour shell may have removed the backslashes. Write the path with forward slashes, as C:/Users/you, or in quotes.',
+    });
+  });
+
+  it('words a sign-in there for PowerShell, with the account\'s folder', async () => {
+    const result = await open('C:\\code\\app');
+    if (!result.ok) throw new Error(result.message);
+    links.push(result.link);
+    const { login } = remoteEffects(result.link, { updateSettings: async () => { throw new Error('unused'); } }, () => {});
+    await expect(login!(['codex', 'login'], { CODEX_HOME: "C:\\Users\\ada's\\work" })).rejects.toThrow(
+      'Sign in on box itself: run `ssh -t box`, then `powershell`, then `$env:CODEX_HOME=\'C:\\Users\\ada\'\'s\\work\'; codex login` there. Then type /refresh here.',
+    );
+    await expect(login!(['claude', 'auth', 'login'])).rejects.toThrow('Sign in on box itself: run `ssh -t box`, then `claude auth login` there. Then type /refresh here.');
   });
 });

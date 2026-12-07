@@ -1,3 +1,4 @@
+import { isWindowsPath } from './paths';
 import { parseSshTarget } from './sshArgs';
 
 /**
@@ -54,7 +55,7 @@ const TURN_ON: Record<SshOs, GuideLine[]> = {
     run('Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0'),
     run('Start-Service sshd'),
     run('Set-Service -Name sshd -StartupType Automatic'),
-    say('Ordewell cannot connect to a Windows computer yet.'),
+    say('Connecting to a Windows computer is a preview.'),
   ],
 };
 
@@ -75,9 +76,11 @@ export function otherMachineGuide(): GuideSection[] {
 /**
  * The folder as one word in whichever shell the other machine has: bare, else
  * in double quotes, which cmd and PowerShell read too, else in `sh`'s single
- * quotes where double ones would expand something.
+ * quotes where double ones would expand something. A Windows folder is
+ * written with forward slashes, which no shell reads anything into.
  */
-export function folderWord(folder: string): string {
+export function folderWord(path: string): string {
+  const folder = isWindowsPath(path) && !path.startsWith('\\\\') ? path.replace(/\\/g, '/') : path;
   if (/^[A-Za-z0-9_./:@+-]+$/.test(folder)) return folder;
   if (!/["$`]/.test(folder)) return `"${folder}"`;
   return `'${folder.replace(/'/g, `'\\''`)}'`;

@@ -1,8 +1,9 @@
 import { createServer } from 'net';
 import { DEFAULT_DAEMON_PORT, probeForwardedDaemon, type DaemonIdentity, type DaemonProbe } from '../utils/daemonProcess';
 import { parseSshTarget } from './sshArgs';
-import { POSIX_SHELL, parseConnectOutput, parseFolderOutput, parseStopOutput, type RemoteShell } from './remoteShell';
-import { sshProblem, type Ssh, type SshProblemKind } from './ssh';
+import { POSIX_SHELL, parseConnectOutput, parseFolderOutput, parseStopOutput, type ConnectOutput, type RemoteOs, type RemoteShell } from './remoteShell';
+import { sshProblem, type Ssh, type SshProblemKind, type SshRun } from './ssh';
+import { WINDOWS_SHELL, remoteShellFor } from './windowsShell';
 
 /**
  * The remote's shared daemon is on the default port, as `ordewell web
@@ -12,6 +13,9 @@ import { sshProblem, type Ssh, type SshProblemKind } from './ssh';
 export const REMOTE_DAEMON_PORT = DEFAULT_DAEMON_PORT;
 
 export const INSTALL_COMMAND = 'curl -fsSL https://ordewell.ai/install.sh | sh';
+
+/** The installer script is for macOS and Linux only. */
+const WINDOWS_INSTALL_COMMAND = 'npm install -g ordewell';
 
 /** Where a connect is: ssh and the remote daemon's start, the forward, the H3 handshake. */
 export type ConnectStep = 'ssh' | 'forward' | 'contract';
@@ -47,6 +51,8 @@ export interface RemoteDaemon {
   identity: DaemonIdentity;
   /** The remote user's home, where a folder picker starts. */
   home: string;
+  /** Which commands that machine takes (`remoteShellFor`). A Windows one is a preview. */
+  os: RemoteOs;
   /** Ends the forward. The remote daemon, and any run in it, keeps going (M4). */
   close(): void;
   /** Settles when the forward ends: undefined after `close()`, else why it dropped. */
@@ -61,6 +67,7 @@ export interface RemoteConnectDeps {
   appVersion: string;
   /** What a mismatch calls the connecting client, and what updates it; the desktop app unless named. */
   client?: { name: string; updateCommand?: string };
+  /** The machine's shell, where a test fixes it; found out by connecting otherwise. */
   shell?: RemoteShell;
   freePort?: () => Promise<number>;
   probe?: (localPort: number, remotePort: number, token: string) => Promise<DaemonProbe>;
@@ -190,17 +197,46 @@ interface Reached {
   remoteCli?: string;
 }
 
+/** ssh logged in and ran something there: 255 is ssh's own failure. */
+function loggedIn(run: SshRun): boolean {
+  return run.spawnError === undefined && !run.timedOut && run.code !== null && run.code !== 255;
+}
+
+interface Started {
+  shell: RemoteShell;
+  run: SshRun;
+  answer: ConnectOutput;
+}
+
+/**
+ * Run the connect script with the shell the machine has. `sh` is asked first;
+ * where ssh logged in and no `sh` answered, or a Windows `sh` did, the machine
+ * is Windows if PowerShell answers there, whether its OpenSSH server hands
+ * commands to cmd or to PowerShell.
+ */
+async function startThere(host: string, deps: RemoteConnectDeps): Promise<Started> {
+  const attempt = async (shell: RemoteShell): Promise<Started> => {
+    const run = await deps.ssh.run(host, shell.connect(REMOTE_DAEMON_PORT), { timeoutMs: deps.runTimeoutMs ?? 60_000, command: shell.command });
+    return { shell, run, answer: parseConnectOutput(run.stdout) };
+  };
+  if (deps.shell) return attempt(deps.shell);
+  const posix = await attempt(POSIX_SHELL);
+  const { kind } = posix.answer;
+  if (kind !== 'windows' && !(kind === 'unreadable' && loggedIn(posix.run))) return posix;
+  const windows = await attempt(WINDOWS_SHELL);
+  return windows.answer.kind === 'unreadable' && kind === 'unreadable' ? posix : windows;
+}
+
 /** Start the remote's shared daemon if none runs, forward to it and ask who it is. */
 async function reachDaemon(host: string, deps: RemoteConnectDeps): Promise<{ ok: true; reached: Reached } | Extract<RemoteConnectResult, { ok: false }>> {
-  const shell = deps.shell ?? POSIX_SHELL;
   const fail = (step: ConnectStep, problem: RemoteProblem) => ({ ok: false as const, step, problem });
 
   deps.onStep?.('ssh');
-  const run = await deps.ssh.run(host, shell.connect(REMOTE_DAEMON_PORT), { timeoutMs: deps.runTimeoutMs ?? 60_000 });
-  const answer = parseConnectOutput(run.stdout);
-  if (answer.kind === 'unreadable') return fail('ssh', sshProblem(host, run));
+  const { shell, run, answer } = await startThere(host, deps);
+  if (answer.kind === 'unreadable' || answer.kind === 'windows') return fail('ssh', sshProblem(host, run));
   if (answer.kind === 'missing') {
-    return fail('ssh', { kind: 'not-installed', message: `Ordewell is not installed on ${host}. Install it there, then connect again.`, command: INSTALL_COMMAND });
+    const command = shell.os === 'windows' ? WINDOWS_INSTALL_COMMAND : INSTALL_COMMAND;
+    return fail('ssh', { kind: 'not-installed', message: `Ordewell is not installed on ${host}. Install it there, then connect again.`, command });
   }
   if (answer.kind === 'daemon-failed') {
     const why = answer.output !== '' ? `: ${answer.output}` : '.';
@@ -238,6 +274,7 @@ async function reachDaemon(host: string, deps: RemoteConnectDeps): Promise<{ ok:
         token: answer.token,
         identity: found.identity,
         home: answer.home,
+        os: shell.os,
         close,
         closed,
       },
@@ -293,8 +330,8 @@ export async function restartRemoteDaemon(target: string, deps: RemoteConnectDep
       : `The daemon on ${host} cannot say whether work is under way there, so it was left running.`);
   }
 
-  const shell = deps.shell ?? POSIX_SHELL;
-  const run = await deps.ssh.run(host, shell.stopDaemon(REMOTE_DAEMON_PORT, pid), { timeoutMs: deps.runTimeoutMs ?? 60_000 });
+  const shell = deps.shell ?? remoteShellFor(connection.os);
+  const run = await deps.ssh.run(host, shell.stopDaemon(REMOTE_DAEMON_PORT, pid), { timeoutMs: deps.runTimeoutMs ?? 60_000, command: shell.command });
   const stopped = parseStopOutput(run.stdout);
   if (stopped.kind === 'unreadable') return { ok: false, step: 'ssh', problem: sshProblem(host, run) };
   if (stopped.kind === 'still-running') return refused(`The daemon on ${host} was asked to stop and is still running.`);
@@ -309,7 +346,7 @@ export type RemoteFolder = { ok: true; path: string; folders: string[] } | { ok:
 export async function listRemoteFolder(ssh: Ssh, target: string, path: string, shell: RemoteShell = POSIX_SHELL): Promise<RemoteFolder> {
   const parsed = parseSshTarget(target);
   if (!parsed.ok) return { ok: false, message: parsed.message };
-  const run = await ssh.run(parsed.target, shell.listFolder(path), { timeoutMs: 30_000 });
+  const run = await ssh.run(parsed.target, shell.listFolder(path), { timeoutMs: 30_000, command: shell.command });
   const listed = parseFolderOutput(run.stdout);
   if (listed.ok) return listed;
   if (listed.reason === 'missing') return { ok: false, message: `There is no folder ${path} on ${parsed.target}.` };

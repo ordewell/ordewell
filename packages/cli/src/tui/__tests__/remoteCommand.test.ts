@@ -76,6 +76,10 @@ describe('the header of a TUI connected over ssh', () => {
     expect(screen({ remoteHost: 'ada@box', workspace: '/srv/app' })[0].trim()).toBe('On ada@box · /srv/app');
   });
 
+  it('says a Windows machine is a preview', () => {
+    expect(screen({ remoteHost: 'ada@box', workspace: 'C:\\code\\app' })[0].trim()).toBe('On ada@box (preview) · C:\\code\\app');
+  });
+
   it('stays while the transcript scrolls past it', () => {
     let state = initialState({ rows: 12, cols: 60, remoteHost: 'box', workspace: '/srv/app', reachedAs: onLinux.reachedAs! });
     state = reduce({ ...state, editor: { ...state.editor, text: '/remote', cursor: 7 } }, { type: 'key', key: { name: 'enter' } }).state;

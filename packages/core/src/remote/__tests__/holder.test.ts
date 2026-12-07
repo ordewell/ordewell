@@ -99,3 +99,19 @@ describe.skipIf(!posix)('readRemoteHolder', () => {
     expect(await readRemoteHolder(down, 'devbox', workspace, 's1')).toMatchObject({ ok: false, message: expect.stringContaining('devbox') });
   });
 });
+
+describe('readRemoteHolder, a folder on a Windows machine', () => {
+  it('reads the lease at that machine\'s own path, with PowerShell', async () => {
+    const calls: Array<{ script: string; command?: readonly string[] }> = [];
+    const ssh: Ssh = {
+      run: async (_target, script, options) => {
+        calls.push({ script, command: options?.command });
+        return { code: 0, stdout: 'ordewell-remote none\n', stderr: '' };
+      },
+      forward: () => { throw new Error('not forwarded here'); },
+    };
+    expect(await readRemoteHolder(ssh, 'winbox', 'C:\\code\\app', 's1')).toEqual({ ok: true, record: null });
+    expect(calls[0]?.command?.[0]).toBe('powershell');
+    expect(calls[0]?.script).toContain("'C:\\code\\app\\.ordewell\\sessions\\s1\\lease.json'");
+  });
+});

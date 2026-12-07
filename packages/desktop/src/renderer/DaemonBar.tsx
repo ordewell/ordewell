@@ -82,7 +82,7 @@ const named = (daemon: { version?: string }): string => (daemon.version ? `Daemo
  */
 export function daemonLabel(status: DaemonStatus): string {
   if (status.state === 'connecting' && status.host !== undefined) return `Connecting to ${status.host}…`;
-  if (status.state === 'connected' && status.host !== undefined) return `${named(status.daemon)} · On ${status.host}`;
+  if (status.state === 'connected' && status.host !== undefined) return `${named(status.daemon)} · On ${status.host}${status.preview ? ' (preview)' : ''}`;
   if (status.state === 'failed' && status.host !== undefined) return `Not connected to ${status.host}`;
   switch (status.state) {
     case 'connecting': return status.starting ? `Starting the daemon on :${status.port}…` : `Connecting to :${status.port}…`;

@@ -7,6 +7,7 @@ import {
   findOnPath,
   findSshKey,
   hasSshAlias,
+  isWindowsSshServer,
   keygenCommand,
   parseSetupInput,
   testSshAlias,
@@ -142,11 +143,15 @@ export class MachineSetup {
       return keygenCommand(join(folder, setup.key));
     }
     const publicKeyPath = join(folder, `${setup.key}.pub`);
-    const sshCopyId = this.deps.platform === 'win32' ? undefined : findOnPath('ssh-copy-id', await this.deps.path());
+    const publicKey = readFileSync(publicKeyPath, 'utf8');
+    // A Windows machine keeps its keys elsewhere, so it is told apart before the copy.
+    const windows = await isWindowsSshServer(this.deps.ssh, setup.target);
+    const sshCopyId = windows || this.deps.platform === 'win32' ? undefined : findOnPath('ssh-copy-id', await this.deps.path());
     return copyKeyCommand({
       target: setup.target,
       publicKeyPath,
-      publicKey: readFileSync(publicKeyPath, 'utf8'),
+      publicKey,
+      ...(windows ? { windows } : {}),
       ...(sshCopyId !== undefined ? { sshCopyId } : {}),
     });
   }

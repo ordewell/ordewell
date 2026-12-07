@@ -1,7 +1,7 @@
 /**
  * Every command Ordewell runs on a remote machine (ADR-0084). These are POSIX
- * `sh`, for macOS and Linux remotes; a Windows remote gets a `RemoteShell` of
- * its own beside this one, and nothing else changes.
+ * `sh`, for macOS and Linux remotes; a Windows remote's are in
+ * windowsShell.ts, behind the same `RemoteShell`.
  *
  * Two shapes. A script `ssh <host> sh -s` reads on stdin answers in lines
  * that start with `ordewell-remote `, so what a login script prints around
@@ -15,7 +15,12 @@ export interface RemoteLogin {
   account?: { variable: string; home: string };
 }
 
+export type RemoteOs = 'posix' | 'windows';
+
 export interface RemoteShell {
+  os: RemoteOs;
+  /** What ssh runs there to read a script on stdin. */
+  command: readonly string[];
   /**
    * Find `ordewell`, start its shared daemon on `port` unless one answers
    * there, and print its version and that port's token. The daemon is
@@ -46,7 +51,7 @@ export interface RemoteShell {
   stopDaemon(port: number, pid: number, searchDirs?: readonly string[]): string;
 }
 
-const MARK = 'ordewell-remote';
+export const MARK = 'ordewell-remote';
 
 /** One `sh` word holding exactly `value`: in single quotes, where nothing is special but the quote itself. */
 export function shQuote(value: string): string {
@@ -83,9 +88,14 @@ const AGENT_PATH = [
   `PATH="$PATH\${p:+:$p}${AGENT_DIRS.map((dir) => `:${dir}`).join('')}"; export PATH`,
 ];
 
-function portNumber(port: number): number {
+export function portNumber(port: number): number {
   if (!Number.isInteger(port) || port <= 0 || port > 65_535) throw new Error(`Not a port: ${port}`);
   return port;
+}
+
+export function processId(pid: number): number {
+  if (!Number.isInteger(pid) || pid <= 1) throw new Error(`Not a process id: ${pid}`);
+  return pid;
 }
 
 /** The lines that set `o` to the remote's `ordewell`, or say there is none and stop. */
@@ -101,7 +111,7 @@ function findOrdewell(searchDirs: readonly string[]): string[] {
 }
 
 /** A word every shell reads as itself, so it needs no quoting wherever it lands. */
-function plainWord(word: string): string {
+export function plainWord(word: string): string {
   if (!/^[A-Za-z0-9][A-Za-z0-9._:-]*$|^--?[A-Za-z0-9][A-Za-z0-9-]*$/.test(word)) throw new Error(`Not a plain word: ${JSON.stringify(word)}`);
   return word;
 }
@@ -122,10 +132,19 @@ function inSh(lines: readonly string[]): string {
   return `exec sh -c 'eval "$(echo ${encoded} | base64 --decode)"'`;
 }
 
+/**
+ * An `sh` on a Windows machine (Git's, or busybox) would take these scripts
+ * and answer in paths that machine's daemon does not use.
+ */
+const WINDOWS_SH = `case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*|Windows*) echo '${MARK} windows'; exit 0;; esac`;
+
 export const POSIX_SHELL: RemoteShell = {
+  os: 'posix',
+  command: ['sh', '-s'],
   connect(port, searchDirs = ORDEWELL_SEARCH_DIRS) {
     portNumber(port);
     return [
+      WINDOWS_SH,
       ...findOrdewell(searchDirs),
       `printf '${MARK} version %s\\n' "$("$o" --version 2>/dev/null </dev/null | head -n 1)"`,
       `out=$("$o" web --daemon --port ${port} 2>&1 </dev/null)`,
@@ -186,7 +205,7 @@ export const POSIX_SHELL: RemoteShell = {
   },
   stopDaemon(port, pid, searchDirs = ORDEWELL_SEARCH_DIRS) {
     portNumber(port);
-    if (!Number.isInteger(pid) || pid <= 1) throw new Error(`Not a process id: ${pid}`);
+    processId(pid);
     return [
       ...findOrdewell(searchDirs),
       `out=$("$o" stop --server --port ${port} 2>&1 </dev/null)`,
@@ -219,7 +238,7 @@ export function parseStopOutput(stdout: string): StopOutput {
 
 function markedLines(stdout: string): Array<{ key: string; value: string }> {
   const lines: Array<{ key: string; value: string }> = [];
-  for (const line of stdout.split('\n')) {
+  for (const line of stdout.split(/\r?\n/)) {
     if (!line.startsWith(`${MARK} `)) continue;
     const rest = line.slice(MARK.length + 1);
     const space = rest.indexOf(' ');
@@ -232,12 +251,15 @@ export type ConnectOutput =
   | { kind: 'ready'; home: string; version?: string; token: string }
   | { kind: 'missing'; home: string }
   | { kind: 'daemon-failed'; home: string; version?: string; output: string }
+  /** A Windows machine's `sh` answered: its own scripts are windowsShell.ts's. */
+  | { kind: 'windows' }
   /** No marker came back: the script never ran, or something else answered. */
   | { kind: 'unreadable' };
 
 export function parseConnectOutput(stdout: string): ConnectOutput {
   const lines = markedLines(stdout);
   const first = (key: string): string | undefined => lines.find((line) => line.key === key)?.value;
+  if (first('windows') !== undefined) return { kind: 'windows' };
   const home = first('home');
   if (home === undefined) return { kind: 'unreadable' };
   if (first('missing') !== undefined) return { kind: 'missing', home };
