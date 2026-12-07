@@ -1,3 +1,4 @@
+import { shownMachine, type MachineLabel } from '../models/Machine';
 import type { ResearchStep, ResearchStepOutcome, SkillLoadNotice } from '../models/Task';
 import type { UsageLine } from '../models/Usage';
 import type { RunnerSignIn } from '../services/signInHint';
@@ -26,12 +27,14 @@ export function signedOutFailure(id: string, text: string, signIn: RunnerSignIn,
 }
 
 /** The user's message, marked with the skills it loaded when it loaded any, and when it was force sent. */
-export function userMessage(id: string, text: string, skills: readonly SkillLoadNotice[], { turnId, forced }: { turnId?: string; forced?: boolean } = {}): MessageBlock {
+export function userMessage(id: string, text: string, skills: readonly SkillLoadNotice[], { turnId, forced, from }: { turnId?: string; forced?: boolean; from?: MachineLabel } = {}): MessageBlock {
   const block = settledMessage(id, 'user', text, turnId);
+  const elsewhere = shownMachine(from);
   return {
     ...block,
     ...(skills.length > 0 ? { skills: skills.map((s) => s.name) } : {}),
     ...(forced ? { forced: true } : {}),
+    ...(elsewhere ? { from: elsewhere } : {}),
   };
 }
 

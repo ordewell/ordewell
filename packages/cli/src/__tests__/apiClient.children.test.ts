@@ -170,7 +170,7 @@ describe('ApiClient.followChild', () => {
 
     const follow = client.followChild('root', 'gone', () => {});
 
-    await expect(follow.ended).resolves.toEqual({ code: 4404 });
+    await expect(follow.ended).resolves.toEqual({ code: 4404, reason: 'unknown child' });
     wss.close();
   });
 

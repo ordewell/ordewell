@@ -1,3 +1,4 @@
+import type { ConnectedMachine } from '@ordewell/core';
 import { taskPlacement } from '@ordewell/core/plan-utils';
 import { DEFAULT_DAEMON_PORT, DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
 import type { PlannerPulse } from './plannerPulse';
@@ -175,6 +176,8 @@ export interface SessionView {
   taskCount: number;
   status: string;
   createdAt: string;
+  /** The other machines on it as the list said, on the machine doing the work (ADR-0084 M9). */
+  connected?: readonly ConnectedMachine[];
 }
 
 export interface ModelView {
@@ -234,7 +237,9 @@ export type PickerAction =
   | { kind: 'set-task-skills'; taskId: string }
   /** The escalation inbox: choosing a row opens that escalation's answers (ADR-0053). */
   | { kind: 'inbox' }
-  | { kind: 'inbox-answer'; escalationId: string };
+  | { kind: 'inbox-answer'; escalationId: string }
+  /** `/remote` while machines are connected: choosing one asks before disconnecting it. */
+  | { kind: 'connected' };
 
 /** One message of the planner queue the daemon holds. */
 export interface SharedPrompt {
@@ -375,6 +380,7 @@ export type ConfirmAction =
   | ({ kind: 'merge-run' } & MergeYes)
   | { kind: 'discard-run' }
   | { kind: 'rewind'; index: number }
+  | { kind: 'disconnect-machine'; sessionId: string; machine: string; name: string }
   /** The yes an escalation option's own question asks for; the answer carries it as `confirmed`. */
   | { kind: 'answer-escalation'; escalationId: string; option: string; note?: string };
 
@@ -710,6 +716,8 @@ export interface TuiState {
   editBase: string | null;
   /** The planner queue as the daemon last told it, every client's messages; `own` marks this terminal's (ADR-0084 M8). */
   sharedQueue: readonly SharedPrompt[];
+  /** The other machines on each session of the daemon, as its socket says (ADR-0084 M9); empty off the machine doing the work. */
+  presence: Readonly<Record<string, readonly ConnectedMachine[]>>;
   /**
    * A first Esc during a planner turn: the stop is armed and one more Esc
    * commits it. Cleared by `stopDisarmed`, which the runtime schedules, or by
@@ -999,6 +1007,7 @@ export const STATE_SCOPE = {
   pendingApprovals: 'session',
   queuedPrompts: 'session',
   sharedQueue: 'session',
+  presence: 'workspace',
   editBase: 'session',
   stopArmed: 'session',
   stopArmToken: 'screen',
@@ -1112,6 +1121,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     pendingApprovals: [],
     queuedPrompts: EMPTY_HOLD,
     sharedQueue: [],
+    presence: {},
     editBase: null,
     stopArmed: false,
     stopArmToken: 0,

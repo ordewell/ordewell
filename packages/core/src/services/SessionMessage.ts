@@ -1,3 +1,4 @@
+import type { MachineLabel } from '../models/Machine';
 import type { AccountLimitSnapshot } from '../models/AccountLimits';
 import type { RunnerSignIn } from './signInHint';
 import { rejoinPlanTree, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type LegacyPlanState, type PlanState, type PendingPlanTurn, type PlannerCompaction, type PlanSender, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
@@ -263,7 +264,7 @@ export type SessionMessage =
    * `startedAt` (ISO) is when it began, which a surface counts its elapsed
    * time from (#81); an older daemon sends none.
    */
-  | { type: 'planner_turn_started'; turnId: string; prompt?: string; skills?: SkillLoadNotice[]; wakeUps?: string[]; supervisor?: true; forced?: true; queued?: true; startedAt?: string }
+  | { type: 'planner_turn_started'; turnId: string; prompt?: string; skills?: SkillLoadNotice[]; wakeUps?: string[]; supervisor?: true; forced?: true; queued?: true; startedAt?: string; from?: MachineLabel }
   | { type: 'planner_skill_loaded'; turnId: string; skill: SkillLoadNotice }
   /**
    * A planner turn is over; nothing more carries its `turnId`. Emitted exactly
@@ -368,6 +369,8 @@ export type SessionMessage =
   // A call at the command seam (ADR-0029), with who made it: `text` is the
   // line the transcript keeps for it, so a reload shows what was shown live.
   | { type: 'execution_action'; record: ExecutionRecord; text: string }
+  /** A plan edit or an answer to the planner, with the machine it came from (ADR-0084 M9). */
+  | { type: 'machine_action'; text: string; from: MachineLabel }
   | { type: 'task_updated'; taskId: string; changes: Record<string, unknown>; revision?: string }
   | { type: 'task_started'; taskId: string; order: number; title: string; runner: RunnerId; modelId?: string }
   | { type: 'task_output'; taskId: string; text: string }

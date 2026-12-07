@@ -1,3 +1,4 @@
+import type { ConnectedMachine } from '@ordewell/core';
 import type { AccountLimitSnapshot, AccountsResponse, AddAccountRequest } from '@ordewell/core';
 import type { AiProvider, ChildPlanEntry, ChildPlanView, ApprovalDecision, ApprovalRequestMessage, DaemonErrorCode, ExecutionSummary, IsolationPreview, PlannerUsage, ResearchLogEntry, RunView, SerializedConversationMessage, SerializedPendingTurn, SessionMessage, SettingsResponse, GlobalRunSettings, StreamStamp, TaskAction, TaskRevertPreview, TaskLogEvent, TaskStatus } from '@ordewell/core';
 import type { Key } from '../keys';
@@ -62,6 +63,7 @@ export type Effect =
   /** `runner` is the account's runner id, which a rename leaves as it is. */
   | { type: 'renameAccount'; runner: string; label: string }
   | { type: 'removeAccount'; runner: string }
+  | { type: 'disconnectMachine'; sessionId: string; machine: string; name: string }
   /** The agent's own login under an account's folder; the daemon names the command and the variable. */
   | { type: 'accountLogin'; runner: string; label: string }
   /** `rejoined`: it is the session of the daemon an earlier TUI left running. */
@@ -193,6 +195,10 @@ export type Action =
   /** A session was adopted while the daemon runs planner turn `turnId`, which no call here will settle. */
   | { type: 'turnJoined'; turnId: string; sessionId: string }
   | { type: 'queueChanged'; sessionId: string; queue: readonly SharedPrompt[] }
+  | { type: 'presenceChanged'; sessionId: string; machines: readonly ConnectedMachine[] }
+  | { type: 'presenceCleared' }
+  /** The machine doing the work closed this client's connection: it is not asked for again on its own. */
+  | { type: 'disconnected'; sessionId: string; reason?: string }
   | { type: 'promptsReturned'; sessionId: string; texts: readonly string[] }
   | { type: 'promptTakenBack'; sessionId: string; text: string }
   /** A planner turn's call returned its plan: the one action that ends the turn. */

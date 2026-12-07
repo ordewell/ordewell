@@ -195,6 +195,21 @@ function reduceAction(state: TuiState, action: Action): Step {
     case 'queueChanged':
       return stale(state, action.sessionId) ? step(state) : step({ ...state, sharedQueue: action.queue });
 
+    case 'presenceChanged': {
+      // A session nobody else is on has no entry: `/remote` reads one as machines to list.
+      const others = Object.entries(state.presence).filter(([id]) => id !== action.sessionId);
+      const presence = Object.fromEntries(action.machines.length > 0 ? [...others, [action.sessionId, action.machines]] : others);
+      return step(refillPicker({ ...state, presence }, ['connected']));
+    }
+
+    case 'presenceCleared':
+      return step(refillPicker({ ...state, presence: {} }, ['connected']));
+
+    case 'disconnected':
+      return stale(state, action.sessionId)
+        ? step(state)
+        : step(say(state, 'system', `${action.reason ?? 'Disconnected'}. It connects again when you send a message or open the session.`));
+
     case 'promptsReturned':
       return stale(state, action.sessionId) ? step(state) : step(giveBackToEditor(state, action.texts));
 

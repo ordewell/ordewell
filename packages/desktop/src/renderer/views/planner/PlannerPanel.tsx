@@ -5,6 +5,7 @@ import type { FrameApi, Unregister } from '../../frame/api';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { checkAgain, holderShort, joinedName, joinedShort } from '../../session/holder';
 import { ChatSurface, useSession } from '../../session/useSession';
+import { PresenceBar } from '../presence/PresenceBar';
 
 /**
  * Mod+L focuses a region's first focusable element in document order, and the
@@ -61,6 +62,7 @@ function PlannerPanel({ host, announce }: { host: DaemonHost; announce: (text: s
   return (
     <div className="session-planner" data-autofocus tabIndex={-1} onFocus={toComposer}>
       <HolderChip host={host} announce={announce} />
+      <PresenceBar host={host} />
       <ChatSurface host={host} layout="conversation" />
     </div>
   );

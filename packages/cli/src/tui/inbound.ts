@@ -35,7 +35,7 @@ type ConversationMessage = Partial<StreamStamp> & Extract<
       | 'planner_text_retracted' | 'plan_token' | 'plan_generated' | 'research_step' | 'research_step_done'
       | 'subagent_started' | 'subagent_finished' | 'planner_usage' | 'planner_liveness' | 'planner_compaction' | 'planner_detection'
       | 'approval_request' | 'approval_settled' | 'approval_decided'
-      | 'execution_action';
+      | 'execution_action' | 'machine_action';
   }
 >;
 
@@ -48,7 +48,7 @@ const CONVERSATION_TYPES: ReadonlySet<string> = new Set<ConversationMessage['typ
   'planner_text_retracted', 'plan_token', 'plan_generated', 'research_step', 'research_step_done',
   'subagent_started', 'subagent_finished', 'planner_usage', 'planner_liveness', 'planner_compaction', 'planner_detection',
   'approval_request', 'approval_settled', 'approval_decided',
-  'execution_action',
+  'execution_action', 'machine_action',
 ]);
 
 function isStreamed(event: { type: string }): event is Streamed {
@@ -330,7 +330,7 @@ function gapRead(dispatch: Dispatch, sessionId: string): TuiRead {
 }
 
 /** One session's inbound stream. Its ordering state lives as long as the session's link. */
-export function createInbound(dispatch: Dispatch, sessionId: string, clientId?: string): SessionInbound {
+export function createInbound(dispatch: Dispatch, sessionId: string, clientId?: string, { child = false }: { child?: boolean } = {}): SessionInbound {
   const stream = new TuiStream(dispatch, sessionId);
   // Bound, since callers hand `receive` on as a callback.
   return {
@@ -339,9 +339,14 @@ export function createInbound(dispatch: Dispatch, sessionId: string, clientId?: 
     // (ADR-0082, ADR-0084 M8).
     receive: (event) => {
       // A socket that starts anew hears only a queue that holds something.
-      if ((event as DaemonFrame).type === 'connected') dispatch({ type: 'queueChanged', sessionId, queue: [] });
+      if ((event as DaemonFrame).type === 'connected') {
+        dispatch({ type: 'queueChanged', sessionId, queue: [] });
+        // Who is connected is said again to a new socket; a child plan's is told none.
+        if (!child) dispatch({ type: 'presenceCleared' });
+      }
       switch (event.type) {
         case 'accounts_changed': return dispatch({ type: 'accountsChanged' });
+        case 'presence': return dispatch({ type: 'presenceChanged', sessionId: event.sessionId, machines: event.machines });
         case 'settings_changed': return dispatch({ type: 'sharedSettingsChanged' });
         case 'planner_queue':
           return dispatch({ type: 'queueChanged', sessionId, queue: event.queue.map(({ id, text, sender }) => ({ id, text, own: sender !== undefined && sender.client === clientId })) });

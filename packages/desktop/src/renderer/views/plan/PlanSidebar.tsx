@@ -1,4 +1,5 @@
 import { Plus } from 'lucide-react';
+import { controlledFrom } from '@ordewell/core/plan-utils';
 import { IconButton, LoadingState, StatusIndicator, type StatusId } from '@ordewell/ui/design';
 import type { DaemonStatus } from '../../../shared/bridge';
 import type { FrameApi, Unregister } from '../../frame/api';
@@ -78,7 +79,7 @@ function awayWords(status: DaemonStatus | undefined): string {
 export function Sessions({ host }: { host: DaemonHost }): JSX.Element {
   const daemon = useDaemonStatus();
   const connected = daemon?.state === 'connected';
-  const { sessionId, goal, state, link, readOnly } = useSession(host);
+  const { sessionId, goal, state, link, readOnly, presence } = useSession(host);
   const joined = link?.kind === 'joined' ? joinedShort(link.holder) : undefined;
   // A read-only view draws its holder's saved file and hears none of its run, so its row is the list's to say, as any other's.
   const ownId = readOnly ? undefined : sessionId;
@@ -104,6 +105,8 @@ export function Sessions({ host }: { host: DaemonHost }): JSX.Element {
       {sessions.map((session) => {
         const { status, word } = (session.id === ownId ? live : listedRun(session)) || listedStatus(session);
         const when = session.updatedAt ? relativeTime(session.updatedAt) : '';
+        // The socket's word is newer than the list's, which is read on a timer.
+        const controlled = controlledFrom(presence[session.id] ?? session.connected ?? []);
         return (
           <li key={session.id}>
             <button
@@ -121,6 +124,7 @@ export function Sessions({ host }: { host: DaemonHost }): JSX.Element {
                 <span className="session-status">{word}</span>
                 <span className="muted">· {session.taskCount} {session.taskCount === 1 ? 'task' : 'tasks'}{when && ` · ${when}`}</span>
               </span>
+              {controlled && <span className="session-controlled">{controlled}</span>}
             </button>
           </li>
         );

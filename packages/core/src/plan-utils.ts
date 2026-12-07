@@ -6,6 +6,8 @@
  */
 export { canSetDependencies, dependencyCandidates, dependentsOf } from './services/PlanTree';
 export { summarizeToolCall } from './services/researchStepSummary';
+// Who is connected, and the machine an action came from (ADR-0084 M9), worded alike on every surface.
+export { controlledFrom, DISCONNECT_NOTE, DISCONNECTED_CLOSE_CODE, shownMachine, type ConnectedMachine, type MachineIdentity, type MachineLabel } from './models/Machine';
 // A daemon refusal flattened once, so the desktop renderer reads it as the CLI does.
 export { DaemonRefusal, refusalOf } from './utils/daemonRefusal';
 // Which agent tools write a file, so a surface's summary of a run of calls

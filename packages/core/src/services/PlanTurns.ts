@@ -1,3 +1,4 @@
+import { mergeLabels, type MachineLabel } from '../models/Machine';
 import type { LegacyPlanState, PendingPlanTurn, PlannerContextPause, PlanSender, PlanTurnSource, RunnerId, SkillLoad, TurnAuthority } from '../models/Task';
 import type { QueuedPlannerMessage } from './SessionMessage';
 import { ConversationBusyError, ConversationEditError, PlannerContextPausedError, PlannerTurnDiscardedError, PlannerTurnStoppedError, PlannerUsageLimitError } from './PlannerConversation';
@@ -21,6 +22,8 @@ export interface PlanTurnInput {
   sender?: PlanSender;
   /** The message as typed, kept for the queue to show and give back; absent when it is `text`. */
   typed?: string;
+  /** The machine a user's message came from (ADR-0084 M9). */
+  from?: MachineLabel;
   /** A supervisor input carrying a report the planner asked for; see {@link PendingPlanTurn.report}. */
   report?: TurnAuthority;
   /** A supervisor input wholly about these tasks; see {@link PendingPlanTurn.tasks}. */
@@ -42,6 +45,8 @@ export interface PlanTurnInput {
  */
 export interface TurnPrompt extends SkillInvocation {
   source: PlanTurnSource;
+  /** The machines the user's messages came from, as one label. */
+  from?: MachineLabel;
   wakeUps: string[];
   /** Which of `wakeUps` are asides, not run updates: nothing may bound them away from the words they explain. */
   asides?: string[];
@@ -149,7 +154,13 @@ export function turnPrompt(batch: readonly PendingPlanTurn[]): TurnPrompt {
     ...(asides.length > 0 ? { asides } : {}),
     ...(fromUser.length === 0 ? { authority: authorityOf(batch[0]) } : {}),
     ...(batch.some((t) => t.forced) ? { forced: true } : {}),
+    ...fromMachines(fromUser),
   };
+}
+
+function fromMachines(inputs: readonly PendingPlanTurn[]): { from?: MachineLabel } {
+  const from = mergeLabels(inputs.map((t) => t.from));
+  return from ? { from } : {};
 }
 
 /** Who a wake-up input's turn acts for: the user's turn only for a report it is owed (ADR-0037, R3). */
@@ -463,13 +474,16 @@ export class PlanTurns {
    * Everything queued, for a Send now to send as one message. A caller still
    * waiting on one of them is answered with that message's turn, by `answer`.
    */
-  takeAll(): { texts: string[]; answer(turn: Promise<LegacyPlanState>): void } {
-    const ids = new Set(this.inQueue().map((t) => t.id));
+  takeAll(): { texts: string[]; from: (MachineLabel | undefined)[]; answer(turn: Promise<LegacyPlanState>): void } {
+    const queued = this.inQueue();
+    const from = queued.map((t) => t.from);
+    const ids = new Set(queued.map((t) => t.id));
     const waiters = [...ids].flatMap((id) => this.waiters.get(id) ?? []);
     for (const id of ids) this.waiters.delete(id);
     const { texts } = this.take_(ids);
     return {
       texts,
+      from,
       answer: (turn) => {
         for (const waiter of waiters) void turn.then((plan) => waiter.resolve(plan), (err: unknown) => waiter.reject(err));
       },
@@ -591,6 +605,7 @@ export class PlanTurns {
       timestamp: new Date().toISOString(),
       ...(input.skills && input.skills.length > 0 ? { skills: [...input.skills] } : {}),
       ...(input.sender ? { sender: input.sender } : {}),
+      ...(input.from ? { from: input.from } : {}),
       ...(input.typed !== undefined && input.typed !== input.text ? { typed: input.typed } : {}),
       ...(forced ? { forced: true } : {}),
       ...(input.report ? { report: input.report } : {}),
