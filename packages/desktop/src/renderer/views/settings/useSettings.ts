@@ -206,13 +206,14 @@ export function useSettings(host: DaemonHost, sessionId: string): {
 
   const sessionParam = useCallback((): RouteParams => (sessionId ? { sessionId } : {}), [sessionId]);
 
-  const read = useCallback(async (mode: 'load' | 'refresh' | 'quiet'): Promise<void> => {
+  // `unseen` is a quiet read with no loading line either, which would move the rows under the pointer.
+  const read = useCallback(async (mode: 'load' | 'refresh' | 'quiet' | 'unseen'): Promise<void> => {
     const sequence = ++readSequence.current;
     const current = (): boolean => sequence === readSequence.current;
     const startedAt = toggleClock.current;
     if (mode === 'load') setView((current) => ({ ...current, loading: true, error: undefined }));
     if (mode === 'refresh') setView((current) => ({ ...current, busy: true, error: undefined }));
-    setView((current) => ({ ...current, modelsLoading: true, modelsError: undefined, runnersLoading: !runnersListed.current, runnersError: undefined }));
+    if (mode !== 'unseen') setView((current) => ({ ...current, modelsLoading: true, modelsError: undefined, runnersLoading: !runnersListed.current, runnersError: undefined }));
     // The catalog can outlive the settings read: each region settles on its own answer.
     // The daemon answers it without waiting for a slow runner, which is read for until it answers.
     const readModels = (again: boolean) => within(callDaemon('models.list', modelsQuery(host.workspace, again)), SETTINGS_TIMEOUT_MS, 'its models');
@@ -299,7 +300,7 @@ export function useSettings(host: DaemonHost, sessionId: string): {
   useEffect(() => { void refresh(); return () => { readSequence.current++; }; }, [refresh]);
   // A sign-in or a saved key changed the daemon's catalog: re-read it without
   // blanking the page, so the row that asked shows the answer where it stands.
-  useEffect(() => host.onCatalogChange(() => { void read('quiet'); }), [host, read]);
+  useEffect(() => host.onCatalogChange((why) => { void read(why === 'settings' ? 'unseen' : 'quiet'); }), [host, read]);
   // A window that comes back is the moment a CLI the user just installed (or
   // signed in to) should show, once the daemon's probes have let it go.
   // Throttled: alt-tabbing must not re-read over and over.

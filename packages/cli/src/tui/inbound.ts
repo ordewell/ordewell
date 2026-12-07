@@ -330,13 +330,24 @@ function gapRead(dispatch: Dispatch, sessionId: string): TuiRead {
 }
 
 /** One session's inbound stream. Its ordering state lives as long as the session's link. */
-export function createInbound(dispatch: Dispatch, sessionId: string): SessionInbound {
+export function createInbound(dispatch: Dispatch, sessionId: string, clientId?: string): SessionInbound {
   const stream = new TuiStream(dispatch, sessionId);
   // Bound, since callers hand `receive` on as a callback.
   return {
-    // The accounts are the machine's, not this session's: the frame is neither
-    // numbered nor held behind a load (ADR-0082).
-    receive: (event) => (event.type === 'accounts_changed' ? dispatch({ type: 'accountsChanged' }) : stream.receive(event)),
+    // The accounts and settings are the machine's, not this session's, and the
+    // queue is whole each time: none is numbered or held behind a load
+    // (ADR-0082, ADR-0084 M8).
+    receive: (event) => {
+      // A socket that starts anew hears only a queue that holds something.
+      if ((event as DaemonFrame).type === 'connected') dispatch({ type: 'queueChanged', sessionId, queue: [] });
+      switch (event.type) {
+        case 'accounts_changed': return dispatch({ type: 'accountsChanged' });
+        case 'settings_changed': return dispatch({ type: 'sharedSettingsChanged' });
+        case 'planner_queue':
+          return dispatch({ type: 'queueChanged', sessionId, queue: event.queue.map(({ id, text, sender }) => ({ id, text, own: sender !== undefined && sender.client === clientId })) });
+        default: return stream.receive(event);
+      }
+    },
     backfill: (content, timestamp, runs) => stream.backfill(content, timestamp, runs),
     flush: () => stream.flush(),
     openFrom: (read) => stream.openFrom(read),

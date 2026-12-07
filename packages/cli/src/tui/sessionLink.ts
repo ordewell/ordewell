@@ -16,7 +16,7 @@ import { createInbound, type Dispatch, type SessionInbound, type TuiRead } from 
  */
 
 export interface LinkDeps {
-  api: Pick<ApiClient, 'followSession' | 'followChild' | 'getChild'>;
+  api: Pick<ApiClient, 'followSession' | 'followChild' | 'getChild'> & Partial<Pick<ApiClient, 'clientId'>>;
   dispatch: Dispatch;
 }
 
@@ -83,7 +83,7 @@ export class SessionLink {
   private runEnded: ((how: RunEnd) => void) | null = null;
 
   constructor(private readonly links: Links, private readonly deps: LinkDeps, readonly sessionId: string) {
-    this.receiver = createInbound(deps.dispatch, sessionId);
+    this.receiver = createInbound(deps.dispatch, sessionId, deps.api.clientId);
   }
 
   get inbound(): LinkInbound {

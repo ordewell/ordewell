@@ -697,7 +697,7 @@ describe('ApiClient — adopting a saved session', () => {
 
     expect(await client.forceSendPlannerMessage('s1', 'use Postgres instead')).toEqual({ tasks: [] });
 
-    expect(hits).toEqual(['POST /api/plans/s1/converse/message/now?workspace=%2Fw {"message":"use Postgres instead","surface":"cli"}']);
+    expect(hits).toEqual([`POST /api/plans/s1/converse/message/now?workspace=%2Fw {"message":"use Postgres instead","surface":"cli","client":"${client.clientId}"}`]);
   });
 
   it('answers a planner prompt with a yes/no and a runner\'s request with its whole decision', async () => {

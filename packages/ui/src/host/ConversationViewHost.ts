@@ -6,7 +6,7 @@ import {
   type TurnGate,
 } from '@ordewell/core/plan-utils';
 import { diffConversation } from '../shared/conversationPatch';
-import type { HostToWebview } from '../shared/protocol';
+import type { HostToWebview, SharedPrompt } from '../shared/protocol';
 
 const FLUSH_MS = 30;
 
@@ -36,6 +36,8 @@ export class ConversationViewHost {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private gate: TurnGate = NO_TURN;
   private held: PromptHold = EMPTY_HOLD;
+  /** The queue the session's clients share, as last told; empty where the host holds prompts alone. */
+  private shared: readonly SharedPrompt[] = [];
   /** The open turn produced output since the last flush; see `plannerTurnAlive`. */
   private alive = false;
   /** The planner is parked on the agent probe; a webview that opens now was never told. */
@@ -76,6 +78,36 @@ export class ConversationViewHost {
 
   holdPrompt(text: string): void {
     this.showHeld(holdPrompt(this.held, text));
+  }
+
+  get holding(): boolean {
+    return this.held.length > 0;
+  }
+
+  /** Everything held here, handed over to a queue every client shares. */
+  takeHeld(): PromptHold {
+    const held = this.held;
+    if (held.length > 0) this.showHeld(EMPTY_HOLD);
+    return held;
+  }
+
+  /** The shared queue as the session says it stands now. */
+  showQueue(queue: readonly SharedPrompt[]): void {
+    if (queue.length === 0 && this.shared.length === 0) return;
+    this.shared = queue;
+    this.post({ type: 'sharedQueue', queue: [...queue] });
+  }
+
+  /** This client's newest in the shared queue, the one Esc takes back. */
+  newestOwnQueued(): SharedPrompt | undefined {
+    return [...this.shared].reverse().find((p) => p.own);
+  }
+
+  /** What a Send now takes from the shared queue, off the screen at once; the session confirms. */
+  takeQueued(): string[] {
+    const texts = this.shared.map((p) => p.text);
+    this.showQueue([]);
+    return texts;
   }
 
   /**
@@ -212,6 +244,7 @@ export class ConversationViewHost {
    * open and announces the closed turn either way (see stop()).
    */
   reset(): void {
+    this.showQueue([]);
     this.replace(EMPTY_CONVERSATION);
   }
 
@@ -220,6 +253,7 @@ export class ConversationViewHost {
     this.sent = [];
     this.flush();
     this.post({ type: 'heldPrompts', prompts: this.held });
+    if (this.shared.length > 0) this.post({ type: 'sharedQueue', queue: [...this.shared] });
     this.postTurn();
     if (this.detecting) this.post({ type: 'plannerDetection', waiting: true });
   }

@@ -589,6 +589,8 @@ export interface ReplyOptions {
   wakeUp?: WakeUpTurn;
   /** The user's message was force sent: the turn replaces the one it stopped (ADR-0023). */
   forced?: boolean;
+  /** The turn took queued messages that no call waits on (ADR-0084 M8). */
+  queued?: boolean;
   /** The turn retries one the planner paused on its context, on the same inputs (ADR-0002). */
   recovery?: PlannerContextPause;
 }
@@ -1300,7 +1302,7 @@ export class PlannerConversation {
       userTurn.onCommit = options.onCommit;
       userTurn.asides = options.asides;
       return this.replyTurn(sent, wakeUps, userTurn);
-    }, { wakeUps, wakeUp: options.wakeUp, forced: options.forced, recovery: options.recovery });
+    }, { wakeUps, wakeUp: options.wakeUp, forced: options.forced, queued: options.queued, recovery: options.recovery });
   }
 
   private async replyTurn(message: SkillInvocation, wakeUps: readonly string[], userTurn: UserTurn): Promise<SettledTurn> {
@@ -1492,7 +1494,7 @@ export class PlannerConversation {
     prompt: SkillInvocation,
     signal: AbortSignal | undefined,
     run: (turn: UserTurn) => Promise<SettledTurn>,
-    delivered: { wakeUps?: readonly string[]; wakeUp?: WakeUpTurn; forced?: boolean; recovery?: PlannerContextPause } = {},
+    delivered: { wakeUps?: readonly string[]; wakeUp?: WakeUpTurn; forced?: boolean; queued?: boolean; recovery?: PlannerContextPause } = {},
   ): Promise<LegacyPlanState> {
     const { turn: planner, release } = this.claim(admission, signal);
     const turnId = uuidv4();
@@ -1526,6 +1528,7 @@ export class PlannerConversation {
       ...(wakeUps.length > 0 ? { wakeUps: [...wakeUps] } : {}),
       ...(bySupervisor(wakeUp) ? { supervisor: true } : {}),
       ...(forced ? { forced: true } : {}),
+      ...(delivered.queued ? { queued: true } : {}),
     });
     let outcome: PlannerTurnOutcome = 'error';
     try {

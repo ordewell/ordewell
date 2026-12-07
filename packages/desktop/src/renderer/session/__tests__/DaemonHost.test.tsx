@@ -437,7 +437,7 @@ describe('DaemonHost first message', () => {
     expect(seen).toContainEqual(expect.objectContaining({ type: 'showError', error: 'the planner crashed' }));
     // The daemon holds it now: a stop reaches it, as it does for any session but a fresh one.
     await act(() => host.handle({ type: 'stopResearch' }));
-    expect(daemon.calls('plans.stopPlanning')).toEqual([[{ sessionId: host.sessionId }, undefined]]);
+    expect(daemon.calls('plans.stopPlanning')).toEqual([[{ sessionId: host.sessionId }, { client: expect.any(String) }]]);
   });
 
   it('stops the daemon\'s turn when Stop is pressed during the first turn', async () => {
@@ -446,7 +446,7 @@ describe('DaemonHost first message', () => {
 
     await act(() => host.handle({ type: 'stopResearch' }));
 
-    expect(daemon.calls('plans.stopPlanning')).toEqual([[{ sessionId: host.sessionId }, undefined]]);
+    expect(daemon.calls('plans.stopPlanning')).toEqual([[{ sessionId: host.sessionId }, { client: expect.any(String) }]]);
     await act(() => finish(ok({ plan: surfacePlan([], 'draft') })));
   });
 
@@ -481,10 +481,9 @@ describe('DaemonHost held prompts', () => {
     expect(seen.filter((m) => m.type === 'heldPrompts').at(-1) ?? { prompts: [] }).toMatchObject({ prompts: [] });
   });
 
-  it('sends what was typed during a Retry compaction once the compaction is over', async () => {
+  it('queues at the daemon what is typed during a Retry compaction, which sends it when the compaction is over', async () => {
     const daemon = fakeDaemon({
       'sessions.load': ok({ ok: true, sessionId: 's1', goal: 'Ship the parser', plan: PLAN }),
-      'plans.converseMessage': ok({ plan: PLAN }),
       // The compaction is a planner turn the chat did not send: its frames open and close it while the route runs.
       'plans.retryCompact': async () => {
         daemon.push('s1', { type: 'planner_turn_started', turnId: 'c1', sessionId: 's1', stream: 'd1', seq: 1 });
@@ -499,16 +498,16 @@ describe('DaemonHost held prompts', () => {
 
     await act(() => host.handle({ type: 'sendSystemCommand', command: 'retryPlannerCompaction', taskId: '' }));
 
-    expect(daemon.calls('plans.converseMessage')).toEqual([[{ sessionId: 's1' }, { message: 'and add tests', surface: 'desktop' }]]);
+    expect(daemon.calls('plans.queueMessage')).toEqual([[{ sessionId: 's1' }, { message: 'and add tests', surface: 'desktop', client: expect.any(String) }]]);
+    expect(daemon.calls('plans.converseMessage')).toEqual([]);
   });
 
-  it('sends a held prompt once the turn\'s answer is in, though its ended frame has not come yet', async () => {
+  it('sends a prompt held before the daemon\'s turn was seen, once the turn\'s answer is in', async () => {
     const daemon = fakeDaemon({
       'sessions.load': ok({ ok: true, sessionId: 's1', goal: 'Ship the parser', plan: PLAN }),
-      // The socket and the call are two channels: the answer can come first.
+      // The socket and the call are two channels: the answer can come before any frame.
       'plans.converseMessage': async (_params, body) => {
         if ((body as { message: string }).message === 'first') {
-          daemon.push('s1', { type: 'planner_turn_started', turnId: 'p1', sessionId: 's1', stream: 'd1', seq: 1 });
           await host.handle({ type: 'holdPrompt', text: 'and add tests' });
         }
         return ok({ plan: PLAN });
@@ -520,30 +519,7 @@ describe('DaemonHost held prompts', () => {
 
     await act(() => host.handle({ type: 'sendMessage', text: 'first', typed: true }));
 
-    expect(daemon.calls('plans.converseMessage').map(([, body]) => body)).toEqual([{ message: 'first', surface: 'desktop' }, { message: 'and add tests', surface: 'desktop' }]);
-  });
-
-  it('sends what was typed during a Retry compaction whose ended frame trails the route\'s answer', async () => {
-    const daemon = fakeDaemon({
-      'sessions.load': ok({ ok: true, sessionId: 's1', goal: 'Ship the parser', plan: PLAN }),
-      'plans.converseMessage': ok({ plan: PLAN }),
-      'plans.retryCompact': async () => {
-        daemon.push('s1', { type: 'planner_turn_started', turnId: 'c1', sessionId: 's1', stream: 'd1', seq: 1 });
-        await host.handle({ type: 'holdPrompt', text: 'and add tests' });
-        return ok({ ok: true });
-      },
-    });
-    const host = hostWith();
-    watch(host);
-    await opened(daemon, host);
-
-    await act(() => host.handle({ type: 'sendSystemCommand', command: 'retryPlannerCompaction', taskId: '' }));
-    expect(daemon.calls('plans.converseMessage')).toEqual([]);
-    await act(async () => {
-      daemon.push('s1', { type: 'planner_turn_ended', turnId: 'c1', outcome: 'message', sessionId: 's1', stream: 'd1', seq: 2 });
-    });
-
-    await waitFor(() => expect(daemon.calls('plans.converseMessage')).toEqual([[{ sessionId: 's1' }, { message: 'and add tests', surface: 'desktop' }]]));
+    expect(daemon.calls('plans.converseMessage').map(([, body]) => body)).toEqual([{ message: 'first', surface: 'desktop', client: expect.any(String) }, { message: 'and add tests', surface: 'desktop', client: expect.any(String) }]);
   });
 
   it.each([
@@ -553,7 +529,6 @@ describe('DaemonHost held prompts', () => {
     const daemon = fakeDaemon({
       'sessions.load': ok({ ok: true, sessionId: 's1', goal: 'Ship the parser', plan: PLAN }),
       'plans.converseMessage': async () => {
-        daemon.push('s1', { type: 'planner_turn_started', turnId: 'p1', sessionId: 's1', stream: 'd1', seq: 1 });
         await host.handle({ type: 'holdPrompt', text: 'one' });
         await host.handle({ type: 'holdPrompt', text: 'two' });
         await host.handle({ type: 'sendMessageNow', text: typed });
@@ -567,9 +542,9 @@ describe('DaemonHost held prompts', () => {
 
     await act(() => host.handle({ type: 'sendMessage', text: 'first', typed: true }));
 
-    expect(daemon.calls('plans.converseMessageNow').map(([, body]) => body)).toEqual([{ message: sent, surface: 'desktop' }]);
+    expect(daemon.calls('plans.converseMessageNow').map(([, body]) => body)).toEqual([{ message: sent, surface: 'desktop', client: expect.any(String) }]);
     // Nothing was left held to follow the forced turn.
-    expect(daemon.calls('plans.converseMessage').map(([, body]) => body)).toEqual([{ message: 'first', surface: 'desktop' }]);
+    expect(daemon.calls('plans.converseMessage').map(([, body]) => body)).toEqual([{ message: 'first', surface: 'desktop', client: expect.any(String) }]);
     expect(seen.filter((m) => m.type === 'heldPrompts').at(-1)).toMatchObject({ prompts: [] });
   });
 
@@ -580,7 +555,6 @@ describe('DaemonHost held prompts', () => {
     const daemon = fakeDaemon({
       'sessions.load': ok({ ok: true, sessionId: 's1', goal: 'Ship the parser', plan: PLAN }),
       'plans.converseMessage': async () => {
-        daemon.push('s1', { type: 'planner_turn_started', turnId: 'p1', sessionId: 's1', stream: 'd1', seq: 1 });
         await host.handle({ type: 'holdPrompt', text: 'one' });
         await host.handle({ type: 'holdPrompt', text: 'two' });
         await host.handle({ type: 'sendMessageNow', text: 'three' });
@@ -612,7 +586,7 @@ describe('DaemonHost held prompts', () => {
     await act(() => host.handle({ type: 'sendMessageNow', text: '' }));
 
     expect(daemon.calls('plans.converseMessageNow')).toEqual([]);
-    expect(daemon.calls('plans.converseMessage').map(([, body]) => body)).toEqual([{ message: 'a normal reply', surface: 'desktop' }]);
+    expect(daemon.calls('plans.converseMessage').map(([, body]) => body)).toEqual([{ message: 'a normal reply', surface: 'desktop', client: expect.any(String) }]);
   });
 
   it('sends everything held as one message once the turn ends', async () => {
@@ -620,7 +594,6 @@ describe('DaemonHost held prompts', () => {
       'sessions.load': ok({ ok: true, sessionId: 's1', goal: 'Ship the parser', plan: PLAN }),
       'plans.converseMessage': async (_params, body) => {
         if ((body as { message: string }).message === 'first') {
-          daemon.push('s1', { type: 'planner_turn_started', turnId: 'p1', sessionId: 's1', stream: 'd1', seq: 1 });
           await host.handle({ type: 'holdPrompt', text: 'one' });
           await host.handle({ type: 'holdPrompt', text: 'two' });
         }
@@ -633,7 +606,7 @@ describe('DaemonHost held prompts', () => {
 
     await act(() => host.handle({ type: 'sendMessage', text: 'first', typed: true }));
 
-    expect(daemon.calls('plans.converseMessage').map(([, body]) => body)).toEqual([{ message: 'first', surface: 'desktop' }, { message: 'one\ntwo', surface: 'desktop' }]);
+    expect(daemon.calls('plans.converseMessage').map(([, body]) => body)).toEqual([{ message: 'first', surface: 'desktop', client: expect.any(String) }, { message: 'one\ntwo', surface: 'desktop', client: expect.any(String) }]);
   });
 
   it.each([
@@ -643,7 +616,6 @@ describe('DaemonHost held prompts', () => {
     const daemon = fakeDaemon({
       'sessions.load': ok({ ok: true, sessionId: 's1', goal: 'Ship the parser', plan: PLAN }),
       'plans.converseMessage': async () => {
-        daemon.push('s1', { type: 'planner_turn_started', turnId: 'p1', sessionId: 's1', stream: 'd1', seq: 1 });
         await host.handle({ type: 'holdPrompt', text: 'one' });
         await host.handle({ type: 'holdPrompt', text: 'two' });
         await host.handle({ type: 'unsendPrompt', toComposer });
@@ -685,11 +657,11 @@ describe('DaemonHost held prompts', () => {
     await act(async () => { second = host.handle({ type: 'sendMessage', text: 'second', typed: true }); });
     // Not awaited: a prompt sent at once, rather than held, waits on its own turn.
     await act(async () => { void host.handle({ type: 'sendMessage', text: 'third', typed: true }); });
-    expect(daemon.calls('plans.converseMessage').map(([, body]) => body)).toEqual([{ message: 'first', surface: 'desktop' }, { message: 'second', surface: 'desktop' }]);
+    expect(daemon.calls('plans.converseMessage').map(([, body]) => body)).toEqual([{ message: 'first', surface: 'desktop', client: expect.any(String) }, { message: 'second', surface: 'desktop', client: expect.any(String) }]);
 
     // The turn that ends sends the held prompt, and waits on that one's turn in turn.
     await act(async () => { finishSecond(); });
-    await waitFor(() => expect(daemon.calls('plans.converseMessage').at(-1)).toEqual([{ sessionId: 's2' }, { message: 'third', surface: 'desktop' }]));
+    await waitFor(() => expect(daemon.calls('plans.converseMessage').at(-1)).toEqual([{ sessionId: 's2' }, { message: 'third', surface: 'desktop', client: expect.any(String) }]));
     await act(async () => { finishSecond(); await second; });
   });
 });
@@ -824,7 +796,7 @@ describe('DaemonHost slash commands the composer offers', () => {
 
     await act(() => host.handle({ type: 'sendMessage', text: '/review-pr fix it', typed: true }));
 
-    expect(daemon.calls('plans.converseMessage')).toEqual([[{ sessionId: 's1' }, { message: '/review-pr fix it', surface: 'desktop' }]]);
+    expect(daemon.calls('plans.converseMessage')).toEqual([[{ sessionId: 's1' }, { message: '/review-pr fix it', surface: 'desktop', client: expect.any(String) }]]);
   });
 
   it('opens Settings, where the planner and the allowlist are picked, for /planner and /allowlist', async () => {
@@ -1643,7 +1615,7 @@ describe('DaemonHost joining a held session', () => {
     expect(await screen.findByText('Parse the config')).toBeInTheDocument();
 
     await act(() => host.handle({ type: 'sendMessage', text: 'Add MFA too', typed: false }));
-    expect(daemon.calls('plans.converseMessage')).toEqual([[{ sessionId: 's1' }, { message: 'Add MFA too', surface: 'desktop' }]]);
+    expect(daemon.calls('plans.converseMessage')).toEqual([[{ sessionId: 's1' }, { message: 'Add MFA too', surface: 'desktop', client: expect.any(String) }]]);
     // A load at the holder would adopt the session over its live planner turn.
     act(() => host.refreshPlan());
     await waitFor(() => expect(daemon.calls('sessions.get').length).toBeGreaterThan(2));
@@ -1708,7 +1680,7 @@ describe('DaemonHost joining a held session', () => {
     await act(async () => { await continuing; });
     expect(host.getSnapshot()).toMatchObject({ sessionId: 's1', link: null, readOnly: false });
     await act(() => host.handle({ type: 'sendMessage', text: 'Carry on from here.', typed: false }));
-    expect(daemon.calls('plans.converseMessage')).toEqual([[{ sessionId: 's1' }, { message: 'Carry on from here.', surface: 'desktop' }]]);
+    expect(daemon.calls('plans.converseMessage')).toEqual([[{ sessionId: 's1' }, { message: 'Carry on from here.', surface: 'desktop', client: expect.any(String) }]]);
   });
 
   it('joins the holder again when its socket drops while it still holds the session', async () => {

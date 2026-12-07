@@ -130,9 +130,11 @@ export function footerHints(state: TuiState): string[] {
   // A subplanner's turn has no stop: what is held for it has its own hint below.
   const planning = plannerInFlight(state) && !state.taskView && !state.child;
   // Revealed subtask rows keep Esc for themselves, so the planner's hint would be untrue.
-  const held = state.queuedPrompts.length > 0;
+  const held = state.queuedPrompts.length > 0 || state.sharedQueue.length > 0;
+  // Esc takes back only what this terminal queued; another client's is ctrl-r's.
+  const takes = state.queuedPrompts.length > 0 || state.sharedQueue.some((p) => p.own);
   const escHint = !planning || planPaneOpen(state) ? null
-    : held ? state.editor.text.trim() ? 'esc drop newest' : 'esc take back newest'
+    : takes ? state.editor.text.trim() ? 'esc drop newest' : 'esc take back newest'
     : 'esc ×2 stop planning';
   // Send now is the composer's key, so it is named only where the composer
   // owns it: the chat pane, with a turn in flight.
@@ -199,9 +201,11 @@ export function footerHints(state: TuiState): string[] {
  * sends them all, glued, so the keys are named once, on the newest row.
  */
 export function queuedPromptRows(state: TuiState, cols: number): string[] {
-  const newest = state.queuedPrompts.length - 1;
-  const keys = [state.editor.text.trim() ? ' · esc drops' : ' · esc takes back', ' · ctrl-s sends all now'];
-  return state.queuedPrompts.flatMap((text, i) => queuedBubble(text, i === newest ? [' · queued', ...keys] : [' · queued'], cols));
+  // The daemon's queue first: what is held here is newer, and not sent to it yet.
+  const rows = [...state.sharedQueue, ...state.queuedPrompts.map((text) => ({ text, own: true }))];
+  const newest = rows.length - 1;
+  const takeBack = (own: boolean): string => (!own ? ' · ctrl-r removes' : state.editor.text.trim() ? ' · esc drops' : ' · esc takes back');
+  return rows.flatMap(({ text, own }, i) => queuedBubble(text, i === newest ? [' · queued', takeBack(own), ' · ctrl-s sends all now'] : [' · queued'], cols));
 }
 
 /** The columns a queued row's marker (or its continuation indent) takes before the text. */
@@ -1957,6 +1961,7 @@ function commandSheetBody(cols: number, listing: ListingContext): string[] {
     style.grey('tab switches panes · pgup/pgdn scroll · ctrl-o toggles full detail · esc takes back the newest queued prompt (drops it beside a draft), otherwise esc twice stops · ctrl-l clears · ctrl-c quits'),
     style.grey('alt-enter inserts a newline · ? lists the plan pane\'s keys, once tab has put you there'),
     style.grey('  in the planner chat, ctrl-s sends all now: stops the running planner turn and sends every queued message, then the composer text, as one message'),
+    style.grey('  queued messages show on every client of the session; esc takes back your own, ctrl-r removes the newest of any'),
   );
   // One line each: the sheet clips every line to the frame, and the task
   // view's keys run far past any width on a single one.

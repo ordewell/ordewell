@@ -36,8 +36,10 @@ export const DEFAULT_DAEMON_PORT = 3742;
  * with no project marker, which no client asks it to initialize any more.
  * 5: `ordewell mcp`'s start_plan starts planning through `plans.start`, which
  * no contract-4 daemon serves (ADR-0083).
+ * 6: a message typed behind a planner turn goes to `plans.queueMessage`, which
+ * no contract-5 daemon serves (ADR-0084).
  */
-export const DAEMON_CONTRACT = 5;
+export const DAEMON_CONTRACT = 6;
 
 // Paths are read at call time, not import time: a test (and a shell that
 // re-exports HOME) changes the home directory after this module loads.

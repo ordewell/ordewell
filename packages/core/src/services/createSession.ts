@@ -63,7 +63,7 @@ import { SkillsService } from './SkillsService';
 import { resolveSkillInvocation, type SkillInvocation } from './skillInvocation';
 import { plannedSkillLookup, type SkillCatalogLookup } from './taskSkills';
 import { claimTrailerDisclosure, TRAILER_DISCLOSURE } from './TrailerDisclosure';
-import { surfacePlan, type RunActivity, type RunMergeView, type RunView, type SessionBroadcaster, type SessionMessage, type SessionNotice } from './SessionMessage';
+import { surfacePlan, type QueuedPlannerMessage, type RunActivity, type RunMergeView, type RunView, type SessionBroadcaster, type SessionMessage, type SessionNotice } from './SessionMessage';
 import { EMPTY_RUN, reduceRun } from './runView';
 import { SessionEventRelay } from './SessionEventRelay';
 import { SessionSaves, type RunControls } from './SessionSaves';
@@ -86,7 +86,7 @@ import { TurnBudgets, contextLine, taskReadsLine, webReadsLine } from './Planner
 import { mintSessionId } from '../utils/sessionId';
 import { savePrdMarkdown, extractPrdBlock } from '../utils/prdStore';
 import { takeUserActions } from '../utils/userActionLog';
-import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, wakeUpReply, type LegacyPlanState, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted } from '../models/Task';
+import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, wakeUpReply, type LegacyPlanState, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted, type PlanSender } from '../models/Task';
 import { AlreadyExecutingError, NoPlanError } from './SessionErrors';
 import { describeHeld, describeLost, SessionHeldError, type LeaseHost, type SessionHeld, type SessionLease } from './sessionLease';
 import { PlannerNotReadyError, plannerNotReadyFor } from './plannerReadiness';
@@ -100,7 +100,7 @@ import type { IRunner } from '../interfaces/IRunner';
 import type { TaskOutputSource } from '../interfaces/TaskOutputSource';
 import type { IsolationHandoff, IsolationMergeResult, IsolationView, IWorktreeIsolation } from '../interfaces/IWorktreeIsolation';
 import type { IsolationRunController } from './IsolationRunController';
-import { PlanEditor, type TaskEditOptions } from './PlanEditor';
+import { PlanEditor, type PlanEditRevision, type TaskEditOptions } from './PlanEditor';
 import { cardEditPatch, type CardEdit } from './CardEdit';
 import { cardEditNeedsUnstarted, runHoldsEditors } from '../taskRow';
 import type { PlannerDelegation, SubplannerBrief } from './PlanPrompts';
@@ -136,12 +136,18 @@ export interface GeneratePlanOptions {
   unattended?: true;
   /** Told once the goal is admitted, past every refusal, while its first turn runs on. */
   admitted?: () => void;
+  /** The client the user sent this from, where several share the session (ADR-0084 M8). */
+  sender?: PlanSender;
+  /** A Send now takes everything queued along, ahead of its own text, which may be empty. */
+  takeQueued?: boolean;
 }
 
 /** A message sent behind the conversation's opening while it waits at the planner gate. */
 interface HeldFollowUp {
   input: PlanTurnInput;
   forced: boolean;
+  /** Typed into the queue, so it joins it rather than waiting with a caller. */
+  queued?: true;
   resolve(plan: LegacyPlanState): void;
   reject(err: unknown): void;
 }
@@ -853,6 +859,8 @@ export class Session {
   private unattendedTurn: string | undefined;
   /** The goal that opening sent, until a person's own message: a turn that sends it again at a usage limit's reset is as unattended. */
   private unattendedGoal = false;
+  /** Who is told when the planner queue changes (ADR-0084 M8). */
+  private readonly queueListeners = new Set<() => void>();
   /** The turn in flight sends {@link unattendedGoal} again. */
   private resendingUnattended = false;
   private readonly editor: PlanEditor;
@@ -1067,6 +1075,7 @@ export class Session {
         this.announcePlan();
         this.supervision.settle();
       },
+      queueChanged: () => { for (const listener of this.queueListeners) listener(); },
       interrupt: () => { this.conversation.stopTurn('force_send'); },
       holdStarts: () => this.orchestrator.holdStarts(),
       tryAdmit: (request) => this.gate.tryAdmit(request),
@@ -1081,7 +1090,7 @@ export class Session {
       },
       run: async (prompt, { taken, signal }) => {
         const reply = (turnSignal: AbortSignal | undefined, wakeUp?: WakeUpTurn) => this.conversation.reply(prompt, {
-          signal: turnSignal, onCommit: taken, wakeUps: prompt.wakeUps, asides: prompt.asides, forced: prompt.forced, ...(wakeUp ? { wakeUp } : {}), ...(prompt.recovery ? { recovery: prompt.recovery } : {}),
+          signal: turnSignal, onCommit: taken, wakeUps: prompt.wakeUps, asides: prompt.asides, forced: prompt.forced, queued: prompt.queued, ...(wakeUp ? { wakeUp } : {}), ...(prompt.recovery ? { recovery: prompt.recovery } : {}),
         });
         // Wake-ups that ride with a user's message are context for the user's turn, which answers them, a failed one's retry included.
         const carries = prompt.wakeUps.length > (prompt.asides?.length ?? 0);
@@ -2351,14 +2360,66 @@ export class Session {
    * either: the user stopped the planner, not one turn of it. False when
    * there was neither.
    */
-  abortPlannerTurn(): boolean {
+  abortPlannerTurn(by?: PlanSender): boolean {
     // Before any turn it stops ends: its end must find the closing turn answered.
     this.supervision.plannerStopping();
     // The queue first, while the stopped turn still holds the conversation: its release must find nothing of the user's to open.
-    const queued = this.turns.stopQueued();
+    const queued = this.turns.stopQueued(by);
     const inFlight = this.conversation.stopTurn();
     const waiting = this.gate.endAll(() => new PlannerTurnStoppedError());
     return inFlight || queued || waiting;
+  }
+
+  /**
+   * One client's Stop (ADR-0084 M8): the planner stops, what that client had
+   * queued comes back for its composer, and other clients' messages stay queued.
+   */
+  stopPlanner(by?: PlanSender): { cancelled: boolean; returned: string[] } {
+    // Ahead of the stop, which drops the rest of this client's waiting messages without giving them back.
+    const returned = by ? this.turns.removeOf(by) : [];
+    return { cancelled: this.abortPlannerTurn(by) || returned.length > 0, returned };
+  }
+
+  /**
+   * A message typed behind a turn: queued where every client sees it, and sent
+   * with what else waits once the turn is over. It answers no one: the stream
+   * says what becomes of it. Its id, unless it waits behind an opening that has
+   * none to give yet.
+   */
+  queuePrompt(text: string, options?: GeneratePlanOptions): string | undefined {
+    this.userSurface.heard(options?.surface);
+    const input = this.userInput(text, options);
+    this.unattendedGoal = false;
+    const held = this.opening?.held;
+    if (held) {
+      held.push({ input, forced: false, queued: true, resolve: () => {}, reject: () => {} });
+      return undefined;
+    }
+    if (!this.plan) throw new Error('No planning conversation to continue');
+    return this.turns.queue(input);
+  }
+
+  /** Take a message out of the queue, whoever queued it; what it said, or undefined once a turn has it. */
+  unqueuePrompt(id: string): string | undefined {
+    return this.turns.remove(id);
+  }
+
+  /** What waits in the queue every client is shown. */
+  queuedPrompts(): QueuedPlannerMessage[] {
+    return this.turns.waitingMessages();
+  }
+
+  /** Hear each change of {@link queuedPrompts}. */
+  onQueueChange(listener: () => void): { dispose(): void } {
+    this.queueListeners.add(listener);
+    return { dispose: () => { this.queueListeners.delete(listener); } };
+  }
+
+  private userInput(text: string, options: GeneratePlanOptions | undefined): PlanTurnInput {
+    return {
+      source: 'user', ...this.resolveSkillInvocation(text), signal: options?.signal,
+      ...(options?.sender ? { sender: options.sender, typed: text } : {}),
+    };
   }
 
   /**
@@ -2493,7 +2554,10 @@ export class Session {
     // The opening holds the conversation now, so what waited for it queues behind it, in order.
     const held = pending.held ?? [];
     pending.held = null;
-    for (const h of held) this.turns.follow(h.input, h.forced).then(h.resolve, h.reject);
+    for (const h of held) {
+      if (h.queued) this.turns.queue(h.input);
+      else this.turns.follow(h.input, h.forced).then(h.resolve, h.reject);
+    }
     try {
       const { landed, effects } = await opened;
       if (!options?.unattended) this.autorunSubmitted(effects);
@@ -2559,7 +2623,7 @@ export class Session {
    */
   async continueConversation(userMessage: string, options?: GeneratePlanOptions): Promise<LegacyPlanState> {
     this.userSurface.heard(options?.surface);
-    const input: PlanTurnInput = { source: 'user', ...this.resolveSkillInvocation(userMessage), signal: options?.signal };
+    const input = this.userInput(userMessage, options);
     this.unattendedGoal = false;
     const behind = this.behindOpening(input);
     if (behind) return behind;
@@ -2576,12 +2640,20 @@ export class Session {
    */
   async forceSendPrompt(text: string, options?: GeneratePlanOptions): Promise<LegacyPlanState> {
     this.userSurface.heard(options?.surface);
-    const input: PlanTurnInput = { source: 'user', ...this.resolveSkillInvocation(text), signal: options?.signal };
     this.unattendedGoal = false;
+    const taken = options?.takeQueued ? this.turns.takeAll() : undefined;
+    // Everything queued, a line each in the order sent, then what this client typed (ADR-0017 Q2).
+    const whole = [...(taken?.texts ?? []), ...(text.trim() ? [text] : [])].join('\n');
+    if (!whole.trim()) {
+      if (!this.plan) throw new Error('No planning conversation to continue');
+      return this.plan;
+    }
+    const input = this.userInput(whole, options);
     // Before the opening opens there is no turn to stop: it goes first behind it.
-    if (this.opening?.held) return this.behindOpening(input, true)!;
-    if (!this.plan) throw new Error('No planning conversation to continue');
-    return this.turns.forceSend(input);
+    if (!this.opening?.held && !this.plan) throw new Error('No planning conversation to continue');
+    const sent = this.opening?.held ? this.behindOpening(input, true)! : this.turns.forceSend(input);
+    taken?.answer(sent);
+    return sent;
   }
 
   /**
@@ -3306,11 +3378,11 @@ export class Session {
    * untouched and the edit is refused. A settled task of an idle plan, a failed
    * one a run ended on included, keeps the wider direct-edit contract.
    */
-  async cardEdit(taskId: string, edit: CardEdit): Promise<LegacyPlanState | null> {
+  async cardEdit(taskId: string, edit: CardEdit, revision: PlanEditRevision = {}): Promise<LegacyPlanState | null> {
     const target = flattenTasks(this.store.planTasks as Task[]).find((t) => t.id === taskId);
     const held = runHoldsEditors(this.isExecuting, this.activity);
     const requireUnstarted = target ? cardEditNeedsUnstarted(held, target) : held;
-    return this.editor.updateTask(taskId, cardEditPatch(edit), { requireUnstarted });
+    return this.editor.updateTask(taskId, cardEditPatch(edit), { ...revision, requireUnstarted });
   }
 
   /** Move one task onto a different runner, re-deriving what is scoped to it; see {@link PlanEditor.setTaskRunner}. */
@@ -3324,13 +3396,13 @@ export class Session {
   }
 
   /** Delete one task, cancelling its runner first if it runs; see {@link PlanEditor.removeTask}. */
-  async removeTask(taskId: string): Promise<LegacyPlanState | null> {
-    return this.editor.removeTask(taskId);
+  async removeTask(taskId: string, revision?: PlanEditRevision): Promise<LegacyPlanState | null> {
+    return this.editor.removeTask(taskId, revision);
   }
 
   /** Add one task, deriving what the caller left unset; see {@link PlanEditor.addTask}. */
-  async addTask(draft: Partial<Task>): Promise<LegacyPlanState | null> {
-    return this.editor.addTask(draft);
+  async addTask(draft: Partial<Task>, revision?: PlanEditRevision): Promise<LegacyPlanState | null> {
+    return this.editor.addTask(draft, revision);
   }
 
   loadPlan(plan: LegacyPlanState, goal: string, workspace: string, opts?: { sessionId?: string; persist?: boolean }): void {

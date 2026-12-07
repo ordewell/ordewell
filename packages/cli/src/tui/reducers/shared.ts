@@ -3,7 +3,7 @@ import type { AiProvider, ChildPlanEntry, ChildPlanView, ApprovalDecision, Appro
 import type { Key } from '../keys';
 import type {
   LandedTaskView, ModelView, ModeView, RewindTargetView, RunnerView, SessionView,
-  TuiState,
+  SharedPrompt, TuiState,
 } from '../state';
 import { say } from '../transcript';
 
@@ -30,7 +30,10 @@ export type Effect =
   /** The stream skipped a broadcast and no turn of this surface's is out: read the conversation back (ADR-0017). */
   | { type: 'resyncConversation'; sessionId: string }
   /** Send now in the planner chat (ADR-0023, F5): stop the turn in flight and answer `message` next. */
-  | { type: 'forceSendPlannerMessage'; sessionId: string; message: string }
+  | { type: 'forceSendPlannerMessage'; sessionId: string; message: string; queued?: true }
+  /** Hold a message in the daemon's queue, which every client of the session is shown (ADR-0084 M8). */
+  | { type: 'queuePrompt'; sessionId: string; message: string }
+  | { type: 'unqueuePrompt'; sessionId: string; id: string }
   | { type: 'setPlanner'; provider: string; /** The shell's AI_PROVIDER overrides this choice; said once the daemon accepts it. */ overrideNotice?: string }
   /** `/planner`'s three answers at once, so the daemon never holds a provider with the old backend's model. `noticeLevel` reddens the confirmation while that agent's own login is missing (ADR-0052). */
   | { type: 'setPlannerChoice'; provider: string; modelId: string; effort: string; notice: string; noticeLevel?: 'error' }
@@ -93,11 +96,11 @@ export type Effect =
   | { type: 'previewRevert'; sessionId: string; taskId: string }
   /** The user's yes to that list; `seen` is the ids they were shown. */
   | { type: 'revertTask'; sessionId: string; taskId: string; seen: string[] }
-  | { type: 'addTask'; sessionId: string; title: string }
+  | { type: 'addTask'; sessionId: string; title: string; revision?: string }
   /** `/settings`: only the changed values, saved the way their headless commands save them, then `message` as one notice. */
   | { type: 'saveSettings'; run: Partial<GlobalRunSettings>; autonomous?: boolean; maxParallel?: number; message: string; sessionId?: string }
-  | { type: 'updateTask'; sessionId: string; taskId: string; changes: Record<string, unknown>; message: string }
-  | { type: 'removeTask'; sessionId: string; taskId: string }
+  | { type: 'updateTask'; sessionId: string; taskId: string; changes: Record<string, unknown>; message: string; revision?: string }
+  | { type: 'removeTask'; sessionId: string; taskId: string; revision?: string }
   /** Reads a structured task's saved log (ADR-0018, P1) so its view opens with its history. `rootId`: the session is a child plan, read through this root. */
   | { type: 'openTaskLog'; sessionId: string; taskId: string; rootId?: string }
   /** Reads one saved attempt, for switching to an earlier one. */
@@ -189,6 +192,9 @@ export type Action =
   | { type: 'turnReconciled'; plan: unknown; plannerTurnId?: string; plannerCompaction?: Extract<SessionMessage, { type: 'planner_compaction' }>; chat: ChatRestored; sessionId: string; reason?: string }
   /** A session was adopted while the daemon runs planner turn `turnId`, which no call here will settle. */
   | { type: 'turnJoined'; turnId: string; sessionId: string }
+  | { type: 'queueChanged'; sessionId: string; queue: readonly SharedPrompt[] }
+  | { type: 'promptsReturned'; sessionId: string; texts: readonly string[] }
+  | { type: 'promptTakenBack'; sessionId: string; text: string }
   /** A planner turn's call returned its plan: the one action that ends the turn. */
   | { type: 'planUpdated'; plan: unknown; sessionId?: string }
   /**

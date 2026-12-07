@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import {
   flattenTasks,
   isCardEdit,
@@ -35,6 +35,12 @@ import {
   type CancelPlanningResponse,
   type CancelResumeResponse,
   type PlanStartResponse,
+  PlanOutdatedError,
+  type PlanEditResponse,
+  type PlanSender,
+  type QueueMessageResponse,
+  type UnqueueMessageResponse,
+  type PlanEditRevision,
   RUNNER_PLAN_REFUSAL,
   callerInRunnerGroup,
   clientSurface,
@@ -57,6 +63,38 @@ async function runUserCommand(session: ReturnType<OrchestratorPool['session']>, 
   const outcome = await session.execute(command, { kind: 'user' });
   if (!outcome.ok) throw new TaskControlError(outcome.message);
   return outcome;
+}
+
+/** The client a request names itself as, which an older one does not. */
+function sender(client: unknown): PlanSender | undefined {
+  return typeof client === 'string' && client ? { client } : undefined;
+}
+
+/** What a planner message's request adds to its words; empty for an older client, so nothing is passed on. */
+function messageExtras(client: unknown, queued?: unknown): [{ sender?: PlanSender; takeQueued?: boolean }] | [] {
+  const from = sender(client);
+  if (!from && queued !== true) return [];
+  return [{ ...(from ? { sender: from } : {}), ...(queued === true ? { takeQueued: true } : {}) }];
+}
+
+/**
+ * The plan the client says it edited, and the one its edit left. With none
+ * named there is nothing to check, so no third argument is passed on.
+ */
+function editRevision(c: Context): { passed: [PlanEditRevision] | []; answer: () => PlanEditResponse } {
+  const baseRevision = c.req.query('revision') || undefined;
+  let revision: string | undefined;
+  return {
+    passed: baseRevision === undefined ? [] : [{ baseRevision, landed: (left) => { revision = left; } }],
+    answer: () => ({ ok: true, ...(revision !== undefined ? { revision } : {}) }),
+  };
+}
+
+/** A stale edit is answered with the plan as it is now (ADR-0084 M8); every other refusal as `failure` says it. */
+function editFailure(c: Context, pool: OrchestratorPool, err: unknown) {
+  if (!(err instanceof PlanOutdatedError)) return failure(c, err, 'task edit');
+  const plan = pool.live(c.req.param('sessionId') ?? '', callerWorkspace(c))?.planState;
+  return c.json({ error: err.message, code: 'plan_outdated', ...(plan ? { plan: surfacePlan(plan) } : {}) } satisfies ErrorBody, 409);
 }
 
 export function plansRoute(pool: OrchestratorPool) {
@@ -142,10 +180,17 @@ export function plansRoute(pool: OrchestratorPool) {
   // Distinct from the stop route above, which halts *execution* (running
   // tasks). This aborts a planning turn in flight — a harmless no-op, not a
   // 404, when the session simply isn't planning right now.
-  router.post('/:sessionId/planning/stop', (c) => {
+  router.post('/:sessionId/planning/stop', async (c) => {
     try {
-      const cancelled = pool.cancelPlanning(c.req.param('sessionId'), callerWorkspace(c));
-      return c.json({ cancelled } satisfies CancelPlanningResponse);
+      // An older client sends no body at all.
+      const body: unknown = await c.req.json().catch(() => ({}));
+      const from = sender(typeof body === 'object' && body !== null ? Reflect.get(body, 'client') : undefined);
+      const sessionId = c.req.param('sessionId');
+      if (from) {
+        const { cancelled, returned } = pool.stopPlanner(sessionId, callerWorkspace(c), from);
+        return c.json({ cancelled, ...(returned?.length ? { returned } : {}) } satisfies CancelPlanningResponse);
+      }
+      return c.json({ cancelled: pool.cancelPlanning(sessionId, callerWorkspace(c)) } satisfies CancelPlanningResponse);
     } catch (err) {
       return failure(c, err, 'stop planning');
     }
@@ -331,11 +376,12 @@ export function plansRoute(pool: OrchestratorPool) {
       // edit may set, moves the runner with what it scopes, checks the
       // dependency list against the whole plan, and lands it as one save. An
       // empty patch still asks whether the task exists at all.
-      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).updateTask(c.req.param('taskId'), changes);
+      const revision = editRevision(c);
+      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).updateTask(c.req.param('taskId'), changes, ...revision.passed);
       if (!result) return refuse(c, 404, 'Task not found', 'task_not_found');
-      return c.json({ ok: true } satisfies OkResponse);
+      return c.json(revision.answer());
     } catch (err) {
-      return failure(c, err, 'task edit');
+      return editFailure(c, pool, err);
     }
   });
 
@@ -346,32 +392,35 @@ export function plansRoute(pool: OrchestratorPool) {
       const edit = await jsonObject(c);
       if (!isCardEdit(edit)) return refuse(c, 400, 'Unknown card edit');
       if (edit.kind === 'runner') await pool.refuseBlockedTaskRunner(c.req.param('sessionId'), callerWorkspace(c), c.req.param('taskId'), edit.runner);
-      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).cardEdit(c.req.param('taskId'), edit);
+      const revision = editRevision(c);
+      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).cardEdit(c.req.param('taskId'), edit, ...revision.passed);
       if (!result) return refuse(c, 404, 'Task not found', 'task_not_found');
-      return c.json({ ok: true } satisfies OkResponse);
+      return c.json(revision.answer());
     } catch (err) {
-      return failure(c, err, 'task edit');
+      return editFailure(c, pool, err);
     }
   });
 
   router.delete('/:sessionId/tasks/:taskId', async (c) => {
     try {
-      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).removeTask(c.req.param('taskId'));
+      const revision = editRevision(c);
+      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).removeTask(c.req.param('taskId'), ...revision.passed);
       if (!result) return refuse(c, 404, 'Task not found', 'task_not_found');
-      return c.json({ ok: true } satisfies OkResponse);
+      return c.json(revision.answer());
     } catch (err) {
-      return failure(c, err, 'task edit');
+      return editFailure(c, pool, err);
     }
   });
 
   router.post('/:sessionId/tasks', async (c) => {
     try {
       const body = await jsonObject<Partial<Task>>(c);
-      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).addTask(body);
+      const revision = editRevision(c);
+      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).addTask(body, ...revision.passed);
       if (!result) return refuse(c, 404, 'Session not found', 'session_not_found');
-      return c.json({ ok: true } satisfies OkResponse);
+      return c.json(revision.answer());
     } catch (err) {
-      return failure(c, err, 'task edit');
+      return editFailure(c, pool, err);
     }
   });
 
@@ -410,9 +459,9 @@ export function plansRoute(pool: OrchestratorPool) {
   // The planner decides what happens next.
   router.post('/:sessionId/converse/message', async (c) => {
     try {
-      const { message, surface } = await jsonObject<{ message?: string; surface?: unknown }>(c);
+      const { message, surface, client } = await jsonObject<{ message?: string; surface?: unknown; client?: unknown }>(c);
       if (!message) return c.json({ error: 'message is required' }, 400);
-      const plan = await pool.continuePlanning(c.req.param('sessionId'), message, callerWorkspace(c), clientSurface(surface));
+      const plan = await pool.continuePlanning(c.req.param('sessionId'), message, callerWorkspace(c), clientSurface(surface), ...messageExtras(client));
       return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
     } catch (err) {
       return failure(c, err, 'conversation message');
@@ -424,10 +473,34 @@ export function plansRoute(pool: OrchestratorPool) {
   // anything waiting. With no turn in flight it is the plain send above.
   router.post('/:sessionId/converse/message/now', async (c) => {
     try {
-      const { message, surface } = await jsonObject<{ message?: string; surface?: unknown }>(c);
-      if (!message) return c.json({ error: 'message is required' }, 400);
-      const plan = await pool.forceSendPrompt(c.req.param('sessionId'), message, callerWorkspace(c), clientSurface(surface));
+      const { message, surface, client, queued } = await jsonObject<{ message?: string; surface?: unknown; client?: unknown; queued?: unknown }>(c);
+      if (!message && queued !== true) return c.json({ error: 'message is required' }, 400);
+      const plan = await pool.forceSendPrompt(c.req.param('sessionId'), message ?? '', callerWorkspace(c), clientSurface(surface), ...messageExtras(client, queued));
       return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
+    } catch (err) {
+      return failure(c, err, 'conversation message');
+    }
+  });
+
+  // A message typed behind a turn waits in the queue every client of the
+  // session is shown (ADR-0084 M8). Answered at once: the stream says what
+  // becomes of it.
+  router.post('/:sessionId/converse/queue', async (c) => {
+    try {
+      const { message, surface, client } = await jsonObject<{ message?: string; surface?: unknown; client?: unknown }>(c);
+      if (!message) return c.json({ error: 'message is required' }, 400);
+      const from = sender(client);
+      const id = pool.session(c.req.param('sessionId'), callerWorkspace(c)).queuePrompt(message, { surface: clientSurface(surface), ...(from ? { sender: from } : {}) });
+      return c.json({ ...(id ? { id } : {}) } satisfies QueueMessageResponse);
+    } catch (err) {
+      return failure(c, err, 'conversation message');
+    }
+  });
+
+  router.delete('/:sessionId/converse/queue/:queueId', (c) => {
+    try {
+      const text = pool.session(c.req.param('sessionId'), callerWorkspace(c)).unqueuePrompt(c.req.param('queueId'));
+      return c.json((text === undefined ? { removed: false } : { removed: true, text }) satisfies UnqueueMessageResponse);
     } catch (err) {
       return failure(c, err, 'conversation message');
     }

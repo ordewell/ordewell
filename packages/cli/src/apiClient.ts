@@ -1,4 +1,5 @@
 import http from 'http';
+import { randomUUID } from 'crypto';
 import WebSocket from 'ws';
 import { DEFAULT_PORT, isConnectionRefused } from './daemon';
 import { type ClientSurface, bearerHeaderValue, readDaemonToken, tokenSubprotocols, mintSessionId, DAEMON_ROUTES, DaemonRefusal, refusalOf } from '@ordewell/core';
@@ -7,6 +8,11 @@ import type {
   AccountChangeResponse,
   AccountLoginResponse,
   AccountsChangedFrame,
+  PlanEditResponse,
+  PlannerQueueFrame,
+  QueueMessageResponse,
+  SettingsChangedFrame,
+  UnqueueMessageResponse,
   AccountsResponse,
   AddAccountRequest,
   AdoptSessionResponse,
@@ -187,7 +193,7 @@ export type { SessionMeta };
  * broadcast carries its place in the session's stream, for a client holding
  * several sockets to tell one broadcast's copies from two broadcasts.
  */
-export type WsEvent = SessionFrame | RunSnapshotFrame | AccountLimitsFrame | ChildTreeFrame | AccountsChangedFrame;
+export type WsEvent = SessionFrame | RunSnapshotFrame | AccountLimitsFrame | ChildTreeFrame | AccountsChangedFrame | PlannerQueueFrame | SettingsChangedFrame;
 
 /**
  * How a held socket ended: its close code, and the error that led there when
@@ -229,6 +235,8 @@ type UserReadId = 'files.tree' | 'files.content' | 'files.find' | 'git.repos' | 
 /** The user's git and file actions, whose body opens with their target. */
 type UserActionId = 'files.save' | 'git.stage' | 'git.unstage' | 'git.commit' | 'git.discard' | 'git.branch' | 'git.switch' | 'git.branchDelete' | 'git.stash' | 'git.stashPop' | 'git.stashDrop' | 'git.fetch' | 'git.pull' | 'git.push';
 
+const edited = (revision: string | undefined): { query?: { revision: string } } => (revision === undefined ? {} : { query: { revision } });
+
 /**
  * A daemon on another machine, reached through a forward (ADR-0084 M3). `port`
  * is then this machine's end: `Host` names the daemon's own port, and its token
@@ -247,6 +255,8 @@ export class ApiClient {
   private workspace: string;
   /** Said with each planner message, so the planner names this client's controls (ADR-0030): the CLI's unless the TUI builds it. */
   private readonly surface: ClientSurface;
+  /** Which client this is, among those sharing a session: it tells its own queued messages from another's (ADR-0084 M8). */
+  readonly clientId = randomUUID();
   /** A session's open execution stream, so a new one can end it: one run is reported once. */
   private executionStreams = new Map<string, () => void>();
 
@@ -413,12 +423,22 @@ export class ApiClient {
   }
 
   sendConversationMessage(sessionId: string, message: string): Promise<PlanResponse['plan']> {
-    return this.planOf('plans.converseMessage', 'Planner message failed', { params: { sessionId }, body: { message, surface: this.surface } });
+    return this.planOf('plans.converseMessage', 'Planner message failed', { params: { sessionId }, body: { message, surface: this.surface, client: this.clientId } });
   }
 
-  /** Send now (ADR-0023, F5): stop the planner turn in flight and answer `message` in the turn that replaces it. */
-  forceSendPlannerMessage(sessionId: string, message: string): Promise<PlanResponse['plan']> {
-    return this.planOf('plans.converseMessageNow', 'Send now failed', { params: { sessionId }, body: { message, surface: this.surface } });
+  /** Send now (ADR-0023, F5): stop the planner turn in flight and answer `message` in the turn that replaces it; `queued` takes the queue along. */
+  forceSendPlannerMessage(sessionId: string, message: string, options?: { queued?: boolean }): Promise<PlanResponse['plan']> {
+    return this.planOf('plans.converseMessageNow', 'Send now failed', { params: { sessionId }, body: { message, surface: this.surface, client: this.clientId, ...options } });
+  }
+
+  /** Hold a message in the session's planner queue, which every client of it is shown (ADR-0084 M8). */
+  queuePlannerMessage(sessionId: string, message: string): Promise<QueueMessageResponse> {
+    return this.call('plans.queueMessage', 'Could not queue the message', { params: { sessionId }, body: { message, surface: this.surface, client: this.clientId } });
+  }
+
+  /** Take a message out of the queue, whoever queued it. */
+  unqueuePlannerMessage(sessionId: string, queueId: string): Promise<UnqueueMessageResponse> {
+    return this.call('plans.unqueueMessage', 'Could not take the message back', { params: { sessionId, queueId } });
   }
 
   listSkills(): Promise<SkillsResponse> {
@@ -528,16 +548,17 @@ export class ApiClient {
     return this.call('plans.checkpointReject', 'Reject checkpoint failed', { params: { sessionId, taskId }, body: reason ? { reason } : {} });
   }
 
-  addTask(sessionId: string, task: Partial<Task>): Promise<OkResponse> {
-    return this.call('plans.addTask', 'Add task failed', { params: { sessionId }, body: task });
+  // `revision`: the plan the edit was made on, refused once it has changed (ADR-0084 M8). A one-shot command names none.
+  addTask(sessionId: string, task: Partial<Task>, revision?: string): Promise<PlanEditResponse> {
+    return this.call('plans.addTask', 'Add task failed', { params: { sessionId }, body: task, ...edited(revision) });
   }
 
-  updateTask(sessionId: string, taskId: string, changes: Partial<Task>): Promise<OkResponse> {
-    return this.call('plans.updateTask', 'Update task failed', { params: { sessionId, taskId }, body: changes });
+  updateTask(sessionId: string, taskId: string, changes: Partial<Task>, revision?: string): Promise<PlanEditResponse> {
+    return this.call('plans.updateTask', 'Update task failed', { params: { sessionId, taskId }, body: changes, ...edited(revision) });
   }
 
-  removeTask(sessionId: string, taskId: string): Promise<OkResponse> {
-    return this.call('plans.deleteTask', 'Remove task failed', { params: { sessionId, taskId } });
+  removeTask(sessionId: string, taskId: string, revision?: string): Promise<PlanEditResponse> {
+    return this.call('plans.deleteTask', 'Remove task failed', { params: { sessionId, taskId }, ...edited(revision) });
   }
 
   /**
@@ -791,7 +812,7 @@ export class ApiClient {
 
   /** Aborts a planning turn in flight. A harmless no-op when the session isn't planning. */
   cancelPlanning(sessionId: string): Promise<CancelPlanningResponse> {
-    return this.call('plans.stopPlanning', 'Cancel planning failed', { params: { sessionId } });
+    return this.call('plans.stopPlanning', 'Cancel planning failed', { params: { sessionId }, body: { client: this.clientId } });
   }
 
   /**
