@@ -359,9 +359,13 @@ export {
   probeDaemon,
   probeForwardedDaemon,
   stopDaemonAt,
+  claimDaemon,
+  daemonClaimedBy,
+  releaseDaemonClaim,
 } from './utils/daemonProcess';
 export type { DaemonHttpResponse, DaemonIdentity, DaemonProbe, DaemonStopOutcome } from './utils/daemonProcess';
-export { killTree } from './utils/processTree';
+export { killTree, processAlive } from './utils/processTree';
+export { listLiveHolders } from './utils/leaseRecord';
 export type { KillTreeDeps } from './utils/processTree';
 export { augmentedPath, clearAugmentedPathCache, withPath, wellKnownBinDirs } from './utils/shellPath';
 export {

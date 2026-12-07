@@ -7,6 +7,8 @@ import { join, resolve } from 'path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { daemonBuild, daemonBuildFailure } from './daemonBuild';
 import { patient } from '@ordewell/core/testing';
+import { WebSocket } from 'ws';
+import { IDLE_POLL_MS } from '../idleExit';
 
 // These spawn the built daemon, but `test:quick` on a fresh checkout has no
 // dist yet, and the missing build then fails as a fifteen-second "timed out
@@ -59,7 +61,7 @@ async function daemonWithPidFile(name: string, ...extra: string[]) {
     child.kill('SIGKILL');
     rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   };
-  return { child, pidFile, close };
+  return { child, pidFile, home, port, close };
 }
 
 // A signal on Windows is TerminateProcess, which runs no handler: the daemon
@@ -223,4 +225,65 @@ describe('daemon startup', () => {
       rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
+});
+
+// The daemon a TUI leaves behind (ADR-0084 M7): it outlives that TUI, and goes
+// by itself once nothing uses it.
+// Concurrent, since each waits out several idle polls.
+describe.concurrent('a daemon that outlives its TUI', () => {
+  /** A process that has already ended, standing for the TUI that quit. */
+  function gonePid(): number {
+    return Number(execFileSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8' }).trim());
+  }
+
+  const listening = (pidFile: string) => waitFor(() => existsSync(pidFile));
+  const exited = (child: ReturnType<typeof spawn>) => child.exitCode !== null || child.signalCode !== null;
+
+  it('exits by itself once its TUI is gone, nothing is under way and no client is connected', async () => {
+    const { child, pidFile, close } = await daemonWithPidFile('idle-exit', '--watch-parent', String(gonePid()), '--exit-when-idle');
+    try {
+      await listening(pidFile);
+
+      await waitFor(() => exited(child), patient(20_000));
+
+      expect(child.exitCode).toBe(0);
+      expect(existsSync(pidFile)).toBe(false);
+    } finally {
+      close();
+    }
+  }, patient(40_000));
+
+  it('stays while a client follows it, and exits after that client leaves', async () => {
+    const { child, pidFile, home, port, close } = await daemonWithPidFile('idle-client', '--watch-parent', String(gonePid()), '--exit-when-idle');
+    try {
+      await listening(pidFile);
+      const token = readFileSync(join(home, '.ordewell', `server-${port}.token`), 'utf8').trim();
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/session/followed`, ['ordewell.v1', `ordewell.token.${token}`]);
+      await new Promise<void>((resolveOpen, reject) => { socket.once('open', () => resolveOpen()); socket.once('error', reject); });
+
+      // Longer than the two polls an unused daemon takes to go.
+      await new Promise((resolveTick) => setTimeout(resolveTick, IDLE_POLL_MS * 3));
+      expect(exited(child)).toBe(false);
+
+      socket.close();
+      await waitFor(() => exited(child), patient(20_000));
+      expect(child.exitCode).toBe(0);
+    } finally {
+      close();
+    }
+  }, patient(60_000));
+
+  it('stays while the process that claimed it lives, as a TUI that rejoined it does', async () => {
+    const { child, pidFile, home, port, close } = await daemonWithPidFile('idle-claim', '--watch-parent', String(gonePid()), '--exit-when-idle');
+    try {
+      await listening(pidFile);
+      writeFileSync(join(home, '.ordewell', `server-${port}.tui`), String(process.pid));
+
+      await new Promise((resolveTick) => setTimeout(resolveTick, IDLE_POLL_MS * 3));
+
+      expect(exited(child)).toBe(false);
+    } finally {
+      close();
+    }
+  }, patient(40_000));
 });

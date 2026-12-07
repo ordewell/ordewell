@@ -169,6 +169,11 @@ export interface ServerInfoResponse {
    * drive, and leaves a live one running (ADR-0048).
    */
   live: boolean;
+  /**
+   * A run is live in a session it holds, a planner turn not counted: what a
+   * TUI asks before it quits (ADR-0084 M7).
+   */
+  runLive: boolean;
 }
 
 /**

@@ -77,6 +77,8 @@ export interface EffectDeps {
   /** Writes raw bytes to the terminal — the OSC 52 fallback's only route out. */
   writeTerminal(data: string): void;
   exit(): void;
+  /** Whether quitting now would stop a run (ADR-0084 M7). Absent, none would. */
+  hasLiveRun?(): Promise<boolean>;
   /**
    * `/update` (ADR-0048): `plan` says what would update this copy, `run` gives
    * the terminal to it and never hands it back, since the process exits with
@@ -834,7 +836,8 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       // The restored session has its own run settings, seeded when it opened;
       // the file's values belong to whatever session starts next (ADR-0030).
       await reloadSettings(deps, effect.sessionId);
-      dispatch({ type: 'notice', message: `Loaded "${goal || effect.sessionId}".` });
+      const name = goal || effect.sessionId;
+      dispatch({ type: 'notice', message: effect.rejoined ? `Rejoined "${name}" on the daemon an earlier TUI left running.` : `Loaded "${name}".` });
       return;
     }
 
@@ -1029,6 +1032,10 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
 
     case 'exit':
       deps.exit();
+      return;
+
+    case 'checkQuit':
+      dispatch({ type: 'quitChecked', live: (await deps.hasLiveRun?.()) ?? false });
       return;
 
     case 'planUpdate':
