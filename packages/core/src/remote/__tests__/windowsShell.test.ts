@@ -21,7 +21,9 @@ beforeEach(() => { dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'windows
 afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
 
 function remoteEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const inherited = Object.entries(process.env).filter(([key]) => !/^(path|home|userprofile)$/i.test(key));
+  // Windows reads a variable's name in any case, so an inherited spelling would win over the one set here.
+  const replaced = new Set(['path', 'home', 'userprofile', ...Object.keys(extra).map((key) => key.toLowerCase())]);
+  const inherited = Object.entries(process.env).filter(([key]) => !replaced.has(key.toLowerCase()));
   const system = windows
     ? [join(process.env.SystemRoot ?? 'C:\\Windows', 'System32'), join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0')]
     : ['/usr/bin', '/bin'];
@@ -126,7 +128,8 @@ describe.skipIf(!available)('the PowerShell scripts, run by a real PowerShell', 
 
   it('reads ~ and a relative path from the home there', () => {
     mkdirSync(join(dir, 'code'));
-    expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder('~')))).toEqual({ ok: true, path: dir, folders: ['code'] });
+    // Windows PowerShell makes an AppData folder in a home it has not seen.
+    expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder('~')))).toMatchObject({ ok: true, path: dir, folders: expect.arrayContaining(['code']) });
     for (const path of ['~/code', '~\\code', 'code']) {
       expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder(path)))).toEqual({ ok: true, path: join(dir, 'code'), folders: [] });
     }
@@ -239,10 +242,18 @@ describe.skipIf(!available)('the PowerShell scripts, run by a real PowerShell', 
     return file;
   }
 
+  /** Whether this Windows names a shell for sshd, which a terminal then opens instead of ComSpec. */
+  const namedShell = windows && spawnSync('reg', ['query', 'HKLM\\SOFTWARE\\OpenSSH', '/v', 'DefaultShell']).status === 0;
+
   it('opens the shell there in the folder', () => {
     const cwd = join(dir, "it's [here]");
     mkdirSync(cwd);
     const out = run(WINDOWS_SHELL.terminal(cwd), '', { ComSpec: fakeShell() });
+    // A named shell is the real one, whose prompt ends with the folder it is in.
+    if (namedShell) {
+      expect(out.stdout).toContain(`${cwd}>`);
+      return;
+    }
     expect(out.stdout).toContain(`in ${cwd}`);
     expect(out.stdout).toContain('for Ordewell');
   }, patient(30_000));
@@ -371,9 +382,11 @@ describe.runIf(windows)('through the default shell of Windows OpenSSH', () => {
   }
 
   it.each(['cmd', 'PowerShell'] as const)('lists folders with the script on stdin through %s', (shell) => {
-    mkdirSync(join(dir, 'née'));
-    const out = through(shell, WINDOWS_SHELL.command.join(' '), WINDOWS_SHELL.listFolder(dir));
-    expect(parseFolderOutput(out.stdout)).toEqual({ ok: true, path: dir, folders: ['née'] });
+    // Beside the home, where PowerShell leaves folders of its own.
+    const root = join(dir, 'code');
+    mkdirSync(join(root, 'née'), { recursive: true });
+    const out = through(shell, WINDOWS_SHELL.command.join(' '), WINDOWS_SHELL.listFolder(root));
+    expect(parseFolderOutput(out.stdout)).toEqual({ ok: true, path: root, folders: ['née'] });
   }, patient(60_000));
 
   it.each(['cmd', 'PowerShell'] as const)('has no sh to run through %s, and says so with a status that is not ssh\'s own', (shell) => {
