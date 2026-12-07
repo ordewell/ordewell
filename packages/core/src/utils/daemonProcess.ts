@@ -255,7 +255,9 @@ export async function probeForwardedDaemon(localPort: number, remotePort: number
   try {
     res = await httpGetWithToken(localPort, '/api/server', timeoutMs, token, remotePort);
   } catch (err) {
-    return isConnectionRefused(err) ? { kind: 'unreachable' } : { kind: 'unverifiable' };
+    // A reset is ssh finding nothing on the far port: this end took the connection, and the forward dropped it.
+    const nothingThere = isConnectionRefused(err) || (err as NodeJS.ErrnoException).code === 'ECONNRESET';
+    return nothingThere ? { kind: 'unreachable' } : { kind: 'unverifiable' };
   }
   return judgeProbe(res, token);
 }

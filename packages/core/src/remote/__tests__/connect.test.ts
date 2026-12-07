@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DaemonProbe } from '../../utils/daemonProcess';
-import { connectRemote, listRemoteFolder, REMOTE_DAEMON_PORT, restartRemoteDaemon, type ConnectStep, type RemoteConnectDeps } from '../connect';
+import { connectRemote, forwardToDaemon, listRemoteFolder, REMOTE_DAEMON_PORT, restartRemoteDaemon, type ConnectStep, type RemoteConnectDeps } from '../connect';
 import type { Ssh, SshForward, SshRun } from '../ssh';
 import { WINDOWS_SHELL } from '../windowsShell';
 
@@ -354,5 +354,43 @@ describe('a Windows machine', () => {
     expect(await listRemoteFolder(ssh, 'winbox', 'C:\\code', WINDOWS_SHELL)).toEqual({ ok: true, path: 'C:\\code', folders: ['app'] });
     expect(ssh.commands[0]?.[0]).toBe('powershell');
     expect(ssh.scripts[0]).toContain("$path = 'C:\\code'");
+  });
+});
+
+describe('forwardToDaemon', () => {
+  it('forwards to the port named and says who answers there, with the token given', async () => {
+    const ssh = fakeSsh({});
+    const asked: unknown[] = [];
+    const forward = await forwardToDaemon('devbox', 49213, 'tui-token', {
+      ssh,
+      freePort: async () => 50123,
+      probe: async (...args) => { asked.push(args); return daemon(5); },
+    });
+    expect(ssh.forwards).toMatchObject([{ target: 'devbox', localPort: 50123, remotePort: 49213, closed: false }]);
+    expect(asked).toEqual([[50123, 49213, 'tui-token']]);
+    expect(forward).toMatchObject({ localPort: 50123, found: daemon(5) });
+    expect(forward.failed).toBeUndefined();
+    expect(forward.alive()).toBe(true);
+    forward.close();
+    expect(await forward.closed).toBeUndefined();
+    expect(forward.alive()).toBe(false);
+    expect(ssh.scripts).toEqual([]);
+  });
+
+  it('gives up on a forward nothing answers through, and keeps what it last found', async () => {
+    const ssh = fakeSsh({});
+    const forward = await forwardToDaemon('devbox', 49213, 't', {
+      ssh, freePort: async () => 50123, probe: async () => ({ kind: 'unreachable' }), pollMs: 1, forwardTimeoutMs: 20,
+    });
+    expect(forward.found).toEqual({ kind: 'unreachable' });
+    expect(forward.failed).toBeUndefined();
+    forward.close();
+  });
+
+  it('says why ssh ended when it could not forward at all', async () => {
+    const ssh = fakeSsh({}, { stderr: 'bind [127.0.0.1]:50123: Address already in use' });
+    const forward = await forwardToDaemon('devbox', 49213, 't', { ssh, freePort: async () => 50123, probe: async () => ({ kind: 'unreachable' }), pollMs: 1 });
+    expect(forward.failed).toContain('Address already in use');
+    expect(forward.alive()).toBe(false);
   });
 });

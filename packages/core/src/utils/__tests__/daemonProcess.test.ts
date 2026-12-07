@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import http from 'http';
+import net from 'net';
 import { spawn, type ChildProcess } from 'child_process';
 import type { AddressInfo } from 'net';
 
@@ -253,6 +254,17 @@ describe('probeForwardedDaemon', () => {
     server = await serve(() => ({ status: 401, body: REFUSAL }));
     expect(await probeForwardedDaemon(server.port, 3742, 'stale')).toEqual({ kind: 'unauthorized', tokenPresented: true });
     expect(await probeForwardedDaemon(await freePort(), 3742, 'x')).toEqual({ kind: 'unreachable' });
+  });
+
+  // ssh accepts on this end, then drops the connection when nothing listens on the far one.
+  it('reads a connection the forward drops as nothing there', async () => {
+    const dropping = net.createServer((socket) => socket.destroy());
+    await new Promise<void>((resolve) => dropping.listen(0, '127.0.0.1', resolve));
+    try {
+      expect(await probeForwardedDaemon((dropping.address() as AddressInfo).port, 3742, 'x')).toEqual({ kind: 'unreachable' });
+    } finally {
+      dropping.close();
+    }
   });
 });
 

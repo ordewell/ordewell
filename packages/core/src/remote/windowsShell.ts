@@ -186,6 +186,22 @@ export const WINDOWS_SHELL: RemoteShell = {
       '',
     ].join('\n');
   },
+  holder(lease) {
+    return [
+      ...PRELUDE,
+      `$lease = ${psQuote(lease)}`,
+      "try { $text = [IO.File]::ReadAllText($lease) } catch { Say 'none'; exit 0 }",
+      'foreach ($line in ($text -split "`n")) { Say "lease $($line.TrimEnd())" }',
+      'Say "now $([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())"',
+      'try { $record = $text | ConvertFrom-Json } catch { $record = $null }',
+      // `$pid` is PowerShell's own.
+      '$holder = $record.pid -as [int]',
+      '$port = $record.host.port -as [int]',
+      "if ($holder -and (Get-Process -Id $holder -ErrorAction SilentlyContinue)) { Say 'alive' }",
+      `if ($port) { Say "token $(Get-Content -LiteralPath (Join-Path (Join-Path $userHome '.ordewell') "server-$port.token") -TotalCount 1 -ErrorAction SilentlyContinue)" }`,
+      '',
+    ].join('\n');
+  },
   terminal(cwd) {
     return inTerminal([
       ...enter(cwd),

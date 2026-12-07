@@ -6,7 +6,7 @@ import { CHANNELS, EVENTS, type AppInfo, type DaemonStatus, type RemoteConnectVi
 import { isAppPage } from '../shared/csp';
 import { buildRequest, childStreamPath, liveSessionOf, namingWorkspace, segmentError, sessionStreamPath, type BuildResult, type RouteId } from '../shared/routes';
 import type { DaemonManager } from './daemon/DaemonManager';
-import type { HolderConnections, HolderProxy } from './daemon/holders';
+import type { HolderConnections, HolderProxy, HolderSite } from './daemon/holders';
 import type { DaemonProxy } from './daemon/proxy';
 import type { AttentionNotifier } from './notifications';
 import { validPref, type PrefsStore } from './prefs';
@@ -34,6 +34,8 @@ export interface IpcDeps {
   proxy: DaemonProxy;
   /** The daemons that hold sessions a window joined (ADR-0063 H8). */
   holders: HolderConnections;
+  /** Where another machine's held sessions are joined (ADR-0084 M6). */
+  remoteHolders(host: string): HolderSite;
   recents: RecentsStore;
   /** Where a chosen folder opens: focus, switch this window, or a new one (projectSwitch.ts). */
   projects: ProjectOpener;
@@ -53,12 +55,11 @@ export interface IpcDeps {
 
 /**
  * What a window on another machine refuses (ADR-0084 M10): what only makes
- * sense on this one, and the join a later slice brings.
+ * sense on this one.
  */
 export const REMOTE_REFUSALS = {
   reveal: 'There is nothing to reveal on this computer: the folder is on another machine.',
   daemon: 'The daemon of another machine is not started from here. Reconnect starts it.',
-  join: 'Joining a session held on another machine is not available yet.',
 } as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -143,14 +144,15 @@ export function registerIpc(deps: IpcDeps): void {
   }
 
   /**
-   * The daemon a window's call or socket for `sessionId` goes to: a remote
-   * window's machine's, whatever the call; else the holder's when it joined
-   * it, else its own.
+   * The daemon a window's call or socket for `sessionId` goes to: the holder's
+   * when the window joined it, else its own, which for a remote window is its
+   * machine's.
    */
   function targetOf(event: IpcMainInvokeEvent, sessionId: string | undefined): HolderProxy {
+    const joined = holders.route(event.sender.id, sessionId);
+    if (joined) return joined;
     const host = hostOf(event);
-    if (host !== undefined) return deps.remotes.proxy(host);
-    return holders.route(event.sender.id, sessionId) ?? proxy;
+    return host !== undefined ? deps.remotes.proxy(host) : proxy;
   }
 
   function openStream(event: IpcMainInvokeEvent, built: BuildResult, sessionId: unknown): number {
@@ -359,10 +361,12 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.daemonJoin, async (event, sessionId) => {
     const problem = segmentError(sessionId);
     if (problem) throw new Error(`sessionId ${problem}`);
-    if (hostOf(event) !== undefined) return { ok: false, reason: 'no-host', message: REMOTE_REFUSALS.join };
     const workspace = workspaceOfCaller(event);
     watchStreams(event.sender);
-    return holders.join(event.sender.id, workspace, sessionId as string);
+    const host = hostOf(event);
+    return host !== undefined
+      ? holders.join(event.sender.id, workspace, sessionId as string, deps.remoteHolders(host))
+      : holders.join(event.sender.id, workspace, sessionId as string);
   });
   handle(CHANNELS.daemonLeave, (event, sessionId) => {
     if (typeof sessionId === 'string') holders.leave(event.sender.id, sessionId);

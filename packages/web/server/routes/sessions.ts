@@ -51,9 +51,8 @@ export function sessionsRoute(pool: OrchestratorPool) {
       const caller = machineFromHeaders(c.req.header());
       const here = caller !== undefined && caller.id === pool.machine?.id;
       const sessions: SessionListResponse = getSessionList(ws).map((meta) => {
-        const run = pool.runActivity(meta.id, ws);
         const connected = here ? pool.connectedTo(meta.id, ws) : [];
-        return { ...meta, ...(run ? { run } : {}), ...(connected.length > 0 ? { connected } : {}) };
+        return { ...meta, ...pool.listedActivity(meta.id, ws), ...(connected.length > 0 ? { connected } : {}) };
       });
       return c.json(sessions);
     } catch (err) {

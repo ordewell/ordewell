@@ -27,7 +27,7 @@ import { DaemonManager } from './daemon/DaemonManager';
 import { RENDERER_TIMING_SOURCE, rendererDelay } from './rendererTiming';
 import { forkBundledDaemon, pidNamedIn } from './daemon/forkDaemon';
 import { findLiveRuns, type LiveRun } from './daemon/liveRuns';
-import { HolderConnections } from './daemon/holders';
+import { HolderConnections, type HolderSite } from './daemon/holders';
 import { DaemonProxy } from './daemon/proxy';
 import { registerIpc } from './ipc';
 import { TerminalChannel } from './terminal/TerminalChannel';
@@ -48,6 +48,7 @@ import { PrefsStore } from './prefs';
 import { RecentsStore } from './recents';
 import { MachineSetup } from './remote/MachineSetup';
 import { RemoteMachines } from './remote/RemoteMachines';
+import { remoteHolderSite } from './remote/remoteHolderSite';
 import { AUTO_UPDATE_ENABLED, UpdateController, autoUpdaterOf, type UpdaterPort } from './updater';
 import { UpdateService } from './updates';
 import { lockSession, lockWebContents, registerAppScheme, serveRenderer } from './security';
@@ -188,6 +189,8 @@ async function main(): Promise<void> {
       token: () => connection.token,
     }),
   });
+
+  const remoteHolders = (host: string): HolderSite => remoteHolderSite(host, { ssh, isConnected: () => remotes.isConnected(host) });
 
   const openProjects = new OpenProjectsMemory();
   const wm = new WindowManager({
@@ -342,6 +345,7 @@ async function main(): Promise<void> {
     daemon,
     proxy,
     holders,
+    remoteHolders,
     recents,
     projects,
     prefs,
@@ -416,7 +420,8 @@ async function main(): Promise<void> {
     }
     hideTray();
     terminalHost.killAll();
-    // Only the forwards end: each remote daemon, and its runs, goes on (ADR-0084 M1).
+    // Only the forwards end: each remote daemon and each holder joined, and their runs, go on (ADR-0084 M1).
+    holders.closeAll();
     remotes.closeAll();
     await daemon.shutdown();
     startupLog.record('quit.finished');

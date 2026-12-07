@@ -659,11 +659,15 @@ export interface SessionRunActivity {
   total?: number;
 }
 
+/** Another live host that has a listed session open (ADR-0049): its lease's process and what kind of host it is. */
+export type SessionHolder = Pick<SessionHeld['holder'], 'pid' | 'host'>;
+
 /**
  * A listed session: its saved record, and `run` while it is at work. No `run` means none, or a daemon that predates it.
  * `connected` is the other machines on it, told only to a caller on the machine doing the work.
+ * `heldBy` is the live host that has it open, when that is not this daemon.
  */
-export type SessionListEntry = SessionMeta & { run?: SessionRunActivity; connected?: ConnectedMachine[] };
+export type SessionListEntry = SessionMeta & { run?: SessionRunActivity; connected?: ConnectedMachine[]; heldBy?: SessionHolder };
 
 export type SessionListResponse = SessionListEntry[];
 

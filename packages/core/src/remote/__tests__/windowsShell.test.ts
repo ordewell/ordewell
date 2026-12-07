@@ -6,7 +6,7 @@ import { delimiter, join } from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { wellKnownBinDirs } from '../../utils/shellPath';
 import { patient } from '../../testing';
-import { parseConnectOutput, parseFolderOutput, parseStopOutput } from '../remoteShell';
+import { parseConnectOutput, parseFolderOutput, parseHolderOutput, parseStopOutput } from '../remoteShell';
 import { WINDOWS_SHELL, WINDOWS_SSH_COMMAND_LIMIT, psQuote, windowsAppendKeyCommand } from '../windowsShell';
 
 // Windows runs the scripts with the PowerShell a remote has; elsewhere
@@ -213,6 +213,35 @@ describe.skipIf(!available)('the PowerShell scripts, run by a real PowerShell', 
       expect(out.kind === 'daemon-failed' && out.output).toContain('run: ordewell web --daemon');
     }, patient(30_000));
   });
+
+  it('reads a lease, with that machine\'s clock, whether its holder lives and the holder\'s token only', () => {
+    const lease = join(dir, "it's $(New-Item pwned)", 'lease.json');
+    mkdirSync(join(lease, '..'), { recursive: true });
+    mkdirSync(join(dir, '.ordewell'));
+    writeFileSync(join(dir, '.ordewell', 'server-49213.token'), 'tui-token\n');
+    writeFileSync(join(dir, '.ordewell', 'server-3742.token'), 'shared-token\n');
+    const record = { hostId: 'h', pid: process.pid, host: { kind: 'daemon', port: 49213 }, note: 'née' };
+    writeFileSync(lease, JSON.stringify(record, null, 2));
+
+    const before = Math.floor(Date.now() / 1000);
+    const read = parseHolderOutput(script(WINDOWS_SHELL.holder(lease)));
+    if (read.kind !== 'lease') throw new Error(read.kind);
+    expect(JSON.parse(read.lease)).toEqual(record);
+    expect(read).toMatchObject({ alive: true, token: 'tui-token' });
+    expect(read.now).toBeGreaterThanOrEqual(before - 1);
+    expect(read.now).toBeLessThanOrEqual(Math.ceil(Date.now() / 1000) + 1);
+    expect(existsSync(join(dir, 'pwned'))).toBe(false);
+
+    const gone = spawnSync(process.execPath, ['-e', '']).pid;
+    writeFileSync(lease, JSON.stringify({ ...record, pid: gone, host: { kind: 'vscode' } }, null, 2));
+    const dead = parseHolderOutput(script(WINDOWS_SHELL.holder(lease)));
+    expect(dead).toMatchObject({ kind: 'lease', alive: false });
+    expect(dead).not.toHaveProperty('token');
+  }, patient(30_000));
+
+  it('says there is no lease', () => {
+    expect(parseHolderOutput(script(WINDOWS_SHELL.holder(join(dir, 'lease.json'))))).toEqual({ kind: 'none' });
+  }, patient(30_000));
 
   it('stops the daemon with the ordewell there and waits for its process to be gone', () => {
     const bin = join(dir, 'bin');
