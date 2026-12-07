@@ -132,6 +132,12 @@ export interface RunnerAuthSpec {
   /** The CLI args that run the login, e.g. `auth login`. */
   loginArgs: string[];
   /**
+   * The args that sign in where the browser is on another machine (ADR-0084),
+   * for a login that otherwise waits for a callback on this one's loopback.
+   * Absent where {@link loginArgs} already prints a link or a code to use.
+   */
+  remoteLoginArgs?: string[];
+  /**
    * Matched against the status command's stdout+stderr when it exits non-zero,
    * and against a failed turn's own words to tell a signed-out failure from an
    * unrelated one.

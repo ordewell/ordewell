@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { parseSshTarget } from '@ordewell/core/daemon-client';
 import { CHANNELS, EVENTS, type AppInfo, type DaemonStatus, type RemoteConnectView, type RemoteHost, type ConfirmSpec, type NotificationClick, type NotificationRequest, type StreamDelivery, type StreamEvent, type TerminalDelivery } from '../shared/bridge';
 import { isAppPage } from '../shared/csp';
@@ -47,12 +47,13 @@ export interface IpcDeps {
   onDaemonRead?: (route: RouteId) => ((ok: boolean) => void) | undefined;
 }
 
-/** What a window on another machine refuses, until a later slice runs it there (ADR-0084 M10). */
+/**
+ * What a window on another machine refuses (ADR-0084 M10): what only makes
+ * sense on this one, and the join a later slice brings.
+ */
 export const REMOTE_REFUSALS = {
-  terminal: 'The terminal is not available in a window on another machine yet.',
-  editor: 'Open in editor is not available in a window on another machine yet.',
   reveal: 'There is nothing to reveal on this computer: the folder is on another machine.',
-  daemon: 'The daemon of another machine is not started or restarted from here.',
+  daemon: 'The daemon of another machine is not started from here. Reconnect starts it.',
   join: 'Joining a session held on another machine is not available yet.',
 } as const;
 
@@ -171,7 +172,12 @@ export function registerIpc(deps: IpcDeps): void {
     platform: process.platform,
     theme: currentTheme(),
   }));
-  handle(CHANNELS.appContext, (event) => windows.contextOf(event.sender));
+  handle(CHANNELS.appContext, (event) => {
+    const context = windows.contextOf(event.sender);
+    if (context?.kind !== 'workspace' || context.host === undefined) return context;
+    const editor = files.remoteEditor();
+    return editor === undefined ? context : { ...context, editor };
+  });
 
   handle(CHANNELS.appOpenWorkspace, async (event, path, options) => {
     const from = BrowserWindow.fromWebContents(event.sender) ?? undefined;
@@ -217,7 +223,11 @@ export function registerIpc(deps: IpcDeps): void {
     return host !== undefined ? deps.remotes.retry(host) : daemon.retry();
   });
   handle(CHANNELS.daemonStart, (event) => (hostOf(event) !== undefined ? { ok: false, message: REMOTE_REFUSALS.daemon } : daemon.start()));
-  handle(CHANNELS.daemonRestart, (event) => (hostOf(event) !== undefined ? { ok: false, message: REMOTE_REFUSALS.daemon } : daemon.restart()));
+  // A remote window's Restart is its machine's, over ssh: nothing here is signalled.
+  handle(CHANNELS.daemonRestart, (event) => {
+    const host = hostOf(event);
+    return host !== undefined ? deps.remotes.restart(host) : daemon.restart();
+  });
   // A window's calls on a session say whose session they mean: the daemon
   // refuses an id another project holds rather than serve that one.
   const windowWorkspace = (event: IpcMainInvokeEvent): string | undefined => {
@@ -318,11 +328,13 @@ export function registerIpc(deps: IpcDeps): void {
         child.once('error', reject);
         child.once('spawn', () => { child.unref(); resolve(); });
       }),
+      openExternal: (url) => shell.openExternal(url),
+      handlesScheme: (scheme) => app.getApplicationNameForProtocol(`${scheme}://`) !== '',
     },
     () => prefs.get().editorCommand,
   );
   // The workspace is the window's own, never one the page names (ADR-0063 H6).
-  // A remote window's folder is not on this machine, so nothing here acts on it.
+  // A remote window's folder is not on this machine: its path is only ever sent to that one.
   const workspaceOfCaller = (event: IpcMainInvokeEvent): string => {
     const context = windows.contextOf(event.sender);
     if (context?.kind !== 'workspace') throw new Error('Refused: this window has no workspace.');
@@ -341,9 +353,12 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.daemonLeave, (event, sessionId) => {
     if (typeof sessionId === 'string') holders.leave(event.sender.id, sessionId);
   });
-  handle(CHANNELS.shellOpenInEditor, (event, target) => (hostOf(event) !== undefined
-    ? { ok: false, message: REMOTE_REFUSALS.editor }
-    : files.openInEditor(workspaceOfCaller(event), target)));
+  handle(CHANNELS.shellOpenInEditor, (event, target) => {
+    const host = hostOf(event);
+    return host !== undefined
+      ? files.openInRemoteEditor(host, workspaceOfCaller(event), target)
+      : files.openInEditor(workspaceOfCaller(event), target);
+  });
   handle(CHANNELS.shellReveal, (event, target) => (hostOf(event) !== undefined
     ? { ok: false, message: REMOTE_REFUSALS.reveal }
     : files.reveal(workspaceOfCaller(event), target)));
@@ -372,15 +387,13 @@ export function registerIpc(deps: IpcDeps): void {
       // The launcher has no checkout; a login opens in home there, and every
       // other terminal is refused by the channel without one.
       ...(context?.kind === 'workspace' ? { workspace: context.path } : {}),
+      ...(context?.kind === 'workspace' && context.host !== undefined ? { host: context.host } : {}),
       send: (terminal, terminalEvent) => {
         if (!contents.isDestroyed()) contents.send(EVENTS.terminal, { id: terminal, event: terminalEvent } satisfies TerminalDelivery);
       },
     };
   };
-  // Its shell would start on this machine, not the one the folder is on.
-  handle(CHANNELS.terminalOpen, (event, spec) => (hostOf(event) !== undefined
-    ? { ok: false, message: REMOTE_REFUSALS.terminal }
-    : deps.terminals.channel.open(callerOf(event), spec)));
+  handle(CHANNELS.terminalOpen, (event, spec) => deps.terminals.channel.open(callerOf(event), spec));
   handle(CHANNELS.terminalWrite, (event, id, data) => { deps.terminals.channel.write(callerOf(event), id, data); });
   handle(CHANNELS.terminalResize, (event, id, cols, rows) => { deps.terminals.channel.resize(callerOf(event), id, cols, rows); });
   handle(CHANNELS.terminalWord, (event, id, direction) => { deps.terminals.channel.word(callerOf(event), id, direction); });

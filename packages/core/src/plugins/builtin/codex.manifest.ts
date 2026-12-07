@@ -110,6 +110,8 @@ export const CODEX_MANIFEST: RunnerManifest = {
   auth: {
     statusArgs: ['login', 'status'],
     loginArgs: ['login'],
+    // The plain login waits for a callback on localhost:1455, which a browser on another machine cannot reach.
+    remoteLoginArgs: ['login', '--device-auth'],
     // `codex login status` prints "Not logged in" and exits 1 when signed out;
     // a clean exit is the only other answer it gives. Anchored to its own line:
     // a failure can quote another tool that is not logged in.
