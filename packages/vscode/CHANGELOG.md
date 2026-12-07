@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.15.11] - 2026-12-07
+
+### Fixed
+
+- Cursor and Grok Build install links give the earlier installers, since the vendor's current pages install a new unified CLI that Ordewell has not been tested with. For Cursor: `curl https://cursor.com/install -fsS | bash`, or on Windows in PowerShell `irm 'https://cursor.com/install?win32=true' | iex`.
+- A Cursor planner, a read-only Cursor task and a Grok Build planner refuse to start where Ordewell recognizes the unified Grok Build CLI, and say what to install instead. Writable tasks are not checked, and neither is Cursor on Windows.
+- When automatic merging waits for an ops or script task running in your checkout, Ordewell says so and lists the merge gate under what needs you.
+
 ## [0.15.10] - 2026-12-06
 
 No changes to the extension. This release trims the terminal app's slash-command list and adds argument completion to its chat.
