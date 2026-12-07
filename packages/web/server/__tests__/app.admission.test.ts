@@ -36,6 +36,7 @@ function fakePool(overrides: Partial<OrchestratorPool> = {}): OrchestratorPool {
     plannerCompaction: vi.fn().mockReturnValue(undefined),
     plannerDetection: () => undefined,
     workLive: vi.fn().mockReturnValue(false),
+    runLive: vi.fn().mockReturnValue(false),
     ...overrides,
   } as unknown as OrchestratorPool;
   heldSessions.set(pool, session);
@@ -192,6 +193,7 @@ describe('daemon admission control', () => {
         version: manifest.version,
         contract: DAEMON_CONTRACT,
         live: false,
+        runLive: false,
       });
     });
 
@@ -202,6 +204,15 @@ describe('daemon admission control', () => {
       const res = await request(daemon.port, '/api/server', { headers: AUTH });
 
       expect(JSON.parse(res.body)).toMatchObject({ live: true });
+    });
+
+    it('says when a run is live, apart from other work, so a TUI knows whether to ask before it quits', async () => {
+      await daemon.close();
+      daemon = await startDaemon(fakePool({ runLive: vi.fn().mockReturnValue(true) }));
+
+      const res = await request(daemon.port, '/api/server', { headers: AUTH });
+
+      expect(JSON.parse(res.body)).toMatchObject({ runLive: true });
     });
 
     it('hands a runner list\'s recheck to the pool as the user\'s recovery, and a plain list none (ADR-0052)', async () => {

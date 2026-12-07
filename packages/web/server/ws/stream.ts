@@ -95,9 +95,10 @@ export function createWsHandler(pool: OrchestratorPool) {
     pool.subscribe(sessionId, ws, workspace);
   });
 
-  return (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+  const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     wss.handleUpgrade(request, socket, head, (ws) => {
       wss.emit('connection', ws, request);
     });
   };
+  return Object.assign(upgrade, { connected: () => wss.clients.size });
 }

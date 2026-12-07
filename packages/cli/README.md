@@ -80,6 +80,11 @@ effort in one flow, so there is no separate model or effort command. Press `?` i
 the plan pane for the full key sheet; the footer shows only the keys that apply
 to the selected task.
 
+On macOS and Linux a run outlives the terminal UI. Quitting during a run asks
+whether to keep it running in the background or stop it, and a lost terminal,
+such as a dropped SSH connection, keeps it running. Run `ordewell tui` in the
+same folder to get back to it. On Windows, closing the terminal UI stops the run.
+
 Most commands in the terminal UI are also subcommands. The exceptions: `/help`
 is `ordewell --help`; `/quit`, `/new` (every `ordewell plan` starts a fresh
 session) have no subcommand, and a session saves itself as the plan changes; `/delete` is

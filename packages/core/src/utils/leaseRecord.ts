@@ -104,3 +104,24 @@ export function readLiveHolder(sessionId: string, workspace: string, probes: Liv
   if (!record) return null;
   return holderLives(record, (probes.now ?? Date.now)(), probes.alive ?? processAlive) ? record : null;
 }
+
+/** The id a session directory is named for: `idSegment` read backwards. */
+function sessionIdOf(segment: string): string {
+  return segment.startsWith('~') ? Buffer.from(segment.slice(1), 'hex').toString('utf-8') : segment;
+}
+
+/** Every session of `workspace` that a live host holds now, for a client looking for one to reach. */
+export function listLiveHolders(workspace: string, probes: LiveHolderProbes = {}): Array<{ sessionId: string; record: SessionLeaseRecord }> {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(getSessionsDir(workspace), { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries.flatMap((entry) => {
+    if (!entry.isDirectory()) return [];
+    const sessionId = sessionIdOf(entry.name);
+    const record = readLiveHolder(sessionId, workspace, probes);
+    return record ? [{ sessionId, record }] : [];
+  });
+}
