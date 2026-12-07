@@ -19,9 +19,12 @@ function sizeWindow(width: number, height: number): void {
 }
 beforeEach(() => sizeWindow(1512, 982));
 
-function mount(platform = 'linux'): { store: FrameStore; persist: ReturnType<typeof vi.fn> } {
+function mount(platform = 'linux', host?: string): { store: FrameStore; persist: ReturnType<typeof vi.fn> } {
   const persist = vi.fn();
-  const store = new FrameStore({ workspace: '/work/acme', platform, viewport: { width: window.innerWidth, height: window.innerHeight }, persistLayout: persist });
+  const store = new FrameStore({
+    workspace: '/work/acme', platform, viewport: { width: window.innerWidth, height: window.innerHeight }, persistLayout: persist,
+    ...(host !== undefined ? { host } : {}),
+  });
   const { api } = store;
   offs.push(
     registerFrameCommands(store),
@@ -525,5 +528,24 @@ describe('panels, banners and the title bar', () => {
     act(() => store.api.setNeedsYouCount(2));
     expect(toggle()).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('The waits')).toBeInTheDocument();
+  });
+});
+
+describe('a window on another machine (ADR-0084)', () => {
+  it('says which machine in the title bar', () => {
+    mount('linux', 'devbox');
+    expect(screen.getByRole('banner')).toHaveTextContent('On devbox');
+  });
+
+  it('offers no terminal: its shell would run on this machine', () => {
+    const { store } = mount('linux', 'devbox');
+    expect(screen.queryByRole('button', { name: 'Toggle terminal' })).toBeNull();
+    expect(store.getSnapshot().commands.some((command) => command.id === 'terminal.toggle')).toBe(false);
+  });
+
+  it('keeps the terminal in a window on this machine', () => {
+    mount();
+    expect(screen.getByRole('button', { name: 'Toggle terminal' })).toBeInTheDocument();
+    expect(screen.queryByText('On devbox')).toBeNull();
   });
 });

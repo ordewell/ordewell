@@ -41,7 +41,7 @@ export function DaemonWait({ daemon }: { daemon: DaemonStatus | undefined }): JS
       <div className="frame-wait-card" role="status" aria-live="polite">
         <p className="frame-wait-line">
           <span className="ow-loading-mark" aria-hidden="true" />
-          <span>{daemonWaitLine(daemon.port, daemon.starting === true)}</span>
+          <span>{daemon.host !== undefined ? `Connecting to ${daemon.host}…` : daemonWaitLine(daemon.port, daemon.starting === true)}</span>
         </p>
         {phase === 'late' && daemon.logPath !== undefined && (
           <p className="frame-wait-log">{daemonStillWaitingLine(daemon.port, daemon.logPath)}</p>

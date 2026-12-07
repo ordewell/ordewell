@@ -128,8 +128,11 @@ export function daemonHttpGet(
   return httpGetWithToken(port, path, timeoutMs, readDaemonToken(port));
 }
 
-function httpGetWithToken(port: number, path: string, timeoutMs: number, token: string | undefined): Promise<DaemonHttpResponse> {
+function httpGetWithToken(port: number, path: string, timeoutMs: number, token: string | undefined, hostPort?: number): Promise<DaemonHttpResponse> {
   const headers: Record<string, string> = token ? { Authorization: bearerHeaderValue(token) } : {};
+  // Admission wants loopback at the daemon's own port: through a forward
+  // that is the remote port, not the one connected to (ADR-0084 M3).
+  if (hostPort !== undefined) headers.Host = `127.0.0.1:${hostPort}`;
   return new Promise((resolvePromise, reject) => {
     const req = http.get({ host: '127.0.0.1', port, path, timeout: timeoutMs, headers }, (res) => {
       // Decoded once the body is whole: a multi-byte character split across two
@@ -204,12 +207,31 @@ export async function probeDaemon(port: number, timeoutMs: number = 2000): Promi
   } catch (err) {
     return isConnectionRefused(err) ? { kind: 'unreachable' } : { kind: 'unverifiable' };
   }
+  return judgeProbe(res, token);
+}
+
+function judgeProbe(res: DaemonHttpResponse, token: string | undefined): DaemonProbe {
   if (res.status === 401 && res.data.includes(DAEMON_REFUSAL_MARK)) {
     return { kind: 'unauthorized', tokenPresented: token !== undefined };
   }
   if (res.status !== 200) return { kind: 'unverifiable' };
   const identity = parseIdentity(res.data);
   return identity ? { kind: 'daemon', identity } : { kind: 'unverifiable' };
+}
+
+/**
+ * The same handshake with a daemon on another machine, through a forward
+ * from `localPort` to its loopback `remotePort` (ADR-0084): its token was
+ * read over ssh, since no file here holds it.
+ */
+export async function probeForwardedDaemon(localPort: number, remotePort: number, token: string, timeoutMs: number = 2000): Promise<DaemonProbe> {
+  let res: DaemonHttpResponse;
+  try {
+    res = await httpGetWithToken(localPort, '/api/server', timeoutMs, token, remotePort);
+  } catch (err) {
+    return isConnectionRefused(err) ? { kind: 'unreachable' } : { kind: 'unverifiable' };
+  }
+  return judgeProbe(res, token);
 }
 
 function parseIdentity(body: string): DaemonIdentity | undefined {

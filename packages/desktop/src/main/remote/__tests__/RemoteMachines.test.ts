@@ -1,0 +1,118 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { RemoteConnectResult, RemoteDaemon } from '@ordewell/core/daemon-client';
+import type { DaemonStatus } from '../../../shared/bridge';
+import type { HolderProxy } from '../../daemon/holders';
+import { RemoteMachines, type RemoteMachinesDeps } from '../RemoteMachines';
+
+interface FakeConnection extends RemoteDaemon {
+  drop(reason: string): void;
+  closedByUs: boolean;
+}
+
+function connection(target: string): FakeConnection {
+  let settle: (reason: string | undefined) => void = () => {};
+  const closed = new Promise<string | undefined>((resolve) => { settle = resolve; });
+  const conn: FakeConnection = {
+    target, localPort: 50123, remotePort: 3742, token: 'tok', home: '/home/me',
+    identity: { pid: 9, version: '0.15.11', contract: 5 },
+    closed,
+    closedByUs: false,
+    close: () => { conn.closedByUs = true; settle(undefined); },
+    drop: (reason) => settle(reason),
+  };
+  return conn;
+}
+
+function setup(results: Array<RemoteConnectResult | (() => RemoteConnectResult)> = []) {
+  const made: FakeConnection[] = [];
+  const proxies: Array<{ port: number; hostPort: number; token: string }> = [];
+  const deps: RemoteMachinesDeps = {
+    connect: vi.fn(async (target: string, onStep: (step: 'ssh' | 'forward' | 'contract') => void) => {
+      onStep('ssh');
+      const next = results.shift();
+      if (next) return typeof next === 'function' ? next() : next;
+      const conn = connection(target);
+      made.push(conn);
+      return { ok: true, connection: conn } as const;
+    }),
+    listFolder: vi.fn(async (_target: string, path: string) => ({ ok: true as const, path, folders: [] })),
+    proxyOf: (conn) => {
+      proxies.push({ port: conn.localPort, hostPort: conn.remotePort, token: conn.token });
+      return { call: async () => ({ ok: true, status: 200, data: { from: conn.target } }), stream: () => () => {} } satisfies HolderProxy;
+    },
+  };
+  const machines = new RemoteMachines(deps);
+  const statuses: Array<{ target: string; status: DaemonStatus }> = [];
+  machines.onStatus((target, status) => statuses.push({ target, status }));
+  return { machines, deps, made, proxies, statuses };
+}
+
+describe('RemoteMachines', () => {
+  it('connects once per machine and shares it between windows', async () => {
+    const { machines, deps, proxies } = setup();
+    expect(await machines.connect('devbox')).toEqual({ ok: true, target: 'devbox', home: '/home/me' });
+    expect(await machines.connect('devbox')).toEqual({ ok: true, target: 'devbox', home: '/home/me' });
+    expect(deps.connect).toHaveBeenCalledTimes(1);
+    expect(proxies).toEqual([{ port: 50123, hostPort: 3742, token: 'tok' }]);
+    expect(machines.status('devbox')).toEqual({ state: 'connected', port: 3742, owned: false, host: 'devbox', daemon: { version: '0.15.11', contract: 5 } });
+  });
+
+  it('hands back the problem as words and a command, and keeps nothing', async () => {
+    const { machines } = setup([{ ok: false, step: 'ssh', problem: { kind: 'prompt', message: 'ssh needs a password.', command: 'ssh devbox' } }]);
+    expect(await machines.connect('devbox')).toEqual({ ok: false, message: 'ssh needs a password.', command: 'ssh devbox' });
+    expect(machines.status('devbox')).toMatchObject({ state: 'failed', host: 'devbox', message: 'ssh needs a password.' });
+  });
+
+  it('sends a window\'s calls through its machine\'s forward, and answers plainly while it is down', async () => {
+    const { machines } = setup();
+    const before = await machines.proxy('devbox').call({ method: 'GET', path: '/api/sessions' });
+    expect(before).toEqual({ ok: false, error: 'Not connected to devbox.' });
+    await machines.connect('devbox');
+    expect(await machines.proxy('devbox').call({ method: 'GET', path: '/api/sessions' })).toMatchObject({ ok: true, data: { from: 'devbox' } });
+  });
+
+  it('says when the connection drops, and Retry connects again', async () => {
+    const { machines, made, statuses } = setup();
+    await machines.connect('devbox');
+    made[0].drop('Connection to devbox closed by remote host.');
+    await vi.waitFor(() => expect(machines.status('devbox').state).toBe('failed'));
+    expect(machines.status('devbox')).toMatchObject({ message: 'Lost the connection to devbox: Connection to devbox closed by remote host.' });
+    expect(await machines.retry('devbox')).toEqual({ ok: true });
+    expect(machines.status('devbox').state).toBe('connected');
+    expect(statuses.map((entry) => entry.status.state)).toEqual(['connecting', 'connected', 'failed', 'connecting', 'connected']);
+  });
+
+  it('closes a machine no window uses any more, and leaves its daemon running', async () => {
+    const { machines, made } = setup();
+    await machines.connect('devbox');
+    await machines.connect('laptop');
+    machines.inUse(['devbox', 'laptop']);
+    machines.inUse(['laptop']);
+    expect(made[0].closedByUs).toBe(true);
+    expect(made[1].closedByUs).toBe(false);
+    expect(machines.status('devbox')).toMatchObject({ state: 'failed' });
+  });
+
+  it('keeps a connection the picker made until a window uses it or the picker lets it go', async () => {
+    const { machines, made } = setup();
+    await machines.connect('devbox');
+    machines.inUse([]);
+    expect(made[0].closedByUs).toBe(false);
+    machines.release('devbox');
+    expect(made[0].closedByUs).toBe(true);
+  });
+
+  it('closes everything on quit', async () => {
+    const { machines, made } = setup();
+    await machines.connect('devbox');
+    machines.closeAll();
+    expect(made[0].closedByUs).toBe(true);
+  });
+
+  it('lists a folder only on a machine it is connected to', async () => {
+    const { machines } = setup();
+    expect(await machines.listFolder('devbox', '~')).toEqual({ ok: false, message: 'Not connected to devbox.' });
+    await machines.connect('devbox');
+    expect(await machines.listFolder('devbox', '~')).toEqual({ ok: true, path: '~', folders: [] });
+  });
+});

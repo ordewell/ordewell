@@ -158,7 +158,7 @@ export function Frame({ daemon }: { daemon: DaemonStatus | undefined }): JSX.Ele
           <main className="frame-main" aria-label="Centre" data-region="main">
             <TabArea />
           </main>
-          {layout.terminalOpen && (
+          {layout.terminalOpen && store.api.host === undefined && (
             <>
               <Sash pane="terminal" label="Resize terminal" grows="up" />
               <Terminal />

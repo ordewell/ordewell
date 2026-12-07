@@ -64,6 +64,8 @@ export interface FrameState {
 
 export interface FrameOptions {
   workspace: string;
+  /** The machine the workspace is on, when it is another (ADR-0084). */
+  host?: string;
   platform: string;
   /** The window's size when the frame opens; a test's default is the 1280 band's window. */
   viewport?: Viewport;
@@ -181,6 +183,7 @@ export class FrameStore {
     const readOnly = (): boolean => this.state.readOnly;
     return {
       workspace: this.options.workspace,
+      ...(this.options.host !== undefined ? { host: this.options.host } : {}),
       platform: this.options.platform,
       get readOnly() { return readOnly(); },
 

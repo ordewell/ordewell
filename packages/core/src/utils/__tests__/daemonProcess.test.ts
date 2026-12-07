@@ -24,6 +24,7 @@ import {
   isConnectionRefused,
   isDaemonRunning,
   probeDaemon,
+  probeForwardedDaemon,
   stopDaemonAt,
 } from '../daemonProcess';
 import { daemonTokenPath, mintDaemonToken } from '../daemonToken';
@@ -201,6 +202,30 @@ describe('probeDaemon', () => {
   ])('is unverifiable on %s', async (_label, status, body) => {
     server = await serve(() => ({ status, body }));
     expect(await probeDaemon(server.port)).toEqual({ kind: 'unverifiable' });
+  });
+});
+
+describe('probeForwardedDaemon', () => {
+  let server: FakeServer | undefined;
+  afterEach(async () => {
+    await server?.close();
+    server = undefined;
+  });
+
+  it('presents the token it is given and names the remote port in Host, as admission there wants', async () => {
+    server = await serve(() => ({ status: 200, body: JSON.stringify({ pid: 7, version: '0.15.11', contract: 5 }) }));
+    expect(await probeForwardedDaemon(server.port, 3742, 'remote-token')).toEqual({
+      kind: 'daemon', identity: { pid: 7, version: '0.15.11', contract: 5 },
+    });
+    expect(server.seen[0].authorization).toBe('Bearer remote-token');
+    expect(server.seen[0].host).toBe('127.0.0.1:3742');
+    expect(server.seen[0].origin).toBeUndefined();
+  });
+
+  it('tells a refused token and an empty forward apart', async () => {
+    server = await serve(() => ({ status: 401, body: REFUSAL }));
+    expect(await probeForwardedDaemon(server.port, 3742, 'stale')).toEqual({ kind: 'unauthorized', tokenPresented: true });
+    expect(await probeForwardedDaemon(await freePort(), 3742, 'x')).toEqual({ kind: 'unreachable' });
   });
 });
 
