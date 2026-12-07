@@ -537,10 +537,10 @@ describe('a window on another machine (ADR-0084)', () => {
     expect(screen.getByRole('banner')).toHaveTextContent('On devbox');
   });
 
-  it('offers no terminal: its shell would run on this machine', () => {
+  it('offers the terminal, which main opens on that machine', () => {
     const { store } = mount('linux', 'devbox');
-    expect(screen.queryByRole('button', { name: 'Toggle terminal' })).toBeNull();
-    expect(store.getSnapshot().commands.some((command) => command.id === 'terminal.toggle')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Toggle terminal' })).toBeInTheDocument();
+    expect(store.getSnapshot().commands.some((command) => command.id === 'terminal.toggle')).toBe(true);
   });
 
   it('keeps the terminal in a window on this machine', () => {

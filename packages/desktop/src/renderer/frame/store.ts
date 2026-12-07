@@ -1,5 +1,5 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
-import type { ActionResult, RecentWorkspace, SavedLayout } from '../../shared/bridge';
+import type { ActionResult, RecentWorkspace, RemoteEditorName, SavedLayout } from '../../shared/bridge';
 import type {
   ActivityBadge, ActivityId, Banner, Command, FrameApi, OpenTabOptions, PanelView, PlanProgress, PrimaryAction, SidebarSection,
   SlotId, SlotView, TabKind, TabRef, Unregister,
@@ -66,6 +66,8 @@ export interface FrameOptions {
   workspace: string;
   /** The machine the workspace is on, when it is another (ADR-0084). */
   host?: string;
+  /** The editor that can open a folder there, when one on this computer can. */
+  remoteEditor?: RemoteEditorName;
   platform: string;
   /** The window's size when the frame opens; a test's default is the 1280 band's window. */
   viewport?: Viewport;
@@ -184,6 +186,7 @@ export class FrameStore {
     return {
       workspace: this.options.workspace,
       ...(this.options.host !== undefined ? { host: this.options.host } : {}),
+      ...(this.options.remoteEditor !== undefined ? { remoteEditor: this.options.remoteEditor } : {}),
       platform: this.options.platform,
       get readOnly() { return readOnly(); },
 

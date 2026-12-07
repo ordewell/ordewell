@@ -6,6 +6,8 @@ export interface RemoteMachinesDeps {
   /** `connectRemote` over the system's ssh (core's remote module). */
   connect(target: string, onStep: (step: ConnectStep) => void): Promise<RemoteConnectResult>;
   listFolder(target: string, path: string): Promise<RemoteFolder>;
+  /** `restartRemoteDaemon` over the same ssh: restarts that machine's daemon and connects to the new one. */
+  restart(target: string): Promise<RemoteConnectResult>;
   /** A proxy through the forward, naming the remote port in `Host` and presenting the remote token. */
   proxyOf(connection: RemoteDaemon): HolderProxy;
 }
@@ -49,14 +51,25 @@ export class RemoteMachines {
     const machine = this.machineOf(target);
     if (machine.connection) return Promise.resolve(this.view(target, machine.connection));
     if (machine.pending) return machine.pending;
-    const pending = this.connectOnce(target, machine).finally(() => { machine.pending = undefined; });
-    machine.pending = pending;
-    return pending;
+    return this.pending(machine, this.connectOnce(target, machine, () => this.deps.connect(target, () => {})));
   }
 
   /** A remote window's Retry: connect again after a drop. */
   async retry(target: string): Promise<ActionResult> {
     const result = await this.connect(target);
+    return result.ok ? { ok: true } : { ok: false, message: result.message };
+  }
+
+  /**
+   * A remote window's Restart daemon: that machine's, over ssh, and only where
+   * a restart is what would let this app drive it (ADR-0084 M10).
+   */
+  async restart(target: string): Promise<ActionResult> {
+    const machine = this.machines.get(target);
+    if (machine?.status.state !== 'failed' || !machine.status.restartable) {
+      return { ok: false, message: 'Only a daemon of another version is restarted.' };
+    }
+    const result = await this.pending(machine, this.connectOnce(target, machine, () => this.deps.restart(target)));
     return result.ok ? { ok: true } : { ok: false, message: result.message };
   }
 
@@ -108,17 +121,24 @@ export class RemoteMachines {
     return machine;
   }
 
-  private async connectOnce(target: string, machine: Machine): Promise<RemoteConnectView> {
+  /** One attempt at a machine at a time, which whoever asks meanwhile shares. */
+  private pending(machine: Machine, attempt: Promise<RemoteConnectView>): Promise<RemoteConnectView> {
+    const shared = attempt.finally(() => { machine.pending = undefined; });
+    machine.pending = shared;
+    return shared;
+  }
+
+  private async connectOnce(target: string, machine: Machine, attempt: () => Promise<RemoteConnectResult>): Promise<RemoteConnectView> {
     this.set(target, machine, { state: 'connecting', port: machine.status.port, host: target });
     let result: RemoteConnectResult;
     try {
-      result = await this.deps.connect(target, () => {});
+      result = await attempt();
     } catch (error) {
       result = { ok: false, step: 'ssh', problem: { kind: 'ssh', message: error instanceof Error ? error.message : String(error) } };
     }
     if (!result.ok) {
-      const { message, command } = result.problem;
-      this.set(target, machine, { state: 'failed', port: 0, message, logPath: '', host: target });
+      const { message, command, restartable } = result.problem;
+      this.set(target, machine, { state: 'failed', port: 0, message, logPath: '', host: target, ...(restartable ? { restartable } : {}) });
       return { ok: false, message, ...(command !== undefined ? { command } : {}) };
     }
     const connection = result.connection;

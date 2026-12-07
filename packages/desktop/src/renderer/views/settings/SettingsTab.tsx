@@ -173,11 +173,7 @@ function Planner({ settings, backends, runner, models, noModel, modelsPending, b
  * desktop's own preferences), over the daemon's existing settings routes. No
  * value is held here: every write answers with the settings as they now stand.
  */
-/**
- * `local` is false in a window on another machine, whose sign-ins would run in
- * a terminal on this one (ADR-0084 M10): they are not offered there.
- */
-function SettingsTab({ host, platform, local = true }: { host: DaemonHost; platform: string; local?: boolean }): JSX.Element {
+function SettingsTab({ host, platform }: { host: DaemonHost; platform: string }): JSX.Element {
   const { sessionId, state, readOnly } = useSession(host);
   // A held session's view writes nothing, so it offers no way back either.
   const supervisorStopped = readOnly ? undefined : state.plan?.runSettings?.unsupervised;
@@ -336,7 +332,7 @@ function SettingsTab({ host, platform, local = true }: { host: DaemonHost; platf
                 )}
                 {row.installed && (action === 'login' || signIn?.key) && (
                   <span className="settings-runner-actions">
-                    {action === 'login' && local && (
+                    {action === 'login' && (
                       <Button size="sm" icon={setsUp ? KeyRound : LogIn} disabled={busy} onClick={() => { void host.handle({ type: 'loginPlanner', runner: row.id }); }}>
                         {setsUp ? `Set up ${row.name}` : 'Log in'}
                       </Button>
@@ -362,7 +358,6 @@ function SettingsTab({ host, platform, local = true }: { host: DaemonHost; platf
                     onRemove={removeAccount}
                     onEnable={(id, enabled) => { void setRunner(id, enabled); }}
                     onSignedIn={() => host.accountsChanged()}
-                    canSignIn={local}
                   />
                 )}
               </li>
@@ -496,7 +491,7 @@ function SettingsTab({ host, platform, local = true }: { host: DaemonHost; platf
 export function register(api: FrameApi): Unregister {
   const host = daemonHost(api.workspace);
   return all(
-    api.registerTabKind({ kind: 'settings', render: () => <SettingsTab host={host} platform={api.platform} local={api.host === undefined} /> }),
+    api.registerTabKind({ kind: 'settings', render: () => <SettingsTab host={host} platform={api.platform} /> }),
     // The key entry is one dialog for every surface: Settings' rows, each
     // signed-out agent's Log in, and this command all reach the host's path.
     api.registerCommand({

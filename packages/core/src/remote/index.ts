@@ -7,19 +7,19 @@
  */
 export { parseSshConfigHosts, readSshConfigHosts } from './sshConfig';
 export type { SshConfigFiles, SshConfigHosts } from './sshConfig';
-export { parseSshTarget, sshForwardArgs, sshRunArgs } from './sshArgs';
+export { parseSshTarget, sshForwardArgs, sshRunArgs, sshTerminalArgs } from './sshArgs';
 export type { ParsedTarget } from './sshArgs';
 export { sshProblem, systemSsh } from './ssh';
 export type { Ssh, SshForward, SshProblem, SshProblemKind, SshRun, SystemSshOptions } from './ssh';
-export { ORDEWELL_SEARCH_DIRS, POSIX_SHELL, parseConnectOutput, parseFolderOutput, shQuote } from './remoteShell';
-export type { ConnectOutput, FolderOutput, RemoteShell } from './remoteShell';
+export { ORDEWELL_SEARCH_DIRS, POSIX_SHELL, parseConnectOutput, parseFolderOutput, parseStopOutput, shQuote } from './remoteShell';
+export type { ConnectOutput, FolderOutput, RemoteLogin, RemoteShell, StopOutput } from './remoteShell';
 export {
   aliasTaken, appendSshHost, copyKeyCommand, findOnPath, findSshKey, hasSshAlias, keygenCommand, parseSetupInput, testSshAlias,
 } from './setup';
 export type { SetupCommand, SetupInput, SshHostAppend, SshHostEntry, SshKey } from './setup';
 export { SSH_SETUP_STEPS } from './setupSteps';
 export type { SshSetupSteps } from './setupSteps';
-export { INSTALL_COMMAND, REMOTE_DAEMON_PORT, connectRemote, freeLoopbackPort, listRemoteFolder } from './connect';
+export { INSTALL_COMMAND, REMOTE_DAEMON_PORT, connectRemote, freeLoopbackPort, listRemoteFolder, restartRemoteDaemon } from './connect';
 export type {
   ConnectStep, RemoteConnectDeps, RemoteConnectResult, RemoteDaemon, RemoteFolder, RemoteProblem, RemoteProblemKind,
 } from './connect';
