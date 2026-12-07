@@ -67,11 +67,13 @@ describe('Set up a new machine', () => {
     const w = world();
     await openHelper();
     expect(screen.getByRole('dialog', { name: 'Set up a new machine' })).toBeInTheDocument();
-    expect(screen.getByText(/macOS: open System Settings, General, Sharing, and turn on Remote Login\./)).toBeInTheDocument();
-    expect(screen.getByText(/Linux: install the OpenSSH server/)).toBeInTheDocument();
-    expect(screen.getByText(/Windows: add OpenSSH Server/)).toBeInTheDocument();
-    expect(screen.getByText(/VPN such as Tailscale/)).toBeInTheDocument();
-    expect(screen.getByText('Never open port 22 to the internet.')).toBeInTheDocument();
+    for (const title of ['Turn SSH on there: macOS', 'Turn SSH on there: Linux', 'Turn SSH on there: Windows', 'Reach it over the network']) {
+      expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+    }
+    expect(screen.getByText(/turn on Remote Login\./)).toBeInTheDocument();
+    expect(screen.getByText('sudo systemctl enable --now ssh')).toBeInTheDocument();
+    expect(screen.getByText('Start-Service sshd')).toBeInTheDocument();
+    expect(screen.getByText('Never open SSH to the internet. Use the same network, or a VPN such as Tailscale.')).toBeInTheDocument();
     expect(w.remote.setupStart).not.toHaveBeenCalled();
     expect(w.terminal.open).not.toHaveBeenCalled();
   });

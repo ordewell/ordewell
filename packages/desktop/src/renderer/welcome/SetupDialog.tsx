@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CircleX } from 'lucide-react';
 import { Button, Icon } from '@ordewell/ui/design';
-import { SSH_SETUP_STEPS } from '@ordewell/core/plan-utils';
+import { otherMachineGuide } from '@ordewell/core/plan-utils';
 import type { MachineSetupResult, MachineSetupView } from '../../shared/bridge';
 import { writeClipboardText } from '../clipboard';
 import { SetupTerminal } from './SetupTerminal';
@@ -139,12 +139,12 @@ export function SetupDialog({ platform, onBack, onClose, onConnect }: {
             </p>
             <div className="welcome-setup-steps">
               <p className="welcome-login-hint">Do these first:</p>
-              {SSH_SETUP_STEPS.map((group) => (
-                <section key={group.title}>
-                  <h3>{group.title}</h3>
-                  <ul>
-                    {group.steps.map((step) => <li key={step}>{step}</li>)}
-                  </ul>
+              {otherMachineGuide().map((section) => (
+                <section key={section.title}>
+                  <h3>{section.title}</h3>
+                  {section.lines.map((line) => ('command' in line
+                    ? <code key={line.command}>{line.command}</code>
+                    : <p key={line.text}>{line.text}</p>))}
                 </section>
               ))}
             </div>

@@ -243,4 +243,5 @@
 .welcome-setup { max-height: calc(100vh - var(--ow-space-8)); overflow: auto; }
 .welcome-setup-steps { font: var(--ow-type-small); color: var(--ow-fg-secondary); user-select: text; }
 .welcome-setup-steps h3 { margin: var(--ow-space-2) 0 var(--ow-space-1); font: var(--ow-type-body-strong); color: var(--ow-fg); }
-.welcome-setup-steps ul { margin: 0; padding-left: var(--ow-space-4); display: flex; flex-direction: column; gap: var(--ow-space-half); }
+.welcome-setup-steps p { margin: 0 0 var(--ow-space-half); }
+.welcome-setup-steps code { display: block; font: var(--ow-type-code-small); overflow-wrap: anywhere; margin-bottom: var(--ow-space-half); }

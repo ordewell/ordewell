@@ -4,8 +4,6 @@
  * import runtime values from here instead of the main barrel, which bundles the
  * Gemini/OpenAI services and their `fs`/`child_process` imports.
  */
-// The setup steps for another machine (ADR-0084 M13), which the connect picker shows.
-export { SSH_SETUP_STEPS, type SshSetupSteps } from './remote/setupSteps';
 export { canSetDependencies, dependencyCandidates, dependentsOf } from './services/PlanTree';
 export { summarizeToolCall } from './services/researchStepSummary';
 // A daemon refusal flattened once, so the desktop renderer reads it as the CLI does.
@@ -99,5 +97,5 @@ export { DaemonStream, type ConnectedFrame, type DaemonFrame } from './utils/dae
 export { ReconnectBackoff } from './utils/reconnectBackoff';
 // The daemon's routes, from which the desktop derives the allowlist its renderer calls through (ADR-0063 H4).
 export { DAEMON_ROUTES, type DaemonRoute, type DaemonRouteId, type HttpMethod, type RouteBody, type RouteResponse, type RouteSpec } from './daemonRoutes';
-// *Control from another machine* (ADR-0084 M12), which a renderer draws.
-export { remoteControlGuide, sshOsOf, type GuideLine, type GuideSection, type RemoteGuideInput } from './remote/controlGuide';
+// *Control from another machine* and the setup helper's steps (ADR-0084 M12, M13), which a renderer draws.
+export { otherMachineGuide, remoteControlGuide, sshOsOf, type GuideLine, type GuideSection, type RemoteGuideInput } from './remote/controlGuide';
