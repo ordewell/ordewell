@@ -224,6 +224,9 @@ function isSettingsChanged(frame: { type: string }): frame is SettingsChangedFra
   return frame.type === 'settings_changed';
 }
 
+/** `settings`: a change that may be this window's own save, which a view reads again without a sign of it. */
+type CatalogListener = (why?: 'settings') => void;
+
 /** The holder as a link to a gone one keeps it: the lease names who, and the version was never proved. */
 function holderViewOf(record: SessionHeld['holder']): HolderView {
   const host = record.host;
@@ -355,7 +358,7 @@ export class DaemonHost {
   private readonly watchMs: number;
   private readonly options: DaemonHostOptions;
   /** Views that re-read the catalog after a sign-in or a key: Settings draws its own copy of it. */
-  private readonly catalogListeners = new Set<() => void>();
+  private readonly catalogListeners = new Set<CatalogListener>();
   /** Planner picks, one after another, so the last one asked for is the one saved. */
   private plannerPicks: Promise<void> = Promise.resolve();
   private latestPlannerPick = '';
@@ -440,9 +443,10 @@ export class DaemonHost {
 
   /**
    * A sign-in, a key or a planner switch changed what the daemon lists: a
-   * view that holds its own copy (Settings) re-reads it. Returns the undo.
+   * view that holds its own copy (Settings) re-reads it, and so it does when
+   * the settings changed anywhere. Returns the undo.
    */
-  onCatalogChange(listener: () => void): () => void {
+  onCatalogChange(listener: CatalogListener): () => void {
     this.catalogListeners.add(listener);
     return () => { this.catalogListeners.delete(listener); };
   }
@@ -469,8 +473,9 @@ export class DaemonHost {
 
   /** Another client's save, or this window's own coming back: what is drawn from the settings is read again. */
   private async rereadSettings(): Promise<void> {
+    // Told first: a view reading its own copy waits on no agent the chat's read waits for.
+    for (const listener of [...this.catalogListeners]) listener('settings');
     await this.agents.reread();
-    for (const listener of [...this.catalogListeners]) listener();
   }
 
   /**

@@ -186,6 +186,23 @@ describe('the Settings view', () => {
     expect(screen.getByRole('heading', { name: 'Run' })).toBeInTheDocument();
   });
 
+  // This window's own saves come back as a change too (ADR-0084 M8): a loading line would move the rows under the pointer.
+  it('reads another client\'s change without a loading line', async () => {
+    const { w } = await mount();
+    await screen.findByRole('checkbox', { name: /Claude Code/ });
+    await waitFor(() => expect(screen.queryByText(/(Loading|Refreshing) models…/)).toBeNull());
+    const reads = w.daemon.calls('models.list').length;
+    w.daemon.answers['models.list'] = () => new Promise(() => undefined);
+    w.daemon.answers['settings.get'] = () => ok({ ...SETTINGS, maxParallel: 7 });
+    const host = daemonHost(WORKSPACE);
+
+    await act(async () => { w.daemon.push(host.sessionId, { type: 'settings_changed' }); });
+
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /Parallel tasks/ })).toHaveValue('7'));
+    expect(w.daemon.calls('models.list').length).toBeGreaterThan(reads);
+    expect(screen.queryByText(/(Loading|Refreshing) models…/)).toBeNull();
+  });
+
   it('draws the planner, the runners and the run rules the daemon holds', async () => {
     await mount();
     expect(await screen.findByRole('heading', { name: 'Planner' })).toBeInTheDocument();
