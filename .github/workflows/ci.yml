@@ -52,8 +52,12 @@ name: CI
 on:
   push:
     branches: [ "main" ]
+  # A pull request into feature/remote-control, the long-lived branch remote
+  # control is built on until it merges into main, is narrowed and gated as one
+  # into main is, against its own base. A push there runs nothing, and it has no
+  # merge queue: the full run is that of the pull request that brings it to main.
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "feature/remote-control" ]
   # main merges through a merge queue, which asks this on the commit that would
   # land: main, the entries ahead and the pull request, merged. A full run.
   merge_group:
@@ -129,7 +133,7 @@ jobs:
 
     steps:
       # Two commits: a pull_request run checks out a merge, and its first
-      # parent is the main this change is really being merged into.
+      # parent is the base this change is really being merged into.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
