@@ -231,35 +231,29 @@ describe.skipIf(!available)('the PowerShell scripts, run by a real PowerShell', 
 
   /** The shell a terminal there starts, standing in: it says where it started. */
   function fakeShell(): string {
-    if (windows) {
-      const file = join(dir, 'shell.cmd');
-      writeFileSync(file, '@echo off\r\necho in %CD%\r\necho for %TERM_PROGRAM%\r\n');
-      return file;
-    }
     const file = join(dir, 'shell');
     writeFileSync(file, '#!/bin/sh\necho "in $(pwd)"\necho "for $TERM_PROGRAM"\n');
     chmodSync(file, 0o755);
     return file;
   }
 
-  /** Whether this Windows names a shell for sshd, which a terminal then opens instead of ComSpec. */
-  const namedShell = windows && spawnSync('reg', ['query', 'HKLM\\SOFTWARE\\OpenSSH', '/v', 'DefaultShell']).status === 0;
-
-  it('opens the shell there in the folder', () => {
+  it.skipIf(windows)('opens the shell there in the folder', () => {
     const cwd = join(dir, "it's [here]");
     mkdirSync(cwd);
     const out = run(WINDOWS_SHELL.terminal(cwd), '', { ComSpec: fakeShell() });
-    // A named shell is the real one, whose prompt ends with the folder it is in.
-    if (namedShell) {
-      expect(out.stdout).toContain(`${cwd}>`);
-      return;
-    }
     expect(out.stdout).toContain(`in ${cwd}`);
     expect(out.stdout).toContain('for Ordewell');
   }, patient(30_000));
 
+  // The real one: Windows runs a `.cmd` through ComSpec, so no `.cmd` can stand in for it.
+  it.runIf(windows)('opens this Windows\' own shell there in the folder, as its prompt shows', () => {
+    const cwd = join(dir, "it's [here]");
+    mkdirSync(cwd);
+    expect(run(WINDOWS_SHELL.terminal(cwd)).stdout).toContain(`${cwd}>`);
+  }, patient(30_000));
+
   it('ends a terminal whose folder is gone, saying so', () => {
-    const out = run(WINDOWS_SHELL.terminal(join(dir, 'gone')), '', { ComSpec: fakeShell() });
+    const out = run(WINDOWS_SHELL.terminal(join(dir, 'gone')));
     expect(out.stdout).toContain(`There is no folder ${join(dir, 'gone')} on this machine.`);
     expect(out.status).toBe(1);
   }, patient(30_000));
