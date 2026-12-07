@@ -58,6 +58,20 @@ const TURN_ON: Record<SshOs, GuideLine[]> = {
   ],
 };
 
+const OS_NAMES: Record<SshOs, string> = { macos: 'macOS', linux: 'Linux', windows: 'Windows' };
+
+/**
+ * What only the person can do before the setup helper works (ADR-0084 M13):
+ * turn SSH on at the other machine and reach it. The helper does not know what
+ * that machine runs, so all three are said, and Ordewell takes no action.
+ */
+export function otherMachineGuide(): GuideSection[] {
+  return [
+    ...SSH_OSES.map((os) => ({ title: `Turn SSH on there: ${OS_NAMES[os]}`, lines: TURN_ON[os] })),
+    { title: 'Reach it over the network', lines: [say(OFF_THE_INTERNET)] },
+  ];
+}
+
 /**
  * The folder as one word in whichever shell the other machine has: bare, else
  * in double quotes, which cmd and PowerShell read too, else in `sh`'s single

@@ -119,6 +119,10 @@ const bridge: OrdewellBridge = {
     listFolder: (target, path) => ipcRenderer.invoke(CHANNELS.remoteListFolder, target, path),
     openFolder: (target, path) => ipcRenderer.invoke(CHANNELS.remoteOpenFolder, target, path),
     release: (target) => ipcRenderer.invoke(CHANNELS.remoteRelease, target),
+    setupStart: (userAtHost, name) => ipcRenderer.invoke(CHANNELS.remoteSetupStart, userAtHost, name),
+    setupStatus: () => ipcRenderer.invoke(CHANNELS.remoteSetupStatus),
+    setupTest: () => ipcRenderer.invoke(CHANNELS.remoteSetupTest),
+    setupCancel: () => ipcRenderer.invoke(CHANNELS.remoteSetupCancel),
   },
   dialog: {
     confirm: (spec) => ipcRenderer.invoke(CHANNELS.dialogConfirm, spec),

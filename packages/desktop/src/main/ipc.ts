@@ -15,6 +15,7 @@ import { droppedFolder } from './droppedFolder';
 import { claimForWindow } from './firstRunFeedback';
 import type { ProjectOpener } from './projectOpener';
 import type { RecentsStore } from './recents';
+import type { MachineSetup } from './remote/MachineSetup';
 import type { RemoteMachines } from './remote/RemoteMachines';
 import { Shell } from './shell';
 import { bringForward, windowsHidden } from './testWindows';
@@ -45,6 +46,8 @@ export interface IpcDeps {
   /** The machines connected to over ssh, and the aliases `~/.ssh/config` offers (ADR-0084). */
   remotes: RemoteMachines;
   sshHosts(): string[];
+  /** The setup helper's steps, per welcome window (ADR-0084 M13). */
+  setup: MachineSetup;
   onDaemonRead?: (route: RouteId) => ((ok: boolean) => void) | undefined;
 }
 
@@ -434,6 +437,7 @@ export function registerIpc(deps: IpcDeps): void {
   deps.remotes.onStatus((host, status) => sendStatus(host, status));
 
   registerRemote(deps, handle);
+  registerSetup(deps, handle);
   deps.updates.onChange((state) => windows.broadcast(EVENTS.updateChange, state));
   nativeTheme.on('updated', () => windows.broadcast(EVENTS.theme, currentTheme()));
 }
@@ -484,4 +488,37 @@ function registerRemote(deps: IpcDeps, handle: (channel: string, fn: (event: Ipc
     recents.touch(folder.path, target);
     return connected;
   });
+}
+
+function typedArg(value: unknown): string {
+  if (typeof value !== 'string' || value.length > 255) throw new Error('The setup takes a machine and a short name.');
+  return value;
+}
+
+/**
+ * The setup helper's calls. It starts ssh and adds to `~/.ssh/config`, so only
+ * the welcome window, which holds the connect picker, may drive it; main checks
+ * what it typed and keeps where it stands.
+ */
+function registerSetup(deps: IpcDeps, handle: (channel: string, fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void): void {
+  const { setup, windows } = deps;
+  const watched = new Set<number>();
+  const welcome = (event: IpcMainInvokeEvent): number => {
+    const contents = event.sender;
+    if (windows.contextOf(contents)?.kind !== 'welcome') throw new Error('The setup runs from the welcome window.');
+    const id = contents.id;
+    if (!watched.has(id)) {
+      watched.add(id);
+      contents.on('destroyed', () => { setup.cancel(id); watched.delete(id); });
+      contents.on('did-start-navigation', (details) => { if (details.isMainFrame && !details.isSameDocument) setup.cancel(id); });
+    }
+    return id;
+  };
+  handle(CHANNELS.remoteSetupStart, (event, userAtHost, name) => {
+    const owner = welcome(event);
+    return setup.start(owner, typedArg(userAtHost), typedArg(name));
+  });
+  handle(CHANNELS.remoteSetupStatus, (event) => setup.status(welcome(event)));
+  handle(CHANNELS.remoteSetupTest, (event) => setup.test(welcome(event)));
+  handle(CHANNELS.remoteSetupCancel, (event) => { setup.cancel(welcome(event)); });
 }

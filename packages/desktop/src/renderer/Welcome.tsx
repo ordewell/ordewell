@@ -259,7 +259,7 @@ export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.E
         </div>
       )}
 
-      {connecting && <ConnectDialog onClose={() => setConnecting(undefined)} {...(connecting.reopen ? { reopen: connecting.reopen } : {})} />}
+      {connecting && <ConnectDialog platform={info?.platform} onClose={() => setConnecting(undefined)} {...(connecting.reopen ? { reopen: connecting.reopen } : {})} />}
 
       {dragging && (
         <div className="welcome-drop" aria-hidden="true">

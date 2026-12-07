@@ -3,9 +3,11 @@ import { ArrowUp, CircleX, Folder, Monitor } from 'lucide-react';
 import { Button, Icon } from '@ordewell/ui/design';
 import type { RemoteHost } from '../../shared/bridge';
 import { writeClipboardText } from '../clipboard';
+import { SetupDialog } from './SetupDialog';
 
 type Phase =
   | { kind: 'host' }
+  | { kind: 'setup' }
   | { kind: 'connecting'; target: string }
   | { kind: 'folder'; target: string; path: string; folders: string[]; problem?: string; busy?: boolean }
   | { kind: 'opening'; target: string; path: string }
@@ -28,8 +30,10 @@ function joinPath(path: string, name: string): string {
  * Main runs ssh and checks every name the page sends; this dialog never sees
  * a password, a token or a prompt.
  */
-export function ConnectDialog({ onClose, reopen }: {
+export function ConnectDialog({ onClose, reopen, platform }: {
   onClose(): void;
+  /** This computer's, for the setup terminal's keys. */
+  platform?: string;
   /** A recent remote folder: open it at once, connecting first. */
   reopen?: { target: string; path: string };
 }): JSX.Element {
@@ -44,13 +48,19 @@ export function ConnectDialog({ onClose, reopen }: {
 
   useEffect(() => {
     live.current = true;
-    void window.ordewell.remote.hosts().then((list) => { if (live.current) setHosts(list); }, () => { if (live.current) setHosts([]); });
     return () => {
       live.current = false;
       // The window went away with the picker open: nothing will open there now.
       if (connected.current !== undefined && !opened.current) void window.ordewell.remote.release(connected.current);
     };
   }, []);
+
+  // Read each time the list shows, so a name the setup just saved is on it.
+  const picking = phase.kind === 'host';
+  useEffect(() => {
+    if (!picking) return;
+    void window.ordewell.remote.hosts().then((list) => { if (live.current) setHosts(list); }, () => { if (live.current) setHosts([]); });
+  }, [picking]);
 
   const open = async (target: string, path: string): Promise<void> => {
     setPhase({ kind: 'opening', target, path });
@@ -124,6 +134,17 @@ export function ConnectDialog({ onClose, reopen }: {
     void writeClipboardText(command).then(() => { if (live.current) setCopied(true); }, () => undefined);
   };
 
+  if (phase.kind === 'setup') {
+    return (
+      <SetupDialog
+        platform={platform}
+        onBack={() => setPhase({ kind: 'host' })}
+        onClose={close}
+        onConnect={(alias) => { void connect(alias); }}
+      />
+    );
+  }
+
   return (
     <div className="frame-scrim welcome-login-scrim">
       <div
@@ -164,6 +185,7 @@ export function ConnectDialog({ onClose, reopen }: {
               </label>
               <Button type="submit" variant="primary" size="sm" disabled={typed.trim() === ''}>Connect</Button>
             </form>
+            <Button size="sm" variant="ghost" className="welcome-connect-setup" onClick={() => setPhase({ kind: 'setup' })}>Set up a new machine…</Button>
           </>
         )}
 
