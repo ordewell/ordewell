@@ -56,6 +56,14 @@ describe('a remote window acts on its machine, never on this one', () => {
     release: vi.fn(),
   };
   const inert = (): unknown => new Proxy(() => inert(), { get: (_target, key) => (key === 'then' ? undefined : inert()) });
+  const holderSite = { ownPort: () => 3742 };
+  const holderProxy = { call: vi.fn(async () => ({ ok: true, status: 200, data: { from: 'holder' } })), stream: vi.fn(() => () => undefined) };
+  const holders = {
+    route: vi.fn((_owner: number, sessionId: string | undefined) => (sessionId === 'held' ? holderProxy : undefined)),
+    join: vi.fn(async () => ({ ok: true })),
+    leave: vi.fn(),
+    leaveAll: vi.fn(),
+  };
   const setup = { start: vi.fn(), status: vi.fn(), test: vi.fn(), cancel: vi.fn(), terminalStep: vi.fn() };
   const target = { repo: '.', path: 'src/my file#1.ts', line: 12 };
   const terminal = { repo: '.', scope: { kind: 'checkout' }, cols: 80, rows: 24 };
@@ -102,7 +110,7 @@ describe('a remote window acts on its machine, never on this one', () => {
     const host = new TerminalHost(pty.spawn);
     registerIpc({
       appVersion: '0', contract: 1, devOrigin: undefined,
-      daemon: localDaemon, proxy: localProxy, holders: { route: () => undefined, join: vi.fn(), leave: vi.fn(), leaveAll: vi.fn() },
+      daemon: localDaemon, proxy: localProxy, holders, remoteHolders: (host: string) => ({ ...holderSite, id: host }),
       projects: inert(), updates: inert(), notifications: inert(), recents: { list: () => [], touch: vi.fn(), forget: () => [], unforget: () => [], remember: vi.fn() },
       prefs: { get: () => ({ editorCommand: '' }), set: () => ({}) },
       terminals: {
@@ -162,6 +170,23 @@ describe('a remote window acts on its machine, never on this one', () => {
     ]);
     expect(remotes.restart).toHaveBeenCalledWith(HOST);
     for (const fn of Object.values(setup)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("joins a held session at its machine, never at this one's", async () => {
+    await invoke(CHANNELS.daemonJoin, 's1');
+
+    expect(holders.join).toHaveBeenCalledWith(7, WORKSPACE, 's1', expect.objectContaining({ id: HOST }));
+  });
+
+  it("sends a joined session's live calls and socket to its holder, and everything else to the machine's daemon", async () => {
+    expect(await invoke(CHANNELS.daemonCall, 'sessions.get', { id: 'held' })).toMatchObject({ data: { from: 'holder' } });
+    invoke(CHANNELS.daemonSubscribe, { sessionId: 'held' });
+    expect(holderProxy.stream).toHaveBeenCalledWith(`/ws/session/held?workspace=${encodeURIComponent(WORKSPACE)}`, expect.any(Function));
+
+    holderProxy.call.mockClear();
+    expect(await invoke(CHANNELS.daemonCall, 'sessions.load', { id: 'held' })).toMatchObject({ data: {} });
+    expect(await invoke(CHANNELS.daemonCall, 'sessions.get', { id: 's2' })).toMatchObject({ data: {} });
+    expect(holderProxy.call).not.toHaveBeenCalled();
   });
 
   it('tells the page which editor opens its folder', () => {

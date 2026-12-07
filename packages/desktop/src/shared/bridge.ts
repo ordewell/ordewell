@@ -121,7 +121,8 @@ export type JoinRefusal = 'free' | 'vscode' | 'own' | 'no-host' | 'token' | 'unr
 
 export type JoinResult =
   | { ok: true; holder: HolderView }
-  | { ok: false; reason: JoinRefusal; message: string };
+  /** `recheckMs`: how soon to ask again, where asking is a login to another machine (ADR-0084). */
+  | { ok: false; reason: JoinRefusal; message: string; recheckMs?: number };
 
 export type DaemonCallResult =
   | { ok: true; status: number; data: unknown }

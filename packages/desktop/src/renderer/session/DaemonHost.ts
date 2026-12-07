@@ -767,7 +767,7 @@ export class DaemonHost {
     if (!joined.ok) {
       this.update({ held, link: { kind: 'refused', reason: joined.reason, message: joined.message } });
       await this.viewHeld(sessionId);
-      this.watchRefused(sessionId, held);
+      this.watchRefused(sessionId, held, joined.recheckMs);
       return;
     }
     let saved: SessionResponse | null;
@@ -870,7 +870,7 @@ export class DaemonHost {
    * (W16). A holder that becomes joinable is joined then, and the saved state
    * stays on screen read-only until either answer arrives.
    */
-  private watchRefused(sessionId: string, held: SessionHeld): void {
+  private watchRefused(sessionId: string, held: SessionHeld, recheckMs?: number): void {
     this.cancelHolderWatch();
     const link = this.snapshot.link;
     if (link?.kind !== 'refused' || held.holder.host?.kind !== 'daemon') return;
@@ -887,6 +887,8 @@ export class DaemonHost {
       if (this.stopHolderWatch === stop) this.stopHolderWatch = null;
     };
     this.stopHolderWatch = stop;
+    // A refusal from another machine says how soon to ask again, since each ask there is an ssh login.
+    let pause = recheckMs ?? this.watchMs;
     const current = (): boolean => !stopped && this.sessionId === sessionId && this.snapshot.link === link;
     const tick = async (): Promise<void> => {
       if (!current()) { stop(); return; }
@@ -894,7 +896,7 @@ export class DaemonHost {
       try {
         joined = await window.ordewell.daemon.join(sessionId);
       } catch {
-        if (!stopped) timer = setTimeout(() => { void tick(); }, this.watchMs);
+        if (!stopped) timer = setTimeout(() => { void tick(); }, pause);
         return;
       }
       if (!current()) { stop(); return; }
@@ -908,9 +910,10 @@ export class DaemonHost {
         await this.open(sessionId);
         return;
       }
-      timer = setTimeout(() => { void tick(); }, this.watchMs);
+      pause = joined.recheckMs ?? this.watchMs;
+      timer = setTimeout(() => { void tick(); }, pause);
     };
-    timer = setTimeout(() => { void tick(); }, this.watchMs);
+    timer = setTimeout(() => { void tick(); }, pause);
   }
 
   private cancelHolderWatch(): void {
