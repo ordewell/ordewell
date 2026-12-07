@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DaemonProbe } from '../../utils/daemonProcess';
-import { connectRemote, listRemoteFolder, REMOTE_DAEMON_PORT, type ConnectStep, type RemoteConnectDeps } from '../connect';
+import { connectRemote, listRemoteFolder, REMOTE_DAEMON_PORT, restartRemoteDaemon, type ConnectStep, type RemoteConnectDeps } from '../connect';
 import type { Ssh, SshForward, SshRun } from '../ssh';
 
 const READY = 'ordewell-remote home /home/me\nordewell-remote version 0.15.11\nordewell-remote token tok\n';
@@ -137,6 +137,7 @@ describe('connectRemote', () => {
       kind: 'mismatch',
       message: 'The daemon on devbox still runs Ordewell 0.14.0, which this app (0.15.11) cannot drive. Once no run is live there, stop it, then connect again.',
       command: 'ordewell stop --server',
+      restartable: true,
     });
   });
 
@@ -192,6 +193,74 @@ describe('connectRemote', () => {
     const result = await connectRemote('-oProxyCommand=x', deps(ssh, daemon(5)));
     expect(!result.ok && result.problem.kind).toBe('target');
     expect(ssh.scripts).toEqual([]);
+  });
+});
+
+describe('restartRemoteDaemon', () => {
+  const STOPPED = 'ordewell-remote home /home/me\nordewell-remote stopped\n';
+  const isStop = (script: string): boolean => script.includes('stop --server');
+  const old = (live: boolean | undefined): DaemonProbe => ({
+    kind: 'daemon', identity: { pid: 4711, version: '0.14.0', contract: 4, ...(live !== undefined ? { live } : {}) },
+  });
+
+  it('stops the remote\'s idle daemon by its own process id, then connects to the new one', async () => {
+    const ssh = fakeSsh((script) => ({ stdout: isStop(script) ? STOPPED : READY }));
+    const answers = [old(false), daemon(5)];
+    const result = await restartRemoteDaemon('devbox', deps(ssh, () => answers.shift() ?? daemon(5)));
+    expect(result.ok).toBe(true);
+    expect(ssh.scripts).toHaveLength(3);
+    expect(ssh.scripts[1]).toContain(`stop --server --port ${REMOTE_DAEMON_PORT}`);
+    expect(ssh.scripts[1]).toContain('kill -0 4711');
+    expect(ssh.scripts[2]).toContain(`web --daemon --port ${REMOTE_DAEMON_PORT}`);
+    // The forward that looked at the old daemon is gone; the new one stays open.
+    expect(ssh.forwards.map((forward) => forward.closed)).toEqual([true, false]);
+  });
+
+  it.each([
+    [true, 'Work is under way on devbox (a run or a planner turn), so its daemon was left running.'],
+    [undefined, 'The daemon on devbox cannot say whether work is under way there, so it was left running.'],
+  ])('stops nothing when its daemon says live is %s', async (live, message) => {
+    const ssh = fakeSsh({ stdout: READY });
+    const result = await restartRemoteDaemon('devbox', deps(ssh, old(live)));
+    expect(!result.ok && result.problem).toMatchObject({ kind: 'daemon-failed', message, restartable: true });
+    expect(ssh.scripts.some(isStop)).toBe(false);
+    expect(ssh.forwards.every((forward) => forward.closed)).toBe(true);
+  });
+
+  it('passes on why the daemon there could not be stopped', async () => {
+    const ssh = fakeSsh((script) => ({
+      stdout: isStop(script) ? 'ordewell-remote home /h\nordewell-remote stop-failed\nordewell-remote log No server PID file found for port 3742.\n' : READY,
+    }));
+    const result = await restartRemoteDaemon('devbox', deps(ssh, old(false)));
+    expect(!result.ok && result.problem.message).toBe('Could not stop the daemon on devbox: No server PID file found for port 3742.');
+    expect(ssh.scripts).toHaveLength(2);
+  });
+
+  it('says when the daemon was asked to stop and is still running', async () => {
+    const ssh = fakeSsh((script) => ({ stdout: isStop(script) ? 'ordewell-remote home /h\nordewell-remote still-running\n' : READY }));
+    const result = await restartRemoteDaemon('devbox', deps(ssh, old(false)));
+    expect(!result.ok && result.problem.message).toBe('The daemon on devbox was asked to stop and is still running.');
+  });
+
+  it('stops nothing when the daemon there is one this app can drive by now', async () => {
+    const ssh = fakeSsh({ stdout: READY });
+    const result = await restartRemoteDaemon('devbox', deps(ssh, daemon(5)));
+    expect(result.ok).toBe(true);
+    expect(ssh.scripts.some(isStop)).toBe(false);
+    expect(ssh.forwards.map((forward) => forward.closed)).toEqual([false]);
+  });
+
+  it('stops nothing where a restart would start the same version again', async () => {
+    const ssh = fakeSsh({ stdout: READY.replace('0.15.11', '0.14.0') });
+    const result = await restartRemoteDaemon('devbox', deps(ssh, old(false)));
+    expect(!result.ok && result.problem).toMatchObject({ kind: 'mismatch', command: 'ordewell update' });
+    expect(ssh.scripts.some(isStop)).toBe(false);
+    expect(ssh.forwards[0].closed).toBe(true);
+  });
+
+  it('answers with the connect problem when the machine cannot be reached', async () => {
+    const result = await restartRemoteDaemon('devbox', deps(fakeSsh({ code: 255, stderr: 'Connection refused' }), old(false)));
+    expect(!result.ok && result.problem.kind).toBe('unreachable');
   });
 });
 

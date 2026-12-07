@@ -1,7 +1,7 @@
 import { createServer } from 'net';
 import { DEFAULT_DAEMON_PORT, probeForwardedDaemon, type DaemonIdentity, type DaemonProbe } from '../utils/daemonProcess';
 import { parseSshTarget } from './sshArgs';
-import { POSIX_SHELL, parseConnectOutput, parseFolderOutput, type RemoteShell } from './remoteShell';
+import { POSIX_SHELL, parseConnectOutput, parseFolderOutput, parseStopOutput, type RemoteShell } from './remoteShell';
 import { sshProblem, type Ssh, type SshProblemKind } from './ssh';
 
 /**
@@ -31,6 +31,8 @@ export interface RemoteProblem {
   message: string;
   /** The one command that puts it right, run where the message says. */
   command?: string;
+  /** Restarting that machine's daemon puts it right (`restartRemoteDaemon`). */
+  restartable?: boolean;
 }
 
 /** A remote daemon reached through a forward: one more client of it (ADR-0084 M1). */
@@ -112,6 +114,7 @@ function mismatch(target: string, identity: DaemonIdentity, remoteCli: string | 
       kind: 'mismatch',
       message: `The daemon on ${target} still runs Ordewell ${versionOf(identity)}, which ${app} cannot drive. Once no run is live there, stop it, then connect again.`,
       command: 'ordewell stop --server',
+      restartable: true,
     };
   }
   return {
@@ -123,19 +126,18 @@ function mismatch(target: string, identity: DaemonIdentity, remoteCli: string | 
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/**
- * Connect to `target`'s shared daemon (ADR-0084 M2 to M4): over the system's
- * ssh, start it if none runs, read its token, forward a loopback port to it,
- * and drive it only when it speaks this client's contract. Every failure comes
- * back as a problem worded for the person, never thrown.
- */
-export async function connectRemote(target: string, deps: RemoteConnectDeps): Promise<RemoteConnectResult> {
-  const parsed = parseSshTarget(target);
-  if (!parsed.ok) return { ok: false, step: 'ssh', problem: { kind: 'target', message: parsed.message } };
-  const host = parsed.target;
+/** A daemon there that answered through a forward with its token, whatever contract it speaks. */
+interface Reached {
+  connection: RemoteDaemon;
+  /** The version of the `ordewell` there, which an old daemon may lag. */
+  remoteCli?: string;
+}
+
+/** Start the remote's shared daemon if none runs, forward to it and ask who it is. */
+async function reachDaemon(host: string, deps: RemoteConnectDeps): Promise<{ ok: true; reached: Reached } | Extract<RemoteConnectResult, { ok: false }>> {
   const shell = deps.shell ?? POSIX_SHELL;
   const probe = deps.probe ?? probeForwardedDaemon;
-  const fail = (step: ConnectStep, problem: RemoteProblem): RemoteConnectResult => ({ ok: false, step, problem });
+  const fail = (step: ConnectStep, problem: RemoteProblem) => ({ ok: false as const, step, problem });
 
   deps.onStep?.('ssh');
   const run = await deps.ssh.run(host, shell.connect(REMOTE_DAEMON_PORT), { timeoutMs: deps.runTimeoutMs ?? 60_000 });
@@ -190,23 +192,79 @@ export async function connectRemote(target: string, deps: RemoteConnectDeps): Pr
       command: 'ordewell stop --server',
     });
   }
-  if (found.identity.contract !== deps.contract) {
-    close();
-    return fail('contract', mismatch(host, found.identity, answer.version, deps));
-  }
   return {
     ok: true,
-    connection: {
-      target: host,
-      localPort,
-      remotePort: REMOTE_DAEMON_PORT,
-      token: answer.token,
-      identity: found.identity,
-      home: answer.home,
-      close,
-      closed,
+    reached: {
+      connection: {
+        target: host,
+        localPort,
+        remotePort: REMOTE_DAEMON_PORT,
+        token: answer.token,
+        identity: found.identity,
+        home: answer.home,
+        close,
+        closed,
+      },
+      ...(answer.version !== undefined ? { remoteCli: answer.version } : {}),
     },
   };
+}
+
+/**
+ * Connect to `target`'s shared daemon (ADR-0084 M2 to M4): over the system's
+ * ssh, start it if none runs, read its token, forward a loopback port to it,
+ * and drive it only when it speaks this client's contract. Every failure comes
+ * back as a problem worded for the person, never thrown.
+ */
+export async function connectRemote(target: string, deps: RemoteConnectDeps): Promise<RemoteConnectResult> {
+  const parsed = parseSshTarget(target);
+  if (!parsed.ok) return { ok: false, step: 'ssh', problem: { kind: 'target', message: parsed.message } };
+  const result = await reachDaemon(parsed.target, deps);
+  if (!result.ok) return result;
+  const { connection, remoteCli } = result.reached;
+  if (connection.identity.contract !== deps.contract) {
+    connection.close();
+    return { ok: false, step: 'contract', problem: mismatch(parsed.target, connection.identity, remoteCli, deps) };
+  }
+  return { ok: true, connection };
+}
+
+/**
+ * Restart `target`'s shared daemon and connect to the new one (ADR-0084 M10),
+ * where a restart is still what would let this client drive it: the daemon is
+ * asked again, since what offered the restart may be old. It is asked too
+ * whether work is under way: stopping one stops its runs, so it is stopped
+ * only when it says there is none. The stop
+ * is the remote's own `ordewell stop --server`, over ssh; nothing on this
+ * machine is signalled.
+ */
+export async function restartRemoteDaemon(target: string, deps: RemoteConnectDeps): Promise<RemoteConnectResult> {
+  const parsed = parseSshTarget(target);
+  if (!parsed.ok) return { ok: false, step: 'ssh', problem: { kind: 'target', message: parsed.message } };
+  const host = parsed.target;
+  const result = await reachDaemon(host, deps);
+  if (!result.ok) return result;
+  const { connection, remoteCli } = result.reached;
+  if (connection.identity.contract === deps.contract) return { ok: true, connection };
+  connection.close();
+  const problem = mismatch(host, connection.identity, remoteCli, deps);
+  if (!problem.restartable) return { ok: false, step: 'contract', problem };
+  const { pid, live } = connection.identity;
+  const refused = (message: string): RemoteConnectResult => ({ ok: false, step: 'contract', problem: { kind: 'daemon-failed', message, restartable: true } });
+  if (live !== false) {
+    return refused(live
+      ? `Work is under way on ${host} (a run or a planner turn), so its daemon was left running.`
+      : `The daemon on ${host} cannot say whether work is under way there, so it was left running.`);
+  }
+
+  const shell = deps.shell ?? POSIX_SHELL;
+  const run = await deps.ssh.run(host, shell.stopDaemon(REMOTE_DAEMON_PORT, pid), { timeoutMs: deps.runTimeoutMs ?? 60_000 });
+  const stopped = parseStopOutput(run.stdout);
+  if (stopped.kind === 'unreadable') return { ok: false, step: 'ssh', problem: sshProblem(host, run) };
+  if (stopped.kind === 'still-running') return refused(`The daemon on ${host} was asked to stop and is still running.`);
+  if (stopped.kind === 'failed') return refused(`Could not stop the daemon on ${host}: ${stopped.output}`);
+  // No `ordewell` there now is said by the connect below, with how to install it.
+  return connectRemote(host, deps);
 }
 
 export type RemoteFolder = { ok: true; path: string; folders: string[] } | { ok: false; message: string };

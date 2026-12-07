@@ -11,7 +11,9 @@ import {
   probeDaemon,
   readDaemonToken,
   listRemoteFolder,
+  POSIX_SHELL,
   readLiveHolder,
+  restartRemoteDaemon,
   readSshConfigHosts,
   resolveDaemonPort,
   stopDaemonAt,
@@ -173,8 +175,10 @@ async function main(): Promise<void> {
 
   // Other machines, over the system's ssh with the user's own config and keys (ADR-0084).
   const ssh = systemSsh();
+  const remoteDeps = { ssh, contract: DAEMON_CONTRACT, appVersion: app.getVersion() };
   const remotes = new RemoteMachines({
-    connect: (target, onStep) => connectRemote(target, { ssh, contract: DAEMON_CONTRACT, appVersion: app.getVersion(), onStep }),
+    connect: (target, onStep) => connectRemote(target, { ...remoteDeps, onStep }),
+    restart: (target) => restartRemoteDaemon(target, remoteDeps),
     listFolder: (target, path) => listRemoteFolder(ssh, target, path),
     proxyOf: (connection) => new DaemonProxy({
       port: () => connection.localPort,
@@ -243,6 +247,13 @@ async function main(): Promise<void> {
     // The same PATH the daemon and its runners get, not the GUI launch's.
     env: async () => withPath(process.env, await augmentedPath()),
     words: (file, env) => openWordLink(process.platform, file, env),
+    remote: {
+      shell: POSIX_SHELL,
+      call: async (host, routeId, params) => {
+        const built = buildRequest(routeId, params);
+        return built.ok ? remotes.proxy(host).call(built.request) : { ok: false };
+      },
+    },
   });
 
   // A red disc drawn over a taskbar button on Windows, where no numeric badge exists.

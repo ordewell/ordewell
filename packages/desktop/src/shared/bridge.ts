@@ -22,9 +22,13 @@ export interface AppInfo {
 /**
  * Which window this renderer is: main knows, so a renderer never names its own
  * workspace. `host` is the machine a remote folder is on (ADR-0084 M5): its
- * sessions, files and git come from that machine's daemon.
+ * sessions, files and git come from that machine's daemon. `editor`, for such
+ * a window only, is the one that can open its folder, when one here can.
  */
-export type WindowContext = { kind: 'welcome' } | { kind: 'workspace'; path: string; host?: string };
+export type WindowContext = { kind: 'welcome' } | { kind: 'workspace'; path: string; host?: string; editor?: RemoteEditorName };
+
+/** An editor that can open a folder on another machine, over its own Remote-SSH (ADR-0084 M10). */
+export type RemoteEditorName = 'VS Code' | 'Cursor';
 
 /** A workspace's git, as the welcome window last saw it: one repository's branch, or a folder of them (ADR-0014). */
 export type RecentGit =
@@ -91,7 +95,8 @@ export type DaemonStatus =
   | { state: 'unauthorized'; port: number; tokenPresented: boolean }
   /** Something that is not a daemon holds the port. */
   | { state: 'port-taken'; port: number }
-  | { state: 'failed'; port: number; message: string; logPath: string; host?: string };
+  /** `restartable`, a remote window's only: restarting that machine's daemon puts it right. */
+  | { state: 'failed'; port: number; message: string; logPath: string; host?: string; restartable?: boolean };
 
 /** The daemon that holds a session this window joined (ADR-0063 H8), for the joined chip and status bar. */
 export interface HolderView {

@@ -36,8 +36,6 @@ const VIEWS: ReadonlyArray<{ register(api: FrameApi): Unregister }> = [
 ];
 
 export function registerViews(api: FrameApi): Unregister {
-  // A shell started from a remote window would run on this machine (ADR-0084 M10).
-  const views = api.host === undefined ? VIEWS : VIEWS.filter((view) => view !== terminalPanel);
-  const offs = views.map((view) => view.register(api));
+  const offs = VIEWS.map((view) => view.register(api));
   return () => { for (const off of offs) off(); };
 }

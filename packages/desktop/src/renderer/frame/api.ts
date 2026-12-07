@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { IconComponent, StatusId } from '@ordewell/ui/design';
+import type { RemoteEditorName } from '../../shared/bridge';
 import type { ActivityId, Tab, TabRef } from './layout';
 
 export type { ActivityId, Tab, TabRef, ViewScope } from './layout';
@@ -133,10 +134,13 @@ export interface FrameApi {
   readonly workspace: string;
   /**
    * The machine the workspace is on, when it is not this one (ADR-0084 M5).
-   * Nothing a remote window offers may act on this machine (M10), so what
-   * would (the terminal, a sign-in, Open in editor, Reveal) is not offered.
+   * Nothing a remote window offers may act on this machine (M10): main runs
+   * the terminal, a sign-in and Restart daemon there, and what only makes
+   * sense here (Reveal) is not offered.
    */
   readonly host?: string;
+  /** The editor that can open a remote window's folder; absent when none here can, and on this machine. */
+  readonly remoteEditor?: RemoteEditorName;
   readonly platform: string;
   /** Whether the daemon is away (setReadOnly): no command of a session's can act until it is back (W15). */
   readonly readOnly: boolean;
