@@ -8,6 +8,45 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.15.11] - 2026-12-07
+
+### Added
+
+- **Contributors:** more unit tests, for quoted lists in messages (#357; thanks
+  @yashh1323), for stop signals and the account sign-in wording (#358, #359;
+  thanks @lb1192176991-lab) and for session folders (#362; thanks
+  @victorvlr).
+
+### Fixed
+
+- Since Cursor was renamed to Grok Build, the vendor's current pages install a
+  new unified CLI that Ordewell has not been tested with. Ordewell's install
+  links now give the earlier installers (#369).
+  - Cursor users should install the Cursor CLI with
+    `curl https://cursor.com/install -fsS | bash`, or on Windows in PowerShell
+    `irm 'https://cursor.com/install?win32=true' | iex`, then sign in with
+    `cursor-agent login`.
+  - Grok Build users who are on a `2.x` version can go back with
+    `curl -fsSL https://x.ai/cli/install.sh | bash && grok update --legacy-stable`,
+    or on Windows `irm https://x.ai/cli/install.ps1 | iex` and then
+    `grok update --legacy-stable`.
+  - A Cursor planner, a read-only Cursor task and a Grok Build planner now
+    refuse to start where Ordewell recognizes the unified CLI, and say what to
+    install instead. Writable tasks are not checked, and neither is Cursor on
+    Windows.
+- A held automatic merge is now explained. When it waits for an ops or script
+  task running in your checkout, Ordewell says so and names the task, and
+  lists the merge gate under what needs you, so you can use Merge all without
+  waiting. The planner is also told that a long wait or poll script
+  delays merge gates (#370).
+
+### Documentation
+
+- [Planners and runners](docs/planners-and-runners.md) has sections for GitHub
+  Copilot CLI and Cursor (#360, #361; thanks @lb1192176991-lab).
+- [Skills](docs/skills.md) walks through writing a planner skill from start to
+  finish (#364; thanks @victorvlr).
+
 ## [0.15.10] - 2026-12-06
 
 ### Added
