@@ -116,6 +116,56 @@ describe('two windows on one session', () => {
     expect(shown).toContain(OUTDATED);
   });
 
+  // The window's own save comes back too, with a picker of it perhaps open: nothing may go back to loading.
+  it('reads changed settings without putting the pickers back into loading', async () => {
+    const { daemon, a } = await twoWindows({
+      'runners.list': () => ok({ runners: [] }),
+      'models.list': () => ok({ models: [], modelsByRunner: {}, modesByRunner: {}, providers: [] }),
+      'settings.get': () => ok({ aiProvider: 'openrouter', modelAllowlist: {} }),
+    });
+    await settle();
+    const seen: string[] = [];
+    a.port('conversation').subscribe((msg) => {
+      if (msg.type === 'agentDetection' || msg.type === 'modelDiscovery') seen.push(`${msg.type}:${msg.state}`);
+      if (msg.type === 'setModelAllowlist') seen.push(msg.type);
+    });
+
+    await act(async () => { daemon.push('s1', { type: 'settings_changed' }); });
+
+    await waitFor(() => expect(seen).toContain('setModelAllowlist'));
+    expect(seen).not.toContain('agentDetection:detecting');
+    expect(seen).not.toContain('modelDiscovery:loading');
+  });
+
+  // A planner pick answers once what it saved is drawn, which a read started meanwhile must not take from it.
+  it('does not overtake a detection under way with the read a change asks for', async () => {
+    let release = (): void => undefined;
+    let hold = false;
+    const models = () => ok({ models: [], modelsByRunner: {}, modesByRunner: {}, providers: [] });
+    const { daemon, a } = await twoWindows({
+      'runners.list': () => ok({ runners: [] }),
+      'models.list': () => (hold ? new Promise((resolve) => { release = () => resolve(models()); }) : models()),
+      'settings.get': () => ok({ aiProvider: 'openrouter', modelAllowlist: {} }),
+    });
+    await settle();
+    hold = true;
+    let saved = false;
+    let pick: Promise<void> = Promise.resolve();
+    await act(async () => { pick = a.handle({ type: 'setPlanner', provider: 'openrouter', requestId: 'p1' }).then(() => { saved = true; }); });
+    await settle();
+    const reads = daemon.calls('models.list').length;
+    hold = false;
+
+    await act(async () => { daemon.push('s1', { type: 'settings_changed' }); });
+    await settle();
+
+    expect(saved).toBe(false);
+    // Only the window with no detection of its own under way has read again.
+    expect(daemon.calls('models.list')).toHaveLength(reads + 1);
+    await act(async () => { release(); await pick; });
+    await waitFor(() => expect(daemon.calls('models.list')).toHaveLength(reads + 2));
+  });
+
   it('reads its settings again when the daemon says they changed', async () => {
     const { daemon } = await twoWindows();
     await settle();

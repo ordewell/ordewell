@@ -298,6 +298,7 @@ export class DaemonHost {
   private readonly reread = new Coalesced(() => this.readPlan());
   /** An account change in Settings and its own socket frame often come together: one detection runs, one more queued. */
   private readonly accountsReread = new Coalesced(() => this.refreshCatalog());
+  private readonly settingsReread = new Coalesced(() => this.rereadSettings());
   private snapshot: SessionSnapshotView;
   private stream: SessionStream | null = null;
   private unsubscribe: (() => void) | null = null;
@@ -461,6 +462,12 @@ export class DaemonHost {
   private async refreshCatalog(): Promise<void> {
     await this.agents.detect();
     await this.sendSkills();
+    for (const listener of [...this.catalogListeners]) listener();
+  }
+
+  /** Another client's save, or this window's own coming back: what is drawn from the settings is read again. */
+  private async rereadSettings(): Promise<void> {
+    await this.agents.reread();
     for (const listener of [...this.catalogListeners]) listener();
   }
 
@@ -1957,12 +1964,7 @@ export class DaemonHost {
       this.rejoinBackoff.reset();
       // Unstamped and about the machine, not this session: no transcript or run is drawn from it.
       if (isAccountsChanged(event.frame)) { this.accountsChanged(); return; }
-      // Another client's save, or this window's own coming back: both are read again.
-      if (isSettingsChanged(event.frame)) {
-        this.accountsChanged();
-        void this.readRunSettings(sessionId);
-        return;
-      }
+      if (isSettingsChanged(event.frame)) { this.settingsReread.request(); return; }
       // Widened first: narrowing a session frame to one it never is leaves nothing to read.
       const shared: { type: string } = event.frame;
       if (isPlannerQueue(shared)) {
