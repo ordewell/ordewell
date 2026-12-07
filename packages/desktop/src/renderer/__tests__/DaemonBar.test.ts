@@ -52,4 +52,9 @@ describe('a remote window\'s daemon (ADR-0084)', () => {
       actions: [{ action: 'retry', label: 'Reconnect' }],
     });
   });
+
+  it('offers Restart daemon where restarting that machine\'s daemon is what helps', () => {
+    expect(cardFor({ state: 'failed', port: 0, host: 'devbox', message: 'The daemon on devbox still runs Ordewell 0.14.0.', logPath: '', restartable: true })?.actions)
+      .toEqual([{ action: 'restart', label: 'Restart daemon' }, { action: 'retry', label: 'Reconnect' }]);
+  });
 });

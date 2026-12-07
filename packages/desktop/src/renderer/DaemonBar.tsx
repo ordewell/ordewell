@@ -16,13 +16,17 @@ function versionOf(view: { version?: string; contract?: number }): string {
 
 /** What each state tells the user and lets them do (design W15), or nothing when all is well. */
 export function cardFor(status: DaemonStatus): Card | undefined {
-  // A remote window's daemon runs on its machine and is never started from here (ADR-0084 M4).
+  // A remote window's daemon runs on its machine: Reconnect starts it there over
+  // ssh, and Restart is that machine's too (ADR-0084 M4, M10).
   if (status.state === 'failed' && status.host !== undefined) {
     return {
       tone: 'error',
       title: `Not connected to ${status.host}`,
       body: `${status.message} Runs there keep going.`,
-      actions: [{ action: 'retry', label: 'Reconnect' }],
+      actions: [
+        ...(status.restartable ? [{ action: 'restart' as const, label: 'Restart daemon' }] : []),
+        { action: 'retry', label: 'Reconnect' },
+      ],
     };
   }
   switch (status.state) {

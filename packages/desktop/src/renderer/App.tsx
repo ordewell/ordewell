@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button, EmptyState, LoadingState } from '@ordewell/ui/design';
-import type { DaemonStatus, WindowContext } from '../shared/bridge';
+import type { DaemonStatus, RemoteEditorName, WindowContext } from '../shared/bridge';
 import { registerFrameCommands } from './frame/commands';
 import { Frame } from './frame/Frame';
 import { FrameProvider, FrameStore } from './frame/store';
@@ -11,7 +11,7 @@ import { registerViews } from './views';
 import { Welcome } from './Welcome';
 
 /** A workspace window: the frame, with every view module registered into it. */
-function WorkspaceWindow({ path, host, status }: { path: string; host?: string; status: DaemonStatus | undefined }): JSX.Element | null {
+function WorkspaceWindow({ path, host, editor, status }: { path: string; host?: string; editor?: RemoteEditorName; status: DaemonStatus | undefined }): JSX.Element | null {
   const [store, setStore] = useState<FrameStore>();
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
@@ -26,6 +26,7 @@ function WorkspaceWindow({ path, host, status }: { path: string; host?: string; 
       setStore(new FrameStore({
         workspace: path,
         ...(host !== undefined ? { host } : {}),
+        ...(editor !== undefined ? { remoteEditor: editor } : {}),
         platform: info.platform,
         viewport: { width: window.innerWidth, height: window.innerHeight },
         layout: prefs.layouts[layoutKey],
@@ -43,7 +44,7 @@ function WorkspaceWindow({ path, host, status }: { path: string; host?: string; 
       }));
     }).catch((reason: unknown) => { if (live) setError(reason instanceof Error ? reason.message : String(reason)); });
     return () => { live = false; };
-  }, [path, host, attempt]);
+  }, [path, host, editor, attempt]);
 
   useEffect(() => {
     if (!store) return;
@@ -80,7 +81,7 @@ export function App(): JSX.Element | null {
     return () => { live = false; };
   }, [attempt]);
 
-  if (context?.kind === 'workspace') return <WorkspaceWindow path={context.path} {...(context.host !== undefined ? { host: context.host } : {})} status={status} />;
+  if (context?.kind === 'workspace') return <WorkspaceWindow path={context.path} {...(context.host !== undefined ? { host: context.host } : {})} {...(context.editor !== undefined ? { editor: context.editor } : {})} status={status} />;
   if (context?.kind !== 'welcome') return error
     ? <EmptyState title="Ordewell could not open" body={error} action={<Button onClick={() => setAttempt((value) => value + 1)}>Retry</Button>} />
     : <LoadingState label="Opening Ordewell…" />;

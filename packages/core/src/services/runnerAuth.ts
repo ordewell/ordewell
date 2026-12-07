@@ -1,3 +1,4 @@
+import { baseRunnerOf } from './runnerAccountIds';
 import { execFile } from 'child_process';
 import { resolve } from 'path';
 import { runnerCommand, type RunnerManifest, type RunnerAuthSpec, type RunnerAuthStatus } from '../plugins/types';
@@ -169,6 +170,20 @@ export function runnerSignIn(runner: string): RunnerSignIn | undefined;
 export function runnerSignIn(runner: RunnerManifest | string): RunnerSignIn | undefined {
   const manifest = typeof runner === 'string' ? builtinManifestOf(runner) : runner;
   return manifest && signInOf(manifest, connectorFor(manifest.name)?.signInRoute);
+}
+
+/**
+ * The login to run for `runner` on a machine whose browser is elsewhere
+ * (ADR-0084): the agent's own, in its form that needs no callback there.
+ * An account's runner runs its agent's.
+ */
+export function remoteLoginArgv(runner: string): string[] | undefined {
+  const manifest = builtinManifestOf(baseRunnerOf(runner));
+  if (!manifest) return undefined;
+  const login = signInOf(manifest).login;
+  if (!login) return undefined;
+  const remote = manifest.auth?.remoteLoginArgs;
+  return remote ? [login[0]!, ...remote] : login;
 }
 
 /**

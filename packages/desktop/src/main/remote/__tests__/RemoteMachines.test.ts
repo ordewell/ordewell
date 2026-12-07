@@ -23,7 +23,7 @@ function connection(target: string): FakeConnection {
   return conn;
 }
 
-function setup(results: Array<RemoteConnectResult | (() => RemoteConnectResult)> = []) {
+function setup(results: Array<RemoteConnectResult | (() => RemoteConnectResult)> = [], restarts: RemoteConnectResult[] = []) {
   const made: FakeConnection[] = [];
   const proxies: Array<{ port: number; hostPort: number; token: string }> = [];
   const deps: RemoteMachinesDeps = {
@@ -31,6 +31,13 @@ function setup(results: Array<RemoteConnectResult | (() => RemoteConnectResult)>
       onStep('ssh');
       const next = results.shift();
       if (next) return typeof next === 'function' ? next() : next;
+      const conn = connection(target);
+      made.push(conn);
+      return { ok: true, connection: conn } as const;
+    }),
+    restart: vi.fn(async (target: string) => {
+      const next = restarts.shift();
+      if (next) return next;
       const conn = connection(target);
       made.push(conn);
       return { ok: true, connection: conn } as const;
@@ -114,5 +121,36 @@ describe('RemoteMachines', () => {
     expect(await machines.listFolder('devbox', '~')).toEqual({ ok: false, message: 'Not connected to devbox.' });
     await machines.connect('devbox');
     expect(await machines.listFolder('devbox', '~')).toEqual({ ok: true, path: '~', folders: [] });
+  });
+
+  const OLD_DAEMON: RemoteConnectResult = { ok: false, step: 'contract', problem: { kind: 'mismatch', message: 'The daemon on devbox still runs 0.14.0.', command: 'ordewell stop --server', restartable: true } };
+
+  it('restarts the daemon of a machine whose old one a restart would put right, and connects to the new one', async () => {
+    const { machines, deps } = setup([OLD_DAEMON]);
+    await machines.connect('devbox');
+    expect(machines.status('devbox')).toMatchObject({ state: 'failed', restartable: true });
+    expect(await machines.restart('devbox')).toEqual({ ok: true });
+    expect(deps.restart).toHaveBeenCalledWith('devbox');
+    expect(machines.status('devbox').state).toBe('connected');
+    expect(await machines.proxy('devbox').call({ method: 'GET', path: '/api/sessions' })).toMatchObject({ ok: true });
+  });
+
+  it('keeps Restart on offer, with why, when the restart was refused', async () => {
+    const busy: RemoteConnectResult = { ok: false, step: 'contract', problem: { kind: 'daemon-failed', message: 'Work is under way on devbox.', restartable: true } };
+    const { machines } = setup([OLD_DAEMON], [busy]);
+    await machines.connect('devbox');
+    expect(await machines.restart('devbox')).toEqual({ ok: false, message: 'Work is under way on devbox.' });
+    expect(machines.status('devbox')).toMatchObject({ state: 'failed', restartable: true, message: 'Work is under way on devbox.' });
+  });
+
+  it('restarts no daemon that is connected, or that a restart would not help', async () => {
+    const { machines, deps } = setup([{ ok: false, step: 'ssh', problem: { kind: 'unreachable', message: 'devbox did not answer.' } }]);
+    await machines.connect('devbox');
+    expect(machines.status('devbox')).not.toHaveProperty('restartable');
+    expect((await machines.restart('devbox')).ok).toBe(false);
+    await machines.connect('devbox');
+    expect((await machines.restart('devbox')).ok).toBe(false);
+    expect((await machines.restart('never-connected')).ok).toBe(false);
+    expect(deps.restart).not.toHaveBeenCalled();
   });
 });
