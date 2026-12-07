@@ -61,7 +61,8 @@ export type Effect =
   | { type: 'removeAccount'; runner: string }
   /** The agent's own login under an account's folder; the daemon names the command and the variable. */
   | { type: 'accountLogin'; runner: string; label: string }
-  | { type: 'loadSession'; sessionId: string }
+  /** `rejoined`: it is the session of the daemon an earlier TUI left running. */
+  | { type: 'loadSession'; sessionId: string; rejoined?: true }
   | { type: 'deleteSession'; sessionId: string }
   | { type: 'forkConversation'; sessionId: string }
   /** `pick` is `/rewind <n>`: the messages are wanted to quote message n in the confirmation, not to fill the picker. */
@@ -149,6 +150,8 @@ export type Effect =
   | { type: 'firstRunFeedback'; summary: ExecutionSummary }
   /** Opens a page in the browser: only ever because the person typed the command that names it. */
   | { type: 'openLink'; url: string }
+  /** Asks the daemon whether a run is live before the TUI quits. */
+  | { type: 'checkQuit' }
   | { type: 'exit' };
 
 /** A delegated task, named by the plan that holds it: a task's id means nothing outside its plan. */
@@ -290,6 +293,10 @@ export type Action =
   /** What `/update` would run, or why it runs nothing (`status` non-zero when that is a failure). */
   /** The version check named a newer version; `line` is its full sentence, as the transcript shows it. */
   | { type: 'updateKnown'; latest: string; line: string }
+  /** The daemon's answer to `checkQuit`. */
+  | { type: 'quitChecked'; live: boolean }
+  /** At start: this TUI joined the daemon an earlier one left, which holds `sessionId`. */
+  | { type: 'rejoin'; sessionId: string }
   | { type: 'updatePlanned'; plan: { kind: 'run'; shown: string } | { kind: 'none'; message: string; status: number } }
   | { type: 'resize'; rows: number; cols: number }
   /** Every plan below `sessionId`, the root, whole: the list replaces the one held (ADR-0055 D20). */
@@ -314,6 +321,11 @@ export interface Step {
 export function step(state: TuiState, effects: Effect[] = []): Step {
   return { state, effects };
 }
+
+export const exit = (state: TuiState): Step => step({ ...state, exiting: true }, [{ type: 'exit' }]);
+
+/** A daemon that goes with the TUI takes its run with it, so there is nothing to ask. */
+export const requestQuit = (state: TuiState): Step => (state.quitAsks ? step(state, [{ type: 'checkQuit' }]) : exit(state));
 
 export const fail = (state: TuiState, message: string): Step => step(reportError(state, message));
 

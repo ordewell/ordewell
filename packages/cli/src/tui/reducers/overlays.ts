@@ -10,7 +10,7 @@ import { WHEEL_NOTCH, isWheel, pageNotch, scrollPointed } from './pointer';
 import { taskActionEffect } from './planPane';
 import { assignTaskEffort, assignTaskSkills, assignTaskMode, assignTaskModel, assignTaskRunner } from './taskEdits';
 import { say } from '../transcript';
-import { clamp, digitRow, editText, fail, step, type Step } from './shared';
+import { clamp, digitRow, editText, exit, fail, step, type Step } from './shared';
 import { answerSaveSettings } from './settings';
 import { chooseAnswer, chooseEscalation, confirmedAnswer, noteEntered } from './inbox';
 import { handleStepperKey } from './stepper';
@@ -65,7 +65,7 @@ function handleConfirmKey(
   const chosen = key.name === 'enter' ? choice.index : key.name === 'char' ? Number(key.char) - 1 : -1;
   const option = choice.options[chosen];
   if (!option) return step(state);
-  return option.confirms ? runConfirm(state, overlay) : step({ ...state, overlay: null });
+  return option.confirms ? runConfirm(state, { ...overlay, action: option.action ?? overlay.action }) : step({ ...state, overlay: null });
 }
 
 function runConfirm(
@@ -73,6 +73,7 @@ function runConfirm(
   overlay: Extract<NonNullable<TuiState['overlay']>, { kind: 'confirm' }>,
 ): Step {
   const closed = { ...state, overlay: null };
+  if (overlay.action.kind === 'quit') return exit({ ...closed, keepRunOnExit: overlay.action.keepRun });
   if (overlay.action.kind === 'new-session') return newSession(closed);
   if (overlay.action.kind === 'update') {
     // Events keep arriving while the question is open, a run's start among them.

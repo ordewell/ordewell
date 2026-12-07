@@ -1,7 +1,8 @@
 import { spawn } from 'child_process';
 import { resolve } from 'path';
-import { assertWorkspaceExists, augmentedPath, claimFirstRunFeedback, createSkillsService, EnvConfig, loginEndOf, mintSessionId, planDirectLaunch, SettingsService, withPath, workspaceEnvOf } from '@ordewell/core';
-import { ensureDaemonOwned, findFreePort, resolvePort, stopDaemon } from '../daemon';
+import { assertWorkspaceExists, augmentedPath, claimDaemon, claimFirstRunFeedback, createSkillsService, EnvConfig, loginEndOf, mintSessionId, planDirectLaunch, SettingsService, withPath, workspaceEnvOf } from '@ordewell/core';
+import { ensureDaemonOwned, findFreePort, resolvePort, stopDaemon, tuiDaemonOutlives } from '../daemon';
+import { daemonHasLiveRun, findLeftDaemon } from '../leftDaemon';
 import { ApiClient } from '../apiClient';
 import { flag, saveLastSession } from '../utils';
 import { saveEnvVar, shellEnvValue } from '../utils/env';
@@ -53,8 +54,16 @@ export interface HandleTuiOptions {
 }
 
 /**
+ * What happens to the daemon as the TUI goes. `default` is the answer nobody
+ * was there to give: a live run is kept (ADR-0084 M7).
+ */
+type Leaving = 'stop' | 'keep' | 'default' | 'hangup';
+
+/**
  * `ordewell tui` — the full-screen terminal client. By default each launch
- * gets its own private daemon, so two terminals never share a session list.
+ * gets its own private daemon, so two terminals never share a session list,
+ * unless an earlier one left its daemon running in this folder: that one is
+ * rejoined.
  * Pass `--port`/`ORDEWELL_PORT` to instead drive the well-known daemon other
  * CLI invocations use, so a plan started here can be picked up from another
  * terminal. (The VS Code extension runs core's `Session` in-process; a plan
@@ -98,11 +107,19 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
   // free port, private by construction; `--port`/`ORDEWELL_PORT` opts back
   // into the shared daemon (e.g. to pick up a plan from another CLI or TUI).
   const explicitPort = flag(subArgs, '--port') || process.env.ORDEWELL_PORT;
-  const targetPort = explicitPort ? resolvePort(subArgs) : await findFreePort();
-  const { port, owned: ownedAtLaunch } = await ensureDaemonOwned(targetPort, { detached: false, cwd: workspace });
+  // Whether this TUI's daemon keeps its run going without it (ADR-0084 M7).
+  const outlives = tuiDaemonOutlives();
+  const found = outlives ? await findLeftDaemon(workspace).catch(() => null) : null;
+  const wanted = explicitPort ? resolvePort(subArgs) : undefined;
+  const left = found && (wanted === undefined || wanted === found.port) ? found : null;
+  const targetPort = left?.port ?? wanted ?? await findFreePort();
+  // Before anything else is asked of it: unclaimed, it may go as idle.
+  if (left) claimDaemon(left.port, process.pid);
+  const { port, owned: startedHere } = await ensureDaemonOwned(targetPort, { tui: true, cwd: workspace });
   // Not const: a daemon we did not start can die and be replaced by one we
-  // did, and only the one we started may be stopped on the way out.
-  let owned = ownedAtLaunch;
+  // did. Only the one we started, or rejoined as ours, may be stopped on the
+  // way out.
+  let owned = startedHere || left !== null;
   const api = new ApiClient(port, workspace, 'tui');
 
   // eslint-disable-next-line prefer-const
@@ -169,11 +186,12 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
       autonomous: settings.autonomousMode(),
       plannerEnvOverride: shellEnvValue('AI_PROVIDER') ?? '',
       customEndpoint: new EnvConfig().openaiCompatibleBaseUrl,
-      ...(ownedAtLaunch ? { runSettings: settings.getRunSettings(), runSettingsKnown: true } : {}),
+      ...(startedHere ? { runSettings: settings.getRunSettings(), runSettingsKnown: true } : {}),
       mouseCapture,
       taskSkills,
       versionCheckNotice,
       knownUpdate,
+      quitAsks: outlives,
     },
     draw: (frame) => terminal?.draw(frame),
     perform: (effect) =>
@@ -230,13 +248,14 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
           if (exiting) return false;
           // `quiet`, because this runs with the full-screen frame on the
           // terminal — the usual "Starting daemon..." lines would be painted
-          // into it. `detached: false` matches launch, so the replacement dies
-          // with this TUI exactly as the original would have.
-          const { owned: freshlyOwned } = await ensureDaemonOwned(port, { detached: false, quiet: true, cwd: workspace });
+          // into it.
+          const { owned: freshlyOwned } = await ensureDaemonOwned(port, { tui: true, quiet: true, cwd: workspace });
           if (freshlyOwned) owned = true;
           return true;
         },
-        exit: () => shutdown(0),
+        exit: () => quit(),
+        // A daemon this TUI did not start goes on without it either way.
+        hasLiveRun: async () => owned && daemonHasLiveRun(port),
         // A TUI has a person at its keyboard, or it would not have started;
         // piped output is still no place for the notice (ADR-0075).
         claimFirstRunFeedback: (summary) => claimFirstRunFeedback(summary, { interactive: process.stdin.isTTY === true && process.stdout.isTTY === true }),
@@ -249,7 +268,7 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
           run: runSelfUpdate,
         },
       }),
-    onExit: () => shutdown(0),
+    onExit: () => quit(),
     // The same pointer `ordewell plan` leaves, so `ordewell merge`,
     // The one-shot commands act on the session this
     // TUI is showing instead of saying there is none.
@@ -280,6 +299,7 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
   app.dispatch({ type: 'resize', rows, cols });
   app.start();
   appStarted = true;
+  if (left) app.dispatch({ type: 'rejoin', sessionId: left.sessionId });
   // Again, though `initial` carried it: an answer that came between `createApp`
   // and here would otherwise reach neither.
   if (knownUpdate) app.dispatch({ type: 'updateKnown', ...knownUpdate });
@@ -287,19 +307,30 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
   const inputNotice = windowsInputNotice();
   if (inputNotice) app.dispatch({ type: 'notice', message: inputNotice });
 
-  // A daemon this TUI spawned dies with it — tasks mid-flight are abandoned,
-  // not reconciled; the next launch respawns a fresh daemon and reloads the
-  // saved plan, which fails any still-'in_progress' task as interrupted, so
-  // the inbox lists it and a retry or Execute reruns it from scratch.
+  function quit(): void {
+    shutdown(0, app.getState().keepRunOnExit ? 'keep' : 'stop');
+  }
+
+  // A daemon that is stopped abandons its tasks mid-flight, not reconciled;
+  // the next launch respawns a fresh one and reloads the saved plan, which
+  // fails any still-'in_progress' task as interrupted, so the inbox lists it
+  // and a retry or Execute reruns it from scratch. One that is kept finishes
+  // its run and then goes by itself.
   // The stop is awaited: exiting in the same tick abandons it before its first
-  // request, leaving the daemon to notice the parent is gone on its own. A
-  // daemon that does not answer only gets the grace below, and a second
-  // signal while it is out exits at once.
-  function shutdown(code: number): void {
+  // request. A daemon that does not answer only gets the grace below, and a
+  // second signal while it is out exits at once.
+  function shutdown(code: number, how: Leaving): void {
     if (exiting) return process.exit(code);
     leaveTerminal();
-    if (!owned) return process.exit(code);
-    void stopOwnedDaemon().then(() => process.exit(code));
+    // A terminal that went away always keeps the run, and has no one to tell.
+    if (!owned || (outlives && how === 'hangup')) return process.exit(code);
+    void leaveDaemon(how).then(() => process.exit(code));
+  }
+
+  async function leaveDaemon(how: Leaving): Promise<void> {
+    const keep = outlives && (how === 'keep' || (how === 'default' && await daemonHasLiveRun(port)));
+    if (!keep) return stopOwnedDaemon();
+    console.log('The run keeps going in the background. Run `ordewell tui` in this folder to see it again.');
   }
 
   function leaveTerminal(): void {
@@ -340,18 +371,18 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
   }
 
   // Restore the terminal even if something below us throws, the shell kills
-  // us, or the terminal itself closes (SIGHUP) — and either way, take our
-  // daemon down with us.
+  // us, or the terminal itself closes (SIGHUP). None of these is a person
+  // choosing to stop a run.
   process.on('SIGINT', () => {
     // A login's Ctrl-C is the child's: the tty sent it to the whole foreground
     // group, and quitting here would take the TUI down with a login the user
     // only meant to cancel. The child exits and `/login` resumes the screen.
     // An update's Ctrl-C is its own the same way, and the TUI exits with its status.
     if (loginRunning || updating) return;
-    shutdown(0);
+    shutdown(0, 'default');
   });
-  process.on('SIGTERM', () => shutdown(0));
-  process.on('SIGHUP', () => shutdown(0));
+  process.on('SIGTERM', () => shutdown(0, 'default'));
+  process.on('SIGHUP', () => shutdown(0, 'hangup'));
   // Ctrl-Z then `fg`: the shell had the terminal in between and handed back a
   // plain one — main screen, cursor shown, none of our modes, and in particular
   // no mouse tracking, which is why the wheel died until `/mouse` was toggled.
@@ -366,7 +397,7 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
     // ALT_SCREEN_OFF that close() sends; leave the screen first.
     terminal?.close();
     console.error(`Fatal: ${err.message}`);
-    shutdown(1);
+    shutdown(1, 'default');
   });
 
   // Hold the process open; the key listener drives everything from here.

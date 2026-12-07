@@ -320,6 +320,8 @@ export interface ConfirmOption {
   label: string;
   /** Whether choosing this runs the overlay's `action`; otherwise it just closes. */
   confirms: boolean;
+  /** Run in place of the overlay's, where the options differ in what they do. */
+  action?: ConfirmAction;
 }
 
 export interface ConfirmChoice {
@@ -347,6 +349,8 @@ export type PromptAction =
 
 /** A confirmation overlay for destructive actions — enter confirms, escape cancels, unless it offers a `choice`. */
 export type ConfirmAction =
+  /** Quitting during a live run: the TUI exits either way, and `keepRun` leaves its daemon to finish. */
+  | { kind: 'quit'; keepRun: boolean }
   | { kind: 'new-session' }
   /** `/update`: the TUI exits and the update runs on its terminal (ADR-0048). */
   | { kind: 'update' }
@@ -728,6 +732,10 @@ export interface TuiState {
   rows: number;
   cols: number;
   exiting: boolean;
+  /** This TUI's daemon outlives it, so quitting during a run asks what to do with the run (ADR-0084 M7). */
+  quitAsks: boolean;
+  /** How the person answered that: the daemon is left running as this TUI exits. */
+  keepRunOnExit: boolean;
   /** Cycles while a task is running to animate the plan pane's spinner. */
   spinnerFrame: number;
   /**
@@ -984,6 +992,8 @@ export const STATE_SCOPE = {
   rows: 'screen',
   cols: 'screen',
   exiting: 'screen',
+  quitAsks: 'screen',
+  keepRunOnExit: 'screen',
   spinnerFrame: 'screen',
   now: 'screen',
 } satisfies Record<keyof TuiState, Scope>;
@@ -1091,6 +1101,8 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     rows: 24,
     cols: 80,
     exiting: false,
+    quitAsks: false,
+    keepRunOnExit: false,
     spinnerFrame: 0,
     now: 0,
     mergeAsked: false,

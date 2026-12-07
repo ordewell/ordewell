@@ -80,6 +80,7 @@ export function createApp(
     version: serverVersion(),
     contract: DAEMON_CONTRACT,
     live: pool.workLive(),
+    runLive: pool.runLive(),
   } satisfies ServerInfoResponse));
 
   app.route('/api/sessions', sessionsRoute(pool));
@@ -107,7 +108,8 @@ export function createApp(
   return app;
 }
 
-export function attachWsHandler(server: Server, pool: OrchestratorPool, admission: AdmissionContext) {
+/** Answers how many sockets are open, which is who is following something here. */
+export function attachWsHandler(server: Server, pool: OrchestratorPool, admission: AdmissionContext): () => number {
   const handler = createWsHandler(pool);
   server.on('upgrade', (request, socket, head) => {
     const decision = decideAdmission({
@@ -128,6 +130,7 @@ export function attachWsHandler(server: Server, pool: OrchestratorPool, admissio
       socket.destroy();
     }
   });
+  return handler.connected;
 }
 
 const REASON_PHRASE: Record<number, string> = { 401: 'Unauthorized', 403: 'Forbidden' };

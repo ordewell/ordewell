@@ -25,7 +25,7 @@ import { plannerStepper } from './reducers/plannerStepper';
 import {
   handleMouseSelect, isMouseSelect, isScrollKey, isWheel, scrollChat, scrollDelta, scrollPointed, settlePanes, settlePlan, toggleDetail,
 } from './reducers/pointer';
-import { clamp, clampSelection, clearNotice, reportError, stale, staleFailure, step, type Action, type Effect, type RunMessage, type Step } from './reducers/shared';
+import { clamp, clampSelection, clearNotice, exit, reportError, requestQuit, stale, staleFailure, step, type Action, type Effect, type RunMessage, type Step } from './reducers/shared';
 import { belongsAbove, childFailed, childGone, childKey, childLost, childMessaged, childTreeArrived, childrenListed, commandInChild, leaveChild, onParent, readLanded, routeChild, sendAllToChild, speakToChild, takeBackHeld } from './reducers/children';
 
 export { initialState } from './state';
@@ -565,6 +565,12 @@ function reduceAction(state: TuiState, action: Action): Step {
       return step(say(state, 'system', `${restarted} and retried.`), [retry]);
     }
 
+    case 'quitChecked':
+      return quitChecked(state, action.live);
+
+    case 'rejoin':
+      return step(state, [{ type: 'loadSession', sessionId: action.sessionId, rejoined: true }]);
+
     case 'updateKnown':
       return step({ ...state, knownUpdate: { latest: action.latest, line: action.line } });
 
@@ -774,6 +780,28 @@ function runStatus(state: TuiState, tasks: TaskView[]): RunStatus {
 /** What a key may clear. An ended plan draws no composer, so what it holds is not cleared unseen: leaving takes it up. */
 const draftOnScreen = (state: TuiState): boolean => !!state.editor.text && !viewOnly(state);
 
+function quitChecked(state: TuiState, live: boolean): Step {
+  if (!live) return exit({ ...state, keepRunOnExit: false });
+  // A request that arrived while the daemon was asked waits on an answer: its card stays.
+  if (state.overlay?.kind === 'approval') return step(state);
+  return step({
+    ...state,
+    overlay: {
+      kind: 'confirm',
+      title: 'Quit during a run',
+      message: 'Keep running in the background, or stop the run?',
+      action: { kind: 'quit', keepRun: true },
+      choice: {
+        index: 0,
+        options: [
+          { label: 'Keep running in the background', confirms: true },
+          { label: 'Stop the run', confirms: true, action: { kind: 'quit', keepRun: false } },
+        ],
+      },
+    },
+  });
+}
+
 /** Ctrl-C backs out one layer at a time; it only quits when there is nothing to back out of. */
 function interrupt(state: TuiState): Step {
   if (state.overlay) return step({ ...state, overlay: null });
@@ -781,7 +809,7 @@ function interrupt(state: TuiState): Step {
   // Held messages are this plan's alone: leaving would drop them unseen, so they come out into the composer first.
   if (state.child && state.queuedPrompts.length > 0 && !viewOnly(state)) return step(queueToEditor(state));
   if (state.child) return leaveChild(state);
-  return step({ ...state, exiting: true }, [{ type: 'exit' }]);
+  return requestQuit(state);
 }
 
 /**
@@ -798,9 +826,7 @@ function handleKey(state: TuiState, key: Key): Step {
   // scroll dismisses it, so the view's key hints come back.
   if (state.taskView?.notice && !isScrollKey(key)) state = clearNotice(state);
   if (key.name === 'ctrl-c') return interrupt(state);
-  if (key.name === 'ctrl-d' && !state.editor.text && !state.overlay) {
-    return step({ ...state, exiting: true }, [{ type: 'exit' }]);
-  }
+  if (key.name === 'ctrl-d' && !state.editor.text && !state.overlay) return requestQuit(state);
   if (key.name === 'ctrl-l') return step({ ...state, conversation: wiped(state.conversation), scroll: 0 });
   // A chat-pane switch: the plan pane's rows are never truncated, so there is
   // nothing there to expand. It is open mid-turn on purpose — reading the

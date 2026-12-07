@@ -26,6 +26,9 @@ import {
   probeDaemon,
   probeForwardedDaemon,
   stopDaemonAt,
+  claimDaemon,
+  daemonClaimedBy,
+  releaseDaemonClaim,
 } from '../daemonProcess';
 import { daemonTokenPath, mintDaemonToken } from '../daemonToken';
 
@@ -78,6 +81,25 @@ describe('daemon files', () => {
     expect(readPidFile(file)).toBeUndefined();
     fs.writeFileSync(file, '-3');
     expect(readPidFile(file)).toBeUndefined();
+  });
+});
+
+// A TUI that rejoins a daemon an earlier one left is not its parent: the claim
+// is how the daemon, and a third TUI, know someone is at it (ADR-0084).
+describe('a daemon claim', () => {
+  beforeEach(() => { home = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-daemon-')); });
+  afterEach(() => { fs.rmSync(home, { recursive: true, force: true }); });
+
+  it('names the process that claimed the daemon on a port, until it is released', () => {
+    expect(daemonClaimedBy(4100)).toBeUndefined();
+
+    claimDaemon(4100, 5150);
+
+    expect(daemonClaimedBy(4100)).toBe(5150);
+    expect(daemonClaimedBy(4101)).toBeUndefined();
+    releaseDaemonClaim(4100);
+    expect(daemonClaimedBy(4100)).toBeUndefined();
+    releaseDaemonClaim(4100);
   });
 });
 
@@ -135,6 +157,11 @@ describe('probeDaemon', () => {
     expect(await probeDaemon(server.port)).toMatchObject({ identity: { live: false } });
     live = 'no';
     expect(await probeDaemon(server.port)).toEqual({ kind: 'daemon', identity: { pid: 42, version: '1.2.3', contract: 7 } });
+  });
+
+  it('says whether a run is live there, apart from a planner turn', async () => {
+    server = await serve(() => ({ status: 200, body: JSON.stringify({ pid: 42, port: 1, live: true, runLive: false }) }));
+    expect(await probeDaemon(server.port)).toEqual({ kind: 'daemon', identity: { pid: 42, live: true, runLive: false } });
   });
 
   it('leaves out the version and contract a daemon older than them never sends', async () => {

@@ -10,6 +10,12 @@ const daemon = vi.hoisted(() => ({
   resolvePort: vi.fn(() => 4000),
   findFreePort: vi.fn(async () => 4000),
   stopDaemon: vi.fn(async () => {}),
+  tuiDaemonOutlives: vi.fn(() => true),
+}));
+
+const leftDaemon = vi.hoisted(() => ({
+  findLeftDaemon: vi.fn(async (): Promise<{ port: number; sessionId: string } | null> => null),
+  daemonHasLiveRun: vi.fn(async () => false),
 }));
 
 const apiClient = vi.hoisted(() => ({
@@ -18,8 +24,11 @@ const apiClient = vi.hoisted(() => ({
   // Swapped per test to shape the runner rows, auth included.
   getRunners: vi.fn(async (): Promise<Record<string, unknown>> => ({ runners: [], orchestratorModel: '' })),
   accountLogin: vi.fn(),
+  adoptSession: vi.fn(async (_sessionId: string) => ({ goal: 'The run left behind', plan: { tasks: [] } })),
   ApiClient: vi.fn(function stub() {
     return {
+      adoptSession: (id: string) => apiClient.adoptSession(id),
+      followSession: () => ({ ready: Promise.resolve(true), ended: new Promise(() => {}), close() {} }),
       accountLogin: (id: string) => apiClient.accountLogin(id),
       getRunners: () => apiClient.getRunners(),
       getSettings: () => apiClient.getSettings(),
@@ -42,6 +51,7 @@ const fakeTerminal = vi.hoisted(() => {
 });
 
 vi.mock('../../daemon', () => daemon);
+vi.mock('../../leftDaemon', () => leftDaemon);
 vi.mock('../../apiClient', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../apiClient')>();
   return { ...actual, ApiClient: apiClient.ApiClient };
@@ -66,7 +76,7 @@ vi.mock('../terminal', async (importOriginal) => ({
 
 import { handleTui, type LoginSpawn } from '../index';
 import type { SelfUpdateDeps } from '../../selfUpdate';
-import { augmentedPath, clearAugmentedPathCache, startVersionCheck } from '@ordewell/core';
+import { augmentedPath, clearAugmentedPathCache, daemonClaimedBy, releaseDaemonClaim, startVersionCheck } from '@ordewell/core';
 import { fakeSea } from '@ordewell/core/testing';
 
 type SignalName = 'SIGINT' | 'SIGTERM' | 'SIGHUP' | 'SIGCONT' | 'uncaughtException';
@@ -88,6 +98,9 @@ describe('handleTui', () => {
     apiClient.getSettings.mockImplementation(async () => ({}));
     apiClient.getRunners.mockImplementation(async () => ({ runners: [], orchestratorModel: '' }));
     daemon.ensureDaemonOwned.mockImplementation(async () => ({ port: 4000, owned: true }));
+    daemon.tuiDaemonOutlives.mockImplementation(() => true);
+    leftDaemon.findLeftDaemon.mockImplementation(async () => null);
+    leftDaemon.daemonHasLiveRun.mockImplementation(async () => false);
     fakeTerminal.onKey = undefined;
     priorListeners = new Map(SIGNALS.map((s) => [s, listenersFor(s)]));
     exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
@@ -147,7 +160,7 @@ describe('handleTui', () => {
     void handleTui([]);
 
     await vi.waitFor(() => expect(fakeTerminal.draw).toHaveBeenCalled());
-    expect(daemon.ensureDaemonOwned).toHaveBeenCalledWith(4000, { detached: false, cwd: process.cwd() });
+    expect(daemon.ensureDaemonOwned).toHaveBeenCalledWith(4000, { tui: true, cwd: process.cwd() });
     // With its workspace, so a session a restarted daemon dropped is re-adopted from there.
     expect(apiClient.ApiClient).toHaveBeenCalledWith(4000, process.cwd(), 'tui');
     const frame = fakeTerminal.draw.mock.calls[0][0] as string[];
@@ -191,7 +204,7 @@ describe('handleTui', () => {
       void handleTui(['--workspace', workspace]);
 
       await vi.waitFor(() => expect(fakeTerminal.draw).toHaveBeenCalled());
-      expect(daemon.ensureDaemonOwned).toHaveBeenCalledWith(4000, { detached: false, cwd: workspace });
+      expect(daemon.ensureDaemonOwned).toHaveBeenCalledWith(4000, { tui: true, cwd: workspace });
     } finally {
       fs.rmSync(workspace, { recursive: true, force: true });
     }
@@ -210,7 +223,7 @@ describe('handleTui', () => {
 
       await vi.waitFor(() => expect(fakeTerminal.draw).toHaveBeenCalled());
       const resolved = path.resolve('sub');
-      expect(daemon.ensureDaemonOwned).toHaveBeenCalledWith(4000, { detached: false, cwd: resolved });
+      expect(daemon.ensureDaemonOwned).toHaveBeenCalledWith(4000, { tui: true, cwd: resolved });
       expect(apiClient.ApiClient).toHaveBeenCalledWith(4000, resolved, 'tui');
     } finally {
       process.chdir(cwd);
@@ -225,7 +238,7 @@ describe('handleTui', () => {
     await vi.waitFor(() => expect(fakeTerminal.draw).toHaveBeenCalled());
     expect(daemon.resolvePort).toHaveBeenCalledWith(['--port', '3742']);
     expect(daemon.findFreePort).not.toHaveBeenCalled();
-    expect(daemon.ensureDaemonOwned).toHaveBeenCalledWith(3742, { detached: false, cwd: process.cwd() });
+    expect(daemon.ensureDaemonOwned).toHaveBeenCalledWith(3742, { tui: true, cwd: process.cwd() });
   });
 
   it('honours ORDEWELL_AUTONOMOUS_MODE=false from the environment', async () => {
@@ -416,6 +429,178 @@ describe('handleTui', () => {
 
     await vi.waitFor(() => expect(exitSpy).toHaveBeenCalledWith(0));
     expect(daemon.stopDaemon).not.toHaveBeenCalled();
+  });
+
+  // A session runs where the work is done, and keeps running there when its
+  // TUI is closed or its terminal drops (ADR-0084 M7).
+  describe('a run that outlives the TUI', () => {
+    let log: MockInstance<(...data: unknown[]) => void>;
+    beforeEach(() => {
+      vi.stubEnv('NO_COLOR', '1');
+      log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    });
+    afterEach(() => {
+      log.mockRestore();
+      vi.unstubAllEnvs();
+    });
+
+    async function started(args: string[] = []): Promise<void> {
+      void handleTui(args);
+      await vi.waitFor(() => expect(fakeTerminal.draw).toHaveBeenCalled());
+    }
+    const exitedZero = () => vi.waitFor(() => expect(exitSpy).toHaveBeenCalledWith(0));
+    const logged = () => log.mock.calls.map(([line]) => String(line)).join('\n');
+
+    async function quitDuringARun(): Promise<void> {
+      leftDaemon.daemonHasLiveRun.mockImplementation(async () => true);
+      await started();
+      fakeTerminal.onKey!({ name: 'ctrl-c' });
+      await vi.waitFor(() => expect(frame()).toContain('Keep running in the background, or stop the run?'));
+      expect(exitSpy).not.toHaveBeenCalled();
+    }
+
+    it('asks on quit, and keeping leaves the daemon running and says how to get back', async () => {
+      await quitDuringARun();
+
+      fakeTerminal.onKey!({ name: 'enter' });
+
+      await exitedZero();
+      expect(leftDaemon.daemonHasLiveRun).toHaveBeenCalledWith(4000);
+      expect(daemon.stopDaemon).not.toHaveBeenCalled();
+      expect(fakeTerminal.close).toHaveBeenCalled();
+      expect(logged()).toContain('ordewell tui');
+    });
+
+    it('asks on quit, and stopping takes the daemon down', async () => {
+      await quitDuringARun();
+
+      fakeTerminal.onKey!({ name: 'char', char: '2' });
+
+      await exitedZero();
+      expect(daemon.stopDaemon).toHaveBeenCalledWith(4000);
+    });
+
+    it('quits without asking when no run is live, stopping its daemon', async () => {
+      await started();
+
+      fakeTerminal.onKey!({ name: 'ctrl-c' });
+
+      await exitedZero();
+      expect(daemon.stopDaemon).toHaveBeenCalledWith(4000);
+      expect(logged()).not.toContain('keeps going');
+    });
+
+    it('keeps the daemon when the terminal goes away, asking nothing', async () => {
+      leftDaemon.daemonHasLiveRun.mockImplementation(async () => true);
+      await started();
+
+      process.emit('SIGHUP');
+
+      await exitedZero();
+      expect(daemon.stopDaemon).not.toHaveBeenCalled();
+      expect(fakeTerminal.close).toHaveBeenCalled();
+    });
+
+    it.each(['SIGTERM', 'SIGINT'] as const)('takes the default on %s: keeps a live run, stops an idle daemon', async (signal) => {
+      leftDaemon.daemonHasLiveRun.mockImplementation(async () => true);
+      await started();
+      process.emit(signal);
+      await exitedZero();
+      expect(daemon.stopDaemon).not.toHaveBeenCalled();
+    });
+
+    it('stops an idle daemon on SIGTERM', async () => {
+      await started();
+      process.emit('SIGTERM');
+      await exitedZero();
+      expect(daemon.stopDaemon).toHaveBeenCalledWith(4000);
+    });
+
+    it('keeps a live run when the TUI itself crashes', async () => {
+      leftDaemon.daemonHasLiveRun.mockImplementation(async () => true);
+      await started();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const added = listenersFor('uncaughtException').filter((l) => !priorListeners.get('uncaughtException')!.includes(l));
+      (added[0] as (err: Error) => void)(new Error('write EIO'));
+
+      await vi.waitFor(() => expect(exitSpy).toHaveBeenCalledWith(1));
+      expect(daemon.stopDaemon).not.toHaveBeenCalled();
+      error.mockRestore();
+    });
+
+    it('never asks about a daemon it did not start, which it leaves running anyway', async () => {
+      daemon.ensureDaemonOwned.mockImplementation(async () => ({ port: 4000, owned: false }));
+      leftDaemon.daemonHasLiveRun.mockImplementation(async () => true);
+      await started(['--port', '4000']);
+
+      fakeTerminal.onKey!({ name: 'ctrl-c' });
+
+      await exitedZero();
+      expect(daemon.stopDaemon).not.toHaveBeenCalled();
+      expect(leftDaemon.daemonHasLiveRun).not.toHaveBeenCalled();
+    });
+
+    describe('where the daemon goes with the TUI, as on Windows', () => {
+      beforeEach(() => {
+        daemon.tuiDaemonOutlives.mockImplementation(() => false);
+        leftDaemon.daemonHasLiveRun.mockImplementation(async () => true);
+      });
+
+      it('quits without asking and stops it', async () => {
+        await started();
+        fakeTerminal.onKey!({ name: 'ctrl-c' });
+        await exitedZero();
+        expect(daemon.stopDaemon).toHaveBeenCalledWith(4000);
+        expect(leftDaemon.findLeftDaemon).not.toHaveBeenCalled();
+      });
+
+      it('stops it on a hangup', async () => {
+        await started();
+        process.emit('SIGHUP');
+        await exitedZero();
+        expect(daemon.stopDaemon).toHaveBeenCalledWith(4000);
+      });
+    });
+
+    describe('a later TUI in the folder', () => {
+      beforeEach(() => {
+        leftDaemon.findLeftDaemon.mockImplementation(async () => ({ port: 4555, sessionId: 'session-left' }));
+        daemon.ensureDaemonOwned.mockImplementation(async () => ({ port: 4555, owned: false }));
+      });
+      afterEach(() => { releaseDaemonClaim(4555); });
+
+      it('rejoins the daemon left there and its session instead of starting another', async () => {
+        await started();
+
+        expect(leftDaemon.findLeftDaemon).toHaveBeenCalledWith(process.cwd());
+        expect(daemon.findFreePort).not.toHaveBeenCalled();
+        expect(daemon.ensureDaemonOwned).toHaveBeenCalledWith(4555, { tui: true, cwd: process.cwd() });
+        // Named on the daemon, so it does not go as idle, nor a third TUI take it too.
+        expect(daemonClaimedBy(4555)).toBe(process.pid);
+        await vi.waitFor(() => expect(apiClient.adoptSession).toHaveBeenCalledWith('session-left'));
+        await vi.waitFor(() => expect(frame()).toContain('Rejoined'));
+      });
+
+      it('treats the rejoined daemon as its own on quit', async () => {
+        await started();
+
+        fakeTerminal.onKey!({ name: 'ctrl-c' });
+
+        await exitedZero();
+        expect(daemon.stopDaemon).toHaveBeenCalledWith(4555);
+      });
+
+      it('keeps to the port it was told to use', async () => {
+        daemon.resolvePort.mockReturnValueOnce(3742);
+        daemon.ensureDaemonOwned.mockImplementation(async () => ({ port: 3742, owned: false }));
+
+        await started(['--port', '3742']);
+
+        expect(daemon.ensureDaemonOwned).toHaveBeenCalledWith(3742, { tui: true, cwd: process.cwd() });
+        expect(apiClient.adoptSession).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('/login', () => {
