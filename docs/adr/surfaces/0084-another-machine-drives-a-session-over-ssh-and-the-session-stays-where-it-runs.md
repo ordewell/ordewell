@@ -1,7 +1,7 @@
 ---
 status: accepted
 implemented: none
-amends: ["0049", "0063"]
+amends: ["0017", "0029", "0049", "0063"]
 note: "Decided 2026-12-07, before any code. Built on the branch feature/remote-control, merged into main after a whole-branch review, and released as 0.16.0."
 ---
 
@@ -18,13 +18,14 @@ vulnerability. A person whose work runs on a desktop, a server or a second
 laptop cannot start or follow a run there from the machine in front of them,
 except by opening a terminal over SSH and running the TUI inside it.
 
-That last route breaks on the first dropped connection. Each TUI starts a
-private daemon on a free port with `ensureDaemonOwned` and `detached: false`,
-which passes `--watch-parent` and keeps the daemon in the TUI's process group,
-so a terminal hangup reaches the daemon too. Its `shutdown` stops the owned
-daemon, and the comment above it says the tasks mid-flight are abandoned, not
-reconciled. A closed laptop lid or a dropped connection ends the run on the
-other machine.
+That last route breaks on the first dropped connection. By default each TUI
+starts a private daemon on a free port with `ensureDaemonOwned` and
+`detached: false`, which passes `--watch-parent` and keeps the daemon in the
+TUI's process group, so a terminal hangup reaches the daemon too. Its
+`shutdown` stops the owned daemon, and the comment above it says the tasks
+mid-flight are abandoned, not reconciled. A closed laptop lid or a dropped
+connection ends the run on the other machine. With `--port` or `ORDEWELL_PORT`
+a TUI uses the daemon on that port, and stops it only if it started it.
 
 Several surfaces can already drive one session in one daemon:
 [ADR-0063](0063-the-desktop-app-is-an-electron-client-of-the-shared-daemon.md)
@@ -62,22 +63,25 @@ whose API stays the one contract every client uses.**
   title and on its sessions. The TUI drives one machine and folder at a time.
   Recent projects list it as that folder on that machine.
 - **Joining needs nothing switched on over SSH.** Once connected to a folder,
-  any live session in it can be joined, including one a TUI there runs, through
+  a live session in it that a daemon with the client's contract holds can be
+  joined, including one a TUI there runs, through
   [ADR-0063](0063-the-desktop-app-is-an-electron-client-of-the-shared-daemon.md)
-  H8's join carried over SSH. When the relay comes, sharing through it stays off
-  until it is turned on.
+  H8's join carried over SSH. A session a VS Code window holds shows read-only,
+  with its reason, until VS Code is covered. When the relay comes, sharing
+  through it stays off until it is turned on.
 - **The TUI's run outlives the TUI.** Quitting a TUI during a run asks whether
   to keep the run going, and a lost terminal always keeps it. The TUI's daemon
   outlives the TUI, and a later `ordewell tui` in that folder rejoins it.
 - **No button in a remote window acts on the local machine.** What acts on
   "this computer" runs on the remote, and what only makes sense locally is
-  hidden.
+  hidden. M10 names the few effects that stay local.
 
 ## Key properties
 
 - **The work stays where it runs (M1).** The session lease
   ([ADR-0049](../isolation/0049-a-session-has-one-live-host.md)) is held by a
-  daemon on the machine whose folder the session works in, and nothing moves it.
+  host on the machine whose folder the session works in (a daemon, or a VS Code
+  window there), and nothing moves it.
   A connected machine is a client. Its turning off, sleeping, losing the network
   or disconnecting closes its connection and nothing else: the run, its
   runners and the daemon go on. Closing a remote window or quitting the app
@@ -113,13 +117,16 @@ whose API stays the one contract every client uses.**
   never share a list. Recent projects keep the machine with the folder. The TUI
   is connected to one machine and folder at a time.
 
-- **Over SSH, every live session in the folder is joinable (M6).** SSH access to
-  the machine already grants everything the user there can do, so no share
-  switch guards a session from it. A session a TUI there holds is joined as
-  ADR-0063 H8 joins one: the lease names the holder, its token file is read on
-  the remote, and the client reaches the holder's loopback port through a
-  forward. The holder keeps the lease. Through the relay, later, a session is
-  reachable only once sharing is turned on.
+- **Over SSH, nothing has to be switched on to join (M6).** SSH access to the
+  machine already grants everything the user there can do, so no share switch
+  guards a session from it. A session a TUI there holds is joined as ADR-0063
+  H8 joins one: the lease names the holder, its token file is read on the
+  remote, and the client reaches the holder's loopback port through a forward.
+  The holder keeps the lease. H8's limits stay: a daemon with the client's
+  contract is joined. A session held by a VS Code window, by a holder that does
+  not say how to reach it, or by a daemon with another contract shows read-only
+  with its reason. VS Code is covered later. Through the relay, later, a
+  session is reachable only once sharing is turned on.
 
 - **A TUI keeps its run (M7).** Quitting a TUI while a run is live asks *Keep
   running in the background, or stop the run?*, with keep as the default. A
@@ -145,9 +152,11 @@ whose API stays the one contract every client uses.**
   on "this computer" run on the remote over SSH: the terminal, a runner's
   sign-in in that terminal, Restart (which restarts the remote's daemon), and
   Open in editor, through VS Code's or Cursor's remote mode. Actions that only
-  make sense locally, such as Reveal in Finder, are hidden. Today the terminal,
-  Open in editor and Restart daemon would act on the local machine from any
-  window.
+  make sense locally, such as Reveal in Finder, are hidden. Three effects stay
+  on this machine, as they are today: a web link the person clicks opens in
+  this machine's browser, copy and paste use this machine's clipboard, and
+  notifications show here. Today the terminal, Open in editor and Restart daemon
+  would act on the local machine from any window.
 
 - **Every platform both ways (M11).** macOS, Linux and Windows can each be a
   remote, connected to from any of the three. A Windows remote is labelled
@@ -173,9 +182,9 @@ when a TUI and the desktop app share a session on one machine.
 |---|---|---|
 | (a) Presence | `OrchestratorPool` keeps an anonymous set of sockets per session, and `ws/stream.ts` reads only `workspace` from the upgrade; the subprotocol carries the token and no identity. The `surface` a planner message names (`'tui'`, `'desktop'`) reaches only `UserSurface`, in memory, for the planner's prompt. | The socket upgrade names the client and its machine, the pool keeps it per socket, and a presence frame in `daemonContract.ts` goes to every socket of the session. |
 | (b) Queued prompts | A *queued prompt* is held by each surface (`promptHold.ts`, kept by `ConversationViewHost` and by the TUI's `queuedPrompts`) and posted only to its own view. A message that reaches the daemon mid-turn waits in `PlanTurns` as a `pendingTurn`, saved but not announced. | The queue every client sees is announced in a frame, so a prompt held on one client is drawn on all. |
-| (c) Stop | Stop gives the stopping client's held prompts back to its input. Another client's held prompts survive, and that client sends them as a new turn once it sees the turn end (`DaemonHost`'s release, the TUI's `drainQueue`). `PlanTurns.stopQueued` drops every pending turn in the daemon, whoever sent it. | A Stop on one client stops the turn and leaves another client's queued prompts queued. |
-| (d) Plan edits | The task and card-edit routes in `routes/plans.ts` carry no plan revision; `PlanEditor` applies the last write per field. The only guard is `requireUnstarted`. | The plan carries a revision, a client sends the one it edited, and a stale edit is refused with the newer plan, through the `mutate` seam. |
-| (e) Settings | `PATCH /api/settings` and `updateRunSettings` emit no frame; only `accounts_changed` exists. The TUI watches the settings file itself (`SettingsService.watch`), which works on one machine only. The desktop re-reads on window focus. | The daemon sends a settings frame to every client, as it sends `accounts_changed`. |
+| (c) Stop | Stop gives the stopping client's held prompts back to its input. Another client's held prompts survive, and that client sends them as a new turn once it sees the turn end (`DaemonHost`'s release, the TUI's `drainQueue`). In the daemon, `PlanTurns.stopQueued` drops every user message still waiting, whichever client sent it. The waiting supervisor wake-ups go too only when the turn is still waiting at the planner gate or for a slot. A paused planner's Stop (`dropPause`) drops the waiting user messages too. | A Stop on one client stops the turn and leaves another client's queued prompts and waiting messages queued. |
+| (d) Plan edits | The task and card-edit routes in `routes/plans.ts` carry no plan revision; `PlanEditor` applies the last write per field. It has guards, such as `requireUnstarted`, the refusal to retarget a live task and some refused removals, but none checks whether the client's plan is stale. | The plan carries a revision, a client sends the one it edited, and a stale edit is refused with the newer plan, through the `mutate` seam. |
+| (e) Settings | `PATCH /api/settings` and `updateRunSettings` emit no frame; only `accounts_changed` exists. Some clients write the settings file themselves (the TUI's and the CLI's `setAutonomousMode`), and one machine can run several daemons. The TUI watches the file (`SettingsService.watch`), which works on one machine only. The desktop re-reads on window focus. | Each daemon watches the settings file (`SettingsService.watch`) and sends its clients a settings frame, whoever wrote the file. |
 
 No planner message, approval or plan edit records which client or machine it
 came from today: a `ConversationMessage` has a `role`, a `PendingPlanTurn` a
@@ -199,7 +208,7 @@ own, in this order.
    files and git included, since the folder is there.
 2. **Two clients on one session.** Gaps (b) to (e) of the table above, in
    `PlanTurns`, the queue in `packages/ui` and the TUI reducer, `PlanEditor`
-   and the plan routes, and the settings routes and the pool.
+   and the plan routes, and the pool's watch of the settings file.
 3. **Presence and labels.** Gap (a), *Controlled from <machine> · N connected*
    in the Sessions sidebar and the chat header, the connected machines list with
    Disconnect, and the machine on each planner message, approval and plan edit
@@ -208,9 +217,10 @@ own, in this order.
    daemon starts so that it outlives the TUI, the quit asks M7's question, and
    `shutdown` no longer stops the daemon on a hangup or on keep. A later
    `ordewell tui` in the folder finds and rejoins it.
-   [ADR-0049](../isolation/0049-a-session-has-one-live-host.md) and
+   [ADR-0049](../isolation/0049-a-session-has-one-live-host.md) is rewritten
+   where it says the private daemon per TUI stays as it is.
    [ADR-0063](0063-the-desktop-app-is-an-electron-client-of-the-shared-daemon.md)
-   are rewritten where they say the private daemon per TUI stays as it is.
+   keeps moving that daemon onto the shared one out of scope.
 5. **Join live remote sessions.** ADR-0063 H8's join (`HolderConnections` in
    `packages/desktop/src/main/daemon/holders.ts`) reads the lease and the
    holder's token on the remote and reaches the holder through a forward.
@@ -237,10 +247,12 @@ Then a review of the whole branch, the merge into `main`, and 0.16.0.
   H4: the desktop renderer never holds a token, local or remote. Main holds the
   remote daemon's token as it holds the local one.
 - The local desktop app's own daemon still stops with the app when the app owns
-  it (ADR-0063's rejected detached daemon). Only a remote's shared daemon and a
-  TUI's daemon outlive the client that started them.
-- A local window, and Ordewell with no remote configured, behave as they do
-  today.
+  it (ADR-0063's rejected detached daemon). A remote's shared daemon and a
+  TUI's daemon outlive the client that started them, as a daemon a CLI command
+  starts does today.
+- Which daemon a local window or a TUI uses. M7 and M8 do change local use, with
+  no remote configured: a TUI's quit and hangup, and Stop, queued prompts, stale
+  plan edits and settings on one machine.
 - The VS Code extension.
 
 ## What SECURITY.md will say
@@ -257,7 +269,8 @@ Slice 10 rewrites the item on the local API server for 0.16.0. Its substance:
 - Disconnect in the connected machines list ends a connection, but does not
   lock a machine out. Removing its SSH key does.
 - A way for a remote window, or what a remote session shows in it, to make the
-  local machine run or open something is in scope (M10).
+  local machine run or open something is in scope (M10). A web link the person
+  clicks, copy and paste, and notifications are not.
 - The relay, when it comes, has its own section.
 
 ## Open questions
@@ -284,18 +297,22 @@ The decisions above leave these open, and the code forces an answer to each.
    remote's shared daemon cannot hand over the TUI's token. Is the lease read
    through a daemon route and the token over SSH, or both over SSH?
 4. **How a later `ordewell tui` finds the daemon an earlier one left.** The
-   TUI's daemon is on a free port recorded nowhere but in the leases it holds. A
-   record per workspace, a scan of the folder's live leases, or the shared port?
-   And what does a second TUI started in the folder do while the first still
+   TUI's daemon is on a free port. The port is in its `server-<port>.token` and
+   `server-<port>.pid` files in `~/.ordewell` and in the leases it holds, but
+   only a lease says which workspace it serves, and a daemon with no session
+   holds none. A record per workspace, a scan of the folder's live leases, or
+   the shared port? And what does a second TUI started in the folder do while the first still
    runs: rejoin the same daemon, or start its own as today?
 5. **When a kept TUI daemon stops.** Once its run ends, does it stop by itself,
    or wait for `ordewell stop`? The lease marks a TUI's daemon by `ownerPid`,
    set from `--watch-parent`, and the desktop names the holder *TUI* by it; a
-   daemon that outlives its TUI loses that mark.
-6. **What `ordewell tui --ssh` runs.** The TUI reads the folder directly in
-   several places: `assertWorkspaceExists`, the skills it lists, the settings
-   file it watches, the `.env` it writes and the `/login` it runs on its own
-   tty. Either the local TUI drives the remote daemon and each of those moves
+   daemon that outlives its TUI loses that mark. And is M7's question asked by a
+   TUI that only attached to a daemon it did not start, whose run goes on
+   without it already?
+6. **What `ordewell tui --ssh` runs.** The TUI acts on this machine directly in
+   several places: it checks the folder (`assertWorkspaceExists`) and lists its
+   skills, watches this machine's settings file, writes this machine's `.env`
+   and runs `/login` on its own tty. Either the local TUI drives the remote daemon and each of those moves
    behind the daemon or SSH, or the command runs the TUI on the remote in an
    SSH terminal, which a dropped connection then ends (while M7 keeps the run).
 7. **What `/remote` does.** Connect to a machine, show the connected machines,
@@ -318,7 +335,8 @@ The decisions above leave these open, and the code forces an answer to each.
     preferences are this app's. Where the line falls, and what the Settings
     view says about it.
 12. **Choosing a remote folder.** The native folder picker sees only this
-    machine, and the daemon's file reads are confined to an open workspace
+    machine. The daemon's file reads take any existing folder the request names
+    as its workspace, open or not, and are confined to it
     ([ADR-0064](0064-a-host-reads-files-and-git-for-the-user-confined-to-the-workspace.md)).
     The folder is typed, picked from a listing over SSH, or picked through a new
     route.
@@ -327,11 +345,22 @@ The decisions above leave these open, and the code forces an answer to each.
     neither VS Code nor Cursor has no remote mode: hidden, refused with a
     reason, or run on the remote.
 14. **The terminal on the remote.** Its shell, its working folder for a task's
-    worktree (`placeTerminal`) and its environment (`workspaceEnvOf`) are the
-    remote's, and on a Windows remote the shell differs.
+    worktree (`placeTerminal`) and its environment (`process.env` with
+    `augmentedPath`, and for a sign-in also `workspaceEnvOf`) are the remote's,
+    and on a Windows remote the shell differs.
 15. **Testing the SSH seam.** CI has no second machine. A fake `ssh` on `PATH`
     (as fake CLIs are) against a local daemon, a real `sshd` in a container, or
     both.
+16. **A runner sign-in from a remote window.** Its web page opens in this
+    machine's browser. A sign-in whose callback targets `localhost` then reaches
+    this machine, not the remote. A forward, a pasted code, or another way?
+17. **What a TUI shows.** M9 places *Controlled from <machine> · N connected*,
+    the connected machines list and Disconnect in the desktop app. A run a TUI's
+    daemon holds can be controlled too. What the TUI on that machine shows of
+    the line, the list, Disconnect and the machine labels.
+18. **A remote newer than the client.** M4's command updates the remote, which
+    does not help when the client is the older side. Whether the message names
+    both versions, as H8's refusal does, and which side it says to update.
 
 ## Out of scope
 
@@ -361,7 +390,8 @@ Later steps, each to get its own GitHub issue:
 - **Moving every TUI onto the shared daemon.** Rejected: it reverses
   [ADR-0049](../isolation/0049-a-session-has-one-live-host.md) and
   [ADR-0063](0063-the-desktop-app-is-an-electron-client-of-the-shared-daemon.md),
-  which keep the private daemon per TUI, and changes every TUI, remote or not.
+  which keep the private daemon per TUI, and changes which daemon every TUI
+  uses, remote or not.
   The TUI's own daemon outlives it instead (M7).
 - **A relay first.** Rejected: it is a server to run and secure before anything
   works. SSH needs no server from Ordewell.
