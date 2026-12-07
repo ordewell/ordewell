@@ -805,6 +805,22 @@ describe('what a pull request changed, read from real git', () => {
     assert.deepEqual(changedInPullRequest(root), ['docs/mine.md']);
   });
 
+  it('reads a pull request into another branch against that branch, not main', () => {
+    const root = repo();
+    git(root, 'checkout', '-qb', 'feature/remote-control');
+    write(root, 'packages/core/src/landed-on-the-branch.ts');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'what main lacks');
+    git(root, 'checkout', '-qb', 'topic');
+    write(root, 'docs/mine.md');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'topic');
+    git(root, 'checkout', '-q', 'feature/remote-control');
+    git(root, 'merge', '-q', '--no-ff', '-m', 'merge', 'topic');
+    assert.deepEqual(changedInPullRequest(root), ['docs/mine.md']);
+    assert.equal(scopeForEvent('pull_request', root, workspaces).checks.suites, false);
+  });
+
   it('refuses a commit that is no merge, and a checkout with no parent', () => {
     const root = repo();
     assert.throws(() => changedInPullRequest(root));
@@ -1576,6 +1592,11 @@ describe('ci.yml', () => {
   const stepNamed = (job, name) => steps(job).find((s) => s.startsWith(`name: ${name}\n`));
   const jobGate = (check, needs = 'scope') => new RegExp(`needs: ${needs.replace(/[[\]]/g, '\\$&')}\\n\\s+if: \\$\\{\\{ !cancelled\\(\\) && needs\\.scope\\.outputs\\.${check} != 'false' \\}\\}`);
   const owedSteps = Object.entries(STEPS_BY_JOB).flatMap(([job, table]) => Object.entries(table).flatMap(([check, ids]) => ids.map((id) => ({ job, check, id }))));
+
+  it('runs for a pull request into main or feature/remote-control, and on a push to main alone', () => {
+    assert.match(workflow, /^ {2}push:\n {4}branches: \[ "main" \]\n(?: {2}#.*\n)* {2}pull_request:\n {4}branches: \[ "main", "feature\/remote-control" \]\n/m);
+    assert.match(workflow, /^ {2}merge_group:\n {4}types: \[checks_requested\]\n/m);
+  });
 
   it('has every step the tables name, in the job that owes it', () => {
     for (const { job, id } of owedSteps) assert.ok(stepIn(job, id), `no step ${id} in ${job}`);

@@ -441,10 +441,11 @@ function git(root, ...args) {
 const fields = (output) => output.split('\0').filter(Boolean);
 
 /**
- * What a pull request's merge commit brings to main, the commit a pull_request
- * run checks out. `--no-renames` reports both sides of a rename, so the package
- * a file left is judged too, and `-z` keeps a path with a space or an accent
- * whole and unquoted.
+ * What a pull request's merge commit brings to its base, main or another: the
+ * commit a pull_request run checks out, read against its first parent.
+ * `--no-renames` reports both sides of a rename, so the package a file left is
+ * judged too, and `-z` keeps a path with a space or an accent whole and
+ * unquoted.
  */
 export function changedInPullRequest(root = '.') {
   git(root, 'rev-parse', '--verify', '--quiet', 'HEAD^2');
