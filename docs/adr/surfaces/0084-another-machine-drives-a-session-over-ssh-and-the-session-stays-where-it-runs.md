@@ -184,7 +184,7 @@ when a TUI and the desktop app share a session on one machine.
 | (b) Queued prompts | A *queued prompt* is held by each surface (`promptHold.ts`, kept by `ConversationViewHost` and by the TUI's `queuedPrompts`) and posted only to its own view. A message that reaches the daemon mid-turn waits in `PlanTurns` as a `pendingTurn`, saved but not announced. | The queue every client sees is announced in a frame, so a prompt held on one client is drawn on all. |
 | (c) Stop | Stop gives the stopping client's held prompts back to its input. Another client's held prompts survive, and that client sends them as a new turn once it sees the turn end (`DaemonHost`'s release, the TUI's `drainQueue`). In the daemon, `PlanTurns.stopQueued` drops every user message still waiting, whichever client sent it. The waiting supervisor wake-ups go too only when the turn is still waiting at the planner gate or for a slot. A paused planner's Stop (`dropPause`) drops the waiting user messages too. | A Stop on one client stops the turn and leaves another client's queued prompts and waiting messages queued. |
 | (d) Plan edits | The task and card-edit routes in `routes/plans.ts` carry no plan revision; `PlanEditor` applies the last write per field. It has guards, such as `requireUnstarted`, the refusal to retarget a live task and some refused removals, but none checks whether the client's plan is stale. | The plan carries a revision, a client sends the one it edited, and a stale edit is refused with the newer plan, through the `mutate` seam. |
-| (e) Settings | `PATCH /api/settings` and `updateRunSettings` emit no frame; only `accounts_changed` exists. Some clients write the settings file themselves (the TUI's and the CLI's `setAutonomousMode`), and one machine can run several daemons. The TUI watches the file (`SettingsService.watch`), which works on one machine only. The desktop re-reads on window focus. | Each daemon watches the settings file (`SettingsService.watch`) and sends its clients a settings frame, whoever wrote the file. |
+| (e) Settings | `PATCH /api/settings` and `updateRunSettings` emit no frame; only `accounts_changed` exists. Some clients write the settings file themselves (the TUI's and the CLI's `setAutonomousMode`), and one machine can run several daemons. The TUI watches the file (`SettingsService.watch`), which works on one machine only. The desktop re-reads on window focus. Some settings are not in that file. A `PATCH` puts an env change (the parallel limit, a provider key, the planner choice) in that daemon's `process.env`. Of these the daemon saves only provider keys, endpoints and web-search settings, to `~/.ordewell/.env`. | Each daemon sends its clients a settings frame after every settings write it takes, env changes included. It also sends one when the settings file changes under it (`SettingsService.watch`). An env-held setting lives in one daemon's process, so the watch does not carry it to another daemon on that machine (open question 19). |
 
 No planner message, approval or plan edit records which client or machine it
 came from today: a `ConversationMessage` has a `role`, a `PendingPlanTurn` a
@@ -208,7 +208,8 @@ own, in this order.
    files and git included, since the folder is there.
 2. **Two clients on one session.** Gaps (b) to (e) of the table above, in
    `PlanTurns`, the queue in `packages/ui` and the TUI reducer, `PlanEditor`
-   and the plan routes, and the pool's watch of the settings file.
+   and the plan routes, and the pool's settings frame, sent after each settings
+   write and on a change to the settings file.
 3. **Presence and labels.** Gap (a), *Controlled from <machine> · N connected*
    in the Sessions sidebar and the chat header, the connected machines list with
    Disconnect, and the machine on each planner message, approval and plan edit
@@ -250,8 +251,9 @@ Then a review of the whole branch, the merge into `main`, and 0.16.0.
   it (ADR-0063's rejected detached daemon). A remote's shared daemon and a
   TUI's daemon outlive the client that started them, as a daemon a CLI command
   starts does today.
-- Which daemon a local window or a TUI uses. M7 and M8 do change local use, with
-  no remote configured: a TUI's quit and hangup, and Stop, queued prompts, stale
+- Which daemon a local window uses, and which one a TUI uses when no earlier TUI
+  left one in the folder. M7 and M8 do change local use, with no remote
+  configured: a TUI's quit and hangup, and Stop, queued prompts, stale
   plan edits and settings on one machine.
 - The VS Code extension.
 
@@ -361,6 +363,10 @@ The decisions above leave these open, and the code forces an answer to each.
 18. **A remote newer than the client.** M4's command updates the remote, which
     does not help when the client is the older side. Whether the message names
     both versions, as H8's refusal does, and which side it says to update.
+19. **Env-held settings across daemons.** The parallel limit, provider keys and
+    the planner choice live in the environment of the daemon that took the
+    write. How a change reaches another daemon on that machine, and so that
+    daemon's clients.
 
 ## Out of scope
 
