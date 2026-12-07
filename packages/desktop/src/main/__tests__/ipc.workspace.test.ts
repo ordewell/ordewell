@@ -160,10 +160,9 @@ describe('a remote window', () => {
     expect(remotes.retry).toHaveBeenCalledWith('me@devbox');
   });
 
-  it('refuses Reveal, starting a daemon and a join, each of which would act on this machine', async () => {
+  it('refuses Reveal and starting a daemon, each of which would act on this machine', async () => {
     expect(await invoke(CHANNELS.shellReveal, { repo: '.' })).toMatchObject({ ok: false });
     expect(await invoke(CHANNELS.daemonStart)).toMatchObject({ ok: false });
-    expect(await invoke(CHANNELS.daemonJoin, 's1')).toMatchObject({ ok: false, reason: 'no-host' });
   });
 
   it('opens its terminal and restarts its daemon on its machine', async () => {

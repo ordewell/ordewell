@@ -34,6 +34,12 @@ export interface RemoteShell {
    */
   login(cwd: string, login: RemoteLogin): string;
   /**
+   * Read the lease file at `lease`, with what only that machine can say of
+   * it: its clock, whether the holder's pid lives, and the token of the port
+   * the holder names. The token of any other port is not read.
+   */
+  holder(lease: string): string;
+  /**
    * Stop the shared daemon on `port` with the remote's `ordewell`, and wait
    * until `pid`, which that daemon gave as its own, is gone.
    */
@@ -137,6 +143,20 @@ export const POSIX_SHELL: RemoteShell = {
       '',
     ].join('\n');
   },
+  holder(lease) {
+    // The lease is written as indented JSON, so each field is on a line of its own.
+    const field = (name: string): string => `$(printf '%s\\n' "$lease" | sed -n 's/^ *"${name}": *\\([0-9][0-9]*\\),*$/\\1/p' | head -n 1)`;
+    return [
+      `lease=$(cat -- ${shQuote(lease)} 2>/dev/null) || { echo '${MARK} none'; exit 0; }`,
+      `printf '%s\\n' "$lease" | sed 's/^/${MARK} lease /'`,
+      `printf '${MARK} now %s\\n' "$(date +%s)"`,
+      `pid=${field('pid')}`,
+      `port=${field('port')}`,
+      `if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then echo '${MARK} alive'; fi`,
+      `if [ -n "$port" ]; then printf '${MARK} token %s\\n' "$(cat "$HOME/.ordewell/server-$port.token" 2>/dev/null)"; fi`,
+      '',
+    ].join('\n');
+  },
   terminal(cwd) {
     return inSh([
       enter(cwd),
@@ -229,6 +249,22 @@ export function parseConnectOutput(stdout: string): ConnectOutput {
     return { kind: 'daemon-failed', home, ...version, output };
   }
   return { kind: 'ready', home, ...version, token };
+}
+
+export type HolderOutput =
+  /** The lease file's text, with what that machine says of it; `now` is its clock, in seconds. */
+  | { kind: 'lease'; lease: string; now: number; alive: boolean; token?: string }
+  | { kind: 'none' }
+  | { kind: 'unreadable' };
+
+export function parseHolderOutput(stdout: string): HolderOutput {
+  const lines = markedLines(stdout);
+  if (lines.some((line) => line.key === 'none')) return { kind: 'none' };
+  const now = Number(lines.find((line) => line.key === 'now')?.value);
+  if (!Number.isFinite(now) || now <= 0) return { kind: 'unreadable' };
+  const lease = lines.filter((line) => line.key === 'lease').map((line) => line.value).join('\n');
+  const token = lines.find((line) => line.key === 'token')?.value.trim();
+  return { kind: 'lease', lease, now, alive: lines.some((line) => line.key === 'alive'), ...(token ? { token } : {}) };
 }
 
 /** Folders past this many are not listed: a picker of thousands helps no one. */

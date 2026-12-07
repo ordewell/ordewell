@@ -126,6 +126,63 @@ function mismatch(target: string, identity: DaemonIdentity, remoteCli: string | 
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+export interface ForwardDeps {
+  ssh: Ssh;
+  freePort?: () => Promise<number>;
+  probe?: (localPort: number, remotePort: number, token: string) => Promise<DaemonProbe>;
+  forwardTimeoutMs?: number;
+  pollMs?: number;
+}
+
+/** A forward to one daemon's loopback port there, and what answered through it. */
+export interface DaemonForward {
+  localPort: number;
+  /** `unreachable` or `unverifiable` when no daemon had answered by the deadline. */
+  found: DaemonProbe;
+  /** Why ssh ended before anything answered. */
+  failed?: string;
+  alive(): boolean;
+  /** Ends the forward. The daemon there keeps running (M4). */
+  close(): void;
+  /** Settles when the forward ends: undefined after `close()`, else why it dropped. */
+  readonly closed: Promise<string | undefined>;
+}
+
+/** Open a forward to the daemon on `remotePort` there and ask it who it is, waiting for ssh to come up. */
+export async function forwardToDaemon(host: string, remotePort: number, token: string, deps: ForwardDeps): Promise<DaemonForward> {
+  const probe = deps.probe ?? probeForwardedDaemon;
+  const localPort = await (deps.freePort ?? freeLoopbackPort)();
+  const forward = deps.ssh.forward(host, localPort, remotePort);
+  let ended: string | undefined;
+  let closing = false;
+  const closed = forward.exited.then((exit) => {
+    ended = exit.stderr.trim().split(/\r?\n/).filter(Boolean).pop() ?? `ssh exited (${exit.code ?? 'killed'}).`;
+    return closing ? undefined : ended;
+  });
+  const opened = (found: DaemonProbe, failed?: string): DaemonForward => ({
+    localPort,
+    found,
+    ...(failed !== undefined ? { failed } : {}),
+    alive: () => !closing && ended === undefined,
+    close: () => {
+      closing = true;
+      forward.close();
+    },
+    closed,
+  });
+
+  const deadline = Date.now() + (deps.forwardTimeoutMs ?? 15_000);
+  for (;;) {
+    const found = await probe(localPort, remotePort, token);
+    // Until ssh listens nothing answers, and until its channel opens the
+    // connection is dropped: both are a forward still coming up.
+    if (found.kind !== 'unreachable' && found.kind !== 'unverifiable') return opened(found);
+    await Promise.race([sleep(deps.pollMs ?? 150), closed]);
+    if (ended !== undefined) return opened(found, ended);
+    if (Date.now() >= deadline) return opened(found);
+  }
+}
+
 /** A daemon there that answered through a forward with its token, whatever contract it speaks. */
 interface Reached {
   connection: RemoteDaemon;
@@ -136,7 +193,6 @@ interface Reached {
 /** Start the remote's shared daemon if none runs, forward to it and ask who it is. */
 async function reachDaemon(host: string, deps: RemoteConnectDeps): Promise<{ ok: true; reached: Reached } | Extract<RemoteConnectResult, { ok: false }>> {
   const shell = deps.shell ?? POSIX_SHELL;
-  const probe = deps.probe ?? probeForwardedDaemon;
   const fail = (step: ConnectStep, problem: RemoteProblem) => ({ ok: false as const, step, problem });
 
   deps.onStep?.('ssh');
@@ -152,35 +208,15 @@ async function reachDaemon(host: string, deps: RemoteConnectDeps): Promise<{ ok:
   }
 
   deps.onStep?.('forward');
-  const localPort = await (deps.freePort ?? freeLoopbackPort)();
-  const forward = deps.ssh.forward(host, localPort, REMOTE_DAEMON_PORT);
-  let ended: string | undefined;
-  let closing = false;
-  const closed = forward.exited.then((exit) => {
-    ended = exit.stderr.trim().split(/\r?\n/).filter(Boolean).pop() ?? `ssh exited (${exit.code ?? 'killed'}).`;
-    return closing ? undefined : ended;
-  });
-  const close = (): void => {
-    closing = true;
-    forward.close();
-  };
-
-  const deadline = Date.now() + (deps.forwardTimeoutMs ?? 15_000);
-  let found: DaemonProbe = { kind: 'unreachable' };
-  for (;;) {
-    found = await probe(localPort, REMOTE_DAEMON_PORT, answer.token);
-    // Until ssh listens nothing answers, and until its channel opens the
-    // connection is dropped: both are a forward still coming up.
-    if (found.kind !== 'unreachable' && found.kind !== 'unverifiable') break;
-    await Promise.race([sleep(deps.pollMs ?? 150), closed]);
-    if (ended !== undefined) {
-      return fail('forward', { kind: 'forward-failed', message: `Could not forward a port to ${host}: ${ended}` });
-    }
-    if (Date.now() >= deadline) {
-      close();
-      const what = found.kind === 'unverifiable' ? `something that is not Ordewell answers on port ${REMOTE_DAEMON_PORT} there` : 'nothing answered through it';
-      return fail('forward', { kind: 'forward-failed', message: `Could not reach the daemon on ${host}: ${what}.` });
-    }
+  const forward = await forwardToDaemon(host, REMOTE_DAEMON_PORT, answer.token, deps);
+  const { found, localPort, close, closed } = forward;
+  if (forward.failed !== undefined) {
+    return fail('forward', { kind: 'forward-failed', message: `Could not forward a port to ${host}: ${forward.failed}` });
+  }
+  if (found.kind === 'unreachable' || found.kind === 'unverifiable') {
+    close();
+    const what = found.kind === 'unverifiable' ? `something that is not Ordewell answers on port ${REMOTE_DAEMON_PORT} there` : 'nothing answered through it';
+    return fail('forward', { kind: 'forward-failed', message: `Could not reach the daemon on ${host}: ${what}.` });
   }
 
   deps.onStep?.('contract');

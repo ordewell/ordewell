@@ -1739,6 +1739,19 @@ describe('DaemonHost joining a held session', () => {
     expect(host.getSnapshot()).toMatchObject({ sessionId: 's1', readOnly: true });
   });
 
+  // A refusal from another machine says how soon to ask again: each ask there is an ssh login (ADR-0084).
+  it('asks about a refused join only as often as the refusal says', async () => {
+    const daemon = fakeDaemon({ 'sessions.load': heldBy(TUI_HELD), 'sessions.get': saved() });
+    let asks = 0;
+    daemon.joinWith(() => { asks++; return { ok: false, reason: 'mismatch', message: 'No.', recheckMs: 60_000 }; });
+    const host = hostWith(async () => null, undefined, 10);
+
+    await act(() => host.open('s1'));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+
+    expect(asks).toBe(1);
+  });
+
   it('says the holder still runs, and why, when take over is refused', async () => {
     const daemon = fakeDaemon({ 'sessions.load': heldBy(TUI_HELD), 'sessions.get': saved() });
     daemon.joinWith({ ok: false, reason: 'token', message: "Can't read the token of the daemon on :49213." });
