@@ -20,12 +20,14 @@ function setup() {
     admit: () => {},
   };
   const releaseTask = vi.fn(async () => {});
+  const busyForRemoval = vi.fn(() => false);
+  const stopForRemoval = vi.fn(async (): Promise<string[]> => []);
   const editor = new PlanEditor({
     store,
     plan: () => plan,
     catalog,
     mutate: (op) => (op() ? plan : null),
-    scheduler: { releaseMovedResume: (_id, changes) => changes, tick: async () => {}, releaseTask, holdStopped: () => {}, planEdited: () => {}, resolverRefusal: () => null, startWhenAllowed: () => {} },
+    scheduler: { releaseMovedResume: (_id, changes) => changes, tick: async () => {}, releaseTask, busyForRemoval, stopForRemoval, planEdited: () => {}, resolverRefusal: () => null, startWhenAllowed: () => {} },
     runs: { taskState: () => undefined, conflictOf: () => null, handoffBranch: null, linkResolver: () => {} },
     broadcast: () => {},
     taskSkills: () => ({ findSkill: () => undefined, searchedDirs: () => [] }),
@@ -33,7 +35,7 @@ function setup() {
     approve: () => {},
   });
   const seen = () => planRevision(store.planTasks);
-  return { editor, store, releaseTask, seen };
+  return { editor, store, releaseTask, busyForRemoval, stopForRemoval, seen };
 }
 
 describe('an edit made on an outdated plan', () => {
@@ -76,19 +78,36 @@ describe('an edit made on an outdated plan', () => {
     expect(releaseTask).not.toHaveBeenCalled();
   });
 
-  it('refuses a removal the plan changed under while its task was being released', async () => {
-    const { editor, store, releaseTask, seen } = setup();
+  it('refuses a removal the plan changed under while its task was being stopped, releasing nothing', async () => {
+    const { editor, store, releaseTask, busyForRemoval, stopForRemoval, seen } = setup();
     const bothSee = seen();
-    let finishRelease!: () => void;
-    releaseTask.mockImplementationOnce(() => new Promise<void>((resolve) => { finishRelease = resolve; }));
+    let finishStop!: (stopped: string[]) => void;
+    busyForRemoval.mockReturnValueOnce(true);
+    stopForRemoval.mockImplementationOnce(() => new Promise((resolve) => { finishStop = resolve; }));
 
     const removal = editor.removeTask('t2', { baseRevision: bothSee });
-    await vi.waitFor(() => expect(releaseTask).toHaveBeenCalled());
+    await vi.waitFor(() => expect(stopForRemoval).toHaveBeenCalled());
     await editor.updateTask('t2', { prompt: 'edited' }, { baseRevision: bothSee });
-    finishRelease();
+    finishStop(['t2']);
 
     await expect(removal).rejects.toThrow(PlanOutdatedError);
     expect(store.get('t2')!.prompt).toBe('edited');
+    expect(releaseTask).not.toHaveBeenCalled();
+  });
+
+  it('says only that it was not saved when the wait it was overtaken in stopped no runner', async () => {
+    const { editor, store, releaseTask, busyForRemoval, stopForRemoval, seen } = setup();
+    const bothSee = seen();
+    busyForRemoval.mockReturnValueOnce(true);
+    // Only a landing was waited for.
+    stopForRemoval.mockImplementationOnce(async () => {
+      await editor.updateTask('t2', { prompt: 'edited' }, { baseRevision: bothSee });
+      return [];
+    });
+
+    await expect(editor.removeTask('t2', { baseRevision: bothSee })).rejects.toThrow('Not saved: the plan changed since you opened it. Here is the newer plan.');
+    expect(store.get('t2')!.prompt).toBe('edited');
+    expect(releaseTask).not.toHaveBeenCalled();
   });
 
   it('adds nothing when stale', async () => {

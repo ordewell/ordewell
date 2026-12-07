@@ -1,5 +1,7 @@
+import { EventEmitter } from 'node:events';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IpcMainInvokeEvent } from 'electron';
+import type { RemoteConnectResult, RemoteDaemon } from '@ordewell/core/daemon-client';
 
 const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
 
@@ -13,6 +15,7 @@ vi.mock('electron', () => ({
 
 import { CHANNELS } from '../../shared/bridge';
 import { registerIpc, type IpcDeps } from '../ipc';
+import { RemoteMachines } from '../remote/RemoteMachines';
 
 /**
  * The daemon keeps one session per id and refuses one another project holds,
@@ -253,5 +256,105 @@ describe('the connect picker', () => {
   it('opens nothing when the machine says there is no such folder', async () => {
     expect(await invoke(CHANNELS.remoteOpenFolder, 'devbox', '/nope')).toEqual({ ok: false, message: 'There is no folder /nope on devbox.' });
     expect(openRemoteWorkspace).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A page taken down runs none of its own cleanup, so main ends the forward its
+ * picker asked for: the app may go on with no window at all.
+ */
+describe('a connect picker whose page is taken down', () => {
+  const openRemoteWorkspace = vi.fn();
+  let closed: string[];
+  let answer: () => void;
+  let held: Promise<void> | undefined;
+  let page: EventEmitter & { id: number };
+  let machines: RemoteMachines;
+
+  beforeEach(() => {
+    handlers.clear();
+    openRemoteWorkspace.mockReset();
+    closed = [];
+    held = undefined;
+    page = Object.assign(new EventEmitter(), { id: 7 });
+    machines = new RemoteMachines({
+      connect: async (target): Promise<RemoteConnectResult> => {
+        await held;
+        const connection = {
+          home: '/home/me', os: 'linux', remotePort: 3742, identity: {},
+          closed: new Promise<string | undefined>(() => {}),
+          close: () => { closed.push(target); },
+        } as unknown as RemoteDaemon;
+        return { ok: true, connection };
+      },
+      listFolder: async (_target, path) => ({ ok: true, path, folders: [] }),
+      restart: async () => { throw new Error('not asked'); },
+      proxyOf: () => ({ call: async () => ({ ok: false, error: '' }), stream: () => () => {} }),
+    });
+    const inert = (): unknown => new Proxy(() => inert(), { get: (_target, key) => (key === 'then' ? undefined : inert()) });
+    registerIpc({
+      appVersion: '0', contract: 1, devOrigin: undefined,
+      daemon: { onStatus: () => undefined }, recents: inert(), projects: inert(), prefs: inert(), updates: inert(), notifications: inert(), terminals: inert(),
+      windows: { contextOf: () => ({ kind: 'welcome' }), all: () => [], openRemoteWorkspace },
+      proxy: inert(),
+      holders: inert(),
+      remotes: machines,
+      sshHosts: () => [],
+    } as unknown as IpcDeps);
+  });
+
+  const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)!(
+    { senderFrame: { parent: null, url: 'app://renderer/index.html' }, sender: page } as unknown as IpcMainInvokeEvent,
+    ...args,
+  );
+  const holdConnect = () => { held = new Promise<void>((resolve) => { answer = resolve; }); };
+
+  it('ends the forward of a machine it had connected to', async () => {
+    await invoke(CHANNELS.remoteConnect, 'devbox');
+
+    page.emit('destroyed');
+
+    expect(closed).toEqual(['devbox']);
+  });
+
+  it('ends a forward still connecting once it answers', async () => {
+    holdConnect();
+    const connecting = invoke(CHANNELS.remoteConnect, 'devbox');
+
+    page.emit('destroyed');
+    answer();
+
+    expect(await connecting).toMatchObject({ ok: false });
+    expect(closed).toEqual(['devbox']);
+  });
+
+  it('opens no window for a folder it was still opening', async () => {
+    holdConnect();
+    const opening = invoke(CHANNELS.remoteOpenFolder, 'devbox', '/srv/app');
+
+    page.emit('destroyed');
+    answer();
+
+    expect(await opening).toMatchObject({ ok: false });
+    expect(openRemoteWorkspace).not.toHaveBeenCalled();
+    expect(closed).toEqual(['devbox']);
+  });
+
+  it('is taken down by a reload too', async () => {
+    await invoke(CHANNELS.remoteConnect, 'devbox');
+
+    page.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+
+    expect(closed).toEqual(['devbox']);
+  });
+
+  it('leaves the forward a window has taken over, as the welcome window closes behind it', async () => {
+    openRemoteWorkspace.mockImplementation((host: string) => { machines.inUse([host]); });
+    await invoke(CHANNELS.remoteConnect, 'devbox');
+    await invoke(CHANNELS.remoteOpenFolder, 'devbox', '/srv/app');
+
+    page.emit('destroyed');
+
+    expect(closed).toEqual([]);
   });
 });
