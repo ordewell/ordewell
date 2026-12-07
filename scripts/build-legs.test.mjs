@@ -81,6 +81,12 @@ for (const name of ['desktop', 'cli']) {
       assert.deepEqual(on.pull_request.types, ['opened', 'synchronize', 'reopened', 'labeled']);
     });
 
+    if (name === 'desktop') {
+      it('starts for a pull request into main or feature/remote-control', () => {
+        assert.deepEqual(workflows[name].on.pull_request.branches, ['main', 'feature/remote-control']);
+      });
+    }
+
     // A path the workflow's filters miss never reaches the legs job at all.
     it('starts the workflow for every packaging path', () => {
       const filters = workflows[name].on.pull_request.paths;
