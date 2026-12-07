@@ -51,6 +51,15 @@ function port(value: number): number {
 }
 
 /**
+ * A terminal on the remote: a pty there, running `command` (remoteShell.ts).
+ * No `BatchMode`: this is the one place ssh may ask the person for something,
+ * and they answer ssh's own prompt (ADR-0084 M2).
+ */
+export function sshTerminalArgs(target: string, command: string): string[] {
+  return ['-t', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '--', checked(target), command];
+}
+
+/**
  * The forward to the remote daemon's loopback port (ADR-0084 M3): this
  * machine's loopback only, and ssh exits rather than run without it.
  */

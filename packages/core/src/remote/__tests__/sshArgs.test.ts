@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseSshTarget, sshForwardArgs as forwardArgs, sshRunArgs as runArgs } from '../sshArgs';
+import { parseSshTarget, sshForwardArgs as forwardArgs, sshRunArgs as runArgs, sshTerminalArgs as terminalArgs } from '../sshArgs';
 
 describe('parseSshTarget', () => {
   it.each(['devbox', 'me@devbox', 'me.name@host.example.com', 'ops_1@10.0.0.5', 'fe80::1%en0', 'me@build-2'])('takes %s', (input) => {
@@ -38,6 +38,13 @@ describe('ssh arguments', () => {
       '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3',
       '-L', '127.0.0.1:50123:127.0.0.1:3742', '--', 'devbox',
     ]);
+  });
+
+  it('runs a terminal\'s command with a pty there, where ssh may ask the person itself', () => {
+    expect(terminalArgs('me@devbox', 'exec sh')).toEqual([
+      '-t', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '--', 'me@devbox', 'exec sh',
+    ]);
+    expect(() => terminalArgs('-oProxyCommand=x', 'exec sh')).toThrow();
   });
 
   it('refuses a target that was never checked', () => {

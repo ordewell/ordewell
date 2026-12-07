@@ -1,12 +1,19 @@
 /**
- * Every command Ordewell runs on a remote machine (ADR-0084), as the script
- * `ssh <host> sh -s` reads on stdin. These are POSIX `sh`, for macOS and
- * Linux remotes; a Windows remote gets a `RemoteShell` of its own beside this
- * one, and nothing else changes.
+ * Every command Ordewell runs on a remote machine (ADR-0084). These are POSIX
+ * `sh`, for macOS and Linux remotes; a Windows remote gets a `RemoteShell` of
+ * its own beside this one, and nothing else changes.
  *
- * A script answers in lines that start with `ordewell-remote `, so what a
- * login script prints around them is ignored.
+ * Two shapes. A script `ssh <host> sh -s` reads on stdin answers in lines
+ * that start with `ordewell-remote `, so what a login script prints around
+ * them is ignored. A command `ssh -t` runs in a terminal is one line for the
+ * remote's login shell, since the terminal's input is the person's.
  */
+
+/** A sign-in on the remote: an agent's own login, and for a runner account the folder it signs in under (ADR-0082). */
+export interface RemoteLogin {
+  argv: readonly string[];
+  account?: { variable: string; home: string };
+}
 
 export interface RemoteShell {
   /**
@@ -17,6 +24,20 @@ export interface RemoteShell {
   connect(port: number, searchDirs?: readonly string[]): string;
   /** Resolve `path` (`~` is home) to the real folder and list the folders in it. */
   listFolder(path: string): string;
+  /** For `ssh -t`: the user's own shell, as a login shell, in the folder `cwd`. */
+  terminal(cwd: string): string;
+  /**
+   * For `ssh -t`: a sign-in in the folder `cwd`, with the PATH the daemon
+   * there finds its runners on, under the folder's direnv variables when
+   * direnv allows them, and an account's folder over those. The folder's
+   * `.ordewell/env` is not read.
+   */
+  login(cwd: string, login: RemoteLogin): string;
+  /**
+   * Stop the shared daemon on `port` with the remote's `ordewell`, and wait
+   * until `pid`, which that daemon gave as its own, is gone.
+   */
+  stopDaemon(port: number, pid: number, searchDirs?: readonly string[]): string;
 }
 
 const MARK = 'ordewell-remote';
@@ -40,16 +61,66 @@ function shPath(path: string): string {
  */
 export const ORDEWELL_SEARCH_DIRS: readonly string[] = ['$HOME/.local/bin', '$HOME/.npm-global/bin', '/opt/homebrew/bin', '/usr/local/bin'];
 
+/**
+ * The per-user folders the daemon adds to its own PATH (`shellPath.ts`'s
+ * `posixBinDirs`), so a sign-in finds the agent the daemon would run.
+ */
+const AGENT_DIRS = [
+  '.local/bin', '.opencode/bin', '.claude/bin', '.grok/bin', '.kimi-code/bin', '.bun/bin', '.volta/bin', '.npm-global/bin', 'bin',
+].map((dir) => `$HOME/${dir}`).concat('/usr/local/bin', '/opt/homebrew/bin');
+
+const PATH_MARK = '__ORDEWELL_PATH__';
+
+/** Extend PATH as the daemon's `augmentedPath` does: what it has, the login shell's, then the usual folders. */
+const AGENT_PATH = [
+  `p=$("\${SHELL:-/bin/sh}" -l -c 'echo "${PATH_MARK}\${PATH}${PATH_MARK}"' </dev/null 2>/dev/null | sed -n 's/.*${PATH_MARK}\\(.*\\)${PATH_MARK}.*/\\1/p' | tail -n 1)`,
+  `PATH="$PATH\${p:+:$p}${AGENT_DIRS.map((dir) => `:${dir}`).join('')}"; export PATH`,
+];
+
+function portNumber(port: number): number {
+  if (!Number.isInteger(port) || port <= 0 || port > 65_535) throw new Error(`Not a port: ${port}`);
+  return port;
+}
+
+/** The lines that set `o` to the remote's `ordewell`, or say there is none and stop. */
+function findOrdewell(searchDirs: readonly string[]): string[] {
+  return [
+    `PATH="$PATH${searchDirs.map((dir) => `:${dir}`).join('')}"; export PATH`,
+    `printf '${MARK} home %s\\n' "$HOME"`,
+    'o=$(command -v ordewell 2>/dev/null)',
+    // A login shell's profile may put it on PATH where a non-login one did not.
+    `if [ -z "$o" ] && [ -n "$SHELL" ]; then o=$("$SHELL" -lc 'command -v ordewell' </dev/null 2>/dev/null | tail -n 1); fi`,
+    `if [ -z "$o" ] || [ ! -x "$o" ]; then echo '${MARK} missing'; exit 0; fi`,
+  ];
+}
+
+/** A word every shell reads as itself, so it needs no quoting wherever it lands. */
+function plainWord(word: string): string {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:-]*$|^--?[A-Za-z0-9][A-Za-z0-9-]*$/.test(word)) throw new Error(`Not a plain word: ${JSON.stringify(word)}`);
+  return word;
+}
+
+/** Enter `cwd` or end the terminal saying it is gone. */
+function enter(cwd: string): string {
+  const folder = shQuote(cwd);
+  return `cd -- ${folder} 2>/dev/null || { printf 'There is no folder %s on this machine.\\n' ${folder}; exit 1; }`;
+}
+
+/**
+ * A script as the one line `ssh -t` hands the remote's login shell. Encoded,
+ * so bash, zsh, fish and csh all read the same few safe characters and only
+ * `sh` ever reads the script's own quoting.
+ */
+function inSh(lines: readonly string[]): string {
+  const encoded = Buffer.from(`${lines.join('\n')}\n`, 'utf8').toString('base64');
+  return `exec sh -c 'eval "$(echo ${encoded} | base64 --decode)"'`;
+}
+
 export const POSIX_SHELL: RemoteShell = {
   connect(port, searchDirs = ORDEWELL_SEARCH_DIRS) {
-    if (!Number.isInteger(port) || port <= 0 || port > 65_535) throw new Error(`Not a port: ${port}`);
+    portNumber(port);
     return [
-      `PATH="$PATH${searchDirs.map((dir) => `:${dir}`).join('')}"; export PATH`,
-      `printf '${MARK} home %s\\n' "$HOME"`,
-      'o=$(command -v ordewell 2>/dev/null)',
-      // A login shell's profile may put it on PATH where a non-login one did not.
-      `if [ -z "$o" ] && [ -n "$SHELL" ]; then o=$("$SHELL" -lc 'command -v ordewell' </dev/null 2>/dev/null | tail -n 1); fi`,
-      `if [ -z "$o" ] || [ ! -x "$o" ]; then echo '${MARK} missing'; exit 0; fi`,
+      ...findOrdewell(searchDirs),
       `printf '${MARK} version %s\\n' "$("$o" --version 2>/dev/null </dev/null | head -n 1)"`,
       `out=$("$o" web --daemon --port ${port} 2>&1 </dev/null)`,
       `if [ $? -ne 0 ]; then echo '${MARK} daemon-failed'; printf '%s\\n' "$out" | tail -n 5 | sed 's/^/${MARK} log /'; exit 0; fi`,
@@ -66,7 +137,65 @@ export const POSIX_SHELL: RemoteShell = {
       '',
     ].join('\n');
   },
+  terminal(cwd) {
+    return inSh([
+      enter(cwd),
+      'TERM_PROGRAM=Ordewell; COLORTERM=truecolor; export TERM_PROGRAM COLORTERM',
+      'exec "${SHELL:-/bin/sh}" -l',
+    ]);
+  },
+  login(cwd, login) {
+    const argv = login.argv.map(plainWord);
+    const [program] = argv;
+    if (program === undefined) throw new Error('No login to run.');
+    let account = '';
+    if (login.account) {
+      const { variable, home } = login.account;
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(variable)) throw new Error(`Not a variable name: ${JSON.stringify(variable)}`);
+      // Through `env`, so it also stands over what direnv sets.
+      account = `env ${variable}=${shQuote(home)} `;
+    }
+    const command = `${account}${argv.join(' ')}`;
+    return inSh([
+      enter(cwd),
+      ...AGENT_PATH,
+      `command -v ${program} >/dev/null 2>&1 || { echo '${program} is not installed on this machine, or is not on your PATH.'; exit 127; }`,
+      `if command -v direnv >/dev/null 2>&1 && direnv exec . true >/dev/null 2>&1; then exec direnv exec . ${command}; fi`,
+      `exec ${command}`,
+    ]);
+  },
+  stopDaemon(port, pid, searchDirs = ORDEWELL_SEARCH_DIRS) {
+    portNumber(port);
+    if (!Number.isInteger(pid) || pid <= 1) throw new Error(`Not a process id: ${pid}`);
+    return [
+      ...findOrdewell(searchDirs),
+      `out=$("$o" stop --server --port ${port} 2>&1 </dev/null)`,
+      `if [ $? -ne 0 ]; then echo '${MARK} stop-failed'; printf '%s\\n' "$out" | tail -n 5 | sed 's/^/${MARK} log /'; exit 0; fi`,
+      // The port is free only once the process is gone; a start before that would find it still held.
+      `i=0; while kill -0 ${pid} 2>/dev/null; do i=$((i+1)); if [ "$i" -ge 15 ]; then echo '${MARK} still-running'; exit 0; fi; sleep 1; done`,
+      `echo '${MARK} stopped'`,
+      '',
+    ].join('\n');
+  },
 };
+
+export type StopOutput =
+  | { kind: 'stopped' }
+  | { kind: 'missing' }
+  | { kind: 'failed'; output: string }
+  | { kind: 'still-running' }
+  | { kind: 'unreadable' };
+
+export function parseStopOutput(stdout: string): StopOutput {
+  const lines = markedLines(stdout);
+  const has = (key: string): boolean => lines.some((line) => line.key === key);
+  if (has('missing')) return { kind: 'missing' };
+  if (has('stop-failed')) {
+    return { kind: 'failed', output: lines.filter((line) => line.key === 'log').map((line) => line.value).join('\n').trim() };
+  }
+  if (has('still-running')) return { kind: 'still-running' };
+  return has('stopped') ? { kind: 'stopped' } : { kind: 'unreadable' };
+}
 
 function markedLines(stdout: string): Array<{ key: string; value: string }> {
   const lines: Array<{ key: string; value: string }> = [];

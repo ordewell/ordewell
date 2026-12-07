@@ -8,7 +8,7 @@ import { fileSystemPlacement } from '../placement';
 import { TerminalChannel, type Caller } from '../TerminalChannel';
 import { TerminalHost, type WordChannel } from '../TerminalHost';
 import { fakeSpawn } from './fakePty';
-import { addRunnerAccount } from '@ordewell/core';
+import { addRunnerAccount, POSIX_SHELL } from '@ordewell/core';
 import { homeEnv, setEnv } from '@ordewell/core/testing';
 
 let root: string;
@@ -33,6 +33,7 @@ function setup(platform: NodeJS.Platform = 'darwin', words?: (file: string, env:
     home: root,
     env: async () => ({ SHELL: '/bin/zsh', PATH: '/fixed/path:/usr/bin', ELECTRON_RUN_AS_NODE: '1' }),
     ...(words ? { words } : {}),
+    remote: { shell: POSIX_SHELL, call: async () => { throw new Error('this machine\'s terminal asked another'); } },
   });
   const sent: Array<{ id: number; event: TerminalEvent }> = [];
   const caller = (owner = 1): Caller => ({ owner, workspace: root, send: (id, event) => sent.push({ id, event }) });
@@ -201,5 +202,100 @@ describe('TerminalChannel (ADR-0062 G11)', () => {
     await channel.open(caller(), spec());
     expect((await channel.open(caller(), spec())).ok).toBe(false);
     expect(link.dispose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a terminal in a window on another machine (ADR-0084 M10)', () => {
+  const HOST = 'me@devbox';
+  function remote(session: unknown = {}, worktrees: unknown[] = []) {
+    const fake = fakeSpawn();
+    const host = new TerminalHost(fake.spawn);
+    const asked: Array<{ host: string; route: string }> = [];
+    const channel = new TerminalChannel({
+      host,
+      // This machine's own placement: a remote window must not read it.
+      placement: { ...fileSystemPlacement, call: async () => { throw new Error('asked this machine\'s daemon'); } },
+      platform: 'darwin',
+      home: '/home/here',
+      env: async () => ({ PATH: '/usr/bin', ELECTRON_RUN_AS_NODE: '1' }),
+      words: async () => { throw new Error('a word link is for a shell on this machine'); },
+      remote: {
+        shell: { terminal: (cwd) => `TERMINAL ${cwd}`, login: (cwd, login) => `LOGIN ${cwd} ${JSON.stringify(login)}` },
+        call: async (target, route) => {
+          asked.push({ host: target, route });
+          if (route === 'accounts.list') return { ok: true, data: { accounts: [{ runnerId: 'codex:work', home: '/home/me/.ordewell/accounts/codex/work', homeVariable: 'CODEX_HOME' }] } };
+          return { ok: true, data: route === 'sessions.get' ? session : { worktrees } };
+        },
+      },
+    });
+    const caller: Caller = { owner: 1, workspace: '/srv/app', host: HOST, send: () => undefined };
+    /** What ssh was asked to run there: its last argument. */
+    const ran = (): string => fake.calls[0]!.args.at(-1)!;
+    return { channel, fake, host, caller, asked, ran };
+  }
+  const SSH = /(^|[\\/])ssh(\.exe)?$/;
+
+  it('opens a shell there in the window\'s folder through `ssh -t`, with ssh the only thing run here', async () => {
+    const { channel, fake, caller, ran } = remote();
+    expect(await channel.open(caller, spec({ repo: 'api' }))).toEqual({ ok: true, id: 1, cwd: '/srv/app/api', shell: 'ssh' });
+    const call = fake.calls[0]!;
+    expect(call.file).toMatch(SSH);
+    expect(call.args[0]).toBe('-t');
+    expect(call.args.slice(-3, -1)).toEqual(['--', HOST]);
+    expect(ran()).toBe('TERMINAL /srv/app/api');
+    expect(call.cwd).toBe('/home/here');
+    expect(call.env).not.toHaveProperty('ELECTRON_RUN_AS_NODE');
+    expect(call.env.TERM).toBe('xterm-256color');
+  });
+
+  it('opens a stopped task\'s worktree there, as that machine\'s daemon names it', async () => {
+    const session = { run: { tasks: [{ id: 't1', order: 1, isolation: { state: 'kept' } }] } };
+    const worktrees = [{ path: '/srv/app/.ordewell/worktrees/r1/t1', owner: { sessionId: 's1', taskId: 't1' } }];
+    const { channel, caller, asked, ran } = remote(session, worktrees);
+    expect(await channel.open(caller, spec({ scope: { kind: 'task', sessionId: 's1', taskId: 't1' } }))).toMatchObject({ ok: true });
+    expect(ran()).toBe('TERMINAL /srv/app/.ordewell/worktrees/r1/t1');
+    expect(asked).toEqual([{ host: HOST, route: 'sessions.get' }, { host: HOST, route: 'git.branches' }]);
+  });
+
+  it('starts nothing for a path that leaves the folder, or a running task\'s worktree', async () => {
+    const { channel, fake, caller } = remote({ run: { tasks: [{ id: 't1', order: 1, isolation: { state: 'active' } }] } });
+    expect((await channel.open(caller, spec({ repo: '../..' }))).ok).toBe(false);
+    expect((await channel.open(caller, spec({ repo: '/etc' }))).ok).toBe(false);
+    expect((await channel.open(caller, spec({ scope: { kind: 'task', sessionId: 's1', taskId: 't1' } }))).ok).toBe(false);
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it('runs a runner\'s own login there, in the window\'s folder', async () => {
+    const { channel, caller, ran } = remote();
+    expect(await channel.open(caller, spec({ login: { runner: 'claude-code' } }))).toEqual({ ok: true, id: 1, cwd: '/srv/app', shell: 'claude' });
+    expect(ran()).toBe('LOGIN /srv/app {"argv":["claude","auth","login"]}');
+  });
+
+  it.each([['codex', '["codex","login","--device-auth"]'], ['grok-build', '["grok","login","--device-auth"]']])(
+    'signs %s in with its device code, since its browser is not there', async (runner, argv) => {
+      const { channel, caller, ran } = remote();
+      await channel.open(caller, spec({ login: { runner } }));
+      expect(ran()).toBe(`LOGIN /srv/app {"argv":${argv}}`);
+    });
+
+  it('signs a runner account in under the folder that machine\'s daemon names, not one of this machine\'s', async () => {
+    const { channel, caller, ran, asked } = remote();
+    expect(await channel.open(caller, spec({ login: { runner: 'codex:work' } }))).toMatchObject({ ok: true, shell: 'codex' });
+    expect(ran()).toBe('LOGIN /srv/app {"argv":["codex","login","--device-auth"],"account":{"variable":"CODEX_HOME","home":"/home/me/.ordewell/accounts/codex/work"}}');
+    expect(asked).toEqual([{ host: HOST, route: 'accounts.list' }]);
+  });
+
+  it('refuses a login for a runner that has none, and an account that machine does not hold', async () => {
+    const { channel, fake, caller } = remote();
+    expect(await channel.open(caller, spec({ login: { runner: 'opencode' } }))).toEqual({ ok: false, message: 'Ordewell has no login to run for opencode.' });
+    expect(await channel.open(caller, spec({ login: { runner: 'codex:gone' } }))).toEqual({ ok: false, message: `No account codex:gone on ${HOST}.` });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it('counts a terminal there as busy, since this machine cannot see what runs in it', async () => {
+    const { channel, host, caller } = remote();
+    await channel.open(caller, spec());
+    expect(host.busy((file) => file)).toBe(1);
+    expect(host.busy((file) => file, 2)).toBe(0);
   });
 });

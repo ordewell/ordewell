@@ -100,7 +100,6 @@ describe('a remote window', () => {
   const remoteCalls: Array<{ host: string; path: string }> = [];
   const remoteStreams: Array<{ host: string; path: string }> = [];
   const terminalOpen = vi.fn();
-  const openInEditor = vi.fn();
   const daemonRestart = vi.fn();
   const remotes = {
     proxy: (host: string) => ({
@@ -109,6 +108,7 @@ describe('a remote window', () => {
     }),
     status: (host: string) => ({ state: 'connected', port: 3742, owned: false, host, daemon: {} }),
     retry: vi.fn(async () => ({ ok: true })),
+    restart: vi.fn(async () => ({ ok: true })),
     onStatus: () => () => undefined,
     connect: vi.fn(async (target: string) => ({ ok: true, target, home: '/home/me' })),
     listFolder: vi.fn(async (_target: string, path: string) => ({ ok: true, path: path === '~/app' ? '/home/me/app' : path, folders: [] })),
@@ -121,7 +121,7 @@ describe('a remote window', () => {
     handlers.clear();
     remoteCalls.length = 0;
     remoteStreams.length = 0;
-    for (const fn of [terminalOpen, openInEditor, daemonRestart, openRemoteWorkspace, touch, local.call, local.stream, remotes.connect]) fn.mockClear();
+    for (const fn of [terminalOpen, daemonRestart, openRemoteWorkspace, touch, local.call, local.stream, remotes.connect]) fn.mockClear();
     const inert = (): unknown => new Proxy(() => inert(), { get: (_target, key) => (key === 'then' ? undefined : inert()) });
     registerIpc({
       appVersion: '0', contract: 1, devOrigin: undefined,
@@ -160,14 +160,17 @@ describe('a remote window', () => {
     expect(remotes.retry).toHaveBeenCalledWith('me@devbox');
   });
 
-  it('refuses the terminal, Open in editor, Reveal, Restart and a join, each of which would act on this machine', async () => {
-    expect(await invoke(CHANNELS.terminalOpen, { repo: '.', scope: { kind: 'checkout' }, cols: 80, rows: 24 })).toMatchObject({ ok: false });
-    expect(await invoke(CHANNELS.shellOpenInEditor, { repo: '.', path: 'a.ts' })).toMatchObject({ ok: false });
+  it('refuses Reveal, starting a daemon and a join, each of which would act on this machine', async () => {
     expect(await invoke(CHANNELS.shellReveal, { repo: '.' })).toMatchObject({ ok: false });
-    expect(await invoke(CHANNELS.daemonRestart)).toMatchObject({ ok: false });
     expect(await invoke(CHANNELS.daemonStart)).toMatchObject({ ok: false });
     expect(await invoke(CHANNELS.daemonJoin, 's1')).toMatchObject({ ok: false, reason: 'no-host' });
-    expect(terminalOpen).not.toHaveBeenCalled();
+  });
+
+  it('opens its terminal and restarts its daemon on its machine', async () => {
+    await invoke(CHANNELS.terminalOpen, { repo: '.', scope: { kind: 'checkout' }, cols: 80, rows: 24 });
+    await invoke(CHANNELS.daemonRestart);
+    expect(terminalOpen).toHaveBeenCalledWith(expect.objectContaining({ workspace: '/srv/app', host: 'me@devbox' }), expect.anything());
+    expect(remotes.restart).toHaveBeenCalledWith('me@devbox');
     expect(daemonRestart).not.toHaveBeenCalled();
   });
 });
