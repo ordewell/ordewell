@@ -15,6 +15,8 @@ export interface AppInfo {
   contract: number;
   platform: string;
   theme: 'light' | 'dark';
+  /** This computer as another machine would reach it over ssh, and the port it would connect to (ADR-0084 M12). */
+  computer: { user: string; hostname: string; sharedPort: number };
 }
 
 /**

@@ -47,7 +47,7 @@ export interface EffectDeps {
   /** Persists to the resolved `.env` and to `process.env`, as the daemon read it: an empty credential is taken out of both. */
   setEnvVar(key: string, value: string): void;
   /** Saves Full or Guarded in the user's settings (ADR-0030); `overridden` when the environment decides it anyway. */
-  saveAutonomy(enabled: boolean): { overridden: boolean };
+  saveAutonomy(enabled: boolean): { overridden: boolean } | Promise<{ overridden: boolean }>;
   /**
    * Brings the daemon back after it has gone away, resolving to whether it is
    * now answering. The TUI outlives its daemon in every direction — the daemon
@@ -57,6 +57,8 @@ export interface EffectDeps {
    * onward, with no way back short of quitting.
    */
   reviveDaemon(): Promise<boolean>;
+  /** In place of the local wording, where the daemon is on another machine (ADR-0084): why none answers, and what a revival did. */
+  lost?: { unreachable(): string; revived: string };
   /** Hands the mouse to the app (wheel events) or back to the terminal (drag-select). */
   setMouseCapture(enabled: boolean): void;
   /**
@@ -144,7 +146,7 @@ export async function runEffect(effect: Effect, deps: EffectDeps): Promise<void>
       // A refused opening kept its session for the retry; with none coming,
       // nothing holds it, so it is let go as any refused opening is.
       if (opening) deps.dispatch({ type: 'sessionCleared', sessionId: opening.sessionId, unreached: true });
-      fail({ type: 'failed', message: describeConnectionRefused(deps.port) });
+      fail({ type: 'failed', message: unreachable(deps) });
       // The welcome is not any session: its run settings are the file's again
       // (ADR-0030). Read after the failure is shown, so a daemon that never
       // answers cannot hold the welcome in planning.
@@ -161,7 +163,7 @@ export async function runEffect(effect: Effect, deps: EffectDeps): Promise<void>
       return;
     }
 
-    deps.dispatch({ type: 'notice', message: 'The server had stopped; started a new one and retried.' });
+    deps.dispatch({ type: 'notice', message: deps.lost?.revived ?? 'The server had stopped; started a new one and retried.' });
     // A replacement daemon may serve a different workspace configuration, so
     // the welcome's repository read starts again instead of outliving it. A
     // refresh or loadScope about to be retried asks for it anyway.
@@ -173,10 +175,12 @@ export async function runEffect(effect: Effect, deps: EffectDeps): Promise<void>
     } catch (retryErr) {
       // A fresh daemon holds no sessions, so the retry of anything
       // session-scoped legitimately 404s. Say which of the two happened.
-      fail(isConnectionRefused(retryErr) ? { type: 'failed', message: describeConnectionRefused(deps.port) } : failedFrom(retryErr));
+      fail(isConnectionRefused(retryErr) ? { type: 'failed', message: unreachable(deps) } : failedFrom(retryErr));
     }
   }
 }
+
+const unreachable = (deps: EffectDeps): string => deps.lost?.unreachable() ?? describeConnectionRefused(deps.port);
 
 /** An effect as `perform` runs it: an opening turn carries the session `runEffect` minted for it. */
 type Performed = Exclude<Effect, { type: 'startConversation' }> | (Extract<Effect, { type: 'startConversation' }> & { sessionId: string });
@@ -764,7 +768,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         if (effect.sessionId) await refreshPlan(deps, effect.sessionId);
       }
       if (effect.maxParallel !== undefined) await saveMaxParallel(deps, effect.maxParallel);
-      const overridden = effect.autonomous !== undefined && deps.saveAutonomy(effect.autonomous).overridden;
+      const overridden = effect.autonomous !== undefined && (await deps.saveAutonomy(effect.autonomous)).overridden;
       dispatch({ type: 'notice', message: overridden
         ? `${effect.message}: ORDEWELL_AUTONOMOUS_MODE in the environment decides the autonomy level until it is unset.`
         : effect.message });

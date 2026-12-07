@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
+import { hostname, userInfo } from 'node:os';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent, type WebContents } from 'electron';
-import { parseSshTarget } from '@ordewell/core/daemon-client';
+import { parseSshTarget, REMOTE_DAEMON_PORT } from '@ordewell/core/daemon-client';
 import { CHANNELS, EVENTS, type AppInfo, type DaemonStatus, type RemoteConnectView, type RemoteHost, type ConfirmSpec, type NotificationClick, type NotificationRequest, type StreamDelivery, type StreamEvent, type TerminalDelivery } from '../shared/bridge';
 import { isAppPage } from '../shared/csp';
 import { buildRequest, childStreamPath, liveSessionOf, namingWorkspace, segmentError, sessionStreamPath, type BuildResult, type RouteId } from '../shared/routes';
@@ -83,6 +84,15 @@ function notificationRequest(value: unknown): NotificationRequest | undefined {
     ...(sessionId !== undefined ? { sessionId } : {}),
     ...(taskId !== undefined ? { taskId } : {}),
   };
+}
+
+/** Empty where the system cannot say, as for a user with no passwd entry. */
+function userName(): string {
+  try {
+    return userInfo().username;
+  } catch {
+    return '';
+  }
 }
 
 export function currentTheme(): AppInfo['theme'] {
@@ -171,6 +181,7 @@ export function registerIpc(deps: IpcDeps): void {
     contract: deps.contract,
     platform: process.platform,
     theme: currentTheme(),
+    computer: { user: userName(), hostname: hostname(), sharedPort: REMOTE_DAEMON_PORT },
   }));
   handle(CHANNELS.appContext, (event) => {
     const context = windows.contextOf(event.sender);

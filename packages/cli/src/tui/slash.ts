@@ -1,4 +1,4 @@
-import { ALL_PROVIDERS, DELEGATION_OFFERED, PROVIDER_PRIORITY, findRunnerCommand, isPlannerBackend, walkPlan, type RunnerCommand } from '@ordewell/core';
+import { ALL_PROVIDERS, DELEGATION_OFFERED, PROVIDER_PRIORITY, SSH_OSES, findRunnerCommand, isPlannerBackend, walkPlan, type RunnerCommand } from '@ordewell/core';
 import { runnerIdList } from '../runnerNames';
 
 export interface ParsedCommand {
@@ -85,6 +85,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   // System
   { name: 'help', usage: '/help', description: 'Show available commands', category: 'system' },
   { name: 'mouse', usage: '/mouse [on|off]', description: "Wheel scrolling and drag-select, per-pane in the body and full-width in the composer (on), or the terminal's own selection (off)", category: 'system' },
+  { name: 'remote', usage: '/remote [macos|linux|windows]', description: 'Control this session from another machine over SSH', category: 'system' },
   { name: 'update', usage: '/update', description: 'Update Ordewell as it was installed, then exit; restart it (not during a run)', category: 'system' },
   { name: 'feedback', usage: '/feedback', description: 'Tell us how it went: opens the feedback discussion on GitHub in your browser', category: 'system' },
   { name: 'star', usage: '/star', description: "Star on GitHub: opens Ordewell's repository in your browser", category: 'system' },
@@ -350,6 +351,7 @@ const FIXED_CHOICES: Record<string, readonly string[]> = {
   merge: ['review', 'discard', 'cleanup'],
   mouse: ['on', 'off'],
   decisions: ['all'],
+  remote: SSH_OSES,
 };
 
 /** The tasks a command is for come first; the rest stay, because the daemon, not this list, decides what a command accepts. */

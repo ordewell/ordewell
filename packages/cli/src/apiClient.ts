@@ -85,6 +85,7 @@ import type {
   SessionResponse,
   SettingsResponse,
   SettingsUpdateResponse,
+  SkillsResponse,
   StopResponse,
   TaskLogAttemptsResponse,
   TaskLogResponse,
@@ -236,6 +237,16 @@ type UserActionId = 'files.save' | 'git.stage' | 'git.unstage' | 'git.commit' | 
 
 const edited = (revision: string | undefined): { query?: { revision: string } } => (revision === undefined ? {} : { query: { revision } });
 
+/**
+ * A daemon on another machine, reached through a forward (ADR-0084 M3). `port`
+ * is then this machine's end: `Host` names the daemon's own port, and its token
+ * was read over ssh, since no file here holds it.
+ */
+export interface ForwardedDaemon {
+  hostPort: number;
+  token(): string | undefined;
+}
+
 export class ApiClient {
   /** Where a CLI invocation's sessions live, when a client is built without one: `--workspace`, else the cwd. */
   static defaultWorkspace: string | undefined;
@@ -249,7 +260,7 @@ export class ApiClient {
   /** A session's open execution stream, so a new one can end it: one run is reported once. */
   private executionStreams = new Map<string, () => void>();
 
-  constructor(port?: number, workspace?: string, surface: ClientSurface = 'cli') {
+  constructor(port?: number, workspace?: string, surface: ClientSurface = 'cli', private readonly forwarded?: ForwardedDaemon) {
     this.port = port || DEFAULT_PORT;
     this.workspace = workspace ?? ApiClient.defaultWorkspace ?? process.cwd();
     this.surface = surface;
@@ -261,7 +272,11 @@ export class ApiClient {
    * A missing file is not an error here — the daemon's own 401 names the path.
    */
   private token(): string | undefined {
-    return readDaemonToken(this.port);
+    return this.forwarded ? this.forwarded.token() : readDaemonToken(this.port);
+  }
+
+  private hostHeader(): { Host?: string } {
+    return this.forwarded ? { Host: `127.0.0.1:${this.forwarded.hostPort}` } : {};
   }
 
   /**
@@ -322,6 +337,7 @@ export class ApiClient {
         method,
         agent: daemonAgent,
         headers: {
+          ...this.hostHeader(),
           ...(body ? { 'Content-Type': 'application/json' } : {}),
           ...(token ? { Authorization: bearerHeaderValue(token) } : {}),
         },
@@ -423,6 +439,10 @@ export class ApiClient {
   /** Take a message out of the queue, whoever queued it. */
   unqueuePlannerMessage(sessionId: string, queueId: string): Promise<UnqueueMessageResponse> {
     return this.call('plans.unqueueMessage', 'Could not take the message back', { params: { sessionId, queueId } });
+  }
+
+  listSkills(): Promise<SkillsResponse> {
+    return this.call('skills.list', 'Failed to list skills', { query: { workspace: this.workspace } });
   }
 
   getRunners(workspace?: string, options?: { recheck?: string; cached?: boolean }): Promise<RunnersResponse> {
@@ -833,6 +853,7 @@ export class ApiClient {
     const socket = new WebSocket(
       `ws://127.0.0.1:${this.port}${socketPath}`,
       token ? tokenSubprotocols(token) : undefined,
+      { headers: this.hostHeader() },
     );
 
     // Left to itself `ws` reports a refused upgrade as "Unexpected server

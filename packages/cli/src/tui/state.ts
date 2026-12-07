@@ -1,5 +1,5 @@
 import { taskPlacement } from '@ordewell/core/plan-utils';
-import { DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
+import { DEFAULT_DAEMON_PORT, DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
 import type { PlannerPulse } from './plannerPulse';
 import { emptyEditor, type EditorState } from './editor';
 import type { RunnersResponse } from '../apiClient';
@@ -743,6 +743,10 @@ export interface TuiState {
   rows: number;
   cols: number;
   exiting: boolean;
+  /** The machine the workspace is on when `--ssh` reached it (ADR-0084 M5), '' for this one. */
+  remoteHost: string;
+  /** This computer and the port of the server the session is on, as `/remote` words them. */
+  reachedAs: { platform: string; user: string; hostname: string; port: number };
   /** This TUI's daemon outlives it, so quitting during a run asks what to do with the run (ADR-0084 M7). */
   quitAsks: boolean;
   /** How the person answered that: the daemon is left running as this TUI exits. */
@@ -1005,6 +1009,8 @@ export const STATE_SCOPE = {
   rows: 'screen',
   cols: 'screen',
   exiting: 'screen',
+  remoteHost: 'screen',
+  reachedAs: 'screen',
   quitAsks: 'screen',
   keepRunOnExit: 'screen',
   spinnerFrame: 'screen',
@@ -1116,6 +1122,8 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     rows: 24,
     cols: 80,
     exiting: false,
+    remoteHost: '',
+    reachedAs: { platform: process.platform, user: '', hostname: '', port: DEFAULT_DAEMON_PORT },
     quitAsks: false,
     keepRunOnExit: false,
     spinnerFrame: 0,

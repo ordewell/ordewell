@@ -18,7 +18,7 @@ const SHARED_FIELDS = [
   'maxParallel', 'configuredProviders', 'customEndpoint', 'allowlist', 'autonomous', 'runSettings', 'runSettingsKnown', 'settingsRead',
   'runSettingsRead', 'plannerKnown', 'runnersKnown', 'providersKnown', 'isolationPreview', 'isolationPreviewRead',
   'versionCheckNotice', 'knownUpdate', 'mouseCapture', 'selection', 'workspace', 'overlay', 'pendingApprovals', 'toast', 'rows', 'cols',
-  'exiting', 'quitAsks', 'keepRunOnExit', 'spinnerFrame', 'now', 'childTree',
+  'exiting', 'remoteHost', 'reachedAs', 'quitAsks', 'keepRunOnExit', 'spinnerFrame', 'now', 'childTree',
 ] as const satisfies ReadonlyArray<keyof TuiState>;
 
 type SharedState = Pick<TuiState, (typeof SHARED_FIELDS)[number]>;
