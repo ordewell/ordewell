@@ -422,7 +422,7 @@ export function fakeAcpSpawn(steps: readonly FakeAcpStep[], options: FakeSpawnOp
   const kit = fakeSpawn([], options);
   const spawn: FakeSpawnResult['spawn'] = (...args) => {
     const proc = kit.spawn(...args);
-    if (isProbe(args[1])) return proc;
+    if (isProbe(args[1], args[0])) return proc;
     agent.attach(proc as unknown as FakeAgentProcess, args[2]?.env, args[1]);
     return proc;
   };

@@ -237,6 +237,20 @@ export interface AcpCatalogIds {
   unlisted(catalogId: string): string;
 }
 
+/**
+ * Another build that answers to the agent's command, one none of its
+ * restriction's recordings was made on. A restricted start refuses it where it
+ * can tell, and only there: what it cannot identify starts as the agent would.
+ */
+export interface AcpUntestedBuild {
+  /** Whether a file of this name, the one the command leads to with its links followed, is that build's. */
+  file(name: string): boolean;
+  /** Whether the first line the command prints for `--version` is that build's; absent, the command is not asked. */
+  versionLine?(line: string): boolean;
+  /** What the refusal says after naming the start it refused, with a command `platform`'s shell takes. */
+  refusal(platform: NodeJS.Platform): string;
+}
+
 /** Spawn-level controls that take the agent's own write, shell and web tools away. */
 export interface AcpRestriction {
   args: readonly string[];
@@ -282,6 +296,8 @@ export interface AcpRestriction {
    * never runs on a config it failed open on (ADR-0060, R3).
    */
   check?: { args: readonly string[] };
+  /** A build of the command these controls were never checked on, which the start refuses before the agent runs. */
+  untestedBuild?: AcpUntestedBuild;
   /**
    * The restricted start registers Ordewell's tools alone, so the agent's
    * report of a call to any other tool means the restriction did not hold,

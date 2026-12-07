@@ -29,6 +29,14 @@ export interface RunnerCatalogEntry {
   installDocs: string;
 }
 
+/**
+ * Cursor and Grok Build have no vendor page for the CLIs Ordewell was tested
+ * with: those now present the vendor's new unified CLI. Their installers are
+ * raw shell scripts, so the link is the Ordewell section that gives each
+ * command and says which CLI it installs.
+ */
+const RUNNERS_DOC = 'https://github.com/ordewell/ordewell/blob/main/docs/planners-and-runners.md';
+
 /** Every vendor with an OpenAI-compatible endpoint: all but Anthropic, which speaks its own protocol. */
 const OPENAI_COMPATIBLE = (Object.keys(VENDORS) as AiProvider[]).filter((vendor) => vendor !== 'anthropic');
 
@@ -42,11 +50,11 @@ export const RUNNER_CATALOG: readonly RunnerCatalogEntry[] = [
   { id: 'qwen-code', label: 'Qwen Code', plans: true, installDocs: 'https://github.com/QwenLM/qwen-code' },
   { id: 'cline', label: 'Cline', plans: true, installDocs: 'https://docs.cline.bot/getting-started/installing-cline' },
   { id: 'gemini-cli', label: 'Gemini CLI', plans: true, installDocs: 'https://github.com/google-gemini/gemini-cli' },
-  { id: 'cursor-agent', label: 'Cursor', plans: true, installDocs: 'https://cursor.com/docs/cli/installation' },
+  { id: 'cursor-agent', label: 'Cursor', plans: true, installDocs: `${RUNNERS_DOC}#supported-agents` },
   { id: 'goose', label: 'goose', plans: true, installDocs: 'https://goose-docs.ai/docs/getting-started/installation' },
   { id: 'antigravity-cli', label: 'Antigravity CLI', plans: true, installDocs: 'https://antigravity.google/docs/cli' },
   { id: 'deepseek-harness', label: 'DeepSeek Harness', plans: true, plansOnKey: ['deepseek', 'openrouter'], installDocs: 'https://github.com/deepseek-ai/deepseek-harness' },
-  { id: 'grok-build', label: 'Grok Build', plans: true, plansOnKey: ['openrouter'], installDocs: 'https://docs.grok.com/build/overview' },
+  { id: 'grok-build', label: 'Grok Build', plans: true, plansOnKey: ['openrouter'], installDocs: `${RUNNERS_DOC}#grok-build` },
   { id: 'kimi-code', label: 'Kimi Code', plans: true, plansOnKey: OPENAI_COMPATIBLE, installDocs: 'https://moonshotai.github.io/kimi-code/en/' },
 ];
 
