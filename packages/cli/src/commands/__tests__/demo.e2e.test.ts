@@ -50,9 +50,11 @@ describe.skipIf(!hasGit)('ordewell demo, end to end', () => {
     expect(code).toBe(0);
     // Said plainly at the start and at the end.
     expect(text.trimStart().split('\n').slice(0, 3).join('\n')).toContain('Scripted demo: no real agent ran.');
-    expect(text.trimEnd().split('\n').slice(-6).join('\n')).toContain('Scripted demo: no real agent ran.');
+    expect(text.trimEnd().split('\n').slice(-10).join('\n')).toContain('Scripted demo: no real agent ran.');
     expect(text).toMatch(/install a coding agent/i);
     expect(text).toMatch(/run `ordewell`/);
+    expect(text).toContain('npm i -g ordewell');
+    expect(text).toContain('https://github.com/ordewell/ordewell');
 
     // The plan: six tasks, the sixth added by an edit before the run.
     for (const order of [1, 2, 3, 4, 5, 6]) expect(text).toMatch(new RegExp(`#${order} `));
@@ -88,7 +90,7 @@ describe.skipIf(!hasGit)('ordewell demo, end to end', () => {
 
     expect(code).toBe(130);
     expect(text).toContain('Stopped. The throwaway repository is deleted.');
-    expect(text.trimEnd().split('\n').slice(-4).join('\n')).toContain('Scripted demo: no real agent ran.');
+    expect(text.trimEnd().split('\n').slice(-9).join('\n')).toContain('Scripted demo: no real agent ran.');
     expect(text).not.toContain('Done on evidence');
     // The engine's stop notice offers worktrees the demo is about to delete.
     expect(text).not.toContain('kept in their worktrees');

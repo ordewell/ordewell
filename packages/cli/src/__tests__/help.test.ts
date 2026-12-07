@@ -22,6 +22,14 @@ describe('ordewell --help', () => {
     expect(text).toContain('--verbose');
   });
 
+  it('lists ordewell report and its flags', () => {
+    const text = help();
+
+    expect(text).toContain('ordewell report');
+    expect(text).toContain('--run <id>|latest');
+    expect(text).toContain('--output <file>     Write the Markdown');
+  });
+
   it('does not call setup an interactive wizard, which reads nothing from stdin', () => {
     const line = help().split('\n').find((l) => l.includes('ordewell setup'));
 

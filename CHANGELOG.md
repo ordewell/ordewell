@@ -8,6 +8,62 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.15.10] - 2026-12-06
+
+### Added
+
+- In the terminal app's chat, Tab completes a command's argument, and the grey
+  hint shows it: runner ids for `/runners`, `/login` and `/allowlist`, planner
+  backends for `/planner`, provider names for `/key-set`, the fixed choices of
+  commands such as `/merge`, and a task, by its plan-pane number, for commands
+  that take one (#366). `/key-set` completes only the provider, never the key
+  after it.
+
+### Changed
+
+- The terminal app lists fewer slash commands, so `/help` and the menu show what
+  you need (#365). These are gone, and each has a replacement:
+  - `/task-runner`, `/task-model`, `/task-effort`, `/task-mode`, `/task-deps`,
+    `/task-skills` and `/task-ops`: use the plan pane keys `R`, `o`, `e`, `M`,
+    `D`, `K` and `O`. `?` lists them.
+  - `/load`: `/sessions` now opens a picker, and Enter loads the session.
+  - `/save`: a session saves itself as the plan changes.
+  - `/remove-task`: select the task in the plan pane and press `d`.
+- `/delete` and `/add-task` stay, because the `/sessions` picker cannot delete
+  and the `a` key cannot add the first task to an empty plan.
+- `/handoff` and `/key` still work, but they are no longer listed. Use `/merge`
+  and `/key-set`.
+- `/resend` is listed only while the planner is waiting on its usage limit. It
+  still runs whenever you type it.
+- `ordewell task-runner`, `task-model`, `task-effort`, `task-mode`,
+  `task-deps`, `task-skills`, `task-ops` and `remove-task` are unchanged.
+
+## [0.15.9] - 2026-12-06
+
+### Added
+
+- `ordewell report` prints a Markdown summary of a finished run to paste into a
+  pull request or a chat: the goal, each task's agent and model, the checks
+  behind each pass, the counts and the elapsed time. It reads your local
+  session only, sends nothing, and leaves out credentials and your home paths.
+  The first-passed-run notice and `ordewell --help` mention it, and
+  [Sharing a run](docs/sharing-a-run.md) has a README badge and a pull request
+  snippet (#356).
+
+### Changed
+
+- `ordewell demo` now ends with a next step: install a coding agent, then
+  `npm i -g ordewell` (and the install script, except on Windows), with a link
+  to the source. Its terminal and git failures are one line saying what to do
+  (#354).
+- The welcome screen, when no planner is installed, offers `npx ordewell demo`
+  so you can see a run before setting anything up (#354).
+- The Node-version error on Windows points at `winget` and nodejs.org instead
+  of `curl | sh` (#354).
+- The README opens with the demo GIF, a one-line summary and the badges. The
+  agent list, desktop install details and the network disclosure moved to
+  `docs/`, with a link each, in all four languages (#347).
+
 ## [0.15.8] - 2026-12-06
 
 **On macOS, with 0.14.18 to 0.15.5: Update inside the app cannot install this

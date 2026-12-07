@@ -191,7 +191,7 @@ describe('models and providers', () => {
   it('the deprecated /key still sets a key, its old `set` read past, and says to use /key-set', () => {
     const { state, effects } = run('/key set openrouter sk-or-123');
     expect(effects).toEqual([{ type: 'setApiKey', provider: 'openrouter', key: 'sk-or-123' }]);
-    expect(lastMessage(state)?.text).toBe('renamed: use /key-set');
+    expect(lastMessage(state)?.text).toBe('`/key` is now `/key-set`.');
     expect(run('/key').state.overlay).toMatchObject({ kind: 'picker', picker: { action: { kind: 'set-key' } } });
     expect(run('/key set google').state.overlay).toMatchObject({ kind: 'prompt', action: { provider: 'google' } });
   });
@@ -516,16 +516,13 @@ describe('sessions', () => {
     expect(state.overlay).toMatchObject({ kind: 'picker', picker: { action: { kind: 'load-session' } } });
   });
 
-  it('/load pulls a session by id', () => {
-    expect(run('/load session-9').effects).toEqual([{ type: 'loadSession', sessionId: 'session-9' }]);
+  // Not a built-in any more, so it reaches the planner as the chat text it is, and edits nothing.
+  it.each(['/load session-9', '/save'])('%s is no longer a command: /sessions loads one and a session saves itself', (text) => {
+    expect(run(text, planned).effects.every((e) => e.type === 'sendMessage')).toBe(true);
   });
 
   it('/delete removes a session by id', () => {
     expect(run('/delete session-9').effects).toEqual([{ type: 'deleteSession', sessionId: 'session-9' }]);
-  });
-
-  it('/save persists the current session', () => {
-    expect(run('/save', planned).effects).toEqual([{ type: 'saveSession', sessionId: 'session-1' }]);
   });
 
   it('/new asks for confirmation when there is a plan to lose', () => {
@@ -594,7 +591,6 @@ describe('task control', () => {
     ['/retry task-a', { type: 'taskAction', sessionId: 'session-1', taskId: 'task-a', action: 'retry', watch: true }],
     ['/cancel task-a', { type: 'taskAction', sessionId: 'session-1', taskId: 'task-a', action: 'cancel' }],
     ['/force-start task-a', { type: 'taskAction', sessionId: 'session-1', taskId: 'task-a', action: 'force-start', watch: true }],
-    ['/remove-task task-a', { type: 'removeTask', sessionId: 'session-1', taskId: 'task-a' }],
   ];
 
   it.each(cases)('%s targets the task', (text, effect) => {
@@ -613,6 +609,14 @@ describe('task control', () => {
     expect(lastMessage(state)?.role).toBe('error');
   });
 
+  // One value, one route: the plan pane's keys (R o e M D K O, a, d) set and edit a task.
+  it.each([
+    '/task-runner task-a codex', '/task-model task-a gpt-5', '/task-effort task-a high', '/task-mode task-a plan',
+    '/task-deps task-a', '/task-skills task-a none', '/task-ops task-a on', '/remove-task task-a',
+  ])('%s is no longer a command', (text) => {
+    expect(run(text, planned).effects.every((e) => e.type === 'sendMessage')).toBe(true);
+  });
+
   it('/add-task adds a task with the given title', () => {
     expect(run('/add-task Write the docs', planned).effects).toEqual([
       { type: 'addTask', sessionId: 'session-1', title: 'Write the docs' },
@@ -624,30 +628,38 @@ describe('task control', () => {
     expect(state.overlay).toMatchObject({ kind: 'prompt', action: { kind: 'add-task' } });
   });
 
-  it('/task-model assigns a model directly', () => {
-    expect(run('/task-model task-a gpt-5', planned).effects).toEqual([expect.objectContaining({
-      type: 'updateTask',
-      taskId: 'task-a',
-      changes: expect.objectContaining({
-        assignedModel: expect.objectContaining({ modelId: 'gpt-5', modelLabel: 'gpt-5' }),
-      }),
-    })]);
+  const plan = (char: string) => reduce({ ...initialState(planned), focus: 'plan', selectedTask: 0 }, { type: 'key', key: { name: 'char', char } });
+
+  it('the plan pane`s a key asks for a title, and enter adds the task with it', () => {
+    const asked = plan('a');
+    expect(asked.state.overlay).toMatchObject({ kind: 'prompt', action: { kind: 'add-task' } });
+    const typed = [...'Write the docs'].reduce((s, char) => reduce(s, { type: 'key', key: { name: 'char', char } }).state, asked.state);
+    expect(reduce(typed, { type: 'key', key: { name: 'enter' } }).effects).toEqual([
+      { type: 'addTask', sessionId: 'session-1', title: 'Write the docs' },
+    ]);
   });
 
-  it('/task-effort assigns a visible effort directly', () => {
-    const configured = {
-      ...planned,
-      tasks: [
-        task({
-          id: 'task-a',
-          assignedModel: { modelId: 'gpt-5', modelLabel: 'GPT-5', availableVariants: ['low', 'high'] },
-        }),
-      ],
-    };
-    expect(run('/task-effort task-a high', configured).effects).toEqual([expect.objectContaining({
-      type: 'updateTask',
-      changes: { assignedModel: expect.objectContaining({ thinkingEffort: 'high' }) },
-    })]);
+  it('the plan pane`s d key asks first, and yes removes the selected task', () => {
+    const asked = plan('d');
+    expect(asked.effects).toEqual([]);
+    expect(asked.state.overlay).toMatchObject({ kind: 'confirm', action: { kind: 'remove-task', taskId: 'task-a' } });
+    expect(reduce(asked.state, { type: 'key', key: { name: 'enter' } }).effects).toEqual([{ type: 'removeTask', sessionId: 'session-1', taskId: 'task-a' }]);
+  });
+});
+
+describe('/resend', () => {
+  const tab = (over: Partial<TuiState>) => {
+    const base = initialState(over);
+    return reduce({ ...base, editor: { ...base.editor, text: '/rese', cursor: 5 } }, { type: 'key', key: { name: 'tab' } }).state.editor.text;
+  };
+
+  it('Tab completes it only while a turn waits on the usage limit', () => {
+    expect(tab({})).toBe('/rese');
+    expect(tab({ plannerResend: { at: '2030-01-01T00:00:00Z' } })).toBe('/resend ');
+  });
+
+  it('runs when typed with nothing waiting, and says what it is for', () => {
+    expect(lastMessage(run('/resend').state)?.text).toContain('/resend cancel');
   });
 });
 
@@ -731,19 +743,10 @@ describe('a runner mode this host cannot run', () => {
     },
   };
 
-  it('/task-mode refuses it with the reason and sends no edit', () => {
-    const { state, effects } = run('/task-mode task-a plan', hosted);
-
-    expect(effects).toEqual([]);
-    expect(lastMessage(state)?.text).toContain(REASON);
-  });
-
-  it('/task-mode still sets a mode the host can run', () => {
-    expect(run('/task-mode task-a fullAccess', hosted).effects).toEqual([expect.objectContaining({ type: 'updateTask', changes: { taskMode: 'fullAccess' } })]);
-  });
+  const modePicker = () => reduce({ ...initialState(hosted), focus: 'plan', selectedTask: 0 }, { type: 'key', key: { name: 'char', char: 'M' } });
 
   it('is listed greyed out in the mode picker, with the one-line notice for the host', () => {
-    const { state } = run('/task-mode task-a', hosted);
+    const { state } = modePicker();
 
     expect(state.overlay).toMatchObject({
       kind: 'picker',
@@ -816,5 +819,52 @@ describe('/update', () => {
 
     expect(state.overlay).toBeNull();
     expect(lastMessage(state)).toMatchObject({ role: 'error' });
+  });
+});
+
+describe('Tab completes command arguments', () => {
+  const runners: RunnerView[] = [
+    { id: 'claude-code', name: 'Claude Code', enabled: true },
+    { id: 'codex', name: 'Codex', enabled: true },
+  ];
+  const tab = (text: string, over: Partial<TuiState> = {}, cursor = text.length) => {
+    const base = initialState({ runners, ...over });
+    return reduce({ ...base, editor: { ...base.editor, text, cursor } }, { type: 'key', key: { name: 'tab' } }).state;
+  };
+
+  it('replaces the last word with the first match and leaves the caret after it', () => {
+    const done = tab('/login cl');
+    expect(done.editor.text).toBe('/login claude-code ');
+    expect(done.editor.cursor).toBe('/login claude-code '.length);
+  });
+
+  it('goes through an alias, and completes the second argument', () => {
+    expect(tab('/model anth').editor.text).toBe('/model anthropic ');
+    expect(tab('/runners codex o').editor.text).toBe('/runners codex on ');
+  });
+
+  it('keeps text after the caret and adds no second space', () => {
+    expect(tab('/login cl later', {}, '/login cl'.length).editor.text).toBe('/login claude-code later');
+  });
+
+  it('completes a task by the number the plan pane shows', () => {
+    const task = (id: string, order: number, status: string): TaskView => ({ id, order, title: `T${order}`, status, dependencies: [], type: 'ai' } as TaskView);
+    expect(tab('/retry ', { tasks: [task('a-1', 1, 'completed'), task('b-2', 2, 'failed')] }).editor.text).toBe('/retry 2 ');
+  });
+
+  it('never completes past /key-set\'s provider: the next word is a secret key', () => {
+    const typed = '/key-set openai sk-';
+    const done = tab(typed);
+    expect(done.editor.text).toBe(typed);
+  });
+
+  it('adds nothing inside a task view, where the slash namespace is the runner\'s', () => {
+    const inTask = { taskView: { taskId: 'a', view: { entries: [], working: false }, attempts: [1], attempt: 1, pending: [], loaded: true, followLatest: true, queuedIndex: 0 } } as unknown as Partial<TuiState>;
+    expect(tab('/login cl', inTask).editor.text).toBe('/login cl');
+  });
+
+  it('with nothing to complete, Tab still moves focus to the plan', () => {
+    const task = { id: 'a-1', order: 1, title: 'T', status: 'pending', dependencies: [], type: 'ai' } as TaskView;
+    expect(tab('/accounts ', { tasks: [task] }).focus).toBe('plan');
   });
 });

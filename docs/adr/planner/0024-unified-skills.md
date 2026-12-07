@@ -145,7 +145,7 @@ shadowed rather than dropped silently.
   no body, and the planner is told to attach the skill to the tasks it fits.
 - Skills show as **editable chips** on task and subtask cards in VS Code,
   where they are locked while the plan executes (the same lock as model and
-  mode). The TUI sets them from the plan pane (`K`) or `/task-skills`, and the
+  mode). The TUI sets them from the plan pane (`K`), and the
   CLI with `ordewell task-skills`; those are not locked, and an edit applies
   the next time the task spawns.
 

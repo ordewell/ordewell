@@ -756,8 +756,32 @@ describe('input line', () => {
 
   it('suggests commands while a slash command is being typed', () => {
     const s = initialState({ rows: 24, cols: 80 });
-    const out = render({ ...s, editor: { ...s.editor, text: '/task-m', cursor: 7 } });
-    expect(out.join('\n')).toContain('task-model');
+    const out = render({ ...s, editor: { ...s.editor, text: '/pla', cursor: 4 } });
+    expect(out.join('\n')).toContain('planner');
+  });
+
+  describe('argument suggestions', () => {
+    const runners = [{ id: 'claude-code', name: 'Claude Code', enabled: true }, { id: 'codex', name: 'Codex', enabled: true }];
+    const typed = (text: string, over: Partial<TuiState> = {}) => {
+      const s = initialState({ rows: 24, cols: 100, runners, ...over });
+      return render({ ...s, editor: { ...s.editor, text, cursor: text.length } }).join('\n');
+    };
+
+    it('greys in the runner ids that fit what follows /login', () => {
+      expect(typed('/login c')).toContain('claude-code codex');
+      expect(typed('/login cl')).not.toContain('codex');
+    });
+
+    it('shows nothing once /key-set has its provider, and never echoes the key into a hint', () => {
+      const out = stripAnsi(typed('/key-set openai sk-secret'));
+      expect(out.match(/sk-secret/g)).toHaveLength(1);
+      expect(out).not.toContain('brave');
+    });
+
+    it('shows nothing in a task view', () => {
+      const view = { taskId: 'a', view: EMPTY_TASK_LOG, attempts: [1], attempt: 1, pending: [], loaded: true, followLatest: true, queuedIndex: 0 };
+      expect(typed('/login c', { taskView: view })).not.toContain('claude-code codex');
+    });
   });
 
   describe('mid-prompt skill suggestions', () => {
@@ -773,9 +797,9 @@ describe('input line', () => {
 
     it('does not suggest a built-in command for a token typed mid-prompt', () => {
       const s = initialState({ rows: 24, cols: 80 });
-      const text = 'explain this bug /task-m';
+      const text = 'explain this bug /decis';
       const out = render({ ...s, editor: { ...s.editor, text, cursor: text.length } });
-      expect(out.join('\n')).not.toContain('task-model');
+      expect(out.join('\n')).not.toContain('decisions');
     });
 
     it('shows no hint once the caret has moved past the token', () => {
@@ -953,6 +977,23 @@ describe('overlays', () => {
   it('names the conversation commands in the help sheet', () => {
     const sheet = helpLayout(200, 120).lines.map(stripAnsi).join('\n');
     for (const command of ['/fork', '/rewind', '/compact', '/resume']) expect(sheet).toContain(command);
+  });
+
+  it('lists /resend in the help sheet only while a turn waits on the usage limit, and no hidden alias ever', () => {
+    const sheetOf = (listing: { resendPending: boolean }) => helpLayout(200, 120, 'commands', listing).lines.map(stripAnsi).join('\n');
+    expect(sheetOf({ resendPending: false })).not.toContain('/resend');
+    expect(sheetOf({ resendPending: true })).toContain('/resend cancel');
+    for (const hidden of ['/handoff', '/key ', '/approve']) expect(sheetOf({ resendPending: true })).not.toContain(hidden);
+  });
+
+  it('shows the open help sheet and the grey hint /resend only while a turn waits on the usage limit', () => {
+    const s = initialState({ rows: 60, cols: 120 });
+    const typed = (extra: Partial<TuiState>) => render({ ...s, ...extra, editor: { ...s.editor, text: '/rese', cursor: 5 } }).join('\n');
+    expect(typed({})).not.toContain('resend');
+    expect(typed({ plannerResend: { at: '2030-01-01T00:00:00Z' } })).toContain('resend');
+    const help = (extra: Partial<TuiState>) => render({ ...s, ...extra, overlay: { kind: 'help', scroll: 0 } }).join('\n');
+    expect(help({})).not.toContain('/resend');
+    expect(help({ plannerResend: { at: '2030-01-01T00:00:00Z' } })).toContain('/resend cancel');
   });
 
   it('names the detail-all toggle in the help sheet', () => {

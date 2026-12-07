@@ -102,11 +102,16 @@ export function closing(p: Painter, outcome: Outcome): string[] {
 }
 
 /** Said last, whatever happened before it. */
-export function runForReal(p: Painter): string[] {
+export function runForReal(p: Painter, platform: string): string[] {
   return [
     p.yellow(p.bold(SCRIPTED)),
-    'To run for real: install a coding agent such as Claude Code or Codex and',
-    'sign in, then run `ordewell` in your project.',
+    'To run for real, install a coding agent such as Claude Code or Codex and',
+    'sign in, then install Ordewell and run `ordewell` in your project:',
+    '  npm i -g ordewell',
+    ...(platform === 'win32' ? [] : ['  curl -fsSL https://ordewell.ai/install.sh | sh']),
+    '',
+    p.dim('Source and releases: https://github.com/ordewell/ordewell'),
+    p.dim('If this was useful, a star there helps others find it. No pressure.'),
     '',
   ];
 }

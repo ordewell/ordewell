@@ -1,7 +1,7 @@
 import { NO_TURN, closeTurn, everyTaskPassed, fromTranscript, holdPrompt, runNotice, taskLogCommands, type ChildPlanView, type DecisionRecordEntry, type ExecutionRecord, type SerializedPlan } from '@ordewell/core';
 import { bodyMode, chatEditorRoomFor } from './geometry';
 import { SPINNER_CYCLE, chatScrollGrowth, chatScrollMax } from './layout';
-import { activeToken, composerCompletions, findCommand, parseRunnerCommand, parseSlash, runnerCommandFor, type ParsedCommand } from './slash';
+import { activeToken, argCompletions, argContext, composerCompletions, findCommand, listingContext, parseRunnerCommand, parseSlash, runnerCommandFor, type ParsedCommand } from './slash';
 import { applyKey, commit } from './editor';
 import { endRunningCompactions, hear, say, wiped } from './transcript';
 import { announceMerge, askMergeHeld, blockedPicker, handoffArrived, showDiff } from './handoff';
@@ -377,7 +377,7 @@ function reduceAction(state: TuiState, action: Action): Step {
       // and may be running these, so 'pending' would be a guess against a run
       // that is still going.
       return step({
-        ...say(state, 'error', 'Lost the connection to the daemon: this view is no longer following the run, but the daemon may still be running it. /load this session again to see where it stands.'),
+        ...say(state, 'error', 'Lost the connection to the daemon: this view is no longer following the run, but the daemon may still be running it. open /sessions and pick this session again to see where it stands.'),
         status: 'idle',
       });
     }
@@ -843,12 +843,20 @@ function handleKey(state: TuiState, key: Key): Step {
   if (key.name === 'wheelignored') return step(state);
   if (key.name === 'tab' && state.focus === 'chat') {
     const token = activeToken(state.editor.text, state.editor.cursor);
-    const matches = token ? composerCompletions(token, state.taskView ? taskLogCommands(state.taskView.view) : null) : [];
+    const matches = token ? composerCompletions(token, state.taskView ? taskLogCommands(state.taskView.view) : null, listingContext(state)) : [];
     if (token && matches.length > 0) {
       const { text: full } = state.editor;
       const completed = `/${matches[0]} `;
       const text = full.slice(0, token.start) + completed + full.slice(token.end);
       return step({ ...state, editor: { ...state.editor, text, cursor: token.start + completed.length } });
+    }
+    // A task view's slash namespace is its runner's, so only the planner chat completes arguments.
+    const arg = state.taskView ? null : argCompletions(state.editor.text, state.editor.cursor, argContext(state));
+    if (arg) {
+      const { text: full, cursor } = state.editor;
+      const completed = `${arg.values[0]}${/\s/.test(full[cursor] ?? '') ? '' : ' '}`;
+      const text = full.slice(0, arg.start) + completed + full.slice(cursor);
+      return step({ ...state, editor: { ...state.editor, text, cursor: arg.start + completed.length } });
     }
   }
   if (key.name === 'tab') {

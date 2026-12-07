@@ -191,12 +191,4 @@ describe('a task\'s runner picker', () => {
     expect(row).toMatchObject({ selected: true, warn: true });
     expect(row?.disabled).toBeUndefined();
   });
-
-  it('refuses `/task-runner` onto a blocked runner before asking the daemon', () => {
-    const base = planPane();
-    const typed = '/task-runner 1 cursor-agent';
-    const out = reduce({ ...base, focus: 'chat', editor: { ...base.editor, text: typed, cursor: typed.length } }, { type: 'key', key: { name: 'enter' } });
-    expect(out.effects).toEqual([]);
-    expect(lastMessage(out.state)?.text).toMatch(/^Cursor is not signed in\./);
-  });
 });

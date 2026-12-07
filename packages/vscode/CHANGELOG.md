@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.15.10] - 2026-12-06
+
+No changes to the extension. This release trims the terminal app's slash-command list and adds argument completion to its chat.
+
+## [0.15.9] - 2026-12-06
+
+No changes to the extension. This release adds `ordewell report` and a next step at the end of `ordewell demo` to the terminal app.
+
 ## [0.15.8] - 2026-12-06
 
 ### Added

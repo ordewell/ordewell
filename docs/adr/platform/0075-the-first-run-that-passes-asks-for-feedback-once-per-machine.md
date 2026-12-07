@@ -64,7 +64,7 @@ a form that takes no focus and holds nothing up:
 - **The TUI** adds a line to the conversation, held in place so a scrolled
   transcript does not move: "How did it go? Ordewell is open source and built
   in the open, and feedback from a first run is what it needs most. Tell us how
-  it went: /feedback · Star on GitHub: /star". `/feedback` and `/star` open the
+  it went: /feedback · Star on GitHub: /star · Share this run: ordewell report". The last is core's `shareTip`, said by the TUI alone: the desktop app and VS Code have no shell to type it in. It names `ordewell report`, which prints a Markdown summary of the run from local state and sends nothing ([sharing a run](../../sharing-a-run.md)). `/feedback` and `/star` open the
   pages with the platform's own opener (`open`, the Windows URL handler,
   `xdg-open`) and say which page opened; where none can start, as on a Linux
   terminal with no display over SSH, they name the page to open by hand. The
@@ -127,3 +127,4 @@ e2e environment sets `ORDEWELL_NO_FEEDBACK_NOTICE=1` beside
 ## History
 
 - 2026-11-21 — accepted.
+- 2026-12-06 — the terminal notice names `ordewell report`.

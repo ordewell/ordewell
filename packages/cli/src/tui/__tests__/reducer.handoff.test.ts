@@ -159,7 +159,7 @@ describe('/handoff, the old name of /merge', () => {
     expect(typed(withHandoff(), '/merge merge').state.overlay).toMatchObject({ kind: 'confirm', action: { kind: 'merge-run' } });
   });
 
-  const noticeCount = (state: TuiState): number => messagesOf(state).filter((m) => m.text === 'renamed: use /merge').length;
+  const noticeCount = (state: TuiState): number => messagesOf(state).filter((m) => m.text === '`/handoff` is now `/merge`.').length;
 
   it('does what /merge does and says it was renamed', () => {
     const old = typed(withHandoff(), '/handoff');
@@ -167,7 +167,7 @@ describe('/handoff, the old name of /merge', () => {
 
     expect(old.state.overlay).toEqual(current.state.overlay);
     expect(old.effects).toEqual(current.effects);
-    expect(lastMessage(old.state)).toMatchObject({ role: 'system', text: 'renamed: use /merge' });
+    expect(lastMessage(old.state)).toMatchObject({ role: 'system', text: '`/handoff` is now `/merge`.' });
     expect(noticeCount(current.state)).toBe(0);
   });
 

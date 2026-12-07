@@ -81,6 +81,7 @@ Planning:
   ordewell run                    Execute the last generated plan (streams status)
   ordewell stop                   Stop execution of the last session (or --server)
   ordewell status                 List recent sessions (use --session-id for detail)
+  ordewell report                 Print a Markdown summary of a finished run to share (see Report options; nothing is sent)
   ordewell sessions list|load|delete            Manage named sessions
   ordewell fork                   Continue in a copy of the conversation and its tasks
   ordewell compact                Condense what the planner is sent into a summary (history and tasks are kept)
@@ -196,6 +197,10 @@ Status options:
   --session-id <id>   Show full detail for one session
   --json              Output as JSON
   --output <file>     Write the JSON to a file (implies --json)
+
+Report options:
+  --run <id>|latest   The run to summarise (default: latest); the short id \`status\` prints works
+  --output <file>     Write the Markdown to a file instead of printing it
 
 Sessions options:
   --workspace /path   Workspace to list sessions from (default: cwd)

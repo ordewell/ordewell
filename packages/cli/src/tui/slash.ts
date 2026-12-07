@@ -1,4 +1,4 @@
-import { DELEGATION_OFFERED, findRunnerCommand, type RunnerCommand } from '@ordewell/core';
+import { ALL_PROVIDERS, DELEGATION_OFFERED, PROVIDER_PRIORITY, findRunnerCommand, isPlannerBackend, walkPlan, type RunnerCommand } from '@ordewell/core';
 import { runnerIdList } from '../runnerNames';
 
 export interface ParsedCommand {
@@ -15,7 +15,26 @@ export interface SlashCommand {
   category: SlashCategory;
   /** Set on commands registered from a discovered skill, never on a built-in. */
   source?: 'skill';
+  /**
+   * Listed in help and the completion menu only while the named state holds.
+   * It always runs when typed; this only decides whether it is offered.
+   * `completions()` stays state-free: the call sites that hold the state
+   * filter with {@link listedNow}.
+   */
+  listedWhen?: 'resend-pending';
 }
+
+/** The state a command's `listedWhen` reads, taken from the TUI state at each call site. */
+export interface ListingContext {
+  /** The planner is paused on a usage limit with a turn waiting to be resent at the reset. */
+  resendPending: boolean;
+}
+
+/** The listing context of a TUI state: a planner turn waits on its usage limit while `plannerResend` is set. */
+export const listingContext = (state: { plannerResend: unknown }): ListingContext => ({ resendPending: !!state.plannerResend });
+
+export const listedNow = (command: SlashCommand, context: ListingContext): boolean =>
+  command.listedWhen !== 'resend-pending' || context.resendPending;
 
 /**
  * The TUI's command surface. This is the feature-parity contract with the
@@ -28,12 +47,11 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'run', usage: '/run', description: 'Run the plan: a drafted one starts, and a running one takes in the tasks that wait for approval', category: 'planning' },
   { name: 'decisions', usage: '/decisions [all]', description: "Read the planner's decision record: what it decided, your constraints, what it rejected and what is open (all: superseded entries too)", category: 'planning' },
   { name: 'stop', usage: '/stop', description: 'Stop the planner or the running execution, whichever is active', category: 'planning' },
-  { name: 'resend', usage: '/resend cancel', description: "Keep what waits on the planner's usage limit from being sent at the reset: it goes with your next message", category: 'planning' },
+  { name: 'resend', usage: '/resend cancel', description: "Keep what waits on the planner's usage limit from being sent at the reset: it goes with your next message", category: 'planning', listedWhen: 'resend-pending' },
   { name: 'merge', usage: '/merge [review|discard|cleanup]', description: "Land an isolated run's branch: merge it into yours (asks first), or review it, discard it or clean it up", category: 'planning' },
 
   // Tasks
   { name: 'add-task', usage: '/add-task <title>', description: 'Add a task to the current plan', category: 'tasks' },
-  { name: 'remove-task', usage: '/remove-task <id>', description: 'Remove a task from the plan', category: 'tasks' },
   { name: 'complete', usage: '/complete <id>', description: 'Mark a task complete (asks first)', category: 'tasks' },
   { name: 'revert', usage: '/revert <id>', description: 'Take a task\'s landed work back off the integration branch (asks first)', category: 'tasks' },
   { name: 'uncomplete', usage: '/uncomplete <id>', description: 'Mark a completed task not done (asks first)', category: 'tasks' },
@@ -45,13 +63,6 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'open', usage: '/open <id>', description: "Open a started task's chat: its view, and the keys that answer its checkpoint or tool request", category: 'tasks' },
   { name: 'checkpoint', usage: '/checkpoint <id> approve|reject [reason]', description: 'Answer the checkpoint a task waits at: approve lets it go on, reject tells it why not', category: 'tasks' },
   { name: 'inbox', usage: '/inbox', description: 'List everything waiting on you, and answer it or open its task', category: 'tasks' },
-  { name: 'task-runner', usage: '/task-runner <id> [runner]', description: "Choose or set a task's executor (re-picks its model and mode)", category: 'tasks' },
-  { name: 'task-model', usage: '/task-model <id> [model]', description: "Choose or set a task's executor model", category: 'tasks' },
-  { name: 'task-effort', usage: '/task-effort <id> [level]', description: "Choose or set a task's thinking effort", category: 'tasks' },
-  { name: 'task-mode', usage: '/task-mode <id> [mode]', description: "Choose or set a task's runner mode", category: 'tasks' },
-  { name: 'task-deps', usage: '/task-deps <id>', description: "Edit which earlier tasks a task waits for", category: 'tasks' },
-  { name: 'task-skills', usage: '/task-skills <id> [a,b|none]', description: 'Choose or set the skills attached to a task; none clears them', category: 'tasks' },
-  { name: 'task-ops', usage: '/task-ops <id> [on|off]', description: 'Choose between an ops task (runs in your checkout once its dependencies are merged) and a change task', category: 'tasks' },
 
   // Models & providers
   { name: 'planner', usage: '/planner [<provider>]', description: 'Pick the planner: harness, model and effort in one go', category: 'models' },
@@ -64,13 +75,11 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'refresh', usage: '/refresh', description: 'Re-check runners and ask them for their models again', category: 'models' },
 
   // Sessions
-  { name: 'sessions', usage: '/sessions', description: 'List saved sessions', category: 'session' },
+  { name: 'sessions', usage: '/sessions', description: 'Pick a saved session to load', category: 'session' },
   { name: 'fork', usage: '/fork', description: 'Continue in a copy of this conversation and its tasks; the original stays as it is', category: 'session' },
   { name: 'compact', usage: '/compact [retry]', description: 'Condense what the planner is sent into a summary; the full conversation, the last two exchanges and all tasks are kept. retry: retry compaction of a planner paused on its context', category: 'session' },
   { name: 'rewind', usage: '/rewind [<message>]', description: 'Fork the conversation from just before one of your messages, after a confirmation (the original is kept)', category: 'session' },
   { name: 'new', usage: '/new', description: 'Start a new session', category: 'session' },
-  { name: 'save', usage: '/save', description: 'Save the current session', category: 'session' },
-  { name: 'load', usage: '/load <id>', description: 'Load a saved session', category: 'session' },
   { name: 'delete', usage: '/delete <id>', description: 'Delete a saved session', category: 'session' },
 
   // System
@@ -88,7 +97,9 @@ export const SLASH_COMMANDS: SlashCommand[] = [
  * the behaviour: an alias is a name and a target, never a second
  * implementation, so the pair cannot drift and a further synonym is one line.
  * An alias also joins `BY_NAME` below, which is what `registerSkillCommands`
- * checks first — a skill may never silently shadow it.
+ * checks first — a skill may never silently shadow it. A plain synonym is
+ * listed beside its target; a deprecated one is `hidden`: it still runs and
+ * says what the name is now (`renamedNotice`), but no help or menu lists it.
  */
 export interface CommandAlias {
   name: string;
@@ -98,7 +109,8 @@ export interface CommandAlias {
   deprecated?: true;
   /**
    * Listed in no help and no menu: the old name is one a user should no longer
-   * meet, though typing it still works and says what it is now.
+   * meet, though typing it still works and says what it is now. Every
+   * deprecated alias is hidden; the one-line notice replaces the listing.
    */
   hidden?: true;
 }
@@ -107,12 +119,12 @@ export const COMMAND_ALIASES: CommandAlias[] = [
   // Editors call reopening a saved session "resume"; here it must open the same
   // saved-session picker as /sessions, not restart a task or a runner.
   { name: 'resume', target: 'sessions', description: 'Alias for /sessions: open a saved session, not restart a task' },
-  // Other coding agents change their model with /model; here that changes the planner (/task-model is one task's).
+  // Other coding agents change their model with /model; here that changes the planner (one task's model is the plan pane's `o`).
   { name: 'model', target: 'planner', description: 'Alias for /planner: pick the planner (harness, model and effort in one go)' },
   // The command that lands a run's work was /handoff until it took the verb the other surfaces use ("Merge all").
-  { name: 'handoff', target: 'merge', description: 'Deprecated: use /merge', deprecated: true },
+  { name: 'handoff', target: 'merge', description: 'Deprecated: use /merge', deprecated: true, hidden: true },
   // The key command was /key until it took the one word the other surfaces use; `/key set <provider>` still runs.
-  { name: 'key', target: 'key-set', description: 'Deprecated: use /key-set', deprecated: true },
+  { name: 'key', target: 'key-set', description: 'Deprecated: use /key-set', deprecated: true, hidden: true },
   // Starting a drafted plan has one verb, run: running it is what approves it (ADR-0035), and two commands read as two gates.
   { name: 'approve', target: 'run', description: 'Deprecated: use /run', deprecated: true, hidden: true },
 ];
@@ -292,9 +304,9 @@ export function runnerCommandFor(commands: readonly RunnerCommand[], name: strin
  * and only at the start of the message, the one place a runner reads one
  * (#66); in the planner chat, Ordewell's.
  */
-export function composerCompletions(token: SlashToken, runner: readonly RunnerCommand[] | null): string[] {
+export function composerCompletions(token: SlashToken, runner: readonly RunnerCommand[] | null, context?: ListingContext): string[] {
   if (runner) return token.start === 0 ? runner.filter((c) => c.name.toLowerCase().startsWith(token.name)).map((c) => c.name) : [];
-  return tokenCompletions(token).map((c) => c.name);
+  return tokenCompletions(token).filter((c) => !context || listedNow(c, context)).map((c) => c.name);
 }
 
 /**
@@ -306,4 +318,108 @@ export function composerCompletions(token: SlashToken, runner: readonly RunnerCo
 export function tokenCompletions(token: SlashToken): SlashCommand[] {
   const pool = token.start === 0 ? [...slashCommandTable(), ...skillCommands] : skillCommands;
   return pool.filter((c) => c.name.startsWith(token.name));
+}
+
+/** A task as argument completion reads it: the plan tree's shape, and what says which commands suit it. */
+export interface ArgTask {
+  id: string;
+  order: number;
+  title: string;
+  status: string;
+  awaitingReason?: string;
+  subtasks?: readonly ArgTask[];
+}
+
+/** The state argument completion reads, taken from the TUI state at each call site. */
+export interface ArgContext {
+  runners: readonly { id: string; name: string }[];
+  tasks: readonly ArgTask[];
+}
+
+/** The word being completed: replace `start` up to the caret with one of `values`. */
+export interface ArgCompletion {
+  start: number;
+  values: string[];
+}
+
+/** The argument-completion context of a TUI state. */
+export const argContext = (state: ArgContext): ArgContext => ({ runners: state.runners, tasks: state.tasks });
+
+const FIXED_CHOICES: Record<string, readonly string[]> = {
+  // handoff.ts owns the list (HANDOFF_ACTIONS); it cannot be imported here without a cycle, so a test pins the two together.
+  merge: ['review', 'discard', 'cleanup'],
+  mouse: ['on', 'off'],
+  decisions: ['all'],
+};
+
+/** The tasks a command is for come first; the rest stay, because the daemon, not this list, decides what a command accepts. */
+const TASK_FIRST: Record<string, (task: ArgTask) => boolean> = {
+  retry: (t) => t.status === 'failed',
+  cancel: (t) => t.status === 'in_progress',
+  skip: (t) => t.status === 'pending' || t.status === 'approved' || t.status === 'failed',
+  complete: (t) => t.status !== 'completed' && t.status !== 'skipped',
+  uncomplete: (t) => t.status === 'completed',
+  revert: (t) => t.status === 'completed',
+  'force-start': (t) => t.status === 'pending',
+  continue: (t) => t.status === 'completed' || t.status === 'failed',
+  open: (t) => t.status !== 'pending' && t.status !== 'approved',
+  checkpoint: (t) => t.status === 'awaiting_user' && t.awaitingReason === 'checkpoint',
+};
+
+const startsWith = (value: string, fragment: string): boolean => value.toLowerCase().startsWith(fragment);
+
+function runnerIds(runners: ArgContext['runners'], fragment: string): string[] {
+  return runners.filter((r) => startsWith(r.id, fragment) || startsWith(r.name, fragment)).map((r) => r.id);
+}
+
+function taskRefs(command: string, tasks: readonly ArgTask[], typed: string): string[] {
+  const fragment = typed.replace(/^#/, '');
+  const suits = TASK_FIRST[command];
+  const hits = [...walkPlan(tasks)].filter(({ task, label }) => startsWith(label, fragment) || startsWith(task.id, fragment) || startsWith(task.title, fragment));
+  return [...hits.filter(({ task }) => suits(task)), ...hits.filter(({ task }) => !suits(task))].map(({ label }) => label);
+}
+
+function plannerBackends(runners: ArgContext['runners'], fragment: string): string[] {
+  const ids = new Set<string>([...Object.keys(ALL_PROVIDERS), ...runners.map((r) => r.id).filter(isPlannerBackend)]);
+  return [...ids].filter((id) => startsWith(id, fragment));
+}
+
+/**
+ * What the word under the caret may complete to when it is an argument of a
+ * built-in command, for the planner chat only: a task view's slash namespace
+ * is its runner's (ADR runners/0018), so its callers do not ask. Pure and
+ * cheap, since the renderer calls it on every frame.
+ *
+ * `/key-set`'s first word is the only one it ever completes: the next is a
+ * secret key, which no suggestion, hint or stored state may touch.
+ */
+export function argCompletions(text: string, cursor: number, ctx: ArgContext): ArgCompletion | null {
+  if (!text.startsWith('/') || (cursor < text.length && !/\s/.test(text[cursor]))) return null;
+  const before = text.slice(0, cursor);
+  const head = /^\/(\S+)(\s+)/.exec(before);
+  if (!head) return null;
+  const command = canonicalCommandName(head[1]);
+  if (!findCommand(command)) return null;
+
+  // A runner's name may be two words ("Claude Code"): /login reads all that follows as one.
+  const wordStart = command === 'login' ? head[0].length : before.search(/\S*$/);
+  const typed = before.slice(wordStart);
+  const prior = before.slice(head[0].length, wordStart).split(/\s+/).filter(Boolean);
+  const fragment = typed.toLowerCase();
+  const first = prior.length === 0;
+
+  let values: string[] = [];
+  if (command === 'login') values = first ? runnerIds(ctx.runners, fragment) : [];
+  else if (command === 'runners') values = first ? runnerIds(ctx.runners, fragment) : prior.length === 1 ? ['on', 'off'].filter((v) => v.startsWith(fragment)) : [];
+  else if (command === 'allowlist') {
+    if (first) values = ['set', 'clear'].filter((v) => v.startsWith(fragment));
+    else if (prior.length === 1 && (prior[0] === 'set' || prior[0] === 'clear')) values = runnerIds(ctx.runners, fragment);
+  } else if (command === 'key-set') values = first ? [...PROVIDER_PRIORITY, 'brave', 'searxng'].filter((v) => v.startsWith(fragment)) : [];
+  else if (command === 'planner') values = first ? plannerBackends(ctx.runners, fragment) : [];
+  else if (command in FIXED_CHOICES) values = first ? FIXED_CHOICES[command].filter((v) => v.startsWith(fragment)) : [];
+  else if (command in TASK_FIRST) {
+    if (first) values = taskRefs(command, ctx.tasks, typed);
+    else if (command === 'checkpoint' && prior.length === 1) values = ['approve', 'reject'].filter((v) => v.startsWith(fragment));
+  }
+  return values.length > 0 ? { start: wordStart, values } : null;
 }

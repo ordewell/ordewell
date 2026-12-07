@@ -10,7 +10,7 @@ get their models and credentials in different ways, described below.
 ## Who plans
 
 `ordewell planner` lists the two kinds of planner. `/planner` (or `/model`, its alias) in the terminal UI or in
-VS Code, or the planner bar in VS Code, picks one. `/task-model` is a different command: it sets one task's model.
+VS Code, or the planner bar in VS Code, picks one. A task's own model is a different choice: in the terminal UI, press `o` on the task in the plan pane.
 
 A **harness planner** is a coding agent planning: pick a runner such as `claude-code`,
 `codex`, `opencode` or `pi`, and the planner conversation runs through that agent
@@ -326,6 +326,31 @@ Antigravity terms, as of 2026-12-02, permit running the unmodified harness
 through ACP and from another harness, and that enforcing them is Google's.
 Breaking them, for example by using agy's sign-in in other software or sharing
 one account's entitlements across people, may suspend your Antigravity access.
+
+## GitHub Copilot CLI
+
+[GitHub Copilot CLI](https://docs.github.com/en/copilot) 1.0.105 or later
+(`copilot`) runs tasks over its own ACP server (`copilot --acp --stdio`), and
+plans. Sign in with `copilot login`. Copilot has no status command, so Ordewell
+learns of a signed-out account when a session is refused with an authentication
+error, or when every listed model is refused at start.
+
+A task in `Ask before actions`, the default under Guarded autonomy, waits for
+your approval before edits and commands; one in `Read-only` runs native reads
+and Ordewell commands and lands nothing; one in `Allow all` runs edits and
+commands without asking (it passes `--allow-all`).
+
+Models come from `copilot help config`, the catalog that command prints, plus an
+`Auto` entry that lets Copilot route the task itself. Ordewell lists them only
+once a session starts on one of the catalog's models. The catalog is Copilot's
+whole list, not what your account may use, so a listed model can still be
+refused when a task runs.
+
+A Copilot planner, and a read-only Copilot task, start outside the repository,
+so Ordewell hands them its instruction files as text:
+`.github/copilot-instructions.md`, `AGENTS.md`, `CLAUDE.md`,
+`.claude/CLAUDE.md`, `GEMINI.md` and the `*.instructions.md` files under
+`.github/instructions/`.
 
 ## Cursor
 
@@ -657,7 +682,7 @@ exactly those models, and `ORDEWELL_SMOKE_TIMEOUT_MS` sets the time per task.
 | Which runners are on | `/runners` | `ordewell runners [<id> on\|off]` | **Ordewell: Toggle Runner** |
 | Sign a runner in | `/login` | The runner's own CLI | `/login` |
 | Several accounts for one agent | `/accounts` | `ordewell accounts [list\|add\|rename\|remove\|login]` | **Ordewell: Manage accounts…** |
-| A task's runner, model and effort | `/task-runner <id>`, `/task-model <id>`, `/task-effort <id>` | `ordewell task-runner <id> [runner]`, `ordewell task-model <id> [model]`, `ordewell task-effort <id> [level]`; leave out the last value to list the choices | The task's card |
+| A task's runner, model and effort | `R`, `o` and `e` on the task in the plan pane | `ordewell task-runner <id> [runner]`, `ordewell task-model <id> [model]`, `ordewell task-effort <id> [level]`; leave out the last value to list the choices | The task's card |
 | Which of a runner's models tasks may be given | `/allowlist` | `ordewell allowlist set\|clear\|show` | `/allowlist`, or **Ordewell: Configure Model Allowlist** |
 | A newly installed runner | `/refresh` | `ordewell refresh` | `/refresh` |
 | A runner's models, discovered again | `/refresh` | `ordewell refresh` | `/refresh` |

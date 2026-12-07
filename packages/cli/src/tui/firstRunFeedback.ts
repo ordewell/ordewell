@@ -15,4 +15,4 @@ export const FEEDBACK_COMMANDS: Readonly<Record<'feedback' | 'star', string>> = 
 };
 
 export const FIRST_RUN_FEEDBACK_LINE =
-  `${FIRST_RUN_FEEDBACK.title} ${FIRST_RUN_FEEDBACK.text} ${feedback.label}: /feedback · ${star.label}: /star`;
+  `${FIRST_RUN_FEEDBACK.title} ${FIRST_RUN_FEEDBACK.text} ${feedback.label}: /feedback · ${star.label}: /star · ${FIRST_RUN_FEEDBACK.shareTip}`;
