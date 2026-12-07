@@ -1,6 +1,6 @@
 import type { TaskDiffRead, TaskDiffResult } from '../services/taskDiffRead';
 import type { Task } from '../models/Task';
-import type { HandoffChange, HandoffCommit } from '../models/Handoff';
+import type { HandoffChange, HandoffCommit, HandoffLanding } from '../models/Handoff';
 
 /**
  * Why isolated execution is unavailable for a workspace. The orchestrator needs
@@ -831,6 +831,8 @@ export interface IWorktreeIsolation {
   /** Unified diff of each repo's integration branch against its base ref. */
   reviewDiff(run: IsolationRun): Promise<string>;
   taskDiff?(run: IsolationRun, taskId: string, options: TaskDiffRead): Promise<TaskDiffResult>;
+  /** What a task changed, read from the merges that landed it under `root`, for one whose record is gone with its run. */
+  landedDiff?(root: string, landings: readonly HandoffLanding[], options: TaskDiffRead): Promise<TaskDiffResult>;
 
   /**
    * The blob `file` holds on `branch`, relative to `root`, the workspace

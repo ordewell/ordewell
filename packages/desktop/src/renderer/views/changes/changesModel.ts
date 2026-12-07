@@ -247,11 +247,16 @@ export interface TaskGroupSource {
   label: string;
 }
 
-/** The tasks the sidebar groups files under, in plan order: those an isolated run gave a worktree. */
+/**
+ * The tasks the sidebar groups files under, in plan order: those an isolated run
+ * gave a worktree, and those that landed in a run since closed, whose diff is
+ * read from the merge commits their handoff keeps.
+ */
 export function reviewableTasks(run: RunView): TaskGroupSource[] {
   const out: TaskGroupSource[] = [];
   for (const { task, label } of walkPlan(run.tasks)) {
-    if (task.isolation && task.isolation.state !== 'none') out.push({ task, label });
+    const closed = task.status === 'completed' && (task.handoff?.change?.landings?.length ?? 0) > 0;
+    if (task.isolation ? task.isolation.state !== 'none' : closed) out.push({ task, label });
   }
   return out;
 }

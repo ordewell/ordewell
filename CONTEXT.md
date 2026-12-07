@@ -1796,7 +1796,8 @@ severity is advice to a reader that reaches it nowhere. A task saved without
 one is rendered from `outputSummary.report`. A landed task's handoff also
 carries its `change`: the files and the lines added and removed its landing
 brought, which Ordewell counts from git and the author never states, shown as
-`1 file, +1 -1` wherever the task shows as done.
+`1 file, +1 -1` wherever the task shows as done. It also names the merge commits
+that landed the task, where its diff is read once its run has closed.
 *Avoid:* a bare "handoff" where the *Isolation handoff* (the end of an isolated
 run, for the user to merge) could be meant; "result" or "output" for it;
 "summary" for the whole (the summary is its first field).
@@ -2756,7 +2757,9 @@ one repo at `.`), the shared paths, each task's branch, task workspace,
 per-repo worktree and status, and the *landing* in flight, if any. Each new
 task record keeps the integration tip it started from per repo and the task
 branch tip before landing removes it. `task_diff` compares against that task
-start, so predecessor changes are excluded even after the worktree is gone. It is plain JSON so it
+start, so predecessor changes are excluded even after the worktree is gone. Once
+the run closes and the record goes, a completed task's diff is read from the
+merge commits that landed it, which its *Handoff* keeps. It is plain JSON so it
 can persist with the plan state, and a new run mints a new record. Task ids are
 only unique within one plan, so every operation that acts on a task takes the run
 it belongs to.

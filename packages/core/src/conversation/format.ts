@@ -103,6 +103,18 @@ export function toolHeadline(tool: string, args: string, toolLabel?: string): To
   return { name, keyArg: parsed ? keyArgOf(tool, parsed) : oneLine(args) };
 }
 
+/**
+ * Why `task_diff` had no diff to give, when its reply says so as a state of the
+ * task rather than a failed call. A surface that shows a reply's first line
+ * would show the JSON's head and cut this before it says anything. `tool` is the
+ * name a row shows, which for a harness planner is its agent's own label.
+ */
+export function taskDiffAbsence(tool: string, output: string): string | null {
+  if (!tool.endsWith('task_diff')) return null;
+  const reply = parseArgs(output);
+  return reply?.available === false && typeof reply.reason === 'string' ? reply.reason : null;
+}
+
 export interface OutputPreview {
   lines: string[];
   hiddenLineCount: number;

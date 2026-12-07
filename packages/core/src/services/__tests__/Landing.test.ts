@@ -64,7 +64,7 @@ describe('Landing', () => {
       await prepare(t1);
       record('t1')!.repos['.'].change = { files: 1, added: 1, removed: 1, binary: 0 };
 
-      expect(await landing.landPassed(t1, { worktree: true, kind: CHANGE })).toEqual({ kind: 'landed', messages: [], change: { files: 1, added: 1, removed: 1, binary: 0 } });
+      expect(await landing.landPassed(t1, { worktree: true, kind: CHANGE })).toEqual({ kind: 'landed', messages: [], change: { files: 1, added: 1, removed: 1, binary: 0, landings: [{ repo: '.', merge: 'tip-.' }] } });
     });
 
     it('has nothing to land from an attempt that ran in the workspace root', async () => {

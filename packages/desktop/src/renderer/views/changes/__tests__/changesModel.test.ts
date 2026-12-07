@@ -84,6 +84,20 @@ describe('the sidebar\'s groups', () => {
     expect(reviewableTasks(run).map(({ task, label }) => `${label} ${task.id}`)).toEqual(['1 t1', '3 t3', '4 t4', '5 t5']);
   });
 
+  it('keep a landed task once its run has closed and taken its worktree record', () => {
+    const change = { files: 1, added: 1, removed: 0, binary: 0 };
+    const landings = [{ repo: '.', merge: 'a'.repeat(40) }];
+    const handoff = (over: object) => ({ summary: '', findings: [], findingCount: 0, ...over });
+    const closed = runView([
+      runTask({ id: 't1', order: 1, title: 'Landed', status: 'completed', handoff: handoff({ change: { ...change, landings } }) }),
+      // Saved before the merge commits were kept: there is nothing to read its files from.
+      runTask({ id: 't2', order: 2, title: 'Landed long ago', status: 'completed', handoff: handoff({ change }) }),
+      runTask({ id: 't3', order: 3, title: 'Only reported', status: 'completed', handoff: handoff({}) }),
+    ]);
+
+    expect(reviewableTasks(closed).map(({ task }) => task.id)).toEqual(['t1']);
+  });
+
   it('put each conflict at the top, a repair under way as progress', () => {
     expect(conflictRows(run)).toEqual([
       { taskId: 't4', label: '4', title: 'Fix routes', repo: 'web', files: ['routes.ts'], repairing: false },

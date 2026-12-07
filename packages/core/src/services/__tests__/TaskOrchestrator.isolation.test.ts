@@ -1107,7 +1107,7 @@ describe('TaskOrchestrator with worktree isolation', () => {
       passLatest(t1);
 
       await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')!.status).toBe('completed'));
-      expect(orchestrator.storeInstance.get('t1')!.handoff?.change).toEqual({ files: 2, added: 14, removed: 1, binary: 0 });
+      expect(orchestrator.storeInstance.get('t1')!.handoff?.change).toEqual({ files: 2, added: 14, removed: 1, binary: 0, landings: [{ repo: '.', merge: 'tip-.' }] });
     });
 
     it('repairs again when the repaired work conflicts again, then leaves the conflict for the user once the repairs are used up', async () => {

@@ -1,5 +1,5 @@
 import {
-  DELEGATION_OFFERED, changeText, subtreeView, accountLimitsText, contextMeterText, type AccountLimitSnapshot, approvalKindText, approvalStatusText, compactionText, diffRows, diffSummary, handoffFindingsText, handoffReferenceText, loadedSkillTokens, outputPreview, planMarkerParts, savedPatchViews, severityLabel, usageText, wakeUpItems, worstSeverity, REPORT_PREVIEW_LINES,
+  DELEGATION_OFFERED, changeText, subtreeView, accountLimitsText, contextMeterText, type AccountLimitSnapshot, approvalKindText, approvalStatusText, compactionText, diffRows, diffSummary, handoffFindingsText, handoffReferenceText, loadedSkillTokens, outputPreview, planMarkerParts, savedPatchViews, severityLabel, taskDiffAbsence, usageText, wakeUpItems, worstSeverity, REPORT_PREVIEW_LINES,
   type DiffRow, type DiffStat,
   type ApprovalBlock, type DisplayBlock, type MessageBlock, type MessageRole, type MessageSectionGroup, type PlanBlock,
   type CommandBlock, type CommandStatus, type CompactionBlock, type RunnerLoadedBlock,
@@ -423,6 +423,9 @@ function resultLines(block: ToolBlock, room: number, detailAll: boolean): string
     const more = hiddenLineCount > 0 ? [style.grey(`… +${countOf(hiddenLineCount, 'line')} not shown`)] : [];
     return detailAll ? [...status, ...rest.flatMap(fit).map(style.grey), ...more] : status;
   }
+  // A task with no diff to read is told in words, so all of them are drawn.
+  const absence = detailAll ? null : taskDiffAbsence(block.headline.name, block.output);
+  if (absence !== null) return wrap(sanitize(absence), room).map(style.grey);
   if (detailAll) {
     const { lines, hiddenLineCount } = shownOutput(block.output, DETAIL_LINES, DETAIL_CHARS);
     const text = lines.map(sanitize);
