@@ -18,10 +18,18 @@ export interface SshForward {
   close(): void;
 }
 
+export interface SshRunOptions {
+  timeoutMs?: number;
+  /** What reads the script on the remote; `sh -s` unless named. */
+  command?: readonly string[];
+  /** Have ssh say on stderr how the connection went, the server's own name among it. */
+  verbose?: boolean;
+}
+
 /** The system's `ssh`, behind a seam a test fills with a fake. */
 export interface Ssh {
-  /** Run a script with `sh -s` on the remote. */
-  run(target: string, script: string, options?: { timeoutMs?: number }): Promise<SshRun>;
+  /** Run a script on the remote, given on stdin to `command`. */
+  run(target: string, script: string, options?: SshRunOptions): Promise<SshRun>;
   forward(target: string, localPort: number, remotePort: number): SshForward;
 }
 
@@ -64,7 +72,8 @@ export function systemSsh(options: SystemSshOptions = {}): Ssh {
   const config = options.configFile !== undefined ? ['-F', options.configFile] : [];
   return {
     run(target, script, runOptions = {}) {
-      const child = start(command, [...config, ...sshRunArgs(target)], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      const verbose = runOptions.verbose ? ['-v'] : [];
+      const child = start(command, [...config, ...verbose, ...sshRunArgs(target, runOptions.command)], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
       const done = collect(child, runOptions.timeoutMs);
       child.stdin?.on('error', () => { /* ssh exited before reading the script; its status says why */ });
       child.stdin?.end(script);

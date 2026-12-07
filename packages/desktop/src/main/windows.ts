@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs';
-import { basename, posix } from 'node:path';
+import { basename } from 'node:path';
 import { BrowserWindow, type BrowserWindowConstructorOptions, type WebContents } from 'electron';
+import { onMachine, remoteBasename } from '@ordewell/core/daemon-client';
 import type { WindowContext } from '../shared/bridge';
 import { canvasColour, titleBarOverlay, workspaceChrome } from './chrome';
 import { guardClose } from './lifecycle';
@@ -48,7 +49,7 @@ function titleOf(key: string): string {
 }
 
 export function remoteTitle(host: string, path: string): string {
-  return `${posix.basename(path) || path} · On ${host} — Ordewell`;
+  return `${remoteBasename(path) || path} · ${onMachine(host, path)} — Ordewell`;
 }
 
 /**

@@ -37,12 +37,14 @@ function checked(target: string): string {
 const BATCH = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15'];
 
 /**
- * A remote command: always `sh -s`, with the script on stdin. Whatever the
- * login shell is (bash, zsh, fish), it only starts `sh`, and every path and
- * value in the script is quoted for `sh` alone (remoteShell.ts).
+ * A remote command that reads its script on stdin: `sh -s` unless the
+ * machine's `RemoteShell` names another. Whatever the login shell is (bash,
+ * zsh, fish, cmd), it only starts that command, whose words are fixed and
+ * hold nothing a shell reads into, and every path and value in the script is
+ * quoted for the script's own language (remoteShell.ts, windowsShell.ts).
  */
-export function sshRunArgs(target: string): string[] {
-  return [...BATCH, '--', checked(target), 'sh', '-s'];
+export function sshRunArgs(target: string, command: readonly string[] = ['sh', '-s']): string[] {
+  return [...BATCH, '--', checked(target), ...command];
 }
 
 function port(value: number): number {

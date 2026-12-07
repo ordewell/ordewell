@@ -96,3 +96,26 @@ describe('ConnectDialog', () => {
     expect(screen.getByText('curl -fsSL https://ordewell.ai/install.sh | sh')).toBeInTheDocument();
   });
 });
+
+describe('ConnectDialog, a Windows machine', () => {
+  it('browses folders with their drive letters and backslashes, up to the drive, and says it is a preview', async () => {
+    const { remote } = installBridge({
+      connect: async (target) => ({ ok: true, target, home: 'C:\\Users\\me' }),
+      folders: { 'C:\\Users\\me': ['app'], 'C:\\Users\\me\\app': [], 'C:\\Users': ['me'], 'C:\\': ['Users'] },
+    });
+    render(<ConnectDialog onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'devbox' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'app' }));
+    await screen.findByText('C:\\Users\\me\\app');
+    expect(screen.getByRole('dialog')).toHaveTextContent('On devbox (preview)');
+
+    for (const parent of ['C:\\Users\\me', 'C:\\Users', 'C:\\']) {
+      fireEvent.click(await screen.findByRole('button', { name: 'Up' }));
+      await waitFor(() => expect(remote.listFolder).toHaveBeenLastCalledWith('devbox', parent));
+      await screen.findByText(parent);
+    }
+    expect(screen.queryByRole('button', { name: 'Up' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Users' }));
+    await waitFor(() => expect(remote.listFolder).toHaveBeenLastCalledWith('devbox', 'C:\\Users'));
+  });
+});

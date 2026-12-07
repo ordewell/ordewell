@@ -1,0 +1,392 @@
+import { spawnSync } from 'child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { createServer, type Server } from 'net';
+import { tmpdir } from 'os';
+import { delimiter, join } from 'path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { wellKnownBinDirs } from '../../utils/shellPath';
+import { patient } from '../../testing';
+import { parseConnectOutput, parseFolderOutput, parseStopOutput } from '../remoteShell';
+import { WINDOWS_SHELL, WINDOWS_SSH_COMMAND_LIMIT, psQuote, windowsAppendKeyCommand } from '../windowsShell';
+
+// Windows runs the scripts with the PowerShell a remote has; elsewhere
+// PowerShell 7 runs them where it is installed, with fakes for what only
+// Windows holds.
+const windows = process.platform === 'win32';
+const POWERSHELL = windows ? 'powershell' : 'pwsh';
+const available = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', 'exit 0']).status === 0;
+
+let dir = '';
+beforeEach(() => { dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'windows-shell-'))); });
+afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+
+function remoteEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const inherited = Object.entries(process.env).filter(([key]) => !/^(path|home|userprofile)$/i.test(key));
+  const system = windows
+    ? [join(process.env.SystemRoot ?? 'C:\\Windows', 'System32'), join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0')]
+    : ['/usr/bin', '/bin'];
+  return { ...Object.fromEntries(inherited), HOME: dir, USERPROFILE: dir, PATH: system.join(delimiter), ...extra };
+}
+
+/** As sshd runs it: the command line's words, with the script on stdin where there is one. */
+function run(command: string | readonly string[], input = '', env: Record<string, string> = {}) {
+  const [file, ...args] = typeof command === 'string' ? command.split(' ') : command;
+  expect(file).toBe('powershell');
+  const full = remoteEnv(env);
+  // The test's own PATH need not hold PowerShell itself.
+  const found = windows ? POWERSHELL : spawnSync('sh', ['-c', 'command -v pwsh'], { encoding: 'utf8' }).stdout.trim();
+  return spawnSync(found, args, { input, encoding: 'utf8', env: full, cwd: dir });
+}
+
+const script = (text: string, env?: Record<string, string>): string => run(WINDOWS_SHELL.command, text, env).stdout;
+
+function decoded(command: string): string {
+  return Buffer.from(command.split(' ').at(-1) ?? '', 'base64').toString('utf16le');
+}
+
+/** A program a Windows or a POSIX PowerShell finds on PATH, running `body` in node. */
+function fakeProgram(folder: string, name: string, body: string): void {
+  mkdirSync(folder, { recursive: true });
+  const file = join(folder, `${name}.js`);
+  writeFileSync(file, body);
+  if (windows) {
+    writeFileSync(join(folder, `${name}.cmd`), `@echo off\r\n"${process.execPath}" "${file}" %*\r\n`);
+    return;
+  }
+  writeFileSync(join(folder, name), `#!/bin/sh\nexec "${process.execPath}" "${file}" "$@"\n`);
+  chmodSync(join(folder, name), 0o755);
+}
+
+describe('psQuote', () => {
+  // PowerShell reads the typographic single quotes as quotes too.
+  const values = ["plain", "it's", "$(New-Item pwned)", '`n "x"; exit', 'a\nb', "‘’‚‛'", 'C:\\Users\\me\\', ''];
+
+  it('doubles every character PowerShell reads as a single quote', () => {
+    expect(psQuote("a'b")).toBe("'a''b'");
+    expect(psQuote('‘’‚‛')).toBe("'‘‘’’‚‚‛‛'");
+  });
+
+  it('refuses a NUL, which no path holds', () => {
+    expect(() => psQuote('a\0b')).toThrow();
+  });
+
+  it.skipIf(!available).each(values)('PowerShell reads %j back unchanged', (value) => {
+    const out = script(`[Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(${psQuote(value)})))`);
+    expect(Buffer.from(out, 'base64').toString('utf8')).toBe(value);
+    expect(existsSync(join(dir, 'pwned'))).toBe(false);
+  });
+});
+
+describe('what ssh is given', () => {
+  it('runs a script with one PowerShell command whose words every shell reads as themselves', () => {
+    expect(WINDOWS_SHELL.command.slice(0, -1)).toEqual(['powershell', '-NoProfile', '-NonInteractive', '-OutputFormat', 'Text', '-EncodedCommand']);
+    expect(WINDOWS_SHELL.command.at(-1)).toMatch(/^[A-Za-z0-9+/=]+$/);
+  });
+
+  it('encodes a terminal and a sign-in, so cmd and PowerShell read nothing of the folder\'s name', () => {
+    const cwd = 'C:\\Users\\me\\a & b %PATH% "c" \'d\'';
+    for (const command of [WINDOWS_SHELL.terminal(cwd), WINDOWS_SHELL.login(cwd, { argv: ['codex', 'login', '--device-auth'] })]) {
+      expect(command).toMatch(/^powershell( -[A-Za-z]+)+ [A-Za-z0-9+/=]+$/);
+      expect(decoded(command)).toContain(`Set-Location -LiteralPath ${psQuote(cwd)}`);
+    }
+  });
+
+  it('keeps each command under what cmd, the default shell of Windows OpenSSH, can run', () => {
+    const cwd = `C:\\${'long-folder-name\\'.repeat(15)}`;
+    const key = { line: `ssh-rsa ${'A'.repeat(716)} me@laptop`, blob: 'A'.repeat(716) };
+    const account = { variable: 'CLAUDE_CONFIG_DIR', home: cwd };
+    for (const command of [WINDOWS_SHELL.terminal(cwd), WINDOWS_SHELL.login(cwd, { argv: ['claude', 'auth', 'login'], account }), windowsAppendKeyCommand(key)]) {
+      expect(command.length).toBeLessThan(WINDOWS_SSH_COMMAND_LIMIT);
+    }
+  });
+
+  it('refuses a sign-in word or a variable name that is more than a plain word', () => {
+    expect(() => WINDOWS_SHELL.login('C:\\p', { argv: ['claude', '; exit'] })).toThrow();
+    expect(() => WINDOWS_SHELL.login('C:\\p', { argv: [] })).toThrow();
+    expect(() => WINDOWS_SHELL.login('C:\\p', { argv: ['claude'], account: { variable: 'A B', home: 'C:\\h' } })).toThrow();
+    expect(() => WINDOWS_SHELL.stopDaemon(3742, 1)).toThrow();
+    expect(() => WINDOWS_SHELL.connect(70_000)).toThrow();
+  });
+
+  it('looks for a sign-in where the daemon on Windows looks for its runners', () => {
+    const text = decoded(WINDOWS_SHELL.login('C:\\p', { argv: ['claude'] }));
+    const env = { APPDATA: '$env:APPDATA', LOCALAPPDATA: '$env:LOCALAPPDATA', ProgramData: '$env:ProgramData' };
+    for (const folder of wellKnownBinDirs({ platform: 'win32', env, home: '$env:USERPROFILE' })) expect(text).toContain(`"${folder}"`);
+  });
+});
+
+describe.skipIf(!available)('the PowerShell scripts, run by a real PowerShell', () => {
+  it('lists a folder\'s folders by its full path, with a name no injection runs', () => {
+    const root = join(dir, "it's $(New-Item pwned) café ’x");
+    for (const name of ['b', 'a', 'with space', '.hidden', 'née']) mkdirSync(join(root, name), { recursive: true });
+    writeFileSync(join(root, 'file.txt'), '');
+    expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder(root)))).toEqual({ ok: true, path: root, folders: ['a', 'b', 'née', 'with space'] });
+    for (const where of [dir, root, process.cwd()]) expect(existsSync(join(where, 'pwned'))).toBe(false);
+  }, patient(30_000));
+
+  it('reads ~ and a relative path from the home there', () => {
+    mkdirSync(join(dir, 'code'));
+    expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder('~')))).toEqual({ ok: true, path: dir, folders: ['code'] });
+    for (const path of ['~/code', '~\\code', 'code']) {
+      expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder(path)))).toEqual({ ok: true, path: join(dir, 'code'), folders: [] });
+    }
+  }, patient(30_000));
+
+  it('says when the folder is not there, or is a file', () => {
+    writeFileSync(join(dir, 'file.txt'), '');
+    for (const path of [join(dir, 'nope'), join(dir, 'file.txt')]) {
+      expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder(path)))).toEqual({ ok: false, reason: 'missing' });
+    }
+  }, patient(30_000));
+
+  // Only Windows keeps one name for a folder however its letters are typed.
+  it.runIf(windows)('gives a folder typed in other letters the name the disk has', () => {
+    mkdirSync(join(dir, 'My Code'));
+    const typed = join(dir, 'My Code').toLowerCase().replace(/\\/g, '/');
+    expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder(typed)))).toEqual({ ok: true, path: join(dir, 'My Code'), folders: [] });
+  }, patient(30_000));
+
+  it('says Ordewell is not there', () => {
+    expect(parseConnectOutput(script(WINDOWS_SHELL.connect(3742, [join(dir, 'none')])))).toEqual({ kind: 'missing', home: dir });
+  }, patient(30_000));
+
+  describe('connect', () => {
+    let server: Server | undefined;
+    afterEach(() => { server?.close(); server = undefined; });
+
+    /** A port something answers on now, or one nothing holds. */
+    async function port(listening: boolean): Promise<number> {
+      const made = createServer();
+      await new Promise<void>((resolve) => made.listen(0, '127.0.0.1', resolve));
+      const address = made.address();
+      const number = typeof address === 'object' && address ? address.port : 0;
+      if (listening) server = made;
+      else await new Promise((resolve) => made.close(resolve));
+      return number;
+    }
+
+    const fakeOrdewell = (body: string): string => {
+      const bin = join(dir, 'bin');
+      fakeProgram(bin, 'ordewell', [
+        "const fs = require('fs'); const path = require('path'); const args = process.argv.slice(2);",
+        "if (args[0] === '--version') { console.log('0.15.11'); process.exit(0); }",
+        `fs.writeFileSync(${JSON.stringify(join(dir, 'args'))}, args.join(' '));`,
+        body,
+      ].join('\n'));
+      return bin;
+    };
+
+    it('reads the token of a daemon that already answers, and starts nothing', async () => {
+      const number = await port(true);
+      mkdirSync(join(dir, '.ordewell'));
+      writeFileSync(join(dir, '.ordewell', `server-${number}.token`), 'tok-123');
+      const bin = fakeOrdewell('');
+      expect(parseConnectOutput(script(WINDOWS_SHELL.connect(number, [bin])))).toEqual({ kind: 'ready', home: dir, version: '0.15.11', token: 'tok-123' });
+      expect(existsSync(join(dir, 'args'))).toBe(false);
+    }, patient(30_000));
+
+    it.runIf(windows)('starts the daemon outside the ssh session, with the session\'s environment', async () => {
+      const number = await port(false);
+      const bin = fakeOrdewell([
+        "const data = path.join(process.env.USERPROFILE, '.ordewell'); fs.mkdirSync(data, { recursive: true });",
+        `fs.writeFileSync(path.join(data, 'server-${number}.token'), 'tok-' + process.env.ORDEWELL_TEST_MARK);`,
+      ].join('\n'));
+      const out = script(WINDOWS_SHELL.connect(number, [bin]), { ORDEWELL_TEST_MARK: 'here' });
+      expect(parseConnectOutput(out)).toEqual({ kind: 'ready', home: dir, version: '0.15.11', token: 'tok-here' });
+      expect(readFileSync(join(dir, 'args'), 'utf8')).toBe(`web --daemon --port ${number}`);
+    }, patient(60_000));
+
+    it.runIf(windows)('reports why the daemon did not start', async () => {
+      const bin = fakeOrdewell("console.error('port is busy'); process.exit(1);");
+      const out = parseConnectOutput(script(WINDOWS_SHELL.connect(await port(false), [bin])));
+      expect(out).toMatchObject({ kind: 'daemon-failed', version: '0.15.11' });
+      expect(out.kind === 'daemon-failed' && out.output).toContain('port is busy');
+    }, patient(60_000));
+
+    // Without Windows' own process service there is nothing to start it with.
+    it.skipIf(windows)('says what to run there when Windows will not start it', async () => {
+      const bin = fakeOrdewell('');
+      const out = parseConnectOutput(script(WINDOWS_SHELL.connect(await port(false), [bin])));
+      expect(out.kind === 'daemon-failed' && out.output).toContain('run: ordewell web --daemon');
+    }, patient(30_000));
+  });
+
+  it('stops the daemon with the ordewell there and waits for its process to be gone', () => {
+    const bin = join(dir, 'bin');
+    fakeProgram(bin, 'ordewell', `require('fs').writeFileSync(${JSON.stringify(join(dir, 'args'))}, process.argv.slice(2).join(' '));`);
+    const gone = spawnSync(process.execPath, ['-e', '']).pid ?? 2_000_000;
+    expect(parseStopOutput(script(WINDOWS_SHELL.stopDaemon(3742, gone, [bin])))).toEqual({ kind: 'stopped' });
+    expect(readFileSync(join(dir, 'args'), 'utf8')).toBe('stop --server --port 3742');
+  }, patient(30_000));
+
+  it('reports a stop that failed', () => {
+    const bin = join(dir, 'bin');
+    fakeProgram(bin, 'ordewell', "console.error('no PID file'); process.exit(1);");
+    const out = parseStopOutput(script(WINDOWS_SHELL.stopDaemon(3742, 999_999, [bin])));
+    expect(out.kind === 'failed' && out.output).toContain('no PID file');
+  }, patient(30_000));
+
+  /** The shell a terminal there starts, standing in: it says where it started. */
+  function fakeShell(): string {
+    if (windows) {
+      const file = join(dir, 'shell.cmd');
+      writeFileSync(file, '@echo off\r\necho in %CD%\r\necho for %TERM_PROGRAM%\r\n');
+      return file;
+    }
+    const file = join(dir, 'shell');
+    writeFileSync(file, '#!/bin/sh\necho "in $(pwd)"\necho "for $TERM_PROGRAM"\n');
+    chmodSync(file, 0o755);
+    return file;
+  }
+
+  it('opens the shell there in the folder', () => {
+    const cwd = join(dir, "it's [here]");
+    mkdirSync(cwd);
+    const out = run(WINDOWS_SHELL.terminal(cwd), '', { ComSpec: fakeShell() });
+    expect(out.stdout).toContain(`in ${cwd}`);
+    expect(out.stdout).toContain('for Ordewell');
+  }, patient(30_000));
+
+  it('ends a terminal whose folder is gone, saying so', () => {
+    const out = run(WINDOWS_SHELL.terminal(join(dir, 'gone')), '', { ComSpec: fakeShell() });
+    expect(out.stdout).toContain(`There is no folder ${join(dir, 'gone')} on this machine.`);
+    expect(out.status).toBe(1);
+  }, patient(30_000));
+
+  it('signs in with the agent in the folder, under the account\'s own, and ends as it ends', () => {
+    // The profile's `.local\bin`, which the daemon there searches too. A
+    // Windows-style folder name means nothing to PowerShell elsewhere.
+    const bin = join(dir, '.local', 'bin');
+    fakeProgram(bin, 'ordewell-test-agent', [
+      "console.log('args ' + process.argv.slice(2).join(' '));",
+      "console.log('cwd ' + process.cwd());",
+      "console.log('home ' + process.env.AGENT_HOME);",
+      'process.exit(7);',
+    ].join('\n'));
+    const account = { variable: 'AGENT_HOME', home: join(dir, "an account's $folder") };
+    const command = WINDOWS_SHELL.login(dir, { argv: ['ordewell-test-agent', 'login', '--device-auth'], account });
+    const out = run(command, '', windows ? {} : { PATH: `${bin}:/usr/bin:/bin` });
+    expect(out.stdout).toContain('args login --device-auth');
+    expect(out.stdout).toContain(`cwd ${dir}`);
+    expect(out.stdout).toContain(`home ${account.home}`);
+    expect(out.status).toBe(7);
+  }, patient(30_000));
+
+  it('says when the agent is not installed there', () => {
+    const out = run(WINDOWS_SHELL.login(dir, { argv: ['ordewell-no-such-agent', 'login'] }));
+    expect(out.stdout).toContain('ordewell-no-such-agent is not installed on this machine, or is not on your PATH.');
+    expect(out.status).toBe(127);
+  }, patient(30_000));
+});
+
+describe.skipIf(!available)('copying a key to a Windows machine', () => {
+  const key = { line: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 me@laptop', blob: 'AAAAC3NzaC1lZDI1NTE5' };
+  const old = 'ssh-ed25519 AAAAold other';
+  let programData = '';
+  let env: Record<string, string> = {};
+
+  beforeEach(() => {
+    programData = join(dir, 'ProgramData');
+    mkdirSync(join(programData, 'ssh'), { recursive: true });
+    env = { ProgramData: programData };
+  });
+
+  const userKeys = (): string => join(dir, '.ssh', 'authorized_keys');
+  const adminKeys = (): string => join(programData, 'ssh', 'administrators_authorized_keys');
+
+  /** Windows' `whoami` and `icacls`, standing in where there are none. */
+  function system(groups: string): void {
+    const root = join(dir, 'Windows');
+    mkdirSync(join(root, 'System32'), { recursive: true });
+    const write = (name: string, body: string): void => {
+      writeFileSync(join(root, 'System32', name), `#!/bin/sh\n${body}\n`);
+      chmodSync(join(root, 'System32', name), 0o755);
+    };
+    write('whoami.exe', `echo '${groups}'`);
+    write('icacls.exe', `echo "$@" > '${join(dir, 'icacls')}'`);
+    env.SystemRoot = root;
+  }
+
+  const ADMIN = 'BUILTIN\\Administrators  Alias  S-1-5-32-544  Enabled group';
+  const USER = 'BUILTIN\\Users  Alias  S-1-5-32-545  Enabled group';
+  const OVERRIDE = 'Port 22\nMatch Group administrators\n  AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys\n';
+
+  it.skipIf(windows)('puts an ordinary account\'s key in its own authorized_keys, once', () => {
+    system(USER);
+    mkdirSync(join(dir, '.ssh'));
+    writeFileSync(userKeys(), old);
+    for (let i = 0; i < 2; i++) expect(run(windowsAppendKeyCommand(key), '', env).status).toBe(0);
+    expect(readFileSync(userKeys(), 'utf8')).toBe(`${old}\n${key.line}\n`);
+    expect(existsSync(adminKeys())).toBe(false);
+  }, patient(30_000));
+
+  it.skipIf(windows)('puts an administrator\'s key in administrators_authorized_keys, readable by administrators and the system only', () => {
+    system(ADMIN);
+    writeFileSync(join(programData, 'ssh', 'sshd_config'), OVERRIDE);
+    const out = run(windowsAppendKeyCommand(key), '', env);
+    expect(out.stdout).toContain(`The key is in ${adminKeys()}.`);
+    expect(readFileSync(adminKeys(), 'utf8')).toBe(`${key.line}\n`);
+    expect(readFileSync(join(dir, 'icacls'), 'utf8').trim()).toBe(`${adminKeys()} /inheritance:r /grant *S-1-5-32-544:F /grant *S-1-5-18:F`);
+    expect(existsSync(userKeys())).toBe(false);
+  }, patient(30_000));
+
+  it.skipIf(windows)('uses an administrator\'s own file where sshd_config does not send administrators elsewhere', () => {
+    system(ADMIN);
+    writeFileSync(join(programData, 'ssh', 'sshd_config'), 'Port 22\n#Match Group administrators\n');
+    expect(run(windowsAppendKeyCommand(key), '', env).status).toBe(0);
+    expect(readFileSync(userKeys(), 'utf8')).toBe(`${key.line}\n`);
+  }, patient(30_000));
+
+  it.skipIf(windows)('fails, saying why, when the key cannot be written', () => {
+    system(USER);
+    writeFileSync(join(dir, '.ssh'), 'a file where the folder should be');
+    const out = run(windowsAppendKeyCommand(key), '', env);
+    expect(out.stdout).toContain('Could not add the key:');
+    expect(out.status).toBe(1);
+  }, patient(30_000));
+
+  // CI's Windows account is an administrator; the real whoami and icacls answer.
+  it.runIf(windows)('adds the key once on a real Windows', () => {
+    writeFileSync(join(programData, 'ssh', 'sshd_config'), OVERRIDE);
+    for (let i = 0; i < 2; i++) expect(run(windowsAppendKeyCommand(key), '', env).status).toBe(0);
+    const written = existsSync(adminKeys()) ? adminKeys() : userKeys();
+    expect(readFileSync(written, 'utf8')).toBe(`${key.line}\n`);
+  }, patient(60_000));
+});
+
+// sshd on Windows hands the command line to its default shell: `cmd.exe /c`
+// unless set otherwise, `powershell.exe -c` where it is PowerShell. The script
+// still has to reach the inner PowerShell on stdin through either.
+describe.runIf(windows)('through the default shell of Windows OpenSSH', () => {
+  const key = { line: `ssh-rsa ${'A'.repeat(716)} me@laptop`, blob: 'A'.repeat(716) };
+
+  const shells = {
+    cmd: (line: string) => ({ file: 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`] }),
+    PowerShell: (line: string) => ({ file: 'powershell', args: ['-NoProfile', '-NonInteractive', '-Command', line] }),
+  };
+
+  function through(shell: keyof typeof shells, line: string, input = '', env: Record<string, string> = {}) {
+    const { file, args } = shells[shell](line);
+    return spawnSync(file, args, { input, encoding: 'utf8', env: remoteEnv(env), cwd: dir, windowsVerbatimArguments: shell === 'cmd' });
+  }
+
+  it.each(['cmd', 'PowerShell'] as const)('lists folders with the script on stdin through %s', (shell) => {
+    mkdirSync(join(dir, 'née'));
+    const out = through(shell, WINDOWS_SHELL.command.join(' '), WINDOWS_SHELL.listFolder(dir));
+    expect(parseFolderOutput(out.stdout)).toEqual({ ok: true, path: dir, folders: ['née'] });
+  }, patient(60_000));
+
+  it.each(['cmd', 'PowerShell'] as const)('has no sh to run through %s, and says so with a status that is not ssh\'s own', (shell) => {
+    const out = through(shell, 'sh -s', 'echo ran\n');
+    expect(out.stdout).toBe('');
+    expect(out.status).not.toBe(0);
+    expect(out.status).not.toBe(255);
+  }, patient(60_000));
+
+  it.each(['cmd', 'PowerShell'] as const)('runs the longest key copy through %s', (shell) => {
+    mkdirSync(join(dir, 'ProgramData', 'ssh'), { recursive: true });
+    const out = through(shell, windowsAppendKeyCommand(key), '', { ProgramData: join(dir, 'ProgramData') });
+    expect(out.stdout).toContain('The key is in ');
+    expect(out.status).toBe(0);
+  }, patient(60_000));
+});

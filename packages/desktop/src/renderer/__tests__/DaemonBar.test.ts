@@ -58,3 +58,10 @@ describe('a remote window\'s daemon (ADR-0084)', () => {
       .toEqual([{ action: 'restart', label: 'Restart daemon' }, { action: 'retry', label: 'Reconnect' }]);
   });
 });
+
+describe('a Windows machine', () => {
+  it('is said to be a preview beside its name', () => {
+    expect(daemonLabel({ state: 'connected', port: 3742, owned: false, host: 'winbox', preview: true, daemon: { version: '0.15.11', contract: 5 } }))
+      .toBe('Daemon v0.15.11 · On winbox (preview)');
+  });
+});

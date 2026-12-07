@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react';
 import { GitBranch, Monitor, TriangleAlert, X } from 'lucide-react';
 import { Badge, Button, Icon, IconButton, NeedsYouGlyph, StatusIndicator } from '@ordewell/ui/design';
+import { onMachine } from '@ordewell/core/plan-utils';
 import type { RecentWorkspace } from '../../shared/bridge';
 import { fullDate, gitLine, middleEllipsis, relativeTime, sessionLook } from './model';
 import { Skeleton } from './parts';
@@ -71,7 +72,7 @@ export function RecentCard({ entry, live, now, onOpen, onForget }: {
       {entry.host !== undefined && (
         <span className="welcome-line welcome-muted welcome-recent-host">
           <Icon icon={Monitor} size={14} />
-          <span className="welcome-ellipsis" title={`This folder is on ${entry.host}`}>On {entry.host}</span>
+          <span className="welcome-ellipsis" title={`This folder is on ${entry.host}`}>{onMachine(entry.host, entry.path)}</span>
         </span>
       )}
       <span className="welcome-line welcome-muted">

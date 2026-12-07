@@ -95,3 +95,19 @@ describe('parseConnectOutput', () => {
     });
   });
 });
+
+describe.skipIf(!posix)('an sh on a Windows machine', () => {
+  // Git's `sh` would take the POSIX scripts, and answer in paths its daemon does not use.
+  it.each(['MINGW64_NT-10.0-22631', 'MSYS_NT-10.0', 'CYGWIN_NT-10.0', 'Windows_NT'])('says it is Windows and does nothing else, where uname says %s', (system) => {
+    const dir = mkdtempSync(join(tmpdir(), 'remote-uname-'));
+    try {
+      writeFileSync(join(dir, 'uname'), `#!/bin/sh\necho ${system}\n`);
+      chmodSync(join(dir, 'uname'), 0o755);
+      const out = sh(POSIX_SHELL.connect(3742), { HOME: dir, PATH: `${dir}:/usr/bin:/bin` });
+      expect(out).toBe('ordewell-remote windows\n');
+      expect(parseConnectOutput(out)).toEqual({ kind: 'windows' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

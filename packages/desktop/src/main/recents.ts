@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, posix, sep } from 'node:path';
-import { parseSshTarget } from '@ordewell/core/daemon-client';
+import { basename, sep } from 'node:path';
+import { parseSshTarget, remoteBasename } from '@ordewell/core/daemon-client';
 import type { RecentGit, RecentSession, RecentWorkspace } from '../shared/bridge';
 import { readJsonFile, writeJsonFile } from './jsonFile';
 
@@ -109,7 +109,7 @@ export class RecentsStore {
   list(): RecentWorkspace[] {
     return parseEntries(readJsonFile(this.file)).map((entry) => ({
       path: entry.path,
-      name: (entry.host !== undefined ? posix.basename(entry.path) : basename(entry.path)) || entry.path,
+      name: (entry.host !== undefined ? remoteBasename(entry.path) : basename(entry.path)) || entry.path,
       displayPath: entry.host !== undefined ? entry.path : displayPath(entry.path, this.home),
       openedAt: entry.openedAt,
       missing: entry.host !== undefined ? false : !this.exists(entry.path),

@@ -20,15 +20,25 @@ function writeKey(name = 'id_ed25519'): void {
   writeFileSync(join(sshDir(), `${name}.pub`), `${PUB}\n`);
 }
 
-function world(options: { platform?: NodeJS.Platform; path?: string; answers?: Array<Partial<SshRun>> } = {}) {
+function world(options: { platform?: NodeJS.Platform; path?: string; answers?: Array<Partial<SshRun>>; server?: string } = {}) {
   const answers = [...(options.answers ?? [])];
   const tested: string[] = [];
+  const probed: string[] = [];
   const ssh: Ssh = {
-    run: async (target) => { tested.push(target); return { code: 0, stdout: '', stderr: '', ...answers.shift() }; },
+    run: async (target, _script, run) => {
+      // Asking the server its name, before the copy; no login.
+      if (run?.verbose) {
+        probed.push(target);
+        const server = options.server ?? 'OpenSSH_9.6';
+        return { code: 255, stdout: '', stderr: `debug1: Remote protocol version 2.0, remote software version ${server}\n` };
+      }
+      tested.push(target);
+      return { code: 0, stdout: '', stderr: '', ...answers.shift() };
+    },
     forward: () => { throw new Error('the helper forwards nothing'); },
   };
   const deps: MachineSetupDeps = { home, ssh, platform: options.platform ?? 'linux', path: async () => options.path ?? join(home, 'no-bin') };
-  return { setup: new MachineSetup(deps), tested };
+  return { setup: new MachineSetup(deps), tested, probed };
 }
 
 async function step(setup: MachineSetup, owner = 1): Promise<Extract<SetupTerminalStep, { ok: true }>> {
@@ -81,6 +91,21 @@ describe('MachineSetup', () => {
     expect(copy).toMatchObject({ file: join(bin, 'ssh-copy-id'), args: ['-i', join(sshDir(), 'id_rsa.pub'), 'me@box'] });
     copy.exited(0);
     expect(configText()).toContain('IdentityFile ~/.ssh/id_rsa\n');
+  });
+
+  it('copies the key to a Windows machine with PowerShell, even where this computer has ssh-copy-id', async () => {
+    writeKey();
+    const bin = join(home, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'ssh-copy-id'), '#!/bin/sh\n');
+    chmodSync(join(bin, 'ssh-copy-id'), 0o755);
+    const { setup, probed, tested } = world({ path: bin, server: 'OpenSSH_for_Windows_9.5' });
+    setup.start(1, 'me@winbox', 'winbox');
+    const copy = await step(setup);
+    expect(probed).toEqual(['me@winbox']);
+    expect(tested).toEqual([]);
+    expect(copy.file).toBe('ssh');
+    expect(copy.args.at(-1)).toMatch(/^powershell .*-EncodedCommand [A-Za-z0-9+/=]+$/);
   });
 
   it('never looks for ssh-copy-id on Windows', async () => {

@@ -8,6 +8,8 @@ import { DAEMON_CONTRACT, type Ssh, type SshForward, type SshRun } from '@ordewe
  */
 export interface FakeRemote extends Ssh {
   scripts: string[];
+  /** What was to read each script. */
+  commands: Array<readonly string[] | undefined>;
   /** The forwards opened, oldest first. */
   forwards: Array<{ localPort: number; closed: boolean; drop(stderr?: string): void }>;
   /** What `ssh` does next: replace any of these to fail a step. */
@@ -16,6 +18,8 @@ export interface FakeRemote extends Ssh {
     folder(script: string): Partial<SshRun>;
     contract: number;
     version: string;
+    /** The machine has no `sh`: only its PowerShell answers. */
+    windows?: boolean;
   };
   dispose(): void;
 }
@@ -25,6 +29,7 @@ export const REMOTE_TOKEN = 'remote-token';
 export function fakeRemote(folder = '/home/ada/app'): FakeRemote {
   const servers = new Set<http.Server>();
   const scripts: string[] = [];
+  const commands: FakeRemote['commands'] = [];
   const forwards: FakeRemote['forwards'] = [];
   const answers: FakeRemote['answers'] = {
     connect: { stdout: `ordewell-remote home /home/ada\nordewell-remote version 0.15.11\nordewell-remote token ${REMOTE_TOKEN}\n` },
@@ -39,10 +44,13 @@ export function fakeRemote(folder = '/home/ada/app'): FakeRemote {
   };
   return {
     scripts,
+    commands,
     forwards,
     answers,
-    run: async (_target, script) => {
+    run: async (_target, script, options) => {
       scripts.push(script);
+      commands.push(options?.command);
+      if (answers.windows && options?.command?.[0] === 'sh') return { code: 1, stdout: '', stderr: "'sh' is not recognized" };
       const run = script.includes('web --daemon') ? answers.connect : answers.folder(script);
       return { code: 0, stdout: '', stderr: '', ...run };
     },

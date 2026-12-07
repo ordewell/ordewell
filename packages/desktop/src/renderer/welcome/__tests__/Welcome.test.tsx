@@ -637,9 +637,18 @@ describe('Welcome: another machine (ADR-0084)', () => {
     const card = (await within(section('Recent projects')).findByText('app')).closest('li');
     if (!card) throw new Error('no card');
     expect(card).toHaveTextContent('On devbox');
+    expect(card).not.toHaveTextContent('preview');
     fireEvent.click(within(card).getByRole('button', { name: 'app' }));
     await waitFor(() => expect(remote.openFolder).toHaveBeenCalledWith('devbox', '/srv/app'));
     expect(bridge.app.openWorkspace).not.toHaveBeenCalled();
     expect(bridge.daemon.call).not.toHaveBeenCalledWith('git.repos', expect.anything());
+  });
+
+  it('says a recent folder on a Windows machine is a preview', async () => {
+    installBridge({ recents: [recent({ path: 'C:\\code\\app', name: 'app', displayPath: 'C:\\code\\app', host: 'winbox' })] });
+    withRemote();
+    render(<Welcome status={CONNECTED} />);
+    const card = (await within(section('Recent projects')).findByText('app')).closest('li');
+    expect(card).toHaveTextContent('On winbox (preview)');
   });
 });

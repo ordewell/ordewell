@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { editorInvocation, resolveTarget, Shell, type ShellActions } from '../shell';
+import { editorInvocation, resolveTarget, Shell, type ShellActions, resolveRemoteTarget } from '../shell';
 
 let root: string;
 let outside: string;
@@ -190,5 +190,23 @@ describe('Open in editor for a folder on another machine (ADR-0084 M10)', () => 
     const a = actions();
     a.openExternal.mockRejectedValue(new Error('no handler'));
     expect(await new Shell(a, () => 'code').openInRemoteEditor('devbox', '/srv', { repo: '.' })).toEqual({ ok: false, message: 'Could not open VS Code: no handler' });
+  });
+});
+
+describe('a folder on a Windows machine', () => {
+  it.each([
+    [{ repo: '.', path: 'src/a.ts', line: 7 }, 'vscode://vscode-remote/ssh-remote+winbox/C:/code/my%20app/src/a.ts:7'],
+    [{ repo: 'api' }, 'vscode://vscode-remote/ssh-remote+winbox/C:/code/my%20app/api'],
+  ])('is linked with its drive letter and forward slashes: %j', async (target, url) => {
+    const a = actions();
+    expect(await new Shell(a, () => '').openInRemoteEditor('winbox', 'C:\\code\\my app', target)).toEqual({ ok: true });
+    expect(a.openExternal.mock.calls).toEqual([[url]]);
+  });
+
+  it('names a file in it as that machine writes paths, and refuses what leaves it', () => {
+    expect(resolveRemoteTarget('C:\\code\\app', { repo: 'api', path: 'src/a.ts' })).toEqual({ ok: true, path: 'C:\\code\\app\\api\\src\\a.ts' });
+    for (const path of ['..\\x', 'D:\\x', '.git\\config']) {
+      expect(resolveRemoteTarget('C:\\code\\app', { repo: '.', path }).ok, path).toBe(false);
+    }
   });
 });

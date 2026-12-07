@@ -6,7 +6,7 @@ import { bodyMode, chatEditorRoomFor, chatPaneWidth, planPaneWidth, stackRows, t
 import { listedNow, listingContext, slashCommandTable, type ListingContext, type SlashCategory } from './slash';
 import { checkpointsBelow, continuesTask, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, planRows, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, selectedPlanRow, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PlanRow, type RunnerView, type TaskView, type TuiState } from './state';
 import { runnerRowChoice } from './runnerChoice';
-import { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, DELEGATION_OFFERED, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_COMMANDS, describeUnusedPlanningKey, isCliProvider, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel } from '@ordewell/core';
+import { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, DELEGATION_OFFERED, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_COMMANDS, describeUnusedPlanningKey, isCliProvider, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
 import { RECORD_EMPTY, recordView } from '../decisionRecordView';
 import { modesForTask } from './taskAssignment';
 import { DEFAULT_EFFORT, plannerEffortItems } from './reducers/pickers';
@@ -603,7 +603,7 @@ interface ChatParts {
  */
 function remoteHeaderLines(state: TuiState, rows: number, cols: number): string[] {
   if (!state.remoteHost || rows <= 1) return [];
-  const on = `On ${state.remoteHost}`;
+  const on = onMachine(state.remoteHost, state.workspace);
   const folder = truncate(` · ${sanitize(state.workspace)}`, Math.max(0, cols - width(on)));
   return [`${style.bold(style.brand(truncate(on, cols)))}${style.grey(folder)}`];
 }

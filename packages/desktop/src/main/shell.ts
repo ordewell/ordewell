@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs';
-import { isAbsolute, join, posix, relative, sep } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
+import { isWindowsPath, remoteJoin } from '@ordewell/core/daemon-client';
 import type { ActionResult, RemoteEditorName, ShellTarget } from '../shared/bridge';
 
 /**
@@ -68,13 +69,13 @@ export function resolveTarget(workspace: string, target: unknown): Resolved {
 }
 
 /**
- * The path a target names in a folder on another machine, which is POSIX
- * (ADR-0084 M11). Nothing here can follow its links or tell whether it is
- * there: this machine's file system says nothing about that one.
+ * The path a target names in a folder on another machine, written as that
+ * folder's own path is. Nothing here can follow its links or tell whether it
+ * is there: this machine's file system says nothing about that one.
  */
 export function resolveRemoteTarget(workspace: string, target: unknown): Resolved {
   const named = namedBy(target);
-  return named.ok ? { ok: true, path: posix.join(workspace, named.repo, named.path ?? '') } : named;
+  return named.ok ? { ok: true, path: remoteJoin(remoteJoin(workspace, named.repo), named.path ?? '') } : named;
 }
 
 /** Split on spaces, keeping a double-quoted run whole: enough for `code --goto "{file}:{line}"`. */
@@ -116,7 +117,9 @@ const REMOTE_EDITORS: ReadonlyArray<{ command: string; scheme: string; name: Rem
  * a folder otherwise (`getWindowOpenableFromProtocolUrl`).
  */
 function remoteLink(scheme: string, host: string, path: string, line: number | undefined): string {
-  const escaped = path.split('/').map(encodeURIComponent).join('/');
+  // A Windows path is `/C:/…` in the link, its drive letter left as it is.
+  const slashed = isWindowsPath(path) ? `/${path.replace(/\\/g, '/')}` : path;
+  const escaped = slashed.split('/').map((part) => (/^[A-Za-z]:$/.test(part) ? part : encodeURIComponent(part))).join('/');
   return `${scheme}://vscode-remote/ssh-remote+${host.replace(/%/g, '%25')}${escaped}${line === undefined ? '' : `:${line}`}`;
 }
 

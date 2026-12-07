@@ -10,6 +10,7 @@ import { shQuote } from './remoteShell';
 import { parseSshTarget } from './sshArgs';
 import { readSshConfigHosts } from './sshConfig';
 import { sshProblem, type Ssh, type SshProblem } from './ssh';
+import { windowsAppendKeyCommand } from './windowsShell';
 
 export interface SshHostEntry {
   alias: string;
@@ -107,16 +108,30 @@ function appendKeyCommand(key: { line: string; blob: string }): string {
 }
 
 /**
+ * Whether the machine's SSH server is the one Windows ships, by the name it
+ * gives before any login: nothing is asked of the person to learn it.
+ */
+export async function isWindowsSshServer(ssh: Ssh, target: string): Promise<boolean> {
+  const run = await ssh.run(target, '', { command: ['exit'], verbose: true, timeoutMs: 30_000 });
+  // A jump host names itself first; the machine asked for is last.
+  const names = [...run.stderr.matchAll(/remote software version (\S+)/g)];
+  return names.at(-1)?.[1]?.startsWith('OpenSSH_for_Windows') ?? false;
+}
+
+/**
  * Copy the public key to `target`, in a terminal: ssh asks for the host key
  * and the password at its own prompts, so there is no `BatchMode` here.
  * Undefined when the file holds no public key.
  */
-export function copyKeyCommand(options: { target: string; publicKeyPath: string; publicKey: string; sshCopyId?: string }): SetupCommand | undefined {
-  const { target, publicKeyPath, publicKey, sshCopyId } = options;
+export function copyKeyCommand(options: { target: string; publicKeyPath: string; publicKey: string; sshCopyId?: string; windows?: boolean }): SetupCommand | undefined {
+  const { target, publicKeyPath, publicKey, sshCopyId, windows } = options;
   const parsed = parseSshTarget(target);
   if (!parsed.ok || parsed.target !== target) throw new Error(`Not an ssh target: ${JSON.stringify(target)}`);
   const key = publicKeyLine(publicKey);
   if (!key) return undefined;
+  // `ssh-copy-id` does not know where a Windows machine keeps its keys. `-n`
+  // leaves PowerShell there no input to wait on; ssh reads the password itself.
+  if (windows) return { file: 'ssh', args: ['-n', '-o', 'ConnectTimeout=15', '--', target, windowsAppendKeyCommand(key)] };
   if (sshCopyId !== undefined) return { file: sshCopyId, args: ['-i', publicKeyPath, target] };
   return { file: 'ssh', args: ['-o', 'ConnectTimeout=15', '--', target, appendKeyCommand(key)] };
 }
@@ -195,6 +210,6 @@ export function appendSshHost(home: string, entry: SshHostEntry): SshHostAppend 
  * or passphrase ssh would still ask for fails the test instead of waiting.
  */
 export async function testSshAlias(ssh: Ssh, alias: string): Promise<{ ok: true } | { ok: false; problem: SshProblem }> {
-  const run = await ssh.run(alias, 'exit 0\n', { timeoutMs: 30_000 });
+  const run = await ssh.run(alias, '', { command: ['exit', '0'], timeoutMs: 30_000 });
   return run.code === 0 ? { ok: true } : { ok: false, problem: sshProblem(alias, run) };
 }

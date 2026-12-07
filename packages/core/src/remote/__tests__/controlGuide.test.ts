@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { otherMachineGuide, remoteControlGuide, remoteGuideText, sshOsOf, type RemoteGuideInput } from '../controlGuide';
+import { folderWord, otherMachineGuide, remoteControlGuide, remoteGuideText, sshOsOf, type RemoteGuideInput } from '../controlGuide';
 
 const here = (input: Partial<RemoteGuideInput> = {}): RemoteGuideInput => ({
   client: 'tui',
@@ -29,10 +29,10 @@ describe('remoteControlGuide', () => {
     expect(out).not.toContain('Remote Login');
   });
 
-  it('adds OpenSSH Server on Windows and says it cannot be driven yet', () => {
+  it('adds OpenSSH Server on Windows and says connecting to it is a preview', () => {
     const out = text({ os: 'windows' });
     expect(out).toContain('  Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0\n  Start-Service sshd\n  Set-Service -Name sshd -StartupType Automatic');
-    expect(out).toContain('Ordewell cannot connect to a Windows computer yet.');
+    expect(out).toContain('Connecting to a Windows computer is a preview.');
     expect(out).not.toContain('systemctl');
   });
 
@@ -114,5 +114,20 @@ describe('otherMachineGuide', () => {
   it('keeps SSH off the internet', () => {
     expect(guide.at(-1)?.lines).toEqual([{ text: 'Never open SSH to the internet. Use the same network, or a VPN such as Tailscale.' }]);
     expect(out).not.toMatch(/[–—]/);
+  });
+});
+
+describe('a Windows folder in a command to copy', () => {
+  // Forward slashes are read alike by sh, cmd and PowerShell, where a backslash is not.
+  it.each([
+    ['C:\\Users\\me\\app', 'C:/Users/me/app'],
+    ['C:\\', 'C:/'],
+    ['C:\\Users\\me\\My App', '"C:/Users/me/My App"'],
+  ])('writes %j as %j', (folder, word) => {
+    expect(folderWord(folder)).toBe(word);
+  });
+
+  it('leaves a backslash that is part of a POSIX name', () => {
+    expect(folderWord('/srv/a\\b')).toBe('"/srv/a\\b"');
   });
 });

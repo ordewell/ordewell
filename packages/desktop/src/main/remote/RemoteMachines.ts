@@ -1,11 +1,11 @@
-import type { ConnectStep, RemoteConnectResult, RemoteDaemon, RemoteFolder } from '@ordewell/core/daemon-client';
+import type { ConnectStep, RemoteConnectResult, RemoteDaemon, RemoteFolder, RemoteOs } from '@ordewell/core/daemon-client';
 import type { ActionResult, DaemonStatus, RemoteConnectView } from '../../shared/bridge';
 import type { HolderProxy } from '../daemon/holders';
 
 export interface RemoteMachinesDeps {
   /** `connectRemote` over the system's ssh (core's remote module). */
   connect(target: string, onStep: (step: ConnectStep) => void): Promise<RemoteConnectResult>;
-  listFolder(target: string, path: string): Promise<RemoteFolder>;
+  listFolder(target: string, path: string, os: RemoteOs): Promise<RemoteFolder>;
   /** `restartRemoteDaemon` over the same ssh: restarts that machine's daemon and connects to the new one. */
   restart(target: string): Promise<RemoteConnectResult>;
   /** A proxy through the forward, naming the remote port in `Host` and presenting the remote token. */
@@ -88,8 +88,9 @@ export class RemoteMachines {
   }
 
   listFolder(target: string, path: string): Promise<RemoteFolder> {
-    if (!this.isConnected(target)) return Promise.resolve({ ok: false, message: `Not connected to ${target}.` });
-    return this.deps.listFolder(target, path);
+    const connection = this.machines.get(target)?.connection;
+    if (!connection) return Promise.resolve({ ok: false, message: `Not connected to ${target}.` });
+    return this.deps.listFolder(target, path, connection.os);
   }
 
   /** The machines open windows show: a machine a window used and none uses now is closed. */
@@ -158,6 +159,7 @@ export class RemoteMachines {
       port: connection.remotePort,
       owned: false,
       host: target,
+      ...(connection.os === 'windows' ? { preview: true } : {}),
       daemon: { ...(version !== undefined ? { version } : {}), ...(contract !== undefined ? { contract } : {}) },
     });
     return this.view(target, connection);

@@ -115,7 +115,7 @@ describe('a remote window acts on its machine, never on this one', () => {
           env: async () => ({ PATH: '/usr/bin' }),
           setupStep: setup.terminalStep,
           remote: {
-            shell: POSIX_SHELL,
+            shellFor: () => POSIX_SHELL,
             call: async () => ({ ok: true, data: { accounts: [{ runnerId: 'claude-code:work', home: '/home/me/work', homeVariable: 'CLAUDE_CONFIG_DIR' }] } }),
           },
         }),
