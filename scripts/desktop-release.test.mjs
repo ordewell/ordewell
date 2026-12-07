@@ -59,10 +59,10 @@ describe('desktop-build.yml', () => {
   const builds = job(build, 'build');
   const attach = job(build, 'attach');
 
-  it('runs on a release call, by hand and for a pull request to main that touches what an installer holds', () => {
+  it('runs on a release call, by hand and for a pull request to main or feature/remote-control that touches what an installer holds', () => {
     assert.match(build, /^ {2}workflow_call:$/m);
     assert.match(build, /^ {2}workflow_dispatch:$/m);
-    assert.match(build, /^ {2}pull_request:\n {4}branches: \[ "main" \]\n(?: {4}#.*\n)* {4}paths:\n/m);
+    assert.match(build, /^ {2}pull_request:\n {4}branches: \[ "main", "feature\/remote-control" \]\n(?: {4}#.*\n)* {4}paths:\n/m);
     const paths = [...build.matchAll(/^ {6}- '([^']+)'$/gm)].map((m) => m[1]);
     for (const path of ['packages/desktop/**', 'packages/ui/**', 'packages/core/**', 'packages/web/**', 'package.json', 'package-lock.json', '.github/workflows/desktop-build.yml', 'scripts/desktop-package-check.mjs', 'scripts/generate-third-party-notices.mjs']) {
       assert.ok(paths.includes(path), `${path} can change an installer but does not trigger a build`);

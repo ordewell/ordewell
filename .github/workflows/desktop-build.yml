@@ -4,10 +4,10 @@ name: Desktop build
 # runs (Windows and macOS cannot be cross-built from Linux), and each runner
 # checks the app it just packaged. The build is proved here, before a release,
 # so a tag push is not the first time any OS packages the app:
-#   - a pull request to main that touches how the app is packaged
-#     (PACKAGING_PATHS in scripts/build-legs.mjs) or carries the `build-all`
-#     label, on every OS. Any other builds nothing here: ci.yml packages it on
-#     Linux, and the queue builds the rest;
+#   - a pull request to main or feature/remote-control that touches how the app
+#     is packaged (PACKAGING_PATHS in scripts/build-legs.mjs) or carries the
+#     `build-all` label, on every OS. Any other builds nothing here: ci.yml
+#     packages it on Linux, and main's queue builds the rest;
 #   - the merge queue, on macOS and Windows (ci.yml's full run packages Linux);
 #   - a push to main, on macOS;
 #   - workflow_dispatch, from the Actions tab once this file is on main;
@@ -71,7 +71,7 @@ on:
         required: false
   workflow_dispatch:
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "feature/remote-control" ]
     # What reaches an installer: the app, the three packages bundled or unpacked
     # into it, the manifests that fix what is installed, and the files packaging
     # reads from outside the workspaces (extraResources, the packaging scripts
@@ -126,7 +126,7 @@ jobs:
     outputs:
       matrix: ${{ steps.legs.outputs.matrix }}
     steps:
-      # Two commits: a pull request's merge, and the main it is read against.
+      # Two commits: a pull request's merge, and the base it is read against.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
