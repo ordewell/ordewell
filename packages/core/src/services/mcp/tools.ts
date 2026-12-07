@@ -764,7 +764,7 @@ export const PLANNER_TOOLS: readonly McpTool<PlannerToolHandler>[] = [
     taskQueryInput, (h) => h.taskQuery?.bind(h), PLANNER_READ_ONLY),
   tool('task_output', "Read the recent output of a running task, to check what its runner is doing; paged by offset. A task that is not running answers with its verdict, output summary, its whole handoff, its findings and report, and a digest of its last attempt. Supply attempt or kinds to page a saved structured log, latest by default.",
     taskOutputInput, (h) => h.taskOutput?.bind(h), PLANNER_READ_ONLY),
-  tool('task_diff', 'Read what a task changed since it started: file stats with repository paths, or a single file patch with path and repo. Paged by since/nextOffset. Shared runs without recorded changes report not available.',
+  tool('task_diff', 'Read what a task changed since it started: file stats with repository paths, or a single file patch with path and repo. Paged by since/nextOffset. available: false means it has no diff, not a failure.',
     taskDiffInput, (h) => h.taskDiff?.bind(h), PLANNER_READ_ONLY),
   PLANNER_RECORD,
   tool('run_command', `Run a shell command for research: git, gh, az, kubectl, the project's own tooling, anything you need to look at. Read-only commands run at once; others run if the planner allowlist covers them, else Guarded asks the user once per command family and Full runs them sealed, without the network. Commands that write or reach outward are refused or sealed. ${SEALED_RUNS} Use it instead of a shell of your own.`,

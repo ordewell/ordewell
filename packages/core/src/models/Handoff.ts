@@ -127,6 +127,18 @@ export interface HandoffChange {
   removed: number;
   /** Of {@link files}, those whose change is binary. */
   binary: number;
+  /**
+   * The merge commits that landed the task, oldest first: where its diff is
+   * read once the run has closed and its record is gone. Absent on a plan saved
+   * before they were kept.
+   */
+  landings?: HandoffLanding[];
+}
+
+export interface HandoffLanding {
+  /** The repository, as the run names it: `.` for the workspace's own. */
+  repo: string;
+  merge: string;
 }
 
 /** What a task produced: the four kinds of evidence, or a patch Ordewell saved for it. */

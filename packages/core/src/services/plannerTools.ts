@@ -358,8 +358,11 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
       if (!task) return { isError: true, text: JSON.stringify({ ok: false, error: `No task matches "${ref}" in the current plan.` }) };
       return read(host, JSON.stringify(['diff', task.id, options]), async () => {
         const result = await host.taskDiff(task.id, options);
-        if (!result.available) return { ok: false, error: result.reason };
-        return { task: taskHead(host.tasks(), task), ...taskReadPage(result.text, options) };
+        // Only a read that failed is a failed call: a merged run or a read-only task having no diff is how it is, and a surface must not show it as an error.
+        if (!result.available && result.cause === 'error') return { ok: false, error: result.reason };
+        const head = taskHead(host.tasks(), task);
+        if (!result.available) return { task: head, available: false, cause: result.cause, reason: result.reason };
+        return { task: head, ...taskReadPage(result.text, options) };
       });
     },
 

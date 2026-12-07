@@ -1,4 +1,4 @@
-import { changeNames, landedFiles, readTaskDiff, type TaskDiffRead, type TaskDiffResult } from './taskDiffRead';
+import { changeNames, landedFiles, readLandedDiff, readTaskDiff, type TaskDiffRead, type TaskDiffResult } from './taskDiffRead';
 import { randomBytes } from 'crypto';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
@@ -44,7 +44,7 @@ import type {
   UncommittedOverlap,
 } from '../interfaces/IWorktreeIsolation';
 import type { Task } from '../models/Task';
-import type { HandoffChange, HandoffCommit } from '../models/Handoff';
+import type { HandoffChange, HandoffCommit, HandoffLanding } from '../models/Handoff';
 import { shellQuoted } from '../utils/shell';
 import { augmentedPath, withPath } from '../utils/shellPath';
 import { ensureStateDirIgnored, STATE_DIR } from '../utils/fsHelpers';
@@ -370,6 +370,10 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
 
   taskDiff(run: IsolationRun, taskId: string, options: TaskDiffRead): Promise<TaskDiffResult> {
     return readTaskDiff(this.gitInvoker, run, taskId, options);
+  }
+
+  landedDiff(root: string, landings: readonly HandoffLanding[], options: TaskDiffRead): Promise<TaskDiffResult> {
+    return readLandedDiff(this.gitInvoker, root, landings, options);
   }
 
   async blobOn(root: string, branch: string, file: string): Promise<string | null | undefined> {

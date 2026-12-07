@@ -828,7 +828,7 @@ function buildConversationBody(
     '',
     ...(tools ? TASK_READ_TOOLS_PROTOCOL : [
       ...TASK_QUERY_PROTOCOL,
-      'You may also call task_query, task_output and task_diff when offered. task_output accepts attempt and kinds to read a saved structured log (latest attempt by default); task_diff lists changed files by repo, or reads one patch with path and repo. Both page with since/nextOffset. These calls share the taskQuery read cap. Without attempt or kinds, task_output keeps the live tail/outcome behavior. A shared run without recorded changes has no task diff.',
+      'You may also call task_query, task_output and task_diff when offered. task_output accepts attempt and kinds to read a saved structured log (latest attempt by default); task_diff lists changed files by repo, or reads one patch with path and repo. Both page with since/nextOffset. These calls share the taskQuery read cap. Without attempt or kinds, task_output keeps the live tail/outcome behavior. A merged run\'s tasks keep their diff. One with none, as in a shared run, answers "available": false with its cause and reason: its state, not a failed read.',
     ]),
     '',
     ...(variant.execution ? EXECUTION_TOOLS_SECTION : []),

@@ -889,9 +889,10 @@ export class Session {
     post: (args) => this.reading.post(args),
     taskDiff: (taskId, options) => {
       // A read-only task lands nothing and its worktree is gone: the patch it saved is what it changed (ADR-0050).
-      const patch = savedPatchOf(this.store.get(taskId)?.handoff);
+      const task = this.store.get(taskId);
+      const patch = savedPatchOf(task?.handoff);
       if (patch) return Promise.resolve(readSavedPatch(readTaskPatch(this.taskLogLocation, taskId, patch.attempt), patch, options));
-      return this.runs.taskDiff(taskId, options);
+      return task ? this.runs.shownDiff(task, options) : this.runs.taskDiff(taskId, options);
     },
     runCommand: (command, signal, opts, caller) => this.ownCommand(command, signal, opts, caller),
     fetchUrl: (url) => this.fetcher.fetch(url),

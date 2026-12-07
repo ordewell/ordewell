@@ -11,7 +11,7 @@ export type { TaskLogView } from './taskLog';
 export { activityLabel, taskActivity } from './activity';
 export type { TaskActivity } from './activity';
 export { elapsedSince, formatElapsed } from './elapsed';
-export { toolHeadline, outputPreview, outputLines, diffStat, diffRows, diffSummary } from './format';
+export { toolHeadline, taskDiffAbsence, outputPreview, outputLines, diffStat, diffRows, diffSummary } from './format';
 export { approvalKindText, approvalStatusText, compactionText, handoffFindingsText, handoffPeekParts, planMarkerParts } from './labels';
 export type { HandoffPeekSubject } from './labels';
 export type { DiffRow, DiffRowKind } from './format';

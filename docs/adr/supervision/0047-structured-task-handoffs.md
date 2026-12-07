@@ -221,7 +221,9 @@ landed, which Ordewell counts from git and never takes from the author: the
 files, and the lines added and removed, worded as a patch's row is
 (`1 file, +1 -1`). Each landing merge is counted against the tip it merged
 onto, per repository, in the isolation record; the landing hands the total to
-the handoff as `change`, which only Ordewell sets, as it does a `patch`. The
+the handoff as `change`, which only Ordewell sets, as it does a `patch`, with
+the merge commits that landed the task, which its diff is read from after the
+run closes ([ADR-0012](../planner/0012-the-task-query-read-channel.md)). The
 row's handoff peek, the handoff in task details and logs, and the run
 handoff's list of what landed (each repository's share in a group) show it;
 a task that landed nothing shows none. Nothing compares the change with the
@@ -346,3 +348,4 @@ merges findings; and any new setting.
 - 2026-11-21 — a `task` reference may cite any task of the plan; a finding id stays within the readable set (ADR-0073).
 - 2026-11-24 — a done task shows what its landing changed, counted from git; the contract tells a runner to leave content its brief does not name and to say if it removed any.
 - 2026-11-28 — a summary is given a target of about 1,100 characters beside its limit, and its refusal says to move the detail into `report` or `findings`.
+- 2026-12-08 — `change` also names the task's landing merge commits.
