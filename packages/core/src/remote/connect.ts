@@ -59,6 +59,8 @@ export interface RemoteConnectDeps {
   contract: number;
   /** This client's version, for the words of a mismatch. */
   appVersion: string;
+  /** What a mismatch calls the connecting client, and what updates it; the desktop app unless named. */
+  client?: { name: string; updateCommand?: string };
   shell?: RemoteShell;
   freePort?: () => Promise<number>;
   probe?: (localPort: number, remotePort: number, token: string) => Promise<DaemonProbe>;
@@ -98,9 +100,14 @@ function versionOf(identity: DaemonIdentity): string {
  * that daemon to stop so the next connect starts the new one.
  */
 function mismatch(target: string, identity: DaemonIdentity, remoteCli: string | undefined, deps: RemoteConnectDeps): RemoteProblem {
-  const app = `this app (${deps.appVersion})`;
+  const client = deps.client ?? { name: 'this app' };
+  const app = `${client.name} (${deps.appVersion})`;
   if (identity.contract !== undefined && identity.contract > deps.contract) {
-    return { kind: 'mismatch', message: `${target} runs Ordewell ${versionOf(identity)}, which is newer than ${app}. Update this app, then connect again.` };
+    return {
+      kind: 'mismatch',
+      message: `${target} runs Ordewell ${versionOf(identity)}, which is newer than ${app}. Update ${client.name}, then connect again.`,
+      ...(client.updateCommand !== undefined ? { command: client.updateCommand } : {}),
+    };
   }
   if (remoteCli !== undefined && identity.version !== undefined && remoteCli !== identity.version) {
     return {

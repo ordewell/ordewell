@@ -22,6 +22,7 @@ const TUI_ONLY: Record<string, string> = {
   login: 'it hands the full-screen terminal to the coding agent\'s own login command; on a shell, run that command directly',
   'key-set': '`ordewell key set <provider> <key>`, the same words; its old name `/key` is the subcommand\'s',
   feedback: 'it opens, in a browser, the page the full-screen terminal\'s first-run notice offers (ADR-0075); a headless command opens no browser, and the README links the same page',
+  remote: 'it says how to reach the session on screen from another machine; from a shell there is no such session, and `ordewell --help` names `ordewell tui --ssh`',
   star: 'it opens, in a browser, the page the full-screen terminal\'s first-run notice offers (ADR-0075); a headless command opens no browser, and the README links the same page',
 };
 

@@ -149,6 +149,19 @@ describe('connectRemote', () => {
     });
   });
 
+  it('names the client that is connecting, with the command that updates it', async () => {
+    const result = await connectRemote('devbox', deps(
+      fakeSsh({ stdout: READY.replace('0.15.11', '0.17.0') }),
+      daemon(6, '0.17.0'),
+      { client: { name: 'this Ordewell', updateCommand: 'ordewell update' } },
+    ));
+    expect(!result.ok && result.problem).toEqual({
+      kind: 'mismatch',
+      message: 'devbox runs Ordewell 0.17.0, which is newer than this Ordewell (0.15.11). Update this Ordewell, then connect again.',
+      command: 'ordewell update',
+    });
+  });
+
   it('waits for the forward to answer, and says why when ssh could not open it', async () => {
     const result = await connectRemote('devbox', deps(fakeSsh({ stdout: READY }, { stderr: 'bind [127.0.0.1]:50123: Address already in use\nCould not request local forwarding.' }), { kind: 'unreachable' }));
     expect(!result.ok && result).toMatchObject({ step: 'forward', problem: { kind: 'forward-failed' } });

@@ -1,0 +1,171 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { homedir } from 'os';
+import { join } from 'path';
+import { openRemoteFolder, parseRemoteArgs, type RemoteFolderLink } from '../remote';
+import { fakeRemote, REMOTE_TOKEN, type FakeRemote } from './fakeRemote';
+
+describe('parseRemoteArgs', () => {
+  it.each([[[]], [['--workspace', '/x']], [['--port', '4000']]])('is a local TUI without --ssh (%j)', (args) => {
+    expect(parseRemoteArgs(args)).toEqual({ ok: true });
+  });
+
+  it.each([
+    [['--ssh', 'box'], { target: 'box' }],
+    [['--ssh', 'ada@box', '/srv/app'], { target: 'ada@box', path: '/srv/app' }],
+    [['--ssh=box', 'projects/app'], { target: 'box', path: 'projects/app' }],
+    [['projects/app', '--ssh', 'box'], { target: 'box', path: 'projects/app' }],
+    [['--ssh', 'box', '/srv/my app'], { target: 'box', path: '/srv/my app' }],
+  ])('reads the host and the folder there from %j', (args, remote) => {
+    expect(parseRemoteArgs(args)).toEqual({ ok: true, remote });
+  });
+
+  it.each([[['--ssh']], [['--ssh', '--port', '1']], [['--ssh=']]])('asks for a host when %j names none', (args) => {
+    expect(parseRemoteArgs(args)).toEqual({ ok: false, message: 'Usage: ordewell tui --ssh <host> [path]' });
+  });
+
+  it('refuses a host that could be read as an ssh option or a shell word', () => {
+    expect(parseRemoteArgs(['--ssh', 'a;rm'])).toMatchObject({ ok: false });
+    expect(parseRemoteArgs(['--ssh=-oProxyCommand=x'])).toMatchObject({ ok: false });
+  });
+
+  it.each(['--port', '--workspace'])('refuses %s beside --ssh', (flag) => {
+    expect(parseRemoteArgs(['--ssh', 'box', flag, '1'])).toEqual({
+      ok: false,
+      message: `${flag} does not apply with --ssh, which uses the other machine's shared server. Give the folder there after the host.`,
+    });
+  });
+
+  it('refuses a second folder', () => {
+    expect(parseRemoteArgs(['--ssh', 'box', 'a', 'b'])).toEqual({ ok: false, message: 'Usage: ordewell tui --ssh <host> [path]' });
+  });
+});
+
+describe('openRemoteFolder', () => {
+  let ssh: FakeRemote;
+  const links: RemoteFolderLink[] = [];
+
+  beforeEach(() => { ssh = fakeRemote(); });
+  afterEach(() => {
+    for (const link of links.splice(0)) link.close();
+    ssh.dispose();
+  });
+
+  async function open(path?: string) {
+    const said: string[] = [];
+    const result = await openRemoteFolder({ target: 'box', ...(path !== undefined ? { path } : {}) }, { ssh, appVersion: '0.15.11', say: (line) => said.push(line) });
+    if (result.ok) links.push(result.link);
+    return { result, said };
+  }
+
+  async function linked(path?: string): Promise<RemoteFolderLink> {
+    const { result } = await open(path);
+    if (!result.ok) throw new Error(result.message);
+    return result.link;
+  }
+
+  it('starts the shared server there, forwards to it and resolves the folder', async () => {
+    const { result, said } = await open('app');
+    expect(said).toEqual(['Connecting to box...']);
+    expect(ssh.scripts[0]).toContain('web --daemon --port 3742');
+    expect(ssh.scripts[1]).toContain("cd -- 'app'");
+    if (!result.ok) throw new Error(result.message);
+    expect(result.link).toMatchObject({ host: 'box', workspace: '/home/ada/app', port: ssh.forwards[0].localPort });
+    expect(result.link.daemon.hostPort).toBe(3742);
+    expect(result.link.daemon.token()).toBe(REMOTE_TOKEN);
+  });
+
+  it('opens the home folder there when no folder is named', async () => {
+    await linked();
+    expect(ssh.scripts[1]).toContain('cd -- "$HOME"');
+  });
+
+  it('closing ends the forward and runs nothing that would stop the server there', async () => {
+    const link = await linked();
+    link.close();
+    expect(ssh.forwards[0].closed).toBe(true);
+    expect(ssh.scripts).toHaveLength(2);
+  });
+
+  it('says there is no such folder, and ends the forward', async () => {
+    ssh.answers.folder = () => ({ stdout: 'ordewell-remote missing\n' });
+    const { result } = await open('nope');
+    expect(result).toEqual({ ok: false, message: 'There is no folder nope on box.' });
+    expect(ssh.forwards[0].closed).toBe(true);
+  });
+
+  it("says when the shell has turned ~ into this computer's home", async () => {
+    ssh.answers.folder = () => ({ stdout: 'ordewell-remote missing\n' });
+    const path = join(homedir(), 'app');
+    const { result } = await open(path);
+    expect(result.ok === false && result.message).toContain(`There is no folder ${path} on box.\nYour shell may have turned ~ into this computer's home folder.`);
+  });
+
+  it('prints the steps to connect once from a terminal when ssh would prompt', async () => {
+    ssh.answers.connect = { code: 255, stdout: '', stderr: 'Host key verification failed.' };
+    const { result } = await open('my app');
+    expect(result).toEqual({
+      ok: false,
+      message: [
+        'ssh does not know box yet and needs you to accept its host key. Connect once from a terminal, then try again.',
+        '',
+        '  1. Run: ssh box',
+        '     Accept the host key if it asks, check that you get a shell, then type exit.',
+        '  2. If ssh asked for a password or a passphrase, set up a key, or add yours to the ssh agent (ssh-add).',
+        '  3. Run: ordewell tui --ssh box "my app"',
+      ].join('\n'),
+    });
+    expect(ssh.forwards).toHaveLength(0);
+  });
+
+  it('shows the update command when the server there is older, and drives nothing', async () => {
+    ssh.answers.contract = 1;
+    ssh.answers.version = '0.14.0';
+    ssh.answers.connect = { stdout: 'ordewell-remote home /home/ada\nordewell-remote version 0.14.0\nordewell-remote token remote-token\n' };
+    const { result } = await open();
+    expect(result).toEqual({
+      ok: false,
+      message: 'box runs Ordewell 0.14.0, which this Ordewell (0.15.11) cannot drive. Update Ordewell there, then connect again.\n\n  ordewell update',
+    });
+    expect(ssh.forwards[0].closed).toBe(true);
+  });
+
+  it('says to update this computer when the server there is newer', async () => {
+    ssh.answers.contract = 999;
+    ssh.answers.version = '9.0.0';
+    const { result } = await open();
+    expect(result).toEqual({
+      ok: false,
+      message: 'box runs Ordewell 9.0.0, which is newer than this Ordewell (0.15.11). Update this Ordewell, then connect again.\n\n  ordewell update',
+    });
+  });
+
+  it('reports a forward that drops, and connects again on the same local port', async () => {
+    const link = await linked();
+    const dropped: string[] = [];
+    link.onDrop((message) => dropped.push(message));
+    ssh.forwards[0].drop();
+    await expect.poll(() => dropped).toEqual([
+      'Lost the connection to box: Connection to box closed by remote host. Any run there keeps going. Type /refresh to connect again.',
+    ]);
+
+    expect(await Promise.all([link.reconnect(), link.reconnect()])).toEqual([true, true]);
+    expect(ssh.forwards).toHaveLength(2);
+    expect(ssh.forwards[1].localPort).toBe(ssh.forwards[0].localPort);
+  });
+
+  it('says why when it cannot connect again', async () => {
+    const link = await linked();
+    ssh.forwards[0].drop();
+    ssh.answers.connect = { code: 255, stdout: '', stderr: 'ssh: connect to host box port 22: Connection refused' };
+
+    expect(await link.reconnect()).toBe(false);
+    expect(link.unreachable()).toBe('Not connected to box. box did not answer: ssh: connect to host box port 22: Connection refused. Is SSH turned on there?');
+  });
+
+  it('does not connect again once closed', async () => {
+    const link = await linked();
+    link.close();
+    expect(await link.reconnect()).toBe(false);
+    expect(ssh.forwards).toHaveLength(1);
+  });
+});

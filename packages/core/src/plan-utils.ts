@@ -99,3 +99,5 @@ export { DaemonStream, type ConnectedFrame, type DaemonFrame } from './utils/dae
 export { ReconnectBackoff } from './utils/reconnectBackoff';
 // The daemon's routes, from which the desktop derives the allowlist its renderer calls through (ADR-0063 H4).
 export { DAEMON_ROUTES, type DaemonRoute, type DaemonRouteId, type HttpMethod, type RouteBody, type RouteResponse, type RouteSpec } from './daemonRoutes';
+// *Control from another machine* (ADR-0084 M12), which a renderer draws.
+export { remoteControlGuide, sshOsOf, type GuideLine, type GuideSection, type RemoteGuideInput } from './remote/controlGuide';

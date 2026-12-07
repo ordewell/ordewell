@@ -23,3 +23,5 @@ export { INSTALL_COMMAND, REMOTE_DAEMON_PORT, connectRemote, freeLoopbackPort, l
 export type {
   ConnectStep, RemoteConnectDeps, RemoteConnectResult, RemoteDaemon, RemoteFolder, RemoteProblem, RemoteProblemKind,
 } from './connect';
+export { SSH_OSES, folderWord, remoteControlGuide, remoteGuideText, sshOsOf } from './controlGuide';
+export type { GuideLine, GuideSection, RemoteGuideInput, SshOs } from './controlGuide';
