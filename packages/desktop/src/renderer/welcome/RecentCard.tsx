@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react';
-import { GitBranch, TriangleAlert, X } from 'lucide-react';
+import { GitBranch, Monitor, TriangleAlert, X } from 'lucide-react';
 import { Badge, Button, Icon, IconButton, NeedsYouGlyph, StatusIndicator } from '@ordewell/ui/design';
+import { onMachine } from '@ordewell/core/plan-utils';
 import type { RecentWorkspace } from '../../shared/bridge';
 import { fullDate, gitLine, middleEllipsis, relativeTime, sessionLook } from './model';
 import { Skeleton } from './parts';
@@ -68,6 +69,12 @@ export function RecentCard({ entry, live, now, onOpen, onForget }: {
         <IconButton className="welcome-recent-forget" icon={X} size={14} label={`Forget ${entry.name}`} onClick={forget} />
       </span>
       <span className="welcome-line welcome-path" title={entry.path}>{middleEllipsis(entry.displayPath)}</span>
+      {entry.host !== undefined && (
+        <span className="welcome-line welcome-muted welcome-recent-host">
+          <Icon icon={Monitor} size={14} />
+          <span className="welcome-ellipsis" title={`This folder is on ${entry.host}`}>{onMachine(entry.host, entry.path)}</span>
+        </span>
+      )}
       <span className="welcome-line welcome-muted">
         <Icon icon={GitBranch} size={14} />
         {git ? <span className="welcome-ellipsis" title={gitLine(git)}>{gitLine(git)}</span> : live.state === 'loading' ? <Skeleton width="short" /> : <span>Branch unknown</span>}

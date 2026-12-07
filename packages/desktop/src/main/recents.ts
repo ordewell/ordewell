@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, sep } from 'node:path';
+import { parseSshTarget, remoteBasename } from '@ordewell/core/daemon-client';
 import type { RecentGit, RecentSession, RecentWorkspace } from '../shared/bridge';
 import { readJsonFile, writeJsonFile } from './jsonFile';
 
@@ -15,6 +16,8 @@ const MAX_BRANCH = 255;
 
 interface Entry {
   path: string;
+  /** The machine a remote folder is on; absent for this one. */
+  host?: string;
   openedAt: string;
   git?: RecentGit;
   lastSession?: RecentSession;
@@ -52,14 +55,20 @@ function parseEntries(value: unknown): Entry[] {
   const entries: Entry[] = [];
   for (const item of value.entries as unknown[]) {
     if (!isRecord(item)) continue;
-    const { path, openedAt } = item;
+    const { path, openedAt, host } = item;
     if (typeof path !== 'string' || path === '' || typeof openedAt !== 'string') continue;
+    // A machine name goes to ssh when the entry is reopened, so it is checked as one typed would be.
+    if (host !== undefined && (typeof host !== 'string' || !parseSshTarget(host).ok)) continue;
     const git = parseGit(item.git);
     const lastSession = parseSession(item.lastSession);
-    entries.push({ path, openedAt, ...(git ? { git } : {}), ...(lastSession ? { lastSession } : {}) });
+    entries.push({ path, ...(host !== undefined ? { host } : {}), openedAt, ...(git ? { git } : {}), ...(lastSession ? { lastSession } : {}) });
   }
   return entries.slice(0, MAX_RECENTS);
 }
+
+const forgottenKey = (path: string, host: string | undefined): string => `${host ?? ''}\0${path}`;
+
+const same = (entry: Entry, path: string, host: string | undefined): boolean => entry.path === path && entry.host === host;
 
 /** The path as a person reads it: home as `~`. The renderer does not know home, so main says it. */
 export function displayPath(path: string, home: string): string {
@@ -92,31 +101,37 @@ export class RecentsStore {
     return () => { this.listeners.delete(listener); };
   }
 
+  /**
+   * A remote folder (ADR-0084 M5) is named by its machine's path and never
+   * checked here: whether it is still there is the remote's to say once
+   * connected.
+   */
   list(): RecentWorkspace[] {
     return parseEntries(readJsonFile(this.file)).map((entry) => ({
       path: entry.path,
-      name: basename(entry.path) || entry.path,
-      displayPath: displayPath(entry.path, this.home),
+      name: (entry.host !== undefined ? remoteBasename(entry.path) : basename(entry.path)) || entry.path,
+      displayPath: entry.host !== undefined ? entry.path : displayPath(entry.path, this.home),
       openedAt: entry.openedAt,
-      missing: !this.exists(entry.path),
+      missing: entry.host !== undefined ? false : !this.exists(entry.path),
+      ...(entry.host !== undefined ? { host: entry.host } : {}),
       ...(entry.git ? { git: entry.git } : {}),
       ...(entry.lastSession ? { lastSession: entry.lastSession } : {}),
     }));
   }
 
-  touch(path: string): RecentWorkspace[] {
+  touch(path: string, host?: string): RecentWorkspace[] {
     const entries = parseEntries(readJsonFile(this.file));
-    const previous = entries.find((entry) => entry.path === path);
-    const rest = entries.filter((entry) => entry.path !== path);
-    this.write([{ ...previous, path, openedAt: this.now().toISOString() }, ...rest]);
+    const previous = entries.find((entry) => same(entry, path, host));
+    const rest = entries.filter((entry) => !same(entry, path, host));
+    this.write([{ ...previous, path, ...(host !== undefined ? { host } : {}), openedAt: this.now().toISOString() }, ...rest]);
     return this.list();
   }
 
-  forget(path: string): RecentWorkspace[] {
+  forget(path: string, host?: string): RecentWorkspace[] {
     const entries = parseEntries(readJsonFile(this.file));
-    const index = entries.findIndex((entry) => entry.path === path);
-    if (index >= 0) this.forgotten.set(path, { entry: entries[index], index });
-    this.write(entries.filter((entry) => entry.path !== path));
+    const index = entries.findIndex((entry) => same(entry, path, host));
+    if (index >= 0) this.forgotten.set(forgottenKey(path, host), { entry: entries[index], index });
+    this.write(entries.filter((entry) => !same(entry, path, host)));
     return this.list();
   }
 
@@ -126,11 +141,12 @@ export class RecentsStore {
    * store forgot can come back, so Undo cannot add a folder the user never
    * chose.
    */
-  unforget(path: string): RecentWorkspace[] {
-    const forgotten = this.forgotten.get(path);
+  unforget(path: string, host?: string): RecentWorkspace[] {
+    const key = forgottenKey(path, host);
+    const forgotten = this.forgotten.get(key);
     if (!forgotten) return this.list();
-    this.forgotten.delete(path);
-    const entries = parseEntries(readJsonFile(this.file)).filter((entry) => entry.path !== path);
+    this.forgotten.delete(key);
+    const entries = parseEntries(readJsonFile(this.file)).filter((entry) => !same(entry, path, host));
     entries.splice(Math.min(forgotten.index, entries.length), 0, forgotten.entry);
     this.write(entries);
     return this.list();
@@ -151,7 +167,8 @@ export class RecentsStore {
   remember(path: unknown, facts: unknown): boolean {
     if (typeof path !== 'string' || !isRecord(facts)) return false;
     const entries = parseEntries(readJsonFile(this.file));
-    const entry = entries.find((item) => item.path === path);
+    // A page learns facts from this machine's daemon, so only this machine's folder takes them.
+    const entry = entries.find((item) => same(item, path, undefined));
     if (!entry) return false;
     const git = 'git' in facts ? parseGit(facts.git) : undefined;
     const lastSession = 'lastSession' in facts ? parseSession(facts.lastSession) : undefined;

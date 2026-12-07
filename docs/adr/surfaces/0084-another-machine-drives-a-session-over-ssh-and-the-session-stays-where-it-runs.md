@@ -1,8 +1,8 @@
 ---
 status: accepted
-implemented: none
+implemented: partial
 amends: ["0017", "0029", "0049", "0063"]
-note: "Decided 2026-12-07, before any code. Built on the branch feature/remote-control, merged into main after a whole-branch review, and released as 0.16.0."
+note: "Built on the branch feature/remote-control, to be merged into main and released as 0.16.0. What is not built is listed under Not yet built."
 ---
 
 # 0084 — Another machine drives a session over SSH, and the session stays on the machine that does the work
@@ -184,7 +184,7 @@ when a TUI and the desktop app share a session on one machine.
 | (b) Queued prompts | A *queued prompt* is held by each surface (`promptHold.ts`, kept by `ConversationViewHost` and by the TUI's `queuedPrompts`) and posted only to its own view. A message that reaches the daemon mid-turn waits in `PlanTurns` as a `pendingTurn`, saved but not announced. | The queue every client sees is announced in a frame, so a prompt held on one client is drawn on all. |
 | (c) Stop | Stop gives the stopping client's held prompts back to its input. Another client's held prompts survive, and that client sends them as a new turn once it sees the turn end (`DaemonHost`'s release, the TUI's `drainQueue`). In the daemon, `PlanTurns.stopQueued` drops every user message still waiting, whichever client sent it. The waiting supervisor wake-ups go too only when the turn is still waiting at the planner gate or for a slot. A paused planner's Stop (`dropPause`) drops the waiting user messages too. | A Stop on one client stops the turn and leaves another client's queued prompts and waiting messages queued. |
 | (d) Plan edits | The task and card-edit routes in `routes/plans.ts` carry no plan revision; `PlanEditor` applies the last write per field. It has guards, such as `requireUnstarted`, the refusal to retarget a live task and some refused removals, but none checks whether the client's plan is stale. | The plan carries a revision, a client sends the one it edited, and a stale edit is refused with the newer plan, through the `mutate` seam. |
-| (e) Settings | `PATCH /api/settings` and `updateRunSettings` emit no frame; only `accounts_changed` exists. Some clients write the settings file themselves (the TUI's and the CLI's `setAutonomousMode`), and one machine can run several daemons. The TUI watches the file (`SettingsService.watch`), which works on one machine only. The desktop re-reads on window focus. Some settings are not in that file. A `PATCH` puts an env change (the parallel limit, a provider key, the planner choice) in that daemon's `process.env`. Of these the daemon saves only provider keys, endpoints and web-search settings, to `~/.ordewell/.env`. | Each daemon sends its clients a settings frame after every settings write it takes, env changes included. It also sends one when the settings file changes under it (`SettingsService.watch`). An env-held setting lives in one daemon's process, so the watch does not carry it to another daemon on that machine (open question 19). |
+| (e) Settings | `PATCH /api/settings` and `updateRunSettings` emit no frame; only `accounts_changed` exists. Some clients write the settings file themselves (the TUI's and the CLI's `setAutonomousMode`), and one machine can run several daemons. The TUI watches the file (`SettingsService.watch`), which works on one machine only. The desktop re-reads on window focus. Some settings are not in that file. A `PATCH` puts an env change (the parallel limit, a provider key, the planner choice) in that daemon's `process.env`. Of these the daemon saves only provider keys, endpoints and web-search settings, to `~/.ordewell/.env`. | Each daemon sends its clients a settings frame after every settings write it takes, env changes included. It also sends one when the settings file changes under it (`SettingsService.watch`). An env-held setting lives in one daemon's process, so the watch does not carry it to another daemon on that machine (question 19). |
 
 No planner message, approval or plan edit records which client or machine it
 came from today: a `ConversationMessage` has a `role`, a `PendingPlanTurn` a
@@ -275,98 +275,92 @@ Slice 10 rewrites the item on the local API server for 0.16.0. Its substance:
   clicks, copy and paste, and notifications are not.
 - The relay, when it comes, has its own section.
 
-## Open questions
+## Not yet built
 
-The decisions above leave these open, and the code forces an answer to each.
+- **Joining from `ordewell tui --ssh` (M6).** The TUI drives the remote's shared
+  daemon only, so it cannot open a session that another host there holds, a plain
+  TUI's included. Only the desktop app joins one. To use a TUI's session from
+  both machines, the TUI there runs on the shared daemon (`ordewell web
+  --daemon`, then `ordewell tui --port 3742`).
+- **Keeping a run on Windows (M7).** There the TUI's daemon stays in the TUI's
+  console and stops with the TUI, with no question and no rejoin.
+- **Env-held settings across daemons** (question 19 below).
 
-1. **`Host` through a forward.** Admission requires `Host` to name loopback at
-   the daemon's own port, and the desktop proxy writes `Host` from the port it
-   connects to. A forward on a different local port is refused unless the
-   client writes the remote port into `Host`, or the forward uses the same port
-   number on both ends. Which, given that `Host` is part of the contract M3
-   keeps free of SSH?
-2. **How the client learns the remote's port, contract and token.** Today a
-   client reads the token file and probes `GET /api/server` on its own
-   machine. Over SSH it needs a command on the remote that starts the shared
-   daemon if needed and reports these: the existing `ordewell web --daemon`
-   and a read of the token file, or a new command. The token file's path also
-   differs on a Windows remote.
-3. **Reading a held session's lease and holder token on the remote.**
-   `readLiveHolder` reads the lease file and probes the holder's pid, both local
-   acts.
-   [ADR-0063](0063-the-desktop-app-is-an-electron-client-of-the-shared-daemon.md)
-   rejected having a daemon read and present another daemon's token, so the
-   remote's shared daemon cannot hand over the TUI's token. Is the lease read
-   through a daemon route and the token over SSH, or both over SSH?
-4. **How a later `ordewell tui` finds the daemon an earlier one left.** The
-   TUI's daemon is on a free port. The port is in its `server-<port>.token` and
-   `server-<port>.pid` files in `~/.ordewell` and in the leases it holds, but
-   only a lease says which workspace it serves, and a daemon with no session
-   holds none. A record per workspace, a scan of the folder's live leases, or
-   the shared port? And what does a second TUI started in the folder do while the first still
-   runs: rejoin the same daemon, or start its own as today?
-5. **When a kept TUI daemon stops.** Once its run ends, does it stop by itself,
-   or wait for `ordewell stop`? The lease marks a TUI's daemon by `ownerPid`,
-   set from `--watch-parent`, and the desktop names the holder *TUI* by it; a
-   daemon that outlives its TUI loses that mark. And is M7's question asked by a
-   TUI that only attached to a daemon it did not start, whose run goes on
-   without it already?
-6. **What `ordewell tui --ssh` runs.** The TUI acts on this machine directly in
-   several places: it checks the folder (`assertWorkspaceExists`) and lists its
-   skills, watches this machine's settings file, writes this machine's `.env`
-   and runs `/login` on its own tty. Either the local TUI drives the remote daemon and each of those moves
-   behind the daemon or SSH, or the command runs the TUI on the remote in an
-   SSH terminal, which a dropped connection then ends (while M7 keeps the run).
-7. **What `/remote` does.** Connect to a machine, show the connected machines,
-   or both.
-8. **Detecting a prompt.** Running `ssh` with `BatchMode=yes` makes it fail
-   instead of prompting, which also refuses a key whose passphrase no agent
-   holds. Which failures are reported as "ssh would prompt", and what each
-   message tells the user to do.
-9. **What names a machine.** Every client over SSH reaches the daemon from
-   loopback, so the daemon cannot tell machines apart by address. A machine's
-   label for presence and M9's records is what the client says it is, with the
-   token as the only credential. Which name it sends (the host name, the SSH
-   alias, a name the user sets) and how a label the client chose is shown.
-10. **What Disconnect closes.** The daemon can close that client's sockets, but
-    the client holds the token and its SSH access, and can connect again at
-    once. Does Disconnect also end the SSH session on the remote, and does the
-    client reconnect by itself?
-11. **Which settings a remote window shows.** Runners, models and run settings
-    belong to the remote's daemon; the theme, the editor command and other app
-    preferences are this app's. Where the line falls, and what the Settings
-    view says about it.
-12. **Choosing a remote folder.** The native folder picker sees only this
-    machine. The daemon's file reads take any existing folder the request names
-    as its workspace, open or not, and are confined to it
-    ([ADR-0064](0064-a-host-reads-files-and-git-for-the-user-confined-to-the-workspace.md)).
-    The folder is typed, picked from a listing over SSH, or picked through a new
-    route.
-13. **Open in editor with a custom editor.** `Shell.openInEditor` runs the
-    editor command from the preferences. In a remote window, a command that is
-    neither VS Code nor Cursor has no remote mode: hidden, refused with a
-    reason, or run on the remote.
-14. **The terminal on the remote.** Its shell, its working folder for a task's
-    worktree (`placeTerminal`) and its environment (`process.env` with
-    `augmentedPath`, and for a sign-in also `workspaceEnvOf`) are the remote's,
-    and on a Windows remote the shell differs.
-15. **Testing the SSH seam.** CI has no second machine. A fake `ssh` on `PATH`
-    (as fake CLIs are) against a local daemon, a real `sshd` in a container, or
-    both.
-16. **A runner sign-in from a remote window.** Its web page opens in this
-    machine's browser. A sign-in whose callback targets `localhost` then reaches
-    this machine, not the remote. A forward, a pasted code, or another way?
-17. **What a TUI shows.** M9 places *Controlled from <machine> · N connected*,
-    the connected machines list and Disconnect in the desktop app. A run a TUI's
-    daemon holds can be controlled too. What the TUI on that machine shows of
-    the line, the list, Disconnect and the machine labels.
-18. **A remote newer than the client.** M4's command updates the remote, which
-    does not help when the client is the older side. Whether the message names
-    both versions, as H8's refusal does, and which side it says to update.
-19. **Env-held settings across daemons.** The parallel limit, provider keys and
-    the planner choice live in the environment of the daemon that took the
-    write. How a change reaches another daemon on that machine, and so that
-    daemon's clients.
+## The questions the code answered
+
+The decisions above left these open.
+
+1. **`Host` through a forward.** The client writes the remote daemon's port into
+   `Host`. Admission and the daemon are unchanged.
+2. **How the client learns the remote's port, contract and token.** One script
+   over SSH runs `ordewell web --daemon --port 3742`, which starts the shared
+   daemon only if none answers, and reads that port's token file; a Windows
+   remote is asked the same in PowerShell. The contract comes from
+   `GET /api/server` through the forward. The remote's `ORDEWELL_PORT` is not
+   read.
+3. **Reading a held session's lease and holder token on the remote.** Both are
+   read over `ssh`, in one command. There is no new daemon route, and no daemon
+   reads another's token.
+4. **How a later `ordewell tui` finds the daemon an earlier one left.** It scans
+   the folder's live leases for a TUI's daemon whose TUI is gone and that
+   answers as the lease's process with the same contract; one with a live run
+   wins, then the newest. A second TUI started while the first still runs starts
+   its own daemon. A TUI that rejoins claims the daemon in
+   `~/.ordewell/server-<port>.tui` before using it, and the claim is exclusive:
+   a TUI that finds it held by a live process starts its own daemon.
+5. **When a kept TUI daemon stops.** By itself, once nothing uses it: no run or
+   planner turn under way, no TUI at it and no socket following it. The lease
+   keeps naming the first TUI's pid. Only a TUI that started or rejoined the
+   daemon asks M7's question.
+6. **What `ordewell tui --ssh` runs.** The local TUI drives the remote daemon.
+   The folder, skills, settings, keys and autonomy level are the remote's; the
+   mouse choice, clipboard and browser links stay local. `/login` names the
+   command to run there over `ssh -t`, and `/update` updates neither machine.
+7. **What `/remote` does.** It connects to nothing. It shows how to turn SSH on
+   and connect from the other machine, and the connected machines while there are
+   any.
+8. **Detecting a prompt.** `ssh` runs with `BatchMode=yes`, and its stderr says
+   why it failed. An unknown host key or *Permission denied* is reported as
+   something to answer by connecting once from a terminal; a changed host key is
+   reported apart.
+9. **What names a machine.** The computer's host name without `.local`, with
+   control and direction characters stripped and cut at 64, shown as the client
+   sends it. A random id in `~/.ordewell/machine-id` tells two machines of one
+   name apart.
+10. **What Disconnect closes.** That machine's sockets, not its SSH session. The
+    client does not reconnect by itself: Reconnect in the desktop app, opening
+    the session in a TUI, sending a message or starting a run does.
+11. **Which settings a remote window shows.** Whatever its daemon holds is the
+    remote's, since the window's calls go there. This app's own preferences stay
+    this app's. The Settings view adds nothing to the window's *On <host>* badge
+    to tell them apart.
+12. **Choosing a remote folder.** From a listing over SSH, or a typed path with
+    `~` read as the remote home. The folder opens by the real path the remote
+    gives.
+13. **Open in editor with a custom editor.** A configured `code`,
+    `code-insiders` or `cursor` is used; with none configured, VS Code or else
+    Cursor, whichever is installed. Any other editor hides the action.
+14. **The terminal on the remote.** `ssh -t` into a login shell in the window's
+    folder, or in a stopped task's worktree as the remote's daemon names it; on a
+    Windows remote, sshd's `DefaultShell`, else `cmd`. A sign-in runs under the
+    folder's direnv variables where direnv allows them and does not read
+    `.ordewell/env`; on Windows it reads neither.
+15. **Testing the SSH seam.** Tests stand in for `ssh` and run the remote scripts
+    in real local shells, PowerShell included. A real `sshd` is run by hand only.
+16. **A runner sign-in from a remote window.** No forward: the agent's login runs
+    in its form for a browser elsewhere (a manifest's `remoteLoginArgs`, such as
+    a device code for Codex and Grok Build), and `tui --ssh` names that same
+    command.
+17. **What a TUI shows.** The line, the connected machines list, Disconnect and
+    the machine labels.
+18. **A remote newer than the client.** The message names both versions and says
+    which side to update: the client when the remote's contract is newer,
+    Ordewell there when it is older, and `ordewell stop --server` when only the
+    running daemon there is behind its installed Ordewell.
+19. **Env-held settings across daemons.** They do not reach another daemon. The
+    parallel limit, provider keys and the planner choice change in the daemon
+    that took the write, and its clients hear of it; another daemon on that
+    machine and that daemon's clients do not.
 
 ## Out of scope
 
@@ -405,3 +399,5 @@ Later steps, each to get its own GitHub issue:
 ## History
 
 - 2026-12-07 — accepted.
+- 2026-12-07 — built in part on `feature/remote-control`; its open questions
+  answered and what is not built listed.

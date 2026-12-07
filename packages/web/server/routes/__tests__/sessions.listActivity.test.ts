@@ -135,6 +135,25 @@ describe('GET /api/sessions: whether each session is at work now', () => {
     expect(Object.keys(rows)).toHaveLength(5);
   });
 
+  it("names who holds a session another host has open, a TUI's daemon among them, and nobody for the rest", async () => {
+    const tui = saveSession(savedPlan('approved'), 'Open in a TUI', workspace, 'session-iiii');
+    const here = saveSession(savedPlan('draft'), 'Open here', workspace, 'session-jjjj');
+    const free = saveSession(savedPlan('draft'), 'Nobody holds it', workspace, 'session-kkkk');
+    const dead = saveSession(savedPlan('approved'), 'Its holder is gone', workspace, 'session-llll');
+    const holder = { kind: 'daemon', port: 49213, ownerPid: 48120 };
+    for (const [id, pid] of [[tui.id, process.ppid], [dead.id, spawnSync(process.execPath, ['-e', '']).pid]] as const) {
+      mkdirSync(dirname(leaseFile(id, workspace)), { recursive: true });
+      const now = new Date().toISOString();
+      writeFileSync(leaseFile(id, workspace), JSON.stringify({ hostId: 'tui', pid, host: holder, since: now, heartbeatAt: now, runnerGroups: [] }));
+    }
+    pool.adoptSavedSession(here.id, workspace);
+
+    const rows = await list();
+
+    expect(rows[tui.id].heldBy).toEqual({ pid: process.ppid, host: holder });
+    for (const id of [here.id, free.id, dead.id]) expect(rows[id].heldBy).toBeUndefined();
+  });
+
   it('a lease that cannot be read costs its row its activity, not the list', async () => {
     const odd = saveSession(savedPlan('approved'), 'Lease is a directory', workspace, 'session-hhhh');
     // A directory where the lease file goes: reading it fails with EISDIR, not ENOENT.

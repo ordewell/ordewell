@@ -6,7 +6,7 @@ import {
 } from '@ordewell/core';
 import { describeConnectionRefused, isConnectionRefused } from '../daemon';
 import { RequestTimeoutError, UnreadableResponseError, deliveryOf, type ApiClient } from '../apiClient';
-import { DaemonRefusal, describeSignInOutcome, runnerEntryReadiness, waitForSignIn, type LoginEnd, type SignInVerdict } from '@ordewell/core';
+import { DaemonRefusal, describeSignInOutcome, planEditChain, runnerEntryReadiness, waitForSignIn, type LoginEnd, type SignInVerdict } from '@ordewell/core';
 import { normalizeCatalog } from '../catalog';
 import { plannerSwitchRecall, uninstalledPlannerRefusal } from '../plannerModelSwitch';
 import type { Action, Effect } from './reducer';
@@ -21,7 +21,7 @@ import { FIRST_RUN_FEEDBACK_LINE } from './firstRunFeedback';
  * a test double is checked against what the client really returns.
  */
 export type OrdewellApi = Pick<ApiClient,
-  | 'startConversation' | 'sendConversationMessage' | 'forceSendPlannerMessage' | 'executePlan' | 'stopExecution' | 'cancelPlanning'
+  | 'startConversation' | 'sendConversationMessage' | 'forceSendPlannerMessage' | 'queuePlannerMessage' | 'unqueuePlannerMessage' | 'executePlan' | 'stopExecution' | 'cancelPlanning'
   | 'execute' | 'cancelPlannerResend' | 'retryPlannerCompaction'
   | 'getTaskLogAttempts' | 'getTaskLog'
   | 'invokeTaskCommand' | 'answerEscalation' | 'approveTaskCheckpoint' | 'rejectTaskCheckpoint'
@@ -33,7 +33,7 @@ export type OrdewellApi = Pick<ApiClient,
   | 'getSettings' | 'updateSettings' | 'updateRunSettings'
   | 'getRunners' | 'setRunnerEnabled' | 'getModels'
   | 'listAccounts' | 'addAccount' | 'renameAccount' | 'removeAccount' | 'accountLogin'
-  | 'respondToApproval' | 'followSession'
+  | 'respondToApproval' | 'followSession' | 'disconnectMachine'
   | 'listChildren' | 'getChild' | 'getChildTaskLogAttempts' | 'getChildTaskLog' | 'messageChild' | 'messageChildTask' | 'answerChildCheckpoint' | 'followChild'
 >;
 
@@ -47,7 +47,7 @@ export interface EffectDeps {
   /** Persists to the resolved `.env` and to `process.env`, as the daemon read it: an empty credential is taken out of both. */
   setEnvVar(key: string, value: string): void;
   /** Saves Full or Guarded in the user's settings (ADR-0030); `overridden` when the environment decides it anyway. */
-  saveAutonomy(enabled: boolean): { overridden: boolean };
+  saveAutonomy(enabled: boolean): { overridden: boolean } | Promise<{ overridden: boolean }>;
   /**
    * Brings the daemon back after it has gone away, resolving to whether it is
    * now answering. The TUI outlives its daemon in every direction — the daemon
@@ -57,6 +57,8 @@ export interface EffectDeps {
    * onward, with no way back short of quitting.
    */
   reviveDaemon(): Promise<boolean>;
+  /** In place of the local wording, where the daemon is on another machine (ADR-0084): why none answers, and what a revival did. */
+  lost?: { unreachable(): string; revived: string };
   /** Hands the mouse to the app (wheel events) or back to the terminal (drag-select). */
   setMouseCapture(enabled: boolean): void;
   /**
@@ -74,9 +76,13 @@ export interface EffectDeps {
    * Injected so no test starts a real agent.
    */
   login(command: readonly string[], env?: Record<string, string>): Promise<LoginEnd>;
+  /** `runner`'s login where it is run, when that is not the command the daemon names for this computer. */
+  loginArgv?(runner: string): readonly string[] | undefined;
   /** Writes raw bytes to the terminal — the OSC 52 fallback's only route out. */
   writeTerminal(data: string): void;
   exit(): void;
+  /** Whether quitting now would stop a run (ADR-0084 M7). Absent, none would. */
+  hasLiveRun?(): Promise<boolean>;
   /**
    * `/update` (ADR-0048): `plan` says what would update this copy, `run` gives
    * the terminal to it and never hands it back, since the process exits with
@@ -142,7 +148,7 @@ export async function runEffect(effect: Effect, deps: EffectDeps): Promise<void>
       // A refused opening kept its session for the retry; with none coming,
       // nothing holds it, so it is let go as any refused opening is.
       if (opening) deps.dispatch({ type: 'sessionCleared', sessionId: opening.sessionId, unreached: true });
-      fail({ type: 'failed', message: describeConnectionRefused(deps.port) });
+      fail({ type: 'failed', message: unreachable(deps) });
       // The welcome is not any session: its run settings are the file's again
       // (ADR-0030). Read after the failure is shown, so a daemon that never
       // answers cannot hold the welcome in planning.
@@ -159,7 +165,7 @@ export async function runEffect(effect: Effect, deps: EffectDeps): Promise<void>
       return;
     }
 
-    deps.dispatch({ type: 'notice', message: 'The server had stopped; started a new one and retried.' });
+    deps.dispatch({ type: 'notice', message: deps.lost?.revived ?? 'The server had stopped; started a new one and retried.' });
     // A replacement daemon may serve a different workspace configuration, so
     // the welcome's repository read starts again instead of outliving it. A
     // refresh or loadScope about to be retried asks for it anyway.
@@ -171,10 +177,12 @@ export async function runEffect(effect: Effect, deps: EffectDeps): Promise<void>
     } catch (retryErr) {
       // A fresh daemon holds no sessions, so the retry of anything
       // session-scoped legitimately 404s. Say which of the two happened.
-      fail(isConnectionRefused(retryErr) ? { type: 'failed', message: describeConnectionRefused(deps.port) } : failedFrom(retryErr));
+      fail(isConnectionRefused(retryErr) ? { type: 'failed', message: unreachable(deps) } : failedFrom(retryErr));
     }
   }
 }
+
+const unreachable = (deps: EffectDeps): string => deps.lost?.unreachable() ?? describeConnectionRefused(deps.port);
 
 /** An effect as `perform` runs it: an opening turn carries the session `runEffect` minted for it. */
 type Performed = Exclude<Effect, { type: 'startConversation' }> | (Extract<Effect, { type: 'startConversation' }> & { sessionId: string });
@@ -327,8 +335,26 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     // in flight and answers the forced prompt in the turn that replaces it,
     // ahead of the queue; its reply settles here like any turn's.
     case 'forceSendPlannerMessage':
-      await converse(deps, effect.sessionId, () => api.forceSendPlannerMessage(effect.sessionId, effect.message));
+      await converse(deps, effect.sessionId, () => api.forceSendPlannerMessage(effect.sessionId, effect.message, ...(effect.queued ? [{ queued: true }] as const : [])));
       return;
+
+    case 'queuePrompt':
+      try {
+        // Listening first, so the queue's own word on it is not missed.
+        await sessionLink(deps, effect.sessionId).ensure();
+        await api.queuePlannerMessage(effect.sessionId, effect.message);
+      } catch (err) {
+        dispatch({ type: 'promptsReturned', sessionId: effect.sessionId, texts: [effect.message] });
+        throw err;
+      }
+      return;
+
+    case 'unqueuePrompt': {
+      // A turn that took it meanwhile already has it: nothing comes back then.
+      const { removed, text } = await api.unqueuePlannerMessage(effect.sessionId, effect.id);
+      if (removed && text !== undefined) dispatch({ type: 'promptTakenBack', sessionId: effect.sessionId, text });
+      return;
+    }
 
     case 'execute':
       await withRun(deps, effect.sessionId, () => api.executePlan(effect.sessionId));
@@ -341,7 +367,8 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
 
     case 'cancelPlanning': {
-      const { cancelled } = await api.cancelPlanning(effect.sessionId);
+      const { cancelled, returned } = await api.cancelPlanning(effect.sessionId);
+      if (returned?.length) dispatch({ type: 'promptsReturned', sessionId: effect.sessionId, texts: returned });
       // Nothing to cancel — the turn already settled (a race with the daemon,
       // not a stale request), and its own planner_message/planUpdated already
       // carries whatever feedback there is.
@@ -398,19 +425,19 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     case 'addTask': {
       const fields = newTaskFields(effect.title);
       if (!fields) return;
-      await api.addTask(effect.sessionId, { ...fields });
+      await editPlan(deps, effect.sessionId, effect.revision, (revision) => api.addTask(effect.sessionId, { ...fields }, ...(revision === undefined ? [] : [revision] as const)));
       await refreshPlan(deps, effect.sessionId);
       return;
     }
 
     case 'updateTask':
-      await api.updateTask(effect.sessionId, effect.taskId, effect.changes);
+      await editPlan(deps, effect.sessionId, effect.revision, (revision) => api.updateTask(effect.sessionId, effect.taskId, effect.changes, ...(revision === undefined ? [] : [revision] as const)));
       await refreshPlan(deps, effect.sessionId);
       dispatch({ type: 'notice', message: effect.message });
       return;
 
     case 'removeTask':
-      await api.removeTask(effect.sessionId, effect.taskId);
+      await editPlan(deps, effect.sessionId, effect.revision, (revision) => api.removeTask(effect.sessionId, effect.taskId, ...(revision === undefined ? [] : [revision] as const)));
       await refreshPlan(deps, effect.sessionId);
       return;
 
@@ -717,6 +744,11 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
     }
 
+    case 'disconnectMachine':
+      await api.disconnectMachine(effect.sessionId, effect.machine);
+      deps.dispatch({ type: 'notice', message: `Disconnected ${effect.name}.` });
+      return;
+
     case 'removeAccount': {
       const change = await api.removeAccount(effect.runner);
       await accountsChanged(deps, change, `Removed ${change.account.name}. Its folder ${change.account.home} and the sign-in in it are left as they are.`);
@@ -743,7 +775,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         if (effect.sessionId) await refreshPlan(deps, effect.sessionId);
       }
       if (effect.maxParallel !== undefined) await saveMaxParallel(deps, effect.maxParallel);
-      const overridden = effect.autonomous !== undefined && deps.saveAutonomy(effect.autonomous).overridden;
+      const overridden = effect.autonomous !== undefined && (await deps.saveAutonomy(effect.autonomous)).overridden;
       dispatch({ type: 'notice', message: overridden
         ? `${effect.message}: ORDEWELL_AUTONOMOUS_MODE in the environment decides the autonomy level until it is unset.`
         : effect.message });
@@ -815,7 +847,8 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       // The restored session has its own run settings, seeded when it opened;
       // the file's values belong to whatever session starts next (ADR-0030).
       await reloadSettings(deps, effect.sessionId);
-      dispatch({ type: 'notice', message: `Loaded "${goal || effect.sessionId}".` });
+      const name = goal || effect.sessionId;
+      dispatch({ type: 'notice', message: effect.rejoined ? `Rejoined "${name}" on the daemon an earlier TUI left running.` : `Loaded "${name}".` });
       return;
     }
 
@@ -1010,6 +1043,10 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
 
     case 'exit':
       deps.exit();
+      return;
+
+    case 'checkQuit':
+      dispatch({ type: 'quitChecked', live: (await deps.hasLiveRun?.()) ?? false });
       return;
 
     case 'planUpdate':
@@ -1306,6 +1343,24 @@ function turnReplies(plan: unknown): Array<Pick<SerializedConversationMessage, '
   return replies;
 }
 
+/** One client's edits go in order, so a quick second one names the plan the first left (see `planEditChain`). */
+const editChains = new WeakMap<object, ReturnType<typeof planEditChain>>();
+
+/**
+ * One plan edit. A refusal because the plan moved on (ADR-0084 M8) shows the
+ * newer plan the daemon answered with; the refusal's words are the error line.
+ */
+async function editPlan(deps: EffectDeps, sessionId: string, seen: string | undefined, send: (revision: string | undefined) => Promise<{ revision?: string } | void>): Promise<void> {
+  let chain = editChains.get(deps.api);
+  if (!chain) editChains.set(deps.api, chain = planEditChain());
+  try {
+    await chain(seen, async (revision) => (await send(revision)) ?? {});
+  } catch (err) {
+    if (err instanceof DaemonRefusal && err.plan) deps.dispatch({ type: 'planRefreshed', plan: err.plan, sessionId });
+    throw err;
+  }
+}
+
 async function refreshPlan(deps: EffectDeps, sessionId: string): Promise<void> {
   const { plan, run } = await deps.api.getSession(sessionId, deps.workspace);
   // Not `planUpdated`: that is a turn's end, and a refresh can land in the middle of one.
@@ -1338,6 +1393,7 @@ async function loadSessions(deps: EffectDeps): Promise<void> {
     taskCount: Number(s.taskCount ?? 0),
     status: String(s.status ?? ''),
     createdAt: String(s.createdAt ?? ''),
+    ...(s.connected ? { connected: s.connected } : {}),
   }));
   deps.dispatch({ type: 'sessionsLoaded', sessions: list });
 }
@@ -1356,7 +1412,8 @@ async function signIn(
   const { dispatch } = deps;
   let end: LoginEnd;
   try {
-    end = await (env ? deps.login(command, env) : deps.login(command));
+    const argv = deps.loginArgv?.(runner) ?? command;
+    end = await (env ? deps.login(argv, env) : deps.login(argv));
   } catch (err) {
     // Nothing ran, so there is no sign-in to wait for: the reason is the answer.
     dispatch({ type: 'notice', message: explain(err) });

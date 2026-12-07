@@ -15,7 +15,7 @@ import { newSession, pickRewindTarget, runCommand, updatePlanned } from './reduc
 import { refillAccounts } from './reducers/accounts';
 import { revertPreviewed } from './reducers/revert';
 import { adoptCompaction, followCompaction } from './reducers/compaction';
-import { disarmStop, drainQueue, forceSendPlanner, giveBackUnsent, plannerEscape, queueToEditor, restoreForced } from './reducers/turnQueue';
+import { disarmStop, drainQueue, forceSendPlanner, giveBackToEditor, giveBackUnsent, plannerEscape, queueToEditor, restoreForced, shareHeld, takenBack, unqueueNewest } from './reducers/turnQueue';
 import { applySettings, foldRun, followSession, leaveSession, planSnapshot, withRun } from './reducers/incoming';
 import { pulseAfter } from './plannerPulse';
 import { foldSavedFailure, reportTurnFailure } from './reducers/turnFailure';
@@ -25,7 +25,7 @@ import { plannerStepper } from './reducers/plannerStepper';
 import {
   handleMouseSelect, isMouseSelect, isScrollKey, isWheel, scrollChat, scrollDelta, scrollPointed, settlePanes, settlePlan, toggleDetail,
 } from './reducers/pointer';
-import { clamp, clampSelection, clearNotice, reportError, stale, staleFailure, step, type Action, type Effect, type RunMessage, type Step } from './reducers/shared';
+import { clamp, clampSelection, clearNotice, exit, reportError, requestQuit, stale, staleFailure, step, type Action, type Effect, type RunMessage, type Step } from './reducers/shared';
 import { belongsAbove, childFailed, childGone, childKey, childLost, childMessaged, childTreeArrived, childrenListed, commandInChild, leaveChild, onParent, readLanded, routeChild, sendAllToChild, speakToChild, takeBackHeld } from './reducers/children';
 
 export { initialState } from './state';
@@ -78,7 +78,22 @@ function holdPlanInView(after: TuiState): TuiState {
 
 export function reduce(state: TuiState, action: Action): Step {
   if (belongsAbove(state, action)) return onParent(state, (parent) => reduce(parent, action));
-  return forgetTree(state, routeChild(state, action, heldInPlace(state, action, nextTip(state, reduceAction(state, action)))));
+  return forgetTree(state, routeChild(state, action, heldInPlace(state, action, nextTip(state, namePlanEdited(state, reduceAction(state, action))))));
+}
+
+/**
+ * An edit names the plan its editor or picker was opened on, not the one on
+ * screen by the time it is saved: another client may have changed it
+ * meanwhile, and that edit must be refused (ADR-0084 M8).
+ */
+function namePlanEdited(before: TuiState, result: Step): Step {
+  const seen = before.editBase ?? before.run.revision;
+  const editing = !!(result.state.overlay || result.state.taskEditor);
+  const editBase = editing ? before.editBase ?? result.state.run.revision ?? null : null;
+  const effects = seen === undefined ? result.effects : result.effects.map((effect) =>
+    effect.type === 'updateTask' || effect.type === 'removeTask' || effect.type === 'addTask' ? { ...effect, revision: seen } : effect);
+  const state = editBase === result.state.editBase ? result.state : { ...result.state, editBase };
+  return { state, effects };
 }
 
 /** A session with no child plan sends no tree, so the last session's must not outlive it. */
@@ -176,8 +191,35 @@ function reduceAction(state: TuiState, action: Action): Step {
       return reduceAction(synced, { type: 'planUpdated', plan: action.plan, sessionId: action.sessionId });
     }
 
+    // The queue as the daemon holds it now, every client's (ADR-0084 M8).
+    case 'queueChanged':
+      return stale(state, action.sessionId) ? step(state) : step({ ...state, sharedQueue: action.queue });
+
+    case 'presenceChanged': {
+      // A session nobody else is on has no entry: `/remote` reads one as machines to list.
+      const others = Object.entries(state.presence).filter(([id]) => id !== action.sessionId);
+      const presence = Object.fromEntries(action.machines.length > 0 ? [...others, [action.sessionId, action.machines]] : others);
+      return step(refillPicker({ ...state, presence }, ['connected']));
+    }
+
+    case 'presenceCleared':
+      return step(refillPicker({ ...state, presence: {} }, ['connected']));
+
+    case 'disconnected':
+      return stale(state, action.sessionId)
+        ? step(state)
+        : step(say(state, 'system', `${action.reason ?? 'Disconnected'}. It connects again when you send a message or open the session.`));
+
+    case 'promptsReturned':
+      return stale(state, action.sessionId) ? step(state) : step(giveBackToEditor(state, action.texts));
+
+    case 'promptTakenBack':
+      return stale(state, action.sessionId) ? step(state) : step(takenBack(state, action.text));
+
     case 'planUpdated': {
       if (stale(state, action.sessionId)) return step(state);
+      // The answer to this surface's call can arrive after the daemon opened the next turn from the queue, which it does not end.
+      if (state.planner === 'joined' && state.turnGate.open !== null) return step(showPlan(state, action.plan));
       const settled: TuiState = { ...showPlan(state, action.plan), planner: 'idle' };
       // A plan refresh mid-run (a run in flight) is not a turn ending — only
       // leaving the planning statuses is the moment the queue may drain.
@@ -260,6 +302,12 @@ function reduceAction(state: TuiState, action: Action): Step {
       const next = plannerPulse === followed.plannerPulse ? followed : { ...followed, plannerPulse };
       // A child's turns start on the daemon, so no call here has told the status.
       if (state.child && action.message.type === 'planner_turn_started') return step({ ...next, planner: 'joined' });
+      if (action.message.type === 'planner_turn_started') {
+        // No call here answers a turn taken from the queue, so the stream's end of it is what frees the planner.
+        const started: TuiState = action.message.queued ? { ...next, planner: 'joined', stopRequested: false } : next;
+        // Only the daemon's own start of a turn names its prompt: a surface adopting a running one does not.
+        return action.message.prompt === undefined ? step(started) : shareHeld(started);
+      }
       const { sessionId } = state;
       const gateClosed = action.message.type === 'planner_turn_ended' && next.turnGate.open === null;
       if (gateClosed && state.planner === 'joined') {
@@ -529,6 +577,8 @@ function reduceAction(state: TuiState, action: Action): Step {
         state = restoreForced(state, action.code);
       }
       if (action.unsent !== undefined) state = giveBackUnsent(state, action.unsent);
+      // As in `planUpdated`: this failure is an ended turn's, and the daemon's next one is still running.
+      if (state.planner === 'joined' && state.turnGate.open !== null) return step(reportTurnFailure(state, action.message));
       const quiet = plannerInFlight(state) && state.stopRequested;
       // The daemon's own end for a compaction may have been lost with the call.
       const settled = state.planner === 'condensing' ? endRunningCompactions(state, quiet || action.code === 'planner_turn_stopped' ? 'stopped' : 'failed') : state;
@@ -564,6 +614,12 @@ function reduceAction(state: TuiState, action: Action): Step {
       const retry: Effect = { type: 'startConversation', goal: action.goal, sessionId: action.sessionId };
       return step(say(state, 'system', `${restarted} and retried.`), [retry]);
     }
+
+    case 'quitChecked':
+      return quitChecked(state, action.live);
+
+    case 'rejoin':
+      return step(state, [{ type: 'loadSession', sessionId: action.sessionId, rejoined: true }]);
 
     case 'updateKnown':
       return step({ ...state, knownUpdate: { latest: action.latest, line: action.line } });
@@ -774,6 +830,28 @@ function runStatus(state: TuiState, tasks: TaskView[]): RunStatus {
 /** What a key may clear. An ended plan draws no composer, so what it holds is not cleared unseen: leaving takes it up. */
 const draftOnScreen = (state: TuiState): boolean => !!state.editor.text && !viewOnly(state);
 
+function quitChecked(state: TuiState, live: boolean): Step {
+  if (!live) return exit({ ...state, keepRunOnExit: false });
+  // A request that arrived while the daemon was asked waits on an answer: its card stays.
+  if (state.overlay?.kind === 'approval') return step(state);
+  return step({
+    ...state,
+    overlay: {
+      kind: 'confirm',
+      title: 'Quit during a run',
+      message: 'Keep running in the background, or stop the run?',
+      action: { kind: 'quit', keepRun: true },
+      choice: {
+        index: 0,
+        options: [
+          { label: 'Keep running in the background', confirms: true },
+          { label: 'Stop the run', confirms: true, action: { kind: 'quit', keepRun: false } },
+        ],
+      },
+    },
+  });
+}
+
 /** Ctrl-C backs out one layer at a time; it only quits when there is nothing to back out of. */
 function interrupt(state: TuiState): Step {
   if (state.overlay) return step({ ...state, overlay: null });
@@ -781,7 +859,7 @@ function interrupt(state: TuiState): Step {
   // Held messages are this plan's alone: leaving would drop them unseen, so they come out into the composer first.
   if (state.child && state.queuedPrompts.length > 0 && !viewOnly(state)) return step(queueToEditor(state));
   if (state.child) return leaveChild(state);
-  return step({ ...state, exiting: true }, [{ type: 'exit' }]);
+  return requestQuit(state);
 }
 
 /**
@@ -798,9 +876,7 @@ function handleKey(state: TuiState, key: Key): Step {
   // scroll dismisses it, so the view's key hints come back.
   if (state.taskView?.notice && !isScrollKey(key)) state = clearNotice(state);
   if (key.name === 'ctrl-c') return interrupt(state);
-  if (key.name === 'ctrl-d' && !state.editor.text && !state.overlay) {
-    return step({ ...state, exiting: true }, [{ type: 'exit' }]);
-  }
+  if (key.name === 'ctrl-d' && !state.editor.text && !state.overlay) return requestQuit(state);
   if (key.name === 'ctrl-l') return step({ ...state, conversation: wiped(state.conversation), scroll: 0 });
   // A chat-pane switch: the plan pane's rows are never truncated, so there is
   // nothing there to expand. It is open mid-turn on purpose — reading the
@@ -882,6 +958,11 @@ function handleKey(state: TuiState, key: Key): Step {
   }
 
   if (key.name === 'enter') return submit(state);
+  // Esc takes back only this terminal's queued messages, so another client's have a key of their own, a task chat's.
+  if (key.name === 'ctrl-r' && !state.child && !state.taskView) {
+    const removed = unqueueNewest(state);
+    if (removed) return removed;
+  }
   // Send now in the planner chat (ADR-0023, F5): mid-turn it interrupts the
   // turn and sends every queued prompt and the composer text, glued, next; with
   // no turn in flight it is the plain send enter is. A TUI command in the
@@ -893,7 +974,8 @@ function handleKey(state: TuiState, key: Key): Step {
       const plain = builtInCommand(state.editor.text) || (state.queuedPrompts.length === 0 && !plannerInFlight(state));
       return plain ? submit(state) : sendAllToChild(state);
     }
-    return (plannerInFlight(state) || state.turnGate.open !== null) && !builtInCommand(state.editor.text) ? forceSendPlanner(state) : submit(state);
+    const behind = plannerInFlight(state) || state.turnGate.open !== null || state.sharedQueue.length > 0;
+    return behind && !builtInCommand(state.editor.text) ? forceSendPlanner(state) : submit(state);
   }
   if (key.name === 'escape') return step({ ...state, editor: { ...state.editor, text: '', cursor: 0 } });
   // Page keys and the wheel scroll the transcript. Up/down always go to the
@@ -967,9 +1049,15 @@ function submit(state: TuiState): Step {
   if (builtIn) return commandInChild(cleared, builtIn.name) ?? runCommand(cleared, builtIn);
   if (state.child) return speakToChild(state, cleared, text);
 
-  // A prompt while a turn answers is held, not sent: the transcript would
-  // otherwise show a message the daemon has not even received yet, and the
-  // first turn's registration race turns a second prompt into a 404.
+  // Behind a turn the daemon is running, the prompt waits in the daemon's
+  // queue, where every client sees it (ADR-0084 M8).
+  if (state.turnGate.open !== null && state.sessionId) {
+    return step(cleared, [{ type: 'queuePrompt', sessionId: state.sessionId, message: text }]);
+  }
+  // A prompt while a turn of this surface's is on its way is held, not sent:
+  // the transcript would otherwise show a message the daemon has not even
+  // received yet, and the first turn's registration race turns a second prompt
+  // into a 404. It joins the queue once the turn is seen.
   if (plannerInFlight(state)) {
     return step({ ...cleared, queuedPrompts: holdPrompt(state.queuedPrompts, text) });
   }

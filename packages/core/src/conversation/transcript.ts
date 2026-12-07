@@ -31,7 +31,7 @@ function fromEntry(entry: SerializedConversationMessage, loaded: readonly SkillL
       compactionId: checkpoint?.id, origin: 'ordewell', trigger: checkpoint?.trigger ?? 'manual', status: 'condensed', summary: entry.content,
     });
   }
-  if (entry.role === 'user' && !entry.kind) return (id) => userMessage(id(), entry.content, loaded.map(skillLoadNotice), { forced: entry.forced });
+  if (entry.role === 'user' && !entry.kind) return (id) => userMessage(id(), entry.content, loaded.map(skillLoadNotice), { forced: entry.forced, from: entry.from });
   const { signIn } = entry;
   if (signIn) return (id) => signedOutFailure(id(), entry.content, signIn);
   return (id) => settledMessage(id(), roleOf(entry), entry.content);
@@ -44,7 +44,7 @@ function runBlock(id: string, entry: SerializedConversationMessage, text: string
 
 function roleOf(entry: SerializedConversationMessage): MessageRole {
   switch (entry.kind) {
-    case 'system': case 'execution': return 'system';
+    case 'system': case 'execution': case 'machine_action': return 'system';
     case 'wake_up': return 'wake_up';
     case 'supervisor': return 'supervisor';
     case 'error': return 'error';
@@ -177,7 +177,8 @@ export function fromTranscript(
   // The conversation answers it where it stands and never writes it twice
   // (PlannerConversation.replyTurn): its pending input is that line.
   let opening = history;
-  for (const input of pendingTurns) {
+  // A queued one is drawn by the queue, which every client is told of (ADR-0084 M8).
+  for (const input of pendingTurns.filter((p) => !p.queued)) {
     const start = blocks.length;
     if (input.source === 'user' && repeatsUnansweredOpening(opening, input)) {
       opening = [];
@@ -193,7 +194,7 @@ export function fromTranscript(
       blocks.push(settledMessage(id(), 'wake_up', input.text));
     } else {
       const skills = (input.skills ?? []).map(skillLoadNotice);
-      blocks.push(userMessage(id(), input.text, skills, { forced: input.forced }));
+      blocks.push(userMessage(id(), input.text, skills, { forced: input.forced, from: input.from }));
       blocks.push(...skills.map((skill) => skillLoadBlock(id(), skill)));
     }
     pendingInputs.push({ input: { ...input, skills: input.skills?.map(skillLoadNotice) }, blockIds: blocks.slice(start).map((block) => block.id) });

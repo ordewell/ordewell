@@ -1,7 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { processAlive } from './processTree';
-import { getSessionsDir, idSegment } from './sessionDir';
+import { STATE_DIR } from './fsHelpers';
+import { SESSIONS_SUBDIR, getSessionsDir, idSegment } from './sessionDir';
 
 /**
  * A session's lease file as any process reads it (ADR-0049): the record a
@@ -53,6 +54,11 @@ export interface SessionLeaseRecord {
 
 const LEASE_FILE = 'lease.json';
 
+/** Where a session's lease file is in its workspace, as parts: a client reading another machine's joins them its way. */
+export function leaseParts(sessionId: string): string[] {
+  return [STATE_DIR, SESSIONS_SUBDIR, idSegment(sessionId), LEASE_FILE];
+}
+
 /** A root session's lease file; a child writes none (ADR-0055 D13). */
 export function leaseFile(sessionId: string, workspace: string): string {
   return path.join(getSessionsDir(workspace), idSegment(sessionId), LEASE_FILE);
@@ -65,6 +71,16 @@ function isRecord(value: unknown): value is SessionLeaseRecord {
     && typeof r.heartbeatAt === 'string' && Array.isArray(r.runnerGroups) && r.runnerGroups.every((g) => typeof g === 'number');
 }
 
+/** The record a lease file's text holds; null for text no host could have written. */
+export function parseLeaseRecord(raw: string): SessionLeaseRecord | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The record on disk; null when there is none, or none any host could have written (every write is a rename). */
 export function readLeaseRecord(file: string): SessionLeaseRecord | null {
   let raw: string;
@@ -74,12 +90,7 @@ export function readLeaseRecord(file: string): SessionLeaseRecord | null {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw err;
   }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return isRecord(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
+  return parseLeaseRecord(raw);
 }
 
 /** Whether the host that wrote `record` lives, judged by its heartbeat and its pid. */
@@ -103,4 +114,25 @@ export function readLiveHolder(sessionId: string, workspace: string, probes: Liv
   const record = readLeaseRecord(leaseFile(sessionId, workspace));
   if (!record) return null;
   return holderLives(record, (probes.now ?? Date.now)(), probes.alive ?? processAlive) ? record : null;
+}
+
+/** The id a session directory is named for: `idSegment` read backwards. */
+function sessionIdOf(segment: string): string {
+  return segment.startsWith('~') ? Buffer.from(segment.slice(1), 'hex').toString('utf-8') : segment;
+}
+
+/** Every session of `workspace` that a live host holds now, for a client looking for one to reach. */
+export function listLiveHolders(workspace: string, probes: LiveHolderProbes = {}): Array<{ sessionId: string; record: SessionLeaseRecord }> {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(getSessionsDir(workspace), { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries.flatMap((entry) => {
+    if (!entry.isDirectory()) return [];
+    const sessionId = sessionIdOf(entry.name);
+    const record = readLiveHolder(sessionId, workspace, probes);
+    return record ? [{ sessionId, record }] : [];
+  });
 }

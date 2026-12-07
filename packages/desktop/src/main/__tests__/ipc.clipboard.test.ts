@@ -40,7 +40,7 @@ describe('the clipboard channels', () => {
     const inert = (): unknown => new Proxy(() => inert(), { get: (_target, key) => (key === 'then' ? undefined : inert()) });
     registerIpc({
       appVersion: '0', contract: 1, devOrigin: undefined,
-      daemon: inert(), recents: inert(), projects: inert(), prefs: inert(), updates: inert(), notifications: inert(), terminals: inert(), proxy: inert(), holders: inert(),
+      daemon: inert(), recents: inert(), projects: inert(), prefs: inert(), updates: inert(), notifications: inert(), terminals: inert(), proxy: inert(), holders: inert(), remotes: inert(), sshHosts: () => [],
       windows: { contextOf: () => ({ kind: 'workspace', path: '/b' }), openWelcome: () => undefined, broadcast: () => undefined },
     } as unknown as IpcDeps);
   });

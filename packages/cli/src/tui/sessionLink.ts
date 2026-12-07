@@ -1,3 +1,4 @@
+import { DISCONNECTED_CLOSE_CODE } from '@ordewell/core';
 import { ReconnectBackoff } from '@ordewell/core';
 import { type ApiClient, type SessionSocket, type SocketEnd } from '../apiClient';
 import { DaemonRefusal } from '@ordewell/core';
@@ -16,7 +17,7 @@ import { createInbound, type Dispatch, type SessionInbound, type TuiRead } from 
  */
 
 export interface LinkDeps {
-  api: Pick<ApiClient, 'followSession' | 'followChild' | 'getChild'>;
+  api: Pick<ApiClient, 'followSession' | 'followChild' | 'getChild'> & Partial<Pick<ApiClient, 'clientId'>>;
   dispatch: Dispatch;
 }
 
@@ -83,7 +84,7 @@ export class SessionLink {
   private runEnded: ((how: RunEnd) => void) | null = null;
 
   constructor(private readonly links: Links, private readonly deps: LinkDeps, readonly sessionId: string) {
-    this.receiver = createInbound(deps.dispatch, sessionId);
+    this.receiver = createInbound(deps.dispatch, sessionId, deps.api.clientId);
   }
 
   get inbound(): LinkInbound {
@@ -196,7 +197,7 @@ export class SessionLink {
     };
     this.attempt = attempt;
     void socket.ended.then((end) => {
-      if (this.attempt === attempt && end !== null) this.lost();
+      if (this.attempt === attempt && end !== null) this.lost(end);
     });
   }
 
@@ -206,10 +207,15 @@ export class SessionLink {
    * broadcasts to sockets only, so an idle TUI that gave up would never see
    * it — so it reconnects, backing off while the daemon stays down.
    */
-  private lost(): void {
+  private lost(end: SocketEnd): void {
     this.attempt = null;
     if (this.runEnded) this.endRun('lost');
     if (this.links.shown !== this) return;
+    // Disconnected from the machine doing the work (ADR-0084 M9): coming back on its own would undo that.
+    if (end.code === DISCONNECTED_CLOSE_CODE) {
+      this.deps.dispatch({ type: 'disconnected', sessionId: this.sessionId, ...(end.reason ? { reason: end.reason } : {}) });
+      return;
+    }
     const first = this.links.backoff.failed === 0;
     // One notice per outage: a daemon that stays down would otherwise add a
     // line every backoff interval. A run waited on says so itself when it goes
@@ -269,7 +275,7 @@ class ChildLink {
   private readonly backoff = new ReconnectBackoff();
 
   constructor(private readonly links: Links, private readonly deps: LinkDeps, private readonly rootId: string, private readonly childId: string) {
-    this.inbound = createInbound(deps.dispatch, childId);
+    this.inbound = createInbound(deps.dispatch, childId, undefined, { child: true });
   }
 
   /**
@@ -325,6 +331,10 @@ class ChildLink {
    */
   private async ended(end: SocketEnd | null): Promise<void> {
     if (this.closed || end === null) return;
+    if (end.code === DISCONNECTED_CLOSE_CODE) {
+      this.gone(end.reason ?? 'Disconnected');
+      return;
+    }
     if (end.code === 1001) {
       this.gone(WENT_WITH_ITS_ROOT);
       return;

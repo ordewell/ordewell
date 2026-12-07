@@ -68,6 +68,8 @@ function setup(opts: { tasks?: Task[]; runners?: RunnerId[]; plan?: boolean; all
     releaseMovedResume: (_taskId: string, changes: Partial<Task>) => changes,
     tick: vi.fn(async () => { events.push('tick'); }),
     releaseTask: vi.fn(async (taskId: string) => { events.push(`release:${taskId}`); }),
+    busyForRemoval: vi.fn(() => false),
+    stopForRemoval: vi.fn(async () => []),
     planEdited: vi.fn(),
     resolverRefusal: vi.fn((): string | null => null),
     startWhenAllowed: vi.fn(),
@@ -231,7 +233,7 @@ describe('PlanEditor.updateTask', () => {
     await editor.updateTask('t2', { title: 'Build it' });
 
     expect(task('t2')!.title).toBe('Build it');
-    expect(sent).toEqual([{ type: 'task_updated', taskId: 't2', changes: { title: 'Build it' } }]);
+    expect(sent).toEqual([{ type: 'task_updated', taskId: 't2', changes: { title: 'Build it' }, revision: expect.any(String) }]);
     expect(events).toEqual(['saved', 'task_updated', 'tick']);
   });
 
@@ -478,6 +480,16 @@ describe('PlanEditor.removeTask', () => {
     expect(events).toEqual(['release:t1', 'saved', 'plan announced', 'tick']);
     expect(task('t1')).toBeUndefined();
     expect(task('t2')!.dependencies).toEqual([]);
+  });
+
+  it('stops what a freed slot started meanwhile before it releases anything', async () => {
+    const { editor, scheduler, events } = setup();
+    scheduler.busyForRemoval.mockReturnValueOnce(true).mockReturnValueOnce(true);
+    scheduler.stopForRemoval.mockImplementation(async () => { events.push('stop:t1'); return []; });
+
+    await editor.removeTask('t1');
+
+    expect(events.slice(0, 3)).toEqual(['stop:t1', 'stop:t1', 'release:t1']);
   });
 
   it('releases nothing for a task not in the plan', async () => {

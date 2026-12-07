@@ -3,6 +3,8 @@ import { OrchestratorPool, getSessionList, removeSession } from '../pool/orchest
 import {
   listTaskLogAttempts,
   listedPlanStatus,
+  machineFromHeaders,
+  type DisconnectResponse,
   migratePlanState,
   readSession,
   readTaskLog,
@@ -18,7 +20,8 @@ import {
   type TaskLogAttemptsResponse,
   type TaskLogResponse,
 } from '@ordewell/core';
-import { failure, refuse } from './errors';
+import { failure, jsonObject, refuse } from './errors';
+import { callerWorkspace, sameWorkspace } from './liveSession';
 
 /**
  * The meta a save of this plan writes (core's `sessionData`), for a session held
@@ -44,13 +47,28 @@ export function sessionsRoute(pool: OrchestratorPool) {
     try {
       const ws = c.req.query('workspace') || process.cwd();
       // The saved status reads approved for as long as a run lasts: whether one is at work is the pool's word, or its holder's.
+      // Who else is connected is said to the machine doing the work only (ADR-0084 M9).
+      const caller = machineFromHeaders(c.req.header());
+      const here = caller !== undefined && caller.id === pool.machine?.id;
       const sessions: SessionListResponse = getSessionList(ws).map((meta) => {
-        const run = pool.runActivity(meta.id, ws);
-        return run ? { ...meta, run } : meta;
+        const connected = here ? pool.connectedTo(meta.id, ws) : [];
+        return { ...meta, ...pool.listedActivity(meta.id, ws), ...(connected.length > 0 ? { connected } : {}) };
       });
       return c.json(sessions);
     } catch (err) {
       return failure(c, err, 'list sessions');
+    }
+  });
+
+  router.post('/:id/presence/disconnect', sameWorkspace(pool, 'id'), async (c) => {
+    try {
+      const { machine } = await jsonObject<{ machine?: unknown }>(c);
+      if (typeof machine !== 'string' || !machine) return refuse(c, 400, 'machine is required');
+      // A workspace named is judged where the sockets are closed, not before the body arrived.
+      pool.live(c.req.param('id'), callerWorkspace(c));
+      return c.json({ disconnected: pool.disconnect(machine) } satisfies DisconnectResponse);
+    } catch (err) {
+      return failure(c, err, 'disconnect');
     }
   });
 

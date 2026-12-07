@@ -90,8 +90,8 @@ const bridge: OrdewellBridge = {
     recentWorkspaces: () => ipcRenderer.invoke(CHANNELS.appRecentWorkspaces),
     onRecentsChange: (cb) => listen<undefined>(EVENTS.recentsChanged, () => cb()),
     reportLiveWork: (kinds) => ipcRenderer.invoke(CHANNELS.appReportLiveWork, kinds),
-    forgetWorkspace: (path) => ipcRenderer.invoke(CHANNELS.appForgetWorkspace, path),
-    unforgetWorkspace: (path) => ipcRenderer.invoke(CHANNELS.appUnforgetWorkspace, path),
+    forgetWorkspace: (path, host) => ipcRenderer.invoke(CHANNELS.appForgetWorkspace, path, host),
+    unforgetWorkspace: (path, host) => ipcRenderer.invoke(CHANNELS.appUnforgetWorkspace, path, host),
     rememberRecent: (path, facts) => ipcRenderer.invoke(CHANNELS.appRememberRecent, path, facts),
     // Only the preload can turn a dropped File into its path (contextIsolation
     // hides File.path); a File the page made itself has none, and is refused.
@@ -112,6 +112,17 @@ const bridge: OrdewellBridge = {
     subscribeChild: (rootId, childId, cb) => subscribe({ rootId, childId }, cb),
     join: (sessionId) => ipcRenderer.invoke(CHANNELS.daemonJoin, sessionId),
     leave: (sessionId) => ipcRenderer.invoke(CHANNELS.daemonLeave, sessionId),
+  },
+  remote: {
+    hosts: () => ipcRenderer.invoke(CHANNELS.remoteHosts),
+    connect: (target) => ipcRenderer.invoke(CHANNELS.remoteConnect, target),
+    listFolder: (target, path) => ipcRenderer.invoke(CHANNELS.remoteListFolder, target, path),
+    openFolder: (target, path) => ipcRenderer.invoke(CHANNELS.remoteOpenFolder, target, path),
+    release: (target) => ipcRenderer.invoke(CHANNELS.remoteRelease, target),
+    setupStart: (userAtHost, name) => ipcRenderer.invoke(CHANNELS.remoteSetupStart, userAtHost, name),
+    setupStatus: () => ipcRenderer.invoke(CHANNELS.remoteSetupStatus),
+    setupTest: () => ipcRenderer.invoke(CHANNELS.remoteSetupTest),
+    setupCancel: () => ipcRenderer.invoke(CHANNELS.remoteSetupCancel),
   },
   dialog: {
     confirm: (spec) => ipcRenderer.invoke(CHANNELS.dialogConfirm, spec),

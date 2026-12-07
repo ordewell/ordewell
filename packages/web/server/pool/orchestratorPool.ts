@@ -20,6 +20,16 @@ import {
   type AccountChangeResponse,
   type AccountLoginResponse,
   type AccountsChangedFrame,
+  type CancelPlanningResponse,
+  type PlannerQueueFrame,
+  type PlanSender,
+  DISCONNECTED_CLOSE_CODE,
+  thisMachine,
+  type ConnectedMachine,
+  type MachineIdentity,
+  type MachineLabel,
+  type PresenceFrame,
+  type SettingsChangedFrame,
   type AccountsResponse,
   type AddAccountRequest,
   type RunnerAccount,
@@ -54,7 +64,7 @@ import {
   processLeaseHost,
   savedRunLooksLive,
   planProgressCount,
-  type SessionRunActivity,
+  type SessionListEntry,
   deleteSession,
   reclaimContainers,
   changeContainers,
@@ -200,12 +210,17 @@ export interface OrchestratorPoolDeps {
    * unless a test runs two pools as two hosts.
    */
   leaseHost?: LeaseHost;
+  /** The machine doing the work (ADR-0084 M9); this one unless a test names another. */
+  machine?: MachineIdentity;
   /**
    * The read-only repository look a surface shows before any run. Defaulted to
    * one built from the daemon's config; tests inject a fake so no real git runs.
    */
   isolationPreview?: IIsolationPreview;
 }
+
+/** Long enough for a write and the file watch's report of it to be told once. */
+const SETTINGS_TELL_MS = 100;
 
 export class OrchestratorPool {
   // A daemon serves several workspaces; login selection must never follow
@@ -218,6 +233,12 @@ export class OrchestratorPool {
   private clients = new Map<string, Set<WebSocket>>();
   /** The workspace each socket named when it subscribed, judged again whenever a session takes its id. */
   private readonly socketWorkspaces = new WeakMap<WebSocket, string>();
+  /** The machine each open socket says it is on, root or child, and when it joined; one that named none is not here. */
+  private readonly socketMachines = new Map<WebSocket, ConnectedMachine>();
+  /** The sessions other machines are connected to, as last told. */
+  private readonly presenceTold = new Map<string, string>();
+  /** The machine doing the work: its sockets alone hear who else is connected. */
+  readonly machine: MachineIdentity;
   /**
    * This process's broadcast numbering, per session id rather than per
    * Session object: a session replaced under the same id keeps counting up,
@@ -243,6 +264,8 @@ export class OrchestratorPool {
   private workspaceInstallations = new Map<string, RunnerInstall>();
   private cachedProviderLists: Record<string, string[]> | undefined;
   private settingsService = new SettingsService();
+  private settingsWatch: { dispose(): void } | null = null;
+  private settingsTelling: ReturnType<typeof setTimeout> | null = null;
   private plannerModelMemory = new PlannerModelMemory(this.settingsService);
   /**
    * The model a settings write picked in this daemon, and the workspace it was
@@ -291,6 +314,7 @@ export class OrchestratorPool {
     this.codexSandbox = deps.codexSandbox
       ?? new CodexSandboxAvailability(this.registry, { spawn: nodeSpawn, fetch: globalThis.fetch }, { cwd: process.cwd(), env: process.env });
     this.leaseHost = deps.leaseHost;
+    this.machine = deps.machine ?? thisMachine();
     // What worktreeIsolation and workspaceRepos mean here, which is the config
     // the sessions plan with: the daemon's own environment, not a guess from
     // the workspace a request happens to name.
@@ -363,19 +387,128 @@ export class OrchestratorPool {
   }
 
   /** A socket naming a workspace keeps hearing the id only while no other workspace holds it; one naming none hears whoever does. */
-  subscribe(sessionId: string, ws: WebSocket, workspace?: string): void {
+  subscribe(sessionId: string, ws: WebSocket, workspace?: string, machine?: MachineIdentity): void {
     if (workspace !== undefined) this.socketWorkspaces.set(ws, workspace);
+    if (machine) {
+      // A machine's later sockets keep the time its first one joined this session.
+      const joined = this.connectedTo(sessionId).find((other) => other.id === machine.id)?.since;
+      this.socketMachines.set(ws, { ...machine, since: joined ?? new Date().toISOString() });
+    }
     if (!this.clients.has(sessionId)) this.clients.set(sessionId, new Set());
     this.clients.get(sessionId)!.add(ws);
+    this.greetWithPresence(ws);
+    this.tellPresence(sessionId);
     this.connectAccountLimits(sessionId, ws);
     const session = this.sessions.get(sessionId);
     if (session) void this.tellTree(sessionId, session, [ws]);
+    // A new socket starts from an empty queue, so only a waiting one is news.
+    if (session?.queuedPrompts().length) this.tellQueue(sessionId, session, [ws]);
+    this.watchSettings();
   }
 
   unsubscribe(sessionId: string, ws: WebSocket): void {
     this.clients.get(sessionId)?.delete(ws);
     if (this.clients.get(sessionId)?.size === 0) this.clients.delete(sessionId);
+    this.tellPresence(sessionId);
+    this.socketMachines.delete(ws);
     this.releaseUnusedAccountLimits();
+    if (this.clients.size === 0) this.stopWatchingSettings();
+  }
+
+  /** The machines other than this one with a socket on the session, the one that joined first first. */
+  connectedTo(sessionId: string, workspace?: string): ConnectedMachine[] {
+    const machines = new Map<string, ConnectedMachine>();
+    for (const ws of this.clients.get(sessionId) ?? []) {
+      const on = this.socketMachines.get(ws);
+      if (!on || on.id === this.machine.id || !this.hears(ws, workspace) || machines.has(on.id)) continue;
+      machines.set(on.id, on);
+    }
+    return [...machines.values()].sort((a, b) => a.since.localeCompare(b.since));
+  }
+
+  /**
+   * Close every socket a machine holds here, with the code that tells its
+   * client not to come back on its own. It locks nothing out: whoever can SSH
+   * in can connect again. This machine's own windows are never closed.
+   */
+  disconnect(machineId: string): number {
+    if (machineId === this.machine.id) return 0;
+    const full = `Disconnected on ${this.machine.name}`;
+    // A close frame's reason holds 123 bytes.
+    const reason = Buffer.byteLength(full) <= 123 ? full : 'Disconnected';
+    const theirs = [...this.socketMachines].filter(([, on]) => on.id === machineId).map(([ws]) => ws);
+    for (const ws of theirs) {
+      ws.close(DISCONNECTED_CLOSE_CODE, reason);
+      // Left now, not when the close is acknowledged: a machine that stopped answering would stay listed.
+      for (const [sessionId, sockets] of this.clients) if (sockets.has(ws)) this.unsubscribe(sessionId, ws);
+      this.socketMachines.delete(ws);
+    }
+    return theirs.length;
+  }
+
+  private isHere(ws: WebSocket): boolean {
+    return this.socketMachines.get(ws)?.id === this.machine.id;
+  }
+
+  private presenceWorkspace(sessionId: string): string | undefined {
+    const [first] = this.clients.get(sessionId) ?? [];
+    return this.sessionWorkspaces.get(sessionId) ?? (first && this.socketWorkspaces.get(first));
+  }
+
+  private presenceFrame(sessionId: string, machines: ConnectedMachine[]): string {
+    return JSON.stringify({ type: 'presence', sessionId, machines } satisfies PresenceFrame);
+  }
+
+  /** Every session others are connected to, for a window here that just joined. */
+  private greetWithPresence(ws: WebSocket): void {
+    if (!this.isHere(ws)) return;
+    for (const sessionId of this.presenceTold.keys()) {
+      this.send(sessionId, this.presenceWorkspace(sessionId), this.presenceFrame(sessionId, this.connectedTo(sessionId)), [ws]);
+    }
+  }
+
+  /** Told only when who is connected changes, to every socket of this machine: a sessions list shows more than the open one. */
+  private tellPresence(sessionId: string): void {
+    const machines = this.connectedTo(sessionId);
+    const now = machines.length > 0 ? JSON.stringify(machines) : undefined;
+    if (now === this.presenceTold.get(sessionId)) return;
+    const workspace = this.presenceWorkspace(sessionId);
+    if (now) this.presenceTold.set(sessionId, now);
+    else this.presenceTold.delete(sessionId);
+    const here = [...this.clients.values()].flatMap((sockets) => [...sockets]).filter((ws) => this.isHere(ws));
+    this.send(sessionId, workspace, this.presenceFrame(sessionId, machines), here);
+  }
+
+  /** The planner queue as it stands, to the session's sockets (ADR-0084 M8). */
+  private tellQueue(sessionId: string, session: Session, sockets?: WebSocket[]): void {
+    if (this.sessions.get(sessionId) !== session) return;
+    const payload = JSON.stringify({ type: 'planner_queue', sessionId, queue: session.queuedPrompts() } satisfies PlannerQueueFrame);
+    this.send(sessionId, this.sessionWorkspaces.get(sessionId), payload, sockets);
+  }
+
+  /**
+   * Every connected client reads its settings again (ADR-0084 M8). Told once
+   * for the writes that land together, as one write and the file watch's own
+   * word on it do.
+   */
+  private settingsChanged(): void {
+    if (this.settingsTelling) return;
+    this.settingsTelling = setTimeout(() => {
+      this.settingsTelling = null;
+      const payload = JSON.stringify({ type: 'settings_changed' } satisfies SettingsChangedFrame);
+      for (const sessionId of this.clients.keys()) this.send(sessionId, undefined, payload);
+    }, SETTINGS_TELL_MS);
+    this.settingsTelling.unref?.();
+  }
+
+  /** Another process writes the same file (the CLI, a TUI, another daemon): watched while anyone is connected to hear it. */
+  private watchSettings(): void {
+    this.settingsWatch ??= this.settingsService.watch(() => this.settingsChanged());
+  }
+
+  private stopWatchingSettings(): void {
+    this.settingsWatch?.dispose();
+    this.settingsWatch = null;
   }
 
   private connectAccountLimits(sessionId: string, ws: WebSocket): void {
@@ -428,6 +561,8 @@ export class OrchestratorPool {
     if (clients?.size === 0) this.clients.delete(sessionId);
     for (const ws of this.clients.get(sessionId) ?? []) this.connectAccountLimits(sessionId, ws);
     session.children.onChange(() => void this.tellTree(sessionId, session));
+    session.onQueueChange(() => this.tellQueue(sessionId, session));
+    if (session.queuedPrompts().length) this.tellQueue(sessionId, session);
   }
 
   /** The tree as it stands. A failed read tells nothing: the list route is where a surface hears why. */
@@ -458,8 +593,10 @@ export class OrchestratorPool {
   }
 
   /** False for a child this root does not hold, or a root no longer loaded (ADR-0055 D20). */
-  async watchChild(rootId: string, childId: string, ws: WebSocket, workspace?: string): Promise<boolean> {
+  async watchChild(rootId: string, childId: string, ws: WebSocket, workspace?: string, machine?: MachineIdentity): Promise<boolean> {
     if (workspace !== undefined) this.socketWorkspaces.set(ws, workspace);
+    // Not presence, which the root's socket says, but a Disconnect closes this one too.
+    if (machine) this.socketMachines.set(ws, { ...machine, since: new Date().toISOString() });
     const session = this.sessions.get(rootId);
     const child = await session?.children.find(childId);
     const held = this.sessionWorkspaces.get(rootId);
@@ -468,7 +605,10 @@ export class OrchestratorPool {
     return true;
   }
 
-  unwatchChild(rootId: string, childId: string, ws: WebSocket): void { this.childStreams.leave(rootId, childId, ws); }
+  unwatchChild(rootId: string, childId: string, ws: WebSocket): void {
+    this.socketMachines.delete(ws);
+    this.childStreams.leave(rootId, childId, ws);
+  }
   /** What a read of the child taken now accounts for on its socket; refused, as {@link live} is, once another workspace holds the root. */
   childPosition(rootId: string, childId: string, workspace: string | undefined): StreamStamp {
     this.live(rootId, workspace);
@@ -566,6 +706,10 @@ export class OrchestratorPool {
   }
 
   isExecuting(sessionId: string): boolean { return this.sessions.get(sessionId)?.isExecuting ?? false; }
+  /** A run not settled in any session held here: what a TUI asks about before it quits (ADR-0084 M7). */
+  runLive(): boolean {
+    return [...this.sessions.values()].some((session) => session.runIsLive);
+  }
   /** Work under way in any session held here, which stopping this daemon would cut off: a run not settled, or a planner turn answering. */
   workLive(): boolean {
     for (const session of this.sessions.values()) {
@@ -584,28 +728,31 @@ export class OrchestratorPool {
   }
   getGoal(sessionId: string): string { return this.sessions.get(sessionId)?.currentGoal ?? ''; }
   /**
-   * A session's run as the session list says it (`SessionRunActivity`): for
-   * one held here for this workspace, this daemon's own word, by the test and
-   * the count the open session's header uses, so its row reads the same open
-   * or not; for one another host holds, that host's lease's `runLive`, read
-   * without taking it and only while its holder lives (ADR-0049); otherwise
-   * nothing. An id held here for another workspace says nothing of this one's.
+   * What the session list says of a session beyond its saved record. `run`
+   * (`SessionRunActivity`): for one held here for this workspace, this daemon's
+   * own word, by the test and the count the open session's header uses, so its
+   * row reads the same open or not; for one another host holds, that host's
+   * lease's `runLive`. `heldBy`: that other host. Its lease is read without
+   * taking it and only counted while the holder lives (ADR-0049). An id held
+   * here for another workspace says nothing of this one's.
    */
-  runActivity(sessionId: string, workspace: string): SessionRunActivity | undefined {
+  listedActivity(sessionId: string, workspace: string): Pick<SessionListEntry, 'run' | 'heldBy'> {
     const session = this.heldHere(sessionId, workspace);
     if (session) {
-      if (!session.isExecuting && !session.activity.advancesOnItsOwn) return undefined;
-      return { live: true, ...planProgressCount(session.runSnapshot().tasks) };
+      if (!session.isExecuting && !session.activity.advancesOnItsOwn) return {};
+      return { run: { live: true, ...planProgressCount(session.runSnapshot().tasks) } };
     }
     let held: ReturnType<LeaseHost['peek']>;
     try {
       held = (this.leaseHost ?? processLeaseHost()).peek(sessionId, workspace);
     } catch {
       // An unreadable lease is no word that a run is live, and must not cost the whole list.
-      return undefined;
+      return {};
     }
-    // A holder that died with runners still going is no run: nothing drives it on.
-    return held && !held.orphanedRunners && held.holder.runLive === true ? { live: true } : undefined;
+    // A holder that died with runners still going is no run and holds nothing: nothing drives it on.
+    if (!held || held.orphanedRunners) return {};
+    const { pid, host, runLive } = held.holder;
+    return { ...(runLive === true ? { run: { live: true } } : {}), heldBy: { pid, ...(host ? { host } : {}) } };
   }
   /** Null for a session this process is not holding: there is no run to describe. */
   runSnapshot(sessionId: string): RunView | null { return this.sessions.get(sessionId)?.runSnapshot() ?? null; }
@@ -696,6 +843,7 @@ export class OrchestratorPool {
         ? (current.includes(id) ? current : [...current, id])
         : current.filter((r) => r !== id);
     });
+    this.settingsChanged();
   }
 
   /**
@@ -744,6 +892,7 @@ export class OrchestratorPool {
     const live = sessionId ? this.live(sessionId, workspace) : undefined;
     this.settingsService.updateRunSettings(changes);
     live?.applyRunSettings(changes);
+    this.settingsChanged();
     return this.getSettings(sessionId, workspace);
   }
 
@@ -756,6 +905,7 @@ export class OrchestratorPool {
   /** The way a surface changes that setting, and where it then stands; a running Session keeps what it opened with. */
   async changeContainers(change: ContainerChange, workspace?: string): Promise<ContainerChangeResponse> {
     const refused = await changeContainers(change, { settings: this.settingsService, ...this.docker() });
+    this.settingsChanged();
     return { refused, status: await this.containerStatus(false, workspace) };
   }
 
@@ -929,6 +1079,7 @@ export class OrchestratorPool {
     if (rejectedEnvKeys.length > 0) settings.rejectedEnvKeys = rejectedEnvKeys;
     if (unsavedEnvKeys.length > 0) settings.unsavedEnvKeys = unsavedEnvKeys;
     if (selection?.recall) settings.switchRecall = selection.recall;
+    this.settingsChanged();
     return settings;
   }
 
@@ -949,6 +1100,7 @@ export class OrchestratorPool {
 
   setOrchestratorModel(model: string): string {
     process.env.ORCHESTRATOR_MODEL = model;
+    this.settingsChanged();
     return model;
   }
 
@@ -1429,7 +1581,7 @@ export class OrchestratorPool {
    * planner had enough context, otherwise the dialogue so far (last
    * assistant message lives in conversationHistory).
    */
-  async startPlanning(sessionId: string, goal: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string, options?: Pick<GeneratePlanOptions, 'surface' | 'unattended' | 'admitted'>): Promise<LegacyPlanState> {
+  async startPlanning(sessionId: string, goal: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string, options?: Pick<GeneratePlanOptions, 'surface' | 'unattended' | 'admitted' | 'from'>): Promise<LegacyPlanState> {
     // Another workspace's open under the id is refused as such first; one held here is this conversation's own, its goal sent again before the opening answered.
     if (!this.live(sessionId, workspace) && hasSavedSession(sessionId, workspace)) throw new SessionExistsError(sessionId);
     const opening = this.openPlanningSession(sessionId, runners, workspace, modelOverride);
@@ -1464,9 +1616,9 @@ export class OrchestratorPool {
    * session's own planner gate waits for the probe, asks a planner recorded
    * signed out again, and judges the planner, as it does for every turn.
    */
-  async continuePlanning(sessionId: string, message: string, workspace: string | undefined, surface?: ClientSurface): Promise<LegacyPlanState> {
+  async continuePlanning(sessionId: string, message: string, workspace: string | undefined, surface?: ClientSurface, extras?: { sender?: PlanSender; from?: MachineLabel }): Promise<LegacyPlanState> {
     const session = this.session(sessionId, workspace);
-    return session.continueConversation(message, { surface });
+    return session.continueConversation(message, { surface, ...extras });
   }
 
   /** Condense a session's conversation. The summary turn is a planner turn, so `cancelPlanning` stops it. */
@@ -1481,9 +1633,9 @@ export class OrchestratorPool {
    * answers this message in the turn that replaces it, ahead of anything
    * waiting.
    */
-  async forceSendPrompt(sessionId: string, message: string, workspace: string | undefined, surface?: ClientSurface): Promise<LegacyPlanState> {
+  async forceSendPrompt(sessionId: string, message: string, workspace: string | undefined, surface?: ClientSurface, extras?: { sender?: PlanSender; takeQueued?: boolean; from?: MachineLabel }): Promise<LegacyPlanState> {
     const session = this.session(sessionId, workspace);
-    return session.forceSendPrompt(message, { surface });
+    return session.forceSendPrompt(message, { surface, ...extras });
   }
 
   /** Retry a compaction paused on the planner's context: a planner turn, and gated as one. */
@@ -1500,6 +1652,11 @@ export class OrchestratorPool {
   cancelPlanning(sessionId: string, workspace: string | undefined): boolean {
     // A first turn still waiting for the probe is the session's to stop too.
     return this.live(sessionId, workspace)?.abortPlannerTurn() ?? false;
+  }
+
+  /** {@link cancelPlanning} by a client that named itself: its queued messages come back, others' stay (ADR-0084 M8). */
+  stopPlanner(sessionId: string, workspace: string | undefined, by: PlanSender): CancelPlanningResponse {
+    return this.live(sessionId, workspace)?.stopPlanner(by) ?? { cancelled: false, returned: [] };
   }
 
   /**
@@ -1634,7 +1791,12 @@ export class OrchestratorPool {
     return reclaimContainers(sessionId, this.settingsService.getAll().containers);
   }
 
-  destroyAll(): void { for (const id of this.sessions.keys()) this.destroy(id); }
+  destroyAll(): void {
+    for (const id of this.sessions.keys()) this.destroy(id);
+    this.stopWatchingSettings();
+    if (this.settingsTelling) clearTimeout(this.settingsTelling);
+    this.settingsTelling = null;
+  }
 }
 
 export const scanWorkspaces = scanWorkspacesImpl;

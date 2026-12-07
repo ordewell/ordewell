@@ -286,6 +286,38 @@ describe('the Sessions sidebar in the frame', () => {
   });
 });
 
+describe("a remote window's sessions", () => {
+  let offs: Array<() => void> = [];
+  afterEach(() => { for (const off of offs) off(); offs = []; resetDaemonHosts(); resetTaskViews(); });
+
+  const rows = ok([
+    { id: 's1', goal: 'Add SSO login', status: 'approved', taskCount: 2, run: { live: true }, heldBy: { pid: 48200, host: { kind: 'daemon', port: 49213, ownerPid: 48120 } } },
+    { id: 's2', goal: 'Tidy the docs', status: 'draft', taskCount: 1, heldBy: { pid: 77, host: { kind: 'vscode' } } },
+    { id: 's3', goal: 'Ship the parser', status: 'draft', taskCount: 1 },
+  ]);
+
+  const open = (host?: string): void => {
+    fakeDaemon({ 'sessions.list': rows });
+    const store = new FrameStore({ workspace: '/work/acme', platform: 'linux', ...(host !== undefined ? { host } : {}) });
+    offs.push(registerFrameCommands(store), registerViews(store.api));
+    render(<FrameProvider value={store}><Frame daemon={{ state: 'connected', port: 3742, owned: false, daemon: { version: '0.16.0', contract: 6 } }} /></FrameProvider>);
+  };
+
+  it('says who holds each live session on that machine', async () => {
+    open('me@devbox');
+
+    expect(await screen.findByRole('button', { name: /Add SSO login.*Running.*Held by TUI \(pid 48120\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tidy the docs.*Held by VS Code \(pid 77\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Ship the parser/ })).not.toHaveTextContent('Held by');
+  });
+
+  it('leaves a local window as it was', async () => {
+    open();
+
+    expect(await screen.findByRole('button', { name: /Add SSO login/ })).not.toHaveTextContent('Held by');
+  });
+});
+
 describe('the New session command', () => {
   it('is offered, and not while the daemon is away (W15)', () => {
     fakeDaemon({ 'sessions.list': () => ok([]) });

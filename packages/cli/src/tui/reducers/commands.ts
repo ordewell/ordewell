@@ -1,5 +1,6 @@
+import { DISCONNECT_NOTE } from '@ordewell/core';
 import {
-  PROVIDER_PRIORITY, TERMINAL_UI_COMMANDS, TERMINAL_UI_SIGN_IN, describeSignInWays, endpointUrlProblem, getProviderMeta, isApiProvider, isPlannerBackend, isProviderRunner, providerRunnerLoginNote,
+  DEFAULT_DAEMON_PORT, PROVIDER_PRIORITY, SSH_OSES, remoteControlGuide, remoteGuideText, sshOsOf, TERMINAL_UI_COMMANDS, TERMINAL_UI_SIGN_IN, describeSignInWays, endpointUrlProblem, getProviderMeta, isApiProvider, isPlannerBackend, isProviderRunner, providerRunnerLoginNote,
   providerRunnerNamed, runnerForProvider, type AiProvider,
 } from '@ordewell/core';
 import { missingAccount } from '../../accountWords';
@@ -22,7 +23,7 @@ import { addTask, confirmForceStartPastGate, taskCommand } from './taskEdits';
 import { stopPlanning } from './turnQueue';
 import { leaveSession } from './incoming';
 import { openSettings } from './settings';
-import { fail, step, withSession, type Action, type Effect, type Step, type TaskAction } from './shared';
+import { fail, requestQuit, step, withSession, type Action, type Effect, type Step, type TaskAction } from './shared';
 
 export const unknownCommand = (state: TuiState, name: string): Step =>
   fail(state, `Unknown command: /${name}. Type /help to see what's available.`);
@@ -48,7 +49,7 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
         ? fail(state, 'Usage: /decisions [all]')
         : step({ ...state, overlay: { kind: 'record', scroll: 0, ...(args[0] ? { all: true } : {}) } });
     case 'quit':
-      return step({ ...state, exiting: true }, [{ type: 'exit' }]);
+      return requestQuit(state);
     case 'refresh': {
       // An explicit /refresh is the user's retry for every agent a refusal
       // left signed out: a periodic reload keeps the refusal (ADR-0052).
@@ -90,6 +91,8 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
       return setMouseCapture(state, args[0]);
     case 'update':
       return requestUpdate(state);
+    case 'remote':
+      return remote(state, args[0]);
     // The first-run feedback notice's actions (ADR-0075), there whenever someone wants them.
     case 'feedback':
     case 'star':
@@ -199,6 +202,31 @@ export function updateRefusal(state: TuiState): string | null {
   if (state.status !== 'idle') return 'A run is live: /update once it ends, or /stop it first.';
   if (plannerInFlight(state)) return 'The planner is still answering: /update once it replies, or /stop it first.';
   return null;
+}
+
+/**
+ * `/remote`: who is connected now, where anyone is (ADR-0084 M9), each of
+ * whom can be disconnected; otherwise, or for a system named, how to connect.
+ */
+function remote(state: TuiState, asked: string | undefined): Step {
+  if (asked !== undefined || !state.presence[state.sessionId ?? '']) return remoteGuide(state, asked);
+  const action = { kind: 'connected' as const };
+  return step({ ...state, overlay: { kind: 'picker', picker: picker('Connected now', pickerItemsFor(state, action), action, { hint: DISCONNECT_NOTE }) } });
+}
+
+/** How to control this session from another machine (ADR-0084 M12), said where it can be copied. */
+export function remoteGuide(state: TuiState, asked: string | undefined): Step {
+  const os = asked === undefined ? sshOsOf(state.reachedAs.platform) : SSH_OSES.find((name) => name === asked.toLowerCase());
+  if (!os) return fail(state, 'Usage: /remote [macos|linux|windows]');
+  const { user, hostname, port } = state.reachedAs;
+  const guide = remoteControlGuide({
+    client: 'tui',
+    folder: state.workspace,
+    ...(state.remoteHost ? { remote: state.remoteHost } : { os, user, hostname }),
+    port,
+    sharedPort: DEFAULT_DAEMON_PORT,
+  });
+  return step(say(state, 'system', remoteGuideText(guide)));
 }
 
 function requestUpdate(state: TuiState): Step {

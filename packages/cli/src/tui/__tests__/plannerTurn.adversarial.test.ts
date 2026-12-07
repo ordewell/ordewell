@@ -48,8 +48,8 @@ const midTurn = (over: Partial<TuiState> = {}): TuiState =>
     message: { type: 'planner_turn_started', turnId: 't1', prompt: 'Research the repository' },
   }).state;
 
-/** The TUI's own turn in flight, with a prompt queued behind it. */
-const turnWithQueue = (): TuiState => reduce(withDraft(midTurn({ planner: 'planning' as const }), 'second prompt'), enter).state;
+/** The TUI's own turn in flight, with a prompt still held here, not yet in the daemon's queue. */
+const turnWithQueue = (): TuiState => ({ ...midTurn({ planner: 'planning' as const }), queuedPrompts: ['second prompt'] });
 
 const withDraft = (state: TuiState, text: string): TuiState => ({
   ...state,

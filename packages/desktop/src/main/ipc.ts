@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process';
-import { BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent, type WebContents } from 'electron';
-import { CHANNELS, EVENTS, type AppInfo, type ConfirmSpec, type NotificationClick, type NotificationRequest, type StreamDelivery, type StreamEvent, type TerminalDelivery } from '../shared/bridge';
+import { hostname, userInfo } from 'node:os';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import { parseSshTarget, REMOTE_DAEMON_PORT } from '@ordewell/core/daemon-client';
+import { CHANNELS, EVENTS, type AppInfo, type DaemonStatus, type RemoteConnectView, type RemoteHost, type ConfirmSpec, type NotificationClick, type NotificationRequest, type StreamDelivery, type StreamEvent, type TerminalDelivery } from '../shared/bridge';
 import { isAppPage } from '../shared/csp';
 import { buildRequest, childStreamPath, liveSessionOf, namingWorkspace, segmentError, sessionStreamPath, type BuildResult, type RouteId } from '../shared/routes';
 import type { DaemonManager } from './daemon/DaemonManager';
-import type { HolderConnections, HolderProxy } from './daemon/holders';
+import type { HolderConnections, HolderProxy, HolderSite } from './daemon/holders';
 import type { DaemonProxy } from './daemon/proxy';
 import type { AttentionNotifier } from './notifications';
 import { validPref, type PrefsStore } from './prefs';
@@ -13,6 +15,8 @@ import { droppedFolder } from './droppedFolder';
 import { claimForWindow } from './firstRunFeedback';
 import type { ProjectOpener } from './projectOpener';
 import type { RecentsStore } from './recents';
+import type { MachineSetup } from './remote/MachineSetup';
+import type { RemoteMachines } from './remote/RemoteMachines';
 import { Shell } from './shell';
 import { bringForward, windowsHidden } from './testWindows';
 import { webLink } from './terminal/link';
@@ -30,6 +34,8 @@ export interface IpcDeps {
   proxy: DaemonProxy;
   /** The daemons that hold sessions a window joined (ADR-0063 H8). */
   holders: HolderConnections;
+  /** Where another machine's held sessions are joined (ADR-0084 M6). */
+  remoteHolders(host: string): HolderSite;
   recents: RecentsStore;
   /** Where a chosen folder opens: focus, switch this window, or a new one (projectSwitch.ts). */
   projects: ProjectOpener;
@@ -39,8 +45,22 @@ export interface IpcDeps {
   restartToUpdate: () => Promise<boolean>;
   notifications: AttentionNotifier;
   terminals: { channel: TerminalChannel; host: TerminalHost };
+  /** The machines connected to over ssh, and the aliases `~/.ssh/config` offers (ADR-0084). */
+  remotes: RemoteMachines;
+  sshHosts(): string[];
+  /** The setup helper's steps, per welcome window (ADR-0084 M13). */
+  setup: MachineSetup;
   onDaemonRead?: (route: RouteId) => ((ok: boolean) => void) | undefined;
 }
+
+/**
+ * What a window on another machine refuses (ADR-0084 M10): what only makes
+ * sense on this one.
+ */
+export const REMOTE_REFUSALS = {
+  reveal: 'There is nothing to reveal on this computer: the folder is on another machine.',
+  daemon: 'The daemon of another machine is not started from here. Reconnect starts it.',
+} as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -68,6 +88,15 @@ function notificationRequest(value: unknown): NotificationRequest | undefined {
     ...(sessionId !== undefined ? { sessionId } : {}),
     ...(taskId !== undefined ? { taskId } : {}),
   };
+}
+
+/** Empty where the system cannot say, as for a user with no passwd entry. */
+function userName(): string {
+  try {
+    return userInfo().username;
+  } catch {
+    return '';
+  }
 }
 
 export function currentTheme(): AppInfo['theme'] {
@@ -108,9 +137,22 @@ export function registerIpc(deps: IpcDeps): void {
     holders.leaveAll(contents.id);
   }
 
-  /** The daemon a window's call or socket for `sessionId` goes to: the holder's when it joined it, else its own. */
+  /** The machine a window's folder is on, or undefined for this one. */
+  function hostOf(event: IpcMainInvokeEvent): string | undefined {
+    const context = windows.contextOf(event.sender);
+    return context?.kind === 'workspace' ? context.host : undefined;
+  }
+
+  /**
+   * The daemon a window's call or socket for `sessionId` goes to: the holder's
+   * when the window joined it, else its own, which for a remote window is its
+   * machine's.
+   */
   function targetOf(event: IpcMainInvokeEvent, sessionId: string | undefined): HolderProxy {
-    return holders.route(event.sender.id, sessionId) ?? proxy;
+    const joined = holders.route(event.sender.id, sessionId);
+    if (joined) return joined;
+    const host = hostOf(event);
+    return host !== undefined ? deps.remotes.proxy(host) : proxy;
   }
 
   function openStream(event: IpcMainInvokeEvent, built: BuildResult, sessionId: unknown): number {
@@ -144,8 +186,14 @@ export function registerIpc(deps: IpcDeps): void {
     contract: deps.contract,
     platform: process.platform,
     theme: currentTheme(),
+    computer: { user: userName(), hostname: hostname(), sharedPort: REMOTE_DAEMON_PORT },
   }));
-  handle(CHANNELS.appContext, (event) => windows.contextOf(event.sender));
+  handle(CHANNELS.appContext, (event) => {
+    const context = windows.contextOf(event.sender);
+    if (context?.kind !== 'workspace' || context.host === undefined) return context;
+    const editor = files.remoteEditor();
+    return editor === undefined ? context : { ...context, editor };
+  });
 
   handle(CHANNELS.appOpenWorkspace, async (event, path, options) => {
     const from = BrowserWindow.fromWebContents(event.sender) ?? undefined;
@@ -153,7 +201,7 @@ export function registerIpc(deps: IpcDeps): void {
     if (path === undefined) return deps.projects.pick(from, choice);
     // A page may reopen what the picker once chose, never name a new folder:
     // anything new comes through the native dialog the user answered.
-    const recent = typeof path === 'string' ? recents.list().find((entry) => entry.path === path) : undefined;
+    const recent = typeof path === 'string' ? recents.list().find((entry) => entry.path === path && entry.host === undefined) : undefined;
     if (!recent || recent.missing) return undefined;
     return deps.projects.open(from, recent.path, choice);
   });
@@ -167,20 +215,35 @@ export function registerIpc(deps: IpcDeps): void {
   });
   handle(CHANNELS.appReportLiveWork, (event, kinds) => { deps.projects.report(event.sender, kinds); });
   handle(CHANNELS.appRecentWorkspaces, () => recents.list());
-  handle(CHANNELS.appForgetWorkspace, (_event, path) => {
+  const optionalHost = (host: unknown): string | undefined => {
+    if (host === undefined || host === null) return undefined;
+    if (typeof host !== 'string') throw new Error('host must be a string');
+    return host;
+  };
+  handle(CHANNELS.appForgetWorkspace, (_event, path, host) => {
     if (typeof path !== 'string') throw new Error('path must be a string');
-    return recents.forget(path);
+    return recents.forget(path, optionalHost(host));
   });
-  handle(CHANNELS.appUnforgetWorkspace, (_event, path) => {
+  handle(CHANNELS.appUnforgetWorkspace, (_event, path, host) => {
     if (typeof path !== 'string') throw new Error('path must be a string');
-    return recents.unforget(path);
+    return recents.unforget(path, optionalHost(host));
   });
   handle(CHANNELS.appRememberRecent, (_event, path, facts) => { recents.remember(path, facts); });
 
-  handle(CHANNELS.daemonStatus, () => daemon.current());
-  handle(CHANNELS.daemonRetry, () => daemon.retry());
-  handle(CHANNELS.daemonStart, () => daemon.start());
-  handle(CHANNELS.daemonRestart, () => daemon.restart());
+  handle(CHANNELS.daemonStatus, (event) => {
+    const host = hostOf(event);
+    return host !== undefined ? deps.remotes.status(host) : daemon.current();
+  });
+  handle(CHANNELS.daemonRetry, (event) => {
+    const host = hostOf(event);
+    return host !== undefined ? deps.remotes.retry(host) : daemon.retry();
+  });
+  handle(CHANNELS.daemonStart, (event) => (hostOf(event) !== undefined ? { ok: false, message: REMOTE_REFUSALS.daemon } : daemon.start()));
+  // A remote window's Restart is its machine's, over ssh: nothing here is signalled.
+  handle(CHANNELS.daemonRestart, (event) => {
+    const host = hostOf(event);
+    return host !== undefined ? deps.remotes.restart(host) : daemon.restart();
+  });
   // A window's calls on a session say whose session they mean: the daemon
   // refuses an id another project holds rather than serve that one.
   const windowWorkspace = (event: IpcMainInvokeEvent): string | undefined => {
@@ -281,10 +344,13 @@ export function registerIpc(deps: IpcDeps): void {
         child.once('error', reject);
         child.once('spawn', () => { child.unref(); resolve(); });
       }),
+      openExternal: (url) => shell.openExternal(url),
+      handlesScheme: (scheme) => app.getApplicationNameForProtocol(`${scheme}://`) !== '',
     },
     () => prefs.get().editorCommand,
   );
   // The workspace is the window's own, never one the page names (ADR-0063 H6).
+  // A remote window's folder is not on this machine: its path is only ever sent to that one.
   const workspaceOfCaller = (event: IpcMainInvokeEvent): string => {
     const context = windows.contextOf(event.sender);
     if (context?.kind !== 'workspace') throw new Error('Refused: this window has no workspace.');
@@ -297,13 +363,23 @@ export function registerIpc(deps: IpcDeps): void {
     if (problem) throw new Error(`sessionId ${problem}`);
     const workspace = workspaceOfCaller(event);
     watchStreams(event.sender);
-    return holders.join(event.sender.id, workspace, sessionId as string);
+    const host = hostOf(event);
+    return host !== undefined
+      ? holders.join(event.sender.id, workspace, sessionId as string, deps.remoteHolders(host))
+      : holders.join(event.sender.id, workspace, sessionId as string);
   });
   handle(CHANNELS.daemonLeave, (event, sessionId) => {
     if (typeof sessionId === 'string') holders.leave(event.sender.id, sessionId);
   });
-  handle(CHANNELS.shellOpenInEditor, (event, target) => files.openInEditor(workspaceOfCaller(event), target));
-  handle(CHANNELS.shellReveal, (event, target) => files.reveal(workspaceOfCaller(event), target));
+  handle(CHANNELS.shellOpenInEditor, (event, target) => {
+    const host = hostOf(event);
+    return host !== undefined
+      ? files.openInRemoteEditor(host, workspaceOfCaller(event), target)
+      : files.openInEditor(workspaceOfCaller(event), target);
+  });
+  handle(CHANNELS.shellReveal, (event, target) => (hostOf(event) !== undefined
+    ? { ok: false, message: REMOTE_REFUSALS.reveal }
+    : files.reveal(workspaceOfCaller(event), target)));
   handle(CHANNELS.shellOpenExternal, async (_event, url) => {
     const link = webLink(url);
     if (!link || !link.startsWith('https:')) return { ok: false, message: 'Only https pages open from here.' };
@@ -329,6 +405,7 @@ export function registerIpc(deps: IpcDeps): void {
       // The launcher has no checkout; a login opens in home there, and every
       // other terminal is refused by the channel without one.
       ...(context?.kind === 'workspace' ? { workspace: context.path } : {}),
+      ...(context?.kind === 'workspace' && context.host !== undefined ? { host: context.host } : {}),
       send: (terminal, terminalEvent) => {
         if (!contents.isDestroyed()) contents.send(EVENTS.terminal, { id: terminal, event: terminalEvent } satisfies TerminalDelivery);
       },
@@ -352,7 +429,136 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.clipboardReadText, (event) => readClipboard(clipboard, inUse(event)));
   handle(CHANNELS.clipboardWriteText, (event, text) => writeClipboard(clipboard, inUse(event), text));
 
-  daemon.onStatus((status) => windows.broadcast(EVENTS.daemonStatus, status));
+  // A window hears of its own daemon only: this machine's, or its machine's.
+  const sendStatus = (host: string | undefined, status: DaemonStatus): void => {
+    for (const win of windows.all()) {
+      const context = windows.contextOf(win.webContents);
+      const windowHost = context?.kind === 'workspace' ? context.host : undefined;
+      if (windowHost === host) win.webContents.send(EVENTS.daemonStatus, status);
+    }
+  };
+  daemon.onStatus((status) => sendStatus(undefined, status));
+  deps.remotes.onStatus((host, status) => sendStatus(host, status));
+
+  registerRemote(deps, handle);
+  registerSetup(deps, handle);
   deps.updates.onChange((state) => windows.broadcast(EVENTS.updateChange, state));
   nativeTheme.on('updated', () => windows.broadcast(EVENTS.theme, currentTheme()));
+}
+
+function targetArg(value: unknown): string {
+  const parsed = typeof value === 'string' ? parseSshTarget(value) : { ok: false as const, message: 'A machine is named by a string.' };
+  if (!parsed.ok) throw new Error(parsed.message);
+  return parsed.target;
+}
+
+function pathArg(value: unknown): string {
+  if (typeof value !== 'string' || value === '' || value.length > 4096 || value.includes('\0')) throw new Error('A folder is named by a path.');
+  return value;
+}
+
+/**
+ * The connect picker's calls (ADR-0084). The page names a machine and a
+ * folder; main checks the name is one ssh can only read as a host, runs ssh
+ * itself, and opens a folder only once the remote says it is one.
+ */
+function registerRemote(deps: IpcDeps, handle: (channel: string, fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void): void {
+  const { remotes, recents, windows } = deps;
+  handle(CHANNELS.remoteHosts, (): RemoteHost[] => {
+    const hosts: RemoteHost[] = [];
+    const seen = new Set<string>();
+    for (const entry of recents.list()) {
+      if (entry.host === undefined || seen.has(entry.host)) continue;
+      seen.add(entry.host);
+      hosts.push({ target: entry.host, source: 'recent' });
+    }
+    for (const alias of deps.sshHosts()) {
+      if (seen.has(alias) || !parseSshTarget(alias).ok) continue;
+      seen.add(alias);
+      hosts.push({ target: alias, source: 'ssh-config' });
+    }
+    return hosts;
+  });
+  /** The folders being opened: a picker that lets its machine go meanwhile calls its own off. */
+  const opening = new Set<{ page: number; target: string; calledOff: boolean }>();
+  const letGo = (page: number, target: string): void => {
+    for (const asked of opening) if (asked.page === page && asked.target === target) asked.calledOff = true;
+    remotes.release(target);
+  };
+  /** The machines each page's picker asked for. A page taken down runs no cleanup, so main lets them go for it. */
+  const pickers = new Map<number, Set<string>>();
+  const askedFor = (contents: WebContents, target: string): void => {
+    const id = contents.id;
+    let targets = pickers.get(id);
+    if (!targets) {
+      pickers.set(id, targets = new Set());
+      const letGoAll = (): void => {
+        for (const asked of pickers.get(id) ?? []) letGo(id, asked);
+        pickers.get(id)?.clear();
+      };
+      contents.on('destroyed', () => { letGoAll(); pickers.delete(id); });
+      contents.on('did-start-navigation', (details) => { if (details.isMainFrame && !details.isSameDocument) letGoAll(); });
+    }
+    targets.add(target);
+  };
+  handle(CHANNELS.remoteConnect, (event, rawTarget) => {
+    const target = targetArg(rawTarget);
+    askedFor(event.sender, target);
+    return remotes.connect(target);
+  });
+  handle(CHANNELS.remoteListFolder, (_event, target, path) => remotes.listFolder(targetArg(target), pathArg(path)));
+  handle(CHANNELS.remoteRelease, (event, rawTarget) => { letGo(event.sender.id, targetArg(rawTarget)); });
+  handle(CHANNELS.remoteOpenFolder, async (event, rawTarget, rawPath): Promise<RemoteConnectView> => {
+    const target = targetArg(rawTarget);
+    const asked = { page: event.sender.id, target, calledOff: false };
+    const cancelled = { ok: false as const, message: 'Cancelled.' };
+    askedFor(event.sender, target);
+    opening.add(asked);
+    try {
+      const connected = await remotes.connect(target);
+      if (asked.calledOff) return cancelled;
+      if (!connected.ok) return connected;
+      const folder = await remotes.listFolder(target, pathArg(rawPath));
+      if (asked.calledOff) return cancelled;
+      if (!folder.ok) return { ok: false, message: folder.message };
+      windows.openRemoteWorkspace(target, folder.path);
+      recents.touch(folder.path, target);
+      return connected;
+    } finally {
+      opening.delete(asked);
+    }
+  });
+}
+
+function typedArg(value: unknown): string {
+  if (typeof value !== 'string' || value.length > 255) throw new Error('The setup takes a machine and a short name.');
+  return value;
+}
+
+/**
+ * The setup helper's calls. It starts ssh and adds to `~/.ssh/config`, so only
+ * the welcome window, which holds the connect picker, may drive it; main checks
+ * what it typed and keeps where it stands.
+ */
+function registerSetup(deps: IpcDeps, handle: (channel: string, fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void): void {
+  const { setup, windows } = deps;
+  const watched = new Set<number>();
+  const welcome = (event: IpcMainInvokeEvent): number => {
+    const contents = event.sender;
+    if (windows.contextOf(contents)?.kind !== 'welcome') throw new Error('The setup runs from the welcome window.');
+    const id = contents.id;
+    if (!watched.has(id)) {
+      watched.add(id);
+      contents.on('destroyed', () => { setup.cancel(id); watched.delete(id); });
+      contents.on('did-start-navigation', (details) => { if (details.isMainFrame && !details.isSameDocument) setup.cancel(id); });
+    }
+    return id;
+  };
+  handle(CHANNELS.remoteSetupStart, (event, userAtHost, name) => {
+    const owner = welcome(event);
+    return setup.start(owner, typedArg(userAtHost), typedArg(name));
+  });
+  handle(CHANNELS.remoteSetupStatus, (event) => setup.status(welcome(event)));
+  handle(CHANNELS.remoteSetupTest, (event) => setup.test(welcome(event)));
+  handle(CHANNELS.remoteSetupCancel, (event) => { setup.cancel(welcome(event)); });
 }

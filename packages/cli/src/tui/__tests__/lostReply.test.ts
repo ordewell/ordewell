@@ -377,8 +377,7 @@ describe('a turn that ends after another session was loaded', () => {
   function loadB(t: ReturnType<typeof tui>): void {
     t.send({ type: 'sessionLoaded', sessionId: 'b', goal: 'goal b' });
     t.send({ type: 'turnJoined', sessionId: 'b', turnId: 'turn-b' });
-    t.type('queued for b');
-    expect(t.state.queuedPrompts).toEqual(['queued for b']);
+    t.send({ type: 'queueChanged', sessionId: 'b', queue: [{ id: 'q-b', text: 'queued for b', own: true }] });
     t.sent.length = 0;
   }
 
@@ -386,7 +385,7 @@ describe('a turn that ends after another session was loaded', () => {
     expect(t.state.sessionId).toBe('b');
     expect(t.state.goal).toBe('goal b');
     expect(t.state.planner).toBe('joined');
-    expect(t.state.queuedPrompts).toEqual(['queued for b']);
+    expect(t.state.sharedQueue.map((p) => p.text)).toEqual(['queued for b']);
     expect(t.sent).not.toContainEqual(expect.objectContaining({ type: 'sendMessage' }));
     expect(messagesOf(t.state).some((m) => foreign.test(m.text))).toBe(false);
   }

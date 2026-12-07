@@ -1,7 +1,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import type { IncomingMessage } from 'http';
 import type { Duplex } from 'stream';
-import { DAEMON_SUBPROTOCOL, type RunSnapshotFrame, type SessionFrame } from '@ordewell/core';
+import { DAEMON_SUBPROTOCOL, machineFromHeaders, type MachineIdentity, type RunSnapshotFrame, type SessionFrame } from '@ordewell/core';
 import { OrchestratorPool } from '../pool/orchestratorPool';
 
 const CHILD_PATH = /^\/ws\/session\/([^/]+)\/child\/([^/]+)$/;
@@ -16,12 +16,12 @@ function idOf(segment: string): string | undefined {
 }
 
 /** Nothing is sent before the tree has named the child, so a stray id learns only that it was refused. */
-function joinChild(pool: OrchestratorPool, ws: WebSocket, rootId: string, childId: string, workspace: string | undefined): void {
+function joinChild(pool: OrchestratorPool, ws: WebSocket, rootId: string, childId: string, workspace: string | undefined, machine: MachineIdentity | undefined): void {
   const leave = () => pool.unwatchChild(rootId, childId, ws);
   ws.on('close', leave);
   ws.on('error', leave);
   const refuse = () => ws.close(4404, 'No such child plan in this tree');
-  void pool.watchChild(rootId, childId, ws, workspace).then((watching) => { if (!watching) refuse(); }, refuse);
+  void pool.watchChild(rootId, childId, ws, workspace, machine).then((watching) => { if (!watching) refuse(); }, refuse);
 }
 
 export function createWsHandler(pool: OrchestratorPool) {
@@ -51,13 +51,14 @@ export function createWsHandler(pool: OrchestratorPool) {
         return true;
       }
     };
+    const machine = machineFromHeaders(request.headers);
     const child = CHILD_PATH.exec(url.pathname);
     if (child) {
       const rootId = idOf(child[1]);
       const childId = idOf(child[2]);
       if (rootId === undefined || childId === undefined) return malformed();
       if (elsewhere(rootId)) return;
-      joinChild(pool, ws, rootId, childId, workspace);
+      joinChild(pool, ws, rootId, childId, workspace, machine);
       return;
     }
     const sessionId = idOf(url.pathname.split('/').pop() || '');
@@ -92,12 +93,13 @@ export function createWsHandler(pool: OrchestratorPool) {
     if (detection?.waiting) ws.send(JSON.stringify(detection satisfies SessionFrame));
     // Subscribing also greets with host-owned account limits, independently
     // of the run snapshot above, even when the host knows none yet.
-    pool.subscribe(sessionId, ws, workspace);
+    pool.subscribe(sessionId, ws, workspace, machine);
   });
 
-  return (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+  const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     wss.handleUpgrade(request, socket, head, (ws) => {
       wss.emit('connection', ws, request);
     });
   };
+  return Object.assign(upgrade, { connected: () => wss.clients.size });
 }

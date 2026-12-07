@@ -16,6 +16,19 @@ function versionOf(view: { version?: string; contract?: number }): string {
 
 /** What each state tells the user and lets them do (design W15), or nothing when all is well. */
 export function cardFor(status: DaemonStatus): Card | undefined {
+  // A remote window's daemon runs on its machine: Reconnect starts it there over
+  // ssh, and Restart is that machine's too (ADR-0084 M4, M10).
+  if (status.state === 'failed' && status.host !== undefined) {
+    return {
+      tone: 'error',
+      title: `Not connected to ${status.host}`,
+      body: `${status.message} Runs there keep going.`,
+      actions: [
+        ...(status.restartable ? [{ action: 'restart' as const, label: 'Restart daemon' }] : []),
+        { action: 'retry', label: 'Reconnect' },
+      ],
+    };
+  }
   switch (status.state) {
     case 'connecting':
     case 'connected':
@@ -68,6 +81,9 @@ const named = (daemon: { version?: string }): string => (daemon.version ? `Daemo
  * Who started it goes in daemonDetail, so the row stays one short line.
  */
 export function daemonLabel(status: DaemonStatus): string {
+  if (status.state === 'connecting' && status.host !== undefined) return `Connecting to ${status.host}…`;
+  if (status.state === 'connected' && status.host !== undefined) return `${named(status.daemon)} · On ${status.host}${status.preview ? ' (preview)' : ''}`;
+  if (status.state === 'failed' && status.host !== undefined) return `Not connected to ${status.host}`;
   switch (status.state) {
     case 'connecting': return status.starting ? `Starting the daemon on :${status.port}…` : `Connecting to :${status.port}…`;
     case 'connected': return `${named(status.daemon)} · :${status.port}`;
@@ -83,6 +99,7 @@ export function daemonLabel(status: DaemonStatus): string {
 export function daemonDetail(status: DaemonStatus): string {
   switch (status.state) {
     case 'connected':
+      if (status.host !== undefined) return `${named(status.daemon)} on ${status.host}, port ${status.port}, reached over ssh`;
       return `${named(status.daemon)} on 127.0.0.1:${status.port}, ${status.owned ? 'started by this app' : 'attached: started outside this app'}`;
     case 'mismatch':
       return `The daemon on :${status.port} is ${versionOf(status.daemon)}; this app speaks ${versionOf(status.app)}`;

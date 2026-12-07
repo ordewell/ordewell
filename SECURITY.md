@@ -180,11 +180,14 @@ their own repositories. The parts most worth your attention:
   Local access is explicitly *not* assumed to be trusted, but the token keeps
   out only what cannot read its file: a process running as you, a task's
   agent in Full or Guarded included, can (see
-  [What a task's agent can reach](#what-a-tasks-agent-can-reach)). Anything that makes
-  the daemon reachable off-host, that lets a web page in a browser reach it
-  (DNS rebinding, permissive CORS), or that gets a route to serve a request
-  without a valid token — on the HTTP routes or the WebSocket upgrade — is in
-  scope.
+  [What a task's agent can reach](#what-a-tasks-agent-can-reach)). The daemon
+  listens on loopback only, and Ordewell opens no port to the network. Another
+  machine reaches it only through SSH that you set up (see
+  [Remote control over SSH](#remote-control-over-ssh)). Anything that makes
+  the daemon reachable off-host by another route, that lets a web page in a
+  browser reach it (DNS rebinding, permissive CORS), or that gets a route to
+  serve a request without a valid token, on the HTTP routes or the WebSocket
+  upgrade, is in scope.
 - **Credential handling.** API keys are read from the environment and `.env`.
   Any path that writes a key to a log, an error message, a session file under
   `.ordewell/`, or a runner's argv is in scope.
@@ -371,6 +374,50 @@ What you can do:
   [experimental and off in published versions](docs/containers.md): it works
   only in a build from a checkout of this repository, with
   `ORDEWELL_CONTAINERS=1`.
+
+## Remote control over SSH
+
+The desktop app and the terminal UI can drive Ordewell on another machine
+([remote control](docs/remote.md),
+[ADR-0084](docs/adr/surfaces/0084-another-machine-drives-a-session-over-ssh-and-the-session-stays-where-it-runs.md)).
+This is supported access, not a way around the daemon's checks.
+
+- The daemon there still binds `127.0.0.1` and admits only a request with its
+  token, a loopback `Host` and no `Origin`.
+- The client runs your system's `ssh` with your own config, keys and known
+  hosts. It reads the daemon's token over that login and forwards a loopback
+  port on your computer to the daemon.
+- Whoever can log in as you over SSH can drive Ordewell as you. They can already
+  run anything as you. Ordewell adds no access of its own, and nothing has to be
+  switched on for a session to be joined.
+- Ordewell never asks for, reads or stores a password or passphrase. In the
+  setup helper and the terminal, you type it at `ssh`'s own prompt.
+- **Disconnect** in the connected machines list ends a connection. It does not
+  lock a machine out. Removing its SSH key does.
+- A machine's name in that list and in a session's record is what the client
+  says it is. It is a label, not authentication.
+
+In scope:
+
+- Making the daemon reachable off-host by any route other than SSH.
+- Reaching it over SSH without a login as the user it runs as, or without its
+  token.
+- A host name, folder path or other value that makes Ordewell run something on
+  either machine that you did not ask for.
+- A way for a remote window, or what a remote session shows in it, to make your
+  computer run or open something.
+- Ordewell reading, logging or storing an SSH password or passphrase, or
+  disabling SSH's host key check.
+- A remote daemon's token reaching the desktop app's renderer, a log or a file
+  on your computer.
+
+Not a vulnerability:
+
+- A person or process that can log in as you over SSH driving Ordewell.
+- A disconnected machine connecting again while it still has SSH access.
+- A client naming itself something other than its host name.
+- A web link you click opening in your browser, copy and paste using your
+  clipboard, and notifications showing on your computer.
 
 ## What is out of scope
 
