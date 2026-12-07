@@ -1,3 +1,4 @@
+import type { MachineLabel } from '../models/Machine';
 import { prepareTaskEdit, UPDATABLE_FIELDS } from './TaskEdit';
 import { subtreeIds } from './PlanTree';
 import { AFTER_ALL } from './AfterAll';
@@ -27,6 +28,8 @@ export type PlanEditCatalog = Pick<SessionCatalog, 'edit' | 'runner' | 'admit'>;
 
 /** What a client says of the plan it edited, and hears of the one its edit left. */
 export interface PlanEditRevision {
+  /** The machine the edit came from, which the session records once it lands (ADR-0084 M9). */
+  from?: MachineLabel;
   /** The plan the edit was made on, as that plan named itself; absent from a caller with no view of it. */
   baseRevision?: string;
   /** Told the revision this edit left the plan at, before anything else can change it. */

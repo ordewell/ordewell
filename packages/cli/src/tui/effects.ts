@@ -33,7 +33,7 @@ export type OrdewellApi = Pick<ApiClient,
   | 'getSettings' | 'updateSettings' | 'updateRunSettings'
   | 'getRunners' | 'setRunnerEnabled' | 'getModels'
   | 'listAccounts' | 'addAccount' | 'renameAccount' | 'removeAccount' | 'accountLogin'
-  | 'respondToApproval' | 'followSession'
+  | 'respondToApproval' | 'followSession' | 'disconnectMachine'
   | 'listChildren' | 'getChild' | 'getChildTaskLogAttempts' | 'getChildTaskLog' | 'messageChild' | 'messageChildTask' | 'answerChildCheckpoint' | 'followChild'
 >;
 
@@ -742,6 +742,11 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
     }
 
+    case 'disconnectMachine':
+      await api.disconnectMachine(effect.sessionId, effect.machine);
+      deps.dispatch({ type: 'notice', message: `Disconnected ${effect.name}.` });
+      return;
+
     case 'removeAccount': {
       const change = await api.removeAccount(effect.runner);
       await accountsChanged(deps, change, `Removed ${change.account.name}. Its folder ${change.account.home} and the sign-in in it are left as they are.`);
@@ -1386,6 +1391,7 @@ async function loadSessions(deps: EffectDeps): Promise<void> {
     taskCount: Number(s.taskCount ?? 0),
     status: String(s.status ?? ''),
     createdAt: String(s.createdAt ?? ''),
+    ...(s.connected ? { connected: s.connected } : {}),
   }));
   deps.dispatch({ type: 'sessionsLoaded', sessions: list });
 }

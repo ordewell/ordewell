@@ -25,6 +25,8 @@ import type {
   ConversationCompactResponse,
   ConversationForkResponse,
   ConversationRewindResponse,
+  DisconnectRequest,
+  DisconnectResponse,
   EscalationsResponse,
   ExecuteCommandResponse,
   ExecuteResponse,
@@ -165,6 +167,8 @@ export const DAEMON_ROUTES = {
   'sessions.delete': row<OkResponse>()({ method: 'DELETE', path: '/api/sessions/:id', query: WS }),
   'sessions.taskLog': row<TaskLogAttemptsResponse>()({ method: 'GET', path: '/api/sessions/:id/tasks/:taskId/log', query: WS, live: 'id' }),
   'sessions.taskLogAttempt': row<TaskLogResponse>()({ method: 'GET', path: '/api/sessions/:id/tasks/:taskId/log/:attempt', query: WS, live: 'id' }),
+  // Under a session, so it reaches the daemon that holds it; it closes that machine's sockets on every session there.
+  'sessions.disconnect': row<DisconnectResponse, DisconnectRequest>()({ method: 'POST', path: '/api/sessions/:id/presence/disconnect', query: WS, live: 'id' }),
 
   'children.list': row<ChildListResponse>()({ method: 'GET', path: '/api/sessions/:id/children', query: WS, live: 'id' }),
   'children.get': row<ChildPlanResponse>()({ method: 'GET', path: '/api/sessions/:id/children/:childId', query: WS, live: 'id' }),

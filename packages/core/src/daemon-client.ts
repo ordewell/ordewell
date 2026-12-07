@@ -27,6 +27,8 @@ export {
   tokenSubprotocols,
   DAEMON_SUBPROTOCOL,
 } from './utils/daemonToken';
+export { thisMachine } from './utils/machine';
+export { machineHeaders, type MachineIdentity } from './models/Machine';
 export { augmentedPath, withPath } from './utils/shellPath';
 export { globalDataDir } from './utils/globalDataDir';
 export { compareVersions } from './utils/version';

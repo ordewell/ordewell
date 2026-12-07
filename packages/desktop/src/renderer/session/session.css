@@ -63,3 +63,14 @@
 .session-holder-refresh { min-height: 24px; padding: var(--ow-space-half) var(--ow-space-2); border: 1px solid var(--ow-border); border-radius: var(--ow-radius-md); background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .session-holder-refresh:hover { background: var(--ow-bg-hover); }
 .session-row .session-joined { color: var(--ow-accent); }
+
+/* Who is connected (ADR-0084 M9): a line under a session's row, and over its chat a chip that opens the list. */
+.session-controlled { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ow-type-small); color: var(--ow-accent); }
+.session-presence { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ow-space-1) var(--ow-space-2); padding: var(--ow-space-2) var(--ow-space-3); border-bottom: 1px solid var(--ow-border); font: var(--ow-type-small); }
+.session-presence button { min-height: 24px; padding: var(--ow-space-half) var(--ow-space-2); border: 1px solid var(--ow-border); border-radius: var(--ow-radius-md); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.session-presence button:hover { background: var(--ow-bg-hover); }
+.session-presence .session-presence-list { right: auto; left: var(--ow-space-3); width: min(320px, 80vw); }
+.session-presence-list ul { margin: 0; padding: 0; list-style: none; }
+.session-presence-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--ow-space-2); padding: var(--ow-space-half) var(--ow-space-3); }
+.session-presence-list li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-presence-list p { margin: var(--ow-space-1) 0 0; padding: 0 var(--ow-space-3); color: var(--ow-fg-secondary); }

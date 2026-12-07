@@ -1,4 +1,5 @@
 import type { TurnAuthority } from './Task';
+import type { MachineLabel } from './Machine';
 
 /**
  * How far a plan's supervisor may act in its wake-up turns (ADR-0029): a plan
@@ -17,7 +18,8 @@ export function isSupervisorLevel(value: unknown): value is SupervisorLevel {
  * turn the user started, the supervisor at its level, autorun, or a subplanner.
  */
 export type ExecutionActor =
-  | { kind: 'user' }
+  /** `from` is the machine the user acted on, kept for the record and worth no authority (ADR-0084 M9). */
+  | { kind: 'user'; from?: MachineLabel }
   | { kind: 'planner-turn' }
   | { kind: 'supervisor'; level: SupervisorLevel }
   /** The user's standing instruction to start each plan the planner submits (ADR-0030); `leavesFailed` is what failed in that reply, which it does not run again. */
@@ -85,6 +87,8 @@ export interface ExecutionRecord {
   level?: SupervisorLevel;
   /** A person pressed it on a child plan's task, under that plan's subplanner (ADR-0055 D20). */
   person?: true;
+  /** The machine the user acted on (ADR-0084 M9). */
+  from?: MachineLabel;
   /** `ref` is how the plan numbers it: "#4", or "#4.1" for a subtask. */
   task?: { id: string; ref: string; title: string };
   outcome: 'done' | 'refused' | 'declined';

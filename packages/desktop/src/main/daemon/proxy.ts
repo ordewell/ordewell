@@ -1,6 +1,6 @@
 import http from 'node:http';
 import WebSocket from 'ws';
-import { bearerHeaderValue, isConnectionRefused, tokenSubprotocols } from '@ordewell/core/daemon-client';
+import { bearerHeaderValue, isConnectionRefused, machineHeaders, thisMachine, tokenSubprotocols, type MachineIdentity } from '@ordewell/core/daemon-client';
 import type { DaemonCallResult, StreamEvent } from '../../shared/bridge';
 import type { DaemonRequest } from '../../shared/routes';
 
@@ -23,15 +23,23 @@ export interface DaemonProxyDeps {
  * attached (ADR-0063 H4). It takes a request `buildRequest` already checked
  * against the route table and adds what the renderer never holds: the bearer,
  * a loopback `Host` at the daemon's own port, and no `Origin`, since admission
- * refuses any request that carries one.
+ * refuses any request that carries one. It also says which machine this app is
+ * on, which the renderer cannot know (ADR-0084 M9).
  */
 export class DaemonProxy {
+  private identity: MachineIdentity | undefined;
+
   constructor(private readonly deps: DaemonProxyDeps) {}
+
+  private machine(): Record<string, string> {
+    this.identity ??= thisMachine();
+    return machineHeaders(this.identity);
+  }
 
   call(request: DaemonRequest): Promise<DaemonCallResult> {
     const port = this.deps.port();
     const token = this.deps.token();
-    const headers: Record<string, string> = { Host: `127.0.0.1:${this.deps.hostPort?.() ?? port}`, Accept: 'application/json' };
+    const headers: Record<string, string> = { Host: `127.0.0.1:${this.deps.hostPort?.() ?? port}`, Accept: 'application/json', ...this.machine() };
     if (token) headers.Authorization = bearerHeaderValue(token);
     const body = request.body !== undefined ? Buffer.from(request.body, 'utf8') : undefined;
     if (body) {
@@ -80,7 +88,7 @@ export class DaemonProxy {
       return () => { closed = true; };
     }
     const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`, tokenSubprotocols(token), {
-      headers: { Host: `127.0.0.1:${this.deps.hostPort?.() ?? port}` },
+      headers: { Host: `127.0.0.1:${this.deps.hostPort?.() ?? port}`, ...this.machine() },
       perMessageDeflate: false,
     });
     socket.on('message', (data, isBinary) => {

@@ -80,8 +80,8 @@ export function fakeDaemon(answers: Partial<Record<RouteId, Answer>> = {}) {
       joinAnswer = typeof answer === 'function' ? answer : () => answer;
     },
     /** The session's socket closing, as when its daemon goes away. */
-    close(sessionId: string): void {
-      for (const cb of [...(sockets.get(sessionId) ?? [])]) cb({ kind: 'closed', code: 1006, reason: '' });
+    close(sessionId: string, code = 1006, reason = ''): void {
+      for (const cb of [...(sockets.get(sessionId) ?? [])]) cb({ kind: 'closed', code, reason });
     },
     /** Each frame as the session's socket would deliver it, numbered in one stream. */
     push(sessionId: string, ...frames: unknown[]): void {

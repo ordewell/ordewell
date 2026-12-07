@@ -1,3 +1,4 @@
+import { controlledFrom } from '@ordewell/core';
 import { taskServedModel } from './accountLimits';
 import { firstGrapheme, nextBoundary, pad, palette, previousBoundary, sanitize, style, truncate, width, wrap, wrapLines, type WrapLine } from './ansi';
 import { cursorInLines, type CursorPosition } from './editor';
@@ -612,6 +613,17 @@ function remoteHeaderLines(state: TuiState, rows: number, cols: number): string[
   return [`${style.bold(style.brand(truncate(on, cols)))}${style.grey(folder)}`];
 }
 
+/**
+ * *Controlled from <machine> · N connected*, pinned over the chat of the machine
+ * doing the work (ADR-0084 M9), which alone is told who else is connected.
+ */
+function presenceHeaderLines(state: TuiState, rows: number, cols: number): string[] {
+  const controlled = controlledFrom(state.presence[state.sessionId ?? ''] ?? []);
+  if (!controlled || rows <= 1) return [];
+  const said = truncate(sanitize(controlled), cols);
+  return [`${style.bold(style.brand(said))}${style.grey(truncate(' · /remote', Math.max(0, cols - width(said))))}`];
+}
+
 function chatParts(state: TuiState, rows: number, cols: number): ChatParts {
   const tv = state.taskView;
   // The task view draws the runner's own blocks; the planner chat draws the
@@ -635,7 +647,7 @@ function chatParts(state: TuiState, rows: number, cols: number): ChatParts {
   // turns that have not gone out yet, and they travel where a sent message
   // would have appeared. A task's queue is its own, taken back one at a time.
   const bubbles = tv ? taskQueuedRows(state, cols) : queuedPromptRows(state, cols);
-  const taskHeader = [...remoteHeaderLines(state, rows, cols), ...childHeaderLines(state, cols), ...(tv ? taskHeaderLines(state, tv, cols) : [])];
+  const taskHeader = [...remoteHeaderLines(state, rows, cols), ...presenceHeaderLines(state, rows, cols), ...childHeaderLines(state, cols), ...(tv ? taskHeaderLines(state, tv, cols) : [])];
   // The usage rows are the session's (or the opened task's), not lines of the
   // transcript: they keep the pane's bottom rows while everything above them
   // scrolls — unless the pane is a single row, which belongs to the conversation.

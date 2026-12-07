@@ -1,3 +1,6 @@
+import { DISCONNECTED_CLOSE_CODE } from '@ordewell/core/plan-utils';
+import type { ConnectedMachine, PresenceFrame } from '@ordewell/core';
+import { parseMachines } from '../sessions';
 import type {
   AdoptSessionResponse, AiProvider, AnswerEscalationRequest, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, ModelsResponse, PlanResponse, RunnerId, RunTask,
   SessionHeld, SessionMessage, RunnerCommand, SessionResponse, SettingsResponse, SettingsUpdateResponse, StreamStamp, SurfacePlan,
@@ -42,6 +45,10 @@ export interface SessionSnapshotView {
   readOnly: boolean;
   /** How this window reaches a session another Ordewell daemon holds (W16, ADR-0063 H8); null for its own sessions and a VS Code holder. */
   link: HeldLink | null;
+  /** The other machines on each session, as the open socket says (ADR-0084 M9). A session it has said nothing of is absent. */
+  presence: Readonly<Record<string, readonly ConnectedMachine[]>>;
+  /** The machine doing the work closed this window's connection, in its words; null while connected. */
+  disconnected: string | null;
 }
 
 /**
@@ -216,6 +223,10 @@ function isAccountsChanged(frame: { type: string }): boolean {
 }
 
 /** The daemon's frames about what its clients share (ADR-0084 M8), which core's session frames do not include either. */
+function isPresence(frame: { type: string }): frame is PresenceFrame {
+  return frame.type === 'presence';
+}
+
 function isPlannerQueue(frame: { type: string }): frame is PlannerQueueFrame {
   return frame.type === 'planner_queue';
 }
@@ -377,7 +388,11 @@ export class DaemonHost {
     this.router = new ChatRouter(this.view.conversation, {
       generating: () => this.generating,
       answering: () => this.turnsIn(this.sessionId) > 0,
-      converse: (text, turn) => this.turn(text, turn),
+      converse: (text, turn) => {
+        // Sending is asking to be connected: without the socket the reply would not be drawn.
+        this.reconnectSession();
+        return this.turn(text, turn);
+      },
       queue: {
         // Until the daemon's turn is seen there is nothing to wait behind there, and the chat holds.
         ready: () => this.snapshot.state.isResearchActive && !this.fresh,
@@ -409,7 +424,7 @@ export class DaemonHost {
     this.chat = this.router.chat;
     this.agents = new AgentDetection(workspace, (msg) => this.emit(msg), options.detectionTimeoutMs, () => this.sessionId);
     const sessionId = mintSessionId();
-    this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null };
+    this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null };
     this.follow(sessionId);
   }
 
@@ -948,7 +963,8 @@ export class DaemonHost {
    * that outlived a disconnected daemon never infers progress it did not see.
    */
   resync(): void {
-    if (this.snapshot.readOnly) return;
+    // A disconnected window comes back only when the person asks (ADR-0084 M9).
+    if (this.snapshot.readOnly || this.snapshot.disconnected !== null) return;
     const sessionId = this.sessionId;
     this.cancelRejoin();
     this.dispose();
@@ -982,6 +998,7 @@ export class DaemonHost {
     this.view.run.reset();
     for (const type of [...this.sticky.keys()]) if (!CATALOG.has(type)) this.sticky.delete(type);
     this.update({
+      disconnected: null,
       sessionId,
       goal: saved.meta.goal,
       restored: false,
@@ -1672,6 +1689,8 @@ export class DaemonHost {
    * back from a fresh snapshot.
    */
   private async startingRun(call: () => Promise<unknown>): Promise<void> {
+    // Starting is asking to be connected: without the socket the run would not be drawn.
+    this.reconnectSession();
     this.view.run.clearIsolation();
     try {
       await call();
@@ -1923,7 +1942,7 @@ export class DaemonHost {
     this.sticky.delete('planUpdated');
     this.sticky.delete('runView');
     this.sticky.delete('children');
-    this.update({ sessionId, goal, opening: undefined, ...link, restored: false, readOnly: false, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
+    this.update({ sessionId, goal, opening: undefined, ...link, restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
     this.follow(sessionId);
     void this.readRunSettings(sessionId);
   }
@@ -1971,7 +1990,11 @@ export class DaemonHost {
       if (this.stream !== stream) return;
       if (!event) return;
       if (event.kind === 'closed') {
-        if (this.joined) void this.rejoinHolder(sessionId);
+        // Disconnected from the machine doing the work: joining again on its own would undo that.
+        if (event.code === DISCONNECTED_CLOSE_CODE) {
+          this.cancelRejoin();
+          this.update({ disconnected: event.reason || 'Disconnected', presence: {} });
+        } else if (this.joined) void this.rejoinHolder(sessionId);
         else this.reconnect(sessionId);
         return;
       }
@@ -1986,8 +2009,17 @@ export class DaemonHost {
         this.view.conversation.showQueue(shared.queue.map(({ id, text, sender }) => ({ id, text, own: sender?.client === this.clientId })));
         return;
       }
-      // A joined socket hears the queue only if something waits, so it starts empty.
-      if (event.frame.type === 'connected') this.view.conversation.showQueue([]);
+      if (isPresence(shared)) {
+        const machines = parseMachines(shared.machines);
+        // An empty list stays: it outranks what the sessions list last read.
+        this.update({ presence: { ...this.snapshot.presence, [shared.sessionId]: machines } });
+        return;
+      }
+      // A joined socket hears the queue only if something waits, so it starts empty, and so does who is connected.
+      if (event.frame.type === 'connected') {
+        this.view.conversation.showQueue([]);
+        this.update({ presence: {} });
+      }
       const wasGenerating = this.generating;
       stream.receive(event.frame);
       // The daemon saved the session as it admitted the first message, before the turn started: it is listed now.
@@ -1997,6 +2029,23 @@ export class DaemonHost {
       // the frame releases what that answer could not (a Retry compaction's).
       if (wasGenerating && !this.generating) void this.chat.release();
     });
+  }
+
+  /** Connect again after the machine doing the work disconnected this window. */
+  reconnectSession(): void {
+    if (this.snapshot.disconnected === null) return;
+    this.dispose();
+    this.update({ disconnected: null });
+    this.follow(this.sessionId);
+  }
+
+  /** Close another machine's connections to the daemon that holds this session. */
+  async disconnectMachine(machine: string): Promise<void> {
+    try {
+      await callDaemon('sessions.disconnect', { id: this.sessionId, workspace: this.workspace }, { machine });
+    } catch (error) {
+      this.showError(error);
+    }
   }
 
   /**
