@@ -19,6 +19,7 @@ import PlanApprovalCard from './components/PlanApprovalCard';
 import { SpeakerLabelsContext } from './speakerLabels';
 import UsageLine from './components/UsageLine';
 import PendingMessages, { type PendingMessage } from './components/PendingMessages';
+import { PlanRevisionContext } from './planRevision';
 import HandoffCard from './components/HandoffCard';
 import CheckpointPanel from './components/CheckpointPanel';
 import RunSettingsBlock from './components/RunSettingsBlock';
@@ -152,7 +153,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   const delegationOffered = useDelegationOffered() || told;
   const {
     conversation, plan, isExecuting, isResearchActive, error, models, modelsByRunner,
-    runnerList, enabledRunnerIds, pendingRunners, pendingPlanner, modelAllowlist, held, unsent, modesByRunner, runnerNotice, modelConfig,
+    runnerList, enabledRunnerIds, pendingRunners, pendingPlanner, modelAllowlist, held, queue, planRevision, unsent, modesByRunner, runnerNotice, modelConfig,
     modelOptions, configuredProviders, providersKnown, planner, plannerKnown, plannerDetecting, runnersKnown, detectionError, isReady, modelDiscoveryErrors,
     runnerDiscoveryErrors, plannerDiscoveryErrors, modelDiscovery,
     skills, taskSkills, checkpoint, taskOutput, run, activity, starting, dockExpanded, dockHeight, settingsRequest, accountLimits, plannerTurnStartedAt,
@@ -261,7 +262,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   // The pinned working line and the stack of queued prompts above the
   // composer take height from the list: each must be followed too, or the
   // newest output ends up past the fold.
-  const followRef = useFollowOutput<HTMLDivElement>([blocks, held, plannerBusy], { follow: hasContent });
+  const followRef = useFollowOutput<HTMLDivElement>([blocks, held, queue, plannerBusy], { follow: hasContent });
   const messageListCallbackRef = useCallback((el: HTMLDivElement | null) => {
     messageListRef.current = el;
     followRef(el);
@@ -472,26 +473,31 @@ export default function App({ layout = 'chat', selection, goal }: {
     setPlan((current) => (current ? { ...current, tasks: patchIn(current.tasks) } : current));
   }, []);
 
-  const handlePromptChange = useCallback((taskId: string, prompt: string) => {
-    bridge.post({ type: 'editTask', taskId, edit: { kind: 'prompt', prompt } });
+  // The plan an edit is made on, for a host that refuses one made on an old plan.
+  const revisionRef = useRef(planRevision);
+  revisionRef.current = planRevision;
+  const madeOn = useCallback((revision = revisionRef.current) => (revision === undefined ? {} : { revision }), []);
+
+  const handlePromptChange = useCallback((taskId: string, prompt: string, revision?: string) => {
+    bridge.post({ type: 'editTask', taskId, edit: { kind: 'prompt', prompt }, ...madeOn(revision) });
     echoTask(taskId, { prompt, description: prompt });
-  }, [echoTask]);
+  }, [echoTask, madeOn]);
 
   // No optimistic removal: the host asks for confirmation, so the card must
   // survive a "Cancel" and only disappear when the host echoes the new plan.
   const handleRemoveTask = useCallback((taskId: string) => {
-    bridge.post({ type: 'removeTask', taskId });
-  }, []);
+    bridge.post({ type: 'removeTask', taskId, ...madeOn() });
+  }, [madeOn]);
 
   // Not echoed either: the host validates the edit against the whole graph and
   // refuses some lists, so the checkboxes must show what was accepted.
   const handleDependenciesChange = useCallback((taskId: string, dependencies: string[]) => {
-    bridge.post({ type: 'editTask', taskId, edit: { kind: 'dependencies', dependencies } });
-  }, []);
+    bridge.post({ type: 'editTask', taskId, edit: { kind: 'dependencies', dependencies }, ...madeOn() });
+  }, [madeOn]);
 
   const handleAddTask = useCallback((draft: TaskDraft) => {
-    bridge.post({ type: 'addTask', draft });
-  }, []);
+    bridge.post({ type: 'addTask', draft, ...madeOn() });
+  }, [madeOn]);
 
   // Activation-time discovery can cache a degraded (empty) catalog for a runner
   // that was cold or unconfigured at that moment (see ModelDiscovery's
@@ -541,33 +547,33 @@ export default function App({ layout = 'chat', selection, goal }: {
   }, []);
 
   const handleModelChange = useCallback((taskId: string, assignment: TaskModelAssignment) => {
-    bridge.post({ type: 'editTask', taskId, edit: { kind: 'model', assignment } });
+    bridge.post({ type: 'editTask', taskId, edit: { kind: 'model', assignment }, ...madeOn() });
     echoTask(taskId, { assignedModel: assignment });
-  }, [echoTask]);
+  }, [echoTask, madeOn]);
 
   // Only the runner is echoed optimistically. The model, effort and mode that
   // follow from it come from the new runner's catalog, which only the host can
   // read — guessing them here would display an unspawnable assignment until the
   // retargeted plan arrives.
   const handleRunnerChange = useCallback((taskId: string, runner: string) => {
-    bridge.post({ type: 'editTask', taskId, edit: { kind: 'runner', runner } });
+    bridge.post({ type: 'editTask', taskId, edit: { kind: 'runner', runner }, ...madeOn() });
     echoTask(taskId, { assignedRunner: runner });
-  }, [echoTask]);
+  }, [echoTask, madeOn]);
 
   const handleModeChange = useCallback((taskId: string, mode: string) => {
-    bridge.post({ type: 'editTask', taskId, edit: { kind: 'mode', mode } });
+    bridge.post({ type: 'editTask', taskId, edit: { kind: 'mode', mode }, ...madeOn() });
     echoTask(taskId, { taskMode: mode });
-  }, [echoTask]);
+  }, [echoTask, madeOn]);
 
   const handleSkillsChange = useCallback((taskId: string, skills: string[]) => {
-    bridge.post({ type: 'editTask', taskId, edit: { kind: 'skills', skills } });
+    bridge.post({ type: 'editTask', taskId, edit: { kind: 'skills', skills }, ...madeOn() });
     echoTask(taskId, { skills: skills.length > 0 ? skills : undefined });
-  }, [echoTask]);
+  }, [echoTask, madeOn]);
 
   const handleOpsChange = useCallback((taskId: string, ops: boolean) => {
-    bridge.post({ type: 'editTask', taskId, edit: { kind: 'ops', ops } });
+    bridge.post({ type: 'editTask', taskId, edit: { kind: 'ops', ops }, ...madeOn() });
     echoTask(taskId, { ops });
-  }, [echoTask]);
+  }, [echoTask, madeOn]);
 
   const handleRetry = useCallback((taskId: string) => {
     bridge.post({ type: 'sendSystemCommand', command: 'retry', taskId });
@@ -714,15 +720,26 @@ export default function App({ layout = 'chat', selection, goal }: {
     bridge.post({ type: 'sendMessageNow', text: '' });
   }, []);
 
-  // Prompts held for the next planner turn. Only the newest carries the ×:
-  // unsend always takes the newest, as Esc does, so it never promises another.
-  const pending = useMemo((): PendingMessage[] => held.map((text, index) => ({
-    key: String(index),
-    text,
-    state: 'queued',
-    onRemove: index === held.length - 1 ? () => handleUnsend(composerEmptyRef.current) : undefined,
-    removeTitle: 'Take back (Esc)',
-  })), [held, handleUnsend]);
+  // Prompts waiting for the next planner turn: the queue every client of the
+  // session shares, any of which can be removed by name, then what this chat
+  // still holds itself. Only the newest held carries the ×: unsend takes it, as
+  // Esc does, so it never promises another.
+  const pending = useMemo((): PendingMessage[] => [
+    ...queue.map(({ id, text, own }): PendingMessage => ({
+      key: id,
+      text,
+      state: 'queued',
+      onRemove: () => bridge.post({ type: 'unqueuePrompt', id, toComposer: composerEmptyRef.current }),
+      removeTitle: own ? 'Take back' : 'Remove this message',
+    })),
+    ...held.map((text, index): PendingMessage => ({
+      key: String(index),
+      text,
+      state: 'queued',
+      onRemove: index === held.length - 1 ? () => handleUnsend(composerEmptyRef.current) : undefined,
+      removeTitle: 'Take back (Esc)',
+    })),
+  ], [queue, held, handleUnsend]);
 
   const stopTurn = useCallback(() => {
     dispatch({ type: 'turnStopped' });
@@ -738,7 +755,8 @@ export default function App({ layout = 'chat', selection, goal }: {
       return true;
     }
     if (!plannerBusy) return false;
-    if (held.length > 0) {
+    // Esc takes back only what this client typed; another's goes by its ×.
+    if (held.length > 0 || queue.some((p) => p.own)) {
       setStopArmed(false);
       handleUnsend(composerEmpty);
     } else if (stopArmed) {
@@ -748,7 +766,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       setStopArmed(true);
     }
     return true;
-  }, [expandedTaskId, plannerBusy, held, stopArmed, handleUnsend, stopTurn]);
+  }, [expandedTaskId, plannerBusy, held, queue, stopArmed, handleUnsend, stopTurn]);
 
   // Esc closes an open card first, wherever in this app focus is. Inner
   // handlers (card editors, pickers, the input) mark theirs with
@@ -1341,6 +1359,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   if (layout === 'plan') {
     return (
       <RunnerNamesContext.Provider value={runnerLabelMap}>
+      <PlanRevisionContext.Provider value={planRevision}>
       <ModelDiscoveryContext.Provider value={modelDiscovery}>
       <RunnerModelNotesContext.Provider value={runnerDiscoveryErrors}>
       <DelegationOfferedContext.Provider value={delegationOffered}>
@@ -1354,12 +1373,14 @@ export default function App({ layout = 'chat', selection, goal }: {
       </DelegationOfferedContext.Provider>
       </RunnerModelNotesContext.Provider>
       </ModelDiscoveryContext.Provider>
+      </PlanRevisionContext.Provider>
       </RunnerNamesContext.Provider>
     );
   }
 
   return (
     <RunnerNamesContext.Provider value={runnerLabelMap}>
+    <PlanRevisionContext.Provider value={planRevision}>
     <ModelDiscoveryContext.Provider value={modelDiscovery}>
     <RunnerModelNotesContext.Provider value={runnerDiscoveryErrors}>
     <DelegationOfferedContext.Provider value={delegationOffered}>
@@ -1738,13 +1759,13 @@ export default function App({ layout = 'chat', selection, goal }: {
 
       <PlannerPauseBar pause={plan?.plannerContextPause} busy={plannerBusy} onRetry={handleRetryCompaction} onStop={stopTurn} />
 
-      <PendingMessages messages={pending} onSendAllNow={plannerBusy ? handleSendHeldNow : undefined} />
+      <PendingMessages messages={pending} onSendAllNow={plannerBusy || queue.length > 0 ? handleSendHeldNow : undefined} />
 
       <ChatInput
         key={composerSession}
         onSend={handleSend}
         onSendNow={handleSendNow}
-        heldCount={held.length}
+        heldCount={held.length + queue.length}
         onEmptyChange={handleComposerEmpty}
         onStop={stopTurn}
         onEscape={handleEscape}
@@ -1763,6 +1784,7 @@ export default function App({ layout = 'chat', selection, goal }: {
     </DelegationOfferedContext.Provider>
     </RunnerModelNotesContext.Provider>
     </ModelDiscoveryContext.Provider>
+    </PlanRevisionContext.Provider>
     </RunnerNamesContext.Provider>
   );
 }

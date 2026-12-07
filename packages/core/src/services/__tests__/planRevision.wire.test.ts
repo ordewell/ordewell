@@ -35,7 +35,7 @@ describe('the revision a client reads off a plan', () => {
   });
 
   it('is kept from before when a plan says none, as an older daemon\'s does', () => {
-    const { revision: _none, ...older } = serializePlan(plan());
+    const older = { ...serializePlan(plan()), revision: undefined };
     const view = reduceRun({ ...EMPTY_RUN, revision: 'seen' }, { type: 'plan_generated', plan: older, goal: 'g', runners: ['claude-code'] });
     expect(view.revision).toBe('seen');
   });

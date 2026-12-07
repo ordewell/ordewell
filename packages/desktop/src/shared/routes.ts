@@ -64,6 +64,8 @@ const RENDERER_ROUTES = [
   'plans.converseStart',
   'plans.converseMessage',
   'plans.converseMessageNow',
+  'plans.queueMessage',
+  'plans.unqueueMessage',
   'plans.cancelResend',
   'plans.fork',
   'plans.rewindTargets',
