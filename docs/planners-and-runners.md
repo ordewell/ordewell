@@ -103,8 +103,9 @@ curl https://cursor.com/install -fsS | bash
 
 On Windows, in PowerShell: `irm 'https://cursor.com/install?win32=true' | iex`. The vendor's current pages
 give the unified CLI's installer (`https://x.ai/cli/unified/install.sh`) instead. On macOS and Linux,
-where that one finds no `cursor-agent`, it takes the name. Running the installer above points
-`cursor-agent` back at the Cursor CLI.
+where that one finds no `cursor-agent`, it takes the name. While `cursor-agent` leads to that build,
+Ordewell starts no Cursor planner and no read-only Cursor task, and says so; writable tasks are not
+checked. Running the installer above points `cursor-agent` back at the Cursor CLI.
 
 ## Who runs tasks
 
@@ -408,7 +409,8 @@ On Windows, in PowerShell: `irm https://x.ai/cli/install.ps1 | iex`.
 The vendor's current pages give the unified CLI's installer
 (`https://x.ai/cli/unified/install.sh`) instead, which takes over the `grok`
 command. If `grok --version` shows a version starting with `2.`, you have that
-build. To go back on macOS or Linux, the vendor gives
+build, and Ordewell starts no Grok Build planner on it, and says so. Writable
+tasks are not checked. To go back on macOS or Linux, the vendor gives
 `curl -fsSL https://x.ai/cli/install.sh | bash && grok update --legacy-stable`
 ([what's new](https://docs.grok.com/build/whats-new)). Teams managed by an
 organization ask their admin instead.

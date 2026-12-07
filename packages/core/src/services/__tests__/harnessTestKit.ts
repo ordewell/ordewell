@@ -138,12 +138,13 @@ export interface FakeSpawnOptions {
   /**
    * Answers a short-lived check a runner is put through before it starts: the
    * sandbox capability probe Codex runs before its handshake (`codex sandbox …
-   * /bin/true`), or `kimi doctor` on a restricted Kimi start's config. Given
-   * the probe's argv and where it ran, return the exit code and anything it
-   * printed. The default is a check that passes, so scenarios that are not
-   * about it never mention it.
+   * /bin/true`), `kimi doctor` on a restricted Kimi start's config, or `grok
+   * --version` before a restricted Grok start. Given the probe's argv and where
+   * it ran, return the exit code and anything it printed, `output` on stderr.
+   * The default is a check that passes and says nothing, so scenarios that are
+   * not about it never mention it.
    */
-  probe?: (args: string[], at?: { env: NodeJS.ProcessEnv; cwd: string | undefined }) => { code: number; output?: string };
+  probe?: (args: string[], at?: { env: NodeJS.ProcessEnv; cwd: string | undefined }) => { code: number; output?: string; stdout?: string };
   /** Every spawned agent says `output` on stderr and exits with `code` at once, before it answers anything, as a CLI that refuses to start does. */
   exitOnSpawn?: { code: number; output: string };
   /** What a spawned agent does with the argv it was given before it answers anything, as a CLI refusing a `--resume` does. */
@@ -256,8 +257,9 @@ function makeProcess(): FakeAgentProcess {
  * The fake process boundary both spawns below are built on: every write to a
  * process's stdin is handed to `onWrite` with the argv it was spawned under.
  */
-/** A short-lived check run before a runner starts, not its transport: Codex's sandbox probe, Kimi's doctor. */
-export const isProbe = (argv: readonly string[]): boolean => argv[0] === 'sandbox' || argv[0] === 'doctor';
+/** A short-lived check run before a runner starts, not its transport: Codex's sandbox probe, Kimi's doctor, Grok's version. */
+export const isProbe = (argv: readonly string[], command = ''): boolean =>
+  argv[0] === 'sandbox' || argv[0] === 'doctor' || (argv.length === 1 && argv[0] === '--version' && /(^|[\\/])grok(\.exe)?$/.test(command));
 
 function spawner(onWrite: (written: string, proc: FakeAgentProcess, args: string[]) => void, options: FakeSpawnOptions): FakeSpawnResult {
   const processes: FakeAgentProcess[] = [];
@@ -272,11 +274,12 @@ function spawner(onWrite: (written: string, proc: FakeAgentProcess, args: string
     // The sandbox probe is a short-lived side process, not the agent's
     // transport: it is kept out of `processes` and `lastArgs` so that adding it
     // does not shift the indices every other scenario asserts on.
-    if (isProbe(argv)) {
+    if (isProbe(argv, cmd)) {
       const proc = makeProcess();
       probes.push(argv);
-      const { code, output } = options.probe?.(argv, { env: spawnOptions?.env ?? {}, cwd: spawnOptions?.cwd?.toString() }) ?? { code: 0 };
+      const { code, output, stdout } = options.probe?.(argv, { env: spawnOptions?.env ?? {}, cwd: spawnOptions?.cwd?.toString() }) ?? { code: 0 };
       queueMicrotask(() => {
+        if (stdout) proc.emitStdout(stdout);
         if (output) proc.emitStderr(output);
         proc.exit(code);
       });

@@ -343,8 +343,8 @@ describe.each(runners)('the %s connector and what its process owns', (runner) =>
       ...deps,
       spawn: (command, args, options) => {
         const proc = deps.spawn(command, args, options);
-        // Codex's sandbox probe and Kimi's doctor are side processes that end themselves, not the runner.
-        if (!isProbe(args)) {
+        // Codex's sandbox probe, Kimi's doctor and Grok's version are side processes that end themselves, not the runner.
+        if (!isProbe(args, command)) {
           Object.defineProperty(proc, 'pid', { value: nextPid++ });
           launched.push(proc as unknown as FakeAgentProcess);
         }
