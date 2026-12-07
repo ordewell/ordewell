@@ -131,6 +131,12 @@ export interface OpenTabOptions {
 export interface FrameApi {
   /** The workspace this window shows (ADR-0063 H6). */
   readonly workspace: string;
+  /**
+   * The machine the workspace is on, when it is not this one (ADR-0084 M5).
+   * Nothing a remote window offers may act on this machine (M10), so what
+   * would (the terminal, a sign-in, Open in editor, Reveal) is not offered.
+   */
+  readonly host?: string;
   readonly platform: string;
   /** Whether the daemon is away (setReadOnly): no command of a session's can act until it is back (W15). */
   readonly readOnly: boolean;

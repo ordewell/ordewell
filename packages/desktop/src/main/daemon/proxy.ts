@@ -6,6 +6,11 @@ import type { DaemonRequest } from '../../shared/routes';
 
 export interface DaemonProxyDeps {
   port(): number;
+  /**
+   * The port `Host` names when it is not the one connected to: a remote
+   * daemon's own port, reached through an ssh forward (ADR-0084 M3).
+   */
+  hostPort?(): number;
   /** Read at each call: a restarted daemon mints a new token. */
   token(): string | undefined;
   /** A call or socket found nothing listening. */
@@ -26,7 +31,7 @@ export class DaemonProxy {
   call(request: DaemonRequest): Promise<DaemonCallResult> {
     const port = this.deps.port();
     const token = this.deps.token();
-    const headers: Record<string, string> = { Host: `127.0.0.1:${port}`, Accept: 'application/json' };
+    const headers: Record<string, string> = { Host: `127.0.0.1:${this.deps.hostPort?.() ?? port}`, Accept: 'application/json' };
     if (token) headers.Authorization = bearerHeaderValue(token);
     const body = request.body !== undefined ? Buffer.from(request.body, 'utf8') : undefined;
     if (body) {
@@ -75,7 +80,7 @@ export class DaemonProxy {
       return () => { closed = true; };
     }
     const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`, tokenSubprotocols(token), {
-      headers: { Host: `127.0.0.1:${port}` },
+      headers: { Host: `127.0.0.1:${this.deps.hostPort?.() ?? port}` },
       perMessageDeflate: false,
     });
     socket.on('message', (data, isBinary) => {

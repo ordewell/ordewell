@@ -572,3 +572,10 @@ kbd.frame-menu-hint { font-family: inherit; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* A remote window's machine (ADR-0084 M5), beside the breadcrumb. */
+.frame-remote-badge {
+  flex: none;
+  white-space: nowrap;
+  border: 1px solid var(--ow-border-widget);
+}

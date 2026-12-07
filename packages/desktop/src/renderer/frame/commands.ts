@@ -136,6 +136,8 @@ export function registerFrameCommands(store: FrameStore): Unregister {
       },
     },
   ];
-  const undo = commands.map((command) => api.registerCommand(command));
+  // A remote window has no terminal to toggle (ADR-0084 M10).
+  const offered = api.host === undefined ? commands : commands.filter((command) => command.id !== 'terminal.toggle');
+  const undo = offered.map((command) => api.registerCommand(command));
   return () => { for (const off of undo) off(); };
 }

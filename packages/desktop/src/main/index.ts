@@ -4,14 +4,18 @@ import { performance } from 'node:perf_hooks';
 import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, Notification, shell, Tray } from 'electron';
 import {
   augmentedPath,
+  connectRemote,
   DAEMON_CONTRACT,
   daemonLogPath,
   daemonPidFilePath,
   probeDaemon,
   readDaemonToken,
+  listRemoteFolder,
   readLiveHolder,
+  readSshConfigHosts,
   resolveDaemonPort,
   stopDaemonAt,
+  systemSsh,
   withPath,
 } from '@ordewell/core/daemon-client';
 import { EVENTS, type RecentWorkspace } from '../shared/bridge';
@@ -39,10 +43,11 @@ import { completeMacInstall } from './installCompletion';
 import { StartupLog } from './startupLog';
 import { PrefsStore } from './prefs';
 import { RecentsStore } from './recents';
+import { RemoteMachines } from './remote/RemoteMachines';
 import { AUTO_UPDATE_ENABLED, UpdateController, autoUpdaterOf, type UpdaterPort } from './updater';
 import { UpdateService } from './updates';
 import { lockSession, lockWebContents, registerAppScheme, serveRenderer } from './security';
-import { WindowManager } from './windows';
+import { isRemoteKey, WindowManager } from './windows';
 import { osSurfacesAllowed, quietTestApp, suppressOsSurfaces } from './testWindows';
 import { APP_ORIGIN } from '../shared/csp';
 
@@ -166,6 +171,18 @@ async function main(): Promise<void> {
   late.daemon = daemon;
   daemon.onStatus((status) => startupLog.record('daemon.status', { state: status.state }));
 
+  // Other machines, over the system's ssh with the user's own config and keys (ADR-0084).
+  const ssh = systemSsh();
+  const remotes = new RemoteMachines({
+    connect: (target, onStep) => connectRemote(target, { ssh, contract: DAEMON_CONTRACT, appVersion: app.getVersion(), onStep }),
+    listFolder: (target, path) => listRemoteFolder(ssh, target, path),
+    proxyOf: (connection) => new DaemonProxy({
+      port: () => connection.localPort,
+      hostPort: () => connection.remotePort,
+      token: () => connection.token,
+    }),
+  });
+
   const openProjects = new OpenProjectsMemory();
   const wm = new WindowManager({
     preloadPath: join(__dirname, '..', 'preload', 'index.js'),
@@ -188,7 +205,11 @@ async function main(): Promise<void> {
         noLink: true,
       }).then((answer) => answer.response === 0);
     },
-    onWorkspacesChanged: (open, windowsLeft) => openProjects.changed(open, windowsLeft),
+    // A remote window is not reopened at launch: that would run ssh before the person asked.
+    onWorkspacesChanged: (open, windowsLeft) => {
+      openProjects.changed(open.filter((key) => !isRemoteKey(key)), windowsLeft);
+      remotes.inUse(wm.hostsInUse());
+    },
   });
   late.windows = wm;
   nativeTheme.on('updated', () => wm.retheme());
@@ -262,7 +283,8 @@ async function main(): Promise<void> {
       platform: process.platform,
       dev: !app.isPackaged,
       appName: app.getName(),
-      recents: list,
+      // Reopening a remote folder connects first, which the welcome window's picker does.
+      recents: list.filter((entry) => entry.host === undefined),
       actions: {
         command: (command) => { focused()?.webContents.send(EVENTS.menuCommand, command); },
         openFolder: () => { void projects.pick(focused()); },
@@ -306,6 +328,8 @@ async function main(): Promise<void> {
     restartToUpdate: () => restartToUpdate(),
     notifications,
     terminals: { channel: terminalChannel, host: terminalHost },
+    remotes,
+    sshHosts: () => readSshConfigHosts(),
     onDaemonRead: (route) => startupLog.request(route),
   });
 
@@ -370,6 +394,8 @@ async function main(): Promise<void> {
     }
     hideTray();
     terminalHost.killAll();
+    // Only the forwards end: each remote daemon, and its runs, goes on (ADR-0084 M1).
+    remotes.closeAll();
     await daemon.shutdown();
     startupLog.record('quit.finished');
     // The log is best effort even on a disk that stopped answering.

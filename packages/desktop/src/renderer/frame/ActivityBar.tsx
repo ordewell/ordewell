@@ -57,16 +57,18 @@ export function ActivityBar(): JSX.Element {
         })}
       </div>
       <div className="frame-activity-items">
-        <IconButton
-          icon={SquareTerminal}
-          size={22}
-          className="frame-activity-item"
-          label="Toggle terminal"
-          title={`Toggle terminal${hint('terminal.toggle')}`}
-          active={layout.terminalOpen}
-          aria-pressed={layout.terminalOpen}
-          onClick={() => store.api.runCommand('terminal.toggle')}
-        />
+        {store.api.host === undefined && (
+          <IconButton
+            icon={SquareTerminal}
+            size={22}
+            className="frame-activity-item"
+            label="Toggle terminal"
+            title={`Toggle terminal${hint('terminal.toggle')}`}
+            active={layout.terminalOpen}
+            aria-pressed={layout.terminalOpen}
+            onClick={() => store.api.runCommand('terminal.toggle')}
+          />
+        )}
         <IconButton
           icon={Settings}
           size={22}

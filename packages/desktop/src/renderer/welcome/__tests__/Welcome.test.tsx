@@ -604,3 +604,42 @@ describe('Welcome: runners', () => {
 
 const KNOWN_OFF = RUNNER_IDS.map((id) => ({ id, enabled: false }));
 const KNOWN_ON = KNOWN_OFF.map(({ id }) => ({ id, enabled: true, auth: { state: 'signed-in' } }));
+
+describe('Welcome: another machine (ADR-0084)', () => {
+  function withRemote(): Record<string, ReturnType<typeof vi.fn>> {
+    const remote = {
+      hosts: vi.fn(async () => [{ target: 'devbox', source: 'ssh-config' }]),
+      connect: vi.fn(async (target: string) => ({ ok: true, target, home: '/home/me' })),
+      listFolder: vi.fn(async () => ({ ok: true, path: '/home/me', folders: [] })),
+      openFolder: vi.fn(async (target: string) => ({ ok: true, target, home: '/home/me' })),
+      release: vi.fn(async () => undefined),
+    };
+    Object.assign(window.ordewell, { remote });
+    return remote;
+  }
+
+  it('offers Connect to a machine beside Open folder', async () => {
+    installBridge({ recents: [] });
+    const remote = withRemote();
+    render(<Welcome status={CONNECTED} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Connect to a machine…' }));
+    expect(await screen.findByRole('dialog', { name: 'Connect to a machine' })).toBeInTheDocument();
+    await waitFor(() => expect(remote.hosts).toHaveBeenCalled());
+  });
+
+  it('draws a remote recent with its machine, asks this machine\'s daemon nothing about it, and reopens it over ssh', async () => {
+    const bridge = installBridge({
+      recents: [recent({ path: '/srv/app', name: 'app', displayPath: '/srv/app', host: 'devbox' })],
+      routes: { 'git.repos': () => ok({ repos: [] }), 'sessions.list': () => ok([]) },
+    });
+    const remote = withRemote();
+    render(<Welcome status={CONNECTED} />);
+    const card = (await within(section('Recent projects')).findByText('app')).closest('li');
+    if (!card) throw new Error('no card');
+    expect(card).toHaveTextContent('On devbox');
+    fireEvent.click(within(card).getByRole('button', { name: 'app' }));
+    await waitFor(() => expect(remote.openFolder).toHaveBeenCalledWith('devbox', '/srv/app'));
+    expect(bridge.app.openWorkspace).not.toHaveBeenCalled();
+    expect(bridge.daemon.call).not.toHaveBeenCalledWith('git.repos', expect.anything());
+  });
+});

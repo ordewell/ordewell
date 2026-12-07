@@ -15,6 +15,7 @@ export function setLoginTerminalOpener(next: OpenLoginTerminal | undefined): voi
 }
 
 export async function openLoginTerminal(runner: string, label: string): Promise<LoginTerminal> {
-  if (!opener) throw new Error('The login terminal is not available in this window.');
+  // A window on another machine has none (ADR-0084 M10): its sign-in would run on this one.
+  if (!opener) throw new Error('The login terminal is not available in this window. For a folder on another machine, sign in from a terminal there.');
   return opener(runner, label);
 }
