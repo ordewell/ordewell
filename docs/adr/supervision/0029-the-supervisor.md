@@ -5,6 +5,9 @@ amends: ["0009", "0013", "0020", "0022"]
 
 # 0029 — The supervisor: levels, live planner turns, execution tools and auto-merge
 
+*Pending:* [ADR-0084](../surfaces/0084-another-machine-drives-a-session-over-ssh-and-the-session-stays-where-it-runs.md)
+leaves another client's waiting user messages queued when one client's Stop ends
+planner work: that Stop no longer cancels every user message waiting for it.
 
 **Amends:** ADR-0009 and ADR-0022 — the planner gains execution tools, a further
 explicit exception to harness planners being read-only; ADR-0013 — "never
