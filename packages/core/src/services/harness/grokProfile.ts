@@ -4,6 +4,7 @@ import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
 import type { AcpAskedCall, AcpProfile } from './acpProfiles';
 import type { AcpToolCall } from './acpSchema';
 import { GROK_REPO_CONFIG } from './grokRepoConfig';
+import { isUnifiedGrokFile, isUnifiedGrokVersion, unifiedGrokRefusal } from './unifiedGrokBuild';
 
 /** Grok names an MCP tool `<server>__<tool>`, and the model calls it through its own `use_tool`. */
 const SERVER_PREFIX = `${ORDEWELL_MCP_SERVER_NAME}__`;
@@ -119,6 +120,19 @@ export const GROK_BUILD_PROFILE: AcpProfile = {
   // nothing and loads none of the repository's rules, hooks or servers.
   restricted: {
     args: [],
+    // `minVersion` sets no upper bound, and the unified build takes `grok` over.
+    untestedBuild: {
+      file: isUnifiedGrokFile,
+      versionLine: isUnifiedGrokVersion,
+      refusal: (platform) => unifiedGrokRefusal(
+        'grok-build',
+        'grok',
+        'the Grok CLI 1.0',
+        platform === 'win32'
+          ? '`irm https://x.ai/cli/install.ps1 | iex` and then `grok update --legacy-stable`'
+          : '`curl -fsSL https://x.ai/cli/install.sh | bash && grok update --legacy-stable`',
+      ),
+    },
     env: { GROK_SUBAGENTS: '0', GROK_WORKFLOWS: '0', GROK_FOLDER_TRUST: '1', ...COMPAT_OFF },
     privateCwd: true,
     configDirs: [GROK_HOME],

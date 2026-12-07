@@ -28,7 +28,7 @@ import { compactionBetween, endTurn, newTurn, outlivesItsCall, parentCall, reduc
 import { taskCompactAtOf } from '../taskCompactWindow';
 import { acpOrdewellBinding } from './acpOrdewell';
 import { currentValue, findOption, optionValues, type OptionRole } from './acpOptions';
-import type { AcpAskedCall, AcpExtensionHandler, AcpProfile } from './acpProfiles';
+import type { AcpAskedCall, AcpExtensionHandler, AcpProfile, AcpUntestedBuild } from './acpProfiles';
 import { acpAsk, acpRoles, decideRestricted } from './acpRoles';
 import { loopbackNoProxy } from './loopbackNoProxy';
 import { checkKeyRoute, grantKey, keyPinned, signInModel, withDeclaredSizes, type AcpKeyGrant } from './acpKeyRoute';
@@ -44,7 +44,11 @@ import { dirname } from 'path';
 import { spawnedCommand } from '../../plugins/types';
 import { taskCompletionContract, type McpClientConfig } from '../mcp';
 import { TurnOutcome } from './turnOutcome';
-import { failedRestrictionCheck } from './acpRestrictionCheck';
+import { failedRestrictionCheck, isUntestedBuild } from './acpRestrictionCheck';
+
+/** `env` less every variable any of `keys` sets. */
+const except = (env: Record<string, string>, keys: Record<string, string>[]): Record<string, string> =>
+  Object.fromEntries(Object.entries(env).filter(([name]) => !keys.some((key) => Object.hasOwn(key, name))));
 
 const DEFAULT_INIT_TIMEOUT_MS = 30_000;
 
@@ -371,6 +375,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     // Every process starts without the contract, a resumed one included, so
     // its first prompt carries it again.
     this.preamble = instructions.kind === 'prompt' ? contract : null;
+    if (this.restricted && restricted?.untestedBuild) await this.refuseUntestedBuild(restricted.untestedBuild, started, env, credential ?? {}, grant?.env ?? {});
     if (this.restricted && restricted?.check && dir) await this.checkRestriction(restricted.check.args, started, dir.path, env, credential ?? {}, grant?.env ?? {});
     return { command: spawnedCommand(this.profile.manifest), args, env, ...(files.length ? { files } : {}), ...(this.startDir ? { cwd: this.startDir } : {}) };
   }
@@ -381,12 +386,24 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
    * check that does not pass refuses the start before the agent runs (ADR-0060, R3).
    */
   private async checkRestriction(args: readonly string[], started: Started, startIn: string, env: Record<string, string>, ...keys: Record<string, string>[]): Promise<void> {
-    const withoutKeys = Object.fromEntries(Object.entries(env).filter(([name]) => !keys.some((key) => Object.hasOwn(key, name))));
+    const withoutKeys = except(env, keys);
     const failed = await failedRestrictionCheck(this.deps, { cwd: started.cwd, startIn, command: spawnedCommand(this.profile.manifest), args, env: withoutKeys });
     if (failed === null) return;
     const work = started.kind === 'planner' ? 'plan' : 'run a read-only task';
     const shown = [spawnedCommand(this.profile.manifest), ...args].join(' ');
     throw new Error(`${this.name} cannot ${work}: \`${shown}\` refused the config that restricts it, which it would otherwise run without: ${failed}`);
+  }
+
+  /**
+   * Refuses a restricted start whose command is a build its controls were never
+   * checked on (ADR-0060, R3), asked where the agent would start and with none
+   * of the key's variables.
+   */
+  private async refuseUntestedBuild(build: AcpUntestedBuild, started: Started, env: Record<string, string>, ...keys: Record<string, string>[]): Promise<void> {
+    const run = { cwd: started.cwd, startIn: this.startDir ?? started.cwd, command: spawnedCommand(this.profile.manifest), env: except(env, keys) };
+    if (!(await isUntestedBuild(this.deps, build, run))) return;
+    const work = started.kind === 'planner' ? 'plan' : 'run a read-only task';
+    throw new Error(`${this.name} cannot ${work}: ${build.refusal(this.deps.platform ?? process.platform)}`);
   }
 
   /**

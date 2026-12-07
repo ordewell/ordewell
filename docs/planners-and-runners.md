@@ -92,6 +92,21 @@ built-in runner, which needs no coding agent installed
 Gemini CLI needs a paid Gemini API key, Vertex AI or a Gemini Code Assist Standard or Enterprise licence; Google stopped serving free, AI Pro and AI Ultra accounts on 2026-06-18.
 DeepSeek Harness runs on a DeepSeek or OpenRouter API key saved in Ordewell (`/key-set`).
 
+The vendor of Cursor and Grok Build now ships one new unified CLI under both names, which is not tested
+with Ordewell yet. Here, Cursor means the Cursor CLI (`cursor-agent`) and [Grok Build](#grok-build) the
+Grok CLI that came before it. Install the Cursor CLI with its own installer, then sign in with
+`cursor-agent login`:
+
+```bash
+curl https://cursor.com/install -fsS | bash
+```
+
+On Windows, in PowerShell: `irm 'https://cursor.com/install?win32=true' | iex`. The vendor's current pages
+give the unified CLI's installer (`https://x.ai/cli/unified/install.sh`) instead. On macOS and Linux,
+where that one finds no `cursor-agent`, it takes the name. While `cursor-agent` leads to that build,
+Ordewell starts no Cursor planner and no read-only Cursor task, and says so; writable tasks are not
+checked. Running the installer above points `cursor-agent` back at the Cursor CLI.
+
 ## Who runs tasks
 
 Every AI task runs on a runner. A coding-agent CLI is set up outside Ordewell, and the
@@ -401,12 +416,29 @@ transcript.
 
 ## Grok Build
 
-[Grok Build](https://docs.grok.com/build/overview) 1.0.98 or later (`grok`)
-runs tasks over its own ACP server (`grok agent --no-leader stdio`), and plans
-on an OpenRouter key saved in Ordewell. It has no read-only mode, so a plan
-never gives it a read-only task
+Grok Build here is the Grok CLI (`grok`) that came before the vendor's new
+unified CLI, which is not tested with Ordewell yet. Version 1.0.98 or later of
+it runs tasks over its own ACP server (`grok agent --no-leader stdio`), and
+plans on an OpenRouter key saved in Ordewell. It has no read-only mode, so a
+plan never gives it a read-only task
 ([ADR-0060](adr/runners/0060-acp-runners-are-data-on-one-connector.md), Grok Build).
-Install it with `curl -fsSL https://x.ai/cli/install.sh | bash`.
+
+Install it with the vendor's installer for that CLI:
+
+```bash
+curl -fsSL https://x.ai/cli/install.sh | bash
+```
+
+On Windows, in PowerShell: `irm https://x.ai/cli/install.ps1 | iex`.
+
+The vendor's current pages give the unified CLI's installer
+(`https://x.ai/cli/unified/install.sh`) instead, which takes over the `grok`
+command. If `grok --version` shows a version starting with `2.`, you have that
+build, and Ordewell starts no Grok Build planner on it, and says so. Writable
+tasks are not checked. To go back on macOS or Linux, the vendor gives
+`curl -fsSL https://x.ai/cli/install.sh | bash && grok update --legacy-stable`
+([what's new](https://docs.grok.com/build/whats-new)). Teams managed by an
+organization ask their admin instead.
 
 With an OpenRouter key saved in Ordewell (`/key-set`), each Grok process runs in
 a Grok home of its own whose settings name the task's model as an OpenRouter

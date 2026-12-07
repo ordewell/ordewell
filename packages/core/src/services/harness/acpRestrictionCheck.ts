@@ -1,4 +1,8 @@
+import { accessSync, constants, realpathSync, statSync } from 'fs';
+import { posix } from 'path';
+import { augmentedPath } from '../../utils/shellPath';
 import type { AgentProcessDeps } from './AgentAdapter';
+import type { AcpUntestedBuild } from './acpProfiles';
 import { RunnerProcess } from './runnerProcess';
 import { PROVIDER_KEY_VARIABLES } from '../apiProviders';
 
@@ -28,6 +32,41 @@ export interface RestrictionCheckRun {
  * so the start is refused, never run on a config the agent may not have read.
  */
 export async function failedRestrictionCheck(deps: AgentProcessDeps, run: RestrictionCheckRun): Promise<string | null> {
+  return (await runWithoutKeys(deps, run)).failed;
+}
+
+/**
+ * Whether the command a restricted start would run is `build`: by the name of
+ * the file it leads to, then, where the build names itself, by its
+ * `--version`. A file not found and a command that does not answer are not it.
+ */
+export async function isUntestedBuild(deps: AgentProcessDeps, build: AcpUntestedBuild, run: Omit<RestrictionCheckRun, 'args'>): Promise<boolean> {
+  if ((deps.platform ?? process.platform) !== 'win32') {
+    const file = fileRun(run.command, await (deps.resolvePath ?? augmentedPath)(), run.startIn);
+    if (file !== null && build.file(posix.basename(file))) return true;
+  }
+  if (!build.versionLine) return false;
+  const { failed, stdout } = await runWithoutKeys(deps, { ...run, args: ['--version'] });
+  return failed === null && build.versionLine(stdout.split('\n')[0].trim());
+}
+
+/** The file a POSIX spawn of `command` runs, links followed: the first executable of that name on `PATH`. */
+function fileRun(command: string, PATH: string, from: string): string | null {
+  for (const dir of PATH.split(posix.delimiter).filter(Boolean)) {
+    const candidate = posix.resolve(from, dir, command);
+    try {
+      if (!statSync(candidate).isFile()) continue;
+      accessSync(candidate, constants.X_OK);
+      return realpathSync(candidate);
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+/** Runs one of a restricted start's own checks to its end, holding no provider key. */
+async function runWithoutKeys(deps: AgentProcessDeps, run: RestrictionCheckRun): Promise<{ failed: string | null; stdout: string }> {
   const proc = new RunnerProcess(deps);
   let out = '';
   try {
@@ -35,14 +74,14 @@ export async function failedRestrictionCheck(deps: AgentProcessDeps, run: Restri
       proc.readStdout((text) => { out += text; });
     });
   } catch (error) {
-    return `it could not be run: ${error instanceof Error ? error.message : String(error)}`;
+    return { failed: `it could not be run: ${error instanceof Error ? error.message : String(error)}`, stdout: out };
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
   const gaveUp = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), run.timeoutMs ?? RESTRICTION_CHECK_TIMEOUT_MS); });
   const how = await Promise.race([proc.ended.then(() => 'ended' as const), gaveUp]);
   clearTimeout(timer);
   proc.dispose();
-  if (how === 'timeout') return 'it did not finish in time';
-  if (proc.exitCode === 0) return null;
-  return proc.withStderrTail(`it ${proc.describeExit()}${out.trim() ? `:\n${proc.redact(out.trim())}` : ''}`);
+  if (how === 'timeout') return { failed: 'it did not finish in time', stdout: out };
+  if (proc.exitCode === 0) return { failed: null, stdout: out };
+  return { failed: proc.withStderrTail(`it ${proc.describeExit()}${out.trim() ? `:\n${proc.redact(out.trim())}` : ''}`), stdout: out };
 }
