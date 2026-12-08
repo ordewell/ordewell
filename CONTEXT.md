@@ -2759,7 +2759,9 @@ task record keeps the integration tip it started from per repo and the task
 branch tip before landing removes it. `task_diff` compares against that task
 start, so predecessor changes are excluded even after the worktree is gone. Once
 the run closes and the record goes, a completed task's diff is read from the
-merge commits that landed it, which its *Handoff* keeps. It is plain JSON so it
+merge commits that landed it, which its *Handoff* keeps. A person's host is also
+given the whole file on each side from the commits a patch is between, since
+landing removes the branch it would read them from. It is plain JSON so it
 can persist with the plan state, and a new run mints a new record. Task ids are
 only unique within one plan, so every operation that acts on a task takes the run
 it belongs to.

@@ -172,7 +172,7 @@ function CheckoutFileDiff({ api, tab, repo, path, kind }: {
         <p className="dk-banner" role="note">This file is untracked: the whole file is the change.</p>
       )}
       {sides?.partial && (
-        <p className="dk-banner" role="note">Only the changed lines are shown: the file as this pair of trees holds it could not be read, or has moved on since.</p>
+        <p className="dk-banner" role="note">Showing only the changed lines. The full file is not available for this view.</p>
       )}
       {body()}
       {editor && hunks.map((hunk, index) => (

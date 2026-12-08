@@ -498,13 +498,26 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     return entries;
   }
 
-  /** `ls-tree -z` of one path or one directory's children, relative to the scope root. */
-  async function treeEntries(scope: Scope, spec: string): Promise<Array<{ mode: string; type: string; object: string; path: string }>> {
-    if (scope.at.commit === null) return [];
-    return nulList(await gitOut(scope.cwd, ['ls-tree', '-z', scope.at.commit, '--', spec])).flatMap((row) => {
+  function lsRows(out: string): Array<{ mode: string; type: string; object: string; path: string }> {
+    return nulList(out).flatMap((row) => {
       const match = /^(\d+) (\w+) ([a-f0-9]+)\t([\s\S]+)$/.exec(row);
       return match ? [{ mode: match[1], type: match[2], object: match[3], path: match[4] }] : [];
     });
+  }
+
+  /** `ls-tree -z` of one path or one directory's children, relative to the scope root. */
+  async function treeEntries(scope: Scope, spec: string): Promise<Array<{ mode: string; type: string; object: string; path: string }>> {
+    if (scope.at.commit === null) return [];
+    return lsRows(await gitOut(scope.cwd, ['ls-tree', '-z', scope.at.commit, '--', spec]));
+  }
+
+  /** A side of a task's diff, shown as `content` shows a file of a commit: a link, a large file and a binary one are not. */
+  async function sideAt(cwd: string, commit: string, file: string): Promise<string | null | undefined> {
+    const [blob] = lsRows(await gitOut(cwd, ['ls-tree', '-z', '--full-tree', commit, '--', file]));
+    if (!blob || blob.path !== file) return null;
+    if (blob.mode === '120000' || blob.type !== 'blob') return undefined;
+    if (Number((await gitOut(cwd, ['cat-file', '-s', blob.object])).trim()) > maxFileBytes) return undefined;
+    return textOf(await blobBytes(cwd, blob.object));
   }
 
   async function entriesAt(scope: Scope, rel: string, dir: string): Promise<FileTreeEntry[]> {
@@ -869,14 +882,19 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     return file.split('\\').join('/');
   }
 
-  function answer(at: ReadAt, file: string, bytes: Buffer): FileContentResponse {
-    if (bytes.subarray(0, BINARY_SNIFF).includes(0)) return { at, path: file, kind: 'binary', size: bytes.length };
-    let text: string;
+  /** A file's bytes as text, or undefined for a binary one. */
+  function textOf(bytes: Buffer): string | undefined {
+    if (bytes.subarray(0, BINARY_SNIFF).includes(0)) return undefined;
     try {
-      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     } catch {
-      return { at, path: file, kind: 'binary', size: bytes.length };
+      return undefined;
     }
+  }
+
+  function answer(at: ReadAt, file: string, bytes: Buffer): FileContentResponse {
+    const text = textOf(bytes);
+    if (text === undefined) return { at, path: file, kind: 'binary', size: bytes.length };
     return { at, path: file, kind: 'text', text, hash: createHash('sha256').update(bytes).digest('hex'), size: bytes.length };
   }
 
@@ -903,7 +921,9 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
   /**
    * A task's diff as the run reads it for a verdict and VS Code, through
    * `readTaskDiff`, or the patch a read-only task saved (ADR-0050). Names are
-   * those a person may be shown (ADR-0064 R3).
+   * those a person may be shown (ADR-0064 R3). A path read from commits also
+   * carries the whole file on each side: once a task has landed, no scope holds
+   * it to ask `content` for.
    */
   async function taskDiff(workspace: string, sessionId: string, taskId: string, options: Pick<TaskDiffRead, 'repo' | 'path'> & { names?: boolean }): Promise<TaskDiffResult> {
     if (options.path !== undefined) checked(options.path);
@@ -914,8 +934,8 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     const read = saved
       ? readSavedPatch(readTaskPatch({ baseDir: workspace, sessionId }, taskId, saved.attempt), saved, options)
       : run?.tasks[taskId]
-        ? await readTaskDiff(invoker, run, taskId, options)
-        : await diffWithoutRecord(task, { runOpen: run !== undefined, merged: plan.mergedRun !== undefined }, (landings) => readLandedDiff(invoker, workspace, landings, options));
+        ? await readTaskDiff(invoker, run, taskId, options, sideAt)
+        : await diffWithoutRecord(task, { runOpen: run !== undefined, merged: plan.mergedRun !== undefined }, (landings) => readLandedDiff(invoker, workspace, landings, options, sideAt));
     if (!options.names || !read.available) return read;
     return { available: true, text: read.text.split('\0').filter((name) => name && userPath(name)).join('\0') };
   }

@@ -311,7 +311,7 @@ function ReviewDiff({ api, tab, scope, repo, path }: { api: FrameApi; tab: Tab; 
         )}
       />
       {sides?.partial && (
-        <Banner>Only the changed lines are shown: the file as this scope holds it could not be read, or has moved on since.</Banner>
+        <Banner>Showing only the changed lines. The full file is not available for this view.</Banner>
       )}
       {unplaced.length > 0 && (
         <div className="changes-unplaced">

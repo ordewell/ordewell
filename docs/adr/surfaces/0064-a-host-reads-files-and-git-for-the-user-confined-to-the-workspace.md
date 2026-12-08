@@ -106,7 +106,7 @@ relative to the workspace, `.` for the root) and the view scope (`scope`, with
 | `GET /api/git/log` | A page of commits with parents and refs, for the commit graph. |
 | `GET /api/git/commit` | One commit's message, author and changed files; its patch per file. |
 | `GET /api/git/branches` | Local and remote-tracking branches, marking those Ordewell created and any a live run lands on. |
-| `GET /api/plans/:sessionId/tasks/:taskId/diff` | A task's diff, as `readTaskDiff` reads it for VS Code, or from its landing merges once its run has closed ([ADR-0012](../planner/0012-the-task-query-read-channel.md)). |
+| `GET /api/plans/:sessionId/tasks/:taskId/diff` | A task's diff, as `readTaskDiff` reads it for VS Code, or from its landing merges once its run has closed ([ADR-0012](../planner/0012-the-task-query-read-channel.md)). A path read from commits also answers the file on each side, bounded as R5 bounds a file. |
 
 The run's whole diff stays on the existing `GET /api/plans/:sessionId/isolation/diff`.
 
@@ -170,3 +170,4 @@ The run's whole diff stays on the existing `GET /api/plans/:sessionId/isolation/
 - 2026-11-05 — renumbered before publication to avoid a collision with main.
 - 2026-11-13 — a workspace folder that is no repository reads as a git-less checkout (`repo` `.`), and is the desktop Explorer's default beside its repositories.
 - 2026-12-08 — the task diff route reads a completed task's landing merges once its run has closed.
+- 2026-12-08 — a path of it read from commits carries the whole file before and after, since landing removes the branch the task scope would read; a binary, too large or linked side, or another's change between two of a task's landings, leaves the patch alone.

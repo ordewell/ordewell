@@ -174,6 +174,36 @@ describe('a diff tab', () => {
     expect(screen.getByRole('tabpanel')).toHaveTextContent('Working tree');
   });
 
+  it('draws a landed task\'s whole files from the diff\'s own sides, with no banner', async () => {
+    const { daemon } = await mount();
+    const before = 'import okta from \'okta\';\n\nexport function login() {\n  return null;\n}\n';
+    const after = 'import okta from \'okta\';\n\nexport function login() {\n  return okta();\n}\n';
+    daemon.answers['plans.taskDiff'] = ok({ available: true, text: `[repo .] src/sso.ts: +1 -1\n${PATCH}`, sides: { before, after } });
+    daemon.answers['files.content'] = { ok: false, status: 404, error: 'The task is gone.' };
+    await openDiff('t1');
+
+    expect(diffEditors[0]!.options.original.text).toBe(before);
+    expect(diffEditors[0]!.options.modified.text).toBe(after);
+    expect(screen.queryByText(/only the changed lines/i)).not.toBeInTheDocument();
+    // Line numbers are the file's own, so a comment points where it was made.
+    select(4, 4, '  return okta();');
+    fireEvent.click(screen.getByRole('button', { name: 'Comment to task #1' }));
+    expect(screen.getByRole('form', { name: 'Comment on src/sso.ts, line 4' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a task\'s', { kind: 'diff' as const, id: fileTabId('.', 'src/sso.ts'), title: 'sso.ts', scope: { kind: 'task' as const, sessionId: 's1', taskId: 't1' } }],
+    ['the checkout\'s', { kind: 'diff' as const, id: checkoutDiffTabId('.', 'src/sso.ts', 'unstaged'), title: 'sso.ts', scope: { kind: 'checkout' as const } }],
+  ])('says plainly that %s diff shows only the changed lines when there is no whole file', async (_, tab) => {
+    const { daemon } = await mount();
+    daemon.answers['files.content'] = { ok: false, status: 404, error: 'The file is gone.' };
+    act(() => store.api.openTab(tab));
+    await waitFor(() => expect(diffEditors).toHaveLength(1));
+
+    expect(screen.getByText('Showing only the changed lines. The full file is not available for this view.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('says a task with no diff to show has none, and keeps a read that failed an error', async () => {
     const { daemon } = await mount();
     daemon.answers['plans.taskDiff'] = ok({ available: false, cause: 'read-only', reason: 'A read-only task lands no changes.' });
