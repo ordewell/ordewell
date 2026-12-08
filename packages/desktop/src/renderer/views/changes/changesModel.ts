@@ -145,12 +145,17 @@ export interface DiffSides {
   original: string;
   modified: string;
   lines: { original: number[]; modified: number[] };
-  /** Only the changed regions are drawn: the file itself could not be read. */
+  /** Only the changed regions are drawn: there is no whole file to draw them in. */
   partial: boolean;
 }
 
 function numbered(text: string): number[] {
   return Array.from({ length: splitLines(text).length }, (_, i) => i + 1);
+}
+
+/** The whole file on each side, each drawn line its own. */
+export function wholeSides(original: string, modified: string): DiffSides {
+  return { original, modified, lines: { original: numbered(original), modified: numbered(modified) }, partial: false };
 }
 
 /**
@@ -161,9 +166,7 @@ function numbered(text: string): number[] {
 export function diffSides(patch: FilePatch, modified: string | undefined): DiffSides {
   if (modified !== undefined) {
     const original = patch.added ? '' : originalOf(modified, patch);
-    if (original !== undefined) {
-      return { original, modified, lines: { original: numbered(original), modified: numbered(modified) }, partial: false };
-    }
+    if (original !== undefined) return wholeSides(original, modified);
   }
   const sides = { original: [] as string[], modified: [] as string[] };
   const lines = { original: [] as number[], modified: [] as number[] };

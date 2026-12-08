@@ -41,7 +41,21 @@ export interface TaskDiffRead {
  */
 export type TaskDiffCause = 'no-record' | 'no-run' | 'not-attributable' | 'read-only' | 'error';
 
-export type TaskDiffResult = { available: true; text: string } | { available: false; reason: string; cause: TaskDiffCause };
+/** The whole file before and after the change one path's patch shows; empty on the side where there is no file. */
+export interface TaskDiffSides {
+  before: string;
+  after: string;
+}
+
+export type TaskDiffResult = { available: true; text: string; sides?: TaskDiffSides } | { available: false; reason: string; cause: TaskDiffCause };
+
+/**
+ * A file at a commit as text, named from its repository's top: null where the
+ * commit holds none there, undefined where it holds what is not shown as text.
+ * A host that draws whole files passes one to a read of a path; the planner and
+ * a verdict pass none.
+ */
+export type SideReader = (cwd: string, commit: string, file: string) => Promise<string | null | undefined>;
 
 export const TASK_DIFF_NO_RECORD = 'Task diff is not available yet: the saved run holds no worktree record for this task. A task has one once it has started in its own worktree, and loses it when its work is merged.';
 
@@ -64,6 +78,16 @@ interface DiffFile {
   added: string;
   removed: string;
   patch(): Promise<string>;
+  /** The commits its patches are between, oldest first, where all of its change is committed. */
+  spans?: Span[];
+}
+
+interface Span {
+  cwd: string;
+  from: string;
+  to: string;
+  /** From the repository's top. */
+  file: string;
 }
 
 /**
@@ -275,14 +299,35 @@ const REFUSED_PATH = 'Refused task_diff path: use a literal repo-relative file p
 
 const failed = (err: unknown): TaskDiffResult => taskDiffUnavailable('error', `Task diff is not available: ${err instanceof Error ? err.message : String(err)}`);
 
+/**
+ * Both sides of a file as its spans changed it. Undefined where a side is not
+ * text, or where the file changed between two spans: that is another's work,
+ * which whole files would show as the task's.
+ */
+async function sidesOf(spans: readonly Span[], read: SideReader): Promise<TaskDiffSides | undefined> {
+  let before: string | null | undefined;
+  let after: string | null | undefined;
+  for (const [index, { cwd, from, to, file }] of spans.entries()) {
+    const start = await read(cwd, from, file);
+    if (start === undefined || (index > 0 && start !== after)) return undefined;
+    if (index === 0) before = start;
+    after = await read(cwd, to, file);
+    if (after === undefined) return undefined;
+  }
+  return { before: before ?? '', after: after ?? '' };
+}
+
 /** What `task_diff` answers of the files a task changed: their list, their names, or the patch of the one `path` names. */
-async function answered(files: DiffFile[], options: TaskDiffRead): Promise<TaskDiffResult> {
+async function answered(files: DiffFile[], options: TaskDiffRead, read?: SideReader): Promise<TaskDiffResult> {
   if (options.path !== undefined) {
     const selected = files.filter((f) => f.path === options.path);
     if (selected.length === 0) return taskDiffUnavailable('error', `No changed file matches "${options.path}"${options.repo ? ` in repository ${options.repo}` : ''}. Read the file list first.`);
     const patches: string[] = [];
     for (const file of selected) patches.push(`[repo ${file.repo}] ${file.path}\n${await file.patch()}`);
-    return { available: true, text: patches.join('\n') };
+    const spans = selected.length === 1 ? selected[0].spans : undefined;
+    // The patch stands without them, so a side git cannot give is no failed read.
+    const sides = read && spans ? await sidesOf(spans, read).catch(() => undefined) : undefined;
+    return { available: true, text: patches.join('\n'), ...(sides ? { sides } : {}) };
   }
   // NUL-joined for a reader that is no person, since a path can hold anything else.
   if (options.names) return { available: true, text: files.map((f) => (f.repo === '.' ? f.path : `${f.repo}/${f.path}`)).join('\0') };
@@ -301,7 +346,7 @@ const lockFree = (invoker: GitInvoker): GitInvoker => ({
  * parent. A file two of its landings changed counts both and shows both
  * patches.
  */
-export async function readLandedDiff(invoker: GitInvoker, workspace: string, landings: readonly HandoffLanding[], options: TaskDiffRead): Promise<TaskDiffResult> {
+export async function readLandedDiff(invoker: GitInvoker, workspace: string, landings: readonly HandoffLanding[], options: TaskDiffRead, sides?: SideReader): Promise<TaskDiffResult> {
   if (options.path !== undefined && !allowedPath(options.path)) return taskDiffUnavailable('error', REFUSED_PATH);
   const wanted = landings.filter((landing) => options.repo === undefined || landing.repo === options.repo);
   if (wanted.length === 0) return taskDiffUnavailable('error', `No repository matches "${options.repo}" in this task's landed work.`);
@@ -340,13 +385,14 @@ export async function readLandedDiff(invoker: GitInvoker, workspace: string, lan
       for (const file of stats(await git(reader, cwd, [...diffArgs, '--numstat', '-z'])).filter((f) => allowedPath(f.path))) {
         const key = `${repo}\0${file.path}`;
         const patch = () => git(reader, cwd, [...diffArgs, '--', `:(top,literal)${prefix}${file.path}`]);
+        const span = { cwd, from: `${merge}^1`, to: merge, file: `${prefix}${file.path}` };
         const earlier = files.get(key);
         files.set(key, earlier
-          ? { ...earlier, added: summed(earlier.added, file.added), removed: summed(earlier.removed, file.removed), patch: async () => `${await earlier.patch()}${await patch()}` }
-          : { ...file, repo, patch });
+          ? { ...earlier, added: summed(earlier.added, file.added), removed: summed(earlier.removed, file.removed), patch: async () => `${await earlier.patch()}${await patch()}`, spans: [...earlier.spans ?? [], span] }
+          : { ...file, repo, patch, spans: [span] });
       }
     }
-    return await answered([...files.values()], options);
+    return await answered([...files.values()], options, sides);
   } catch (err: unknown) {
     return failed(err);
   }
@@ -381,7 +427,7 @@ export async function diffWithoutRecord(
   return taskDiffUnavailable('no-run', TASK_DIFF_NO_RUN);
 }
 
-export async function readTaskDiff(invoker: GitInvoker, run: IsolationRun, taskId: string, options: TaskDiffRead): Promise<TaskDiffResult> {
+export async function readTaskDiff(invoker: GitInvoker, run: IsolationRun, taskId: string, options: TaskDiffRead, sides?: SideReader): Promise<TaskDiffResult> {
   const record = run.tasks[taskId];
   if (!record) return taskDiffUnavailable('no-record', TASK_DIFF_NO_RECORD);
   // A read-only task's sealed runs may write its worktree, `.git` file
@@ -441,7 +487,9 @@ export async function readTaskDiff(invoker: GitInvoker, run: IsolationRun, taskI
       const allowed = (file: string) => allowedPath(file) && !ordewells(file);
       // A tracked path is in the diff only because the task put it there: Ordewell's links are never committed.
       for (const file of listed.filter((f) => allowed(f.path))) {
-        files.push({ ...file, repo: repo.path, patch: () => git(reader, cwd, [...diffArgs, '--', `:(top,literal)${prefix}${file.path}`]) });
+        // A live worktree's after side is on disk, where the host reads it as a file of the task's scope.
+        const spans = live ? undefined : [{ cwd, from: base, to: target[0], file: `${prefix}${file.path}` }];
+        files.push({ ...file, repo: repo.path, patch: () => git(reader, cwd, [...diffArgs, '--', `:(top,literal)${prefix}${file.path}`]), spans });
       }
       if (live) {
         const workspace = path.join(entry.worktree, prefix);
@@ -460,7 +508,7 @@ export async function readTaskDiff(invoker: GitInvoker, run: IsolationRun, taskI
         }
       }
     }
-    return await answered(files, options);
+    return await answered(files, options, sides);
   } catch (err: unknown) {
     return failed(err);
   }

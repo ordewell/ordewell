@@ -3,7 +3,7 @@ import type { ViewScope } from '../../frame/api';
 import { callDaemon, messageOf } from '../../session/daemon';
 import type { TaskDiffCause } from '@ordewell/core';
 import {
-  changeLetter, diffSides, parsePatch, parseTaskDiffList, taskFilePatch,
+  changeLetter, diffSides, parsePatch, parseTaskDiffList, taskFilePatch, wholeSides,
   type ChangedFile, type DiffSides, type FilePatch, type TaskDiffUnavailable,
 } from './changesModel';
 
@@ -58,14 +58,19 @@ async function gitDiff(workspace: string, repo: string, scope: ReviewScope, path
   return parsed;
 }
 
-type TaskDiffText = { available: true; text: string } | ({ available: false } & TaskDiffUnavailable);
+/** A path's whole file before and after, which the daemon sends where the task's work is read from commits. */
+type FileSides = { before: string; after: string };
+
+type TaskDiffText = { available: true; text: string; sides?: FileSides } | ({ available: false } & TaskDiffUnavailable);
+
+const isSides = (value: unknown): value is FileSides => isRecord(value) && typeof value.before === 'string' && typeof value.after === 'string';
 
 const CAUSES: ReadonlySet<unknown> = new Set<TaskDiffCause>(['no-record', 'no-run', 'not-attributable', 'read-only', 'error']);
 const isCause = (value: unknown): value is TaskDiffCause => CAUSES.has(value);
 
 function parseTaskDiff(data: unknown): TaskDiffText | undefined {
   if (!isRecord(data)) return undefined;
-  if (data.available === true && typeof data.text === 'string') return { available: true, text: data.text };
+  if (data.available === true && typeof data.text === 'string') return { available: true, text: data.text, ...(isSides(data.sides) ? { sides: data.sides } : {}) };
   if (data.available !== false || typeof data.reason !== 'string') return undefined;
   // A daemon from before the cause, or one naming a cause this app does not know, is heard as a failure: only a cause it names excuses a missing diff.
   return { available: false, cause: isCause(data.cause) ? data.cause : 'error', reason: data.reason };
@@ -133,23 +138,27 @@ export type FileDiff =
 
 /**
  * One file's change in a scope, as the diff tab draws it. The patch is the
- * daemon's; the after side is the file as the scope holds it now, and the
- * before side is that with the patch undone. Where the after side cannot be
- * read (a merged task's worktree is gone) the tab draws the hunks alone.
+ * daemon's, and so are both sides where it sends them: a landed task has no
+ * worktree or branch left to read. Else the after side is the file as the scope
+ * holds it now, and the before side is that with the patch undone. With
+ * neither, the tab draws the hunks alone.
  */
 export async function readFileDiff(workspace: string, scope: ReviewScope, repo: string, path: string): Promise<FileDiff> {
   try {
     let text: string;
+    let whole: FileSides | undefined;
     if (scope.kind === 'task') {
       const answer = await taskDiff(workspace, scope.sessionId, scope.taskId, { repo, path });
       if (!answer.available) return { kind: answer.cause === 'error' ? 'error' : 'unavailable', message: answer.reason };
       text = taskFilePatch(answer.text);
+      whole = answer.sides;
     } else {
       text = (await gitDiff(workspace, repo, scope, path)).patch ?? '';
     }
     const patch = parsePatch(text);
     if (patch.binary) return { kind: 'binary' };
     if (patch.hunks.length === 0) return { kind: 'unchanged' };
+    if (whole) return { kind: 'text', sides: wholeSides(whole.before, whole.after), patch };
     let after: string | undefined;
     if (patch.deleted) after = '';
     else {
