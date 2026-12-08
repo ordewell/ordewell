@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -110,6 +110,28 @@ describe.skipIf(!hasGit)('a task diff after its run merged and closed', () => {
     env.done();
   });
 
+  it('gives the host the whole file on each side, which no scope can read any more', async () => {
+    const env = await mergedRun('merged-sides');
+    env.done();
+    const target = { workspace: env.workspace, repo: '.', scope: 'task' as const, sessionId: 'merged-sides', taskId: 't1' };
+    await expect(reader.content(target, 'slugify.js')).rejects.toMatchObject({ code: 'gone' });
+
+    expect(await reader.taskDiff(env.workspace, 'merged-sides', 't1', { repo: '.', path: 'slugify.js' }))
+      .toMatchObject({ available: true, sides: { before: '', after: 'export const slugify = (s) => s;\n' } });
+    // The planner reads the patch alone, as before.
+    expect((await env.ask({ task: '#1', path: 'slugify.js' })).body).not.toHaveProperty('sides');
+  });
+
+  it('gives them too for a landed task of a run still open, whose branch landing removed', async () => {
+    const env = await mergedRun('open-sides', false);
+    env.done();
+    expect(git(env.workspace, 'branch', '--list', 'ordewell/*/1-*')).toBe('');
+
+    expect(await reader.taskDiff(env.workspace, 'open-sides', 't1', { repo: '.', path: 'slugify.js' }))
+      .toMatchObject({ available: true, sides: { before: '', after: 'export const slugify = (s) => s;\n' } });
+    await env.session.discardRun();
+  });
+
   it('names the merge commit instead of a diff once the checkout no longer holds it', async () => {
     const env = await mergedRun('reset-away');
     const merge = git(env.workspace, 'rev-parse', 'HEAD');
@@ -173,19 +195,70 @@ describe.skipIf(!hasGit)('a task diff after its run merged and closed', () => {
   });
 });
 
+/** A merge of its own, as a landing makes one: `files` committed on a branch (null removes one), then merged with `--no-ff`. */
+function landing(root: string, branch: string, files: Record<string, string | null>): string {
+  git(root, 'switch', '-q', '-c', branch);
+  for (const [file, content] of Object.entries(files)) {
+    if (content === null) rmSync(join(root, file));
+    else writeFileSync(join(root, file), content);
+  }
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', branch);
+  git(root, 'switch', '-q', 'main');
+  git(root, 'merge', '-q', '--no-ff', '-m', `Merge: ${branch}`, branch);
+  return git(root, 'rev-parse', 'HEAD');
+}
+
+describe.skipIf(!hasGit)('the whole files the host reads from landing merges', () => {
+  /** A copy of a merged run's saved session, its task's landings swapped for merges `make` builds on top of it. */
+  async function landedAs(sessionId: string, make: (workspace: string) => string[]) {
+    const env = await mergedRun(sessionId);
+    env.done();
+    const merges = make(env.workspace);
+    const saved = loadSession(sessionId, env.workspace)!;
+    saved.plan.tasks[0].handoff!.change!.landings = merges.map((merge) => ({ repo: '.', merge }));
+    // Under an id of its own, so no late save of the live session writes over it: a file name holds an id's first eight characters.
+    saveSession(saved.plan, 'build it', env.workspace, `landed-${sessionId}`);
+    return async (path: string) => {
+      const read = await reader.taskDiff(env.workspace, `landed-${sessionId}`, 't1', { repo: '.', path });
+      expect(read).toMatchObject({ available: true });
+      return read.available ? read.sides : undefined;
+    };
+  }
+
+  it('gives a removed file its before side, and an edited one both, unchanged lines included', async () => {
+    const sides = await landedAs('sides-removed', (root) => {
+      writeFileSync(join(root, 'kept.txt'), 'a\nb\nc\n');
+      git(root, 'add', '-A');
+      git(root, 'commit', '-q', '-m', 'kept');
+      return [landing(root, 'change', { 'slugify.js': null, 'kept.txt': 'a\nB\nc\n' })];
+    });
+    expect(await sides('slugify.js')).toEqual({ before: 'export const slugify = (s) => s;\n', after: '' });
+    expect(await sides('kept.txt')).toEqual({ before: 'a\nb\nc\n', after: 'a\nB\nc\n' });
+  });
+
+  it('joins two landings of a file only while nothing else changed it between them', async () => {
+    const sides = await landedAs('sides-two', (root) => {
+      const first = landing(root, 'first', { 'joined.txt': 'one\n', 'parted.txt': 'one\n' });
+      landing(root, 'sibling', { 'parted.txt': 'sibling\n' });
+      return [first, landing(root, 'second', { 'joined.txt': 'two\n', 'parted.txt': 'two\n' })];
+    });
+    expect(await sides('joined.txt')).toEqual({ before: '', after: 'two\n' });
+    expect(await sides('parted.txt')).toBeUndefined();
+  });
+
+  it('sends the patch alone for a file too large to show, or binary on one side', async () => {
+    const sides = await landedAs('sides-unshown', (root) => [
+      landing(root, 'unshown', { 'large.txt': 'x\n'.repeat(600_000), 'blob.bin': 'a\0b', 'small.txt': 'small\n' }),
+    ]);
+    expect(await sides('large.txt')).toBeUndefined();
+    expect(await sides('blob.bin')).toBeUndefined();
+    expect(await sides('small.txt')).toEqual({ before: '', after: 'small\n' });
+  });
+});
+
 describe.skipIf(!hasGit)('a diff read from landing merges', () => {
   const invoker = { exec: defaultExecFile, resolvePath: async () => process.env.PATH ?? '' };
-
-  /** A merge of its own, as a landing makes one: `files` committed on a branch, then merged with `--no-ff`. */
-  function landing(root: string, branch: string, files: Record<string, string>): string {
-    git(root, 'switch', '-q', '-c', branch);
-    for (const [file, content] of Object.entries(files)) writeFileSync(join(root, file), content);
-    git(root, 'add', '-A');
-    git(root, 'commit', '-q', '-m', branch);
-    git(root, 'switch', '-q', 'main');
-    git(root, 'merge', '-q', '--no-ff', '-m', `Merge: ${branch}`, branch);
-    return git(root, 'rev-parse', 'HEAD');
-  }
 
   function repo(): string {
     const root = makeRepo();
