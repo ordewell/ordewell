@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-08
+
+Remote control over SSH, new in this release, is in the desktop app and the terminal app. The extension does not connect to another machine.
+
+### Fixed
+
+- The planner can still read a task's diff after its run merges. Where there is no diff to show, it is told why instead of getting an error.
+
 ## [0.15.11] - 2026-12-07
 
 ### Fixed
