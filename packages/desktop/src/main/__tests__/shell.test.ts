@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { editorInvocation, resolveTarget, Shell, type ShellActions } from '../shell';
+import { editorInvocation, resolveTarget, Shell, type ShellActions, resolveRemoteTarget } from '../shell';
 
 let root: string;
 let outside: string;
@@ -25,8 +25,15 @@ afterEach(() => {
   rmSync(outside, { recursive: true, force: true });
 });
 
-function actions(): ShellActions & { openPath: ReturnType<typeof vi.fn>; showItemInFolder: ReturnType<typeof vi.fn>; launch: ReturnType<typeof vi.fn> } {
-  return { openPath: vi.fn(async () => ''), showItemInFolder: vi.fn(), launch: vi.fn(async () => undefined) };
+type Fake = ReturnType<typeof vi.fn>;
+function actions(handled: string[] = ['vscode']): ShellActions & { openPath: Fake; showItemInFolder: Fake; launch: Fake; openExternal: Fake } {
+  return {
+    openPath: vi.fn(async () => ''),
+    showItemInFolder: vi.fn(),
+    launch: vi.fn(async () => undefined),
+    openExternal: vi.fn(async () => undefined),
+    handlesScheme: (scheme) => handled.includes(scheme),
+  };
 }
 
 describe('resolveTarget', () => {
@@ -126,5 +133,80 @@ describe('Shell', () => {
     expect(a.showItemInFolder).not.toHaveBeenCalled();
     expect(shell.reveal(root, { repo: 'api' })).toEqual({ ok: true });
     expect(a.showItemInFolder).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Open in editor for a folder on another machine (ADR-0084 M10)', () => {
+  it.each([
+    ['', ['vscode'], 'VS Code'],
+    ['', ['cursor'], 'Cursor'],
+    ['', ['vscode', 'cursor'], 'VS Code'],
+    ['cursor --goto {file}:{line}', ['vscode'], 'Cursor'],
+    ['"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" -r', [], 'VS Code'],
+    ['C:\\Tools\\Cursor\\cursor.cmd', [], 'Cursor'],
+    ['code-insiders', [], 'VS Code'],
+  ])('offers, for the editor command %j with %j installed, %s', (command, installed, name) => {
+    expect(new Shell(actions(installed), () => command).remoteEditor()).toBe(name);
+  });
+
+  it.each([['subl', ['vscode']], ['zed {file}', ['cursor']], ['', []]])('offers none for %j with %j installed: nothing else has a remote mode', async (command, installed) => {
+    const a = actions(installed);
+    const shell = new Shell(a, () => command);
+    expect(shell.remoteEditor()).toBeUndefined();
+    expect(await shell.openInRemoteEditor('devbox', '/srv/app', { repo: '.', path: 'a.ts' })).toMatchObject({ ok: false });
+    expect(a.openExternal).not.toHaveBeenCalled();
+    expect(a.launch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ repo: '.', path: 'src/a.ts', line: 7 }, 'vscode://vscode-remote/ssh-remote+me@devbox/srv/my%20app/src/a.ts:7'],
+    // Without a line VS Code would read the path as a folder.
+    [{ repo: 'api', path: 'a b?#%.ts' }, 'vscode://vscode-remote/ssh-remote+me@devbox/srv/my%20app/api/a%20b%3F%23%25.ts:1'],
+    [{ repo: '.' }, 'vscode://vscode-remote/ssh-remote+me@devbox/srv/my%20app'],
+  ])('hands the OS the link for %j', async (target, url) => {
+    const a = actions();
+    expect(await new Shell(a, () => '').openInRemoteEditor('me@devbox', '/srv/my app', target)).toEqual({ ok: true });
+    expect(a.openExternal.mock.calls).toEqual([[url]]);
+    expect(a.openPath).not.toHaveBeenCalled();
+    expect(a.launch).not.toHaveBeenCalled();
+  });
+
+  it('links Cursor with its own scheme, and escapes a zone id in the machine', async () => {
+    const a = actions(['cursor']);
+    await new Shell(a, () => '').openInRemoteEditor('fe80::1%en0', '/srv', { repo: '.', path: 'x' });
+    expect(a.openExternal.mock.calls).toEqual([['cursor://vscode-remote/ssh-remote+fe80::1%25en0/srv/x:1']]);
+  });
+
+  it('refuses what leaves the folder, and git and the daemon state', async () => {
+    const a = actions();
+    const shell = new Shell(a, () => '');
+    for (const target of [{ repo: '..', path: 'x' }, { repo: '.', path: '/etc/passwd' }, { repo: '.', path: 'a/../../x' }, { repo: '.', path: '.git/config' }, null]) {
+      expect((await shell.openInRemoteEditor('devbox', '/srv', target)).ok, JSON.stringify(target)).toBe(false);
+    }
+    expect(a.openExternal).not.toHaveBeenCalled();
+  });
+
+  it('says when the editor\'s link cannot be opened', async () => {
+    const a = actions();
+    a.openExternal.mockRejectedValue(new Error('no handler'));
+    expect(await new Shell(a, () => 'code').openInRemoteEditor('devbox', '/srv', { repo: '.' })).toEqual({ ok: false, message: 'Could not open VS Code: no handler' });
+  });
+});
+
+describe('a folder on a Windows machine', () => {
+  it.each([
+    [{ repo: '.', path: 'src/a.ts', line: 7 }, 'vscode://vscode-remote/ssh-remote+winbox/C:/code/my%20app/src/a.ts:7'],
+    [{ repo: 'api' }, 'vscode://vscode-remote/ssh-remote+winbox/C:/code/my%20app/api'],
+  ])('is linked with its drive letter and forward slashes: %j', async (target, url) => {
+    const a = actions();
+    expect(await new Shell(a, () => '').openInRemoteEditor('winbox', 'C:\\code\\my app', target)).toEqual({ ok: true });
+    expect(a.openExternal.mock.calls).toEqual([[url]]);
+  });
+
+  it('names a file in it as that machine writes paths, and refuses what leaves it', () => {
+    expect(resolveRemoteTarget('C:\\code\\app', { repo: 'api', path: 'src/a.ts' })).toEqual({ ok: true, path: 'C:\\code\\app\\api\\src\\a.ts' });
+    for (const path of ['..\\x', 'D:\\x', '.git\\config']) {
+      expect(resolveRemoteTarget('C:\\code\\app', { repo: '.', path }).ok, path).toBe(false);
+    }
   });
 });

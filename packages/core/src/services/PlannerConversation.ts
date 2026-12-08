@@ -1,3 +1,4 @@
+import type { MachineLabel } from '../models/Machine';
 import { v4 as uuidv4 } from 'uuid';
 import type { RunnerSignIn } from './signInHint';
 import type { ConversationRequest, ConversationTurn, IAiService, TurnRun } from './AiService';
@@ -573,6 +574,9 @@ export interface ConversationCompaction {
   keptMessages: number;
 }
 
+/** A message as it was sent to the conversation: its words, its skills, and the machine it came from (ADR-0084 M9). */
+export type SentMessage = SkillInvocation & { from?: MachineLabel };
+
 export interface ReplyOptions {
   signal?: AbortSignal;
   /**
@@ -589,6 +593,8 @@ export interface ReplyOptions {
   wakeUp?: WakeUpTurn;
   /** The user's message was force sent: the turn replaces the one it stopped (ADR-0023). */
   forced?: boolean;
+  /** The turn took queued messages that no call waits on (ADR-0084 M8). */
+  queued?: boolean;
   /** The turn retries one the planner paused on its context, on the same inputs (ADR-0002). */
   recovery?: PlannerContextPause;
 }
@@ -1230,6 +1236,15 @@ export class PlannerConversation {
   }
 
   /**
+   * A user's act with no other record, a plan edit or an answer to the planner,
+   * kept with the machine it came from (ADR-0084 M9). Call inside the host's
+   * mutation ritual.
+   */
+  recordMachineAction(text: string, from: MachineLabel, timestamp: string): void {
+    this.appendEntries([{ role: 'assistant', content: text, timestamp, kind: 'machine_action', from }]);
+  }
+
+  /**
    * A call at the command seam (ADR-0029), kept where it happened in the
    * dialogue: a reload shows it, and a planner replayed from the transcript
    * knows what was started or stopped, and by whom. Call inside the host's
@@ -1243,7 +1258,7 @@ export class PlannerConversation {
    * Open the conversation on the host's fresh plan: the goal is its first
    * message. `prepare` (discovery) runs inside the turn, so a stop reaches it.
    */
-  async start(goal: SkillInvocation, prepare: () => Promise<ConversationOpening>, signal?: AbortSignal, onCommit?: () => void): Promise<LegacyPlanState> {
+  async start(goal: SentMessage, prepare: () => Promise<ConversationOpening>, signal?: AbortSignal, onCommit?: () => void): Promise<LegacyPlanState> {
     return this.userTurn('supersede', goal, signal, async (userTurn) => {
       // The goal was saved as it was sent: the save that lands it in the transcript drops it from there.
       userTurn.onCommit = onCommit;
@@ -1281,7 +1296,7 @@ export class PlannerConversation {
    * replays the goal from here; the failure it never does. Call inside the
    * host's mutation ritual.
    */
-  recordUnansweredOpening(goal: SkillInvocation, timestamp: string, failure?: string): void {
+  recordUnansweredOpening(goal: SentMessage, timestamp: string, failure?: string): void {
     this.appendEntries(this.userEntries(goal, timestamp));
     if (failure) this.recordFailure(failure);
   }
@@ -1291,7 +1306,7 @@ export class PlannerConversation {
    * nothing: what it held is dropped with it, so session memory never drifts
    * from disk and the UI.
    */
-  async reply(message: string | SkillInvocation, options: ReplyOptions = {}): Promise<LegacyPlanState> {
+  async reply(message: string | SentMessage, options: ReplyOptions = {}): Promise<LegacyPlanState> {
     const sent = typeof message === 'string' ? { text: message, skills: [] } : message;
     const wakeUps = options.wakeUps ?? [];
     // Refused while any turn is live: two would interleave their transcript
@@ -1300,10 +1315,10 @@ export class PlannerConversation {
       userTurn.onCommit = options.onCommit;
       userTurn.asides = options.asides;
       return this.replyTurn(sent, wakeUps, userTurn);
-    }, { wakeUps, wakeUp: options.wakeUp, forced: options.forced, recovery: options.recovery });
+    }, { wakeUps, wakeUp: options.wakeUp, forced: options.forced, queued: options.queued, recovery: options.recovery });
   }
 
-  private async replyTurn(message: SkillInvocation, wakeUps: readonly string[], userTurn: UserTurn): Promise<SettledTurn> {
+  private async replyTurn(message: SentMessage, wakeUps: readonly string[], userTurn: UserTurn): Promise<SettledTurn> {
     const { signal } = userTurn;
     const plan = this.requirePlan();
     const now = new Date().toISOString();
@@ -1489,10 +1504,10 @@ export class PlannerConversation {
    */
   private async userTurn(
     admission: TurnAdmission,
-    prompt: SkillInvocation,
+    prompt: SentMessage,
     signal: AbortSignal | undefined,
     run: (turn: UserTurn) => Promise<SettledTurn>,
-    delivered: { wakeUps?: readonly string[]; wakeUp?: WakeUpTurn; forced?: boolean; recovery?: PlannerContextPause } = {},
+    delivered: { wakeUps?: readonly string[]; wakeUp?: WakeUpTurn; forced?: boolean; queued?: boolean; recovery?: PlannerContextPause } = {},
   ): Promise<LegacyPlanState> {
     const { turn: planner, release } = this.claim(admission, signal);
     const turnId = uuidv4();
@@ -1526,6 +1541,8 @@ export class PlannerConversation {
       ...(wakeUps.length > 0 ? { wakeUps: [...wakeUps] } : {}),
       ...(bySupervisor(wakeUp) ? { supervisor: true } : {}),
       ...(forced ? { forced: true } : {}),
+      ...(delivered.queued ? { queued: true } : {}),
+      ...(prompt.from ? { from: prompt.from } : {}),
     });
     let outcome: PlannerTurnOutcome = 'error';
     try {
@@ -1561,9 +1578,9 @@ export class PlannerConversation {
   }
 
   /** The message as typed, then one entry per skill it loaded, sharing its timestamp so a reload keeps them together. */
-  private userEntries({ text, skills }: SkillInvocation, timestamp: string, forced?: boolean): ConversationMessage[] {
+  private userEntries({ text, skills, from }: SentMessage, timestamp: string, forced?: boolean): ConversationMessage[] {
     return [
-      { role: 'user', content: text, timestamp, ...(forced ? { forced: true } : {}) },
+      { role: 'user', content: text, timestamp, ...(forced ? { forced: true } : {}), ...(from ? { from } : {}) },
       ...skills.map((skill): ConversationMessage => ({ role: 'user', content: skillLoadLabel(skill), timestamp, kind: 'skill_load', skill })),
     ];
   }

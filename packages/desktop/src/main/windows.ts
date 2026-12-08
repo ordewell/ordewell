@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { basename } from 'node:path';
 import { BrowserWindow, type BrowserWindowConstructorOptions, type WebContents } from 'electron';
+import { onMachine, remoteBasename } from '@ordewell/core/daemon-client';
 import type { WindowContext } from '../shared/bridge';
 import { canvasColour, titleBarOverlay, workspaceChrome } from './chrome';
 import { guardClose } from './lifecycle';
@@ -31,8 +32,24 @@ export function workspaceKey(path: string): string {
   }
 }
 
+/**
+ * The key a remote folder's window is found by: the machine and its path
+ * there (ADR-0084 M5), which no local path can equal.
+ */
+export function remoteKey(host: string, path: string): string {
+  return `ssh://${host}${path.startsWith('/') ? '' : '/'}${path}`;
+}
+
+export function isRemoteKey(key: string): boolean {
+  return key.startsWith('ssh://');
+}
+
 function titleOf(key: string): string {
   return `${basename(key) || key} — Ordewell`;
+}
+
+export function remoteTitle(host: string, path: string): string {
+  return `${remoteBasename(path) || path} · ${onMachine(host, path)} — Ordewell`;
 }
 
 /**
@@ -78,6 +95,37 @@ export class WindowManager {
     }
     if ((options.closeWelcome ?? true) && this.welcome && !this.welcome.isDestroyed()) this.welcome.close();
     return key;
+  }
+
+  /**
+   * A folder on another machine, in a window of its own (ADR-0084 M5): its
+   * context names the machine, so its calls go to that machine's daemon.
+   */
+  openRemoteWorkspace(host: string, path: string, options: { closeWelcome?: boolean } = {}): string {
+    const key = remoteKey(host, path);
+    const existing = this.windowOf(key);
+    if (existing) {
+      this.focus(existing);
+    } else {
+      const chrome = workspaceChrome(process.platform, this.options.dark());
+      const win = this.create({ kind: 'workspace', path, host }, remoteTitle(host, path), { width: 1280, height: 820, ...chrome });
+      this.workspaces.set(key, win);
+      win.on('closed', () => {
+        const now = this.workspaceOf(win);
+        if (now !== undefined) this.workspaces.delete(now);
+        this.changed();
+      });
+      this.changed();
+    }
+    if ((options.closeWelcome ?? true) && this.welcome && !this.welcome.isDestroyed()) this.welcome.close();
+    return key;
+  }
+
+  /** The machines open windows show folders of. */
+  hostsInUse(): string[] {
+    const hosts = new Set<string>();
+    for (const context of this.contexts.values()) if (context.kind === 'workspace' && context.host !== undefined) hosts.add(context.host);
+    return [...hosts];
   }
 
   /** The window a workspace is open in, if any. */

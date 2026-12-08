@@ -1,4 +1,6 @@
-import type { LegacyPlanState, PendingPlanTurn, PlannerContextPause, PlanTurnSource, RunnerId, SkillLoad, TurnAuthority } from '../models/Task';
+import { mergeLabels, type MachineLabel } from '../models/Machine';
+import type { LegacyPlanState, PendingPlanTurn, PlannerContextPause, PlanSender, PlanTurnSource, RunnerId, SkillLoad, TurnAuthority } from '../models/Task';
+import type { QueuedPlannerMessage } from './SessionMessage';
 import { ConversationBusyError, ConversationEditError, PlannerContextPausedError, PlannerTurnDiscardedError, PlannerTurnStoppedError, PlannerUsageLimitError } from './PlannerConversation';
 import { PlannerResend, type PlannerLimit } from './PlannerResend';
 import type { TurnFailure } from './runnerExit';
@@ -16,6 +18,12 @@ export interface PlanTurnInput {
   source: PlanTurnSource;
   text: string;
   skills?: readonly SkillLoad[];
+  /** The client a user's message came from; one with none is never queued for other clients to see. */
+  sender?: PlanSender;
+  /** The message as typed, kept for the queue to show and give back; absent when it is `text`. */
+  typed?: string;
+  /** The machine a user's message came from (ADR-0084 M9). */
+  from?: MachineLabel;
   /** A supervisor input carrying a report the planner asked for; see {@link PendingPlanTurn.report}. */
   report?: TurnAuthority;
   /** A supervisor input wholly about these tasks; see {@link PendingPlanTurn.tasks}. */
@@ -37,6 +45,8 @@ export interface PlanTurnInput {
  */
 export interface TurnPrompt extends SkillInvocation {
   source: PlanTurnSource;
+  /** The machines the user's messages came from, as one label. */
+  from?: MachineLabel;
   wakeUps: string[];
   /** Which of `wakeUps` are asides, not run updates: nothing may bound them away from the words they explain. */
   asides?: string[];
@@ -47,6 +57,8 @@ export interface TurnPrompt extends SkillInvocation {
   authority?: TurnAuthority;
   /** The message was force sent: the turn replaces the one it stopped. */
   forced?: true;
+  /** The turn took messages from the queue that no call waits on: only the stream says how it ends. */
+  queued?: true;
   /** The turn is the user's Retry compaction of a planner paused on its context, on the inputs the pause kept. */
   recovery?: PlannerContextPause;
 }
@@ -67,6 +79,8 @@ export interface PlanTurnsHost {
   stoppedByUser(tasks: readonly string[] | undefined): boolean;
   /** Save the pending list. */
   persist(): void;
+  /** What {@link PlanTurns.waitingMessages} answers has changed. */
+  queueChanged?(): void;
   /** The wait on the planner's usage limit changed with no turn to say so: save the plan, and announce it. */
   announce(): void;
   /**
@@ -133,13 +147,20 @@ export function turnPrompt(batch: readonly PendingPlanTurn[]): TurnPrompt {
   const asides = [...new Set(fromUser.flatMap((t) => t.aside ?? []))];
   return {
     source: fromUser.length > 0 ? 'user' : 'supervisor',
-    text: fromUser.map((t) => t.text).join('\n\n'),
+    // Messages queued together read as one, a line each (ADR-0017 Q2).
+    text: fromUser.reduce((all, t, i) => (i === 0 ? t.text : `${all}${t.queued && fromUser[i - 1].queued ? '\n' : '\n\n'}${t.text}`), ''),
     skills: fromUser.flatMap((t) => t.skills ?? []),
     wakeUps: [...asides, ...batch.filter((t) => t.source === 'supervisor').map((t) => t.text)],
     ...(asides.length > 0 ? { asides } : {}),
     ...(fromUser.length === 0 ? { authority: authorityOf(batch[0]) } : {}),
     ...(batch.some((t) => t.forced) ? { forced: true } : {}),
+    ...fromMachines(fromUser),
   };
+}
+
+function fromMachines(inputs: readonly PendingPlanTurn[]): { from?: MachineLabel } {
+  const from = mergeLabels(inputs.map((t) => t.from));
+  return from ? { from } : {};
 }
 
 /** Who a wake-up input's turn acts for: the user's turn only for a report it is owed (ADR-0037, R3). */
@@ -167,7 +188,8 @@ function authorityOf(input: PendingPlanTurn | undefined): TurnAuthority {
  * and they all go as one turn. A force send is not an answer to
  * it (ADR-0023, F5): a turn it stopped keeps its wake-ups waiting, undelivered,
  * for the supervisor's next turn. The user's Stop also drops the user's inputs
- * waiting behind the turn it stopped ({@link stopQueued}). A reload keeps
+ * waiting behind the turn it stopped ({@link stopQueued}), but only those of
+ * the client that stopped: another client's stay queued (ADR-0084 M8). A reload keeps
  * what no turn answered for the next input, without opening a turn unless a
  * report the planner asked for waits ({@link restoreResend}).
  */
@@ -187,6 +209,8 @@ export class PlanTurns {
   /** A saved report's wake-up after a load, which waits for the load to finish. */
   private reportWake: ReturnType<typeof setTimeout> | null = null;
   private seq = 0;
+  /** The queue as last told, so a change is told once. */
+  private told = '[]';
   /** Each Retry compaction is a request of its own, which the gate may ask a signed-out planner about. */
   private retries = 0;
   /**
@@ -377,6 +401,7 @@ export class PlanTurns {
   restoreResend(): void {
     this.restored = true;
     this.resend.restore();
+    this.tellQueue();
     if (this.reportWake) clearTimeout(this.reportWake);
     this.reportWake = null;
     if (!this.host.plan()?.pendingTurns?.some((t) => t.report !== undefined)) return;
@@ -404,6 +429,83 @@ export class PlanTurns {
   /** Whether a turn this module opened is in flight. */
   get busy(): boolean {
     return this.running !== null;
+  }
+
+  /** The messages waiting in the queue every client is shown, oldest first. */
+  waitingMessages(): QueuedPlannerMessage[] {
+    return this.inQueue().map((t) => ({ id: t.id, text: t.typed ?? t.text, ...(t.sender ? { sender: t.sender } : {}) }));
+  }
+
+  private inQueue(): PendingPlanTurn[] {
+    const plan = this.host.plan();
+    return plan ? this.queued(plan).filter((t) => t.queued && !this.running?.ids.has(t.id)) : [];
+  }
+
+  /**
+   * A message a client typed behind a turn: it waits with no caller, shown to
+   * every client, and goes with the next turn. With none in flight after all
+   * it goes at once, so a client that was wrong about that loses nothing.
+   */
+  queue(input: PlanTurnInput): string {
+    const plan = this.host.plan();
+    if (!plan) throw new Error('No planning conversation to continue');
+    const entry: PendingPlanTurn = { ...this.pending(input, false), queued: true };
+    this.restored = false;
+    this.quiet = false;
+    if (this.resend.arrived()) this.host.announce();
+    plan.pendingTurns = [...(plan.pendingTurns ?? []), entry];
+    this.host.persist();
+    this.tellQueue();
+    this.pump();
+    return entry.id;
+  }
+
+  /** Take one message out of the queue, whoever queued it; what it said, or undefined once a turn has it. */
+  remove(id: string): string | undefined {
+    return this.take_(new Set([id])).texts[0];
+  }
+
+  /** Take back what one client queued, as its Stop does. */
+  removeOf(sender: PlanSender | undefined): string[] {
+    return this.take_(new Set(this.inQueue().filter((t) => sentBy(t, sender)).map((t) => t.id))).texts;
+  }
+
+  /**
+   * Everything queued, for a Send now to send as one message. A caller still
+   * waiting on one of them is answered with that message's turn, by `answer`.
+   */
+  takeAll(): { texts: string[]; from: (MachineLabel | undefined)[]; answer(turn: Promise<LegacyPlanState>): void } {
+    const queued = this.inQueue();
+    const from = queued.map((t) => t.from);
+    const ids = new Set(queued.map((t) => t.id));
+    const waiters = [...ids].flatMap((id) => this.waiters.get(id) ?? []);
+    for (const id of ids) this.waiters.delete(id);
+    const { texts } = this.take_(ids);
+    return {
+      texts,
+      from,
+      answer: (turn) => {
+        for (const waiter of waiters) void turn.then((plan) => waiter.resolve(plan), (err: unknown) => waiter.reject(err));
+      },
+    };
+  }
+
+  private take_(ids: ReadonlySet<string>): { texts: string[] } {
+    const plan = this.host.plan();
+    const taken = this.inQueue().filter((t) => ids.has(t.id));
+    if (!plan || taken.length === 0) return { texts: [] };
+    this.take(plan, new Set(taken.map((t) => t.id)));
+    this.host.persist();
+    this.tellQueue();
+    for (const t of taken) this.settle(t.id, (w) => w.reject(new PlannerTurnStoppedError()));
+    return { texts: taken.map((t) => t.typed ?? t.text) };
+  }
+
+  private tellQueue(): void {
+    const now = JSON.stringify(this.waitingMessages());
+    if (now === this.told) return;
+    this.told = now;
+    this.host.queueChanged?.();
   }
 
   /**
@@ -455,7 +557,10 @@ export class PlanTurns {
     const plan = this.host.plan();
     if (!plan) return Promise.reject(new Error('No planning conversation to continue'));
     const copy = this.restored && !forced ? this.restoredCopy(plan, input) : undefined;
-    const entry = copy ?? this.pending(input, forced);
+    // Behind a turn it is waiting, which every client is shown; one with no sender has no other client to show it to.
+    const waits = !forced && input.source === 'user' && input.sender !== undefined
+      && (this.running !== null || this.detecting || this.awaitingSlot || this.host.conversationBusy());
+    const entry: PendingPlanTurn = copy ?? { ...this.pending(input, forced), ...(waits ? { queued: true as const } : {}) };
     this.restored = false;
     this.quiet = false;
     if (this.resend.arrived()) this.host.announce();
@@ -464,6 +569,7 @@ export class PlanTurns {
       const at = forced ? pending.findIndex((t) => !t.forced && !this.running?.ids.has(t.id)) : -1;
       plan.pendingTurns = at === -1 ? [...pending, entry] : [...pending.slice(0, at), entry, ...pending.slice(at)];
       this.host.persist();
+      this.tellQueue();
     }
     // Its sender is answered now, not hours from now at the reset: the message
     // is saved, and the turn that sends it is nobody's call to wait on.
@@ -498,6 +604,9 @@ export class PlanTurns {
       text: input.text,
       timestamp: new Date().toISOString(),
       ...(input.skills && input.skills.length > 0 ? { skills: [...input.skills] } : {}),
+      ...(input.sender ? { sender: input.sender } : {}),
+      ...(input.from ? { from: input.from } : {}),
+      ...(input.typed !== undefined && input.typed !== input.text ? { typed: input.typed } : {}),
       ...(forced ? { forced: true } : {}),
       ...(input.report ? { report: input.report } : {}),
       ...(input.tasks?.length ? { tasks: [...input.tasks] } : {}),
@@ -593,22 +702,38 @@ export class PlanTurns {
    * supervisor's next wake-up — never off the release of the turn the user
    * stopped. A turn waiting for a slot of the tree stands where one at the
    * gate does (ADR-0055 D18). A force send never comes here: it keeps the queue (ADR-0023).
-   * False when nothing waited.
+   * Only the stopping client's own messages are dropped; another client's stay
+   * queued, behind whatever turn comes next (ADR-0084 M8).
+   * False when nothing was dropped.
    */
-  stopQueued(): boolean {
+  stopQueued(by?: PlanSender): boolean {
     const plan = this.host.plan();
     // Paused, nothing but a Retry (`running`) carries the turn on: a /compact the user runs meanwhile is stopped with it, and the pause ends.
-    if (plan && this.paused() && !this.running) return this.dropPause(plan);
+    if (plan && this.paused() && !this.running) return this.dropPause(plan, by);
     const atGate = this.detecting || this.awaitingSlot;
     if (!plan || (!atGate && !this.running && !this.host.conversationBusy())) return false;
     const live = this.running?.ids;
     const waiting = this.queued(plan).filter((t) => !live?.has(t.id));
-    const stopped = atGate ? waiting : waiting.filter((t) => t.source === 'user');
+    const others = waiting.filter((t) => t.source === 'user' && !sentBy(t, by));
+    const stopped = waiting.filter((t) => !others.includes(t) && (atGate || t.source === 'user'));
     if (stopped.length < waiting.length) this.quiet = true;
-    if (stopped.length === 0) return false;
     this.take(plan, new Set(stopped.map((t) => t.id)));
+    const parked = this.park(plan, others);
+    if (stopped.length === 0 && !parked) return false;
     this.host.persist();
+    this.tellQueue();
     for (const t of stopped) this.settle(t.id, (w) => w.reject(new PlannerTurnStoppedError()));
+    return stopped.length > 0;
+  }
+
+  /** Leave another client's messages in the queue; a caller waiting on one is answered now, as one waiting on a usage limit is. */
+  private park(plan: LegacyPlanState, others: readonly PendingPlanTurn[]): boolean {
+    if (others.length === 0) return false;
+    for (const t of others) {
+      t.queued = true;
+      t.parked = true;
+      this.settle(t.id, (w) => w.resolve(plan));
+    }
     return true;
   }
 
@@ -619,13 +744,18 @@ export class PlanTurns {
    * any stopped turn, for the next input to carry, but for those a planner
    * tool's change already landed: the planner was told them.
    */
-  private dropPause(plan: LegacyPlanState): boolean {
-    const landed = new Set(plan.plannerContextPause?.landed ? plan.plannerContextPause.inputs : []);
-    const stopped = (plan.pendingTurns ?? []).filter((t) => t.source === 'user' || landed.has(t.id));
+  private dropPause(plan: LegacyPlanState, by: PlanSender | undefined): boolean {
+    const pause = plan.plannerContextPause;
+    const paused = new Set(pause?.inputs ?? []);
+    const landed = new Set(pause?.landed ? pause.inputs : []);
+    // The paused turn's own inputs are the turn being stopped; only what waits behind it can be another client's to keep.
+    const stopped = (plan.pendingTurns ?? []).filter((t) => (t.source === 'user' && (paused.has(t.id) || sentBy(t, by))) || landed.has(t.id));
     if (stopped.length < (plan.pendingTurns ?? []).length) this.quiet = true;
     this.take(plan, new Set(stopped.map((t) => t.id)));
+    this.park(plan, (plan.pendingTurns ?? []).filter((t) => t.source === 'user'));
     delete plan.plannerContextPause;
     this.host.announce();
+    this.tellQueue();
     for (const t of stopped) this.settle(t.id, (w) => w.reject(new PlannerTurnStoppedError()));
     return true;
   }
@@ -649,6 +779,7 @@ export class PlanTurns {
     this.restored = false;
     for (const [id, waiter] of this.waiters) waiter.reject(new PlannerTurnDiscardedError({ unread: !read?.has(id) }));
     this.waiters.clear();
+    this.tellQueue();
   }
 
   /**
@@ -666,7 +797,8 @@ export class PlanTurns {
       this.host.persist();
       for (const t of stopped) this.settle(t.id, (w) => w.reject(new PlannerTurnStoppedError()));
     }
-    const live = this.queued(plan);
+    // What another client's Stop left queued waits behind a turn something else opens.
+    const live = this.queued(plan).filter((t) => !t.parked);
     if (live[0]?.forced) return [live[0]];
     if (live.some((t) => t.source === 'user')) return live;
     if (this.quiet) return [];
@@ -691,6 +823,14 @@ export class PlanTurns {
     const ids = new Set(batch.map((t) => t.id));
     const running: Running = { release: this.host.holdStarts(), ids, batch, ...(opts.recovery ? { recovery: true } : {}) };
     this.running = running;
+    const fromQueue = new Set(batch.filter((t) => t.queued).map((t) => t.id));
+    const unanswered = fromQueue.size > 0 && !batch.some((t) => this.waiters.has(t.id));
+    const prompt: TurnPrompt = { ...turnPrompt(batch), ...(unanswered ? { queued: true } : {}) };
+    // Taken: out of the queue for good, so a usage limit that keeps them shows none twice.
+    // Whatever another client's Stop left now waits behind this turn.
+    for (const t of plan.pendingTurns ?? []) delete t.parked;
+    for (const t of batch) delete t.queued;
+    this.tellQueue();
     const timeout = setTimeout(() => {
       running.release();
       this.host.resumeStarts().catch((err: unknown) => this.host.notice(`New tasks could not start: ${reasonOf(err)}`));
@@ -699,7 +839,7 @@ export class PlanTurns {
     let outcome: Outcome;
     try {
       this.host.turnStarting?.(batch);
-      const landed = await this.host.run({ ...turnPrompt(batch), ...(opts.recovery ? { recovery: opts.recovery } : {}) }, {
+      const landed = await this.host.run({ ...prompt, ...(opts.recovery ? { recovery: opts.recovery } : {}) }, {
         taken: () => {
           this.take(plan, ids);
           // The retry landed: the pause goes in the save that carries its answer.
@@ -759,8 +899,9 @@ export class PlanTurns {
         // Kept wake-ups are heard of from the turn that delivers them: the supervisor counts on it.
         if ((forceStopped || kept) && waiting.has(t.id)) continue;
         const delivered = this.settle(t.id, (w) => (ended.ok ? w.resolve(ended.plan) : w.reject(ended.err)));
-        if (!delivered && !ended.ok && !isInterruption(ended.err) && !running.recovery && t.source === 'user') this.host.notice(replayFailed(t, ended.err));
+        if (!delivered && !ended.ok && !isInterruption(ended.err) && !running.recovery && t.source === 'user') this.host.notice(replayFailed(t, ended.err, fromQueue.has(t.id)));
       }
+      this.tellQueue();
       this.pump();
     }
     return outcome;
@@ -792,15 +933,21 @@ function reasonOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** Whether a message is this caller's: one naming no client owns only what names none. */
+function sentBy(input: PendingPlanTurn, sender: PlanSender | undefined): boolean {
+  return input.sender?.client === sender?.client;
+}
+
 function keptUnanswered(inputs: readonly PendingPlanTurn[]): string {
   const line = inputs[0].text.split('\n')[0];
   const more = inputs.length > 1 ? ` and ${inputs.length - 1} more` : '';
-  return `"${line}"${more}, sent before the session reloaded, still waits and goes with your next message.`;
+  const when = inputs.some((t) => t.queued) ? '' : ', sent before the session reloaded,';
+  return `"${line}"${more}${when} still waits and goes with your next message.`;
 }
 
-function replayFailed(input: PendingPlanTurn, err: unknown): string {
+function replayFailed(input: PendingPlanTurn, err: unknown, queued: boolean): string {
   const line = input.text.split('\n')[0];
-  return `The planner could not answer "${line}", sent before the session reloaded: ${reasonOf(err)}. Send it again to retry.`;
+  return `The planner could not answer "${line}"${queued ? '' : ', sent before the session reloaded'}: ${reasonOf(err)}. Send it again to retry.`;
 }
 
 /**

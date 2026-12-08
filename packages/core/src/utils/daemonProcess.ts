@@ -14,6 +14,9 @@ import { homedir } from 'os';
 import { join } from 'path';
 import { globalDataDir } from './globalDataDir';
 import { bearerHeaderValue, clearDaemonToken, readDaemonToken } from './daemonToken';
+import { ensurePrivateDir, writePrivateFile } from './privateFile';
+import { withFileLock } from './fileLock';
+import { processAlive } from './processTree';
 
 export const DEFAULT_DAEMON_PORT = 3742;
 
@@ -35,8 +38,10 @@ export const DEFAULT_DAEMON_PORT = 3742;
  * with no project marker, which no client asks it to initialize any more.
  * 5: `ordewell mcp`'s start_plan starts planning through `plans.start`, which
  * no contract-4 daemon serves (ADR-0083).
+ * 6: a message typed behind a planner turn goes to `plans.queueMessage`, which
+ * no contract-5 daemon serves (ADR-0084).
  */
-export const DAEMON_CONTRACT = 5;
+export const DAEMON_CONTRACT = 6;
 
 // Paths are read at call time, not import time: a test (and a shell that
 // re-exports HOME) changes the home directory after this module loads.
@@ -60,6 +65,36 @@ export function legacyDaemonPidFilePath(port: number): string {
 
 function pidFileIn(dir: string, port: number): string {
   return port === DEFAULT_DAEMON_PORT ? join(dir, 'server.pid') : join(dir, `server-${port}.pid`);
+}
+
+function claimFile(port: number): string {
+  return join(globalDataDir(), `server-${port}.tui`);
+}
+
+/**
+ * A TUI that rejoins a daemon an earlier one left names itself here: it is
+ * not the daemon's parent, so this is how the daemon knows someone is at it,
+ * and how a third TUI knows not to take it too (ADR-0084). False, with the
+ * claim left as it is, while another live process holds it: of two TUIs that
+ * found the daemon together, one takes it.
+ */
+export function claimDaemon(port: number, pid: number): boolean {
+  const file = claimFile(port);
+  ensurePrivateDir(globalDataDir());
+  return withFileLock(file, () => {
+    const holder = readPidFile(file);
+    if (holder !== undefined && holder !== pid && processAlive(holder)) return false;
+    writePrivateFile(file, String(pid));
+    return true;
+  }, "claim the terminal UI's server");
+}
+
+export function daemonClaimedBy(port: number): number | undefined {
+  return readPidFile(claimFile(port));
+}
+
+export function releaseDaemonClaim(port: number): void {
+  removeQuietly(claimFile(port));
 }
 
 export function daemonLogPath(): string {
@@ -128,8 +163,11 @@ export function daemonHttpGet(
   return httpGetWithToken(port, path, timeoutMs, readDaemonToken(port));
 }
 
-function httpGetWithToken(port: number, path: string, timeoutMs: number, token: string | undefined): Promise<DaemonHttpResponse> {
+function httpGetWithToken(port: number, path: string, timeoutMs: number, token: string | undefined, hostPort?: number): Promise<DaemonHttpResponse> {
   const headers: Record<string, string> = token ? { Authorization: bearerHeaderValue(token) } : {};
+  // Admission wants loopback at the daemon's own port: through a forward
+  // that is the remote port, not the one connected to (ADR-0084 M3).
+  if (hostPort !== undefined) headers.Host = `127.0.0.1:${hostPort}`;
   return new Promise((resolvePromise, reject) => {
     const req = http.get({ host: '127.0.0.1', port, path, timeout: timeoutMs, headers }, (res) => {
       // Decoded once the body is whole: a multi-byte character split across two
@@ -164,6 +202,8 @@ export interface DaemonIdentity {
   contract?: number;
   /** Work is under way in a session it holds; absent from a daemon older than the field, which cannot say. */
   live?: boolean;
+  /** A run is live in a session it holds, a planner turn not counted; absent from a daemon older than the field. */
+  runLive?: boolean;
 }
 
 export type DaemonProbe =
@@ -204,12 +244,33 @@ export async function probeDaemon(port: number, timeoutMs: number = 2000): Promi
   } catch (err) {
     return isConnectionRefused(err) ? { kind: 'unreachable' } : { kind: 'unverifiable' };
   }
+  return judgeProbe(res, token);
+}
+
+function judgeProbe(res: DaemonHttpResponse, token: string | undefined): DaemonProbe {
   if (res.status === 401 && res.data.includes(DAEMON_REFUSAL_MARK)) {
     return { kind: 'unauthorized', tokenPresented: token !== undefined };
   }
   if (res.status !== 200) return { kind: 'unverifiable' };
   const identity = parseIdentity(res.data);
   return identity ? { kind: 'daemon', identity } : { kind: 'unverifiable' };
+}
+
+/**
+ * The same handshake with a daemon on another machine, through a forward
+ * from `localPort` to its loopback `remotePort` (ADR-0084): its token was
+ * read over ssh, since no file here holds it.
+ */
+export async function probeForwardedDaemon(localPort: number, remotePort: number, token: string, timeoutMs: number = 2000): Promise<DaemonProbe> {
+  let res: DaemonHttpResponse;
+  try {
+    res = await httpGetWithToken(localPort, '/api/server', timeoutMs, token, remotePort);
+  } catch (err) {
+    // A reset is ssh finding nothing on the far port: this end took the connection, and the forward dropped it.
+    const nothingThere = isConnectionRefused(err) || (err as NodeJS.ErrnoException).code === 'ECONNRESET';
+    return nothingThere ? { kind: 'unreachable' } : { kind: 'unverifiable' };
+  }
+  return judgeProbe(res, token);
 }
 
 function parseIdentity(body: string): DaemonIdentity | undefined {
@@ -220,14 +281,15 @@ function parseIdentity(body: string): DaemonIdentity | undefined {
     return undefined;
   }
   if (typeof parsed !== 'object' || parsed === null) return undefined;
-  const fields = parsed as Partial<Record<'pid' | 'version' | 'contract' | 'live', unknown>>;
-  const { pid, version, contract, live } = fields;
+  const fields = parsed as Partial<Record<'pid' | 'version' | 'contract' | 'live' | 'runLive', unknown>>;
+  const { pid, version, contract, live, runLive } = fields;
   if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) return undefined;
   return {
     pid,
     ...(typeof version === 'string' ? { version } : {}),
     ...(typeof contract === 'number' && Number.isInteger(contract) ? { contract } : {}),
     ...(typeof live === 'boolean' ? { live } : {}),
+    ...(typeof runLive === 'boolean' ? { runLive } : {}),
   };
 }
 

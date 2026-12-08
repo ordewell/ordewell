@@ -6,6 +6,8 @@
  */
 export { canSetDependencies, dependencyCandidates, dependentsOf } from './services/PlanTree';
 export { summarizeToolCall } from './services/researchStepSummary';
+// Who is connected, and the machine an action came from (ADR-0084 M9), worded alike on every surface.
+export { controlledFrom, DISCONNECT_NOTE, DISCONNECTED_CLOSE_CODE, shownMachine, type ConnectedMachine, type MachineIdentity, type MachineLabel } from './models/Machine';
 // A daemon refusal flattened once, so the desktop renderer reads it as the CLI does.
 export { DaemonRefusal, refusalOf } from './utils/daemonRefusal';
 // Which agent tools write a file, so a surface's summary of a run of calls
@@ -94,6 +96,11 @@ export { clampThinkingEffort } from './services/ModelAllowlistResolver';
 export { StreamOrder, stampOf, type Placement } from './utils/streamOrder';
 // Following a daemon socket behind a REST read, and when to follow it again, one way for every surface.
 export { DaemonStream, type ConnectedFrame, type DaemonFrame } from './utils/daemonStream';
+export { planEditChain } from './utils/planEditChain';
 export { ReconnectBackoff } from './utils/reconnectBackoff';
 // The daemon's routes, from which the desktop derives the allowlist its renderer calls through (ADR-0063 H4).
 export { DAEMON_ROUTES, type DaemonRoute, type DaemonRouteId, type HttpMethod, type RouteBody, type RouteResponse, type RouteSpec } from './daemonRoutes';
+// *Control from another machine* and the setup helper's steps (ADR-0084 M12, M13), which a renderer draws.
+export { otherMachineGuide, remoteControlGuide, sshOsOf, type GuideLine, type GuideSection, type RemoteGuideInput } from './remote/controlGuide';
+// A folder on another machine is read by its path's own shape, drive letters and backslashes included.
+export { isWindowsPath, onMachine, remoteBasename, remoteJoin, remoteParent } from './remote/paths';

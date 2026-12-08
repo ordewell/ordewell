@@ -13,3 +13,11 @@ export class PlanEditError extends Error {
     this.name = 'PlanEditError';
   }
 }
+
+/** An edit made on a plan that has changed since (ADR-0084 M8): refused, never merged. */
+export class PlanOutdatedError extends PlanEditError {
+  constructor(message = 'Not saved: the plan changed since you opened it. Here is the newer plan.') {
+    super(message);
+    this.name = 'PlanOutdatedError';
+  }
+}

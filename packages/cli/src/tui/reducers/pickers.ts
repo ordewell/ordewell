@@ -1,3 +1,4 @@
+import { controlledFrom } from '@ordewell/core';
 import { CLI_PROVIDERS, getProviderMeta, plannerBackendEntries, plannerKeyNeeded, runnerForProvider, type PlannerUsability } from '@ordewell/core';
 import { signInWord } from '../../accountWords';
 import { plannerNamesOr } from '../../runnerNames';
@@ -151,6 +152,9 @@ const SESSION_STATUS_WORD: Readonly<Record<string, string>> = {
   completed: 'settled',
 };
 
+/** The last row of `/remote`'s list. A machine's id holds no space, so none is mistaken for it. */
+export const CONNECT_STEPS_ROW = 'connect steps';
+
 export function pickerItemsFor(state: TuiState, action: PickerState['action']): PickerItem[] {
   if (action.kind === 'rewind') {
     if (state.rewindTargets === null) return [];
@@ -160,11 +164,24 @@ export function pickerItemsFor(state: TuiState, action: PickerState['action']): 
     return [...state.rewindTargets].reverse().map((t) => ({ id: String(t.index), label: t.preview, detail: `message ${t.index}` }));
   }
   if (action.kind === 'load-session' || action.kind === 'delete-session') {
-    return state.sessions.map((s) => ({
-      id: s.id,
-      label: s.goal || s.id,
-      detail: `${s.taskCount} ${s.taskCount === 1 ? 'task' : 'tasks'} · ${SESSION_STATUS_WORD[s.status] ?? s.status}`,
-    }));
+    return state.sessions.map((s) => {
+      const controlled = controlledFrom(state.presence[s.id] ?? s.connected ?? []);
+      return {
+        id: s.id,
+        label: s.goal || s.id,
+        detail: `${s.taskCount} ${s.taskCount === 1 ? 'task' : 'tasks'} · ${SESSION_STATUS_WORD[s.status] ?? s.status}${controlled ? ` · ${controlled}` : ''}`,
+      };
+    });
+  }
+  if (action.kind === 'connected') {
+    return [
+      ...(state.presence[state.sessionId ?? ''] ?? []).map((machine) => ({
+        id: machine.id,
+        label: machine.name,
+        detail: `since ${new Date(machine.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · enter disconnects`,
+      })),
+      { id: CONNECT_STEPS_ROW, label: 'How to connect', detail: 'the steps for another machine' },
+    ];
   }
   if (action.kind === 'set-allowlist') {
     return modelsForRunner(state.models, action.runner).map((m) => ({

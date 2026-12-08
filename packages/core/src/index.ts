@@ -139,7 +139,7 @@ export { ModelResolver } from './services/ModelResolver';
 export type { ModelResolverDeps } from './services/ModelResolver';
 export { RunnerInstallation } from './services/RunnerInstallation';
 export type { RunnerInstallationOptions, RunnerUsability } from './services/RunnerInstallation';
-export { forgetRunnerAuth, forgetSignedOutRunnerAuth, readRunnerAuth, recordRunnerAuth, recordedRunnerAuth, recordedRunnerEvidence, resetRunnerAuth, rewordSignIn, runnerAuthClock, runnerSignIn, signedOutAuth, signedOutFromFailure } from './services/runnerAuth';
+export { forgetRunnerAuth, forgetSignedOutRunnerAuth, readRunnerAuth, recordRunnerAuth, recordedRunnerAuth, recordedRunnerEvidence, remoteLoginArgv, resetRunnerAuth, rewordSignIn, runnerAuthClock, runnerSignIn, signedOutAuth, signedOutFromFailure } from './services/runnerAuth';
 export type { RecordRunnerAuthOptions, RunnerAuth, RunnerAuthEvidence, RunnerAuthExec, RunnerAuthExecOptions, RunnerAuthExecResult, RunnerAuthSource, ReadRunnerAuthOptions } from './services/runnerAuth';
 export { checksSignInByHandshake, orderByChoice, recheckRunnerSignIn, refuseBlockedPick, runnerChoice, runnerSignInChecks, runnerChoiceRefusal, runnerEntryChoice, runnerEntryReadiness, runnerReadiness, verifyRunnerSignIn, RunnerNotReadyError, type RunnerChoice, type RunnerReadiness, type RunnerReadinessFields, type RunnerPickCheck, type RunnerRecheck, type RunnerRecoveryKind, type RunnerSignInCheck } from './services/runnerReadiness';
 export { workspaceEnvOf } from './services/workspaceEnv';
@@ -207,13 +207,23 @@ export { changeContainers, containerStatus, describeContainers, type ContainerCh
 export { describeProblems, type ContainerProblem } from './services/container/containerPreflight';
 export type { DockerCli } from './services/container/dockerCli';
 export { abbreviateHome, resolveSkillInvocation, plannerMessage, plannerTranscript, type SkillInvocation } from './services/skillInvocation';
-export { PlanEditError } from './services/PlanEditError';
+export { PlanEditError, PlanOutdatedError } from './services/PlanEditError';
+export { planRevision } from './services/planRevision';
+export type { PlanEditRevision } from './services/PlanEditor';
+export type { PlanSender } from './models/Task';
+export {
+  controlledFrom, DISCONNECT_NOTE, DISCONNECTED_CLOSE_CODE, labelFrom, machineFromHeaders, machineHeaders, mergeLabels, shownMachine,
+  type ConnectedMachine, type MachineIdentity, type MachineLabel,
+} from './models/Machine';
+export { thisMachine } from './utils/machine';
+export type { QueuedPlannerMessage } from './services/SessionMessage';
 export type * from './daemonContract';
 export { DaemonRefusal, refusalOf } from './utils/daemonRefusal';
 export { redactAgentText } from './utils/redactSecrets';
 export { DAEMON_ROUTES, type DaemonRoute, type DaemonRouteId, type HttpMethod, type RouteBody, type RouteResponse, type RouteSpec } from './daemonRoutes';
 export { StreamOrder, stampOf, type Placement } from './utils/streamOrder';
 export { DaemonStream, type ConnectedFrame, type DaemonFrame } from './utils/daemonStream';
+export { planEditChain } from './utils/planEditChain';
 export { ReconnectBackoff } from './utils/reconnectBackoff';
 export { SessionNotFoundError, NoPlanError, AlreadyExecutingError } from './services/SessionErrors';
 export { LeaseHost, processLeaseHost, SessionHeldError, describeHeld, describeHolder, LEASE_HEARTBEAT_MS, LEASE_STALE_MS, type LeaseHostKind, type LeaseHostOptions, type SessionHeld, type SessionLease, type SessionLeaseRecord } from './services/sessionLease';
@@ -352,10 +362,15 @@ export {
   daemonHttpGet,
   isDaemonRunning,
   probeDaemon,
+  probeForwardedDaemon,
   stopDaemonAt,
+  claimDaemon,
+  daemonClaimedBy,
+  releaseDaemonClaim,
 } from './utils/daemonProcess';
 export type { DaemonHttpResponse, DaemonIdentity, DaemonProbe, DaemonStopOutcome } from './utils/daemonProcess';
-export { killTree } from './utils/processTree';
+export { killTree, processAlive } from './utils/processTree';
+export { listLiveHolders } from './utils/leaseRecord';
 export type { KillTreeDeps } from './utils/processTree';
 export { augmentedPath, clearAugmentedPathCache, withPath, wellKnownBinDirs } from './utils/shellPath';
 export {
@@ -426,3 +441,4 @@ export type { TreeTask, TaskPlacement } from './services/PlanTree';
 // The OpenCode 2.x login research agent's parts (ADR-0066), for its live probe in bench/live.
 export { confinedRead } from './services/ResearchSubagents';
 export { loginResearchAgent, startResearchServe, lazyServe, openCodeResearchAgent, researchToolNames } from './services/harness/openCodeResearchAgent';
+export * from './remote';

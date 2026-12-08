@@ -43,6 +43,8 @@ export interface MessageBlock {
   skills?: readonly string[];
   /** A user's message that was force sent ("Send now"), stopping the turn before it (ADR-0023). */
   forced?: true;
+  /** A user's message sent from a machine other than the one doing the work, by its name (ADR-0084 M9). */
+  from?: string;
   /**
    * A task's first message whose parts were logged: what Ordewell added
    * around the brief `text` holds, grouped, for a surface to fold.

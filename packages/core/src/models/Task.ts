@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type { PlanIsolation } from '../interfaces/IWorktreeIsolation';
 import type { AttemptUsage, PlannerUsage, ReportedWindow, RunnerSessionCost, UsageRecord, UsageTotals } from './Usage';
 import type { ExecutionRecord, ScriptConsent, SupervisorLevel } from './Execution';
+import type { MachineLabel } from './Machine';
 import type { SkillSource } from '../services/SkillsService';
 import type { SupervisionMemorySnapshot } from '../services/LoopGuards';
 import type { SupervisorSnapshot } from '../services/Supervisor';
@@ -771,10 +772,14 @@ export interface ConversationMessage {
    * 'error' is a planner turn that ended on the planner's usage limit, drawn
    * as a failure and never replayed to the planner: it is not the planner's
    * answer, and its inputs are sent again (see {@link PlannerResendState}).
+   * 'machine_action' is a plan edit or an answer to the planner that has no
+   * other record, kept for the machine it came from (ADR-0084 M9).
    * Absent for ordinary chat turns, so sessions saved before markers existed
    * degrade gracefully.
    */
-  kind?: 'plan_generated' | 'system' | 'compaction' | 'skill_load' | 'execution' | 'wake_up' | 'supervisor' | 'error';
+  kind?: 'plan_generated' | 'system' | 'compaction' | 'skill_load' | 'execution' | 'wake_up' | 'supervisor' | 'error' | 'machine_action';
+  /** The machine a user's message or action came from (ADR-0084 M9); absent when its client named none, and on one saved before. */
+  from?: MachineLabel;
   actor?: 'Ordewell setting';
   /** Present exactly when `kind` is 'skill_load'. */
   skill?: SkillLoad;
@@ -924,7 +929,7 @@ export function repeatsUnansweredOpening(
   transcript: readonly Pick<ConversationMessage, 'role' | 'kind' | 'content'>[],
   message: { readonly text: string; readonly skills?: readonly unknown[] },
 ): boolean {
-  const [goal, ...rest] = transcript.filter((entry) => entry.kind !== 'error');
+  const [goal, ...rest] = transcript.filter((entry) => entry.kind !== 'error' && entry.kind !== 'machine_action');
   return goal !== undefined && isUserMessage(goal) && goal.content === message.text
     && rest.length === (message.skills?.length ?? 0) && rest.every((entry) => entry.kind === 'skill_load');
 }
@@ -983,6 +988,11 @@ export interface QueuedMessage {
 /** Who a planner turn answers (ADR-0029): the user's message, or a wake-up batch the supervisor is given. */
 export type PlanTurnSource = 'user' | 'supervisor';
 
+/** Which client sent something, as the client says: no credential, only a way to tell two apart. */
+export interface PlanSender {
+  client: string;
+}
+
 /**
  * A planner turn's input not yet answered by a turn that ended. It leaves the
  * plan with the change its turn made, in the same save, so a reload replays
@@ -993,6 +1003,16 @@ export type PlanTurnSource = 'user' | 'supervisor';
 export interface PendingPlanTurn {
   id: string;
   source: PlanTurnSource;
+  /** The client a user's message came from, when it named itself (ADR-0084 M8); absent on one saved before. */
+  sender?: PlanSender;
+  /** The machine a user's message came from (ADR-0084 M9). */
+  from?: MachineLabel;
+  /** Waiting in the queue every client is shown, until a turn takes it. */
+  queued?: true;
+  /** Another client's Stop left it queued: it waits behind the next turn something else opens. */
+  parked?: true;
+  /** A queued message as its sender typed it, where `text` is what its skills left of it. */
+  typed?: string;
   /** The user's message, or a wake-up batch's digest. */
   text: string;
   timestamp: string;
@@ -1640,3 +1660,9 @@ export function keepExecutionState(current: readonly Task[], rewrite: Task[]): T
 
   return renumberTasks(overlay(rewrite, current));
 }
+
+/** The fields a task edit may set, the planner's and a user's alike. */
+export const UPDATABLE_FIELDS: (keyof Task)[] = [
+  'title', 'description', 'prompt', 'dependencies', 'assignedRunner', 'assignedModel', 'taskMode', 'type', 'userSteps', 'autonomy', 'sliceType', 'ops', 'skills',
+  'commands', 'script', 'timeoutMs', 'loop', 'research',
+];

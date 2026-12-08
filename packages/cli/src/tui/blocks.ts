@@ -118,8 +118,9 @@ function messageLines(block: MessageBlock, cols: number, detailAll = false): str
   const rest: Paint = ROLE_CONTINUATION[block.role] ?? ((t) => t);
   const rows = wrapped.map((line, i) => (i === 0 ? ROLE_PREFIX[block.role](line) : rest(`  ${line}`)));
   if (shown.hiddenChars > 0) rows.push(textCutNote(shown.hiddenChars));
-  if (block.role === 'user' && block.forced) {
-    const note = style.grey(' · sent now');
+  const marks = block.role === 'user' ? [...(block.forced ? ['sent now'] : []), ...(block.from ? [`from ${sanitize(block.from)}`] : [])] : [];
+  if (marks.length > 0) {
+    const note = style.grey(` · ${marks.join(' · ')}`);
     if (width(rows[0]) + width(note) <= cols) rows[0] += note;
     else rows.push(` ${note}`);
   }

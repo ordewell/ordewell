@@ -27,6 +27,8 @@ const RENDERER_ROUTES = [
   'sessions.delete',
   'sessions.taskLog',
   'sessions.taskLogAttempt',
+  // The connected machines list's Disconnect (ADR-0084 M9).
+  'sessions.disconnect',
 
   'children.list',
   'children.get',
@@ -64,6 +66,8 @@ const RENDERER_ROUTES = [
   'plans.converseStart',
   'plans.converseMessage',
   'plans.converseMessageNow',
+  'plans.queueMessage',
+  'plans.unqueueMessage',
   'plans.cancelResend',
   'plans.fork',
   'plans.rewindTargets',

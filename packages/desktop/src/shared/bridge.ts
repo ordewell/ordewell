@@ -15,10 +15,20 @@ export interface AppInfo {
   contract: number;
   platform: string;
   theme: 'light' | 'dark';
+  /** This computer as another machine would reach it over ssh, and the port it would connect to (ADR-0084 M12). */
+  computer: { user: string; hostname: string; sharedPort: number };
 }
 
-/** Which window this renderer is: main knows, so a renderer never names its own workspace. */
-export type WindowContext = { kind: 'welcome' } | { kind: 'workspace'; path: string };
+/**
+ * Which window this renderer is: main knows, so a renderer never names its own
+ * workspace. `host` is the machine a remote folder is on (ADR-0084 M5): its
+ * sessions, files and git come from that machine's daemon. `editor`, for such
+ * a window only, is the one that can open its folder, when one here can.
+ */
+export type WindowContext = { kind: 'welcome' } | { kind: 'workspace'; path: string; host?: string; editor?: RemoteEditorName };
+
+/** An editor that can open a folder on another machine, over its own Remote-SSH (ADR-0084 M10). */
+export type RemoteEditorName = 'VS Code' | 'Cursor';
 
 /** A workspace's git, as the welcome window last saw it: one repository's branch, or a folder of them (ADR-0014). */
 export type RecentGit =
@@ -50,6 +60,8 @@ export interface RecentWorkspace {
   openedAt: string;
   /** The folder is gone: the entry can only be forgotten. */
   missing: boolean;
+  /** The machine the folder is on, as it was connected to; absent for this one (ADR-0084 M5). */
+  host?: string;
   git?: RecentGit;
   lastSession?: RecentSession;
 }
@@ -69,9 +81,14 @@ export type DaemonStatus =
    * waits for it to answer; `logPath` is where that daemon writes, for a wait
    * that goes on.
    */
-  | { state: 'connecting'; port: number; starting?: boolean; logPath?: string }
-  /** `owned`: this app started it and stops it on quit (ADR-0063 H2). */
-  | { state: 'connected'; port: number; owned: boolean; daemon: DaemonIdentityView }
+  | { state: 'connecting'; port: number; starting?: boolean; logPath?: string; host?: string }
+  /**
+   * `owned`: this app started it and stops it on quit (ADR-0063 H2). `host`,
+   * on this and the other states that carry it: a remote window's daemon, on
+   * that machine, reached over ssh (ADR-0084).
+   * `preview`: that machine runs Windows, not yet verified (ADR-0084 M11).
+   */
+  | { state: 'connected'; port: number; owned: boolean; daemon: DaemonIdentityView; host?: string; preview?: boolean }
   /** An attached daemon went away: main probes again. `canStart` once the port is free. */
   | { state: 'reconnecting'; port: number; attempt: number; canStart: boolean }
   | { state: 'mismatch'; port: number; daemon: DaemonIdentityView; app: { version: string; contract: number } }
@@ -79,7 +96,8 @@ export type DaemonStatus =
   | { state: 'unauthorized'; port: number; tokenPresented: boolean }
   /** Something that is not a daemon holds the port. */
   | { state: 'port-taken'; port: number }
-  | { state: 'failed'; port: number; message: string; logPath: string };
+  /** `restartable`, a remote window's only: restarting that machine's daemon puts it right. */
+  | { state: 'failed'; port: number; message: string; logPath: string; host?: string; restartable?: boolean };
 
 /** The daemon that holds a session this window joined (ADR-0063 H8), for the joined chip and status bar. */
 export interface HolderView {
@@ -104,7 +122,8 @@ export type JoinRefusal = 'free' | 'vscode' | 'own' | 'no-host' | 'token' | 'unr
 
 export type JoinResult =
   | { ok: true; holder: HolderView }
-  | { ok: false; reason: JoinRefusal; message: string };
+  /** `recheckMs`: how soon to ask again, where asking is a login to another machine (ADR-0084). */
+  | { ok: false; reason: JoinRefusal; message: string; recheckMs?: number };
 
 export type DaemonCallResult =
   | { ok: true; status: number; data: unknown }
@@ -250,6 +269,11 @@ export interface TerminalOpenSpec {
    * program to run (ADR-0052).
    */
   login?: { runner: string };
+  /**
+   * Run the setup helper's current step instead of a shell (ADR-0084 M13),
+   * from the welcome window. Main chose the program when the setup started.
+   */
+  setup?: true;
 }
 
 export type TerminalOpenResult =
@@ -287,6 +311,40 @@ export interface OpenWorkspaceOptions {
   newWindow?: boolean;
 }
 
+/** A machine the connect picker offers: an alias of `~/.ssh/config`, or one connected to before. */
+export interface RemoteHost {
+  target: string;
+  source: 'ssh-config' | 'recent';
+}
+
+/** How connecting to a machine ended (ADR-0084 M2 to M4). */
+export type RemoteConnectView =
+  | { ok: true; target: string; home: string }
+  /** `command` is the one thing to run to put it right: in a terminal here, or on that machine, as `message` says. */
+  | { ok: false; message: string; command?: string };
+
+export type RemoteFolderView =
+  | { ok: true; path: string; folders: string[] }
+  | { ok: false; message: string };
+
+/**
+ * Where the setup helper stands (ADR-0084 M13). `key` and `copy` are run by the
+ * person in a terminal, `test` logs in by the saved name, `done` once it did.
+ */
+export interface MachineSetupView {
+  /** `user@host`, as typed. */
+  target: string;
+  /** The name saved in `~/.ssh/config`. */
+  alias: string;
+  step: 'key' | 'copy' | 'test' | 'done';
+  /** Why the step has not passed, and the one command that puts it right, when there is one. */
+  problem?: { message: string; command?: string };
+}
+
+export type MachineSetupResult =
+  | { ok: true; setup: MachineSetupView }
+  | { ok: false; message: string; command?: string };
+
 export interface OrdewellBridge {
   app: {
     info(): Promise<AppInfo>;
@@ -308,9 +366,10 @@ export interface OrdewellBridge {
     onRecentsChange(cb: () => void): Unsubscribe;
     /** What this window has live now; asked about before the window switches folder. */
     reportLiveWork(kinds: readonly LiveWorkKind[]): Promise<void>;
-    forgetWorkspace(path: string): Promise<RecentWorkspace[]>;
+    /** `host` names a remote entry's machine; absent, this machine's. */
+    forgetWorkspace(path: string, host?: string): Promise<RecentWorkspace[]>;
     /** Forget's Undo: only an entry this app forgot comes back. */
-    unforgetWorkspace(path: string): Promise<RecentWorkspace[]>;
+    unforgetWorkspace(path: string, host?: string): Promise<RecentWorkspace[]>;
     /** Records a recent workspace's branch and last session; a path not in the list is ignored. */
     rememberRecent(path: string, facts: RecentFacts): Promise<void>;
     /**
@@ -336,6 +395,30 @@ export interface OrdewellBridge {
     join(sessionId: string): Promise<JoinResult>;
     leave(sessionId: string): Promise<void>;
     subscribeChild(rootId: string, childId: string, cb: (event: StreamEvent) => void): Unsubscribe;
+  };
+  /**
+   * Another machine over the system's ssh (ADR-0084). Main runs ssh, holds the
+   * remote daemon's token and opens the forward; a page names only the machine
+   * and the folder, and main checks both before it uses them.
+   */
+  remote: {
+    hosts(): Promise<RemoteHost[]>;
+    connect(target: string): Promise<RemoteConnectView>;
+    listFolder(target: string, path: string): Promise<RemoteFolderView>;
+    /** Opens the folder in a window of its own; connects first when need be, as reopening a recent does. */
+    openFolder(target: string, path: string): Promise<RemoteConnectView>;
+    /** The picker closed without opening a folder there. */
+    release(target: string): Promise<void>;
+    /**
+     * The setup helper (ADR-0084 M13), from the welcome window. `setupStart`
+     * names the machine and the name; its terminal steps run through
+     * `terminal.open` with `setup`.
+     */
+    setupStart(userAtHost: string, name: string): Promise<MachineSetupResult>;
+    setupStatus(): Promise<MachineSetupResult>;
+    /** Log in by the saved name without a prompt. */
+    setupTest(): Promise<MachineSetupResult>;
+    setupCancel(): Promise<void>;
   };
   dialog: {
     confirm(spec: ConfirmSpec): Promise<boolean>;
@@ -440,6 +523,15 @@ export const CHANNELS = {
   daemonUnsubscribe: 'ordewell:daemon.unsubscribe',
   daemonJoin: 'ordewell:daemon.join',
   daemonLeave: 'ordewell:daemon.leave',
+  remoteHosts: 'ordewell:remote.hosts',
+  remoteConnect: 'ordewell:remote.connect',
+  remoteListFolder: 'ordewell:remote.listFolder',
+  remoteOpenFolder: 'ordewell:remote.openFolder',
+  remoteRelease: 'ordewell:remote.release',
+  remoteSetupStart: 'ordewell:remote.setupStart',
+  remoteSetupStatus: 'ordewell:remote.setupStatus',
+  remoteSetupTest: 'ordewell:remote.setupTest',
+  remoteSetupCancel: 'ordewell:remote.setupCancel',
   dialogConfirm: 'ordewell:dialog.confirm',
   prefsGet: 'ordewell:prefs.get',
   prefsSet: 'ordewell:prefs.set',

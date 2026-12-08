@@ -1,3 +1,4 @@
+import type { SurfacePlan } from '../services/SessionMessage';
 import type { ConfirmDifference, DaemonErrorCode, ErrorBody, LandingBranchHeld } from '../daemonContract';
 import type { PlannerNotReady } from '../services/plannerReadiness';
 import type { RunnerSignIn } from '../services/signInHint';
@@ -41,6 +42,8 @@ export class DaemonRefusal extends Error {
   get landingBranchHeld(): LandingBranchHeld | undefined { return this.fields.landingBranchHeld; }
   /** With `confirm_stale`: what the person was shown against what is there now (ADR-0062 G3). */
   get confirmStale(): ConfirmDifference | undefined { return this.fields.confirmStale; }
+  /** With `plan_outdated`: the plan as it is now (ADR-0084 M8). */
+  get plan(): SurfacePlan | undefined { return this.fields.plan; }
   /** On a command the seam refused after the act ran and stopped. */
   get payload(): CommandPayload | undefined { return this.fields.payload; }
 }

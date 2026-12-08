@@ -4,14 +4,21 @@ import { performance } from 'node:perf_hooks';
 import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, Notification, shell, Tray } from 'electron';
 import {
   augmentedPath,
+  connectRemote,
   DAEMON_CONTRACT,
   daemonLogPath,
   daemonPidFilePath,
   probeDaemon,
   readDaemonToken,
+  listRemoteFolder,
   readLiveHolder,
+  remoteShellFor,
+  remoteShellForPath,
+  restartRemoteDaemon,
+  readSshConfigHosts,
   resolveDaemonPort,
   stopDaemonAt,
+  systemSsh,
   withPath,
 } from '@ordewell/core/daemon-client';
 import { EVENTS, type RecentWorkspace } from '../shared/bridge';
@@ -20,7 +27,7 @@ import { DaemonManager } from './daemon/DaemonManager';
 import { RENDERER_TIMING_SOURCE, rendererDelay } from './rendererTiming';
 import { forkBundledDaemon, pidNamedIn } from './daemon/forkDaemon';
 import { findLiveRuns, type LiveRun } from './daemon/liveRuns';
-import { HolderConnections } from './daemon/holders';
+import { HolderConnections, type HolderSite } from './daemon/holders';
 import { DaemonProxy } from './daemon/proxy';
 import { registerIpc } from './ipc';
 import { TerminalChannel } from './terminal/TerminalChannel';
@@ -39,10 +46,13 @@ import { completeMacInstall } from './installCompletion';
 import { StartupLog } from './startupLog';
 import { PrefsStore } from './prefs';
 import { RecentsStore } from './recents';
+import { MachineSetup } from './remote/MachineSetup';
+import { RemoteMachines } from './remote/RemoteMachines';
+import { remoteHolderSite } from './remote/remoteHolderSite';
 import { AUTO_UPDATE_ENABLED, UpdateController, autoUpdaterOf, type UpdaterPort } from './updater';
 import { UpdateService } from './updates';
 import { lockSession, lockWebContents, registerAppScheme, serveRenderer } from './security';
-import { WindowManager } from './windows';
+import { isRemoteKey, WindowManager } from './windows';
 import { osSurfacesAllowed, quietTestApp, suppressOsSurfaces } from './testWindows';
 import { APP_ORIGIN } from '../shared/csp';
 
@@ -166,6 +176,22 @@ async function main(): Promise<void> {
   late.daemon = daemon;
   daemon.onStatus((status) => startupLog.record('daemon.status', { state: status.state }));
 
+  // Other machines, over the system's ssh with the user's own config and keys (ADR-0084).
+  const ssh = systemSsh();
+  const remoteDeps = { ssh, contract: DAEMON_CONTRACT, appVersion: app.getVersion() };
+  const remotes = new RemoteMachines({
+    connect: (target, onStep) => connectRemote(target, { ...remoteDeps, onStep }),
+    restart: (target) => restartRemoteDaemon(target, remoteDeps),
+    listFolder: (target, path, os) => listRemoteFolder(ssh, target, path, remoteShellFor(os)),
+    proxyOf: (connection) => new DaemonProxy({
+      port: () => connection.localPort,
+      hostPort: () => connection.remotePort,
+      token: () => connection.token,
+    }),
+  });
+
+  const remoteHolders = (host: string): HolderSite => remoteHolderSite(host, { ssh, isConnected: () => remotes.isConnected(host) });
+
   const openProjects = new OpenProjectsMemory();
   const wm = new WindowManager({
     preloadPath: join(__dirname, '..', 'preload', 'index.js'),
@@ -188,7 +214,11 @@ async function main(): Promise<void> {
         noLink: true,
       }).then((answer) => answer.response === 0);
     },
-    onWorkspacesChanged: (open, windowsLeft) => openProjects.changed(open, windowsLeft),
+    // A remote window is not reopened at launch: that would run ssh before the person asked.
+    onWorkspacesChanged: (open, windowsLeft) => {
+      openProjects.changed(open.filter((key) => !isRemoteKey(key)), windowsLeft);
+      remotes.inUse(wm.hostsInUse());
+    },
   });
   late.windows = wm;
   nativeTheme.on('updated', () => wm.retheme());
@@ -213,6 +243,13 @@ async function main(): Promise<void> {
   const terminalHost = new TerminalHost(spawnPty);
   // Whatever ends this process, no shell outlives it.
   process.on('exit', () => terminalHost.killAll());
+  // The setup helper for a machine ssh cannot log into without a password yet (ADR-0084 M13).
+  const setup = new MachineSetup({
+    home: app.getPath('home'),
+    platform: process.platform,
+    ssh,
+    path: augmentedPath,
+  });
   const terminalChannel = new TerminalChannel({
     host: terminalHost,
     placement: { ...fileSystemPlacement, call: get },
@@ -222,6 +259,14 @@ async function main(): Promise<void> {
     // The same PATH the daemon and its runners get, not the GUI launch's.
     env: async () => withPath(process.env, await augmentedPath()),
     words: (file, env) => openWordLink(process.platform, file, env),
+    setupStep: (owner) => setup.terminalStep(owner),
+    remote: {
+      shellFor: remoteShellForPath,
+      call: async (host, routeId, params) => {
+        const built = buildRequest(routeId, params);
+        return built.ok ? remotes.proxy(host).call(built.request) : { ok: false };
+      },
+    },
   });
 
   // A red disc drawn over a taskbar button on Windows, where no numeric badge exists.
@@ -262,7 +307,8 @@ async function main(): Promise<void> {
       platform: process.platform,
       dev: !app.isPackaged,
       appName: app.getName(),
-      recents: list,
+      // Reopening a remote folder connects first, which the welcome window's picker does.
+      recents: list.filter((entry) => entry.host === undefined),
       actions: {
         command: (command) => { focused()?.webContents.send(EVENTS.menuCommand, command); },
         openFolder: () => { void projects.pick(focused()); },
@@ -299,6 +345,7 @@ async function main(): Promise<void> {
     daemon,
     proxy,
     holders,
+    remoteHolders,
     recents,
     projects,
     prefs,
@@ -306,6 +353,9 @@ async function main(): Promise<void> {
     restartToUpdate: () => restartToUpdate(),
     notifications,
     terminals: { channel: terminalChannel, host: terminalHost },
+    remotes,
+    sshHosts: () => readSshConfigHosts(),
+    setup,
     onDaemonRead: (route) => startupLog.request(route),
   });
 
@@ -370,6 +420,9 @@ async function main(): Promise<void> {
     }
     hideTray();
     terminalHost.killAll();
+    // Only the forwards end: each remote daemon and each holder joined, and their runs, go on (ADR-0084 M1).
+    holders.closeAll();
+    remotes.closeAll();
     await daemon.shutdown();
     startupLog.record('quit.finished');
     // The log is best effort even on a disk that stopped answering.

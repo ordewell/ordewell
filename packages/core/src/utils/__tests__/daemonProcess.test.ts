@@ -3,7 +3,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import http from 'http';
-import { spawn, type ChildProcess } from 'child_process';
+import net from 'net';
+import { execFileSync, spawn, type ChildProcess } from 'child_process';
 import type { AddressInfo } from 'net';
 
 let home = '';
@@ -24,7 +25,11 @@ import {
   isConnectionRefused,
   isDaemonRunning,
   probeDaemon,
+  probeForwardedDaemon,
   stopDaemonAt,
+  claimDaemon,
+  daemonClaimedBy,
+  releaseDaemonClaim,
 } from '../daemonProcess';
 import { daemonTokenPath, mintDaemonToken } from '../daemonToken';
 
@@ -77,6 +82,41 @@ describe('daemon files', () => {
     expect(readPidFile(file)).toBeUndefined();
     fs.writeFileSync(file, '-3');
     expect(readPidFile(file)).toBeUndefined();
+  });
+});
+
+// A TUI that rejoins a daemon an earlier one left is not its parent: the claim
+// is how the daemon, and a third TUI, know someone is at it (ADR-0084).
+describe('a daemon claim', () => {
+  beforeEach(() => { home = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-daemon-')); });
+  afterEach(() => { fs.rmSync(home, { recursive: true, force: true }); });
+
+  it('names the process that claimed the daemon on a port, until it is released', () => {
+    expect(daemonClaimedBy(4100)).toBeUndefined();
+
+    claimDaemon(4100, 5150);
+
+    expect(daemonClaimedBy(4100)).toBe(5150);
+    expect(daemonClaimedBy(4101)).toBeUndefined();
+    releaseDaemonClaim(4100);
+    expect(daemonClaimedBy(4100)).toBeUndefined();
+    releaseDaemonClaim(4100);
+  });
+
+  it('is refused while another live process holds it, and taken over once that one is gone', () => {
+    const live = process.pid;
+    const gone = Number(execFileSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8' }).trim());
+    expect(claimDaemon(4102, live)).toBe(true);
+
+    expect(claimDaemon(4102, gone)).toBe(false);
+    expect(daemonClaimedBy(4102)).toBe(live);
+    expect(claimDaemon(4102, live)).toBe(true);
+
+    releaseDaemonClaim(4102);
+    expect(claimDaemon(4102, gone)).toBe(true);
+    expect(claimDaemon(4102, live)).toBe(true);
+    expect(daemonClaimedBy(4102)).toBe(live);
+    releaseDaemonClaim(4102);
   });
 });
 
@@ -134,6 +174,11 @@ describe('probeDaemon', () => {
     expect(await probeDaemon(server.port)).toMatchObject({ identity: { live: false } });
     live = 'no';
     expect(await probeDaemon(server.port)).toEqual({ kind: 'daemon', identity: { pid: 42, version: '1.2.3', contract: 7 } });
+  });
+
+  it('says whether a run is live there, apart from a planner turn', async () => {
+    server = await serve(() => ({ status: 200, body: JSON.stringify({ pid: 42, port: 1, live: true, runLive: false }) }));
+    expect(await probeDaemon(server.port)).toEqual({ kind: 'daemon', identity: { pid: 42, live: true, runLive: false } });
   });
 
   it('leaves out the version and contract a daemon older than them never sends', async () => {
@@ -204,6 +249,41 @@ describe('probeDaemon', () => {
   });
 });
 
+describe('probeForwardedDaemon', () => {
+  let server: FakeServer | undefined;
+  afterEach(async () => {
+    await server?.close();
+    server = undefined;
+  });
+
+  it('presents the token it is given and names the remote port in Host, as admission there wants', async () => {
+    server = await serve(() => ({ status: 200, body: JSON.stringify({ pid: 7, version: '0.15.11', contract: 5 }) }));
+    expect(await probeForwardedDaemon(server.port, 3742, 'remote-token')).toEqual({
+      kind: 'daemon', identity: { pid: 7, version: '0.15.11', contract: 5 },
+    });
+    expect(server.seen[0].authorization).toBe('Bearer remote-token');
+    expect(server.seen[0].host).toBe('127.0.0.1:3742');
+    expect(server.seen[0].origin).toBeUndefined();
+  });
+
+  it('tells a refused token and an empty forward apart', async () => {
+    server = await serve(() => ({ status: 401, body: REFUSAL }));
+    expect(await probeForwardedDaemon(server.port, 3742, 'stale')).toEqual({ kind: 'unauthorized', tokenPresented: true });
+    expect(await probeForwardedDaemon(await freePort(), 3742, 'x')).toEqual({ kind: 'unreachable' });
+  });
+
+  // ssh accepts on this end, then drops the connection when nothing listens on the far one.
+  it('reads a connection the forward drops as nothing there', async () => {
+    const dropping = net.createServer((socket) => socket.destroy());
+    await new Promise<void>((resolve) => dropping.listen(0, '127.0.0.1', resolve));
+    try {
+      expect(await probeForwardedDaemon((dropping.address() as AddressInfo).port, 3742, 'x')).toEqual({ kind: 'unreachable' });
+    } finally {
+      dropping.close();
+    }
+  });
+});
+
 describe('stopDaemonAt', () => {
   let server: FakeServer | undefined;
   let child: ChildProcess | undefined;
@@ -264,8 +344,8 @@ describe('stopDaemonAt', () => {
 
 describe('the daemon contract', () => {
   // A 0.15.4 daemon answers contract 4 and serves no `plans.start`, which `ordewell mcp`'s start_plan needs:
-  // an upgraded CLI must not attach to it (ADR-0063 H3).
-  it('is past the 0.15.4 daemon\'s, which lacks plans.start', () => {
-    expect(DAEMON_CONTRACT).toBe(5);
+  // an upgraded CLI must not attach to it (ADR-0063 H3). A contract-5 one serves no planner queue (ADR-0084).
+  it('is past the daemons that lack plans.start and the planner queue', () => {
+    expect(DAEMON_CONTRACT).toBe(6);
   });
 });

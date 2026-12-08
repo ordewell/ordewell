@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // The standalone binary has no server file beside it: it is its own daemon,
 // started as `<binary> __daemon ...` (ADR-0065). Which argv each mode spawns is
 // the whole difference, so spawn and the binary check are what is faked here.
-const spawned = vi.hoisted(() => ({ calls: [] as Array<{ file: string; args: string[] }>, envs: [] as Array<NodeJS.ProcessEnv | undefined> }));
+const spawned = vi.hoisted(() => ({ calls: [] as Array<{ file: string; args: string[] }>, detached: [] as Array<boolean | undefined>, envs: [] as Array<NodeJS.ProcessEnv | undefined> }));
 const sea = vi.hoisted(() => ({ value: false }));
 /** When the spawned daemon first answers, on the (faked) clock. */
 const ready = vi.hoisted(() => ({ at: 0 }));
@@ -13,8 +13,9 @@ vi.mock('child_process', async (original) => {
   const actual = await original<typeof import('child_process')>();
   return {
     ...actual,
-    spawn: vi.fn((file: string, args: string[], options?: { env?: NodeJS.ProcessEnv }) => {
+    spawn: vi.fn((file: string, args: string[], options?: { env?: NodeJS.ProcessEnv; detached?: boolean }) => {
       spawned.calls.push({ file, args });
+      spawned.detached.push(options?.detached);
       spawned.envs.push(options?.env);
       return Object.assign(new EventEmitter(), { pid: 4242, unref: () => {}, kill: () => true });
     }),
@@ -27,7 +28,7 @@ vi.mock('@ordewell/core', async (original) => {
   return { ...actual, isDaemonRunning: async () => spawned.calls.length > 0 && Date.now() >= ready.at, isSea: () => sea.value };
 });
 
-import { daemonCommand, startDaemon } from '../daemon';
+import { daemonCommand, startDaemon, tuiDaemonOutlives } from '../daemon';
 import { handleWeb } from '../commands/web';
 
 // `ordewell web` relays these to its child; left installed, a signal the
@@ -38,6 +39,7 @@ let baseline: Record<string, Array<(...a: unknown[]) => void>>;
 beforeEach(() => {
   spawned.calls = [];
   spawned.envs = [];
+  spawned.detached = [];
   sea.value = false;
   ready.at = 0;
   baseline = Object.fromEntries(SIGNALS.map((s) => [s, process.listeners(s) as Array<(...a: unknown[]) => void>]));
@@ -72,14 +74,34 @@ describe('the commands that start a daemon, inside the binary', () => {
 
   it('a background daemon gets the same arguments a server file would', async () => {
     sea.value = true;
-    await startDaemon(5124, { detached: false, quiet: true });
+    await startDaemon(5124, { quiet: true });
     expect(spawned.calls).toHaveLength(1);
     const [{ file, args }] = spawned.calls;
     expect(file).toBe(process.execPath);
     expect(args[0]).toBe('__daemon');
     expect(args.slice(1, 3)).toEqual(['--port', '5124']);
     expect(args[3]).toBe('--pid-file');
-    expect(args.slice(5)).toEqual(['--watch-parent', String(process.pid)]);
+    expect(args.slice(5)).toEqual([]);
+  });
+});
+
+// A TUI's run outlives the TUI (ADR-0084 M7): its daemon has to leave the
+// terminal's process group, or a hangup reaches it too.
+describe('the daemon a TUI starts', () => {
+  it.each(['darwin', 'linux'] as const)('is detached on %s, watches its TUI and goes once idle', async (platform) => {
+    await startDaemon(5128, { tui: true, quiet: true, platform });
+    expect(spawned.detached).toEqual([true]);
+    expect(spawned.calls[0].args.slice(-3)).toEqual(['--watch-parent', String(process.pid), '--exit-when-idle']);
+  });
+
+  it('stays in the TUI\'s console on Windows and dies with it', async () => {
+    await startDaemon(5129, { tui: true, quiet: true, platform: 'win32' });
+    expect(spawned.detached).toEqual([false]);
+    expect(spawned.calls[0].args.slice(-2)).toEqual(['--watch-parent', String(process.pid)]);
+  });
+
+  it('says which platforms keep a TUI\'s daemon going', () => {
+    expect(['darwin', 'linux', 'win32'].map((p) => tuiDaemonOutlives(p as NodeJS.Platform))).toEqual([true, true, false]);
   });
 });
 
@@ -110,7 +132,7 @@ describe('the environment a daemon starts under', () => {
 
   it('a background daemon leaves the parent agent session behind, and keeps what configures an agent', async () => {
     startedFromClaudeCode();
-    await startDaemon(5126, { detached: true, quiet: true });
+    await startDaemon(5126, { quiet: true });
     expect(spawned.envs).toHaveLength(1);
     expectNoParentSession(spawned.envs[0]);
   });
@@ -132,7 +154,7 @@ describe('a daemon start that takes a while', () => {
     ready.at = Date.now() + answersAfterMs;
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {
-      const started = startDaemon(5125, { detached: false });
+      const started = startDaemon(5125, { tui: true });
       await vi.advanceTimersByTimeAsync(answersAfterMs + 1_000);
       await started;
       return log.mock.calls.map(([line]) => String(line));

@@ -159,6 +159,19 @@ holds the token.**
     process, with no daemon to join. The app shows the saved state read-only,
     redrawn as the holder saves it, or starts a new session in the workspace.
     Taking over follows ADR-0049.
+  - **On another machine, the same join over SSH**
+    ([ADR-0084](0084-another-machine-drives-a-session-over-ssh-and-the-session-stays-where-it-runs.md)
+    M6). In a remote window, main reads the lease file and the holder's token
+    file on that machine, both over `ssh` and in one command, and judges the
+    holder live by that machine's clock and processes. It reaches the holder's
+    loopback port through a forward of its own, which ends with the last join
+    that uses it, and checks pid and contract as above. The app's own daemon in
+    these rules is then that machine's shared daemon, so *Continue here* adopts
+    the session there. Neither daemon reads the other's token. The machine's
+    session list names the live host that holds each session, and a remote
+    window shows it. A machine that cannot be asked counts as `unreachable`,
+    never `free`. Since each ask is an `ssh` login, a refused join is asked
+    again less often than a local one.
 
 - **Signed where credentials exist; updates only where signed (H9).**
   `scripts/package.mjs` reads the signing variables, picks one route per OS

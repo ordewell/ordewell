@@ -1,3 +1,4 @@
+import { controlledFrom } from '@ordewell/core';
 import { taskServedModel } from './accountLimits';
 import { firstGrapheme, nextBoundary, pad, palette, previousBoundary, sanitize, style, truncate, width, wrap, wrapLines, type WrapLine } from './ansi';
 import { cursorInLines, type CursorPosition } from './editor';
@@ -6,7 +7,7 @@ import { bodyMode, chatEditorRoomFor, chatPaneWidth, planPaneWidth, stackRows, t
 import { listedNow, listingContext, slashCommandTable, type ListingContext, type SlashCategory } from './slash';
 import { checkpointsBelow, continuesTask, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, planRows, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, selectedPlanRow, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PlanRow, type RunnerView, type TaskView, type TuiState } from './state';
 import { runnerRowChoice } from './runnerChoice';
-import { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, DELEGATION_OFFERED, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_COMMANDS, describeUnusedPlanningKey, isCliProvider, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel } from '@ordewell/core';
+import { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, DELEGATION_OFFERED, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_COMMANDS, describeUnusedPlanningKey, isCliProvider, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
 import { RECORD_EMPTY, recordView } from '../decisionRecordView';
 import { modesForTask } from './taskAssignment';
 import { DEFAULT_EFFORT, plannerEffortItems } from './reducers/pickers';
@@ -130,9 +131,11 @@ export function footerHints(state: TuiState): string[] {
   // A subplanner's turn has no stop: what is held for it has its own hint below.
   const planning = plannerInFlight(state) && !state.taskView && !state.child;
   // Revealed subtask rows keep Esc for themselves, so the planner's hint would be untrue.
-  const held = state.queuedPrompts.length > 0;
+  const held = state.queuedPrompts.length > 0 || state.sharedQueue.length > 0;
+  // Esc takes back only what this terminal queued; another client's is ctrl-r's.
+  const takes = state.queuedPrompts.length > 0 || state.sharedQueue.some((p) => p.own);
   const escHint = !planning || planPaneOpen(state) ? null
-    : held ? state.editor.text.trim() ? 'esc drop newest' : 'esc take back newest'
+    : takes ? state.editor.text.trim() ? 'esc drop newest' : 'esc take back newest'
     : 'esc ×2 stop planning';
   // Send now is the composer's key, so it is named only where the composer
   // owns it: the chat pane, with a turn in flight.
@@ -199,9 +202,11 @@ export function footerHints(state: TuiState): string[] {
  * sends them all, glued, so the keys are named once, on the newest row.
  */
 export function queuedPromptRows(state: TuiState, cols: number): string[] {
-  const newest = state.queuedPrompts.length - 1;
-  const keys = [state.editor.text.trim() ? ' · esc drops' : ' · esc takes back', ' · ctrl-s sends all now'];
-  return state.queuedPrompts.flatMap((text, i) => queuedBubble(text, i === newest ? [' · queued', ...keys] : [' · queued'], cols));
+  // The daemon's queue first: what is held here is newer, and not sent to it yet.
+  const rows = [...state.sharedQueue, ...state.queuedPrompts.map((text) => ({ text, own: true }))];
+  const newest = rows.length - 1;
+  const takeBack = (own: boolean): string => (!own ? ' · ctrl-r removes' : state.editor.text.trim() ? ' · esc drops' : ' · esc takes back');
+  return rows.flatMap(({ text, own }, i) => queuedBubble(text, i === newest ? [' · queued', takeBack(own), ' · ctrl-s sends all now'] : [' · queued'], cols));
 }
 
 /** The columns a queued row's marker (or its continuation indent) takes before the text. */
@@ -596,6 +601,29 @@ interface ChatParts {
   space: number;
 }
 
+/**
+ * *On <host>*, pinned over the chat of a TUI connected over ssh (ADR-0084 M5),
+ * so what every key acts on is never off screen. A pane of one row keeps it
+ * for the conversation.
+ */
+function remoteHeaderLines(state: TuiState, rows: number, cols: number): string[] {
+  if (!state.remoteHost || rows <= 1) return [];
+  const on = onMachine(state.remoteHost, state.workspace);
+  const folder = truncate(` · ${sanitize(state.workspace)}`, Math.max(0, cols - width(on)));
+  return [`${style.bold(style.brand(truncate(on, cols)))}${style.grey(folder)}`];
+}
+
+/**
+ * *Controlled from <machine> · N connected*, pinned over the chat of the machine
+ * doing the work (ADR-0084 M9), which alone is told who else is connected.
+ */
+function presenceHeaderLines(state: TuiState, rows: number, cols: number): string[] {
+  const controlled = controlledFrom(state.presence[state.sessionId ?? ''] ?? []);
+  if (!controlled || rows <= 1) return [];
+  const said = truncate(sanitize(controlled), cols);
+  return [`${style.bold(style.brand(said))}${style.grey(truncate(' · /remote', Math.max(0, cols - width(said))))}`];
+}
+
 function chatParts(state: TuiState, rows: number, cols: number): ChatParts {
   const tv = state.taskView;
   // The task view draws the runner's own blocks; the planner chat draws the
@@ -619,7 +647,7 @@ function chatParts(state: TuiState, rows: number, cols: number): ChatParts {
   // turns that have not gone out yet, and they travel where a sent message
   // would have appeared. A task's queue is its own, taken back one at a time.
   const bubbles = tv ? taskQueuedRows(state, cols) : queuedPromptRows(state, cols);
-  const taskHeader = [...childHeaderLines(state, cols), ...(tv ? taskHeaderLines(state, tv, cols) : [])];
+  const taskHeader = [...remoteHeaderLines(state, rows, cols), ...presenceHeaderLines(state, rows, cols), ...childHeaderLines(state, cols), ...(tv ? taskHeaderLines(state, tv, cols) : [])];
   // The usage rows are the session's (or the opened task's), not lines of the
   // transcript: they keep the pane's bottom rows while everything above them
   // scrolls — unless the pane is a single row, which belongs to the conversation.
@@ -1945,6 +1973,7 @@ function commandSheetBody(cols: number, listing: ListingContext): string[] {
     style.grey('tab switches panes · pgup/pgdn scroll · ctrl-o toggles full detail · esc takes back the newest queued prompt (drops it beside a draft), otherwise esc twice stops · ctrl-l clears · ctrl-c quits'),
     style.grey('alt-enter inserts a newline · ? lists the plan pane\'s keys, once tab has put you there'),
     style.grey('  in the planner chat, ctrl-s sends all now: stops the running planner turn and sends every queued message, then the composer text, as one message'),
+    style.grey('  queued messages show on every client of the session; esc takes back your own, ctrl-r removes the newest of any'),
   );
   // One line each: the sheet clips every line to the frame, and the task
   // view's keys run far past any width on a single one.

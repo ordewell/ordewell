@@ -56,8 +56,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function mount(): Promise<void> {
-  store = new FrameStore({ workspace: '/work/acme', platform: 'linux' });
+async function mount(remote: { host?: string; remoteEditor?: 'VS Code' | 'Cursor' } = {}): Promise<void> {
+  store = new FrameStore({ workspace: '/work/acme', platform: 'linux', ...remote });
   offs.push(registerFrameCommands(store), registerViews(store.api));
   render(<FrameProvider value={store}><Frame daemon={CONNECTED} /></FrameProvider>);
   act(() => store.api.showActivity('explorer'));
@@ -128,6 +128,31 @@ describe('the file tree', () => {
     expect(harness.shell.openInEditor).toHaveBeenCalledWith({ repo: '.', path: 'README.md' });
     fireEvent.click(within(row('README.md')).getByRole('button', { name: 'Show in file manager: README.md' }));
     expect(harness.shell.reveal).toHaveBeenCalledWith({ repo: '.', path: 'README.md' });
+  });
+
+  it('offers, on another machine, only the editor that can open it there, by its name, and never Reveal', async () => {
+    const { harness } = workspace();
+    await mount({ host: 'devbox', remoteEditor: 'Cursor' });
+    await screen.findByRole('treeitem', { name: 'README.md' });
+    fireEvent.click(within(row('README.md')).getByRole('button', { name: 'Open in Cursor: README.md' }));
+    expect(harness.shell.openInEditor).toHaveBeenCalledWith({ repo: '.', path: 'README.md' });
+    expect(within(row('README.md')).queryByRole('button', { name: /file manager/ })).not.toBeInTheDocument();
+
+    fireEvent.doubleClick(row('README.md'));
+    const fileTab = await waitFor(() => {
+      const tab = document.querySelector<HTMLElement>('.ft');
+      if (!tab) throw new Error('no file tab');
+      return tab;
+    });
+    expect(await within(fileTab).findByRole('button', { name: 'Open in Cursor' })).toBeInTheDocument();
+    expect(within(fileTab).queryByRole('button', { name: /file manager/ })).not.toBeInTheDocument();
+  });
+
+  it('offers neither on another machine when no editor here can open it', async () => {
+    workspace();
+    await mount({ host: 'devbox' });
+    await screen.findByRole('treeitem', { name: 'README.md' });
+    expect(within(row('README.md')).queryByRole('button', { name: /Open in|file manager/ })).not.toBeInTheDocument();
   });
 
   it('says what the shell refused', async () => {

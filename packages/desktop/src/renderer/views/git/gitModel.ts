@@ -1,3 +1,4 @@
+import { isWindowsPath, remoteBasename, remoteJoin } from '@ordewell/core/plan-utils';
 import type { Branches, BranchInfo, CommitSummary, Owner } from './gitData';
 
 /*
@@ -14,9 +15,9 @@ export function isOrdewellRef(name: string): boolean {
 
 /** A repository as a confirm names it: its name, and where it is on disk. */
 export function repoDisplay(workspace: string, repo: string): { name: string; path: string } {
-  const root = workspace.replace(/\/+$/, '');
-  if (repo === '.' || repo === '') return { name: root.slice(root.lastIndexOf('/') + 1) || root, path: root };
-  return { name: repo, path: repo.startsWith('/') ? repo : `${root}/${repo}` };
+  const root = remoteJoin(workspace, '.');
+  if (repo === '.' || repo === '') return { name: remoteBasename(root), path: root };
+  return { name: repo, path: repo.startsWith('/') || isWindowsPath(repo) ? repo : remoteJoin(root, repo) };
 }
 
 /** `origin/main` as the remote and branch a pull or push is confirmed with. */

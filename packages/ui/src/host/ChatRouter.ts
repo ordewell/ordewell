@@ -55,9 +55,10 @@ export interface ChatHostPort {
   answerCheckpoint(answer: CheckpointAnswerMessage): Promise<void>;
   /** Answered back with `escalationAnswered`, refused or not. */
   answerEscalation(answer: EscalationAnswerMessage): Promise<void>;
-  editTask(taskId: string, edit: TaskEdit): Promise<void>;
-  removeTask(taskId: string): Promise<void>;
-  addTask(draft: TaskDraft): Promise<void>;
+  /** `revision`: the plan the edit was made on; a session with one client may ignore it. */
+  editTask(taskId: string, edit: TaskEdit, revision?: string): Promise<void>;
+  removeTask(taskId: string, revision?: string): Promise<void>;
+  addTask(draft: TaskDraft, revision?: string): Promise<void>;
   taskMessage(message: TaskComposerMessage): void | Promise<void>;
   /** Answered back with `taskCommands`. */
   taskCommands(taskId: string): void | Promise<void>;
@@ -131,10 +132,13 @@ export class ChatRouter {
       // Typed while the chat saw a turn in flight: one that has ended since
       // leaves nothing to wait for, and it goes as typed, a slash command included.
       case 'holdPrompt':
-        if (!this.chat.hold(msg.text)) await this.send(msg.text, true, undefined);
+        if (!(await this.chat.hold(msg.text))) await this.send(msg.text, true, undefined);
         return;
       case 'unsendPrompt':
-        this.chat.unsend(msg.toComposer);
+        await this.chat.unsend(msg.toComposer);
+        return;
+      case 'unqueuePrompt':
+        await this.chat.unqueue(msg.id, msg.toComposer);
         return;
       // A built-in is the host's to run either way; it never stops a turn.
       case 'sendMessageNow':
@@ -184,13 +188,13 @@ export class ChatRouter {
         await port.answerEscalation(msg);
         return;
       case 'editTask':
-        await port.editTask(msg.taskId, msg.edit);
+        await port.editTask(msg.taskId, msg.edit, ...(msg.revision === undefined ? [] : [msg.revision] as const));
         return;
       case 'removeTask':
-        await port.removeTask(msg.taskId);
+        await port.removeTask(msg.taskId, ...(msg.revision === undefined ? [] : [msg.revision] as const));
         return;
       case 'addTask':
-        await port.addTask(msg.draft);
+        await port.addTask(msg.draft, ...(msg.revision === undefined ? [] : [msg.revision] as const));
         return;
       case 'sendTaskMessage':
       case 'sendTaskMessageNow':

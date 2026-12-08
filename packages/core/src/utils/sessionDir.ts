@@ -7,7 +7,7 @@ import { getStateDir } from './fsHelpers';
  * lease here without loading the plan model the store brings with it.
  */
 
-const SESSIONS_SUBDIR = 'sessions';
+export const SESSIONS_SUBDIR = 'sessions';
 
 export function getSessionsDir(baseDir?: string): string {
   return path.join(getStateDir(baseDir), SESSIONS_SUBDIR);

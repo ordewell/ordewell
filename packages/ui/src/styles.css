@@ -473,6 +473,14 @@ body {
   color: var(--on-accent-emphasis);
 }
 
+/* The machine a message came from (ADR-0084 M9), when it is not the one doing the work. */
+.chat-msg-machine {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 11px;
+  opacity: 0.75;
+}
+
 /* The supervisor (ADR-0029) speaks in the planner's bubble, marked so its
    notes read apart from replies to the user, and so does what woke it. */
 .chat-msg-supervisor .chat-msg-bubble {

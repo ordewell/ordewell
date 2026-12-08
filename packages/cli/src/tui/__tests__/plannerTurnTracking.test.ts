@@ -176,16 +176,13 @@ describe('loading a session while the daemon runs a planner turn', () => {
     expect(fold(during, [turnEnded]).state.planner).toBe('idle');
   });
 
-  it('holds a prompt typed during that compaction, and sends it once the turn ends', async () => {
-    const typedDuring = enter(fold(await loaded(), [heard(compaction('started'))]).state, 'and a README');
-    const compacted = fold(typedDuring, [heard(compaction('ended'))]);
+  it('queues a prompt typed during that compaction at the daemon, which sends it', async () => {
+    const during = fold(await loaded(), [heard(compaction('started'))]).state;
+    const typedDuring = reduce(typed(during, 'and a README'), { type: 'key', key: { name: 'enter' } });
+    expect(typedDuring.effects).toEqual([{ type: 'queuePrompt', sessionId: 's2', message: 'and a README' }]);
 
-    expect(compacted.state.queuedPrompts).toEqual(['and a README']);
-    expect(compacted.effects.filter((e) => e.type === 'sendMessage')).toEqual([]);
-
-    const ended = fold(compacted.state, [turnEnded]);
-    expect(ended.effects.filter((e) => e.type === 'sendMessage')).toEqual([{ type: 'sendMessage', sessionId: 's2', message: 'and a README' }]);
-    expect(ended.state.queuedPrompts).toEqual([]);
+    const ended = fold(typedDuring.state, [heard(compaction('ended')), turnEnded]);
+    expect(ended.effects.filter((e) => e.type === 'sendMessage')).toEqual([]);
   });
 });
 

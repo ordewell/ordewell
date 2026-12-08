@@ -1,9 +1,10 @@
+import type { ConnectedMachine } from '@ordewell/core';
 import type { AccountLimitSnapshot, AccountsResponse, AddAccountRequest } from '@ordewell/core';
 import type { AiProvider, ChildPlanEntry, ChildPlanView, ApprovalDecision, ApprovalRequestMessage, DaemonErrorCode, ExecutionSummary, IsolationPreview, PlannerUsage, ResearchLogEntry, RunView, SerializedConversationMessage, SerializedPendingTurn, SessionMessage, SettingsResponse, GlobalRunSettings, StreamStamp, TaskAction, TaskRevertPreview, TaskLogEvent, TaskStatus } from '@ordewell/core';
 import type { Key } from '../keys';
 import type {
   LandedTaskView, ModelView, ModeView, RewindTargetView, RunnerView, SessionView,
-  TuiState,
+  SharedPrompt, TuiState,
 } from '../state';
 import { say } from '../transcript';
 
@@ -30,7 +31,10 @@ export type Effect =
   /** The stream skipped a broadcast and no turn of this surface's is out: read the conversation back (ADR-0017). */
   | { type: 'resyncConversation'; sessionId: string }
   /** Send now in the planner chat (ADR-0023, F5): stop the turn in flight and answer `message` next. */
-  | { type: 'forceSendPlannerMessage'; sessionId: string; message: string }
+  | { type: 'forceSendPlannerMessage'; sessionId: string; message: string; queued?: true }
+  /** Hold a message in the daemon's queue, which every client of the session is shown (ADR-0084 M8). */
+  | { type: 'queuePrompt'; sessionId: string; message: string }
+  | { type: 'unqueuePrompt'; sessionId: string; id: string }
   | { type: 'setPlanner'; provider: string; /** The shell's AI_PROVIDER overrides this choice; said once the daemon accepts it. */ overrideNotice?: string }
   /** `/planner`'s three answers at once, so the daemon never holds a provider with the old backend's model. `noticeLevel` reddens the confirmation while that agent's own login is missing (ADR-0052). */
   | { type: 'setPlannerChoice'; provider: string; modelId: string; effort: string; notice: string; noticeLevel?: 'error' }
@@ -59,9 +63,11 @@ export type Effect =
   /** `runner` is the account's runner id, which a rename leaves as it is. */
   | { type: 'renameAccount'; runner: string; label: string }
   | { type: 'removeAccount'; runner: string }
+  | { type: 'disconnectMachine'; sessionId: string; machine: string; name: string }
   /** The agent's own login under an account's folder; the daemon names the command and the variable. */
   | { type: 'accountLogin'; runner: string; label: string }
-  | { type: 'loadSession'; sessionId: string }
+  /** `rejoined`: it is the session of the daemon an earlier TUI left running. */
+  | { type: 'loadSession'; sessionId: string; rejoined?: true }
   | { type: 'deleteSession'; sessionId: string }
   | { type: 'forkConversation'; sessionId: string }
   /** `pick` is `/rewind <n>`: the messages are wanted to quote message n in the confirmation, not to fill the picker. */
@@ -92,11 +98,11 @@ export type Effect =
   | { type: 'previewRevert'; sessionId: string; taskId: string }
   /** The user's yes to that list; `seen` is the ids they were shown. */
   | { type: 'revertTask'; sessionId: string; taskId: string; seen: string[] }
-  | { type: 'addTask'; sessionId: string; title: string }
+  | { type: 'addTask'; sessionId: string; title: string; revision?: string }
   /** `/settings`: only the changed values, saved the way their headless commands save them, then `message` as one notice. */
   | { type: 'saveSettings'; run: Partial<GlobalRunSettings>; autonomous?: boolean; maxParallel?: number; message: string; sessionId?: string }
-  | { type: 'updateTask'; sessionId: string; taskId: string; changes: Record<string, unknown>; message: string }
-  | { type: 'removeTask'; sessionId: string; taskId: string }
+  | { type: 'updateTask'; sessionId: string; taskId: string; changes: Record<string, unknown>; message: string; revision?: string }
+  | { type: 'removeTask'; sessionId: string; taskId: string; revision?: string }
   /** Reads a structured task's saved log (ADR-0018, P1) so its view opens with its history. `rootId`: the session is a child plan, read through this root. */
   | { type: 'openTaskLog'; sessionId: string; taskId: string; rootId?: string }
   /** Reads one saved attempt, for switching to an earlier one. */
@@ -149,6 +155,8 @@ export type Effect =
   | { type: 'firstRunFeedback'; summary: ExecutionSummary }
   /** Opens a page in the browser: only ever because the person typed the command that names it. */
   | { type: 'openLink'; url: string }
+  /** Asks the daemon whether a run is live before the TUI quits. */
+  | { type: 'checkQuit' }
   | { type: 'exit' };
 
 /** A delegated task, named by the plan that holds it: a task's id means nothing outside its plan. */
@@ -186,6 +194,13 @@ export type Action =
   | { type: 'turnReconciled'; plan: unknown; plannerTurnId?: string; plannerCompaction?: Extract<SessionMessage, { type: 'planner_compaction' }>; chat: ChatRestored; sessionId: string; reason?: string }
   /** A session was adopted while the daemon runs planner turn `turnId`, which no call here will settle. */
   | { type: 'turnJoined'; turnId: string; sessionId: string }
+  | { type: 'queueChanged'; sessionId: string; queue: readonly SharedPrompt[] }
+  | { type: 'presenceChanged'; sessionId: string; machines: readonly ConnectedMachine[] }
+  | { type: 'presenceCleared' }
+  /** The machine doing the work closed this client's connection: it is not asked for again on its own. */
+  | { type: 'disconnected'; sessionId: string; reason?: string }
+  | { type: 'promptsReturned'; sessionId: string; texts: readonly string[] }
+  | { type: 'promptTakenBack'; sessionId: string; text: string }
   /** A planner turn's call returned its plan: the one action that ends the turn. */
   | { type: 'planUpdated'; plan: unknown; sessionId?: string }
   /**
@@ -290,6 +305,10 @@ export type Action =
   /** What `/update` would run, or why it runs nothing (`status` non-zero when that is a failure). */
   /** The version check named a newer version; `line` is its full sentence, as the transcript shows it. */
   | { type: 'updateKnown'; latest: string; line: string }
+  /** The daemon's answer to `checkQuit`. */
+  | { type: 'quitChecked'; live: boolean }
+  /** At start: this TUI joined the daemon an earlier one left, which holds `sessionId`. */
+  | { type: 'rejoin'; sessionId: string }
   | { type: 'updatePlanned'; plan: { kind: 'run'; shown: string } | { kind: 'none'; message: string; status: number } }
   | { type: 'resize'; rows: number; cols: number }
   /** Every plan below `sessionId`, the root, whole: the list replaces the one held (ADR-0055 D20). */
@@ -314,6 +333,11 @@ export interface Step {
 export function step(state: TuiState, effects: Effect[] = []): Step {
   return { state, effects };
 }
+
+export const exit = (state: TuiState): Step => step({ ...state, exiting: true }, [{ type: 'exit' }]);
+
+/** A daemon that goes with the TUI takes its run with it, so there is nothing to ask. */
+export const requestQuit = (state: TuiState): Step => (state.quitAsks ? step(state, [{ type: 'checkQuit' }]) : exit(state));
 
 export const fail = (state: TuiState, message: string): Step => step(reportError(state, message));
 

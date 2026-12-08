@@ -1,9 +1,10 @@
 import { Plus } from 'lucide-react';
+import { controlledFrom } from '@ordewell/core/plan-utils';
 import { IconButton, LoadingState, StatusIndicator, type StatusId } from '@ordewell/ui/design';
 import type { DaemonStatus } from '../../../shared/bridge';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
-import { joinedShort } from '../../session/holder';
+import { holderShort, joinedShort } from '../../session/holder';
 import { useSession } from '../../session/useSession';
 import type { SessionRow } from '../../sessions';
 import { useDaemonStatus } from '../../useDaemonStatus';
@@ -75,10 +76,11 @@ function awayWords(status: DaemonStatus | undefined): string {
   return 'Sessions show here once the daemon is back.';
 }
 
-export function Sessions({ host }: { host: DaemonHost }): JSX.Element {
+/** `remote`: the folder is on another machine, so each row says who there holds it, a thing nobody here can see (ADR-0084 M6). */
+export function Sessions({ host, remote = false }: { host: DaemonHost; remote?: boolean }): JSX.Element {
   const daemon = useDaemonStatus();
   const connected = daemon?.state === 'connected';
-  const { sessionId, goal, state, link, readOnly } = useSession(host);
+  const { sessionId, goal, state, link, readOnly, presence } = useSession(host);
   const joined = link?.kind === 'joined' ? joinedShort(link.holder) : undefined;
   // A read-only view draws its holder's saved file and hears none of its run, so its row is the list's to say, as any other's.
   const ownId = readOnly ? undefined : sessionId;
@@ -104,6 +106,11 @@ export function Sessions({ host }: { host: DaemonHost }): JSX.Element {
       {sessions.map((session) => {
         const { status, word } = (session.id === ownId ? live : listedRun(session)) || listedStatus(session);
         const when = session.updatedAt ? relativeTime(session.updatedAt) : '';
+        // The socket's word is newer than the list's, which is read on a timer.
+        const controlled = controlledFrom(presence[session.id] ?? session.connected ?? []);
+        // The open session this window runs itself is nobody else's, though a list read before it was adopted may say so.
+        const runsHere = session.id === ownId && link?.kind !== 'joined';
+        const heldBy = remote && !runsHere ? session.heldBy : undefined;
         return (
           <li key={session.id}>
             <button
@@ -121,6 +128,8 @@ export function Sessions({ host }: { host: DaemonHost }): JSX.Element {
                 <span className="session-status">{word}</span>
                 <span className="muted">· {session.taskCount} {session.taskCount === 1 ? 'task' : 'tasks'}{when && ` · ${when}`}</span>
               </span>
+              {heldBy && <span className="session-held">Held by {holderShort(heldBy)}</span>}
+              {controlled && <span className="session-controlled">{controlled}</span>}
             </button>
           </li>
         );
@@ -139,7 +148,7 @@ export function register(api: FrameApi): Unregister {
       order: 10,
       collapsible: true,
       actions: () => <IconButton icon={Plus} label="New session" onClick={() => host.newSession()} />,
-      render: () => <Sessions host={host} />,
+      render: () => <Sessions host={host} remote={api.host !== undefined} />,
     }),
     api.registerCommand({ id: 'session.new', title: 'New session', enabled: () => !api.readOnly, run: () => host.newSession() }),
   );

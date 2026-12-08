@@ -1,5 +1,5 @@
 import { isTaskType, writtenForbiddenFields } from '../models/TaskKind';
-import { opsFlag, skillNames, type RunnerId, type Task } from '../models/Task';
+import { opsFlag, skillNames, UPDATABLE_FIELDS, type RunnerId, type Task } from '../models/Task';
 import { taskPlacement } from './PlanTree';
 import { validateTaskEdit, type TaskEditActor } from './TaskEditValidator';
 import { assignableRunners, resolveAssignment, type AssignmentAdjustment, type AssignmentCatalog } from './TaskAssignment';
@@ -17,10 +17,7 @@ import { readSpec } from './TaskSpec';
 export type PlannerTaskSpec = Partial<Task> & { readOnly?: boolean; thinkingEffort?: string | null };
 
 /** Fields the planner may change on an existing task. Everything else (id, status, verdict…) is system-owned. */
-export const UPDATABLE_FIELDS: (keyof Task)[] = [
-  'title', 'description', 'prompt', 'dependencies', 'assignedRunner', 'assignedModel', 'taskMode', 'type', 'userSteps', 'autonomy', 'sliceType', 'ops', 'skills',
-  'commands', 'script', 'timeoutMs', 'loop', 'research',
-];
+export { UPDATABLE_FIELDS };
 
 /** The fields that decide what a task runs on: the user's edit that touches none of them leaves the assignment as it stands. */
 const ASSIGNMENT_FIELDS = ['assignedRunner', 'assignedModel', 'taskMode', 'type'] as const satisfies readonly (keyof Task)[];
