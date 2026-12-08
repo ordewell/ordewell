@@ -403,7 +403,11 @@ everything below applies per repo of the group.
   <branch> HEAD`, then `git branch -d`, which adds git's own refusal for a branch
   a worktree has checked out). The orchestrator then forgets the run, so the
   plan's record, every surface's handoff and every task mark go with it, and the
-  next run starts from a HEAD that holds the work. A Merge all during a run
+  next run starts from a HEAD that holds the work. What outlives the record is
+  the merge commits that landed each task, which its handoff keeps per
+  repository: once the record and the task branches are gone, they are where the
+  task's diff is read ([ADR-0012](../planner/0012-the-task-query-read-channel.md)).
+  A Merge all during a run
   leaves the run going (ADR-0020): its branches stay for the tasks still to
   land, each landed task whose tip HEAD now contains is marked merged, and a run
   that settles with all of its landed work merged that way is cleared up as
@@ -762,3 +766,4 @@ literal git command lines or private fields.
 - 2026-11-25 — a start is held for configuration where ADR-0028 still checks it, in Guarded and in Full outside a runner's Full mode; a start in Full in that mode goes ahead and says so; who replaces a spent run is as it was.
 - 2026-12-02 — at Act a dirty tree starts the run from committed HEAD, with a notice and an overlap advisory at each landing ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
 - 2026-12-04 — Two tasks emptied the shared node_modules: an ops task's `npm ci` in the user's checkout, and a task's `npm ci` through a whole-folder link. Tasks are told the install is shared; package managers' records are no longer linked; the install is checked at run start and after each attempt.
+- 2026-12-08 — a landed task's handoff keeps the merge commits that landed it, so its diff is read after the clear-up forgets the run record.

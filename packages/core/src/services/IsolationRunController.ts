@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { ensureStateDirIgnored, STATE_DIR } from '../utils/fsHelpers';
-import { TASK_DIFF_NO_RECORD, TASK_DIFF_NO_RUN, TASK_DIFF_SHARED, taskDiffUnavailable, type TaskDiffRead, type TaskDiffResult } from './taskDiffRead';
+import { diffWithoutRecord, landingsKept, TASK_DIFF_NO_RECORD, TASK_DIFF_NO_RUN, TASK_DIFF_SHARED, taskDiffUnavailable, type TaskDiffRead, type TaskDiffResult } from './taskDiffRead';
 import type { Task } from '../models/Task';
 import { totalChange, type HandoffChange, type HandoffCommit } from '../models/Handoff';
 import type { IConfig } from '../interfaces/IConfig';
@@ -39,7 +39,7 @@ import { describeMergeResult, repairedLanded } from './mergeResultNotice';
 import type { ChildSessionPlace } from '../utils/sessionStore';
 import { quotedList } from '../utils/quotedList';
 import { changedReposOf, handoffOf, layoutOf, PrepareFailedError, SELF_REPO, taskIsolationsOf } from './isolationRecord';
-import { hasLedgeredLanding, hasReverted, keepLandedOn, revertReach } from './LandingLedger';
+import { hasLedgeredLanding, hasReverted, keepLandedOn, landingsOf, revertReach } from './LandingLedger';
 import type { LandingSubject } from './landingMessage';
 import { revertScope, type RevertScope, type RevertScopeInput } from './taskRevert';
 import { handoffBranchName } from './mergeWording';
@@ -473,9 +473,13 @@ export class IsolationRunController {
     return this.run?.tasks[taskId]?.repairs ?? 0;
   }
 
-  /** What the task's latest landing brought, as git counted it then; undefined where it has none. */
+  /** What the task's latest landing brought, as git counted it then, with every merge that landed it; undefined where it has none. */
   landedChangeOf(taskId: string): HandoffChange | undefined {
-    return totalChange(Object.values(this.run?.tasks[taskId]?.repos ?? {}).map((entry) => entry.change));
+    const run = this.run;
+    const change = totalChange(Object.values(run?.tasks[taskId]?.repos ?? {}).map((entry) => entry.change));
+    if (!run || !change) return change;
+    const landings = run.repos.flatMap((repo) => landingsOf(run, taskId, repo.path).map((merge) => ({ repo: repo.path, merge })));
+    return landings.length > 0 ? { ...change, landings } : change;
   }
 
   /** The repository runner configuration the task's latest landing added, changed or removed (ADR-0028), in the run's repo order. */
@@ -1133,6 +1137,21 @@ export class IsolationRunController {
   /** See {@link IWorktreeIsolation.blobOn}. */
   async blobOn(branch: string, file: string): Promise<string | null | undefined> {
     return this.isolation.blobOn?.(this.workspaceRoot(), branch, file).catch(() => undefined);
+  }
+
+  /**
+   * What a person or the planner is shown of a task's changes: {@link taskDiff},
+   * and past it, where no record is left, the merges the task landed as. A
+   * verdict reads {@link taskDiff} alone: its work is never a landed commit.
+   */
+  async shownDiff(task: Readonly<Task>, options: TaskDiffRead): Promise<TaskDiffResult> {
+    const read = await this.taskDiff(task.id, options);
+    if (read.available) return read;
+    // A shared run holds no record of any task, but one landed before it still has its merges.
+    const unrecorded = read.cause === 'no-run' || read.cause === 'no-record' || (read.cause === 'not-attributable' && landingsKept(task).length > 0);
+    if (!unrecorded) return read;
+    const landed = this.isolation.landedDiff;
+    return diffWithoutRecord(task, { runOpen: this.run !== null, merged: this.mergedRun !== null }, landed && ((landings) => landed.call(this.isolation, this.workspaceRoot(), landings, options)));
   }
 
   async taskDiff(taskId: string, options: TaskDiffRead): Promise<TaskDiffResult> {
