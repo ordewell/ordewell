@@ -8,6 +8,48 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-08
+
+### Added
+
+- **Remote control over SSH.** Work on one machine from another, with your own
+  `ssh`, keys and `~/.ssh/config`. The session stays on the machine whose
+  folder it works in, and there is no Ordewell server in between. Install the
+  same version on both machines.
+  [Remote control](https://github.com/ordewell/ordewell/blob/main/docs/remote.md)
+  has the details. Thanks @Friessein for the idea (#335, #397).
+  - **Connect to a machine…** in the desktop app opens a folder there in its own
+    window. Plans, runs, diffs, git, the terminal and agent sign-ins in that
+    window happen on that machine.
+  - `ordewell tui --ssh <host> [path]` does it from the terminal.
+  - **Control from another machine** (`/remote` in the terminal app) shows the
+    steps and commands for the machine doing the work.
+  - One session can be used from two machines at once. The machine doing the
+    work shows who is connected and can disconnect them.
+  - **Set up a new machine…** is the desktop app's SSH setup helper: it makes a
+    key if you have none, copies it there, saves a short name and tests it.
+  - Connecting to a Windows machine is a preview. It has not been verified on a
+    real Windows machine yet (#382).
+- **A terminal app run keeps going after you quit** (macOS and Linux). Quitting
+  during a run asks whether to keep it running, the default, or stop it. A
+  closed tab or a dropped SSH session keeps it. Run `ordewell tui` in the same
+  folder to get back to it.
+
+### Changed
+
+- In the desktop app and the terminal app, a message typed while the planner is
+  working shows in every window and terminal on that session, and Stop takes
+  back only your own.
+- A plan edit made on an outdated plan is now refused and shows you the newer
+  plan, instead of overwriting the other change.
+- A settings change reaches every connected window and terminal.
+
+### Fixed
+
+- A task's diff stays readable after its run merges. Before, the planner could
+  get an error saying there was no isolated run, which the terminal app showed
+  in red. Where there is no diff to show, Ordewell now says why (#396).
+
 ## [0.15.11] - 2026-12-07
 
 ### Added
