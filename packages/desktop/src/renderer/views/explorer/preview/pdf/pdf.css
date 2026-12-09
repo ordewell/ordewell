@@ -1,0 +1,69 @@
+/* The PDF viewer (viewers/pdf.tsx). The page spacing is layout.ts's PAD and GAP, which place the pages it has not drawn. */
+
+.pv-pdf { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.pv-pdf-opening { background: var(--ow-bg-sidebar); }
+
+.pv-pdf-bar { display: flex; flex-wrap: wrap; align-items: center; flex: none; gap: var(--ow-space-2); padding: var(--ow-space-half) var(--ow-space-3); border-bottom: 1px solid var(--ow-border); background: var(--ow-bg); }
+.pv-pdf-zoom, .pv-pdf-count { flex: none; color: var(--ow-fg-secondary); font: var(--ow-type-small); font-variant-numeric: tabular-nums; }
+.pv-pdf-zoom { min-width: 4ch; }
+.pv-pdf-notice { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--ow-fg); font: var(--ow-type-small); text-overflow: ellipsis; white-space: nowrap; }
+.pv-pdf-spacer { flex: 1 1 0; }
+
+/* The pages lie on the sidebar's tone in either theme, so their paper stands off it. */
+.pv-pdf-scroll { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; background: var(--ow-bg-sidebar); }
+.pv-pdf-scroll:focus-visible { outline: 2px solid var(--ow-border-contrast-active); outline-offset: -2px; }
+.pv-pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 16px; box-sizing: border-box; width: max-content; min-width: 100%; padding: 16px; }
+
+/* A page is paper: white in both themes, as the document was made to be read. */
+.pv-pdf-page { position: relative; flex: none; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px var(--ow-border), 0 1px 3px var(--ow-shadow-color); }
+.pv-pdf-canvas-host, .pv-pdf-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pv-pdf-canvas { display: block; }
+.pv-pdf-page-failed { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: var(--ow-space-3); color: #444; font: var(--ow-type-small); text-align: center; }
+
+.pv-pdf-links { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.pv-pdf-link { position: absolute; pointer-events: auto; border-radius: 2px; }
+.pv-pdf-link:hover { background: rgb(0 100 255 / 0.08); }
+.pv-pdf-link:focus-visible { outline: 2px solid var(--ow-border-contrast-active); outline-offset: 1px; }
+.pv-pdf-link-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/*
+ * pdf.js's text layer (its TextLayer), cut down from its own viewer's rules:
+ * each run sits over the glyphs it came from, transparent, so a selection
+ * shows on the page and copies its text.
+ */
+.pv-pdf-text {
+  --user-unit: 1;
+  --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+}
+.pv-pdf-text :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; }
+.pv-pdf-text > :not(.markedContent), .pv-pdf-text .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  z-index: 1;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.pv-pdf-text .markedContent { display: contents; }
+.pv-pdf-text span[role="img"] { cursor: default; user-select: none; }
+.pv-pdf-text ::selection { background: color-mix(in srgb, AccentColor, transparent 50%); color: transparent; }
+.pv-pdf-text br::selection { background: transparent; }
+.pv-pdf-text .endOfContent { position: absolute; inset: 100% 0 0; z-index: 0; display: block; cursor: default; user-select: none; }
+.pv-pdf-text.selecting .endOfContent { top: 0; }
