@@ -155,6 +155,38 @@ describe('DaemonManager: attach', () => {
     expect(daemon.owned).toBe(false);
   });
 
+  // A daemon SIGKILLed as it is probed resets the connection for a moment
+  // before its port refuses: that is the attached daemon going, not a stranger.
+  it('shows reconnecting, not port-taken, when the attached daemon resets a probe as it dies', async () => {
+    const w = world(foreign(CONTRACT));
+    const { daemon } = manager(w);
+    await daemon.connect();
+    w.probe.mockResolvedValueOnce({ kind: 'unverifiable' }).mockResolvedValue({ kind: 'unreachable' });
+    daemon.noteUnreachable();
+    await vi.waitFor(() => expect(daemon.current().state).toBe('reconnecting'));
+    expect(daemon.current()).toEqual({ state: 'reconnecting', port: PORT, attempt: 1, canStart: true });
+  });
+
+  it('reads a reset heartbeat the same way', async () => {
+    const w = world(foreign(CONTRACT));
+    const { daemon, statuses } = manager(w, { heartbeatMs: 5 });
+    await daemon.connect();
+    w.probe.mockResolvedValueOnce({ kind: 'unverifiable' }).mockResolvedValue({ kind: 'unreachable' });
+    await vi.waitFor(() => expect(daemon.current().state).toBe('reconnecting'));
+    expect(statuses.map((status) => status.state)).not.toContain('port-taken');
+  });
+
+  it('shows port-taken when a stranger answers twice where the attached daemon was', async () => {
+    const w = world(foreign(CONTRACT));
+    const { daemon } = manager(w);
+    await daemon.connect();
+    w.set({ kind: 'unverifiable' });
+    const probes = w.probe.mock.calls.length;
+    daemon.noteUnreachable();
+    await vi.waitFor(() => expect(daemon.current()).toEqual({ state: 'port-taken', port: PORT }));
+    expect(w.probe.mock.calls.length - probes).toBe(2);
+  });
+
   it('starts and owns a daemon when asked while reconnecting', async () => {
     const w = world(foreign(CONTRACT));
     const { daemon } = manager(w);
