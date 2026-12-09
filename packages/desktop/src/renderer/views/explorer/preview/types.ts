@@ -1,0 +1,58 @@
+import type { ComponentType, ReactNode } from 'react';
+import type { FileBytes } from '../../../files/api';
+
+/**
+ * The contract between the file tab and a viewer (docs/adr/surfaces/0064,
+ * Previews). A viewer is one lazily loaded module per kind under `viewers/`,
+ * whose default export draws one file and nothing around it: the header, the
+ * source/preview toggle, the loading, error and too-large states are the
+ * shell's (shell.tsx).
+ */
+
+export type PreviewKind = 'markdown' | 'image' | 'video' | 'pdf' | 'docx' | 'sheet';
+
+/** `source` is Monaco, as for any text file; `preview` is the viewer. */
+export type PreviewView = 'source' | 'preview';
+
+/** What a viewer is handed: the text of a text kind, the bytes of a byte kind. */
+export type PreviewFile =
+  | { kind: 'text'; text: string }
+  | { kind: 'bytes'; data: Uint8Array<ArrayBuffer>; contentType: string };
+
+export interface ViewerProps {
+  /** The file's path in its repository, `docs/a.md`: what a relative link in it is resolved against. */
+  path: string;
+  file: PreviewFile;
+  /**
+   * Another file of the same repository and scope, by its path in the
+   * repository, confined as every read is (ADR-0064 R3): Markdown's relative
+   * images. `unsupported` from a daemon too old for bytes.
+   */
+  readBytes(path: string): Promise<FileBytes>;
+  /** The viewer cannot draw this file: the shell shows its error state, with a way to the file in an editor. */
+  onError(message: string): void;
+  /**
+   * What the tab showed for this file before it had a preview: the source,
+   * read-only, or the binary notice. A stub draws it; a viewer need not.
+   */
+  fallback: ReactNode;
+}
+
+export type ViewerModule = { default: ComponentType<ViewerProps> };
+
+export interface PreviewEntry {
+  kind: PreviewKind;
+  /** The viewer's module, imported only when a file of this kind is first previewed. */
+  load(): Promise<ViewerModule>;
+  /** Bytes (`files.content` with `encoding=base64`), or the text a plain read answers. */
+  needsBytes: boolean;
+  /**
+   * The largest file the viewer draws; a larger one shows the too-large state.
+   * A text kind's is the daemon's text cap, a byte kind's at most its bytes cap.
+   */
+  maxBytes: number;
+  /** What the tab opens on. Only a text kind can open on `source`. */
+  defaultView: PreviewView;
+  /** A source/preview toggle, and Mod+Shift+V: the text kinds only. */
+  toggle: boolean;
+}

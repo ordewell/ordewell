@@ -189,6 +189,21 @@ describe('a remote window acts on its machine, never on this one', () => {
     expect(holderProxy.call).not.toHaveBeenCalled();
   });
 
+  it("reads a file's bytes from the machine's daemon, never this one's disk or daemon", async () => {
+    const remoteCall = vi.fn(async () => ({ ok: true, status: 200, data: { kind: 'bytes', base64: 'AP8=', contentType: 'image/png', size: 2 } }));
+    const proxy = vi.spyOn(remotes, 'proxy').mockReturnValue({ call: remoteCall, stream: () => () => undefined });
+    try {
+      const params = { workspace: WORKSPACE, repo: '.', scope: 'checkout', path: 'img/logo.png', encoding: 'base64' };
+      expect(await invoke(CHANNELS.daemonCall, 'files.content', params)).toMatchObject({ ok: true, data: { kind: 'bytes', base64: 'AP8=' } });
+      expect(proxy).toHaveBeenCalledWith(HOST);
+      expect(remoteCall).toHaveBeenCalledWith(expect.objectContaining({ method: 'GET', path: expect.stringMatching(/^\/api\/files\/content\?.*encoding=base64/) }));
+      expect(localProxy.call).not.toHaveBeenCalled();
+      expect(local.openPath).not.toHaveBeenCalled();
+    } finally {
+      proxy.mockRestore();
+    }
+  });
+
   it('tells the page which editor opens its folder', () => {
     expect(invoke(CHANNELS.appContext)).toEqual({ kind: 'workspace', path: WORKSPACE, host: HOST, editor: 'VS Code' });
   });

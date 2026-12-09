@@ -87,9 +87,13 @@ function read<T>(label: string, answer: (c: Context) => Promise<T>) {
 export function filesRoute(reader: WorkspaceReader) {
   const router = new Hono();
   router.get('/tree', read('read tree', (c) => reader.tree(targetOf(c), c.req.query('dir') ?? '') satisfies Promise<FileTreeResponse>));
+  // `encoding=base64` answers the bytes, for a preview (ADR-0064 R5); a daemon older than it answered as without.
   router.get('/content', read('read file', async (c) => {
     const target = targetOf(c);
-    return reader.content(target, required(c, 'path')) satisfies Promise<FileContentResponse>;
+    const encoding = c.req.query('encoding');
+    if (encoding !== undefined && encoding !== 'base64') throw new WorkspaceReadError('refused', `Unknown encoding "${encoding}": name base64.`);
+    const file = required(c, 'path');
+    return (encoding === 'base64' ? reader.bytes(target, file) : reader.content(target, file)) satisfies Promise<FileContentResponse>;
   }));
   router.get('/find', read('find files', async (c) => {
     const target = targetOf(c);

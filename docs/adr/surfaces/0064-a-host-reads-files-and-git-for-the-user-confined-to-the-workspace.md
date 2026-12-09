@@ -83,6 +83,19 @@ every answer is bounded and typed (R5) and runs git read-only (R6).**
   cursor. A diff answers its list of changed files first, and each file's patch
   on request. Every answer names the commit or the on-disk state it was read
   at, so a later write can say what it saw.
+- **Bytes for a preview (R7).** `files.content` with `encoding=base64` answers
+  a file's bytes, text or not, as base64 in the JSON every other answer is, with
+  a `contentType` read from its extension alone, under a cap of its own (50 MiB,
+  a tuning value) that answers `too-large` past it. It is confined exactly as a
+  text read is, from the same code: the same paths are refused, a link out of a
+  disk scope is refused, and a link in a commit is never followed. Base64 rides
+  the per-window daemon call main already relays, so a remote window's preview
+  reads that machine's daemon and never this machine's disk
+  ([ADR-0084](0084-another-machine-drives-a-session-over-ssh-and-the-session-stays-where-it-runs.md)
+  M10), and no byte meets a text decode on the way. An older daemon ignores the
+  value and answers as a text read, which the client tells from `bytes` by its
+  kind and shows as before, so the value needs no contract raise
+  ([ADR-0063](0063-the-desktop-app-is-an-electron-client-of-the-shared-daemon.md) H3).
 - **Read-only git (R6).** These reads run git with `GIT_OPTIONAL_LOCKS=0`, so a
   status never takes the index lock from a user's own git or a run's landing,
   and with no hooks. They never fetch. A remote-tracking branch is shown as of
@@ -98,7 +111,7 @@ relative to the workspace, `.` for the root) and the view scope (`scope`, with
 | Method and path | Answers |
 |---|---|
 | `GET /api/files/tree` | One directory's entries: name, kind, ignored, git status. |
-| `GET /api/files/content` | A file's text and its hash, or `binary` / `too-large` / `gone`. |
+| `GET /api/files/content` | A file's text and its hash, or `binary` / `too-large` / `gone`. With `encoding=base64`, its bytes and `contentType`, or `too-large` (R7). |
 | `GET /api/files/find` | Paths whose name holds a query, for quick open, or with `text` the lines that hold it; capped, and marked `truncated` past the cap. |
 | `GET /api/git/repos` | The workspace's repositories, with each one's branch, upstream, ahead and behind, and whether it is detached. |
 | `GET /api/git/status` | The checkout's staged, unstaged, untracked and conflicted files. |
@@ -110,7 +123,44 @@ relative to the workspace, `.` for the root) and the view scope (`scope`, with
 
 The run's whole diff stays on the existing `GET /api/plans/:sessionId/isolation/diff`.
 
+## Previews in the desktop app
+
+The desktop's file tab previews common files with what R7 reads; VS Code is
+unchanged. The preview registry
+(`packages/desktop/src/renderer/views/explorer/preview/registry.ts`) names a
+viewer by extension, which wins over what the daemon says the file holds: an
+svg or a csv is text to it, and still previewed. A file it does not name opens
+in Monaco or the binary notice as before. Each viewer is its own lazily loaded
+module, so no library is in the bundle a window starts with.
+
+| Kind | Extensions | Library | Reads | Cap |
+|---|---|---|---|---|
+| Markdown | md, markdown | `markdown-it`, the preview's own instance with raw HTML off; core's chat parser is not shared (ADR-0063) | text | the text cap |
+| Image | png, jpg, jpeg, gif, webp, avif, bmp, ico, svg | Chromium's `<img>` from a `blob:` | bytes | 20 MiB |
+| Video | mp4, webm, mov, m4v | Chromium's `<video>` from a `blob:` | bytes | 50 MiB |
+| PDF | pdf | `pdfjs-dist`, its worker a file of the app | bytes | 50 MiB |
+| Word | docx | `docx-preview` (its JSZip under MIT) | bytes | 20 MiB |
+| Sheet | xlsx, xls, ods; csv, tsv | SheetJS CE (`xlsx`), from its own registry at a pinned tarball | bytes; text for csv and tsv | 20 MiB; the text cap |
+
+Markdown and delimited text open on their source and toggle to the preview
+with Mod+Shift+V, as VS Code's Markdown preview does; the chord is the frame's
+only where neither the terminal (its paste) nor a text field (Chromium's
+plain-text paste) has the keyboard, and Monaco binds it itself. The renderer's
+policy gains `img-src blob:` and `media-src blob:`: a blob URL names memory of
+the page, never the network or the disk. pdf.js needs no `worker-src` of its
+own, as its worker is served by `script-src 'self'` as Monaco's are, and no
+viewer needs eval or `'wasm-unsafe-eval'`: pdf.js falls back to its JavaScript
+decoders without WebAssembly. SheetJS CE is not on the npm registry, whose
+`xlsx` 0.18.5 has known advisories; it is taken from SheetJS's own registry by
+a tarball the lockfile pins by integrity, because no maintained library on the
+npm registry reads `.xls` and `.ods` as well as `.xlsx`.
+
 ## Testing decisions
+
+- Bytes are tested as text reads are: every refusal, a link out of a disk
+  scope, a link and a path in a commit scope, the cap, and bytes read back
+  equal to what was written. The proxy and IPC carry every byte value intact
+  and send a remote window's read to its machine's daemon.
 
 - Confinement is tested on the workspace reader, with no daemon: every
   `allowedPath` refusal; a symlink out of the scope root; `.ordewell/skills/`
@@ -137,6 +187,13 @@ The run's whole diff stays on the existing `GET /api/plans/:sessionId/isolation/
   allowlist and is refused shapes a person needs. Reusing it would tie what a
   person can see to a security boundary built for something else. A change to
   either would move the other.
+- **A route of raw bytes, with a proxy method and an IPC channel to carry
+  them.** Rejected for R7: it would hold the bytes once instead of a third
+  larger, but a new route is one a 0.16.0 daemon lacks, which H3 answers with a
+  contract raise, and a raised contract locks a newer app out of every window
+  on a machine that runs the older daemon, not only its previews. It would also
+  add a second way across the bridge beside the daemon call. The cap bounds
+  base64's cost instead.
 - **Electron main reads the file system and git itself.** Rejected: the daemon
   is the one process that knows the runs, their worktrees and their branches,
   and it holds the interlock of ADR-0062. Reads in main would be a second
@@ -171,3 +228,4 @@ The run's whole diff stays on the existing `GET /api/plans/:sessionId/isolation/
 - 2026-11-13 — a workspace folder that is no repository reads as a git-less checkout (`repo` `.`), and is the desktop Explorer's default beside its repositories.
 - 2026-12-08 — the task diff route reads a completed task's landing merges once its run has closed.
 - 2026-12-08 — a path of it read from commits carries the whole file before and after, since landing removes the branch the task scope would read; a binary, too large or linked side, or another's change between two of a task's landings, leaves the patch alone.
+- 2026-12-09 — R7: `files.content` answers a file's bytes for a preview with `encoding=base64`, under its own cap; the desktop previews Markdown, images, video, PDF, Word and spreadsheets with the libraries and policy in Previews.

@@ -43,6 +43,7 @@
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
+    "@types/markdown-it": "^14.2.0",
     "@types/node": "^25.9.1",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
@@ -50,17 +51,21 @@
     "@vitejs/plugin-react": "^4.3.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
+    "docx-preview": "^0.4.1",
     "electron": "45.2.1",
     "electron-builder": "^26.18.0",
     "jsdom": "^25.0.1",
     "lucide-react": "^1.67.0",
+    "markdown-it": "^14.3.3",
     "monaco-editor": "^0.57.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^18.3.0",
     "react-dom": "^18.3.0",
     "tsup": "^8.3.0",
     "typescript": "^5.9.3",
     "vite": "^5.4.0",
     "vitest": "^2.1.0",
-    "ws": "^8.18.0"
+    "ws": "^8.18.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   }
 }

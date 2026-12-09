@@ -860,11 +860,22 @@ export interface FileTreeResponse {
   entries: FileTreeEntry[];
 }
 
-/** `GET /api/files/content`: a file's text and the sha256 of its bytes, or why there is none (ADR-0064 R5). */
+/**
+ * `GET /api/files/content`: a file's text and the sha256 of its bytes, or why there is none (ADR-0064 R5).
+ * With `encoding=base64`, its bytes whatever they hold, typed by its extension, under a cap of their own:
+ * a daemon older than the value ignores it and answers as without, which a client takes for "no bytes here".
+ */
 export type FileContentResponse =
   | { at: ReadAt; path: string; kind: 'text'; text: string; hash: string; size: number }
   | { at: ReadAt; path: string; kind: 'binary'; size: number }
-  | { at: ReadAt; path: string; kind: 'too-large'; size: number; limit: number };
+  | { at: ReadAt; path: string; kind: 'too-large'; size: number; limit: number }
+  | FileBytesAnswer;
+
+/** `encoding=base64`'s answer: `base64` decodes to the file's `size` bytes; `contentType` is read from its extension alone. */
+export interface FileBytesAnswer { at: ReadAt; path: string; kind: 'bytes'; base64: string; contentType: string; size: number }
+
+/** What `encoding=base64` answers: the bytes, or `too-large` against the bytes cap. */
+export type FileBytesResponse = FileBytesAnswer | Extract<FileContentResponse, { kind: 'too-large' }>;
 
 export interface FileFindMatch {
   path: string;

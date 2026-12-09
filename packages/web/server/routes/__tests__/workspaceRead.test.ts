@@ -132,6 +132,18 @@ describe.skipIf(!hasGit)('the user\'s file and git reads over HTTP (ADR-0064)', 
     expect(big.body).toMatchObject({ kind: 'too-large', size: 1024 * 1024 + 1, limit: 1024 * 1024 });
   });
 
+  it('answers a file\'s bytes intact with encoding=base64, typed by its extension, under the bytes cap', async () => {
+    const png = await get<FileContentResponse>('/api/files/content', { workspace: group, repo: 'web', path: 'logo.png', encoding: 'base64' });
+    expect(png).toMatchObject({ status: 200, body: { kind: 'bytes', contentType: 'image/png', size: 7 } });
+    expect(png.body.kind === 'bytes' && [...Buffer.from(png.body.base64, 'base64')]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x00, 0x00, 0x01]);
+    // Over the text cap, under the bytes one: a preview still gets it.
+    const big = await get<FileContentResponse>('/api/files/content', { workspace: group, repo: 'web', path: 'big.txt', encoding: 'base64' });
+    expect(big.body).toMatchObject({ kind: 'bytes', size: 1024 * 1024 + 1, contentType: 'application/octet-stream' });
+    expect(await get<ErrorBody>('/api/files/content', { workspace: group, repo: 'api', path: 'leak.txt', encoding: 'base64' })).toMatchObject({ status: 403, body: { code: 'path_refused' } });
+    expect(await get<ErrorBody>('/api/files/content', { workspace: group, repo: 'api', path: '../web/logo.png', encoding: 'base64' })).toMatchObject({ status: 403, body: { code: 'path_refused' } });
+    expect(await get<ErrorBody>('/api/files/content', { workspace: group, repo: 'web', path: 'logo.png', encoding: 'hex' })).toMatchObject({ status: 400, body: { code: 'refused' } });
+  });
+
   it('finds by name and by text, capped', async () => {
     const byName = await get<FileFindResponse>('/api/files/find', { workspace: group, repo: 'api', query: 'server' });
     expect(byName.body).toMatchObject({ mode: 'name', matches: [{ path: 'src/server.ts' }], truncated: false });

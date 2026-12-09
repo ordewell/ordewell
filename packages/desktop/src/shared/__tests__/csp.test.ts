@@ -24,6 +24,28 @@ describe('productionCsp', () => {
   });
 });
 
+describe('the file previews\' allowances (ADR-0064, Previews)', () => {
+  const directives = (csp: string) => new Map(csp.split('; ').map((d) => [d.split(' ')[0], d] as const));
+
+  it('lets an image and a video be drawn from a blob the page made, and nothing remote', () => {
+    for (const csp of [productionCsp(), developmentCsp(DEV)]) {
+      expect(directives(csp).get('img-src')).toMatch(/^img-src 'self' data: blob:/);
+      expect(directives(csp).get('media-src')).toBe('media-src blob:');
+    }
+  });
+
+  it('allows no WebAssembly, no eval, no frame and no plugin for any viewer', () => {
+    const csp = productionCsp();
+    expect(csp).not.toContain('wasm-unsafe-eval');
+    expect(csp).not.toContain('unsafe-eval');
+    expect(directives(csp).has('frame-src')).toBe(false);
+    expect(directives(csp).get('object-src')).toBe("object-src 'none'");
+    // pdf.js's worker is a file of the app, which worker-src takes from script-src 'self'.
+    expect(directives(csp).has('worker-src')).toBe(false);
+    expect(directives(csp).get('connect-src')).toBe("connect-src 'none'");
+  });
+});
+
 describe('developmentCsp', () => {
   it('names only the dev server and its socket', () => {
     const csp = developmentCsp(DEV);
