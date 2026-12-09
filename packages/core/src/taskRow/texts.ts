@@ -54,18 +54,31 @@ export interface SkipQuestionTask extends BlockingSubject {
 
 /**
  * What the user's Skip of a task that has not started asks first, or null when
- * it asks nothing (ADR-0029). It names the tasks still waiting on it, by their
- * own list or by "*" (ADR-0077), since they go ahead without it; one that
- * only inherits the wait from its parent goes with that parent. A task that
- * failed, waits for input or is blocked asks nothing, as its Skip never did.
+ * it asks nothing (ADR-0029). It names the tasks not started that still wait
+ * on it, by their own list or by "*" (ADR-0077), directly or through tasks
+ * not started or skipped, since readiness walks through a skip to what it
+ * waited on and they all go ahead without it; one that only inherits the wait
+ * from its parent goes with that parent. A task that failed, waits for input
+ * or is blocked asks nothing, as its Skip never did.
  */
 export function skipQuestion(tasks: readonly SkipQuestionTask[], taskId: string): string | null {
   const placed = [...walkPlan(tasks)];
   const task = placed.find((p) => p.task.id === taskId)?.task;
   if (!task || !UNSTARTED.has(task.status) || planBlocks(tasks).blocked.has(taskId)) return null;
   const held = heldDependencies(tasks);
+  // What waits on the task: it, and each task not started or skipped that waits on one already here.
+  const behind = new Set([taskId]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const { task: t } of placed) {
+      if (behind.has(t.id) || (!UNSTARTED.has(t.status) && t.status !== 'skipped')) continue;
+      if (!held(t).some((dep) => behind.has(dep.id))) continue;
+      behind.add(t.id);
+      grew = true;
+    }
+  }
   const waiting = placed
-    .filter(({ task: t }) => UNSTARTED.has(t.status) && held(t).some((dep) => dep.id === taskId && dep.holder === t.id))
+    .filter(({ task: t }) => t.id !== taskId && UNSTARTED.has(t.status) && held(t).some((dep) => behind.has(dep.id) && dep.holder === t.id))
     .map(({ task: t }) => t.id);
   if (waiting.length === 0) return null;
   const names = titledRefs(waiting, tasks);

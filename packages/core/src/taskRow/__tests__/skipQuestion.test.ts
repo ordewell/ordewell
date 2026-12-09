@@ -25,16 +25,37 @@ describe('the question a user\'s Skip of a task not started asks', () => {
     expect(skipQuestion(plan, 'a')).toBe('Skip #1 Write the docs? #2 Publish depends on it and will go ahead without it.');
   });
 
-  it('names each task that waits on it, by its own list or by "*", once', () => {
+  it('names each task that waits on it, directly, through another or by "*", once', () => {
     const plan = [
       node('a', 1),
       node('b', 2, { dependencies: ['a'] }),
       node('c', 3, { dependencies: ['b'] }),
       node('d', 4, { dependencies: ['*'] }),
     ];
-    expect(skipQuestion(plan, 'a')).toBe('Skip #1 Task 1? #2 Task 2 and #4 Task 4 depend on it and will go ahead without it.');
+    expect(skipQuestion(plan, 'a')).toBe('Skip #1 Task 1? #2 Task 2, #3 Task 3 and #4 Task 4 depend on it and will go ahead without it.');
     // Only "*" waits on the last task: nothing else depends on it.
     expect(skipQuestion(plan, 'c')).toBe('Skip #3 Task 3? #4 Task 4 depends on it and will go ahead without it.');
+  });
+
+  it('names a task that waits on it through a skipped one, as readiness walks through a skip', () => {
+    const plan = [node('a', 1), node('b', 2, { status: 'skipped', dependencies: ['a'] }), node('c', 3, { dependencies: ['b'] })];
+    expect(skipQuestion(plan, 'a')).toBe('Skip #1 Task 1? #3 Task 3 depends on it and will go ahead without it.');
+  });
+
+  it('does not walk through a dependent that has started or ended: what waits on it waits on that task', () => {
+    for (const status of ['completed', 'in_progress', 'failed']) {
+      const plan = [node('a', 1), node('b', 2, { status, dependencies: ['a'] }), node('c', 3, { dependencies: ['b'] })];
+      expect(skipQuestion(plan, 'a')).toBeNull();
+    }
+  });
+
+  it('names a subtask whose own list names a task behind it, even when it also inherits the wait', () => {
+    const plan = [
+      node('a', 1),
+      node('p', 2, { dependencies: ['a'], subtasks: [node('s1', 1, { dependencies: ['b'] }), node('s2', 2)] }),
+      node('b', 3, { dependencies: ['a'] }),
+    ];
+    expect(skipQuestion(plan, 'a')).toBe('Skip #1 Task 1? #2 Task 2, #2.1 Task 1 and #3 Task 3 depend on it and will go ahead without it.');
   });
 
   it('names a subtask whose own list names it, not one that only inherits it', () => {
