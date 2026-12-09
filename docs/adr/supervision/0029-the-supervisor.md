@@ -360,9 +360,10 @@ or script task waiting at its merge gate, whose skip drops an outward effect
 ([ADR-0053](0053-what-waits-on-a-person-is-derived-and-answered-in-one-call.md)),
 or on a parent while a subtask of it has not completed or been skipped
 ([ADR-0034](0034-a-failed-task-blocks-only-its-dependents.md)). A skip of a task
-not started asks the user once when tasks still wait on it, by their own list
-or by "*" ([ADR-0077](../planner/0077-a-dependency-on-star-runs-a-task-after-every-other-task.md)),
-naming them and saying they go ahead without it (`skipQuestion`), and asks
+not started asks the user once when tasks not started still wait on it, by
+their own list or by "*" ([ADR-0077](../planner/0077-a-dependency-on-star-runs-a-task-after-every-other-task.md)),
+directly or through tasks not started or skipped, as readiness walks through a
+skip to what it waited on, naming them and saying they go ahead without it (`skipQuestion`), and asks
 nothing otherwise. The seam has the last word: a task the scheduler started
 while the user was asked is refused as running.
 
