@@ -31,7 +31,8 @@ describe('pickTaskFor', () => {
   const showQuickPick = vscode.window.showQuickPick as unknown as ReturnType<typeof vi.fn>;
 
   // A failed dependency leaves its dependent stored as pending; its card reads it as blocked and offers Skip.
-  it('offers Skip on a task blocked behind a failed dependency, as its card does', async () => {
+  // A task not started offers it too, as its card does (ADR-0029).
+  it('offers Skip on a failed task, one blocked behind it, and one not started, as their cards do', async () => {
     const plan = createEmptyPlan();
     plan.tasks = [
       createTask({ id: 't1', order: 1, title: 'Build', status: 'failed' }),
@@ -44,6 +45,22 @@ describe('pickTaskFor', () => {
     await pickTaskFor('skip', plan);
 
     const items = showQuickPick.mock.calls[0]![0] as { label: string }[];
-    expect(items.map((i) => i.label)).toEqual(['1. Build', '2. Test']);
+    expect(items.map((i) => i.label)).toEqual(['1. Build', '2. Test', '3. Docs']);
+  });
+
+  it('does not offer Skip on a parent whose subtasks would still run', async () => {
+    const plan = createEmptyPlan();
+    plan.tasks = [
+      createTask({ id: 'p1', order: 1, title: 'Parent', subtasks: [createTask({ id: 's1', order: 1, title: 'Sub', status: 'in_progress' })] }),
+    ];
+    showQuickPick.mockReset();
+    showQuickPick.mockResolvedValueOnce(undefined);
+    const showInformationMessage = vscode.window.showInformationMessage as unknown as ReturnType<typeof vi.fn>;
+    showInformationMessage.mockClear();
+
+    await pickTaskFor('skip', plan);
+
+    expect(showQuickPick).not.toHaveBeenCalled();
+    expect(showInformationMessage).toHaveBeenCalledWith('No tasks to skip.');
   });
 });

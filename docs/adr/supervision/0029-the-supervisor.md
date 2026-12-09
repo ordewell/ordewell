@@ -350,7 +350,21 @@ count on that work. The reason is required of the supervisor and shown in the
 timeline; the user's own Skip goes through the same command, as the user,
 with the reason optional. The supervisor skips only a task that already needs
 someone — failed, blocked, or waiting for input — never one that is running,
-completed, or has not started with nothing blocking it.
+completed, or has not started with nothing blocking it. The user may skip a
+task that has not started too, and every surface offers it on a top-level
+task that is pending or approved, manual, AI or script, besides a failed,
+blocked or waiting one (`taskRowActions`). It is not offered where a skip does
+more than let the run go on without the task: on a loop's check or body task
+([ADR-0045](0045-a-check-repeats-with-its-fix-until-it-passes.md)), on an ops
+or script task waiting at its merge gate, whose skip drops an outward effect
+([ADR-0053](0053-what-waits-on-a-person-is-derived-and-answered-in-one-call.md)),
+or on a parent while a subtask of it has not completed or been skipped
+([ADR-0034](0034-a-failed-task-blocks-only-its-dependents.md)). A skip of a task
+not started asks the user once when tasks still wait on it, by their own list
+or by "*" ([ADR-0077](../planner/0077-a-dependency-on-star-runs-a-task-after-every-other-task.md)),
+naming them and saying they go ahead without it (`skipQuestion`), and asks
+nothing otherwise. The seam has the last word: a task the scheduler started
+while the user was asked is refused as running.
 
 **Below Act, `answer_approval` never allows; at Act it allows one request, and
 only one the code allows too.** A runner asks because its mode did not cover
@@ -976,3 +990,4 @@ approval card.
 - 2026-11-23 — a run end that follows the one the supervisor was just told, from a run its own turn continued (a skip or retry) with nothing gathered in between and the same summary, is not told again: it woke the supervisor twice in a row with the same line. A retried task failing or passing again is gathered, so its end is told. A reload keeps the wake policy as decided: it is restored, and what it held goes out into the waiting inputs, so the saved policy is empty after it.
 - 2026-11-24 — the opening's goal waits on the plan from its admission, so a session is saved and listed while its first turn runs, and one whose first turn fails or is stopped keeps its goal and the failure. Before it, the file was first written when that turn landed, and a first turn that failed saved nothing.
 - 2026-12-02 — at Act the supervisor may allow what the request classifier allows, requests and checkpoints are denied after ten minutes, the wake-up rate pauses instead of lowering, failed wake-ups retry, and a blocked automatic merge is looked at again ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).
+- 2026-12-09 — the surfaces offer the user's Skip on a top-level task that has not started, outside a loop, an ops or script task's merge gate and a parent with subtasks left, asking once when tasks wait on it; the supervisor's rule is unchanged.

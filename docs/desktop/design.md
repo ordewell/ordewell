@@ -676,6 +676,12 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
   - An open running card shows the output tail: a 6-line `type.code` box.
   - Hovering or focusing a row shows its first action and `⋯`; the rest of the
     row actions are in `⋯` and the context menu.
+  - *Skip* is offered on a task that failed, is blocked or waits for input, and
+    on a top-level task that has not started, after its start or its Mark
+    complete. It is not offered on a loop's check or body task, on an ops or
+    script task waiting at its merge gate, or on a parent whose subtasks have
+    not all completed or been skipped (ADR-0029). When tasks still wait on the
+    task, Skip asks once, naming them: they go ahead without it.
   - *Stop* in the title bar asks first, naming the running tasks.
   - `G`, with the panel focused, opens the graph tab.
 - **Loading.** On opening a session with a live run, the panel draws from

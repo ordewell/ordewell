@@ -19,7 +19,7 @@ import { configureModelAllowlist } from './configureModelAllowlist';
 import { manageAccounts, type AccountsDeps } from './accounts';
 import { registerContainers, type ContainersDeps } from './containers';
 import { toggleRunner } from './enabledRunners';
-import { executeUserCommand, forceStartPastGate, handleNewSession, markTaskByHand } from '../plan/PlanManager';
+import { executeUserCommand, forceStartPastGate, handleNewSession, markTaskByHand, skipTaskByHand } from '../plan/PlanManager';
 
 export interface CommandDeps {
   session: Session;
@@ -68,11 +68,13 @@ export function orderLabelItems(plan: LegacyPlanState): { label: string; descrip
 /**
  * Whether a task's card offers `action`: a fresh retry on a failed task, else
  * what its row offers, read against the plan as the card reads it, so a task
- * held up by a failed dependency is blocked and offers Skip.
+ * held up by a failed dependency is blocked and offers Skip. `gateOf` is the
+ * run's merge gate, which the card reads off the run too.
  */
-function offers(action: Exclude<TaskAction, 'run' | 'complete' | 'uncomplete'>, task: Task, parent: Task | null, plan: LegacyPlanState): boolean {
+function offers(action: Exclude<TaskAction, 'run' | 'complete' | 'uncomplete'>, task: Task, parent: Task | null, plan: LegacyPlanState, gateOf?: (taskId: string) => readonly string[]): boolean {
   if (action === 'retry') return task.status === 'failed' && task.type !== 'user';
-  return taskRowView(task, { parent, tasks: plan.tasks }).actions.includes(action);
+  const mergeGate = gateOf?.(task.id);
+  return taskRowView({ ...task, ...(mergeGate ? { mergeGate } : {}) }, { parent, tasks: plan.tasks }).actions.includes(action);
 }
 
 const PICK_WORDS = {
@@ -87,11 +89,11 @@ const PICK_WORDS = {
  * from those it applies to. The Command Palette passes none, and these
  * commands did nothing from it.
  */
-export async function pickTaskFor(action: keyof typeof PICK_WORDS, plan: LegacyPlanState, passed?: Task | string): Promise<string | undefined> {
+export async function pickTaskFor(action: keyof typeof PICK_WORDS, plan: LegacyPlanState, passed?: Task | string, gateOf?: (taskId: string) => readonly string[]): Promise<string | undefined> {
   const id = typeof passed === 'string' ? passed : passed?.id;
   if (id) return id;
   const items = flattenTasksWithParents(plan.tasks)
-    .filter(({ task, parent }) => offers(action, task, parent, plan))
+    .filter(({ task, parent }) => offers(action, task, parent, plan, gateOf))
     .map(({ task, label }) => ({ label: `${label}. ${task.title}`, description: task.id }));
   if (items.length === 0) {
     vscode.window.showInformationMessage(PICK_WORDS[action].none);
@@ -348,9 +350,9 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
   );
   context.subscriptions.push(
     vscode.commands.registerCommand('ordewell.skipTask', async (taskItem?: Task | string) => {
-      const taskId = await pickTaskFor('skip', deps.getCurrentPlan(), taskItem);
+      const taskId = await pickTaskFor('skip', deps.getCurrentPlan(), taskItem, (id) => deps.session.mergeGate(id));
       if (!taskId) return;
-      await userCommand(taskActionCommand('skip', taskId));
+      await userCommand(() => skipTaskByHand(taskId, deps));
     }),
   );
   context.subscriptions.push(

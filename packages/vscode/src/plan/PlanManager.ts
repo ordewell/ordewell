@@ -589,6 +589,11 @@ export function markTaskByHand(direction: OverrideDirection, taskId: string, dep
   return new TaskActions(taskActionPort(deps)).markByHand(direction, taskId);
 }
 
+/** Skip, from the card and the command palette alike: one question when a task not started has tasks waiting on it (ADR-0029). */
+export function skipTaskByHand(taskId: string, deps: Pick<PlanManagerDeps, 'session'>): Promise<void> {
+  return new TaskActions(taskActionPort(deps)).skip(taskId);
+}
+
 /** Revert a task's landed work from its card (ADR-0054). */
 export function revertTaskByHand(taskId: string, deps: Pick<PlanManagerDeps, 'session'>): Promise<void> {
   return new TaskActions(taskActionPort(deps)).revert(taskId);

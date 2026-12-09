@@ -191,9 +191,19 @@ describe('webview messages reach the session through one entry point each', () =
 
   describe('task actions', () => {
     it('skip ends the task as skipped through the scheduler, landing nothing, so its dependents can start', async () => {
+      showWarningMessage.mockResolvedValueOnce('Skip');
       await h.route({ type: 'sendSystemCommand', command: 'skip', taskId: 't1' });
 
+      // #2 waits on it, so the user is asked once first (ADR-0029).
+      expect(showWarningMessage).toHaveBeenCalledWith('Skip #1 Parse JSON? #2 Stream it depends on it and will go ahead without it.', { modal: true }, 'Skip');
       expect(taskOf(h.session, 't1')?.status).toBe('skipped');
+    });
+
+    it('skip of a task not started leaves it as it was when its question is dismissed', async () => {
+      showWarningMessage.mockResolvedValueOnce(undefined);
+      await h.route({ type: 'sendSystemCommand', command: 'skip', taskId: 't1' });
+
+      expect(taskOf(h.session, 't1')?.status).toBe('pending');
     });
 
     // Execute re-adopts the plan into the Session; adopting it under an empty
@@ -201,6 +211,7 @@ describe('webview messages reach the session through one entry point each', () =
     // host's cwd instead of the workspace's session store.
     it('execute keeps the session saving into the workspace', async () => {
       await h.route({ type: 'sendSystemCommand', command: 'executePlan', taskId: '' });
+      showWarningMessage.mockResolvedValueOnce('Skip');
       await h.route({ type: 'sendSystemCommand', command: 'skip', taskId: 't1' });
 
       const saved = loadSession(h.session.sessionId, h.workspace);
