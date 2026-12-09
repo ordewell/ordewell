@@ -509,6 +509,13 @@ live session in this workspace, with each item's first answer one click away.
 Below it are this workspace's sessions, newest first, each with its goal and
 status, and a mark when another host holds it. **+** starts a new session.
 
+Pin a session to keep it at the top: hover or focus its row and choose the pin
+button, which then reads **Unpin**. Pinned sessions come first, newest first
+among themselves, each marked with a pin. Pins are kept on this computer, per
+folder (a remote folder's apart from a local one at the same path), and survive
+a restart. They change only this list: the TUI, the CLI and VS Code keep their
+own order.
+
 ### Explorer
 
 One directory at a time, with git status letters, ignored files marked, and

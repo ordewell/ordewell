@@ -1,4 +1,5 @@
-import { Plus } from 'lucide-react';
+import { useEffect, useId, useRef } from 'react';
+import { Pin, Plus } from 'lucide-react';
 import { controlledFrom } from '@ordewell/core/plan-utils';
 import { IconButton, LoadingState, StatusIndicator, type StatusId } from '@ordewell/ui/design';
 import type { DaemonStatus } from '../../../shared/bridge';
@@ -6,10 +7,11 @@ import type { FrameApi, Unregister } from '../../frame/api';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { holderShort, joinedShort } from '../../session/holder';
 import { useSession } from '../../session/useSession';
-import type { SessionRow } from '../../sessions';
+import { pinnedFirst, type SessionRow } from '../../sessions';
 import { useDaemonStatus } from '../../useDaemonStatus';
 import { all } from '../Stub';
 import { planProgress } from './PlanTab';
+import { pinKey, useSessionPins } from './sessionPins';
 import { useSessionList } from './useSessionList';
 
 /** A session's status as the Sessions sidebar says it: a shape and a word (design, The Sessions sidebar). */
@@ -76,8 +78,11 @@ function awayWords(status: DaemonStatus | undefined): string {
   return 'Sessions show here once the daemon is back.';
 }
 
-/** `remote`: the folder is on another machine, so each row says who there holds it, a thing nobody here can see (ADR-0084 M6). */
-export function Sessions({ host, remote = false }: { host: DaemonHost; remote?: boolean }): JSX.Element {
+/**
+ * `remote`: the folder is on another machine, so each row says who there holds it, a thing nobody here can see (ADR-0084 M6).
+ * `pins`: the key this window's pinned sessions are kept under on this computer (see {@link pinKey}); its folder's path by default.
+ */
+export function Sessions({ host, remote = false, pins: pinsKey = host.workspace }: { host: DaemonHost; remote?: boolean; pins?: string }): JSX.Element {
   const daemon = useDaemonStatus();
   const connected = daemon?.state === 'connected';
   const { sessionId, goal, state, link, readOnly, presence } = useSession(host);
@@ -95,15 +100,31 @@ export function Sessions({ host, remote = false }: { host: DaemonHost; remote?: 
   // live, which leaves the saved status as it was: each is a row this list
   // lacks or shows stale. Every other row's run is the list's own word.
   const sessions = useSessionList(host.workspace, connected, ownId, JSON.stringify([sessionId, goal, planStatus, progress !== undefined]));
+  const { pins, toggle } = useSessionPins(pinsKey);
+  const idBase = useId();
+  const list = useRef<HTMLUListElement>(null);
+  // A pinned or unpinned row moves, and the keyboard's place moves with its button.
+  const refocus = useRef<string>();
+  useEffect(() => {
+    const id = refocus.current;
+    if (id === undefined) return;
+    refocus.current = undefined;
+    const button = [...(list.current?.querySelectorAll<HTMLButtonElement>('.session-pin') ?? [])].find((el) => el.dataset.session === id);
+    // Only focus the move dropped (to the body) or left in the list: never focus taken elsewhere since.
+    const at = document.activeElement;
+    if (button && at !== button && (at === null || at === document.body || list.current?.contains(at))) button.focus();
+  }, [pins]);
 
   // The Reconnecting bar speaks for the daemon (W15): this list keeps what it last read, dimmed and inert, and claims no wait of its own.
   if (!connected && !Array.isArray(sessions)) return <p className="frame-empty">{awayWords(daemon)}</p>;
   if (sessions === undefined) return <LoadingState label="Loading sessions…" />;
   if (typeof sessions === 'string') return <p className="frame-empty error">{sessions}</p>;
   if (sessions.length === 0) return <p className="frame-empty">No sessions yet. Describe a goal to the planner.</p>;
+  const listed = sessions.map((session) => session.id);
+  const pinnedIds = new Set(pins);
   return (
-    <ul className="sessions" aria-disabled={connected ? undefined : 'true'}>
-      {sessions.map((session) => {
+    <ul ref={list} className="sessions" aria-disabled={connected ? undefined : 'true'}>
+      {pinnedFirst(sessions, pins).map((session, index) => {
         const { status, word } = (session.id === ownId ? live : listedRun(session)) || listedStatus(session);
         const when = session.updatedAt ? relativeTime(session.updatedAt) : '';
         // The socket's word is newer than the list's, which is read on a timer.
@@ -111,8 +132,10 @@ export function Sessions({ host, remote = false }: { host: DaemonHost; remote?: 
         // The open session this window runs itself is nobody else's, though a list read before it was adopted may say so.
         const runsHere = session.id === ownId && link?.kind !== 'joined';
         const heldBy = remote && !runsHere ? session.heldBy : undefined;
+        const pinned = pinnedIds.has(session.id);
+        const goalId = `${idBase}-goal-${index}`;
         return (
-          <li key={session.id}>
+          <li key={session.id} className={pinned ? 'session-pinned' : undefined}>
             <button
               type="button"
               className="session-row"
@@ -121,7 +144,7 @@ export function Sessions({ host, remote = false }: { host: DaemonHost; remote?: 
               title={session.goal || session.id}
               onClick={() => { if (session.id !== sessionId) void host.open(session.id); }}
             >
-              <span className="session-goal">{session.goal || session.id}</span>
+              <span className="session-goal" id={goalId}>{session.goal || session.id}</span>
               <span className="session-meta">
                 {joined && session.id === sessionId && <span className="session-joined" role="img" aria-label={`Joined · ${joined}`} title={`Joined · ${joined}`}>⇄</span>}
                 <StatusIndicator status={status} size={12} />
@@ -131,6 +154,16 @@ export function Sessions({ host, remote = false }: { host: DaemonHost; remote?: 
               {heldBy && <span className="session-held">Held by {holderShort(heldBy)}</span>}
               {controlled && <span className="session-controlled">{controlled}</span>}
             </button>
+            <IconButton
+              className="session-pin"
+              icon={Pin}
+              size={14}
+              label={pinned ? 'Unpin' : 'Pin'}
+              aria-describedby={goalId}
+              data-session={session.id}
+              disabled={!connected}
+              onClick={() => { refocus.current = session.id; void toggle(session.id, listed); }}
+            />
           </li>
         );
       })}
@@ -148,7 +181,7 @@ export function register(api: FrameApi): Unregister {
       order: 10,
       collapsible: true,
       actions: () => <IconButton icon={Plus} label="New session" onClick={() => host.newSession()} />,
-      render: () => <Sessions host={host} remote={api.host !== undefined} />,
+      render: () => <Sessions host={host} remote={api.host !== undefined} pins={pinKey(api.workspace, api.host)} />,
     }),
     api.registerCommand({ id: 'session.new', title: 'New session', enabled: () => !api.readOnly, run: () => host.newSession() }),
   );

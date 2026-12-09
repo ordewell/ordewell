@@ -154,6 +154,7 @@ const EMPTY_PREFS: Prefs = {
   versionCheck: true,
   settingsAdvancedOpen: false,
   editorCommand: '',
+  sessionPins: {},
 };
 
 /**

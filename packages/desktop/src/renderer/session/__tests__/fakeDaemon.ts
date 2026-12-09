@@ -4,6 +4,7 @@ import type { DaemonCallResult, DaemonStatus, JoinResult, LiveWorkKind, StreamEv
 import type { RouteId, RouteParams } from '../../../shared/routes';
 import { forgetDaemonStatus } from '../../useDaemonStatus';
 import { forgetSessionLists } from '../../views/plan/useSessionList';
+import { forgetSessionPins } from '../../views/plan/sessionPins';
 
 const CONNECTED: DaemonStatus = { state: 'connected', port: 3700, owned: true, daemon: { version: '0.12.3', contract: 1 } };
 
@@ -29,6 +30,19 @@ export const ok = (data: unknown): DaemonCallResult => ({ ok: true, status: 200,
 export function fakeDaemon(answers: Partial<Record<RouteId, Answer>> = {}) {
   forgetDaemonStatus();
   forgetSessionLists();
+  forgetSessionPins();
+  // main's prefs file, for the one preference a session list keeps: each workspace's pins, merged as main merges them.
+  const sessionPins: Record<string, string[]> = {};
+  const prefsGet = vi.fn(async () => ({ sessionPins: { ...sessionPins } }));
+  const prefsSet = vi.fn(async (key: string, value: unknown) => {
+    if (key === 'sessionPins') {
+      for (const [workspace, ids] of Object.entries(value as Record<string, string[]>)) {
+        delete sessionPins[workspace];
+        if (ids.length > 0) sessionPins[workspace] = ids;
+      }
+    }
+    return { sessionPins: { ...sessionPins } };
+  });
   const sockets = new Map<string, Set<(event: StreamEvent) => void>>();
   const statusListeners = new Set<(status: DaemonStatus) => void>();
   let current: DaemonStatus = CONNECTED;
@@ -53,6 +67,7 @@ export function fakeDaemon(answers: Partial<Record<RouteId, Answer>> = {}) {
     value: {
       app: { reportLiveWork },
       shell: { openExternal },
+      prefs: { get: prefsGet, set: prefsSet },
       daemon: {
         status: async () => current,
         onStatus: (cb: (status: DaemonStatus) => void) => { statusListeners.add(cb); return () => { statusListeners.delete(cb); }; },
@@ -75,6 +90,10 @@ export function fakeDaemon(answers: Partial<Record<RouteId, Answer>> = {}) {
     join,
     leave,
     answers,
+    /** The pins main keeps, by workspace key: set them before a list is drawn to start from saved pins. */
+    sessionPins,
+    prefsGet,
+    prefsSet,
     /** What main says when the window asks to join a session's holder. */
     joinWith(answer: JoinResult | ((sessionId: string) => JoinResult)): void {
       joinAnswer = typeof answer === 'function' ? answer : () => answer;

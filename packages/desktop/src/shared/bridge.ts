@@ -194,6 +194,12 @@ export interface Prefs {
    * On unless the person turns it off; the environment's off switches win.
    */
   versionCheck: boolean;
+  /**
+   * The sessions pinned to the top of each workspace's Sessions list, by the
+   * key its layout is kept under, the most recently pinned last. Kept on this
+   * computer only. Setting it merges, as layouts do; an empty list unpins all.
+   */
+  sessionPins: Record<string, string[]>;
 }
 
 /** One OS notification. The id is how the same wait is shown once, however often a view re-reads it. */

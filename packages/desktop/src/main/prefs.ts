@@ -14,6 +14,7 @@ export const DEFAULT_PREFS: Prefs = {
   editorCommand: '',
   /** On by default (ADR-0048): a desktop that never hears of a release keeps the person on an old one. */
   versionCheck: true,
+  sessionPins: {},
 };
 
 const THEMES: ReadonlySet<string> = new Set(['system', 'light', 'dark']);
@@ -28,6 +29,15 @@ const MAX_PATH = 4096;
 
 /** Past this many the rest of last session's windows are not reopened: a corrupt file, not a desk. */
 export const MAX_OPEN_PROJECTS = 32;
+
+/** Past this many pins in one workspace the earliest pinned is let go: nobody scans fifty pinned rows. */
+export const MAX_PINS = 50;
+
+/** Past this many workspaces the one pinned in longest ago is forgotten, as with layouts. */
+export const MAX_PIN_WORKSPACES = MAX_LAYOUTS;
+
+/** Longer than any id a session store has written (`session-` and 32 hex): a corrupt or hostile file. */
+const MAX_SESSION_ID = 256;
 
 /** Last session's project windows, absolute paths only; refused whole if any entry is not one. */
 function openProjects(value: unknown): string[] | undefined {
@@ -70,6 +80,43 @@ function layouts(value: unknown): Record<string, SavedLayout> | undefined {
   return Object.keys(kept).length > 0 || entries.length === 0 ? kept : undefined;
 }
 
+/** One workspace's pinned session ids, deduped, the most recently pinned last and kept past the cap; refused if any is not an id. */
+function pinList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const valid = value.every((id) => typeof id === 'string' && id.length > 0 && id.length <= MAX_SESSION_ID && !id.includes('\0'));
+  return valid ? [...new Set(value as string[])].slice(-MAX_PINS) : undefined;
+}
+
+/**
+ * Each workspace's pinned sessions, by the key its window's layout is kept
+ * under (a local path, or `ssh://host/path` for a remote folder), keeping only
+ * well-formed entries; refused if none is.
+ */
+function sessionPins(value: unknown): Record<string, string[]> | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const entries = Object.entries(value);
+  const kept: Record<string, string[]> = {};
+  for (const [workspace, raw] of entries) {
+    const ids = workspace.length > 0 && workspace.length <= MAX_PATH && workspace !== '__proto__' ? pinList(raw) : undefined;
+    if (ids) kept[workspace] = ids;
+  }
+  const keys = Object.keys(kept);
+  for (const workspace of keys.slice(0, Math.max(0, keys.length - MAX_PIN_WORKSPACES))) delete kept[workspace];
+  return keys.length > 0 || entries.length === 0 ? kept : undefined;
+}
+
+/** The stored pins with `change` laid over them, the most recently set last; a workspace left with none is dropped, the oldest past the cap. */
+function mergePins(stored: Record<string, string[]>, change: Record<string, string[]>): Record<string, string[]> {
+  const merged: Record<string, string[]> = { ...stored };
+  for (const [workspace, ids] of Object.entries(change)) {
+    delete merged[workspace];
+    if (ids.length > 0) merged[workspace] = ids;
+  }
+  const keys = Object.keys(merged);
+  for (const workspace of keys.slice(0, Math.max(0, keys.length - MAX_PIN_WORKSPACES))) delete merged[workspace];
+  return merged;
+}
+
 /** The stored layouts with `change` laid over them, the most recently set last, the oldest dropped past the cap. */
 function mergeLayouts(stored: Record<string, SavedLayout>, change: Record<string, SavedLayout>): Record<string, SavedLayout> {
   const merged: Record<string, SavedLayout> = { ...stored };
@@ -101,6 +148,10 @@ export function validPref(key: unknown, value: unknown): Partial<Prefs> | undefi
     const valid = layouts(value);
     return valid ? { layouts: valid } : undefined;
   }
+  if (key === 'sessionPins') {
+    const valid = sessionPins(value);
+    return valid ? { sessionPins: valid } : undefined;
+  }
   return undefined;
 }
 
@@ -125,6 +176,7 @@ export class PrefsStore {
     const current = this.get();
     const next = { ...current, ...change };
     if (change.layouts) next.layouts = mergeLayouts(current.layouts, change.layouts);
+    if (change.sessionPins) next.sessionPins = mergePins(current.sessionPins, change.sessionPins);
     writeJsonFile(this.file, next);
     return next;
   }
