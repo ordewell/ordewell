@@ -41,7 +41,7 @@
 .chat-msg-wake-up { background: var(--ow-bg-selected); }
 
 .sessions { margin: 0; padding: 0 0 var(--ow-space-1); list-style: none; }
-.sessions li:has(> .session-row) { display: block; padding: 0; }
+.sessions li:has(> .session-row) { position: relative; display: block; padding: 0; }
 /* Two lines: the goal, then the status as a shape and a word and when it last moved. */
 .session-row { position: relative; display: flex; flex-direction: column; gap: var(--ow-space-half); width: 100%; min-height: 44px; padding: var(--ow-space-1) var(--ow-space-3); border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .session-row:not(:disabled):hover { background: var(--ow-bg-hover); }
@@ -50,6 +50,13 @@
 .session-goal { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-meta { display: flex; align-items: center; gap: var(--ow-space-1); min-width: 0; font: var(--ow-type-small); color: var(--ow-fg-secondary); white-space: nowrap; overflow: hidden; }
 .session-meta .muted { overflow: hidden; text-overflow: ellipsis; }
+/* Pin, kept on this computer: over the goal line's end, shown on a pinned row (its mark) and on a hovered or focused one. The goal leaves it room. */
+.session-row .session-goal { padding-inline-end: var(--ow-hit-icon); }
+.session-pin { position: absolute; top: var(--ow-space-half); right: var(--ow-space-1); visibility: hidden; }
+.sessions li:hover > .session-pin, .sessions li:focus-within > .session-pin, .session-pinned > .session-pin { visibility: visible; }
+.session-pinned > .session-pin { color: var(--ow-accent); }
+/* The row stays lit while the pointer is on its pin. */
+.sessions li:has(> .session-pin:hover) > .session-row:not(:disabled):not([aria-current='true']) { background: var(--ow-bg-hover); }
 
 .session-confirm-scrim { align-items: center; padding-top: 0; }
 .session-confirm { width: min(480px, 90vw); padding: var(--ow-space-3); background: var(--ow-surface-overlay); border: 1px solid var(--ow-border-widget); border-radius: var(--ow-radius-lg); box-shadow: var(--ow-elevation-raised); }

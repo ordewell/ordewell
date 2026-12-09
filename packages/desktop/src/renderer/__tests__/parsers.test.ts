@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RUNNER_IDS, RUNNER_LABELS } from '@ordewell/core/plan-utils';
 import { parseRunners } from '../runners';
-import { parseSessions } from '../sessions';
+import { parseSessions, pinnedFirst } from '../sessions';
 
 describe('parseRunners', () => {
   it('lists every runner core ships, in core order, an absent one as missing', () => {
@@ -128,5 +128,26 @@ describe('parseSessions', () => {
     expect(parseSessions({ sessions: [] })).toBeUndefined();
     expect(parseSessions([{ goal: 'no id' }])).toBeUndefined();
     expect(parseSessions([])).toEqual([]);
+  });
+});
+
+describe('pinnedFirst', () => {
+  const rows = parseSessions([
+    { id: 'a', goal: 'A', updatedAt: '2026-11-05T00:00:00Z' },
+    { id: 'b', goal: 'B', updatedAt: '2026-11-04T00:00:00Z' },
+    { id: 'c', goal: 'C', updatedAt: '2026-11-03T00:00:00Z' },
+    { id: 'd', goal: 'D', updatedAt: '2026-11-02T00:00:00Z' },
+    { id: 'e', goal: 'E', updatedAt: '2026-11-01T00:00:00Z' },
+  ]) ?? [];
+
+  it('puts pinned rows first, newest first among themselves, then the rest in the list\'s own order', () => {
+    // Pinned in the order e, then c: the list still reads c before e, the newer one first.
+    expect(pinnedFirst(rows, ['e', 'c']).map((row) => row.id)).toEqual(['c', 'e', 'a', 'b', 'd']);
+  });
+
+  it('ignores a pin of a session the list does not hold, and leaves the list as it was with none', () => {
+    expect(pinnedFirst(rows, ['gone', 'd']).map((row) => row.id)).toEqual(['d', 'a', 'b', 'c', 'e']);
+    expect(pinnedFirst(rows, []).map((row) => row.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(pinnedFirst(rows, ['gone'])).toEqual(rows);
   });
 });
