@@ -293,22 +293,62 @@ describe('the sheet viewer in a file tab', () => {
   });
 
   it('draws the file again when it changed on disk, and keeps the selection when it did not', async () => {
-    let text = 'a,b\n1,2\n';
-    const harness = workspace(() => ({ kind: 'text', text, hash: text, size: text.length }));
+    let disk = 'a,b\n1,2\n';
+    const harness = workspace(({ params }) => (params.encoding === 'base64'
+      ? bytesAnswer(new TextEncoder().encode(disk), 'text/csv')
+      : { kind: 'text', text: disk, hash: disk, size: disk.length }));
     await mount();
     open('live.csv');
     const grid = await screen.findByRole('grid', { name: 'live.csv' });
+    // The bytes read once, to know the text shown is the file on disk.
+    await waitFor(() => expect(harness.callsTo('files.content').map((call) => call.params.encoding)).toEqual([undefined, 'base64']));
     fireEvent.mouseDown(within(grid).getByText('2'));
     expect(screen.getByText('Row 1, b')).toBeInTheDocument();
 
     act(() => { window.dispatchEvent(new Event('focus')); });
-    await waitFor(() => expect(harness.callsTo('files.content')).toHaveLength(2));
+    await waitFor(() => expect(harness.callsTo('files.content')).toHaveLength(3));
     expect(screen.getByText('Row 1, b')).toBeInTheDocument();
 
-    text = 'a,b\n1,2\n3,4\n';
+    disk = 'a,b\n1,2\n3,4\n';
     act(() => { window.dispatchEvent(new Event('focus')); });
     await waitFor(() => expect(within(screen.getByRole('grid', { name: 'live.csv' })).getByText('4')).toBeInTheDocument());
     expect(screen.getByText('2 rows, 2 columns')).toBeInTheDocument();
+    expect(harness.callsTo('files.content')).toHaveLength(4);
+  });
+
+  it('leaves an unsaved buffer drawn when the file on disk changes', async () => {
+    // The tab's text (an unsaved buffer) is not what is on disk.
+    const harness = workspace(({ params }) => (params.encoding === 'base64'
+      ? bytesAnswer(new TextEncoder().encode('a,b\n5,6\n'), 'text/csv')
+      : { kind: 'text', text: 'a,b\n9,9\n', hash: 'h', size: 8 }));
+    await mount();
+    open('draft.csv');
+    await screen.findByRole('grid', { name: 'draft.csv' });
+    await waitFor(() => expect(harness.callsTo('files.content')).toHaveLength(2));
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    expect(harness.callsTo('files.content')).toHaveLength(2);
+    expect(within(screen.getByRole('grid', { name: 'draft.csv' })).getAllByText('9')).toHaveLength(2);
+  });
+
+  it('reads a workbook again on focus, and stays on the sheet shown', async () => {
+    let disk = fixture('workbook.xlsx');
+    const harness = workspace(() => bytesAnswer(disk));
+    await mount();
+    open('live.xlsx');
+    const tabs = await screen.findByRole('tablist', { name: 'Sheets' });
+    fireEvent.click(within(tabs).getByRole('tab', { name: 'Runners' }));
+    expect(harness.callsTo('files.content')).toHaveLength(1);
+
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(harness.callsTo('files.content')).toHaveLength(2));
+    expect(screen.getByRole('grid', { name: 'Runners' })).toBeInTheDocument();
+
+    const book = utils.book_new();
+    utils.book_append_sheet(book, utils.aoa_to_sheet([['Tasks sheet']]), 'Tasks');
+    utils.book_append_sheet(book, utils.aoa_to_sheet([['Runner'], ['pi']]), 'Runners');
+    disk = new Uint8Array(write(book, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer);
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(within(screen.getByRole('grid', { name: 'Runners' })).getByText('pi')).toBeInTheDocument());
   });
 });
 
