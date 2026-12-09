@@ -166,6 +166,10 @@ test('Settings adds, renames, signs in and removes runner accounts, offering eac
     await fakeDaemon(app, undefined);
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     await expect(signedIn).toBeVisible({ timeout: 30_000 });
+    // The runners land before the catalog Refresh asks every agent for: its
+    // "Refreshing models…" line above is the Refresh's, so it ends before the
+    // row is measured around the removal, as it did before the first measure.
+    await expect(page.getByText(/^(Loading|Refreshing) models…$/)).toHaveCount(0, { timeout: 60_000 });
 
     await office.getByRole('button', { name: 'Remove' }).click();
     const ask = page.getByRole('dialog', { name: 'Remove Claude Code · Office?' });
