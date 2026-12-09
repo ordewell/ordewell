@@ -43,7 +43,12 @@ html.theme-switching *, html.theme-switching *::before, html.theme-switching *::
   min-width: 0;
   padding: 0 var(--ow-space-2);
 }
-.frame-title button, .frame-title a, .frame-title input, .frame-title-slot, .frame-breadcrumb, .frame-popover { -webkit-app-region: no-drag; }
+/*
+ * Only what takes a click or shows a tooltip is no-drag, each sized to what it
+ * draws: the breadcrumb's nav grows into the row's free space, so the stretch
+ * past its last segment, like every gap between controls, drags the window.
+ */
+.frame-title button, .frame-title a, .frame-title input, .frame-title-slot, .frame-breadcrumb ol, .frame-remote-badge, .frame-popover { -webkit-app-region: no-drag; }
 /* The reserved area: clear of the traffic lights (chrome.ts sets where they sit). */
 .frame-title-mac .frame-title-row { padding-left: 78px; }
 /* Clear of the overlay's window controls, which titlebar-area names on Windows and Linux. */
