@@ -323,12 +323,13 @@ describe('a task card, pinned before its rules move to core', () => {
   it.each([
     ['in_progress', 'ai', ['Cancel']],
     ['blocked', 'ai', ['Skip', 'Start']],
-    ['pending', 'ai', ['Start']],
-    ['approved', 'ai', ['Start']],
+    // A task not started can be skipped too (ADR-0029).
+    ['pending', 'ai', ['Start', 'Skip']],
+    ['approved', 'ai', ['Start', 'Skip']],
     ['awaiting_user', 'ai', ['Skip']],
     ['completed', 'ai', []],
     ['failed', 'ai', ['Skip']],
-    ['pending', 'user', []],
+    ['pending', 'user', ['Skip']],
     ['blocked', 'user', ['Skip']],
     ['completed', 'user', []],
   ] as const)('a running plan offers a %s %s task %j', (status, type, offered) => {

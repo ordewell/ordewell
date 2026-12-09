@@ -235,6 +235,104 @@ describe('Sessions', () => {
   });
 });
 
+describe('pinning sessions', () => {
+  // Today's order, newest first: c, b, a.
+  const LISTED = [
+    { id: 'a', goal: 'Old goal', status: 'draft', taskCount: 1, updatedAt: '2026-11-01T09:00:00.000Z' },
+    { id: 'b', goal: 'Middle goal', status: 'draft', taskCount: 1, updatedAt: '2026-11-02T09:00:00.000Z' },
+    { id: 'c', goal: 'New goal', status: 'draft', taskCount: 1, updatedAt: '2026-11-03T09:00:00.000Z' },
+  ];
+  const goals = (): string[] => screen.getAllByRole('listitem').map((li) => li.querySelector('.session-goal')?.textContent ?? '');
+  const pinOf = (goal: string): HTMLElement => {
+    const item = screen.getAllByRole('listitem').find((li) => li.querySelector('.session-goal')?.textContent === goal);
+    if (!item) throw new Error(`no row for ${goal}`);
+    return within(item).getByRole('button', { name: /^(Pin|Unpin)$/ });
+  };
+
+  it('pins a row to the top from its Pin button, saves it under the workspace, and unpins it back to its place', async () => {
+    const daemon = fakeDaemon({ 'sessions.list': () => ok(LISTED) });
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    render(<Sessions host={host} />);
+    expect(await screen.findByRole('button', { name: /Old goal/ })).toBeInTheDocument();
+    expect(goals()).toEqual(['New goal', 'Middle goal', 'Old goal']);
+
+    const pin = pinOf('Old goal');
+    expect(pin).toHaveAccessibleName('Pin');
+    expect(pin).toHaveAccessibleDescription('Old goal');
+    pin.focus();
+    fireEvent.click(pin);
+    await vi.waitFor(() => expect(goals()).toEqual(['Old goal', 'New goal', 'Middle goal']));
+    expect(daemon.sessionPins).toEqual({ '/work/acme': ['a'] });
+    expect(pinOf('Old goal')).toHaveAccessibleName('Unpin');
+    expect(pinOf('Old goal').closest('li')).toHaveClass('session-pinned');
+    // The button keeps the keyboard's place though its row moved.
+    expect(pinOf('Old goal')).toHaveFocus();
+
+    fireEvent.click(pinOf('Old goal'));
+    await vi.waitFor(() => expect(goals()).toEqual(['New goal', 'Middle goal', 'Old goal']));
+    expect(daemon.sessionPins).toEqual({});
+    expect(pinOf('Old goal')).toHaveAccessibleName('Pin');
+    expect(pinOf('Old goal')).toHaveFocus();
+  });
+
+  it('orders pinned rows newest first among themselves, whatever order they were pinned in', async () => {
+    fakeDaemon({ 'sessions.list': () => ok(LISTED) });
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    render(<Sessions host={host} />);
+    expect(await screen.findByRole('button', { name: /Old goal/ })).toBeInTheDocument();
+
+    fireEvent.click(pinOf('Old goal'));
+    await vi.waitFor(() => expect(goals()[0]).toBe('Old goal'));
+    fireEvent.click(pinOf('Middle goal'));
+    await vi.waitFor(() => expect(goals()).toEqual(['Middle goal', 'Old goal', 'New goal']));
+  });
+
+  it('starts from the pins saved before, ignoring one whose session is gone, and lets it go on the next change', async () => {
+    const daemon = fakeDaemon({ 'sessions.list': () => ok(LISTED) });
+    daemon.sessionPins['/work/acme'] = ['gone', 'a'];
+    // Another workspace's pins are its own: they neither order this list nor are pruned by it.
+    daemon.sessionPins['/work/other'] = ['c'];
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    render(<Sessions host={host} />);
+    await vi.waitFor(() => expect(goals()).toEqual(['Old goal', 'New goal', 'Middle goal']));
+    expect(pinOf('Old goal')).toHaveAccessibleName('Unpin');
+
+    fireEvent.click(pinOf('Middle goal'));
+    await vi.waitFor(() => expect(goals()).toEqual(['Middle goal', 'Old goal', 'New goal']));
+    expect(daemon.sessionPins).toEqual({ '/work/acme': ['a', 'b'], '/work/other': ['c'] });
+  });
+
+  it('draws the list in its own order, with nothing pinned, when the pins cannot be read', async () => {
+    const daemon = fakeDaemon({ 'sessions.list': () => ok(LISTED) });
+    daemon.prefsGet.mockRejectedValue(new Error('no prefs'));
+    daemon.sessionPins['/work/acme'] = ['a'];
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    render(<Sessions host={host} />);
+    expect(await screen.findByRole('button', { name: /Old goal/ })).toBeInTheDocument();
+    await act(async () => { await Promise.resolve(); });
+    expect(goals()).toEqual(['New goal', 'Middle goal', 'Old goal']);
+    // A pin it cannot read is never overwritten by one written blind.
+    fireEvent.click(pinOf('New goal'));
+    await act(async () => { await Promise.resolve(); });
+    expect(daemon.prefsSet).not.toHaveBeenCalled();
+    expect(daemon.sessionPins).toEqual({ '/work/acme': ['a'] });
+  });
+
+  it('offers no pin while the daemon is away, as the rest of the list', async () => {
+    const daemon = fakeDaemon({ 'sessions.list': () => ok(LISTED) });
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    render(<Sessions host={host} />);
+    expect(await screen.findByRole('button', { name: /Old goal/ })).toBeInTheDocument();
+    act(() => daemon.setStatus({ state: 'reconnecting', port: 3700, attempt: 1, canStart: false }));
+    expect(pinOf('Old goal')).toBeDisabled();
+  });
+});
+
 describe('the Sessions sidebar in the frame', () => {
   let offs: Array<() => void> = [];
   afterEach(() => { for (const off of offs) off(); offs = []; resetDaemonHosts(); resetTaskViews(); });
@@ -296,11 +394,12 @@ describe("a remote window's sessions", () => {
     { id: 's3', goal: 'Ship the parser', status: 'draft', taskCount: 1 },
   ]);
 
-  const open = (host?: string): void => {
-    fakeDaemon({ 'sessions.list': rows });
+  const open = (host?: string): ReturnType<typeof fakeDaemon> => {
+    const daemon = fakeDaemon({ 'sessions.list': rows });
     const store = new FrameStore({ workspace: '/work/acme', platform: 'linux', ...(host !== undefined ? { host } : {}) });
     offs.push(registerFrameCommands(store), registerViews(store.api));
     render(<FrameProvider value={store}><Frame daemon={{ state: 'connected', port: 3742, owned: false, daemon: { version: '0.16.0', contract: 6 } }} /></FrameProvider>);
+    return daemon;
   };
 
   it('says who holds each live session on that machine', async () => {
@@ -309,6 +408,16 @@ describe("a remote window's sessions", () => {
     expect(await screen.findByRole('button', { name: /Add SSO login.*Running.*Held by TUI \(pid 48120\)/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Tidy the docs.*Held by VS Code \(pid 77\)/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Ship the parser/ })).not.toHaveTextContent('Held by');
+  });
+
+  it('keeps its pins apart from a local folder at the same path', async () => {
+    const daemon = open('me@devbox');
+    expect(await screen.findByRole('button', { name: /Ship the parser/ })).toBeInTheDocument();
+    const rowsOf = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.sessions > li')];
+    const item = rowsOf().find((li) => li.textContent?.includes('Ship the parser'));
+    fireEvent.click(within(item!).getByRole('button', { name: 'Pin' }));
+    await vi.waitFor(() => expect(rowsOf()[0]).toHaveTextContent('Ship the parser'));
+    expect(daemon.sessionPins).toEqual({ 'ssh://me@devbox/work/acme': ['s3'] });
   });
 
   it('leaves a local window as it was', async () => {

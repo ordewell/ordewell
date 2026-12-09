@@ -342,6 +342,53 @@ describe('ChatSessionHost system commands', () => {
     });
   });
 
+  describe('Skip of a task that has not started (ADR-0029)', () => {
+    it('skips a task nothing waits on, asking nothing', async () => {
+      const h = harness();
+      h.state.tasks = [ai('a', 1, 'Build'), ai('b', 2, 'Docs', { type: 'user' })];
+
+      await h.chat.systemCommand('skip', 'b');
+
+      expect(h.asked).toEqual([]);
+      expect(h.executed).toEqual([{ command: 'skip_task', task: 'b' }]);
+    });
+
+    it('asks once, naming what waits on it, and skips on the yes', async () => {
+      const h = harness();
+      h.state.tasks = [ai('a', 1, 'Build'), ai('b', 2, 'Ship', { dependencies: ['a'] })];
+
+      await h.chat.systemCommand('skip', 'a');
+
+      expect(h.asked).toEqual([{
+        kind: 'skip_task',
+        message: 'Skip #1 Build? #2 Ship depends on it and will go ahead without it.',
+        choices: [{ id: 'skip', label: 'Skip' }],
+      }]);
+      expect(h.executed).toEqual([{ command: 'skip_task', task: 'a' }]);
+    });
+
+    it.each([['null', null], ['undefined', undefined]])('skips nothing when the dialog is dismissed (%s)', async (_surface, reply) => {
+      const h = harness();
+      h.state.tasks = [ai('a', 1, 'Build'), ai('b', 2, 'Ship', { dependencies: ['a'] })];
+      h.state.reply = reply;
+
+      await h.chat.systemCommand('skip', 'a');
+
+      expect(h.asked).toHaveLength(1);
+      expect(h.executed).toEqual([]);
+    });
+
+    it('says the seam\'s refusal when the task started while the user was asked', async () => {
+      const h = harness();
+      h.state.tasks = [ai('a', 1, 'Build'), ai('b', 2, 'Ship', { dependencies: ['a'] })];
+      h.state.seamRefuses = 'Task #1 "Build" is running: stop it first, or wait for it to finish.';
+
+      await h.chat.systemCommand('skip', 'a');
+
+      expect(h.refused).toEqual(['Task #1 "Build" is running: stop it first, or wait for it to finish.']);
+    });
+  });
+
   describe('Mark complete and Mark not done (ADR-0029)', () => {
     it('signs off a manual task for the user, asking nothing', async () => {
       const h = harness();

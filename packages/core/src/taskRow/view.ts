@@ -5,6 +5,7 @@ import { changeText, savedPatchView, worstSeverity, type PatchView } from '../mo
 import type { TaskLoop } from '../models/Loop';
 import type { RepairWait, TaskIsolationState } from '../interfaces/IWorktreeIsolation';
 import { taskOrderLabel, taskRefsOf } from '../services/TaskRefs';
+import { walkPlan } from '../services/PlanTree';
 import { capConflictFiles } from '../services/conflictFiles';
 import { planBlocks, type BlockingSubject, type PlanBlocks } from '../services/blocking';
 import { AFTER_ALL, AFTER_ALL_TEXT, afterAllReader, type AfterAllQuery } from '../services/AfterAll';
@@ -69,6 +70,13 @@ export interface TaskRowSubject {
   /** A delegated task's goal, and its row's live facts (ADR-0055 D20). */
   goal?: string;
   delegation?: DelegatedRow;
+  /** Read for whether a skip of it would leave work to run (ADR-0034); the plan's copy is read when absent. */
+  subtasks?: readonly SubtaskStatus[];
+}
+
+interface SubtaskStatus {
+  status?: string;
+  subtasks?: readonly SubtaskStatus[];
 }
 
 export interface TaskRowIsolation {
@@ -287,6 +295,8 @@ interface PlanReading {
   refs: ReadonlyMap<string, string>;
   /** The top-level tasks, by id: a loop's check and its body stand there. */
   byId: ReadonlyMap<string, PlanRefTask>;
+  /** Every task of the tree, by id. */
+  everyId: ReadonlyMap<string, PlanRefTask>;
   checks: ReadonlyMap<string, PlanRefTask>;
   /** What a task's dependencies stand for, "*" read (ADR-0077). */
   depsOf: (task: AfterAllQuery) => readonly string[];
@@ -297,6 +307,7 @@ function readPlan(tasks: readonly PlanRefTask[]): PlanReading {
     blocks: planBlocks(asBlocking(tasks)),
     refs: taskRefsOf(tasks),
     byId: new Map(tasks.map((t) => [t.id, t])),
+    everyId: new Map([...walkPlan(tasks)].map(({ task }) => [task.id, task])),
     checks: checksOfBodies(tasks),
     depsOf: afterAllReader(tasks),
   };
@@ -317,6 +328,11 @@ function readingOf(task: TaskRowSubject, tasks: readonly PlanRefTask[] | undefin
   if (!own || (own.status === task.status && own.loopRound === task.loopRound && own.verdict === task.verdict)) return plan;
   // A check's own row is the newest word on it: the plan beside it may hold its verdict from before.
   return readPlan(tasks.map((t) => (t.id === task.id ? { ...t, status: task.status, loopRound: task.loopRound, verdict: task.verdict } : t)));
+}
+
+/** A subtask, at any depth, that has not completed or been skipped: a skip of its parent leaves it to run (ADR-0034). */
+function hasOpenSubtasks(subtasks: readonly SubtaskStatus[] | undefined): boolean {
+  return (subtasks ?? []).some((sub) => (sub.status !== 'completed' && sub.status !== 'skipped') || hasOpenSubtasks(sub.subtasks));
 }
 
 /** What blocks a task not started, read off the plan tree; empty without one that carries statuses. */
@@ -450,7 +466,13 @@ export function taskRowView(task: TaskRowSubject, context: TaskRowContext = {}):
     handoff: handoffOf(task),
     dependencies: refsOf(task.dependencies, reading),
     // A block read off the plan offers what a stored one does: Skip among them.
-    actions: taskRowActions({ ...task, ...(blocked.length > 0 ? { status: 'blocked' } : {}), ...(isolation?.repairWaits ? { repairWaits: isolation.repairWaits } : {}) }, context.placement ?? (parent ? 'subtask' : 'task')),
+    actions: taskRowActions({
+      ...task,
+      ...(blocked.length > 0 ? { status: 'blocked' } : {}),
+      ...(isolation?.repairWaits ? { repairWaits: isolation.repairWaits } : {}),
+      inLoop: loop !== null || !!task.loop,
+      openSubtasks: hasOpenSubtasks(task.subtasks ?? reading?.everyId.get(task.id)?.subtasks),
+    }, context.placement ?? (parent ? 'subtask' : 'task')),
     // Read off the mark itself: a task with merges left and no record has state `none`.
     revertible: task.isolation?.revertible === true,
     mark: markAction(task),

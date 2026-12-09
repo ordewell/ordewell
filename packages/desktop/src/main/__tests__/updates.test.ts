@@ -55,6 +55,7 @@ function updaterPort(latest: string | null, fail?: Error): UpdaterPort {
     autoInstallOnAppQuit: true,
     allowDowngrade: true,
     allowPrerelease: true,
+    disableDifferentialDownload: false,
     checkForUpdates: vi.fn(async () => {
       if (fail) throw fail;
       return latest === null ? null : { isUpdateAvailable: true, updateInfo: { version: latest } };

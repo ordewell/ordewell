@@ -74,3 +74,15 @@ export function parseSessions(data: unknown): SessionRow[] | undefined {
     return true;
   });
 }
+
+/**
+ * The Sessions list's order once the user's pins are laid over it: the pinned
+ * rows first, then the rest, each part keeping the list's own order (newest
+ * first). A pin of a session the list does not hold is ignored. Only the
+ * desktop's list reads pins; every other reader of the list keeps its order.
+ */
+export function pinnedFirst(rows: readonly SessionRow[], pinned: readonly string[]): SessionRow[] {
+  if (pinned.length === 0) return [...rows];
+  const pins = new Set(pinned);
+  return [...rows.filter((row) => pins.has(row.id)), ...rows.filter((row) => !pins.has(row.id))];
+}

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readJsonFile, writeJsonFile } from '../jsonFile';
-import { DEFAULT_PREFS, MAX_LAYOUTS, MAX_OPEN_PROJECTS, PrefsStore, validPref } from '../prefs';
+import { DEFAULT_PREFS, MAX_LAYOUTS, MAX_OPEN_PROJECTS, MAX_PIN_WORKSPACES, MAX_PINS, PrefsStore, validPref } from '../prefs';
 import { droppedFolder } from '../droppedFolder';
 import { MAX_RECENTS, RecentsStore, displayPath } from '../recents';
 
@@ -324,6 +324,56 @@ describe('prefs', () => {
     }
     writeFileSync(file, JSON.stringify({ openProjects: [join(dir, 'a'), join(dir, 'a')] }));
     expect(new PrefsStore(file).get().openProjects).toEqual([join(dir, 'a')]);
+  });
+
+  it('accepts pinned sessions only as lists of ids under a workspace key, local or remote', () => {
+    expect(DEFAULT_PREFS.sessionPins).toEqual({});
+    expect(validPref('sessionPins', { '/repo': ['session-a', 'session-b'], 'ssh://box/repo': ['session-c'] }))
+      .toEqual({ sessionPins: { '/repo': ['session-a', 'session-b'], 'ssh://box/repo': ['session-c'] } });
+    // Unpinning the last one sends an empty list, which the merge reads as "forget this workspace".
+    expect(validPref('sessionPins', { '/repo': [] })).toEqual({ sessionPins: { '/repo': [] } });
+    expect(validPref('sessionPins', { '/repo': ['session-a', 'session-a'] })).toEqual({ sessionPins: { '/repo': ['session-a'] } });
+    expect(validPref('sessionPins', { '/repo': 'session-a' })).toBeUndefined();
+    expect(validPref('sessionPins', { '/repo': ['session-a', 7] })).toBeUndefined();
+    expect(validPref('sessionPins', { '/repo': [''] })).toBeUndefined();
+    expect(validPref('sessionPins', { '/repo': ['x'.repeat(257)] })).toBeUndefined();
+    expect(validPref('sessionPins', { '': ['session-a'] })).toBeUndefined();
+    expect(validPref('sessionPins', { '/ok': ['session-a'], '/bad': 3 })).toEqual({ sessionPins: { '/ok': ['session-a'] } });
+    expect(validPref('sessionPins', ['session-a'])).toBeUndefined();
+    expect(validPref('sessionPins', null)).toBeUndefined();
+    const hostile = JSON.parse('{"__proto__": ["session-a"]}') as unknown;
+    expect(validPref('sessionPins', hostile)).toBeUndefined();
+  });
+
+  it('keeps the most recently pinned ids past the per-workspace cap', () => {
+    const ids = Array.from({ length: MAX_PINS + 5 }, (_, i) => `session-${i}`);
+    expect(validPref('sessionPins', { '/repo': ids })).toEqual({ sessionPins: { '/repo': ids.slice(5) } });
+  });
+
+  it('merges one workspace\'s pins into the others, drops a workspace left with none, and forgets the oldest past the cap', () => {
+    const file = join(dir, 'prefs.json');
+    const store = new PrefsStore(file);
+    store.set({ sessionPins: { '/a': ['s1'] } });
+    expect(store.set({ sessionPins: { 'ssh://box/a': ['s2'] } }).sessionPins).toEqual({ '/a': ['s1'], 'ssh://box/a': ['s2'] });
+    expect(store.set({ sessionPins: { '/a': ['s1', 's3'] } }).sessionPins).toEqual({ 'ssh://box/a': ['s2'], '/a': ['s1', 's3'] });
+    expect(store.set({ sessionPins: { 'ssh://box/a': [] } }).sessionPins).toEqual({ '/a': ['s1', 's3'] });
+    // A restart reads them back from the file.
+    expect(new PrefsStore(file).get().sessionPins).toEqual({ '/a': ['s1', 's3'] });
+    // Layouts and pins are kept apart: writing one leaves the other.
+    expect(store.set({ layouts: { '/a': { sidebar: 300 } } }).sessionPins).toEqual({ '/a': ['s1', 's3'] });
+    for (let i = 0; i < MAX_PIN_WORKSPACES; i += 1) store.set({ sessionPins: { [`/w${i}`]: ['s'] } });
+    const kept = Object.keys(store.get().sessionPins);
+    expect(kept).toHaveLength(MAX_PIN_WORKSPACES);
+    expect(kept).not.toContain('/a');
+    expect(kept.at(-1)).toBe(`/w${MAX_PIN_WORKSPACES - 1}`);
+  });
+
+  it('reads no pins from a file whose pins are not well formed', () => {
+    const file = join(dir, 'prefs.json');
+    for (const sessionPins of ['s1', ['s1'], { '/a': 's1' }, { '/a': [1] }]) {
+      writeFileSync(file, JSON.stringify({ sessionPins }));
+      expect(new PrefsStore(file).get().sessionPins).toEqual({});
+    }
   });
 
   it('reads defaults, keeps a set value and drops unknown keys from the file', () => {

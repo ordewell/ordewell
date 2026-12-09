@@ -2206,7 +2206,11 @@ not in their tree. Every surface shows it apart from done and failed (the task
 row view's `skipped` status kind), and run summaries count it on its own. A
 new run leaves it skipped, as it leaves a completed task done; a retry or Mark
 complete takes it out of the state. The user may skip any task that is not
-running or completed, a reason optional; the supervisor only at Act, with a
+running or completed, a reason optional; the surfaces offer it on a task that
+failed, is blocked or is waiting for input, and on a top-level task that has
+not started, unless it is in a loop, an ops or script task at its merge gate,
+or a parent with subtasks left to run, and ask once first when tasks wait on
+it (`skipQuestion`). The supervisor skips only at Act, with a
 reason, and only a task that failed, is blocked or is waiting for input — and
 it never runs a skipped task again (ADR-0029).
 Who skipped it is stored as `skipOrigin` (`user`, `supervisor`, `loop` or
