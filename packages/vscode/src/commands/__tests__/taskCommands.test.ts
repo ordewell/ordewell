@@ -7,10 +7,11 @@ const registerCommand = vscode.commands.registerCommand as unknown as ReturnType
 const showErrorMessage = vscode.window.showErrorMessage as unknown as ReturnType<typeof vi.fn>;
 const showQuickPick = vscode.window.showQuickPick as unknown as ReturnType<typeof vi.fn>;
 const showInformationMessage = vscode.window.showInformationMessage as unknown as ReturnType<typeof vi.fn>;
+const showWarningMessage = vscode.window.showWarningMessage as unknown as ReturnType<typeof vi.fn>;
 
 function registered(execute: () => Promise<CommandOutcome>, tasks: Task[] = []) {
   registerCommand.mockClear();
-  const session = { execute: vi.fn(execute), retryTask: vi.fn(), cancelTask: vi.fn(), mergeGate: vi.fn(() => [] as string[]), planState: { tasks } };
+  const session = { execute: vi.fn(execute), retryTask: vi.fn(), cancelTask: vi.fn(), mergeGate: vi.fn((_id: string) => [] as string[]), planState: { tasks } };
   const chatProvider = { clearIsolationHandoff: vi.fn() };
   const persistState = vi.fn();
   const getCurrentPlan = () => ({ ...createEmptyPlan(), tasks });
@@ -90,7 +91,8 @@ describe('the task commands from the Command Palette', () => {
   it.each([
     ['ordewell.retryTask', ['1. Parse JSON', '4.1. Lint'], { command: 'retry_task', task: 't1', from: 'fresh' }],
     ['ordewell.cancelTask', ['2. Write docs', '4. Polish'], { command: 'stop_task', task: 't1' }],
-    ['ordewell.skipTask', ['1. Parse JSON', '4.1. Lint'], { command: 'skip_task', task: 't1' }],
+    // A task not started is offered too, as its card offers it (ADR-0029).
+    ['ordewell.skipTask', ['1. Parse JSON', '3. Ship', '4.1. Lint'], { command: 'skip_task', task: 't1' }],
     ['ordewell.forceStartTask', ['3. Ship'], { command: 'force_start', task: 't1' }],
   ] as const)('%s asks which task, offering only those it applies to', async (id, offered, sent) => {
     const h = registered(async () => ({ ok: true, message: 'done' }), [failed, running, queued, parent]);
@@ -100,6 +102,49 @@ describe('the task commands from the Command Palette', () => {
 
     expect((showQuickPick.mock.calls[0]![0] as { label: string }[]).map((i) => i.label)).toEqual(offered);
     expect(h.session.execute).toHaveBeenCalledWith(sent, { kind: 'user' });
+  });
+
+  it('skips a task not started from the palette, asking first only when a task waits on it', async () => {
+    const build = createTask({ id: 'b1', order: 1, title: 'Build' });
+    const ship = createTask({ id: 'b2', order: 2, title: 'Ship', dependencies: ['b1'] });
+    const h = registered(async () => ({ ok: true, message: 'done' }), [build, ship]);
+    showWarningMessage.mockReset();
+    showWarningMessage.mockResolvedValueOnce('Skip');
+
+    await h.command('ordewell.skipTask')('b1');
+    await h.command('ordewell.skipTask')('b2');
+
+    expect(showWarningMessage).toHaveBeenCalledTimes(1);
+    expect(showWarningMessage).toHaveBeenCalledWith('Skip #1 Build? #2 Ship depends on it and will go ahead without it.', { modal: true }, 'Skip');
+    expect(h.session.execute.mock.calls).toEqual([
+      [{ command: 'skip_task', task: 'b1' }, { kind: 'user' }],
+      [{ command: 'skip_task', task: 'b2' }, { kind: 'user' }],
+    ]);
+  });
+
+  it('does not offer Skip on an ops task waiting at its merge gate, as its card does not (ADR-0053)', async () => {
+    const build = createTask({ id: 'b1', order: 1, title: 'Build', status: 'completed' });
+    const deploy = createTask({ id: 'b2', order: 2, title: 'Deploy', ops: true, dependencies: ['b1'] });
+    const docs = createTask({ id: 'b3', order: 3, title: 'Docs' });
+    const h = registered(async () => ({ ok: true, message: 'done' }), [build, deploy, docs]);
+    h.session.mergeGate.mockImplementation((id: string) => (id === 'b2' ? ['b1'] : []));
+    showQuickPick.mockImplementationOnce(async () => undefined);
+
+    await h.command('ordewell.skipTask')();
+
+    expect((showQuickPick.mock.calls[0]![0] as { label: string }[]).map((i) => i.label)).toEqual(['3. Docs']);
+  });
+
+  it('skips nothing when its question is dismissed', async () => {
+    const build = createTask({ id: 'b1', order: 1, title: 'Build' });
+    const ship = createTask({ id: 'b2', order: 2, title: 'Ship', dependencies: ['b1'] });
+    const h = registered(async () => ({ ok: true, message: 'done' }), [build, ship]);
+    showWarningMessage.mockReset();
+    showWarningMessage.mockResolvedValueOnce(undefined);
+
+    await h.command('ordewell.skipTask')('b1');
+
+    expect(h.session.execute).not.toHaveBeenCalled();
   });
 
   it('says so when no task fits, and sends nothing', async () => {

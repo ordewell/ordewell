@@ -5078,6 +5078,8 @@ body.vscode-high-contrast-light .task-card.expanded {
 .task-action-btn {
   font-size: 11px;
   padding: 3px 10px;
+  /* A card offers Skip on any task not started, so these are common targets (checklist A3). */
+  min-height: var(--ow-hit, 24px);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   background: transparent;

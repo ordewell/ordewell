@@ -43,7 +43,9 @@ starting as usual.
   ancestors included, so an ops subtask waits at its ops parent's gate. The
   edges are read from the tree, never copied onto the subtask in the stored
   plan. A skip of the parent passes over the parent alone and releases none of
-  its subtasks. An ancestor's dependency that itself waits, through any task,
+  its subtasks, so no surface offers the user's Skip on a parent that has not
+  started while a subtask of it has not completed or been skipped: its
+  subtasks would still run ([ADR-0029](0029-the-supervisor.md)). An ancestor's dependency that itself waits, through any task,
   on that ancestor's own subtree is not inherited: the subtask would wait on
   itself. A loop's check that failed a round with
   rounds left is stored failed but blocks nothing yet: its body takes its
@@ -207,3 +209,4 @@ attempt. This decides what a failure stops, not how a verdict is reached.
 - 2026-11-17 — a subtask is held to every ancestor's dependencies, for the blocked rule and the start rule alike, the merge gate included; it was held to its own alone.
 - 2026-11-17 — `ordewell run`'s wait for `run_concluded` is bounded by the supervisor's own limits ([ADR-0029](0029-the-supervisor.md)).
 - 2026-11-21 — a parked task blocks nothing, and a failure it waits for does not block it: its park's edge to that work is taken back (ADR-0074).
+- 2026-12-09 — no surface offers the user's Skip on a parent not started while a subtask of it has not completed or been skipped ([ADR-0029](0029-the-supervisor.md)).

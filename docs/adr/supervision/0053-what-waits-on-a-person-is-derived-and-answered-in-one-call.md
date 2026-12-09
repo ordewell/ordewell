@@ -63,6 +63,10 @@ its task's own wait; `blocked-run` comes ahead of them, then `merge-all` and
 Mark complete is offered on an AI or script task only while nothing could move
 it on, since the seam refuses it otherwise
 ([ADR-0029](0029-the-supervisor.md)); a user task's is always offered.
+`by-hand` offers Mark complete alone, though the task's own row also offers
+Skip: the wait is for the user to do the task, which only Mark complete
+answers. Giving it up is the row's Skip, which asks first when tasks wait on
+the task ([ADR-0029](0029-the-supervisor.md)).
 
 | Kind | What it reads | Options | Dispatches to |
 |---|---|---|---|
@@ -547,3 +551,4 @@ reader takes it (`workspaceEnv.test.ts`, `VsCodeConfig.test.ts`).
 - 2026-12-02 — at Act a request and a checkpoint have a deadline that only denies, ops reverts and failed turns have their own entries, and the notify command also hears a paused supervisor and a first retry ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).
 - 2026-12-02 — a task saved in progress whose attempt reached a verdict loads settled by it, not interrupted (ADR-0081).
 - 2026-12-07: a merge gate is listed while a running ops task holds its automatic merge.
+- 2026-12-09 — `by-hand` keeps Mark complete as its only option while the task's row offers Skip too ([ADR-0029](0029-the-supervisor.md)).

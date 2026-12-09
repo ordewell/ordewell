@@ -27,7 +27,7 @@ export interface ConfirmationRequest<C extends string = string> {
 }
 
 export type ConfirmationKind =
-  | 'remove_task' | 'start_past_gate' | 'manual_override' | 'revert_task'
+  | 'remove_task' | 'skip_task' | 'start_past_gate' | 'manual_override' | 'revert_task'
   | 'isolation_blocked' | 'merge_all' | 'merge_past_checks' | 'merge_beside_ops' | 'discard_run'
   | 'run_setting_risk' | 'fork_stops_run' | 'discard_changes';
 
@@ -50,6 +50,11 @@ export function removalPrompt(tasks: readonly Task[], taskId: string): string {
 
 function flatten(tasks: readonly Task[]): Task[] {
   return tasks.flatMap((t) => [t, ...flatten(t.subtasks ?? [])]);
+}
+
+/** `question` is core's `skipQuestion`: it names what goes ahead without the task. */
+export function skipTaskConfirmation(question: string): ConfirmationRequest<'skip'> {
+  return yes('skip_task', question, 'skip', 'Skip');
 }
 
 /** `unmerged` names the gating tasks as the person knows them, `#2 Build`. */

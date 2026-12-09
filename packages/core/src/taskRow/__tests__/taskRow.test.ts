@@ -169,22 +169,22 @@ describe('a task paused on a usage limit', () => {
     const resumeAt = new Date(2026, 9, 11, 20, 10).toISOString();
     expect(resumeLabel({ status: 'awaiting_user', awaitingReason: 'input', resumeAt })).toBeNull();
     expect(resumeLabel({ status: 'pending', awaitingReason: 'usage-limit', resumeAt })).toBeNull();
-    expect(taskRowActions({ status: 'pending', type: 'ai', awaitingReason: 'usage-limit', resumeAt })).toEqual(['force-start']);
+    expect(taskRowActions({ status: 'pending', type: 'ai', awaitingReason: 'usage-limit', resumeAt })).toEqual(['force-start', 'skip']);
   });
 });
 
 describe('actions per status', () => {
   const table: [string, 'ai' | 'user', TaskRowAction[], TaskRowAction[]][] = [
-    ['pending', 'ai', ['force-start'], ['force-start', 'skip']],
-    ['approved', 'ai', ['force-start'], ['force-start', 'skip']],
+    ['pending', 'ai', ['force-start', 'skip'], ['force-start', 'skip']],
+    ['approved', 'ai', ['force-start', 'skip'], ['force-start', 'skip']],
     ['blocked', 'ai', ['skip', 'force-start'], []],
     ['in_progress', 'ai', ['cancel'], ['cancel', 'complete']],
     ['awaiting_user', 'ai', ['skip', 'complete'], ['complete']],
     ['completed', 'ai', ['uncomplete'], ['uncomplete']],
     ['failed', 'ai', ['skip'], ['skip']],
     ['skipped', 'ai', ['complete'], ['complete']],
-    ['pending', 'user', ['complete'], ['skip']],
-    ['approved', 'user', ['complete'], ['skip']],
+    ['pending', 'user', ['complete', 'skip'], ['skip']],
+    ['approved', 'user', ['complete', 'skip'], ['skip']],
     ['blocked', 'user', ['skip', 'complete'], []],
     ['in_progress', 'user', ['cancel', 'complete'], ['cancel']],
     ['awaiting_user', 'user', ['skip', 'complete'], ['complete']],
@@ -198,6 +198,50 @@ describe('actions per status', () => {
     expect(taskRowActions({ status, type }, 'subtask')).toEqual(asSubtask);
     expect(taskRowView(subject({ status, type })).actions).toEqual(asTask);
     expect(taskRowView(subject({ status, type }), { parent: { order: 1 } }).actions).toEqual(asSubtask);
+  });
+
+  // The user's Skip of a top-level task not started (ADR-0029), and where it stays off.
+  describe('Skip on a top-level task that has not started', () => {
+    const planned = (over: Record<string, unknown> = {}) => ({ id: 't2', order: 2, title: 'Two', status: 'pending', dependencies: [] as string[], ...over });
+
+    it.each(['ai', 'user', 'script'] as const)('is offered on a pending %s task waiting on its dependencies', (type) => {
+      const plan = [planned({ id: 't1', order: 1, title: 'One' }), planned({ type, dependencies: ['t1'] })];
+      expect(taskRowView(subject({ type, dependencies: ['t1'] }), { tasks: plan }).actions).toContain('skip');
+    });
+
+    it('is not offered on a loop\'s check or a task in its body', () => {
+      const plan = [planned({ id: 'c', order: 1, title: 'Review', loop: { body: ['t2'], maxRounds: 3 } }), planned({ dependencies: ['c'] })];
+      expect(taskRowView(subject({ id: 'c', order: 1, loop: { body: ['t2'], maxRounds: 3 } }), { tasks: plan }).actions).not.toContain('skip');
+      expect(taskRowView(subject({ dependencies: ['c'] }), { tasks: plan }).actions).not.toContain('skip');
+    });
+
+    it('is not offered on an ops or script task at its merge gate, but is on a manual one', () => {
+      const plan = [planned({ id: 't1', order: 1, title: 'One', status: 'completed' }), planned({ dependencies: ['t1'] })];
+      const gated = { dependencies: ['t1'], mergeGate: ['t1'] };
+      expect(taskRowView(subject({ ...gated, ops: true }), { tasks: plan }).actions).not.toContain('skip');
+      expect(taskRowView(subject({ ...gated, type: 'script' }), { tasks: plan }).actions).not.toContain('skip');
+      expect(taskRowView(subject({ ...gated, type: 'user' }), { tasks: plan }).actions).toContain('skip');
+      expect(taskRowView(subject({ ops: true }), { tasks: plan }).actions).toContain('skip');
+    });
+
+    it('is not offered on a parent while a subtask has not completed or been skipped', () => {
+      const parent = (statuses: string[]) => planned({ subtasks: statuses.map((status, i) => planned({ id: `s${i}`, order: i + 1, status })) });
+      for (const open of [['pending'], ['completed', 'in_progress'], ['failed']]) {
+        expect(taskRowView(subject(), { tasks: [parent(open)] }).actions).not.toContain('skip');
+      }
+      expect(taskRowView(subject(), { tasks: [parent(['completed', 'skipped'])] }).actions).toContain('skip');
+    });
+
+    it('stays as it was on a failed, blocked or waiting task, even in a loop', () => {
+      const plan = [planned({ id: 'c', order: 1, title: 'Review', loop: { body: ['t2'], maxRounds: 3 } }), planned({ dependencies: ['c'] })];
+      for (const status of ['failed', 'blocked', 'awaiting_user']) {
+        expect(taskRowView(subject({ status, dependencies: ['c'] }), { tasks: plan }).actions).toContain('skip');
+      }
+    });
+
+    it('is not offered on a delegated task', () => {
+      expect(taskRowActions({ status: 'pending', type: 'delegated' })).not.toContain('skip');
+    });
   });
 
   it.each(STATUSES)('the mark toggle on a %s task', (status) => {
@@ -432,7 +476,7 @@ describe('the row view, every status against every annotation', () => {
   });
 
   it('offers a script task the force start an AI task gets, but never the ops toggle', () => {
-    expect(taskRowActions({ status: 'pending', type: 'script' })).toEqual(['force-start']);
+    expect(taskRowActions({ status: 'pending', type: 'script' })).toEqual(['force-start', 'skip']);
     expect(opsEditable({ status: 'pending', type: 'script' })).toBe(false);
   });
 

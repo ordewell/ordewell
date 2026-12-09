@@ -1,6 +1,8 @@
 import { titledTaskRef, titledTaskRefOf } from '../services/TaskRefs';
 import { checkOf, type TaskLoop } from '../models/Loop';
 import { AFTER_ALL, AFTER_ALL_TEXT } from '../services/AfterAll';
+import { heldDependencies, planBlocks, type BlockingSubject } from '../services/blocking';
+import { walkPlan } from '../services/PlanTree';
 
 interface Named {
   id: string;
@@ -38,6 +40,38 @@ export function loopLeaveNotice(tasks: readonly Named[], taskId: string): string
   return check.loop.body.length > 1
     ? `It is in the body of ${named}'s loop, and leaves it.`
     : `It is the whole body of ${named}'s loop, so the loop is dropped with it.`;
+}
+
+/** A task not started, as the blocked rule stores one. */
+const UNSTARTED: ReadonlySet<string> = new Set(['pending', 'approved']);
+
+/** A plan task as the skip question reads it: the blocked rule's shape, named. */
+export interface SkipQuestionTask extends BlockingSubject {
+  order: number;
+  title: string;
+  subtasks?: readonly SkipQuestionTask[];
+}
+
+/**
+ * What the user's Skip of a task that has not started asks first, or null when
+ * it asks nothing (ADR-0029). It names the tasks still waiting on it, by their
+ * own list or by "*" (ADR-0077), since they go ahead without it; one that
+ * only inherits the wait from its parent goes with that parent. A task that
+ * failed, waits for input or is blocked asks nothing, as its Skip never did.
+ */
+export function skipQuestion(tasks: readonly SkipQuestionTask[], taskId: string): string | null {
+  const placed = [...walkPlan(tasks)];
+  const task = placed.find((p) => p.task.id === taskId)?.task;
+  if (!task || !UNSTARTED.has(task.status) || planBlocks(tasks).blocked.has(taskId)) return null;
+  const held = heldDependencies(tasks);
+  const waiting = placed
+    .filter(({ task: t }) => UNSTARTED.has(t.status) && held(t).some((dep) => dep.id === taskId && dep.holder === t.id))
+    .map(({ task: t }) => t.id);
+  if (waiting.length === 0) return null;
+  const names = titledRefs(waiting, tasks);
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  const [named] = titledRefs([taskId], tasks);
+  return `Skip ${named}? ${list} ${names.length === 1 ? 'depends' : 'depend'} on it and will go ahead without it.`;
 }
 
 /**
