@@ -354,6 +354,25 @@ type PreviewLoad =
   | { status: 'source' }
   | { status: 'ready'; file: PreviewFile };
 
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/** Whether a fresh read shows what the tab already shows: then the viewer keeps its file. */
+function sameLoad(now: PreviewLoad, next: PreviewLoad): boolean {
+  if (now.status === 'ready' && next.status === 'ready') {
+    const [a, b] = [now.file, next.file];
+    if (a.kind === 'text' && b.kind === 'text') return a.text === b.text;
+    if (a.kind === 'bytes' && b.kind === 'bytes') return sameBytes(a.data, b.data);
+    return false;
+  }
+  if (now.status === 'too-large' && next.status === 'too-large') return now.size === next.size;
+  if (now.status === 'error' && next.status === 'error') return now.message === next.message;
+  return now.status === next.status && now.status !== 'loading';
+}
+
 interface PreviewTabProps {
   api: FrameApi;
   tab: Tab;
@@ -378,33 +397,58 @@ function PreviewTab({ api, tab, entry, toggle }: PreviewTabProps): JSX.Element {
   // One function for the tab's life, so a viewer may depend on it in an effect.
   const readBytes = useCallback((other: string) => filesApi.bytes(targetRef.current, other), []);
 
+  const readPreview = useCallback(async (): Promise<PreviewLoad> => {
+    const tooLarge = (size: number): PreviewLoad | undefined => (size > entry.maxBytes ? { status: 'too-large', size, limit: entry.maxBytes } : undefined);
+    const readBytesOf = async (): Promise<PreviewLoad | 'unsupported'> => {
+      const read = await filesApi.bytes(targetRef.current, path);
+      if (read.kind === 'unsupported') return 'unsupported';
+      if (read.kind === 'too-large') return { status: 'too-large', size: read.size, limit: Math.min(read.limit, entry.maxBytes) };
+      return tooLarge(read.size) ?? { status: 'ready', file: { kind: 'bytes', data: read.data, contentType: read.contentType } };
+    };
+    try {
+      if (entry.needsBytes) {
+        const read = await readBytesOf();
+        return read === 'unsupported' ? { status: 'source' } : read;
+      }
+      const read = await filesApi.content(targetRef.current, path);
+      if (read.kind === 'binary') return { status: 'source' };
+      if (read.kind === 'too-large') {
+        // Past the text read's cap, a text kind whose cap is higher previews the bytes (types.ts, maxBytes).
+        const refused: PreviewLoad = { status: 'too-large', size: read.size, limit: Math.min(read.limit, entry.maxBytes) };
+        if (read.size > entry.maxBytes || entry.maxBytes <= read.limit) return refused;
+        const bytes = await readBytesOf();
+        return bytes === 'unsupported' ? refused : bytes;
+      }
+      // Unsaved edits are what the source shows, so the preview draws them too (drafts.ts).
+      return tooLarge(read.size) ?? { status: 'ready', file: { kind: 'text', text: (editable ? getDraft(tab.key)?.text : undefined) ?? read.text } };
+    } catch (error) {
+      const gone = error instanceof FilesError && error.code === 'gone';
+      if (gone) store.fallBack(repo, describeError(error));
+      return { status: 'error', message: describeError(error), gone };
+    }
+  }, [entry, path, repo, store, editable, tab.key]);
+
   useEffect(() => {
     let live = true;
     setLoad({ status: 'loading' });
-    const settle = (next: PreviewLoad): void => { if (live) setLoad(next); };
-    const tooLarge = (size: number): PreviewLoad | undefined => (size > entry.maxBytes ? { status: 'too-large', size, limit: entry.maxBytes } : undefined);
-    void (async () => {
-      try {
-        if (entry.needsBytes) {
-          const read = await filesApi.bytes(targetRef.current, path);
-          if (read.kind === 'unsupported') settle({ status: 'source' });
-          else if (read.kind === 'too-large') settle({ status: 'too-large', size: read.size, limit: Math.min(read.limit, entry.maxBytes) });
-          else settle(tooLarge(read.size) ?? { status: 'ready', file: { kind: 'bytes', data: read.data, contentType: read.contentType } });
-          return;
-        }
-        const read = await filesApi.content(targetRef.current, path);
-        if (read.kind === 'binary') settle({ status: 'source' });
-        else if (read.kind === 'too-large') settle({ status: 'too-large', size: read.size, limit: Math.min(read.limit, entry.maxBytes) });
-        // Unsaved edits are what the source shows, so the preview draws them too (drafts.ts).
-        else settle(tooLarge(read.size) ?? { status: 'ready', file: { kind: 'text', text: (editable ? getDraft(tab.key)?.text : undefined) ?? read.text } });
-      } catch (error) {
-        const gone = error instanceof FilesError && error.code === 'gone';
-        if (gone) store.fallBack(repo, describeError(error));
-        settle({ status: 'error', message: describeError(error), gone });
-      }
-    })();
+    void readPreview().then((next) => { if (live) setLoad(next); });
     return () => { live = false; };
-  }, [entry, path, repo, store, editable, tab.key]);
+  }, [readPreview]);
+
+  // The checkout changes under the user's feet; look again when they come back to the window, as the source does.
+  // The viewer is handed a new file only when it changed, so what it shows (a page, a sheet) stays put otherwise.
+  useEffect(() => {
+    if (!editable) return undefined;
+    let live = true;
+    const onFocus = (): void => {
+      void readPreview().then((next) => { if (live) setLoad((now) => (sameLoad(now, next) ? now : next)); });
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      live = false;
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [editable, readPreview]);
 
   if (load.status === 'source') return <SourceTab api={api} tab={tab} />;
 

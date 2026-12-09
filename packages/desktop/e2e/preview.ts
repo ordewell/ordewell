@@ -42,7 +42,7 @@ export function addPreviewFixtures(sandbox: Sandbox): void {
 }
 
 export interface OpenPreviewOptions {
-  /** For a file with a source/preview toggle (Markdown, CSV): the view to end on. Its source is what it opens on. */
+  /** For a file with a source/preview toggle: the view to end on. Markdown opens on its source, CSV on its preview. */
   view?: 'source' | 'preview';
 }
 

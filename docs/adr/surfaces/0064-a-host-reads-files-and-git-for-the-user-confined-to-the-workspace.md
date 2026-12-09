@@ -140,10 +140,10 @@ module, so no library is in the bundle a window starts with.
 | Video | mp4, webm, mov, m4v | Chromium's `<video>` from a `blob:` | bytes | 50 MiB |
 | PDF | pdf | `pdfjs-dist`, its worker a file of the app | bytes | 50 MiB |
 | Word | docx | `docx-preview` (its JSZip under MIT) | bytes | 20 MiB |
-| Sheet | xlsx, xls, ods; csv, tsv | SheetJS CE (`xlsx`), from its own registry at a pinned tarball | bytes; text for csv and tsv | 20 MiB; the text cap |
+| Sheet | xlsx, xls, ods; csv, tsv | SheetJS CE (`xlsx`), from its own registry at a pinned tarball, in a worker; csv and tsv by the viewer's own parser | bytes; text for csv and tsv, bytes past the text cap | 20 MiB |
 
-Markdown and delimited text open on their source and toggle to the preview
-with Mod+Shift+V, as VS Code's Markdown preview does; the chord is the frame's
+Markdown opens on its source and delimited text on its grid, and each toggles
+between the two with Mod+Shift+V, as VS Code's Markdown preview does; the chord is the frame's
 only where neither the terminal (its paste) nor a text field (Chromium's
 plain-text paste) has the keyboard, and Monaco binds it itself. The renderer's
 policy gains `img-src blob:` and `media-src blob:`: a blob URL names memory of

@@ -29,8 +29,9 @@ describe('the preview registry', () => {
 
   it('reads the text of Markdown and delimited text, and the bytes of the rest, svg included', () => {
     expect(previewFor('a.md')).toMatchObject({ needsBytes: false, toggle: true, defaultView: 'source', maxBytes: 1024 * 1024 });
-    expect(previewFor('a.csv')).toMatchObject({ needsBytes: false, toggle: true, maxBytes: 1024 * 1024 });
-    expect(previewFor('a.tsv')).toMatchObject({ needsBytes: false, toggle: true });
+    // Delimited text opens on its grid, and reads its bytes past the text cap, up to a workbook's.
+    expect(previewFor('a.csv')).toMatchObject({ needsBytes: false, toggle: true, defaultView: 'preview', maxBytes: 20 * 1024 * 1024 });
+    expect(previewFor('a.tsv')).toMatchObject({ needsBytes: false, toggle: true, defaultView: 'preview' });
     for (const path of ['a.svg', 'a.png', 'a.mp4', 'a.pdf', 'a.docx', 'a.xlsx', 'a.xls', 'a.ods']) {
       expect(previewFor(path), path).toMatchObject({ needsBytes: true, toggle: false, defaultView: 'preview' });
       expect(previewFor(path)?.maxBytes, path).toBeLessThanOrEqual(50 * 1024 * 1024);

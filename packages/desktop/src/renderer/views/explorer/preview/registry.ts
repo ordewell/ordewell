@@ -20,6 +20,8 @@ type Shape = Omit<PreviewEntry, 'kind' | 'load'>;
 
 const TEXT: Shape = { needsBytes: false, maxBytes: TEXT_CAP, defaultView: 'source', toggle: true };
 const BYTES = (maxBytes: number): Shape => ({ needsBytes: true, maxBytes, defaultView: 'preview', toggle: false });
+/** Delimited text opens on its grid, and is read as bytes past the text cap, up to a workbook's cap. */
+const DELIMITED: Shape = { needsBytes: false, maxBytes: 20 * MiB, defaultView: 'preview', toggle: true };
 
 const KINDS: Readonly<Record<PreviewKind, { load: PreviewEntry['load']; extensions: Readonly<Record<string, Shape>> }>> = {
   markdown: { load: () => import('./viewers/markdown'), extensions: { md: TEXT, markdown: TEXT } },
@@ -33,7 +35,7 @@ const KINDS: Readonly<Record<PreviewKind, { load: PreviewEntry['load']; extensio
   // One grid for workbooks and delimited text: SheetJS reads xlsx, xls and ods, and csv and tsv as text.
   sheet: {
     load: () => import('./viewers/sheet'),
-    extensions: { xlsx: BYTES(20 * MiB), xls: BYTES(20 * MiB), ods: BYTES(20 * MiB), csv: TEXT, tsv: TEXT },
+    extensions: { xlsx: BYTES(20 * MiB), xls: BYTES(20 * MiB), ods: BYTES(20 * MiB), csv: DELIMITED, tsv: DELIMITED },
   },
 };
 

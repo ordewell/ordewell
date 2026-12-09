@@ -142,16 +142,16 @@ describe('Mod+Shift+V', () => {
     workspace(() => ({ kind: 'text', text: 'a,b\n1,2\n', hash: 'h', size: 8 }));
     await mount();
     open('data.csv');
-    await waitFor(() => expect(editors).toHaveLength(1));
+    // Delimited text opens on its grid.
+    expect(await screen.findByRole('grid', { name: 'data.csv' })).toBeInTheDocument();
+    expect(within(tabArea()).getByRole('button', { name: 'Preview' })).toHaveAttribute('aria-pressed', 'true');
     expect(toggleEnabled()).toBe(true);
     // The chord lands on the page where nothing has the keyboard.
     (document.activeElement as HTMLElement | null)?.blur();
     expect(fireEvent.keyDown(document.body, chord)).toBe(false);
-    await waitFor(() => expect(within(tabArea()).getByRole('button', { name: 'Preview' })).toHaveAttribute('aria-pressed', 'true'));
-    await waitFor(() => expect(editors.at(-1)?.readOnly).toBe(true));
-
-    expect(fireEvent.keyDown(document.body, chord)).toBe(false);
-    await waitFor(() => expect(editors.at(-1)?.readOnly).toBe(false));
+    await waitFor(() => expect(editors).toHaveLength(1));
+    expect(editors.at(-1)?.readOnly).toBe(false);
+    expect(within(tabArea()).getByRole('button', { name: 'Source' })).toHaveAttribute('aria-pressed', 'true');
     // Monaco has the keyboard in the source: its own binding flips the view (monaco/index.ts).
     act(() => editors.at(-1)?.togglePreview?.());
     await waitFor(() => expect(within(tabArea()).getByRole('button', { name: 'Preview' })).toHaveAttribute('aria-pressed', 'true'));
