@@ -212,7 +212,16 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     const startedAt = toggleClock.current;
     if (mode === 'load') setView((current) => ({ ...current, loading: true, error: undefined }));
     if (mode === 'refresh') setView((current) => ({ ...current, busy: true, error: undefined }));
-    setView((current) => ({ ...current, modelsLoading: true, modelsError: undefined, runnersLoading: !runnersListed.current, runnersError: undefined }));
+    // A quiet re-read (an account change, a sign-in, the window's focus) keeps
+    // the catalog drawn until the new one lands: its "Refreshing models…" line
+    // would push every row under the planner down and back up.
+    setView((current) => ({
+      ...current,
+      modelsLoading: mode !== 'quiet' || current.models === undefined,
+      modelsError: undefined,
+      runnersLoading: !runnersListed.current,
+      runnersError: undefined,
+    }));
     // The catalog can outlive the settings read: each region settles on its own answer.
     // The daemon answers it without waiting for a slow runner, which is read for until it answers.
     const readModels = (again: boolean) => within(callDaemon('models.list', modelsQuery(host.workspace, again)), SETTINGS_TIMEOUT_MS, 'its models');

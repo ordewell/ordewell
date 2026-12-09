@@ -76,7 +76,7 @@ afterEach(() => {
   resetDaemonHosts();
 });
 
-type Held = 'runners.list' | 'runners.setEnabled';
+type Held = 'runners.list' | 'runners.setEnabled' | 'models.list';
 
 interface World {
   daemon: ReturnType<typeof fakeDaemon>;
@@ -116,7 +116,7 @@ function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOption
   const daemon = fakeDaemon({
     'settings.get': () => options.hang === 'settings' ? never() : ok({ ...settings }),
     'runners.list': () => options.hang === 'runners' ? never() : held('runners.list', ok(structuredClone(runners))),
-    'models.list': () => options.hang === 'models' ? never() : ok({ ...MODELS, ...options.models }),
+    'models.list': () => options.hang === 'models' ? never() : held('models.list', ok({ ...MODELS, ...options.models })),
     'accounts.list': () => options.hang === 'accounts' ? never() : ok({ accounts: [], agents: [] }),
     'settings.update': (_params, body) => {
       if (options.refuse) return { ok: false, status: 400, error: options.refuse, data: { error: options.refuse } };
@@ -668,6 +668,27 @@ describe('the Settings view', () => {
     await waitFor(() => expect(w.daemon.calls('runners.list').length).toBeGreaterThan(reads));
     // The row still stands: the refresh is in place, not a blank "Loading settings…".
     expect(screen.getByRole('heading', { name: 'Planner' })).toBeInTheDocument();
+  });
+
+  // A re-read nobody asked for (an account change, a sign-in, the window's
+  // focus) must not move the page under the user's hand: an account added or
+  // removed is measured to leave its agent's row in place.
+  it('re-reads the catalog quietly, with no loading line above the runners, until the user asks', async () => {
+    const { w } = await mount();
+    await screen.findByRole('checkbox', { name: /Codex/ });
+    await waitFor(() => expect(screen.queryByText(/^(Loading|Refreshing) models…$/)).toBeNull());
+    const reads = w.daemon.calls('models.list').length;
+    w.hold('models.list');
+
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(w.daemon.calls('models.list')).toHaveLength(reads + 1));
+    expect(screen.queryByText(/^(Loading|Refreshing) models…$/)).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Planner model' })).toHaveValue('claude-sonnet');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('Refreshing models…')).toBeInTheDocument();
+    await w.release('models.list');
+    await waitFor(() => expect(screen.queryByText('Refreshing models…')).toBeNull());
   });
 
   it('offers the key entry in the command palette', async () => {

@@ -123,7 +123,22 @@ export class DaemonManager {
   private async connectOnce(): Promise<void> {
     this.clearTimer();
     if (this.status.state !== 'reconnecting') this.set({ state: 'connecting', port: this.port });
-    await this.apply(decideAttach(await this.deps.probe(this.port), this.deps.app.contract, this.holding));
+    await this.apply(decideAttach(await this.probeHeldPort(), this.deps.app.contract, this.holding));
+  }
+
+  /**
+   * The port probed, and probed once more before a stranger is believed where
+   * this app's attached daemon was. A daemon killed as it is asked resets the
+   * connection instead of refusing it, for the moment its sockets take to
+   * close, and a probe in that moment reads as something else on the port:
+   * believed, it would show *Port taken*, which waits for the user, rather
+   * than *Reconnecting*, which goes on probing.
+   */
+  private async probeHeldPort(): Promise<DaemonProbe> {
+    const probe = await this.deps.probe(this.port);
+    if (probe.kind !== 'unverifiable' || this.holding !== 'attached') return probe;
+    await this.sleep(this.pollMs);
+    return this.deps.probe(this.port);
   }
 
   async retry(): Promise<ActionResult> {
@@ -399,7 +414,7 @@ export class DaemonManager {
   private scheduleHeartbeat(): void {
     this.clearTimer();
     this.cancelTimer = this.setTimer(() => {
-      void this.deps.probe(this.port).then((probe) => {
+      void this.probeHeldPort().then((probe) => {
         if (this.status.state !== 'connected' || this.holding !== 'attached') return;
         return this.apply(decideAttach(probe, this.deps.app.contract, 'attached'));
       });
