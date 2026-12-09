@@ -377,6 +377,7 @@ function PreviewTab({ api, tab, entry, toggle }: PreviewTabProps): JSX.Element {
   const baseTitle = stripDirtyMark(tab.title);
   // One function for the tab's life, so a viewer may depend on it in an effect.
   const readBytes = useCallback((other: string) => filesApi.bytes(targetRef.current, other), []);
+  const openOther = useCallback((other: string) => openFile(api, repo, other, scope, { preview: false }), [api, repo, scope]);
 
   useEffect(() => {
     let live = true;
@@ -443,6 +444,7 @@ function PreviewTab({ api, tab, entry, toggle }: PreviewTabProps): JSX.Element {
         path={path}
         file={load.file}
         readBytes={readBytes}
+        openFile={openOther}
         fallback={<SourceFallback target={target} path={path} tabKey={tab.key} />}
       />
     );
