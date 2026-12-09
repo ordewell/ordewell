@@ -18,6 +18,8 @@ import { openFile } from '../../fileTabs';
 vi.mock('../../../../monaco', async () => (await import('../../../../test/monacoMock')).fakeMonacoModule());
 // A viewer that throws while it draws, whatever the PDF viewer becomes.
 vi.mock('../viewers/pdf', () => ({ default: () => { throw new Error('The PDF has no pages.'); } }));
+// A stub that draws the fallback, as every viewer did before its own landed (image.test.tsx tests the real one).
+vi.mock('../viewers/image', () => ({ default: ({ fallback }: { fallback: unknown }) => fallback }));
 
 const CHECKOUT = { kind: 'checkout' } as const;
 // 00 ff fe 80: "AP/+gA==" in base64, worked by hand.
