@@ -300,7 +300,9 @@ export function useSettings(host: DaemonHost, sessionId: string): {
   useEffect(() => { void refresh(); return () => { readSequence.current++; }; }, [refresh]);
   // A sign-in or a saved key changed the daemon's catalog: re-read it without
   // blanking the page, so the row that asked shows the answer where it stands.
-  useEffect(() => host.onCatalogChange((why) => { void read(why === 'settings' ? 'unseen' : 'quiet'); }), [host, read]);
+  // A settings or account change is read with no loading line at all: the
+  // planner's would push every runner row down and back up again.
+  useEffect(() => host.onCatalogChange((why) => { void read(why === undefined ? 'quiet' : 'unseen'); }), [host, read]);
   // A window that comes back is the moment a CLI the user just installed (or
   // signed in to) should show, once the daemon's probes have let it go.
   // Throttled: alt-tabbing must not re-read over and over.

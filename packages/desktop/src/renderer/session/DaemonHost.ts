@@ -235,8 +235,12 @@ function isSettingsChanged(frame: { type: string }): frame is SettingsChangedFra
   return frame.type === 'settings_changed';
 }
 
-/** `settings`: a change that may be this window's own save, which a view reads again without a sign of it. */
-type CatalogListener = (why?: 'settings') => void;
+/**
+ * `settings`: a change that may be this window's own save, which a view reads
+ * again without a sign of it. `accounts`: an account added, renamed, removed or
+ * signed in, read again the same way, so its agent's row holds still.
+ */
+type CatalogListener = (why?: 'settings' | 'accounts') => void;
 
 /** The holder as a link to a gone one keeps it: the lease names who, and the version was never proved. */
 function holderViewOf(record: SessionHeld['holder']): HolderView {
@@ -311,7 +315,7 @@ export class DaemonHost {
   private readonly passedListeners = new Set<(summary: ExecutionSummary) => void>();
   private readonly reread = new Coalesced(() => this.readPlan());
   /** An account change in Settings and its own socket frame often come together: one detection runs, one more queued. */
-  private readonly accountsReread = new Coalesced(() => this.refreshCatalog());
+  private readonly accountsReread = new Coalesced(() => this.refreshCatalog('accounts'));
   private readonly settingsReread = new Coalesced(() => this.rereadSettings());
   private snapshot: SessionSnapshotView;
   private stream: SessionStream | null = null;
@@ -480,10 +484,10 @@ export class DaemonHost {
   }
 
   /** Detect the agents again and tell every catalog reader, after a save that changed them. */
-  private async refreshCatalog(): Promise<void> {
+  private async refreshCatalog(why?: 'accounts'): Promise<void> {
     await this.agents.detect();
     await this.sendSkills();
-    for (const listener of [...this.catalogListeners]) listener();
+    for (const listener of [...this.catalogListeners]) listener(why);
   }
 
   /** Another client's save, or this window's own coming back: what is drawn from the settings is read again. */

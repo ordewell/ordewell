@@ -697,6 +697,10 @@ async function startDaemon(box: Sandbox, port: number): Promise<ChildProcess> {
   daemons.push(child);
   ports.push(port);
   if (!await untilListening(port, true)) throw new Error(`the daemon on ${port} never listened`);
+  // The port accepts before the daemon's listen callback mints its token, and
+  // that callback writes the PID file after the token: a PID file naming this
+  // child is a daemon whose token can be read.
+  await expect.poll(() => pidOfDaemon(box.home, port), { timeout: 30_000 }).toBe(child.pid);
   return child;
 }
 

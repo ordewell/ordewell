@@ -687,6 +687,37 @@ describe('the Settings view', () => {
     expect(screen.getByRole('heading', { name: 'Planner' })).toBeInTheDocument();
   });
 
+  // An account added, renamed or removed leaves its agent's row where it
+  // stands (accounts.spec.ts measures it): the planner's loading line above
+  // would push the row down and back while the catalog is read again.
+  it('reads the catalog again after an account change without a loading line', async () => {
+    const { w } = await mount();
+    await screen.findByRole('checkbox', { name: /Codex/ });
+    await waitFor(() => expect(screen.queryByText(/(Loading|Refreshing) models…/)).toBeNull());
+    const reads = w.daemon.calls('accounts.list').length;
+    const modelReads = w.daemon.calls('models.list').length;
+    let answered = 0;
+    // Slow enough that a loading line, were one drawn, would be committed before the answer.
+    w.daemon.answers['models.list'] = () => new Promise((resolve) => {
+      setTimeout(() => { answered += 1; resolve(ok({ ...MODELS })); }, 30);
+    });
+    const flashes: string[] = [];
+    const observer = new MutationObserver(() => {
+      const line = /(Loading|Refreshing) models…/.exec(document.body.textContent ?? '');
+      if (line) flashes.push(line[0]);
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+
+    await act(async () => { daemonHost(WORKSPACE).accountsChanged(); });
+    // The chat's detection reads the catalog first, then Settings its own copy, with the accounts.
+    await waitFor(() => expect(w.daemon.calls('accounts.list').length).toBeGreaterThan(reads));
+    // Every catalog read since the change has answered: the Settings read is over.
+    await waitFor(() => expect(answered).toBe(w.daemon.calls('models.list').length - modelReads));
+    expect(answered).toBeGreaterThan(1);
+    observer.disconnect();
+    expect(flashes).toEqual([]);
+  });
+
   it('offers the key entry in the command palette', async () => {
     const { store } = await mount();
     await screen.findByRole('heading', { name: 'Planner' });

@@ -8,6 +8,14 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- When the daemon the desktop app was attached to stops, the app says it is
+  reconnecting and keeps trying. Before, a daemon that stopped at the moment
+  the app checked on it could show "Port taken" until you clicked Retry.
+- Adding, renaming or removing an account in the desktop app's Settings no
+  longer makes the runner list jump down and back while models are read again.
+
 ## [0.16.0] - 2026-12-08
 
 ### Added
