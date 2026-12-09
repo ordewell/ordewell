@@ -6,6 +6,8 @@ export interface FakeEditor extends EditorHandle {
   /** What the user typing would do. */
   type(text: string): void;
   save(): void;
+  /** Mod+Shift+V inside the editor; absent where the file has no preview toggle. */
+  togglePreview?(): void;
 }
 
 export const editors: FakeEditor[] = [];
@@ -51,8 +53,8 @@ export function fakeMonacoModule(): {
       return editor;
     }),
     createEditor: vi.fn((_monaco: unknown, host: unknown, options: unknown) => {
-      const { source, readOnly, onChange, onSave } = options as {
-        source: { text: string }; readOnly: boolean; onChange?(t: string): void; onSave?(): void;
+      const { source, readOnly, onChange, onSave, onTogglePreview } = options as {
+        source: { text: string }; readOnly: boolean; onChange?(t: string): void; onSave?(): void; onTogglePreview?(): void;
       };
       let text = source.text;
       const editor: FakeEditor = {
@@ -65,6 +67,7 @@ export function fakeMonacoModule(): {
         dispose: () => { const at = editors.indexOf(editor); if (at >= 0) editors.splice(at, 1); },
         type: (next) => { text = next; onChange?.(next); },
         save: () => onSave?.(),
+        ...(onTogglePreview ? { togglePreview: onTogglePreview } : {}),
       };
       (host as HTMLElement).textContent = text;
       editors.push(editor);

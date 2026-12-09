@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { promisify } from 'util';
 import type {
-  FileChangeStatus, FileContentResponse, FileFindMatch, FileFindResponse, FileTreeEntry, FileTreeResponse, GitDiffFile, GitDiffResponse,
+  FileBytesResponse, FileChangeStatus, FileContentResponse, FileFindMatch, FileFindResponse, FileTreeEntry, FileTreeResponse, GitDiffFile, GitDiffResponse,
   GitBranchesResponse, GitBranchInfo, GitCommitResponse, GitCommitSummary, GitLogResponse, GitRepoInfo, GitReposResponse,
   GitStatusChange, GitStatusResponse, GitWorktreeInfo, MergePreflightRepo, MergePreflightResponse, OrdewellRefOwner, ReadAt, ReadTarget, ViewScopeKind,
 } from '../daemonContract';
@@ -13,6 +13,7 @@ import type { IsolationRun } from '../interfaces/IWorktreeIsolation';
 import { savedPatchOf } from '../models/Handoff';
 import type { LegacyPlanState } from '../models/Task';
 import { realPathOf } from '../utils/realPath';
+import { contentTypeOf } from './contentType';
 import { listSessions, readSession } from '../utils/sessionStore';
 import { readTaskPatch } from '../utils/taskLogStore';
 import { augmentedPath, withPath } from '../utils/shellPath';
@@ -49,9 +50,18 @@ export interface WorkspaceReaderDeps {
   exec?: GitExecFn;
   /** The largest file `content` answers with its text; a larger one answers `too-large` (ADR-0064 R5). */
   maxFileBytes?: number;
+  /** The largest file `bytes` answers, for a preview; a larger one answers `too-large`. */
+  maxPreviewBytes?: number;
 }
 
 const DEFAULT_MAX_FILE_BYTES = 1024 * 1024;
+/**
+ * A preview's cap: a short video, a long PDF or a large workbook fits, and the
+ * answer, base64 in JSON (a third larger), stays well inside what one read
+ * holds in the daemon, main and the renderer at once, and under git's
+ * `MAX_BUFFER` for a blob.
+ */
+export const DEFAULT_MAX_PREVIEW_BYTES = 50 * 1024 * 1024;
 const DEFAULT_FIND_LIMIT = 200;
 const MAX_FIND_LIMIT = 2000;
 const PREVIEW_CHARS = 200;
@@ -188,12 +198,33 @@ function realOrSelf(file: string): string {
   }
 }
 
+/**
+ * The first `size` bytes of a file, the size its stat gave: a file that grows
+ * between the stat and the read is not read past the cap it was checked against.
+ */
+function readAtMost(file: string, size: number): Buffer {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buffer = Buffer.alloc(size);
+    let filled = 0;
+    while (filled < size) {
+      const read = fs.readSync(fd, buffer, filled, size - filled, filled);
+      if (read === 0) break;
+      filled += read;
+    }
+    return filled === size ? buffer : buffer.subarray(0, filled);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function refusePath(file: string): never {
   throw new WorkspaceReadError('path_refused', `Refused path "${file}": name a workspace-relative path, without traversal, git's internals or Ordewell's state.`);
 }
 
 export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
   const maxFileBytes = deps.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
+  const maxPreviewBytes = deps.maxPreviewBytes ?? DEFAULT_MAX_PREVIEW_BYTES;
   const baseExec = deps.exec ?? defaultExecFile;
   // No hook runs, no optional lock is taken, nothing is fetched: a read leaves the repository as it found it (ADR-0064 R6).
   const invoker: GitInvoker = {
@@ -898,15 +929,18 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     return { at, path: file, kind: 'text', text, hash: createHash('sha256').update(bytes).digest('hex'), size: bytes.length };
   }
 
-  async function content(target: ReadTarget, file: string): Promise<FileContentResponse> {
+  /**
+   * One file of a scope, confined (ADR-0064 R3) and sized, with a way to read
+   * it: `content` and `bytes` share it, so they refuse exactly the same paths.
+   */
+  async function located(target: ReadTarget, file: string): Promise<{ at: ReadAt; rel: string; size: number; read(): Promise<Buffer> }> {
     const rel = checked(file);
     const scope = await scopeOf(target, true);
     if (scope.root !== null) {
       const real = onDisk({ ...scope, root: scope.root }, rel);
       const stat = fs.statSync(real);
       if (!stat.isFile()) throw new WorkspaceReadError('path_not_found', `"${file}" is not a file.`);
-      if (stat.size > maxFileBytes) return { at: scope.at, path: rel, kind: 'too-large', size: stat.size, limit: maxFileBytes };
-      return answer(scope.at, rel, fs.readFileSync(real));
+      return { at: scope.at, rel, size: stat.size, read: async () => readAtMost(real, stat.size) };
     }
     const [blob] = await treeEntries(scope, rel);
     if (!blob || blob.path !== rel) throw new WorkspaceReadError('path_not_found', `No file "${file}" in this scope.`);
@@ -914,8 +948,21 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     if (blob.mode === '120000') refusePath(file);
     if (blob.type !== 'blob') throw new WorkspaceReadError('path_not_found', `"${file}" is not a file.`);
     const size = Number((await gitOut(scope.cwd, ['cat-file', '-s', blob.object])).trim());
-    if (size > maxFileBytes) return { at: scope.at, path: rel, kind: 'too-large', size, limit: maxFileBytes };
-    return answer(scope.at, rel, await blobBytes(scope.cwd, blob.object));
+    return { at: scope.at, rel, size, read: () => blobBytes(scope.cwd, blob.object) };
+  }
+
+  async function content(target: ReadTarget, file: string): Promise<FileContentResponse> {
+    const { at, rel, size, read } = await located(target, file);
+    if (size > maxFileBytes) return { at, path: rel, kind: 'too-large', size, limit: maxFileBytes };
+    return answer(at, rel, await read());
+  }
+
+  /** A file's bytes for a preview, text or not, under {@link DEFAULT_MAX_PREVIEW_BYTES}. */
+  async function bytes(target: ReadTarget, file: string): Promise<FileBytesResponse> {
+    const { at, rel, size, read } = await located(target, file);
+    if (size > maxPreviewBytes) return { at, path: rel, kind: 'too-large', size, limit: maxPreviewBytes };
+    const data = await read();
+    return { at, path: rel, kind: 'bytes', base64: data.toString('base64'), contentType: contentTypeOf(rel), size: data.length };
   }
 
   /**
@@ -1004,7 +1051,7 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     return { runId: run.id, repos, stashMessage: `ordewell: before Merge all of ${run.id}` };
   }
 
-  return { repos, tree, content, find, status, diff, log, commit, branches, taskDiff, checkout, writable, mergePreflight };
+  return { repos, tree, content, bytes, find, status, diff, log, commit, branches, taskDiff, checkout, writable, mergePreflight };
 }
 
 /** A repository's checkout, resolved for a write: `root` is real, `prefix` the root's place in its repository. */

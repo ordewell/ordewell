@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeError, FilesError, parseContent, parseFind, parseRepos, parseTree } from '../api';
+import { describeError, FilesError, parseBytes, parseContent, parseFind, parseRepos, parseTree } from '../api';
 
 describe('the daemon answers, read defensively', () => {
   it('reads a tree, dropping a status it does not know', () => {
@@ -26,6 +26,22 @@ describe('the daemon answers, read defensively', () => {
     expect(parseContent({ kind: 'text', text: 'hi', hash: 'h', size: 2 })).toEqual({ kind: 'text', text: 'hi', hash: 'h', size: 2 });
     expect(parseContent({ kind: 'binary', size: 5 })).toEqual({ kind: 'binary', size: 5 });
     expect(parseContent({ kind: 'too-large', size: 9, limit: 4 })).toEqual({ kind: 'too-large', size: 9, limit: 4 });
+  });
+
+  it('decodes bytes to exactly what the daemon read, every byte value included', () => {
+    // "AP/+gA==" is the base64 of 00 ff fe 80, worked by hand.
+    expect(parseBytes({ kind: 'bytes', base64: 'AP/+gA==', contentType: 'image/png', size: 4 })).toEqual({
+      kind: 'bytes', data: new Uint8Array([0x00, 0xff, 0xfe, 0x80]), contentType: 'image/png', size: 4,
+    });
+    expect(parseBytes({ kind: 'too-large', size: 9, limit: 4 })).toEqual({ kind: 'too-large', size: 9, limit: 4 });
+  });
+
+  it('takes a daemon too old for bytes at its plain answer, and refuses bytes that are not the file', () => {
+    expect(parseBytes({ kind: 'binary', size: 5 })).toEqual({ kind: 'unsupported', content: { kind: 'binary', size: 5 } });
+    expect(parseBytes({ kind: 'text', text: '<svg/>', hash: 'h', size: 6 })).toEqual({ kind: 'unsupported', content: { kind: 'text', text: '<svg/>', hash: 'h', size: 6 } });
+    expect(parseBytes({ kind: 'bytes', base64: 'AP/+gA==', contentType: 'image/png', size: 5 })).toBeUndefined();
+    expect(parseBytes({ kind: 'bytes', base64: '***', contentType: 'image/png', size: 3 })).toBeUndefined();
+    expect(parseBytes({ kind: 'bytes', base64: 'AA==', size: 1 })).toBeUndefined();
   });
 
   it('reads matches and repos', () => {

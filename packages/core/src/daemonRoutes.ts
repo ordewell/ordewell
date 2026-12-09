@@ -244,7 +244,9 @@ export const DAEMON_ROUTES = {
   'accounts.login': row<AccountLoginResponse>()({ method: 'POST', path: '/api/accounts/:id/login', query: WS }),
 
   'files.tree': row<FileTreeResponse>()({ method: 'GET', path: '/api/files/tree', query: [...AT, 'dir'] }),
-  'files.content': row<FileContentResponse>()({ method: 'GET', path: '/api/files/content', query: [...AT, 'path'] }),
+  // `encoding=base64` asks for the bytes, for a preview: added without a contract raise (ADR-0063 H3), since an
+  // older daemon ignores it and answers the text or `binary`, which a client tells from `bytes` by its kind.
+  'files.content': row<FileContentResponse>()({ method: 'GET', path: '/api/files/content', query: [...AT, 'path', 'encoding'] }),
   'files.find': row<FileFindResponse>()({ method: 'GET', path: '/api/files/find', query: [...AT, 'query', 'text', 'limit'] }),
   'files.save': row<GitActionResponse, FileSaveRequest>()({ method: 'PUT', path: '/api/files/content' }),
 

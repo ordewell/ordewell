@@ -7,7 +7,7 @@ import { menuTemplate, type MenuActions } from '../menu';
 const FRAME_CHORDS = [
   'CmdOrCtrl+K', 'CmdOrCtrl+1', 'CmdOrCtrl+2', 'CmdOrCtrl+3', 'CmdOrCtrl+4', 'CmdOrCtrl+,',
   'CmdOrCtrl+B', 'CmdOrCtrl+L', 'Ctrl+`', 'CmdOrCtrl+Shift+A', 'CmdOrCtrl+Shift+Enter',
-  'CmdOrCtrl+W', 'Ctrl+Tab', 'Ctrl+Shift+Tab', 'CmdOrCtrl+\\', 'CmdOrCtrl+P',
+  'CmdOrCtrl+W', 'Ctrl+Tab', 'Ctrl+Shift+Tab', 'CmdOrCtrl+\\', 'CmdOrCtrl+P', 'CmdOrCtrl+Shift+V',
 ];
 
 /** Roles whose default accelerator is one of the frame's. */

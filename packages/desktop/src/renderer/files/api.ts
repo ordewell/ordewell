@@ -25,6 +25,16 @@ export type FileContent =
   | { kind: 'binary'; size: number }
   | { kind: 'too-large'; size: number; limit: number };
 
+/**
+ * A file's bytes for a preview (ADR-0064 R5). `unsupported`: the daemon sent
+ * no bytes, being older than `encoding` (a 0.16.0 one on another machine): it
+ * answered as a plain read does, so the tab shows what it showed before.
+ */
+export type FileBytes =
+  | { kind: 'bytes'; data: Uint8Array<ArrayBuffer>; contentType: string; size: number }
+  | { kind: 'too-large'; size: number; limit: number }
+  | { kind: 'unsupported'; content: FileContent };
+
 export interface FindMatch {
   path: string;
   line?: number;
@@ -118,6 +128,34 @@ export function parseContent(data: unknown): FileContent | undefined {
   return undefined;
 }
 
+/** Base64 to bytes, the decoder Chromium has when it has one: a preview's file can be tens of megabytes. */
+function decodeBase64(text: string): Uint8Array<ArrayBuffer> | undefined {
+  const native = (Uint8Array as { fromBase64?: (text: string) => Uint8Array<ArrayBuffer> }).fromBase64;
+  try {
+    if (native) return native(text);
+    const binary = atob(text);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  } catch {
+    return undefined;
+  }
+}
+
+export function parseBytes(data: unknown): FileBytes | undefined {
+  if (!isRecord(data) || typeof data.size !== 'number') return undefined;
+  if (data.kind === 'bytes') {
+    if (typeof data.base64 !== 'string' || typeof data.contentType !== 'string') return undefined;
+    const bytes = decodeBase64(data.base64);
+    // A body that does not decode to the size it names is not the file.
+    if (bytes === undefined || bytes.length !== data.size) return undefined;
+    return { kind: 'bytes', data: bytes, contentType: data.contentType, size: data.size };
+  }
+  if (data.kind === 'too-large' && typeof data.limit === 'number') return { kind: 'too-large', size: data.size, limit: data.limit };
+  const content = parseContent(data);
+  return content ? { kind: 'unsupported', content } : undefined;
+}
+
 export function parseFind(data: unknown): FindResult | undefined {
   if (!isRecord(data) || !Array.isArray(data.matches)) return undefined;
   const matches: FindMatch[] = [];
@@ -149,6 +187,10 @@ export const filesApi = {
   },
   async content(target: ReadTarget, path: string): Promise<FileContent> {
     return parseContent(await call('files.content', { ...readParams(target), path })) ?? fail('a file');
+  },
+  /** A file's bytes, text or not, for a preview; confined as `content` is, under the daemon's own cap. */
+  async bytes(target: ReadTarget, path: string): Promise<FileBytes> {
+    return parseBytes(await call('files.content', { ...readParams(target), path, encoding: 'base64' })) ?? fail('a file');
   },
   /** Paths whose name holds `query`, or with `text` the lines that do. */
   async find(target: ReadTarget, query: string, options: { text?: boolean; limit?: number } = {}): Promise<FindResult> {

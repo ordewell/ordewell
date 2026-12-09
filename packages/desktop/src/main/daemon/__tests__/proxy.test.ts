@@ -97,6 +97,18 @@ describe('DaemonProxy.call', () => {
     expect(result).toEqual({ ok: false, status: 401, error: 'missing bearer token', data: { error: 'missing bearer token' } });
   });
 
+  it('carries a file\'s bytes intact as base64 in JSON, every byte value included', async () => {
+    const bytes = Buffer.from([...Array.from({ length: 256 }, (_, i) => i), 0xc3, 0x28, 0xff, 0xfe, 0x00]);
+    const d = await daemon((_seen, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ kind: 'bytes', base64: bytes.toString('base64'), contentType: 'image/png', size: bytes.length }));
+    });
+    const proxy = new DaemonProxy({ port: () => d.port, token: () => 'tok' });
+    const result = await proxy.call({ method: 'GET', path: '/api/files/content?path=a.png&encoding=base64' });
+    expect(result).toMatchObject({ ok: true, status: 200, data: { kind: 'bytes', contentType: 'image/png', size: bytes.length } });
+    const data = result.ok ? result.data as { base64: string } : undefined;
+    expect(Buffer.from(data?.base64 ?? '', 'base64').equals(bytes)).toBe(true);
+  });
+
   it('passes a non-JSON error body as its text', async () => {
     const d = await daemon((_seen, res) => { res.writeHead(500).end('boom\n'); });
     const proxy = new DaemonProxy({ port: () => d.port, token: () => 't' });

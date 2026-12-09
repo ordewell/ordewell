@@ -25,7 +25,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
  * React for the webviews; `@ordewell/*` itself is first-party and covered by
  * LICENSE, but is walked for the dependencies it brings. desktop's list is what
  * its Vite build and its daemon closure carry: the renderer's UI, editor,
- * terminal and fonts, and the daemon's own production tree. Electron and
+ * terminal, fonts and file previews, and the daemon's own production tree. Electron and
  * Chromium are not here: electron-builder copies their licence files beside the
  * app, and they are a build-time dependency, not a bundled package.
  */
@@ -55,7 +55,14 @@ const TARGETS = {
       '@fontsource-variable/jetbrains-mono',
       'react',
       'react-dom',
+      // The file previews' viewers, each in its own lazy chunk (docs/adr/surfaces/0064, Previews).
+      'markdown-it',
+      'pdfjs-dist',
+      'docx-preview',
+      'xlsx',
     ],
+    // A package offered under a choice of licences, and the one this artifact takes it under.
+    elected: { jszip: 'MIT' },
     notes: [
       'Electron and Chromium ship their own licence files beside the app —',
       '`LICENSE.electron.txt` and `LICENSES.chromium.html`, which electron-builder copies —',
@@ -129,6 +136,8 @@ for (const { pkg, dir } of entries) {
   out.push('---', '', `## ${pkg.name} ${pkg.version}`, '');
   const license = typeof pkg.license === 'string' ? pkg.license : JSON.stringify(pkg.license ?? 'UNKNOWN');
   out.push(`Licence: ${license}`);
+  const elected = target.elected?.[pkg.name];
+  if (elected) out.push(`Used under: ${elected}, one of the licences it is offered under.`);
   if (pkg.homepage) out.push(`Homepage: ${pkg.homepage}`);
   out.push('');
   const files = licenseFiles(dir);

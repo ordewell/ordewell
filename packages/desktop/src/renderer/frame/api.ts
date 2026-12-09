@@ -40,6 +40,12 @@ export interface TabKind {
   kind: string;
   icon?: IconComponent;
   render(tab: Tab): ReactNode;
+  /**
+   * A tab of this kind that has a source/preview toggle answers how to flip
+   * it: the frame's `preview.toggle` (Mod+Shift+V) runs it on the focused
+   * group's active tab. Undefined, or no answer, leaves the chord alone.
+   */
+  previewToggle?(tab: Tab): (() => void) | undefined;
 }
 
 /** The plan panel's list on the right, the terminal at the bottom; one view fills each. */

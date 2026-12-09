@@ -30,6 +30,14 @@ describe('buildRequest: the IPC allowlist', () => {
     });
   });
 
+  it("asks for a file's bytes through files.content's encoding, read from the checkout or a commit scope alike", () => {
+    expect(buildRequest('files.content', { workspace: '/w', repo: '.', scope: 'integration', sessionId: 's1', path: 'img/a b.png', encoding: 'base64' })).toEqual({
+      ok: true,
+      request: { method: 'GET', path: '/api/files/content?workspace=%2Fw&repo=.&scope=integration&sessionId=s1&path=img%2Fa+b.png&encoding=base64' },
+    });
+    expect(buildRequest('files.content', { workspace: '/w', path: 'a.png', mime: 'image/png' })).toEqual({ ok: false, error: 'files.content: unknown param mime' });
+  });
+
   it('fills path parameters as encoded segments', () => {
     expect(buildRequest('sessions.taskLog', { id: 'a b', taskId: 't#1' })).toEqual({
       ok: true,

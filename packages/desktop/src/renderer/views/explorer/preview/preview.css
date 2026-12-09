@@ -1,0 +1,12 @@
+/* The frame every viewer draws in (preview/shell.tsx). A viewer's own rules go in its own file. */
+
+.pv-host { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: auto; }
+.pv-host > .fv-state { flex: 1 1 auto; }
+
+.pv-skeleton { display: flex; flex-direction: column; flex: 1 1 auto; gap: var(--ow-space-2); min-height: 0; padding: var(--ow-space-3); overflow: hidden; }
+.pv-skeleton-label { color: var(--ow-fg-secondary); font: var(--ow-type-small); }
+.pv-skeleton-block { display: block; flex: 1 1 auto; max-height: 480px; border-radius: var(--ow-radius-md); background: var(--ow-bg-hover); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .pv-skeleton-block { animation: fv-pulse 1.4s ease-in-out infinite; }
+}
