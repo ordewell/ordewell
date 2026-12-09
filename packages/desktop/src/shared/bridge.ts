@@ -228,7 +228,13 @@ export type UpdaterStatus =
   | { phase: 'checking' }
   | { phase: 'up-to-date' }
   | { phase: 'available'; version: string }
-  | { phase: 'downloading'; version: string; percent: number }
+  /**
+   * `retrying` once the download has started over (electron-updater falling
+   * back from a differential download to the whole file), so a percent that
+   * drops says why; `preparing` once it is all here and the
+   * platform is still taking it in (Squirrel.Mac staging the zip).
+   */
+  | { phase: 'downloading'; version: string; percent: number; step?: 'retrying' | 'preparing' }
   | { phase: 'ready'; version: string }
   | { phase: 'error'; message: string };
 
