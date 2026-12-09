@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { isWebLink, openPdf, type PdfDocument } from '../pdf/document';
 
 /**
@@ -10,9 +10,14 @@ import { isWebLink, openPdf, type PdfDocument } from '../pdf/document';
  * e2e spec's; this file holds what a file opens as, or why it does not.
  */
 
+// The app's build of pdf.js is for current Chromium, and calls what Node 22 lacks (Promise.try); its
+// legacy build is the same version and API with those filled in, so the tests run that one instead.
+vi.mock('pdfjs-dist', () => import('pdfjs-dist/legacy/build/pdf.mjs'));
+vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({ default: '' }));
+
 beforeAll(async () => {
   // Node has no Worker: pdf.js runs its worker's handler in this thread when the module is preloaded here.
-  (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = await import('pdfjs-dist/build/pdf.worker.mjs');
+  (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
 });
 
 const FIXTURE = path.resolve(__dirname, '../../../../../../e2e/preview-fixtures/report.pdf');
