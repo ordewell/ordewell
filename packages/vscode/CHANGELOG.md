@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-10
+
+### Added
+
+- During a run, you can skip a task that has not started yet. The question before Skip names every task that was waiting on it.
+
 ## [0.16.0] - 2026-12-08
 
 Remote control over SSH, new in this release, is in the desktop app and the terminal app. The extension does not connect to another machine.
