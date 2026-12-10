@@ -65,8 +65,9 @@ describe('a file the registry names', () => {
     expect(source).toHaveAttribute('title', 'Source (Ctrl+Shift+V)');
 
     fireEvent.click(within(tabArea()).getByRole('button', { name: 'Preview' }));
-    // The stub draws the file as it was shown before previews: read-only, under the preview's header.
-    await waitFor(() => expect(editors.at(-1)?.readOnly).toBe(true));
+    // The rendered document, in place of Monaco (markdown.test.tsx has what it draws).
+    expect(await within(tabArea()).findByRole('heading', { level: 1, name: 'Notes' })).toBeInTheDocument();
+    expect(editors).toHaveLength(0);
     expect(document.querySelector('[data-preview-kind="markdown"]')).not.toBeNull();
     expect(within(tabArea()).getByRole('button', { name: 'Preview' })).toHaveAttribute('aria-pressed', 'true');
 

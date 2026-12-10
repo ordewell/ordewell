@@ -33,6 +33,8 @@ export interface ViewerProps {
    * images. `unsupported` from a daemon too old for bytes.
    */
   readBytes(path: string): Promise<FileBytes>;
+  /** Opens another file of the same repository and scope in a tab, by its path in the repository: Markdown's relative links. */
+  openFile?(path: string): void;
   /** The viewer cannot draw this file: the shell shows its error state, with a way to the file in an editor. */
   onError(message: string): void;
   /**
