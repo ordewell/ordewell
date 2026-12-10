@@ -8,6 +8,23 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-10
+
+### Added
+
+- In the desktop app's project menu, **Connect to a machine…** connects to
+  another machine without going back to the Welcome window. The folder opens in
+  a window of its own. Setting up a new machine stays on the Welcome window
+  (#420).
+
+### Fixed
+
+- In the desktop app, the "Repositories and branches" card no longer stays on
+  "The daemon is not running" after the daemon comes up. It reads the
+  repositories again once the daemon answers (#420).
+- When Ordewell cannot read the Git repositories, the note no longer ends in a
+  doubled stop (#420).
+
 ## [0.16.1] - 2026-12-10
 
 ### Added
