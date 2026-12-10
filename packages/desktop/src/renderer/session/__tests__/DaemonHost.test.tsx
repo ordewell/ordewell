@@ -1068,6 +1068,30 @@ describe('DaemonHost sign-in, keys and planner controls', () => {
     await waitFor(() => expect(seen).toContainEqual({ type: 'isolationPreview', preview }));
   });
 
+  it('reads the isolation preview again once the daemon is connected, when it was not up yet at ready', async () => {
+    const preview = { status: 'ready' as const, repos: [{ path: '.', top: false }], shared: [] };
+    let up = false;
+    const daemon = fakeDaemon({
+      'runners.list': ok({ runners: [], orchestratorModel: '' }),
+      'models.list': MODELS,
+      'settings.get': ok(SETTINGS),
+      'workspaces.isolationPreview': () => (up ? ok({ preview }) : { ok: false, status: 0, error: 'The daemon is not running.' }),
+    });
+    const host = hostWithOptions({});
+    const seen = watch(host);
+    const previews = () => seen.filter((m) => m.type === 'isolationPreview');
+    await act(() => host.handle({ type: 'ready' }));
+    await waitFor(() => expect(previews().at(-1)).toMatchObject({ preview: { status: 'failed', error: 'The daemon is not running.' } }));
+
+    up = true;
+    act(() => daemon.setStatus(daemon.connected));
+
+    await waitFor(() => expect(previews().at(-1)).toEqual({ type: 'isolationPreview', preview }));
+    // A read that answered waits on nothing: a later reconnection reads no more.
+    await act(async () => { daemon.setStatus(daemon.connected); await Promise.resolve(); });
+    expect(daemon.calls('workspaces.isolationPreview')).toHaveLength(2);
+  });
+
   it('says what the daemon said when Merge all finds nothing left to merge', async () => {
     const message = 'This run is already merged and closed: there is nothing to merge.';
     const daemon = fakeDaemon({ 'sessions.load': ok({ ok: true, plan: PLAN, goal: 'g' }), 'plans.isolationMerge': ok({ outcome: 'nothing', message }) });

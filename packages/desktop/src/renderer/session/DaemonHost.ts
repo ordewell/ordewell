@@ -344,6 +344,8 @@ export class DaemonHost {
   private catalogRead = false;
   /** Set while a failed skills read waits for the daemon to be back. */
   private skillsRetry: (() => void) | null = null;
+  /** Set while a failed isolation preview read waits for the daemon to be back. */
+  private isolationRetry: (() => void) | null = null;
   private readonly agents: AgentDetection;
   /** What each chat instance keeps across a remount, by the place it is drawn in. */
   private readonly savedStates = new Map<string, unknown>();
@@ -538,11 +540,19 @@ export class DaemonHost {
    * a failed read is a `failed` preview, never a missing one.
    */
   private async readIsolationPreview(): Promise<void> {
+    this.isolationRetry?.();
+    this.isolationRetry = null;
     try {
       const answer = await callDaemon('workspaces.isolationPreview', { workspace: this.workspace });
       this.emit({ type: 'isolationPreview', preview: answer.preview });
     } catch (error) {
       this.emit({ type: 'isolationPreview', preview: { status: 'failed', repos: [], shared: [], error: messageOf(error) } });
+      // The read at ready can come before the daemon is up, and nothing else
+      // reads it before a run starts: once main says it is connected, it is
+      // read again, as the skills are, so the card does not keep the failure.
+      this.isolationRetry = window.ordewell.daemon.onStatus((status) => {
+        if (status.state === 'connected') void this.readIsolationPreview();
+      });
     }
   }
 
