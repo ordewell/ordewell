@@ -97,6 +97,19 @@ describe.skipIf(!hasGit)('workspace reader bytes (ADR-0064 R5)', () => {
     expect(await reader.bytes({ workspace }, 'img/alias.png')).toMatchObject({ kind: 'bytes', size: PNG.length });
   });
 
+  it('hashes the bytes as a text read does, and answers unchanged without them while the file still has that hash', async () => {
+    const md = await reader.bytes({ workspace }, 'docs/a.md');
+    const text = await reader.content({ workspace }, 'docs/a.md');
+    const hash = md.kind === 'bytes' ? md.hash : undefined;
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(text.kind === 'text' && text.hash).toBe(hash);
+    expect(await reader.bytes({ workspace }, 'docs/a.md', hash)).toEqual({ at: expect.anything(), path: 'docs/a.md', kind: 'unchanged', hash, size: 4 });
+    write(workspace, { 'docs/a.md': '# B\n' });
+    const changed = await reader.bytes({ workspace }, 'docs/a.md', hash);
+    expect(changed).toMatchObject({ kind: 'bytes', size: 4 });
+    expect(changed.kind === 'bytes' && changed.hash).not.toBe(hash);
+  });
+
   it('answers a missing file or a folder as not found', async () => {
     await expect(reader.bytes({ workspace }, 'img/none.png')).rejects.toMatchObject({ code: 'path_not_found' });
     await expect(reader.bytes({ workspace }, 'img')).rejects.toMatchObject({ code: 'path_not_found' });

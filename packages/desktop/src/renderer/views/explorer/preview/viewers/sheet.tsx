@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { FileSpreadsheet } from 'lucide-react';
 import { EmptyState, Tabs } from '@ordewell/ui/design';
 import { PreviewSkeleton } from '../shell';
-import { detectDelimiter, parseDelimited, stripBom } from '../sheet/delimited';
+import { decodeDelimited, detectDelimiter, parseDelimited, stripBom } from '../sheet/delimited';
 import { Grid } from '../sheet/Grid';
 import { useLiveSource } from '../sheet/liveSource';
 import { readWorkbookOffThread } from '../sheet/loadWorkbook';
@@ -49,8 +49,8 @@ export default function SheetViewer({ path, file, readBytes, onError }: ViewerPr
     let cancel = (): void => undefined;
     const fail = (error: unknown): void => { if (live) onError(error instanceof Error ? error.message : String(error)); };
     if (delimited) {
-      // A text read, or bytes when the file is past the text read's cap; TextDecoder drops a BOM.
-      const text = source.kind === 'text' ? source.text : new TextDecoder('utf-8').decode(source.data);
+      // A text read, or bytes when the text read could not answer: past its cap, or not UTF-8.
+      const text = source.kind === 'text' ? source.text : decodeDelimited(source.data);
       const delimiter = extension === 'tsv' ? '\t' : detectDelimiter(stripBom(text.slice(0, DELIMITER_SAMPLE)));
       parseDelimited(text, delimiter, { cancelled: () => !live }).then(
         (table) => { if (live) setState({ status: 'ready', sheets: [{ name: baseName(path), ...table }] }); },

@@ -96,6 +96,11 @@ every answer is bounded and typed (R5) and runs git read-only (R6).**
   value and answers as a text read, which the client tells from `bytes` by its
   kind and shows as before, so the value needs no contract raise
   ([ADR-0063](0063-the-desktop-app-is-an-electron-client-of-the-shared-daemon.md) H3).
+  The answer carries the bytes' sha256 as `hash`, as a text read does, and a
+  read that names it in `unlessHash` answers `unchanged` without the bytes
+  while the file still has it. A preview asks so when the window regains
+  focus, so an unchanged file never crosses the bridge again; an older daemon
+  ignores the value and sends the bytes, which the client compares by hash.
 - **Read-only git (R6).** These reads run git with `GIT_OPTIONAL_LOCKS=0`, so a
   status never takes the index lock from a user's own git or a run's landing,
   and with no hooks. They never fetch. A remote-tracking branch is shown as of
@@ -130,20 +135,27 @@ unchanged. The preview registry
 (`packages/desktop/src/renderer/views/explorer/preview/registry.ts`) names a
 viewer by extension, which wins over what the daemon says the file holds: an
 svg or a csv is text to it, and still previewed. A file it does not name opens
-in Monaco or the binary notice as before. Each viewer is its own lazily loaded
+in Monaco or the binary notice as before. A delimited file the text read calls
+binary, as a CSV saved in Windows-1252 is, is read as bytes and decoded by its
+byte order mark, as UTF-8, or else as Windows-1252. Each viewer is its own lazily loaded
 module, so no library is in the bundle a window starts with.
 
 | Kind | Extensions | Library | Reads | Cap |
 |---|---|---|---|---|
 | Markdown | md, markdown | `markdown-it`, the preview's own instance with raw HTML off; core's chat parser is not shared (ADR-0063) | text | the text cap |
-| Image | png, jpg, jpeg, gif, webp, avif, bmp, ico, svg | Chromium's `<img>` from a `blob:` | bytes | 20 MiB |
+| Image | png, jpg, jpeg, gif, webp, avif, bmp, ico, svg | Chromium's `<img>` from a `blob:` | bytes; an svg's unsaved buffer as text | 20 MiB |
 | Video | mp4, webm, mov, m4v | Chromium's `<video>` from a `blob:` | bytes | 50 MiB |
 | PDF | pdf | `pdfjs-dist`, its worker a file of the app | bytes | 50 MiB |
 | Word | docx | `docx-preview` (its JSZip under MIT) | bytes | 20 MiB |
-| Sheet | xlsx, xls, ods; csv, tsv | SheetJS CE (`xlsx`), from its own registry at a pinned tarball, in a worker; csv and tsv by the viewer's own parser | bytes; text for csv and tsv, bytes past the text cap | 20 MiB |
+| Sheet | xlsx, xls, ods; csv, tsv | SheetJS CE (`xlsx`), from its own registry at a pinned tarball, in a worker; csv and tsv by the viewer's own parser | bytes; text for csv and tsv, bytes past the text cap or where it is not UTF-8 | 20 MiB |
 
-Markdown opens on its source and delimited text on its grid, and each toggles
-between the two with Mod+Shift+V, as VS Code's Markdown preview does; the chord is the frame's
+Markdown opens on its source, delimited text on its grid and SVG on its image,
+and each toggles between the two with Mod+Shift+V, as VS Code's Markdown
+preview does, the keyboard moving with the view. A line asked for, as a search
+result asks, opens the source, where the line is. A web link in a document
+opens in the browser through main, https only, and the preview says why one
+does not. A PDF page's canvas holds at most 2^25 pixels, as pdf.js's own
+viewer caps it, and is drawn less sharp past that. The chord is the frame's
 only where neither the terminal (its paste) nor a text field (Chromium's
 plain-text paste) has the keyboard, and Monaco binds it itself. The renderer's
 policy gains `img-src blob:` and `media-src blob:`: a blob URL names memory of
@@ -229,3 +241,4 @@ npm registry reads `.xls` and `.ods` as well as `.xlsx`.
 - 2026-12-08 — the task diff route reads a completed task's landing merges once its run has closed.
 - 2026-12-08 — a path of it read from commits carries the whole file before and after, since landing removes the branch the task scope would read; a binary, too large or linked side, or another's change between two of a task's landings, leaves the patch alone.
 - 2026-12-09 — R7: `files.content` answers a file's bytes for a preview with `encoding=base64`, under its own cap; the desktop previews Markdown, images, video, PDF, Word and spreadsheets with the libraries and policy in Previews.
+- 2026-12-10 — R7: a bytes answer carries its `hash`, and `unlessHash` answers `unchanged`; Previews: SVG keeps its source behind the toggle, a line request opens the source, focus follows the toggle, a delimited file that is not UTF-8 is read as bytes, a web link that does not open says why, and a PDF canvas is capped.

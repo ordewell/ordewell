@@ -3,7 +3,8 @@ import { ChevronDown, ChevronUp, MoveHorizontal, ZoomIn, ZoomOut } from 'lucide-
 import { IconButton } from '@ordewell/ui/design';
 import { Segmented } from '../../fileView';
 import { openPdf, type PdfDocument, type PdfLink, type PdfPage, type PdfTask } from '../pdf/document';
-import { fitWidth, MAX_SCALE, MIN_SCALE, pageAt, pagesToDraw, pageTops, PAD, zoomIn, zoomOut, type Size } from '../pdf/layout';
+import { changedBytes, digestOf } from '../live';
+import { canvasRatio, fitWidth, MAX_SCALE, MIN_SCALE, pageAt, pagesToDraw, pageTops, PAD, zoomIn, zoomOut, type Size } from '../pdf/layout';
 import type { ViewerProps } from '../types';
 import '../pdf/pdf.css';
 
@@ -24,10 +25,6 @@ interface Opened { doc: PdfDocument; sizes: Size[]; digest: string }
 /** Buffers already moved to pdf.js's worker, which a second open (StrictMode's, say) cannot use again. */
 const handedOver = new WeakSet<ArrayBuffer>();
 
-async function digestOf(data: Uint8Array<ArrayBuffer>): Promise<string> {
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
-  return Array.from(hash, (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
 
 const UNREADABLE = 'This file is not a readable PDF.';
 const message = (error: unknown): string => (error instanceof Error ? error.message : UNREADABLE);
@@ -83,13 +80,13 @@ export default function PdfViewer({ path, file, readBytes, onError }: ViewerProp
   useEffect(() => {
     let reading = false;
     const onFocus = (): void => {
-      if (reading || digest.current === undefined) return;
+      const shown = digest.current;
+      if (reading || shown === undefined) return;
       reading = true;
       void (async () => {
         try {
-          const read = await readBytes(path);
-          if (read.kind !== 'bytes' || (await digestOf(read.data)) === digest.current) return;
-          setSource(read.data);
+          const read = await changedBytes(readBytes, path, shown);
+          if (read) setSource(read.data);
         } catch { /* a file gone or refused keeps the pages already shown */ } finally {
           reading = false;
         }
@@ -278,7 +275,7 @@ function PdfPageView({ doc, page, pages, size, scale, drawn, onSize, onLink }: P
         const canvas = document.createElement('canvas');
         canvas.className = 'pv-pdf-canvas';
         canvas.setAttribute('aria-hidden', 'true');
-        const drawing = proxy.render(canvas, scale, window.devicePixelRatio || 1);
+        const drawing = proxy.render(canvas, scale, canvasRatio(proxy, scale, window.devicePixelRatio || 1));
         tasks.push(drawing);
         await drawing.promise;
         if (!live) { canvas.width = 0; return; }

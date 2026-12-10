@@ -9,6 +9,8 @@ import { FrameProvider, FrameStore } from '../../../../frame/store';
 import { CONNECTED, installBridge, type Call, type Harness } from '../../../../test/explorerHarness';
 import { editors } from '../../../../test/monacoMock';
 import { registerViews } from '../../../index';
+import { tabKey } from '../../../../frame/layout';
+import { clearDraft, setDraft } from '../../drafts';
 import { openFile } from '../../fileTabs';
 import { detectDelimiter, parseDelimited } from '../sheet/delimited';
 import { columnName, Grid, ROW_HEIGHT } from '../sheet/Grid';
@@ -294,40 +296,51 @@ describe('the sheet viewer in a file tab', () => {
 
   it('draws the file again when it changed on disk, and keeps the selection when it did not', async () => {
     let disk = 'a,b\n1,2\n';
-    const harness = workspace(({ params }) => (params.encoding === 'base64'
-      ? bytesAnswer(new TextEncoder().encode(disk), 'text/csv')
-      : { kind: 'text', text: disk, hash: disk, size: disk.length }));
+    // The text itself stands for its hash, and the daemon answers `unchanged` to a read that names it (live.ts).
+    const harness = workspace(({ params }) => {
+      if (params.encoding !== 'base64') return { kind: 'text', text: disk, hash: disk, size: disk.length };
+      return params.unlessHash === disk
+        ? { kind: 'unchanged', hash: disk, size: disk.length }
+        : { ...bytesAnswer(new TextEncoder().encode(disk), 'text/csv'), hash: disk };
+    });
     await mount();
     open('live.csv');
     const grid = await screen.findByRole('grid', { name: 'live.csv' });
-    // The bytes read once, to know the text shown is the file on disk.
-    await waitFor(() => expect(harness.callsTo('files.content').map((call) => call.params.encoding)).toEqual([undefined, 'base64']));
+    // The text read's hash says the grid is the file on disk: no second read to find out.
+    expect(harness.callsTo('files.content').map((call) => call.params.encoding)).toEqual([undefined]);
     fireEvent.mouseDown(within(grid).getByText('2'));
     expect(screen.getByText('Row 1, b')).toBeInTheDocument();
 
     act(() => { window.dispatchEvent(new Event('focus')); });
-    await waitFor(() => expect(harness.callsTo('files.content')).toHaveLength(3));
+    await waitFor(() => expect(harness.callsTo('files.content')).toHaveLength(2));
+    expect(harness.callsTo('files.content')[1]?.params).toMatchObject({ encoding: 'base64', unlessHash: 'a,b\n1,2\n' });
     expect(screen.getByText('Row 1, b')).toBeInTheDocument();
 
     disk = 'a,b\n1,2\n3,4\n';
     act(() => { window.dispatchEvent(new Event('focus')); });
     await waitFor(() => expect(within(screen.getByRole('grid', { name: 'live.csv' })).getByText('4')).toBeInTheDocument());
     expect(screen.getByText('2 rows, 2 columns')).toBeInTheDocument();
-    expect(harness.callsTo('files.content')).toHaveLength(4);
+    expect(harness.callsTo('files.content')).toHaveLength(3);
   });
 
   it('leaves an unsaved buffer drawn when the file on disk changes', async () => {
-    // The tab's text (an unsaved buffer) is not what is on disk.
+    // Edits typed in the source and not saved (drafts.ts), over a file on disk that changes.
+    const key = tabKey({ kind: 'file', id: 'draft.csv', scope: { kind: 'checkout' } });
+    setDraft(key, { text: 'a,b\n9,9\n', baseHash: 'h' });
     const harness = workspace(({ params }) => (params.encoding === 'base64'
-      ? bytesAnswer(new TextEncoder().encode('a,b\n5,6\n'), 'text/csv')
-      : { kind: 'text', text: 'a,b\n9,9\n', hash: 'h', size: 8 }));
-    await mount();
-    open('draft.csv');
-    await screen.findByRole('grid', { name: 'draft.csv' });
-    await waitFor(() => expect(harness.callsTo('files.content')).toHaveLength(2));
-    act(() => { window.dispatchEvent(new Event('focus')); });
-    expect(harness.callsTo('files.content')).toHaveLength(2);
-    expect(within(screen.getByRole('grid', { name: 'draft.csv' })).getAllByText('9')).toHaveLength(2);
+      ? { ...bytesAnswer(new TextEncoder().encode('a,b\n5,6\n'), 'text/csv'), hash: 'h2' }
+      : { kind: 'text', text: 'a,b\n1,2\n', hash: 'h', size: 8 }));
+    try {
+      await mount();
+      open('draft.csv');
+      await screen.findByRole('grid', { name: 'draft.csv' });
+      act(() => { window.dispatchEvent(new Event('focus')); });
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
+      expect(harness.callsTo('files.content')).toHaveLength(1);
+      expect(within(screen.getByRole('grid', { name: 'draft.csv' })).getAllByText('9')).toHaveLength(2);
+    } finally {
+      clearDraft(key);
+    }
   });
 
   it('reads a workbook again on focus, and stays on the sheet shown', async () => {

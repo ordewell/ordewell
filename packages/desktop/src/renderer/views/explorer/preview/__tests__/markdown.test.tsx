@@ -19,7 +19,7 @@ vi.mock('../../../../monaco', () => ({
   }),
 }));
 
-const openExternal = vi.fn(async () => undefined);
+const openExternal = vi.fn(async (): Promise<{ ok: boolean; message?: string }> => ({ ok: true }));
 let blobs: string[] = [];
 let revoked: string[] = [];
 
@@ -122,6 +122,16 @@ describe('links', () => {
     expect(openExternal).toHaveBeenCalledWith('https://example.com/a?b=1');
     fireEvent.click(link('plain'));
     expect(openExternal).toHaveBeenLastCalledWith('http://example.org');
+  });
+
+  it('says why a link did not open, in main\'s words, so the click is not silently dead', async () => {
+    openExternal.mockResolvedValueOnce({ ok: false, message: 'Only https pages open from here.' });
+    draw('See [the site](http://example.com).\n');
+    fireEvent.click(link('the site'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only https pages open from here.');
+    // A link that opens clears it.
+    fireEvent.click(link('the site'));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 
   it('opens a relative link as a file of the same repository, resolved from the document\'s folder', () => {
@@ -294,35 +304,42 @@ describe('nothing in the file runs', () => {
 });
 
 describe('the file on disk', () => {
-  const asBytes = (text: string): FileBytes => {
-    const data = new TextEncoder().encode(text);
-    return { kind: 'bytes', data, contentType: 'text/markdown', size: data.length };
-  };
+  // The daemon's answer to a read naming `unlessHash`: the text stands for its own hash here.
+  const disk = (text: () => string) => vi.fn(async (path: string, unlessHash?: string): Promise<FileBytes> => {
+    if (path !== 'docs/guide.md') return missing();
+    const data = new TextEncoder().encode(text());
+    return unlessHash === text()
+      ? { kind: 'unchanged', size: data.length }
+      : { kind: 'bytes', data, contentType: 'text/markdown', size: data.length, hash: text() };
+  });
 
-  it('draws the file again when the window comes back and it changed on disk', async () => {
+  it('reads nothing to open, asks by hash on focus, and draws the file again only once it changed', async () => {
     let onDisk = '# One\n';
-    const readBytes = vi.fn(async (path: string) => (path === 'docs/guide.md' ? asBytes(onDisk) : missing()));
-    draw('# One\n', { readBytes });
-    await waitFor(() => expect(readBytes).toHaveBeenCalledWith('docs/guide.md'));
+    const readBytes = disk(() => onDisk);
+    draw('# One\n', { readBytes, file: { kind: 'text', text: '# One\n', hash: '# One\n' } });
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(readBytes.mock.calls).toEqual([['docs/guide.md', '# One\n']]);
+    expect(screen.getByRole('heading', { name: 'One' })).toBeInTheDocument();
     onDisk = '# Two\n';
     await act(async () => { window.dispatchEvent(new Event('focus')); });
     expect(await screen.findByRole('heading', { name: 'Two' })).toBeInTheDocument();
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(readBytes.mock.calls.at(-1)).toEqual(['docs/guide.md', '# Two\n']);
   });
 
-  it('keeps an unsaved buffer it was handed, whatever is on disk', async () => {
-    const readBytes = vi.fn(async (path: string) => (path === 'docs/guide.md' ? asBytes('# On disk\n') : missing()));
+  it('keeps an unsaved buffer it was handed, whatever is on disk, and reads nothing for it', async () => {
+    const readBytes = disk(() => '# On disk\n');
     draw('# Unsaved\n', { readBytes });
-    await waitFor(() => expect(readBytes).toHaveBeenCalledTimes(1));
     await act(async () => { window.dispatchEvent(new Event('focus')); });
-    expect(readBytes).toHaveBeenCalledTimes(1);
+    expect(readBytes).not.toHaveBeenCalled();
     expect(screen.getByRole('heading', { name: 'Unsaved' })).toBeInTheDocument();
   });
 
-  it('reads nothing again from a daemon too old for bytes', async () => {
-    const readBytes = vi.fn(async (): Promise<FileBytes> => ({ kind: 'unsupported', content: { kind: 'text', text: '# One\n', hash: 'h', size: 6 } }));
-    draw('# One\n', { readBytes });
-    await waitFor(() => expect(readBytes).toHaveBeenCalledTimes(1));
+  it('keeps what it shows against a daemon too old for bytes', async () => {
+    const readBytes = vi.fn(async (): Promise<FileBytes> => ({ kind: 'unsupported', content: { kind: 'text', text: '# Other\n', hash: 'h', size: 8 } }));
+    draw('# One\n', { readBytes, file: { kind: 'text', text: '# One\n', hash: 'h1' } });
     await act(async () => { window.dispatchEvent(new Event('focus')); });
     expect(readBytes).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('heading', { name: 'One' })).toBeInTheDocument();
   });
 });

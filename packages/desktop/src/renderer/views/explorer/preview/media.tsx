@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FileQuestion } from 'lucide-react';
 import { EmptyState, Toolbar } from '@ordewell/ui/design';
-import { previewFor } from './registry';
+import { useChangesOnDisk } from './live';
 import type { ViewerProps } from './types';
 import './media.css';
 
@@ -25,44 +25,21 @@ export function extensionOf(path: string): string {
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
 }
 
-function sameBytes(a: Bytes, b: Bytes): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
-
 /**
- * The file's bytes, read again when the user comes back to the window, as the
- * text view is (FileTab.tsx): a file changed on disk is drawn anew. The newer
- * bytes replace the older only when they differ, and a read that fails or is
- * now over the cap keeps what is drawn.
+ * The file's bytes, read again when the user comes back to the window and the
+ * file on disk is no longer the one drawn (live.ts), as the text view is
+ * (FileTab.tsx). A read that fails or is now over the cap keeps what is
+ * drawn. An SVG's unsaved buffer, handed over as its text, is drawn as it is
+ * and never replaced by the file on disk.
  */
 export function useLiveBytes({ path, file, readBytes }: Pick<ViewerProps, 'path' | 'file' | 'readBytes'>): Bytes | undefined {
-  const initial = file.kind === 'bytes' ? file.data : undefined;
+  const initial = useMemo(() => (file.kind === 'bytes' ? file.data : new TextEncoder().encode(file.text)), [file]);
   const [bytes, setBytes] = useState<Bytes | undefined>(initial);
-  const current = useRef(bytes);
-  current.current = bytes;
 
   // A new file from the tab (another read) is drawn as it is.
   useEffect(() => { setBytes(initial); }, [initial]);
 
-  useEffect(() => {
-    let live = true;
-    const limit = previewFor(path)?.maxBytes ?? Number.POSITIVE_INFINITY;
-    const onFocus = (): void => {
-      void readBytes(path).then((read) => {
-        if (!live || read.kind !== 'bytes' || read.size > limit) return;
-        const now = current.current;
-        if (now === undefined || !sameBytes(now, read.data)) setBytes(read.data);
-      }, () => { /* the tab reports a file that went away when it is next opened */ });
-    };
-    window.addEventListener('focus', onFocus);
-    return () => {
-      live = false;
-      window.removeEventListener('focus', onFocus);
-    };
-  }, [path, readBytes]);
+  useChangesOnDisk({ path, file, readBytes }, (read) => setBytes(read.data));
 
   return bytes;
 }

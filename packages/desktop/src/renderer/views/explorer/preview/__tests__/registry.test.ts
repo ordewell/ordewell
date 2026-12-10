@@ -28,19 +28,21 @@ describe('the preview registry', () => {
   });
 
   it('reads the text of Markdown and delimited text, and the bytes of the rest, svg included', () => {
-    expect(previewFor('a.md')).toMatchObject({ needsBytes: false, toggle: true, defaultView: 'source', maxBytes: 1024 * 1024 });
-    // Delimited text opens on its grid, and reads its bytes past the text cap, up to a workbook's.
-    expect(previewFor('a.csv')).toMatchObject({ needsBytes: false, toggle: true, defaultView: 'preview', maxBytes: 20 * 1024 * 1024 });
-    expect(previewFor('a.tsv')).toMatchObject({ needsBytes: false, toggle: true, defaultView: 'preview' });
-    for (const path of ['a.svg', 'a.png', 'a.mp4', 'a.pdf', 'a.docx', 'a.xlsx', 'a.xls', 'a.ods']) {
+    expect(previewFor('a.md')).toMatchObject({ needsBytes: false, bytesFallback: false, toggle: true, defaultView: 'source', maxBytes: 1024 * 1024 });
+    // Delimited text opens on its grid, and reads its bytes where the text read cannot answer: past its cap, up to a workbook's, or not UTF-8.
+    expect(previewFor('a.csv')).toMatchObject({ needsBytes: false, bytesFallback: true, toggle: true, defaultView: 'preview', maxBytes: 20 * 1024 * 1024 });
+    expect(previewFor('a.tsv')).toMatchObject({ needsBytes: false, bytesFallback: true, toggle: true, defaultView: 'preview' });
+    // An SVG is drawn from its bytes and keeps its source a toggle away.
+    expect(previewFor('a.svg')).toMatchObject({ needsBytes: true, toggle: true, defaultView: 'preview', maxBytes: 20 * 1024 * 1024 });
+    for (const path of ['a.png', 'a.mp4', 'a.pdf', 'a.docx', 'a.xlsx', 'a.xls', 'a.ods']) {
       expect(previewFor(path), path).toMatchObject({ needsBytes: true, toggle: false, defaultView: 'preview' });
       expect(previewFor(path)?.maxBytes, path).toBeLessThanOrEqual(50 * 1024 * 1024);
     }
   });
 
-  it('offers the source/preview toggle for Markdown and delimited text only', () => {
-    expect(['a.md', 'b.markdown', 'c.csv', 'd.TSV'].map(hasPreviewToggle)).toEqual([true, true, true, true]);
-    expect(['a.svg', 'a.png', 'a.pdf', 'a.xlsx', 'a.ts', 'README'].map(hasPreviewToggle)).toEqual([false, false, false, false, false, false]);
+  it('offers the source/preview toggle for Markdown, delimited text and SVG only', () => {
+    expect(['a.md', 'b.markdown', 'c.csv', 'd.TSV', 'e.svg'].map(hasPreviewToggle)).toEqual([true, true, true, true, true]);
+    expect(['a.png', 'a.pdf', 'a.xlsx', 'a.ts', 'README'].map(hasPreviewToggle)).toEqual([false, false, false, false, false]);
   });
 
   it('loads each kind\'s viewer module only when asked, as a component', async () => {

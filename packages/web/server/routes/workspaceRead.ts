@@ -93,7 +93,7 @@ export function filesRoute(reader: WorkspaceReader) {
     const encoding = c.req.query('encoding');
     if (encoding !== undefined && encoding !== 'base64') throw new WorkspaceReadError('refused', `Unknown encoding "${encoding}": name base64.`);
     const file = required(c, 'path');
-    return (encoding === 'base64' ? reader.bytes(target, file) : reader.content(target, file)) satisfies Promise<FileContentResponse>;
+    return (encoding === 'base64' ? reader.bytes(target, file, c.req.query('unlessHash')) : reader.content(target, file)) satisfies Promise<FileContentResponse>;
   }));
   router.get('/find', read('find files', async (c) => {
     const target = targetOf(c);

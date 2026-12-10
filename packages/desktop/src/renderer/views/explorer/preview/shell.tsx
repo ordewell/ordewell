@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useState, type ErrorInfo, type LazyExoticComponent, type ComponentType, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, type ErrorInfo, type LazyExoticComponent, type ComponentType, type ReactNode, type RefObject } from 'react';
 import { Code, Eye, FileWarning } from 'lucide-react';
 import { EmptyState, IconButton } from '@ordewell/ui/design';
 import { formatChord, isMac, parseChord } from '../../../frame/keys';
@@ -22,6 +22,22 @@ export function ViewToggle({ view, onChange, platform }: { view: PreviewView; on
       <IconButton icon={Eye} label="Preview" title={`Preview (${keys})`} active={view === 'preview'} aria-pressed={view === 'preview'} onClick={() => onChange('preview')} />
     </Segmented>
   );
+}
+
+/**
+ * Opens a web link in the browser through main, which opens https only, and
+ * says why when a link does not open, so a click is never silently dead. The
+ * PDF viewer shows the same words in its bar.
+ */
+export function useWebLink(): { open(url: string): void; notice: ReactNode } {
+  const [notice, setNotice] = useState<string>();
+  const open = useCallback((url: string): void => {
+    window.ordewell.shell.openExternal(url).then(
+      (result) => setNotice(result.ok ? undefined : result.message ?? 'That link did not open.'),
+      () => setNotice('That link did not open.'),
+    );
+  }, []);
+  return { open, notice: notice ? <p className="pv-link-notice" role="alert">{notice}</p> : null };
 }
 
 /** What stands in for a viewer while the file is read and its module loads. */
@@ -90,15 +106,48 @@ export interface ViewerHostProps extends Omit<ViewerProps, 'onError'> {
   label: string;
   /** Ways to the file when the viewer fails: see {@link PreviewError}. */
   actions?: ReactNode;
+  /** Moves the keyboard into the viewer once it is drawn: the view was flipped to it, so focus follows. */
+  autoFocus?: boolean;
+}
+
+/** What in a viewer takes the keyboard first: its document or scroller, else its first control. */
+const FOCUS_FIRST = '[tabindex="0"]';
+const FOCUS_THEN = 'a[href], button:not([disabled]), input, select, textarea';
+
+/**
+ * Focus into the viewer in `host`, as soon as it has drawn something to take
+ * it: a viewer loads lazily, and may draw its document after a read of its
+ * own. Meanwhile the host holds focus, so the keyboard is never left on the
+ * page, and a user who moves it elsewhere first keeps it there.
+ */
+function useFocusInto(host: RefObject<HTMLDivElement>, wanted: boolean): void {
+  useEffect(() => {
+    const node = host.current;
+    if (!wanted || !node) return undefined;
+    const take = (): boolean => {
+      const target = node.querySelector<HTMLElement>(FOCUS_FIRST) ?? node.querySelector<HTMLElement>(FOCUS_THEN);
+      target?.focus({ preventScroll: true });
+      return target !== null && document.activeElement === target;
+    };
+    if (take()) return undefined;
+    node.focus({ preventScroll: true });
+    const observer = new MutationObserver(() => {
+      if (document.activeElement !== node || take()) observer.disconnect();
+    });
+    observer.observe(node, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'tabindex', 'disabled'] });
+    return () => observer.disconnect();
+  }, [host, wanted]);
 }
 
 /** Loads the entry's viewer on first use and draws the file in it, or the error state when it fails. */
-export function ViewerHost({ entry, label, actions, ...props }: ViewerHostProps): JSX.Element {
+export function ViewerHost({ entry, label, actions, autoFocus = false, ...props }: ViewerHostProps): JSX.Element {
   const [error, setError] = useState<string>();
+  const host = useRef<HTMLDivElement>(null);
+  useFocusInto(host, autoFocus && error === undefined);
   const Viewer = viewerOf(entry);
   if (error !== undefined) return <PreviewError message={error} actions={actions} />;
   return (
-    <div className="pv-host" data-preview-kind={entry.kind}>
+    <div ref={host} className="pv-host" data-preview-kind={entry.kind} tabIndex={-1}>
       <ViewerBoundary onError={setError}>
         <Suspense fallback={<PreviewSkeleton label={label} />}>
           <Viewer {...props} onError={setError} />
