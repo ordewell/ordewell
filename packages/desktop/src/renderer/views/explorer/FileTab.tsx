@@ -12,6 +12,7 @@ import { EditorPane } from './EditorPane';
 import { Banner, EditorSkeleton, FileHeader, formatSize, ScopeBadge } from './fileView';
 import { hasLine, onLineRequest, openFile, parseFileTabId, takeLine } from './fileTabs';
 import { hasPreviewToggle, previewFor } from './preview/registry';
+import { isBinaryDelimited } from './preview/sheet/delimited';
 import { PreviewSkeleton, PreviewTooLarge, ViewerHost, ViewToggle } from './preview/shell';
 import { onPreviewToggle, requestPreviewToggle, setViewOf, viewOf } from './preview/toggle';
 import type { PreviewEntry, PreviewFile, PreviewView } from './preview/types';
@@ -401,6 +402,8 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
       const read = await filesApi.bytes(targetRef.current, path);
       if (read.kind === 'unsupported' || read.kind === 'unchanged') return refused;
       if (read.kind === 'too-large') return { status: 'too-large', size: read.size, limit: Math.min(read.limit, entry.maxBytes) };
+      // A zip named .csv is binary, not text in some other encoding: the source's binary notice, as before previews.
+      if (entry.bytesFallback && isBinaryDelimited(read.data)) return refused;
       if (draft !== undefined) return tooLarge(read.size) ?? { status: 'ready', file: { kind: 'text', text: draft } };
       return tooLarge(read.size) ?? { status: 'ready', file: { kind: 'bytes', data: read.data, contentType: read.contentType, ...(read.hash !== undefined ? { hash: read.hash } : {}) } };
     };

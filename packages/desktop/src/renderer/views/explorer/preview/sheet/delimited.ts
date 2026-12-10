@@ -16,17 +16,31 @@ const SLICE = 256 * 1024;
 const SAMPLE_RECORDS = 10;
 
 /**
- * A delimited file's bytes as text, its byte order mark dropped: UTF-16 by
- * its BOM, UTF-8 where the bytes are UTF-8, and Windows-1252 where they are
- * not, the code page Excel on Windows saves a "CSV (Comma delimited)" in.
+ * Bytes no delimited text holds: a NUL, outside UTF-16 with its byte order
+ * mark. A zip, an xlsx or an old xls named .csv has them in its first header.
  */
-export function decodeDelimited(data: Uint8Array): string {
+export function isBinaryDelimited(data: Uint8Array): boolean {
+  const utf16 = (data[0] === 0xff && data[1] === 0xfe) || (data[0] === 0xfe && data[1] === 0xff);
+  return !utf16 && data.includes(0);
+}
+
+/**
+ * A delimited file's bytes as text, its byte order mark dropped, or undefined
+ * for binary: UTF-16 by its BOM, UTF-8 where the bytes hold any UTF-8 beyond
+ * ASCII (a stray invalid byte shown as U+FFFD, as an editor does), and
+ * Windows-1252 where they hold none, the code page Excel on Windows saves a
+ * "CSV (Comma delimited)" in.
+ */
+export function decodeDelimited(data: Uint8Array): string | undefined {
+  if (isBinaryDelimited(data)) return undefined;
   if (data[0] === 0xff && data[1] === 0xfe) return new TextDecoder('utf-16le').decode(data);
   if (data[0] === 0xfe && data[1] === 0xff) return new TextDecoder('utf-16be').decode(data);
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(data);
   } catch {
-    return new TextDecoder('windows-1252').decode(data);
+    const utf8 = new TextDecoder('utf-8').decode(data);
+    // Lenient UTF-8 yields a character past ASCII, other than U+FFFD, only for a valid multi-byte sequence.
+    return /[\u0080-￼￾￿]/.test(utf8) ? utf8 : new TextDecoder('windows-1252').decode(data);
   }
 }
 
