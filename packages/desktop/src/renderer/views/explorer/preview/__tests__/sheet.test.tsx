@@ -236,6 +236,42 @@ describe('the sheet viewer in a file tab', () => {
     expect(harness.callsTo('files.content').map((call) => call.params.encoding)).toEqual([undefined, 'base64']);
   });
 
+  it('reads a UTF-8 CSV past the text read\'s cap as UTF-8 when one byte of it is not', async () => {
+    // Cut mid-character: one stray lead byte after the last line.
+    const data = Uint8Array.from([...new TextEncoder().encode('Name,City\nZoë,Köln\nRenée,Zürich\n'), 0xe2]);
+    workspace(({ params }) => (params.encoding === 'base64'
+      ? bytesAnswer(data, 'text/csv')
+      : { kind: 'too-large', size: 2 * 1024 * 1024, limit: 1024 * 1024 }));
+    await mount();
+    open('people.csv');
+    const grid = await screen.findByRole('grid', { name: 'people.csv' });
+    expect(cellTexts(grid)).toEqual([['', 'Name', 'City'], ['1', 'Zoë', 'Köln'], ['2', 'Renée', 'Zürich'], ['3', '\uFFFD', '']]);
+  });
+
+  it('shows the binary notice, not a grid, for a zip named .csv', async () => {
+    const zip = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00, 0x08, 0x00, 0x00, 0x00, 0x21, 0x00, ...new TextEncoder().encode('[Content_Types].xml')]);
+    workspace(({ params }) => (params.encoding === 'base64' ? bytesAnswer(zip) : { kind: 'binary', size: zip.length }));
+    await mount();
+    open('export.csv');
+    expect(await screen.findByText(`This is a binary file (${zip.length} B), so it is not shown.`)).toBeInTheDocument();
+    expect(screen.queryByRole('grid')).toBeNull();
+  });
+
+  it('says a CSV that turned binary on disk is binary, rather than drawing it', async () => {
+    let disk = new TextEncoder().encode('a,b\n1,2\n');
+    const harness = workspace(({ params }) => (params.encoding === 'base64'
+      ? { ...bytesAnswer(disk, 'text/csv'), hash: String(disk.length) }
+      : { kind: 'text', text: 'a,b\n1,2\n', hash: '8', size: 8 }));
+    await mount();
+    open('turned.csv');
+    await screen.findByRole('grid', { name: 'turned.csv' });
+    disk = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]);
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(harness.callsTo('files.content')).toHaveLength(2));
+    expect(await screen.findByText('This is a binary file, so it is not shown.')).toBeInTheDocument();
+    expect(screen.queryByRole('grid')).toBeNull();
+  });
+
   it('still refuses a CSV past its own cap', async () => {
     workspace(() => ({ kind: 'too-large', size: 30 * 1024 * 1024, limit: 1024 * 1024 }));
     await mount();

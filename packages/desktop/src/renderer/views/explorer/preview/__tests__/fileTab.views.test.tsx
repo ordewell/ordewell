@@ -161,6 +161,24 @@ describe('a CSV that is not UTF-8', () => {
     expect(decodeDelimited(Uint8Array.from([0xfe, 0xff, 0x00, 0x61, 0x00, 0x2c, 0x00, 0xe9]))).toBe('a,é');
   });
 
+  it('keeps UTF-8 with one invalid byte as UTF-8, and calls bytes with a NUL binary', () => {
+    const cut = Uint8Array.from([...new TextEncoder().encode('Zoë,Köln\n'), 0xe2]);
+    expect(decodeDelimited(cut)).toBe('Zoë,Köln\n\uFFFD');
+    expect(decodeDelimited(Uint8Array.from([0x61, 0x2c, 0xe9, 0xff, 0x0a]))).toBe('a,éÿ\n');
+    expect(decodeDelimited(Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]))).toBeUndefined();
+    expect(decodeDelimited(Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00]))).toBeUndefined();
+  });
+
+  it('shows the binary notice for a zip named .csv, not its grid', async () => {
+    const zip = String.fromCharCode(0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00, 0x08, 0x00, 0x00, 0x00);
+    const harness = workspace(({ params }) => (params.encoding === 'base64' ? bytes(zip, 'application/zip') : { kind: 'binary', size: zip.length }));
+    await mount();
+    open('export.csv');
+    expect(await screen.findByText('This is a binary file (12 B), so it is not shown.')).toBeInTheDocument();
+    expect(screen.queryByText(/grid drawn/)).toBeNull();
+    expect(harness.callsTo('files.content').map((call) => call.params.encoding)).toContain('base64');
+  });
+
   it('keeps the source\'s binary notice for a Markdown file that is not UTF-8, as before', async () => {
     const harness = workspace(() => ({ kind: 'binary', size: 5 }));
     await mount();

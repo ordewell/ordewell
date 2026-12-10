@@ -51,11 +51,15 @@ export default function SheetViewer({ path, file, readBytes, onError }: ViewerPr
     if (delimited) {
       // A text read, or bytes when the text read could not answer: past its cap, or not UTF-8.
       const text = source.kind === 'text' ? source.text : decodeDelimited(source.data);
-      const delimiter = extension === 'tsv' ? '\t' : detectDelimiter(stripBom(text.slice(0, DELIMITER_SAMPLE)));
-      parseDelimited(text, delimiter, { cancelled: () => !live }).then(
-        (table) => { if (live) setState({ status: 'ready', sheets: [{ name: baseName(path), ...table }] }); },
-        fail,
-      );
+      // FileTab refuses binary bytes up front (isBinaryDelimited); this is a file that turned binary on disk since.
+      if (text === undefined) onError('This is a binary file, so it is not shown.');
+      else {
+        const delimiter = extension === 'tsv' ? '\t' : detectDelimiter(stripBom(text.slice(0, DELIMITER_SAMPLE)));
+        parseDelimited(text, delimiter, { cancelled: () => !live }).then(
+          (table) => { if (live) setState({ status: 'ready', sheets: [{ name: baseName(path), ...table }] }); },
+          fail,
+        );
+      }
     } else if (source.kind === 'bytes') {
       const read = readWorkbookOffThread(source.data, extension);
       cancel = read.cancel;
