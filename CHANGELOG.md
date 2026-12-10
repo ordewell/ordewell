@@ -8,13 +8,41 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-10
+
+### Added
+
+- The desktop app's file tab previews Markdown, images, video, PDF, Word
+  documents, and Excel, OpenDocument and CSV spreadsheets, the last three in a
+  read-only grid. On Markdown, CSV and SVG files, Shift+Cmd+V (Shift+Ctrl+V on
+  Windows and Linux) switches between the source and the preview (#409, #411 to
+  #418).
+- Pin a session in the desktop app to keep it at the top of the Sessions list
+  (#406).
+- During a run, the desktop app and VS Code can skip a task that has not
+  started yet, as the terminal app already could. The question before Skip
+  names every task that was waiting on it (#408, #410).
+
+### Changed
+
+- After a task lands, its diff in the desktop app shows whole files, and
+  the banner shown when only the changed lines are available is calmer (#401).
+- The README opens with a new terminal animation (#398, #403).
+
 ### Fixed
 
+- On macOS, the desktop app downloads an update once, and its progress no longer
+  jumps back to 0%. A retried download now says so, and the last step says
+  "Preparing the update…". The update from 0.16.0 to 0.16.1 still runs
+  0.16.0's updater, so you see this from the next update on (#405).
+- On macOS, you can drag the desktop app's window from the empty title-bar space
+  after the folder path (#407).
 - When the daemon the desktop app was attached to stops, the app says it is
   reconnecting and keeps trying. Before, a daemon that stopped at the moment
-  the app checked on it could show "Port taken" until you clicked Retry.
+  the app checked on it could show "Port taken" until you clicked Retry (#404).
 - Adding, renaming or removing an account in the desktop app's Settings no
-  longer makes the runner list jump down and back while models are read again.
+  longer makes the runner list jump down and back while models are read again
+  (#404).
 
 ## [0.16.0] - 2026-12-08
 
