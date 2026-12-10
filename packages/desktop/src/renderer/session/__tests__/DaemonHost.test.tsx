@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
 import type { HostToWebview } from '@ordewell/ui/protocol';
 import type { ConfirmationRequest } from '@ordewell/ui/host';
-import type { HolderView } from '../../../shared/bridge';
+import type { DaemonCallResult, DaemonStatus, HolderView } from '../../../shared/bridge';
 import { DaemonHost, type Confirm, type DaemonHostOptions } from '../DaemonHost';
 import { ChatSurface } from '../useSession';
 import { fakeDaemon, ok, surfacePlan, surfaceTask } from './fakeDaemon';
@@ -1090,6 +1090,68 @@ describe('DaemonHost sign-in, keys and planner controls', () => {
     // A read that answered waits on nothing: a later reconnection reads no more.
     await act(async () => { daemon.setStatus(daemon.connected); await Promise.resolve(); });
     expect(daemon.calls('workspaces.isolationPreview')).toHaveLength(2);
+  });
+
+  /** A daemon whose isolation preview reads wait until the test settles each one. */
+  function heldPreviews() {
+    const held: Array<(answer: DaemonCallResult) => void> = [];
+    const daemon = fakeDaemon({
+      'runners.list': ok({ runners: [], orchestratorModel: '' }),
+      'models.list': MODELS,
+      'settings.get': ok(SETTINGS),
+      'workspaces.isolationPreview': () => new Promise<DaemonCallResult>((resolve) => { held.push(resolve); }),
+    });
+    const host = hostWithOptions({});
+    const seen = watch(host);
+    const previews = () => seen.filter((m) => m.type === 'isolationPreview');
+    return { daemon, host, held, previews };
+  }
+  const down: DaemonCallResult = { ok: false, status: 0, error: 'The daemon is not running.' };
+  const reconnecting: DaemonStatus = { state: 'reconnecting', port: 3700, attempt: 1, canStart: false };
+
+  it('reads the isolation preview once per reconnection when two chats read it at once and both fail', async () => {
+    const preview = { status: 'ready' as const, repos: [{ path: '.', top: false }], shared: [] };
+    const { daemon, host, held, previews } = heldPreviews();
+    act(() => daemon.setStatus(reconnecting));
+    await act(async () => { void host.handle({ type: 'ready' }); void host.handle({ type: 'ready' }); });
+    await waitFor(() => expect(held).toHaveLength(2));
+    await act(async () => { held[0]!(down); held[1]!(down); });
+    await waitFor(() => expect(previews().at(-1)).toMatchObject({ preview: { status: 'failed' } }));
+
+    act(() => daemon.setStatus(daemon.connected));
+    await waitFor(() => expect(held).toHaveLength(3));
+    await act(async () => { held[2]!(ok({ preview })); });
+    await waitFor(() => expect(previews().at(-1)).toEqual({ type: 'isolationPreview', preview }));
+
+    // Nothing is left waiting on the daemon: later reconnections read no more.
+    await act(async () => { daemon.setStatus(daemon.connected); daemon.setStatus(daemon.connected); await Promise.resolve(); });
+    expect(daemon.calls('workspaces.isolationPreview')).toHaveLength(3);
+  });
+
+  it('reads the isolation preview again when the daemon connected while a read that then failed was in flight', async () => {
+    const preview = { status: 'ready' as const, repos: [{ path: '.', top: false }], shared: [] };
+    const { daemon, host, held, previews } = heldPreviews();
+    act(() => daemon.setStatus(reconnecting));
+    await act(async () => { void host.handle({ type: 'ready' }); });
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => daemon.setStatus(daemon.connected));
+    await act(async () => { held[0]!(down); });
+
+    await waitFor(() => expect(held).toHaveLength(2));
+    await act(async () => { held[1]!(ok({ preview })); });
+    await waitFor(() => expect(previews().at(-1)).toEqual({ type: 'isolationPreview', preview }));
+  });
+
+  it('keeps the newer isolation preview when an older read fails after it answered', async () => {
+    const preview = { status: 'ready' as const, repos: [{ path: '.', top: false }], shared: [] };
+    const { host, held, previews } = heldPreviews();
+    await act(async () => { void host.handle({ type: 'ready' }); void host.handle({ type: 'ready' }); });
+    await waitFor(() => expect(held).toHaveLength(2));
+    await act(async () => { held[1]!(ok({ preview })); });
+    await waitFor(() => expect(previews().at(-1)).toEqual({ type: 'isolationPreview', preview }));
+    await act(async () => { held[0]!(down); });
+
+    expect(previews().at(-1)).toEqual({ type: 'isolationPreview', preview });
   });
 
   it('says what the daemon said when Merge all finds nothing left to merge', async () => {

@@ -71,7 +71,7 @@ export function describeIsolationPreview(preview: IsolationPreview): IsolationPr
     case 'failed':
       return notice(
         "Could not read the Git repositories just now, so Ordewell can't say yet whether code tasks get isolated worktrees.",
-        `${sentence(preview.error ?? 'Git did not answer')} It is checked again when a run starts.`,
+        `${sentence(preview.error?.trim() || 'Git did not answer')} It is checked again when a run starts.`,
       );
   }
 }

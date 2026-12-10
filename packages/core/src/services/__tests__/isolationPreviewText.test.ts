@@ -65,6 +65,8 @@ describe('describeIsolationPreview', () => {
     ['The daemon is not running.', 'The daemon is not running. It is checked again when a run starts.'],
     ['Is the daemon up? ', 'Is the daemon up? It is checked again when a run starts.'],
     ['Stop! ', 'Stop! It is checked again when a run starts.'],
+    ['', 'Git did not answer. It is checked again when a run starts.'],
+    ['  ', 'Git did not answer. It is checked again when a run starts.'],
   ])('ends the failure %j with one stop before saying it is checked again', (error, note) => {
     expect(describeIsolationPreview(of('failed', [], { error })).note).toBe(note);
   });
