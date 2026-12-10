@@ -20,7 +20,8 @@ for or stores a password. There is no Ordewell server in between.
 
 ## Connect from the desktop app
 
-1. On the Welcome window, choose **Connect to a machine…**.
+1. On the Welcome window, choose **Connect to a machine…**. In a project
+   window, it is also in the project menu at the top left.
 2. Pick a machine from the list (machines you connected to before and the
    aliases in `~/.ssh/config`), or type `user@host` in **Host** and choose
    **Connect**.
@@ -66,8 +67,8 @@ ordewell tui --ssh <host> [path]
 ## Set up a new machine
 
 For a machine you cannot SSH into without a password yet, the desktop app can
-set up your side. In **Connect to a machine…**, choose
-**Set up a new machine…**.
+set up your side. In **Connect to a machine…** on the Welcome window, choose
+**Set up a new machine…**. The project menu's dialog does not offer it.
 
 First turn SSH on at the other machine yourself. The dialog shows the steps.
 Then enter the **Machine** (`user@host`) and a **Short name**, and choose

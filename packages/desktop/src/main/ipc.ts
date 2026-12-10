@@ -521,7 +521,8 @@ function registerRemote(deps: IpcDeps, handle: (channel: string, fn: (event: Ipc
       const folder = await remotes.listFolder(target, pathArg(rawPath));
       if (asked.calledOff) return cancelled;
       if (!folder.ok) return { ok: false, message: folder.message };
-      windows.openRemoteWorkspace(target, folder.path);
+      // Asked from a project window, it opens beside it, and a welcome window open there too stays.
+      windows.openRemoteWorkspace(target, folder.path, { closeWelcome: windows.contextOf(event.sender)?.kind === 'welcome' });
       recents.touch(folder.path, target);
       return connected;
     } finally {

@@ -9,7 +9,7 @@ import {
 } from './layout';
 
 /** The frame's own overlays: one at a time, so opening one closes another. */
-export type Overlay = 'palette' | 'needsYou' | 'more' | 'project' | undefined;
+export type Overlay = 'palette' | 'needsYou' | 'more' | 'project' | 'connect' | undefined;
 
 /**
  * The app's folders, as the title bar's project switcher reaches them. Main

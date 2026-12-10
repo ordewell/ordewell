@@ -20,8 +20,10 @@ type Phase =
  * Main runs ssh and checks every name the page sends; this dialog never sees
  * a password, a token or a prompt.
  */
-export function ConnectDialog({ onClose, reopen, platform }: {
+export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: {
   onClose(): void;
+  /** Whether it offers the setup helper, which main lets only the welcome window drive (M13). */
+  offerSetup?: boolean;
   /** This computer's, for the setup terminal's keys. */
   platform?: string;
   /** A recent remote folder: open it at once, connecting first. */
@@ -186,7 +188,7 @@ export function ConnectDialog({ onClose, reopen, platform }: {
               </label>
               <Button type="submit" variant="primary" size="sm" disabled={typed.trim() === ''}>Connect</Button>
             </form>
-            <Button size="sm" variant="ghost" className="welcome-connect-setup" onClick={() => setPhase({ kind: 'setup' })}>Set up a new machine…</Button>
+            {offerSetup && <Button size="sm" variant="ghost" className="welcome-connect-setup" onClick={() => setPhase({ kind: 'setup' })}>Set up a new machine…</Button>}
           </>
         )}
 

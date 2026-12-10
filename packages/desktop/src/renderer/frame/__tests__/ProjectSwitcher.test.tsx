@@ -1,6 +1,6 @@
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ActionResult, DaemonStatus, RecentWorkspace } from '../../../shared/bridge';
+import type { ActionResult, DaemonStatus, OrdewellBridge, RecentWorkspace, RemoteConnectView, RemoteFolderView, RemoteHost } from '../../../shared/bridge';
 import { registerFrameCommands } from '../commands';
 import { Frame } from '../Frame';
 import { FrameProvider, FrameStore, type ProjectsPort } from '../store';
@@ -30,6 +30,19 @@ function fakeProjects(initial: RecentWorkspace[]) {
       for (const cb of [...listeners]) cb();
     },
   };
+}
+
+/** main's side of the Connect dialog: one machine, its home folder, and what it was asked to open. */
+function installRemote() {
+  const remote = {
+    hosts: vi.fn(async (): Promise<RemoteHost[]> => [{ target: 'devbox', source: 'ssh-config' }]),
+    connect: vi.fn(async (target: string): Promise<RemoteConnectView> => ({ ok: true, target, home: '/home/me' })),
+    listFolder: vi.fn(async (_target: string, path: string): Promise<RemoteFolderView> => ({ ok: true, path, folders: [] })),
+    openFolder: vi.fn(async (target: string): Promise<RemoteConnectView> => ({ ok: true, target, home: '/home/me' })),
+    release: vi.fn(async () => undefined),
+  };
+  Object.defineProperty(window, 'ordewell', { value: { remote } as unknown as OrdewellBridge, configurable: true, writable: true });
+  return { remote };
 }
 
 let offs: Array<() => void> = [];
@@ -86,7 +99,7 @@ describe('the project switcher', () => {
     mount(RECENTS);
     fireEvent.click(switcher());
     expect(switcher()).toHaveAttribute('aria-expanded', 'true');
-    await waitFor(() => expect(items()).toEqual(['billing', 'docs', 'Open Folder…', 'Open in new window']));
+    await waitFor(() => expect(items()).toEqual(['billing', 'docs', 'Open Folder…', 'Connect to a machine…', 'Open in new window']));
     const menu = screen.getByRole('menu', { name: 'Switch project' });
     // This window's own folder is not a place to go, and a missing one cannot be opened.
     expect(within(menu).queryByText('acme')).not.toBeInTheDocument();
@@ -184,7 +197,65 @@ describe('the project switcher', () => {
     fireEvent.click(switcher());
     await waitFor(() => expect(screen.getByRole('menu', { name: 'Switch project' })).toHaveTextContent('No other recent folders'));
     act(() => projects.change([recent('/home/me/billing'), recent(HERE)]));
-    await waitFor(() => expect(items()).toEqual(['billing', 'Open Folder…', 'Open in new window']));
+    await waitFor(() => expect(items()).toEqual(['billing', 'Open Folder…', 'Connect to a machine…', 'Open in new window']));
+  });
+
+  it('opens the Connect dialog from Connect to a machine…, closes the menu, and gives focus back when it closes', async () => {
+    const { remote } = installRemote();
+    mount(RECENTS);
+    fireEvent.click(switcher());
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Connect to a machine…' }));
+    expect(screen.queryByRole('menu', { name: 'Switch project' })).not.toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Connect to a machine' });
+    expect(within(dialog).getByRole('textbox', { name: 'Host' })).toHaveFocus();
+    expect(await within(dialog).findByRole('button', { name: 'devbox' })).toBeInTheDocument();
+    expect(remote.hosts).toHaveBeenCalled();
+    // The setup helper writes this machine's ssh config, which main lets only the welcome window drive.
+    expect(within(dialog).queryByRole('button', { name: 'Set up a new machine…' })).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Connect to a machine' })).not.toBeInTheDocument();
+    expect(switcher()).toHaveFocus();
+  });
+
+  it('opens the chosen folder through main, which gives it a window of its own, and leaves this one as it was', async () => {
+    const { remote } = installRemote();
+    const { projects } = mount(RECENTS);
+    fireEvent.click(switcher());
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Connect to a machine…' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'devbox' }));
+    expect(remote.connect).toHaveBeenCalledWith('devbox');
+    fireEvent.click(await screen.findByRole('button', { name: 'Open this folder' }));
+    await waitFor(() => expect(remote.openFolder).toHaveBeenCalledWith('devbox', '/home/me'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /devbox/ })).not.toBeInTheDocument());
+    expect(projects.port.open).not.toHaveBeenCalled();
+    expect(switcher()).toHaveTextContent('acme');
+  });
+
+  it('offers Connect to a machine… in a remote window too', async () => {
+    installRemote();
+    const projects = fakeProjects([recent('/srv/app')]);
+    const store = new FrameStore({ workspace: '/srv/app', host: 'laptop', platform: 'linux', projects: projects.port });
+    render(<FrameProvider value={store}><Frame daemon={CONNECTED} /></FrameProvider>);
+    fireEvent.click(switcher());
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Connect to a machine…' }));
+    expect(screen.getByRole('dialog', { name: 'Connect to a machine' })).toBeInTheDocument();
+  });
+
+  it('reaches Connect to a machine… with the arrow keys', async () => {
+    installRemote();
+    mount(RECENTS);
+    switcher().focus();
+    fireEvent.keyDown(switcher(), { key: 'ArrowDown' });
+    const billing = await screen.findByRole('menuitem', { name: 'billing' });
+    expect(billing).toHaveFocus();
+    fireEvent.keyDown(billing, { key: 'ArrowUp' });
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowUp' });
+    const connect = screen.getByRole('menuitem', { name: 'Connect to a machine…' });
+    expect(connect).toHaveFocus();
+    fireEvent.keyDown(connect, { key: 'ArrowUp' });
+    expect(screen.getByRole('menuitem', { name: 'Open Folder…' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowDown' });
+    expect(connect).toHaveFocus();
   });
 
   it('opens a folder from the palette', async () => {

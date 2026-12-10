@@ -344,6 +344,10 @@ export class DaemonHost {
   private catalogRead = false;
   /** Set while a failed skills read waits for the daemon to be back. */
   private skillsRetry: (() => void) | null = null;
+  /** The latest isolation preview read's status listener, set while it is in flight or failed and waits for the daemon to be back. */
+  private isolationRetry: (() => void) | null = null;
+  /** Counts isolation preview reads: only the latest one shows or waits. */
+  private isolationReads = 0;
   private readonly agents: AgentDetection;
   /** What each chat instance keeps across a remount, by the place it is drawn in. */
   private readonly savedStates = new Map<string, unknown>();
@@ -538,11 +542,35 @@ export class DaemonHost {
    * a failed read is a `failed` preview, never a missing one.
    */
   private async readIsolationPreview(): Promise<void> {
+    // Two chats read at their ready at once: only the latest read shows its
+    // answer or waits, so an older one that settles late neither hides a
+    // newer preview nor leaves a listener behind.
+    this.isolationRetry?.();
+    const read = ++this.isolationReads;
+    let inFlight = true;
+    let connectedMeanwhile = false;
+    // The read at ready can come before the daemon is up, and nothing else
+    // reads it before a run starts: once main says it is connected, it is
+    // read again, as the skills are, so the card does not keep the failure.
+    // Listening from the start also catches a connection made while the
+    // failing read was still out.
+    const stop = window.ordewell.daemon.onStatus((status) => {
+      if (status.state !== 'connected') return;
+      if (inFlight) connectedMeanwhile = true;
+      else void this.readIsolationPreview();
+    });
+    this.isolationRetry = stop;
     try {
       const answer = await callDaemon('workspaces.isolationPreview', { workspace: this.workspace });
+      if (read !== this.isolationReads) return;
+      stop();
+      this.isolationRetry = null;
       this.emit({ type: 'isolationPreview', preview: answer.preview });
     } catch (error) {
+      if (read !== this.isolationReads) return;
+      inFlight = false;
       this.emit({ type: 'isolationPreview', preview: { status: 'failed', repos: [], shared: [], error: messageOf(error) } });
+      if (connectedMeanwhile) void this.readIsolationPreview();
     }
   }
 

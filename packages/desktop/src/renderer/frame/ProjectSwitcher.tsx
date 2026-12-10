@@ -30,7 +30,7 @@ function destinations(recents: readonly RecentWorkspace[], here: string): Destin
 
 /**
  * The project name at the head of the title bar, as a menu button: the recent
- * folders, Open Folder… and whether a choice opens a new window. Main decides
+ * folders, Open Folder…, Connect to a machine… and whether a choice opens a new window. Main decides
  * what a choice does (ADR-0063 H6), so this only says which folder.
  */
 export function ProjectSwitcher(): JSX.Element {
@@ -57,6 +57,14 @@ export function ProjectSwitcher(): JSX.Element {
     if (awaitingFocus.current && !interacted.current && menu.current?.contains(document.activeElement)) menu.current.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
     awaitingFocus.current = false;
   }, [open, recents]);
+
+  // The Connect dialog it opened gives focus back here when it closes, as the menu does.
+  const connecting = overlay === 'connect';
+  const wasConnecting = useRef(false);
+  useEffect(() => {
+    if (wasConnecting.current && !connecting && (!document.activeElement || document.activeElement === document.body)) button.current?.focus();
+    wasConnecting.current = connecting;
+  }, [connecting]);
 
   useEffect(() => {
     let live = true;
@@ -133,6 +141,12 @@ export function ProjectSwitcher(): JSX.Element {
               <button type="button" role="menuitem" aria-label="Open Folder…" aria-keyshortcuts={isMac(store.platform) ? 'Meta+O' : 'Control+O'} onClick={() => choose(undefined)}>
                 <span className="frame-project-entry">Open Folder…</span>
                 <kbd className="frame-menu-hint">{keys}</kbd>
+              </button>
+            </li>
+            <li role="none">
+              {/* The Welcome window's picker (ADR-0084 M12); the Frame draws it, and the folder opens in a window of its own. */}
+              <button type="button" role="menuitem" aria-label="Connect to a machine…" onClick={() => store.setOverlay('connect')}>
+                <span className="frame-project-entry">Connect to a machine…</span>
               </button>
             </li>
             <li role="none">
