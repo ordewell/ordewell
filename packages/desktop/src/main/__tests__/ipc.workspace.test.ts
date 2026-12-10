@@ -188,9 +188,11 @@ describe('the connect picker', () => {
   };
   const openRemoteWorkspace = vi.fn();
   const touch = vi.fn();
+  let context: { kind: 'welcome' } | { kind: 'workspace'; path: string; host?: string };
 
   beforeEach(() => {
     handlers.clear();
+    context = { kind: 'welcome' };
     for (const fn of [openRemoteWorkspace, touch, remotes.connect]) fn.mockClear();
     const inert = (): unknown => new Proxy(() => inert(), { get: (_target, key) => (key === 'then' ? undefined : inert()) });
     registerIpc({
@@ -203,7 +205,7 @@ describe('the connect picker', () => {
         ],
         touch,
       },
-      windows: { contextOf: () => ({ kind: 'welcome' }), all: () => [], openRemoteWorkspace },
+      windows: { contextOf: () => context, all: () => [], openRemoteWorkspace },
       proxy: inert(),
       holders: inert(),
       remotes,
@@ -228,7 +230,17 @@ describe('the connect picker', () => {
 
   it('opens the folder by the real path its machine gives, in a window of its own, and keeps it in recents', async () => {
     expect(await invoke(CHANNELS.remoteOpenFolder, 'devbox', '~/app')).toEqual({ ok: true, target: 'devbox', home: '/home/me' });
-    expect(openRemoteWorkspace).toHaveBeenCalledWith('devbox', '/home/me/app');
+    expect(openRemoteWorkspace).toHaveBeenCalledWith('devbox', '/home/me/app', { closeWelcome: true });
+    expect(touch).toHaveBeenCalledWith('/home/me/app', 'devbox');
+  });
+
+  it.each([
+    ['a project window', { kind: 'workspace' as const, path: '/srv/here' }],
+    ['a remote window', { kind: 'workspace' as const, path: '/srv/app', host: 'laptop' }],
+  ])('opens the folder in a window of its own from %s, and leaves a welcome window beside it open', async (_name, from) => {
+    context = from;
+    expect(await invoke(CHANNELS.remoteOpenFolder, 'devbox', '~/app')).toEqual({ ok: true, target: 'devbox', home: '/home/me' });
+    expect(openRemoteWorkspace).toHaveBeenCalledWith('devbox', '/home/me/app', { closeWelcome: false });
     expect(touch).toHaveBeenCalledWith('/home/me/app', 'devbox');
   });
 
@@ -250,7 +262,7 @@ describe('the connect picker', () => {
   it('opens the folder when asked again after a cancel', async () => {
     await invoke(CHANNELS.remoteRelease, 'devbox');
     await invoke(CHANNELS.remoteOpenFolder, 'devbox', '~/app');
-    expect(openRemoteWorkspace).toHaveBeenCalledWith('devbox', '/home/me/app');
+    expect(openRemoteWorkspace).toHaveBeenCalledWith('devbox', '/home/me/app', { closeWelcome: true });
   });
 
   it('opens nothing when the machine says there is no such folder', async () => {

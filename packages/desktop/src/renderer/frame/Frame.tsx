@@ -4,6 +4,7 @@ import { IconButton } from '@ordewell/ui/design';
 import type { DaemonStatus } from '../../shared/bridge';
 import { ActivityBar } from './ActivityBar';
 import { Banners } from './Banners';
+import { ConnectDialog } from '../welcome/ConnectDialog';
 import { CommandPalette } from './CommandPalette';
 import { DaemonWait } from './DaemonWait';
 import { isMac, matchesChord, parseChord } from './keys';
@@ -24,7 +25,9 @@ function useShortcuts(store: FrameStore): void {
   useEffect(() => {
     const mac = isMac(store.platform);
     const onKey = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.isComposing || store.getSnapshot().overlay === 'palette') return;
+      // The palette and the Connect dialog are modal: no command runs under them.
+      const overlay = store.getSnapshot().overlay;
+      if (event.defaultPrevented || event.isComposing || overlay === 'palette' || overlay === 'connect') return;
       if (event.key === 'Escape' && !store.getSnapshot().overlay && store.getSnapshot().layout.drawer) {
         event.preventDefault();
         store.dispatch({ type: 'closeDrawer' });
@@ -175,6 +178,8 @@ export function Frame({ daemon }: { daemon: DaemonStatus | undefined }): JSX.Ele
       <DaemonWait daemon={daemon} />
       <StatusBar daemon={daemon} />
       {overlay === 'palette' && <CommandPalette />}
+      {/* Outside the title bar, whose drag region would take its clicks. Main lets only the welcome window run the setup helper. */}
+      {overlay === 'connect' && <ConnectDialog platform={store.platform} offerSetup={false} onClose={() => store.setOverlay(undefined)} />}
       <div className="frame-live" role="status" aria-live="polite" aria-atomic="true">
         {/* A zero-width space on alternate messages, so a repeat is a change a screen reader says again. */}
         {announcement.text && `${announcement.text}${announcement.serial % 2 ? '​' : ''}`}
