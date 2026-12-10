@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-10
+
+### Fixed
+
+- When Ordewell cannot read the Git repositories, the note no longer ends in a doubled stop.
+
 ## [0.16.1] - 2026-12-10
 
 ### Added
