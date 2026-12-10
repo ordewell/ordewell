@@ -169,6 +169,13 @@ describe('a CSV that is not UTF-8', () => {
     expect(decodeDelimited(Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00]))).toBeUndefined();
   });
 
+  it('keeps Windows-1252 as Windows-1252 when a few of its bytes happen to be valid UTF-8', () => {
+    const cp1252 = (text: string): Uint8Array => Uint8Array.from([...text].map((ch) => ({ '„': 0x84, '“': 0x93, '®': 0xae, '«': 0xab, '»': 0xbb } as Record<string, number>)[ch] ?? ch.charCodeAt(0)));
+    for (const text of ['Name;Kommentar\nMüller;„Viel Spaß“\nKöln;schön\n', 'NESCAFÉ®,Genève,3\nCafé crème,Zürich\n', '«\u00a0Le café\u00a0»,très bien\nÉté\n']) {
+      expect(decodeDelimited(cp1252(text))).toBe(text);
+    }
+  });
+
   it('shows the binary notice for a zip named .csv, not its grid', async () => {
     const zip = String.fromCharCode(0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00, 0x08, 0x00, 0x00, 0x00);
     const harness = workspace(({ params }) => (params.encoding === 'base64' ? bytes(zip, 'application/zip') : { kind: 'binary', size: zip.length }));
