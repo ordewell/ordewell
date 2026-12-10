@@ -26,10 +26,10 @@ export function isBinaryDelimited(data: Uint8Array): boolean {
 
 /**
  * A delimited file's bytes as text, its byte order mark dropped, or undefined
- * for binary: UTF-16 by its BOM, UTF-8 where the bytes hold any UTF-8 beyond
- * ASCII (a stray invalid byte shown as U+FFFD, as an editor does), and
- * Windows-1252 where they hold none, the code page Excel on Windows saves a
- * "CSV (Comma delimited)" in.
+ * for binary: UTF-16 by its BOM, UTF-8 where the bytes hold more valid UTF-8
+ * characters beyond ASCII than invalid bytes (a stray invalid byte shown as
+ * U+FFFD, as an editor does), and Windows-1252 otherwise, the code page Excel
+ * on Windows saves a "CSV (Comma delimited)" in.
  */
 export function decodeDelimited(data: Uint8Array): string | undefined {
   if (isBinaryDelimited(data)) return undefined;
@@ -39,8 +39,17 @@ export function decodeDelimited(data: Uint8Array): string | undefined {
     return new TextDecoder('utf-8', { fatal: true }).decode(data);
   } catch {
     const utf8 = new TextDecoder('utf-8').decode(data);
-    // Lenient UTF-8 yields a character past ASCII, other than U+FFFD, only for a valid multi-byte sequence.
-    return /[\u0080-￼￾￿]/.test(utf8) ? utf8 : new TextDecoder('windows-1252').decode(data);
+    // Windows-1252 text holds a valid UTF-8 pair by chance ("ß“" is DF 93), so
+    // one is no proof: UTF-8 wins only where its valid characters outnumber the
+    // bytes it cannot read.
+    let valid = 0;
+    let invalid = 0;
+    for (let at = 0; at < utf8.length; at++) {
+      const code = utf8.charCodeAt(at);
+      if (code === 0xfffd) invalid++;
+      else if (code >= 0x80) valid++;
+    }
+    return valid > invalid ? utf8 : new TextDecoder('windows-1252').decode(data);
   }
 }
 

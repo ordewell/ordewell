@@ -248,6 +248,17 @@ describe('the sheet viewer in a file tab', () => {
     expect(cellTexts(grid)).toEqual([['', 'Name', 'City'], ['1', 'Zoë', 'Köln'], ['2', 'Renée', 'Zürich'], ['3', '\uFFFD', '']]);
   });
 
+  it('reads a Windows-1252 CSV as Windows-1252 when two of its bytes happen to be valid UTF-8', async () => {
+    // "ß“" is DF 93 in Windows-1252, which is also the UTF-8 for "ߓ".
+    const cp1252 = (text: string): Uint8Array => Uint8Array.from([...text].map((ch) => ({ '„': 0x84, '“': 0x93 } as Record<string, number>)[ch] ?? ch.charCodeAt(0)));
+    const data = cp1252('Name;Kommentar\nMüller;„Viel Spaß“\nKöln;schön\n');
+    workspace(({ params }) => (params.encoding === 'base64' ? bytesAnswer(data, 'text/csv') : { kind: 'binary', size: data.length }));
+    await mount();
+    open('umfrage.csv');
+    const grid = await screen.findByRole('grid', { name: 'umfrage.csv' });
+    expect(cellTexts(grid)).toEqual([['', 'Name', 'Kommentar'], ['1', 'Müller', '„Viel Spaß“'], ['2', 'Köln', 'schön']]);
+  });
+
   it('shows the binary notice, not a grid, for a zip named .csv', async () => {
     const zip = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00, 0x08, 0x00, 0x00, 0x00, 0x21, 0x00, ...new TextEncoder().encode('[Content_Types].xml')]);
     workspace(({ params }) => (params.encoding === 'base64' ? bytesAnswer(zip) : { kind: 'binary', size: zip.length }));
