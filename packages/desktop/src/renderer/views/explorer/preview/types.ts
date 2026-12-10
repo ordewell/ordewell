@@ -14,7 +14,11 @@ export type PreviewKind = 'markdown' | 'image' | 'video' | 'pdf' | 'docx' | 'she
 /** `source` is Monaco, as for any text file; `preview` is the viewer. */
 export type PreviewView = 'source' | 'preview';
 
-/** What a viewer is handed: the text of a text kind, the bytes of a byte kind. */
+/**
+ * What a viewer is handed: the text of a text kind, the bytes of a byte kind,
+ * and the bytes of a text kind whose `maxBytes` is over the text read's cap
+ * when the file is too large for that read.
+ */
 export type PreviewFile =
   | { kind: 'text'; text: string }
   | { kind: 'bytes'; data: Uint8Array<ArrayBuffer>; contentType: string };
@@ -48,7 +52,8 @@ export interface PreviewEntry {
   needsBytes: boolean;
   /**
    * The largest file the viewer draws; a larger one shows the too-large state.
-   * A text kind's is the daemon's text cap, a byte kind's at most its bytes cap.
+   * A text kind's is the daemon's text cap, or more where its viewer also reads
+   * bytes (delimited text); a byte kind's is at most its bytes cap.
    */
   maxBytes: number;
   /** What the tab opens on. Only a text kind can open on `source`. */

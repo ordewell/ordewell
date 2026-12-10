@@ -383,6 +383,15 @@ function PreviewTab({ api, tab, entry, toggle }: PreviewTabProps): JSX.Element {
     setLoad({ status: 'loading' });
     const settle = (next: PreviewLoad): void => { if (live) setLoad(next); };
     const tooLarge = (size: number): PreviewLoad | undefined => (size > entry.maxBytes ? { status: 'too-large', size, limit: entry.maxBytes } : undefined);
+    // Past the text read's cap, a text kind whose own cap is higher (delimited text) previews the bytes (types.ts, maxBytes).
+    const overTextCap = async (size: number, limit: number): Promise<PreviewLoad> => {
+      const refused: PreviewLoad = { status: 'too-large', size, limit: Math.min(limit, entry.maxBytes) };
+      if (size > entry.maxBytes || entry.maxBytes <= limit) return refused;
+      const read = await filesApi.bytes(targetRef.current, path);
+      if (read.kind === 'unsupported') return refused;
+      if (read.kind === 'too-large') return { status: 'too-large', size: read.size, limit: Math.min(read.limit, entry.maxBytes) };
+      return tooLarge(read.size) ?? { status: 'ready', file: { kind: 'bytes', data: read.data, contentType: read.contentType } };
+    };
     void (async () => {
       try {
         if (entry.needsBytes) {
@@ -394,7 +403,7 @@ function PreviewTab({ api, tab, entry, toggle }: PreviewTabProps): JSX.Element {
         }
         const read = await filesApi.content(targetRef.current, path);
         if (read.kind === 'binary') settle({ status: 'source' });
-        else if (read.kind === 'too-large') settle({ status: 'too-large', size: read.size, limit: Math.min(read.limit, entry.maxBytes) });
+        else if (read.kind === 'too-large') settle(await overTextCap(read.size, read.limit));
         // Unsaved edits are what the source shows, so the preview draws them too (drafts.ts).
         else settle(tooLarge(read.size) ?? { status: 'ready', file: { kind: 'text', text: (editable ? getDraft(tab.key)?.text : undefined) ?? read.text } });
       } catch (error) {
