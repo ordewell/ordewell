@@ -29,9 +29,12 @@ export type FileContent =
  * A file's bytes for a preview (ADR-0064 R5). `unsupported`: the daemon sent
  * no bytes, being older than `encoding` (a 0.16.0 one on another machine): it
  * answered as a plain read does, so the tab shows what it showed before.
+ * `hash` is the bytes' sha256, as a text read's is; `unchanged` answers a read
+ * that named the hash the file still has.
  */
 export type FileBytes =
-  | { kind: 'bytes'; data: Uint8Array<ArrayBuffer>; contentType: string; size: number }
+  | { kind: 'bytes'; data: Uint8Array<ArrayBuffer>; contentType: string; size: number; hash?: string }
+  | { kind: 'unchanged'; size: number }
   | { kind: 'too-large'; size: number; limit: number }
   | { kind: 'unsupported'; content: FileContent };
 
@@ -149,8 +152,9 @@ export function parseBytes(data: unknown): FileBytes | undefined {
     const bytes = decodeBase64(data.base64);
     // A body that does not decode to the size it names is not the file.
     if (bytes === undefined || bytes.length !== data.size) return undefined;
-    return { kind: 'bytes', data: bytes, contentType: data.contentType, size: data.size };
+    return { kind: 'bytes', data: bytes, contentType: data.contentType, size: data.size, ...(typeof data.hash === 'string' ? { hash: data.hash } : {}) };
   }
+  if (data.kind === 'unchanged') return { kind: 'unchanged', size: data.size };
   if (data.kind === 'too-large' && typeof data.limit === 'number') return { kind: 'too-large', size: data.size, limit: data.limit };
   const content = parseContent(data);
   return content ? { kind: 'unsupported', content } : undefined;
@@ -188,9 +192,13 @@ export const filesApi = {
   async content(target: ReadTarget, path: string): Promise<FileContent> {
     return parseContent(await call('files.content', { ...readParams(target), path })) ?? fail('a file');
   },
-  /** A file's bytes, text or not, for a preview; confined as `content` is, under the daemon's own cap. */
-  async bytes(target: ReadTarget, path: string): Promise<FileBytes> {
-    return parseBytes(await call('files.content', { ...readParams(target), path, encoding: 'base64' })) ?? fail('a file');
+  /**
+   * A file's bytes, text or not, for a preview; confined as `content` is, under the daemon's own cap.
+   * With `unlessHash`, `unchanged` while the file still has that hash, and no bytes.
+   */
+  async bytes(target: ReadTarget, path: string, unlessHash?: string): Promise<FileBytes> {
+    const params = { ...readParams(target), path, encoding: 'base64', ...(unlessHash !== undefined ? { unlessHash } : {}) };
+    return parseBytes(await call('files.content', params)) ?? fail('a file');
   },
   /** Paths whose name holds `query`, or with `text` the lines that do. */
   async find(target: ReadTarget, query: string, options: { text?: boolean; limit?: number } = {}): Promise<FindResult> {

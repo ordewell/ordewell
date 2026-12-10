@@ -188,6 +188,26 @@ describe('the image viewer', () => {
     expect(revoked).toContain(first);
   });
 
+  it('asks the daemon by the hash it shows on focus, and is sent no bytes while the file is unchanged', async () => {
+    let hash = 'h1';
+    const harness = workspace(({ params }) => (params.unlessHash === hash ? { kind: 'unchanged', hash, size: 4 } : { ...PNG, hash }));
+    await mount();
+    open('img/logo.png');
+    const first = (await screen.findByRole('img', { name: 'logo.png' })).getAttribute('src') ?? '';
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(harness.callsTo('files.content')).toHaveLength(2));
+    expect(harness.callsTo('files.content')[1]?.params).toMatchObject({ encoding: 'base64', unlessHash: 'h1' });
+    expect(screen.getByRole('img', { name: 'logo.png' })).toHaveAttribute('src', first);
+
+    hash = 'h2';
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(screen.getByRole('img', { name: 'logo.png' }).getAttribute('src')).not.toBe(first));
+    // The next focus asks against the file now drawn.
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(harness.callsTo('files.content')).toHaveLength(4));
+    expect(harness.callsTo('files.content')[3]?.params).toMatchObject({ unlessHash: 'h2' });
+  });
+
   it('pans by dragging once zoomed past the view, and not while it fits', async () => {
     workspace(() => PNG);
     await mount();

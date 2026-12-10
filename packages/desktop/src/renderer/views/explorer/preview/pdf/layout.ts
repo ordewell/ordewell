@@ -32,6 +32,23 @@ export function zoomOut(scale: number): number {
   return [...STEPS].reverse().find((step) => step < scale - 0.001) ?? MIN_SCALE;
 }
 
+/**
+ * The most pixels one page's canvas holds, as pdf.js's own viewer caps it
+ * (`maxCanvasPixels`): past it a page at a high zoom on a dense screen would
+ * take hundreds of megabytes, or more than Chromium draws at all.
+ */
+export const MAX_CANVAS_PIXELS = 2 ** 25;
+
+/**
+ * The pixel ratio to draw a page of `size` at `scale` with: the screen's, or
+ * less where that would pass {@link MAX_CANVAS_PIXELS}. The canvas fills the
+ * page's room whatever its pixels, so a capped page is only less sharp.
+ */
+export function canvasRatio(size: Size, scale: number, ratio: number): number {
+  const pixels = size.width * scale * ratio * size.height * scale * ratio;
+  return pixels <= MAX_CANVAS_PIXELS ? ratio : ratio * Math.sqrt(MAX_CANVAS_PIXELS / pixels);
+}
+
 /** Each page's top edge in the scroller's content at `scale`. */
 export function pageTops(sizes: readonly Size[], scale: number): number[] {
   const tops: number[] = [];

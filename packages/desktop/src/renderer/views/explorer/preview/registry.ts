@@ -18,16 +18,22 @@ const BYTES_CAP = 50 * MiB;
 
 type Shape = Omit<PreviewEntry, 'kind' | 'load'>;
 
-const TEXT: Shape = { needsBytes: false, maxBytes: TEXT_CAP, defaultView: 'source', toggle: true };
-const BYTES = (maxBytes: number): Shape => ({ needsBytes: true, maxBytes, defaultView: 'preview', toggle: false });
-/** Delimited text opens on its grid, and is read as bytes past the text cap, up to a workbook's cap. */
-const DELIMITED: Shape = { needsBytes: false, maxBytes: 20 * MiB, defaultView: 'preview', toggle: true };
+const TEXT: Shape = { needsBytes: false, bytesFallback: false, maxBytes: TEXT_CAP, defaultView: 'source', toggle: true };
+const BYTES = (maxBytes: number): Shape => ({ needsBytes: true, bytesFallback: false, maxBytes, defaultView: 'preview', toggle: false });
+/**
+ * Delimited text opens on its grid, and is read as bytes where the text read
+ * cannot answer: past the text cap, up to a workbook's cap, or in an encoding
+ * other than UTF-8, as Excel saves a CSV on Windows.
+ */
+const DELIMITED: Shape = { needsBytes: false, bytesFallback: true, maxBytes: 20 * MiB, defaultView: 'preview', toggle: true };
+/** An SVG is drawn from its bytes, as any image is, and is text too: its source stays a toggle away. */
+const SVG: Shape = { ...BYTES(20 * MiB), toggle: true };
 
 const KINDS: Readonly<Record<PreviewKind, { load: PreviewEntry['load']; extensions: Readonly<Record<string, Shape>> }>> = {
   markdown: { load: () => import('./viewers/markdown'), extensions: { md: TEXT, markdown: TEXT } },
   image: {
     load: () => import('./viewers/image'),
-    extensions: Object.fromEntries(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico', 'svg'].map((ext) => [ext, BYTES(20 * MiB)])),
+    extensions: { ...Object.fromEntries(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico'].map((ext) => [ext, BYTES(20 * MiB)])), svg: SVG },
   },
   video: { load: () => import('./viewers/video'), extensions: Object.fromEntries(['mp4', 'webm', 'mov', 'm4v'].map((ext) => [ext, BYTES(BYTES_CAP)])) },
   pdf: { load: () => import('./viewers/pdf'), extensions: { pdf: BYTES(BYTES_CAP) } },

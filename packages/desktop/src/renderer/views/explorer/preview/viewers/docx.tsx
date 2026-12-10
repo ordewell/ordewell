@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FileText } from 'lucide-react';
 import { EmptyState } from '@ordewell/ui/design';
-import { discardDocument, DocxError, fingerprint, linkTarget, prepareDocument, showDocument } from '../docxDocument';
-import { PreviewSkeleton } from '../shell';
+import { discardDocument, DocxError, linkTarget, prepareDocument, showDocument } from '../docxDocument';
+import { changedBytes, digestOf, type ChangedBytes } from '../live';
+import { PreviewSkeleton, useWebLink } from '../shell';
 import type { ViewerProps } from '../types';
 import './docx.css';
 
@@ -23,11 +24,15 @@ export default function DocxViewer({ path, file, readBytes, onError }: ViewerPro
   const root = useRef<ShadowRoot>();
   const [status, setStatus] = useState<Status>('drawing');
   // A refresh's bytes, held only until the next draw takes them: the shell keeps the first read, nothing keeps two.
-  const fresh = useRef<Uint8Array>();
-  const shown = useRef<string>();
+  const fresh = useRef<ChangedBytes>();
+  // The hash of what is drawn, which a focus asks the daemon against (live.ts).
+  const shown = useRef<Promise<string>>();
   const [version, setVersion] = useState(0);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const web = useWebLink();
+  const openWeb = useRef(web.open);
+  openWeb.current = web.open;
 
   useLayoutEffect(() => {
     const el = host.current as HTMLDivElement;
@@ -40,7 +45,7 @@ export default function DocxViewer({ path, file, readBytes, onError }: ViewerPro
       event.preventDefault();
       const target = linkTarget(anchor.getAttribute('href') ?? '');
       if (event.type !== 'click' || !target) return;
-      if ('web' in target) void window.ordewell.shell.openExternal(target.web);
+      if ('web' in target) openWeb.current(target.web);
       else (shadow.getElementById(target.anchor) ?? shadow.querySelector(`[name="${CSS.escape(target.anchor)}"]`))?.scrollIntoView({ block: 'start' });
     };
     shadow.addEventListener('click', follow);
@@ -57,9 +62,10 @@ export default function DocxViewer({ path, file, readBytes, onError }: ViewerPro
       onErrorRef.current('This file could not be read as a Word document.');
       return undefined;
     }
-    const data = fresh.current ?? file.data;
+    const data = fresh.current?.data ?? file.data;
+    const hash = fresh.current?.hash ?? file.hash;
     fresh.current = undefined;
-    shown.current = fingerprint(data);
+    shown.current = hash !== undefined ? Promise.resolve(hash) : digestOf(data);
     if (data.length === 0) {
       shadow.replaceChildren();
       setStatus('empty');
@@ -87,9 +93,11 @@ export default function DocxViewer({ path, file, readBytes, onError }: ViewerPro
   useEffect(() => {
     let live = true;
     const onFocus = (): void => {
-      readBytes(path).then((read) => {
-        if (!live || read.kind !== 'bytes' || fingerprint(read.data) === shown.current) return;
-        fresh.current = read.data;
+      const drawn = shown.current;
+      if (drawn === undefined) return;
+      drawn.then((hash) => changedBytes(readBytes, path, hash)).then((read) => {
+        if (!live || read === undefined) return;
+        fresh.current = read;
         setVersion((at) => at + 1);
       }, () => { /* a file that went away keeps its last drawing */ });
     };
@@ -102,6 +110,7 @@ export default function DocxViewer({ path, file, readBytes, onError }: ViewerPro
 
   return (
     <div className="pv-docx">
+      {web.notice}
       {status === 'plain' && <p className="pv-docx-note" role="status">Part of this document could not be laid out, so it is shown as plain text.</p>}
       {status === 'drawing' && <PreviewSkeleton label={`Drawing ${name}`} />}
       {status === 'empty' && (

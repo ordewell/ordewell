@@ -18,7 +18,7 @@ vi.mock('docx-preview', async (actual) => {
 });
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const openExternal = vi.fn(async () => ({ ok: true }));
+const openExternal = vi.fn(async (): Promise<{ ok: boolean; message?: string }> => ({ ok: true }));
 let created: string[];
 const revoked = vi.fn();
 
@@ -138,6 +138,18 @@ describe('the Word viewer', () => {
     expect((window as { pwned?: unknown }).pwned).toBeUndefined();
   });
 
+  it('says why a web link did not open, in main\'s words', async () => {
+    openExternal.mockResolvedValueOnce({ ok: false, message: 'Only https pages open from here.' });
+    const view = draw(docx({
+      body: link('rIdWeb', 'Plain web'),
+      relationships: [{ id: 'rIdWeb', type: 'hyperlink', target: 'http://example.com', external: true }],
+    }));
+    const root = await drawn(view, 'Plain web');
+    fireEvent.click([...root.querySelectorAll('a')].find((a) => a.textContent === 'Plain web') as HTMLAnchorElement);
+    expect(openExternal).toHaveBeenCalledWith('http://example.com/');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only https pages open from here.');
+  });
+
   it('shows a corrupt file as the error state, without drawing anything', async () => {
     const view = draw(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4, 5]));
     await waitFor(() => expect(view.onError).toHaveBeenCalledWith('This file is not a Word document the preview can read.'));
@@ -172,7 +184,8 @@ describe('the Word viewer', () => {
     await drawn(view, 'First draft');
 
     await act(async () => { window.dispatchEvent(new Event('focus')); });
-    expect(readBytes).toHaveBeenCalledWith('docs/letter.docx');
+    // Asked with the hash of what is drawn (live.ts).
+    expect(readBytes).toHaveBeenCalledWith('docs/letter.docx', expect.stringMatching(/^[0-9a-f]{64}$/));
     expect(view.root().textContent).toContain('First draft');
     expect(vi.mocked(docxPreview.renderDocument)).toHaveBeenCalledTimes(1);
 

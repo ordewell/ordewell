@@ -15,6 +15,21 @@ const SLICE = 256 * 1024;
 /** How many records the delimiter is guessed from. */
 const SAMPLE_RECORDS = 10;
 
+/**
+ * A delimited file's bytes as text, its byte order mark dropped: UTF-16 by
+ * its BOM, UTF-8 where the bytes are UTF-8, and Windows-1252 where they are
+ * not, the code page Excel on Windows saves a "CSV (Comma delimited)" in.
+ */
+export function decodeDelimited(data: Uint8Array): string {
+  if (data[0] === 0xff && data[1] === 0xfe) return new TextDecoder('utf-16le').decode(data);
+  if (data[0] === 0xfe && data[1] === 0xff) return new TextDecoder('utf-16be').decode(data);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(data);
+  } catch {
+    return new TextDecoder('windows-1252').decode(data);
+  }
+}
+
 export function stripBom(text: string): string {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }

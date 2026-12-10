@@ -19,9 +19,17 @@ export type PreviewView = 'source' | 'preview';
  * and the bytes of a text kind whose `maxBytes` is over the text read's cap
  * when the file is too large for that read.
  */
-export type PreviewFile =
+export type PreviewFile = (
   | { kind: 'text'; text: string }
-  | { kind: 'bytes'; data: Uint8Array<ArrayBuffer>; contentType: string };
+  | { kind: 'bytes'; data: Uint8Array<ArrayBuffer>; contentType: string }
+) & {
+  /**
+   * The daemon's sha256 of the file on disk this is, which a viewer asks the
+   * daemon against when the window regains focus (live.ts). None for an
+   * unsaved buffer, which is never replaced by the file on disk.
+   */
+  hash?: string;
+};
 
 export interface ViewerProps {
   /** The file's path in its repository, `docs/a.md`: what a relative link in it is resolved against. */
@@ -30,9 +38,10 @@ export interface ViewerProps {
   /**
    * Another file of the same repository and scope, by its path in the
    * repository, confined as every read is (ADR-0064 R3): Markdown's relative
-   * images. `unsupported` from a daemon too old for bytes.
+   * images. `unsupported` from a daemon too old for bytes; with
+   * `unlessHash`, `unchanged` while the file still has that hash.
    */
-  readBytes(path: string): Promise<FileBytes>;
+  readBytes(path: string, unlessHash?: string): Promise<FileBytes>;
   /** Opens another file of the same repository and scope in a tab, by its path in the repository: Markdown's relative links. */
   openFile?(path: string): void;
   /** The viewer cannot draw this file: the shell shows its error state, with a way to the file in an editor. */
@@ -53,13 +62,18 @@ export interface PreviewEntry {
   /** Bytes (`files.content` with `encoding=base64`), or the text a plain read answers. */
   needsBytes: boolean;
   /**
+   * A text kind whose viewer also draws bytes (delimited text): it reads them
+   * when the text read cannot answer, over the text cap or not UTF-8.
+   */
+  bytesFallback: boolean;
+  /**
    * The largest file the viewer draws; a larger one shows the too-large state.
    * A text kind's is the daemon's text cap, or more where its viewer also reads
    * bytes (delimited text); a byte kind's is at most its bytes cap.
    */
   maxBytes: number;
-  /** What the tab opens on. Only a text kind can open on `source`. */
+  /** What the tab opens on. Only a file with a toggle can open on `source`. */
   defaultView: PreviewView;
-  /** A source/preview toggle, and Mod+Shift+V: the text kinds only. */
+  /** A source/preview toggle, and Mod+Shift+V: a file that is text, an SVG's bytes included. */
   toggle: boolean;
 }

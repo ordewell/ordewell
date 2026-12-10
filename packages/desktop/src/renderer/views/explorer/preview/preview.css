@@ -2,6 +2,8 @@
 
 .pv-host { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: auto; }
 .pv-host > .fv-state { flex: 1 1 auto; }
+/* Holds focus only until its viewer draws what takes it (shell.tsx, useFocusInto). */
+.pv-host:focus { outline: none; }
 
 .pv-skeleton { display: flex; flex-direction: column; flex: 1 1 auto; gap: var(--ow-space-2); min-height: 0; padding: var(--ow-space-3); overflow: hidden; }
 .pv-skeleton-label { color: var(--ow-fg-secondary); font: var(--ow-type-small); }
@@ -10,3 +12,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .pv-skeleton-block { animation: fv-pulse 1.4s ease-in-out infinite; }
 }
+
+/* Why a link in a document did not open (shell.tsx, useWebLink). */
+.pv-link-notice { flex: 0 0 auto; margin: 0; padding: var(--ow-space-2) var(--ow-space-3); border-bottom: 1px solid var(--ow-border); color: var(--ow-fg); font: var(--ow-type-small); }

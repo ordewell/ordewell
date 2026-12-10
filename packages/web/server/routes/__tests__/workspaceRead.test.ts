@@ -144,6 +144,16 @@ describe.skipIf(!hasGit)('the user\'s file and git reads over HTTP (ADR-0064)', 
     expect(await get<ErrorBody>('/api/files/content', { workspace: group, repo: 'web', path: 'logo.png', encoding: 'hex' })).toMatchObject({ status: 400, body: { code: 'refused' } });
   });
 
+  it('answers unchanged, without the bytes, for unlessHash naming the file as it is', async () => {
+    const png = await get<FileContentResponse>('/api/files/content', { workspace: group, repo: 'web', path: 'logo.png', encoding: 'base64' });
+    const hash = png.body.kind === 'bytes' ? png.body.hash : '';
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    const same = await get<FileContentResponse>('/api/files/content', { workspace: group, repo: 'web', path: 'logo.png', encoding: 'base64', unlessHash: hash });
+    expect(same.body).toMatchObject({ kind: 'unchanged', hash, size: 7 });
+    const other = await get<FileContentResponse>('/api/files/content', { workspace: group, repo: 'web', path: 'logo.png', encoding: 'base64', unlessHash: 'f'.repeat(64) });
+    expect(other.body).toMatchObject({ kind: 'bytes', hash, size: 7 });
+  });
+
   it('finds by name and by text, capped', async () => {
     const byName = await get<FileFindResponse>('/api/files/find', { workspace: group, repo: 'api', query: 'server' });
     expect(byName.body).toMatchObject({ mode: 'name', matches: [{ path: 'src/server.ts' }], truncated: false });

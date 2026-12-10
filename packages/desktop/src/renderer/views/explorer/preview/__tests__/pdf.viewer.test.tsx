@@ -138,6 +138,19 @@ describe('the PDF viewer', () => {
     expect(zoomOut).toBeDisabled();
   });
 
+  it('draws a page at 400% on a 2x screen at no more pixels than pdf.js\'s own cap, less sharp rather than huge', async () => {
+    const { fake } = mount(() => fakeDocument([LETTER]));
+    const zoomIn = await screen.findByRole('button', { name: 'Zoom in' });
+    for (let i = 0; i < 20; i++) if (!(zoomIn as HTMLButtonElement).disabled) fireEvent.click(zoomIn);
+    await waitFor(() => expect(fake().drawn.some((d) => d.scale === 4)).toBe(true));
+    const { ratio } = fake().drawn.find((d) => d.scale === 4) as Drawn;
+    // At the screen's ratio of 2 it would be 6528 x 8448, 55 million pixels.
+    expect(ratio).toBeLessThan(2);
+    expect(Math.floor(816 * 4 * ratio) * Math.floor(1056 * 4 * ratio)).toBeLessThanOrEqual(2 ** 25);
+    // The page's room is the same: only its sharpness gives.
+    expect(screen.getByRole('region', { name: 'Page 1 of 1' })).toHaveStyle({ width: `${816 * 4}px`, height: `${1056 * 4}px` });
+  });
+
   it('moves a page at a time with its buttons and PageDown and PageUp, and to the ends with Home and End', async () => {
     const { fake } = mount(() => fakeDocument([LETTER, LETTER, LETTER, LETTER, LETTER, LETTER]));
     const count = await screen.findByRole('status', { name: 'Page 1 of 6' });

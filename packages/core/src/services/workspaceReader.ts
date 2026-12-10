@@ -957,12 +957,17 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     return answer(at, rel, await read());
   }
 
-  /** A file's bytes for a preview, text or not, under {@link DEFAULT_MAX_PREVIEW_BYTES}. */
-  async function bytes(target: ReadTarget, file: string): Promise<FileBytesResponse> {
+  /**
+   * A file's bytes for a preview, text or not, under {@link DEFAULT_MAX_PREVIEW_BYTES}; `unchanged` instead when
+   * they still hash to `unlessHash`, so a preview asking whether its file changed is not sent it again.
+   */
+  async function bytes(target: ReadTarget, file: string, unlessHash?: string): Promise<FileBytesResponse> {
     const { at, rel, size, read } = await located(target, file);
     if (size > maxPreviewBytes) return { at, path: rel, kind: 'too-large', size, limit: maxPreviewBytes };
     const data = await read();
-    return { at, path: rel, kind: 'bytes', base64: data.toString('base64'), contentType: contentTypeOf(rel), size: data.length };
+    const hash = createHash('sha256').update(data).digest('hex');
+    if (hash === unlessHash) return { at, path: rel, kind: 'unchanged', hash, size: data.length };
+    return { at, path: rel, kind: 'bytes', base64: data.toString('base64'), contentType: contentTypeOf(rel), hash, size: data.length };
   }
 
   /**

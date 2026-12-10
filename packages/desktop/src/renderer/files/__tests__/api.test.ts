@@ -36,6 +36,11 @@ describe('the daemon answers, read defensively', () => {
     expect(parseBytes({ kind: 'too-large', size: 9, limit: 4 })).toEqual({ kind: 'too-large', size: 9, limit: 4 });
   });
 
+  it('keeps the bytes\' hash, and reads unchanged as no bytes', () => {
+    expect(parseBytes({ kind: 'bytes', base64: 'AA==', contentType: 'image/png', hash: 'ab12', size: 1 })).toMatchObject({ kind: 'bytes', hash: 'ab12' });
+    expect(parseBytes({ kind: 'unchanged', hash: 'ab12', size: 1 })).toEqual({ kind: 'unchanged', size: 1 });
+  });
+
   it('takes a daemon too old for bytes at its plain answer, and refuses bytes that are not the file', () => {
     expect(parseBytes({ kind: 'binary', size: 5 })).toEqual({ kind: 'unsupported', content: { kind: 'binary', size: 5 } });
     expect(parseBytes({ kind: 'text', text: '<svg/>', hash: 'h', size: 6 })).toEqual({ kind: 'unsupported', content: { kind: 'text', text: '<svg/>', hash: 'h', size: 6 } });

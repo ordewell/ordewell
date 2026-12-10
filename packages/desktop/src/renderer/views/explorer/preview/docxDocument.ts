@@ -211,10 +211,3 @@ export function showDocument(root: ShadowRoot, prepared: PreparedDocument): () =
 export function discardDocument(prepared: PreparedDocument): void {
   for (const url of prepared.urls) URL.revokeObjectURL(url);
 }
-
-/** A cheap fingerprint of a file's bytes, to tell on focus whether it changed (FNV-1a, with the length). */
-export function fingerprint(data: Uint8Array): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < data.length; i++) hash = Math.imul(hash ^ (data[i] as number), 0x01000193);
-  return `${data.length}:${(hash >>> 0).toString(16)}`;
-}

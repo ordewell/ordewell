@@ -49,6 +49,11 @@ export function requestLine(tabKey: string, line: number): void {
   for (const listener of lineListeners) listener(tabKey);
 }
 
+/** Whether a line waits to be revealed in this tab: a tab that opens on a preview opens on its source instead. */
+export function hasLine(tabKey: string): boolean {
+  return pendingLines.has(tabKey);
+}
+
 export function takeLine(tabKey: string): number | undefined {
   const line = pendingLines.get(tabKey);
   pendingLines.delete(tabKey);

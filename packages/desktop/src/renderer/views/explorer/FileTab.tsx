@@ -10,7 +10,7 @@ import { useScope } from '../scope/useScope';
 import { clearDraft, getDraft, setDraft, stripDirtyMark, withDirtyMark } from './drafts';
 import { EditorPane } from './EditorPane';
 import { Banner, EditorSkeleton, FileHeader, formatSize, ScopeBadge } from './fileView';
-import { onLineRequest, openFile, parseFileTabId, takeLine } from './fileTabs';
+import { hasLine, onLineRequest, openFile, parseFileTabId, takeLine } from './fileTabs';
 import { hasPreviewToggle, previewFor } from './preview/registry';
 import { PreviewSkeleton, PreviewTooLarge, ViewerHost, ViewToggle } from './preview/shell';
 import { onPreviewToggle, requestPreviewToggle, setViewOf, viewOf } from './preview/toggle';
@@ -33,10 +33,12 @@ interface SourceTabProps {
   tab: Tab;
   /** The source/preview toggle, for a file that has one; Mod+Shift+V inside Monaco flips it too. */
   toggle?: { node: ReactNode; flip(): void };
+  /** Focus Monaco once it is made: the view was flipped to the source, so the keyboard follows. Read when the tab mounts. */
+  focus?: boolean;
 }
 
 /** A file in Monaco, or the notice for one it cannot open: the tab as it was before previews. */
-function SourceTab({ api, tab, toggle }: SourceTabProps): JSX.Element {
+function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Element {
   const { repo, path } = parseFileTabId(tab.id);
   const scope = tab.scope ?? CHECKOUT;
   const editable = scope.kind === 'checkout';
@@ -56,6 +58,7 @@ function SourceTab({ api, tab, toggle }: SourceTabProps): JSX.Element {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
   const editor = useRef<EditorHandle>();
+  const focusOnReady = useRef(focus);
   const baseHash = useRef<string | null>(null);
   const savedText = useRef('');
   // The buffer as last typed: the editor is already gone when the tab's own cleanup runs.
@@ -298,7 +301,11 @@ function SourceTab({ api, tab, toggle }: SourceTabProps): JSX.Element {
           onChange={onChange}
           onSave={() => void save()}
           {...(toggle ? { onTogglePreview: toggle.flip } : {})}
-          onReady={() => { const line = takeLine(tab.key); if (line !== undefined) editor.current?.revealLine(line); }}
+          onReady={() => {
+            const line = takeLine(tab.key);
+            if (line !== undefined) editor.current?.revealLine(line);
+            if (focusOnReady.current) editor.current?.focus();
+          }}
         />
       ) : (
         <FileNotice content={content} action={editable && openLabel ? <Button size="sm" icon={SquareArrowOutUpRight} onClick={() => void shell('openInEditor')}>{openLabel}</Button> : undefined} />
@@ -360,10 +367,12 @@ interface PreviewTabProps {
   entry: PreviewEntry;
   /** A text kind's toggle, and the way back to its source when the preview fails. */
   toggle?: { node: ReactNode; showSource(): void };
+  /** Focus the viewer once it is drawn: the view was flipped to the preview. Read when the tab mounts. */
+  focus?: boolean;
 }
 
 /** A file in its viewer (preview/registry.ts), inside the shell's header and states. */
-function PreviewTab({ api, tab, entry, toggle }: PreviewTabProps): JSX.Element {
+function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps): JSX.Element {
   const { repo, path } = parseFileTabId(tab.id);
   const scope = tab.scope ?? CHECKOUT;
   const editable = scope.kind === 'checkout';
@@ -374,9 +383,10 @@ function PreviewTab({ api, tab, entry, toggle }: PreviewTabProps): JSX.Element {
   const targetRef = useRef(target);
   targetRef.current = target;
   const [load, setLoad] = useState<PreviewLoad>({ status: 'loading' });
+  const focusViewer = useRef(focus);
   const baseTitle = stripDirtyMark(tab.title);
   // One function for the tab's life, so a viewer may depend on it in an effect.
-  const readBytes = useCallback((other: string) => filesApi.bytes(targetRef.current, other), []);
+  const readBytes = useCallback((other: string, unlessHash?: string) => filesApi.bytes(targetRef.current, other, unlessHash), []);
   const openOther = useCallback((other: string) => openFile(api, repo, other, scope, { preview: false }), [api, repo, scope]);
 
   useEffect(() => {
@@ -384,29 +394,29 @@ function PreviewTab({ api, tab, entry, toggle }: PreviewTabProps): JSX.Element {
     setLoad({ status: 'loading' });
     const settle = (next: PreviewLoad): void => { if (live) setLoad(next); };
     const tooLarge = (size: number): PreviewLoad | undefined => (size > entry.maxBytes ? { status: 'too-large', size, limit: entry.maxBytes } : undefined);
-    // Past the text read's cap, a text kind whose own cap is higher (delimited text) previews the bytes (types.ts, maxBytes).
-    const overTextCap = async (size: number, limit: number): Promise<PreviewLoad> => {
-      const refused: PreviewLoad = { status: 'too-large', size, limit: Math.min(limit, entry.maxBytes) };
-      if (size > entry.maxBytes || entry.maxBytes <= limit) return refused;
+    // Unsaved edits are what the source shows, so the preview draws them too (drafts.ts): as text, with no hash of the file on disk.
+    const draft = entry.toggle && editable ? getDraft(tab.key)?.text : undefined;
+    // The bytes, as a byte kind reads them and a text kind with a bytes fallback does (types.ts); `refused` where there are none.
+    const asBytes = async (refused: PreviewLoad): Promise<PreviewLoad> => {
       const read = await filesApi.bytes(targetRef.current, path);
-      if (read.kind === 'unsupported') return refused;
+      if (read.kind === 'unsupported' || read.kind === 'unchanged') return refused;
       if (read.kind === 'too-large') return { status: 'too-large', size: read.size, limit: Math.min(read.limit, entry.maxBytes) };
-      return tooLarge(read.size) ?? { status: 'ready', file: { kind: 'bytes', data: read.data, contentType: read.contentType } };
+      if (draft !== undefined) return tooLarge(read.size) ?? { status: 'ready', file: { kind: 'text', text: draft } };
+      return tooLarge(read.size) ?? { status: 'ready', file: { kind: 'bytes', data: read.data, contentType: read.contentType, ...(read.hash !== undefined ? { hash: read.hash } : {}) } };
     };
     void (async () => {
       try {
         if (entry.needsBytes) {
-          const read = await filesApi.bytes(targetRef.current, path);
-          if (read.kind === 'unsupported') settle({ status: 'source' });
-          else if (read.kind === 'too-large') settle({ status: 'too-large', size: read.size, limit: Math.min(read.limit, entry.maxBytes) });
-          else settle(tooLarge(read.size) ?? { status: 'ready', file: { kind: 'bytes', data: read.data, contentType: read.contentType } });
+          settle(await asBytes({ status: 'source' }));
           return;
         }
         const read = await filesApi.content(targetRef.current, path);
-        if (read.kind === 'binary') settle({ status: 'source' });
-        else if (read.kind === 'too-large') settle(await overTextCap(read.size, read.limit));
-        // Unsaved edits are what the source shows, so the preview draws them too (drafts.ts).
-        else settle(tooLarge(read.size) ?? { status: 'ready', file: { kind: 'text', text: (editable ? getDraft(tab.key)?.text : undefined) ?? read.text } });
+        if (read.kind === 'binary') settle(entry.bytesFallback ? await asBytes({ status: 'source' }) : { status: 'source' });
+        // Past the text read's cap, a text kind whose own cap is higher (delimited text) previews the bytes (types.ts, maxBytes).
+        else if (read.kind === 'too-large') {
+          const refused: PreviewLoad = { status: 'too-large', size: read.size, limit: Math.min(read.limit, entry.maxBytes) };
+          settle(read.size > entry.maxBytes || entry.maxBytes <= read.limit ? refused : await asBytes(refused));
+        } else settle(tooLarge(read.size) ?? { status: 'ready', file: draft !== undefined ? { kind: 'text', text: draft } : { kind: 'text', text: read.text, hash: read.hash } });
       } catch (error) {
         const gone = error instanceof FilesError && error.code === 'gone';
         if (gone) store.fallBack(repo, describeError(error));
@@ -455,6 +465,7 @@ function PreviewTab({ api, tab, entry, toggle }: PreviewTabProps): JSX.Element {
         readBytes={readBytes}
         openFile={openOther}
         fallback={<SourceFallback target={target} path={path} tabKey={tab.key} />}
+        autoFocus={focusViewer.current}
       />
     );
   }
@@ -478,14 +489,26 @@ function PreviewTab({ api, tab, entry, toggle }: PreviewTabProps): JSX.Element {
   );
 }
 
-/** A file with a viewer: its preview, or for a text kind the source, as the toggle was left. */
+/**
+ * A file with a viewer: its preview, or where it has a toggle its source, as
+ * the toggle was left. A line asked for (a search result) is in the source,
+ * so a tab asked for one shows its source. The keyboard follows a flip.
+ */
 function PreviewableTab({ api, tab, entry }: { api: FrameApi; tab: Tab; entry: PreviewEntry }): JSX.Element {
-  const [view, setView] = useState<PreviewView>(() => viewOf(tab.key, entry));
-  const choose = useCallback((next: PreviewView): void => {
+  const [view, setView] = useState<PreviewView>(() => {
+    if (!entry.toggle || !hasLine(tab.key)) return viewOf(tab.key, entry);
+    setViewOf(tab.key, 'source');
+    return 'source';
+  });
+  // Whether the view about to be drawn takes the keyboard: a flip yes, a line request no.
+  const focusNext = useRef(false);
+  const choose = useCallback((next: PreviewView, focus = true): void => {
+    focusNext.current = focus;
     setViewOf(tab.key, next);
     setView(next);
   }, [tab.key]);
   const flip = useCallback((): void => {
+    focusNext.current = true;
     setView((now) => {
       const next = now === 'source' ? 'preview' : 'source';
       setViewOf(tab.key, next);
@@ -495,13 +518,15 @@ function PreviewableTab({ api, tab, entry }: { api: FrameApi; tab: Tab; entry: P
 
   useEffect(() => {
     if (!entry.toggle) return undefined;
-    return onPreviewToggle((key) => { if (key === tab.key) flip(); });
-  }, [entry.toggle, tab.key, flip]);
+    const offToggle = onPreviewToggle((key) => { if (key === tab.key) flip(); });
+    const offLine = onLineRequest((key) => { if (key === tab.key && hasLine(key)) choose('source', false); });
+    return () => { offToggle(); offLine(); };
+  }, [entry.toggle, tab.key, flip, choose]);
 
   if (!entry.toggle) return <PreviewTab api={api} tab={tab} entry={entry} />;
   const node = <ViewToggle view={view} onChange={choose} platform={api.platform} />;
-  if (view === 'source') return <SourceTab api={api} tab={tab} toggle={{ node, flip }} />;
-  return <PreviewTab api={api} tab={tab} entry={entry} toggle={{ node, showSource: () => choose('source') }} />;
+  if (view === 'source') return <SourceTab api={api} tab={tab} toggle={{ node, flip }} focus={focusNext.current} />;
+  return <PreviewTab api={api} tab={tab} entry={entry} toggle={{ node, showSource: () => choose('source') }} focus={focusNext.current} />;
 }
 
 /** The registry decides first (preview/registry.ts): a file it names opens in its viewer, any other as before. */

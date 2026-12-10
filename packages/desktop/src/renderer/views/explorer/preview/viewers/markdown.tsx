@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import type { FileBytes } from '../../../../files/api';
 import { loadMonaco, type MonacoApi } from '../../../../monaco';
+import { useChangesOnDisk } from '../live';
 import { fragmentOf, linkKind, renderMarkdown, resolveInRepo } from '../markdown/render';
+import { useWebLink } from '../shell';
 import type { PreviewFile, ViewerProps } from '../types';
 import '../markdown/markdown.css';
 
@@ -38,10 +39,6 @@ function textOf(file: PreviewFile): string {
   return file.kind === 'text' ? file.text : new TextDecoder().decode(file.data);
 }
 
-function decodeText(read: FileBytes): string | undefined {
-  return read.kind === 'bytes' ? new TextDecoder().decode(read.data) : undefined;
-}
-
 /** A code block's language, as Monaco names it: `ts` is `typescript`. Undefined for one it does not know. */
 function languageFor(monaco: MonacoApi, name: string): string | undefined {
   const wanted = name.toLowerCase();
@@ -74,26 +71,11 @@ export default function MarkdownViewer({ path, file, readBytes, openFile }: View
   const html = useMemo(() => renderMarkdown(text), [text]);
   const root = useRef<HTMLDivElement>(null);
   const dark = useDark();
+  const web = useWebLink();
 
-  // The file on disk changes while the preview is open: read it again when the window comes back, as the source does.
+  // The file on disk changes while the preview is open: drawn anew when the window comes back, as the source is (live.ts).
   // Only when what is shown is the file on disk; an unsaved buffer stays as it is, and the source says the file changed.
-  useEffect(() => {
-    let live = true;
-    let disk: string | undefined;
-    const shown = textOf(file);
-    const reread = async (): Promise<string | undefined> => decodeText(await readBytes(path));
-    void reread().then((now) => { if (live && now === shown) disk = now; }, () => undefined);
-    const onFocus = (): void => {
-      if (disk === undefined) return;
-      void reread().then((now) => {
-        if (!live || now === undefined || now === disk) return;
-        disk = now;
-        setText(now);
-      }, () => undefined);
-    };
-    window.addEventListener('focus', onFocus);
-    return () => { live = false; window.removeEventListener('focus', onFocus); };
-  }, [file, path, readBytes]);
+  useChangesOnDisk({ path, file, readBytes }, (read) => setText(new TextDecoder().decode(read.data)));
 
   // Images of the repository, one read and one blob: URL each, however often the document shows them.
   useEffect(() => {
@@ -186,7 +168,7 @@ export default function MarkdownViewer({ path, file, readBytes, openFile }: View
     const href = link.getAttribute('href') ?? '';
     switch (link.dataset.mdLink) {
       case 'anchor': scrollTo(fragmentOf(href)); break;
-      case 'external': void window.ordewell.shell.openExternal(href); break;
+      case 'external': web.open(href); break;
       case 'file': {
         const target = resolveInRepo(path, href);
         if (target === undefined) break;
@@ -199,19 +181,22 @@ export default function MarkdownViewer({ path, file, readBytes, openFile }: View
   };
 
   return (
-    <div
-      ref={root}
-      className="md-preview"
-      role="document"
-      aria-label="Markdown preview"
-      tabIndex={0}
-      onClick={onClick}
-      onAuxClick={(event) => { if ((event.target as Element).closest('a')) event.preventDefault(); }}
-    >
-      {text.trim() === ''
-        ? <p className="md-body md-empty">This file is empty.</p>
-        // markdown-it with html:false escapes every tag the file holds (markdown/render.ts).
-        : <article className="md-body preview-foreign" dangerouslySetInnerHTML={{ __html: html }} />}
-    </div>
+    <>
+      {web.notice}
+      <div
+        ref={root}
+        className="md-preview"
+        role="document"
+        aria-label="Markdown preview"
+        tabIndex={0}
+        onClick={onClick}
+        onAuxClick={(event) => { if ((event.target as Element).closest('a')) event.preventDefault(); }}
+      >
+        {text.trim() === ''
+          ? <p className="md-body md-empty">This file is empty.</p>
+          // markdown-it with html:false escapes every tag the file holds (markdown/render.ts).
+          : <article className="md-body preview-foreign" dangerouslySetInnerHTML={{ __html: html }} />}
+      </div>
+    </>
   );
 }
