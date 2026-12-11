@@ -1,5 +1,5 @@
 import { spawnSync } from 'child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { createServer, type Server } from 'net';
 import { tmpdir } from 'os';
 import { delimiter, join } from 'path';
@@ -122,8 +122,40 @@ describe.skipIf(!available)('the PowerShell scripts, run by a real PowerShell', 
     const root = join(dir, "it's $(New-Item pwned) café ’x");
     for (const name of ['b', 'a', 'with space', '.hidden', 'née']) mkdirSync(join(root, name), { recursive: true });
     writeFileSync(join(root, 'file.txt'), '');
-    expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder(root)))).toEqual({ ok: true, path: root, folders: ['a', 'b', 'née', 'with space'] });
+    expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder(root)))).toEqual({ ok: true, path: root, folders: ['a', 'b', 'née', 'with space'], repos: [] });
     for (const where of [dir, root, process.cwd()]) expect(existsSync(join(where, 'pwned'))).toBe(false);
+  }, patient(30_000));
+
+  it('marks the folders that are git repositories: a .git folder, a worktree\'s .git file, a name in any letters', () => {
+    const root = join(dir, 'code');
+    mkdirSync(join(root, 'app', '.git'), { recursive: true });
+    mkdirSync(join(root, 'prova-àèìòù-日本', '.git'), { recursive: true });
+    mkdirSync(join(root, 'wt'), { recursive: true });
+    writeFileSync(join(root, 'wt', '.git'), 'gitdir: C:/elsewhere/.git/worktrees/wt\n');
+    mkdirSync(join(root, 'plain', 'sub', '.git'), { recursive: true });
+    expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder(root)))).toEqual({
+      ok: true, path: root, folders: ['app', 'plain', 'prova-àèìòù-日本', 'wt'], repos: ['app', 'prova-àèìòù-日本', 'wt'],
+    });
+  }, patient(30_000));
+
+  // Junctions and the hidden and system attributes are Windows's own.
+  it.runIf(windows)('marks a repository reached through a junction', () => {
+    const root = join(dir, 'code');
+    mkdirSync(join(dir, 'real', '.git'), { recursive: true });
+    mkdirSync(root);
+    symlinkSync(join(dir, 'real'), join(root, 'linked'), 'junction');
+    expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder(root)))).toEqual({ ok: true, path: root, folders: ['linked'], repos: ['linked'] });
+  }, patient(30_000));
+
+  it.runIf(windows)('lists a folder with the hidden attribute, as AppData, but not one Windows itself keeps hidden', () => {
+    const root = join(dir, 'code');
+    for (const name of ['AppData', 'Protected', 'shown']) mkdirSync(join(root, name), { recursive: true });
+    mkdirSync(join(root, 'AppData', '.git'));
+    // As git for Windows leaves its own folder.
+    expect(spawnSync('attrib', ['+h', join(root, 'AppData', '.git')]).status).toBe(0);
+    expect(spawnSync('attrib', ['+h', join(root, 'AppData')]).status).toBe(0);
+    expect(spawnSync('attrib', ['+h', '+s', join(root, 'Protected')]).status).toBe(0);
+    expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder(root)))).toEqual({ ok: true, path: root, folders: ['AppData', 'shown'], repos: ['AppData'] });
   }, patient(30_000));
 
   it('reads ~ and a relative path from the home there', () => {
@@ -131,7 +163,7 @@ describe.skipIf(!available)('the PowerShell scripts, run by a real PowerShell', 
     // Windows PowerShell makes an AppData folder in a home it has not seen.
     expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder('~')))).toMatchObject({ ok: true, path: dir, folders: expect.arrayContaining(['code']) });
     for (const path of ['~/code', '~\\code', 'code']) {
-      expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder(path)))).toEqual({ ok: true, path: join(dir, 'code'), folders: [] });
+      expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder(path)))).toEqual({ ok: true, path: join(dir, 'code'), folders: [], repos: [] });
     }
   }, patient(30_000));
 
@@ -146,7 +178,7 @@ describe.skipIf(!available)('the PowerShell scripts, run by a real PowerShell', 
   it.runIf(windows)('gives a folder typed in other letters the name the disk has', () => {
     mkdirSync(join(dir, 'My Code'));
     const typed = join(dir, 'My Code').toLowerCase().replace(/\\/g, '/');
-    expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder(typed)))).toEqual({ ok: true, path: join(dir, 'My Code'), folders: [] });
+    expect(parseFolderOutput(script(WINDOWS_SHELL.listFolder(typed)))).toEqual({ ok: true, path: join(dir, 'My Code'), folders: [], repos: [] });
   }, patient(30_000));
 
   it('says Ordewell is not there', () => {
@@ -409,7 +441,7 @@ describe.runIf(windows)('through the default shell of Windows OpenSSH', () => {
     const root = join(dir, 'code');
     mkdirSync(join(root, 'née'), { recursive: true });
     const out = through(shell, WINDOWS_SHELL.command.join(' '), WINDOWS_SHELL.listFolder(root));
-    expect(parseFolderOutput(out.stdout)).toEqual({ ok: true, path: root, folders: ['née'] });
+    expect(parseFolderOutput(out.stdout)).toEqual({ ok: true, path: root, folders: ['née'], repos: [] });
   }, patient(60_000));
 
   it.each(['cmd', 'PowerShell'] as const)('has no sh to run through %s, and says so with a status that is not ssh\'s own', (shell) => {

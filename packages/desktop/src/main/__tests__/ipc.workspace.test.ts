@@ -114,7 +114,7 @@ describe('a remote window', () => {
     restart: vi.fn(async () => ({ ok: true })),
     onStatus: () => () => undefined,
     connect: vi.fn(async (target: string) => ({ ok: true, target, home: '/home/me' })),
-    listFolder: vi.fn(async (_target: string, path: string) => ({ ok: true, path: path === '~/app' ? '/home/me/app' : path, folders: [] })),
+    listFolder: vi.fn(async (_target: string, path: string) => ({ ok: true, path: path === '~/app' ? '/home/me/app' : path, folders: [], repos: [] })),
     release: vi.fn(),
   };
   const openRemoteWorkspace = vi.fn();
@@ -183,7 +183,7 @@ describe('the connect picker', () => {
     connect: vi.fn(async (target: string) => ({ ok: true, target, home: '/home/me' })),
     listFolder: vi.fn(async (_target: string, path: string) => (path === '/nope'
       ? { ok: false, message: 'There is no folder /nope on devbox.' }
-      : { ok: true, path: path === '~/app' ? '/home/me/app' : path, folders: [] })),
+      : { ok: true, path: path === '~/app' ? '/home/me/app' : path, folders: [], repos: [] })),
     release: vi.fn(),
   };
   const openRemoteWorkspace = vi.fn();
@@ -299,7 +299,7 @@ describe('a connect picker whose page is taken down', () => {
         } as unknown as RemoteDaemon;
         return { ok: true, connection };
       },
-      listFolder: async (_target, path) => ({ ok: true, path, folders: [] }),
+      listFolder: async (_target, path) => ({ ok: true, path, folders: [], repos: [] }),
       restart: async () => { throw new Error('not asked'); },
       proxyOf: () => ({ call: async () => ({ ok: false, error: '' }), stream: () => () => {} }),
     });

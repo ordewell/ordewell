@@ -42,7 +42,7 @@ function setup(results: Array<RemoteConnectResult | (() => RemoteConnectResult |
       made.push(conn);
       return { ok: true, connection: conn } as const;
     }),
-    listFolder: vi.fn(async (_target: string, path: string) => ({ ok: true as const, path, folders: [] })),
+    listFolder: vi.fn(async (_target: string, path: string) => ({ ok: true as const, path, folders: [], repos: [] })),
     proxyOf: (conn) => {
       proxies.push({ port: conn.localPort, hostPort: conn.remotePort, token: conn.token });
       return { call: async () => ({ ok: true, status: 200, data: { from: conn.target } }), stream: () => () => {} } satisfies HolderProxy;
@@ -120,7 +120,7 @@ describe('RemoteMachines', () => {
     const { machines } = setup();
     expect(await machines.listFolder('devbox', '~')).toEqual({ ok: false, message: 'Not connected to devbox.' });
     await machines.connect('devbox');
-    expect(await machines.listFolder('devbox', '~')).toEqual({ ok: true, path: '~', folders: [] });
+    expect(await machines.listFolder('devbox', '~')).toEqual({ ok: true, path: '~', folders: [], repos: [] });
   });
 
   const OLD_DAEMON: RemoteConnectResult = { ok: false, step: 'contract', problem: { kind: 'mismatch', message: 'The daemon on devbox still runs 0.14.0.', command: 'ordewell stop --server', restartable: true } };

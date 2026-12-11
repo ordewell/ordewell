@@ -182,7 +182,14 @@ export const WINDOWS_SHELL: RemoteShell = {
       '}',
       '$full = Named $folder',
       'Say "folder $full"',
-      "Get-ChildItem -LiteralPath $full -Directory -ErrorAction SilentlyContinue | Where-Object { -not $_.Name.StartsWith('.') } | ForEach-Object { Say \"entry $($_.Name)\" }",
+      // Hidden folders such as AppData are listed, as a POSIX listing lists all but dot-folders; a folder both
+      // hidden and system is one Windows keeps from its own Explorer, such as the junctions a home holds for old names.
+      "$protected = [IO.FileAttributes]'Hidden, System'",
+      "Get-ChildItem -LiteralPath $full -Directory -Force -ErrorAction SilentlyContinue | Where-Object { -not $_.Name.StartsWith('.') -and ($_.Attributes -band $protected) -ne $protected } | ForEach-Object {",
+      '  Say "entry $($_.Name)"',
+      // `.git` is a folder in a repository and a file in a worktree; git for Windows makes it hidden.
+      "  if (Test-Path -LiteralPath (Join-Path $_.FullName '.git')) { Say \"repo $($_.Name)\" }",
+      '}',
       '',
     ].join('\n');
   },

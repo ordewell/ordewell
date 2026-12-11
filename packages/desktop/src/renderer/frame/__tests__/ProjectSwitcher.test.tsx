@@ -37,7 +37,7 @@ function installRemote() {
   const remote = {
     hosts: vi.fn(async (): Promise<RemoteHost[]> => [{ target: 'devbox', source: 'ssh-config' }]),
     connect: vi.fn(async (target: string): Promise<RemoteConnectView> => ({ ok: true, target, home: '/home/me' })),
-    listFolder: vi.fn(async (_target: string, path: string): Promise<RemoteFolderView> => ({ ok: true, path, folders: [] })),
+    listFolder: vi.fn(async (_target: string, path: string): Promise<RemoteFolderView> => ({ ok: true, path, folders: [], repos: [] })),
     openFolder: vi.fn(async (target: string): Promise<RemoteConnectView> => ({ ok: true, target, home: '/home/me' })),
     release: vi.fn(async () => undefined),
   };

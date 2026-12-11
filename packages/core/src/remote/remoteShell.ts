@@ -158,7 +158,7 @@ export const POSIX_SHELL: RemoteShell = {
       `cd -- ${shPath(path)} 2>/dev/null || { echo '${MARK} missing'; exit 0; }`,
       `printf '${MARK} folder %s\\n' "$(pwd -P)"`,
       // A name with a line break in it would read as two; it is left out.
-      `for d in *; do [ -d "$d" ] || continue; case "$d" in *'\n'*) continue;; esac; printf '${MARK} entry %s\\n' "$d"; done`,
+      `for d in *; do [ -d "$d" ] || continue; case "$d" in *'\n'*) continue;; esac; printf '${MARK} entry %s\\n' "$d"; if [ -e "$d/.git" ]; then printf '${MARK} repo %s\\n' "$d"; fi; done`,
       '',
     ].join('\n');
   },
@@ -293,7 +293,8 @@ export function parseHolderOutput(stdout: string): HolderOutput {
 const MAX_FOLDERS = 2000;
 
 export type FolderOutput =
-  | { ok: true; path: string; folders: string[] }
+  /** `repos` are the listed folders that hold a `.git`, a folder or a worktree's file. */
+  | { ok: true; path: string; folders: string[]; repos: string[] }
   | { ok: false; reason: 'missing' | 'unreadable' };
 
 export function parseFolderOutput(stdout: string): FolderOutput {
@@ -301,6 +302,8 @@ export function parseFolderOutput(stdout: string): FolderOutput {
   if (lines.some((line) => line.key === 'missing')) return { ok: false, reason: 'missing' };
   const path = lines.find((line) => line.key === 'folder')?.value;
   if (!path) return { ok: false, reason: 'unreadable' };
-  const folders = lines.filter((line) => line.key === 'entry' && line.value !== '').map((line) => line.value);
-  return { ok: true, path, folders: folders.sort((a, b) => a.localeCompare(b)).slice(0, MAX_FOLDERS) };
+  const named = (key: string): string[] => lines.filter((line) => line.key === key && line.value !== '').map((line) => line.value);
+  const folders = named('entry').sort((a, b) => a.localeCompare(b)).slice(0, MAX_FOLDERS);
+  const repos = new Set(named('repo'));
+  return { ok: true, path, folders, repos: folders.filter((name) => repos.has(name)) };
 }
