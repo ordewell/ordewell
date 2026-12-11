@@ -90,8 +90,9 @@ export interface ScriptStatus {
  * `VerdictEngine`, as a runner's `task_complete` call is handed to it.
  * `command` names the command of `commands` it ended on, as a reader would
  * type it; a `script` body is one step and names none. `errorTail` is the end
- * of what that step wrote to stderr. `fullOutput` is the file that holds all
- * of the attempt's output, since the task log keeps only its ends.
+ * of what that step wrote to stderr. `fullOutput` is the file that holds the
+ * attempt's output, all of it up to 2 MB and past that its first and last
+ * 1 MB, since the task log keeps only far shorter ends.
  */
 export type ScriptExit = (
   | { outcome: 'passed' }
@@ -100,7 +101,7 @@ export type ScriptExit = (
   | { outcome: 'stopped'; command?: string }
 ) & { fullOutput?: ScriptFullOutput };
 
-/** Where a script task attempt's whole output was saved, and how much of it a hard cap did not keep. */
+/** Where a script task attempt's output was saved, and how many characters from its middle the file dropped to keep its first and last 1 MB. */
 export interface ScriptFullOutput {
   file: string;
   droppedChars: number;

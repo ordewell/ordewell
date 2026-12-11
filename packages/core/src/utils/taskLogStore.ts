@@ -85,7 +85,8 @@ export function openTaskLog(location: TaskLogLocation, taskId: string, attempt?:
 }
 
 /**
- * Where a script task attempt's whole output goes, with its directory ready.
+ * Where a script task attempt's output goes, with its directory ready: all of
+ * it up to 2 MB, past that its first and last 1 MB (`ScriptRunner`).
  * The caller writes the file; it is named for the attempt's number so it sits
  * beside the log, and is no attempt of its own.
  */

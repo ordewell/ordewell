@@ -104,8 +104,9 @@ writes repository files.**
   keeps only the ends of a long output, so the whole of it is also streamed to
   a file beside the attempt's log (`<attempt>.output.txt`). The verdict names
   that file, and the handoff lists it as an artifact, because the reason a
-  command failed is often in the middle of what it printed. The file has a
-  guard of tens of megabytes, and what it does not keep is counted and said.
+  command failed is often in the middle of what it printed. The file keeps
+  the first and the last megabyte of an output, so one of up to two is whole;
+  what it drops between them is counted and said, in the file and the verdict.
 - **Only the planner writes the body.** The surfaces draw a script task as an
   ops task with its body, read-only, in place of a prompt, and the task editor
   leaves it alone; the user consents to it or does not.
@@ -433,3 +434,4 @@ minute is recorded beside its start.
 - 2026-11-14 — a `script` body whose first line is a `#!` line runs with the shell it names, on every path a body takes; before, `sh -c` ignored the line and a bash-only body failed in dash (`set -o pipefail`).
 - 2026-11-24 — running the plan is the user's one control for approving it; a run with nothing waiting in a scheduled run answers that it is already running and records no start (ADR-0030).
 - 2026-12-11 — a script task marked `outsideCheckout` runs from a scratch folder, past no merge gate and beside every merge ([ADR-0020](../isolation/0020-ops-tasks-and-merge-gates.md)).
+- 2026-12-11 — a script attempt's output file keeps the first and the last megabyte of its output, with a line between them saying how many characters were dropped; before, it kept the first 64 MiB and dropped the end, where a failure is usually reported.
