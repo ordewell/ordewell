@@ -171,6 +171,26 @@ function stoppedOn(result: GitResult): string {
   return firstLine(result.stderr) || firstLine(result.stdout) || `exit status ${result.code ?? 'unknown'}`;
 }
 
+/**
+ * The files git named as it refused to merge over the user's uncommitted or
+ * untracked files, which it does before touching anything; null for any other
+ * failure. Git runs in English here ({@link inEnglish}), and lists one file a
+ * line, indented, below the line that says why.
+ */
+export function refusedOverChanges(merge: GitResult): string[] | null {
+  const lines = `${merge.stderr}\n${merge.stdout}`.split(/\r?\n/);
+  const refusal = /would be (?:overwritten|removed) by merge/;
+  if (!lines.some((line) => refusal.test(line))) return null;
+  const files: string[] = [];
+  let listing = false;
+  for (const line of lines) {
+    if (refusal.test(line)) listing = true;
+    else if (listing && /^\s+\S/.test(line)) files.push(line.trim());
+    else listing = false;
+  }
+  return [...new Set(files)];
+}
+
 /** The oldest git all of Ordewell works on: `merge-tree --write-tree`. */
 const MINIMUM_GIT = '2.38';
 
@@ -1343,7 +1363,17 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
 
   mergeBlocks(run: IsolationRun): Promise<IsolationMergeBlock[]> {
     // In turn, so the integration branches it reads are between two landings, as a merge's are.
-    return this.inTurn(async () => this.blocksOf(run, await this.reposWithWork(run)));
+    // A lone repo is preflighted too: only a look that sees its overlap can wait for it without merging.
+    return this.inTurn(async () => this.blocksOf(run, await this.reposWithWork(run), { lone: true }));
+  }
+
+  async checkedOutHeads(run: IsolationRun): Promise<Record<string, string>> {
+    const heads: Record<string, string> = {};
+    for (const repo of run.repos) {
+      const head = await this.tryGit(repo.root, ['rev-parse', '-q', '--verify', 'HEAD']);
+      if (head.ok) heads[repo.path] = head.stdout.trim();
+    }
+    return heads;
   }
 
   async uncommittedOverlap(run: IsolationRun, taskId: string): Promise<UncommittedOverlap[]> {
@@ -1364,12 +1394,12 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   /** What keeps `repos`, those with work, from their merge now; read-only, as a preflight is. */
-  private async blocksOf(run: IsolationRun, repos: IsolationRepo[]): Promise<IsolationMergeBlock[]> {
+  private async blocksOf(run: IsolationRun, repos: IsolationRepo[], preflight: { lone?: boolean } = {}): Promise<IsolationMergeBlock[]> {
     // Only where a merge lands: one the run never touched takes nothing, whatever its user has checked out there (ADR-0042).
     const misplaced = await this.offBaseBranch(repos);
     if (misplaced.length > 0) return misplaced;
-    // One repo needs no preflight: its merge lands or is aborted whole, as it always has.
-    if (run.repos.length === 1 || !(await this.canPreflight())) return [];
+    // One repo needs no preflight to merge: it lands or is aborted whole, as it always has. A look has nothing to abort.
+    if ((run.repos.length === 1 && !preflight.lone) || !(await this.canPreflight())) return [];
     const blocked: IsolationMergeBlock[] = [];
     for (const repo of repos) {
       const block = await this.preflight(repo);
@@ -1478,17 +1508,26 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       ...(extra.error ? { error: extra.error } : {}),
       ...(landed.length > 0 ? { landed } : {}),
     });
+    // What the user's own tree kept back, untouched: it clears as they commit, stash or finish, as a preflight's block does.
+    const kept = (repo: IsolationRepo, reason: 'merge-in-progress' | 'uncommitted-changes', files: string[] = []): IsolationMergeResult => ({
+      outcome: 'blocked',
+      blocked: [{ repo: repo.path, reason, files }],
+      ...(landed.length > 0 ? { landed } : {}),
+    });
     for (const repo of repos) {
       // The user keeps working in this tree during a run. An unfinished merge
       // there is theirs: git refuses ours, and the abort below would otherwise
       // throw away their resolution as if it were ours.
-      if (await this.mergeInProgress(repo.root)) return stopped('failed', repo);
+      if (await this.mergeInProgress(repo.root)) return kept(repo, 'merge-in-progress');
       const message = runMergeMessage(this.bringsToHead(run, repo), this.deps.plannedWith?.() ?? false);
       const merge = await this.tryGit(repo.root, [...VERBATIM, 'merge', '--no-edit', ...(landsAsMergeCommit(repo) ? ['--no-ff'] : []), ...messageArgs(message), repo.integrationBranch]);
       if (merge.ok) {
         landed.push(repo.path);
         continue;
       }
+      // Refused before it began, so there is nothing of ours to abort (ADR-0014).
+      const inTheWay = refusedOverChanges(merge);
+      if (inTheWay) return kept(repo, 'uncommitted-changes', inTheWay);
       const files = await this.unmergedPaths(repo.root);
       // Not `abortMerge`: its `reset --hard` fallback is for Ordewell's own
       // integration worktree, and here it would discard uncommitted work.

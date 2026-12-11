@@ -16,7 +16,6 @@ import { PlanStore, assertAssignedRunners } from './PlanStore';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
 import type {
   IsolationHandoff,
-  IsolationMergeBlock,
   IsolationMergeResult,
   IsolationRevertResult,
   IsolationRun,
@@ -35,8 +34,8 @@ import { IsolationRunController, isRefused, type IsolationDecision, type Isolati
 import { completesTask, Landing, type LandingMessage, type LandingOutcome, type UnlandedOutcome } from './Landing';
 import { LimitPauses, type LimitWait, type ResumeNow } from './LimitPauses';
 import { TurnRetries, type RetryWait } from './TurnRetries';
-import { MergeBlockWait, blocksThatClear } from './MergeBlockWait';
-import { blockNotices } from './mergeResultNotice';
+import { MergeBlockWait, blocksThatClear, stopKey, type MergeWaiting } from './MergeBlockWait';
+import { blockNotices, retriesWhen, stoppedForYou } from './mergeResultNotice';
 import { IDLE_RUN, heldFrom, nextRunState, type RunEvent, type RunState } from './runState';
 import { Attempts, type Admitted, type AttemptEnvironment, type AttemptEnded, type EndedAttempt, type TaskAttemptSnapshot } from './Attempts';
 import { TaskControlError } from './TaskControlError';
@@ -420,12 +419,16 @@ export class TaskOrchestrator {
   /** Starts admitted and not yet claimed or let go; see {@link StartAdmission}. */
   private admissions = 0;
   private reviewApproved = false;
+  /** An automatic merge stopped, and no gate or close merges again until what stopped it clears; never for the rest of the run. */
   private autoMergeBlocked = false;
+  /** What the last automatic merge that stopped stopped on ({@link stopKey}), said once: the same stop again says nothing. */
+  private mergeStopSaid: string | null = null;
   /** Each gate and holding task {@link sayMergeWaits} has said, so a tick that finds the same wait says nothing. */
   private readonly mergeWaitsSaid = new Set<string>();
-  /** An automatic merge the user's checkout stopped, looked at again until it can go ahead. */
+  /** An automatic merge that stopped, looked at again until it can go ahead: when the checkout clears, or the user moves a HEAD. */
   private readonly mergeBlockWait = new MergeBlockWait({
     blocks: () => this.runs.mergeBlocks(),
+    heads: () => this.runs.checkedOutHeads(),
     cleared: () => this.mergeBlocksCleared(),
     failed: (err) => console.warn(`[TaskOrchestrator] Could not look at what keeps the automatic Merge all back: ${err instanceof Error ? err.message : String(err)}`),
   });
@@ -1034,16 +1037,21 @@ export class TaskOrchestrator {
     let result: IsolationMergeResult;
     let lease: ReservedLease | undefined;
     let refused: { error: unknown } | undefined;
+    let threw: unknown;
+    let headsBefore: Record<string, string> | null = null;
     try {
       // An automatic merge passes here as Merge all does: it reaches a checkout, and no claim would ever see it (ADR-0059 L1).
       const reserved = this.leases.reserve(this.leaseRequest('merge'));
       if ('refused' in reserved) throw new TaskControlError(reserved.refused);
       lease = reserved.lease;
-      result = await this.runs.merge();
+      // What the user acts on to free a merge that stops is measured from here: a move while it runs counts.
+      if (trigger) headsBefore = await this.runs.checkedOutHeads().catch((): null => null);
+      // An automatic merge that stops as it last stopped is no news, in the run's words or the merge's.
+      result = await this.runs.merge((r) => !trigger || r.outcome === 'merged' || stopKey(r) !== this.mergeStopSaid);
     } catch (err) {
       if (!trigger) refused = { error: err };
+      else threw = err;
       result = { outcome: 'failed', repo: SELF_REPO };
-      if (trigger) this.tell('error', `Automatic Merge all could not finish: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       lease?.release('merged');
       this.merging = --this.mergesInFlight > 0;
@@ -1053,25 +1061,50 @@ export class TaskOrchestrator {
       if (this.closeOwedToMerge && !this.merging) await this.tick();
       throw refused.error;
     }
-    if (!trigger && result.outcome === 'merged') this.autoMergeBlocked = false;
-    if (!this.autoMergeBlocked) this.mergeBlockWait.end();
-    if (trigger) {
-      this.autoMergeBlocked = result.outcome !== 'merged';
-      const waited = this.autoMergeBlocked && this.waitsOutMergeBlocks() ? blocksThatClear(result) : null;
-      if (waited) this.mergeBlockWait.begin(waited);
-      else this.mergeBlockWait.end();
-      this.emit('onAutoMerge', { trigger, result, ...(waited ? { waitedOut: true as const } : {}) });
-      const what = trigger.kind === 'gate' ? `Automatic Merge all for task ${this.store.get(trigger.taskId)?.order ?? trigger.taskId}` : 'Automatic Merge all at the end of the run';
-      if (waited) this.tell('warn', `${what} is held back: ${blockNotices(waited).join('; ')}. Ordewell looks again by itself, changing nothing in your checkout, and merges once that clears.`);
-      else if (this.autoMergeBlocked) {
-        this.tell('warn', trigger.kind === 'gate'
-          ? `${what} stopped. The merge gate is waiting for you.`
-          : `${what} stopped. The run is handed over to you to merge.`);
-      }
-    }
+    if (trigger) this.autoMergeEnded(trigger, result, threw, headsBefore);
+    else if (result.outcome === 'merged') this.forgetMergeStop();
     // The run's end closes the run itself, straight after.
     if (trigger?.kind !== 'run_end') await this.tick();
     return result;
+  }
+
+  /**
+   * An automatic merge ended. One that stopped holds every automatic merge
+   * back until what stopped it clears, at any supervisor level: the user's
+   * checkout clearing, looked at read-only, or the user acting, which moves a
+   * checked-out HEAD. Said once for each thing it stops on, so a retry that
+   * stops the same way adds no notice, event or wake.
+   */
+  private autoMergeEnded(trigger: AutoMergeTrigger, result: IsolationMergeResult, threw: unknown, headsBefore: Record<string, string> | null): void {
+    if (result.outcome === 'merged') {
+      this.forgetMergeStop();
+      this.emit('onAutoMerge', { trigger, result });
+      return;
+    }
+    this.autoMergeBlocked = true;
+    const key = stopKey(result);
+    const news = key !== this.mergeStopSaid;
+    this.mergeStopSaid = key;
+    // The user may have taken merging back while this one ran: nothing then to try again for.
+    const waits = this.mergesAutomatically();
+    if (waits) this.mergeBlockWait.begin(result, headsBefore);
+    else this.mergeBlockWait.end();
+    if (!news) return;
+    const byItself = waits ? blocksThatClear(result) : null;
+    this.emit('onAutoMerge', { trigger, result, ...(byItself ? { waitedOut: true as const } : {}) });
+    if (threw !== undefined) this.tell('error', `Automatic Merge all could not finish: ${threw instanceof Error ? threw.message : String(threw)}`);
+    const what = trigger.kind === 'gate' ? `Automatic Merge all for task ${this.store.get(trigger.taskId)?.order ?? trigger.taskId}` : 'Automatic Merge all at the end of the run';
+    const after = trigger.kind === 'gate' ? 'The merge gate is waiting for you' : 'The run is handed over to you to merge';
+    if (byItself) this.tell('warn', `${what} is held back: ${blockNotices(byItself).join('; ')}. Ordewell looks again by itself, changing nothing in your checkout, and merges once that clears.`);
+    else if (waits) this.tell('warn', `${what} stopped: ${stoppedForYou(result)}. ${after}; ${retriesWhen(result)}.`);
+    else this.tell('warn', `${what} stopped. ${after}.`);
+  }
+
+  /** Nothing stops automatic merging any more: a merge went ahead, by itself or the user's, or a new run began. */
+  private forgetMergeStop(): void {
+    this.autoMergeBlocked = false;
+    this.mergeStopSaid = null;
+    this.mergeBlockWait.end();
   }
 
   /**
@@ -2072,23 +2105,20 @@ export class TaskOrchestrator {
     return landed.filter((name) => !named.has(name));
   }
 
-  private waitsOutMergeBlocks(): boolean {
-    return this.mergesAutomatically() && this.deps.actsForUser();
-  }
-
   /** What a stopped automatic merge waits on, and when it is next looked at; null when nothing is waited out. */
-  get autoMergeWait(): { blocked: readonly IsolationMergeBlock[]; nextLookAt: number } | null {
+  get autoMergeWait(): MergeWaiting | null {
     return this.autoMergeBlocked ? this.mergeBlockWait.waiting : null;
   }
 
   /**
-   * What kept an automatic merge back has gone, or is no longer the user's
-   * checkout alone: merge again, at the gate the tick finds or, for a run that
-   * settled meanwhile, as its close would have. A merge that stops again says
-   * why as the first did. Unless the user has since taken merging back.
+   * What kept an automatic merge back has gone, is no longer the user's
+   * checkout alone, or the user moved a HEAD where it stopped: merge again, at
+   * the gate the tick finds or, for a run that settled meanwhile, as its close
+   * would have. A merge that stops on something new says why as the first
+   * did. Unless the user has since taken merging back.
    */
   private async mergeBlocksCleared(): Promise<void> {
-    if (!this.autoMergeBlocked || !this.waitsOutMergeBlocks()) return;
+    if (!this.autoMergeBlocked || !this.mergesAutomatically()) return;
     this.autoMergeBlocked = false;
     if (!this.startsOnTick) this.mergeOwedAtClose = true;
     await this.tick().catch((err: unknown) => this.tell('error', `Automatic Merge all could not finish: ${err instanceof Error ? err.message : String(err)}`));
@@ -2132,8 +2162,7 @@ export class TaskOrchestrator {
     const opening = !this.runs.isOpen;
     this.runs.open();
     if (!opening) return;
-    this.autoMergeBlocked = false;
-    this.mergeBlockWait.end();
+    this.forgetMergeStop();
     this.mergeWaitsSaid.clear();
     this.emit('onRunStarted', { origin });
   }
@@ -3212,8 +3241,7 @@ export class TaskOrchestrator {
     // Work merged by hand opens a gate as Merge all does; only git can tell.
     // A user task's gate counts too, though the scheduler never starts one.
     if (await this.runs.refreshInHead()) {
-      this.autoMergeBlocked = false;
-      this.mergeBlockWait.end();
+      this.forgetMergeStop();
       refreshed = true;
       waiting = this.gatedInPlan();
     }
@@ -3226,8 +3254,7 @@ export class TaskOrchestrator {
       this.sayMergeWaits(gate.id, holders);
       return refreshed ? 'refreshed' : null;
     }
-    // Another landing must not repeatedly attempt a merge the user now
-    // needs to resolve. A user merge or a new run releases this hold.
+    // No other tick merges while this one does; how it ends decides what holds the next.
     this.autoMergeBlocked = true;
     await this.mergeLanded({ kind: 'gate', taskId: gate.id });
     return 'merged';

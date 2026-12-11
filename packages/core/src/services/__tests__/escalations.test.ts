@@ -361,6 +361,18 @@ describe('what only a person can start', () => {
     expect(only.options.find((o) => o.id === 'force-start')?.confirm).toBe('It waits for Merge all: the work of #1 is not merged into your branch yet, so it would act without it. Starting it now is kept on the task.');
   });
 
+  it('says what an automatic merge that stopped for the user needs from them, and that it tries again by itself', () => {
+    const stop = { outcome: 'conflict' as const, repo: 'web', files: ['a.ts', 'b.ts'] };
+    const [only] = listFor(gated, { unmerged: ['t1'], run: { id: 'r1', mergeWait: { stop, byItself: false, blocked: [], nextLookAt: 0 } } });
+    expect(only.reason).toBe('Waits for Merge all: the work of #1 is not merged into your branch yet. Automatic merging stopped: merging into web conflicts in a.ts, b.ts: merge it with git and resolve the conflict, or change your branch so it no longer conflicts. Ordewell tries again by itself once your checked-out branch moves in web, or when you use Merge all.');
+  });
+
+  it('says what a stopped automatic merge waits out in the user\'s checkout', () => {
+    const blocked = [{ repo: '.', reason: 'uncommitted-changes' as const, files: ['x'] }];
+    const [only] = listFor(gated, { unmerged: ['t1'], run: { id: 'r1', mergeWait: { stop: { outcome: 'blocked', blocked }, byItself: true, blocked, nextLookAt: 0 } } });
+    expect(only.reason).toBe('Waits for Merge all: the work of #1 is not merged into your branch yet. It is held back because . has uncommitted changes to x; Ordewell looks again by itself and merges once that clears.');
+  });
+
   it('names a Merge all by what it would merge, so work landing later is another wait', () => {
     const done = [task('t1', 1, { status: 'completed' }), task('t2', 2, { status: 'completed' })];
     const idOf = (taskIds: string[], attempts: Record<string, number>, id = 'r1') =>

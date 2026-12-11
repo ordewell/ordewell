@@ -484,7 +484,7 @@ export type FakeIsolationCall =
   | { op: 'prepare' | 'reopen' | 'verifyRepair'; taskId: string }
   | { op: 'integrate'; taskId: string }
   | { op: 'release'; taskId: string; keep: boolean }
-  | { op: 'handoff' | 'pruneOrphans' | 'reviewDiff' | 'mergeIntoCheckedOut' | 'mergeBlocks' | 'sweep' | 'findInHead' | 'snapshotTree' | 'changedSince' | 'userBranchHolds' }
+  | { op: 'handoff' | 'pruneOrphans' | 'reviewDiff' | 'mergeIntoCheckedOut' | 'mergeBlocks' | 'checkedOutHeads' | 'sweep' | 'findInHead' | 'snapshotTree' | 'changedSince' | 'userBranchHolds' }
   | { op: 'diffSince' | 'restoreSince'; paths: string[] }
   | { op: 'discard'; integration: IntegrationDisposal }
   | { op: 'readLanded' | 'revert'; taskIds: readonly string[] };
@@ -513,6 +513,8 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
   conflictFiles = new Map<string, string[]>();
   /** What `mergeIntoCheckedOut` answers; a `merged` one also puts every landed task in HEAD, as git would. */
   mergeResult: IsolationMergeResult = { outcome: 'merged' };
+  /** What {@link checkedOutHeads} reads: the commit each repo has checked out, by path. Move one to stand for the user acting there. */
+  heads: Record<string, string> = { '.': 'head-1' };
   /** Task ids whose landed work `findInHead` finds in HEAD besides those a merge put there, as a merge by hand would. */
   mergedByHand = new Set<string>();
   /** What `snapshotTree` answers; null as for a workspace with no repo. */
@@ -764,6 +766,10 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
   async mergeBlocks(): Promise<IsolationMergeBlock[]> {
     this.log({ op: 'mergeBlocks' });
     return this.mergeResult.outcome === 'blocked' ? this.mergeResult.blocked : [];
+  }
+  async checkedOutHeads(): Promise<Record<string, string>> {
+    this.log({ op: 'checkedOutHeads' });
+    return { ...this.heads };
   }
   async findInHead(run: IsolationRun): Promise<string[]> {
     this.log({ op: 'findInHead' });

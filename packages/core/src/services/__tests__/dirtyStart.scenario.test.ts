@@ -107,7 +107,7 @@ describe.skipIf(!hasGit)('a dirty lone repository at the start of a run at Act',
     expect(readFileSync(join(result.workspace, 'README.md'), 'utf8')).toBe('hello, being edited\n');
   });
 
-  it('whose edit the run changes too: the landing is said, and git turns the merge away with the edit left as it was', async () => {
+  it('whose edit the run changes too: the landing is said, and git\'s refusal holds the merge back, waited out with the edit left as it was', async () => {
     const result = await runScenario({
       workspace: 'git', supervisorLevel: 'act', autonomy: 'full', autorun: true,
       settings: { mergeAtGatesAutomatically: true },
@@ -118,8 +118,8 @@ describe.skipIf(!hasGit)('a dirty lone repository at the start of a run at Act',
     });
 
     expect(said(result, 'warn', /without committing/).map((n) => n.message)).toEqual([expect.stringMatching(/"README\.md", which you are editing in your checkout/)]);
-    // A lone repository's Merge all has no preflight: git itself refuses, and nothing retries it yet.
-    expect(merges(result)).toEqual(['failed']);
+    // A lone repository's Merge all has no preflight: git itself refuses, which is a block the checkout clears (ADR-0014, ADR-0029).
+    expect(merges(result)).toEqual(['blocked']);
     expect(readFileSync(join(result.workspace, 'README.md'), 'utf8')).toBe('hello, being edited\n');
     expect(git(result.workspace, 'stash', 'list')).toBe('');
   });

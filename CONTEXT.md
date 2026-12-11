@@ -2722,15 +2722,17 @@ off by default, set in `/settings` (or `ordewell automerge` headless) and indepe
 (ADR-0029, ADR-0030). When a task waits on nothing but its merge gate — the
 *Start rule* gives no other reason — Ordewell runs Merge all
 itself through the same queue and preflight. A conflict or a dirty overlap
-aborts with the user's tree untouched, and the gate waits for the user with a
-notice. At Act a merge only the checkout stopped (wrong branch, merge in
-progress, uncommitted overlap) is looked at again until it can go ahead, and
-none runs while landed runner configuration no brief names is held outside Full. The orchestrator's `onAutoMerge` observer event carries the gated task
+stops it with the user's tree untouched, said once. At every Supervisor level a
+merge only the checkout stopped (wrong branch, merge in progress, uncommitted
+or untracked overlap) is looked at again until it can go ahead, and one that
+stopped for the user (a conflict, a partial landing, a git error) is tried
+again once their checked-out HEAD moves where it stopped; none runs while
+landed runner configuration no brief names is held outside Full. The orchestrator's `onAutoMerge` observer event carries the gated task
 and merge result for a supervisor's wake-up. A gate's merge also waits while an
 ops task runs: Ordewell says which task, wakes the supervisor and lists the gate
-as an **Escalation** until it ends (ADR-0020). A failed automatic merge that is
-not looked at again waits for
-a user merge or the next run before automatic merging resumes. The run's copy
+as an **Escalation** until it ends (ADR-0020). A stopped automatic merge holds
+gate and end-of-run merges only until what stopped it clears, or the user's
+Merge all; it never turns automatic merging off for the run. The run's copy
 is in `runSettings`, which the scheduler reads as it decides each merge (it
 holds no copy of its own); a change applies to it at once in the session it is
 made in. The timeline records "auto-merged for task N", attributed to "Ordewell setting". It also merges at the end of a run (ADR-0029): the

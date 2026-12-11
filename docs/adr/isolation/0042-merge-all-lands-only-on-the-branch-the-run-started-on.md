@@ -29,8 +29,9 @@ started on, and every surface names that branch.**
   `wrong-branch`, the branch expected and the one checked out, and nothing is
   merged anywhere. A repo the run never landed in takes nothing, whatever is
   checked out there, and the confirmation says "each repository it merges
-  into". A group of one is blocked by this and by a partial landing alone.
-- With automatic merging on and the supervisor at Act, a merge stopped by this
+  into". A group of one is blocked by this, by a partial landing and by the
+  user's own tree ([ADR-0014](0014-multi-repo-workspaces.md)).
+- With automatic merging on, at every supervisor level, a merge stopped by this
   check is looked at again by itself ([ADR-0029](../supervision/0029-the-supervisor.md));
   nothing switches a branch.
 - A repo in the middle of a rebase is told apart from one the user detached on
@@ -85,3 +86,4 @@ started on, and every surface names that branch.**
 - 2026-10-31 — a run with no base branch merges with a merge commit, never a fast-forward (ADR-0054).
 - 2026-11-03 — a live run holds its landing branch against a host's switch, detach or delete, and Merge all is preceded by a preflight over overlapping uncommitted work (ADR-0062 G7, G8).
 - 2026-12-02 — the branch check covers the repos with work, not every repo of the group.
+- 2026-12-11 — an automatic merge this check stopped is looked at again below Act too, and a group of one is also blocked by the user's own tree (ADR-0029, ADR-0014).

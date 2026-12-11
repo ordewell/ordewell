@@ -487,7 +487,7 @@ export interface IsolationMergeBlock {
  */
 export type IsolationMergeResult =
   | { outcome: 'merged' }
-  | { outcome: 'blocked'; blocked: IsolationMergeBlock[] }
+  | { outcome: 'blocked'; blocked: IsolationMergeBlock[]; landed?: string[] }
   | { outcome: 'conflict' | 'failed'; repo: string; files?: string[]; landed?: string[]; error?: string };
 
 /**
@@ -903,6 +903,13 @@ export interface IWorktreeIsolation {
    * at again, to start once the user's checkout lets it.
    */
   mergeBlocks?(run: IsolationRun): Promise<IsolationMergeBlock[]>;
+
+  /**
+   * The commit each repo of the run has checked out, keyed by its path, read
+   * with nothing changed; a repo git cannot read is left out. What a merge
+   * that stopped for the user watches, to try again once they act there.
+   */
+  checkedOutHeads?(run: IsolationRun): Promise<Record<string, string>>;
 
   /**
    * The files the task's last landing brought that the user's checkout holds

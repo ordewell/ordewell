@@ -385,9 +385,9 @@ everything below applies per repo of the group.
   the supervisor at Act, the handoff is sent marked as deferred to the
   supervisor, who may merge it. Every automatic merge goes through the same
   queue and preflight as the user's: a conflict or a dirty overlap aborts with
-  the user's tree untouched, and the gate, or the handoff, waits for the user,
-  or, at Act, is looked at again by itself where the user's checkout alone
-  stopped it (ADR-0029).
+  the user's tree untouched, and the gate, or the handoff, waits: looked at
+  again by itself where the user's checkout alone stopped it, otherwise tried
+  again once the user's checked-out HEAD moves there (ADR-0029).
   Merge all is available whenever a run has unmerged landings, including to open
   a merge gate during a run (ADR-0020); it takes turns with the landing queue,
   so it never reads an integration branch mid-landing. Preparing a task
@@ -767,3 +767,4 @@ literal git command lines or private fields.
 - 2026-12-02 — at Act a dirty tree starts the run from committed HEAD, with a notice and an overlap advisory at each landing ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
 - 2026-12-04 — Two tasks emptied the shared node_modules: an ops task's `npm ci` in the user's checkout, and a task's `npm ci` through a whole-folder link. Tasks are told the install is shared; package managers' records are no longer linked; the install is checked at run start and after each attempt.
 - 2026-12-08 — a landed task's handoff keeps the merge commits that landed it, so its diff is read after the clear-up forgets the run record.
+- 2026-12-11 — a stopped automatic merge is looked at again below Act too, and one that stopped for the user is tried again once their checked-out HEAD moves (ADR-0029).

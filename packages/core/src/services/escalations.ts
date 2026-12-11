@@ -13,8 +13,8 @@ import type { PendingApproval } from './PendingApprovals';
 import type { RunMergeView } from './SessionMessage';
 import { redactAgentText } from '../utils/redactSecrets';
 import { andList, heldBehindRefusal, type ModeRefusal } from './modeRefusal';
-import { blockNotices } from './mergeResultNotice';
-import type { IsolationMergeBlock } from '../interfaces/IWorktreeIsolation';
+import { blockNotices, retriesWhen, stoppedForYou } from './mergeResultNotice';
+import type { MergeWaiting } from './MergeBlockWait';
 
 /**
  * What an escalation waits on (ADR-0053). `approval`, `checkpoint`, `input`,
@@ -120,11 +120,12 @@ export interface EscalationRun {
   /** The run's close merges what landed by itself, so nobody has to; a Stop or a merge that stopped ends this, and the wait is real. */
   mergesAtClose: boolean;
   /**
-   * What the user's checkout holds an automatic merge back with, which
-   * Ordewell looks at again by itself and merges past once it clears; null
-   * (or absent) when no stopped merge is waited out.
+   * What an automatic merge stopped on, which Ordewell looks at again by
+   * itself: `byItself` when the user's checkout holds it back until it
+   * clears, otherwise until the user acts, which moves a checked-out HEAD.
+   * Null (or absent) when no stopped merge is waited on.
    */
-  mergeWait?: readonly IsolationMergeBlock[] | null;
+  mergeWait?: MergeWaiting | null;
   /** What Merge all would merge now. */
   merge: RunMergeView | null;
   /** The checks that have not passed work Merge all would merge (ADR-0055 D9): the user's is not held, and its confirmation names them. */
@@ -618,8 +619,10 @@ function heldByOps(run: EscalationRun): boolean {
 /** Why the automatic merge is held back and that it goes ahead by itself, as a sentence to append; empty when nothing holds it. */
 function mergeWaitNote(run: EscalationRun): string {
   if (heldByOps(run)) return ` Automatic merging waits for ${andList(run.opsInCheckout)}, which ${run.opsInCheckout.length === 1 ? 'runs' : 'run'} in your checkout.`;
-  if (!run.mergeWait?.length) return '';
-  return ` It is held back because ${blockNotices(run.mergeWait).join('; ')}; Ordewell looks again by itself and merges once that clears.`;
+  const wait = run.mergeWait;
+  if (!wait) return '';
+  if (!wait.byItself) return ` Automatic merging stopped: ${stoppedForYou(wait.stop)}. ${retriesWhen(wait.stop)}.`;
+  return wait.blocked.length > 0 ? ` It is held back because ${blockNotices(wait.blocked).join('; ')}; Ordewell looks again by itself and merges once that clears.` : '';
 }
 
 /** What a chosen option comes to: a command at the seam, or a Session operation that has none. */

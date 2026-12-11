@@ -222,12 +222,19 @@ answers `blocked` with each repo, its reason (`merge-in-progress`, `conflict`,
 `uncommitted-changes`, `partial-landing`, `wrong-branch`, `git-error`) and its files. A merge
 that still fails part-way answers `conflict` or `failed`, naming the repo it
 stopped in and the repos already `landed`, which stay merged; a `failed` one
-carries the first line git said, which the notice quotes, and none only for the
-user's own merge in progress. On git older than
+carries the first line git said, which the notice quotes. A repo that stops it
+on the user's own account, past every preflight — a merge of theirs in
+progress, or git refusing to merge over their uncommitted or untracked files
+("would be overwritten"), which it does before touching anything — answers
+`blocked` with `merge-in-progress` or `uncommitted-changes` and the files git
+named, and `landed` when repos before it merged. On git older than
 2.38, which has no `merge-tree --write-tree`, it merges repo by repo and stops at
-the first failure. A group of one needs no preflight — its one merge lands or is
-aborted whole — so it answers `merged`, `conflict` or `failed`, and is `blocked`
-only by a partial landing or by being on the wrong branch.
+the first failure. A group of one needs no preflight to merge — its one merge
+lands or is aborted whole — so it answers `merged`, `conflict` or `failed`, or
+`blocked` by a partial landing, the wrong branch or the user's own tree as
+above. What would block it, read without merging (`mergeBlocks`, which an
+automatic merge waiting on the checkout reads; ADR-0029), preflights a group of
+one too: a look has nothing to abort.
 Session broadcasts the answer as `isolation_merge`, so every surface can show
 it. During a run, the same Merge all merges what has landed so far and the run
 goes on (ADR-0020). Ordewell never resets a user branch — the rollback under *Atomic
@@ -406,3 +413,4 @@ Core, daemon, TUI, CLI and VS Code.
 - 2026-11-03 — *never resets a user branch* is about Ordewell's own account: a person's switch, commit or discard in their own branch through a host is ADR-0062's.
 - 2026-12-02 — at Act a dirty group starts from committed HEAD, and Merge all checks the branch only of repos with work (ADR-0078, ADR-0042).
 - 2026-12-04 — an incomplete shared install is among the notices (ADR-0013).
+- 2026-12-11 — git's refusal to merge over the user's files, and their own merge in progress, answer `blocked` (`uncommitted-changes`, `merge-in-progress`) in a group of one and past a group's preflight alike, with `landed` when repos before it merged; `mergeBlocks` preflights a group of one. Seen: a lone repo's dirty overlap came back `failed`, so the automatic merge never waited it out (ADR-0029).

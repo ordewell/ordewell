@@ -1238,7 +1238,7 @@ export class Session {
         merging: this.orchestrator.isMerging,
         autoMerges: this.orchestrator.mergesAtGates,
         mergesAtClose: this.orchestrator.mergesAtClose,
-        mergeWait: this.orchestrator.autoMergeWait?.blocked ?? null,
+        mergeWait: this.orchestrator.autoMergeWait,
         merge: this.runMergeView(),
         mergeHold: this.mergeHold(),
         opsInCheckout: this.opsInCheckout(),

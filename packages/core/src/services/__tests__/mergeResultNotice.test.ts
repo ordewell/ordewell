@@ -100,6 +100,16 @@ describe('describeMergeResult — a repo off the branch the run started on', () 
     );
   });
 
+  it('says which repositories merged before one whose uncommitted edit git would not merge over', () => {
+    const { level, message } = describeMergeResult({
+      outcome: 'blocked',
+      blocked: [{ repo: 'web', reason: 'uncommitted-changes', files: ['web.txt'] }],
+      landed: ['api'],
+    }, branch, true);
+    expect(level).toBe('warn');
+    expect(message).toBe('Stopped before web, which is as it was: web has uncommitted changes to web.txt. api was merged already and stays merged.');
+  });
+
   it('speaks of the checkout for a lone repository, and of a detached HEAD', () => {
     const { message } = describeMergeResult({
       outcome: 'blocked',
