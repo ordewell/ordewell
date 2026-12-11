@@ -759,9 +759,11 @@ index another git process held locked as the merge began,
 hour, changing nothing, and merges once it clears; the supervisor is not woken
 for it. A conflict, a partial landing or a git error waits for the user: the
 needs-you entry names the repo, the files and what to do, and on the same
-schedule Ordewell reads the user's checked-out HEAD in the repos it stopped in
+schedule Ordewell reads the user's checked-out HEAD in each repo of the run
 (one `rev-parse` each, against the HEAD read just before the merge) and tries
-again once one has moved; the user's Merge all goes ahead as before. Each
+again once one in a repo it stopped in has moved. A fix the user makes is
+seen at the next look, up to half an hour later once the schedule has grown;
+the user's Merge all goes ahead at once, as before. Each
 stop is said once: a retry that stops on the same repos, reasons and files
 adds no notice, `isolation_merge` or wake-up, and keeps the schedule it was on.
 With the setting off nothing of this runs.
