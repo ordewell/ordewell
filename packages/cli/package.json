@@ -59,8 +59,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@ordewell/core": "^0.16.2",
-    "@ordewell/web": "^0.16.2",
+    "@ordewell/core": "0.16.2",
+    "@ordewell/web": "0.16.2",
     "ws": "^8.18.0"
   },
   "devDependencies": {

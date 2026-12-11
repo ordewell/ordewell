@@ -399,8 +399,8 @@
     }
   },
   "dependencies": {
-    "@ordewell/core": "^0.16.2",
-    "@ordewell/ui": "^0.16.2"
+    "@ordewell/core": "0.16.2",
+    "@ordewell/ui": "0.16.2"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.1",

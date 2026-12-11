@@ -41,7 +41,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@ordewell/core": "^0.16.2",
+    "@ordewell/core": "0.16.2",
     "hono": "^4.6.0",
     "ws": "^8.18.0"
   },
