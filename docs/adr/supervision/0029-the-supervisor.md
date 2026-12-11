@@ -736,9 +736,11 @@ scheduler drives the run, a usage limit holds it, its tasks were started one at
 a time, or a script `run_script` added waits at its gate. A merge that ends, a
 verdict while other work runs, the setting turned on and a close's own merge
 each look for such a gate again. No merge comes without a gate: a pause alone
-merges nothing, and a task the same usage limit holds is merged for at the
-reset, not before, so landed work stays revertable until a gate needs it or the
-run ends. A running ops task still holds the merge, and is named.
+merges nothing. A usage-limit hold starts no plan task before its reset, on any
+runner, so while it lasts a gate merges only for what starts anyway: a queued
+start (a `run_script` or the user's Start) or a user task done by hand. Every
+other task is merged for at the reset, not before, so landed work stays
+revertable until a gate needs it or the run ends. A running ops task still holds the merge, and is named.
 
 **An added task waits for the user's Start first.** A task added since the
 user ran the plan is not approved, so no merge comes for its gate: needs-you

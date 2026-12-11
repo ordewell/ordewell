@@ -3269,9 +3269,17 @@ export class TaskOrchestrator {
     return 'merged';
   }
 
-  /** The tasks anywhere in the plan held back by nothing but their merge gate, read whether or not anything schedules the run. */
+  /**
+   * The tasks anywhere in the plan held back by nothing but their merge gate,
+   * read whether or not anything schedules the run. A usage-limit hold starts
+   * no plan task until its reset, so while it lasts only a queued start or a
+   * user task is held back by its gate alone; the rest are merged for at the
+   * reset, and landed work stays revertable until then (ADR-0029).
+   */
   private gatedInPlan(): Task[] {
-    return selectReadyTasks({ ...this.startRule(), active: this.attempts.slotsHeld, maxParallel: this.config.maxParallelSessions }).gated;
+    const gated = selectReadyTasks({ ...this.startRule(), active: this.attempts.slotsHeld, maxParallel: this.config.maxParallelSessions }).gated;
+    if (!this.runHeld) return gated;
+    return gated.filter((task) => task.type === 'user' || this.starts.queued.has(task.id));
   }
 
   /** A ready gate's automatic merge waits for the work in the user's checkout (ADR-0020): said once, as nothing else would. */

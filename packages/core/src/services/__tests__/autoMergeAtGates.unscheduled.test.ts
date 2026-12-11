@@ -86,16 +86,44 @@ async function heldRun(h: Harness, tasks: ReturnType<typeof createTask>[], runne
 }
 
 describe('a usage-limit hold', () => {
-  // Deploy runs on a runner the limit does not hold, so its gate is all that holds it back.
+  // On another runner, yet the hold still starts no plan task before its reset.
   const elsewhere = createTask({ id: 'o3', order: 3, title: 'Deploy', prompt: 'deploy', ops: true, dependencies: ['c1'], assignedRunner: 'codex' });
 
-  it('merges for a gate while an independent task waits out its usage limit', async () => {
+  it('merges nothing for a gated plan task the hold keeps from starting, on another runner too: the reset merges for it', async () => {
     const h = harness();
     h.setting(true);
     await heldRun(h, [change, elsewhere, long], ['claude-code', 'codex']);
+    await h.session.reschedule();
+    await settle();
+    expect(h.status('x9')).toBe('awaiting_user');
+    expect(h.merged()).toHaveLength(0);
+    expect(h.spawned('o3')).toBe(false);
+    expect(h.session.mergeGate('o3')).toEqual(['c1']);
+  });
+
+  it('merges for a user task at its gate while an independent task waits out its usage limit: the user does it by hand', async () => {
+    const h = harness();
+    h.setting(true);
+    const check = createTask({ id: 'u3', order: 3, title: 'Check', type: 'user', dependencies: ['c1'] });
+    await heldRun(h, [change, check, long]);
     expect(h.status('x9')).toBe('awaiting_user');
     await vi.waitFor(() => expect(h.merged()).toHaveLength(1));
-    expect(h.session.mergeGate('o3')).toEqual([]);
+    expect(h.session.mergeGate('u3')).toEqual([]);
+  });
+
+  it('run_script behind c1 during the hold is merged for and starts by itself', async () => {
+    const h = harness(true);
+    h.setting(true);
+    await heldRun(h, [change, long]);
+    expect(h.merged()).toHaveLength(0);
+    const call = h.session.execute({ command: 'run_script', title: 'Push main', commands: [['git', 'push', 'origin', 'main']], dependencies: ['#1'] }, { kind: 'planner-turn' });
+    await vi.waitFor(() => expect(h.messages.some((m) => m.type === 'approval_request')).toBe(true));
+    const card = h.messages.find((m): m is Extract<SessionMessage, { type: 'approval_request' }> => m.type === 'approval_request')!;
+    h.session.resolveApproval(card.id, true);
+    await call;
+    await vi.waitFor(() => expect(h.merged()).toHaveLength(1));
+    await vi.waitFor(() => expect(h.scripts.spawn).toHaveBeenCalled());
+    expect(h.status('x9')).toBe('awaiting_user');
   });
 
   it('merges nothing for a pause alone: no task waits at a gate', async () => {
@@ -259,12 +287,12 @@ describe('the setting turned on while the run is not scheduling', () => {
     await vi.waitFor(() => expect(h.merged()).toHaveLength(1));
   });
 
-  it('merges for a gate in a run a usage limit holds', async () => {
+  it('merges for a user task\'s gate in a run a usage limit holds', async () => {
     const h = harness();
     h.setting(false);
-    const elsewhere = createTask({ id: 'o3', order: 3, title: 'Deploy', prompt: 'deploy', ops: true, dependencies: ['c1'], assignedRunner: 'codex' });
-    await heldRun(h, [change, elsewhere, long], ['claude-code', 'codex']);
-    expect(h.session.mergeGate('o3')).toEqual(['c1']);
+    const check = createTask({ id: 'u3', order: 3, title: 'Check', type: 'user', dependencies: ['c1'] });
+    await heldRun(h, [change, check, long]);
+    expect(h.session.mergeGate('u3')).toEqual(['c1']);
     expect(h.merged()).toHaveLength(0);
     h.setting(true);
     await vi.waitFor(() => expect(h.merged()).toHaveLength(1));
