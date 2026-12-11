@@ -14,16 +14,18 @@ afterEach(async () => {
 const declaring = (order: number, title: string, repos: string[]): Task => ({ ...task(order, title), repos });
 
 describe.skipIf(!hasGit)('WorktreeIsolation over a repo group, with declared repos', () => {
-  it('lands none of a task that wrote a repo it does not declare, naming that repo', async () => {
+  // An undeclared repo is a read-only snapshot (GitWorktreeIsolation.snapshots.e2e.test.ts), so work lands there only
+  // from a worktree cut while the task declared it: its repos narrowed by an edit before it landed.
+  it('lands none of a task that wrote a repo it no longer declares, naming that repo', async () => {
     const dir = group();
     const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
     const run = await iso.startRun(dir);
     const integration = `ordewell/${run.id}/integration`;
     const before = Object.fromEntries(GROUP.map((repo) => [repo, git(join(dir, repo), 'rev-parse', integration)]));
-    const t = declaring(1, 'Api only', ['api']);
-    const { cwd } = await iso.prepare(t, run);
+    const { cwd } = await iso.prepare(declaring(1, 'Api only', ['api', 'web']), run);
     writeFileSync(join(cwd, 'api', 'route.ts'), 'route\n');
     writeFileSync(join(cwd, 'web', 'page.html'), 'page\n');
+    const t = declaring(1, 'Api only', ['api']);
 
     expect(await iso.integrate(t, run)).toBe('failed');
     for (const repo of GROUP) expect(git(join(dir, repo), 'rev-parse', integration), repo).toBe(before[repo]);
@@ -36,13 +38,14 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group, with declared rep
     expect(existsSync(cwd)).toBe(true);
   });
 
-  it('a retry once the repo is declared keeps what was written, holds a worktree for every repo, and lands it all', async () => {
+  it('a retry once the repo is declared again keeps what was written and lands it all', async () => {
     const dir = group();
     const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
     const run = await iso.startRun(dir);
-    const first = await iso.prepare(declaring(1, 'Api only', ['api']), run);
-    // Every repo's worktree is there whatever the task declares: the rest stay readable.
-    for (const repo of GROUP) expect(git(join(first.cwd, repo), 'branch', '--show-current'), repo).toBe(run.tasks['task-1'].branch);
+    const first = await iso.prepare(declaring(1, 'Api only', ['api', 'web']), run);
+    // A worktree for each repo it declares; the rest it reads from the run's snapshots.
+    for (const repo of ['api', 'web']) expect(git(join(first.cwd, repo), 'branch', '--show-current'), repo).toBe(run.tasks['task-1'].branch);
+    expect(git(join(first.cwd, 'infra'), 'branch', '--show-current')).toBe('');
     writeFileSync(join(first.cwd, 'api', 'route.ts'), 'route\n');
     writeFileSync(join(first.cwd, 'web', 'page.html'), 'page\n');
     expect(await iso.integrate(declaring(1, 'Api only', ['api']), run)).toBe('failed');

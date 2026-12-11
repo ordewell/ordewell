@@ -1,0 +1,163 @@
+// Part of GitWorktreeIsolation: a repo group's task reads the repos it does not declare through the run's read-only snapshots (ADR-0014). Helpers: gitWorktreeIsolationKit.ts
+//
+// The snapshot's shape was chosen by trying each candidate, made read-only
+// with `chmod -R a-w`, against the read commands a task runs (git 2.50, macOS):
+//
+//   shape                                   log show ls-tree cat-file rev-parse diff status  writes
+//   `git worktree add --detach`             ok  ok   ok      ok       ok        ok   ok      files denied, but `git commit`
+//                                                                                            succeeds: it writes the user's
+//                                                                                            object store and the worktree's
+//                                                                                            admin dir, both in their repo
+//   `git archive` into a folder             no  no   no      no       no        no   no      denied (no repository at all)
+//   `git clone --bare --shared`             ok  ok   ok      ok       ok        rev  no      denied; status and a plain diff
+//                                                                                            need a work tree
+//   `git init` + `objects/info/alternates`  ok  ok   ok      ok       ok        ok   ok      files and `git commit` denied
+//     + `checkout --detach <tip>`
+//
+// The last is a bare clone with alternates given a checkout: every command
+// works, nothing written reaches the user's repo, and it holds no ref or
+// remote of theirs, so it is the snapshot. (`git clone --shared` with a
+// checkout read the same, but carried their branch and an `origin` a push
+// from it would write.)
+
+import { describe, it, expect, afterEach } from 'vitest';
+import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { isAbsolute, join, relative } from 'path';
+import { fakeConfig, removeDir } from '../../testing';
+import { hasGit, create, git, task, roots, group, realpath, GROUP } from './gitWorktreeIsolationKit';
+import type { Task } from '../../models/Task';
+import type { IsolationRun, IWorktreeIsolation } from '../../interfaces/IWorktreeIsolation';
+
+const started: { iso: IWorktreeIsolation; run: IsolationRun }[] = [];
+
+afterEach(async () => {
+  while (started.length) {
+    const { iso, run } = started.pop()!;
+    await iso.discard(run, { integration: 'delete' }).catch(() => undefined);
+  }
+  while (roots.length) await removeDir(roots.pop()!);
+});
+
+const declaring = (order: number, title: string, repos: string[]): Task => ({ ...task(order, title), repos });
+
+async function startGroup() {
+  const dir = group();
+  const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+  const run = await iso.startRun(dir);
+  started.push({ iso, run });
+  return { dir, iso, run };
+}
+
+describe.skipIf(!hasGit)('WorktreeIsolation over a repo group: undeclared repos as read-only snapshots', () => {
+  it('answers every read command a task runs on an undeclared repo', async () => {
+    const { dir, iso, run } = await startGroup();
+    const { cwd } = await iso.prepare(declaring(1, 'Api only', ['api']), run);
+    const web = join(cwd, 'web');
+    const tipAtStart = git(join(dir, 'web'), 'rev-parse', `ordewell/${run.id}/integration`);
+
+    // Not a worktree of the task's branch: a checkout of the run's start, on no branch.
+    expect(git(web, 'branch', '--show-current')).toBe('');
+    expect(git(web, 'rev-parse', 'HEAD')).toBe(tipAtStart);
+    expect(git(web, 'log', '--format=%s', '-1')).toBe('initial');
+    expect(git(web, 'show', 'HEAD:index.html')).toBe('<p>web</p>');
+    expect(git(web, 'ls-tree', '--name-only', 'HEAD')).toBe('index.html');
+    expect(git(web, 'cat-file', '-t', 'HEAD')).toBe('commit');
+    expect(git(web, 'diff', 'HEAD')).toBe('');
+    expect(git(web, 'diff', `${tipAtStart}^{tree}`, 'HEAD')).toBe('');
+    expect(git(web, 'status', '--porcelain')).toBe('');
+  });
+
+  it('reads an undeclared repo as the run started, from outside the task workspace and every repo, and writes the declared one', async () => {
+    const { dir, iso, run } = await startGroup();
+    // A sibling lands in web after the run started; the snapshot is of the start.
+    const first = declaring(1, 'Web page', ['web']);
+    const one = await iso.prepare(first, run);
+    writeFileSync(join(one.cwd, 'web', 'page.html'), 'page\n');
+    expect(await iso.integrate(first, run)).toBe('merged');
+
+    const { cwd } = await iso.prepare(declaring(2, 'Api only', ['api']), run);
+    expect(readFileSync(join(cwd, 'web', 'index.html'), 'utf8')).toBe('<p>web</p>\n');
+    expect(existsSync(join(cwd, 'web', 'page.html'))).toBe(false);
+    const snapshot = realpath(join(cwd, 'web'));
+    for (const outside of [cwd, ...GROUP.map((repo) => join(dir, repo))]) expect(isInside(outside, snapshot), outside).toBe(false);
+    // The declared repo is the task's own worktree, on its branch.
+    expect(git(join(cwd, 'api'), 'branch', '--show-current')).toBe(run.tasks['task-2'].branch);
+    expect(run.tasks['task-2'].repos.web).toBeUndefined();
+  });
+
+  // File modes: Windows keeps no write bit on a directory, and root writes whatever the modes say.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('denies a write to the snapshot, by file or by git, and the user\'s repo takes nothing', async () => {
+    const { dir, iso, run } = await startGroup();
+    const { cwd } = await iso.prepare(declaring(1, 'Api only', ['api']), run);
+    const web = join(cwd, 'web');
+    const before = git(join(dir, 'web'), 'for-each-ref');
+
+    expect(() => writeFileSync(join(web, 'index.html'), 'changed\n')).toThrow(/EACCES|EPERM/);
+    expect(() => writeFileSync(join(web, 'new.html'), 'new\n')).toThrow(/EACCES|EPERM/);
+    expect(() => git(web, '-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'w')).toThrow();
+    expect(readFileSync(join(web, 'index.html'), 'utf8')).toBe('<p>web</p>\n');
+    expect(git(join(dir, 'web'), 'for-each-ref')).toBe(before);
+    expect(git(join(dir, 'web'), 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree '))).toHaveLength(1);
+  });
+
+  it.each(['keep', 'delete', 'delete-merged'] as const)('keeps the snapshots while the run goes on, and removes them when it ends (%s)', async (integration) => {
+    const { iso, run } = await startGroup();
+    const first = declaring(1, 'Api only', ['api']);
+    const { cwd } = await iso.prepare(first, run);
+    const snapshot = realpath(join(cwd, 'web'));
+    await iso.release(run, first.id, { keep: false });
+    // A task's end takes its way to the snapshot, never the snapshot: the next task reads it.
+    expect(existsSync(cwd)).toBe(false);
+    expect(readFileSync(join(snapshot, 'index.html'), 'utf8')).toBe('<p>web</p>\n');
+    await iso.pruneOrphans(run);
+    expect(existsSync(snapshot)).toBe(true);
+
+    await iso.prepare(declaring(2, 'Api again', ['api']), run);
+    await iso.discard(run, { integration });
+    for (const repo of GROUP) expect(existsSync(join(snapshot, '..', repo)), repo).toBe(false);
+    expect(existsSync(join(snapshot, '..'))).toBe(false);
+  });
+
+  it('reads a task\'s diff from the repos it declares, none from the ones it only read', async () => {
+    const { iso, run } = await startGroup();
+    const t = declaring(1, 'Api only', ['api']);
+    const { cwd } = await iso.prepare(t, run);
+    writeFileSync(join(cwd, 'api', 'route.ts'), 'route\n');
+
+    const diff = await iso.taskDiff?.(run, t.id, { names: true });
+    expect(diff).toMatchObject({ available: true });
+    expect(diff?.available && diff.text.split('\0').filter(Boolean)).toEqual(['api/route.ts']);
+  });
+
+  it('takes the snapshot of the run\'s start again for a run that has none, as one from before snapshots', async () => {
+    const { dir, iso, run } = await startGroup();
+    const first = declaring(1, 'Web page', ['web']);
+    const one = await iso.prepare(first, run);
+    writeFileSync(join(one.cwd, 'web', 'page.html'), 'page\n');
+    expect(await iso.integrate(first, run)).toBe('merged');
+    await removeDir(join(dir, '.ordewell', 'worktrees', run.id, 'snapshots'));
+
+    const { cwd } = await iso.prepare(declaring(2, 'Api only', ['api']), run);
+    expect(git(join(cwd, 'web'), 'rev-parse', 'HEAD')).toBe(run.repos.find((repo) => repo.path === 'web')!.baseRef);
+    expect(existsSync(join(cwd, 'web', 'page.html'))).toBe(false);
+  });
+
+  it('gives a worktree to an undeclared repo whose kept work a retry goes on from', async () => {
+    const { iso, run } = await startGroup();
+    // Its repos narrowed after it wrote web: the work there is kept, not lost to a snapshot.
+    const { cwd } = await iso.prepare(declaring(1, 'Api and web', ['api', 'web']), run);
+    writeFileSync(join(cwd, 'web', 'page.html'), 'page\n');
+    await iso.release(run, 'task-1', { keep: true });
+
+    const retry = await iso.prepare(declaring(1, 'Api and web', ['api']), run, 'restore');
+    expect(retry.restoration).toBe('restored');
+    expect(readFileSync(join(retry.cwd, 'web', 'page.html'), 'utf8')).toBe('page\n');
+    expect(git(join(retry.cwd, 'web'), 'branch', '--show-current')).toBe(run.tasks['task-1'].branch);
+    expect(git(join(retry.cwd, 'infra'), 'branch', '--show-current')).toBe('');
+  });
+});
+
+function isInside(parent: string, child: string): boolean {
+  const rel = relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}

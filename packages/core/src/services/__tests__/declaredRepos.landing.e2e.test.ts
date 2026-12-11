@@ -15,8 +15,8 @@ afterEach(async () => {
   while (roots.length) await removeDir(roots.pop()!);
 });
 
-/** A runner that writes one file in each repo it is told to, in the task workspace it was handed, then passes. */
-function writingRunner(repos: readonly string[]) {
+/** A runner that writes one file in each repo it is told to, in the task workspace it was handed, does `after`, then passes. */
+function writingRunner(repos: readonly string[], after?: () => void) {
   const runner: IRunner = {
     spawn: vi.fn(async (opts) => {
       const session = new FakeRunnerSession(`s-${opts.taskId}`, opts.taskId);
@@ -25,6 +25,7 @@ function writingRunner(repos: readonly string[]) {
           mkdirSync(join(opts.cwd!, repo), { recursive: true });
           writeFileSync(join(opts.cwd!, repo, `${opts.taskId}.txt`), `written by ${opts.taskId}\n`);
         }
+        after?.();
         session.reportComplete({ status: 'done', summary: 'Done.' });
       }, 5);
       return session;
@@ -63,19 +64,28 @@ function said(notifications: INotification): string {
     .join('\n');
 }
 
-function compose(root: string, writes: readonly string[] | IRunner) {
-  const runner = Array.isArray(writes) ? writingRunner(writes) : writes as IRunner;
+function compose(root: string, writes: readonly string[] | IRunner, after?: () => void) {
+  const runner = Array.isArray(writes) ? writingRunner(writes, after) : writes as IRunner;
   const notifications = fakeNotification();
   const isolation = createWorktreeIsolation({ config: fakeConfig({ worktreeIsolation: true }), resolvePath: async () => process.env.PATH ?? '' });
   const orchestrator = TaskOrchestrator.compose({ config: fakeConfig(), notifications, runner, output: new BufferedTaskOutputSource(), isolation, workspaceRoot: () => root });
   return { orchestrator, runner, notifications };
 }
 
+/**
+ * Task t1's repos narrowed to api while it runs, after its worktrees were cut with web declared. Undeclared from the
+ * start, web would be the run's read-only snapshot (GitWorktreeIsolation.snapshots.e2e.test.ts), which no write reaches
+ * a landing through.
+ */
+function narrowToApi(orchestrator: TaskOrchestrator): void {
+  orchestrator.storeInstance.update('t1', { repos: ['api'] });
+}
+
 describe.skipIf(!hasGit)('a change task in a repo group that writes a repo it does not declare (ADR-0014)', () => {
   it('waits on the user, naming the repo, and lands none of its work', async () => {
     const root = pair();
-    const { orchestrator, notifications } = compose(root, ['api', 'web']);
-    orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Change the api', prompt: 'write', repos: ['api'] })]);
+    const { orchestrator, notifications } = compose(root, ['api', 'web'], () => narrowToApi(orchestrator));
+    orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Change the api', prompt: 'write', repos: ['api', 'web'] })]);
     await orchestrator.approveReview();
 
     await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')?.status).toBe('awaiting_user'));
@@ -93,8 +103,8 @@ describe.skipIf(!hasGit)('a change task in a repo group that writes a repo it do
 
   it('lands its kept work once its repos include that repo, without running it again', async () => {
     const root = pair();
-    const { orchestrator, runner } = compose(root, ['api', 'web']);
-    orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Change the api', prompt: 'write', repos: ['api'] })]);
+    const { orchestrator, runner } = compose(root, ['api', 'web'], () => narrowToApi(orchestrator));
+    orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Change the api', prompt: 'write', repos: ['api', 'web'] })]);
     await orchestrator.approveReview();
     await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')?.awaitingReason).toBe('landing-failed'));
 
@@ -112,10 +122,13 @@ describe.skipIf(!hasGit)('a change task in a repo group that writes a repo it do
     const root = pair();
     const write = (cwd: string, repo: string) => writeFileSync(join(cwd, repo, 't1.txt'), `written by t1 in ${repo}\n`);
     const { runner, seen } = actingRunner((cwd, spawn) => {
-      if (spawn === 1) for (const repo of ['api', 'web']) write(cwd, repo);
+      if (spawn === 1) {
+        for (const repo of ['api', 'web']) write(cwd, repo);
+        narrowToApi(orchestrator);
+      }
     });
     const { orchestrator } = compose(root, runner);
-    orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Change the api', prompt: 'write', repos: ['api'] })]);
+    orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Change the api', prompt: 'write', repos: ['api', 'web'] })]);
     await orchestrator.approveReview();
     await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')?.awaitingReason).toBe('landing-failed'));
 
@@ -133,10 +146,13 @@ describe.skipIf(!hasGit)('a change task in a repo group that writes a repo it do
     const root = pair();
     const { runner, seen } = actingRunner((cwd, spawn) => {
       writeFileSync(join(cwd, 'api', 't1.txt'), 'api\n');
-      if (spawn === 1) writeFileSync(join(cwd, 'web', 't1.txt'), 'web\n');
+      if (spawn === 1) {
+        writeFileSync(join(cwd, 'web', 't1.txt'), 'web\n');
+        narrowToApi(orchestrator);
+      }
     });
     const { orchestrator } = compose(root, runner);
-    orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Change the api', prompt: 'write', repos: ['api'] })]);
+    orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Change the api', prompt: 'write', repos: ['api', 'web'] })]);
     await orchestrator.approveReview();
     await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')?.awaitingReason).toBe('landing-failed'));
 
@@ -150,10 +166,13 @@ describe.skipIf(!hasGit)('a change task in a repo group that writes a repo it do
     const root = pair();
     const { runner, seen } = actingRunner((cwd, spawn) => {
       writeFileSync(join(cwd, 'api', 't1.txt'), 'api\n');
-      if (spawn === 1) writeFileSync(join(cwd, 'web', 't1.txt'), 'web\n');
+      if (spawn === 1) {
+        writeFileSync(join(cwd, 'web', 't1.txt'), 'web\n');
+        narrowToApi(orchestrator);
+      }
     });
     const { orchestrator } = compose(root, runner);
-    orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Change the api', prompt: 'write', repos: ['api'] })]);
+    orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Change the api', prompt: 'write', repos: ['api', 'web'] })]);
     await orchestrator.approveReview();
     await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')?.awaitingReason).toBe('landing-failed'));
 
@@ -173,9 +192,10 @@ describe.skipIf(!hasGit)('a change task in a repo group that writes a repo it do
     const { runner } = actingRunner((cwd) => {
       writeFileSync(join(cwd, 'api', 't1.txt'), 'api\n');
       rmSync(join(cwd, 'web'), { recursive: true, force: true });
+      narrowToApi(orchestrator);
     });
     const { orchestrator, notifications } = compose(root, runner);
-    orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Change the api', prompt: 'write', repos: ['api'] })]);
+    orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Change the api', prompt: 'write', repos: ['api', 'web'] })]);
     await orchestrator.approveReview();
     await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')?.awaitingReason).toBe('landing-failed'));
 

@@ -62,6 +62,7 @@ import { landingMessage, messageArgs, revertMessage, runMergeMessage, type Landi
 import { childDirs, groupPaths, hasGitEntry, workspaceRepoGroup } from './repoGroup';
 import { runnerConfigFromTop } from './repositoryRunnerConfig';
 import { declaredWrites, undeclaredWritesError } from './plannerModes';
+import { isSnapshotsEntry, removeSnapshots, snapshotOf, takeSnapshot } from './repoSnapshot';
 
 export type { GitExecFn } from './gitExec';
 
@@ -615,6 +616,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       run.shared = paths.includes(SELF_REPO)
         ? nested
         : this.sharedPaths(workspaceRoot, run.repos.map((r) => r.path));
+      if (!paths.includes(SELF_REPO)) for (const repo of run.repos) await this.snapshotFor(run, repo);
       return run;
     });
   }
@@ -637,6 +639,24 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     if (await this.acceptsWorktree(run, repo)) return repo;
     await this.tryGit(root, ['branch', '-D', repo.integrationBranch]);
     return null;
+  }
+
+  /**
+   * The run's read-only snapshot of a repo of its group, taken at the run's
+   * start (ADR-0014), or null when git could not take it: a task then gets a
+   * worktree there, as a declared repo does, and its landing still refuses
+   * what it writes. Taken again here for a run from before snapshots, or one
+   * a crash cut short, of the same start.
+   */
+  private async snapshotFor(run: IsolationRun, repo: IsolationRepo): Promise<string | null> {
+    const dir = snapshotOf(this.runRoot(run), repo.path);
+    try {
+      ensureStateDirIgnored(stateRootOf(run));
+      await takeSnapshot((cwd, args) => this.git(cwd, args), repo.root, repo.baseRef, dir);
+      return dir;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -718,10 +738,19 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       let restoration: PreparedTask['restoration'];
       try {
         ensureStateDirIgnored(stateRootOf(run));
+        // A repo group's change task writes only the repos it declares; it reads the rest through the run's snapshots (ADR-0014).
+        // A repo its kept work is restored into gets a worktree too, so the attempt can go on from that work or undo it.
+        const declared = declaredWrites(task, run.repos.map((repo) => repo.path));
+        const restored = new Set(intent === 'restore' ? preserved.map((kept) => kept.repo) : []);
         for (const repo of run.repos) {
           const worktree = path.join(dir, repo.path);
-          const tip = (await this.git(repo.root, ['rev-parse', repo.integrationBranch])).trim();
           fs.mkdirSync(path.dirname(worktree), { recursive: true });
+          const snapshot = declared && !declared.includes(repo.path) && !restored.has(repo.path) ? await this.snapshotFor(run, repo) : null;
+          if (snapshot) {
+            linkPath(snapshot, worktree, this.platform);
+            continue;
+          }
+          const tip = (await this.git(repo.root, ['rev-parse', repo.integrationBranch])).trim();
           // -B stays for a branch with no work to lose: clearLeftovers kept and removed what a crashed attempt left, so nothing is reset here that was not kept.
           await this.git(repo.root, ['worktree', 'add', '-q', '-B', branch, worktree, tip]);
           record.repos[repo.path] = { worktree, linked: [], baseRef: tip };
@@ -739,6 +768,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
 
         for (const repo of run.repos) {
           const entry = record.repos[repo.path];
+          if (!entry) continue;
           const inRepo = await this.inWorkspacePlace(repo, entry.worktree);
           if (repo.path === SELF_REPO) cwd = inRepo;
           const options = { links: this.deps.config.worktreeLinks, platform: this.platform, resolvePath: this.resolvePath };
@@ -781,7 +811,10 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
           const entry = self ? record.repos[SELF_REPO] : undefined;
           if (entry) entry.linked.push(rel);
         }
-        for (const repo of run.repos) await this.excludeLinks(record.repos[repo.path], await this.prefixOf(repo));
+        for (const repo of run.repos) {
+          const entry = record.repos[repo.path];
+          if (entry) await this.excludeLinks(entry, await this.prefixOf(repo));
+        }
       } catch (err) {
         record.status = 'failed';
         await this.removeTask(run, record, { dropRecord: false, preserve: false });
@@ -832,8 +865,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       }
       const base = { branch: names.branch, name: path.basename(names.dir), title: task.title };
       for (const worktree of at) {
-        // `worktree prune` ran above, so a registration is a directory that exists; a path with neither has nothing to keep or remove.
-        if (!fs.existsSync(worktree)) continue;
+        // `worktree prune` ran above, so a registration is a directory that exists; a path with neither, or a link to the run's snapshot of a repo, has nothing to keep or remove.
+        if (!fs.existsSync(worktree) || isLink(worktree)) continue;
         const linked = leftoverLinks(path.join(worktree, await this.prefixOf(repo)));
         found.push({ repo, worktree, target: { ...base, worktree, linked } });
       }
@@ -1582,6 +1615,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
         absorbRemoval(removal, await this.removeTask(run, record, { dropRecord: record.status !== 'merged' }));
       }
       absorbRemoval(removal, await this.removeUnowned(run));
+      // The run is over and no task of it runs (the caller refuses a live one), so nothing reads its snapshots any more.
+      removeSnapshots(this.runRoot(run));
       if (opts.integration !== 'keep') {
         for (const repo of run.repos) {
           if (opts.integration === 'delete') await this.tryGit(repo.root, ['branch', '-D', repo.integrationBranch]);
@@ -2490,10 +2525,12 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     if (fs.existsSync(root)) {
       for (const entry of fs.readdirSync(root)) {
         const dir = path.join(root, entry);
-        if (entry === INTEGRATION_DIR || owned.has(path.resolve(dir))) continue;
+        if (entry === INTEGRATION_DIR || isSnapshotsEntry(entry) || owned.has(path.resolve(dir))) continue;
         let kept = true;
         for (const repo of run.repos) {
           const worktree = path.join(dir, repo.path);
+          // A link here leads to the run's snapshot of a repo the task did not declare, which holds none of its work.
+          if (isLink(worktree)) continue;
           const linked = leftoverLinks(path.join(worktree, await this.prefixOf(repo)));
           if (!(await keep(repo, { worktree, linked, branch: null, name: entry, title: entry }, worktree))) kept = false;
         }
@@ -2516,6 +2553,12 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   private async removeWorktreeDir(run: IsolationRun, repo: IsolationRepo, dir: string, linked: string[]): Promise<void> {
+    // A link is no worktree: the way to the run's snapshot of a repo the task did not declare, which goes only with the run.
+    if (isLink(dir)) {
+      this.unlinkIfLink(dir);
+      await this.tryGit(repo.root, ['worktree', 'prune']);
+      return;
+    }
     // Links first, so no removal path can ever walk through one into the main
     // worktree's node_modules. A mirrored install is a real directory of links;
     // it is found again from package.json when no record names it. Only
