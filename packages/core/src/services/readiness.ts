@@ -158,9 +158,11 @@ export function selectReadyTasks(input: ReadinessInput): Readiness {
 /**
  * Held back by nothing but its merge gate, besides the user's own hand: what
  * a Merge all lets start, and what merging at gates automatically merges for.
+ * `besides`: waits the caller knows clear before the gate matters, such as an
+ * approval its own start records.
  */
-function onlyAtGate(waits: readonly StartWait[]): boolean {
-  return waits.some((w) => w.kind === 'merge-gate') && waits.every((w) => w.kind === 'merge-gate' || w.kind === 'by-hand');
+export function onlyAtGate(waits: readonly StartWait[], besides: readonly StartWaitKind[] = []): boolean {
+  return waits.some((w) => w.kind === 'merge-gate') && waits.every((w) => w.kind === 'merge-gate' || w.kind === 'by-hand' || besides.includes(w.kind));
 }
 
 /** The wait of `kind` among `waits`, if it holds. */

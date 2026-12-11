@@ -1087,8 +1087,11 @@ export class TaskOrchestrator {
     }
     this.closeOwedToMerge = false;
     this.mergeOwedAtClose = false;
-    if (this.mergesAtClose) await this.mergeLanded({ kind: 'run_end' });
-    else this.mergeOwedAtClose = this.mergesAutomatically() && !this.autoMergeBlocked && this.mergeHold.length > 0;
+    if (this.mergesAtClose) {
+      await this.mergeLanded({ kind: 'run_end' });
+      // Work that landed while it merged left a task at its gate: the tick merges there, and closes the run itself.
+      if (this.mergesAtGates && this.gatedInPlan().length > 0) return this.tick();
+    } else this.mergeOwedAtClose = this.mergesAutomatically() && !this.autoMergeBlocked && this.mergeHold.length > 0;
     const unasked = this.runSettings()?.mergeAtGatesAutomatically && this.mayMergeUnasked() && this.runMergeView() !== null ? this.unaskedLandedConfig() : [];
     if (unasked.length > 0) {
       this.tell('warn', `Automatic Merge all was not done: the run's integration branch holds runner configuration no brief of this run names (${quotedList(unasked)}), which a runner loads as it starts. Look at it, then Merge all yourself, or revert the task that landed it.`);
@@ -1861,6 +1864,11 @@ export class TaskOrchestrator {
     // A run the scheduler is not driving settles here rather than in a tick,
     // so what was queued behind this task starts here too.
     await this.starts.offer(this.admittedNow());
+    // A run that stays open past this verdict merges at a gate now, as a
+    // scheduled one would; one that closes merges at its end instead.
+    const staysOpen = this.attempts.size > 0 || this.runHeld || this.turnRetries.waiting();
+    const gated = staysOpen && this.runs.isOpen ? this.gatedInPlan() : [];
+    if (gated.length > 0 && (await this.mergeAtGate(gated)) === 'merged') return;
     await this.settleRun('verdict');
   }
 
@@ -2100,7 +2108,7 @@ export class TaskOrchestrator {
    * {@link unawaited}, never left unhandled.
    */
   runSettingsChanged(): void {
-    if (!this.runs.isOpen || !this.startsOnTick) return;
+    if (!this.runs.isOpen) return;
     this.unawaited(this.tick(), 'Could not act on the changed run settings');
   }
 
@@ -2810,11 +2818,13 @@ export class TaskOrchestrator {
    * (ADR-0035). A scheduler driving the run starts it as it would any task;
    * otherwise it waits with the queued force starts, confirmed past nothing,
    * so it starts once Merge all has merged that work, and a Stop withdraws it.
+   * The tick after it merges at that gate when merging at gates automatically.
    */
   startAtGate(taskId: string): void {
     if (!this.store.get(taskId) || this.attempts.has(taskId)) return;
     if (!this.isScheduling) this.starts.queue(taskId, { pastGate: [] });
     this.emit('onTaskChanged');
+    if (this.mergesAtGates && this.getMergeGate(taskId).length > 0) this.unawaited(this.tick(), 'Could not merge at the merge gate');
   }
 
   /** A start of this task waits in the queue, and starts with nobody asked once what holds it clears. */
@@ -2928,7 +2938,8 @@ export class TaskOrchestrator {
     if (this.leftToScheduler(task) && queued.pastGate.length === 0) return 'ends';
     const gate = waitOf(waits, 'merge-gate');
     if (gate) {
-      this.sayQueuedAtGate(task, queued, gate.unmerged);
+      // Merging at gates automatically, the tick merges for it: there is nothing to tell the user to do.
+      if (!this.mergesAtGates) this.sayQueuedAtGate(task, queued, gate.unmerged);
       return 'waits';
     }
     return {
@@ -3150,7 +3161,14 @@ export class TaskOrchestrator {
     // a failed spawn — so a queued force start waiting on it is started here.
     await this.starts.offer(admission);
     if (this.mergeOwedAtClose) await this.mergeOwedAfterHold();
-    if (!this.startsOnTick) return this.settleRun('tick');
+    if (!this.startsOnTick) {
+      // Nothing schedules the run (a usage limit holds it, or its tasks were
+      // started one at a time), yet a gate still merges: a task waits at it,
+      // for its own start or a queued one. A pause with no gate merges nothing.
+      const gated = this.startHolds === 0 && this.runs.isOpen ? this.gatedInPlan() : [];
+      if (gated.length > 0 && (await this.mergeAtGate(gated)) === 'merged') return;
+      return this.settleRun('tick');
+    }
 
     // Ahead of the run-complete check too: the turn may add work to a run
     // that would otherwise end under it. Its release ticks again.
@@ -3158,27 +3176,9 @@ export class TaskOrchestrator {
 
     if (this.loops.repeatDue()) this.emit('onTaskChanged');
     let readiness = this.readiness();
-    // Work merged by hand opens a gate as Merge all does; only git can tell.
-    // A user task's gate counts too, though the scheduler never starts one.
-    if (readiness.gated.length > 0 && (await this.runs.refreshInHead())) {
-      this.autoMergeBlocked = false;
-      this.mergeBlockWait.end();
-      readiness = this.readiness();
-    }
-    if (!this.startsOnTick) return;
-    if (this.mergesAtGates && !this.merging) {
-      // Only for a task the merge lets start, or lets the user do: nothing else holds it back.
-      const gate = readiness.gated[0];
-      const holders = this.attempts.excludingMergeAll();
-      if (gate && holders.length > 0) this.sayMergeWaits(gate.id, holders);
-      else if (gate) {
-        // Another landing must not repeatedly attempt a merge the user now
-        // needs to resolve. A user merge or a new run releases this hold.
-        this.autoMergeBlocked = true;
-        await this.mergeLanded({ kind: 'gate', taskId: gate.id });
-        readiness = this.readiness();
-      }
-    }
+    // A carried loop starts only its own tasks, but a gate anywhere in the plan merges; a scheduler's read is the whole plan's.
+    const gated = this.isScheduling ? readiness.gated : this.gatedInPlan();
+    if (gated.length > 0 && (await this.mergeAtGate(gated))) readiness = this.readiness();
     if (!this.startsOnTick) return;
     const { ready } = readiness;
     console.log(`[TaskOrchestrator] tick(): ${ready.length} ready, ${this.attempts.size} active, held=${this.startHolds}`);
@@ -3193,6 +3193,49 @@ export class TaskOrchestrator {
     const refused = this.refusedStart;
     if (refused) this.deps.startRefused(refused);
     this.emit('onTick');
+  }
+
+  /**
+   * Merge at the first of `gated`, the tasks held back by nothing but their
+   * merge gate, when merging at gates automatically: whatever drives the run,
+   * or nothing does. Never beside work in the user's checkout, which it waits
+   * for and says so. `merged` when it merged, whose own tick follows;
+   * `refreshed` when only work merged by hand opened a gate. Either way what
+   * the caller read of the plan is stale.
+   */
+  private async mergeAtGate(gated: readonly Task[]): Promise<'merged' | 'refreshed' | null> {
+    let waiting = gated;
+    if (waiting.length === 0) return null;
+    const asked = this.admittedNow();
+    const scheduling = this.startsOnTick;
+    let refreshed = false;
+    // Work merged by hand opens a gate as Merge all does; only git can tell.
+    // A user task's gate counts too, though the scheduler never starts one.
+    if (await this.runs.refreshInHead()) {
+      this.autoMergeBlocked = false;
+      this.mergeBlockWait.end();
+      refreshed = true;
+      waiting = this.gatedInPlan();
+    }
+    // A Stop while git was read, or a run that stopped scheduling, takes the merge back with it.
+    if (!asked.current() || (scheduling && !this.startsOnTick) || !this.runs.isOpen) return refreshed ? 'refreshed' : null;
+    const gate = waiting[0];
+    if (!gate || !this.mergesAtGates || this.merging) return refreshed ? 'refreshed' : null;
+    const holders = this.attempts.excludingMergeAll();
+    if (holders.length > 0) {
+      this.sayMergeWaits(gate.id, holders);
+      return refreshed ? 'refreshed' : null;
+    }
+    // Another landing must not repeatedly attempt a merge the user now
+    // needs to resolve. A user merge or a new run releases this hold.
+    this.autoMergeBlocked = true;
+    await this.mergeLanded({ kind: 'gate', taskId: gate.id });
+    return 'merged';
+  }
+
+  /** The tasks anywhere in the plan held back by nothing but their merge gate, read whether or not anything schedules the run. */
+  private gatedInPlan(): Task[] {
+    return selectReadyTasks({ ...this.startRule(), active: this.attempts.slotsHeld, maxParallel: this.config.maxParallelSessions }).gated;
   }
 
   /** A ready gate's automatic merge waits for the work in the user's checkout (ADR-0020): said once, as nothing else would. */
@@ -3476,7 +3519,9 @@ export class TaskOrchestrator {
   private sayGate(): void {
     // With no scheduler only a carried loop's tasks start, so a gate elsewhere holds nothing back.
     const within = this.isScheduling ? null : this.carriedTasks();
-    const waiting = this.judgingOnce(() => this.store.allTasks.filter((t) => (!within || within.has(t.id)) && this.getMergeGate(t.id).length > 0));
+    // Merging at gates automatically, a task that waits for the user's Start is merged for once they start it: Merge all is not what it waits for.
+    const startFirst = (t: Readonly<Task>) => this.mergesAtGates && !!waitOf(this.startWaits(t), 'unapproved');
+    const waiting = this.judgingOnce(() => this.store.allTasks.filter((t) => (!within || within.has(t.id)) && this.getMergeGate(t.id).length > 0 && !startFirst(t)));
     const notice = waiting.length === 0
       ? ''
       : `Waiting for Merge all: ${waiting.map((t) => `"${t.title}"`).join(', ')} ${waiting.length === 1 ? 'needs' : 'need'} work that is not merged into your branch yet.`;
