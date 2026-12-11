@@ -130,6 +130,23 @@ describe('pins through the daemon', () => {
     expect(order).toEqual(['follow', 'read']);
   });
 
+  it('says a list was read once it is shown, and not when the read failed', async () => {
+    const order: string[] = [];
+    let down = false;
+    const d = deps({
+      getSessions: vi.fn(async () => { if (down) throw new Error('socket hang up'); return []; }),
+      getSessionPins: vi.fn(async () => ({ pins: [] })),
+    });
+    d.dispatch = (action: Action) => { d.actions.push(action); order.push(action.type); };
+    d.sessionListRead = () => { order.push('read'); };
+    await runEffect({ type: 'loadSessions' }, d);
+    expect(order).toEqual(['sessionsLoaded', 'read']);
+    down = true;
+    order.length = 0;
+    await runEffect({ type: 'loadSessions' }, d);
+    expect(order).not.toContain('read');
+  });
+
   it('still lists the sessions when the pins cannot be read', async () => {
     const d = deps({
       getSessions: vi.fn(async () => []),

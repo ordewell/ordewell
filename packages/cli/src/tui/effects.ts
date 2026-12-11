@@ -106,6 +106,13 @@ export interface EffectDeps {
    * (a TUI on another machine), only a session's socket says so.
    */
   followSessionList?(): void;
+  /**
+   * Told after each session list read that succeeded. A TUI on another
+   * machine has no files to watch here, and with no session's socket open
+   * nothing tells it of a pin made elsewhere: it reads an open picker's list
+   * again a little later (sessionListFollow's pollSessionList).
+   */
+  sessionListRead?(): void;
 }
 
 type UpdatePlanView = Extract<Action, { type: 'updatePlanned' }>['plan'];
@@ -1418,6 +1425,8 @@ async function loadSessions(deps: EffectDeps): Promise<void> {
     ...(s.connected ? { connected: s.connected } : {}),
   }));
   deps.dispatch({ type: 'sessionsLoaded', sessions: list, ...(pins ? { pins } : {}) });
+  // After the read, so a daemon that cannot answer is not asked again on a timer.
+  deps.sessionListRead?.();
 }
 
 /**
