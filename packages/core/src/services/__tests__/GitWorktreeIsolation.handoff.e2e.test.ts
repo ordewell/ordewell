@@ -280,6 +280,29 @@ describe.skipIf(!hasGit)('WorktreeIsolation end-of-run handoff', () => {
     expect(readFileSync(join(root, 'shared.txt'), 'utf8')).toBe('run\n');
   });
 
+  it('calls a merge whose index git could not write, with no other process holding its lock, a failure for the user, not a lock to wait out', async () => {
+    const root = repo({ 'shared.txt': 'base\n' });
+    // A full disk: git writes no index, and no index.lock is left behind.
+    const exec: GitExecFn = async (file, args, opts) => {
+      if (subcommand(args) === 'merge' && !args.includes('--abort') && opts.cwd === root) {
+        throw Object.assign(new Error('fatal: Unable to write index.'), { stderr: 'fatal: Unable to write index.\n', stdout: '', code: 128 });
+      }
+      const { stdout, stderr } = await execFileAsync(file, args, { cwd: opts.cwd, env: opts.env });
+      return { stdout: String(stdout), stderr: String(stderr) };
+    };
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }), execFileImpl: exec });
+    const run = await iso.startRun(root);
+    const t = task(1, 'Edit shared');
+    const { cwd } = await iso.prepare(t, run);
+    writeFileSync(join(cwd, 'shared.txt'), 'run\n');
+    await iso.integrate(t, run);
+    await iso.handoff(run);
+
+    const result = await iso.mergeIntoCheckedOut(run);
+    expect(result).toMatchObject({ outcome: 'failed', repo: '.', error: expect.stringContaining('Unable to write index') });
+    expect(blocksThatClear(result)).toBeNull();
+  });
+
   it('finds a lone repository\'s uncommitted edit in the merge\'s way without merging, and nothing once it is stashed', async () => {
     const root = repo({ 'shared.txt': 'base\n' });
     const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });

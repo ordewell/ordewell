@@ -202,13 +202,17 @@ export function refusedByStrategy(merge: GitResult): boolean {
 }
 
 /**
- * Whether git refused a merge because another git process held the repo's
- * index lock: `Unable to create '…/index.lock'`, or a merge's own `Unable to
- * write index.`. Git stops before it changes anything, and the lock goes as
- * that process ends.
+ * Whether git refused a merge over the repo's index lock. `Unable to create
+ * '…/index.lock': File exists.` says another git process held it: `held`.
+ * A merge's own bare `Unable to write index.` is said for a held lock and for
+ * a full disk or a permission error alike: `unwritable`, which is a lock only
+ * while the lock file is there. Git stops before it changes anything, and a
+ * held lock goes as that process ends.
  */
-export function refusedOverIndexLock(merge: GitResult): boolean {
-  return /index\.lock|^fatal: Unable to write index\.?$/m.test(`${merge.stderr}\n${merge.stdout}`);
+export function refusedOverIndexLock(merge: GitResult): 'held' | 'unwritable' | undefined {
+  const said = `${merge.stderr}\n${merge.stdout}`;
+  if (/index\.lock'?: File exists/.test(said)) return 'held';
+  return /^(?:fatal|error): Unable to write index\.?$/m.test(said) ? 'unwritable' : undefined;
 }
 
 /** The oldest git all of Ordewell works on: `merge-tree --write-tree`. */
@@ -1555,7 +1559,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       if (begun) await this.tryGit(repo.root, ['merge', '--abort']);
       if (files.length > 0) return stopped('conflict', repo, { files });
       // Another git process's lock refused it before it began: that clears as the process ends.
-      if (!begun && refusedOverIndexLock(merge)) return kept(repo, 'index-locked');
+      const lock = begun ? undefined : refusedOverIndexLock(merge);
+      if (lock === 'held' || (lock === 'unwritable' && await this.indexLocked(repo.root))) return kept(repo, 'index-locked');
       return stopped('failed', repo, { error: stoppedOn(merge) });
     }
     return { outcome: 'merged' };
@@ -2572,6 +2577,12 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   private async mergeInProgress(cwd: string): Promise<boolean> {
     if ((await this.tryGit(cwd, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'])).ok) return true;
     return (await this.tryGit(cwd, ['ls-files', '-u'])).stdout.trim() !== '';
+  }
+
+  /** Whether another git process holds the repo's index lock now. */
+  private async indexLocked(cwd: string): Promise<boolean> {
+    const found = await this.tryGit(cwd, ['rev-parse', '--git-path', 'index.lock']);
+    return found.ok && fs.existsSync(path.resolve(cwd, found.stdout.trim()));
   }
 
   /** A rebase leaves HEAD detached, so it is told from a checkout the user detached on purpose. */
