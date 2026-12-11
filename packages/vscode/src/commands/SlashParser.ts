@@ -8,6 +8,7 @@ import type { VendorModelOption } from '../plan/PlannerModelSwitch';
 import { configureModelAllowlist } from './configureModelAllowlist';
 import { isBuiltinSlashCommand, resolveSlashAlias, slashHelp } from '@ordewell/ui/protocol';
 import { runPlannerWizard, type PlannerWizardDeps } from './plannerWizard';
+import { pickSession, recordSessionOpen } from './sessionPicker';
 
 // A '/' text whose first word the table does not name is a discovered skill
 // (or unknown) invocation: the caller routes it to handleSendMessage, so the
@@ -147,24 +148,23 @@ export async function handleSlashCommand(text: string, deps: SlashDeps): Promise
       vscode.window.showInformationMessage('No saved sessions.');
       return;
     }
-    const picked = await vscode.window.showQuickPick(
-      sessions.slice(0, 20).map((s) => ({
-        label: s.goal,
+    const picked = await pickSession(workspace, sessions, {
+      placeholder: () => 'Select a session to load',
+      describe: (s) => ({
         description: `${s.taskCount} tasks · ${new Date(s.createdAt).toLocaleDateString()}`,
         detail: `Status: ${s.status} · Runners: ${s.runners.join(', ')}`,
-        sessionId: s.id,
-      })),
-      { placeHolder: 'Select a session to load' },
-    );
+      }),
+      limit: 20,
+    });
     if (picked) {
       // Only a check that the file still loads: `loadSessionById` loads it again to adopt, and asks then whose a pre-upgrade run is (ADR-0013).
-      const loaded = readSession(picked.sessionId, workspace);
+      const loaded = readSession(picked, workspace);
       if (!loaded) {
         vscode.window.showErrorMessage('Failed to load session.');
         return;
       }
       // The caller handles setting currentPlan/goal and updating the webview
-      await vscode.commands.executeCommand('ordewell.loadSessionById', picked.sessionId);
+      if (await vscode.commands.executeCommand<boolean>('ordewell.loadSessionById', picked) === true) recordSessionOpen(workspace, picked);
     }
     return;
   }

@@ -4,15 +4,17 @@ import { defaultLogger, type ILogger } from '../interfaces/ILogger';
 import { ensureStateDirIgnored, getStateDir, writeFileAtomic } from './fsHelpers';
 
 /**
- * A workspace's pinned sessions, one list every surface shares: the desktop,
- * the TUI and VS Code each read it through the daemon, and only the daemon
- * writes it. Its ids are the user's choice alone: a pin goes only when the
- * user unpins it, never because a session went missing from a list, was
- * deleted, or the list grew long.
+ * A workspace's pinned sessions, one list every surface shares: the desktop
+ * and the TUI read and change it through the daemon; VS Code, which runs core
+ * in its own process as it does for sessions, changes it here and is heard by
+ * the daemon from the file (`watchSessionList`). Its ids are the user's choice
+ * alone: a pin goes only when the user unpins it, never because a session went
+ * missing from a list, was deleted, or the list grew long.
  *
  * Every change is a read, a change and an atomic write in one synchronous
  * step: the daemon runs them one at a time on its one thread, so two surfaces
- * pinning at once each land on the list the other left.
+ * pinning through it at once each land on the list the other left. A VS Code
+ * change in the same instant as the daemon's could still lose one of the two.
  */
 
 const PINS_FILE = 'pins.json';
@@ -69,6 +71,17 @@ function write(workspace: string, record: PinsRecord): void {
 /** The workspace's pinned session ids, the most recently pinned last. */
 export function listPins(workspace: string, logger: ILogger = defaultLogger): string[] {
   return read(workspace, logger).pins;
+}
+
+/**
+ * A session list's order once the pins are laid over it, as every surface
+ * shows it: the pinned rows first, then the rest, each part keeping the
+ * list's own order. A pin of a session the list does not hold is ignored.
+ */
+export function pinnedFirst<T extends { id: string }>(rows: readonly T[], pins: readonly string[]): T[] {
+  if (pins.length === 0) return [...rows];
+  const pinned = new Set(pins);
+  return [...rows.filter((row) => pinned.has(row.id)), ...rows.filter((row) => !pinned.has(row.id))];
 }
 
 /** Pins `id`; one already pinned keeps its place. Answers the list as it now stands. */

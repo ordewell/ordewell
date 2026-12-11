@@ -125,6 +125,7 @@ import {
   type IsolationPreview,
   inProcessProvider,
   runnerPlans,
+  watchSessionList,
 } from '@ordewell/core';
 import { ChildStreams } from './childStreams';
 import { StreamSequence } from './streamSequence';
@@ -266,6 +267,8 @@ export class OrchestratorPool {
   private cachedProviderLists: Record<string, string[]> | undefined;
   private settingsService = new SettingsService();
   private settingsWatch: { dispose(): void } | null = null;
+  /** Each workspace a socket names, its pins and opens heard from disk: VS Code writes them in its own process. */
+  private readonly sessionListWatches = new Map<string, { dispose(): void }>();
   private settingsTelling: ReturnType<typeof setTimeout> | null = null;
   private plannerModelMemory = new PlannerModelMemory(this.settingsService);
   /**
@@ -405,6 +408,7 @@ export class OrchestratorPool {
     // A new socket starts from an empty queue, so only a waiting one is news.
     if (session?.queuedPrompts().length) this.tellQueue(sessionId, session, [ws]);
     this.watchSettings();
+    if (workspace !== undefined) this.watchSessionList(workspace);
   }
 
   unsubscribe(sessionId: string, ws: WebSocket): void {
@@ -413,6 +417,7 @@ export class OrchestratorPool {
     this.tellPresence(sessionId);
     this.socketMachines.delete(ws);
     this.releaseUnusedAccountLimits();
+    this.releaseUnusedSessionListWatches();
     if (this.clients.size === 0) this.stopWatchingSettings();
   }
 
@@ -523,6 +528,28 @@ export class OrchestratorPool {
   private stopWatchingSettings(): void {
     this.settingsWatch?.dispose();
     this.settingsWatch = null;
+  }
+
+  /**
+   * A pin or open another process wrote (VS Code, which holds no socket here)
+   * told as this daemon's own routes tell theirs. Its own writes are heard
+   * here too, a second word on the same change that a surface reads again
+   * for nothing. A workspace with no state folder yet is asked again by its
+   * next socket.
+   */
+  private watchSessionList(workspace: string): void {
+    if (this.sessionListWatches.has(workspace)) return;
+    const watch = watchSessionList(workspace, (change) => this.sessionsChanged(workspace, change));
+    if (watch) this.sessionListWatches.set(workspace, watch);
+  }
+
+  private releaseUnusedSessionListWatches(): void {
+    const named = new Set([...this.clients.values()].flatMap((set) => [...set].map((ws) => this.socketWorkspaces.get(ws))));
+    for (const [workspace, watch] of this.sessionListWatches) {
+      if (named.has(workspace)) continue;
+      watch.dispose();
+      this.sessionListWatches.delete(workspace);
+    }
   }
 
   private connectAccountLimits(sessionId: string, ws: WebSocket): void {
@@ -1808,6 +1835,8 @@ export class OrchestratorPool {
   destroyAll(): void {
     for (const id of this.sessions.keys()) this.destroy(id);
     this.stopWatchingSettings();
+    for (const watch of this.sessionListWatches.values()) watch.dispose();
+    this.sessionListWatches.clear();
     if (this.settingsTelling) clearTimeout(this.settingsTelling);
     this.settingsTelling = null;
   }

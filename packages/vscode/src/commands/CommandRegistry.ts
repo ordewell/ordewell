@@ -19,6 +19,7 @@ import { configureModelAllowlist } from './configureModelAllowlist';
 import { manageAccounts, type AccountsDeps } from './accounts';
 import { registerContainers, type ContainersDeps } from './containers';
 import { toggleRunner } from './enabledRunners';
+import { pickSession, recordSessionOpen } from './sessionPicker';
 import { executeUserCommand, forceStartPastGate, handleNewSession, markTaskByHand, skipTaskByHand } from '../plan/PlanManager';
 
 export interface CommandDeps {
@@ -387,29 +388,29 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
   context.subscriptions.push(
     vscode.commands.registerCommand('ordewell.loadSession', async () => {
       if (!admitWorkspaceFolder()) return;
-      const sessions = listSessions(deps.fsAdapter.getWorkspaceRoot());
+      const workspace = deps.fsAdapter.getWorkspaceRoot();
+      const sessions = listSessions(workspace);
       if (sessions.length === 0) {
         vscode.window.showInformationMessage('No previous sessions found.');
         return;
       }
-      const items = sessions.map((s) => ({
-        label: s.goal,
-        description: `${new Date(s.createdAt).toLocaleDateString()}: ${s.taskCount} tasks: ${s.runners.join(', ')}`,
-        detail: `Status: ${s.status} | Updated: ${new Date(s.updatedAt).toLocaleString()}`,
-        sessionId: s.id,
-      }));
-      const picked = await vscode.window.showQuickPick(items, {
-        placeHolder: `Load a previous session (${sessions.length} available)`,
+      const picked = await pickSession(workspace, sessions, {
+        placeholder: (count) => `Load a previous session (${count} available)`,
+        describe: (s) => ({
+          description: `${new Date(s.createdAt).toLocaleDateString()}: ${s.taskCount} tasks: ${s.runners.join(', ')}`,
+          detail: `Status: ${s.status} | Updated: ${new Date(s.updatedAt).toLocaleString()}`,
+        }),
         matchOnDescription: true,
         matchOnDetail: true,
       });
       if (!picked) return;
-      const loaded = loadSession(picked.sessionId, deps.fsAdapter.getWorkspaceRoot());
+      const loaded = loadSession(picked, workspace);
       if (!loaded) {
         vscode.window.showErrorMessage('Failed to load session.');
         return;
       }
       if (!applyLoadedSession(loaded, deps)) return;
+      recordSessionOpen(workspace, loaded.meta.id, deps.log);
       deps.log(`Loaded session: ${loaded.meta.id}: "${loaded.meta.goal}"`);
       vscode.window.showInformationMessage(`Loaded session: "${loaded.meta.goal}" (${loaded.meta.taskCount} tasks)`);
     }),

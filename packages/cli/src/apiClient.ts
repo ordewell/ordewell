@@ -16,6 +16,7 @@ import type {
   QueueMessageResponse,
   SettingsChangedFrame,
   SessionOpenedResponse,
+  SessionPinsResponse,
   SessionsChangedFrame,
   UnqueueMessageResponse,
   AccountsResponse,
@@ -601,6 +602,19 @@ export class ApiClient {
   /** The user opened the session: the daemon sets its `lastOpenedAt`, which no load or save moves. */
   recordSessionOpen(sessionId: string, workspace?: string): Promise<SessionOpenedResponse> {
     return this.call('sessions.open', 'Failed to record the session open', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
+  }
+
+  /** The workspace's one pin list, every surface's, the most recently pinned last. */
+  getSessionPins(workspace?: string): Promise<SessionPinsResponse> {
+    return this.call('sessions.pins', 'Failed to read the pinned sessions', { query: { workspace: workspace || undefined } });
+  }
+
+  pinSession(sessionId: string, workspace?: string): Promise<SessionPinsResponse> {
+    return this.call('sessions.pin', 'Failed to pin the session', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
+  }
+
+  unpinSession(sessionId: string, workspace?: string): Promise<SessionPinsResponse> {
+    return this.call('sessions.unpin', 'Failed to unpin the session', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
   }
 
   deleteSession(sessionId: string, workspace?: string): Promise<OkResponse> {

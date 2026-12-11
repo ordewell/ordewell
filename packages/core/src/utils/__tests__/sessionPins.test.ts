@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { listPins, migratePins, pinSession, unpinSession } from '../sessionPins';
+import { listPins, migratePins, pinnedFirst, pinSession, unpinSession } from '../sessionPins';
 
 let workspace: string;
 beforeEach(() => { workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-pins-')); });
@@ -52,6 +52,18 @@ describe('a workspace\'s pinned sessions', () => {
     expect(pinSession(workspace, 'session-b', { warn: (_ctx: string, msg: string) => { warns.push(msg); } })).toEqual(['session-b']);
     expect(fs.readdirSync(path.join(workspace, '.ordewell')).filter((f) => f.endsWith('.corrupt'))).toHaveLength(1);
     expect(warns.join('\n')).toContain('moved aside');
+  });
+});
+
+describe('a session list with its pins laid over it', () => {
+  const rows = [{ id: 'new' }, { id: 'middle' }, { id: 'old' }];
+
+  it('keeps the list\'s own order when nothing is pinned', () => {
+    expect(pinnedFirst(rows, []).map((r) => r.id)).toEqual(['new', 'middle', 'old']);
+  });
+
+  it('puts the pinned rows first, each part in the list\'s own order, and ignores a pin the list lacks', () => {
+    expect(pinnedFirst(rows, ['gone', 'old', 'middle']).map((r) => r.id)).toEqual(['middle', 'old', 'new']);
   });
 });
 

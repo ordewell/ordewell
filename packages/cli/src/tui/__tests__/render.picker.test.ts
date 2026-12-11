@@ -118,10 +118,15 @@ describe('picker rows', () => {
   });
 
   it("names the keys that apply in the footer", () => {
-    expect(pickerScreen({ items: harnesses })).toContain(' enter selects · esc cancels');
-    expect(pickerScreen({ items: harnesses, filterable: true })).toContain(' enter selects · esc cancels · type to filter');
-    expect(pickerScreen({ items: harnesses, multi: true, filterable: true }, { cols: 80 })).toContain(
+    const action = { kind: 'set-key' } as const;
+    expect(pickerScreen({ items: harnesses, action })).toContain(' enter selects · esc cancels');
+    expect(pickerScreen({ items: harnesses, filterable: true, action })).toContain(' enter selects · esc cancels · type to filter');
+    expect(pickerScreen({ items: harnesses, multi: true, filterable: true, action }, { cols: 80 })).toContain(
       ' space toggles · enter confirms · esc cancels · type to filter',
+    );
+    // A session list pins its rows, in the list every surface shares.
+    expect(pickerScreen({ items: harnesses, filterable: true, action: { kind: 'load-session' } }, { cols: 80 })).toContain(
+      ' enter selects · ctrl-p pins or unpins · esc cancels · type to filter',
     );
   });
 
@@ -178,7 +183,7 @@ describe('picker paint', () => {
   });
 
   it('paints key names bold and their meaning grey', () => {
-    const out = pickerScreen({ items: harnesses });
+    const out = pickerScreen({ items: harnesses, action: { kind: 'set-key' } });
     expect(out).toContain(` ${style.bold('enter')} ${style.grey('selects')}${style.grey(' · ')}${style.bold('esc')} ${style.grey('cancels')}`);
   });
 });

@@ -27,6 +27,7 @@ export type OrdewellApi = Pick<ApiClient,
   | 'invokeTaskCommand' | 'answerEscalation' | 'approveTaskCheckpoint' | 'rejectTaskCheckpoint'
   | 'addTask' | 'updateTask' | 'removeTask'
   | 'getSessions' | 'getSession' | 'adoptSession' | 'deleteSession' | 'closeSession' | 'recordSessionOpen'
+  | 'getSessionPins' | 'pinSession' | 'unpinSession'
   | 'getIsolationPreview' | 'revertPreview'
   | 'forkConversation' | 'rewindTargets' | 'rewindConversation' | 'compactConversation'
   | 'reviewRunDiff' | 'mergeRun' | 'discardRun' | 'cleanupRun' | 'continueWithStash' | 'continueWithoutIsolation' | 'resolveConflictAsTask'
@@ -1009,6 +1010,12 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
     }
 
+    case 'setSessionPin': {
+      const { pins } = await (effect.pinned ? api.pinSession(effect.sessionId, workspace) : api.unpinSession(effect.sessionId, workspace));
+      dispatch({ type: 'sessionPinsLoaded', pins });
+      return;
+    }
+
     case 'closeSession':
       sessionLink(deps, effect.sessionId).close();
       // Local state already moved on; a failure here must not surface as an
@@ -1389,7 +1396,10 @@ async function loadModels(deps: EffectDeps, rediscover = false): Promise<void> {
 }
 
 async function loadSessions(deps: EffectDeps): Promise<void> {
+  // Read beside the list: a daemon that cannot answer them (one older than the pin routes) still lists the sessions.
+  const reading = Promise.resolve().then(() => deps.api.getSessionPins(deps.workspace)).then(({ pins }) => pins, () => undefined);
   const sessions = await deps.api.getSessions(deps.workspace);
+  const pins = await reading;
   const list: SessionView[] = sessions.map((s) => ({
     id: String(s.id),
     goal: String(s.goal ?? ''),
@@ -1398,7 +1408,7 @@ async function loadSessions(deps: EffectDeps): Promise<void> {
     createdAt: String(s.createdAt ?? ''),
     ...(s.connected ? { connected: s.connected } : {}),
   }));
-  deps.dispatch({ type: 'sessionsLoaded', sessions: list });
+  deps.dispatch({ type: 'sessionsLoaded', sessions: list, ...(pins ? { pins } : {}) });
 }
 
 /**

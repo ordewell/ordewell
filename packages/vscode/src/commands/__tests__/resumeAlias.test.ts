@@ -3,13 +3,13 @@ import * as vscode from 'vscode';
 import { listSessions, readSession } from '@ordewell/core';
 import { handleSlashCommand, isKnownSlashCommand, type SlashDeps } from '../SlashParser';
 import { resolveSlashAlias, isBuiltinSlashCommand, slashHelp } from '@ordewell/ui/protocol';
+import { __quickPicks, __quickPickScript, __resetQuickPicks } from '../../test/vscode.mock';
 
 vi.mock('@ordewell/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@ordewell/core')>();
   return { ...actual, listSessions: vi.fn(), readSession: vi.fn() };
 });
 
-const showQuickPick = vscode.window.showQuickPick as unknown as ReturnType<typeof vi.fn>;
 const showInformationMessage = vscode.window.showInformationMessage as unknown as ReturnType<typeof vi.fn>;
 const executeCommand = vscode.commands.executeCommand as unknown as ReturnType<typeof vi.fn>;
 
@@ -28,7 +28,7 @@ const SESSION = {
 
 beforeEach(() => {
   vi.mocked(listSessions).mockReturnValue([] as never);
-  showQuickPick.mockReset();
+  __resetQuickPicks();
   showInformationMessage.mockReset();
   executeCommand.mockClear();
 });
@@ -61,21 +61,21 @@ describe('/resume alias for /sessions (VS Code)', () => {
 
   it('opens the same saved-session picker and does nothing on cancel', async () => {
     vi.mocked(listSessions).mockReturnValue([SESSION] as never);
-    showQuickPick.mockResolvedValue(undefined);
+    __quickPickScript.push((pick) => pick.__escape(), (pick) => pick.__escape());
 
     await handleSlashCommand('/sessions', deps);
     await handleSlashCommand('/resume', deps);
 
     expect(executeCommand).not.toHaveBeenCalled();
-    const [fromSessions, fromResume] = showQuickPick.mock.calls;
-    expect(fromResume[1]).toEqual(fromSessions[1]);
-    expect(fromSessions[0].map((o: { sessionId: string }) => o.sessionId)).toEqual(['s1']);
-    expect(fromResume[0].map((o: { sessionId: string }) => o.sessionId)).toEqual(['s1']);
+    const [fromSessions, fromResume] = __quickPicks;
+    expect(fromResume!.placeholder).toEqual(fromSessions!.placeholder);
+    expect(fromSessions!.items.map((o) => (o as unknown as { sessionId: string }).sessionId)).toEqual(['s1']);
+    expect(fromResume!.items.map((o) => (o as unknown as { sessionId: string }).sessionId)).toEqual(['s1']);
   });
 
   it('loads the picked session through the same command path', async () => {
     vi.mocked(listSessions).mockReturnValue([SESSION] as never);
-    showQuickPick.mockResolvedValue({ sessionId: 's1' });
+    __quickPickScript.push((pick) => pick.__accept(0), (pick) => pick.__accept(0));
     vi.mocked(readSession).mockReturnValue({ plan: {} } as never);
 
     await handleSlashCommand('/sessions', deps);

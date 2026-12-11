@@ -348,8 +348,8 @@ export function createInbound(dispatch: Dispatch, sessionId: string, clientId?: 
         case 'accounts_changed': return dispatch({ type: 'accountsChanged' });
         case 'presence': return dispatch({ type: 'presenceChanged', sessionId: event.sessionId, machines: event.machines });
         case 'settings_changed': return dispatch({ type: 'sharedSettingsChanged' });
-        // The workspace's pins or opens, for a surface showing a live sessions list: the TUI's picker reads the list afresh each time it opens.
-        case 'sessions_changed': return;
+        // The workspace's pins or opens, changed on some surface: an open session picker reads the list again.
+        case 'sessions_changed': return dispatch({ type: 'sessionsChanged' });
         case 'planner_queue':
           return dispatch({ type: 'queueChanged', sessionId, queue: event.queue.map(({ id, text, sender }) => ({ id, text, own: sender !== undefined && sender.client === clientId })) });
         default: return stream.receive(event);
