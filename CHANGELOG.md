@@ -8,6 +8,17 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.16.4] - 2026-12-11
+
+### Fixed
+
+- With automatic merging on, Ordewell now merges at every gate. That includes
+  gates reached while a run waits out a usage limit, when you start a single
+  task, and after `run_script`. Needs you lists the gates and approvals that
+  need you. A refused merge tries again by itself, and a conflict waits for you
+  until your branch moves. A script that only waits no longer holds back
+  merges (#429).
+
 ## [0.16.3] - 2026-12-11
 
 This release finishes the work on Windows remotes. We checked remote control
