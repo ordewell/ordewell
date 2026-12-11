@@ -24,6 +24,7 @@ import { revertStopped } from './taskRevert';
 import { manualOverrideConfirmation, manualOverrideStopFirst, type OverrideDirection } from '../taskRow/texts';
 import { actionPhrase, type SurfaceControls, type UserAction } from './surfaceControls';
 import { actsForUser, asksToApprove, startsUnattended } from './delegation';
+import { undeclaredWritesWords } from './plannerModes';
 import { COMMAND_GRANTS, SCRIPT_PAST_THE_RULES, allowsCommand, missingGrant, rootAuthority, type Grant, type Mandate, type NodeAuthority } from './Mandate';
 
 /** One call at the command seam, as every route words it (ADR-0029). Task references are resolved here. */
@@ -1463,6 +1464,8 @@ export class ExecutionCommands {
       act: async () => {
         await this.controls.landKeptWork(task.id);
         const now = this.located(task.id)?.task;
+        const undeclared = now?.status === 'awaiting_user' ? now.verdict?.undeclaredWrites : undefined;
+        if (undeclared?.length) return { message: `${capitalize(label)}'s kept work still did not land: ${undeclaredWritesWords(undeclared)}. Once its repos include ${undeclared.join(', ')}, ${voice.landKept.replace(/^Once git can commit, /, '')}` };
         if (now?.status !== 'completed') return { message: `${capitalize(label)}'s kept work still did not land: git refused it again. ${voice.landKept}` };
         return { message: `Landed the kept work of ${label}, without running it again.` };
       },
@@ -2087,6 +2090,7 @@ function statusWords(task: Readonly<Task>): string {
   if (task.status === 'awaiting_user' && task.awaitingReason === 'input') return 'is waiting for input';
   if (task.status === 'awaiting_user' && task.awaitingReason === 'checkpoint') return 'is waiting at a checkpoint for the user';
   if (task.status === 'awaiting_user' && task.awaitingReason === 'conflict') return 'is waiting on a merge conflict';
+  if (landingRefused(task) && task.verdict?.undeclaredWrites?.length) return `passed, and waits to land its kept work: ${undeclaredWritesWords(task.verdict.undeclaredWrites)}`;
   if (landingRefused(task)) return 'passed, and waits to land the work git refused';
   if (pausedOnLimit(task)) return 'is paused on its runner\'s usage limit';
   if (waitsOnFailedTurn(task)) return task.resumeAt ? 'is waiting to retry a failed turn' : 'is waiting after a failed turn';

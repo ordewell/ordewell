@@ -198,6 +198,14 @@ describe('a passed task whose landing git refused', () => {
     expect(entry.reason).not.toMatch(/conflict/i);
     expect(entry.options.find((o) => o.id === 'land')?.label).toBe('Land its work');
   });
+
+  it('names the repo it wrote and did not declare, which git never refused (ADR-0014)', () => {
+    const verdict = { outcome: 'pass' as const, reason: 'done', checks: [], decidedAt: '', undeclaredWrites: ['web'] };
+    const [entry] = listFor([task('t1', 1, { status: 'awaiting_user', awaitingReason: 'landing-failed', repos: ['api'], verdict })], { attempts: { t1: 1 } });
+
+    expect(entry.reason).toBe('It passed, but it wrote web, which is not among its repos, so none of its work landed. The work is kept: add it to its repos, then land it.');
+    expect(entry.reason).not.toMatch(/git/);
+  });
 });
 
 describe('what waits on a person, task by task', () => {

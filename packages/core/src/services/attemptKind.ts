@@ -39,7 +39,8 @@ export interface Continuation {
  *   task whose runner left no session it can resume (ADR-0074): `parked` is
  *   what it is told of the work it waited for. And a retry of a task whose
  *   landing stopped on the `undeclared` repos it wrote, once its repos
- *   include them (ADR-0014).
+ *   include them (ADR-0014), or once it is moved to another runner: then
+ *   `stillUndeclared` names those its repos still do not include.
  * - `delegated`: a delegated task's attempt, a child plan in its worktree
  *   (ADR-0055 D3). `readOnly` lands nothing, and its worktree goes as a
  *   read-only task's does.
@@ -51,7 +52,7 @@ export type AttemptKind =
   | { readonly kind: 'outside' }
   | { readonly kind: 'repair'; readonly repair: RepairAttempt }
   | ({ readonly kind: 'continuation'; readonly work: TaskWork } & Readonly<Continuation>)
-  | { readonly kind: 'carryOver'; readonly from: RunnerId; readonly parked?: string; readonly undeclared?: readonly string[] }
+  | { readonly kind: 'carryOver'; readonly from: RunnerId; readonly parked?: string; readonly undeclared?: readonly string[]; readonly stillUndeclared?: readonly string[] }
   | { readonly kind: 'delegated'; readonly readOnly: boolean };
 
 /**
@@ -72,14 +73,14 @@ export type TaskWork = 'change' | 'ops' | 'outside' | 'readOnly' | 'delegated' |
  */
 export function classifyAttempt(
   work: TaskWork,
-  owed: { repair?: RepairAttempt | null; continuation?: Continuation | null; carriedFrom?: RunnerId | null; parked?: { from: RunnerId; message: string } | null; undeclared?: readonly string[] | null } = {},
+  owed: { repair?: RepairAttempt | null; continuation?: Continuation | null; carriedFrom?: RunnerId | null; parked?: { from: RunnerId; message: string } | null; undeclared?: readonly string[] | null; stillUndeclared?: readonly string[] | null } = {},
 ): AttemptKind {
   if (owed.continuation) return { kind: 'continuation', work, ...owed.continuation };
   if (owed.repair) return { kind: 'repair', repair: owed.repair };
   if (work === 'delegated' || work === 'delegatedReadOnly') return { kind: 'delegated', readOnly: work === 'delegatedReadOnly' };
   if (work !== 'change') return { kind: work };
   if (owed.carriedFrom) {
-    return { kind: 'carryOver', from: owed.carriedFrom, ...(owed.parked ? { parked: owed.parked.message } : {}), ...(owed.undeclared?.length ? { undeclared: owed.undeclared } : {}) };
+    return { kind: 'carryOver', from: owed.carriedFrom, ...(owed.parked ? { parked: owed.parked.message } : {}), ...(owed.undeclared?.length ? { undeclared: owed.undeclared, ...(owed.stillUndeclared?.length ? { stillUndeclared: owed.stillUndeclared } : {}) } : {}) };
   }
   return owed.parked ? { kind: 'carryOver', from: owed.parked.from, parked: owed.parked.message } : { kind: 'change' };
 }
@@ -282,7 +283,7 @@ export function composeAttemptPrompt(kind: AttemptKind, src: AttemptPromptSource
     case 'readOnly':
       return composed(composePromptParts(task, plan, { skills: src.skills, loop, readOnly: true, ...every }));
     case 'carryOver':
-      return composed(composePromptParts(task, plan, { skills: src.skills, carriedOver: { from: kind.from, work: src.previousWork, ...(kind.parked ? { parked: kind.parked } : {}), ...(kind.undeclared ? { undeclared: kind.undeclared } : {}) }, loop, ...(src.beside ? { beside: src.beside } : {}), ...every }));
+      return composed(composePromptParts(task, plan, { skills: src.skills, carriedOver: { from: kind.from, work: src.previousWork, ...(kind.parked ? { parked: kind.parked } : {}), ...(kind.undeclared ? { undeclared: kind.undeclared } : {}), ...(kind.stillUndeclared ? { stillUndeclared: kind.stillUndeclared } : {}) }, loop, ...(src.beside ? { beside: src.beside } : {}), ...every }));
     case 'delegated':
       // A subplanner reads its goal, not a runner's brief.
       return { prompt: task.goal ?? '' };

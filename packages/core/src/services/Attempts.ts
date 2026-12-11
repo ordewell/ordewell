@@ -24,6 +24,7 @@ import { acceptedConfigNotice, checkoutConfigNotice, configHoldReason, namedInBr
 import { taskRefOf } from './TaskRefs';
 import { classifyRunnerStop, classifyTurnFailure, PROVIDER_RETRY_DELAYS_MS, type TurnFailure, type TurnFailureKind } from './runnerExit';
 import type { ResearchTasks } from './ResearchTasks';
+import { declaredWrites } from './plannerModes';
 import {
   composeAttemptPrompt, attemptWorkspace, checksConfig, checksTree, classifyAttempt, handoffKept, landsNothing, mergeExcludes, outsideCheckout, repairsChild, takesSkills, writesCommit,
   type AttemptKind, type Continuation, type TaskWork,
@@ -379,7 +380,7 @@ export interface AttemptsDeps {
   store: PlanStore;
   output: TaskOutputSource;
   /** The run an attempt works in. */
-  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'declaredWorktreesOf' | 'undeclaredWritesOf' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'userCheckout' | 'landedConfigOf'>;
+  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'declaredWorktreesOf' | 'undeclaredWritesOf' | 'repoRoots' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'userCheckout' | 'landedConfigOf'>;
   /** What becomes of a workspace an attempt ended while opening, and how work kept elsewhere comes back to one. */
   leases: Pick<ExecutionBackend, 'letGo' | 'collect'>;
   /** This node's side of the tree's ledger; absent at the root, and on a flat run, which has none (ADR-0056 M5). */
@@ -653,7 +654,10 @@ export class Attempts {
     const script = task.type === 'script';
     // A retry going on from work that landed nowhere for the repos it did not declare is told so (ADR-0014): its record still names them until it opens.
     const undeclared = task.carriedFrom ? this.deps.runs.undeclaredWritesOf(task.id) : undefined;
-    const kind = classifyAttempt(work, { repair: this.deps.landing.nextRepair(task.id), continuation, carriedFrom: task.carriedFrom, parked, undeclared });
+    // A move to another runner carries that work over too, whether or not its repos now include those repos.
+    const declared = undeclared ? declaredWrites(task, this.deps.runs.repoRoots.map((repo) => repo.path)) : undefined;
+    const stillUndeclared = undeclared && declared ? undeclared.filter((repo) => !declared.includes(repo)) : undefined;
+    const kind = classifyAttempt(work, { repair: this.deps.landing.nextRepair(task.id), continuation, carriedFrom: task.carriedFrom, parked, undeclared, stillUndeclared });
     // A repair edits files, which a subplanner never does: it is a plain runner's (ADR-0055 D14).
     const delegated = task.type === 'delegated' && kind.kind !== 'repair';
     const runner = script ? SCRIPT_RUNNER : store.resolveTaskRunner(task);

@@ -4,6 +4,7 @@ import { createWakePolicy, cut, isHeldEvent, LEFT_OUT_ROOM, REPORT_LEAD, RIDE_AL
 import { classifyRunnerStop, retryDelayMs } from './runnerExit';
 import { IDENTITY_FIX, lacksIdentity } from './gitIdentity';
 import { LAND_KEPT_HINT } from './taskReport';
+import { undeclaredWritesWords } from './plannerModes';
 import type { LandedBlockerFacts } from './LandedBlockers';
 import { CONTEXT_FLOOR_TOKENS, CONTEXT_SHARE, RUNNING_LONG_FACTOR, RUNNING_LONG_FLOOR_MS, RUNNING_LONG_MEDIAN_FACTOR, RUNNING_LONG_MEDIAN_FLOOR_MS, contextThresholdOf, type RunningLongEvent } from './RunningLong';
 import { formatElapsed } from '../conversation/elapsed';
@@ -1057,6 +1058,7 @@ function attentionLine(event: RunEvent, describe: (taskId: string) => string, bl
     // Not a conflict: no repair lands it, only fixing what git refused. The fix is said whole, outside the cut detail.
     case 'landing_failed': {
       if (event.cutShort) return `${task} passed, but Ordewell stopped before its work landed, which is kept: ${LAND_KEPT_HINT}`;
+      if (event.undeclared?.length) return `${task} passed, but ${undeclaredWritesWords(event.undeclared)}, so none of its work landed, which is kept. Once its repos include ${event.undeclared.join(', ')}, ${LAND_KEPT_HINT}`;
       const cause = lacksIdentity(event.detail) ? ` ${IDENTITY_FIX}. That is the user's to set: never invent one.` : '';
       return `${task} passed, but git refused to land its work, which is kept${detail ? ` (${detail})` : ''}.${cause} Once that is fixed, ${LAND_KEPT_HINT}`;
     }

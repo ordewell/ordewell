@@ -59,6 +59,8 @@ export type RunEvent = {
   landedBlocker?: LandedBlockerFacts;
   /** `landing_failed` only: Ordewell stopped before the landing, and git refused nothing (ADR-0081). */
   cutShort?: true;
+  /** `landing_failed` only: the repos it wrote that its task does not declare, which its landing stopped on, git refusing nothing (ADR-0014). */
+  undeclared?: string[];
   /** `failure_standing` only: owed by the turn on the run's end, so that end stands only once this one's turn is over (ADR-0029). */
   closing?: true;
 };

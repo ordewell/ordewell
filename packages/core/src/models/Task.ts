@@ -68,6 +68,12 @@ export interface Verdict {
    * git refused it. Dropped once its landing is tried again.
    */
   landingCutShort?: true;
+  /**
+   * A pass whose landing stopped on repos it wrote that its task's repos did
+   * not include (ADR-0014): git refused nothing, so every wait names those
+   * repos. Dropped once its landing is tried again.
+   */
+  undeclaredWrites?: string[];
 }
 
 export interface TaskOutputSummary {

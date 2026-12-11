@@ -35,6 +35,11 @@ export function undeclaredWritesError(undeclared: readonly string[], declared: r
   return `it wrote ${undeclared.join(', ')}, which ${undeclared.length === 1 ? 'is' : 'are'} not among the repos it declares (${declared.join(', ')})`;
 }
 
+/** A landing stopped on repos the task did not declare, as a wait on it says, which git never refused: "it wrote web, which is not among its repos". */
+export function undeclaredWritesWords(undeclared: readonly string[]): string {
+  return `it wrote ${undeclared.join(', ')}, which ${undeclared.length === 1 ? 'is' : 'are'} not among its repos`;
+}
+
 /** The repos a plan's tasks are held to: none where they share the workspace root. */
 export function layoutRepos(isolated: IsolatedExecution | undefined): readonly string[] | undefined {
   return isolated ? isolated.repos : undefined;

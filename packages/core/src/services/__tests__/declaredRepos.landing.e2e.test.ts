@@ -80,6 +80,8 @@ describe.skipIf(!hasGit)('a change task in a repo group that writes a repo it do
 
     await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')?.status).toBe('awaiting_user'));
     expect(orchestrator.storeInstance.get('t1')?.awaitingReason).toBe('landing-failed');
+    // Kept for the waits that word it, none of which may call it git's refusal.
+    expect(orchestrator.storeInstance.get('t1')?.verdict?.undeclaredWrites).toEqual(['web']);
     const text = said(notifications);
     expect(text).toContain('Task "Change the api" passed, but it wrote web, which is not among the repos it declares (api), so none of it landed.');
     expect(text).not.toMatch(/git could not/);
@@ -100,6 +102,7 @@ describe.skipIf(!hasGit)('a change task in a repo group that writes a repo it do
     await orchestrator.landKeptWork('t1');
 
     expect(orchestrator.storeInstance.get('t1')?.status).toBe('completed');
+    expect(orchestrator.storeInstance.get('t1')?.verdict?.undeclaredWrites).toBeUndefined();
     expect(runner.spawn).toHaveBeenCalledTimes(1);
     const integration = git(join(root, 'api'), 'for-each-ref', '--format=%(refname:short)', 'refs/heads/ordewell/*/integration');
     for (const repo of ['api', 'web']) expect(git(join(root, repo), 'show', `${integration}:t1.txt`), repo).toBe('written by t1');
@@ -143,6 +146,28 @@ describe.skipIf(!hasGit)('a change task in a repo group that writes a repo it do
     expect(seen).toEqual([{ hadWeb: false }, { hadWeb: false }]);
   });
 
+  it('tells a runner it is moved to that its repos still do not include the repo, when they do not', async () => {
+    const root = pair();
+    const { runner, seen } = actingRunner((cwd, spawn) => {
+      writeFileSync(join(cwd, 'api', 't1.txt'), 'api\n');
+      if (spawn === 1) writeFileSync(join(cwd, 'web', 't1.txt'), 'web\n');
+    });
+    const { orchestrator } = compose(root, runner);
+    orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Change the api', prompt: 'write', repos: ['api'] })]);
+    await orchestrator.approveReview();
+    await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')?.awaitingReason).toBe('landing-failed'));
+
+    orchestrator.storeInstance.update('t1', orchestrator.releaseMovedResume('t1', { assignedRunner: 'codex' }));
+    orchestrator.storeInstance.admitRunner('codex');
+    await orchestrator.retryTask('t1');
+
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')?.status).toBe('awaiting_user'));
+    const prompt = vi.mocked(runner.spawn).mock.calls[1][0].prompt;
+    expect(prompt).toContain('wrote web, which its repos did not include, so none of its work landed. Its repos still do not include web');
+    expect(prompt).not.toContain('Its repos include it now');
+  });
+
   it('words a landing that fails in an undeclared repo for another reason as that reason', async () => {
     const root = pair();
     const { runner } = actingRunner((cwd) => {
@@ -157,6 +182,7 @@ describe.skipIf(!hasGit)('a change task in a repo group that writes a repo it do
     const text = said(notifications);
     expect(text).toMatch(/git could not integrate its work in web \(its worktree is gone/);
     expect(text).not.toContain('once its repos include');
+    expect(orchestrator.storeInstance.get('t1')?.verdict?.undeclaredWrites).toBeUndefined();
   });
 
   it('lands a task that wrote only what it declares', async () => {
