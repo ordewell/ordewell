@@ -9,8 +9,9 @@ import { idSegment, sessionDataDir } from './sessionStore';
  * `.ordewell/sessions/<session>/tasks/<task>/<attempt>.jsonl`, one
  * append-only file per attempt, one event per line. Earlier attempts are
  * kept; the whole tree goes with its session (`deleteSession`). A script
- * task's attempt keeps all of its output beside its log, in
- * `<attempt>.output.txt`: the log holds only the ends of a long one. A
+ * task's attempt keeps its output beside its log, in `<attempt>.output.txt`:
+ * all of it up to 2 MB, past that its first and last 1 MB. The log holds
+ * only the ends of a long one, far shorter. A
  * read-only attempt keeps the patch it saved there too, in `<attempt>.patch`
  * (ADR-0050).
  */

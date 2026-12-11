@@ -45,6 +45,10 @@ const OUTPUT_KEPT_CHARS = 256 * 1024;
  */
 const FULL_OUTPUT_END_CHARS = 1024 * 1024;
 
+/** The halves of a character past U+FFFF, which a cut must never split. */
+const isHighSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff;
+const isLowSurrogate = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff;
+
 /**
  * How long after a step's 'exit' its pipes get to close: long enough for its
  * last output to drain, short enough that a descendant still holding them
@@ -156,7 +160,7 @@ export class ScriptSession extends AbstractRunnerSession {
   private logTail = '';
   private omitted = 0;
   /** The attempt's own file: its head as it streams; its tail, held here, once the step ends. */
-  private full: { file: string; stream: fs.WriteStream; written: number; tail: string[]; tailChars: number; dropped: number; failed: boolean } | null = null;
+  private full: { file: string; stream: fs.WriteStream; written: number; headDone: boolean; tail: string[]; tailChars: number; dropped: number; failed: boolean } | null = null;
   /** Aborted to end a sealed step, which has no process of its own here to signal. */
   private readonly sealedEnd = new AbortController();
   private markGone!: () => void;
@@ -408,7 +412,7 @@ export class ScriptSession extends AbstractRunnerSession {
     const target = this.setup.fullOutput;
     if (!target) return;
     const stream = fs.createWriteStream(target.file);
-    const full = { file: target.file, stream, written: 0, tail: [] as string[], tailChars: 0, dropped: 0, failed: false };
+    const full = { file: target.file, stream, written: 0, headDone: false, tail: [] as string[], tailChars: 0, dropped: 0, failed: false };
     // A full disk or a missing directory loses the file, never the task's run or its verdict.
     stream.on('error', (err) => {
       if (!full.failed) console.error(`[ScriptSession] could not save the output of ${this.id} to ${target.file}:`, err);
@@ -421,13 +425,17 @@ export class ScriptSession extends AbstractRunnerSession {
   private saveOutput(text: string): void {
     const full = this.full;
     if (!full || full.failed) return;
-    const head = text.slice(0, Math.max(0, FULL_OUTPUT_END_CHARS - full.written));
+    let head = full.headDone ? '' : text.slice(0, FULL_OUTPUT_END_CHARS - full.written);
+    // A character split in two would be saved as two U+FFFD: its first half goes to the tail with the rest.
+    if (head.length === FULL_OUTPUT_END_CHARS - full.written && isHighSurrogate(head.charCodeAt(head.length - 1))) head = head.slice(0, -1);
     if (head) {
       full.written += head.length;
       full.stream.write(head);
     }
     const rest = text.slice(head.length);
     if (!rest) return;
+    // Once any text has gone to the tail, none may go to the head after it.
+    full.headDone = true;
     full.tail.push(rest);
     full.tailChars += rest.length;
     if (full.tailChars >= 2 * FULL_OUTPUT_END_CHARS) this.trimTail(full);
@@ -436,7 +444,9 @@ export class ScriptSession extends AbstractRunnerSession {
   /** Drops what came before the tail, counting it. */
   private trimTail(full: NonNullable<ScriptSession['full']>): void {
     const held = full.tail.join('');
-    const kept = held.slice(-FULL_OUTPUT_END_CHARS);
+    let kept = held.slice(-FULL_OUTPUT_END_CHARS);
+    // Never keep the second half of a character whose first half was dropped.
+    if (kept.length < held.length && isLowSurrogate(kept.charCodeAt(0))) kept = kept.slice(1);
     full.dropped += held.length - kept.length;
     full.tail = [kept];
     full.tailChars = kept.length;
