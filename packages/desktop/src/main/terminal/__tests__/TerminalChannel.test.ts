@@ -365,20 +365,34 @@ describe('a terminal in a window on another machine (ADR-0084 M10)', () => {
 });
 
 describe('a terminal in a window on a Windows machine', () => {
-  it('runs PowerShell there, in the folder written as that machine writes it', async () => {
+  /** What ssh is asked to run on `winbox`, whose sshd hands commands to `defaultShell`. */
+  async function opened(defaultShell?: string): Promise<string> {
     const fake = fakeSpawn();
+    const asked: string[] = [];
     const channel = new TerminalChannel({
       host: new TerminalHost(fake.spawn),
       placement: { ...fileSystemPlacement, call: async () => { throw new Error('asked this machine\'s daemon'); } },
       platform: 'darwin',
       home: '/home/here',
       env: async () => ({ PATH: '/usr/bin' }),
-      remote: { shellFor: remoteShellForPath, call: async () => { throw new Error('a shell asks nothing'); } },
+      remote: {
+        shellFor: (host, workspace) => { asked.push(host); return remoteShellForPath(workspace, defaultShell); },
+        call: async () => { throw new Error('a shell asks nothing'); },
+      },
     });
     const result = await channel.open({ owner: 1, workspace: 'C:\\code\\app', host: 'winbox', send: () => undefined }, spec({ repo: 'api' }));
     expect(result).toEqual({ ok: true, id: 1, cwd: 'C:\\code\\app\\api', shell: 'ssh' });
-    const command = fake.calls[0]!.args.at(-1)!;
+    expect(asked).toEqual(['winbox']);
+    return fake.calls[0]!.args.at(-1)!;
+  }
+
+  it('runs PowerShell there, in the folder written as that machine writes it', async () => {
+    const command = await opened();
     expect(command).toMatch(/^powershell -NoLogo -NoProfile -EncodedCommand [A-Za-z0-9+/=]+$/);
     expect(Buffer.from(command.split(' ').at(-1)!, 'base64').toString('utf16le')).toContain("Set-Location -LiteralPath 'C:\\code\\app\\api'");
+  });
+
+  it('quotes the command as one word where that machine\'s sshd hands it to Git Bash', async () => {
+    expect(await opened('C:\\Program Files\\Git\\bin\\bash.exe')).toMatch(/^"powershell -NoLogo -NoProfile -EncodedCommand [A-Za-z0-9+/=]+"$/);
   });
 });

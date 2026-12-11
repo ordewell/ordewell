@@ -53,6 +53,8 @@ export interface RemoteDaemon {
   home: string;
   /** Which commands that machine takes (`remoteShellFor`). A Windows one is a preview. */
   os: RemoteOs;
+  /** A Windows sshd's DefaultShell, where one is set: it decides how a terminal's command is worded (`remoteShellFor`). */
+  defaultShell?: string;
   /** Ends the forward. The remote daemon, and any run in it, keeps going (M4). */
   close(): void;
   /** Settles when the forward ends: undefined after `close()`, else why it dropped. */
@@ -275,6 +277,7 @@ async function reachDaemon(host: string, deps: RemoteConnectDeps): Promise<{ ok:
         identity: found.identity,
         home: answer.home,
         os: shell.os,
+        ...(answer.defaultShell !== undefined ? { defaultShell: answer.defaultShell } : {}),
         close,
         closed,
       },

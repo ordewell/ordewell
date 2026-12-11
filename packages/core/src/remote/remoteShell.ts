@@ -248,7 +248,8 @@ function markedLines(stdout: string): Array<{ key: string; value: string }> {
 }
 
 export type ConnectOutput =
-  | { kind: 'ready'; home: string; version?: string; token: string }
+  /** `defaultShell` is a Windows sshd's DefaultShell, where one is set. */
+  | { kind: 'ready'; home: string; version?: string; token: string; defaultShell?: string }
   | { kind: 'missing'; home: string }
   | { kind: 'daemon-failed'; home: string; version?: string; output: string }
   /** A Windows machine's `sh` answered: its own scripts are windowsShell.ts's. */
@@ -270,7 +271,8 @@ export function parseConnectOutput(stdout: string): ConnectOutput {
     const output = lines.filter((line) => line.key === 'log').map((line) => line.value).join('\n').trim();
     return { kind: 'daemon-failed', home, ...version, output };
   }
-  return { kind: 'ready', home, ...version, token };
+  const defaultShell = first('shell')?.trim();
+  return { kind: 'ready', home, ...version, token, ...(defaultShell ? { defaultShell } : {}) };
 }
 
 export type HolderOutput =

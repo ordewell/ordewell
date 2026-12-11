@@ -28,8 +28,8 @@ export interface TerminalChannelDeps {
   setupStep?(owner: number): Promise<SetupTerminalStep>;
   /** A window on another machine: what runs there, and that machine's daemon (ADR-0084). */
   remote: {
-    /** The shell of the machine the folder is on (`remoteShellForPath`). */
-    shellFor(workspace: string): Pick<RemoteShell, 'terminal' | 'login'>;
+    /** The shell of the machine the folder is on (`remoteShellForPath`), worded for the default shell of `host`'s sshd. */
+    shellFor(host: string, workspace: string): Pick<RemoteShell, 'terminal' | 'login'>;
     call(host: string, routeId: RouteId, params: RouteParams): Promise<{ ok: boolean; data?: unknown; error?: string }>;
   };
 }
@@ -127,7 +127,7 @@ export class TerminalChannel {
     if (!placed.ok) return placed;
 
     try {
-      const shell = this.deps.remote.shellFor(caller.workspace);
+      const shell = this.deps.remote.shellFor(host, caller.workspace);
       const command = login ? shell.login(placed.cwd, login) : shell.terminal(placed.cwd);
       const plan = await planDirectLaunch('ssh', sshTerminalArgs(host, command));
       this.deps.host.start({

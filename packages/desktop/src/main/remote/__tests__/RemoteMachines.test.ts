@@ -222,6 +222,17 @@ describe('a Windows machine', () => {
     expect(deps.listFolder).toHaveBeenCalledWith('winbox', 'C:\\code', 'windows');
   });
 
+  it('names the default shell its sshd runs a terminal\'s command with, while connected', async () => {
+    const gitBash = { ...connection('winbox', 'windows'), defaultShell: 'C:\\Program Files\\Git\\bin\\bash.exe' };
+    const { machines } = setup([{ ok: true, connection: gitBash }]);
+    expect(machines.defaultShell('winbox')).toBeUndefined();
+    await machines.connect('winbox');
+    expect(machines.defaultShell('winbox')).toBe('C:\\Program Files\\Git\\bin\\bash.exe');
+    gitBash.drop('reset');
+    await gitBash.closed;
+    expect(machines.defaultShell('winbox')).toBeUndefined();
+  });
+
   it('is no preview for a macOS or Linux one', async () => {
     const { machines, deps } = setup();
     await machines.connect('devbox');
