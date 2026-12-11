@@ -7,7 +7,7 @@ import type { Attachment } from '../../models/Attachment';
 import * as sessionStore from '../../utils/sessionStore';
 import { attachmentFile, storeAttachment } from '../../utils/attachmentStore';
 import type { ContextCondenseRequest, ConversationTurn } from '../AiService';
-import { makeSession } from './sessionTestKit';
+import { makeSession, type SessionOverrides } from './sessionTestKit';
 
 const GOAL = 'build me a parser';
 const FIXTURES = path.join(__dirname, '../../models/__tests__/fixtures/attachments');
@@ -195,5 +195,58 @@ describe('attachments carried with the message they were sent with', () => {
     expect(told.attachments).toEqual([pdf]);
     // The transcript keeps every message as it was sent.
     expect(session.planState!.conversationHistory![2].attachments).toEqual([image, pdf]);
+  });
+
+  /** Three messages to a live planner, the first sent with an image and a PDF. */
+  async function liveWithImage(aiService: SessionOverrides['aiService']) {
+    const session = makeSession({ aiService });
+    session.loadPlan(plannedDialogue(), GOAL, workspace, { sessionId: 'session-original', persist: false });
+    const image = stored('session-original', '3x2.png', 'image/png');
+    const pdf = stored('session-original', 'one-page.pdf', 'application/pdf');
+    await session.continueConversation('this screen breaks', { attachments: [image, pdf] });
+    await session.continueConversation('two');
+    await session.continueConversation('three');
+    return { session, image, pdf };
+  }
+
+  it('tells the summary of a live context, which holds only a message\'s words, of each image it was sent with', async () => {
+    const requests: ContextCondenseRequest[] = [];
+    const condenseContext = vi.fn(async (request: ContextCondenseRequest) => {
+      requests.push(request);
+      return 'The screen breaks.';
+    });
+    const { session, image, pdf } = await liveWithImage({
+      hasActiveConversation: () => true, continueConversation: vi.fn().mockResolvedValue(reply('Seen.')), condenseContext, reset: () => undefined,
+    });
+
+    await session.compactConversation();
+
+    expect(requests[0].replay).toBeUndefined();
+    // The PDF is no image: it has no placeholder.
+    expect(requests[0].images).toEqual(['[image: 3x2.png, 3x2], sent with "this screen breaks"']);
+    expect(session.planState!.conversationHistory!.find((m) => m.content === 'this screen breaks')!.attachments).toEqual([image, pdf]);
+  });
+
+  it('tells a harness planner\'s summary turn on its live session of each image a message was sent with', async () => {
+    const continueConversation = vi.fn(async (_request: string) => reply('Seen.'));
+    const { session } = await liveWithImage({ hasActiveConversation: () => true, continueConversation, reset: () => undefined });
+    continueConversation.mockResolvedValueOnce(reply('<conversation_summary>The screen breaks.</conversation_summary>'));
+
+    await session.compactConversation();
+
+    expect(continueConversation.mock.calls.at(-1)![0]).toContain('[image: 3x2.png, 3x2], sent with "this screen breaks"');
+  });
+
+  it('tells no images to a summary of a context sent none', async () => {
+    const condenseContext = vi.fn(async (_request: ContextCondenseRequest) => 'Nothing to see.');
+    const session = makeSession({
+      aiService: { hasActiveConversation: () => true, continueConversation: vi.fn().mockResolvedValue(reply('Seen.')), condenseContext, reset: () => undefined },
+    });
+    session.loadPlan(plannedDialogue(), GOAL, workspace, { sessionId: 'session-original', persist: false });
+    for (const text of ['one', 'two', 'three']) await session.continueConversation(text);
+
+    await session.compactConversation();
+
+    expect(condenseContext.mock.calls[0][0]).not.toHaveProperty('images');
   });
 });

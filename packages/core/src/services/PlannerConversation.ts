@@ -10,7 +10,7 @@ import { readOnlyMode, readOnlyRunners } from './ModeResolver';
 import type { PlannerTurnOutcome, SessionBroadcaster, SessionNotice } from './SessionMessage';
 import { TurnStream } from './replyStream';
 import type { ForkedDialogue } from './conversationFork';
-import { compactionCut, condensedNotice, contextFloor, extractSummary, imagesAsText, modelContext, seededRecord, summaryRequest } from './conversationSummary';
+import { compactionCut, condensedNotice, contextFloor, extractSummary, imagesAsText, imagesSent, modelContext, seededRecord, summaryRequest } from './conversationSummary';
 import { addToRecord, recordBefore, recordBlock, type DecisionRecordInput } from './decisionRecord';
 import type { ContextCheckpoint, ConversationMessage, DecisionRecordEntry, LegacyPlanState, PlannerCompactionOutcome, PlannerContextPause, ReplyRun, ResearchLogEntry, ResearchProgress, RunnerId, SkillLoad, Task } from '../models/Task';
 import { flattenTasksWithParents, isUserMessage, repeatsUnansweredOpening } from '../models/Task';
@@ -1132,9 +1132,11 @@ export class PlannerConversation {
       if (isUserMessage(entry)) groups.push({ from: i, entries: [] });
       if (entry.kind !== 'compaction') groups.at(-1)?.entries.push(entry);
     }
+    const images = imagesSent(groups.flatMap(({ entries }) => entries));
     return {
       heldFrom,
       exchanges: groups.map(({ from, entries }) => ({ from, messages: plannerTranscript(imagesAsText(entries)).map(({ role, content }) => ({ role, content })) })),
+      ...(images.length > 0 ? { images } : {}),
     };
   }
 
@@ -1150,20 +1152,23 @@ export class PlannerConversation {
       if (p.type === 'liveness') this.host.onProgress(p);
       else if (p.type === 'usage' && p.record) this.host.onProgress({ ...p, record: { ...p.record, aggregate: true } });
     };
+    // A live context holds only the words an image was sent with, so the summary is told of the image beside it.
+    const live = this.canContinueLive();
+    const images = live ? imagesSent(modelContext(this.transcript)) : [];
     // An API planner writes it in calls that offer no tools, as it does an
     // automatic one; a harness planner's agent has only its own turn to give.
     if (ai.condenseContext) {
-      const replay = this.canContinueLive() ? undefined : plannerTranscript(imagesAsText(modelContext(this.transcript)));
+      const replay = live ? undefined : plannerTranscript(imagesAsText(modelContext(this.transcript)));
       try {
-        return await ai.condenseContext({ replay, planLines, record, onProgress, signal });
+        return await ai.condenseContext({ replay, planLines, record, ...(images.length > 0 ? { images } : {}), onProgress, signal });
       } catch (err) {
         if (err instanceof ContextSummaryError) throw new ConversationEditError(`${err.message} The conversation is unchanged.`);
         throw err;
       }
     }
-    const request = summaryRequest(planLines, record);
+    const request = summaryRequest(planLines, record, images);
     let turn: ConversationTurn;
-    if (this.canContinueLive()) {
+    if (live) {
       turn = await ai.continueConversation(request, onProgress, signal);
     } else {
       turn = await this.resume(await this.reopen(), request, imagesAsText(modelContext(this.transcript)), signal, onProgress);

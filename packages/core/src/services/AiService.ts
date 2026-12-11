@@ -137,6 +137,8 @@ export interface ContextCondenseRequest {
   planLines: readonly string[] | null;
   /** The decision record the summary is written beside, which the checkpoint restates whole (ADR-0067); null when nothing in it stands. */
   record?: string | null;
+  /** The images the user's messages were sent with, as placeholders: the live context holds only those messages' words. Unset with `replay`, whose messages carry them. */
+  images?: readonly string[];
   /** Liveness and spend: each summary call's usage, which measures nothing of the planner's context. */
   onProgress: (progress: ResearchProgress) => void;
   signal?: AbortSignal;

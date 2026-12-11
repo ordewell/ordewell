@@ -40,7 +40,7 @@ export function currentPlanBlock(planLines: readonly string[] | null): string[] 
  * failure as an ordinary reply, so a reply without them is how a dead agent
  * is told apart from a summary before it can replace the transcript.
  */
-export function summaryRequest(planLines: readonly string[] | null, record: string | null = null): string {
+export function summaryRequest(planLines: readonly string[] | null, record: string | null = null, images: readonly string[] = []): string {
   return [
     'The user asked to condense this planning conversation. Write a summary that will replace everything said so far, so the conversation can carry on from it alone.',
     HISTORY_KEEPS,
@@ -49,7 +49,20 @@ export function summaryRequest(planLines: readonly string[] | null, record: stri
     SUMMARY_TAGS,
     ...currentPlanBlock(planLines),
     ...recordBeside(record),
+    ...imagesBeside(images),
   ].join('\n');
+}
+
+/**
+ * The images a summary of a live context is told of: that context holds only
+ * the words their messages were sent with, so without this the summary could
+ * not keep that an image was there (see {@link imagesSent}).
+ */
+export function imagesBeside(images: readonly string[]): string[] {
+  return images.length > 0 ? [
+    'The user sent these images with messages in the conversation, which shows only those messages\' words. Keep each image that still matters in the summary, as its placeholder is written:',
+    ...images,
+  ] : [];
 }
 
 /**
@@ -111,6 +124,23 @@ export function imagesAsText(messages: readonly ConversationMessage[]): Conversa
       ...(kept.length > 0 ? { attachments: kept } : {}),
     };
   });
+}
+
+/**
+ * Each image the user's messages were sent with, as its {@link imagePlaceholder}
+ * and the start of the message it came with: what a summary of a live context
+ * is told beside it, where {@link imagesAsText} cannot reach, since the
+ * backend holds the conversation and not the transcript.
+ */
+export function imagesSent(messages: readonly ConversationMessage[]): string[] {
+  return messages.flatMap((message) => (message.attachments ?? [])
+    .filter((a) => a.kind === 'image')
+    .map((image) => `${imagePlaceholder(image)}, sent with "${oneLine(message.content, 80)}"`));
+}
+
+export function oneLine(text: string, max: number): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
 /** A saved or received checkpoint as it must be to be trusted: anything else is read as a plain marker. */
