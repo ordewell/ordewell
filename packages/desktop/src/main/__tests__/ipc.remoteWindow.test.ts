@@ -52,7 +52,7 @@ describe('a remote window acts on its machine, never on this one', () => {
     restart: vi.fn(async () => ({ ok: true })),
     onStatus: () => () => undefined,
     connect: vi.fn(async () => ({ ok: true, target: HOST, home: '/home/me' })),
-    listFolder: vi.fn(async () => ({ ok: true, path: WORKSPACE, folders: [] })),
+    listFolder: vi.fn(async () => ({ ok: true, path: WORKSPACE, folders: [], repos: [] })),
     release: vi.fn(),
   };
   const inert = (): unknown => new Proxy(() => inert(), { get: (_target, key) => (key === 'then' ? undefined : inert()) });

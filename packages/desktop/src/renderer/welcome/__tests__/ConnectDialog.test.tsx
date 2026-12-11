@@ -8,11 +8,13 @@ function installBridge({
   hosts = [{ target: 'devbox', source: 'ssh-config' }],
   connect = async (target) => ({ ok: true, target, home: '/home/me' }),
   folders = { '/home/me': ['app', 'notes'], '/home/me/app': [] },
+  repos = {},
   open = async (target) => ({ ok: true, target, home: '/home/me' }),
 }: {
   hosts?: RemoteHost[];
   connect?: (target: string) => Promise<RemoteConnectView>;
   folders?: Record<string, string[]>;
+  repos?: Record<string, string[]>;
   open?: (target: string, path: string) => Promise<RemoteConnectView>;
 } = {}) {
   const remote = {
@@ -21,7 +23,7 @@ function installBridge({
     listFolder: vi.fn(async (_target: string, path: string): Promise<RemoteFolderView> => {
       const real = path === '~' ? '/home/me' : path;
       const list = folders[real];
-      return list ? { ok: true, path: real, folders: list } : { ok: false, message: `There is no folder ${path} on devbox.` };
+      return list ? { ok: true, path: real, folders: list, repos: repos[real] ?? [] } : { ok: false, message: `There is no folder ${path} on devbox.` };
     }),
     openFolder: vi.fn(open),
     release: vi.fn(async () => undefined),
@@ -45,6 +47,14 @@ describe('ConnectDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open this folder' }));
     await waitFor(() => expect(remote.openFolder).toHaveBeenCalledWith('devbox', '/home/me/app'));
     expect(remote.release).not.toHaveBeenCalled();
+  });
+
+  it('marks the folders that are git repositories', async () => {
+    installBridge({ folders: { '/home/me': ['app', 'notes'] }, repos: { '/home/me': ['app'] } });
+    render(<ConnectDialog onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'devbox' }));
+    expect(await screen.findByRole('button', { name: 'app', description: 'Git repository' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'notes' }).getAttribute('title')).toBeNull();
   });
 
   it('takes a typed user@host, and refuses nothing itself: main checks the name', async () => {

@@ -1,5 +1,5 @@
 import { spawnSync } from 'child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -30,14 +30,28 @@ describe.skipIf(!posix)('the POSIX scripts, run by a real sh', () => {
     for (const name of ['b', 'a', 'with space', '.hidden']) mkdirSync(join(root, name), { recursive: true });
     writeFileSync(join(root, 'file.txt'), '');
     const listed = parseFolderOutput(sh(POSIX_SHELL.listFolder(root), { HOME: dir }));
-    expect(listed).toEqual({ ok: true, path: root, folders: ['a', 'b', 'with space'] });
+    expect(listed).toEqual({ ok: true, path: root, folders: ['a', 'b', 'with space'], repos: [] });
     for (const where of [dir, root, process.cwd()]) expect(existsSync(join(where, 'pwned'))).toBe(false);
+  });
+
+  it('marks the folders that are git repositories: a .git folder, a worktree\'s .git file, one reached by a link', () => {
+    const root = join(dir, 'code');
+    mkdirSync(join(root, 'app', '.git'), { recursive: true });
+    mkdirSync(join(root, 'prova-àèìòù-日本', '.git'), { recursive: true });
+    mkdirSync(join(root, 'wt'), { recursive: true });
+    writeFileSync(join(root, 'wt', '.git'), 'gitdir: /elsewhere/.git/worktrees/wt\n');
+    mkdirSync(join(root, 'plain', 'sub', '.git'), { recursive: true });
+    mkdirSync(join(dir, 'real', '.git'), { recursive: true });
+    symlinkSync(join(dir, 'real'), join(root, 'linked'));
+    expect(parseFolderOutput(sh(POSIX_SHELL.listFolder(root), { HOME: dir }))).toEqual({
+      ok: true, path: root, folders: ['app', 'linked', 'plain', 'prova-àèìòù-日本', 'wt'], repos: ['app', 'linked', 'prova-àèìòù-日本', 'wt'],
+    });
   });
 
   it('reads ~ as the remote home', () => {
     mkdirSync(join(dir, 'code'));
-    expect(parseFolderOutput(sh(POSIX_SHELL.listFolder('~'), { HOME: dir }))).toEqual({ ok: true, path: dir, folders: ['code'] });
-    expect(parseFolderOutput(sh(POSIX_SHELL.listFolder('~/code'), { HOME: dir }))).toEqual({ ok: true, path: join(dir, 'code'), folders: [] });
+    expect(parseFolderOutput(sh(POSIX_SHELL.listFolder('~'), { HOME: dir }))).toEqual({ ok: true, path: dir, folders: ['code'], repos: [] });
+    expect(parseFolderOutput(sh(POSIX_SHELL.listFolder('~/code'), { HOME: dir }))).toEqual({ ok: true, path: join(dir, 'code'), folders: [], repos: [] });
   });
 
   it('says when the folder is not there', () => {

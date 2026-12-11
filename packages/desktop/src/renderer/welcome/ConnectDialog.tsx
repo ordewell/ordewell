@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowUp, CircleX, Folder, Monitor } from 'lucide-react';
+import { ArrowUp, CircleX, Folder, FolderGit2, Monitor } from 'lucide-react';
 import { Button, Icon } from '@ordewell/ui/design';
 import { onMachine, remoteJoin, remoteParent } from '@ordewell/core/plan-utils';
 import type { RemoteHost } from '../../shared/bridge';
@@ -10,7 +10,7 @@ type Phase =
   | { kind: 'host' }
   | { kind: 'setup' }
   | { kind: 'connecting'; target: string }
-  | { kind: 'folder'; target: string; path: string; folders: string[]; problem?: string; busy?: boolean }
+  | { kind: 'folder'; target: string; path: string; folders: string[]; repos: string[]; problem?: string; busy?: boolean }
   | { kind: 'opening'; target: string; path: string }
   | { kind: 'failed'; target: string; message: string; command?: string };
 
@@ -87,7 +87,7 @@ export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: 
     if (!live.current) return;
     if (listed.ok) {
       setFolderField(listed.path);
-      setPhase({ kind: 'folder', target, path: listed.path, folders: listed.folders });
+      setPhase({ kind: 'folder', target, path: listed.path, folders: listed.folders, repos: listed.repos });
       return;
     }
     setPhase((now) => (now.kind === 'folder' ? { ...now, busy: false, problem: listed.message } : { kind: 'failed', target, message: listed.message }));
@@ -233,7 +233,7 @@ export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: 
               )}
               {phase.folders.map((name) => (
                 <li key={name}>
-                  <Button size="sm" variant="ghost" icon={Folder} disabled={phase.busy === true} onClick={() => { void browse(phase.target, remoteJoin(phase.path, name)); }}>{name}</Button>
+                  <Button size="sm" variant="ghost" {...(phase.repos.includes(name) ? { icon: FolderGit2, title: 'Git repository' } : { icon: Folder })} disabled={phase.busy === true} onClick={() => { void browse(phase.target, remoteJoin(phase.path, name)); }}>{name}</Button>
                 </li>
               ))}
             </ul>

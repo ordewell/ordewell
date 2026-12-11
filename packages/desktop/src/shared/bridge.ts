@@ -336,7 +336,8 @@ export type RemoteConnectView =
   | { ok: false; message: string; command?: string };
 
 export type RemoteFolderView =
-  | { ok: true; path: string; folders: string[] }
+  /** `repos` are the folders among `folders` that are git repositories. */
+  | { ok: true; path: string; folders: string[]; repos: string[] }
   | { ok: false; message: string };
 
 /**

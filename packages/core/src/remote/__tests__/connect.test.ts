@@ -271,8 +271,8 @@ describe('restartRemoteDaemon', () => {
 
 describe('listRemoteFolder', () => {
   it('lists a folder\'s folders', async () => {
-    const ssh = fakeSsh({ stdout: 'ordewell-remote folder /home/me/code\nordewell-remote entry app\n' });
-    expect(await listRemoteFolder(ssh, 'devbox', '~/code')).toEqual({ ok: true, path: '/home/me/code', folders: ['app'] });
+    const ssh = fakeSsh({ stdout: 'ordewell-remote folder /home/me/code\nordewell-remote entry app\nordewell-remote repo app\nordewell-remote entry docs\n' });
+    expect(await listRemoteFolder(ssh, 'devbox', '~/code')).toEqual({ ok: true, path: '/home/me/code', folders: ['app', 'docs'], repos: ['app'] });
     expect(ssh.scripts[0]).toContain(`cd -- "$HOME"/'code'`);
   });
 
@@ -351,7 +351,7 @@ describe('a Windows machine', () => {
 
   it('has its folders listed with PowerShell', async () => {
     const ssh = fakeSsh({ stdout: 'ordewell-remote folder C:\\code\nordewell-remote entry app\n' });
-    expect(await listRemoteFolder(ssh, 'winbox', 'C:\\code', WINDOWS_SHELL)).toEqual({ ok: true, path: 'C:\\code', folders: ['app'] });
+    expect(await listRemoteFolder(ssh, 'winbox', 'C:\\code', WINDOWS_SHELL)).toEqual({ ok: true, path: 'C:\\code', folders: ['app'], repos: [] });
     expect(ssh.commands[0]?.[0]).toBe('powershell');
     expect(ssh.scripts[0]).toContain("$path = 'C:\\code'");
   });

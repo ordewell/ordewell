@@ -26,7 +26,9 @@ for or stores a password. There is no Ordewell server in between.
    aliases in `~/.ssh/config`), or type `user@host` in **Host** and choose
    **Connect**.
 3. Browse to the folder, or type its path in **Folder** and choose **Go**. Then
-   choose **Open this folder**.
+   choose **Open this folder**. A folder that is a Git repository has a Git
+   folder icon. Folders whose names start with a dot are not listed: type the
+   path to reach one.
 
 The folder opens in a window of its own, marked **On \<host>**. Its sessions,
 plans, files and git are that machine's. Recent projects keep the machine with

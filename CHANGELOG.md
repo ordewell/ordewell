@@ -8,6 +8,13 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- The desktop app's remote folder picker marks the folders that are Git
+  repositories, a worktree included. On a Windows machine it also lists hidden
+  folders such as AppData; folders Windows keeps as system folders stay
+  hidden.
+
 ## [0.16.2] - 2026-12-10
 
 ### Added
