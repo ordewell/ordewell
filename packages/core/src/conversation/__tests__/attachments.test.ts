@@ -34,6 +34,25 @@ describe('a message sent with attachments, in the conversation a surface draws',
     expect(users).toEqual([expect.objectContaining({ text, turnId: 'turn-1', attachments: [{ name: 'shot.png', kind: 'image' }] })]);
   });
 
+  it('names them under a message no surface drew, from the turn that answers it', () => {
+    // Queued while a turn ran, or sent from another client: only the turn draws the line.
+    const view = reduceConversation(EMPTY_CONVERSATION, {
+      type: 'planner_turn_started', turnId: 'turn-2', prompt: 'look at this', queued: true, attachments: [{ name: 'shot.png', kind: 'image' }],
+    });
+
+    const users = view.blocks.filter((b) => b.type === 'message' && b.role === 'user');
+    expect(users).toEqual([expect.objectContaining({ text: 'look at this', turnId: 'turn-2', attachments: [{ name: 'shot.png', kind: 'image' }] })]);
+  });
+
+  it('names a wake-up turn\'s message its files too', () => {
+    const view = reduceConversation(EMPTY_CONVERSATION, {
+      type: 'planner_turn_started', turnId: 'turn-3', prompt: 'and this', wakeUps: ['Task 1 finished.'], attachments: [{ name: 'spec.pdf', kind: 'pdf' }],
+    });
+
+    const users = view.blocks.filter((b) => b.type === 'message' && b.role === 'user');
+    expect(users).toEqual([expect.objectContaining({ text: 'and this', attachments: [{ name: 'spec.pdf', kind: 'pdf' }] })]);
+  });
+
   it('names none for a message sent with none', () => {
     const [sent] = fromTranscript([{ role: 'user', content: 'plain', timestamp: '2026-12-11T10:00:00.000Z' }], []).blocks;
 

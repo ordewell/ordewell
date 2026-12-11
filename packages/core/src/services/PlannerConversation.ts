@@ -16,7 +16,7 @@ import type { ContextCheckpoint, ConversationMessage, DecisionRecordEntry, Legac
 import { flattenTasksWithParents, isUserMessage, repeatsUnansweredOpening } from '../models/Task';
 import type { ExecutionActor, ExecutionRecord } from '../models/Execution';
 import { plannerMessage, plannerTranscript, skillLoadLabel, type SkillInvocation } from './skillInvocation';
-import { skillLoadNotice, surfaceStep } from '../conversation/records';
+import { attachedNames, skillLoadNotice, surfaceStep } from '../conversation/records';
 import { planChangeErrorText, type CheckedChange, type PassedChange, type PlanChangeCheck, type PlanChangeError } from './PlanChangeCheck';
 import { PLANNER_TURN_ENDED } from './plannerTools';
 import { classifyRunnerStop, type TurnFailure } from './runnerExit';
@@ -1552,6 +1552,8 @@ export class PlannerConversation {
       ...(forced ? { forced: true } : {}),
       ...(delivered.queued ? { queued: true } : {}),
       ...(prompt.from ? { from: prompt.from } : {}),
+      // Named here too: a message queued while a turn ran has no line on a surface yet.
+      ...(prompt.attachments && prompt.attachments.length > 0 ? { attachments: attachedNames(prompt.attachments) } : {}),
     });
     let outcome: PlannerTurnOutcome = 'error';
     try {

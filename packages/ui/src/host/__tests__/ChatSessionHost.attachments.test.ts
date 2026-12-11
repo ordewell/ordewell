@@ -92,6 +92,19 @@ describe('ChatSessionHost attachments', () => {
     expect(add).toHaveBeenCalledWith('later', [kept('c.png')]);
   });
 
+  it('names the files of a message queued for every client once the turn that takes it opens', async () => {
+    const h = harness({ queue: { ready: () => true, add: async () => undefined, remove: async () => undefined } });
+    h.state.busy = true;
+    await h.chat.send('look at this', true, undefined, [file('shot.png')]);
+    h.conversation.showQueue([{ id: 'q1', text: 'look at this', own: true, attachments: [{ name: 'shot.png', kind: 'image' }] }]);
+
+    // No line was drawn for it as it was queued: the turn's own start names its files.
+    h.conversation.receive({ type: 'planner_turn_started', turnId: 'turn-2', prompt: 'look at this', queued: true, attachments: [{ name: 'shot.png', kind: 'image' }] });
+
+    const users = h.conversation.blocks.filter((b) => b.type === 'message' && b.role === 'user');
+    expect(users).toEqual([expect.objectContaining({ text: 'look at this', turnId: 'turn-2', attachments: [{ name: 'shot.png', kind: 'image' }] })]);
+  });
+
   it('sends what was held behind a turn as one message only as far as the cap on a message\'s files, and the rest after it', async () => {
     const h = harness();
     h.state.busy = true;

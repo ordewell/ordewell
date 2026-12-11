@@ -66,14 +66,14 @@ function finalSegmentIndex(blocks: readonly DisplayBlock[], turnId: string, past
   return -1;
 }
 
-function openTurn(view: ConversationView, { turnId, prompt = '', skills = [], wakeUps = [], forced, from }: Message<'planner_turn_started'>): ConversationView {
+function openTurn(view: ConversationView, { turnId, prompt = '', skills = [], wakeUps = [], forced, from, attachments }: Message<'planner_turn_started'>): ConversationView {
   const adopted = takePendingInputs(view, prompt, wakeUps, turnId);
   view = adopted.view;
   wakeUps = wakeUps.slice(adopted.wakeUps);
-  if (wakeUps.length === 0) return adopted.prompt || (prompt === '' && adopted.wakeUps > 0) ? view : promptLine(view, turnId, prompt, skills, forced, from);
+  if (wakeUps.length === 0) return adopted.prompt || (prompt === '' && adopted.wakeUps > 0) ? view : promptLine(view, turnId, prompt, skills, { forced, from, attachments });
   // A wake-up turn has no message; otherwise the run updates go ahead of the
   // message they were delivered with, where the transcript keeps them.
-  const said = prompt === '' || adopted.prompt ? view : promptLine(view, turnId, prompt, skills, forced, from);
+  const said = prompt === '' || adopted.prompt ? view : promptLine(view, turnId, prompt, skills, { forced, from, attachments });
   // The usage line stays last (see `insertTop`), so a wake-up turn's updates
   // land above it rather than after it.
   const at = prompt === ''
@@ -119,15 +119,21 @@ function takePendingInputs(view: ConversationView, prompt: string | undefined, w
   };
 }
 
-function promptLine(view: ConversationView, turnId: string, prompt: string, skills: NonNullable<Message<'planner_turn_started'>['skills']>, forced?: boolean, from?: Message<'planner_turn_started'>['from']): ConversationView {
+function promptLine(
+  view: ConversationView, turnId: string, prompt: string, skills: NonNullable<Message<'planner_turn_started'>['skills']>,
+  { forced, from, attachments }: Pick<Message<'planner_turn_started'>, 'forced' | 'from' | 'attachments'>,
+): ConversationView {
   // A surface shows its user's prompt the moment it is sent; the turn that
-  // answers it adopts that line rather than repeating it, files named under it included.
+  // answers it adopts that line rather than repeating it, files named under it
+  // included. A prompt drawn by no surface (queued while a turn ran, or sent
+  // from another client) is named its files by the turn; an older daemon
+  // names none, and an adopted line keeps its own.
   const i = findLastIndex(view.blocks, (b) => b.type === 'message' && b.role === 'user');
   const sent = view.blocks[i];
   const adopted = sent?.type === 'message' && sent.turnId === undefined && sent.text === prompt;
   const said: ConversationView = adopted
-    ? { ...view, blocks: replaceAt(view.blocks, i, userMessage(sent.id, prompt, skills, { turnId, forced, from, attachments: sent.attachments })) }
-    : append(view, (id) => userMessage(id, prompt, skills, { turnId, forced, from }));
+    ? { ...view, blocks: replaceAt(view.blocks, i, userMessage(sent.id, prompt, skills, { turnId, forced, from, attachments: attachments ?? sent.attachments })) }
+    : append(view, (id) => userMessage(id, prompt, skills, { turnId, forced, from, attachments }));
   if (skills.length === 0) return said;
   // Directly under the message that loaded them, wherever that line sits.
   const at = adopted ? i + 1 : findLastIndex(said.blocks, (b) => b.type === 'message' && b.role === 'user') + 1;

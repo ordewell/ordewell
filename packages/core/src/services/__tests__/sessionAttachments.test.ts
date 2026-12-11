@@ -92,6 +92,32 @@ describe('attachments carried with the message they were sent with', () => {
     expect(landed.attachments).toEqual([image]);
   });
 
+  it('names the files of a message queued behind a turn on the turn that takes it, for a surface that drew no line for it', async () => {
+    let finish: (turn: ConversationTurn) => void = () => {};
+    const continueConversation = vi.fn()
+      .mockImplementationOnce(() => new Promise<ConversationTurn>((resolve) => { finish = resolve; }))
+      .mockResolvedValue(reply('Seen.'));
+    const broadcast = vi.fn();
+    const session = makeSession({ broadcast, aiService: { hasActiveConversation: () => true, continueConversation } });
+    session.loadPlan(plannedDialogue(), GOAL, workspace, { sessionId: 'session-original', persist: false });
+    const image = stored('session-original', '3x2.png', 'image/png');
+    const pdf = stored('session-original', 'one-page.pdf', 'application/pdf');
+
+    const first = session.continueConversation('first');
+    await vi.waitFor(() => expect(continueConversation).toHaveBeenCalledTimes(1));
+    session.queuePrompt('look at this', { sender: { client: 'desktop' }, attachments: [image] });
+    session.queuePrompt('and this', { sender: { client: 'desktop' }, attachments: [pdf] });
+    finish(reply('First seen.'));
+    await first;
+    await vi.waitFor(() => expect(continueConversation).toHaveBeenCalledTimes(2));
+
+    const starts = broadcast.mock.calls.map(([m]) => m).filter((m) => m.type === 'planner_turn_started');
+    expect(starts).toEqual([
+      expect.not.objectContaining({ attachments: expect.anything() }),
+      expect.objectContaining({ prompt: 'look at this\nand this', attachments: [{ name: '3x2.png', kind: 'image' }, { name: 'one-page.pdf', kind: 'pdf' }] }),
+    ]);
+  });
+
   it('sends what Send now takes from the queue with its attachments, ahead of its own', async () => {
     let finish: (turn: ConversationTurn) => void = () => {};
     const continueConversation = vi.fn()
