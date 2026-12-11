@@ -730,6 +730,23 @@ untouched (ADR-0014's preflight, unchanged); the gate then waits for the user,
 with a notice and, if a supervisor is on, a wake-up. The timeline records
 "auto-merged for task N".
 
+**A gate merges whatever drives the run, or nothing does.** The merge comes
+for a task anywhere in the plan held back by nothing but its gate, whether the
+scheduler drives the run, a usage limit holds it, its tasks were started one at
+a time, or a script `run_script` added waits at its gate. A merge that ends, a
+verdict while other work runs, the setting turned on and a close's own merge
+each look for such a gate again. No merge comes without a gate: a pause alone
+merges nothing, and a task the same usage limit holds is merged for at the
+reset, not before, so landed work stays revertable until a gate needs it or the
+run ends. A running ops task still holds the merge, and is named.
+
+**An added task waits for the user's Start first.** A task added since the
+user ran the plan is not approved, so no merge comes for its gate: needs-you
+lists it as waiting for approval (ADR-0053), never as a gate the merge hides.
+Start approves it, and its gate is then handled as any approved task's: merged
+by itself with the setting on, or refused naming Merge all with it off. A reply
+or the planner's facts say a merge comes by itself only where it does.
+
 **At Act a merge only the user's checkout stopped is looked at again.** Where
 every block is a wrong branch, a merge in progress or uncommitted changes to
 the same files, `MergeBlockWait` reads git again after a minute, doubling, at
@@ -992,3 +1009,4 @@ approval card.
 - 2026-11-24 — the opening's goal waits on the plan from its admission, so a session is saved and listed while its first turn runs, and one whose first turn fails or is stopped keeps its goal and the failure. Before it, the file was first written when that turn landed, and a first turn that failed saved nothing.
 - 2026-12-02 — at Act the supervisor may allow what the request classifier allows, requests and checkpoints are denied after ten minutes, the wake-up rate pauses instead of lowering, failed wake-ups retry, and a blocked automatic merge is looked at again ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).
 - 2026-12-09 — the surfaces offer the user's Skip on a top-level task that has not started, outside a loop, an ops or script task's merge gate and a parent with subtasks left, asking once when tasks wait on it; the supervisor's rule is unchanged.
+- 2026-12-11 — a merge gate is merged automatically whether or not the scheduler drives the run (a usage-limit hold, single starts, a script queued at its gate), turning the setting on merges an open gate, and a task added since the plan was approved waits at its gate for the user's Start, which approves it. Seen: a gate in a held or single-start run waited until the run ended, an added task at a gate was listed nowhere, and replies promised a merge that did not come.
