@@ -693,25 +693,26 @@ describe('the coordinator role and its defaults (#5)', () => {
   // Raised by 85 for LOOPS' later rounds and non-converging check, and READ-ONLY TASKS' sealed time limit: review loops re-audited the whole change for up to 13 rounds, and full suites ran out a read-only task's clock.
   // ADR-0029's narrow allow took 21 more: who may allow a request, and what goes in a script task because a runner would ask.
   // 22 more to say a running script or ops task holds automatic merging: a sleep and a poll script kept two merge gates closed for over a day.
+  // 95 more for the "outsideCheckout" mark that lets such a script hold no merge (ADR-0020): its rule, its PLAN FORMAT line and example.
   it('keeps the harness prompt within its word budget', () => {
     const p = buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, {
       harness: true, runner: 'claude-code', autorun: true, execution: true, isolatedExecution: { repos: ['.'], shared: [] },
     });
-    expect(words(p)).toBeLessThanOrEqual(5388);
+    expect(words(p)).toBeLessThanOrEqual(5483);
   });
 
   it('keeps a Codex planner, named its spawn_agent tool, within the same budget', () => {
     const p = buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, {
       harness: true, runner: 'codex', autorun: true, execution: true, isolatedExecution: { repos: ['.'], shared: [] },
     });
-    expect(words(p)).toBeLessThanOrEqual(5388);
+    expect(words(p)).toBeLessThanOrEqual(5483);
   });
 
   it('keeps an OpenCode planner with the research agent within the same budget (ADR-0066)', () => {
     const p = buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, {
       harness: true, runner: 'opencode', researchAgent: true, autorun: true, execution: true, isolatedExecution: { repos: ['.'], shared: [] },
     });
-    expect(words(p)).toBeLessThanOrEqual(5388);
+    expect(words(p)).toBeLessThanOrEqual(5483);
   });
 });
 
@@ -1137,8 +1138,19 @@ describe('script tasks in the conversation prompt (ADR-0035)', () => {
     expect(oneShot(LONE_REPO)).not.toMatch(/script task/i);
   });
 
-  it('says a running script or ops task holds automatic merging', () => {
-    expect(conversation(LONE_REPO)).toContain('- A running script or ops task holds automatic merging, so a long-running wait or poll script delays every merge gate behind it.');
+  it('says a running script or ops task holds automatic merging, unless the script works outside the checkout (ADR-0020)', () => {
+    const p = conversation(LONE_REPO);
+    expect(p).toContain('- A running script or ops task holds every merge. Mark a script task that only sleeps, waits or polls something outside the repository (CI, GitHub, a registry, a release, a timer) "outsideCheckout": true: it runs in a scratch folder, holds no merge, and starts once its dependencies are done, merged or not. Never one that builds, pushes, or reads or writes the checkout.');
+  });
+
+  it.each([false, true])('shows a script task marked "outsideCheckout" in PLAN FORMAT, with an example the plan\'s own rules accept (harness: %s)', (harness) => {
+    const p = prompt(harness);
+    const format = p.slice(p.indexOf('\nPLAN FORMAT:\n'), p.indexOf('\nSLICE CLASSIFICATION:\n'));
+    expect(format).toContain('- "outsideCheckout": true (CHANGE AND OPS TASKS) runs it in a scratch folder, so it names what it reads in full: gh --repo owner/name.');
+    const line = p.split('\n').find((l) => l.startsWith('{ "id": "ci-1"'))!;
+    const example = JSON.parse(line);
+    expect(example).toMatchObject({ type: 'script', outsideCheckout: true, commands: [['gh', 'run', 'watch', '--repo', 'owner/name', '--exit-status']] });
+    expect(validatePlanTasks({ tasks: [{ ...example, dependencies: [] }] }, ['claude-code']).ok).toBe(true);
   });
 });
 

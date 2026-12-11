@@ -183,6 +183,81 @@ describe('edit_plan and a script task', () => {
   });
 });
 
+describe('a script task that works outside the checkout (ADR-0020)', () => {
+  const watch = [['gh', 'run', 'watch', '--exit-status']];
+  const onlyScripts = (title: string) => `Task "${title}" has "outsideCheckout", which only a script task can have: an AI or manual task works in your checkout or a worktree. Make it a script task, or leave it out`;
+
+  it('keeps the mark on a script task, and stores none when it is left out or false', () => {
+    const result = validatePlanTasks({ tasks: [
+      scriptSpec({ commands: watch, outsideCheckout: true }),
+      scriptSpec({ id: 's2', order: 2, commands: push, outsideCheckout: false }),
+      scriptSpec({ id: 's3', order: 3, commands: push }),
+    ] }, runners);
+
+    expect(result.ok).toBe(true);
+    const tasks = result.ok ? result.tasks : [];
+    expect(tasks.map((t) => t.outsideCheckout)).toEqual([true, undefined, undefined]);
+    expect('outsideCheckout' in tasks[1]).toBe(false);
+  });
+
+  it('is refused on an AI task and a manual task, and when it is not true or false', () => {
+    expect(refusal(aiSpec({ outsideCheckout: true }))).toContain(onlyScripts('Build it'));
+    expect(refusal(aiSpec({ type: 'user', prompt: undefined, outsideCheckout: true }))).toContain(onlyScripts('Build it'));
+    expect(refusal(scriptSpec({ commands: watch, outsideCheckout: 'yes' }))).toContain('Task "Push the branch" has "outsideCheckout" "yes", which must be true or false');
+  });
+
+  it('is accepted by submit_plan\'s schema', async () => {
+    const submitPlan = PLANNER_TOOLS.find((t) => t.name === 'submit_plan')!;
+    let submitted: unknown;
+    const handler: PlannerToolHandler = { submitPlan: async (args) => { submitted = args; return { text: 'ok' }; } };
+
+    const reply = await submitPlan.call(handler, { tasks: [scriptSpec({ commands: watch, outsideCheckout: true })] }, { signal: new AbortController().signal });
+
+    expect(reply.isError).toBeFalsy();
+    expect(submitted).toMatchObject({ tasks: [{ type: 'script', outsideCheckout: true }] });
+  });
+
+  describe('in an edit', () => {
+    const plan = (): Task[] => [
+      createTask({ id: 'a', order: 1, title: 'Build', prompt: 'build', assignedRunner: 'claude-code' }),
+      createTask({ id: 's', order: 2, title: 'Watch CI', type: 'script', commands: watch, dependencies: ['a'] }),
+      createTask({ id: 'u', order: 3, title: 'Check it', type: 'user' }),
+    ];
+    const apply = (ops: TaskOp[], tasks = plan()) => applyTaskOps(tasks, ops, runners);
+    const find = (tasks: readonly Task[], title: string) => tasks.find((t) => t.title === title)!;
+
+    it('marks a script task, adds a marked one, and takes the mark off', () => {
+      const marked = apply([{ op: 'update', taskId: '#2', changes: { outsideCheckout: true } }]);
+      expect(marked.errors).toEqual([]);
+      expect(find(marked.tasks, 'Watch CI').outsideCheckout).toBe(true);
+
+      const added = apply([{ op: 'add', task: { title: 'Wait for the registry', type: 'script', script: 'sleep 60', outsideCheckout: true, sliceType: 'AFK' } }]);
+      expect(added.errors).toEqual([]);
+      expect(find(added.tasks, 'Wait for the registry').outsideCheckout).toBe(true);
+
+      const unmarked = apply([{ op: 'update', taskId: '#2', changes: { outsideCheckout: false } }], [...marked.tasks]);
+      expect(unmarked.errors).toEqual([]);
+      expect(find(unmarked.tasks, 'Watch CI').outsideCheckout).toBeUndefined();
+    });
+
+    it('refuses it on an AI task and a manual task, by the planner or by the user', () => {
+      const refused = '"Build" is not a script task, so it has no "outsideCheckout": an AI or manual task works in your checkout or a worktree. Make it a script task, or leave it out';
+      expect(apply([{ op: 'update', taskId: '#1', changes: { outsideCheckout: true } }]).errors).toEqual([`op 1 (update): ${refused}`]);
+      expect(apply([{ op: 'update', taskId: '#3', changes: { outsideCheckout: true } }]).errors[0]).toMatch(/"Check it" is not a script task, so it has no "outsideCheckout"/);
+      expect(apply([{ op: 'add', task: { title: 'Poll', prompt: 'poll CI', outsideCheckout: true, sliceType: 'AFK' } }]).errors[0]).toContain(onlyScripts('Poll'));
+      expect(validateTaskEdit('direct', plan(), 'a', { outsideCheckout: true })).toEqual({ ok: false, error: refused });
+    });
+
+    it('drops the mark when a script task becomes an AI task', () => {
+      const tasks = plan().map((t) => (t.id === 's' ? { ...t, outsideCheckout: true } : t));
+      const result = apply([{ op: 'update', taskId: '#2', changes: { type: 'ai', prompt: 'watch CI' } }], tasks);
+
+      expect(result.errors).toEqual([]);
+      expect(find(result.tasks, 'Watch CI').outsideCheckout).toBeUndefined();
+    });
+  });
+});
+
 describe('consent is to a body (ADR-0035)', () => {
   const before = [createTask({ id: 's', order: 1, title: 'Push', type: 'script', commands: push })];
 

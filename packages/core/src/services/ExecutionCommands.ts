@@ -92,7 +92,7 @@ export type ExecutionCommand =
    * still running. Exactly one of `commands` or `script`; `dependencies` are
    * references to tasks in the plan now.
    */
-  | { command: 'run_script'; title: string; commands?: string[][]; script?: string; timeoutMs?: number; dependencies?: string[] };
+  | { command: 'run_script'; title: string; commands?: string[][]; script?: string; timeoutMs?: number; outsideCheckout?: boolean; dependencies?: string[] };
 
 type RunScript = Extract<ExecutionCommand, { command: 'run_script' }>;
 
@@ -624,7 +624,8 @@ export class ExecutionCommands {
    * P2). Who may is ADR-0035's table ({@link scriptConsent}). A
    * card unanswered or denied leaves the task in the plan, unapproved, for the
    * user to start or remove: absence is denial (ADR-0008, T5). It takes the
-   * merge gate and the Merge-all exclusion an ops task takes as it starts, and
+   * merge gate and the Merge-all exclusion an ops task takes as it starts,
+   * unless it works outside the checkout (ADR-0020), and
    * answers with the task's result, or after a minute that it is still
    * running, when its end is owed to the planner as a report (ADR-0037, R2).
    */

@@ -31,7 +31,7 @@ function recording() {
 
 const env: WorkspaceEnv = { env: { ORDEWELL_TEST: 'workspace' }, blockedEnvrc: null, refused: [], trackedEnvFile: null };
 
-function setup(isolation = new FakeWorktreeIsolation()) {
+function setup(isolation = new FakeWorktreeIsolation(), { mergesAtGates = false } = {}) {
   const agents = recording();
   const scripts = recording();
   const notifications = fakeNotification();
@@ -46,6 +46,7 @@ function setup(isolation = new FakeWorktreeIsolation()) {
     isolation,
     workspaceRoot: () => '/repo',
     workspaceEnv: async () => env,
+    ...(mergesAtGates ? { runSettings: () => ({ mergeAtGatesAutomatically: true }) } : {}),
   });
   const notices: string[] = [];
   orchestrator.subscribe({ onIsolationNotice: ({ message }) => notices.push(message) });
@@ -337,6 +338,66 @@ describe('TaskOrchestrator: script tasks (ADR-0035)', () => {
       expect(e.isolation.calls.map((c) => c.op)).not.toContain('mergeIntoCheckedOut');
     });
 
+    describe('marked as working outside the checkout', () => {
+      const watching = (id: string, order: number, over: Partial<Task> = {}) =>
+        script(id, order, { title: `Watch ${id}`, commands: [['gh', 'run', 'watch', '--exit-status']], outsideCheckout: true, ...over });
+
+      it('starts once its dependency is done, with no merge, while an unmarked one still waits at the gate', async () => {
+        const e = setup();
+        e.orchestrator.loadPlan([change('t1', 1), watching('s2', 2, { dependencies: ['t1'] }), script('s3', 3, { dependencies: ['t1'] })]);
+        await e.orchestrator.approveReview();
+        e.latest('t1').reportComplete({ status: 'done', summary: '' });
+
+        await vi.waitFor(() => expect(e.spawned('s2')).toHaveLength(1));
+        await flushMicrotasks();
+        expect(e.orchestrator.getMergeGate('s2')).toEqual([]);
+        expect(e.orchestrator.getMergeGate('s3')).toEqual(['t1']);
+        expect(e.spawned('s3')).toHaveLength(0);
+        expect(e.isolation.calls.map((c) => c.op)).not.toContain('mergeIntoCheckedOut');
+      });
+
+      it('keeps no Merge all out while it runs, where an unmarked one does', async () => {
+        const e = setup();
+        e.orchestrator.loadPlan([change('t1', 1), watching('s2', 2), script('s3', 3)]);
+        await e.orchestrator.approveReview();
+        e.latest('t1').reportComplete({ status: 'done', summary: '' });
+        await vi.waitFor(() => expect(e.status('t1')).toBe('completed'));
+
+        await expect(e.orchestrator.mergeRun()).rejects.toThrow('Ops task "Script s3" is running in your checkout');
+        e.end('s3', PASSED);
+        await vi.waitFor(() => expect(e.status('s3')).toBe('completed'));
+
+        expect(await e.orchestrator.mergeRun()).toEqual({ outcome: 'merged' });
+        expect(e.status('s2')).toBe('in_progress');
+      });
+
+      it('holds no ready gate\'s automatic merge, and is not named as what it waits for', async () => {
+        const e = setup(new FakeWorktreeIsolation(), { mergesAtGates: true });
+        e.orchestrator.loadPlan([change('t1', 1), script('s2', 2, { dependencies: ['t1'] }), watching('s3', 3)]);
+        await e.orchestrator.approveReview();
+        e.latest('t1').reportComplete({ status: 'done', summary: '' });
+
+        await vi.waitFor(() => expect(e.isolation.calls.filter((c) => c.op === 'mergeIntoCheckedOut')).toHaveLength(1));
+        await vi.waitFor(() => expect(e.spawned('s2')).toHaveLength(1));
+        expect(e.status('s3')).toBe('in_progress');
+        expect(e.notices.filter((n) => n.startsWith('Automatic merging waits'))).toEqual([]);
+      });
+
+      it('still holds the automatic merge behind an unmarked one, naming that one alone', async () => {
+        const e = setup(new FakeWorktreeIsolation(), { mergesAtGates: true });
+        e.orchestrator.loadPlan([change('t1', 1), script('s2', 2, { dependencies: ['t1'] }), watching('s3', 3), script('s4', 4)]);
+        await e.orchestrator.approveReview();
+        e.latest('t1').reportComplete({ status: 'done', summary: '' });
+
+        await vi.waitFor(() => expect(e.notices.filter((n) => n.startsWith('Automatic merging waits'))).toEqual([
+          'Automatic merging waits for task #4 "Script s4", which runs in your checkout. Use Merge all to merge now, or it merges when that task ends.',
+        ]));
+        expect(e.isolation.calls.map((c) => c.op)).not.toContain('mergeIntoCheckedOut');
+        e.end('s4', PASSED);
+        await vi.waitFor(() => expect(e.isolation.calls.filter((c) => c.op === 'mergeIntoCheckedOut')).toHaveLength(1));
+      });
+    });
+
     it('waits on the user when it leaves a tracked change, rather than completing', async () => {
       const e = setup();
       e.orchestrator.loadPlan([change('t1', 1), script('s2', 2)]);
@@ -369,7 +430,8 @@ describe('TaskOrchestrator: a script task run for real', () => {
       scriptRunner,
       output: new BufferedTaskOutputSource(),
       workspaceRoot: () => root,
-      workspaceEnv: async () => ({ env: {}, blockedEnvrc: null, refused: [], trackedEnvFile: null }),
+      // Each variable says where it was read for, as a workspace's .envrc would differ from a scratch folder's.
+      workspaceEnv: async (dir: string) => ({ env: { ORDEWELL_READ_FOR: dir }, blockedEnvrc: null, refused: [], trackedEnvFile: null }),
     });
     return { root, scriptRunner, orchestrator, task: (id: string) => orchestrator.storeInstance.get(id)! };
   }
@@ -386,6 +448,32 @@ describe('TaskOrchestrator: a script task run for real', () => {
     expect(r.task('s1').verdict!.checks.map((c) => c.name)).toEqual(['script_exit']);
     expect(r.task('s1').handoff?.summary).toContain('pushed main');
     expect(r.task('s1').handoff).toMatchObject({ summary: expect.stringMatching(/^exited 0 in \d/), findingCount: 0 });
+  });
+
+  it('runs one marked as working outside the checkout from a fresh scratch folder outside the workspace, with the workspace\'s variables, and removes the folder when it ends', async () => {
+    const r = real();
+    const where = "console.log(JSON.stringify({ cwd: process.cwd(), readFor: process.env.ORDEWELL_READ_FOR }))";
+    r.orchestrator.loadPlan([
+      script('s1', 1, { commands: [node(where)], outsideCheckout: true }),
+      script('s2', 2, { commands: [node(where)], outsideCheckout: true, dependencies: ['s1'] }),
+      script('s3', 3, { commands: [node(where)], dependencies: ['s2'] }),
+    ]);
+
+    await r.orchestrator.approveReview();
+
+    await vi.waitFor(() => expect(r.task('s3').status).toBe('completed'));
+    const ran = (id: string): { cwd: string; readFor: string } => JSON.parse(r.task(id).handoff!.summary.split('\n')[1]);
+    const root = fs.realpathSync.native(r.root);
+    const [first, second, unmarked] = [ran('s1'), ran('s2'), ran('s3')];
+    for (const marked of [first, second]) {
+      expect(marked.readFor).toBe(r.root);
+      const inside = path.relative(root, marked.cwd);
+      expect(inside === '' || !(inside.startsWith('..') || path.isAbsolute(inside))).toBe(false);
+      expect(fs.existsSync(marked.cwd)).toBe(false);
+    }
+    expect(first.cwd).not.toBe(second.cwd);
+    expect(fs.realpathSync.native(unmarked.cwd)).toBe(root);
+    expect(unmarked.readFor).toBe(r.root);
   });
 
   it('fails a script that exits otherwise, with the end of its error output in the reason', async () => {

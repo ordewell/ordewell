@@ -176,6 +176,8 @@ export function migrateLoadedTasks(tasks: readonly Task[]): void {
     if (typeof task.retryNote?.text !== 'string') delete task.retryNote;
     if (task.opsReverted && (!isIds(task.opsReverted.files) || typeof task.opsReverted.patch !== 'string')) delete task.opsReverted;
     if (typeof task.runnerSessionOwner !== 'string') delete task.runnerSessionOwner;
+    // Read as anything but a literal true on a script, the mark would let a task run beside a merge (ADR-0020).
+    if (task.outsideCheckout !== true || task.type !== 'script') delete task.outsideCheckout;
     const legacy = task as Task & { transport?: { kind?: unknown; nativeSessionId?: unknown } };
     if (!task.runnerSessionId && legacy.transport?.kind === 'structured' && typeof legacy.transport.nativeSessionId === 'string') {
       task.runnerSessionId = legacy.transport.nativeSessionId;
@@ -524,6 +526,13 @@ export interface Task {
   script?: string;
   /** A script task's time limit; absent means ten minutes (`DEFAULT_SCRIPT_TIMEOUT_MS`). */
   timeoutMs?: number;
+  /**
+   * A script task that works outside the checkout (ADR-0020): one that only
+   * sleeps, waits or polls something elsewhere. It runs in a scratch folder of
+   * its own, holds no merge and waits at no merge gate. Script tasks only;
+   * stored only as `true` (see {@link worksOutsideCheckout}).
+   */
+  outsideCheckout?: boolean;
   /** What a delegated task's child plan must achieve, in place of a prompt (ADR-0055 D1). */
   goal?: string;
   /** A delegated task's budget (ADR-0056 M5). */
@@ -1363,6 +1372,7 @@ export function createTask(overrides: Partial<Task> = {}): Task {
     ...(overrides.commands !== undefined ? { commands: overrides.commands.map((argv) => [...argv]) } : {}),
     ...(overrides.script !== undefined ? { script: overrides.script } : {}),
     ...(overrides.timeoutMs !== undefined ? { timeoutMs: overrides.timeoutMs } : {}),
+    ...(overrides.outsideCheckout === true ? { outsideCheckout: true as const } : {}),
     ...(overrides.goal !== undefined ? { goal: overrides.goal } : {}),
     ...(overrides.budget !== undefined ? { budget: { ...overrides.budget } } : {}),
     ...(overrides.grants !== undefined ? { grants: [...overrides.grants] } : {}),
@@ -1427,6 +1437,23 @@ export function opsFlag(value: unknown, type: Task['type'] = 'ai'): true | undef
  */
 export function runsAsOps(task: Pick<Task, 'ops' | 'type' | 'readOnly'>): boolean {
   return (task.type === 'script' && !task.readOnly) || opsFlag(task.ops, task.type) === true;
+}
+
+/**
+ * Whether a task is an ops task that works outside the checkout (ADR-0020): a
+ * script task marked so, unless it is read-only, which runs sealed in a
+ * worktree of its own whatever it is marked (ADR-0055 D8). It is still an ops
+ * task ({@link runsAsOps}); what the mark changes is where it runs and that it
+ * neither holds a merge nor waits at a merge gate. Only a literal `true`
+ * counts: the planner's JSON and a saved plan are untyped.
+ */
+export function worksOutsideCheckout(task: Pick<Task, 'type' | 'readOnly' | 'outsideCheckout'>): boolean {
+  return task.type === 'script' && !task.readOnly && task.outsideCheckout === true;
+}
+
+/** The `outsideCheckout` mark as an edit stores it: a literal `true`, else absent. */
+export function outsideCheckoutFlag(value: unknown): true | undefined {
+  return value === true ? true : undefined;
 }
 
 /** Whether a task's pass lands work on the run's branch: an AI or delegated task's change, not a read-only task's, an ops task's or a person's. */
@@ -1664,5 +1691,5 @@ export function keepExecutionState(current: readonly Task[], rewrite: Task[]): T
 /** The fields a task edit may set, the planner's and a user's alike. */
 export const UPDATABLE_FIELDS: (keyof Task)[] = [
   'title', 'description', 'prompt', 'dependencies', 'assignedRunner', 'assignedModel', 'taskMode', 'type', 'userSteps', 'autonomy', 'sliceType', 'ops', 'skills',
-  'commands', 'script', 'timeoutMs', 'loop', 'research',
+  'commands', 'script', 'timeoutMs', 'outsideCheckout', 'loop', 'research',
 ];

@@ -16,7 +16,7 @@ import type { TaskOrchestrator } from './TaskOrchestrator';
 import type { IsolationRunController } from './IsolationRunController';
 import type { SessionBroadcaster, SessionNotice } from './SessionMessage';
 import { checkTaskSkillsEdit, type SkillLookup } from './taskSkills';
-import { createTask, opsFlag, skillNames, updateTaskInPlan, type DiscoveredModel, type LegacyPlanState, type RunnerId, type Task, type TaskModelAssignment } from '../models/Task';
+import { createTask, opsFlag, outsideCheckoutFlag, skillNames, updateTaskInPlan, type DiscoveredModel, type LegacyPlanState, type RunnerId, type Task, type TaskModelAssignment } from '../models/Task';
 import type { RunnerModelRef } from '../models/RunnerCommand';
 import { clearedBodyFields } from '../models/ScriptTask';
 import { loopRemovalRefusal, loopSpec } from '../models/Loop';
@@ -552,6 +552,7 @@ function editableFields(given: Partial<Task>): Partial<Task> {
     if (key in given) (fields as Record<string, unknown>)[key] = (given as Record<string, unknown>)[key];
   }
   if ('ops' in fields) fields.ops = opsFlag(fields.ops);
+  if ('outsideCheckout' in fields) fields.outsideCheckout = outsideCheckoutFlag(fields.outsideCheckout);
   if ('loop' in fields) {
     // `null` drops the loop, and the round it was in with it (ADR-0045).
     const spec = loopSpec(fields.loop);

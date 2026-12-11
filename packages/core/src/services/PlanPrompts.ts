@@ -394,7 +394,7 @@ function opsTaskSection(conversation: boolean): string[] {
         '- A question is not a task: answer it in this conversation, from your research.',
         '- A change to the world takes one of three shapes. A script task when you can state the exact commands: a push, a tag, one setting on a cloud resource. An ops task when the work needs judgment: watching a pipeline and reacting to it. A change task for files.',
         '- A script task is an ops task in where and when it runs: at the workspace root, behind a merge gate when it depends on change tasks. Chain script tasks that build or write there too.',
-        '- A running script or ops task holds automatic merging, so a long-running wait or poll script delays every merge gate behind it.',
+        '- A running script or ops task holds every merge. Mark a script task that only sleeps, waits or polls something outside the repository (CI, GitHub, a registry, a release, a timer) "outsideCheckout": true: it runs in a scratch folder, holds no merge, and starts once its dependencies are done, merged or not. Never one that builds, pushes, or reads or writes the checkout.',
       ]
       : []),
   ];
@@ -752,6 +752,8 @@ function buildConversationBody(
     '- "commands" is a list of argument vectors, run in order with no shell, stopping at the first that fails. For an effect that needs a shell (a pipe, a loop), give "script" instead: one script, run by the shell your own commands use unless its first line is a #! line naming another shell (bash, zsh). Give exactly one of the two.',
     '- A script task is an effect or a check, never a probe: its verdict is its exit status, so one that exits non-zero by design fails. Research is for your own reads, agents and research tasks (WHO EXPLORES).',
     '- "timeoutMs" is its time limit in milliseconds; ten minutes when left out.',
+    '- "outsideCheckout": true (CHANGE AND OPS TASKS) runs it in a scratch folder, so it names what it reads in full: gh --repo owner/name.',
+    '{ "id": "ci-1", "order": 4, "title": "Wait for CI", "description": "Passes when CI does", "type": "script", "dependencies": ["push-1"], "commands": [["gh", "run", "watch", "--repo", "owner/name", "--exit-status"]], "outsideCheckout": true, "sliceType": "AFK" }',
     `- ${TASK_KINDS.script.topLevelOnly ? 'Only a top-level task can be one. ' : ''}Leave out ${forbiddenFields('script').map((f) => `"${f}"`).join(', ')}.`,
     '',
     'A research task is a read-only AI task with "research": true (see READ-ONLY TASKS below). Its prompt is a brief that stands alone:',

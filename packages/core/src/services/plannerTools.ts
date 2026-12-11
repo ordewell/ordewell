@@ -158,11 +158,12 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
       ...(raiseTokens !== undefined ? { raiseTokens } : {}),
     }),
     mergeAll: () => execute({ command: 'merge_all' }),
-    runScript: ({ title, commands, script, timeoutMs, dependencies }, { signal }) => execute({
+    runScript: ({ title, commands, script, timeoutMs, outsideCheckout, dependencies }, { signal }) => execute({
       command: 'run_script', title,
       ...(commands !== undefined ? { commands } : {}),
       ...(script !== undefined ? { script } : {}),
       ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      ...(outsideCheckout !== undefined ? { outsideCheckout } : {}),
       ...(dependencies !== undefined ? { dependencies: dependencies.map(String) } : {}),
     }, signal),
 

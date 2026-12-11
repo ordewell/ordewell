@@ -85,7 +85,8 @@ writes repository files.**
   when it depends on change tasks; never while Merge all runs; and followed by
   the tracked-file check, so a script that leaves a tracked change waits on
   the user. It runs with the workspace's environment (ADR-0016), as a task
-  does. Under the `containers` setting it runs in a container instead, on a copy
+  does. One marked `outsideCheckout` runs from a scratch folder instead, past
+  no merge gate and beside every merge (ADR-0020). Under the `containers` setting it runs in a container instead, on a copy
   of what the workspace has committed, with none of that environment and nothing
   brought back: what it runs over is what containers wrote
   ([ADR-0059](../isolation/0059-an-execution-lease-reserves-in-the-claim-and-opens-after-it.md) L5).
@@ -431,3 +432,4 @@ minute is recorded beside its start.
 - 2026-11-01 — under the `containers` setting a script task runs in a container, on a copy of what the workspace has committed, and brings nothing back (ADR-0059 L5).
 - 2026-11-14 — a `script` body whose first line is a `#!` line runs with the shell it names, on every path a body takes; before, `sh -c` ignored the line and a bash-only body failed in dash (`set -o pipefail`).
 - 2026-11-24 — running the plan is the user's one control for approving it; a run with nothing waiting in a scheduled run answers that it is already running and records no start (ADR-0030).
+- 2026-12-11 — a script task marked `outsideCheckout` runs from a scratch folder, past no merge gate and beside every merge ([ADR-0020](../isolation/0020-ops-tasks-and-merge-gates.md)).

@@ -155,6 +155,8 @@ export type SerializedTask = {
   commands?: string[][];
   script?: string;
   timeoutMs?: number;
+  /** Set only on a script task that works outside the checkout (ADR-0020). */
+  outsideCheckout?: true;
   /** Set only on a loop's check (ADR-0045). */
   loop?: TaskLoop;
   /** As on {@link SerializedTaskStatus}: only on a loop's check past its first round. */
@@ -556,6 +558,7 @@ export function serializeTask(t: SurfaceTask): SerializedTask {
     ...(t.commands ? { commands: t.commands.map((argv) => [...argv]) } : {}),
     ...(t.script !== undefined ? { script: t.script } : {}),
     ...(t.timeoutMs !== undefined ? { timeoutMs: t.timeoutMs } : {}),
+    ...(t.outsideCheckout === true ? { outsideCheckout: true as const } : {}),
     ...(t.loop ? { loop: { body: [...t.loop.body], maxRounds: t.loop.maxRounds } } : {}),
     ...(t.loop && t.loopRound !== undefined ? { loopRound: t.loopRound } : {}),
     ...(t.goal !== undefined ? { goal: t.goal } : {}),

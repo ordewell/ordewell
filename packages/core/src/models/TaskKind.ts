@@ -26,11 +26,11 @@ export const TASK_KINDS = {
   script: {
     forbidden: ['assignedRunner', 'assignedModel', 'thinkingEffort', 'taskMode', 'readOnly', 'prompt', 'skills', 'userSteps', 'ops', 'subtasks'],
     plannerEditForbidden: PLANNER_EDIT_FIELDS,
-    leaving: ['commands', 'script', 'timeoutMs'], entering: [...AI_ASSIGNMENT, 'prompt', 'skills', 'userSteps'],
+    leaving: ['commands', 'script', 'timeoutMs', 'outsideCheckout'], entering: [...AI_ASSIGNMENT, 'prompt', 'skills', 'userSteps'],
     topLevelOnly: true, mayHaveSubtasks: false, runsInMode: false, hasRunner: false, mayBeOps: false, mayBeResearch: false,
   },
   delegated: {
-    forbidden: ['prompt', 'taskMode', 'skills', 'userSteps', 'ops', 'commands', 'script', 'timeoutMs', 'research'],
+    forbidden: ['prompt', 'taskMode', 'skills', 'userSteps', 'ops', 'commands', 'script', 'timeoutMs', 'outsideCheckout', 'research'],
     plannerEditForbidden: PLANNER_EDIT_FIELDS,
     leaving: [], entering: [],
     topLevelOnly: true, mayHaveSubtasks: false, runsInMode: false, hasRunner: true, mayBeOps: false, mayBeResearch: false,

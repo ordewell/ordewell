@@ -2654,7 +2654,9 @@ research shell's interpreter, or for the shell its first `#!` line names, outsid
 (ten minutes unless the task sets one) ends it as failed. It is top-level only,
 runs at the workspace root with the workspace's environment, and is an ops task
 in everything else: the merge gate, the Merge-all exclusion and the tracked-file
-check. Its verdict is its exit status, handed to `VerdictEngine` as the
+check. One marked `outsideCheckout` (a script that only sleeps, waits or polls
+something elsewhere; ADR-0020) runs from a scratch folder instead, with none of
+those three. Its verdict is its exit status, handed to `VerdictEngine` as the
 attempt's evidence in place of a `task_complete` call: every step exiting 0
 passes. The planner adds one with `edit_plan` or `submit_plan`, or adds it and
 starts it at once with `run_script`; the user consents to the body as written,

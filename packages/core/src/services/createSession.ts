@@ -1444,6 +1444,7 @@ export class Session {
       ...(call.commands !== undefined ? { commands: call.commands } : {}),
       ...(call.script !== undefined ? { script: call.script } : {}),
       ...(call.timeoutMs !== undefined ? { timeoutMs: call.timeoutMs } : {}),
+      ...(call.outsideCheckout !== undefined ? { outsideCheckout: call.outsideCheckout } : {}),
       ...(call.dependencies !== undefined ? { dependencies: call.dependencies } : {}),
     };
     // A script attaches no skill, so nothing waits between the check and the start that follows it.

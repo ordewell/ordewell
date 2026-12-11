@@ -1,7 +1,7 @@
-import { runsAsOps, type Task } from '../models/Task';
+import { runsAsOps, worksOutsideCheckout, type Task } from '../models/Task';
 import type { PlanStore } from './PlanStore';
 import type { IsolationRunController } from './IsolationRunController';
-import { classifyAttempt, mergeExcludes } from './attemptKind';
+import { classifyAttempt, mergeExcludes, type TaskWork } from './attemptKind';
 import { heldDependencies, planBlocks, type HeldDependency } from './blocking';
 import { scriptBodyOf } from '../models/ScriptTask';
 import { betweenRounds, checksOfBodies, loopRoundOf } from '../models/Loop';
@@ -242,7 +242,7 @@ function waitsOf(task: Readonly<Task>, input: StartRuleInput, forced: ForcedStar
     .filter((id) => !forCheck || id !== check.id);
   const waiting = [...deps, ...bodyAtWork(task, store, runs)];
   if (waiting.length > 0) waits.push(queued ? { kind: 'queued', waiting } : { kind: 'dependencies', waiting });
-  if (input.merging && mergeExcludes(classifyAttempt(opsOf(task, store) ? 'ops' : 'change'))) waits.push({ kind: 'merging' });
+  if (input.merging && mergeExcludes(classifyAttempt(workOf(task, store)))) waits.push({ kind: 'merging' });
   // A script task runs on no runner, so no runner's limit holds it (ADR-0035).
   if (!forced && (task.type === 'ai' || task.type === 'delegated')) {
     const runner = store.resolveTaskRunner(task);
@@ -379,7 +379,8 @@ export function landed(id: string, store: Pick<PlanStore, 'isCompleted'>, runs: 
  * for a change task, and for any task of a run that never isolated. Judged
  * whatever the task's status: a retry of a failed ops task acts on the
  * checkout as a first start does. A loop's check counts its body as what it
- * acts on too: it runs again to check their work (ADR-0045 L9).
+ * acts on too: it runs again to check their work (ADR-0045 L9). A script task
+ * that works outside the checkout acts on nothing of it, so it has no gate.
  */
 export function mergeGate(
   task: Readonly<Task>,
@@ -390,7 +391,7 @@ export function mergeGate(
 }
 
 function gateOf(task: Readonly<Task>, store: Pick<PlanStore, 'get' | 'isCompleted' | 'isOps'>, runs: Pick<IsolationRunController, 'awaitsMerge'>, held: Held): string[] {
-  if (task.type !== 'user' && !opsOf(task, store)) return [];
+  if (task.type !== 'user' && workOf(task, store) !== 'ops') return [];
   return ancestors(task, store, held).filter((id) => store.isCompleted(id) && runs.awaitsMerge(id));
 }
 
@@ -401,6 +402,12 @@ function gateOf(task: Readonly<Task>, store: Pick<PlanStore, 'get' | 'isComplete
  */
 function opsOf(task: Readonly<Task>, store: Pick<PlanStore, 'get' | 'isOps'>): boolean {
   return store.get(task.id) ? store.isOps(task.id) : runsAsOps(task);
+}
+
+/** Where a task's work is done, as far as a merge is concerned: an ops task's in the checkout, unless it works outside it. */
+function workOf(task: Readonly<Task>, store: Pick<PlanStore, 'get' | 'isOps'>): Extract<TaskWork, 'change' | 'ops' | 'outside'> {
+  if (!opsOf(task, store)) return 'change';
+  return worksOutsideCheckout(task) ? 'outside' : 'ops';
 }
 
 /**
