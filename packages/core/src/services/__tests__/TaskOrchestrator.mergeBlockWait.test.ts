@@ -20,7 +20,7 @@ const offBranch: IsolationMergeResult = { outcome: 'blocked', blocked: [{ repo: 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }); });
 afterEach(() => { vi.useRealTimers(); });
 
-async function gatedRun(actsForUser: boolean, stop: IsolationMergeResult = offBranch) {
+async function gatedRun(actsForUser: boolean, stop: IsolationMergeResult = offBranch, settings = { mergeAtGatesAutomatically: true }) {
   const isolation = new FakeWorktreeIsolation();
   isolation.mergeResult = stop;
   const sessions: FakeRunnerSession[] = [];
@@ -41,7 +41,7 @@ async function gatedRun(actsForUser: boolean, stop: IsolationMergeResult = offBr
     output: new BufferedTaskOutputSource(),
     isolation,
     workspaceRoot: () => '/repo',
-    runSettings: () => ({ mergeAtGatesAutomatically: true }),
+    runSettings: () => ({ ...settings }),
     actsForUser: () => actsForUser,
   });
   orchestrator.subscribe({ onAutoMerge: autoMerges });
@@ -150,6 +150,50 @@ describe('an automatic merge at a gate, stopped for the user', () => {
     expect(ops('mergeIntoCheckedOut')).toBe(3);
     expect(vi.mocked(notifications.warn).mock.calls.filter(([m]) => String(m).includes('task 2 stopped'))).toHaveLength(1);
     expect(autoMerges).toHaveBeenCalledTimes(1);
+    orchestrator.stop();
+  });
+});
+
+describe('an automatic merge that stopped, while the user turns automatic merging off and on again', () => {
+  const conflict: IsolationMergeResult = { outcome: 'conflict', repo: '.', files: ['README.md'] };
+  type Settings = { mergeAtGatesAutomatically: boolean };
+  type Run = Awaited<ReturnType<typeof gatedRun>>;
+  const ways: { when: string; stop: IsolationMergeResult; merges: number; clear: (run: Run, settings: Settings) => void }[] = [
+    { when: 'the checkout clears while it is off', stop: offBranch, merges: 1, clear: ({ isolation, orchestrator }, settings) => {
+      settings.mergeAtGatesAutomatically = false;
+      orchestrator.runSettingsChanged();
+      isolation.mergeBlocks = async () => [];
+    } },
+    { when: 'the checked-out HEAD moves while it is off', stop: conflict, merges: 1, clear: ({ isolation, orchestrator }, settings) => {
+      settings.mergeAtGatesAutomatically = false;
+      orchestrator.runSettingsChanged();
+      isolation.heads = { '.': 'head-2' };
+    } },
+    // The look finds the checkout clear with the setting on, and the user turns it off while the merge it lets go runs.
+    { when: 'it is turned off while the merge a look let go runs', stop: offBranch, merges: 2, clear: ({ isolation }, settings) => {
+      isolation.mergeBlocks = async () => [];
+      const merge = isolation.mergeIntoCheckedOut.bind(isolation);
+      isolation.mergeIntoCheckedOut = async (run) => { settings.mergeAtGatesAutomatically = false; return merge(run); };
+    } },
+  ];
+
+  it.each(ways)('merges at the gate once it is on again, when $when', async ({ stop, merges, clear }) => {
+    const settings = { mergeAtGatesAutomatically: true };
+    const run = await gatedRun(false, stop, settings);
+    const { isolation, sessions, orchestrator, ops } = run;
+    clear(run, settings);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(ops('mergeIntoCheckedOut')).toBe(merges);
+    expect(settings.mergeAtGatesAutomatically).toBe(false);
+
+    delete (isolation as { mergeIntoCheckedOut?: unknown }).mergeIntoCheckedOut;
+    isolation.mergeResult = { outcome: 'merged' };
+    settings.mergeAtGatesAutomatically = true;
+    orchestrator.runSettingsChanged();
+
+    await vi.waitFor(() => expect(sessions.map((s) => s.taskId)).toEqual(['c1', 'o2']));
+    expect(ops('mergeIntoCheckedOut')).toBe(merges + 1);
+    expect(orchestrator.autoMergeWait).toBeNull();
     orchestrator.stop();
   });
 });

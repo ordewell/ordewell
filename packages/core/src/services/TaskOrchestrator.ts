@@ -1081,12 +1081,12 @@ export class TaskOrchestrator {
       this.emit('onAutoMerge', { trigger, result });
       return;
     }
-    this.autoMergeBlocked = true;
     const key = stopKey(result);
     const news = key !== this.mergeStopSaid;
     this.mergeStopSaid = key;
-    // The user may have taken merging back while this one ran: nothing then to try again for.
+    // The user may have taken merging back while this one ran: nothing then to try again for, and nothing to hold back once they turn it on again.
     const waits = this.mergesAutomatically();
+    this.autoMergeBlocked = waits;
     if (waits) this.mergeBlockWait.begin(result, headsBefore);
     else this.mergeBlockWait.end();
     if (!news) return;
@@ -2118,8 +2118,10 @@ export class TaskOrchestrator {
    * did. Unless the user has since taken merging back.
    */
   private async mergeBlocksCleared(): Promise<void> {
-    if (!this.autoMergeBlocked || !this.mergesAutomatically()) return;
+    if (!this.autoMergeBlocked) return;
     this.autoMergeBlocked = false;
+    // Taken back meanwhile, merging has nothing held back once turned on again: that change ticks, and merges.
+    if (!this.mergesAutomatically()) return;
     if (!this.startsOnTick) this.mergeOwedAtClose = true;
     await this.tick().catch((err: unknown) => this.tell('error', `Automatic Merge all could not finish: ${err instanceof Error ? err.message : String(err)}`));
   }
