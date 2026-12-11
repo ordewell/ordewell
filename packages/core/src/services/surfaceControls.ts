@@ -225,7 +225,7 @@ function supervisorLine({ supervisorLevel, supervisorStopped, supervisorPausedUn
 function mergingLine(settings: SurfaceSettings): string {
   const merge = SURFACE_CONTROLS[settings.surface].merge;
   switch (settings.automaticMerging) {
-    case 'on': return 'Automatic merging: on. Merges at merge gates and at the end of a run happen by themselves, so never ask the user to merge.';
+    case 'on': return 'Automatic merging: on. Merges at the merge gates of approved tasks and at the end of a run happen by themselves, so never ask the user to merge; a task added since the user ran the plan waits for them to start it, and its gate merges then.';
     case 'held': return `Automatic merging: on, but held for now, so landed work waits for the user's merge (${merge}).`;
     case 'off': return `Automatic merging: off. Landed work waits for the user's merge (${merge}).`;
   }

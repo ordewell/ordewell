@@ -115,7 +115,7 @@ export interface EscalationRun {
   advancing: boolean;
   /** A Merge all is under way. */
   merging: boolean;
-  /** Ordewell merges at gates by itself: the setting is on, and no merge has stopped it. While {@link opsInCheckout} names a task, it waits for that task first. */
+  /** Ordewell merges at the gate of every approved task by itself, whether or not anything schedules the run: the setting is on, and no merge has stopped it. While {@link opsInCheckout} names a task, it waits for that task first. */
   autoMerges: boolean;
   /** The run's close merges what landed by itself, so nobody has to; a Stop or a merge that stopped ends this, and the wait is real. */
   mergesAtClose: boolean;
@@ -506,7 +506,9 @@ function unstarted(row: TaskWithParent, input: EscalationInput, rows: Rows): Wai
     };
   }
   const gate = waitOf(waits, 'merge-gate');
-  if (gate) {
+  // Automatic merging merges only for an approved task: one added since the run waits for the user's Start first.
+  const startFirst = input.run.autoMerges && !!waitOf(waits, 'unapproved') && task.type !== 'user';
+  if (gate && !startFirst) {
     if (input.run.autoMerges && !heldByOps(input.run)) return null;
     const refs = gate.unmerged.map((id) => rows.get(id)?.ref ?? id);
     return {
@@ -522,7 +524,8 @@ function unstarted(row: TaskWithParent, input: EscalationInput, rows: Rows): Wai
   if (task.type === 'user') return waitOf(waits, 'by-hand') ? { kind: 'by-hand', reason: BY_HAND, options: completeOption(row, input.run) } : null;
   if (waitOf(waits, 'unapproved')) {
     const afterDelegated = task.dependencies.some((id) => rows.get(id)?.task.type === 'delegated');
-    return { kind: 'unapproved', reason: input.waitsForApproval(task.id) ? 'Added since you ran the plan, so it waits for you to start it.' : afterDelegated ? 'Its delegated task has ended, and it waits for you to start it.' : 'Its loop is carried on, and waits for you to start it.', options: [{ id: 'run', label: 'Start' }] };
+    const merges = gate ? ' Automatic merging then merges the work it waits on.' : '';
+    return { kind: 'unapproved', reason: input.waitsForApproval(task.id) ? `Added since you ran the plan, so it waits for you to start it.${merges}` : afterDelegated ? 'Its delegated task has ended, and it waits for you to start it.' : 'Its loop is carried on, and waits for you to start it.', options: [{ id: 'run', label: 'Start' }] };
   }
   return null;
 }
