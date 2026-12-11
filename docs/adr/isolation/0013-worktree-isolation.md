@@ -414,7 +414,12 @@ everything below applies per repo of the group.
   above instead of handed over. So is a settled run whose session is loaded
   after the user merged it: the saved record cannot know what was merged since,
   so adopting a run asks git again, and a run still holding kept or conflicted
-  work stays. So does one with an attempt left `active` and nothing live in it,
+  work the user's branch lacks stays. A stopped, failed, skipped or cancelled
+  attempt's kept worktree is judged by what git finds, not by its status: one
+  with no uncommitted edit, no live attempt, and its tip in HEAD, on a branch,
+  as a commit or as a trial merge (`git merge-tree --write-tree`) that would
+  change nothing, as a squash merge leaves it, holds nothing and goes with the
+  run, keeping no branch. So does one with an attempt left `active` and nothing live in it,
   as a start held at launch leaves one, whatever git finds in its worktree:
   cleared up, the run would leave the next start of anyone's a run from HEAD,
   which a spent run's replacement leaves to a person's own start of a task in
@@ -768,3 +773,4 @@ literal git command lines or private fields.
 - 2026-12-04 — Two tasks emptied the shared node_modules: an ops task's `npm ci` in the user's checkout, and a task's `npm ci` through a whole-folder link. Tasks are told the install is shared; package managers' records are no longer linked; the install is checked at run start and after each attempt.
 - 2026-12-08 — a landed task's handoff keeps the merge commits that landed it, so its diff is read after the clear-up forgets the run record.
 - 2026-12-11 — a stopped automatic merge is looked at again below Act too, and one that stopped for the user is tried again once their checked-out HEAD moves (ADR-0029).
+- 2026-12-11 — a kept worktree no longer keeps a merged run back by its status: one that is clean, not live, and whose tip the user's branch holds, squash merges included, goes with the run.

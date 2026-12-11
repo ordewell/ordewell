@@ -822,6 +822,17 @@ export interface IWorktreeIsolation {
   holdsUnlandedWork(run: IsolationRun, record: IsolationTaskRecord): Promise<boolean>;
 
   /**
+   * Whether anything of the run is work the user's branch lacks, judged as
+   * a leftover may be removed: a worktree with uncommitted edits holds work,
+   * and a tip is merged when HEAD, on a branch, contains it, or when a trial
+   * merge of it into HEAD (`git merge-tree --write-tree`) changes nothing,
+   * which a squash merge leaves. With `record`, that record's worktree and
+   * branch alone; without, every integration branch the run still has and
+   * every record that did not land. Where git cannot say, it holds work.
+   */
+  holdsUnmergedWork(run: IsolationRun, record?: IsolationTaskRecord): Promise<boolean>;
+
+  /**
    * Whether the user's branch holds everything the run's integration branches
    * do, git asked of every repository now: HEAD on a branch, the integration
    * branch there, and its tip in HEAD and on the user's own branch, as a merge

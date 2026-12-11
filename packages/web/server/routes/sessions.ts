@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import { OrchestratorPool, getSessionList, removeSession } from '../pool/orchestratorPool';
+import { OrchestratorPool, getSessionList, removeSession, type RemovedSession } from '../pool/orchestratorPool';
 import {
   assertWorkspaceExists,
   hasSavedSession,
@@ -269,20 +269,29 @@ export function sessionsRoute(pool: OrchestratorPool) {
   // the containers its tree runs in carry the same id. The pool judges whose
   // session the id names at each step, not here: the tree stop can take long
   // enough for another workspace to open its own session of the id.
+  // `discardUnmerged`, as a query parameter or in a JSON body, gives up what
+  // the session's run holds that the user's branch lacks; without it, such a
+  // run refuses the delete.
   router.delete('/:id', async (c) => {
     const ws = c.req.query('workspace') || process.cwd();
     const id = c.req.param('id');
     const held = pool.holds(id, ws);
-    let removed: boolean;
+    const body: unknown = await c.req.json().catch(() => null);
+    const discardUnmerged = c.req.query('discardUnmerged') === 'true' || (!!body && typeof body === 'object' && (body as { discardUnmerged?: unknown }).discardUnmerged === true);
+    let removed: RemovedSession;
     try {
-      removed = await removeSession(id, ws, () => pool.stopTree(id, ws), () => pool.close(id, ws), () => pool.reclaim(id, ws));
+      removed = await removeSession(id, ws, () => pool.stopTree(id, ws), () => pool.close(id, ws), () => pool.reclaim(id, ws), {
+        discardUnmerged,
+        runIsLive: (plan) => pool.userRunIsLive(id, ws, plan),
+      });
     } catch (err) {
       return c.json({ ok: false, message: err instanceof Error ? err.message : String(err) } satisfies OkResponse);
     }
-    const ok = held || removed;
+    const ok = held || removed.removed;
+    const kept = removed.preserved ? `Work that never landed was kept on ${removed.preserved.join(', ')}.` : undefined;
     return c.json({
       ok,
-      ...(ok ? {} : { message: `No session "${id}" was found in ${ws}.` }),
+      ...(ok ? (kept ? { message: kept } : {}) : { message: `No session "${id}" was found in ${ws}.` }),
     } satisfies OkResponse);
   });
 
