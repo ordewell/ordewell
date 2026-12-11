@@ -4,7 +4,7 @@ import type { IFileSystem } from '../../interfaces/IFileSystem';
 import { fakeFileSystem } from '../../testing';
 import { OpenAiService } from '../OpenAiService';
 import { PlannerClients, plannerEffort, plannerRequest, streamReply, usageRecordOf, type PlannerMessage } from '../modelPlannerChat';
-import { createModelClient, ModelError, type ModelClient, type ModelEvent, type ModelRequest, type ToolDefinition } from '../model';
+import { createModelClient, ModelError, type ImageMemory, type ModelClient, type ModelClientOptions, type ModelEvent, type ModelRequest, type ToolDefinition } from '../model';
 
 const tool: ToolDefinition = { name: 'read_file', description: 'Read a file.', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } };
 
@@ -129,6 +129,15 @@ describe('the planner\'s transport', () => {
     const clients = new PlannerClients((options) => createModelClient({ ...options, fetch }));
     await expect(streamReply(clients.get('openrouter', 'key', 'http://127.0.0.1:9/v1'), request, undefined)).rejects.toThrow();
     expect(sent).toEqual([expect.stringMatching(/^http:\/\/127\.0\.0\.1:9\/v1\/chat\/completions .*add a cache/s)]);
+  });
+
+  it('hands every client it makes the session\'s memory of the models that refused an image', () => {
+    const images: ImageMemory = { refused: () => false, refuse: () => undefined };
+    const made: ModelClientOptions[] = [];
+    const clients = new PlannerClients((options) => { made.push(options); return createModelClient(options); }, images);
+    clients.get('openrouter', 'key', '');
+    clients.get('openrouter', 'another key', '');
+    expect(made.map((o) => o.images)).toEqual([images, images]);
   });
 
   it('reaches a chat-completions provider through the global fetch by default, so a proxy set for it applies', async () => {

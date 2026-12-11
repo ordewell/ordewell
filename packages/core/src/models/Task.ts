@@ -1,7 +1,7 @@
 import { isTaskType, TASK_KINDS } from './TaskKind';
 import { v4 as uuidv4 } from 'uuid';
 import type { PlanIsolation } from '../interfaces/IWorktreeIsolation';
-import type { AttemptUsage, PlannerUsage, ReportedWindow, RunnerSessionCost, UsageRecord, UsageTotals } from './Usage';
+import type { AttemptUsage, PlannerUsage, ReportedModel, RunnerSessionCost, UsageRecord, UsageTotals } from './Usage';
 import type { ExecutionRecord, ScriptConsent, SupervisorLevel } from './Execution';
 import type { MachineLabel } from './Machine';
 import type { Attachment } from './Attachment';
@@ -1192,8 +1192,11 @@ export interface LegacyPlanState {
   mergedRun?: string;
   /** Kept so a reopened session shows the same token line (#49). */
   plannerUsage?: PlannerUsage;
-  /** The windows reported over the session, so a reopened one knows each model's from its first call. */
-  contextWindows?: ReportedWindow[];
+  /**
+   * What was reported of each model over the session (its window, an image
+   * refusal), so a reopened one knows it from its first call.
+   */
+  contextWindows?: ReportedModel[];
   /** The planner hit its usage limit and the inputs its turn took wait to be sent again; absent otherwise. */
   plannerResend?: PlannerResendState;
   /** The planner's context could not fit its model's window: its turn's inputs wait for Retry compaction; absent otherwise. */

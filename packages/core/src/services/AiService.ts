@@ -342,9 +342,9 @@ export function createAiService(config: IConfig, deps?: CliAgentAiServiceDeps & 
     return new CliAgentAiService(config, { researchAgent: (offer) => harnessResearchChat(config, offer), loginResearch: { command: 'opencode' }, ...deps });
   }
   if (config.aiProvider === 'google') {
-    return new GeminiService(config, { turnBudgets: deps?.turnBudgets, modelLimits: deps?.modelLimits, autoCompaction: deps?.autoCompaction });
+    return new GeminiService(config, { turnBudgets: deps?.turnBudgets, modelLimits: deps?.modelLimits, autoCompaction: deps?.autoCompaction, images: deps?.images });
   }
-  return new OpenAiService(config, { turnBudgets: deps?.turnBudgets, modelLimits: deps?.modelLimits, autoCompaction: deps?.autoCompaction });
+  return new OpenAiService(config, { turnBudgets: deps?.turnBudgets, modelLimits: deps?.modelLimits, autoCompaction: deps?.autoCompaction, images: deps?.images });
 }
 
 /**

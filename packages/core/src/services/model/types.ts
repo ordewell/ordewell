@@ -84,7 +84,8 @@ export interface ToolResult {
  * message's text, as the providers advise for an image and a document.
  */
 export type UserPart =
-  | { type: 'image'; mime: Exclude<AttachmentMime, 'application/pdf'>; data: string }
+  /** `name` and the size in pixels name the image once it is too old to send (`readableRequest`). */
+  | { type: 'image'; mime: Exclude<AttachmentMime, 'application/pdf'>; data: string; name?: string; width?: number; height?: number }
   /** `name` is what OpenAI's file input takes as its filename; `attachment.pdf` when absent. */
   | { type: 'pdf'; data: string; name?: string };
 

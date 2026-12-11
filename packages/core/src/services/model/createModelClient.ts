@@ -5,7 +5,7 @@ import { createChatCompletionsClient } from './adapters/chatCompletions';
 import { createGeminiClient } from './adapters/gemini';
 import { createResponsesClient } from './adapters/responses';
 import { dialectOf, type Dialect } from './dialects';
-import { withReadableParts } from './readableParts';
+import { withReadableParts, type ImageMemory } from './readableParts';
 import { DEFAULT_STREAM_TIMEOUTS, withStreamTimeouts, type StreamTimeouts } from './streamTimeouts';
 import type { AdapterFactory, ModelClient } from './types';
 
@@ -27,6 +27,8 @@ export interface ModelClientOptions {
   fetch?: typeof globalThis.fetch;
   /** How long its streams may go quiet; the defaults when absent. */
   timeouts?: StreamTimeouts;
+  /** The models whose provider refused an image: the session's, else the client's own. */
+  images?: ImageMemory;
 }
 
 /**
@@ -43,5 +45,5 @@ export function createModelClient(options: ModelClientOptions): ModelClient {
     baseUrl: options.baseUrl || VENDORS[provider].defaultBaseUrl,
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
-  return withReadableParts(withStreamTimeouts(client, options.timeouts ?? DEFAULT_STREAM_TIMEOUTS));
+  return withReadableParts(withStreamTimeouts(client, options.timeouts ?? DEFAULT_STREAM_TIMEOUTS), options.images);
 }

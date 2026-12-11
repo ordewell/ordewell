@@ -426,9 +426,13 @@ export function createSession(deps: SessionDeps): Session {
     () => webReadsLine(webReads.remaining()),
     () => readLimit.line(),
   ]);
+  // A window a runner or provider reports wins, and every later stream of the
+  // session knows it; the catalogs the resolver already holds serve the rest.
+  const windows = new SessionWindows((source, model) => deps.modelResolver.contextWindowFor?.(source, model));
   // An API planner reads these before each call: its model's limits from the
   // catalogs already held (a fetch is started, never awaited, for a model they
   // lack), and the config file's switch, so a change applies from the next call.
+  // Its clients learn which models refuse an image into the session's record of them.
   const plannerContext: PlannerContextDeps = {
     modelLimits: (source, model) => {
       const contextWindow = windows.get(source, model) ?? deps.modelResolver.contextWindowFor?.(source, model);
@@ -436,15 +440,13 @@ export function createSession(deps: SessionDeps): Session {
       return { contextWindow, maxOutputTokens: deps.modelResolver.maxOutputTokensFor?.(source, model) };
     },
     autoCompaction: () => deps.settings().plannerAutoCompaction !== false,
+    images: windows.images,
   };
   const backend = new PlannerBackend(deps.aiService
     ? { pinned: deps.aiService, busy }
     : { provider: () => deps.config.aiProvider, create: () => createAiService(deps.config, { workspaceRoot: deps.workspaceRoot, mcpServer, turnBudgets, openLease: (signal: AbortSignal): Promise<OpenLease> | undefined => session.openTurnLease(signal), ...plannerContext }), busy });
   const aiService = () => backend.current();
   const store = new PlanStore();
-  // A window a runner or provider reports wins, and every later stream of the
-  // session knows it; the catalogs the resolver already holds serve the rest.
-  const windows = new SessionWindows((source, model) => deps.modelResolver.contextWindowFor?.(source, model));
   // A caller that swaps the log's store keeps the disk untouched, so no output file is made either.
   const scriptRunnerDeps: ScriptRunnerDeps = deps.openTaskLog
     ? {}
