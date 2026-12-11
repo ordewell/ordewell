@@ -246,9 +246,17 @@ describe('the setup helper\'s terminal (ADR-0084 M13)', () => {
     expect(order).toEqual(['main', 'page:exit']);
   });
 
-  it('refuses a project window, and passes on why there is nothing to run', async () => {
+  it('runs for a project window on this computer, in home rather than the project', async () => {
     const { channel, fake, launcher } = setupWorld();
-    expect(await channel.open({ ...launcher, workspace: root }, setupSpec)).toEqual({ ok: false, message: 'The setup runs from the welcome window.' });
+    const project = join(root, 'project');
+    await onBarePath(() => channel.open({ ...launcher, workspace: project }, setupSpec));
+    expect(fake.calls[0]).toMatchObject({ file: 'ssh-keygen', cwd: root });
+  });
+
+  it('refuses a window on another machine, and passes on why there is nothing to run', async () => {
+    const { channel, fake, launcher } = setupWorld();
+    expect(await channel.open({ ...launcher, workspace: '/srv/app', host: 'me@devbox' }, setupSpec))
+      .toEqual({ ok: false, message: 'The setup runs from a window on this computer.' });
     const idle = setupWorld({ ok: false, message: 'Start the setup first.' });
     expect(await idle.channel.open(idle.launcher, setupSpec)).toEqual({ ok: false, message: 'Start the setup first.' });
     expect(fake.calls).toHaveLength(0);

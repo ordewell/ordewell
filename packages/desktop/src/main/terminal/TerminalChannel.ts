@@ -222,7 +222,8 @@ export class TerminalChannel {
    * the program, and hears how it ended before the page does.
    */
   private async openSetup(caller: Caller, size: { cols: number; rows: number }, id: number): Promise<TerminalOpenResult> {
-    if (caller.workspace) return { ok: false, message: 'The setup runs from the welcome window.' };
+    // It runs ssh-keygen and ssh-copy-id here, which a window on another machine may not start (M10).
+    if (caller.host !== undefined) return { ok: false, message: 'The setup runs from a window on this computer.' };
     const step = await this.deps.setupStep?.(caller.owner);
     if (!step) return { ok: false, message: 'There is no setup to run.' };
     if (!step.ok) return step;

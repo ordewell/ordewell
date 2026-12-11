@@ -69,8 +69,9 @@ ordewell tui --ssh <host> [path]
 ## Set up a new machine
 
 For a machine you cannot SSH into without a password yet, the desktop app can
-set up your side. In **Connect to a machine…** on the Welcome window, choose
-**Set up a new machine…**. The project menu's dialog does not offer it.
+set up your side. In **Connect to a machine…**, on the Welcome window or in the
+project menu, choose **Set up a new machine…**. A window on another machine
+does not offer it, since the setup runs on this computer.
 
 First turn SSH on at the other machine yourself. The dialog shows the steps.
 Then enter the **Machine** (`user@host`) and a **Short name**, and choose

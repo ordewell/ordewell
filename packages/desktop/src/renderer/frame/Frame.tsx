@@ -178,8 +178,9 @@ export function Frame({ daemon }: { daemon: DaemonStatus | undefined }): JSX.Ele
       <DaemonWait daemon={daemon} />
       <StatusBar daemon={daemon} />
       {overlay === 'palette' && <CommandPalette />}
-      {/* Outside the title bar, whose drag region would take its clicks. Main lets only the welcome window run the setup helper. */}
-      {overlay === 'connect' && <ConnectDialog platform={store.platform} offerSetup={false} onClose={() => store.setOverlay(undefined)} />}
+      {/* Outside the title bar, whose drag region would take its clicks. The setup helper runs ssh-keygen and
+          ssh-copy-id on this computer, which a window on another machine may not start (ADR-0084 M10). */}
+      {overlay === 'connect' && <ConnectDialog platform={store.platform} offerSetup={store.api.host === undefined} onClose={() => store.setOverlay(undefined)} />}
       <div className="frame-live" role="status" aria-live="polite" aria-atomic="true">
         {/* A zero-width space on alternate messages, so a repeat is a change a screen reader says again. */}
         {announcement.text && `${announcement.text}${announcement.serial % 2 ? '​' : ''}`}
