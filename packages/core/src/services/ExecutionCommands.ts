@@ -861,7 +861,8 @@ export class ExecutionCommands {
   /** How a refusal points `actor` on: the user is told their controls, a model its tools and the user's actions. */
   private voiceOf(actor: ExecutionActor): Voice {
     const controls = this.host.userControls();
-    const merges = this.host.mergesByThemselves();
+    // A gate merges by itself only in an open run: once it has closed, a refused start waits for Merge all whatever the setting says.
+    const merges = this.host.mergesByThemselves() && this.orchestrator.gatesMergeByThemselves;
     switch (actor.kind) {
       case 'user': return USER_VOICE;
       case 'supervisor':

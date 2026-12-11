@@ -1230,6 +1230,16 @@ describe('the command seam\'s extension points', () => {
     expect(orchestrator.startAtGate).not.toHaveBeenCalled();
   });
 
+  it('gives a planner refused at a gate in a closed run, automatic merging on, no reason about what else the task waits on: it waits on the user\'s merge', async () => {
+    const over = gated(true);
+    const { commands } = seam({ ...over, orchestrator: { ...over.orchestrator, gatesMergeByThemselves: false } });
+
+    expect(await commands.run({ command: 'run_task', task: 't2' }, PLANNER)).toMatchObject({
+      ok: false,
+      message: 'Task #2 "Task t2" waits at its merge gate: the work of task #1 "Task t1" is not merged into the user\'s branch yet. Ask the user to merge (/merge), or to force start it (/force-start <id>).',
+    });
+  });
+
   it('has the user\'s Start of a task its gate alone holds wait there for the merge automatic merging makes', async () => {
     const { commands, orchestrator, host } = seam(gated(true));
 
