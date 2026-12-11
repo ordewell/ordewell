@@ -106,7 +106,13 @@ export function sessionsRoute(pool: OrchestratorPool) {
       // A source names a surface's store, `desktop:` and a window's key (a path): no longer than a path and its prefix.
       if (typeof source !== 'string' || !source || source.length > MAX_PIN_SOURCE) return refuse(c, 400, 'source is required');
       if (!Array.isArray(pins) || !pins.every(isPinnableId)) return refuse(c, 400, 'pins must be session ids');
-      const answer = migratePins(ws, source, pins);
+      // A source is one computer's store: two computers' desktops on the same remote
+      // workspace send the same window key, and the second's pins must not be taken as
+      // already in. So the source is kept under the computer that sent it, and an offer
+      // that names none could be anyone's.
+      const machine = machineFromHeaders(c.req.header());
+      if (!machine) return refuse(c, 400, 'the request must name its computer');
+      const answer = migratePins(ws, `${machine.id}:${source}`, pins);
       if (answer.migrated) pool.sessionsChanged(ws, 'pins');
       return c.json(answer satisfies MigratePinsResponse);
     } catch (err) {

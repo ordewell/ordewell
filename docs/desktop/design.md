@@ -2681,7 +2681,7 @@ existing route that gains a field.
 | GET | `/api/server` | `pid`, `port`, **`version`, `contract`** | changed — ADR-0063 H3 |
 | GET | `/api/workspaces`, `/api/workspaces/isolation-preview` | repositories, the branch each lands on, or why not isolated | |
 | GET | `/api/sessions` | id, goal, updated, **`lastOpenedAt?`**, lease holder | changed — set only by `/:id/open` |
-| GET, POST | `/api/sessions/pins`, `/api/sessions/pins/migrate` | the workspace's pinned ids, one list every surface shares; a surface's own pins taken in once by `source` | new — contract 7 |
+| GET, POST | `/api/sessions/pins`, `/api/sessions/pins/migrate` | the workspace's pinned ids, one list every surface shares; a surface's own pins taken in once per computer (machine headers, required) and `source` | new — contract 7 |
 | PUT, DELETE | `/api/sessions/:id/pin` | pin, unpin: the only way a pin goes | new — contract 7 |
 | POST | `/api/sessions/:id/open` | `lastOpenedAt`, when the user opens a session | new — contract 7 |
 | GET | `/api/sessions/:id` | plan, conversation, isolation view | |

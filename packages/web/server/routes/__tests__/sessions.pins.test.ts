@@ -7,8 +7,8 @@ import { join } from 'path';
 import { Hono } from 'hono';
 import WebSocket from 'ws';
 import {
-  createEmptyPlan, DAEMON_SUBPROTOCOL, saveSession,
-  type MigratePinsResponse, type SessionListResponse, type SessionOpenedResponse, type SessionPinsResponse, type SessionsChangedFrame,
+  createEmptyPlan, DAEMON_SUBPROTOCOL, machineHeaders, saveSession,
+  type MachineIdentity, type MigratePinsResponse, type SessionListResponse, type SessionOpenedResponse, type SessionPinsResponse, type SessionsChangedFrame,
 } from '@ordewell/core';
 import { removeDir, setEnv } from '@ordewell/core/testing';
 import { OrchestratorPool } from '../../pool/orchestratorPool';
@@ -32,6 +32,9 @@ beforeEach(() => {
 });
 afterEach(async () => { for (const clean of cleanups.splice(0).reverse()) await clean(); });
 
+const HERE: MachineIdentity = { id: 'machine-here', name: 'Here' };
+const LAPTOP: MachineIdentity = { id: 'machine-laptop', name: 'Laptop' };
+
 interface Surface {
   frames: { type: string }[];
   changes(): SessionsChangedFrame[];
@@ -53,8 +56,11 @@ async function daemon() {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
-  /** A surface with a session socket open on `ws`, as the desktop and the TUI keep one. */
-  const surface = async (session: string, ws = workspace): Promise<Surface> => {
+  /**
+   * A surface with a session socket open on `ws`, as the desktop and the TUI
+   * keep one, on the computer `machine` (none: a request that names no computer).
+   */
+  const surface = async (session: string, ws = workspace, machine: MachineIdentity | null = HERE): Promise<Surface> => {
     const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/session/${session}?workspace=${encodeURIComponent(ws)}`, [DAEMON_SUBPROTOCOL]);
     sockets.push(socket);
     const frames: { type: string }[] = [];
@@ -66,7 +72,7 @@ async function daemon() {
       call: async <T>(method: string, path: string, body?: unknown) => {
         const response = await app.request(`/api/sessions${path}${path.includes('?') ? '&' : '?'}workspace=${encodeURIComponent(ws)}`, {
           method,
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(machine ? machineHeaders(machine) : {}) },
           ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
         });
         return { status: response.status, body: (await response.json()) as T };
@@ -160,6 +166,29 @@ describe('taking in a surface\'s own pins', () => {
     const again = await desktop.call<MigratePinsResponse>('POST', '/pins/migrate', { source: 'desktop:/repo', pins: ['session-a', 'session-b'] });
     expect(again.body).toEqual({ migrated: false, pins: ['session-here', 'session-b'] });
     await vi.waitFor(() => expect(desktop.changes().length).toBeGreaterThanOrEqual(3));
+  });
+
+  it('takes in each computer\'s pins for the same window key: two desktops on one remote workspace lose none', async () => {
+    const { surface } = await daemon();
+    const here = await surface('session-x');
+    const laptop = await surface('session-y', workspace, LAPTOP);
+
+    const first = await here.call<MigratePinsResponse>('POST', '/pins/migrate', { source: 'desktop:ssh://box/repo', pins: ['session-a'] });
+    expect(first.body).toEqual({ migrated: true, pins: ['session-a'] });
+    const second = await laptop.call<MigratePinsResponse>('POST', '/pins/migrate', { source: 'desktop:ssh://box/repo', pins: ['session-b'] });
+    expect(second.body).toEqual({ migrated: true, pins: ['session-a', 'session-b'] });
+
+    // Each computer's own second offer still adds nothing.
+    await laptop.call('DELETE', '/session-b/pin');
+    const again = await laptop.call<MigratePinsResponse>('POST', '/pins/migrate', { source: 'desktop:ssh://box/repo', pins: ['session-b'] });
+    expect(again.body).toEqual({ migrated: false, pins: ['session-a'] });
+  });
+
+  it('refuses an offer that names no computer, since its source could be another computer\'s', async () => {
+    const { surface } = await daemon();
+    const anonymous = await surface('session-x', workspace, null);
+    expect((await anonymous.call('POST', '/pins/migrate', { source: 'desktop:/repo', pins: ['session-a'] })).status).toBe(400);
+    expect(await pins(anonymous)).toEqual([]);
   });
 
   it('refuses a body that is not a source and a list of ids', async () => {

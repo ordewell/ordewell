@@ -497,14 +497,17 @@ export interface SessionPinsResponse {
 /**
  * `sessions.migratePins`: pins a surface kept on its own, offered once.
  * `source` names that store (the desktop sends `desktop:` and its window's
- * key); an offer of a source already taken in adds nothing.
+ * key); the daemon keeps it under the computer the request names (its machine
+ * headers), refusing one that names none, so two computers' stores with the
+ * same key are two sources. An offer of a source already taken in from that
+ * computer adds nothing.
  */
 export interface MigratePinsRequest {
   source: string;
   pins: string[];
 }
 
-/** `migrated` false: this source was taken in before, so the surface may forget its own copy all the same. */
+/** `migrated` false: this computer's source was taken in before, so the surface may forget its own copy all the same. */
 export interface MigratePinsResponse extends SessionPinsResponse {
   migrated: boolean;
 }
