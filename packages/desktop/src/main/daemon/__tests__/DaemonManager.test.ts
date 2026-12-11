@@ -442,6 +442,19 @@ describe('DaemonManager: version mismatch', () => {
     expect(daemon.current()).toMatchObject({ state: 'connected', owned: true });
   });
 
+  // An administrator's ssh session starts the daemon elevated on Windows (#382 F1).
+  it('says where to stop a daemon it may neither signal nor ask to stop, and leaves it', async () => {
+    const w = world(foreign(2));
+    const stopExternal = vi.fn(async (): Promise<DaemonStopOutcome> => ({ kind: 'not-permitted', pid: 42, filePid: 42 }));
+    const { daemon } = manager(w, { stopExternal });
+    await daemon.connect();
+    expect(await daemon.restart()).toEqual({
+      ok: false,
+      message: 'The daemon on :3742 (PID 42) runs elevated or as another account, and did not stop when asked. Stop it from the session that started it, or an elevated terminal, with `ordewell stop --server`.',
+    });
+    expect(daemon.current().state).toBe('mismatch');
+  });
+
   it('refuses the restart while a run is live there, and names it', async () => {
     const w = world(foreign(2));
     const stopExternal = vi.fn(async (): Promise<DaemonStopOutcome> => ({ kind: 'stale' }));

@@ -86,7 +86,7 @@ export function runDaemon(args: string[]): void {
       ownsPidFile = true;
     }
     const admission = { port, token, tokenFile };
-    const app = createApp(pool, admission);
+    const app = createApp(pool, admission, undefined, undefined, shutdown);
     app.get('/', (c) => c.json({ message: 'Ordewell API', docs: '/api/workspaces' }));
     server.on('request', createRequestListener(app, admission));
     const sockets = attachWsHandler(server, pool, admission);

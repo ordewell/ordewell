@@ -108,6 +108,16 @@ describe('the daemon token file', () => {
     expect(readDaemonToken(8080)).toBeUndefined();
   });
 
+  it('keeps a token minted since the one a stop read, and clears the one it read', () => {
+    const stopped = mintDaemonToken(3742);
+    const next = mintDaemonToken(3742);
+
+    clearDaemonToken(3742, stopped.token);
+    expect(readDaemonToken(3742)).toBe(next.token);
+    clearDaemonToken(3742, next.token);
+    expect(readDaemonToken(3742)).toBeUndefined();
+  });
+
   it('reports no token when none has been minted', () => {
     expect(readDaemonToken(3742)).toBeUndefined();
   });

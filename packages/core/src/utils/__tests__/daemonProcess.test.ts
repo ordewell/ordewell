@@ -340,6 +340,67 @@ describe('stopDaemonAt', () => {
     expect(await exited).toEqual(process.platform === 'win32' ? { code: 1, signal: null } : { code: null, signal: 'SIGTERM' });
     expect(fs.existsSync(file)).toBe(false);
   });
+
+  // On Windows the signal is TerminateProcess, so the daemon's own shutdown,
+  // which clears its token, never runs (#382 F3).
+  it('removes the token once the daemon it stopped has exited', async () => {
+    child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    const pid = child.pid ?? 0;
+    server = await serve(() => ({ status: 200, body: JSON.stringify({ pid, port: 1 }) }));
+    writePid(server.port, String(pid));
+    mintDaemonToken(server.port);
+    expect(await stopDaemonAt(server.port)).toEqual({ kind: 'stopped', pid, filePid: pid });
+    expect(fs.existsSync(daemonTokenPath(server.port))).toBe(false);
+  });
+
+  describe('when the daemon may not be signalled (EPERM: elevated, or another account)', () => {
+    function refuseSignalTo(pid: number): void {
+      const realKill = process.kill.bind(process);
+      vi.spyOn(process, 'kill').mockImplementation((target: number, signal?: string | number) => {
+        if (target === pid && signal === 'SIGTERM') throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+        return realKill(target, signal);
+      });
+    }
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it('asks the daemon to shut itself down, with its token, and clears the token once it is gone', async () => {
+      child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+      const pid = child.pid ?? 0;
+      refuseSignalTo(pid);
+      const asked: Array<{ method?: string; url?: string; authorization?: string }> = [];
+      server = await serve((req) => {
+        asked.push({ method: req.method, url: req.url, authorization: req.headers.authorization });
+        if (req.method === 'POST' && req.url === '/api/server/shutdown') {
+          // The daemon ends itself, which the caller's signal could not.
+          setTimeout(() => child?.kill('SIGKILL'), 50);
+          return { status: 200, body: JSON.stringify({ ok: true }) };
+        }
+        return { status: 200, body: JSON.stringify({ pid, port: 1 }) };
+      });
+      writePid(server.port, String(pid));
+      const { token } = mintDaemonToken(server.port);
+
+      expect(await stopDaemonAt(server.port)).toEqual({ kind: 'stopped', pid, filePid: pid });
+      expect(asked).toContainEqual({ method: 'POST', url: '/api/server/shutdown', authorization: `Bearer ${token}` });
+      expect(fs.existsSync(daemonPidFilePath(server.port))).toBe(false);
+      expect(fs.existsSync(daemonTokenPath(server.port))).toBe(false);
+    });
+
+    it('reports it cannot stop a daemon that serves no shutdown, and leaves its files', async () => {
+      child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+      const pid = child.pid ?? 0;
+      refuseSignalTo(pid);
+      server = await serve((req) => req.method === 'POST'
+        ? { status: 404, body: '404 Not Found' }
+        : { status: 200, body: JSON.stringify({ pid, port: 1 }) });
+      const file = writePid(server.port, String(pid));
+      mintDaemonToken(server.port);
+
+      expect(await stopDaemonAt(server.port)).toEqual({ kind: 'not-permitted', pid, filePid: pid });
+      expect(fs.existsSync(file)).toBe(true);
+      expect(fs.existsSync(daemonTokenPath(server.port))).toBe(true);
+    });
+  });
 });
 
 describe('the daemon contract', () => {

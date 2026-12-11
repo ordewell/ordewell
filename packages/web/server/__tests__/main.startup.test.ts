@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'child_process';
-import { createServer } from 'http';
+import { createServer, request } from 'http';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { createServer as createNetServer } from 'net';
 import { tmpdir } from 'os';
@@ -163,6 +163,31 @@ describe('daemon startup', () => {
       child.kill('SIGTERM');
       await new Promise<void>((resolveExit) => child.once('close', () => resolveExit()));
       expect(() => readFileSync(pidFile, 'utf8')).toThrow();
+    } finally {
+      close();
+    }
+  });
+
+  // What a stop the OS refused a signal falls back to, and unlike a signal on
+  // Windows it runs the daemon's own cleanup there too.
+  it('shuts down on a request with its token, removing its PID and token files', async () => {
+    const { child, pidFile, home, port, close } = await daemonWithPidFile('shutdown-request');
+    const tokenFile = join(home, '.ordewell', `server-${port}.token`);
+    try {
+      await waitFor(() => existsSync(pidFile) && existsSync(tokenFile));
+      const exited = new Promise<void>((resolveExit) => child.once('close', () => resolveExit()));
+      const status = await new Promise<number>((resolveStatus, reject) => {
+        const req = request({
+          host: '127.0.0.1', port, path: '/api/server/shutdown', method: 'POST',
+          headers: { authorization: `Bearer ${readFileSync(tokenFile, 'utf8').trim()}` },
+        }, (res) => { res.resume(); resolveStatus(res.statusCode ?? 0); });
+        req.on('error', reject);
+        req.end();
+      });
+      expect(status).toBe(200);
+      await exited;
+      expect(existsSync(pidFile)).toBe(false);
+      expect(existsSync(tokenFile)).toBe(false);
     } finally {
       close();
     }

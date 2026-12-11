@@ -190,6 +190,9 @@ export class DaemonManager {
     if (outcome.kind === 'unverifiable') {
       return { ok: false, message: `The daemon on :${this.port} could not name its own process, so nothing was signalled. Stop it with \`ordewell stop --server\`.` };
     }
+    if (outcome.kind === 'not-permitted') {
+      return { ok: false, message: `The daemon on :${this.port} (PID ${outcome.pid}) runs elevated or as another account, and did not stop when asked. Stop it from the session that started it, or an elevated terminal, with \`ordewell stop --server\`.` };
+    }
     if (outcome.kind === 'no-pid-file' || outcome.kind === 'unreadable-pid-file') {
       return { ok: false, message: `No PID file names the daemon on :${this.port}. Stop it with \`ordewell stop --server\`, then retry.` };
     }
