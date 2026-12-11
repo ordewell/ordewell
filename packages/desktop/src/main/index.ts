@@ -261,7 +261,7 @@ async function main(): Promise<void> {
     words: (file, env) => openWordLink(process.platform, file, env),
     setupStep: (owner) => setup.terminalStep(owner),
     remote: {
-      shellFor: remoteShellForPath,
+      shellFor: (host, workspace) => remoteShellForPath(workspace, remotes.defaultShell(host)),
       call: async (host, routeId, params) => {
         const built = buildRequest(routeId, params);
         return built.ok ? remotes.proxy(host).call(built.request) : { ok: false };
