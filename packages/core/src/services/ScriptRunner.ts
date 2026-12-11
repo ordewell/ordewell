@@ -444,7 +444,8 @@ export class ScriptSession extends AbstractRunnerSession {
   /** Drops what came before the tail, counting it. */
   private trimTail(full: NonNullable<ScriptSession['full']>): void {
     const held = full.tail.join('');
-    let kept = held.slice(-FULL_OUTPUT_END_CHARS);
+    // The tail keeps what the head left of the two ends: a unit the head gave up to keep a character whole comes back here.
+    let kept = held.slice(-(2 * FULL_OUTPUT_END_CHARS - full.written));
     // Never keep the second half of a character whose first half was dropped.
     if (kept.length < held.length && isLowSurrogate(kept.charCodeAt(0))) kept = kept.slice(1);
     full.dropped += held.length - kept.length;

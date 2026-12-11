@@ -177,6 +177,17 @@ describe('ScriptRunner: the whole output', () => {
     expect(fs.readFileSync(file, 'utf8')).toBe(`${'a'.repeat(MB - 1)}\u{1F600}${'b'.repeat(10)}`);
   });
 
+  it('keeps whole an output of exactly 2 MB with a character straddling the end of the head', async () => {
+    const cwd = workspace();
+    const file = path.join(cwd, '1.output.txt');
+    // The head gives up the emoji's first half: the tail takes back that one unit, so nothing is dropped.
+    const body = `const MB = ${MB}; process.stdout.write('a'.repeat(MB - 1) + String.fromCodePoint(0x1F600) + 'b'.repeat(MB - 1))`;
+    const run = await start({ commands: [js(body)] }, { cwd, deps: { fullOutputFile: () => file }, attempt: 1 });
+
+    expect(await run.exit).toMatchObject({ outcome: 'passed', fullOutput: { file, droppedChars: 0 } });
+    expect(fs.readFileSync(file, 'utf8')).toBe(`${'a'.repeat(MB - 1)}\u{1F600}${'b'.repeat(MB - 1)}`);
+  });
+
   it('never starts the tail with half of a character', async () => {
     const cwd = workspace();
     const file = path.join(cwd, '1.output.txt');
