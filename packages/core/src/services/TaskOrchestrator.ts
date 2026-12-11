@@ -1083,9 +1083,10 @@ export class TaskOrchestrator {
     }
     const key = stopKey(result);
     const news = key !== this.mergeStopSaid;
-    this.mergeStopSaid = key;
     // The user may have taken merging back while this one ran: nothing then to try again for, and nothing to hold back once they turn it on again.
     const waits = this.mergesAutomatically();
+    // Said without a retry, so the same stop met once merging is on again is news: that it is now looked at again.
+    this.mergeStopSaid = waits ? key : null;
     this.autoMergeBlocked = waits;
     if (waits) this.mergeBlockWait.begin(result, headsBefore);
     else this.mergeBlockWait.end();
@@ -2147,6 +2148,8 @@ export class TaskOrchestrator {
    * {@link unawaited}, never left unhandled.
    */
   runSettingsChanged(): void {
+    // Merging taken back: nothing is waited out for it, and a stop met once it is on again is said anew (ADR-0029).
+    if (!this.mergesAutomatically()) return this.forgetMergeStop();
     if (!this.runs.isOpen) return;
     this.unawaited(this.tick(), 'Could not act on the changed run settings');
   }

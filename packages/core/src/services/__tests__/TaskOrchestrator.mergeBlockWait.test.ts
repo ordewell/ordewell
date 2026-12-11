@@ -177,6 +177,43 @@ describe('an automatic merge that stopped, while the user turns automatic mergin
     } },
   ];
 
+  it.each([offBranch, conflict])('reads git no more once it is turned off (stopped on $outcome)', async (stop) => {
+    const settings = { mergeAtGatesAutomatically: true };
+    const { orchestrator, ops } = await gatedRun(false, stop, settings);
+    const reads = () => ops('mergeBlocks') + ops('checkedOutHeads');
+    const before = reads();
+
+    settings.mergeAtGatesAutomatically = false;
+    orchestrator.runSettingsChanged();
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+
+    expect(reads()).toBe(before);
+    expect(orchestrator.autoMergeWait).toBeNull();
+    orchestrator.stop();
+  });
+
+  it('says a stop met while it was off anew once it is on again, with how it is tried again', async () => {
+    const settings = { mergeAtGatesAutomatically: true };
+    const { isolation, orchestrator, notifications, ops } = await gatedRun(false, offBranch, settings);
+    // The look lets the merge go, and the user turns merging off while it runs; it stops on a conflict.
+    isolation.mergeBlocks = async () => [];
+    isolation.mergeResult = conflict;
+    const merge = isolation.mergeIntoCheckedOut.bind(isolation);
+    isolation.mergeIntoCheckedOut = async (run) => { settings.mergeAtGatesAutomatically = false; return merge(run); };
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(ops('mergeIntoCheckedOut')).toBe(2);
+    expect(notifications.warn).toHaveBeenLastCalledWith('Automatic Merge all for task 2 stopped. The merge gate is waiting for you.');
+
+    delete (isolation as { mergeIntoCheckedOut?: unknown }).mergeIntoCheckedOut;
+    settings.mergeAtGatesAutomatically = true;
+    orchestrator.runSettingsChanged();
+
+    await vi.waitFor(() => expect(ops('mergeIntoCheckedOut')).toBe(3));
+    await vi.waitFor(() => expect(notifications.warn).toHaveBeenLastCalledWith(expect.stringMatching(/^Automatic Merge all for task 2 stopped: merging into your branch conflicts in README\.md: .*Ordewell tries again by itself/)));
+    expect(orchestrator.autoMergeWait).toMatchObject({ stop: conflict, byItself: false });
+    orchestrator.stop();
+  });
+
   it.each(ways)('merges at the gate once it is on again, when $when', async ({ stop, merges, clear }) => {
     const settings = { mergeAtGatesAutomatically: true };
     const run = await gatedRun(false, stop, settings);

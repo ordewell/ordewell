@@ -3027,7 +3027,7 @@ export class Session {
       this.orchestrator.delegationChanged();
     }
     // The scheduler reads the setting as it decides; a gate already reached merges now, not at the next event.
-    if (changes.mergeAtGatesAutomatically) this.orchestrator.runSettingsChanged();
+    if (changes.mergeAtGatesAutomatically !== undefined) this.orchestrator.runSettingsChanged();
   }
 
   private idlePlan(): LegacyPlanState {

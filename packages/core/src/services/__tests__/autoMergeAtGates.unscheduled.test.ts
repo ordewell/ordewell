@@ -5,6 +5,7 @@ import { fakeConfig, FakeWorktreeIsolation } from '../../testing';
 import { FakeRunnerSession, makeSession } from './sessionTestKit';
 import type { SessionMessage, SessionNotice } from '../SessionMessage';
 import { RUN_SETTINGS_DEFAULTS, type GlobalRunSettings } from '../SettingsService';
+import type { TaskOrchestrator } from '../TaskOrchestrator';
 
 /**
  * Merge at gates automatically, in a run nothing schedules: a usage-limit
@@ -52,7 +53,7 @@ function harness(autonomous = false) {
   const status = (id: string) => flattenTasks(session.planTasks).find((t) => t.id === id)?.status;
   const merged = () => iso.calls.filter((c) => c.op === 'mergeIntoCheckedOut');
   const spawned = (id: string) => agents.spawn.mock.calls.some(([o]) => o.taskId === id);
-  return { session, agents, scripts, messages, notices, of, pass, setting, status, merged, spawned };
+  return { session, iso, agents, scripts, messages, notices, of, pass, setting, status, merged, spawned };
 }
 type Harness = ReturnType<typeof harness>;
 const settle = () => new Promise((r) => setTimeout(r, 100));
@@ -296,5 +297,21 @@ describe('the setting turned on while the run is not scheduling', () => {
     expect(h.merged()).toHaveLength(0);
     h.setting(true);
     await vi.waitFor(() => expect(h.merged()).toHaveLength(1));
+  });
+});
+
+describe('the setting turned off while a stopped merge is looked at again', () => {
+  it('looks no more: the session tells the run, which ends its wait', async () => {
+    const h = harness();
+    h.setting(true);
+    h.iso.mergeResult = { outcome: 'blocked', blocked: [{ repo: '.', reason: 'uncommitted-changes', files: ['a.ts'] }] };
+    await singleStarts(h);
+    await vi.waitFor(() => expect(h.merged()).toHaveLength(1));
+    const { orchestrator } = h.session as unknown as { orchestrator: TaskOrchestrator };
+    expect(orchestrator.autoMergeWait).toMatchObject({ byItself: true });
+
+    h.setting(false);
+
+    expect(orchestrator.autoMergeWait).toBeNull();
   });
 });
