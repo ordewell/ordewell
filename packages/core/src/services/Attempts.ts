@@ -379,7 +379,7 @@ export interface AttemptsDeps {
   store: PlanStore;
   output: TaskOutputSource;
   /** The run an attempt works in. */
-  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'userCheckout' | 'landedConfigOf'>;
+  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'declaredWorktreesOf' | 'undeclaredWritesOf' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'userCheckout' | 'landedConfigOf'>;
   /** What becomes of a workspace an attempt ended while opening, and how work kept elsewhere comes back to one. */
   leases: Pick<ExecutionBackend, 'letGo' | 'collect'>;
   /** This node's side of the tree's ledger; absent at the root, and on a flat run, which has none (ADR-0056 M5). */
@@ -651,7 +651,9 @@ export class Attempts {
     const continuation = claim.continuation ?? (resume?.resumeSessionId ? { message: resume.message, resumeSessionId: resume.resumeSessionId } : null);
     const parked = resume && !resume.resumeSessionId ? { from: sessionOwner(task) ?? store.resolveTaskRunner(task), message: resume.message } : null;
     const script = task.type === 'script';
-    const kind = classifyAttempt(work, { repair: this.deps.landing.nextRepair(task.id), continuation, carriedFrom: task.carriedFrom, parked });
+    // A retry going on from work that landed nowhere for the repos it did not declare is told so (ADR-0014): its record still names them until it opens.
+    const undeclared = task.carriedFrom ? this.deps.runs.undeclaredWritesOf(task.id) : undefined;
+    const kind = classifyAttempt(work, { repair: this.deps.landing.nextRepair(task.id), continuation, carriedFrom: task.carriedFrom, parked, undeclared });
     // A repair edits files, which a subplanner never does: it is a plain runner's (ADR-0055 D14).
     const delegated = task.type === 'delegated' && kind.kind !== 'repair';
     const runner = script ? SCRIPT_RUNNER : store.resolveTaskRunner(task);
@@ -1089,7 +1091,7 @@ export class Attempts {
       if (task.type !== 'delegated') this.noteNativeSession(task, attempt, session);
       store.clearCarriedFrom(task.id);
       if (kind.kind === 'carryOver' && previousWork?.outcome === 'fallback') {
-        this.host.tell('warn', `Task "${task.title}" starts fresh on ${runnerLabel(attempt.runner)}: the work its paused attempt on ${runnerLabel(kind.from)} left conflicts with the integration tip, so it was not carried over. It is kept on branch ${quotedList([...new Set(previousWork.preserved.map((kept) => kept.branch))])}.`);
+        this.host.tell('warn', `Task "${task.title}" starts fresh on ${runnerLabel(attempt.runner)}: the work its ${kind.undeclared ? 'earlier' : 'paused'} attempt on ${runnerLabel(kind.from)} left conflicts with the integration tip, so it was not carried over. It is kept on branch ${quotedList([...new Set(previousWork.preserved.map((kept) => kept.branch))])}.`);
       }
       if (takesSkills(kind)) store.setTaskAttemptSkills(task.id, [...attempt.skills]);
       this.watch(task, attempt, session);
@@ -1466,7 +1468,9 @@ export class Attempts {
       // Each repo worktree's `.git` must stay the repository's, so a sealed run
       // cannot plant one for the runner's own git to load (ADR-0046).
       const worktrees = writable ? runs.openWorktreesOf(task.id).map((r) => r.worktree) : [];
-      attempt.shell = this.deps.taskShell?.({ cwd, ...(writable ? { writable } : {}), ...(worktrees.length ? { worktrees } : {}) }) ?? null;
+      // And it writes only the repos its task declares (ADR-0014).
+      const writes = writable ? runs.declaredWorktreesOf(task) : undefined;
+      attempt.shell = this.deps.taskShell?.({ cwd, ...(writable ? { writable } : {}), ...(worktrees.length ? { worktrees } : {}), ...(writes ? { writes } : {}) }) ?? null;
       const fetcher = this.deps.taskWebFetcher?.(task.title);
       attempt.web = fetcher ? new TaskWebReader(fetcher) : null;
     }
@@ -1637,7 +1641,8 @@ export class Attempts {
    */
   private sealedShell(task: Task, cwd: string, writable: string | undefined): TaskShell {
     const worktrees = writable ? this.deps.runs.openWorktreesOf(task.id).map((r) => r.worktree) : [];
-    const shell = this.deps.taskShell?.({ cwd, ...(writable ? { writable } : {}), ...(worktrees.length ? { worktrees } : {}) });
+    const writes = writable ? this.deps.runs.declaredWorktreesOf(task) : undefined;
+    const shell = this.deps.taskShell?.({ cwd, ...(writable ? { writable } : {}), ...(worktrees.length ? { worktrees } : {}), ...(writes ? { writes } : {}) });
     if (!shell?.hold) throw new Error(`Task "${task.title}" must run sealed, and this host has no sealed shell to run it in: make it a read-only AI task.`);
     return shell;
   }

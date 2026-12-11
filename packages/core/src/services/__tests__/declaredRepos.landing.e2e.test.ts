@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { mkdirSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { TaskOrchestrator } from '../TaskOrchestrator';
 import { createWorktreeIsolation } from '../GitWorktreeIsolation';
@@ -36,14 +36,35 @@ function writingRunner(repos: readonly string[]) {
   return runner;
 }
 
+/** A runner that does `act` in the task workspace on each spawn, numbered from 1, and records whether web's file was already there, then passes. */
+function actingRunner(act: (cwd: string, spawn: number) => void) {
+  const seen: { hadWeb: boolean }[] = [];
+  const runner: IRunner = {
+    spawn: vi.fn(async (opts) => {
+      const session = new FakeRunnerSession(`s-${opts.taskId}-${seen.length + 1}`, opts.taskId);
+      seen.push({ hadWeb: existsSync(join(opts.cwd!, 'web', `${opts.taskId}.txt`)) });
+      const spawn = seen.length;
+      setTimeout(() => {
+        act(opts.cwd!, spawn);
+        session.reportComplete({ status: 'done', summary: 'Done.' });
+      }, 5);
+      return session;
+    }),
+    stop: vi.fn(),
+    stopAll: vi.fn(),
+    activeCount: 0,
+  };
+  return { runner, seen };
+}
+
 function said(notifications: INotification): string {
   return [notifications.info, notifications.warn, notifications.error]
     .flatMap((fn) => vi.mocked(fn).mock.calls.map((call) => String(call[0])))
     .join('\n');
 }
 
-function compose(root: string, writes: readonly string[]) {
-  const runner = writingRunner(writes);
+function compose(root: string, writes: readonly string[] | IRunner) {
+  const runner = Array.isArray(writes) ? writingRunner(writes) : writes as IRunner;
   const notifications = fakeNotification();
   const isolation = createWorktreeIsolation({ config: fakeConfig({ worktreeIsolation: true }), resolvePath: async () => process.env.PATH ?? '' });
   const orchestrator = TaskOrchestrator.compose({ config: fakeConfig(), notifications, runner, output: new BufferedTaskOutputSource(), isolation, workspaceRoot: () => root });
@@ -82,6 +103,60 @@ describe.skipIf(!hasGit)('a change task in a repo group that writes a repo it do
     expect(runner.spawn).toHaveBeenCalledTimes(1);
     const integration = git(join(root, 'api'), 'for-each-ref', '--format=%(refname:short)', 'refs/heads/ordewell/*/integration');
     for (const repo of ['api', 'web']) expect(git(join(root, repo), 'show', `${integration}:t1.txt`), repo).toBe('written by t1');
+  });
+
+  it('goes on from its kept work when retried once its repos include that repo', async () => {
+    const root = pair();
+    const write = (cwd: string, repo: string) => writeFileSync(join(cwd, repo, 't1.txt'), `written by t1 in ${repo}\n`);
+    const { runner, seen } = actingRunner((cwd, spawn) => {
+      if (spawn === 1) for (const repo of ['api', 'web']) write(cwd, repo);
+    });
+    const { orchestrator } = compose(root, runner);
+    orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Change the api', prompt: 'write', repos: ['api'] })]);
+    await orchestrator.approveReview();
+    await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')?.awaitingReason).toBe('landing-failed'));
+
+    orchestrator.storeInstance.update('t1', { repos: ['api', 'web'] });
+    await orchestrator.retryTask('t1');
+
+    await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')?.status).toBe('completed'));
+    expect(seen).toEqual([{ hadWeb: false }, { hadWeb: true }]);
+    expect(vi.mocked(runner.spawn).mock.calls[1][0].prompt).toContain('wrote web, which its repos did not include then, so none of its work landed.');
+    const integration = git(join(root, 'api'), 'for-each-ref', '--format=%(refname:short)', 'refs/heads/ordewell/*/integration');
+    for (const repo of ['api', 'web']) expect(git(join(root, repo), 'show', `${integration}:t1.txt`), repo).toBe(`written by t1 in ${repo}`);
+  });
+
+  it('starts afresh when retried with its repos as they were', async () => {
+    const root = pair();
+    const { runner, seen } = actingRunner((cwd, spawn) => {
+      writeFileSync(join(cwd, 'api', 't1.txt'), 'api\n');
+      if (spawn === 1) writeFileSync(join(cwd, 'web', 't1.txt'), 'web\n');
+    });
+    const { orchestrator } = compose(root, runner);
+    orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Change the api', prompt: 'write', repos: ['api'] })]);
+    await orchestrator.approveReview();
+    await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')?.awaitingReason).toBe('landing-failed'));
+
+    await orchestrator.retryTask('t1');
+
+    await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')?.status).toBe('completed'));
+    expect(seen).toEqual([{ hadWeb: false }, { hadWeb: false }]);
+  });
+
+  it('words a landing that fails in an undeclared repo for another reason as that reason', async () => {
+    const root = pair();
+    const { runner } = actingRunner((cwd) => {
+      writeFileSync(join(cwd, 'api', 't1.txt'), 'api\n');
+      rmSync(join(cwd, 'web'), { recursive: true, force: true });
+    });
+    const { orchestrator, notifications } = compose(root, runner);
+    orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Change the api', prompt: 'write', repos: ['api'] })]);
+    await orchestrator.approveReview();
+    await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')?.awaitingReason).toBe('landing-failed'));
+
+    const text = said(notifications);
+    expect(text).toMatch(/git could not integrate its work in web \(its worktree is gone/);
+    expect(text).not.toContain('once its repos include');
   });
 
   it('lands a task that wrote only what it declares', async () => {

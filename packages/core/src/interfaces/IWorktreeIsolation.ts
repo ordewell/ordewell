@@ -178,6 +178,12 @@ export interface IsolationTaskRecord {
    */
   landingError?: string;
   /**
+   * The repos a `failed` landing stopped on because the task does not declare
+   * them (ADR-0014), in the run's repo order; set only by that refusal, and
+   * cleared with `landingError`.
+   */
+  undeclaredWrites?: string[];
+  /**
    * The commit the task's done handoff stated, kept from the landing that
    * first brought it: what Ordewell's own commits for the task are written
    * from (ADR-0013), a repair's merge and every later landing included,

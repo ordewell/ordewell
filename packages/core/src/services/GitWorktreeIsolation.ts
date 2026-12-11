@@ -1712,7 +1712,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const declared = declaredWrites(task, run.repos.map((repo) => repo.path));
     const undeclared = declared ? changed.filter((repo) => !declared.includes(repo.path)) : [];
     if (declared && undeclared.length > 0) {
-      return this.stopLanding(record, 'failed', undeclared[0], undefined, undeclaredWritesError(undeclared.map((repo) => repo.path), declared));
+      const outcome = this.stopLanding(record, 'failed', undeclared[0], undefined, undeclaredWritesError(undeclared.map((repo) => repo.path), declared));
+      record.undeclaredWrites = undeclared.map((repo) => repo.path);
+      return outcome;
     }
 
     const landedTips: [IsolationRepo, string][] = [];
@@ -1762,6 +1764,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     delete record.conflictRepo;
     delete record.conflictFiles;
     delete record.landingError;
+    delete record.undeclaredWrites;
     for (const [repoPath, entry] of Object.entries(record.repos)) {
       const change = changes.get(repoPath);
       if (change) entry.change = change;
@@ -2039,6 +2042,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     settleStatus(record, outcome);
     if (error) record.landingError = error;
     else delete record.landingError;
+    delete record.undeclaredWrites;
     if (repo) record.conflictRepo = repo.path;
     else delete record.conflictRepo;
     if (files && files.length > 0) record.conflictFiles = files;

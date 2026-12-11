@@ -12,7 +12,6 @@ import { landingMessage } from './landingMessage';
 import { underProtectedPath } from '../models/Delegation';
 import { IDENTITY_FIX, lacksIdentity } from './gitIdentity';
 import { landedConfigNotice } from './taskStartConfig';
-import { declaredWrites } from './plannerModes';
 
 /** Which repair of a task an attempt is, of the most `conflictRepairAttempts` allows. */
 export interface RepairAttempt {
@@ -309,14 +308,15 @@ export class Landing {
     // (ADR-0013).
     const landingError = this.runs.landingErrorOf(task.id);
     // Not git's refusal but the task's own: it wrote a repo it does not declare (ADR-0014).
-    const declared = declaredWrites(task, this.runs.repoRoots.map((repo) => repo.path));
-    if (declared && inRepo && !declared.includes(inRepo)) {
+    const undeclared = this.runs.undeclaredWritesOf(task.id);
+    if (undeclared) {
+      const repos = undeclared.join(', ');
       return {
         kind: 'awaiting_user',
         reason: 'landing-failed',
         messages: [{
           level: 'error',
-          text: `Task "${task.title}" passed, but ${landingError ?? `it wrote ${inRepo}, which is not among the repos it declares`}, so none of it landed. Its worktrees are kept: once its repos include ${inRepo}, land its kept work, or retry it.`,
+          text: `Task "${task.title}" passed, but ${landingError ?? `it wrote ${repos}, which ${undeclared.length === 1 ? 'is' : 'are'} not among the repos it declares`}, so none of it landed. Its worktrees are kept: once its repos include ${repos}, land its kept work, or retry it to go on from that work.`,
         }],
       };
     }

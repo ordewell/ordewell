@@ -52,6 +52,7 @@ import { SkillsService } from './SkillsService';
 import { capConflictFiles } from './conflictFiles';
 import { resolveWorkspaceEnv, type WorkspaceEnv } from './workspaceEnv';
 import { continuability, reopenMessage, sessionOwner } from './continuation';
+import { declaredWrites } from './plannerModes';
 import { quotedList } from '../utils/quotedList';
 import { namedInBriefs } from './taskStartConfig';
 import { sessionDataDir } from '../utils/sessionStore';
@@ -2583,7 +2584,7 @@ export class TaskOrchestrator {
       this.limitPauses.cancel(taskId);
       this.turnRetries.cancel(taskId);
       this.retryCounts.set(taskId, (this.retryCounts.get(taskId) ?? 0) + 1);
-      const movedFrom = this.movedFrom(task);
+      const movedFrom = this.movedFrom(task) ?? this.widenedFrom(task);
       // A carried-over retry's worktree is the next attempt's to restore, so it stays until that prepare replaces it.
       const { released } = this.ender.end(taskId, movedFrom ? 'carried-over' : 'retried');
       this.store.retry(taskId);
@@ -2686,6 +2687,21 @@ export class TaskOrchestrator {
   private movedFrom(task: Task): RunnerId | undefined {
     const owner = sessionOwner(task);
     return owner && owner !== this.store.resolveTaskRunner(task) ? owner : undefined;
+  }
+
+  /**
+   * The runner whose attempt left the task's work, when its landing stopped
+   * on repos it did not declare and its repos now include them (ADR-0014):
+   * that work is kept, and a retry goes on from it, as a carry-over does,
+   * rather than starting afresh without it.
+   */
+  private widenedFrom(task: Task): RunnerId | undefined {
+    if (task.status !== 'awaiting_user' || task.awaitingReason !== 'landing-failed') return undefined;
+    const undeclared = this.runs.undeclaredWritesOf(task.id);
+    if (!undeclared) return undefined;
+    const declared = declaredWrites(task, this.runs.repoRoots.map((repo) => repo.path));
+    if (declared && !undeclared.every((repo) => declared.includes(repo))) return undefined;
+    return sessionOwner(task) ?? this.store.resolveTaskRunner(task);
   }
 
   /**
