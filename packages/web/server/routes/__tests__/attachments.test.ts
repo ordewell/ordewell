@@ -145,10 +145,10 @@ describe('an upload through the daemon’s own body cap', () => {
    * a daemon refusing a body it will not read closes the socket, and a body
    * still being written then fails on the closed pipe instead of answering.
    */
-  const post = (body: string, { headersOnly = false } = {}) => new Promise<{ status: number; body: string }>((resolve, reject) => {
+  const post = (body: string, { headersOnly = false, route = 'attachments' } = {}) => new Promise<{ status: number; body: string }>((resolve, reject) => {
     const req = http.request({
       hostname: '127.0.0.1', port, method: 'POST',
-      path: `/api/sessions/session-1/attachments?workspace=${encodeURIComponent(workspace)}`,
+      path: `/api/sessions/session-1/${route}?workspace=${encodeURIComponent(workspace)}`,
       headers: { authorization: bearerHeaderValue(TOKEN), 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
     }, (res) => {
       let data = '';
@@ -166,13 +166,27 @@ describe('an upload through the daemon’s own body cap', () => {
     expect((JSON.parse(res.body) as Attachment).bytes).toBe(5_242_880);
   });
 
-  it('refuses a body over 10 MiB before reading it, keeping nothing', async () => {
-    // A PDF of 8 MiB is under its own 20 MiB cap, but its base64 is not under the body's.
-    const body = JSON.stringify({ name: 'huge.pdf', mime: 'application/pdf', data: padded(fixture('one-page.pdf'), 8 * 1024 * 1024).toString('base64') });
+  it.each([8 * 1024 * 1024, 20 * 1024 * 1024])('takes a PDF of %i bytes, whose base64 is over the 10 MiB every other body is held to', async (bytes) => {
+    const body = JSON.stringify({ name: 'big.pdf', mime: 'application/pdf', data: padded(fixture('one-page.pdf'), bytes).toString('base64') });
     expect(Buffer.byteLength(body)).toBeGreaterThan(10 * 1024 * 1024);
+    const res = await post(body);
+    expect(res.status).toBe(200);
+    expect((JSON.parse(res.body) as Attachment).bytes).toBe(bytes);
+  });
+
+  it('refuses a PDF over its 20 MiB cap before reading it, as attachment_too_large, keeping nothing', async () => {
+    const body = JSON.stringify({ name: 'huge.pdf', mime: 'application/pdf', data: padded(fixture('one-page.pdf'), 21 * 1024 * 1024).toString('base64') });
     const res = await post(body, { headersOnly: true });
     expect(res.status).toBe(413);
+    expect((JSON.parse(res.body) as ErrorBody).code).toBe('attachment_too_large');
     expect(fs.existsSync(path.join(workspace, '.ordewell'))).toBe(false);
+  });
+
+  it('holds every other route to 10 MiB', async () => {
+    const body = JSON.stringify({ data: 'A'.repeat(10 * 1024 * 1024) });
+    const res = await post(body, { headersOnly: true, route: 'messages' });
+    expect(res.status).toBe(413);
+    expect((JSON.parse(res.body) as ErrorBody).code).toBeUndefined();
   });
 });
 

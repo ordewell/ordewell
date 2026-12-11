@@ -617,9 +617,12 @@ export interface TaskLogResponse {
 
 /**
  * `POST /api/sessions/:id/attachments`: one file, its bytes in base64. An image
- * is shrunk before it is sent (`MAX_IMAGE_LONG_SIDE`, `MAX_IMAGE_BYTES`), so
- * the body fits the daemon's 10 MiB cap; a refusal carries an
- * `AttachmentErrorCode` as its `code`.
+ * is shrunk before it is sent (`MAX_IMAGE_LONG_SIDE`, `MAX_IMAGE_BYTES`); a PDF
+ * is sent as it is, up to `MAX_ATTACHMENT_ORIGINAL_BYTES`. This route's body
+ * may be up to `MAX_ATTACHMENT_UPLOAD_BODY_BYTES`, over the daemon's 10 MiB
+ * cap for every other one; a body over it is refused 413 with
+ * `attachment_too_large`. Every refusal carries an `AttachmentErrorCode` as
+ * its `code`.
  */
 export interface AttachmentUploadRequest {
   name: string;

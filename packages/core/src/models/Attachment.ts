@@ -34,6 +34,12 @@ export const MAX_ATTACHMENT_ORIGINAL_BYTES = 20 * 1024 * 1024;
 export const MAX_IMAGE_LONG_SIDE = 2000;
 /** ...and it is at most this many bytes. A PDF is never shrunk: its cap is the original one. */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/**
+ * The largest body `POST /api/sessions/:id/attachments` is read at: a PDF at
+ * its cap in base64, with 64 KiB more for its name and the JSON around it.
+ * Every other route is held to the daemon's smaller cap.
+ */
+export const MAX_ATTACHMENT_UPLOAD_BODY_BYTES = Math.ceil(MAX_ATTACHMENT_ORIGINAL_BYTES / 3) * 4 + 64 * 1024;
 
 /** The types an attachment may be, each with its kind and the extension its stored file takes. */
 export const ATTACHMENT_TYPES: Readonly<Record<AttachmentMime, { kind: AttachmentKind; ext: string }>> = {
@@ -131,16 +137,29 @@ export function isAttachmentMime(mime: unknown): mime is AttachmentMime {
 }
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-/** Readers take a PDF whose header comes after other bytes, within the first kilobyte. */
+/** How far into a PDF its header may start, after a byte-order mark and whitespace only. */
 const PDF_HEADER_WITHIN = 1024;
+/** PDF's own whitespace: NUL, tab, LF, FF, CR and space. */
+const PDF_WHITESPACE = new Set([0x00, 0x09, 0x0a, 0x0c, 0x0d, 0x20]);
 
 /** The type `bytes` are by their magic bytes, or none of ours. */
 function sniffMime(bytes: Uint8Array): AttachmentMime | undefined {
   if (PNG_SIGNATURE.every((b, i) => bytes[i] === b)) return 'image/png';
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
   if (bytes.length >= 12 && ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 4) === 'WEBP') return 'image/webp';
-  if (ascii(bytes, 0, PDF_HEADER_WITHIN + 5).includes('%PDF-')) return 'application/pdf';
+  if (hasPdfHeader(bytes)) return 'application/pdf';
   return undefined;
+}
+
+/**
+ * `%PDF-` and its version (`1.7`, `2.0`) at the start, or after only a UTF-8
+ * byte-order mark and whitespace within the first kilobyte. Not anywhere in
+ * it: a web page that names a PDF header is not a PDF.
+ */
+function hasPdfHeader(bytes: Uint8Array): boolean {
+  let at = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
+  while (at < PDF_HEADER_WITHIN && PDF_WHITESPACE.has(bytes[at])) at += 1;
+  return /^%PDF-\d\.\d/.test(ascii(bytes, at, 8));
 }
 
 type ImageMime = Exclude<AttachmentMime, 'application/pdf'>;

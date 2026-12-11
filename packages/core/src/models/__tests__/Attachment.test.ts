@@ -44,6 +44,25 @@ describe('inspectAttachment', () => {
     expect(inspectAttachment(fixture('one-page.pdf'), 'application/pdf')).toEqual({ kind: 'pdf', mime: 'application/pdf' });
   });
 
+  it.each([
+    ['a byte-order mark', [0xef, 0xbb, 0xbf]],
+    ['whitespace', [0x0d, 0x0a, 0x20, 0x09, 0x0c, 0x00]],
+  ])('takes a PDF whose header follows %s', (_, before) => {
+    const pdf = fixture('one-page.pdf');
+    const bytes = new Uint8Array(before.length + pdf.length);
+    bytes.set(before);
+    bytes.set(pdf, before.length);
+    expect(inspectAttachment(bytes, 'application/pdf')).toEqual({ kind: 'pdf', mime: 'application/pdf' });
+  });
+
+  it.each([
+    ['an HTML page that mentions a PDF header', '<!doctype html><html><body>see %PDF-1.7 spec</body></html>'],
+    ['text before the header', 'hello\n%PDF-1.7\n%%EOF\n'],
+    ['a header with no version', '%PDF-\n%%EOF\n'],
+  ])('refuses %s, sent as a PDF', (_, text) => {
+    expect(refusal(() => inspectAttachment(new TextEncoder().encode(text), 'application/pdf'))).toBe('attachment_mismatch');
+  });
+
   it.each(['image/gif', 'image/svg+xml', 'text/plain', 'application/octet-stream', '', 'toString', '__proto__'])('refuses the type %j', (mime) => {
     expect(refusal(() => inspectAttachment(fixture('3x2.png'), mime))).toBe('attachment_type');
   });
