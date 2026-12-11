@@ -2149,7 +2149,7 @@ export class TaskOrchestrator {
    */
   runSettingsChanged(): void {
     // Merging taken back: nothing is waited out for it, and a stop met once it is on again is said anew (ADR-0029).
-    if (!this.mergesAutomatically()) return this.forgetMergeStop();
+    if (!this.mergesAutomatically()) this.forgetMergeStop();
     if (!this.runs.isOpen) return;
     this.unawaited(this.tick(), 'Could not act on the changed run settings');
   }
