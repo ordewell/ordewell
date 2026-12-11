@@ -250,3 +250,91 @@ describe('attachments carried with the message they were sent with', () => {
     expect(condenseContext.mock.calls[0][0]).not.toHaveProperty('images');
   });
 });
+
+describe('a goal sent with attachments', () => {
+  let workspace: string;
+
+  beforeEach(() => {
+    workspace = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-attach-goal-')));
+  });
+
+  afterEach(() => {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  });
+
+  it('keeps them on the first message, in the session the goal opens, uploaded before it was minted', async () => {
+    const saved: ConversationMessage[] = [];
+    const session = makeSession({
+      aiService: { hasActiveConversation: () => false, reset() {}, restart() {}, startConversation: async () => reply('Seen.') },
+      workspaceRoot: () => workspace,
+      saveSession: (plan) => { saved.splice(0, saved.length, ...(plan.conversationHistory ?? [])); return undefined as never; },
+    });
+    const before = session.sessionId;
+    const image = storeAttachment({ baseDir: workspace, sessionId: before }, { name: 'shot.png', mime: 'image/png', bytes: fs.readFileSync(path.join(FIXTURES, '3x2.png')) });
+
+    await session.startPlanning(GOAL, ['claude-code'], { attachments: [image] });
+
+    expect(saved[0]).toMatchObject({ content: GOAL, attachments: [image] });
+    expect(fs.existsSync(attachmentFile({ baseDir: workspace, sessionId: session.sessionId }, image))).toBe(true);
+  });
+});
+
+describe('Remove attachments', () => {
+  let workspace: string;
+
+  beforeEach(() => {
+    workspace = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-attach-remove-')));
+  });
+
+  afterEach(() => {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  });
+
+  it('deletes the session\'s files and leaves each one\'s name in the message it was sent with, saved', () => {
+    const where = { baseDir: workspace, sessionId: 'session-original' };
+    const image = storeAttachment(where, { name: 'shot.png', mime: 'image/png', bytes: fs.readFileSync(path.join(FIXTURES, '3x2.png')) });
+    const pdf = storeAttachment(where, { name: 'spec.pdf', mime: 'application/pdf', bytes: fs.readFileSync(path.join(FIXTURES, 'one-page.pdf')) });
+    const plan = plannedDialogue();
+    plan.conversationHistory!.push(
+      { role: 'user', content: 'this screen breaks', timestamp: '2026-01-01T00:00:02Z', attachments: [image, pdf] },
+      { role: 'assistant', content: 'Fixed in task 1.', timestamp: '2026-01-01T00:00:03Z' },
+      { role: 'user', content: '', timestamp: '2026-01-01T00:00:04Z', attachments: [image] },
+    );
+    const session = makeSession({ saveSession: sessionStore.saveSession });
+    sessionStore.saveSession(plan, GOAL, workspace, 'session-original');
+    session.loadPlan(sessionStore.loadSession('session-original', workspace)!.plan, GOAL, workspace, { sessionId: 'session-original' });
+
+    session.removeAttachments();
+
+    expect(fs.existsSync(path.dirname(attachmentFile(where, image)))).toBe(false);
+    const saved = sessionStore.loadSession('session-original', workspace)!.plan.conversationHistory!;
+    expect(saved.slice(2).map(({ content, attachments }) => ({ content, attachments }))).toEqual([
+      { content: 'this screen breaks\n[image removed: shot.png]\n[PDF removed: spec.pdf]', attachments: undefined },
+      { content: 'Fixed in task 1.', attachments: undefined },
+      { content: '[image removed: shot.png]', attachments: undefined },
+    ]);
+  });
+});
+
+describe('a file attached in a surface that holds the session itself', () => {
+  let workspace: string;
+
+  beforeEach(() => {
+    workspace = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-attach-own-')));
+  });
+
+  afterEach(() => {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  });
+
+  it('is kept in the session\'s own attachments, and a message names it there', () => {
+    const session = makeSession({ workspaceRoot: () => workspace });
+    session.loadPlan(plannedDialogue(), GOAL, workspace, { sessionId: 'session-own', persist: false });
+
+    const kept = session.attach({ name: 'shot.png', mime: 'image/png', bytes: fs.readFileSync(path.join(FIXTURES, '3x2.png')) });
+
+    expect(fs.existsSync(attachmentFile({ baseDir: workspace, sessionId: 'session-own' }, kept))).toBe(true);
+    expect(session.attachedFiles([kept])).toEqual([kept]);
+    expect(() => session.attachedFiles([{ ...kept, sha256: 'f'.repeat(64) }])).toThrow(/not in this session/);
+  });
+});

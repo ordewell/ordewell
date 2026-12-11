@@ -3,8 +3,10 @@ import {
   assertWorkspaceExists,
   AttachmentError,
   storeAttachment,
+  surfacePlan,
   type AttachmentUploadRequest,
   type AttachmentUploadResponse,
+  type PlanResponse,
 } from '@ordewell/core';
 import type { OrchestratorPool } from '../pool/orchestratorPool';
 import { failure, InvalidBodyError, jsonObject } from './errors';
@@ -46,6 +48,16 @@ export function attachmentsRoute(pool: OrchestratorPool) {
       return c.json(attachment satisfies AttachmentUploadResponse);
     } catch (err) {
       return failure(c, err, 'upload attachment');
+    }
+  });
+
+  // Remove attachments: the files go, and each message says what it was sent with.
+  router.delete('/:id/attachments', sameWorkspace(pool, 'id'), (c) => {
+    try {
+      const plan = pool.session(c.req.param('id'), callerWorkspace(c)).removeAttachments();
+      return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
+    } catch (err) {
+      return failure(c, err, 'remove attachments');
     }
   });
 

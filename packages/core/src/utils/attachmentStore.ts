@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { createHash, randomUUID } from 'crypto';
-import { ATTACHMENT_TYPES, attachmentName, inspectAttachment, isAttachmentMime, type Attachment } from '../models/Attachment';
+import { ATTACHMENT_TYPES, AttachmentError, attachmentName, inspectAttachment, isAttachmentMime, MAX_ATTACHMENTS_PER_MESSAGE, type Attachment } from '../models/Attachment';
 import { ensureStateDirIgnored } from './fsHelpers';
 import { ensurePrivateDir } from './privateFile';
 import { sessionDataDir } from './sessionStore';
@@ -80,6 +80,49 @@ export function copyAttachments(from: AttachmentPlace, to: AttachmentPlace, atta
       writeOnce(target, fs.readFileSync(source), to.baseDir);
     }
   }
+}
+
+/** The longest attachment id a reference may carry; `storeAttachment` mints far shorter. */
+const MAX_ID_LENGTH = 128;
+
+/**
+ * The attachments a message names (`refs`, as a client sent them), each as
+ * the session holds it: its size, pixels and kind read again from its file,
+ * its name made a display name, so a reference can name a file but never
+ * misstate one. Throws `AttachmentError` for a reference to a file the
+ * session does not hold, one that is no reference, or more than a message
+ * may carry.
+ */
+export function attachedFiles(where: AttachmentPlace, refs: unknown): Attachment[] {
+  if (refs === undefined) return [];
+  if (!Array.isArray(refs)) throw new AttachmentError('attachment_unreadable', 'attachments must be a list.');
+  if (refs.length > MAX_ATTACHMENTS_PER_MESSAGE) {
+    throw new AttachmentError('attachment_count', `A message may carry at most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments; this one names ${refs.length}.`);
+  }
+  return refs.map((ref: unknown) => {
+    const { id, sha256, name, mime } = (ref ?? {}) as Record<string, unknown>;
+    if (typeof id !== 'string' || id === '' || id.length > MAX_ID_LENGTH || typeof sha256 !== 'string' || !SHA256_HEX.test(sha256) || typeof name !== 'string') {
+      throw new AttachmentError('attachment_unreadable', 'An attachment is named by its id, sha256, name and mime.');
+    }
+    if (!isAttachmentMime(mime)) throw new AttachmentError('attachment_type', `An attachment must be a PNG, JPEG or WebP image or a PDF, not ${JSON.stringify(mime)}.`);
+    let bytes: Uint8Array;
+    try {
+      bytes = fs.readFileSync(attachmentFile(where, { sha256, mime }));
+    } catch {
+      throw new AttachmentError('attachment_missing', `"${attachmentName(name, mime)}" is not in this session: it was removed, or uploaded to another.`);
+    }
+    const inspected = inspectAttachment(bytes, mime);
+    return {
+      id, sha256, name: attachmentName(name, mime), mime, bytes: bytes.length,
+      ...(inspected.width !== undefined ? { width: inspected.width, height: inspected.height } : {}),
+      kind: inspected.kind,
+    };
+  });
+}
+
+/** Delete every file the session holds for its messages. Its transcript is its own to rewrite. */
+export function removeAttachments(where: AttachmentPlace): void {
+  fs.rmSync(attachmentsDir(where), { recursive: true, force: true });
 }
 
 /**

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { attachmentFile, copyAttachments, storeAttachment, type AttachmentPlace } from '../attachmentStore';
+import { attachedFiles, attachmentFile, copyAttachments, storeAttachment, type AttachmentPlace } from '../attachmentStore';
 import { AttachmentError } from '../../models/Attachment';
 
 const FIXTURES = path.join(__dirname, '..', '..', 'models', '__tests__', 'fixtures', 'attachments');
@@ -108,5 +108,52 @@ describe('attachmentStore', () => {
     const file = attachmentFile(where, storeAttachment(where, { name: 'a.jpg', mime: 'image/jpeg', bytes: fixture('3x2.jpg') }));
     storeAttachment(where, { name: 'b.jpg', mime: 'image/jpeg', bytes: fixture('3x2.jpg') });
     expect(fs.readdirSync(path.dirname(file))).toEqual([path.basename(file)]);
+  });
+});
+
+describe('attachedFiles', () => {
+  let baseDir: string;
+  let where: AttachmentPlace;
+
+  beforeEach(() => {
+    baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-attached-'));
+    where = { baseDir, sessionId: 'session-abc' };
+  });
+
+  afterEach(() => {
+    fs.rmSync(baseDir, { recursive: true, force: true });
+  });
+
+  it('answers what a message names as the session holds it, whatever else the reference claims', () => {
+    const image = storeAttachment(where, { name: 'screen.png', mime: 'image/png', bytes: fixture('3x2.png') });
+    const pdf = storeAttachment(where, { name: 'spec.pdf', mime: 'application/pdf', bytes: fixture('one-page.pdf') });
+
+    const named = attachedFiles(where, [{ ...image, width: 4000, bytes: 1, kind: 'pdf', name: '../../etc/passwd' }, pdf]);
+
+    expect(named).toEqual([
+      { id: image.id, sha256: PNG_SHA, name: 'passwd', mime: 'image/png', bytes: 73, width: 3, height: 2, kind: 'image' },
+      { id: pdf.id, sha256: PDF_SHA, name: 'spec.pdf', mime: 'application/pdf', bytes: 3939, kind: 'pdf' },
+    ]);
+  });
+
+  it('answers none for a message that names none', () => {
+    expect(attachedFiles(where, undefined)).toEqual([]);
+  });
+
+  it.each([
+    ['a file the session does not hold', () => [{ id: 'att-1', sha256: PNG_SHA, name: 'a.png', mime: 'image/png' }], 'attachment_missing'],
+    ['a hash that is no hash', () => [{ id: 'att-1', sha256: '../x', name: 'a.png', mime: 'image/png' }], 'attachment_unreadable'],
+    ['a type not taken', () => [{ id: 'att-1', sha256: PNG_SHA, name: 'a.gif', mime: 'image/gif' }], 'attachment_type'],
+    ['a list that is no list', () => 'att-1', 'attachment_unreadable'],
+    ['more than ten', () => Array.from({ length: 11 }, () => storeAttachment(where, { name: 'a.png', mime: 'image/png', bytes: fixture('3x2.png') })), 'attachment_count'],
+  ])('refuses %s', (_what, refs, code) => {
+    let thrown: unknown;
+    try {
+      attachedFiles(where, refs());
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(AttachmentError);
+    expect((thrown as AttachmentError).code).toBe(code);
   });
 });

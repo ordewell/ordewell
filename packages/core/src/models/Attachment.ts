@@ -56,14 +56,18 @@ export const ATTACHMENT_TYPES: Readonly<Record<AttachmentMime, { kind: Attachmen
  * - `attachment_mismatch`: the bytes are not the type they were sent as.
  * - `attachment_too_large`: over the byte cap for its kind.
  * - `attachment_dimensions`: an image whose long side is over `MAX_IMAGE_LONG_SIDE`.
- * - `attachment_unreadable`: empty, not base64, or an image whose header states no size.
+ * - `attachment_unreadable`: empty, not base64, an image whose header states no size, or a reference to one that is no reference.
+ * - `attachment_missing`: a message names a file its session does not hold (removed, or never uploaded there).
+ * - `attachment_count`: a message names more than `MAX_ATTACHMENTS_PER_MESSAGE`.
  */
 export type AttachmentErrorCode =
   | 'attachment_type'
   | 'attachment_mismatch'
   | 'attachment_too_large'
   | 'attachment_dimensions'
-  | 'attachment_unreadable';
+  | 'attachment_unreadable'
+  | 'attachment_missing'
+  | 'attachment_count';
 
 export class AttachmentError extends Error {
   constructor(readonly code: AttachmentErrorCode, message: string) {

@@ -1,4 +1,5 @@
 import type { ApprovalDecision } from './interfaces/IApproval';
+import type { Attachment } from './models/Attachment';
 import type { Task } from './models/Task';
 import type { CardEdit } from './services/CardEdit';
 import type { ExecutionCommand } from './services/ExecutionCommands';
@@ -139,12 +140,15 @@ const EDIT = ['workspace', 'revision'] as const;
 const AT = ['workspace', 'repo', 'scope', 'sessionId', 'taskId'] as const;
 
 /** `surface`: the client the user typed in, so the planner names its controls (ADR-0030); an older client sends none. */
-interface GoalRequest { goal: string; runners?: string[]; workspace?: string; model?: string; surface?: ClientSurface }
+interface GoalRequest { goal: string; runners?: string[]; workspace?: string; model?: string; surface?: ClientSurface; attachments?: Attachment[] }
 /** The caller's process chain (ADR-0083 S4): a runner's is refused. */
 interface PlanStartRequest { goal: string; runners?: string[]; workspace?: string; ancestry?: { pid: number; pgid: number }[] }
 interface MessageRequest { message: string }
-/** `client`: which client typed it, so a Stop on one leaves another's queued (ADR-0084 M8). */
-interface PlannerMessageRequest { message: string; surface?: ClientSurface; client?: string }
+/**
+ * `client`: which client typed it, so a Stop on one leaves another's queued (ADR-0084 M8).
+ * `attachments`: the files sent with it, as the upload route answered them; with any, `message` may be empty.
+ */
+interface PlannerMessageRequest { message: string; surface?: ClientSurface; client?: string; attachments?: Attachment[] }
 /** `queued`: everything in the planner queue goes along, ahead of `message`, which may then be empty. */
 interface SendNowRequest extends PlannerMessageRequest { queued?: boolean }
 interface StopPlanningRequest { client?: string }
@@ -175,6 +179,8 @@ export const DAEMON_ROUTES = {
   'sessions.disconnect': row<DisconnectResponse, DisconnectRequest>()({ method: 'POST', path: '/api/sessions/:id/presence/disconnect', query: WS, live: 'id' }),
   // One attachment, kept in the session's attachments by its content; a message refers to it by the id this answers.
   'sessions.uploadAttachment': row<AttachmentUploadResponse, AttachmentUploadRequest>()({ method: 'POST', path: '/api/sessions/:id/attachments', query: WS, live: 'id' }),
+  // Every file the session's messages were sent with, deleted; each message then names what it was sent with.
+  'sessions.removeAttachments': row<PlanResponse>()({ method: 'DELETE', path: '/api/sessions/:id/attachments', query: WS, live: 'id' }),
 
   'children.list': row<ChildListResponse>()({ method: 'GET', path: '/api/sessions/:id/children', query: WS, live: 'id' }),
   'children.get': row<ChildPlanResponse>()({ method: 'GET', path: '/api/sessions/:id/children/:childId', query: WS, live: 'id' }),

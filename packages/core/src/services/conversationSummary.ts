@@ -127,6 +127,20 @@ export function imagesAsText(messages: readonly ConversationMessage[]): Conversa
 }
 
 /**
+ * The transcript once a session's files are deleted: each message names what
+ * it was sent with, `[image removed: <name>]`, where the files were, so the
+ * conversation still reads as it went and nothing names a file that is gone.
+ */
+export function attachmentsRemoved(messages: readonly ConversationMessage[]): ConversationMessage[] {
+  return messages.map((message) => {
+    if (!message.attachments?.length) return message;
+    const { attachments, ...rest } = message;
+    const removed = attachments.map((a) => `[${a.kind === 'pdf' ? 'PDF' : 'image'} removed: ${a.name}]`);
+    return { ...rest, content: [message.content, ...removed].filter(Boolean).join('\n') };
+  });
+}
+
+/**
  * Each image the user's messages were sent with, as its {@link imagePlaceholder}
  * and the start of the message it came with: what a summary of a live context
  * is told beside it, where {@link imagesAsText} cannot reach, since the
