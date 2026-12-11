@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.16.4] - 2026-12-11
+
+### Fixed
+
+- With automatic merging on, Ordewell now merges at every gate, also while a run waits out a usage limit, when you start a single task, and after `run_script`. The inbox lists the gates and approvals that need you. A refused merge tries again by itself, and a conflict waits for you until your branch moves. A script that only waits no longer holds back merges.
+
 ## [0.16.3] - 2026-12-11
 
 No changes to the extension. This release fixes remote control of Windows machines in the desktop app and the terminal app.
