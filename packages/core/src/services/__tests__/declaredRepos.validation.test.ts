@@ -96,6 +96,13 @@ describe('a submitted plan in a repo group', () => {
   it('asks none of a read-only task\'s subtasks, which are read-only too', () => {
     expect(submitted([spec('r', { readOnly: true, subtasks: [spec('r1')] })]).ok).toBe(true);
   });
+
+  it('gives a read-only subtask of a change task none of its parent\'s list', () => {
+    const result = submitted([spec('a', { repos: ['api'], subtasks: [spec('a1', { readOnly: true }), spec('a2')] })]);
+
+    if (!result.ok) throw new Error(result.errors.map((e) => e.message).join('; '));
+    expect(result.tasks[0].subtasks.map((t) => t.repos)).toEqual([undefined, ['api']]);
+  });
 });
 
 describe('a submitted plan with no repo group', () => {
@@ -188,6 +195,12 @@ describe('an edit to the tasks a plan holds, in a repo group', () => {
     expect(split.tasks.filter((t) => t.title.startsWith('Part')).map((t) => t.repos)).toEqual([['api'], ['web']]);
   });
 
+  it('gives a read-only part of a split none of the task\'s repos', () => {
+    const split = edit([{ op: 'split', taskId: 'a', parts: [{ title: 'Look', prompt: 'look', sliceType: 'AFK', autonomy: 'AFK', readOnly: true }, { title: 'Change', prompt: 'change', sliceType: 'AFK', autonomy: 'AFK' }] }]);
+
+    if (!split.ok) throw new Error(split.errors.join('; '));
+    expect(split.tasks.filter((t) => t.title === 'Look' || t.title === 'Change').map((t) => t.repos)).toEqual([undefined, ['api']]);
+  });
   it('gives a merged task every repo the merged tasks declared', () => {
     const merged = edit([{ op: 'merge', taskIds: ['a', 'b'], merged: { title: 'Both', sliceType: 'AFK', autonomy: 'AFK' } }]);
 

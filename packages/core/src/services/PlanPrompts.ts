@@ -602,8 +602,8 @@ function subplannerSection({ protectedPaths, readOnly }: SubplannerBrief): strin
     '',
   ];
 }
+
 /** `skills` shows the field only beside a catalog: an example name with none listed is read as one to attach; `repos` only in a repo group. */
-/** `skills` shows the field only beside a catalog: an example name with none listed is read as one to attach. */
 function planJsonExample(runnerChoices: string, includeScripts: boolean, skills: boolean, repos: boolean): string[] {
   return [
     '{',

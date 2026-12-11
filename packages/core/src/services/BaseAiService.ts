@@ -773,6 +773,7 @@ export abstract class BaseAiService {
     runnerModes?: Record<RunnerId, RunnerModeInfo[]>,
     autonomousDefault?: boolean,
     signal?: AbortSignal,
+    repos?: readonly string[],
   ): Promise<{ tasks: Task[] | null; researchLog: ResearchLogEntry[]; researchResults: string }> {
     const researchLog: ResearchLogEntry[] = initialLog ? [...initialLog] : [];
     if (!initialLog && userGoal) {
@@ -807,7 +808,8 @@ export abstract class BaseAiService {
       // carries a tasks key — not only when it starts with `{`. Reasoning models often
       // emit a short preamble before the JSON; throwing that away forced a wasteful
       // second LLM call even when the plan was already in hand.
-      const reply = classifyPlannerReply(turn.text, { runners, runnerModes, autonomousDefault });
+      // Held to the repo group as the land check holds it, so a plan it would refuse goes on to the repairing fallback.
+      const reply = classifyPlannerReply(turn.text, { runners, runnerModes, autonomousDefault, repos });
       if (reply.kind === 'plan') {
         for (const line of reply.notes) researchLog.push(systemEntry(line));
         return { tasks: reply.tasks, researchLog, researchResults };

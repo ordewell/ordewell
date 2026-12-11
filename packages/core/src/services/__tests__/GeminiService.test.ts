@@ -253,6 +253,29 @@ describe('Gemini research chat streaming', () => {
   });
 });
 
+describe('Gemini one-shot planning in a repo group', () => {
+  beforeEach(() => { generateContentStream.mockReset(); });
+
+  const planReply = (over: Record<string, unknown> = {}) => JSON.stringify({
+    tasks: [{
+      id: 't1', order: 1, title: 'Add widget', description: 'Adds the widget module', type: 'ai', dependencies: [], prompt: 'Create src/widget.ts',
+      assignedRunner: 'claude-code', autonomy: 'AFK', sliceType: 'AFK', userStoriesCovered: [], subtasks: [], ...over,
+    }],
+  });
+  const reply = (text: string) => streamResult([{ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] }]);
+
+  it('asks again for a plan the research loop wrote with a change task that names no repos', async () => {
+    const { requests } = scriptStreams([reply(planReply()), reply(planReply({ repos: ['api'] }))]);
+    const { tasks } = await new GeminiService(geminiConfig()).researchAndPlan(
+      'add a widget', ['claude-code'], {}, fakeFileSystem() as IFileSystem, () => {}, undefined, undefined,
+      { autonomousDefault: false, isolatedExecution: { repos: ['api', 'web'], shared: [] } },
+    );
+
+    expect(requests).toHaveLength(2);
+    expect(tasks.map((t) => t.repos)).toEqual([['api']]);
+  });
+});
+
 describe('Gemini turn cancellation', () => {
   beforeEach(() => { generateContentStream.mockReset(); });
 

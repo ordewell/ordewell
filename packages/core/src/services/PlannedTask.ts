@@ -286,8 +286,9 @@ export function plannedTask(spec: unknown, catalog: IntakeCatalog, at: Placement
   const autonomy = ai ? slice(raw.autonomy) ?? base.autonomy ?? parent?.autonomy : undefined;
   const sliceType = slice(raw.sliceType) ?? base.sliceType ?? (ai ? parent?.sliceType : undefined);
   // A script or delegated task's is refused above, so it is never kept; a subtask's own list wins over its parent's.
+  // A read-only task writes no repo, so it takes none from its parent or from the task it is made from.
   const written = Array.isArray(raw.repos) ? raw.repos.map(String) : undefined;
-  const repos = ai ? written ?? base.repos ?? parent?.repos : type === 'user' ? written : undefined;
+  const repos = ai ? written ?? (readOnly ? undefined : base.repos ?? parent?.repos) : type === 'user' ? written : undefined;
 
   const subtasks: Task[] = [];
   if (Array.isArray(raw.subtasks)) {
