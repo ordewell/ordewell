@@ -30,6 +30,7 @@ import {
   type MachineLabel,
   type PresenceFrame,
   type SettingsChangedFrame,
+  type SessionsChangedFrame,
   type AccountsResponse,
   type AddAccountRequest,
   type RunnerAccount,
@@ -499,6 +500,19 @@ export class OrchestratorPool {
       for (const sessionId of this.clients.keys()) this.send(sessionId, undefined, payload);
     }, SETTINGS_TELL_MS);
     this.settingsTelling.unref?.();
+  }
+
+  /**
+   * Every socket that hears `workspace`, whatever session it follows, reads
+   * the workspace's session list or pins again: a sessions list shows more
+   * than the session it is open on, and a pin has no session's frame to say it.
+   */
+  sessionsChanged(workspace: string, change: SessionsChangedFrame['change']): void {
+    const payload = JSON.stringify({ type: 'sessions_changed', workspace, change } satisfies SessionsChangedFrame);
+    const sockets = new Set([...this.clients.values()].flatMap((set) => [...set]));
+    for (const ws of sockets) {
+      if (ws.readyState === ws.OPEN && this.hears(ws, workspace)) ws.send(payload);
+    }
   }
 
   /** Another process writes the same file (the CLI, a TUI, another daemon): watched while anyone is connected to hear it. */

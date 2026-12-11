@@ -511,10 +511,12 @@ status, and a mark when another host holds it. **+** starts a new session.
 
 Pin a session to keep it at the top: hover or focus its row and choose the pin
 button, which then reads **Unpin**. Pinned sessions come first, newest first
-among themselves, each marked with a pin. Pins are kept on this computer, per
-folder (a remote folder's apart from a local one at the same path), and survive
-a restart. They change only this list: the TUI, the CLI and VS Code keep their
-own order.
+among themselves, each marked with a pin. The workspace's daemon keeps the pins,
+in `.ordewell/pins.json` (a remote folder's on that machine), so they survive a
+restart and every window on the folder shows the same pins. A pin
+stays until you unpin it, however many there are and even after its session is
+deleted. Pins this app kept on your computer before are moved into that file
+the first time the folder opens.
 
 ### Explorer
 

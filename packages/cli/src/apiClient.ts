@@ -15,6 +15,8 @@ import type {
   MachineIdentity,
   QueueMessageResponse,
   SettingsChangedFrame,
+  SessionOpenedResponse,
+  SessionsChangedFrame,
   UnqueueMessageResponse,
   AccountsResponse,
   AddAccountRequest,
@@ -196,7 +198,7 @@ export type { SessionMeta };
  * broadcast carries its place in the session's stream, for a client holding
  * several sockets to tell one broadcast's copies from two broadcasts.
  */
-export type WsEvent = SessionFrame | RunSnapshotFrame | AccountLimitsFrame | ChildTreeFrame | AccountsChangedFrame | PlannerQueueFrame | SettingsChangedFrame | PresenceFrame;
+export type WsEvent = SessionFrame | RunSnapshotFrame | AccountLimitsFrame | ChildTreeFrame | AccountsChangedFrame | PlannerQueueFrame | SettingsChangedFrame | SessionsChangedFrame | PresenceFrame;
 
 /**
  * How a held socket ended: its close code, and the error that led there when
@@ -594,6 +596,11 @@ export class ApiClient {
       ...(res.plannerCompaction ? { plannerCompaction: res.plannerCompaction } : {}),
       ...(res.position ? { position: res.position } : {}),
     };
+  }
+
+  /** The user opened the session: the daemon sets its `lastOpenedAt`, which no load or save moves. */
+  recordSessionOpen(sessionId: string, workspace?: string): Promise<SessionOpenedResponse> {
+    return this.call('sessions.open', 'Failed to record the session open', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
   }
 
   deleteSession(sessionId: string, workspace?: string): Promise<OkResponse> {

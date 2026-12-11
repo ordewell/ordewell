@@ -9,6 +9,7 @@ import { listedPlanStatus, type SessionMeta, type SessionData } from '../models/
 import { defaultLogger, type ILogger } from '../interfaces/ILogger';
 import { ensureDir, ensureStateDirIgnored, getStateDir, writeFileAtomic } from './fsHelpers';
 import { mintSessionId } from './sessionId';
+import { lastOpenedTimes } from './sessionOpened';
 import { getSessionsDir, idSegment } from './sessionDir';
 
 export { idSegment };
@@ -286,7 +287,10 @@ export function listSessions(baseDir?: string, logger: ILogger = defaultLogger):
     })
     .filter((m): m is SessionMeta => m !== null)
     .reduce(newestPerId, new Map<string, SessionMeta>());
-  return [...listed.values()].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const opened = lastOpenedTimes(baseDir ?? process.cwd());
+  return [...listed.values()]
+    .map((meta) => (Object.hasOwn(opened, meta.id) ? { ...meta, lastOpenedAt: opened[meta.id] } : meta))
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
 const savedAt = (meta: SessionMeta | undefined): number => {

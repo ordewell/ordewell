@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readJsonFile, writeJsonFile } from '../jsonFile';
-import { DEFAULT_PREFS, MAX_LAYOUTS, MAX_OPEN_PROJECTS, MAX_PIN_WORKSPACES, MAX_PINS, PrefsStore, validPref } from '../prefs';
+import { DEFAULT_PREFS, MAX_LAYOUTS, MAX_OPEN_PROJECTS, MAX_PIN_WORKSPACES, PrefsStore, validPref } from '../prefs';
 import { droppedFolder } from '../droppedFolder';
 import { MAX_RECENTS, RecentsStore, displayPath } from '../recents';
 
@@ -345,9 +345,10 @@ describe('prefs', () => {
     expect(validPref('sessionPins', hostile)).toBeUndefined();
   });
 
-  it('keeps the most recently pinned ids past the per-workspace cap', () => {
-    const ids = Array.from({ length: MAX_PINS + 5 }, (_, i) => `session-${i}`);
-    expect(validPref('sessionPins', { '/repo': ids })).toEqual({ sessionPins: { '/repo': ids.slice(5) } });
+  // What prefs still hold is only waiting to go to the daemon's list, which has no cap: none is let go on the way.
+  it('keeps every pinned id it holds, however many', () => {
+    const ids = Array.from({ length: 80 }, (_, i) => `session-${i}`);
+    expect(validPref('sessionPins', { '/repo': ids })).toEqual({ sessionPins: { '/repo': ids } });
   });
 
   it('merges one workspace\'s pins into the others, drops a workspace left with none, and forgets the oldest past the cap', () => {

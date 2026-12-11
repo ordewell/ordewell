@@ -1,6 +1,17 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { OrchestratorPool, getSessionList, removeSession } from '../pool/orchestratorPool';
 import {
+  assertWorkspaceExists,
+  hasSavedSession,
+  isPinnableId,
+  listPins,
+  markSessionOpened,
+  migratePins,
+  pinSession,
+  unpinSession,
+  type MigratePinsResponse,
+  type SessionOpenedResponse,
+  type SessionPinsResponse,
   listTaskLogAttempts,
   listedPlanStatus,
   machineFromHeaders,
@@ -20,7 +31,7 @@ import {
   type TaskLogAttemptsResponse,
   type TaskLogResponse,
 } from '@ordewell/core';
-import { failure, jsonObject, refuse } from './errors';
+import { failure, InvalidBodyError, jsonObject, refuse } from './errors';
 import { callerWorkspace, sameWorkspace } from './liveSession';
 
 /**
@@ -40,6 +51,8 @@ function liveMeta(id: string, goal: string, plan: LegacyPlanState): SessionMeta 
   };
 }
 
+const MAX_PIN_SOURCE = 4200;
+
 export function sessionsRoute(pool: OrchestratorPool) {
   const router = new Hono();
 
@@ -57,6 +70,83 @@ export function sessionsRoute(pool: OrchestratorPool) {
       return c.json(sessions);
     } catch (err) {
       return failure(c, err, 'list sessions');
+    }
+  });
+
+  /*
+   * The workspace's one pin list (core's sessionPins): every surface reads and
+   * changes it here, and nothing else writes it. Each change is told on every
+   * socket of the workspace, so a pin made on one surface shows on the others.
+   * Registered before `/:id`, which would take `pins` for a session id.
+   */
+  const workspaceOf = (c: Context): string => {
+    const ws = c.req.query('workspace') || process.cwd();
+    // A typo must not make a folder: the state folder is created on the first write.
+    assertWorkspaceExists(ws);
+    return ws;
+  };
+  const pinId = (c: Context): string => {
+    const id = c.req.param('id');
+    if (!isPinnableId(id)) throw new InvalidBodyError('Not a session id.');
+    return id;
+  };
+
+  router.get('/pins', (c) => {
+    try {
+      return c.json({ pins: listPins(workspaceOf(c)) } satisfies SessionPinsResponse);
+    } catch (err) {
+      return failure(c, err, 'list pins');
+    }
+  });
+
+  router.post('/pins/migrate', async (c) => {
+    try {
+      const ws = workspaceOf(c);
+      const { source, pins } = await jsonObject<{ source?: unknown; pins?: unknown }>(c);
+      // A source names a surface's store, `desktop:` and a window's key (a path): no longer than a path and its prefix.
+      if (typeof source !== 'string' || !source || source.length > MAX_PIN_SOURCE) return refuse(c, 400, 'source is required');
+      if (!Array.isArray(pins) || !pins.every(isPinnableId)) return refuse(c, 400, 'pins must be session ids');
+      const answer = migratePins(ws, source, pins);
+      if (answer.migrated) pool.sessionsChanged(ws, 'pins');
+      return c.json(answer satisfies MigratePinsResponse);
+    } catch (err) {
+      return failure(c, err, 'migrate pins');
+    }
+  });
+
+  router.put('/:id/pin', (c) => {
+    try {
+      const ws = workspaceOf(c);
+      const pins = pinSession(ws, pinId(c));
+      pool.sessionsChanged(ws, 'pins');
+      return c.json({ pins } satisfies SessionPinsResponse);
+    } catch (err) {
+      return failure(c, err, 'pin session');
+    }
+  });
+
+  router.delete('/:id/pin', (c) => {
+    try {
+      const ws = workspaceOf(c);
+      const pins = unpinSession(ws, pinId(c));
+      pool.sessionsChanged(ws, 'pins');
+      return c.json({ pins } satisfies SessionPinsResponse);
+    } catch (err) {
+      return failure(c, err, 'unpin session');
+    }
+  });
+
+  // What a surface calls when its user opens a session, and nothing else: a load or a save leaves `lastOpenedAt` as it was.
+  router.post('/:id/open', (c) => {
+    try {
+      const ws = workspaceOf(c);
+      const id = pinId(c);
+      if (!pool.holds(id, ws) && !hasSavedSession(id, ws)) return refuse(c, 404, 'Session not found', 'session_not_found');
+      const lastOpenedAt = markSessionOpened(ws, id);
+      pool.sessionsChanged(ws, 'opened');
+      return c.json({ lastOpenedAt } satisfies SessionOpenedResponse);
+    } catch (err) {
+      return failure(c, err, 'record session open');
     }
   });
 

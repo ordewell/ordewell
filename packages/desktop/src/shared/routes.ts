@@ -29,6 +29,12 @@ const RENDERER_ROUTES = [
   'sessions.taskLogAttempt',
   // The connected machines list's Disconnect (ADR-0084 M9).
   'sessions.disconnect',
+  // The Sessions sidebar's pins, the workspace's one list every surface shares, and its row opens.
+  'sessions.pins',
+  'sessions.pin',
+  'sessions.unpin',
+  'sessions.migratePins',
+  'sessions.open',
 
   'children.list',
   'children.get',

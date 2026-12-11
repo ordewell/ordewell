@@ -26,7 +26,7 @@ export type OrdewellApi = Pick<ApiClient,
   | 'getTaskLogAttempts' | 'getTaskLog'
   | 'invokeTaskCommand' | 'answerEscalation' | 'approveTaskCheckpoint' | 'rejectTaskCheckpoint'
   | 'addTask' | 'updateTask' | 'removeTask'
-  | 'getSessions' | 'getSession' | 'adoptSession' | 'deleteSession' | 'closeSession'
+  | 'getSessions' | 'getSession' | 'adoptSession' | 'deleteSession' | 'closeSession' | 'recordSessionOpen'
   | 'getIsolationPreview' | 'revertPreview'
   | 'forkConversation' | 'rewindTargets' | 'rewindConversation' | 'compactConversation'
   | 'reviewRunDiff' | 'mergeRun' | 'discardRun' | 'cleanupRun' | 'continueWithStash' | 'continueWithoutIsolation' | 'resolveConflictAsTask'
@@ -844,6 +844,9 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       }
       // The link closed under the load: nothing was drawn.
       if (goal === undefined) return;
+      // The user opened it, which every surface's list shows as its lastOpenedAt; a rejoin the TUI made itself is no open.
+      // Not waited on: an older daemon that cannot record it still loaded the session.
+      if (!effect.rejoined) void Promise.resolve().then(() => api.recordSessionOpen(effect.sessionId, workspace)).catch(() => undefined);
       // The restored session has its own run settings, seeded when it opened;
       // the file's values belong to whatever session starts next (ADR-0030).
       await reloadSettings(deps, effect.sessionId);

@@ -402,6 +402,8 @@ export { inProcessProvider } from './plugins/types';
 export * from './utils/fsHelpers';
 export * from './utils/stateStore';
 export * from './utils/sessionStore';
+export { isPinnableId, listPins, migratePins, pinSession, unpinSession } from './utils/sessionPins';
+export { lastOpenedTimes, markSessionOpened } from './utils/sessionOpened';
 export * from './utils/taskLogStore';
 export { mintSessionId } from './utils/sessionId';
 export { extractPrdBlock, savePrdMarkdown, sanitizeSlug } from './utils/prdStore';

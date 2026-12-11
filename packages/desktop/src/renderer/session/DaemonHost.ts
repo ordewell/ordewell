@@ -4,7 +4,7 @@ import { parseMachines } from '../sessions';
 import type {
   AdoptSessionResponse, AiProvider, AnswerEscalationRequest, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, ModelsResponse, PlanResponse, RunnerId, RunTask,
   SessionHeld, SessionMessage, RunnerCommand, SessionResponse, SettingsResponse, SettingsUpdateResponse, StreamStamp, SurfacePlan,
-  SurfacePlanState, Task, RunnerSignIn, PlanEditResponse, PlannerQueueFrame, SettingsChangedFrame,
+  SurfacePlanState, Task, RunnerSignIn, PlanEditResponse, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame,
 } from '@ordewell/core';
 import {
   DaemonRefusal, DELEGATION_OFFERED, describeSignInOutcome, isProviderRunner, loginEndOf, loopRemovalRefusal, planEditChain, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
@@ -49,6 +49,12 @@ export interface SessionSnapshotView {
   presence: Readonly<Record<string, readonly ConnectedMachine[]>>;
   /** The machine doing the work closed this window's connection, in its words; null while connected. */
   disconnected: string | null;
+  /**
+   * How many times the socket said the workspace's session list or pins
+   * changed with no session frame to say it (`sessions_changed`): a pin or an
+   * open on any surface. The Sessions list reads again each time it moves.
+   */
+  sessionsRevision: number;
 }
 
 /**
@@ -233,6 +239,10 @@ function isPlannerQueue(frame: { type: string }): frame is PlannerQueueFrame {
 
 function isSettingsChanged(frame: { type: string }): frame is SettingsChangedFrame {
   return frame.type === 'settings_changed';
+}
+
+function isSessionsChanged(frame: { type: string }): frame is SessionsChangedFrame {
+  return frame.type === 'sessions_changed';
 }
 
 /**
@@ -432,7 +442,7 @@ export class DaemonHost {
     this.chat = this.router.chat;
     this.agents = new AgentDetection(workspace, (msg) => this.emit(msg), options.detectionTimeoutMs, () => this.sessionId);
     const sessionId = mintSessionId();
-    this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null };
+    this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null, sessionsRevision: 0 };
     this.follow(sessionId);
   }
 
@@ -2038,6 +2048,8 @@ export class DaemonHost {
       // Unstamped and about the machine, not this session: no transcript or run is drawn from it.
       if (isAccountsChanged(event.frame)) { this.accountsChanged(); return; }
       if (isSettingsChanged(event.frame)) { this.settingsReread.request(); return; }
+      // The workspace's list or pins, changed on some surface: the Sessions list reads them again.
+      if (isSessionsChanged(event.frame)) { this.update({ sessionsRevision: this.snapshot.sessionsRevision + 1 }); return; }
       // Widened first: narrowing a session frame to one it never is leaves nothing to read.
       const shared: { type: string } = event.frame;
       if (isPlannerQueue(shared)) {

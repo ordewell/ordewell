@@ -477,6 +477,44 @@ export interface SettingsChangedFrame {
 }
 
 /**
+ * Sent unstamped on every socket that hears the workspace when what its
+ * session list says changed with no session's own frame to say it: a pin or
+ * an unpin (`pins`), or a session opened (`opened`, which moves its
+ * `lastOpenedAt`). A surface reads the list, or the pins, again: the frame
+ * carries neither, as `settings_changed` carries no settings.
+ */
+export interface SessionsChangedFrame {
+  type: 'sessions_changed';
+  workspace: string;
+  change: 'pins' | 'opened';
+}
+
+/** The workspace's pinned session ids, the most recently pinned last (`sessions.pins`, `sessions.pin`, `sessions.unpin`). */
+export interface SessionPinsResponse {
+  pins: string[];
+}
+
+/**
+ * `sessions.migratePins`: pins a surface kept on its own, offered once.
+ * `source` names that store (the desktop sends `desktop:` and its window's
+ * key); an offer of a source already taken in adds nothing.
+ */
+export interface MigratePinsRequest {
+  source: string;
+  pins: string[];
+}
+
+/** `migrated` false: this source was taken in before, so the surface may forget its own copy all the same. */
+export interface MigratePinsResponse extends SessionPinsResponse {
+  migrated: boolean;
+}
+
+/** `sessions.open`: the time recorded as the session's `lastOpenedAt`. */
+export interface SessionOpenedResponse {
+  lastOpenedAt: string;
+}
+
+/**
  * The messages waiting for the session's planner, whole each time and
  * unstamped, so it replaces what a client holds. Sent on every change, and on
  * join when any wait: a socket's `connected` starts from an empty queue.
