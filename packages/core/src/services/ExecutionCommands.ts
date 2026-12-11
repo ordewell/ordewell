@@ -2243,8 +2243,20 @@ export function mergeStopped(result: IsolationMergeResult): string {
     case 'merged': return 'it merged';
     case 'blocked': {
       const off = result.blocked.filter((b) => b.reason === 'wrong-branch');
-      if (off.length === 0) return 'the user\'s checkout has changes that overlap what it would merge';
-      return off.map((b) => `${b.repo === '.' ? 'the checkout' : b.repo} is ${b.actual ? `on ${b.actual}` : b.rebasing ? 'in the middle of a rebase' : 'on a detached HEAD'}, not ${b.expected}, which the run started on`).join('; ');
+      if (off.length > 0) return off.map((b) => `${b.repo === '.' ? 'the checkout' : b.repo} is ${b.actual ? `on ${b.actual}` : b.rebasing ? 'in the middle of a rebase' : 'on a detached HEAD'}, not ${b.expected}, which the run started on`).join('; ');
+      // Only edits in the checkout overlap what it would merge; an index lock or a merge in progress is said as what it is.
+      const overlap = 'the user\'s checkout has changes that overlap what it would merge';
+      const clauses = result.blocked.map((b) => {
+        const where = b.repo === SELF_REPO ? 'the user\'s checkout' : b.repo;
+        switch (b.reason) {
+          case 'index-locked': return `another git process held the index lock (.git/index.lock) of ${where}`;
+          case 'merge-in-progress': return `${where} has a merge in progress`;
+          case 'partial-landing': return `${where} holds part of a task whose landing could not be rolled back`;
+          case 'git-error': return `git could not check ${where}`;
+          default: return overlap;
+        }
+      });
+      return [...new Set(clauses)].join('; ') || overlap;
     }
     case 'conflict': return `it conflicts in ${result.repo}${result.files?.length ? `: ${result.files.slice(0, 5).join(', ')}` : ''}`;
     case 'failed': return `it failed in ${result.repo}`;

@@ -6,7 +6,7 @@ import type { IRunner } from '../../interfaces/IRunner';
 import type { SessionMessage } from '../SessionMessage';
 import type { ExecutionActor } from '../../models/Execution';
 import type { ConversationRequest, ConversationTurn } from '../AiService';
-import { ExecutionCommands, type ApprovalReads, type ExecutionCommand, type ExecutionCommandsDeps, type ExecutionHost, type RunReads } from '../ExecutionCommands';
+import { ExecutionCommands, mergeStopped, type ApprovalReads, type ExecutionCommand, type ExecutionCommandsDeps, type ExecutionHost, type RunReads } from '../ExecutionCommands';
 import type { StartWait } from '../readiness';
 import type { RunControls } from '../SessionSaves';
 import { PlanStore } from '../PlanStore';
@@ -1052,6 +1052,30 @@ describe('the command seam: merge_all', () => {
       message: 'Merge all stopped: api is on feature-x, not main, which the run started on. Nothing was merged; tell the user, who resolves it.',
     });
     expect(env.session.mergeGate('o2')).toEqual(['t1']);
+  });
+
+  it('says another git process held the index lock, not that the checkout has overlapping changes', async () => {
+    const env = await landed({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'index-locked', files: [] }] });
+
+    const result = await env.run({ command: 'merge_all' }, { kind: 'supervisor', level: 'act' });
+
+    expect(result).toEqual({
+      ok: false, outcome: 'refused',
+      message: 'Merge all stopped: another git process held the index lock (.git/index.lock) of the user\'s checkout. Nothing was merged; tell the user, who resolves it.',
+    });
+    expect(env.session.mergeGate('o2')).toEqual(['t1']);
+  });
+
+  it.each<[string, Parameters<typeof mergeStopped>[0], string]>([
+    ['uncommitted changes', { outcome: 'blocked', blocked: [{ repo: '.', reason: 'uncommitted-changes', files: ['a.ts'] }] }, 'the user\'s checkout has changes that overlap what it would merge'],
+    ['a merge in progress', { outcome: 'blocked', blocked: [{ repo: 'api', reason: 'merge-in-progress', files: [] }] }, 'api has a merge in progress'],
+    ['an index lock in a repo', { outcome: 'blocked', blocked: [{ repo: 'api', reason: 'index-locked', files: [] }] }, 'another git process held the index lock (.git/index.lock) of api'],
+    ['a lock beside overlapping edits', {
+      outcome: 'blocked',
+      blocked: [{ repo: '.', reason: 'uncommitted-changes', files: ['a.ts'] }, { repo: 'api', reason: 'index-locked', files: [] }],
+    }, 'the user\'s checkout has changes that overlap what it would merge; another git process held the index lock (.git/index.lock) of api'],
+  ])('words a Merge all held back by %s by its reason', (_why, result, clause) => {
+    expect(mergeStopped(result)).toBe(clause);
   });
 
 });
