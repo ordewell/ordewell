@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.16.3] - 2026-12-11
+
+No changes to the extension. This release fixes remote control of Windows machines in the desktop app and the terminal app.
+
 ## [0.16.2] - 2026-12-10
 
 ### Fixed
