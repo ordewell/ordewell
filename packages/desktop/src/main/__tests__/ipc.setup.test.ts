@@ -15,8 +15,9 @@ import { CHANNELS } from '../../shared/bridge';
 import { registerIpc, type IpcDeps } from '../ipc';
 
 /**
- * The setup helper writes `~/.ssh/config` and starts ssh, so only the welcome
- * window may drive it (ADR-0084 M13), and only with a name and a machine.
+ * The setup helper writes `~/.ssh/config` and starts ssh here, so only a
+ * window on this computer may drive it (ADR-0084 M10, M13), and only with a
+ * name and a machine.
  */
 describe('the setup helper\'s calls', () => {
   const setup = {
@@ -67,12 +68,18 @@ describe('the setup helper\'s calls', () => {
     expect(setup.cancel.mock.calls).toEqual([[4], [4]]);
   });
 
-  it('refuses a project window, and a machine or name that is not a short string', () => {
+  it('runs for a project window on this computer, whose project menu offers it too', async () => {
+    context = { kind: 'workspace', path: '/home/me/app' };
+    await invoke(CHANNELS.remoteSetupStart, 'me@box', 'box');
+    expect(setup.start).toHaveBeenCalledWith(4, 'me@box', 'box');
+  });
+
+  it('refuses a window on another machine, and a machine or name that is not a short string', () => {
     expect(() => invoke(CHANNELS.remoteSetupStart, 7, 'box')).toThrow();
     expect(() => invoke(CHANNELS.remoteSetupStart, 'me@box', 'x'.repeat(300))).toThrow();
     context = { kind: 'workspace', path: '/srv/app', host: 'devbox' };
     for (const channel of [CHANNELS.remoteSetupStart, CHANNELS.remoteSetupStatus, CHANNELS.remoteSetupTest, CHANNELS.remoteSetupCancel]) {
-      expect(() => invoke(channel, 'me@box', 'box')).toThrow('The setup runs from the welcome window.');
+      expect(() => invoke(channel, 'me@box', 'box')).toThrow('The setup runs from a window on this computer.');
     }
     expect(setup.start).not.toHaveBeenCalled();
     expect(setup.cancel).not.toHaveBeenCalled();

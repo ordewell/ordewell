@@ -40,6 +40,7 @@ function installRemote() {
     listFolder: vi.fn(async (_target: string, path: string): Promise<RemoteFolderView> => ({ ok: true, path, folders: [], repos: [] })),
     openFolder: vi.fn(async (target: string): Promise<RemoteConnectView> => ({ ok: true, target, home: '/home/me' })),
     release: vi.fn(async () => undefined),
+    setupCancel: vi.fn(async () => undefined),
   };
   Object.defineProperty(window, 'ordewell', { value: { remote } as unknown as OrdewellBridge, configurable: true, writable: true });
   return { remote };
@@ -210,8 +211,6 @@ describe('the project switcher', () => {
     expect(within(dialog).getByRole('textbox', { name: 'Host' })).toHaveFocus();
     expect(await within(dialog).findByRole('button', { name: 'devbox' })).toBeInTheDocument();
     expect(remote.hosts).toHaveBeenCalled();
-    // The setup helper writes this machine's ssh config, which main lets only the welcome window drive.
-    expect(within(dialog).queryByRole('button', { name: 'Set up a new machine…' })).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog', { name: 'Connect to a machine' })).not.toBeInTheDocument();
     expect(switcher()).toHaveFocus();
@@ -238,7 +237,21 @@ describe('the project switcher', () => {
     render(<FrameProvider value={store}><Frame daemon={CONNECTED} /></FrameProvider>);
     fireEvent.click(switcher());
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Connect to a machine…' }));
-    expect(screen.getByRole('dialog', { name: 'Connect to a machine' })).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Connect to a machine' });
+    // The setup helper runs ssh-keygen and ssh-copy-id on this computer, which a remote window may not start (M10).
+    expect(within(dialog).queryByRole('button', { name: 'Set up a new machine…' })).not.toBeInTheDocument();
+  });
+
+  it('offers Set up a new machine… in the Connect dialog of a project on this computer', async () => {
+    installRemote();
+    mount(RECENTS);
+    fireEvent.click(switcher());
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Connect to a machine…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Connect to a machine' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Set up a new machine…' }));
+    expect(await screen.findByRole('dialog', { name: 'Set up a new machine' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Set up a new machine' })).not.toBeInTheDocument());
   });
 
   it('reaches Connect to a machine… with the arrow keys', async () => {

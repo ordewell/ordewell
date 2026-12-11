@@ -22,7 +22,7 @@ type Phase =
  */
 export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: {
   onClose(): void;
-  /** Whether it offers the setup helper, which main lets only the welcome window drive (M13). */
+  /** Whether it offers the setup helper, which main lets only a window on this computer drive (M10, M13). */
   offerSetup?: boolean;
   /** This computer's, for the setup terminal's keys. */
   platform?: string;
