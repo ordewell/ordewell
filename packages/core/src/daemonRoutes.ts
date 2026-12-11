@@ -15,6 +15,8 @@ import type {
   ApprovalAnswerResponse,
   ApprovalsResponse,
   ApproveReviewResponse,
+  AttachmentUploadRequest,
+  AttachmentUploadResponse,
   CancelPlanningResponse,
   CancelResumeResponse,
   ChildListResponse,
@@ -171,6 +173,8 @@ export const DAEMON_ROUTES = {
   'sessions.taskLogAttempt': row<TaskLogResponse>()({ method: 'GET', path: '/api/sessions/:id/tasks/:taskId/log/:attempt', query: WS, live: 'id' }),
   // Under a session, so it reaches the daemon that holds it; it closes that machine's sockets on every session there.
   'sessions.disconnect': row<DisconnectResponse, DisconnectRequest>()({ method: 'POST', path: '/api/sessions/:id/presence/disconnect', query: WS, live: 'id' }),
+  // One attachment, kept in the session's attachments by its content; a message refers to it by the id this answers.
+  'sessions.uploadAttachment': row<AttachmentUploadResponse, AttachmentUploadRequest>()({ method: 'POST', path: '/api/sessions/:id/attachments', query: WS, live: 'id' }),
 
   'children.list': row<ChildListResponse>()({ method: 'GET', path: '/api/sessions/:id/children', query: WS, live: 'id' }),
   'children.get': row<ChildPlanResponse>()({ method: 'GET', path: '/api/sessions/:id/children/:childId', query: WS, live: 'id' }),

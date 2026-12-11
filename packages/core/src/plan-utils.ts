@@ -104,3 +104,5 @@ export { DAEMON_ROUTES, type DaemonRoute, type DaemonRouteId, type HttpMethod, t
 export { otherMachineGuide, remoteControlGuide, sshOsOf, type GuideLine, type GuideSection, type RemoteGuideInput } from './remote/controlGuide';
 // A folder on another machine is read by its path's own shape, drive letters and backslashes included.
 export { isWindowsPath, onMachine, remoteBasename, remoteJoin, remoteParent } from './remote/paths';
+// The attachment contract and its caps, so a renderer checks a file the way the daemon does before it sends it.
+export * from './models/Attachment';
