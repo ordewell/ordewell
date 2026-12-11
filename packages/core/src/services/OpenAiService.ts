@@ -19,7 +19,7 @@ import {
 import { generatePlanWithRepair } from './PlanRepair';
 import type { RunnerModeInfo } from './ModeResolver';
 import { ContextCollector } from './ContextCollector';
-import { DEFAULT_PLANNER_MODES, type PlannerModes } from './plannerModes';
+import { DEFAULT_PLANNER_MODES, layoutRepos, type PlannerModes } from './plannerModes';
 import { IAiService, ConversationRequest, ConversationTurn, type ContextCondenseRequest } from './AiService';
 import type { TurnBudgets } from './PlannerBudgets';
 import { BaseAiService, ResearchChat, ConversationTurnContext, type PlanTextCall } from './BaseAiService';
@@ -340,6 +340,8 @@ export class OpenAiService extends BaseAiService implements IAiService {
       2,
       runnerModes,
       autonomousDefault,
+      undefined,
+      layoutRepos(modes.isolatedExecution),
     );
   }
 

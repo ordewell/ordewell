@@ -1,3 +1,4 @@
+import { SELF_REPO } from './repoPath';
 import type { RepoGroupLayout } from '../interfaces/IWorktreeIsolation';
 import type { SkillLookup } from './taskSkills';
 
@@ -7,6 +8,20 @@ import type { SkillLookup } from './taskSkills';
  * ADR-0014), which is what decides if tasks on the same file must be ordered.
  */
 export type IsolatedExecution = false | RepoGroupLayout;
+
+/**
+ * Whether `repos` is a folder of repositories isolated together, rather than
+ * the lone repository that is the whole workspace: only in a group does a
+ * change task declare which repos it writes (ADR-0014).
+ */
+export function isRepoGroup(repos: readonly string[]): boolean {
+  return !(repos.length === 1 && repos[0] === SELF_REPO);
+}
+
+/** The repos a plan's tasks are held to: none where they share the workspace root. */
+export function layoutRepos(isolated: IsolatedExecution | undefined): readonly string[] | undefined {
+  return isolated ? isolated.repos : undefined;
+}
 
 export interface PlannerModes {
   autonomousDefault: boolean;

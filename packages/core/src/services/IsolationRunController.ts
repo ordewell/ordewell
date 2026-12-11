@@ -337,6 +337,8 @@ export class IsolationRunController {
   /** Resolver task id → the conflicted task it resolves; see {@link linkResolver}. */
   private resolvers: Record<string, string> = {};
   private opening: Promise<IsolationStart> | null = null;
+  /** What {@link plannerLayout} last told the planner, before a run decides. */
+  private toldLayout: IsolatedExecution = false;
   private opened = 0;
   /** Bumped by an interrupt, so an activation in flight across it does not open the run it ended. */
   private activations = 0;
@@ -720,7 +722,18 @@ export class IsolationRunController {
   async plannerLayout(): Promise<IsolatedExecution> {
     if (this.decided) return this.isolating && this.run ? layoutOf(this.run) : false;
     const decision = await this.assess(this.workspaceRoot());
-    return decision.mode === 'isolated' ? decision.layout : false;
+    this.toldLayout = decision.mode === 'isolated' ? decision.layout : false;
+    return this.toldLayout;
+  }
+
+  /**
+   * The repo group the planner was told (`plannerLayout`), read synchronously
+   * as a change is checked: what each task's `repos` are held to. The run's
+   * once it isolates; undefined where tasks share the workspace root.
+   */
+  plannerRepos(): readonly string[] | undefined {
+    if (this.decided) return this.isolating && this.run ? layoutOf(this.run).repos : undefined;
+    return this.toldLayout ? this.toldLayout.repos : undefined;
   }
 
   /**

@@ -1529,6 +1529,8 @@ export class Session {
         return { mandate: this.mandate(), level: this.authority.depth, ...(budget ? { budget } : {}) };
       },
       canSeal: async () => (await this.fsAdapter.canSeal?.()) ?? false,
+      // The group the planner was told, so a task's `repos` are held to the repos it could name.
+      repos: () => this.runs.plannerRepos(),
     };
   }
 

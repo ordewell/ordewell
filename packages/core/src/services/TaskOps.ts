@@ -1,4 +1,4 @@
-import { forbiddenFields } from '../models/TaskKind';
+import { taughtForbiddenFields } from '../models/TaskKind';
 import {
   Task, RunnerId, flattenTasks,
   addTaskToPlan, updateTaskInPlan, renumberTasks,
@@ -66,7 +66,7 @@ export function taskOpsProtocol(executionNote = '', tools = false): string[] {
     ...(tools ? ['edit_plan checks the batch when you call it and applies it at once, whole or not at all: it answers with what it changed and the id and ref of each task it added, or with the error to fix, having changed nothing — call it again in the same reply. Each call is a batch of its own against the plan as it then stands, and a later call, run_task or retry_task in the same reply may name a task an earlier call added by the handle it gave.'] : []),
     'Just declare the dependencies you want — display order is repaired for you afterwards, so a rewire or a newly added prerequisite never needs a "reorder" op. Only a task that is running or completed cannot be shifted, so an edit that would need one to move is rejected.' + executionNote,
     'Flipping "type" between "ai", "user" and "script" is a content change, not just a label: an update to "user" needs "userSteps" in the SAME op, an update to "ai" needs "prompt", and an update to "script" needs "commands" or "script" — the fields the old type had and the new one does not are cleared automatically (flipping to "user" also makes the task HITL). Only a task that has not started can flip to or from "script".',
-    'A script task ("type":"script", top-level only) is run by Ordewell with no model: "commands" is a list of argument vectors run in order with no shell, stopping at the first that fails (e.g. [["git","push","origin","main"]]), or "script" is one script for the shell; "timeoutMs" is its time limit (ten minutes when left out). Give it exactly one of "commands" or "script", and never ' + forbiddenFields('script').map((f) => `"${f}"`).join(', ') + '. Writing one body replaces the other. Changing its body or time limit takes it out of what the user approved, so it waits for their approval again.',
+    'A script task ("type":"script", top-level only) is run by Ordewell with no model: "commands" is a list of argument vectors run in order with no shell, stopping at the first that fails (e.g. [["git","push","origin","main"]]), or "script" is one script for the shell; "timeoutMs" is its time limit (ten minutes when left out). Give it exactly one of "commands" or "script", and never ' + taughtForbiddenFields('script').map((f) => `"${f}"`).join(', ') + '. Writing one body replaces the other. Changing its body or time limit takes it out of what the user approved, so it waits for their approval again.',
     '"skills" in "changes" REPLACES the task\'s whole skill list. To add one, send the names the plan block shows in its skills:[...] plus the new one; to drop one, send the rest; [] removes them all. Name only a task skill the session lists, or one a task it depends on creates at .ordewell/skills/<name>/SKILL.md and names in its prompt.',
     '"rearm" puts a failed OR completed task back to pending — verdict and output summary are cleared, any dependents it had blocked are released, and it may carry field changes (e.g. a corrected "prompt") applied in the same op. A running task cannot be re-armed. Never rearm a task just to relabel it — only when it should actually run again.',
   ];
@@ -243,8 +243,9 @@ const NO_CATALOG: AssignmentCatalog = { modelsByRunner: {} };
  *
  * `earlierHandles` are the handles an earlier batch of the same planner turn
  * gave, each with the id of the task it made (ADR-0022 P2): this batch may
- * name those tasks by them, and may not give one of them again. `delegation`
- * is what a task this batch adds may delegate, as the plan's intake reads it.
+ * name those tasks by them, and may not give one of them again. `intakeRules`
+ * is what a task this batch adds may delegate, and the repo group its `repos`
+ * are held to, as the plan's intake reads them.
  */
 export function applyTaskOps(
   currentTasks: readonly Task[],
@@ -252,7 +253,7 @@ export function applyTaskOps(
   runners: RunnerId[],
   catalog?: AssignmentCatalog,
   earlierHandles: ReadonlyMap<string, string> = new Map(),
-  delegation: Pick<IntakeCatalog, 'delegationRefusal' | 'sealsScripts'> = {},
+  intakeRules: Pick<IntakeCatalog, 'delegationRefusal' | 'sealsScripts' | 'repos'> = {},
 ): ApplyTaskOpsResult {
   const opLabel = (i: number): OpRef => ({ number: i + 1, kind: ops[i].op });
   let tasks: Task[] = JSON.parse(JSON.stringify(currentTasks));
@@ -313,7 +314,7 @@ export function applyTaskOps(
     return { ids, bad };
   };
 
-  const intake: IntakeCatalog = { runners, runnerModes: catalog?.runnerModes, autonomousDefault: catalog?.autonomousDefault, models: catalog, ...delegation };
+  const intake: IntakeCatalog = { runners, runnerModes: catalog?.runnerModes, autonomousDefault: catalog?.autonomousDefault, models: catalog, ...intakeRules };
 
   /**
    * A planned task's dependency refs, at every depth, as ids: a subtask may
@@ -397,7 +398,7 @@ export function applyTaskOps(
   // since, say — is not, so it never blocks an unrelated edit. A breach is
   // told by its task and rule, not its wording: the wording carries the title,
   // which an edit may change.
-  const breaches = (list: readonly Task[]) => newBreaches(currentTasks, list, runners, catalog?.runnerModes);
+  const breaches = (list: readonly Task[]) => newBreaches(currentTasks, list, runners, catalog?.runnerModes, intakeRules.repos);
   const brokenBy = new Map<string, OpRef>();
   let lastLabel = opLabel(0);
 
@@ -482,6 +483,8 @@ export function applyTaskOps(
         // Read-only only when every merged task was: one that writes makes the merged task write.
         const writes = toMerge.find((t) => !isReadOnly(t, catalog));
         const stories = [...new Set(toMerge.flatMap((t) => t.userStoriesCovered ?? []))];
+        // The merged task does the work of each, so it may write what any of them could.
+        const repos = [...new Set(toMerge.flatMap((t) => t.repos ?? []))];
         const planned = plannedTask(spec, intake, {
           freshIds: true,
           newId,
@@ -501,6 +504,7 @@ export function applyTaskOps(
               ops: inheritedOps(toMerge),
               skills: toMerge.flatMap((t) => t.skills ?? []),
               userStoriesCovered: stories.length ? stories : undefined,
+              repos: repos.length ? repos : undefined,
             },
           },
         });
@@ -561,6 +565,7 @@ export function applyTaskOps(
                 ops: inheritedOps([target]),
                 skills: target.skills,
                 userStoriesCovered: target.userStoriesCovered,
+                repos: target.repos,
               },
             },
           });

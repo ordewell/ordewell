@@ -11,6 +11,7 @@ export function parsePlanJson(
   runnerModes?: Record<RunnerId, RunnerModeInfo[]>,
   autonomousDefault = false,
   notes?: string[],
+  repos?: readonly string[],
 ): Task[] {
   const { matches, fallback, sawUnbalanced } = extractObjectsWithKey(raw, PLAN_ENVELOPE_KEY);
 
@@ -23,7 +24,7 @@ export function parsePlanJson(
   let lastError: PlanParseError | null = null;
   for (const json of candidates) {
     try {
-      return parsePlanObject(json, raw, runners, runnerModes, autonomousDefault, notes);
+      return parsePlanObject(json, raw, runners, runnerModes, autonomousDefault, notes, repos);
     } catch (err) {
       if (!(err instanceof PlanParseError)) throw err;
       // Prefer surfacing the error from the most plan-like candidate: the
@@ -51,6 +52,7 @@ function parsePlanObject(
   runnerModes?: Record<RunnerId, RunnerModeInfo[]>,
   autonomousDefault = false,
   notes?: string[],
+  repos?: readonly string[],
 ): Task[] {
   const cleaned = stripTrailingCommas(escapeControlCharsInStrings(json));
 
@@ -64,7 +66,7 @@ function parsePlanObject(
 
   // A one-shot reply is the model's last word: an id it spelled a little off is read as the task it means, so the run's spend is not lost to it.
   const resolved = resolveDependencyIds(parsed);
-  const result = validatePlanTasks(parsed, runners, runnerModes, autonomousDefault);
+  const result = validatePlanTasks(parsed, runners, runnerModes, autonomousDefault, repos ? { repos } : {});
   if (result.ok) {
     notes?.push(...resolved);
     return result.tasks;
@@ -96,7 +98,7 @@ export function validatePlanTasks(
   runners: RunnerId[],
   runnerModes?: Record<RunnerId, RunnerModeInfo[]>,
   autonomousDefault = false,
-  delegation: Pick<IntakeCatalog, 'delegationRefusal' | 'sealsScripts'> = {},
+  intake: Pick<IntakeCatalog, 'delegationRefusal' | 'sealsScripts' | 'repos'> = {},
 ): PlanTasksResult {
   const rawTasks = isRecord(obj) ? obj.tasks : undefined;
   if (!Array.isArray(rawTasks)) {
@@ -106,12 +108,12 @@ export function validatePlanTasks(
     return { ok: false, errors: [{ field: 'tasks', message: 'Plan contained no tasks' }] };
   }
 
-  const planned = rawTasks.map((t) => plannedTask(t, { runners, runnerModes, autonomousDefault, ...delegation }));
+  const planned = rawTasks.map((t) => plannedTask(t, { runners, runnerModes, autonomousDefault, ...intake }));
   const tasks = planned.map((p) => p.task);
   const errors = [
     ...sliceRequired(tasks),
     ...planned.flatMap((p) => p.errors),
-    ...checkPlanInvariants(tasks, runners, runnerModes),
+    ...checkPlanInvariants(tasks, runners, runnerModes, intake.repos ? { repos: intake.repos } : {}),
   ];
 
   if (errors.length > 0) return { ok: false, errors };

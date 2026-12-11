@@ -153,6 +153,8 @@ export function classifyPlannerReply(
     runners: RunnerId[];
     runnerModes?: Record<RunnerId, RunnerModeInfo[]>;
     autonomousDefault?: boolean;
+    /** The run's repo group, which each task's `repos` are held to. */
+    repos?: readonly string[];
   },
 ): PlannerReplyClassification {
   if (textHasTaskOps(text)) {
@@ -190,7 +192,7 @@ export function classifyPlannerReply(
   if (text.includes(`"${PLAN_ENVELOPE_KEY}"`)) {
     try {
       const notes: string[] = [];
-      return { kind: 'plan', tasks: parsePlanJson(text, opts.runners, opts.runnerModes, opts.autonomousDefault, notes), notes };
+      return { kind: 'plan', tasks: parsePlanJson(text, opts.runners, opts.runnerModes, opts.autonomousDefault, notes, opts.repos), notes };
     } catch (err) {
       if (!(err instanceof PlanParseError)) throw err;
       if (looksLikePlanAttempt(text)) return { kind: 'broken_plan', error: err };
@@ -209,7 +211,8 @@ export function classifyPlannerReply(
  * optional repair hint (undefined on the first attempt, {@link JSON_REPAIR_INSTRUCTION}
  * thereafter) and must return the model's raw text. Only {@link PlanParseError} is
  * retried; transport/other errors propagate immediately. The last parse error is
- * re-thrown if every attempt fails.
+ * re-thrown if every attempt fails. `repos` is the run's repo group, which each
+ * task's `repos` are held to, so a plan that breaks it is asked for again.
  */
 export async function generatePlanWithRepair(
   generate: (repairHint?: string) => Promise<string>,
@@ -218,6 +221,7 @@ export async function generatePlanWithRepair(
   runnerModes?: Record<RunnerId, RunnerModeInfo[]>,
   autonomousDefault = false,
   onNote?: (line: string) => void,
+  repos?: readonly string[],
 ): Promise<Task[]> {
   return repairLoop<string, Task[]>({
     first: () => generate(undefined),
@@ -225,7 +229,7 @@ export async function generatePlanWithRepair(
     interpret: (text) => {
       try {
         const notes: string[] = [];
-        const tasks = parsePlanJson(text, runners, runnerModes, autonomousDefault, notes);
+        const tasks = parsePlanJson(text, runners, runnerModes, autonomousDefault, notes, repos);
         for (const line of notes) onNote?.(line);
         return { done: tasks };
       } catch (err) {

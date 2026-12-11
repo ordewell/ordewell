@@ -55,7 +55,7 @@ import type { PlannerReadLimit } from '../plannerReadLimit';
 import { connectorFor, createPlannerAdapter } from './connectors';
 import { isOrdewellTool, mapAgentTool, normalizeAgentArgs } from './agentTools';
 import { decidePlannerPermission, type PlannerPermissionGate } from './plannerPermissions';
-import { DEFAULT_PLANNER_MODES, type PlannerModes } from '../plannerModes';
+import { DEFAULT_PLANNER_MODES, type IsolatedExecution, type PlannerModes } from '../plannerModes';
 import { mcpClientConfig, sharedMcpServer, type OrdewellMcpServer } from '../mcp';
 import { instructionsBlock, repoRoot } from './repoConfig';
 import { claimRunnerFirstUseNotice } from '../RunnerFirstUseNotice';
@@ -123,6 +123,8 @@ interface OneShotCatalog {
   autonomousDefault?: boolean;
   /** Where the plan's tasks look their skills up; a submission attaching a planner skill is refused. */
   taskSkills?: SkillLookup;
+  /** Where the plan's tasks will work: a group's repos are what each task's `repos` are held to. */
+  isolatedExecution?: IsolatedExecution;
 }
 
 /** One one-shot agent session: the plan its accepted submit_plan call recorded, if any, and why its last refused one was refused. */
@@ -1501,5 +1503,5 @@ function oneShotCatalog(
   runnerModes: Record<RunnerId, RunnerModeInfo[]> | undefined,
   modes: PlannerModes,
 ): OneShotCatalog {
-  return { runners, modelsByRunner, runnerModes, autonomousDefault: modes.autonomousDefault, taskSkills: modes.taskSkills };
+  return { runners, modelsByRunner, runnerModes, autonomousDefault: modes.autonomousDefault, taskSkills: modes.taskSkills, isolatedExecution: modes.isolatedExecution };
 }

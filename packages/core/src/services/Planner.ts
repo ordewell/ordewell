@@ -118,7 +118,7 @@ export class Planner {
     const taskSkills = req.modes?.taskSkills;
     // Dropped, never accepted: the task still needs a provider to name it (ADR-0024).
     const dropped = taskSkills ? withoutUnprovidedSkills(tasks, taskSkills) : { tasks, warnings: [] };
-    const checked = await new PlanChangeCheck(requestScope({ ...req, perRunnerAllowlist: req.perRunnerAllowlist ?? {}, taskSkills })).check({ kind: 'plan', tasks: dropped.tasks }, 'land');
+    const checked = await new PlanChangeCheck(requestScope({ ...req, perRunnerAllowlist: req.perRunnerAllowlist ?? {}, taskSkills, isolatedExecution: req.modes?.isolatedExecution })).check({ kind: 'plan', tasks: dropped.tasks }, 'land');
     if (taskSkills && req.signal?.aborted) throw new Error('Plan generation was stopped.');
     if (!checked.ok) throw new PlanSkillsError(`The generated plan was refused: ${checked.errors.map(planChangeErrorText).join(' ')}`);
     const skillWarnings = [...dropped.warnings, ...checked.warnings];

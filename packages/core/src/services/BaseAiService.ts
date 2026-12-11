@@ -5,7 +5,7 @@ import { IFileSystem, type ToolOutcome } from '../interfaces/IFileSystem';
 import type { PlannerReadLimit } from './plannerReadLimit';
 import { IWebFetcher } from '../interfaces/IWebFetcher';
 import { buildPlanWithResults } from './PlanPrompts';
-import { DEFAULT_PLANNER_MODES, type PlannerModes } from './plannerModes';
+import { DEFAULT_PLANNER_MODES, layoutRepos, type PlannerModes } from './plannerModes';
 import { generatePlanWithRepair, classifyPlannerReply, repairLoop } from './PlanRepair';
 import { CHAIN_REVIEW_MIN, applyChainReview, chainReviewMessage, longestChain, waitWall, waitsAfter } from './PlanChainReview';
 import { shapeFanOut } from './PlanFanOut';
@@ -988,6 +988,7 @@ export abstract class BaseAiService {
       runnerModes,
       autonomousDefault,
       (line) => researchLog.push(systemEntry(line)),
+      layoutRepos(modes.isolatedExecution),
     );
     return { tasks, researchLog };
   }
