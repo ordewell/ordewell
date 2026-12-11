@@ -76,6 +76,29 @@ export class AttachmentError extends Error {
   }
 }
 
+/** Refuse a message that names more files than one may carry: `attachment_count`. */
+export function checkAttachmentCount(count: number): void {
+  if (count > MAX_ATTACHMENTS_PER_MESSAGE) {
+    throw new AttachmentError('attachment_count', `A message may carry at most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments; this one names ${count}.`);
+  }
+}
+
+/**
+ * How many of `messages`, oldest first, one message may take beside the
+ * `files` it already carries: as many as keep it within the cap on a
+ * message's files. Messages merged into one (a hold, a queue, a Send now) are
+ * cut here, never past the cap; the rest wait for the next.
+ */
+export function messagesThatFit(messages: readonly { attachments?: readonly unknown[] }[], files = 0): number {
+  let n = 0;
+  for (const message of messages) {
+    files += message.attachments?.length ?? 0;
+    if (files > MAX_ATTACHMENTS_PER_MESSAGE) break;
+    n++;
+  }
+  return n;
+}
+
 /** What the bytes of an accepted attachment say of it. */
 export interface AttachmentInspection {
   kind: AttachmentKind;

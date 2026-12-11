@@ -25,6 +25,15 @@ describe('a message sent with attachments, in the conversation a surface draws',
     expect(view.blocks[0]).toMatchObject({ type: 'message', role: 'user', text: '', attachments: [{ name: 'shot.png', kind: 'image' }] });
   });
 
+  it.each([['this breaks'], ['']])('keeps naming them once the turn that answers the message %j adopts its line', (text) => {
+    const sent = reduceConversation(EMPTY_CONVERSATION, { type: 'local_entry', role: 'user', text, attachments: [{ name: 'shot.png', kind: 'image' }] });
+
+    const view = reduceConversation(sent, { type: 'planner_turn_started', turnId: 'turn-1', prompt: text });
+
+    const users = view.blocks.filter((b) => b.type === 'message' && b.role === 'user');
+    expect(users).toEqual([expect.objectContaining({ text, turnId: 'turn-1', attachments: [{ name: 'shot.png', kind: 'image' }] })]);
+  });
+
   it('names none for a message sent with none', () => {
     const [sent] = fromTranscript([{ role: 'user', content: 'plain', timestamp: '2026-12-11T10:00:00.000Z' }], []).blocks;
 

@@ -416,6 +416,15 @@ describe('ConversationViewHost queued prompts', () => {
     expect(host.nextPrompt()).toBeUndefined();
   });
 
+  it('takes from the shared queue for a Send now only as far as the cap on a message\'s files, leaving the rest queued', () => {
+    const six = Array.from({ length: 6 }, (_, n) => ({ name: `${n}.png`, kind: 'image' as const }));
+    host.showQueue([{ id: 'q1', text: 'first', own: false }, { id: 'q2', text: 'second', own: false, attachments: six }]);
+
+    expect(host.takeQueued(6)).toEqual(['first']);
+    expect(screen.posts.filter((m) => m.type === 'sharedQueue').at(-1)).toEqual({ type: 'sharedQueue', queue: [{ id: 'q2', text: 'second', own: false, attachments: six }] });
+    expect(host.takeQueued()).toEqual(['second']);
+  });
+
   it('takes only what is held for a Send now from an empty composer, and only the text with nothing held', () => {
     host.holdPrompt('one');
     host.holdPrompt('two');

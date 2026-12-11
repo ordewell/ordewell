@@ -6,7 +6,7 @@ import { PlannerResend, type PlannerLimit } from './PlannerResend';
 import type { TurnFailure } from './runnerExit';
 import type { TryAdmission } from './TurnGate';
 import type { SkillInvocation } from './skillInvocation';
-import type { Attachment } from '../models/Attachment';
+import { MAX_ATTACHMENTS_PER_MESSAGE, messagesThatFit, type Attachment } from '../models/Attachment';
 
 /**
  * How long a turn may hold new starts. Past it the run goes on without the
@@ -482,9 +482,12 @@ export class PlanTurns {
   /**
    * Everything queued, for a Send now to send as one message. A caller still
    * waiting on one of them is answered with that message's turn, by `answer`.
+   * Only as many, oldest first, as leave the message within the cap on its
+   * files, `room` being what the Send now's own files leave: the rest stay queued.
    */
-  takeAll(): { texts: string[]; from: (MachineLabel | undefined)[]; attachments: Attachment[]; answer(turn: Promise<LegacyPlanState>): void } {
-    const queued = this.inQueue();
+  takeAll(room = MAX_ATTACHMENTS_PER_MESSAGE): { texts: string[]; from: (MachineLabel | undefined)[]; attachments: Attachment[]; answer(turn: Promise<LegacyPlanState>): void } {
+    const waiting = this.inQueue();
+    const queued = waiting.slice(0, messagesThatFit(waiting, MAX_ATTACHMENTS_PER_MESSAGE - room));
     const from = queued.map((t) => t.from);
     const ids = new Set(queued.map((t) => t.id));
     const waiters = [...ids].flatMap((id) => this.waiters.get(id) ?? []);
@@ -811,7 +814,8 @@ export class PlanTurns {
     // What another client's Stop left queued waits behind a turn something else opens.
     const live = this.queued(plan).filter((t) => !t.parked);
     if (live[0]?.forced) return [live[0]];
-    if (live.some((t) => t.source === 'user')) return live;
+    // Oldest first, as many as keep the turn's message within the cap on its files; the rest go next.
+    if (live.some((t) => t.source === 'user')) return live.slice(0, Math.max(1, messagesThatFit(live)));
     if (this.quiet) return [];
     // A report turn that may not open waits for the user's next message, even beside a supervisor input (ADR-0037 R2).
     const eligible = this.host.mayReport() ? live : live.filter((t) => t.report === undefined);

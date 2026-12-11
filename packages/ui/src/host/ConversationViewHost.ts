@@ -1,7 +1,7 @@
 import type { ApprovalRequestMessage, Attachment, LegacyPlanState, SurfacePlan, SessionMessage } from '@ordewell/core';
 // The browser-safe entry: a host that runs in a renderer (the desktop app) folds the same view.
 import {
-  aheadOfDraft, EMPTY_CONVERSATION, EMPTY_HOLD, followTurn, fromTranscript, holdPrompt, NO_TURN, reconcileApprovals, stopTurn, unsendAll, unsendLatest,
+  aheadOfDraft, EMPTY_CONVERSATION, EMPTY_HOLD, followTurn, fromTranscript, holdPrompt, NO_TURN, reconcileApprovals, stopTurn, unsendAll, unsendFitting, unsendLatest, messagesThatFit,
   attachedNames, type ConversationInput, type ConversationView, type DisplayBlock, type GatedConversation, type HeldPrompt, type LocalEntry, type PromptHold,
   type TurnGate,
 } from '@ordewell/core/plan-utils';
@@ -104,10 +104,15 @@ export class ConversationViewHost {
     return [...this.shared].reverse().find((p) => p.own);
   }
 
-  /** What a Send now takes from the shared queue, off the screen at once; the session confirms. */
-  takeQueued(): string[] {
-    const texts = this.shared.map((p) => p.text);
-    this.showQueue([]);
+  /**
+   * What a Send now takes from the shared queue, off the screen at once; the
+   * session confirms. As the session takes it: oldest first, as many as the
+   * message's `files` leave room for, the rest still queued.
+   */
+  takeQueued(files = 0): string[] {
+    const n = messagesThatFit(this.shared, files);
+    const texts = this.shared.slice(0, n).map((p) => p.text);
+    this.showQueue(this.shared.slice(n));
     return texts;
   }
 
@@ -134,7 +139,8 @@ export class ConversationViewHost {
    * for the turn before would draw that turn's message a second time.
    */
   nextPrompt(): HeldPrompt | undefined {
-    const all = unsendAll(this.held);
+    // Within the cap on a message's files: what is left goes once this has been answered.
+    const all = unsendFitting(this.held);
     if (!all) return undefined;
     this.showHeld(all.rest);
     this.post({ type: 'heldPromptsSent' });
@@ -144,11 +150,13 @@ export class ConversationViewHost {
   /**
    * What a Send now sends (ADR-0017 Q2): everything held, glued in the order
    * typed, with `draft` — the composer's text, which may be empty — last. The
-   * hold empties, so nothing is left to follow the forced turn. The files
-   * held with them come along, in the order typed.
+   * hold empties, so nothing is left to follow the forced turn — but for the
+   * cap on a message's files: only as many prompts, oldest first, go as the
+   * draft's own `files` leave room for, and any past it stay held to follow
+   * the forced turn. The files held with them come along, in the order typed.
    */
-  takeAll(draft: string): HeldPrompt {
-    const all = unsendAll(this.held);
+  takeAll(draft: string, files = 0): HeldPrompt {
+    const all = unsendFitting(this.held, files);
     if (!all) return { text: draft };
     this.showHeld(all.rest);
     return { text: aheadOfDraft(all.text, draft), ...(all.attachments ? { attachments: all.attachments } : {}) };

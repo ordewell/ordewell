@@ -429,7 +429,8 @@ export default function App({ layout = 'chat', selection, goal }: {
 
     if (text.startsWith('/')) {
       dispatch({ type: 'commandSent' });
-      bridge.post({ type: 'sendMessage', text, runners, typed: true });
+      // A built-in's files stay in the composer (ChatInput's takeFiles); a skill's go with it.
+      bridge.post({ type: 'sendMessage', text, runners, typed: true, ...attachments });
       return;
     }
 

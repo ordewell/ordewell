@@ -185,11 +185,12 @@ export class ChatSessionHost {
    */
   async sendNow(draft: string, files: readonly ComposerFile[] = []): Promise<void> {
     const own = files.length > 0 ? await this.upload(draft, files) : [];
-    const taken = this.conversation.takeAll(draft);
+    // Held and queued messages go only as far as the cap on a message's files; the rest follow.
+    const taken = this.conversation.takeAll(draft, own.length);
     const { text } = taken;
     const attachments = [...(taken.attachments ?? []), ...own];
     // The session glues its queue ahead of this; what the chat draws and gives back is both.
-    const queued = this.conversation.takeQueued();
+    const queued = this.conversation.takeQueued(attachments.length);
     const whole = [...queued, ...(text.trim() ? [text] : [])].join('\n');
     if (!whole.trim() && attachments.length === 0) return;
     if (!this.port.generating() && queued.length === 0) {

@@ -114,6 +114,86 @@ describe('attachments carried with the message they were sent with', () => {
     expect(sent.attachments).toEqual([image, pdf]);
   });
 
+  it('sends now a message of files alone, with no words', async () => {
+    const continueConversation = vi.fn().mockResolvedValue(reply('Seen.'));
+    const session = makeSession({ aiService: { hasActiveConversation: () => true, continueConversation } });
+    session.loadPlan(plannedDialogue(), GOAL, workspace, { sessionId: 'session-original', persist: false });
+    const image = stored('session-original', '3x2.png', 'image/png');
+
+    await session.forceSendPrompt('', { attachments: [image] });
+
+    expect(continueConversation).toHaveBeenCalledTimes(1);
+    expect(session.planState!.conversationHistory!.filter((m) => m.attachments)).toEqual([expect.objectContaining({ role: 'user', attachments: [image] })]);
+  });
+
+  it('refuses a message of more files than one may carry, however it is sent, and leaves the queue as it was', async () => {
+    let finish: (turn: ConversationTurn) => void = () => {};
+    const continueConversation = vi.fn()
+      .mockImplementationOnce(() => new Promise<ConversationTurn>((resolve) => { finish = resolve; }))
+      .mockResolvedValue(reply('Seen.'));
+    const session = makeSession({ aiService: { hasActiveConversation: () => true, continueConversation } });
+    session.loadPlan(plannedDialogue(), GOAL, workspace, { sessionId: 'session-original', persist: false });
+    const image = stored('session-original', '3x2.png', 'image/png');
+    const eleven = Array.from({ length: 11 }, () => image);
+
+    await expect(session.continueConversation('look', { attachments: eleven })).rejects.toThrow(/at most 10/);
+    const first = session.continueConversation('first').catch(() => undefined);
+    await vi.waitFor(() => expect(continueConversation).toHaveBeenCalledTimes(1));
+    expect(() => session.queuePrompt('look', { sender: { client: 'desktop' }, attachments: eleven })).toThrow(/at most 10/);
+    session.queuePrompt('queued', { sender: { client: 'desktop' } });
+    await expect(session.forceSendPrompt('look', { takeQueued: true, attachments: eleven })).rejects.toThrow(/at most 10/);
+
+    expect(session.queuedPrompts().map((q) => q.text)).toEqual(['queued']);
+    finish(reply('First seen.'));
+    await first;
+  });
+
+  it('sends messages queued behind a turn as one turn only as far as the cap on a message\'s files, and the rest in the next', async () => {
+    let finish: (turn: ConversationTurn) => void = () => {};
+    const continueConversation = vi.fn()
+      .mockImplementationOnce(() => new Promise<ConversationTurn>((resolve) => { finish = resolve; }))
+      .mockResolvedValue(reply('Seen.'));
+    const session = makeSession({ aiService: { hasActiveConversation: () => true, continueConversation } });
+    session.loadPlan(plannedDialogue(), GOAL, workspace, { sessionId: 'session-original', persist: false });
+    const image = stored('session-original', '3x2.png', 'image/png');
+    const six = Array.from({ length: 6 }, () => image);
+
+    const first = session.continueConversation('first');
+    await vi.waitFor(() => expect(continueConversation).toHaveBeenCalledTimes(1));
+    session.queuePrompt('these', { sender: { client: 'desktop' }, attachments: six });
+    session.queuePrompt('and these', { sender: { client: 'desktop' }, attachments: six });
+    finish(reply('First seen.'));
+    await first;
+
+    await vi.waitFor(() => expect(continueConversation).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(session.queuedPrompts()).toEqual([]));
+    const sent = session.planState!.conversationHistory!.filter((m) => m.attachments);
+    expect(sent.map((m) => [m.content, m.attachments!.length])).toEqual([['these', 6], ['and these', 6]]);
+  });
+
+  it('takes from the queue on Send now only as much as its own files leave room for; the rest stays queued', async () => {
+    let finish: (turn: ConversationTurn) => void = () => {};
+    const continueConversation = vi.fn()
+      .mockImplementationOnce(() => new Promise<ConversationTurn>((resolve) => { finish = resolve; }))
+      .mockResolvedValue(reply('Seen.'));
+    const session = makeSession({ aiService: { hasActiveConversation: () => true, continueConversation } });
+    session.loadPlan(plannedDialogue(), GOAL, workspace, { sessionId: 'session-original', persist: false });
+    const image = stored('session-original', '3x2.png', 'image/png');
+    const six = Array.from({ length: 6 }, () => image);
+
+    const first = session.continueConversation('first').catch(() => undefined);
+    await vi.waitFor(() => expect(continueConversation).toHaveBeenCalledTimes(1));
+    session.queuePrompt('queued', { sender: { client: 'desktop' }, attachments: six });
+    const now = session.forceSendPrompt('now', { takeQueued: true, attachments: six });
+    finish(reply('cut off'));
+    await first;
+    await now;
+
+    await vi.waitFor(() => expect(session.planState!.conversationHistory!.filter((m) => m.attachments).length).toBe(2));
+    const sent = session.planState!.conversationHistory!.filter((m) => m.attachments);
+    expect(sent.map((m) => [m.content, m.attachments!.length])).toEqual([['now', 6], ['queued', 6]]);
+  });
+
   /** A saved session whose second message was sent with an image, and its fourth with a PDF. */
   function attachedSession() {
     const image = stored('session-original', '3x2.png', 'image/png');

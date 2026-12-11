@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { createHash, randomUUID } from 'crypto';
-import { ATTACHMENT_TYPES, AttachmentError, attachmentName, inspectAttachment, isAttachmentMime, MAX_ATTACHMENTS_PER_MESSAGE, type Attachment } from '../models/Attachment';
+import { ATTACHMENT_TYPES, AttachmentError, attachmentName, checkAttachmentCount, inspectAttachment, isAttachmentMime, type Attachment } from '../models/Attachment';
 import { ensureStateDirIgnored } from './fsHelpers';
 import { ensurePrivateDir } from './privateFile';
 import { sessionDataDir } from './sessionStore';
@@ -96,9 +96,7 @@ const MAX_ID_LENGTH = 128;
 export function attachedFiles(where: AttachmentPlace, refs: unknown): Attachment[] {
   if (refs === undefined) return [];
   if (!Array.isArray(refs)) throw new AttachmentError('attachment_unreadable', 'attachments must be a list.');
-  if (refs.length > MAX_ATTACHMENTS_PER_MESSAGE) {
-    throw new AttachmentError('attachment_count', `A message may carry at most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments; this one names ${refs.length}.`);
-  }
+  checkAttachmentCount(refs.length);
   return refs.map((ref: unknown) => {
     const { id, sha256, name, mime } = (ref ?? {}) as Record<string, unknown>;
     if (typeof id !== 'string' || id === '' || id.length > MAX_ID_LENGTH || typeof sha256 !== 'string' || !SHA256_HEX.test(sha256) || typeof name !== 'string') {

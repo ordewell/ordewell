@@ -8,7 +8,7 @@
  * the newest. A prompt's attachments go wherever its words go.
  */
 import type { DaemonErrorCode } from '../daemonContract';
-import type { Attachment } from '../models/Attachment';
+import { messagesThatFit, type Attachment } from '../models/Attachment';
 
 /** A prompt as it was typed, with the files attached to it, which go wherever its words go. */
 export interface HeldPrompt {
@@ -51,6 +51,18 @@ export function unsendAll(hold: PromptHold): TakenPrompt | undefined {
   if (hold.length === 0) return undefined;
   const attachments = hold.flatMap((p) => p.attachments ?? []);
   return { text: glued(hold.map((p) => p.text)), ...(attachments.length > 0 ? { attachments } : {}), rest: EMPTY_HOLD };
+}
+
+/**
+ * {@link unsendAll} for a message that is sent: only as many prompts, oldest
+ * first, as keep it within the cap on a message's files beside the `files` it
+ * carries already, the rest held for the message after. With no files of its
+ * own it takes the oldest whatever that carries, so a hold always moves.
+ */
+export function unsendFitting(hold: PromptHold, files = 0): TakenPrompt | undefined {
+  const n = Math.max(files === 0 ? 1 : 0, messagesThatFit(hold, files));
+  const taken = unsendAll(hold.slice(0, n));
+  return taken && { ...taken, rest: hold.slice(n) };
 }
 
 /**

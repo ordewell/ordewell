@@ -1,4 +1,4 @@
-import { DISCONNECTED_CLOSE_CODE } from '@ordewell/core/plan-utils';
+import { attachedNames, DISCONNECTED_CLOSE_CODE } from '@ordewell/core/plan-utils';
 import type { ConnectedMachine, PresenceFrame } from '@ordewell/core';
 import { parseMachines } from '../sessions';
 import type {
@@ -2068,7 +2068,9 @@ export class DaemonHost {
       // Widened first: narrowing a session frame to one it never is leaves nothing to read.
       const shared: { type: string } = event.frame;
       if (isPlannerQueue(shared)) {
-        this.view.conversation.showQueue(shared.queue.map(({ id, text, sender }) => ({ id, text, own: sender?.client === this.clientId })));
+        this.view.conversation.showQueue(shared.queue.map(({ id, text, sender, attachments }) => ({
+          id, text, own: sender?.client === this.clientId, ...(attachments?.length ? { attachments: attachedNames(attachments) } : {}),
+        })));
         return;
       }
       if (isPresence(shared)) {

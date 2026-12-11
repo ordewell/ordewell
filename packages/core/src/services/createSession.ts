@@ -90,7 +90,7 @@ import { attachmentsRemoved } from './conversationSummary';
 import { savePrdMarkdown, extractPrdBlock } from '../utils/prdStore';
 import { takeUserActions } from '../utils/userActionLog';
 import { mergeLabels, type MachineLabel } from '../models/Machine';
-import type { Attachment } from '../models/Attachment';
+import { checkAttachmentCount, MAX_ATTACHMENTS_PER_MESSAGE, type Attachment } from '../models/Attachment';
 import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, wakeUpReply, type LegacyPlanState, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted, type PlanSender } from '../models/Task';
 import { AlreadyExecutingError, NoPlanError } from './SessionErrors';
 import { describeHeld, describeLost, SessionHeldError, type LeaseHost, type SessionHeld, type SessionLease } from './sessionLease';
@@ -2479,6 +2479,8 @@ export class Session {
   }
 
   private userInput(text: string, options: GeneratePlanOptions | undefined): PlanTurnInput {
+    // Checked here too, not only at the daemon's routes: a surface that holds the session itself passes none.
+    checkAttachmentCount(options?.attachments?.length ?? 0);
     return {
       source: 'user', ...this.resolveSkillInvocation(text), signal: options?.signal,
       ...(options?.sender ? { sender: options.sender, typed: text } : {}),
@@ -2578,6 +2580,7 @@ export class Session {
    * settlement — is {@link PlannerConversation}'s; the Session hosts it.
    */
   async startPlanning(goal: string, runners?: RunnerId[], options?: GeneratePlanOptions): Promise<LegacyPlanState> {
+    checkAttachmentCount(options?.attachments?.length ?? 0);
     this.userSurface.heard(options?.surface);
     // A new goal replaces whatever still waits to open: the latest intent wins.
     this.gate.endAll(() => new PlannerTurnDiscardedError());
@@ -2711,16 +2714,22 @@ export class Session {
    */
   async forceSendPrompt(text: string, options?: GeneratePlanOptions): Promise<LegacyPlanState> {
     this.userSurface.heard(options?.surface);
+    const own = options?.attachments ?? [];
+    // Before the queue is taken: a refused message leaves it as it was.
+    checkAttachmentCount(own.length);
     this.unattendedGoal = false;
-    const taken = options?.takeQueued ? this.turns.takeAll() : undefined;
+    // As much of the queue as the message's files leave room for; the rest waits behind it.
+    const taken = options?.takeQueued ? this.turns.takeAll(MAX_ATTACHMENTS_PER_MESSAGE - own.length) : undefined;
+    const said = text.trim() !== '' || own.length > 0;
     // Everything queued, a line each in the order sent, then what this client typed (ADR-0017 Q2).
     const whole = [...(taken?.texts ?? []), ...(text.trim() ? [text] : [])].join('\n');
-    if (!whole.trim()) {
+    const attachments = [...(taken?.attachments ?? []), ...own];
+    // Files with no words are a message too.
+    if (!whole.trim() && attachments.length === 0) {
       if (!this.plan) throw new Error('No planning conversation to continue');
       return this.plan;
     }
-    const from = mergeLabels([...(taken?.from ?? []), ...(text.trim() ? [options?.from] : [])]);
-    const attachments = [...(taken?.attachments ?? []), ...(options?.attachments ?? [])];
+    const from = mergeLabels([...(taken?.from ?? []), ...(said ? [options?.from] : [])]);
     const input = this.userInput(whole, { ...options, ...(from ? { from } : {}), attachments });
     // Before the opening opens there is no turn to stop: it goes first behind it.
     if (!this.opening?.held && !this.plan) throw new Error('No planning conversation to continue');

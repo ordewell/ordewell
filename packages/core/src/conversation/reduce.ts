@@ -121,12 +121,12 @@ function takePendingInputs(view: ConversationView, prompt: string | undefined, w
 
 function promptLine(view: ConversationView, turnId: string, prompt: string, skills: NonNullable<Message<'planner_turn_started'>['skills']>, forced?: boolean, from?: Message<'planner_turn_started'>['from']): ConversationView {
   // A surface shows its user's prompt the moment it is sent; the turn that
-  // answers it adopts that line rather than repeating it.
+  // answers it adopts that line rather than repeating it, files named under it included.
   const i = findLastIndex(view.blocks, (b) => b.type === 'message' && b.role === 'user');
   const sent = view.blocks[i];
   const adopted = sent?.type === 'message' && sent.turnId === undefined && sent.text === prompt;
   const said: ConversationView = adopted
-    ? { ...view, blocks: replaceAt(view.blocks, i, userMessage(sent.id, prompt, skills, { turnId, forced, from })) }
+    ? { ...view, blocks: replaceAt(view.blocks, i, userMessage(sent.id, prompt, skills, { turnId, forced, from, attachments: sent.attachments })) }
     : append(view, (id) => userMessage(id, prompt, skills, { turnId, forced, from }));
   if (skills.length === 0) return said;
   // Directly under the message that loaded them, wherever that line sits.

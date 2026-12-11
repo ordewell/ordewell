@@ -1,4 +1,4 @@
-import type { AccountLimitSnapshot, AttachmentMime, GlobalRunSettings, IsolationPreview,
+import type { AccountLimitSnapshot, AttachedName, AttachmentMime, GlobalRunSettings, IsolationPreview,
   AiProvider, RunnerAuth, RunnerCommand, RunnerReadiness, RunnerSignIn, DisplayBlock, DiscoveredModel, PromptHold, RunnerId, RunActivity, RunView, SurfacePlan,
   TaskModelAssignment, ChildPlanEntry, ChildPlanView, CardEdit,
 } from '@ordewell/core';
@@ -71,6 +71,8 @@ export interface SharedPrompt {
   id: string;
   text: string;
   own: boolean;
+  /** The files it was sent with, by name: a Send now takes only as many messages as the cap on a message's files allows. */
+  attachments?: AttachedName[];
 }
 
 /**

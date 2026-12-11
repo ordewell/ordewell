@@ -51,6 +51,15 @@ describe('ChatSessionHost attachments', () => {
     expect(h.conversation.blocks).toEqual([expect.objectContaining({ role: 'user', text: 'this breaks', attachments: [{ name: 'shot.png', kind: 'image' }] })]);
   });
 
+  it.each([['this breaks'], ['']])('keeps naming the files under the message %j once the turn that answers it opens', async (text) => {
+    const h = harness();
+    await h.chat.send(text, true, undefined, [file('shot.png')]);
+
+    h.conversation.receive({ type: 'planner_turn_started', turnId: 'turn-1', prompt: text });
+
+    expect(h.conversation.blocks).toEqual([expect.objectContaining({ role: 'user', text, turnId: 'turn-1', attachments: [{ name: 'shot.png', kind: 'image' }] })]);
+  });
+
   it('gives the words back to the composer when the upload is refused, sending nothing', async () => {
     const h = harness();
     h.state.refuseUpload = 'The file is not image/png.';
@@ -81,6 +90,31 @@ describe('ChatSessionHost attachments', () => {
     await h.chat.send('later', true, undefined, [file('c.png')]);
 
     expect(add).toHaveBeenCalledWith('later', [kept('c.png')]);
+  });
+
+  it('sends what was held behind a turn as one message only as far as the cap on a message\'s files, and the rest after it', async () => {
+    const h = harness();
+    h.state.busy = true;
+    const six = (tag: string) => Array.from({ length: 6 }, (_, n) => file(`${tag}${n}.png`));
+    await h.chat.send('first', true, undefined, six('a'));
+    await h.chat.send('second', true, undefined, six('b'));
+
+    h.state.busy = false;
+    await h.chat.release();
+
+    expect(h.turns.map(({ text, turn }) => [text, turn.attachments?.length])).toEqual([['first', 6], ['second', 6]]);
+    expect(h.held()).toEqual([]);
+  });
+
+  it('sends now the draft\'s files without what was held when both would pass the cap, which follows it', async () => {
+    const h = harness();
+    h.state.busy = true;
+    const six = (tag: string) => Array.from({ length: 6 }, (_, n) => file(`${tag}${n}.png`));
+    await h.chat.send('held', true, undefined, six('a'));
+
+    await h.chat.sendNow('now', six('b'));
+
+    expect(h.turns.map(({ text, turn }) => [text, turn.now, turn.attachments?.length])).toEqual([['now', true, 6], ['held', false, 6]]);
   });
 
   it('sends now what was held with its files, then the draft\'s', async () => {
