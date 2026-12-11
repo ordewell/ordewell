@@ -178,7 +178,7 @@ export interface WaitingRequest {
 export type RunReads = Pick<TaskOrchestrator,
   | 'isScheduling' | 'startsHeld' | 'hasLiveWork' | 'runHeld' | 'scheduledRun' | 'startsPending' | 'loopCarried' | 'awaitsResume' | 'advancesOnItsOwn'
   | 'getAttempt' | 'holdsSlot' | 'repairWait' | 'loopRunsOn' | 'startWaits' | 'revertScope' | 'awaitsCheckpoint'
-  | 'admitStart' | 'readyFailed' | 'startAtGate' | 'parkedNow' | 'freshStartOf' | 'mergesAtGates'>;
+  | 'admitStart' | 'readyFailed' | 'startAtGate' | 'parkedNow' | 'freshStartOf' | 'gatesMergeByThemselves'>;
 
 /** Who approved what to run (ADR-0029, ADR-0035); a start the seam consented to approves before it acts. */
 export type ApprovalReads = Pick<ApprovalRecord, 'planApproved' | 'isApproved' | 'waitsForApproval' | 'approve' | 'approvePlan'>;
@@ -705,7 +705,7 @@ export class ExecutionCommands {
     if (gate.length > 0) {
       this.orchestrator.startAtGate(taskId);
       this.host.owe(taskId, to);
-      return answered('gated', `Added ${label}, approved to run, but it waits at its merge gate: the work of ${named(gate)} is not merged into the user's branch yet. ${this.orchestrator.mergesAtGates ? 'It starts once automatic merging merges that work, by itself' : `It starts once the user merges it (${this.host.userControls().merge})`}, and its result reaches you in a run update when it ends. Tell the user.`);
+      return answered('gated', `Added ${label}, approved to run, but it waits at its merge gate: the work of ${named(gate)} is not merged into the user's branch yet. ${this.orchestrator.gatesMergeByThemselves ? 'It starts once automatic merging merges that work, by itself' : `It starts once the user merges it (${this.host.userControls().merge})`}, and its result reaches you in a run update when it ends. Tell the user.`);
     }
     const unready = this.scriptUnready(started.task);
     if (unready) return this.refuse(command, actor, started, `Approved ${label}, but it did not start: ${unready} It stays in the plan, approved: start it with run_task once that clears.`);
@@ -1169,7 +1169,7 @@ export class ExecutionCommands {
    */
   private startAtGate(located: Located, actor: ExecutionActor, waits: readonly StartWait[], approval: { approves: Located[] } | null, behind: string): Prepared {
     const { task } = located;
-    if (this.orchestrator.mergesAtGates) {
+    if (this.orchestrator.gatesMergeByThemselves) {
       const gate = (waitOf(waits, 'merge-gate')?.unmerged ?? []).flatMap((id) => this.located(id) ?? []);
       return {
         ...approval,

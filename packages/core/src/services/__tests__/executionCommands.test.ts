@@ -1140,7 +1140,7 @@ describe('the command seam\'s extension points', () => {
     const orchestrator: RunReads = {
       isScheduling: false, startsHeld: false, hasLiveWork: true, runHeld: false, scheduledRun: false, startsPending: false, loopCarried: false, awaitsResume: false, advancesOnItsOwn: false,
       getAttempt: attempts(true), holdsSlot: () => true, repairWait: () => null, loopRunsOn: () => false, startWaits: () => [], revertScope: () => ({ taskIds: [] }), awaitsCheckpoint: () => false,
-      admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null, mergesAtGates: false,
+      admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null, gatesMergeByThemselves: false,
       ...over.orchestrator,
     };
     const controls: RunControls = {
@@ -1196,7 +1196,7 @@ describe('the command seam\'s extension points', () => {
     const tasks = [task('t1', 1, { status: 'completed' }), task('t2', 2, { dependencies: ['t1'], ...t2 })];
     return {
       host: { tasks: () => tasks, mergesByThemselves: () => mergesByThemselves },
-      orchestrator: { getAttempt: attempts(false), startWaits: () => waits, mergesAtGates: mergesByThemselves },
+      orchestrator: { getAttempt: attempts(false), startWaits: () => waits, gatesMergeByThemselves: mergesByThemselves },
     };
   }
 

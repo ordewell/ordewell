@@ -2133,6 +2133,13 @@ export class TaskOrchestrator {
   get mergesAtGates(): boolean { return this.mergesAutomatically() && !this.autoMergeBlocked && this.mergeHold.length === 0; }
 
   /**
+   * A task waiting at its gate now has it merged for it with nobody asked: only
+   * an open run's ticks merge at a gate, so a closed one's gate waits for Merge
+   * all, whatever the setting. What a start's answer promises and Needs-you hides.
+   */
+  get gatesMergeByThemselves(): boolean { return this.mergesAtGates && this.runs.isOpen; }
+
+  /**
    * The user changed the run settings under an open run (ADR-0030). The
    * scheduler reads them at each decision it makes from them, so a merge gate
    * already reached is merged now rather than at the next event. Fire-and-forget
@@ -2855,7 +2862,7 @@ export class TaskOrchestrator {
     if (!this.store.get(taskId) || this.attempts.has(taskId)) return;
     if (!this.isScheduling) this.starts.queue(taskId, { pastGate: [] });
     this.emit('onTaskChanged');
-    if (this.mergesAtGates && this.getMergeGate(taskId).length > 0) this.unawaited(this.tick(), 'Could not merge at the merge gate');
+    if (this.gatesMergeByThemselves && this.getMergeGate(taskId).length > 0) this.unawaited(this.tick(), 'Could not merge at the merge gate');
   }
 
   /** A start of this task waits in the queue, and starts with nobody asked once what holds it clears. */
@@ -2970,7 +2977,7 @@ export class TaskOrchestrator {
     const gate = waitOf(waits, 'merge-gate');
     if (gate) {
       // Merging at gates automatically, the tick merges for it: there is nothing to tell the user to do.
-      if (!this.mergesAtGates) this.sayQueuedAtGate(task, queued, gate.unmerged);
+      if (!this.gatesMergeByThemselves) this.sayQueuedAtGate(task, queued, gate.unmerged);
       return 'waits';
     }
     return {
@@ -3549,7 +3556,7 @@ export class TaskOrchestrator {
     // With no scheduler only a carried loop's tasks start, so a gate elsewhere holds nothing back.
     const within = this.isScheduling ? null : this.carriedTasks();
     // Merging at gates automatically, a task that waits for the user's Start is merged for once they start it: Merge all is not what it waits for.
-    const startFirst = (t: Readonly<Task>) => this.mergesAtGates && !!waitOf(this.startWaits(t), 'unapproved');
+    const startFirst = (t: Readonly<Task>) => this.gatesMergeByThemselves && !!waitOf(this.startWaits(t), 'unapproved');
     const waiting = this.judgingOnce(() => this.store.allTasks.filter((t) => (!within || within.has(t.id)) && this.getMergeGate(t.id).length > 0 && !startFirst(t)));
     const notice = waiting.length === 0
       ? ''

@@ -183,6 +183,71 @@ describe('single starts', () => {
   });
 });
 
+describe('a gate left in a closed run, with automatic merging on', () => {
+  /** A closed run's ticks merge at no gate: Needs-you offers Merge all, and Start promises no merge, as with the setting off. */
+  async function promisesNoMerge(h: Harness) {
+    expect(h.session.mergeGate('o2')).toEqual(['c1']);
+    expect(h.session.escalations()).toContainEqual(expect.objectContaining({ kind: 'merge-all' }));
+    const outcome = await h.session.execute({ command: 'run_task', task: 'o2' }, { kind: 'user' });
+    expect(outcome).toMatchObject({ ok: false });
+    expect(outcome.message).toContain('Merge all first');
+    expect(outcome.message).not.toContain('Automatic merging');
+    await settle();
+    expect(h.merged()).toHaveLength(0);
+    expect(h.spawned('o2')).toBe(false);
+  }
+
+  it('after the user stopped the run while its gate merge waited for an ops task in the checkout', async () => {
+    const h = harness();
+    h.setting(true);
+    const watch = createTask({ id: 'w9', order: 9, title: 'Watch', prompt: 'watch the pipeline', ops: true });
+    h.session.loadPlan(plans([change, deploy, watch]), 'goal', '/repo');
+    await h.session.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(h.agents.sessions.map((s) => s.taskId)).toEqual(expect.arrayContaining(['c1', 'w9'])));
+    h.pass('c1');
+    await vi.waitFor(() => expect(h.status('c1')).toBe('completed'));
+    await settle();
+    expect(h.merged()).toHaveLength(0);
+    await h.session.execute({ command: 'stop_run' }, { kind: 'user' });
+    await settle();
+    await promisesNoMerge(h);
+  });
+
+  it('turned on after a run of single starts closed', async () => {
+    const h = harness();
+    h.setting(false);
+    h.session.loadPlan(plans([change, deploy]), 'goal', '/repo');
+    await h.session.execute({ command: 'run_task', task: 'c1' }, { kind: 'user' });
+    h.pass('c1');
+    await vi.waitFor(() => expect(h.status('c1')).toBe('completed'));
+    await settle();
+    h.setting(true);
+    await settle();
+    await promisesNoMerge(h);
+  });
+
+  it('run_script behind c1 says the user merges it, and nothing merges', async () => {
+    const h = harness(true);
+    h.setting(false);
+    h.session.loadPlan(plans([change]), 'goal', '/repo');
+    await h.session.execute({ command: 'run_task', task: 'c1' }, { kind: 'user' });
+    h.pass('c1');
+    await vi.waitFor(() => expect(h.status('c1')).toBe('completed'));
+    await settle();
+    h.setting(true);
+    const call = h.session.execute({ command: 'run_script', title: 'Push main', commands: [['git', 'push', 'origin', 'main']], dependencies: ['#1'] }, { kind: 'planner-turn' });
+    await vi.waitFor(() => expect(h.messages.some((m) => m.type === 'approval_request')).toBe(true));
+    const card = h.messages.find((m): m is Extract<SessionMessage, { type: 'approval_request' }> => m.type === 'approval_request')!;
+    h.session.resolveApproval(card.id, true);
+    const outcome = await call;
+    expect(outcome.message).toContain('It starts once the user merges it');
+    expect(outcome.message).not.toContain('automatic merging');
+    await settle();
+    expect(h.merged()).toHaveLength(0);
+    expect(h.scripts.spawn).not.toHaveBeenCalled();
+  });
+});
+
 describe('the setting turned on while the run is not scheduling', () => {
   it('merges for o2\'s gate in a run of single starts', async () => {
     const h = harness();
