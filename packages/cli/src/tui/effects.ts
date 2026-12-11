@@ -100,6 +100,12 @@ export interface EffectDeps {
   claimFirstRunFeedback?(summary: ExecutionSummary): boolean;
   /** Opens `url` in the person's browser, resolving to whether one could be started. Absent, none can. */
   openLink?(url: string): Promise<boolean>;
+  /**
+   * Starts hearing the workspace's pins and opens change, whoever wrote them,
+   * as `sessionsChanged`; asked each time the session list is read. Absent
+   * (a TUI on another machine), only a session's socket says so.
+   */
+  followSessionList?(): void;
 }
 
 type UpdatePlanView = Extract<Action, { type: 'updatePlanned' }>['plan'];
@@ -1396,6 +1402,9 @@ async function loadModels(deps: EffectDeps, rediscover = false): Promise<void> {
 }
 
 async function loadSessions(deps: EffectDeps): Promise<void> {
+  // Before the read, so a pin made elsewhere after it is heard. A TUI that
+  // follows no session has no socket to hear one on.
+  deps.followSessionList?.();
   // Read beside the list: a daemon that cannot answer them (one older than the pin routes) still lists the sessions.
   const reading = Promise.resolve().then(() => deps.api.getSessionPins(deps.workspace)).then(({ pins }) => pins, () => undefined);
   const sessions = await deps.api.getSessions(deps.workspace);

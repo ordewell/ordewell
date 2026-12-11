@@ -9,6 +9,7 @@ import { flag, saveLastSession } from '../utils';
 import { saveEnvVar, shellEnvValue } from '../utils/env';
 import { createApp } from './app';
 import { runEffect } from './effects';
+import { followSessionList } from './sessionListFollow';
 import { registerSkillCommands } from './slash';
 import { openTerminal, windowsInputNotice } from './terminal';
 import { openRemoteFolder, parseRemoteArgs, remoteEffects, type RemoteFolderLink } from './remote';
@@ -223,6 +224,9 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
   );
 
   const settings = new SettingsService();
+  // A pin made on another surface, heard with no session's socket open. The
+  // files are on the other machine for a remote TUI.
+  const sessionList = link ? undefined : followSessionList(workspace, (action) => app.dispatch(action));
   const app = createApp({
     // The level the daemon plans with: the saved one, unless the environment overrides it (ADR-0030).
     // The run settings are seeded from the same file because the first frame is
@@ -313,6 +317,7 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
         // piped output is still no place for the notice (ADR-0075).
         claimFirstRunFeedback: (summary) => claimFirstRunFeedback(summary, { interactive: process.stdin.isTTY === true && process.stdout.isTTY === true }),
         openLink: (url) => openLink(url),
+        ...(sessionList ? { followSessionList: () => sessionList.ensure() } : {}),
         update: {
           plan: () => {
             updatePlan = planUpdate(selfUpdate);
@@ -396,6 +401,7 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
   function leaveTerminal(): void {
     exiting = true;
     watchingSettings?.dispose();
+    sessionList?.dispose();
     link?.close();
     terminal?.close();
   }

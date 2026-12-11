@@ -119,6 +119,17 @@ describe('pins through the daemon', () => {
     expect(d.actions).toEqual([{ type: 'sessionsLoaded', sessions: [{ id: 'a', goal: 'A', taskCount: 1, status: 'draft', createdAt: '' }], pins: ['a'] }]);
   });
 
+  it('starts hearing the pins from the files when it reads the list, before the read', async () => {
+    const order: string[] = [];
+    const d = deps({
+      getSessions: vi.fn(async () => { order.push('read'); return []; }),
+      getSessionPins: vi.fn(async () => ({ pins: [] })),
+    });
+    d.followSessionList = () => { order.push('follow'); };
+    await runEffect({ type: 'loadSessions' }, d);
+    expect(order).toEqual(['follow', 'read']);
+  });
+
   it('still lists the sessions when the pins cannot be read', async () => {
     const d = deps({
       getSessions: vi.fn(async () => []),
