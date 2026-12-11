@@ -79,7 +79,7 @@ describe('a remote window acts on its machine, never on this one', () => {
     updateState: [[]], updateCheck: [[]], updateDownload: [[]], updateRestart: [[]], updateDismissNotice: [[]],
     feedbackClaim: [[{}]], notifyShow: [[{ id: 'n', title: 't', body: 'b' }]], notifySetBadge: [[1]],
     remoteHosts: [[]], remoteConnect: [[HOST]], remoteListFolder: [[HOST, '~']], remoteRelease: [[HOST]], remoteOpenFolder: [[HOST, '~']],
-    // The setup helper writes this machine's ssh config, so only the welcome window drives it.
+    // The setup helper writes this computer's ssh config, so a window on another machine never drives it.
     remoteSetupStart: [['me@box', 'box']], remoteSetupStatus: [[]], remoteSetupTest: [[]], remoteSetupCancel: [[]],
     shellOpenInEditor: [[target], [{ repo: '.' }], [{ repo: '..', path: 'x' }]],
     shellReveal: [[target], [{ repo: '.' }]],

@@ -32,6 +32,7 @@ import { DaemonProxy } from './daemon/proxy';
 import { registerIpc } from './ipc';
 import { TerminalChannel } from './terminal/TerminalChannel';
 import { fileSystemPlacement } from './terminal/placement';
+import { ptyArgs } from './terminal/ptyArgs';
 import { shellName } from './terminal/shellChoice';
 import { TerminalHost, type PtySpawn } from './terminal/TerminalHost';
 import { openWordLink } from './terminal/wordLink';
@@ -239,7 +240,7 @@ async function main(): Promise<void> {
   // node-pty is a native addon: it loads on the first terminal, so a build
   // where it is missing still opens windows and only that terminal fails.
   const nodeRequire = createRequire(__filename);
-  const spawnPty: PtySpawn = (file, args, options) => (nodeRequire('node-pty') as typeof import('node-pty')).spawn(file, args, options);
+  const spawnPty: PtySpawn = (file, args, options) => (nodeRequire('node-pty') as typeof import('node-pty')).spawn(file, ptyArgs(process.platform, args), options);
   const terminalHost = new TerminalHost(spawnPty);
   // Whatever ends this process, no shell outlives it.
   process.on('exit', () => terminalHost.killAll());
@@ -261,7 +262,7 @@ async function main(): Promise<void> {
     words: (file, env) => openWordLink(process.platform, file, env),
     setupStep: (owner) => setup.terminalStep(owner),
     remote: {
-      shellFor: remoteShellForPath,
+      shellFor: (host, workspace) => remoteShellForPath(workspace, remotes.defaultShell(host)),
       call: async (host, routeId, params) => {
         const built = buildRequest(routeId, params);
         return built.ok ? remotes.proxy(host).call(built.request) : { ok: false };

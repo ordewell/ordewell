@@ -283,7 +283,7 @@ export interface TerminalOpenSpec {
   login?: { runner: string };
   /**
    * Run the setup helper's current step instead of a shell (ADR-0084 M13),
-   * from the welcome window. Main chose the program when the setup started.
+   * from a window on this computer. Main chose the program when the setup started.
    */
   setup?: true;
 }
@@ -423,7 +423,7 @@ export interface OrdewellBridge {
     /** The picker closed without opening a folder there. */
     release(target: string): Promise<void>;
     /**
-     * The setup helper (ADR-0084 M13), from the welcome window. `setupStart`
+     * The setup helper (ADR-0084 M13), from a window on this computer. `setupStart`
      * names the machine and the name; its terminal steps run through
      * `terminal.open` with `setup`.
      */

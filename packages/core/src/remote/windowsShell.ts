@@ -143,6 +143,9 @@ function enter(cwd: string): string[] {
   ];
 }
 
+/** The shell sshd there hands a command to, as its registry names it; unset means cmd. */
+const SSHD_DEFAULT_SHELL = "(Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\OpenSSH' -Name DefaultShell -ErrorAction SilentlyContinue).DefaultShell";
+
 /** The command `ssh -t` runs: an interactive PowerShell that runs `lines`. */
 function inTerminal(lines: readonly string[]): string {
   return `powershell -NoLogo -NoProfile -EncodedCommand ${encoded(lines.join('\n'))}`;
@@ -155,6 +158,7 @@ export const WINDOWS_SHELL: RemoteShell = {
     portNumber(port);
     return [
       ...findOrdewell(searchDirs),
+      `Say "shell $(${SSHD_DEFAULT_SHELL})"`,
       'Say "version $(& $ordewell --version 2>$null | Select-Object -First 1)"',
       `$tokenFile = Join-Path (Join-Path $userHome '.ordewell') 'server-${port}.token'`,
       ...startDaemon(port),
@@ -214,7 +218,7 @@ export const WINDOWS_SHELL: RemoteShell = {
       ...enter(cwd),
       "$env:TERM_PROGRAM = 'Ordewell'; $env:COLORTERM = 'truecolor'",
       // The shell sshd itself gives a login there, else cmd, its default.
-      "$shell = (Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\OpenSSH' -Name DefaultShell -ErrorAction SilentlyContinue).DefaultShell",
+      `$shell = ${SSHD_DEFAULT_SHELL}`,
       'if (-not $shell) { $shell = $env:ComSpec }',
       '& $shell',
       'exit $LASTEXITCODE',
@@ -297,11 +301,33 @@ export function windowsAppendKeyCommand(key: { line: string; blob: string }): st
   return `powershell -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand ${encoded(script)}`;
 }
 
-export function remoteShellFor(os: RemoteOs): RemoteShell {
-  return os === 'windows' ? WINDOWS_SHELL : POSIX_SHELL;
+/**
+ * sshd's pty path hands a terminal's command to its DefaultShell as
+ * `<shell> -c <command>` without quoting it, so Git Bash runs only its first
+ * word. In double quotes it is one word to bash and to cmd; PowerShell would
+ * print a quoted string rather than run it, and where none is set the plain
+ * line has always worked under cmd.
+ */
+function quotesTerminal(defaultShell: string | undefined): boolean {
+  if (defaultShell === undefined) return false;
+  const name = defaultShell.replace(/"/g, '').trim().split(/[\\/]/).pop() ?? '';
+  return !/^(powershell|pwsh)(\.exe)?$/i.test(name);
+}
+
+/** The command line holds only `powershell`, switches and base64, so no quote is inside it. */
+const WINDOWS_SHELL_QUOTED: RemoteShell = {
+  ...WINDOWS_SHELL,
+  terminal: (cwd) => `"${WINDOWS_SHELL.terminal(cwd)}"`,
+  login: (cwd, login) => `"${WINDOWS_SHELL.login(cwd, login)}"`,
+};
+
+/** `defaultShell` is the Windows sshd's (`RemoteDaemon.defaultShell`), which decides how a terminal's command is worded. */
+export function remoteShellFor(os: RemoteOs, defaultShell?: string): RemoteShell {
+  if (os !== 'windows') return POSIX_SHELL;
+  return quotesTerminal(defaultShell) ? WINDOWS_SHELL_QUOTED : WINDOWS_SHELL;
 }
 
 /** The shell of the machine a folder is on, told by the folder's own path. */
-export function remoteShellForPath(path: string): RemoteShell {
-  return remoteShellFor(isWindowsPath(path) ? 'windows' : 'posix');
+export function remoteShellForPath(path: string, defaultShell?: string): RemoteShell {
+  return remoteShellFor(isWindowsPath(path) ? 'windows' : 'posix', defaultShell);
 }

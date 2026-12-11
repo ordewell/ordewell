@@ -636,6 +636,7 @@ describe('a path outside the workspaces that only some checks read', () => {
     ['scripts/winget-submit.test.mjs', {}, {}, ['bench', 'harness']],
     ['scripts/cli-release.test.mjs', {}, {}, ['bench', 'harness']],
     ['scripts/desktop-release.test.mjs', {}, {}, ['bench', 'harness']],
+    ['scripts/verify-release-tag.test.mjs', {}, {}, ['bench', 'harness']],
     ['scripts/sea/build.mjs', {}, {}, ['bench', 'binary', 'harness']],
     ['scripts/sea/build.test.mjs', {}, {}, ['bench', 'harness']],
     ['packaging/sea/entitlements.plist', {}, {}, ['bench', 'harness']],

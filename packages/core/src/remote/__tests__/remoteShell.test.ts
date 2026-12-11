@@ -99,6 +99,14 @@ describe('parseConnectOutput', () => {
     expect(parseConnectOutput(out)).toEqual({ kind: 'ready', home: '/home/me', version: '0.15.11', token: 'abc' });
   });
 
+  it('carries the default shell a Windows sshd names, and only a named one', () => {
+    const ready = 'ordewell-remote home C:\\Users\\me\nordewell-remote version 1\nordewell-remote token abc\n';
+    expect(parseConnectOutput(`${ready}ordewell-remote shell C:\\Program Files\\Git\\bin\\bash.exe\r\n`)).toEqual({
+      kind: 'ready', home: 'C:\\Users\\me', version: '1', token: 'abc', defaultShell: 'C:\\Program Files\\Git\\bin\\bash.exe',
+    });
+    expect(parseConnectOutput(`${ready}ordewell-remote shell \n`)).toEqual({ kind: 'ready', home: 'C:\\Users\\me', version: '1', token: 'abc' });
+  });
+
   it('is unreadable when the script never ran', () => {
     expect(parseConnectOutput('')).toEqual({ kind: 'unreadable' });
   });

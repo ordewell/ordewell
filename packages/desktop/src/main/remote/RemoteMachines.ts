@@ -93,6 +93,11 @@ export class RemoteMachines {
     return this.deps.listFolder(target, path, connection.os);
   }
 
+  /** The connected Windows machine's sshd DefaultShell, which decides how a terminal's command there is worded. */
+  defaultShell(target: string): string | undefined {
+    return this.machines.get(target)?.connection?.defaultShell;
+  }
+
   /** The machines open windows show: a machine a window used and none uses now is closed. */
   inUse(targets: Iterable<string>): void {
     const used = new Set(targets);

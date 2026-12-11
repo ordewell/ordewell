@@ -246,9 +246,17 @@ describe('the setup helper\'s terminal (ADR-0084 M13)', () => {
     expect(order).toEqual(['main', 'page:exit']);
   });
 
-  it('refuses a project window, and passes on why there is nothing to run', async () => {
+  it('runs for a project window on this computer, in home rather than the project', async () => {
     const { channel, fake, launcher } = setupWorld();
-    expect(await channel.open({ ...launcher, workspace: root }, setupSpec)).toEqual({ ok: false, message: 'The setup runs from the welcome window.' });
+    const project = join(root, 'project');
+    await onBarePath(() => channel.open({ ...launcher, workspace: project }, setupSpec));
+    expect(fake.calls[0]).toMatchObject({ file: 'ssh-keygen', cwd: root });
+  });
+
+  it('refuses a window on another machine, and passes on why there is nothing to run', async () => {
+    const { channel, fake, launcher } = setupWorld();
+    expect(await channel.open({ ...launcher, workspace: '/srv/app', host: 'me@devbox' }, setupSpec))
+      .toEqual({ ok: false, message: 'The setup runs from a window on this computer.' });
     const idle = setupWorld({ ok: false, message: 'Start the setup first.' });
     expect(await idle.channel.open(idle.launcher, setupSpec)).toEqual({ ok: false, message: 'Start the setup first.' });
     expect(fake.calls).toHaveLength(0);
@@ -365,20 +373,34 @@ describe('a terminal in a window on another machine (ADR-0084 M10)', () => {
 });
 
 describe('a terminal in a window on a Windows machine', () => {
-  it('runs PowerShell there, in the folder written as that machine writes it', async () => {
+  /** What ssh is asked to run on `winbox`, whose sshd hands commands to `defaultShell`. */
+  async function opened(defaultShell?: string): Promise<string> {
     const fake = fakeSpawn();
+    const asked: string[] = [];
     const channel = new TerminalChannel({
       host: new TerminalHost(fake.spawn),
       placement: { ...fileSystemPlacement, call: async () => { throw new Error('asked this machine\'s daemon'); } },
       platform: 'darwin',
       home: '/home/here',
       env: async () => ({ PATH: '/usr/bin' }),
-      remote: { shellFor: remoteShellForPath, call: async () => { throw new Error('a shell asks nothing'); } },
+      remote: {
+        shellFor: (host, workspace) => { asked.push(host); return remoteShellForPath(workspace, defaultShell); },
+        call: async () => { throw new Error('a shell asks nothing'); },
+      },
     });
     const result = await channel.open({ owner: 1, workspace: 'C:\\code\\app', host: 'winbox', send: () => undefined }, spec({ repo: 'api' }));
     expect(result).toEqual({ ok: true, id: 1, cwd: 'C:\\code\\app\\api', shell: 'ssh' });
-    const command = fake.calls[0]!.args.at(-1)!;
+    expect(asked).toEqual(['winbox']);
+    return fake.calls[0]!.args.at(-1)!;
+  }
+
+  it('runs PowerShell there, in the folder written as that machine writes it', async () => {
+    const command = await opened();
     expect(command).toMatch(/^powershell -NoLogo -NoProfile -EncodedCommand [A-Za-z0-9+/=]+$/);
     expect(Buffer.from(command.split(' ').at(-1)!, 'base64').toString('utf16le')).toContain("Set-Location -LiteralPath 'C:\\code\\app\\api'");
+  });
+
+  it('quotes the command as one word where that machine\'s sshd hands it to Git Bash', async () => {
+    expect(await opened('C:\\Program Files\\Git\\bin\\bash.exe')).toMatch(/^"powershell -NoLogo -NoProfile -EncodedCommand [A-Za-z0-9+/=]+"$/);
   });
 });

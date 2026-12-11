@@ -306,6 +306,14 @@ describe('a Windows machine', () => {
     expect(ssh.scripts[1]).toContain(`web --daemon --port ${REMOTE_DAEMON_PORT}`);
   });
 
+  it('keeps the default shell sshd there runs a terminal\'s command with', async () => {
+    const ssh = windows(NO_SH, () => ({ stdout: `${READY_WINDOWS}ordewell-remote shell C:\\Program Files\\Git\\bin\\bash.exe\n` }));
+    const result = await connectRemote('winbox', deps(ssh, daemon(5)));
+    expect(result.ok && result.connection.defaultShell).toBe('C:\\Program Files\\Git\\bin\\bash.exe');
+    const unnamed = await connectRemote('winbox', deps(windows(NO_SH), daemon(5)));
+    expect(unnamed.ok && unnamed.connection).not.toHaveProperty('defaultShell');
+  });
+
   it('is not looked for where sh answers', async () => {
     const ssh = fakeSsh({ stdout: READY });
     const result = await connectRemote('devbox', deps(ssh, daemon(5)));

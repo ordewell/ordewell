@@ -171,7 +171,10 @@ whose API stays the one contract every client uses.**
   creates an SSH key if there is none, copies it to the other machine with the
   password typed into `ssh`'s own prompt in a terminal, saves the host alias and
   tests the connection. For turning SSH on at the other machine and for
-  networking it shows steps and takes no action.
+  networking it shows steps and takes no action. *Set up a new machine…* is
+  offered in *Connect to a machine…* from the Welcome window and from the
+  project menu of a window on this computer; a remote window's Connect dialog
+  leaves it out, since the helper runs programs here (M10).
 
 ## Two clients on one session
 
@@ -401,3 +404,6 @@ Later steps, each to get its own GitHub issue:
 - 2026-12-07 — accepted.
 - 2026-12-07 — built in part on `feature/remote-control`; its open questions
   answered and what is not built listed.
+- 2026-12-11 — the project menu's *Connect to a machine…* offers the setup
+  helper too, in every window on this computer (M13), where 0.16.2 kept it to
+  the Welcome window.

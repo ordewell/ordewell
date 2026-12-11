@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { wellKnownBinDirs } from '../../utils/shellPath';
 import { patient } from '../../testing';
 import { parseConnectOutput, parseFolderOutput, parseHolderOutput, parseStopOutput } from '../remoteShell';
-import { WINDOWS_SHELL, WINDOWS_SSH_COMMAND_LIMIT, psQuote, windowsAppendKeyCommand } from '../windowsShell';
+import { WINDOWS_SHELL, WINDOWS_SSH_COMMAND_LIMIT, psQuote, remoteShellFor, windowsAppendKeyCommand } from '../windowsShell';
 
 // Windows runs the scripts with the PowerShell a remote has; elsewhere
 // PowerShell 7 runs them where it is installed, with fakes for what only
@@ -100,6 +100,34 @@ describe('what ssh is given', () => {
     for (const command of [WINDOWS_SHELL.terminal(cwd), WINDOWS_SHELL.login(cwd, { argv: ['claude', 'auth', 'login'], account }), windowsAppendKeyCommand(key)]) {
       expect(command.length).toBeLessThan(WINDOWS_SSH_COMMAND_LIMIT);
     }
+  });
+
+  // sshd runs a pty's command as `<DefaultShell> -c <command>`, unquoted, which Git Bash reads as `powershell` alone.
+  it('quotes a terminal and a sign-in as one word for a default shell that is not PowerShell', () => {
+    const cwd = 'C:\\Users\\me\\app';
+    const login = { argv: ['codex', 'login', '--device-auth'] };
+    for (const defaultShell of ['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Windows\\System32\\cmd.exe', '"C:\\msys64\\usr\\bin\\bash.exe"']) {
+      const shell = remoteShellFor('windows', defaultShell);
+      for (const command of [shell.terminal(cwd), shell.login(cwd, login)]) {
+        expect(command).toMatch(/^"powershell( -[A-Za-z]+)+ [A-Za-z0-9+/=]+"$/);
+        expect(decoded(command.slice(1, -1))).toContain(`Set-Location -LiteralPath ${psQuote(cwd)}`);
+      }
+    }
+    const longest = `C:\\${'long-folder-name\\'.repeat(15)}`;
+    const quoted = remoteShellFor('windows', 'C:\\Program Files\\Git\\bin\\bash.exe');
+    expect(quoted.login(longest, { argv: ['claude', 'auth', 'login'], account: { variable: 'CLAUDE_CONFIG_DIR', home: longest } }).length).toBeLessThan(WINDOWS_SSH_COMMAND_LIMIT);
+  });
+
+  it('leaves the command unquoted for a PowerShell default shell, which would print a quoted one, and where none is set', () => {
+    const cwd = 'C:\\Users\\me\\app';
+    for (const defaultShell of [
+      'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', 'PWSH.EXE', 'powershell', undefined,
+    ]) {
+      const shell = remoteShellFor('windows', defaultShell);
+      expect(shell.terminal(cwd)).toMatch(/^powershell( -[A-Za-z]+)+ [A-Za-z0-9+/=]+$/);
+      expect(shell.login(cwd, { argv: ['claude'] })).toMatch(/^powershell( -[A-Za-z]+)+ [A-Za-z0-9+/=]+$/);
+    }
+    expect(remoteShellFor('posix', 'C:\\Program Files\\Git\\bin\\bash.exe').terminal('/srv/app')).toMatch(/^exec sh -c /);
   });
 
   it('refuses a sign-in word or a variable name that is more than a plain word', () => {
@@ -211,13 +239,30 @@ describe.skipIf(!available)('the PowerShell scripts, run by a real PowerShell', 
       return bin;
     };
 
+    /** sshd's DefaultShell on this machine, as `reg` reads it; none where it is unset or there is no registry. */
+    function sshdDefaultShell(): { defaultShell?: string } {
+      if (!windows) return {};
+      const out = spawnSync('reg', ['query', 'HKLM\\SOFTWARE\\OpenSSH', '/v', 'DefaultShell'], { encoding: 'utf8' }).stdout ?? '';
+      const named = /^\s*DefaultShell\s+REG_\w+\s+(.*\S)\s*$/m.exec(out)?.[1];
+      return named ? { defaultShell: named } : {};
+    }
+
     it('reads the token of a daemon that already answers, and starts nothing', async () => {
       const number = await port(true);
       mkdirSync(join(dir, '.ordewell'));
       writeFileSync(join(dir, '.ordewell', `server-${number}.token`), 'tok-123');
       const bin = fakeOrdewell('');
-      expect(parseConnectOutput(script(WINDOWS_SHELL.connect(number, [bin])))).toEqual({ kind: 'ready', home: dir, version: '0.15.11', token: 'tok-123' });
+      expect(parseConnectOutput(script(WINDOWS_SHELL.connect(number, [bin])))).toEqual({
+        kind: 'ready', home: dir, version: '0.15.11', token: 'tok-123', ...sshdDefaultShell(),
+      });
       expect(existsSync(join(dir, 'args'))).toBe(false);
+    }, patient(30_000));
+
+    it('says the default shell sshd runs a terminal\'s command with', async () => {
+      const number = await port(true);
+      mkdirSync(join(dir, '.ordewell'));
+      writeFileSync(join(dir, '.ordewell', `server-${number}.token`), 'tok-123');
+      expect(script(WINDOWS_SHELL.connect(number, [fakeOrdewell('')]))).toMatch(/^ordewell-remote shell /m);
     }, patient(30_000));
 
     it.runIf(windows)('starts the daemon outside the ssh session, with the session\'s environment', async () => {
@@ -227,7 +272,7 @@ describe.skipIf(!available)('the PowerShell scripts, run by a real PowerShell', 
         `fs.writeFileSync(path.join(data, 'server-${number}.token'), 'tok-' + process.env.ORDEWELL_TEST_MARK);`,
       ].join('\n'));
       const out = script(WINDOWS_SHELL.connect(number, [bin]), { ORDEWELL_TEST_MARK: 'here' });
-      expect(parseConnectOutput(out)).toEqual({ kind: 'ready', home: dir, version: '0.15.11', token: 'tok-here' });
+      expect(parseConnectOutput(out)).toEqual({ kind: 'ready', home: dir, version: '0.15.11', token: 'tok-here', ...sshdDefaultShell() });
       expect(readFileSync(join(dir, 'args'), 'utf8')).toBe(`web --daemon --port ${number}`);
     }, patient(60_000));
 
@@ -456,5 +501,18 @@ describe.runIf(windows)('through the default shell of Windows OpenSSH', () => {
     const out = through(shell, windowsAppendKeyCommand(key), '', { ProgramData: join(dir, 'ProgramData') });
     expect(out.stdout).toContain('The key is in ');
     expect(out.status).toBe(0);
+  }, patient(60_000));
+
+  // A terminal's command reaches sshd's pty path, which writes `"<bash.exe>" -c <command>` without quoting the command.
+  const GIT_BASH = join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe');
+  it.runIf(existsSync(GIT_BASH))('opens the terminal in the folder through Git Bash (pty)', () => {
+    const cwd = join(dir, "it's [here]");
+    mkdirSync(cwd);
+    const command = remoteShellFor('windows', GIT_BASH).terminal(cwd);
+    const out = spawnSync(GIT_BASH, ['-c', command], {
+      argv0: `"${GIT_BASH}"`, input: '', encoding: 'utf8', env: remoteEnv(), cwd: dir, windowsVerbatimArguments: true,
+    });
+    // The shell the terminal starts is cmd here, whose prompt names the folder it is in.
+    expect(out.stdout).toContain(`${cwd}>`);
   }, patient(60_000));
 });
