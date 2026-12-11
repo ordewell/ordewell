@@ -171,6 +171,50 @@ function stoppedOn(result: GitResult): string {
   return firstLine(result.stderr) || firstLine(result.stdout) || `exit status ${result.code ?? 'unknown'}`;
 }
 
+/**
+ * The files git named as it refused to merge over the user's uncommitted or
+ * untracked files, which it does before touching anything; null for any other
+ * failure. Git runs in English here ({@link inEnglish}), and lists one file a
+ * line, indented, below the line that says why.
+ */
+export function refusedOverChanges(merge: GitResult): string[] | null {
+  const lines = `${merge.stderr}\n${merge.stdout}`.split(/\r?\n/);
+  const refusal = /would be (?:overwritten|removed) by merge/;
+  if (!lines.some((line) => refusal.test(line))) return null;
+  const files: string[] = [];
+  let listing = false;
+  for (const line of lines) {
+    if (refusal.test(line)) listing = true;
+    else if (listing && /^\s+\S/.test(line)) files.push(line.trim());
+    else listing = false;
+  }
+  return [...new Set(files)];
+}
+
+/**
+ * Whether the merge strategy itself refused, as it does over staged files a
+ * merge commit would not go over: it names them all on one line, joined by
+ * spaces, which a name with a space in it makes unreadable, so the staged
+ * paths are read from git instead.
+ */
+export function refusedByStrategy(merge: GitResult): boolean {
+  return /^Merge with strategy \S+ failed\.$/m.test(`${merge.stderr}\n${merge.stdout}`);
+}
+
+/**
+ * Whether git refused a merge over the repo's index lock. `Unable to create
+ * '…/index.lock': File exists.` says another git process held it: `held`.
+ * A merge's own bare `Unable to write index.` is said for a held lock and for
+ * a full disk or a permission error alike: `unwritable`, which is a lock only
+ * while the lock file is there. Git stops before it changes anything, and a
+ * held lock goes as that process ends.
+ */
+export function refusedOverIndexLock(merge: GitResult): 'held' | 'unwritable' | undefined {
+  const said = `${merge.stderr}\n${merge.stdout}`;
+  if (/index\.lock'?: File exists/.test(said)) return 'held';
+  return /^(?:fatal|error): Unable to write index\.?$/m.test(said) ? 'unwritable' : undefined;
+}
+
 /** The oldest git all of Ordewell works on: `merge-tree --write-tree`. */
 const MINIMUM_GIT = '2.38';
 
@@ -1343,7 +1387,17 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
 
   mergeBlocks(run: IsolationRun): Promise<IsolationMergeBlock[]> {
     // In turn, so the integration branches it reads are between two landings, as a merge's are.
-    return this.inTurn(async () => this.blocksOf(run, await this.reposWithWork(run)));
+    // A lone repo is preflighted too: only a look that sees its overlap can wait for it without merging.
+    return this.inTurn(async () => this.blocksOf(run, await this.reposWithWork(run), { lone: true }));
+  }
+
+  async checkedOutHeads(run: IsolationRun): Promise<Record<string, string>> {
+    const heads: Record<string, string> = {};
+    for (const repo of run.repos) {
+      const head = await this.tryGit(repo.root, ['rev-parse', '-q', '--verify', 'HEAD']);
+      if (head.ok) heads[repo.path] = head.stdout.trim();
+    }
+    return heads;
   }
 
   async uncommittedOverlap(run: IsolationRun, taskId: string): Promise<UncommittedOverlap[]> {
@@ -1364,12 +1418,12 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   /** What keeps `repos`, those with work, from their merge now; read-only, as a preflight is. */
-  private async blocksOf(run: IsolationRun, repos: IsolationRepo[]): Promise<IsolationMergeBlock[]> {
+  private async blocksOf(run: IsolationRun, repos: IsolationRepo[], preflight: { lone?: boolean } = {}): Promise<IsolationMergeBlock[]> {
     // Only where a merge lands: one the run never touched takes nothing, whatever its user has checked out there (ADR-0042).
     const misplaced = await this.offBaseBranch(repos);
     if (misplaced.length > 0) return misplaced;
-    // One repo needs no preflight: its merge lands or is aborted whole, as it always has.
-    if (run.repos.length === 1 || !(await this.canPreflight())) return [];
+    // One repo needs no preflight to merge: it lands or is aborted whole, as it always has. A look has nothing to abort.
+    if ((run.repos.length === 1 && !preflight.lone) || !(await this.canPreflight())) return [];
     const blocked: IsolationMergeBlock[] = [];
     for (const repo of repos) {
       const block = await this.preflight(repo);
@@ -1478,22 +1532,36 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       ...(extra.error ? { error: extra.error } : {}),
       ...(landed.length > 0 ? { landed } : {}),
     });
+    // What the user's own tree kept back, untouched: it clears as they commit, stash or finish, as a preflight's block does.
+    const kept = (repo: IsolationRepo, reason: 'merge-in-progress' | 'uncommitted-changes' | 'index-locked', files: string[] = []): IsolationMergeResult => ({
+      outcome: 'blocked',
+      blocked: [{ repo: repo.path, reason, files }],
+      ...(landed.length > 0 ? { landed } : {}),
+    });
     for (const repo of repos) {
       // The user keeps working in this tree during a run. An unfinished merge
       // there is theirs: git refuses ours, and the abort below would otherwise
       // throw away their resolution as if it were ours.
-      if (await this.mergeInProgress(repo.root)) return stopped('failed', repo);
+      if (await this.mergeInProgress(repo.root)) return kept(repo, 'merge-in-progress');
       const message = runMergeMessage(this.bringsToHead(run, repo), this.deps.plannedWith?.() ?? false);
       const merge = await this.tryGit(repo.root, [...VERBATIM, 'merge', '--no-edit', ...(landsAsMergeCommit(repo) ? ['--no-ff'] : []), ...messageArgs(message), repo.integrationBranch]);
       if (merge.ok) {
         landed.push(repo.path);
         continue;
       }
+      // Refused before it began, so there is nothing of ours to abort (ADR-0014).
+      const inTheWay = refusedOverChanges(merge);
+      if (inTheWay) return kept(repo, 'uncommitted-changes', refusedByStrategy(merge) ? await this.stagedPaths(repo.root) ?? inTheWay : inTheWay);
       const files = await this.unmergedPaths(repo.root);
       // Not `abortMerge`: its `reset --hard` fallback is for Ordewell's own
       // integration worktree, and here it would discard uncommitted work.
-      if (await this.mergeInProgress(repo.root)) await this.tryGit(repo.root, ['merge', '--abort']);
-      return files.length > 0 ? stopped('conflict', repo, { files }) : stopped('failed', repo, { error: stoppedOn(merge) });
+      const begun = await this.mergeInProgress(repo.root);
+      if (begun) await this.tryGit(repo.root, ['merge', '--abort']);
+      if (files.length > 0) return stopped('conflict', repo, { files });
+      // Another git process's lock refused it before it began: that clears as the process ends.
+      const lock = begun ? undefined : refusedOverIndexLock(merge);
+      if (lock === 'held' || (lock === 'unwritable' && await this.indexLocked(repo.root))) return kept(repo, 'index-locked');
+      return stopped('failed', repo, { error: stoppedOn(merge) });
     }
     return { outcome: 'merged' };
   }
@@ -2494,6 +2562,13 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     return { branch: `ordewell/${run.id}/${name}`, dir: path.join(this.runRoot(run), name) };
   }
 
+  /** The paths staged in `cwd`, as git names them; null when git cannot tell. */
+  private async stagedPaths(cwd: string): Promise<string[] | null> {
+    const listed = await this.tryGit(cwd, ['diff', '--cached', '--name-only', '-z']);
+    const paths = listed.ok ? listed.stdout.split('\0').filter(Boolean) : [];
+    return paths.length > 0 ? paths : null;
+  }
+
   private async unmergedPaths(cwd: string): Promise<string[]> {
     const listed = await this.tryGit(cwd, ['diff', '--name-only', '-z', '--diff-filter=U']);
     return [...new Set(listed.stdout.split('\0').filter(Boolean))];
@@ -2502,6 +2577,12 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   private async mergeInProgress(cwd: string): Promise<boolean> {
     if ((await this.tryGit(cwd, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'])).ok) return true;
     return (await this.tryGit(cwd, ['ls-files', '-u'])).stdout.trim() !== '';
+  }
+
+  /** Whether another git process holds the repo's index lock now. */
+  private async indexLocked(cwd: string): Promise<boolean> {
+    const found = await this.tryGit(cwd, ['rev-parse', '--git-path', 'index.lock']);
+    return found.ok && fs.existsSync(path.resolve(cwd, found.stdout.trim()));
   }
 
   /** A rebase leaves HEAD detached, so it is told from a checkout the user detached on purpose. */

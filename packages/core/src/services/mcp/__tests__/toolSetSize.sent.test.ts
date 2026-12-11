@@ -21,7 +21,8 @@ describe('the tool list a runner is actually sent', () => {
     // `record` states its limits (600 and 400 characters) and that a constraint is the user's exact words, and `run_command` says what Full does, 280 bytes and every planner ceiling raised by exactly that: about 48 recorded `record` calls were refused on one of those rules.
     // `task_output`'s `kinds` names the `verdict` entry a reload settles a task by (ADR-0081): 10 bytes, raised by exactly that here and for a delegating planner.
     // It names the `reported` entry too, a `task_complete` report written as accepted (ADR-0081): 6 bytes here and 5 for a delegating planner, raised by exactly that.
-    ['PLANNER_TOOLS', PLANNER_TOOLS, 24_896],
+    // A script task's `outsideCheckout` mark in `submit_plan`'s fields and `run_script`'s input (ADR-0020), 324 bytes (303 to 324 in the lists below), every planner ceiling raised by exactly that: a sleep and a poll script held two merge gates for over a day.
+    ['PLANNER_TOOLS', PLANNER_TOOLS, 25_220],
     // `checkpoint` says when to ask, since its description is all some runners read as they choose: a call stops the task and what waits on it.
     // `task_complete` says, where it is filled in, that `blocked` is an outside obstacle and not work left, and where a summary over its limit goes: runners stopped on a large brief, and overran the limit up to five times a run.
     // `wait_for` (ADR-0074), 1,042 bytes and the ceiling raised by exactly that: a task parks on a sibling's work instead of sleeping and polling inside its attempt, which held a slot for over an hour in a recorded run.
@@ -32,10 +33,10 @@ describe('the tool list a runner is actually sent', () => {
     ['a task on a board', taskToolSet({ board: true }), 10_742],
     ['a read-only task on a board', taskToolSet({ readOnly: true, board: true }), 12_398],
     // Delegation's cost, past the flat list (ADR-0057 R11): what `submit_plan` adds to take a delegated task, `read`, `post`, and a raise on `answer_checkpoint` (ADR-0056 M5).
-    ['a delegating planner', plannerToolSet({ delegates: true }), 28_415],
+    ['a delegating planner', plannerToolSet({ delegates: true }), 28_739],
     // A subplanner's `task_complete` and `checkpoint`, with `promote` and `open`, and that its question parks it (ADR-0056 M8), and its board's `read` and `post`.
-    ['a subplanner', plannerToolSet({ subplanner: true }), 33_390],
-    ['a subplanner that may delegate', plannerToolSet({ delegates: true, subplanner: true }), 34_780],
+    ['a subplanner', plannerToolSet({ subplanner: true }), 33_695],
+    ['a subplanner that may delegate', plannerToolSet({ delegates: true, subplanner: true }), 35_083],
   ])('keeps %s under its ceiling, counting annotations', (_name, tools, ceiling) => {
     expect(sentSize(tools)).toBeLessThanOrEqual(ceiling);
   });

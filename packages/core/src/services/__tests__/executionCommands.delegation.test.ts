@@ -59,7 +59,7 @@ function seam(over: Over = {}) {
   const orchestrator = {
     isScheduling: false, startsHeld: false, hasLiveWork: over.working ?? false, runHeld: false, scheduledRun: false, startsPending: false, loopCarried: false, awaitsResume: false, advancesOnItsOwn: false,
     getAttempt: () => undefined, holdsSlot: () => false, repairWait: () => null, loopRunsOn: () => false, startWaits: () => [], revertScope: () => ({ taskIds: [] }), awaitsCheckpoint: () => false,
-    admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null,
+    admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null, gatesMergeByThemselves: false,
   } as unknown as RunReads;
   const approvals = {
     planApproved: over.planApproved ?? true, isApproved: () => over.approved ?? false, waitsForApproval: () => over.waiting ?? false, approve: vi.fn(), approvePlan: vi.fn(),

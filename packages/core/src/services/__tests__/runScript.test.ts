@@ -108,6 +108,19 @@ describe('run_script: consent, by ADR-0035\'s table', () => {
     });
   });
 
+  it('says on the card that a script marked outside the checkout runs from a scratch folder, past its gate and beside merges (ADR-0020)', async () => {
+    const env = await supervised([task('t1', 1)], { config: { autonomousMode: false }, settings: { supervisorLevel: 'off' } });
+    await userTurn(env);
+
+    void runScript(env, { title: 'Watch CI', commands: [['gh', 'run', 'watch', '--exit-status']], outsideCheckout: true });
+    await until(() => cards(env).length === 1);
+
+    const { detail } = cards(env)[0];
+    expect(detail).not.toContain('at the workspace root');
+    expect(detail).toContain('from a scratch folder outside your checkout');
+    expect(detail).toContain('waits at no merge gate and runs beside every merge');
+  });
+
   it('in the user\'s turn under Full without autorun, asks on the card too', async () => {
     const env = await supervised([task('t1', 1)], { settings: { supervisorLevel: 'off', autorun: false } });
     await userTurn(env);
@@ -470,6 +483,21 @@ describe('run_script behind a closed merge gate', () => {
     await session.execute({ command: 'merge_all' }, { kind: 'user' });
 
     await until(() => scripts.spawnedIds().includes(script.id));
+  });
+
+  it('starts one marked as working outside the checkout at once, with no merge, and the task keeps the mark (ADR-0020)', async () => {
+    const env = await supervised([task('t1', 1)], { isolation: new FakeWorktreeIsolation(), config: { autonomousMode: true }, settings: { supervisorLevel: 'off', autorun: true } });
+    env.run.of('t1').reportComplete({ status: 'done', summary: '' });
+    await until(() => taskOf(env.session, 't1')!.status === 'completed');
+    await settled();
+    await userTurn(env, 'watch CI');
+
+    void runScript(env, { title: 'Watch CI', commands: [['gh', 'run', 'watch', '--exit-status']], dependencies: ['#1'], outsideCheckout: true });
+
+    await until(() => env.scripts.spawnedIds().length === 1);
+    expect(scriptTask(env)).toMatchObject({ title: 'Watch CI', outsideCheckout: true });
+    expect(env.session.mergeGate(scriptTask(env)!.id)).toEqual([]);
+    expect(env.session.runMergeView()).toMatchObject({ waitingAtGate: false });
   });
 });
 

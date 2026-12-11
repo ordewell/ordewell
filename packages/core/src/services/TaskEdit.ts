@@ -1,5 +1,5 @@
 import { isTaskType, writtenForbiddenFields } from '../models/TaskKind';
-import { opsFlag, skillNames, UPDATABLE_FIELDS, type RunnerId, type Task } from '../models/Task';
+import { opsFlag, outsideCheckoutFlag, skillNames, UPDATABLE_FIELDS, type RunnerId, type Task } from '../models/Task';
 import { taskPlacement } from './PlanTree';
 import { validateTaskEdit, type TaskEditActor } from './TaskEditValidator';
 import { assignableRunners, resolveAssignment, type AssignmentAdjustment, type AssignmentCatalog } from './TaskAssignment';
@@ -44,6 +44,7 @@ function editableChanges(actor: TaskEditActor, raw: Partial<Task> | undefined): 
   }
   if ('ops' in changes) changes.ops = opsFlag(changes.ops);
   if ('skills' in changes) changes.skills = skillNames(changes.skills);
+  if ('outsideCheckout' in changes) changes.outsideCheckout = outsideCheckoutFlag(changes.outsideCheckout);
   return clearedBodyFields(changes);
 }
 

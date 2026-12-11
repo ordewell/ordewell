@@ -1,4 +1,4 @@
-import { flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, waitsOnFailedTurn, type RetryNote, type Task, type TaskReportTo, type TaskStatus } from '../models/Task';
+import { flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, waitsOnFailedTurn, worksOutsideCheckout, type RetryNote, type Task, type TaskReportTo, type TaskStatus } from '../models/Task';
 import { resolveTaskRef, resolveUserTaskRef } from './TaskRefs';
 import { shownMachine, type MachineLabel } from '../models/Machine';
 import { actorAuthority, type ExecutionActor, type ExecutionCommandName, type ExecutionRecord, type ScriptConsent, type ScriptResult, type SupervisorLevel } from '../models/Execution';
@@ -15,7 +15,7 @@ import { STOPPED_BEFORE_START, type StartAdmission, type TaskOrchestrator } from
 import type { ApprovalRecord } from './ApprovalRecord';
 import type { RunControls } from './SessionSaves';
 import { runOrigin } from './RunSupervision';
-import { waitOf, type StartWait } from './readiness';
+import { onlyAtGate, waitOf, type StartWait } from './readiness';
 import { heldDependencies } from './blocking';
 import { escalationAct, type Escalation } from './escalations';
 import { checkStart, type CheckStart } from './LoopRounds';
@@ -92,7 +92,7 @@ export type ExecutionCommand =
    * still running. Exactly one of `commands` or `script`; `dependencies` are
    * references to tasks in the plan now.
    */
-  | { command: 'run_script'; title: string; commands?: string[][]; script?: string; timeoutMs?: number; dependencies?: string[] };
+  | { command: 'run_script'; title: string; commands?: string[][]; script?: string; timeoutMs?: number; outsideCheckout?: boolean; dependencies?: string[] };
 
 type RunScript = Extract<ExecutionCommand, { command: 'run_script' }>;
 
@@ -178,7 +178,7 @@ export interface WaitingRequest {
 export type RunReads = Pick<TaskOrchestrator,
   | 'isScheduling' | 'startsHeld' | 'hasLiveWork' | 'runHeld' | 'scheduledRun' | 'startsPending' | 'loopCarried' | 'awaitsResume' | 'advancesOnItsOwn'
   | 'getAttempt' | 'holdsSlot' | 'repairWait' | 'loopRunsOn' | 'startWaits' | 'revertScope' | 'awaitsCheckpoint'
-  | 'admitStart' | 'readyFailed' | 'startAtGate' | 'parkedNow' | 'freshStartOf'>;
+  | 'admitStart' | 'readyFailed' | 'startAtGate' | 'parkedNow' | 'freshStartOf' | 'gatesMergeByThemselves'>;
 
 /** Who approved what to run (ADR-0029, ADR-0035); a start the seam consented to approves before it acts. */
 export type ApprovalReads = Pick<ApprovalRecord, 'planApproved' | 'isApproved' | 'waitsForApproval' | 'approve' | 'approvePlan'>;
@@ -349,7 +349,7 @@ function userTurnRefusals(controls: SurfaceControls, mergesByThemselves: boolean
   return {
     // Automatic merging makes the merge itself, so a planner told to have the user merge would ask for what needs no one.
     merge: mergesByThemselves
-      ? 'Merging is the user\'s, and automatic merging is on: landed work merges by itself at its merge gate and at the end of the run. Do not ask the user to merge.'
+      ? 'Merging is the user\'s, and automatic merging is on: landed work merges by itself at the merge gate of an approved task and at the end of the run. A task added since the user ran the plan waits for them to start it, and its gate merges then. Do not ask the user to merge.'
       : `Merging the run's landed work is the user's: they are in this conversation, and merge it themselves (${controls.merge}). Tell them the work is ready to merge.`,
     notApprovedYet: `The user has not run this plan yet, and they run it themselves (${controls.runPlan}). Ask them to.`,
     checkpointIsUsers: `A checkpoint is the user's to answer in their own turn: they are in this conversation. ${checkpoint} Only the supervisor at Act answers one, in a wake-up turn.`,
@@ -624,7 +624,8 @@ export class ExecutionCommands {
    * P2). Who may is ADR-0035's table ({@link scriptConsent}). A
    * card unanswered or denied leaves the task in the plan, unapproved, for the
    * user to start or remove: absence is denial (ADR-0008, T5). It takes the
-   * merge gate and the Merge-all exclusion an ops task takes as it starts, and
+   * merge gate and the Merge-all exclusion an ops task takes as it starts,
+   * unless it works outside the checkout (ADR-0020), and
    * answers with the task's result, or after a minute that it is still
    * running, when its end is owed to the planner as a report (ADR-0037, R2).
    */
@@ -704,7 +705,7 @@ export class ExecutionCommands {
     if (gate.length > 0) {
       this.orchestrator.startAtGate(taskId);
       this.host.owe(taskId, to);
-      return answered('gated', `Added ${label}, approved to run, but it waits at its merge gate: the work of ${named(gate)} is not merged into the user's branch yet. ${this.host.mergesByThemselves() ? 'It starts once automatic merging merges that work, by itself' : `It starts once the user merges it (${this.host.userControls().merge})`}, and its result reaches you in a run update when it ends. Tell the user.`);
+      return answered('gated', `Added ${label}, approved to run, but it waits at its merge gate: the work of ${named(gate)} is not merged into the user's branch yet. ${this.orchestrator.gatesMergeByThemselves ? 'It starts once automatic merging merges that work, by itself' : `It starts once the user merges it (${this.host.userControls().merge})`}, and its result reaches you in a run update when it ends. Tell the user.`);
     }
     const unready = this.scriptUnready(started.task);
     if (unready) return this.refuse(command, actor, started, `Approved ${label}, but it did not start: ${unready} It stays in the plan, approved: start it with run_task once that clears.`);
@@ -860,7 +861,8 @@ export class ExecutionCommands {
   /** How a refusal points `actor` on: the user is told their controls, a model its tools and the user's actions. */
   private voiceOf(actor: ExecutionActor): Voice {
     const controls = this.host.userControls();
-    const merges = this.host.mergesByThemselves();
+    // A gate merges by itself only in an open run: once it has closed, a refused start waits for Merge all whatever the setting says.
+    const merges = this.host.mergesByThemselves() && this.orchestrator.gatesMergeByThemselves;
     switch (actor.kind) {
       case 'user': return USER_VOICE;
       case 'supervisor':
@@ -1127,6 +1129,8 @@ export class ExecutionCommands {
     if (approval && 'refusal' in approval) return approval;
 
     const behind = this.heldBehind(located, waits, voice, tasks);
+    // A first start of a task held back by nothing but its gate, and the approval this start records: approved, it waits there as any approved task does.
+    if (behind && how === 'run' && !settled && onlyAtGate(waits, ['unapproved', 'start-hold'])) return this.startAtGate(located, actor, waits, approval, behind);
     if (behind) return { refusal: behind };
     // A retry under a running scheduler is left to it, as the Retry button leaves it, so only a start of our own takes a slot.
     const live = this.all(tasks).filter(({ task: t }) => this.orchestrator.holdsSlot(t.id)).length;
@@ -1155,6 +1159,30 @@ export class ExecutionCommands {
         };
       },
     };
+  }
+
+  /**
+   * A start of a task held back by nothing but its merge gate and its
+   * approval, which this start records. With automatic merging on, the gate
+   * merges by itself and the task starts then: it waits there, a queued start
+   * where nothing schedules the run. Otherwise the user's Start still approves
+   * it, and is refused with what gets it past the gate.
+   */
+  private startAtGate(located: Located, actor: ExecutionActor, waits: readonly StartWait[], approval: { approves: Located[] } | null, behind: string): Prepared {
+    const { task } = located;
+    if (this.orchestrator.gatesMergeByThemselves) {
+      const gate = (waitOf(waits, 'merge-gate')?.unmerged ?? []).flatMap((id) => this.located(id) ?? []);
+      return {
+        ...approval,
+        act: async () => {
+          this.orchestrator.startAtGate(task.id);
+          return { message: `${capitalize(describe(located))} is approved and waits at its merge gate: the work of ${named(gate)} is not merged into the user's branch yet. Automatic merging merges that work by itself, and it starts then.` };
+        },
+      };
+    }
+    // Only the user's own Start approves a task it then cannot start: a model's would ask the user for a start that does not come.
+    if (actor.kind !== 'user' || !waitOf(waits, 'unapproved')) return { refusal: behind };
+    return { act: async () => { throw new Error(behind); } };
   }
 
   /** Why the work this task builds on keeps a start of it, a fresh one or a continue, from running now; null when it does not. */
@@ -1756,7 +1784,9 @@ export class ExecutionCommands {
     const how = located?.task.type === 'ai'
       ? ` It runs on ${located.task.assignedRunner}${located.task.taskMode ? ` in ${located.task.taskMode} mode` : ''}, as the plan set it.`
       : script
-        ? ' Ordewell runs exactly what is shown, in order, at the workspace root, with no model.'
+        ? located && worksOutsideCheckout(located.task)
+          ? ' Ordewell runs exactly what is shown, in order, with no model, from a scratch folder outside your checkout, so a relative path does not reach your files. It waits at no merge gate and runs beside every merge, yours included.'
+          : ' Ordewell runs exactly what is shown, in order, at the workspace root, with no model.'
         : ' Each task runs on its runner, in the mode the plan set.';
     const one = approves.length === 1;
     const approving = command.command === 'run_script'
@@ -1924,9 +1954,9 @@ function modelVoice(controls: SurfaceControls, mergesByThemselves: boolean): Voi
     resume: 'Resume it in its saved session with retry_task from "session".',
     retry: 'Start a new attempt with retry_task.',
     landKept: 'Once git can commit, land its kept work with retry_task from "session"; it runs nothing again.',
-    // Asking the user for a merge automatic merging makes would ask for what needs no one.
+    // A start the gate alone holds is not refused when automatic merging merges for it, so a refusal here is a merge that does not come by itself.
     passGate: mergesByThemselves
-      ? `Automatic merging merges that work at the gate by itself; let it, or ask the user to force start it (${controls.forceStart}).`
+      ? `Automatic merging does not merge for this start: it merges at a gate only for a task that waits on nothing else to start. Ask the user to merge (${controls.merge}), or to force start it (${controls.forceStart}).`
       : `Ask the user to merge (${controls.merge}), or to force start it (${controls.forceStart}).`,
     startOver: 'A fresh retry (from "fresh") starts it over from its prompt.',
     goOnStopped: 'retry_task from "session" goes on in its saved session with the work it kept; from "fresh" starts it over from its prompt.',
@@ -2213,8 +2243,20 @@ export function mergeStopped(result: IsolationMergeResult): string {
     case 'merged': return 'it merged';
     case 'blocked': {
       const off = result.blocked.filter((b) => b.reason === 'wrong-branch');
-      if (off.length === 0) return 'the user\'s checkout has changes that overlap what it would merge';
-      return off.map((b) => `${b.repo === '.' ? 'the checkout' : b.repo} is ${b.actual ? `on ${b.actual}` : b.rebasing ? 'in the middle of a rebase' : 'on a detached HEAD'}, not ${b.expected}, which the run started on`).join('; ');
+      if (off.length > 0) return off.map((b) => `${b.repo === '.' ? 'the checkout' : b.repo} is ${b.actual ? `on ${b.actual}` : b.rebasing ? 'in the middle of a rebase' : 'on a detached HEAD'}, not ${b.expected}, which the run started on`).join('; ');
+      // Only edits in the checkout overlap what it would merge; an index lock or a merge in progress is said as what it is.
+      const overlap = 'the user\'s checkout has changes that overlap what it would merge';
+      const clauses = result.blocked.map((b) => {
+        const where = b.repo === SELF_REPO ? 'the user\'s checkout' : b.repo;
+        switch (b.reason) {
+          case 'index-locked': return `another git process held the index lock (.git/index.lock) of ${where}`;
+          case 'merge-in-progress': return `${where} has a merge in progress`;
+          case 'partial-landing': return `${where} holds part of a task whose landing could not be rolled back`;
+          case 'git-error': return `git could not check ${where}`;
+          default: return overlap;
+        }
+      });
+      return [...new Set(clauses)].join('; ') || overlap;
     }
     case 'conflict': return `it conflicts in ${result.repo}${result.files?.length ? `: ${result.files.slice(0, 5).join(', ')}` : ''}`;
     case 'failed': return `it failed in ${result.repo}`;

@@ -86,7 +86,7 @@ the task ([ADR-0029](0029-the-supervisor.md)).
 | `out-of-rounds` | A loop's check, `outOfRounds` | Retry, Continue, Skip, Mark complete | as above; a retry starts its rounds over ([ADR-0045](0045-a-check-repeats-with-its-fix-until-it-passes.md)) |
 | `merge-gate` | Not started, held by nothing but its gate | Merge all; Force start, or Mark complete for a user task | `merge_all`, `force_start`, `mark_complete` |
 | `on-hold` | Not started, held by nothing but its hold | Retry, Force start; Force start alone for a reverted task behind a dependency, whose retry the seam refuses until that has finished; Mark complete alone for a user task, which no runner starts | `retry_task`, `force_start`, `mark_complete` |
-| `unapproved` | Not started, nothing else holds it, added since the plan was approved ([ADR-0035](0035-effects-are-consented-and-recorded.md)), or waited on by a loop carried on | Start | `run_task` |
+| `unapproved` | Not started, nothing else holds it, added since the plan was approved ([ADR-0035](0035-effects-are-consented-and-recorded.md)), or waited on by a loop carried on; with Ordewell merging at gates by itself, its merge gate too, which merges once it is started | Start | `run_task` |
 | `no-prompt` | Not started, nothing to run | Skip | `skip_task` |
 | `by-hand` | A user task nothing else holds | Mark complete | `mark_complete` |
 | `merge-all` | Landed work, nothing moving and no gate listed | Merge all | `merge_all` |
@@ -143,7 +143,7 @@ would be after, Retry and Force start included.
 | `usage-limit`, `merging`, `completing`, `resolver` | Each clears by itself, or its cause is listed. |
 | `started`, `repeating` | A task under way, or a check between rounds, listed above by whether anything will run it. |
 | A task with any of these besides a wait of its own | Its turn comes once they clear: it waits on a person only then. |
-| A merge gate while Ordewell merges at gates by itself | The scheduler merges it, unless a merge stopped, which lists it again, or an ops task running in the checkout holds the merge, which lists it until that task ends ([ADR-0020](../isolation/0020-ops-tasks-and-merge-gates.md)). |
+| A merge gate while Ordewell merges at gates by itself | It is merged with nobody asked, whether or not the scheduler drives the run, unless a merge stopped, which lists it again, or an ops task running in the checkout holds the merge, which lists it until that task ends ([ADR-0020](../isolation/0020-ops-tasks-and-merge-gates.md)). The gate of a task waiting for approval is no such gate: it is listed as `unapproved`. |
 | Landed work while anything could still land more | Merge all is offered at a gate or once nothing moves. |
 | Landed work the run's close merges by itself | The run says it has ended just before it closes, and nobody has to answer that merge. A Stop, or a merge that stopped, leaves the work to the user, and it is listed. |
 | A planner approval | It times out by itself into a denial, and belongs to the conversation the user is told of it in, not to a task. |
@@ -552,3 +552,4 @@ reader takes it (`workspaceEnv.test.ts`, `VsCodeConfig.test.ts`).
 - 2026-12-02 — a task saved in progress whose attempt reached a verdict loads settled by it, not interrupted (ADR-0081).
 - 2026-12-07: a merge gate is listed while a running ops task holds its automatic merge.
 - 2026-12-09 — `by-hand` keeps Mark complete as its only option while the task's row offers Skip too ([ADR-0029](0029-the-supervisor.md)).
+- 2026-12-11 — with Ordewell merging at gates by itself, a gate is hidden only where that merge comes: a task added since the plan was approved and waiting at its gate is listed as `unapproved`, and Start approves it ([ADR-0029](0029-the-supervisor.md), "Merge at gates automatically"). Seen: such a task was listed nowhere, and Start was refused at its gate.

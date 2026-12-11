@@ -117,6 +117,18 @@ describe('PlanEditor.updateTask', () => {
     await expect(editor.updateTask('s1', { ops: true })).rejects.toThrow('subtask');
   });
 
+  it('marks a script task as working outside the checkout, reads anything but true as no mark, and refuses it on an AI task (ADR-0020)', async () => {
+    const watch = createTask({ id: 'w1', order: 3, title: 'Watch CI', type: 'script', commands: [['gh', 'run', 'watch']] });
+    const { editor, task } = setup({ tasks: [...tasks(), watch] });
+
+    await editor.updateTask('w1', { outsideCheckout: true });
+    expect(task('w1')!.outsideCheckout).toBe(true);
+    await editor.updateTask('w1', { outsideCheckout: 'yes' } as unknown as Partial<Task>);
+    expect(task('w1')!.outsideCheckout).toBeUndefined();
+
+    await expect(editor.updateTask('t2', { outsideCheckout: true })).rejects.toThrow('"Build" is not a script task, so it has no "outsideCheckout"');
+  });
+
   // Bug: the flip derived nothing, so the task ran on the legacy `build` default and its runner's own model.
   it('gives a manual task turned into an AI task the mode and model the planner path would', async () => {
     const manual = createTask({ id: 'm1', order: 3, title: 'Sign off', type: 'user', userSteps: [{ order: 1, instruction: 'by hand', completed: false }], assignedRunner: 'codex' });

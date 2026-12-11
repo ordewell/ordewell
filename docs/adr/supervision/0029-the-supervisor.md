@@ -725,17 +725,48 @@ A global user setting, merge automatically in `/settings`
 **usable with the supervisor Off.** When a task reaches a merge gate with
 nothing else holding it back — approved, off hold, its dependencies met — Ordewell
 runs Merge all itself, through the same queue as landings and the user's Merge
-all. A conflict, or a dirty overlap in the user's tree, aborts it with the tree
-untouched (ADR-0014's preflight, unchanged); the gate then waits for the user,
-with a notice and, if a supervisor is on, a wake-up. The timeline records
-"auto-merged for task N".
+all. A conflict, or a dirty overlap in the user's tree, stops it with the tree
+untouched (ADR-0014's preflight, unchanged); the gate then waits, as below,
+with one notice and, if a supervisor is on and the user has to act, one
+wake-up. The timeline records "auto-merged for task N".
 
-**At Act a merge only the user's checkout stopped is looked at again.** Where
-every block is a wrong branch, a merge in progress or uncommitted changes to
-the same files, `MergeBlockWait` reads git again after a minute, doubling, at
-most half an hour, changing nothing, and merges once it clears; the supervisor
-is not woken for it. A conflict, a partial landing or a git error still waits
-for someone.
+**A gate merges whatever drives the run, or nothing does.** The merge comes
+for a task anywhere in the plan held back by nothing but its gate, whether the
+scheduler drives the run, a usage limit holds it, its tasks were started one at
+a time, or a script `run_script` added waits at its gate. A merge that ends, a
+verdict while other work runs, the setting turned on and a close's own merge
+each look for such a gate again. No merge comes without a gate: a pause alone
+merges nothing. A usage-limit hold starts no plan task before its reset, on any
+runner, so while it lasts a gate merges only for what starts anyway: a queued
+start (a `run_script` or the user's Start) or a user task done by hand. Every
+other task is merged for at the reset, not before, so landed work stays
+revertable until a gate needs it or the run ends. A running ops task still holds the merge, and is named.
+
+**An added task waits for the user's Start first.** A task added since the
+user ran the plan is not approved, so no merge comes for its gate: needs-you
+lists it as waiting for approval (ADR-0053), never as a gate the merge hides.
+Start approves it, and its gate is then handled as any approved task's: merged
+by itself with the setting on, or refused naming Merge all with it off. A reply
+or the planner's facts say a merge comes by itself only where it does.
+
+**A stopped automatic merge is looked at again, at every level.** One stop
+never turns automatic merging off for the run: it holds gate and end-of-run
+merges only until what stopped it clears, then both merge again. Where every
+block is a wrong branch, a merge in progress or uncommitted or untracked files
+in the merge's way (git's own refusal included, in a lone repo too), or an
+index another git process held locked as the merge began,
+`MergeBlockWait` reads git again after a minute, doubling, at most half an
+hour, changing nothing, and merges once it clears; the supervisor is not woken
+for it. A conflict, a partial landing or a git error waits for the user: the
+needs-you entry names the repo, the files and what to do, and on the same
+schedule Ordewell reads the user's checked-out HEAD in each repo of the run
+(one `rev-parse` each, against the HEAD read just before the merge) and tries
+again once one in a repo it stopped in has moved. A fix the user makes is
+seen at the next look, up to half an hour later once the schedule has grown;
+the user's Merge all goes ahead at once, as before. Each
+stop is said once: a retry that stops on the same repos, reasons and files
+adds no notice, `isolation_merge` or wake-up, and keeps the schedule it was on.
+With the setting off nothing of this runs.
 
 **At Act outside Full, nothing merges runner configuration nobody asked for.**
 While the integration branch holds a runner configuration path that landed and
@@ -757,7 +788,8 @@ either:
   "auto-merged" timeline entry, a notice and the `isolation_merge` broadcast.
   If that merge stops (conflict, dirty overlap, failure) the run is handed off
   to the user, and a supervisor that is watching gets an `auto_merge_stopped`
-  event. The settings key is `mergeAtGatesAutomatically`. The run update the
+  event when the user has to act; once what stopped it clears, as above, the
+  run's merge is made after all. The settings key is `mergeAtGatesAutomatically`. The run update the
   run's end wakes the supervisor with says where its landed work stands:
   merged into the user's branch, with nothing to merge, or waiting for Merge
   all. A live planner hears of the merge nowhere else.
@@ -992,3 +1024,5 @@ approval card.
 - 2026-11-24 — the opening's goal waits on the plan from its admission, so a session is saved and listed while its first turn runs, and one whose first turn fails or is stopped keeps its goal and the failure. Before it, the file was first written when that turn landed, and a first turn that failed saved nothing.
 - 2026-12-02 — at Act the supervisor may allow what the request classifier allows, requests and checkpoints are denied after ten minutes, the wake-up rate pauses instead of lowering, failed wake-ups retry, and a blocked automatic merge is looked at again ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).
 - 2026-12-09 — the surfaces offer the user's Skip on a top-level task that has not started, outside a loop, an ops or script task's merge gate and a parent with subtasks left, asking once when tasks wait on it; the supervisor's rule is unchanged.
+- 2026-12-11 — a merge gate is merged automatically whether or not the scheduler drives the run (a usage-limit hold, single starts, a script queued at its gate), turning the setting on merges an open gate, and a task added since the plan was approved waits at its gate for the user's Start, which approves it. Seen: a gate in a held or single-start run waited until the run ended, an added task at a gate was listed nowhere, and replies promised a merge that did not come.
+- 2026-12-11 — a stopped automatic merge no longer stops automatic merging for the run: below Act too, a block the user's checkout clears is waited out, and a conflict, partial landing or git error is tried again once the user's checked-out HEAD moves where it stopped, each stop said once. Seen: one refused merge (a dirty overlap on 2 Dec, a repo on the wrong branch on 24-25 Nov) left whole runs unmerged.

@@ -1236,9 +1236,9 @@ export class Session {
         open: scheduled || resumable,
         advancing: advancesOnItsOwn,
         merging: this.orchestrator.isMerging,
-        autoMerges: this.orchestrator.mergesAtGates,
+        autoMerges: this.orchestrator.gatesMergeByThemselves,
         mergesAtClose: this.orchestrator.mergesAtClose,
-        mergeWait: this.orchestrator.autoMergeWait?.blocked ?? null,
+        mergeWait: this.orchestrator.autoMergeWait,
         merge: this.runMergeView(),
         mergeHold: this.mergeHold(),
         opsInCheckout: this.opsInCheckout(),
@@ -1444,6 +1444,7 @@ export class Session {
       ...(call.commands !== undefined ? { commands: call.commands } : {}),
       ...(call.script !== undefined ? { script: call.script } : {}),
       ...(call.timeoutMs !== undefined ? { timeoutMs: call.timeoutMs } : {}),
+      ...(call.outsideCheckout !== undefined ? { outsideCheckout: call.outsideCheckout } : {}),
       ...(call.dependencies !== undefined ? { dependencies: call.dependencies } : {}),
     };
     // A script attaches no skill, so nothing waits between the check and the start that follows it.
@@ -3026,7 +3027,7 @@ export class Session {
       this.orchestrator.delegationChanged();
     }
     // The scheduler reads the setting as it decides; a gate already reached merges now, not at the next event.
-    if (changes.mergeAtGatesAutomatically) this.orchestrator.runSettingsChanged();
+    if (changes.mergeAtGatesAutomatically !== undefined) this.orchestrator.runSettingsChanged();
   }
 
   private idlePlan(): LegacyPlanState {

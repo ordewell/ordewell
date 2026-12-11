@@ -26,6 +26,9 @@ export interface Continuation {
  * - `ops`: an ops task's attempt, from the workspace root (ADR-0020). A
  *   script task's attempt is one too (ADR-0035), though it is told nothing:
  *   it runs its body, with no runner or prompt.
+ * - `outside`: the attempt of a script task that works outside the checkout
+ *   (ADR-0020), from a scratch folder of its own: it holds no merge, decides
+ *   no isolation and has no tree to check.
  * - `repair`: a conflict repair, in the worktree kept for it (ADR-0015).
  * - `continuation`: the task's saved runner session resumed with the user's
  *   message (ADR-0018), running where the task it continues runs; `work`
@@ -43,6 +46,7 @@ export type AttemptKind =
   | { readonly kind: 'change' }
   | { readonly kind: 'readOnly' }
   | { readonly kind: 'ops' }
+  | { readonly kind: 'outside' }
   | { readonly kind: 'repair'; readonly repair: RepairAttempt }
   | ({ readonly kind: 'continuation'; readonly work: TaskWork } & Readonly<Continuation>)
   | { readonly kind: 'carryOver'; readonly from: RunnerId; readonly parked?: string }
@@ -50,11 +54,11 @@ export type AttemptKind =
 
 /**
  * What a task's work is, whichever attempt does it: a change that lands, an
- * ops task's effects from the checkout (ADR-0020), or a read-only task's,
- * which lands nothing (ADR-0046), or a child plan's (ADR-0055), which lands
- * unless it is read-only.
+ * ops task's effects from the checkout (ADR-0020) or from outside it, a
+ * read-only task's, which lands nothing (ADR-0046), or a child plan's
+ * (ADR-0055), which lands unless it is read-only.
  */
-export type TaskWork = 'change' | 'ops' | 'readOnly' | 'delegated' | 'delegatedReadOnly';
+export type TaskWork = 'change' | 'ops' | 'outside' | 'readOnly' | 'delegated' | 'delegatedReadOnly';
 
 /**
  * The kind of an attempt about to start, from what its task's work is and
@@ -95,6 +99,11 @@ function inCheckout(kind: AttemptKind): boolean {
   return kind.kind === 'ops' || (kind.kind === 'continuation' && kind.work === 'ops');
 }
 
+/** A script task's attempt that works outside the checkout (ADR-0020), in a scratch folder of its own. */
+export function outsideCheckout(kind: AttemptKind): boolean {
+  return kind.kind === 'outside' || (kind.kind === 'continuation' && kind.work === 'outside');
+}
+
 /**
  * Whether the attempt lands nothing (ADR-0046): a read-only task's, fresh or
  * continued. Its worktree goes whatever it changed, and its report is its result.
@@ -119,7 +128,8 @@ export function writesCommit(kind: AttemptKind): boolean {
  * ops attempt acts from, and it is the one collision the planner cannot order,
  * because the merge is the user's. Both sides read this: an attempt it holds
  * does not start while a merge is under way, and a merge does not start while
- * one runs, unless the user confirms it, knowing where the task works.
+ * one runs, unless the user confirms it, knowing where the task works. Work
+ * outside the checkout is not held: a merge does not touch it.
  */
 export function mergeExcludes(kind: AttemptKind): boolean {
   return inCheckout(kind);
@@ -128,10 +138,11 @@ export function mergeExcludes(kind: AttemptKind): boolean {
 /**
  * Whether starting the attempt makes the run decide whether it isolates
  * (ADR-0020). Work in the checkout needs no worktree, so a run of only ops
- * tasks never asks and is never blocked by a dirty tree.
+ * tasks never asks and is never blocked by a dirty tree. Nor does work
+ * outside the checkout.
  */
 export function decidesIsolation(kind: AttemptKind): boolean {
-  return !inCheckout(kind);
+  return !inCheckout(kind) && !outsideCheckout(kind);
 }
 
 /**
@@ -181,7 +192,8 @@ export function checksTree(kind: AttemptKind): boolean {
  * (ADR-0059): the kind is resolved here, before a backend sees it.
  */
 export function attemptWorkspace(kind: AttemptKind): LeaseWorkspaceIntent {
-  if (inCheckout(kind)) return { kind: 'checkout' };
+  // Work outside the checkout opens it too, for the variables it runs with and a container's copy: on this host it runs from a scratch folder.
+  if (inCheckout(kind) || outsideCheckout(kind)) return { kind: 'checkout' };
   if (kind.kind === 'repair') return { kind: 'worktree', intent: 'repair' };
   // A child's code root, which a Continue reopens whether or not it lands (ADR-0055 D17).
   if (kind.kind === 'continuation' && kind.work === 'delegatedReadOnly') return { kind: 'worktree', intent: 'restore' };
@@ -256,6 +268,7 @@ export function composeAttemptPrompt(kind: AttemptKind, src: AttemptPromptSource
       // A merge to resolve is not the task's own work, so its skills do not
       // apply, nor a check's verdict rule: the repair confirms no problem.
       return composed(composePromptParts({ ...task, prompt: src.repairPrompt(task), loop: undefined, retryNote: undefined }, plan, every));
+    case 'outside':
     case 'ops':
       // Its effects outlive a failed attempt and are never rolled back, so
       // the next one is told what the last one did.

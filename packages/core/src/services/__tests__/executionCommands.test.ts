@@ -6,7 +6,8 @@ import type { IRunner } from '../../interfaces/IRunner';
 import type { SessionMessage } from '../SessionMessage';
 import type { ExecutionActor } from '../../models/Execution';
 import type { ConversationRequest, ConversationTurn } from '../AiService';
-import { ExecutionCommands, type ApprovalReads, type ExecutionCommand, type ExecutionCommandsDeps, type ExecutionHost, type RunReads } from '../ExecutionCommands';
+import { ExecutionCommands, mergeStopped, type ApprovalReads, type ExecutionCommand, type ExecutionCommandsDeps, type ExecutionHost, type RunReads } from '../ExecutionCommands';
+import type { StartWait } from '../readiness';
 import type { RunControls } from '../SessionSaves';
 import { PlanStore } from '../PlanStore';
 import { ApprovalRecord } from '../ApprovalRecord';
@@ -1053,6 +1054,30 @@ describe('the command seam: merge_all', () => {
     expect(env.session.mergeGate('o2')).toEqual(['t1']);
   });
 
+  it('says another git process held the index lock, not that the checkout has overlapping changes', async () => {
+    const env = await landed({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'index-locked', files: [] }] });
+
+    const result = await env.run({ command: 'merge_all' }, { kind: 'supervisor', level: 'act' });
+
+    expect(result).toEqual({
+      ok: false, outcome: 'refused',
+      message: 'Merge all stopped: another git process held the index lock (.git/index.lock) of the user\'s checkout. Nothing was merged; tell the user, who resolves it.',
+    });
+    expect(env.session.mergeGate('o2')).toEqual(['t1']);
+  });
+
+  it.each<[string, Parameters<typeof mergeStopped>[0], string]>([
+    ['uncommitted changes', { outcome: 'blocked', blocked: [{ repo: '.', reason: 'uncommitted-changes', files: ['a.ts'] }] }, 'the user\'s checkout has changes that overlap what it would merge'],
+    ['a merge in progress', { outcome: 'blocked', blocked: [{ repo: 'api', reason: 'merge-in-progress', files: [] }] }, 'api has a merge in progress'],
+    ['an index lock in a repo', { outcome: 'blocked', blocked: [{ repo: 'api', reason: 'index-locked', files: [] }] }, 'another git process held the index lock (.git/index.lock) of api'],
+    ['a lock beside overlapping edits', {
+      outcome: 'blocked',
+      blocked: [{ repo: '.', reason: 'uncommitted-changes', files: ['a.ts'] }, { repo: 'api', reason: 'index-locked', files: [] }],
+    }, 'the user\'s checkout has changes that overlap what it would merge; another git process held the index lock (.git/index.lock) of api'],
+  ])('words a Merge all held back by %s by its reason', (_why, result, clause) => {
+    expect(mergeStopped(result)).toBe(clause);
+  });
+
 });
 
 describe('the command seam: tasks started one by one with run_task', () => {
@@ -1139,7 +1164,7 @@ describe('the command seam\'s extension points', () => {
     const orchestrator: RunReads = {
       isScheduling: false, startsHeld: false, hasLiveWork: true, runHeld: false, scheduledRun: false, startsPending: false, loopCarried: false, awaitsResume: false, advancesOnItsOwn: false,
       getAttempt: attempts(true), holdsSlot: () => true, repairWait: () => null, loopRunsOn: () => false, startWaits: () => [], revertScope: () => ({ taskIds: [] }), awaitsCheckpoint: () => false,
-      admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null,
+      admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null, gatesMergeByThemselves: false,
       ...over.orchestrator,
     };
     const controls: RunControls = {
@@ -1191,11 +1216,11 @@ describe('the command seam\'s extension points', () => {
   });
 
   /** Parts whose task 2 waits at its merge gate for task 1's work, on the terminal UI. */
-  function gated(mergesByThemselves: boolean): Over {
-    const tasks = [task('t1', 1, { status: 'completed' }), task('t2', 2, { dependencies: ['t1'] })];
+  function gated(mergesByThemselves: boolean, t2: Partial<Task> = {}, waits: StartWait[] = [{ kind: 'merge-gate', unmerged: ['t1'] }]): Over {
+    const tasks = [task('t1', 1, { status: 'completed' }), task('t2', 2, { dependencies: ['t1'], ...t2 })];
     return {
       host: { tasks: () => tasks, mergesByThemselves: () => mergesByThemselves },
-      orchestrator: { getAttempt: attempts(false), startWaits: () => [{ kind: 'merge-gate', unmerged: ['t1'] }] },
+      orchestrator: { getAttempt: attempts(false), startWaits: () => waits, gatesMergeByThemselves: mergesByThemselves },
     };
   }
 
@@ -1208,12 +1233,62 @@ describe('the command seam\'s extension points', () => {
     });
   });
 
-  it('never has a planner ask for the merge automatic merging makes at the gate (ADR-0030)', async () => {
-    const { commands } = seam(gated(true));
+  it('never has a planner ask for the merge automatic merging makes at the gate: the task waits there and starts once it merges (ADR-0030)', async () => {
+    const { commands, orchestrator } = seam(gated(true));
 
     const outcome = await commands.run({ command: 'run_task', task: 't2' }, PLANNER);
-    expect(outcome.message).toMatch(/Automatic merging merges that work at the gate by itself/);
-    expect(outcome.message).not.toMatch(/Ask the user to merge/);
+    expect(outcome).toEqual({
+      ok: true,
+      message: 'Task #2 "Task t2" is approved and waits at its merge gate: the work of task #1 "Task t1" is not merged into the user\'s branch yet. Automatic merging merges that work by itself, and it starts then.',
+    });
+    expect(orchestrator.startAtGate).toHaveBeenCalledWith('t2');
+  });
+
+  it('promises no merge by itself for a start automatic merging does not merge for: a retry at the gate (ADR-0030)', async () => {
+    const { commands, orchestrator } = seam(gated(true, { status: 'failed' }, [{ kind: 'started' }, { kind: 'merge-gate', unmerged: ['t1'] }]));
+
+    const outcome = await commands.run({ command: 'retry_task', task: 't2', from: 'fresh' }, PLANNER);
+    expect(outcome).toMatchObject({ ok: false });
+    expect(outcome.message).toContain('Automatic merging does not merge for this start');
+    expect(outcome.message).toContain('Ask the user to merge (/merge)');
+    expect(orchestrator.startAtGate).not.toHaveBeenCalled();
+  });
+
+  it('gives a planner refused at a gate in a closed run, automatic merging on, no reason about what else the task waits on: it waits on the user\'s merge', async () => {
+    const over = gated(true);
+    const { commands } = seam({ ...over, orchestrator: { ...over.orchestrator, gatesMergeByThemselves: false } });
+
+    expect(await commands.run({ command: 'run_task', task: 't2' }, PLANNER)).toMatchObject({
+      ok: false,
+      message: 'Task #2 "Task t2" waits at its merge gate: the work of task #1 "Task t1" is not merged into the user\'s branch yet. Ask the user to merge (/merge), or to force start it (/force-start <id>).',
+    });
+  });
+
+  it('has the user\'s Start of a task its gate alone holds wait there for the merge automatic merging makes', async () => {
+    const { commands, orchestrator, host } = seam(gated(true));
+
+    const outcome = await commands.run({ command: 'run_task', task: 't2' }, { kind: 'user' });
+    expect(outcome).toMatchObject({ ok: true });
+    expect(outcome.message).toContain('Automatic merging merges that work by itself, and it starts then.');
+    expect(orchestrator.startAtGate).toHaveBeenCalledWith('t2');
+    expect(host.startTask).not.toHaveBeenCalled();
+  });
+
+  it('refuses the user\'s Start at the gate with Merge all when automatic merging is off, as before', async () => {
+    const { commands, orchestrator, approvals } = seam(gated(false));
+
+    const outcome = await commands.run({ command: 'run_task', task: 't2' }, { kind: 'user' });
+    expect(outcome).toMatchObject({ ok: false, message: expect.stringContaining('Merge all first, or force start it.') });
+    expect(orchestrator.startAtGate).not.toHaveBeenCalled();
+    expect(approvals.approve).not.toHaveBeenCalled();
+  });
+
+  it('approves an added task the user starts at its gate, then refuses with Merge all when automatic merging is off', async () => {
+    const { commands, approvals } = seam(gated(false, {}, [{ kind: 'unapproved' }, { kind: 'merge-gate', unmerged: ['t1'] }]));
+
+    const outcome = await commands.run({ command: 'run_task', task: 't2' }, { kind: 'user' });
+    expect(outcome).toMatchObject({ ok: false, message: expect.stringContaining('Merge all first, or force start it.') });
+    expect(approvals.approve).toHaveBeenCalledWith(['t2']);
   });
 
   it('tells a planner how the user answers a checkpoint a message cannot (ADR-0030)', async () => {

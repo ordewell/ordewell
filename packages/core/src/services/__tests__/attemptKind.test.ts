@@ -17,6 +17,9 @@ const KINDS: Record<string, AttemptKind> = {
   'carried-over change': classifyAttempt('change', { carriedFrom: 'codex' }),
   'read-only': classifyAttempt('readOnly'),
   'continued read-only': classifyAttempt('readOnly', { continuation: resume }),
+  // A script task that works outside the checkout (ADR-0020); a script never continues, so the second only proves the rule holds.
+  outside: classifyAttempt('outside'),
+  'continued outside': classifyAttempt('outside', { continuation: resume }),
 };
 
 describe('classifyAttempt', () => {
@@ -75,6 +78,9 @@ describe('what each kind decides', () => {
     ['carried-over change', { writesCommit: true, mergeExcludes: false, decidesIsolation: true, checksTree: false, cwd: 'restored' }],
     ['read-only', { writesCommit: false, mergeExcludes: false, decidesIsolation: true, checksTree: false, cwd: 'throwaway' }],
     ['continued read-only', { writesCommit: false, mergeExcludes: false, decidesIsolation: true, checksTree: false, cwd: 'throwaway' }],
+    // The lease opens the workspace, for its variables; the host runs it from a scratch folder.
+    ['outside', { writesCommit: false, mergeExcludes: false, decidesIsolation: false, checksTree: false, cwd: 'workspace' }],
+    ['continued outside', { writesCommit: false, mergeExcludes: false, decidesIsolation: false, checksTree: false, cwd: 'workspace' }],
   ];
 
   it.each(table)('a %s attempt', (name, expected) => {
@@ -101,6 +107,8 @@ describe('mergeExcludes: the one rule Merge all and ops work share (ADR-0020)', 
     ['carried-over change', false],
     ['read-only', false],
     ['continued read-only', false],
+    ['outside', false],
+    ['continued outside', false],
   ])('%s attempt — excluded: %s', (name, excluded) => {
     expect(mergeExcludes(KINDS[name])).toBe(excluded);
   });
@@ -134,6 +142,8 @@ describe('attemptPrompt', () => {
     ['carried-over change', { has: ['ORIGINAL BODY', '### Skill: tdd', 'previous attempt on codex', 'may be unfinished'], lacks: ['## Previous attempt'], reads: [] }],
     ['read-only', { has: ['ORIGINAL BODY', '### Skill: tdd', 'keep it with the `save_patch` tool before you finish'], lacks: ['## Previous attempt'], reads: [] }],
     ['continued read-only', { has: ['nothing your earlier attempt changed was kept'], lacks: ['ORIGINAL BODY', 'Your previous changes are in the working tree'], reads: [] }],
+    // A script reads no prompt; the kind is still composed as an ops task's.
+    ['outside', { has: ['ORIGINAL BODY', '## Previous attempt', 'created resource group rg-dev'], lacks: [], reads: ['previousAttempt'] }],
   ];
 
   it.each(table)('a %s attempt', (name, expected) => {

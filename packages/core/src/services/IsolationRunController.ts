@@ -1174,15 +1174,17 @@ export class IsolationRunController {
    * tasks still to land. Once a settled run merged everything, it has nothing
    * left to hand over, so it is cleared up and forgotten; a branch the user's
    * HEAD somehow does not contain stays for the next run's sweep.
+   * `says`: whether to say how it went, which an automatic merge that
+   * stopped the same way as before does not.
    */
-  async merge(): Promise<IsolationMergeResult> {
+  async merge(says: (result: IsolationMergeResult) => boolean = () => true): Promise<IsolationMergeResult> {
     const run = this.requireRun();
     const repaired = repairedLanded(handoffOf(run));
     const result = await this.isolation.mergeIntoCheckedOut(run);
     const branch = handoffBranchName(run);
     const group = run.repos.some((r) => r.path !== SELF_REPO);
     const { level, message } = describeMergeResult(result, branch, group, repaired);
-    this.tell(level, message);
+    if (says(result)) this.tell(level, message);
     if (result.outcome !== 'merged') return result;
     await this.refreshInHead();
     if (!this.isOpen) await this.clearMerged(run);
@@ -1194,6 +1196,13 @@ export class IsolationRunController {
     const { run } = this;
     if (!run || !this.isolation.mergeBlocks) return null;
     return this.isolation.mergeBlocks(run);
+  }
+
+  /** The commit each repo of the run has checked out; null where the isolation cannot read it, or no run is isolated. */
+  async checkedOutHeads(): Promise<Record<string, string> | null> {
+    const { run } = this;
+    if (!run || !this.isolation.checkedOutHeads) return null;
+    return this.isolation.checkedOutHeads(run);
   }
 
   /** What git says of landed work a revert would take; see {@link IWorktreeIsolation.readLanded}. */

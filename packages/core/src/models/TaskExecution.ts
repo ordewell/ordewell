@@ -69,6 +69,7 @@ export const TASK_FIELDS = {
   commands: 'plan',
   script: 'plan',
   timeoutMs: 'plan',
+  outsideCheckout: 'plan',
   goal: 'plan',
   budget: 'plan',
   grants: 'plan',

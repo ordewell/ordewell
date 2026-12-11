@@ -81,6 +81,9 @@ export const MODE_NOT_THE_PLANNERS = '"taskMode" is the user\'s to choose: set "
 /** A manual task runs in no mode, so it cannot be read-only. */
 export const MANUAL_NOT_READ_ONLY = '"readOnly" is for AI tasks: a manual task runs in no mode';
 
+/** Why an AI or manual task cannot be marked as working outside the checkout (ADR-0020): only a script's body is known to. */
+export const OUTSIDE_CHECKOUT_SCRIPTS_ONLY = 'an AI or manual task works in your checkout or a worktree. Make it a script task, or leave it out';
+
 /** An ops task acts in the workspace (ADR-0020); a read-only task lands nothing (ADR-0046). */
 export const OPS_NOT_READ_ONLY = '"readOnly" is not for an ops task: it acts in the workspace, while a read-only task lands nothing';
 
@@ -256,6 +259,10 @@ export function plannedTask(spec: unknown, catalog: IntakeCatalog, at: Placement
   if ('error' in loop) errors.push({ taskId: id, field: 'loop', message: `${where} ${loop.error}` });
   // A manual task stores no ops flag, so this is the one place it can still be seen.
   if (raw.ops === true && !ai && !script) errors.push({ taskId: id, field: 'ops', message: `${where} ${opsPlacementRefusal(type, !!parent)}` });
+  // A delegated task refuses it with the rest of what it may not have, above.
+  if (raw.outsideCheckout === true && !script && !delegated) {
+    errors.push({ taskId: id, field: 'outsideCheckout', message: `${where} has "outsideCheckout", which only a script task can have: ${OUTSIDE_CHECKOUT_SCRIPTS_ONLY}` });
+  }
   if (raw.taskMode !== undefined && !script && !delegated) ignored.push({ taskId: id, field: 'taskMode', message: `${where}: ${MODE_NOT_THE_PLANNERS}` });
   if (type === 'user' && raw.readOnly === true) ignored.push({ taskId: id, field: 'readOnly', message: `${where}: ${MANUAL_NOT_READ_ONLY}` });
   const ops = raw.ops !== undefined ? raw.ops === true : base.ops;
@@ -305,6 +312,7 @@ export function plannedTask(spec: unknown, catalog: IntakeCatalog, at: Placement
     research: typeof raw.research === 'boolean' ? raw.research : base.research,
     skills: script || delegated ? undefined : from ? inheritedSkills(raw.skills, base.skills) : skillNames(raw.skills),
     ...body.fields,
+    ...(script && (raw.outsideCheckout === true || (raw.outsideCheckout === undefined && base.outsideCheckout === true)) ? { outsideCheckout: true } : {}),
     ...('loop' in loop && loop.loop ? { loop: loop.loop } : {}),
     ...(delegated ? delegatedFields(raw, base) : {}),
     ...(sealedScript ? { readOnly: true as const } : {}),

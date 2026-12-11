@@ -34,14 +34,21 @@ export function scriptBodyOf(task: BodyFields): ScriptBody | null {
   return task.commands ? { commands: task.commands.map((argv) => [...argv]), timeoutMs } : { script: task.script ?? '', timeoutMs };
 }
 
-/** Whether two versions of a task run the same body under the same limit; a task that is no script task has none. */
-export function sameScriptBody(a: BodyFields, b: BodyFields): boolean {
+/** What a yes to a script consents to: its body and limit, and whether it runs outside the checkout (ADR-0020). */
+type ConsentFields = BodyFields & Pick<Task, 'outsideCheckout'>;
+
+/**
+ * Whether two versions of a task run the same body under the same limit, in
+ * the same place; a task that is no script task has none. The mark is part of
+ * it: a script moved past its gate and beside merges is not what was approved.
+ */
+export function sameScriptBody(a: ConsentFields, b: ConsentFields): boolean {
   return JSON.stringify(bodyKey(a)) === JSON.stringify(bodyKey(b));
 }
 
 /**
- * The tasks an edit gave another script body or limit, a script made another
- * type of task among them. Consent is to a body, so each leaves the approved
+ * The tasks an edit gave another script body, limit or outside-the-checkout
+ * mark, a script made another type of task among them. Consent is to a body, so each leaves the approved
  * set: a yes to a literal script is no yes to a prompt a model interprets. A
  * task new to the plan was never in it.
  */
@@ -53,8 +60,8 @@ export function rewrittenScripts(before: readonly Task[], after: readonly Task[]
   }).map((t) => t.id);
 }
 
-function bodyKey(task: BodyFields): unknown {
-  return task.type === 'script' ? [task.commands ?? null, task.script ?? null, task.timeoutMs ?? DEFAULT_SCRIPT_TIMEOUT_MS] : null;
+function bodyKey(task: ConsentFields): unknown {
+  return task.type === 'script' ? [task.commands ?? null, task.script ?? null, task.timeoutMs ?? DEFAULT_SCRIPT_TIMEOUT_MS, task.outsideCheckout === true] : null;
 }
 
 /**

@@ -67,6 +67,11 @@ const TASK_FIELDS: Record<string, TaskField> = {
   commands: { schema: z.array(z.array(z.string())).describe('A script task\'s argument vectors, run in order with no shell, stopping at the first that fails. Exactly one of commands or script.') },
   script: { schema: z.string().describe('A script task\'s script, run by the research shell. Exactly one of commands or script.') },
   timeoutMs: { schema: z.number().describe('A script task\'s time limit in milliseconds; ten minutes when left out.') },
+  // ADR-0020.
+  outsideCheckout: {
+    schema: z.boolean().describe('A script task that only waits or polls outside the repository: run in a scratch folder, it holds and waits for no merge.'),
+    must: 'true or false',
+  },
   research: { schema: z.boolean().describe('A top-level read-only AI task whose report wakes the planner (ADR-0037 R1). Never in a loop body.'), must: 'true or false' },
   // ADR-0045.
   loop: {

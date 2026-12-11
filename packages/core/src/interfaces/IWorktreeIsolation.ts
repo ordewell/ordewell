@@ -451,8 +451,10 @@ export interface IsolationView {
  * was interrupted and could not be rolled back there, so its integration
  * branch holds part of a task. `wrong-branch`: the repo is not on the branch
  * the run started on, and the merge would land on some other one.
+ * `index-locked`: git refused the merge because another git process held the
+ * repo's index lock, before it touched anything.
  */
-export type IsolationMergeBlockReason = 'merge-in-progress' | 'conflict' | 'uncommitted-changes' | 'partial-landing' | 'wrong-branch' | 'git-error';
+export type IsolationMergeBlockReason = 'merge-in-progress' | 'conflict' | 'uncommitted-changes' | 'partial-landing' | 'wrong-branch' | 'index-locked' | 'git-error';
 
 export interface IsolationMergeBlock {
   repo: string;
@@ -487,7 +489,7 @@ export interface IsolationMergeBlock {
  */
 export type IsolationMergeResult =
   | { outcome: 'merged' }
-  | { outcome: 'blocked'; blocked: IsolationMergeBlock[] }
+  | { outcome: 'blocked'; blocked: IsolationMergeBlock[]; landed?: string[] }
   | { outcome: 'conflict' | 'failed'; repo: string; files?: string[]; landed?: string[]; error?: string };
 
 /**
@@ -903,6 +905,13 @@ export interface IWorktreeIsolation {
    * at again, to start once the user's checkout lets it.
    */
   mergeBlocks?(run: IsolationRun): Promise<IsolationMergeBlock[]>;
+
+  /**
+   * The commit each repo of the run has checked out, keyed by its path, read
+   * with nothing changed; a repo git cannot read is left out. What a merge
+   * that stopped for the user watches, to try again once they act there.
+   */
+  checkedOutHeads?(run: IsolationRun): Promise<Record<string, string>>;
 
   /**
    * The files the task's last landing brought that the user's checkout holds

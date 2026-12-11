@@ -115,7 +115,7 @@ describe('the SURFACE AND SETTINGS block', () => {
     const env = planning({ run: { mergeAtGatesAutomatically: true } });
     try {
       await opened(env);
-      expect(env.sent(0)).toContain('Automatic merging: on. Merges at merge gates and at the end of a run happen by themselves, so never ask the user to merge.');
+      expect(env.sent(0)).toContain('Automatic merging: on. Merges at the merge gates of approved tasks and at the end of a run happen by themselves, so never ask the user to merge; a task added since the user ran the plan waits for them to start it, and its gate merges then.');
     } finally {
       env.cleanup();
     }
