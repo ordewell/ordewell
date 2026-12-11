@@ -164,12 +164,16 @@ export function daemonHttpGet(
 }
 
 function httpGetWithToken(port: number, path: string, timeoutMs: number, token: string | undefined, hostPort?: number): Promise<DaemonHttpResponse> {
+  return httpRequestWithToken('GET', port, path, timeoutMs, token, hostPort);
+}
+
+function httpRequestWithToken(method: 'GET' | 'POST', port: number, path: string, timeoutMs: number, token: string | undefined, hostPort?: number): Promise<DaemonHttpResponse> {
   const headers: Record<string, string> = token ? { Authorization: bearerHeaderValue(token) } : {};
   // Admission wants loopback at the daemon's own port: through a forward
   // that is the remote port, not the one connected to (ADR-0084 M3).
   if (hostPort !== undefined) headers.Host = `127.0.0.1:${hostPort}`;
   return new Promise((resolvePromise, reject) => {
-    const req = http.get({ host: '127.0.0.1', port, path, timeout: timeoutMs, headers }, (res) => {
+    const req = http.request({ method, host: '127.0.0.1', port, path, timeout: timeoutMs, headers }, (res) => {
       // Decoded once the body is whole: a multi-byte character split across two
       // chunks would otherwise turn into U+FFFD at the seam.
       const chunks: Buffer[] = [];
@@ -178,6 +182,7 @@ function httpGetWithToken(port: number, path: string, timeoutMs: number, token: 
     });
     req.on('error', reject);
     req.on('timeout', () => { req.destroy(); reject(new Error('timeout')); });
+    req.end();
   });
 }
 
@@ -301,12 +306,22 @@ export type DaemonStopOutcome =
   | { kind: 'unverifiable'; filePid: number }
   /** Nothing was running; the stale PID file (and token) were removed. */
   | { kind: 'stale' }
-  | { kind: 'stopped'; pid: number; filePid: number };
+  | { kind: 'stopped'; pid: number; filePid: number }
+  /**
+   * The OS refused the signal (a daemon started elevated, as an ssh session
+   * of an administrator starts it on Windows, or another account's), and the
+   * daemon did not stop when asked either: it is left running, files and all.
+   */
+  | { kind: 'not-permitted'; pid: number; filePid: number };
+
+/** How long a stop waits for the daemon to exit before it leaves its token alone. */
+const STOP_EXIT_MS = 5_000;
 
 /**
  * Stop the daemon on `port` the way `ordewell stop --server` does: signal the
  * PID the daemon itself reports, and only when the PID file can be checked
- * against it, so a stale file never terminates an unrelated process.
+ * against it, so a stale file never terminates an unrelated process. A signal
+ * the OS refuses becomes a request to the daemon itself, with its token.
  */
 export async function stopDaemonAt(port: number = DEFAULT_DAEMON_PORT): Promise<DaemonStopOutcome> {
   let pidFile = daemonPidFilePath(port);
@@ -335,16 +350,51 @@ export async function stopDaemonAt(port: number = DEFAULT_DAEMON_PORT): Promise<
   }
 
   const pid = probe.identity.pid;
+  const token = readDaemonToken(port);
   try {
     process.kill(pid, 'SIGTERM');
   } catch (err) {
     const code = (err as Error & { code?: string }).code;
-    if (code !== 'ESRCH') throw err;
-    removeQuietly(pidFile);
-    return { kind: 'stale' };
+    if (code === 'ESRCH') {
+      removeQuietly(pidFile);
+      return { kind: 'stale' };
+    }
+    if (code !== 'EPERM') throw err;
+    if (!(await requestShutdown(port, token)) || !(await exited(port, pid))) return { kind: 'not-permitted', pid, filePid };
   }
   removeQuietly(pidFile);
+  // On Windows the signal is TerminateProcess, so the daemon's own shutdown
+  // never cleared its token. Only the one read before the stop goes: a daemon
+  // that has taken the port since minted its own.
+  if (token !== undefined && await exited(port, pid)) clearDaemonToken(port, token);
   return { kind: 'stopped', pid, filePid };
+}
+
+/**
+ * Ask the daemon to shut itself down. A connection cut before the answer is
+ * a daemon that went at once, which `exited` then confirms.
+ */
+async function requestShutdown(port: number, token: string | undefined): Promise<boolean> {
+  try {
+    const res = await httpRequestWithToken('POST', port, '/api/server/shutdown', 2000, token);
+    return res.status >= 200 && res.status < 300;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return code === 'ECONNRESET' || code === 'EPIPE';
+  }
+}
+
+/**
+ * Whether `pid` has gone, or at least let go of the port. The port counts
+ * because a caller the OS refused a signal may also be refused the look at
+ * the process (EPERM reads as alive) for as long as a handle keeps it open.
+ */
+async function exited(port: number, pid: number): Promise<boolean> {
+  for (const until = Date.now() + STOP_EXIT_MS; ;) {
+    if (!processAlive(pid) || (await probeDaemon(port, 500)).kind === 'unreachable') return true;
+    if (Date.now() > until) return false;
+    await new Promise((resolveTick) => setTimeout(resolveTick, 50));
+  }
 }
 
 function removeQuietly(file: string): void {

@@ -168,6 +168,12 @@ export async function stopDaemon(port: number = DEFAULT_PORT): Promise<boolean> 
     case 'stale':
       console.log('Server was not running (stale PID removed).');
       return true;
+    case 'not-permitted':
+      console.error(
+        `The server on port ${port} (PID ${outcome.pid}) runs elevated or as another account, so this session may not stop it, and it did not stop when asked. `
+        + `On Windows a server started over ssh by an administrator runs elevated. Stop it from that ssh session or an elevated terminal with: ${stopServerCommand(port)}`,
+      );
+      return false;
     case 'stopped':
       console.log(outcome.pid === outcome.filePid
         ? `Server stopped (PID ${outcome.pid}).`
@@ -230,8 +236,12 @@ const PORT_RELEASE_MS = 10_000;
  * the port. One with work under way, or too old to say, is left running: a
  * stop would cut that work off, so the user is told how to go on instead.
  */
+function stopServerCommand(port: number): string {
+  return `ordewell stop --server${port === DEFAULT_PORT ? '' : ` --port ${port}`}`;
+}
+
 async function stopIdleDaemon(port: number, found: DaemonProbe): Promise<void> {
-  const stopCommand = `ordewell stop --server${port === DEFAULT_PORT ? '' : ` --port ${port}`}`;
+  const stopCommand = stopServerCommand(port);
   const cannotDrive = `The server on port ${port} runs ${ranBy(found)}, which this Ordewell ${cliVersion()} cannot drive.`;
   const goOn = `Once nothing runs there, stop it with \`${stopCommand}\` and run this again.`;
   const live = found.kind === 'daemon' ? found.identity.live : undefined;

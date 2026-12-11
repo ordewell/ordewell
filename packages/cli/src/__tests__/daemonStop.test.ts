@@ -3,7 +3,7 @@ import fs from 'fs';
 import http from 'http';
 import os from 'os';
 import path from 'path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mintDaemonToken, readDaemonToken } from '@ordewell/core';
 import { homeEnv, setEnv } from '@ordewell/core/testing';
 import { DEFAULT_PORT, findFreePort, stopDaemon } from '../daemon';
@@ -55,6 +55,7 @@ describe('stopDaemon', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     restoreHome();
     for (const child of children.splice(0)) if (alive(child)) child.kill('SIGKILL');
     for (const server of servers.splice(0)) server.close();
@@ -95,5 +96,28 @@ describe('stopDaemon', () => {
     await exited;
 
     expect(alive(unrelated)).toBe(true);
+  });
+
+  // A daemon an administrator's ssh session started runs elevated on Windows,
+  // and the user's own session may not terminate it (#382 F1). One too old to
+  // serve the shutdown request cannot be stopped from here at all.
+  it('says where to stop a daemon it may neither signal nor ask to stop', async () => {
+    const daemon = lingeringProcess();
+    const realKill = process.kill.bind(process);
+    vi.spyOn(process, 'kill').mockImplementation((pid: number, signal?: string | number) => {
+      if (pid === daemon.pid && signal === 'SIGTERM') throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+      return realKill(pid, signal);
+    });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const port = await answerWith(200, JSON.stringify({ pid: daemon.pid, port: 0 }));
+    pidFile(port, daemon.pid!);
+
+    expect(await stopDaemon(port)).toBe(false);
+
+    expect(alive(daemon)).toBe(true);
+    const said = errors.mock.calls.map((call) => String(call[0])).join('\n');
+    expect(said).toContain(`PID ${daemon.pid}`);
+    expect(said).toContain('elevated');
+    expect(said).toContain(`ordewell stop --server --port ${port}`);
   });
 });

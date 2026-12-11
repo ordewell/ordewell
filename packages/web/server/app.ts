@@ -26,6 +26,7 @@ import {
   createUserGit,
   createWorkspaceReader,
   landingRuns,
+  type OkResponse,
   type ServerInfoResponse,
   type UserGit,
   type WorkspaceReader,
@@ -49,6 +50,8 @@ export function createApp(
   admission: AdmissionContext,
   reader: WorkspaceReader = createWorkspaceReader({ config: new WebConfig() }),
   userGit: UserGit = userGitFor(pool, reader),
+  /** The daemon's own shutdown; absent, as in an app a test builds, nothing serves a stop. */
+  stop?: () => void,
 ) {
   const app = new Hono();
 
@@ -82,6 +85,16 @@ export function createApp(
     live: pool.workLive(),
     runLive: pool.runLive(),
   } satisfies ServerInfoResponse));
+
+  // `ordewell stop --server` asks here when the OS refuses its signal: a
+  // daemon an administrator's ssh session started runs elevated on Windows,
+  // and the user's own session may not terminate it, but may hold its token.
+  app.post('/api/server/shutdown', (c) => {
+    if (!stop) return c.json({ ok: false, message: 'This server cannot be stopped on request.' }, 501);
+    // After the answer has left: the shutdown exits the process.
+    setTimeout(stop, 100);
+    return c.json({ ok: true } satisfies OkResponse);
+  });
 
   app.route('/api/sessions', sessionsRoute(pool));
   app.route('/api/sessions', childrenRoute(pool));

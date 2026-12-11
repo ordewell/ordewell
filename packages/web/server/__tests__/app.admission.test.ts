@@ -47,12 +47,12 @@ function fakePool(overrides: Partial<OrchestratorPool> = {}): OrchestratorPool {
  * A daemon on a real socket, so the Host header the admission check reads is
  * the one the transport actually produced rather than one a test invented.
  */
-async function startDaemon(pool: OrchestratorPool, maxBodyBytes?: number) {
+async function startDaemon(pool: OrchestratorPool, maxBodyBytes?: number, stop?: () => void) {
   const server = http.createServer();
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as AddressInfo).port;
   const admission = { port, token: TOKEN, tokenFile: TOKEN_FILE };
-  server.on('request', createRequestListener(createApp(pool, admission), admission, maxBodyBytes));
+  server.on('request', createRequestListener(createApp(pool, admission, undefined, undefined, stop), admission, maxBodyBytes));
   attachWsHandler(server, pool, admission);
   return {
     port,
@@ -227,6 +227,21 @@ describe('daemon admission control', () => {
       expect(getRunnerList.mock.calls).toEqual([['/w', { recheck: ['cursor-agent', 'qwen-code'] }], ['/w', {}]]);
     });
 
+    // What `ordewell stop --server` falls back to when the OS refuses its
+    // signal: a daemon started elevated, from an administrator's ssh session.
+    it('shuts the daemon down when asked with the token', async () => {
+      const stop = vi.fn();
+      const own = await startDaemon(fakePool(), undefined, stop);
+      try {
+        const res = await request(own.port, '/api/server/shutdown', { method: 'POST', headers: AUTH });
+        expect(res.status).toBe(200);
+        expect(JSON.parse(res.body)).toEqual({ ok: true });
+        await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+      } finally {
+        await own.close();
+      }
+    });
+
     it('reaches the API when it dials localhost by name', async () => {
       const res = await request(daemon.port, '/api/runners', {
         headers: { ...AUTH, host: `localhost:${daemon.port}` },
@@ -257,6 +272,7 @@ describe('daemon admission control', () => {
       ['GET', '/api/git/branches', undefined],
       ['GET', '/api/plans/s1/tasks/t1/diff', undefined],
       ['POST', '/api/approvals/s1/ap-1', JSON.stringify({ granted: true })],
+      ['POST', '/api/server/shutdown', undefined],
       ['POST', '/api/plans/s1/generate', JSON.stringify({ goal: 'x' })],
       ['PATCH', '/api/settings', JSON.stringify({ env: { NODE_OPTIONS: '--require /tmp/x.js' } })],
     ];
@@ -268,6 +284,18 @@ describe('daemon admission control', () => {
         body,
       });
       expect(res.status).toBe(401);
+    });
+
+    it('cannot shut the daemon down', async () => {
+      const stop = vi.fn();
+      const own = await startDaemon(fakePool(), undefined, stop);
+      try {
+        expect((await request(own.port, '/api/server/shutdown', { method: 'POST' })).status).toBe(401);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(stop).not.toHaveBeenCalled();
+      } finally {
+        await own.close();
+      }
     });
 
     it('cannot answer an approval prompt', async () => {

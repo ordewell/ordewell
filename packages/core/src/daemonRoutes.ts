@@ -156,6 +156,8 @@ interface SettingsUpdateRequest { run?: Partial<GlobalRunSettings>; sessionId?: 
 // Ids are `area.verb`, as the design's Daemon routes table names them.
 export const DAEMON_ROUTES = {
   'server.info': row<ServerInfoResponse>()({ method: 'GET', path: '/api/server' }),
+  // What a stop the OS refused a signal falls back to: a daemon started elevated may still end itself.
+  'server.shutdown': row<OkResponse>()({ method: 'POST', path: '/api/server/shutdown' }),
 
   'workspaces.list': row<WorkspacesResponse>()({ method: 'GET', path: '/api/workspaces' }),
   'workspaces.isolationPreview': row<IsolationPreviewResponse>()({ method: 'GET', path: '/api/workspaces/isolation-preview', query: WS }),
