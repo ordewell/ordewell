@@ -521,7 +521,7 @@ describe('overlays and the composer', () => {
   });
 
   it('keeps queued prompts at the foot of the transcript, above the plan', () => {
-    const state = screen(40, 30, { queuedPrompts: ['parked thought'], planner: 'planning' });
+    const state = screen(40, 30, { queuedPrompts: [{ text: 'parked thought' }], planner: 'planning' });
     const frame = render(state);
 
     expect(rowOf(frame, 'parked thought')).toBeGreaterThan(0);

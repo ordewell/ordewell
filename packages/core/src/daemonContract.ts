@@ -336,6 +336,8 @@ export interface ConversationForkResponse {
 /** A fork made by a rewind, with the full text of the message it was made just before. */
 export interface ConversationRewindResponse extends ConversationForkResponse {
   rewoundMessage: string;
+  /** The files the message was sent with, in the fork's attachments; absent when it had none. */
+  rewoundAttachments?: Attachment[];
 }
 
 export interface RewindTargetsResponse {

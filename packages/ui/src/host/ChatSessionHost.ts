@@ -127,7 +127,8 @@ export class ChatSessionHost {
   /** What was held before the session's turn was seen joins the queue every client is shown. */
   async shareHeld(): Promise<void> {
     if (!this.port.queue?.ready()) return;
-    const held = this.conversation.takeHeld();
+    // This host's composer attaches nothing yet, so its held prompts are words alone.
+    const held = this.conversation.takeHeld().map(({ text }) => text);
     for (const [at, text] of held.entries()) await this.holdOrQueue(text, held.slice(at + 1));
   }
 

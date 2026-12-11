@@ -81,7 +81,7 @@ describe('the shared planner queue', () => {
 
   it('shares what it held before the daemon\'s turn was seen, once it is', () => {
     const early = press(typed(turnRunning({ turnGate: NO_TURN }), 'use sqlite'), 'enter').state;
-    expect(early.queuedPrompts).toEqual(['use sqlite']);
+    expect(early.queuedPrompts).toEqual([{ text: 'use sqlite' }]);
 
     const { state, effects } = reduce(early, { type: 'sessionMessage', sessionId: SESSION, message: { type: 'planner_turn_started', turnId: 't2', prompt: 'plan it' } });
 

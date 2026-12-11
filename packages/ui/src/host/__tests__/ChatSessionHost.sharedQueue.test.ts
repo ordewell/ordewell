@@ -81,7 +81,7 @@ describe('the shared queue behind the chat', () => {
     const { chat, queue, state, posted } = harness();
     state.ready = false;
     await chat.send('use sqlite', true);
-    expect(posted('heldPrompts').at(-1)).toEqual({ type: 'heldPrompts', prompts: ['use sqlite'] });
+    expect(posted('heldPrompts').at(-1)).toEqual({ type: 'heldPrompts', prompts: [{ text: 'use sqlite' }] });
 
     state.ready = true;
     await chat.shareHeld();

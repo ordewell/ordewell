@@ -145,7 +145,7 @@ describe('an opening retried after a revived daemon', () => {
     await vi.waitFor(() => expect(h.deps.reviveDaemon).toHaveBeenCalled());
     expect(h.state.sessionId).toBe('session-opening');
     h.type('and then this');
-    expect(h.state.queuedPrompts).toEqual(['and then this']);
+    expect(h.state.queuedPrompts).toEqual([{ text: 'and then this' }]);
 
     revive.resolve(true);
     await h.settle();
@@ -395,7 +395,7 @@ describe('an opening retried after a revived daemon', () => {
     h.type('Opening goal');
     await vi.waitFor(() => expect(h.deps.reviveDaemon).toHaveBeenCalled());
     h.type('typed while down');
-    expect(h.state.queuedPrompts).toEqual(['typed while down']);
+    expect(h.state.queuedPrompts).toEqual([{ text: 'typed while down' }]);
 
     revive.resolve(false);
     await h.settle();

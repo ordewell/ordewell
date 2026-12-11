@@ -203,7 +203,7 @@ export function footerHints(state: TuiState): string[] {
  */
 export function queuedPromptRows(state: TuiState, cols: number): string[] {
   // The daemon's queue first: what is held here is newer, and not sent to it yet.
-  const rows = [...state.sharedQueue, ...state.queuedPrompts.map((text) => ({ text, own: true }))];
+  const rows = [...state.sharedQueue, ...state.queuedPrompts.map(({ text }) => ({ text, own: true }))];
   const newest = rows.length - 1;
   const takeBack = (own: boolean): string => (!own ? ' · ctrl-r removes' : state.editor.text.trim() ? ' · esc drops' : ' · esc takes back');
   return rows.flatMap(({ text, own }, i) => queuedBubble(text, i === newest ? [' · queued', takeBack(own), ' · ctrl-s sends all now'] : [' · queued'], cols));

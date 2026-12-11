@@ -1,4 +1,5 @@
 import type { MachineLabel } from '../models/Machine';
+import type { Attachment } from '../models/Attachment';
 import type { AccountLimitSnapshot } from '../models/AccountLimits';
 import type { RunnerSignIn } from './signInHint';
 import { rejoinPlanTree, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type LegacyPlanState, type PlanState, type PendingPlanTurn, type PlannerCompaction, type PlanSender, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
@@ -175,6 +176,8 @@ export interface QueuedPlannerMessage {
   /** As its sender typed it, so a client that takes it back can edit it. */
   text: string;
   sender?: PlanSender;
+  /** The files it was sent with, which go with it. */
+  attachments?: Attachment[];
 }
 
 /**

@@ -84,9 +84,11 @@ import { PlannerUsageLedger } from './PlannerUsage';
 import { plannerContextFill } from '../models/Usage';
 import { TurnBudgets, contextLine, taskReadsLine, webReadsLine } from './PlannerBudgets';
 import { mintSessionId } from '../utils/sessionId';
+import { copyAttachments } from '../utils/attachmentStore';
 import { savePrdMarkdown, extractPrdBlock } from '../utils/prdStore';
 import { takeUserActions } from '../utils/userActionLog';
 import { mergeLabels, type MachineLabel } from '../models/Machine';
+import type { Attachment } from '../models/Attachment';
 import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, wakeUpReply, type LegacyPlanState, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted, type PlanSender } from '../models/Task';
 import { AlreadyExecutingError, NoPlanError } from './SessionErrors';
 import { describeHeld, describeLost, SessionHeldError, type LeaseHost, type SessionHeld, type SessionLease } from './sessionLease';
@@ -143,6 +145,8 @@ export interface GeneratePlanOptions {
   takeQueued?: boolean;
   /** The machine the user sent this from (ADR-0084 M9). */
   from?: MachineLabel;
+  /** The files the message was sent with, already in the session's attachments (`storeAttachment`). */
+  attachments?: readonly Attachment[];
 }
 
 /** A message sent behind the conversation's opening while it waits at the planner gate. */
@@ -213,6 +217,8 @@ export interface ConversationFork {
 /** A fork made by a rewind, and the full text of the message it was made just before. */
 export interface ConversationRewind extends ConversationFork {
   rewoundMessage: string;
+  /** The files the message was sent with, already the fork's; absent when it had none. */
+  rewoundAttachments?: Attachment[];
 }
 
 /** Writes one plan to the saved-session store: {@link saveSession}'s shape, injected so tests never touch disk. `workspace` is the state root. */
@@ -2463,6 +2469,7 @@ export class Session {
       source: 'user', ...this.resolveSkillInvocation(text), signal: options?.signal,
       ...(options?.sender ? { sender: options.sender, typed: text } : {}),
       ...(options?.from ? { from: options.from } : {}),
+      ...(options?.attachments?.length ? { attachments: [...options.attachments] } : {}),
     };
   }
 
@@ -2693,7 +2700,8 @@ export class Session {
       return this.plan;
     }
     const from = mergeLabels([...(taken?.from ?? []), ...(text.trim() ? [options?.from] : [])]);
-    const input = this.userInput(whole, from ? { ...options, from } : options);
+    const attachments = [...(taken?.attachments ?? []), ...(options?.attachments ?? [])];
+    const input = this.userInput(whole, { ...options, ...(from ? { from } : {}), attachments });
     // Before the opening opens there is no turn to stop: it goes first behind it.
     if (!this.opening?.held && !this.plan) throw new Error('No planning conversation to continue');
     const sent = this.opening?.held ? this.behindOpening(input, true)! : this.turns.forceSend(input);
@@ -2722,13 +2730,19 @@ export class Session {
    */
   rewindConversation(userMessageIndex: number): ConversationRewind {
     if (!this.plan) throw new ConversationEditError('No planning conversation to rewind');
-    const { dialogue, rewoundMessage } = this.conversation.cloneBefore(userMessageIndex);
-    return { ...this.saveFork(dialogue), rewoundMessage };
+    const { dialogue, rewoundMessage, rewoundAttachments } = this.conversation.cloneBefore(userMessageIndex);
+    // The rewound message's files go too: the fork is where it is sent again.
+    return { ...this.saveFork(dialogue, rewoundAttachments), rewoundMessage, ...(rewoundAttachments ? { rewoundAttachments } : {}) };
   }
 
-  private saveFork(dialogue: ForkedDialogue): ConversationFork {
+  private saveFork(dialogue: ForkedDialogue, alsoAttached: readonly Attachment[] = []): ConversationFork {
     const sessionId = mintSessionId();
     const plan = forkPlanState(this.plan!, this.store.planTasks, dialogue, new Date().toISOString());
+    // Before the save: a fork is listed only once the files its transcript names are its own.
+    const attachments = [...dialogue.conversationHistory.flatMap((m) => m.attachments ?? []), ...alsoAttached];
+    if (attachments.length > 0) {
+      copyAttachments({ baseDir: this.stateRoot, sessionId: this.currentSessionId }, { baseDir: this.stateRoot, sessionId }, attachments);
+    }
     this.save(plan, this.goal, this.stateRoot, sessionId);
     return { sessionId, goal: this.goal, workspace: this.workspace };
   }

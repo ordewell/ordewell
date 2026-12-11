@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { attachmentFile, storeAttachment, type AttachmentPlace } from '../attachmentStore';
+import { attachmentFile, copyAttachments, storeAttachment, type AttachmentPlace } from '../attachmentStore';
 import { AttachmentError } from '../../models/Attachment';
 
 const FIXTURES = path.join(__dirname, '..', '..', 'models', '__tests__', 'fixtures', 'attachments');
@@ -85,6 +85,23 @@ describe('attachmentStore', () => {
 
   it('cuts a long name to 255 characters', () => {
     expect(storeAttachment(where, { name: `${'a'.repeat(300)}.png`, mime: 'image/png', bytes: fixture('3x2.png') }).name).toHaveLength(255);
+  });
+
+  it('copies only what a session holds by its hash: a named file that is no hash, or no type of ours, is passed over', () => {
+    const stored = storeAttachment(where, { name: 'a.png', mime: 'image/png', bytes: fixture('3x2.png') });
+    // A file beside the session's own, which a crafted name could reach.
+    const outside = path.join(baseDir, '.ordewell', 'sessions', 'session-abc', 'secret.png');
+    fs.writeFileSync(outside, 'not an attachment');
+    const to = { baseDir, sessionId: 'session-fork' };
+
+    copyAttachments(where, to, [
+      { sha256: '../secret', mime: 'image/png' },
+      { sha256: PDF_SHA, mime: 'text/html' as 'image/png' },
+      stored,
+    ]);
+
+    expect(fs.readdirSync(path.join(baseDir, '.ordewell', 'sessions', 'session-fork', 'attachments'))).toEqual([`${PNG_SHA}.png`]);
+    expect(fs.existsSync(path.join(baseDir, '.ordewell', 'sessions', 'session-fork', 'secret.png'))).toBe(false);
   });
 
   it('leaves no temporary file behind', () => {

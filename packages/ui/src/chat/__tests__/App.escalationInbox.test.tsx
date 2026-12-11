@@ -165,7 +165,7 @@ describe('the escalation inbox', () => {
 
   it('leaves the composer as it is: enabled, with its queued messages stacked directly above it', () => {
     post({ type: 'plannerTurn', active: true });
-    post({ type: 'heldPrompts', prompts: ['also cover caching'] });
+    post({ type: 'heldPrompts', prompts: [{ text: 'also cover caching' }] });
     const input = document.querySelector('.chat-input-row textarea') as HTMLTextAreaElement;
     const placeholder = input.placeholder;
 

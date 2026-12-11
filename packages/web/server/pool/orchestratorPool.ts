@@ -46,6 +46,7 @@ import {
   type ConversationCompaction,
   type ChildTreeFrame,
   type ConversationFork,
+  type ConversationRewind,
   type RunView,
   type SessionMessage,
   type SessionNotice,
@@ -1712,9 +1713,9 @@ export class OrchestratorPool {
   }
 
   /** A rewind is a fork from an earlier point, so it is adopted the same way. */
-  rewindConversation(sessionId: string, index: number, workspace: string | undefined): AdoptedFork & { rewoundMessage: string } {
+  rewindConversation(sessionId: string, index: number, workspace: string | undefined): AdoptedFork & Pick<ConversationRewind, 'rewoundMessage' | 'rewoundAttachments'> {
     const fork = this.session(sessionId, workspace).rewindConversation(index);
-    return { ...this.adoptFork(fork), rewoundMessage: fork.rewoundMessage };
+    return { ...this.adoptFork(fork), rewoundMessage: fork.rewoundMessage, ...(fork.rewoundAttachments ? { rewoundAttachments: fork.rewoundAttachments } : {}) };
   }
 
   private adoptFork(fork: ConversationFork): AdoptedFork {

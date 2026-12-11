@@ -4,6 +4,7 @@ import type { PlanIsolation } from '../interfaces/IWorktreeIsolation';
 import type { AttemptUsage, PlannerUsage, ReportedWindow, RunnerSessionCost, UsageRecord, UsageTotals } from './Usage';
 import type { ExecutionRecord, ScriptConsent, SupervisorLevel } from './Execution';
 import type { MachineLabel } from './Machine';
+import type { Attachment } from './Attachment';
 import type { SkillSource } from '../services/SkillsService';
 import type { SupervisionMemorySnapshot } from '../services/LoopGuards';
 import type { SupervisorSnapshot } from '../services/Supervisor';
@@ -816,6 +817,12 @@ export interface ConversationMessage {
    * reading its words (ADR-0052). The entry is otherwise the reply it was.
    */
   signIn?: RunnerSignIn;
+  /**
+   * The files a user's message was sent with, in the order attached: their
+   * bytes are the session's (`attachments/<sha256>.<ext>`), named here, never
+   * inlined. Absent on a message sent with none.
+   */
+  attachments?: Attachment[];
 }
 
 /**
@@ -1027,6 +1034,8 @@ export interface PendingPlanTurn {
   timestamp: string;
   /** What its `/name` tokens loaded when it was sent, so a replay sends the same skills. */
   skills?: SkillLoad[];
+  /** The files a user's message was sent with: they land on its transcript entry. */
+  attachments?: Attachment[];
   /** Force sent: it waits ahead of every input not forced, and its turn is its own (ADR-0023, F2). */
   forced?: true;
   /**

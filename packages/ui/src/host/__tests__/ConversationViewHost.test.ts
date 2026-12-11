@@ -373,7 +373,7 @@ describe('ConversationViewHost queued prompts', () => {
     host.receive(started);
     host.holdPrompt('also cover caching');
     host.holdPrompt('and the CLI');
-    expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: ['also cover caching', 'and the CLI'] });
+    expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: [{ text: 'also cover caching' }, { text: 'and the CLI' }] });
 
     host.receive({ type: 'planner_turn_ended', turnId: TURN, outcome: 'message' });
     const next = host.nextPrompt();
@@ -391,7 +391,7 @@ describe('ConversationViewHost queued prompts', () => {
     host.unsendPrompt(true);
 
     expect(screen.posts.filter((m) => m.type === 'promptUnsent')).toEqual([{ type: 'promptUnsent', text: 'two' }]);
-    expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: ['one'] });
+    expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: [{ text: 'one' }] });
     expect(screen.posts.some((m) => m.type === 'plannerTurn' && !m.active)).toBe(false);
   });
 
@@ -403,7 +403,7 @@ describe('ConversationViewHost queued prompts', () => {
     host.unsendPrompt(false);
 
     expect(screen.posts.some((m) => m.type === 'promptUnsent')).toBe(false);
-    expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: ['one'] });
+    expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: [{ text: 'one' }] });
   });
 
   it('takes everything held for a Send now, glued in the order typed with the composer\'s text last', () => {
@@ -463,6 +463,6 @@ describe('ConversationViewHost queued prompts', () => {
 
     host.resync();
 
-    expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: ['still waiting'] });
+    expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: [{ text: 'still waiting' }] });
   });
 });

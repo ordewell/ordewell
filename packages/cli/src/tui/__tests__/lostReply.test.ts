@@ -166,7 +166,7 @@ describe('an opening turn whose reply was lost', () => {
 });
 
 describe('a later turn whose reply was lost', () => {
-  const turnOpen = (sessionId: string): Partial<TuiState> => ({ sessionId, planner: 'planning', queuedPrompts: ['and the tests'] });
+  const turnOpen = (sessionId: string): Partial<TuiState> => ({ sessionId, planner: 'planning', queuedPrompts: [{ text: 'and the tests' }] });
 
   /** The daemon's stream says turn `t1` is open, as it does for a turn awaiting exploration agents. */
   function runningTurn(api: Partial<OrdewellApi>) {
@@ -182,7 +182,7 @@ describe('a later turn whose reply was lost', () => {
     });
     await t.run({ type: 'sendMessage', sessionId: 's1', message: 'first' });
 
-    expect(t.state.queuedPrompts).toEqual(['and the tests']);
+    expect(t.state.queuedPrompts).toEqual([{ text: 'and the tests' }]);
     expect(t.state.planner).toBe('awaiting');
     expect(t.sent.filter((e) => e.type === 'sendMessage')).toEqual([]);
     expect(t.api.sendConversationMessage).toHaveBeenCalledTimes(1);
@@ -237,7 +237,7 @@ describe('a later turn whose reply was lost', () => {
 describe('a turn end that went with the follow socket', () => {
   /** A lost reply with a prompt held behind it, as the turn's gate stays open after `turnLost`. */
   function lostTurn(api: Partial<OrdewellApi>) {
-    const t = tui(api, { sessionId: 's1', planner: 'planning', queuedPrompts: ['and the tests'] });
+    const t = tui(api, { sessionId: 's1', planner: 'planning', queuedPrompts: [{ text: 'and the tests' }] });
     t.send({ type: 'sessionMessage', sessionId: 's1', message: { type: 'planner_turn_started', turnId: 't1' } });
     t.send({ type: 'turnLost', sessionId: 's1' });
     return t;
@@ -271,7 +271,7 @@ describe('a turn end that went with the follow socket', () => {
     await t.settle();
 
     expect(t.state.planner).toBe('awaiting');
-    expect(t.state.queuedPrompts).toEqual(['and the tests']);
+    expect(t.state.queuedPrompts).toEqual([{ text: 'and the tests' }]);
     expect(t.state.turnGate.open).toBe('t1');
   });
 
@@ -283,7 +283,7 @@ describe('a turn end that went with the follow socket', () => {
     await t.settle();
 
     expect(t.state.turnGate.open).toBe('t2');
-    expect(t.state.queuedPrompts).toEqual(['and the tests']);
+    expect(t.state.queuedPrompts).toEqual([{ text: 'and the tests' }]);
   });
 });
 
@@ -299,7 +299,7 @@ describe('a compaction the daemon is still running', () => {
   it('survives a lost /compact reply: the planner stays busy, the view is not redrawn, and the end releases the queue', async () => {
     const t = tui(
       { compactConversation: vi.fn().mockRejectedValue(timedOut()), adoptSession: vi.fn().mockResolvedValue({ plan: planWith(), goal: 'g', plannerCompaction: running }) },
-      { ...conversation, planner: 'condensing', queuedPrompts: ['and the tests'] },
+      { ...conversation, planner: 'condensing', queuedPrompts: [{ text: 'and the tests' }] },
     );
     t.send({ type: 'sessionMessage', sessionId: 's1', message: running });
     const before = t.state.conversation.blocks;
@@ -310,7 +310,7 @@ describe('a compaction the daemon is still running', () => {
     expect(blocksOf(t.state)).toEqual([expect.objectContaining({ compactionId: 'c1', status: 'running' })]);
     // Only the turnLost notice is new: nothing is redrawn.
     expect(t.state.conversation.blocks.slice(0, before.length)).toEqual(before);
-    expect(t.state.queuedPrompts).toEqual(['and the tests']);
+    expect(t.state.queuedPrompts).toEqual([{ text: 'and the tests' }]);
     expect(types(t.actions)).not.toContain('chatRestored');
 
     t.send({ type: 'sessionMessage', sessionId: 's1', message: condensedEnd });
@@ -329,7 +329,7 @@ describe('a compaction the daemon is still running', () => {
   });
 
   it('settles a compaction whose end went with the socket: reconnecting finds none running, so nothing is claimed and the queue goes out', async () => {
-    const t = tui({ adoptSession: vi.fn().mockResolvedValue({ plan: planWith(), goal: 'g' }) }, { ...conversation, queuedPrompts: ['and the tests'] });
+    const t = tui({ adoptSession: vi.fn().mockResolvedValue({ plan: planWith(), goal: 'g' }) }, { ...conversation, queuedPrompts: [{ text: 'and the tests' }] });
     t.send({ type: 'sessionMessage', sessionId: 's1', message: running });
     expect(t.state.planner).toBe('compacting');
 

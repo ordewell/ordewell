@@ -17,7 +17,7 @@ export type { HandoffPeekSubject } from './labels';
 export type { DiffRow, DiffRowKind } from './format';
 export type { OutputPreview } from './format';
 export { EMPTY_HOLD, holdPrompt, unsendLatest, unsendAll, aheadOfDraft, glued, sendNowGivesBack } from './promptHold';
-export type { PromptHold, TakenPrompt } from './promptHold';
+export type { HeldPrompt, PromptHold, TakenPrompt } from './promptHold';
 export { NO_TURN, followTurn, stopTurn, closeTurn } from './turnGate';
 export type { TurnGate, GatedConversation } from './turnGate';
 export { hasHiddenDetail } from './detail';

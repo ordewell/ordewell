@@ -99,7 +99,7 @@ describe('a plan refresh during a planner turn', () => {
     const { state, effects } = fold(before, actions);
 
     expect(state.planner).toBe(before.planner);
-    expect(state.queuedPrompts).toEqual(['and a README']);
+    expect(state.queuedPrompts).toEqual([{ text: 'and a README' }]);
     expect(effects.filter((e) => e.type === 'sendMessage')).toEqual([]);
   });
 });
@@ -281,7 +281,7 @@ describe('loading a session while broadcasts land before the load is answered', 
     expect(during.state.planner).toBe('compacting');
     expect(blocks(during.state)).toEqual([{ id: 'c1', status: 'running' }]);
     const typedDuring = enter(during.state, 'and a README');
-    expect(typedDuring.queuedPrompts).toEqual(['and a README']);
+    expect(typedDuring.queuedPrompts).toEqual([{ text: 'and a README' }]);
 
     // Its end releases the held prompt, which goes out as the next turn.
     const done = fold(typedDuring, [heard(ended('condensed'))]);

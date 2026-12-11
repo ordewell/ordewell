@@ -50,7 +50,7 @@ describe('the footer names send now in a running task\'s chat', () => {
   it('in the words the planner chat uses for its own turn', () => {
     const planner = initialState({ sessionId: 's1', focus: 'chat', planner: 'planning' });
     expect(footerHints(planner)).toContain('ctrl-s send now');
-    expect(footerHints({ ...planner, queuedPrompts: ['also tests'] })).toContain('ctrl-s send all now');
+    expect(footerHints({ ...planner, queuedPrompts: [{ text: 'also tests' }] })).toContain('ctrl-s send all now');
   });
 
   for (const runner of RUNNERS) {

@@ -1,0 +1,199 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { createTask, type ConversationMessage, type LegacyPlanState } from '../../models/Task';
+import type { Attachment } from '../../models/Attachment';
+import * as sessionStore from '../../utils/sessionStore';
+import { attachmentFile, storeAttachment } from '../../utils/attachmentStore';
+import type { ContextCondenseRequest, ConversationTurn } from '../AiService';
+import { makeSession } from './sessionTestKit';
+
+const GOAL = 'build me a parser';
+const FIXTURES = path.join(__dirname, '../../models/__tests__/fixtures/attachments');
+
+const reply = (text: string): ConversationTurn => ({ kind: 'message', text, researchLog: [] });
+
+function plannedDialogue(): LegacyPlanState {
+  return {
+    tasks: [createTask({ id: 't1', order: 1, title: 'Parse JSON', prompt: 'do it', assignedRunner: 'claude-code' })],
+    generatedAt: '2026-01-01T00:00:00Z',
+    status: 'approved',
+    runners: ['claude-code'],
+    lastUpdated: '2026-01-01T00:00:00Z',
+    conversationHistory: [
+      { role: 'user', content: GOAL, timestamp: '2026-01-01T00:00:00Z' },
+      { role: 'assistant', content: 'Plan generated with 1 task.', timestamp: '2026-01-01T00:00:01Z', kind: 'plan_generated' },
+    ],
+    researchLog: [],
+  };
+}
+
+describe('attachments carried with the message they were sent with', () => {
+  let workspace: string;
+
+  beforeEach(() => {
+    workspace = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-attach-')));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    fs.rmSync(workspace, { recursive: true, force: true });
+  });
+
+  function stored(sessionId: string, fixture: string, mime: string): Attachment {
+    return storeAttachment({ baseDir: workspace, sessionId }, { name: fixture, mime, bytes: fs.readFileSync(path.join(FIXTURES, fixture)) });
+  }
+
+  it('keeps a message\'s attachments on its transcript entry, through a save and a load', async () => {
+    const session = makeSession({
+      saveSession: sessionStore.saveSession,
+      aiService: { hasActiveConversation: () => true, continueConversation: vi.fn().mockResolvedValue(reply('Seen.')) },
+    });
+    sessionStore.saveSession(plannedDialogue(), GOAL, workspace, 'session-original');
+    session.loadPlan(sessionStore.loadSession('session-original', workspace)!.plan, GOAL, workspace, { sessionId: 'session-original' });
+    const image = stored('session-original', '3x2.png', 'image/png');
+    const pdf = stored('session-original', 'one-page.pdf', 'application/pdf');
+
+    await session.continueConversation('this screen breaks', { attachments: [image, pdf] });
+
+    const loaded = sessionStore.loadSession('session-original', workspace)!.plan;
+    const sent = loaded.conversationHistory!.find((m) => m.content === 'this screen breaks')!;
+    expect(sent.attachments).toEqual([
+      { id: image.id, sha256: image.sha256, name: '3x2.png', mime: 'image/png', bytes: 73, width: 3, height: 2, kind: 'image' },
+      { id: pdf.id, sha256: pdf.sha256, name: 'one-page.pdf', mime: 'application/pdf', bytes: 3939, kind: 'pdf' },
+    ]);
+    expect(fs.existsSync(attachmentFile({ baseDir: workspace, sessionId: 'session-original' }, image))).toBe(true);
+  });
+
+  it('keeps the attachments of a message queued behind a turn: saved while it waits, shown in the queue, and on its entry once it lands', async () => {
+    let finish: (turn: ConversationTurn) => void = () => {};
+    const continueConversation = vi.fn()
+      .mockImplementationOnce(() => new Promise<ConversationTurn>((resolve) => { finish = resolve; }))
+      .mockResolvedValue(reply('Both seen.'));
+    const session = makeSession({ saveSession: sessionStore.saveSession, aiService: { hasActiveConversation: () => true, continueConversation } });
+    sessionStore.saveSession(plannedDialogue(), GOAL, workspace, 'session-original');
+    session.loadPlan(sessionStore.loadSession('session-original', workspace)!.plan, GOAL, workspace, { sessionId: 'session-original' });
+    const image = stored('session-original', '3x2.png', 'image/png');
+
+    const first = session.continueConversation('first');
+    await vi.waitFor(() => expect(continueConversation).toHaveBeenCalledTimes(1));
+    session.queuePrompt('and this one', { sender: { client: 'desktop' }, attachments: [image] });
+
+    const waiting = sessionStore.loadSession('session-original', workspace)!.plan.pendingTurns!;
+    expect(waiting.map((t) => [t.text, t.attachments?.map((a) => a.id)])).toEqual([['first', undefined], ['and this one', [image.id]]]);
+    expect(session.queuedPrompts()).toEqual([expect.objectContaining({ text: 'and this one', attachments: [image] })]);
+
+    finish(reply('First seen.'));
+    await first;
+    await vi.waitFor(() => expect(continueConversation).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(session.planState!.conversationHistory!.at(-1)!.content).toBe('Both seen.'));
+    const landed = sessionStore.loadSession('session-original', workspace)!.plan.conversationHistory!.find((m) => m.content === 'and this one')!;
+    expect(landed.attachments).toEqual([image]);
+  });
+
+  it('sends what Send now takes from the queue with its attachments, ahead of its own', async () => {
+    let finish: (turn: ConversationTurn) => void = () => {};
+    const continueConversation = vi.fn()
+      .mockImplementationOnce(() => new Promise<ConversationTurn>((resolve) => { finish = resolve; }))
+      .mockResolvedValue(reply('All seen.'));
+    const session = makeSession({ aiService: { hasActiveConversation: () => true, continueConversation } });
+    session.loadPlan(plannedDialogue(), GOAL, workspace, { sessionId: 'session-original', persist: false });
+    const image = stored('session-original', '3x2.png', 'image/png');
+    const pdf = stored('session-original', 'one-page.pdf', 'application/pdf');
+
+    const first = session.continueConversation('first').catch(() => undefined);
+    await vi.waitFor(() => expect(continueConversation).toHaveBeenCalledTimes(1));
+    session.queuePrompt('queued', { sender: { client: 'desktop' }, attachments: [image] });
+    const now = session.forceSendPrompt('now', { takeQueued: true, attachments: [pdf] });
+    finish(reply('cut off'));
+    await first;
+    await now;
+
+    const sent = session.planState!.conversationHistory!.find((m) => m.content === 'queued\nnow')!;
+    expect(sent.attachments).toEqual([image, pdf]);
+  });
+
+  /** A saved session whose second message was sent with an image, and its fourth with a PDF. */
+  function attachedSession() {
+    const image = stored('session-original', '3x2.png', 'image/png');
+    const pdf = stored('session-original', 'one-page.pdf', 'application/pdf');
+    const plan = plannedDialogue();
+    plan.conversationHistory!.push(
+      { role: 'user', content: 'this screen breaks', timestamp: '2026-01-01T00:00:02Z', attachments: [image] },
+      { role: 'assistant', content: 'Fixed in task 1.', timestamp: '2026-01-01T00:00:03Z' },
+      { role: 'user', content: 'and per this spec', timestamp: '2026-01-01T00:00:04Z', attachments: [pdf] },
+      { role: 'assistant', content: 'Noted.', timestamp: '2026-01-01T00:00:05Z' },
+    );
+    const session = makeSession({ saveSession: sessionStore.saveSession });
+    sessionStore.saveSession(plan, GOAL, workspace, 'session-original');
+    session.loadPlan(sessionStore.loadSession('session-original', workspace)!.plan, GOAL, workspace, { sessionId: 'session-original' });
+    return { session, image, pdf };
+  }
+
+  it('gives a fork its own copy of every file its transcript names', () => {
+    const { session, image, pdf } = attachedSession();
+
+    const fork = session.forkConversation();
+
+    const forked = sessionStore.loadSession(fork.sessionId, workspace)!.plan;
+    expect(forked.conversationHistory!.flatMap((m) => m.attachments ?? [])).toEqual([image, pdf]);
+    for (const attachment of [image, pdf]) {
+      const copy = attachmentFile({ baseDir: workspace, sessionId: fork.sessionId }, attachment);
+      expect(fs.readFileSync(copy)).toEqual(fs.readFileSync(attachmentFile({ baseDir: workspace, sessionId: 'session-original' }, attachment)));
+    }
+    // The fork outlives the original: deleting it leaves the fork's files.
+    sessionStore.deleteSession('session-original', workspace);
+    expect(fs.existsSync(attachmentFile({ baseDir: workspace, sessionId: fork.sessionId }, image))).toBe(true);
+  });
+
+  it('gives back the rewound message\'s attachments with its text, and the fork the files to send them again', () => {
+    const { session, image, pdf } = attachedSession();
+
+    const rewind = session.rewindConversation(4);
+
+    expect(rewind.rewoundMessage).toBe('and per this spec');
+    expect(rewind.rewoundAttachments).toEqual([pdf]);
+    const forked = sessionStore.loadSession(rewind.sessionId, workspace)!.plan;
+    expect(forked.conversationHistory!.map((m) => m.attachments?.map((a) => a.name))).toEqual([undefined, undefined, ['3x2.png'], undefined]);
+    for (const attachment of [image, pdf]) {
+      expect(fs.existsSync(attachmentFile({ baseDir: workspace, sessionId: rewind.sessionId }, attachment))).toBe(true);
+    }
+  });
+
+  it('gives back no attachments for a rewound message sent with none', () => {
+    const { session } = attachedSession();
+    session.planState!.conversationHistory!.push({ role: 'user', content: 'plain', timestamp: '2026-01-01T00:00:06Z' });
+
+    expect(session.rewindConversation(6)).not.toHaveProperty('rewoundAttachments');
+  });
+
+  it('condenses an image to its name and size: the summary is written from text, never pixels', async () => {
+    const replays: ConversationMessage[][] = [];
+    const condenseContext = vi.fn(async (request: ContextCondenseRequest) => {
+      replays.push(request.replay ?? []);
+      return 'The screen breaks; a spec was given.';
+    });
+    const session = makeSession({ aiService: { hasActiveConversation: () => false, condenseContext, reset: () => undefined } });
+    const plan = plannedDialogue();
+    const image = stored('session-original', '3x2.png', 'image/png');
+    const pdf = stored('session-original', 'one-page.pdf', 'application/pdf');
+    plan.conversationHistory!.push(
+      { role: 'user', content: 'this screen breaks', timestamp: '2026-01-01T00:00:02Z', attachments: [image, pdf] },
+      { role: 'assistant', content: 'Fixed in task 1.', timestamp: '2026-01-01T00:00:03Z' },
+      { role: 'user', content: 'and this one', timestamp: '2026-01-01T00:00:04Z' },
+      { role: 'assistant', content: 'Noted.', timestamp: '2026-01-01T00:00:05Z' },
+      { role: 'user', content: 'go on', timestamp: '2026-01-01T00:00:06Z' },
+      { role: 'assistant', content: 'Going.', timestamp: '2026-01-01T00:00:07Z' },
+    );
+    session.loadPlan(plan, GOAL, workspace, { sessionId: 'session-original', persist: false });
+
+    await session.compactConversation();
+
+    const told = replays[0].find((m) => m.content.startsWith('this screen breaks'))!;
+    expect(told.content).toBe('this screen breaks\n[image: 3x2.png, 3x2]');
+    expect(told.attachments).toEqual([pdf]);
+    // The transcript keeps every message as it was sent.
+    expect(session.planState!.conversationHistory![2].attachments).toEqual([image, pdf]);
+  });
+});

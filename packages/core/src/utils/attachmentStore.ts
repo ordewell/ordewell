@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { createHash, randomUUID } from 'crypto';
-import { ATTACHMENT_TYPES, attachmentName, inspectAttachment, type Attachment } from '../models/Attachment';
+import { ATTACHMENT_TYPES, attachmentName, inspectAttachment, isAttachmentMime, type Attachment } from '../models/Attachment';
 import { ensureStateDirIgnored } from './fsHelpers';
 import { ensurePrivateDir } from './privateFile';
 import { sessionDataDir } from './sessionStore';
@@ -20,6 +20,7 @@ export interface AttachmentUpload {
 }
 
 const ATTACHMENTS_SUBDIR = 'attachments';
+const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 /** `<session data dir>/attachments`, beside the session's task logs; it goes when the session does. */
 export function attachmentsDir({ baseDir, sessionId }: AttachmentPlace): string {
@@ -49,6 +50,36 @@ export function storeAttachment(where: AttachmentPlace, upload: AttachmentUpload
   };
   writeOnce(attachmentFile(where, attachment), upload.bytes, where.baseDir);
   return attachment;
+}
+
+/**
+ * Give `to` its own copy of each of `attachments`' files that `from` holds, as
+ * a fork or rewind does: the new session's transcript names them, and it
+ * outlives the one it came from. A file is linked where the file system
+ * allows (they never change), copied where not. One `from` no longer holds is
+ * passed over: its message still names it, and nothing can be read for it in
+ * either session. So is one that names no hash or no type of ours: what a
+ * saved transcript says is never a path.
+ */
+export function copyAttachments(from: AttachmentPlace, to: AttachmentPlace, attachments: readonly Pick<Attachment, 'sha256' | 'mime'>[]): void {
+  const seen = new Set<string>();
+  for (const attachment of attachments) {
+    if (!SHA256_HEX.test(attachment.sha256) || !isAttachmentMime(attachment.mime)) continue;
+    const source = attachmentFile(from, attachment);
+    if (seen.has(source)) continue;
+    seen.add(source);
+    if (!fs.existsSync(source)) continue;
+    const target = attachmentFile(to, attachment);
+    if (fs.existsSync(target)) continue;
+    ensureStateDirIgnored(to.baseDir);
+    ensurePrivateDir(path.dirname(target));
+    try {
+      fs.linkSync(source, target);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') continue;
+      writeOnce(target, fs.readFileSync(source), to.baseDir);
+    }
+  }
 }
 
 /**

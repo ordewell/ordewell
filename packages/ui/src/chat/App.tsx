@@ -732,7 +732,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       onRemove: () => bridge.post({ type: 'unqueuePrompt', id, toComposer: composerEmptyRef.current }),
       removeTitle: own ? 'Take back' : 'Remove this message',
     })),
-    ...held.map((text, index): PendingMessage => ({
+    ...held.map(({ text }, index): PendingMessage => ({
       key: String(index),
       text,
       state: 'queued',

@@ -159,7 +159,7 @@ export function takenBack(state: TuiState, text: string): TuiState {
 export function shareHeld(state: TuiState): Step {
   const { sessionId } = state;
   if (!sessionId || state.queuedPrompts.length === 0) return step(state);
-  return step({ ...state, queuedPrompts: EMPTY_HOLD }, state.queuedPrompts.map((message): Effect => ({ type: 'queuePrompt', sessionId, message })));
+  return step({ ...state, queuedPrompts: EMPTY_HOLD }, state.queuedPrompts.map(({ text }): Effect => ({ type: 'queuePrompt', sessionId, message: text })));
 }
 
 /**

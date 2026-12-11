@@ -537,7 +537,7 @@ describe('webview messages reach the session through one entry point each', () =
 
       expect(converse).not.toHaveBeenCalled();
       const holds = h.posts.filter((m): m is Extract<HostToWebview, { type: 'heldPrompts' }> => m.type === 'heldPrompts');
-      expect(holds.at(-1)?.prompts).toEqual(['typed during the retry']);
+      expect(holds.at(-1)?.prompts).toEqual([{ text: 'typed during the retry' }]);
     });
   });
 
@@ -572,7 +572,7 @@ describe('webview messages reach the session through one entry point each', () =
       expect(converse).toHaveBeenCalledWith('a normal reply', { surface: 'vscode' });
     });
 
-    function lastHold(): readonly string[] | undefined {
+    function lastHold(): readonly { text: string }[] | undefined {
       const holds = h.posts.filter((m): m is Extract<HostToWebview, { type: 'heldPrompts' }> => m.type === 'heldPrompts');
       return holds.at(-1)?.prompts;
     }
@@ -652,7 +652,7 @@ describe('webview messages reach the session through one entry point each', () =
 
       await h.route({ type: 'unsendPrompt', toComposer });
 
-      expect(lastHold()).toEqual(['one']);
+      expect(lastHold()).toEqual([{ text: 'one' }]);
       expect(h.posts.flatMap((m) => (m.type === 'promptUnsent' ? [m.text] : []))).toEqual(unsent);
     });
 

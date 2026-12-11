@@ -1,4 +1,5 @@
 import type { MachineLabel } from '../models/Machine';
+import type { Attachment } from '../models/Attachment';
 import { v4 as uuidv4 } from 'uuid';
 import type { RunnerSignIn } from './signInHint';
 import type { ConversationRequest, ConversationTurn, IAiService, TurnRun } from './AiService';
@@ -9,7 +10,7 @@ import { readOnlyMode, readOnlyRunners } from './ModeResolver';
 import type { PlannerTurnOutcome, SessionBroadcaster, SessionNotice } from './SessionMessage';
 import { TurnStream } from './replyStream';
 import type { ForkedDialogue } from './conversationFork';
-import { compactionCut, condensedNotice, contextFloor, extractSummary, modelContext, seededRecord, summaryRequest } from './conversationSummary';
+import { compactionCut, condensedNotice, contextFloor, extractSummary, imagesAsText, modelContext, seededRecord, summaryRequest } from './conversationSummary';
 import { addToRecord, recordBefore, recordBlock, type DecisionRecordInput } from './decisionRecord';
 import type { ContextCheckpoint, ConversationMessage, DecisionRecordEntry, LegacyPlanState, PlannerCompactionOutcome, PlannerContextPause, ReplyRun, ResearchLogEntry, ResearchProgress, RunnerId, SkillLoad, Task } from '../models/Task';
 import { flattenTasksWithParents, isUserMessage, repeatsUnansweredOpening } from '../models/Task';
@@ -565,6 +566,8 @@ export interface RewindTarget {
 export interface RewoundDialogue {
   dialogue: ForkedDialogue;
   rewoundMessage: string;
+  /** The files the message was sent with, for a surface to offer back with its text; absent when it had none. */
+  rewoundAttachments?: Attachment[];
 }
 
 /** What a compaction left behind. */
@@ -574,8 +577,8 @@ export interface ConversationCompaction {
   keptMessages: number;
 }
 
-/** A message as it was sent to the conversation: its words, its skills, and the machine it came from (ADR-0084 M9). */
-export type SentMessage = SkillInvocation & { from?: MachineLabel };
+/** A message as it was sent to the conversation: its words, its skills, the files sent with it, and the machine it came from (ADR-0084 M9). */
+export type SentMessage = SkillInvocation & { from?: MachineLabel; attachments?: readonly Attachment[] };
 
 export interface ReplyOptions {
   signal?: AbortSignal;
@@ -1131,7 +1134,7 @@ export class PlannerConversation {
     }
     return {
       heldFrom,
-      exchanges: groups.map(({ from, entries }) => ({ from, messages: plannerTranscript(entries).map(({ role, content }) => ({ role, content })) })),
+      exchanges: groups.map(({ from, entries }) => ({ from, messages: plannerTranscript(imagesAsText(entries)).map(({ role, content }) => ({ role, content })) })),
     };
   }
 
@@ -1150,7 +1153,7 @@ export class PlannerConversation {
     // An API planner writes it in calls that offer no tools, as it does an
     // automatic one; a harness planner's agent has only its own turn to give.
     if (ai.condenseContext) {
-      const replay = this.canContinueLive() ? undefined : plannerTranscript(modelContext(this.transcript));
+      const replay = this.canContinueLive() ? undefined : plannerTranscript(imagesAsText(modelContext(this.transcript)));
       try {
         return await ai.condenseContext({ replay, planLines, record, onProgress, signal });
       } catch (err) {
@@ -1163,7 +1166,7 @@ export class PlannerConversation {
     if (this.canContinueLive()) {
       turn = await ai.continueConversation(request, onProgress, signal);
     } else {
-      turn = await this.resume(await this.reopen(), request, modelContext(this.transcript), signal, onProgress);
+      turn = await this.resume(await this.reopen(), request, imagesAsText(modelContext(this.transcript)), signal, onProgress);
     }
     // Not a ConversationEditError: the caller's catch turns an aborted turn into
     // the stop or discard it was, which a surface answers differently from a refusal.
@@ -1204,7 +1207,7 @@ export class PlannerConversation {
         ? 'The conversation was condensed there: a rewind cannot reach back past the summary.'
         : 'The first message is the goal: start a new session to change it.');
     }
-    const { content: rewoundMessage, timestamp: cutoff } = this.transcript[index];
+    const { content: rewoundMessage, timestamp: cutoff, attachments } = this.transcript[index];
     return {
       dialogue: structuredClone({
         conversationHistory: this.transcript.slice(0, index),
@@ -1212,6 +1215,7 @@ export class PlannerConversation {
         decisionRecord: recordBefore(this.host.plan()?.decisionRecord ?? [], index),
       }),
       rewoundMessage,
+      ...(attachments && attachments.length > 0 ? { rewoundAttachments: structuredClone(attachments) } : {}),
     };
   }
 
@@ -1578,9 +1582,12 @@ export class PlannerConversation {
   }
 
   /** The message as typed, then one entry per skill it loaded, sharing its timestamp so a reload keeps them together. */
-  private userEntries({ text, skills, from }: SentMessage, timestamp: string, forced?: boolean): ConversationMessage[] {
+  private userEntries({ text, skills, from, attachments }: SentMessage, timestamp: string, forced?: boolean): ConversationMessage[] {
     return [
-      { role: 'user', content: text, timestamp, ...(forced ? { forced: true } : {}), ...(from ? { from } : {}) },
+      {
+        role: 'user', content: text, timestamp, ...(forced ? { forced: true } : {}), ...(from ? { from } : {}),
+        ...(attachments && attachments.length > 0 ? { attachments: [...attachments] } : {}),
+      },
       ...skills.map((skill): ConversationMessage => ({ role: 'user', content: skillLoadLabel(skill), timestamp, kind: 'skill_load', skill })),
     ];
   }

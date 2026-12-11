@@ -1,4 +1,5 @@
 import { isUserMessage, type ContextCheckpoint, type ConversationMessage } from '../models/Task';
+import type { Attachment } from '../models/Attachment';
 
 /**
  * User messages a compaction keeps verbatim, with the replies that follow
@@ -85,6 +86,31 @@ export function condensedNotice(summary: string, trigger: ContextCheckpoint['tri
     ...(record ? ['The decision record stands as written; the summary after it says where things are.', record, '', 'Where we are:'] : []),
     summary,
   ].join('\n');
+}
+
+/** What an image stands as once condensed: its name and its size, never its pixels. */
+export function imagePlaceholder(image: Pick<Attachment, 'name' | 'width' | 'height'>): string {
+  return `[image: ${image.name}, ${image.width ?? '?'}x${image.height ?? '?'}]`;
+}
+
+/**
+ * Messages as a summary is written from: each image a message was sent with
+ * becomes its {@link imagePlaceholder}, a line after its words, so what the
+ * summary keeps of it is that it was there, and what it was. Other files stay
+ * attached. The transcript itself is not changed.
+ */
+export function imagesAsText(messages: readonly ConversationMessage[]): ConversationMessage[] {
+  return messages.map((message) => {
+    const images = message.attachments?.filter((a) => a.kind === 'image') ?? [];
+    if (images.length === 0) return message;
+    const { attachments, ...rest } = message;
+    const kept = attachments!.filter((a) => a.kind !== 'image');
+    return {
+      ...rest,
+      content: [message.content, ...images.map(imagePlaceholder)].filter(Boolean).join('\n'),
+      ...(kept.length > 0 ? { attachments: kept } : {}),
+    };
+  });
 }
 
 /** A saved or received checkpoint as it must be to be trusted: anything else is read as a plain marker. */
