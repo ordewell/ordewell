@@ -1,6 +1,6 @@
 {
   "name": "ordewell",
-  "version": "0.16.2",
+  "version": "0.16.3",
   "mcpName": "io.github.ordewell/ordewell-plans",
   "description": "Ordewell — turn one goal into an ordered plan of coding-agent tasks. Installs the Ordewell CLI and TUI.",
   "license": "Apache-2.0",
@@ -47,6 +47,6 @@
     "AUTHORS.md"
   ],
   "dependencies": {
-    "@ordewell/cli": "0.16.2"
+    "@ordewell/cli": "0.16.3"
   }
 }
