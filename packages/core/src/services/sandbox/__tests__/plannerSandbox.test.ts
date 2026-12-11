@@ -232,6 +232,16 @@ describe('sealedShellProfile (ADR-0036 S1)', () => {
     expect(sealedShellProfile(host, { scratch: '/tmp/s', workspace: '/work/repo', writable: '/work/repo', worktrees: ['/work/repo'] }).write).toEqual(['/tmp/s', '/work/repo']);
   });
 
+  it("writes only the repos a group's task declares, still protecting every worktree's .git (ADR-0014)", () => {
+    const declared = sealedShellProfile(host, { scratch: '/tmp/s', workspace: '/ws', writable: '/ws', worktrees: ['/ws/alpha', '/ws/beta'], writes: ['/ws/alpha'] });
+    expect(declared.write).toEqual(['/tmp/s', '/ws/alpha']);
+    expect(declared.gitWorktrees).toEqual(['/ws/alpha', '/ws/beta']);
+    // Declaring none of them writes none, leaving only the scratch directory.
+    expect(sealedShellProfile(host, { scratch: '/tmp/s', workspace: '/ws', writable: '/ws', worktrees: ['/ws/alpha', '/ws/beta'], writes: [] }).write).toEqual(['/tmp/s']);
+    // A path that is no worktree of the task's opens nothing.
+    expect(sealedShellProfile(host, { scratch: '/tmp/s', workspace: '/ws', writable: '/ws', worktrees: ['/ws/alpha'], writes: ['/ws/alpha', '/elsewhere'] }).write).toEqual(['/tmp/s', '/ws/alpha']);
+  });
+
   it('refuses links in that directory where Seatbelt can, and leaves bubblewrap a profile it can start (ADR-0046)', () => {
     const darwin = { ...host, platform: 'darwin' as NodeJS.Platform };
     expect(sealedShellProfile(darwin, { scratch: '/tmp/s', workspace: '/work/repo', writable: '/work/tree' }).linkless).toEqual(['/work/tree']);

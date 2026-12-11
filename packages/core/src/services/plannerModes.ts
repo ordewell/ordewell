@@ -1,5 +1,6 @@
 import { SELF_REPO } from './repoPath';
 import type { RepoGroupLayout } from '../interfaces/IWorktreeIsolation';
+import type { Task } from '../models/Task';
 import type { SkillLookup } from './taskSkills';
 
 /**
@@ -16,6 +17,22 @@ export type IsolatedExecution = false | RepoGroupLayout;
  */
 export function isRepoGroup(repos: readonly string[]): boolean {
   return !(repos.length === 1 && repos[0] === SELF_REPO);
+}
+
+/**
+ * The repos of `group` a task's work may land in: those a change task
+ * declares, in a repo group (ADR-0014). Undefined where nothing limits it:
+ * outside a group, or a task that declares none, as one planned before
+ * `repos` existed did. An ops or manual task's list limits nothing.
+ */
+export function declaredWrites(task: Pick<Task, 'type' | 'ops' | 'repos'>, group: readonly string[]): readonly string[] | undefined {
+  if (!isRepoGroup(group) || task.type !== 'ai' || task.ops || !task.repos?.length) return undefined;
+  return task.repos;
+}
+
+/** Why a task that wrote repos it does not declare lands none of its work, as a landing error reads. */
+export function undeclaredWritesError(undeclared: readonly string[], declared: readonly string[]): string {
+  return `it wrote ${undeclared.join(', ')}, which ${undeclared.length === 1 ? 'is' : 'are'} not among the repos it declares (${declared.join(', ')})`;
 }
 
 /** The repos a plan's tasks are held to: none where they share the workspace root. */

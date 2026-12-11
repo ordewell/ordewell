@@ -99,6 +99,11 @@ export interface TaskShellSite {
    * group. Left out, the single `writable` worktree's `.git` is protected.
    */
   worktrees?: readonly string[];
+  /**
+   * Of `worktrees`, those a sealed run may write: a repo group's task writes
+   * only the repos it declares (ADR-0014). Left out, every one.
+   */
+  writes?: readonly string[];
 }
 
 /**

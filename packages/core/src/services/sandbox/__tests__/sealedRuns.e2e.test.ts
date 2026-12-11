@@ -1052,6 +1052,35 @@ describe('sealed runs', async () => {
         }
       });
 
+      it("in a repo group, writes only the worktrees of the repos its task declares (ADR-0014)", async () => {
+        const group = join(repo, '.ordewell', 'worktrees', 'run', '4-declared');
+        const alpha = join(group, 'alpha');
+        const beta = join(group, 'beta');
+        git(repo, 'worktree', 'add', '-q', '-b', 'ordewell/run/4-declared-alpha', alpha);
+        git(repo, 'worktree', 'add', '-q', '-b', 'ordewell/run/4-declared-beta', beta);
+        const fs = new HostFileSystem(repo, sandbox);
+        const shell = fs.taskShell({ cwd: group, writable: group, worktrees: [alpha, beta], writes: [alpha] });
+        try {
+          const declared = await shell.run('echo changed > alpha/a.md && cat alpha/a.md');
+          expect(declared.success).toBe(true);
+          expect(declared.output).toContain('changed');
+
+          // Readable, but no write of it reaches the worktree: refused where it
+          // is a read-only bind, discarded with bubblewrap's throwaway overlay.
+          const undeclared = await shell.run('echo nope > beta/b.md');
+          const overlaid = availability.available && availability.sealed.available
+            && (availability.sealed.profile({ workspace: repo }).throwaway?.length ?? 0) > 0;
+          if (!overlaid) expect(undeclared.success).toBe(false);
+          expect(existsSync(join(beta, 'b.md'))).toBe(false);
+          expect((await shell.run('git -C beta status --short')).success).toBe(true);
+        } finally {
+          shell.end();
+          git(repo, 'worktree', 'remove', '--force', alpha);
+          git(repo, 'worktree', 'remove', '--force', beta);
+          rmSync(group, { recursive: true, force: true });
+        }
+      });
+
       it("leaves no .git at a repo group's task workspace, where the runner's own git starts (ADR-0046)", async () => {
         const group = join(repo, '.ordewell', 'worktrees', 'run', '2-group');
         const alpha = join(group, 'alpha');

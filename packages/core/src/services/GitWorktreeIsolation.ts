@@ -61,6 +61,7 @@ import { OLDER_RUN_REFUSAL } from './taskRevert';
 import { landingMessage, messageArgs, revertMessage, runMergeMessage, type LandingCommit, type LandingSubject } from './landingMessage';
 import { childDirs, groupPaths, hasGitEntry, workspaceRepoGroup } from './repoGroup';
 import { runnerConfigFromTop } from './repositoryRunnerConfig';
+import { declaredWrites, undeclaredWritesError } from './plannerModes';
 
 export type { GitExecFn } from './gitExec';
 
@@ -1704,6 +1705,14 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       } else {
         entry.changed ??= false;
       }
+    }
+    // A repo group's change task lands only in the repos it declares
+    // (ADR-0014): one that wrote another lands nowhere, its work kept on its
+    // branches for a retry that declares it.
+    const declared = declaredWrites(task, run.repos.map((repo) => repo.path));
+    const undeclared = declared ? changed.filter((repo) => !declared.includes(repo.path)) : [];
+    if (declared && undeclared.length > 0) {
+      return this.stopLanding(record, 'failed', undeclared[0], undefined, undeclaredWritesError(undeclared.map((repo) => repo.path), declared));
     }
 
     const landedTips: [IsolationRepo, string][] = [];
