@@ -268,6 +268,13 @@ describe('consent is to a body (ADR-0035)', () => {
     expect(rewrittenScripts(before, [...before, createTask({ id: 'n', type: 'script', commands: push })])).toEqual([]);
   });
 
+  it('names a script task whose outside-the-checkout mark an edit flipped: where it runs is consented to too (ADR-0020)', () => {
+    const marked = [{ ...before[0], outsideCheckout: true }];
+    expect(rewrittenScripts(before, marked)).toEqual(['s']);
+    expect(rewrittenScripts(marked, before)).toEqual(['s']);
+    expect(rewrittenScripts(marked, [{ ...marked[0], title: 'Watch' }])).toEqual([]);
+  });
+
   it('counts a script task outside the approval record as waiting for the user\'s approval', () => {
     expect(waitsForApproval({ id: 's', type: 'script', status: 'pending' }, { approved: true, approvedTasks: [] })).toBe(true);
     expect(waitsForApproval({ id: 's', type: 'script', status: 'pending' }, { approved: true, approvedTasks: ['s'] })).toBe(false);

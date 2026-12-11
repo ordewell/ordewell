@@ -108,6 +108,19 @@ describe('run_script: consent, by ADR-0035\'s table', () => {
     });
   });
 
+  it('says on the card that a script marked outside the checkout runs from a scratch folder, past its gate and beside merges (ADR-0020)', async () => {
+    const env = await supervised([task('t1', 1)], { config: { autonomousMode: false }, settings: { supervisorLevel: 'off' } });
+    await userTurn(env);
+
+    void runScript(env, { title: 'Watch CI', commands: [['gh', 'run', 'watch', '--exit-status']], outsideCheckout: true });
+    await until(() => cards(env).length === 1);
+
+    const { detail } = cards(env)[0];
+    expect(detail).not.toContain('at the workspace root');
+    expect(detail).toContain('from a scratch folder outside your checkout');
+    expect(detail).toContain('waits at no merge gate and runs beside every merge');
+  });
+
   it('in the user\'s turn under Full without autorun, asks on the card too', async () => {
     const env = await supervised([task('t1', 1)], { settings: { supervisorLevel: 'off', autorun: false } });
     await userTurn(env);

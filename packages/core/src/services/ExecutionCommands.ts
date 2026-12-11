@@ -1,4 +1,4 @@
-import { flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, waitsOnFailedTurn, type RetryNote, type Task, type TaskReportTo, type TaskStatus } from '../models/Task';
+import { flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, waitsOnFailedTurn, worksOutsideCheckout, type RetryNote, type Task, type TaskReportTo, type TaskStatus } from '../models/Task';
 import { resolveTaskRef, resolveUserTaskRef } from './TaskRefs';
 import { shownMachine, type MachineLabel } from '../models/Machine';
 import { actorAuthority, type ExecutionActor, type ExecutionCommandName, type ExecutionRecord, type ScriptConsent, type ScriptResult, type SupervisorLevel } from '../models/Execution';
@@ -1783,7 +1783,9 @@ export class ExecutionCommands {
     const how = located?.task.type === 'ai'
       ? ` It runs on ${located.task.assignedRunner}${located.task.taskMode ? ` in ${located.task.taskMode} mode` : ''}, as the plan set it.`
       : script
-        ? ' Ordewell runs exactly what is shown, in order, at the workspace root, with no model.'
+        ? located && worksOutsideCheckout(located.task)
+          ? ' Ordewell runs exactly what is shown, in order, with no model, from a scratch folder outside your checkout, so a relative path does not reach your files. It waits at no merge gate and runs beside every merge, yours included.'
+          : ' Ordewell runs exactly what is shown, in order, at the workspace root, with no model.'
         : ' Each task runs on its runner, in the mode the plan set.';
     const one = approves.length === 1;
     const approving = command.command === 'run_script'

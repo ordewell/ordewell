@@ -229,7 +229,11 @@ that depends on.**
   user's edit take it; on an AI, manual or delegated task it is refused,
   saying that such a task works in the checkout or a worktree. A script's body
   is literal, so where it works can be read off what the user consents to; an
-  AI ops task's cannot be known before it runs. A read-only script runs sealed
+  AI ops task's cannot be known before it runs. So the mark is part of the
+  consent: `run_script`'s card says such a script runs from a scratch folder
+  outside the checkout, past its gate and beside every merge, and an edit
+  that sets or clears the mark takes the task's approval back, as a changed
+  body does (ADR-0035). A read-only script runs sealed
   in a worktree of its own whatever it is marked (ADR-0055 D8). It leaves the
   task when the task stops being a script.
 - **Where it runs.** On this host, from a fresh scratch folder in the system's
