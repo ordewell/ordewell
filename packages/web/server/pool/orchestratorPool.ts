@@ -1897,7 +1897,7 @@ export interface RemovedSession {
   preserved?: string[];
 }
 
-const UNMERGED_RUN = 'The session was kept: its run holds work your branch does not have. Merge it first, or delete the session with discardUnmerged to give that work up.';
+const UNMERGED_RUN = 'The session was kept: its run holds work your branch does not have. Merge it first, or delete the session with discardUnmerged (--discard-unmerged in the CLI and in /delete in the TUI) to give that work up.';
 
 function refuseKept(refused: readonly { worktree: string; reason: string }[]): void {
   if (refused.length > 0) throw new Error(`The session was kept: ${refused.map(({ worktree, reason }) => `${worktree} (${reason})`).join(', ')}`);

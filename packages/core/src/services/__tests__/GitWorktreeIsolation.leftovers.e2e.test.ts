@@ -81,6 +81,14 @@ describe.skipIf(!hasGit)('holdsUnmergedWork', () => {
     expect(await iso.holdsUnmergedWork(run, record)).toBe(true);
   });
 
+  it('finds work on the task branch of a worktree moved off it, though the worktree\'s own HEAD is merged', async () => {
+    const { iso, run, record, cwd } = await keptAttempt();
+    git(cwd, 'checkout', '-q', '--detach', 'HEAD~1');
+
+    expect(await iso.holdsUnmergedWork(run, record)).toBe(true);
+    expect(await iso.holdsUnmergedWork(run)).toBe(true);
+  });
+
   it('asked of the whole run, finds work in an integration branch the user has not merged', async () => {
     const dir = repo();
     const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
@@ -125,5 +133,25 @@ describe.skipIf(!hasGit)('discarding a run whose kept worktree is merged', () =>
     expect(existsSync(cwd)).toBe(false);
     expect(branches(dir, 'ordewell*')).toEqual([]);
     expect(worktreePaths(dir)).toEqual([realpath(dir)]);
+  });
+
+  it('keeps the task branch\'s commit on a preserved branch when the worktree was moved off it', async () => {
+    const dir = repo();
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(dir);
+    const t = task(1, 'Stopped');
+    const { cwd } = await iso.prepare(t, run);
+    writeFileSync(join(cwd, 'kept.txt'), 'kept work\n');
+    git(cwd, 'add', '-A');
+    git(cwd, 'commit', '-q', '-m', 'Kept work');
+    const work = git(cwd, 'rev-parse', 'HEAD').trim();
+    git(cwd, 'checkout', '-q', '--detach', 'HEAD~1');
+    await iso.release(run, t.id, { keep: true });
+
+    const removal = await iso.discard(run, { integration: 'delete-merged' });
+
+    expect(removal.refused).toEqual([]);
+    expect(removal.preserved.map((p) => p.commit)).toEqual([work]);
+    expect(git(dir, 'for-each-ref', '--contains', work, '--format=%(refname)').trim()).toMatch(/^refs\/heads\/ordewell-preserved\//);
   });
 });

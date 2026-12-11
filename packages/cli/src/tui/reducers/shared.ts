@@ -68,7 +68,8 @@ export type Effect =
   | { type: 'accountLogin'; runner: string; label: string }
   /** `rejoined`: it is the session of the daemon an earlier TUI left running. */
   | { type: 'loadSession'; sessionId: string; rejoined?: true }
-  | { type: 'deleteSession'; sessionId: string }
+  /** `discardUnmerged`: give up what the session's run holds that the user's branch lacks, which is otherwise refused. */
+  | { type: 'deleteSession'; sessionId: string; discardUnmerged?: true }
   /** Pins or unpins it in the workspace's one list, the daemon's, which every surface shows. */
   | { type: 'setSessionPin'; sessionId: string; pinned: boolean }
   | { type: 'forkConversation'; sessionId: string }

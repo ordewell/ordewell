@@ -1011,15 +1011,16 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
     }
 
+    // A refusal, a run holding unmerged work among them, comes back in the daemon's words.
     case 'deleteSession': {
-      const { ok } = await api.deleteSession(effect.sessionId, workspace);
+      const { ok, message } = await api.deleteSession(effect.sessionId, workspace, { discardUnmerged: effect.discardUnmerged === true });
       await loadSessions(deps);
       // The session is gone: a reconnect would open a socket on nothing.
       if (ok) sessionLink(deps, effect.sessionId).close();
       if (ok) dispatch({ type: 'sessionDeleted', sessionId: effect.sessionId });
       dispatch(ok
-        ? { type: 'notice', message: `Deleted ${effect.sessionId}.` }
-        : { type: 'failed', message: `Could not delete ${effect.sessionId}: no saved session was removed.` });
+        ? { type: 'notice', message: message ? `Deleted ${effect.sessionId}. ${message}` : `Deleted ${effect.sessionId}.` }
+        : { type: 'failed', message: `Could not delete ${effect.sessionId}: ${message ?? 'no saved session was removed.'}` });
       return;
     }
 

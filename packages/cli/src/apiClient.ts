@@ -617,8 +617,12 @@ export class ApiClient {
     return this.call('sessions.unpin', 'Failed to unpin the session', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
   }
 
-  deleteSession(sessionId: string, workspace?: string): Promise<OkResponse> {
-    return this.call('sessions.delete', 'Delete session failed', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
+  /** `discardUnmerged` gives up what the session's run holds that the user's branch lacks; without it, such a run refuses the delete. */
+  deleteSession(sessionId: string, workspace?: string, opts: { discardUnmerged?: boolean } = {}): Promise<OkResponse> {
+    return this.call('sessions.delete', 'Delete session failed', {
+      params: { id: sessionId },
+      query: { workspace: workspace || undefined, discardUnmerged: opts.discardUnmerged ? 'true' : undefined },
+    });
   }
 
   /** Copy the conversation and its tasks into a new session the daemon has already adopted. */

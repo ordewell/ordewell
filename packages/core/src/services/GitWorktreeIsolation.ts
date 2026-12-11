@@ -1085,25 +1085,29 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     }
   }
 
-  /** In each repo: edits in the worktree, or a tip (the worktree's, else the task branch's) the user's branch lacks. */
+  /**
+   * In each repo: edits in the worktree, or a tip the user's branch lacks: the
+   * worktree's and the task branch's both, since a worktree moved off its
+   * branch leaves the branch's commits to be deleted with it.
+   */
   private async recordUnmerged(run: IsolationRun, record: IsolationTaskRecord): Promise<boolean> {
     for (const repo of run.repos) {
       const entry = record.repos[repo.path];
-      let tip: string;
+      const tips = new Set<string>();
       if (entry && fs.existsSync(entry.worktree)) {
         // Asked outside a worktree, git would answer for the repository around it.
         if (!hasGitEntry(entry.worktree)) return true;
         if (await this.worktreeHasChanges(entry, await this.prefixOf(repo))) return true;
         const head = await this.tryGit(entry.worktree, ['rev-parse', '--verify', 'HEAD']);
         if (!head.ok) return true;
-        tip = head.stdout.trim();
-      } else {
-        const branch = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', `refs/heads/${record.branch}`]);
-        if (!branch.ok && branch.code === 1) continue;
-        if (!branch.ok) return true;
-        tip = branch.stdout.trim();
+        tips.add(head.stdout.trim());
       }
-      if (!(await this.mergedIntoHead(repo, tip))) return true;
+      const branch = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', `refs/heads/${record.branch}`]);
+      if (!branch.ok && branch.code !== 1) return true;
+      if (branch.ok) tips.add(branch.stdout.trim());
+      for (const tip of tips) {
+        if (!(await this.mergedIntoHead(repo, tip))) return true;
+      }
     }
     return false;
   }
@@ -2410,6 +2414,11 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       try {
         const kept = await this.preserve(run, repo, target, opts.intent);
         if (kept) removal.preserved.push({ task, ...kept });
+        // A worktree moved off its task branch leaves the branch's own commits, which `branch -D` below would otherwise lose.
+        if (entry && fs.existsSync(entry.worktree)) {
+          const own = await this.preserve(run, repo, { ...target, worktree: undefined }, opts.intent, kept ? [kept.commit] : []);
+          if (own && own.commit !== kept?.commit) removal.preserved.push({ task, ...own });
+        }
       } catch (err) {
         removal.refused.push({ task, worktree: entry?.worktree ?? record.workspace, reason: firstLine(err instanceof Error ? err.message : String(err)) });
         return removal;
@@ -2432,14 +2441,15 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * `ordewell-preserved/<run-id>/`. With no worktree left, it is the task
    * branch's tip that is kept. Null when there is nothing to keep — the tip is
    * on the integration branch, or, outside a restore, in what the user has
-   * checked out, or merges into it as no change. Throws when there is work git cannot keep, and the caller
+   * checked out, or merges into it as no change, or is in one of `keptIn`, tips
+   * already kept. Throws when there is work git cannot keep, and the caller
    * then removes nothing.
    */
-  private async preserve(run: IsolationRun, repo: IsolationRepo, target: RemovalTarget, intent: PrepareIntent = 'fresh'): Promise<Omit<PreservedWork, 'task'> | null> {
+  private async preserve(run: IsolationRun, repo: IsolationRepo, target: RemovalTarget, intent: PrepareIntent = 'fresh', keptIn: string[] = []): Promise<Omit<PreservedWork, 'task'> | null> {
     const tip = await this.tipToKeep(repo, target);
     if (tip === null) return null;
     // A restore starts from integration, even if the user's HEAD already contains this tip.
-    for (const into of intent === 'restore' ? [repo.integrationBranch] : [repo.integrationBranch, 'HEAD']) {
+    for (const into of [...(intent === 'restore' ? [repo.integrationBranch] : [repo.integrationBranch, 'HEAD']), ...keptIn]) {
       if ((await this.isAncestor(repo.root, tip, into)) === 'yes') return null;
     }
     // Squash-merged, or cherry-picked: HEAD holds what it changed, under other commits.
