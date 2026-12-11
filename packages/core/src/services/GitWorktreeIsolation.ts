@@ -192,6 +192,16 @@ export function refusedOverChanges(merge: GitResult): string[] | null {
 }
 
 /**
+ * Whether the merge strategy itself refused, as it does over staged files a
+ * merge commit would not go over: it names them all on one line, joined by
+ * spaces, which a name with a space in it makes unreadable, so the staged
+ * paths are read from git instead.
+ */
+export function refusedByStrategy(merge: GitResult): boolean {
+  return /^Merge with strategy \S+ failed\.$/m.test(`${merge.stderr}\n${merge.stdout}`);
+}
+
+/**
  * Whether git refused a merge because another git process held the repo's
  * index lock: `Unable to create '…/index.lock'`, or a merge's own `Unable to
  * write index.`. Git stops before it changes anything, and the lock goes as
@@ -1537,7 +1547,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       }
       // Refused before it began, so there is nothing of ours to abort (ADR-0014).
       const inTheWay = refusedOverChanges(merge);
-      if (inTheWay) return kept(repo, 'uncommitted-changes', inTheWay);
+      if (inTheWay) return kept(repo, 'uncommitted-changes', refusedByStrategy(merge) ? await this.stagedPaths(repo.root) ?? inTheWay : inTheWay);
       const files = await this.unmergedPaths(repo.root);
       // Not `abortMerge`: its `reset --hard` fallback is for Ordewell's own
       // integration worktree, and here it would discard uncommitted work.
@@ -2545,6 +2555,13 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const clash = Object.values(run.tasks).some((r) => r.taskId !== task.id && r.branch === `ordewell/${run.id}/${name}`);
     if (clash) name = `${name}-${sanitizeSlug(task.id) || 'x'}`;
     return { branch: `ordewell/${run.id}/${name}`, dir: path.join(this.runRoot(run), name) };
+  }
+
+  /** The paths staged in `cwd`, as git names them; null when git cannot tell. */
+  private async stagedPaths(cwd: string): Promise<string[] | null> {
+    const listed = await this.tryGit(cwd, ['diff', '--cached', '--name-only', '-z']);
+    const paths = listed.ok ? listed.stdout.split('\0').filter(Boolean) : [];
+    return paths.length > 0 ? paths : null;
   }
 
   private async unmergedPaths(cwd: string): Promise<string[]> {

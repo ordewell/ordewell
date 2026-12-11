@@ -345,6 +345,27 @@ describe.skipIf(!hasGit)('WorktreeIsolation end-of-run handoff', () => {
     expect(existsSync(join(root, 'alpha.txt'))).toBe(false);
   });
 
+  it('names each of several staged files git refused a merge commit over, though git lists them on one line', async () => {
+    const root = repo({ 'shared.txt': 'base\n', 'b.txt': 'b\n', 'c d.txt': 'c\n' });
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(root);
+    const t = task(1, 'Add alpha');
+    const { cwd } = await iso.prepare(t, run);
+    writeFileSync(join(cwd, 'alpha.txt'), 'run\n');
+    await iso.integrate(t, run);
+    await iso.handoff(run);
+    writeFileSync(join(root, 'shared.txt'), 'user\n');
+    git(root, 'commit', '-q', '-am', 'user edit');
+    writeFileSync(join(root, 'b.txt'), 'staged\n');
+    writeFileSync(join(root, 'c d.txt'), 'staged\n');
+    git(root, 'add', 'b.txt', 'c d.txt');
+
+    const result = await iso.mergeIntoCheckedOut(run);
+
+    expect(result).toMatchObject({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'uncommitted-changes' }] });
+    expect(result.outcome === 'blocked' && [...result.blocked[0].files].sort()).toEqual(['b.txt', 'c d.txt']);
+  });
+
   it('after Merge all, discarding what is merged leaves no branch, worktree or directory of the run, and the work on the user\'s branch', async () => {
     const { root, iso, run } = await finishedRun();
     await iso.handoff(run);
