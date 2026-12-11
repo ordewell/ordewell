@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { TaskOrchestrator } from '../TaskOrchestrator';
 import { createWorktreeIsolation } from '../GitWorktreeIsolation';
@@ -203,6 +203,29 @@ describe.skipIf(!hasGit)('a change task in a repo group that writes a repo it do
     expect(text).toMatch(/git could not integrate its work in web \(its worktree is gone/);
     expect(text).not.toContain('once its repos include');
     expect(orchestrator.storeInstance.get('t1')?.verdict?.undeclaredWrites).toBeUndefined();
+  });
+
+  // The write to the run's snapshot is gone once the snapshot is taken again, so landing the kept work would land without it.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('offers a retry, never a landing of its kept work, for a task that wrote the snapshot of a repo it reads', async () => {
+    const root = pair();
+    const { runner } = actingRunner((cwd) => {
+      writeFileSync(join(cwd, 'api', 't1.txt'), 'api\n');
+      const web = join(cwd, 'web');
+      chmodSync(web, 0o755);
+      writeFileSync(join(web, 't1.txt'), 'web\n');
+    });
+    const { orchestrator, notifications } = compose(root, runner);
+    orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'Change the api', prompt: 'write', repos: ['api'] })]);
+    await orchestrator.approveReview();
+    await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')?.awaitingReason).toBe('landing-failed'));
+
+    const verdict = orchestrator.storeInstance.get('t1')?.verdict;
+    expect(verdict?.lostSnapshotWrites).toEqual(['web']);
+    expect(verdict?.undeclaredWrites).toBeUndefined();
+    const text = said(notifications);
+    expect(text).toContain('Task "Change the api" passed, but the run\'s read-only snapshot of web was written while it read it, by it or by another task that read it too');
+    expect(text).toContain('Retry it: the retry reads web as the run started.');
+    expect(text).not.toMatch(/once its repos include|land its kept work|git could not/i);
   });
 
   it('lands a task that wrote only what it declares', async () => {

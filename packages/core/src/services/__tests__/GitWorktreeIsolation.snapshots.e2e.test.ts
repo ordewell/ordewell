@@ -115,8 +115,10 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group: undeclared repos 
     const apiTip = git(join(dir, 'api'), 'rev-parse', `ordewell/${run.id}/integration`);
 
     expect(await iso.integrate(first, run)).toBe('failed');
-    expect(run.tasks['task-1'].undeclaredWrites).toEqual(['web']);
-    expect(run.tasks['task-1'].landingError).toMatch(/^it wrote web, which is not among the repos it declares \(api\); the run's read-only snapshot of web keeps none of what it wrote there$/);
+    // No kept work there to land once its repos include web: the write is gone.
+    expect(run.tasks['task-1'].undeclaredWrites).toBeUndefined();
+    expect(run.tasks['task-1'].lostSnapshotWrites).toEqual(['web']);
+    expect(run.tasks['task-1'].landingError).toBe('the run\'s read-only snapshot of web was written while it read it, by it or by another task that read it too, which no file tells apart; the snapshot was taken again without that write, so none of it is kept');
     // Lands nowhere, the repo it declares included.
     expect(git(join(dir, 'api'), 'rev-parse', `ordewell/${run.id}/integration`)).toBe(apiTip);
 
@@ -141,7 +143,63 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group: undeclared repos 
 
     // The snapshot is clean again by the time task 1 lands, and its landing still refuses the write.
     expect(await iso.integrate(first, run)).toBe('failed');
-    expect(run.tasks['task-1'].undeclaredWrites).toEqual(['web']);
+    expect(run.tasks['task-1'].lostSnapshotWrites).toEqual(['web']);
+  });
+
+  // Which task that had the snapshot wrote it no file says, so an honest one is held too, but never told it wrote it.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('refuses a task that read a snapshot another task wrote without saying it wrote it, or that it has work there to land', async () => {
+    const { iso, run } = await startGroup();
+    const one = await iso.prepare(declaring(1, 'Api only', ['api']), run);
+    const second = declaring(2, 'Infra only', ['infra']);
+    const two = await iso.prepare(second, run);
+    const web = join(one.cwd, 'web');
+    chmodSync(web, 0o755);
+    writeFileSync(join(web, 'new.html'), 'new\n');
+    writeFileSync(join(two.cwd, 'infra', 'x.tf'), '# x\n');
+
+    expect(await iso.integrate(second, run)).toBe('failed');
+    expect(run.tasks['task-2'].landingError).not.toMatch(/it wrote web/);
+    expect(run.tasks['task-2'].landingError).toMatch(/^the run's read-only snapshot of web was written while it read it, by it or by another task that read it too/);
+    expect(run.tasks['task-2'].undeclaredWrites).toBeUndefined();
+    expect(run.tasks['task-2'].lostSnapshotWrites).toEqual(['web']);
+  });
+
+  // `status` skips an index entry flagged so, which the runner can set once it has lifted `.git`'s modes too.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each(['--skip-worktree', '--assume-unchanged'])('refuses the landing of a task that hid its snapshot write from git status with %s', async (flag) => {
+    const { iso, run } = await startGroup();
+    const first = declaring(1, 'Api only', ['api']);
+    const one = await iso.prepare(first, run);
+    writeFileSync(join(one.cwd, 'api', 'route.ts'), 'route\n');
+    const web = join(one.cwd, 'web');
+    chmodSync(web, 0o755);
+    chmodSync(join(web, 'index.html'), 0o644);
+    writeFileSync(join(web, 'index.html'), 'CHANGED\n');
+    chmodSync(join(realpath(web), '.git'), 0o755);
+    git(web, 'update-index', flag, 'index.html');
+    expect(git(web, 'status', '--porcelain', '--ignored', '--untracked-files=all')).toBe('');
+
+    expect(await iso.integrate(first, run)).toBe('failed');
+    expect(run.tasks['task-1'].lostSnapshotWrites).toEqual(['web']);
+    const { cwd } = await iso.prepare(declaring(2, 'Api again', ['api']), run);
+    expect(readFileSync(join(cwd, 'web', 'index.html'), 'utf8')).toBe('<p>web</p>\n');
+  });
+
+  // The snapshot's own config is the runner's to write as well, and a setting there can have `status` look elsewhere or not at all.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('refuses the landing of a task that hid its snapshot write by pointing its config\'s work tree elsewhere', async () => {
+    const { dir, iso, run } = await startGroup();
+    const first = declaring(1, 'Api only', ['api']);
+    const one = await iso.prepare(first, run);
+    const web = join(one.cwd, 'web');
+    chmodSync(web, 0o755);
+    writeFileSync(join(web, 'new.html'), 'new\n');
+    const gitDir = join(realpath(web), '.git');
+    chmodSync(gitDir, 0o755);
+    chmodSync(join(gitDir, 'config'), 0o644);
+    git(web, 'config', 'core.worktree', join(dir, 'web'));
+    expect(git(web, 'status', '--porcelain', '--ignored', '--untracked-files=all')).toBe('');
+
+    expect(await iso.integrate(first, run)).toBe('failed');
+    expect(run.tasks['task-1'].lostSnapshotWrites).toEqual(['web']);
   });
 
   // Windows keeps no ctime for git to compare.

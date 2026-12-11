@@ -15,7 +15,7 @@ import { redactAgentText } from '../utils/redactSecrets';
 import { andList, heldBehindRefusal, type ModeRefusal } from './modeRefusal';
 import { blockNotices, retriesWhen, stoppedForYou } from './mergeResultNotice';
 import type { MergeWaiting } from './MergeBlockWait';
-import { undeclaredWritesWords } from './plannerModes';
+import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 
 /**
  * What an escalation waits on (ADR-0053). `approval`, `checkpoint`, `input`,
@@ -340,6 +340,14 @@ function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait
       };
     }
     case 'landing-failed':
+      // A written run snapshot holds no kept work, and the write may be another task's: only a retry goes on.
+      if (task.verdict?.lostSnapshotWrites?.length) {
+        return {
+          kind: 'landing-failed',
+          reason: naming(row, `It passed, but ${snapshotWrittenWords(task.verdict.lostSnapshotWrites)}, so none of its work landed. That write is gone: retry it, and it reads the run's start there.`, input, rows),
+          options: [...retry(row, input), SKIP, ...completeOption(row, input.run)],
+        };
+      }
       // It passed and its work is kept: landing it starts nothing, so what holds a new start does not hold it.
       return {
         kind: 'landing-failed',

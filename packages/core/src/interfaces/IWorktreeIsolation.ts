@@ -190,6 +190,13 @@ export interface IsolationTaskRecord {
    */
   snapshotWrites?: string[];
   /**
+   * The repos of `snapshotWrites` a `failed` landing stopped on, in the run's
+   * repo order. Unlike `undeclaredWrites` they hold no kept work: the
+   * snapshot was taken again without the write, and which task that had it
+   * wrote it no file says. Set only by that refusal, cleared with `landingError`.
+   */
+  lostSnapshotWrites?: string[];
+  /**
    * The commit the task's done handoff stated, kept from the landing that
    * first brought it: what Ordewell's own commits for the task are written
    * from (ADR-0013), a repair's merge and every later landing included,

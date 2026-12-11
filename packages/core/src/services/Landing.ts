@@ -12,6 +12,7 @@ import { landingMessage } from './landingMessage';
 import { underProtectedPath } from '../models/Delegation';
 import { IDENTITY_FIX, lacksIdentity } from './gitIdentity';
 import { landedConfigNotice } from './taskStartConfig';
+import { snapshotWritesError } from './plannerModes';
 
 /** Which repair of a task an attempt is, of the most `conflictRepairAttempts` allows. */
 export interface RepairAttempt {
@@ -308,6 +309,18 @@ export class Landing {
     // (ADR-0013).
     const landingError = this.runs.landingErrorOf(task.id);
     // Not git's refusal but the task's own: it wrote a repo it does not declare (ADR-0014).
+    // Nor git's: the run's snapshot of a repo it read was written, and that write is gone, so landing its kept work brings none of it back.
+    const lost = this.runs.lostSnapshotWritesOf(task.id);
+    if (lost) {
+      return {
+        kind: 'awaiting_user',
+        reason: 'landing-failed',
+        messages: [{
+          level: 'error',
+          text: `Task "${task.title}" passed, but ${landingError ?? snapshotWritesError(lost)}, so none of it landed. Retry it: the retry reads ${lost.join(', ')} as the run started.`,
+        }],
+      };
+    }
     const undeclared = this.runs.undeclaredWritesOf(task.id);
     if (undeclared) {
       const repos = undeclared.join(', ');

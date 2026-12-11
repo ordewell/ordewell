@@ -61,7 +61,7 @@ import { OLDER_RUN_REFUSAL } from './taskRevert';
 import { landingMessage, messageArgs, revertMessage, runMergeMessage, type LandingCommit, type LandingSubject } from './landingMessage';
 import { childDirs, groupPaths, hasGitEntry, workspaceRepoGroup } from './repoGroup';
 import { runnerConfigFromTop } from './repositoryRunnerConfig';
-import { declaredWrites, undeclaredWritesError } from './plannerModes';
+import { declaredWrites, snapshotWritesError, undeclaredWritesError } from './plannerModes';
 import { dropSnapshot, isSnapshotsEntry, removeSnapshots, snapshotOf, snapshotWritten, takeSnapshot } from './repoSnapshot';
 
 export type { GitExecFn } from './gitExec';
@@ -670,8 +670,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   /**
    * The run's snapshot of `repo` was written. Any task that has it linked may
    * have written it, the one landing now or one still running, and which one
-   * did no file says: each one's landing refuses it as an undeclared write
-   * (ADR-0014), so none lands as if it had kept to its repos.
+   * did no file says: each one's landing is refused (ADR-0014), in words
+   * that claim the write for none of them, so none lands as if it had kept
+   * to its repos, and none is offered a landing of kept work the write is not in.
    */
   private heldToSnapshotWrite(run: IsolationRun, repo: IsolationRepo): void {
     for (const record of Object.values(run.tasks)) {
@@ -1780,11 +1781,19 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       });
     }
     const written = declared ? (record.snapshotWrites ?? []).filter((repoPath) => !declared.includes(repoPath)) : [];
-    const undeclared = declared ? run.repos.filter((repo) => !declared.includes(repo.path) && (changed.includes(repo) || written.includes(repo.path))) : [];
-    if (declared && undeclared.length > 0) {
-      const lost = written.length > 0 ? `; the run's read-only snapshot of ${written.join(', ')} keeps none of what it wrote there` : '';
-      const outcome = this.stopLanding(record, 'failed', undeclared[0], undefined, undeclaredWritesError(undeclared.map((repo) => repo.path), declared) + lost);
-      record.undeclaredWrites = undeclared.map((repo) => repo.path);
+    const undeclared = declared ? run.repos.filter((repo) => !declared.includes(repo.path) && changed.includes(repo)) : [];
+    if (declared && (undeclared.length > 0 || written.length > 0)) {
+      // Work on its branches is kept for a landing once its repos include them;
+      // a snapshot write is not: it is gone, and may not be this task's at all.
+      const why = [
+        ...(undeclared.length > 0 ? [undeclaredWritesError(undeclared.map((repo) => repo.path), declared)] : []),
+        ...(written.length > 0 ? [snapshotWritesError(written)] : []),
+      ].join('; ');
+      const first = run.repos.find((repo) => undeclared.includes(repo) || written.includes(repo.path))!;
+      const outcome = this.stopLanding(record, 'failed', first, undefined, why);
+      // Landing the kept work would leave the snapshot write behind unsaid, so none is offered while one is held.
+      if (written.length > 0) record.lostSnapshotWrites = written;
+      else record.undeclaredWrites = undeclared.map((repo) => repo.path);
       return outcome;
     }
 
@@ -1836,6 +1845,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     delete record.conflictFiles;
     delete record.landingError;
     delete record.undeclaredWrites;
+    delete record.lostSnapshotWrites;
     delete record.snapshotWrites;
     for (const [repoPath, entry] of Object.entries(record.repos)) {
       const change = changes.get(repoPath);
@@ -2115,6 +2125,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     if (error) record.landingError = error;
     else delete record.landingError;
     delete record.undeclaredWrites;
+    delete record.lostSnapshotWrites;
     if (repo) record.conflictRepo = repo.path;
     else delete record.conflictRepo;
     if (files && files.length > 0) record.conflictFiles = files;

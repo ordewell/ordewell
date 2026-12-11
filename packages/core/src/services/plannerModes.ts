@@ -35,6 +35,22 @@ export function undeclaredWritesError(undeclared: readonly string[], declared: r
   return `it wrote ${undeclared.join(', ')}, which ${undeclared.length === 1 ? 'is' : 'are'} not among the repos it declares (${declared.join(', ')})`;
 }
 
+/**
+ * Why a task lands none of its work when the run's read-only snapshot of a
+ * repo it read was written (ADR-0014): no file says which task that had it
+ * wrote it, and the snapshot was taken again without the write, so none of
+ * it is kept.
+ */
+export function snapshotWritesError(written: readonly string[]): string {
+  return `${snapshotWrittenWords(written)}, which no file tells apart; the snapshot was taken again without that write, so none of it is kept`;
+}
+
+/** A landing stopped on a written run snapshot, as a wait on it says: "the run's read-only snapshot of web was written while it read it, by it or by another task that read it too". */
+export function snapshotWrittenWords(written: readonly string[]): string {
+  const them = written.length === 1 ? 'it' : 'them';
+  return `the run's read-only snapshot of ${written.join(', ')} was written while it read ${them}, by it or by another task that read ${them} too`;
+}
+
 /** A landing stopped on repos the task did not declare, as a wait on it says, which git never refused: "it wrote web, which is not among its repos". */
 export function undeclaredWritesWords(undeclared: readonly string[]): string {
   return `it wrote ${undeclared.join(', ')}, which ${undeclared.length === 1 ? 'is' : 'are'} not among its repos`;

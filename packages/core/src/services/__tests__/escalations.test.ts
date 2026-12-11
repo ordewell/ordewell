@@ -206,6 +206,15 @@ describe('a passed task whose landing git refused', () => {
     expect(entry.reason).toBe('It passed, but it wrote web, which is not among its repos, so none of its work landed. The work is kept: add it to its repos, then land it.');
     expect(entry.reason).not.toMatch(/git/);
   });
+
+  it('offers a retry, not a landing, for a written run snapshot, whose write is gone and may not be its own (ADR-0014)', () => {
+    const verdict = { outcome: 'pass' as const, reason: 'done', checks: [], decidedAt: '', lostSnapshotWrites: ['web'] };
+    const [entry] = listFor([task('t1', 1, { status: 'awaiting_user', awaitingReason: 'landing-failed', repos: ['api'], verdict })], { attempts: { t1: 1 } });
+
+    expect(entry.reason).toContain('It passed, but the run\'s read-only snapshot of web was written while it read it, by it or by another task that read it too, so none of its work landed. That write is gone: retry it');
+    expect(entry.reason).not.toMatch(/it wrote web|git refused|kept/);
+    expect(entry.options.map((o) => o.id)).not.toContain('land');
+  });
 });
 
 describe('what waits on a person, task by task', () => {

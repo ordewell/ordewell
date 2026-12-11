@@ -3,7 +3,7 @@ import type { Task } from '../models/Task';
 import { HANDOFF_PUSH_CHARS, handoffWakeLines, heldHandoff, heldWords, wordsFrom, type HandoffDigest, type HandoffTaskName } from '../models/Handoff';
 import { fitTail } from './TaskQuery';
 import { redactAgentText } from '../utils/redactSecrets';
-import { undeclaredWritesWords } from './plannerModes';
+import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 
 /** How much of a task's output a report carries: enough to read what happened by, never the log, which `task_output` pages. */
 export const REPORT_TAIL_LINES = 30;
@@ -42,6 +42,9 @@ function endedText(task: Reported): string {
       if (task.awaitingReason === 'landing-failed' && task.verdict?.undeclaredWrites?.length) {
         const undeclared = task.verdict.undeclaredWrites;
         return `It passed, but ${undeclaredWritesWords(undeclared)}, so none of its work landed. The work is kept${task.type === 'delegated' ? '.' : `; once its repos include ${undeclared.join(', ')}, ${LAND_KEPT_HINT}.`}`;
+      }
+      if (task.awaitingReason === 'landing-failed' && task.verdict?.lostSnapshotWrites?.length) {
+        return `It passed, but ${snapshotWrittenWords(task.verdict.lostSnapshotWrites)}, so none of its work landed. That write is gone${task.type === 'delegated' ? '.' : ': retry_task from "fresh" runs it again on the run\'s start there.'}`;
       }
       if (task.awaitingReason === 'landing-failed') return `It passed, but git refused to land its work, which is kept${task.type === 'delegated' ? '.' : `: once what git refused is fixed, ${LAND_KEPT_HINT}.`}`;
       return 'It passed, but changed tracked files in the user\'s checkout: nothing was committed, and it waits for the user to look at the changes, then mark it complete or retry it.';

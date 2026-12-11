@@ -70,10 +70,19 @@ export async function takeSnapshot(git: (cwd: string, args: string[]) => Promise
  */
 export async function snapshotWritten(git: (cwd: string, args: string[]) => Promise<string>, dir: string, commit: string): Promise<boolean> {
   if (!fs.existsSync(path.join(dir, '.git', 'index'))) return false;
+  // A runner that can lift the modes can also write `.git`, so what git is
+  // told there is not trusted either: its repository, work tree and every
+  // setting that has `status` skip a file are named here, over its config.
+  const asTaken = [
+    '--no-replace-objects', `--git-dir=${path.join(dir, '.git')}`, `--work-tree=${dir}`,
+    '-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-c', 'core.trustctime=true', '-c', 'core.checkStat=default',
+  ];
   try {
-    if ((await git(dir, ['rev-parse', '--verify', '-q', 'HEAD'])).trim() !== commit) return true;
+    if ((await git(dir, [...asTaken, 'rev-parse', '--verify', '-q', 'HEAD'])).trim() !== commit) return true;
+    // A checkout flags no entry, so any skip-worktree (`S`) or assume-unchanged (lower case) one hides a write from `status`.
+    if ((await git(dir, [...asTaken, 'ls-files', '-v'])).split('\n').some((line) => line !== '' && !line.startsWith('H '))) return true;
     // Ignored files too: a fresh checkout has none, so any is a write.
-    return (await git(dir, ['status', '--porcelain', '--ignored', '--untracked-files=all'])).trim() !== '';
+    return (await git(dir, [...asTaken, 'status', '--porcelain', '--ignored', '--untracked-files=all'])).trim() !== '';
   } catch {
     return true;
   }

@@ -476,6 +476,12 @@ export class IsolationRunController {
     return repos?.length ? repos : undefined;
   }
 
+  /** The repos whose run snapshot the task's landing stopped on because it was written (ADR-0014): nothing there is kept to land; undefined when it stopped on nothing of the kind. */
+  lostSnapshotWritesOf(taskId: string): readonly string[] | undefined {
+    const repos = this.run?.tasks[taskId]?.lostSnapshotWrites;
+    return repos?.length ? repos : undefined;
+  }
+
   /** The conflict repairs the task has had. */
   repairsOf(taskId: string): number {
     return this.run?.tasks[taskId]?.repairs ?? 0;

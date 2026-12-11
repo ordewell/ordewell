@@ -74,6 +74,13 @@ export interface Verdict {
    * repos. Dropped once its landing is tried again.
    */
   undeclaredWrites?: string[];
+  /**
+   * A pass whose landing stopped because the run's read-only snapshot of
+   * these repos was written while it read them (ADR-0014): that write is
+   * gone and may be another task's, so there is no kept work there to land,
+   * only a retry. Dropped once its landing is tried again.
+   */
+  lostSnapshotWrites?: string[];
 }
 
 export interface TaskOutputSummary {

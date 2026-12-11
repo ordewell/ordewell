@@ -1962,7 +1962,7 @@ export class TaskOrchestrator {
     // A merge git refused is no conflict: nothing repairs it, and only fixing what git said lands the kept work.
     const landingFailed = outcome.kind === 'awaiting_user' && outcome.reason === 'landing-failed';
     this.store.markAwaitingUser(task.id, landingFailed ? 'landing-failed' : 'conflict');
-    if (landingFailed) this.keepUndeclaredWrites(task.id, this.runs.undeclaredWritesOf(task.id));
+    if (landingFailed) this.keepUndeclaredWrites(task.id, this.runs.undeclaredWritesOf(task.id), this.runs.lostSnapshotWritesOf(task.id));
     this.say(outcome.messages);
     if (outcome.kind !== 'repair-needed') return;
     const waitsFor = this.startHolds > 0 ? 'the planner\'s turn ends' : this.onUsageLimit(task) ? 'the usage limit resets' : this.slotsFull() ? 'a slot is free' : null;
@@ -1981,14 +1981,17 @@ export class TaskOrchestrator {
   /**
    * Keep on the task's verdict the repos its landing stopped on for not
    * declaring them (ADR-0014), or drop them: every wait on the task words
-   * that refusal from it, as no git refusal.
+   * that refusal from it, as no git refusal. So with the repos whose run
+   * snapshot it stopped on for being written, which hold no kept work.
    */
-  private keepUndeclaredWrites(taskId: string, undeclared: readonly string[] | undefined): void {
+  private keepUndeclaredWrites(taskId: string, undeclared: readonly string[] | undefined, lostSnapshot: readonly string[] | undefined): void {
     const verdict = this.store.get(taskId)?.verdict;
-    if (!verdict || (!undeclared && !verdict.undeclaredWrites)) return;
+    if (!verdict || (!undeclared && !verdict.undeclaredWrites && !lostSnapshot && !verdict.lostSnapshotWrites)) return;
     const next = { ...verdict };
     if (undeclared) next.undeclaredWrites = [...undeclared];
     else delete next.undeclaredWrites;
+    if (lostSnapshot) next.lostSnapshotWrites = [...lostSnapshot];
+    else delete next.lostSnapshotWrites;
     this.store.setTaskVerdict(taskId, next);
   }
 
@@ -2424,7 +2427,7 @@ export class TaskOrchestrator {
       delete verdict.landingCutShort;
       this.store.setTaskVerdict(taskId, verdict);
     }
-    this.keepUndeclaredWrites(taskId, undefined);
+    this.keepUndeclaredWrites(taskId, undefined, undefined);
     const landing = await this.holdWhileLanding(taskId, this.landing.landKept(task));
     await this.applyLanding(task, landing, admission, () => {
       this.starts.completed(taskId);
