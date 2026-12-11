@@ -21,6 +21,8 @@ export interface ModelOption {
   apiProvider?: AiProvider;
   description?: string;
   pricing?: string;
+  /** Whether the model reads images, where its catalog lists its inputs; absent when unknown. */
+  readsImages?: boolean;
 }
 
 /** A question waiting on the person, as the card draws it. */

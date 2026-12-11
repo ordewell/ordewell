@@ -754,6 +754,8 @@ export interface DiscoveredModel {
   plannerRefusal?: string;
   /** The longest reply the catalog says the model is served with, when it says. */
   maxOutputTokens?: number;
+  /** Whether the model reads images, where its catalog lists its inputs; absent when unknown. */
+  readsImages?: boolean;
 }
 
 export type PlanStatus = 'draft' | 'approved' | 'rejected' | 'running' | 'completed';

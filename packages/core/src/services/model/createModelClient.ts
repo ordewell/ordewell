@@ -5,6 +5,7 @@ import { createChatCompletionsClient } from './adapters/chatCompletions';
 import { createGeminiClient } from './adapters/gemini';
 import { createResponsesClient } from './adapters/responses';
 import { dialectOf, type Dialect } from './dialects';
+import { withReadableParts } from './readableParts';
 import { DEFAULT_STREAM_TIMEOUTS, withStreamTimeouts, type StreamTimeouts } from './streamTimeouts';
 import type { AdapterFactory, ModelClient } from './types';
 
@@ -30,8 +31,9 @@ export interface ModelClientOptions {
 
 /**
  * A client for the provider, in its dialect, whose streams fail once they go
- * quiet: here, over every adapter alike, rather than in each. It does not
- * retry: wrap it in `withRetry`.
+ * quiet and which sends only the files the model reads (`readableRequest`):
+ * here, over every adapter alike, rather than in each. It does not retry: wrap
+ * it in `withRetry`.
  */
 export function createModelClient(options: ModelClientOptions): ModelClient {
   const { provider } = options;
@@ -41,5 +43,5 @@ export function createModelClient(options: ModelClientOptions): ModelClient {
     baseUrl: options.baseUrl || VENDORS[provider].defaultBaseUrl,
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
-  return withStreamTimeouts(client, options.timeouts ?? DEFAULT_STREAM_TIMEOUTS);
+  return withReadableParts(withStreamTimeouts(client, options.timeouts ?? DEFAULT_STREAM_TIMEOUTS));
 }

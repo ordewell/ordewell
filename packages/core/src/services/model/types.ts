@@ -1,4 +1,5 @@
 import type { AiProvider } from '../../interfaces/IConfig';
+import type { AttachmentMime } from '../../models/Attachment';
 import type { Dialect } from './dialects';
 
 // The one shape every provider is reached through by the built-in runner. Each
@@ -77,8 +78,18 @@ export interface ToolResult {
   isError?: boolean;
 }
 
+/**
+ * A file sent with a user message, as its bytes in base64: never a path, so an
+ * adapter reads no file system. Each adapter puts its parts ahead of the
+ * message's text, as the providers advise for an image and a document.
+ */
+export type UserPart =
+  | { type: 'image'; mime: Exclude<AttachmentMime, 'application/pdf'>; data: string }
+  /** `name` is what OpenAI's file input takes as its filename; `attachment.pdf` when absent. */
+  | { type: 'pdf'; data: string; name?: string };
+
 export type ModelMessage =
-  | { role: 'user'; text: string }
+  | { role: 'user'; text: string; parts?: UserPart[] }
   | { role: 'assistant'; text: string; toolCalls?: ModelToolCall[]; providerState?: ProviderState }
   | { role: 'tool'; results: ToolResult[] };
 
@@ -104,6 +115,12 @@ export interface ModelRequest {
   maxOutputTokens?: number;
   cache?: CacheHints;
   reasoning?: ReasoningHint;
+  /**
+   * What the model reads, as its listing reports it (`CatalogModel.inputs`).
+   * A user message's part goes out only where this names its type; absent,
+   * the model's inputs are unknown and no part goes out.
+   */
+  inputs?: readonly string[];
 }
 
 /**

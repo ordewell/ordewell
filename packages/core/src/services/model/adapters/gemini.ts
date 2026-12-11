@@ -205,8 +205,10 @@ function requiresSignatures(model: string): boolean {
 
 function wireMessage(message: ModelMessage, placeholderSignatures: boolean, apiIds: Map<string, string>): Content | undefined {
   switch (message.role) {
-    case 'user':
-      return { role: 'user', parts: [{ text: message.text }] };
+    case 'user': {
+      const files: Part[] = (message.parts ?? []).map((p) => ({ inlineData: { mimeType: p.type === 'image' ? p.mime : 'application/pdf', data: p.data } }));
+      return { role: 'user', parts: files.length > 0 && message.text === '' ? files : [...files, { text: message.text }] };
+    }
     case 'tool':
       return {
         role: 'user',

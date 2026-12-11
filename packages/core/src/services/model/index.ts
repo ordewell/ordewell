@@ -17,6 +17,7 @@ export type {
   ToolChoice,
   ToolDefinition,
   ToolResult,
+  UserPart,
 } from './types';
 export { ModelError, isModelError, classifyHttpFailure, headerReader, retryAfterFromHeaders } from './ModelError';
 export type { HeaderReader, HttpFailure, ModelErrorInit, ModelErrorKind } from './ModelError';

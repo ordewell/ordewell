@@ -16,6 +16,7 @@ import type {
   ModelToolCall,
   ModelUsage,
   ToolChoice,
+  UserPart,
 } from '../types';
 
 // The chat-completions dialect: OpenRouter and every OpenAI-compatible vendor,
@@ -264,11 +265,20 @@ function wireMessages(provider: AiProvider, request: ModelRequest, explicitCache
   return out;
 }
 
+function filePart(part: UserPart): OpenAI.Chat.Completions.ChatCompletionContentPart {
+  return part.type === 'image'
+    ? { type: 'image_url', image_url: { url: `data:${part.mime};base64,${part.data}` } }
+    : { type: 'file', file: { filename: part.name ?? 'attachment.pdf', file_data: `data:application/pdf;base64,${part.data}` } };
+}
+
 function wireMessage(provider: AiProvider, message: ModelMessage, cacheHere: boolean, bare: boolean): Chat[] {
   const text = (value: string): string | TextPart[] => (cacheHere ? [{ type: 'text', text: value, cache_control: EPHEMERAL }] : value);
   switch (message.role) {
-    case 'user':
-      return [{ role: 'user', content: text(message.text) }];
+    case 'user': {
+      if (!message.parts?.length) return [{ role: 'user', content: text(message.text) }];
+      const words: TextPart[] = message.text === '' ? [] : [{ type: 'text', text: message.text, ...(cacheHere ? { cache_control: EPHEMERAL } : {}) }];
+      return [{ role: 'user', content: [...message.parts.map(filePart), ...words] }];
+    }
     case 'tool':
       return message.results.map((r, i) => ({
         role: 'tool',

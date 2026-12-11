@@ -875,6 +875,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       runnerProvider: opt.apiProvider,
       runnerProviderLabel: opt.apiProvider ? API_PROVIDER_LABELS[opt.apiProvider] : undefined,
       variants: [],
+      ...(opt.readsImages !== undefined ? { readsImages: opt.readsImages } : {}),
     })),
     [modelOptions],
   );
@@ -912,6 +913,9 @@ export default function App({ layout = 'chat', selection, goal }: {
       thinkingEffort: planner.effort as TaskModelAssignment['thinkingEffort'],
     };
   }, [modelConfig, listedPlannerModels, planner.runner, planner.effort]);
+
+  // Unknown (a runner's own catalog, or one that lists no inputs) keeps the composer's note up.
+  const plannerReadsImages = listedPlannerModels.find((m) => m.modelId === modelConfig?.orchestrator)?.readsImages;
 
   const refusedPlannerModel = useMemo(() => {
     const saved = modelConfig?.orchestrator;
@@ -1783,6 +1787,7 @@ export default function App({ layout = 'chat', selection, goal }: {
         isTurnRunning={plannerBusy}
         unsent={unsent}
         skills={skills}
+        readsImages={plannerReadsImages}
       />
     </div>
     </ErrorSignInContext.Provider>
