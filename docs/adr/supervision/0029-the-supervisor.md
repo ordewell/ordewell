@@ -753,7 +753,8 @@ or the planner's facts say a merge comes by itself only where it does.
 never turns automatic merging off for the run: it holds gate and end-of-run
 merges only until what stopped it clears, then both merge again. Where every
 block is a wrong branch, a merge in progress or uncommitted or untracked files
-in the merge's way (git's own refusal included, in a lone repo too),
+in the merge's way (git's own refusal included, in a lone repo too), or an
+index another git process held locked as the merge began,
 `MergeBlockWait` reads git again after a minute, doubling, at most half an
 hour, changing nothing, and merges once it clears; the supervisor is not woken
 for it. A conflict, a partial landing or a git error waits for the user: the

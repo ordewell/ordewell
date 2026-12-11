@@ -4,10 +4,12 @@ import type { IsolationMergeBlock, IsolationMergeBlockReason, IsolationMergeResu
  * What the user's own checkout puts in a merge's way and takes out again
  * without Ordewell: a repo the merge lands in is off the branch the run
  * started on, mid-rebase, mid-merge, or holds uncommitted edits to a file the
- * merge changes. A conflict stays until someone resolves it, and a partial
- * landing or a git error until someone looks, so those wait for the user.
+ * merge changes, or has its index locked by another git process, such as an
+ * editor's background status. A conflict stays until someone resolves it, and
+ * a partial landing or a git error until someone looks, so those wait for the
+ * user.
  */
-const CLEARS_BY_ITSELF: ReadonlySet<IsolationMergeBlockReason> = new Set(['wrong-branch', 'merge-in-progress', 'uncommitted-changes']);
+const CLEARS_BY_ITSELF: ReadonlySet<IsolationMergeBlockReason> = new Set(['wrong-branch', 'merge-in-progress', 'uncommitted-changes', 'index-locked']);
 
 /** A Merge all that did not merge everything. */
 export type StoppedMerge = Exclude<IsolationMergeResult, { outcome: 'merged' }>;

@@ -1,10 +1,11 @@
 // Part of GitWorktreeIsolation: split by describe so CI's shards (vitest splits by file) balance. Helpers: gitWorktreeIsolationKit.ts
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { type GitExecFn, type WorktreeIsolationDeps } from '../GitWorktreeIsolation';
+import { blocksThatClear } from '../MergeBlockWait';
 import type { IsolationRun } from '../../interfaces/IWorktreeIsolation';
 import { fakeConfig, removeDir } from '../../testing';
 import { realpath, hasGit, create, git, initRepo, task, worktreePaths, realpathSafe, branches, execFileAsync, subcommand, roots, repo, pair, integrationOf } from './gitWorktreeIsolationKit';
@@ -254,6 +255,29 @@ describe.skipIf(!hasGit)('WorktreeIsolation end-of-run handoff', () => {
 
     expect(readFileSync(join(root, 'shared.txt'), 'utf8')).toBe('uncommitted\n');
     expect([git(root, 'rev-parse', 'HEAD'), git(root, 'status', '--porcelain')]).toEqual(before);
+  });
+
+  it('calls a repository whose index another git process holds locked blocked by it, which clears by itself, and merges once the lock is gone', async () => {
+    const root = repo({ 'shared.txt': 'base\n' });
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(root);
+    const t = task(1, 'Edit shared');
+    const { cwd } = await iso.prepare(t, run);
+    writeFileSync(join(cwd, 'shared.txt'), 'run\n');
+    await iso.integrate(t, run);
+    await iso.handoff(run);
+    const lock = join(git(root, 'rev-parse', '--absolute-git-dir'), 'index.lock');
+    writeFileSync(lock, '');
+    const head = git(root, 'rev-parse', 'HEAD');
+
+    const result = await iso.mergeIntoCheckedOut(run);
+    expect(result).toEqual({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'index-locked', files: [] }] });
+    expect(blocksThatClear(result)).not.toBeNull();
+    expect(git(root, 'rev-parse', 'HEAD')).toBe(head);
+
+    unlinkSync(lock);
+    expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'merged' });
+    expect(readFileSync(join(root, 'shared.txt'), 'utf8')).toBe('run\n');
   });
 
   it('finds a lone repository\'s uncommitted edit in the merge\'s way without merging, and nothing once it is stashed', async () => {

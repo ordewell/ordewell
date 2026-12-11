@@ -191,6 +191,16 @@ export function refusedOverChanges(merge: GitResult): string[] | null {
   return [...new Set(files)];
 }
 
+/**
+ * Whether git refused a merge because another git process held the repo's
+ * index lock: `Unable to create '…/index.lock'`, or a merge's own `Unable to
+ * write index.`. Git stops before it changes anything, and the lock goes as
+ * that process ends.
+ */
+export function refusedOverIndexLock(merge: GitResult): boolean {
+  return /index\.lock|^fatal: Unable to write index\.?$/m.test(`${merge.stderr}\n${merge.stdout}`);
+}
+
 /** The oldest git all of Ordewell works on: `merge-tree --write-tree`. */
 const MINIMUM_GIT = '2.38';
 
@@ -1509,7 +1519,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       ...(landed.length > 0 ? { landed } : {}),
     });
     // What the user's own tree kept back, untouched: it clears as they commit, stash or finish, as a preflight's block does.
-    const kept = (repo: IsolationRepo, reason: 'merge-in-progress' | 'uncommitted-changes', files: string[] = []): IsolationMergeResult => ({
+    const kept = (repo: IsolationRepo, reason: 'merge-in-progress' | 'uncommitted-changes' | 'index-locked', files: string[] = []): IsolationMergeResult => ({
       outcome: 'blocked',
       blocked: [{ repo: repo.path, reason, files }],
       ...(landed.length > 0 ? { landed } : {}),
@@ -1531,8 +1541,12 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       const files = await this.unmergedPaths(repo.root);
       // Not `abortMerge`: its `reset --hard` fallback is for Ordewell's own
       // integration worktree, and here it would discard uncommitted work.
-      if (await this.mergeInProgress(repo.root)) await this.tryGit(repo.root, ['merge', '--abort']);
-      return files.length > 0 ? stopped('conflict', repo, { files }) : stopped('failed', repo, { error: stoppedOn(merge) });
+      const begun = await this.mergeInProgress(repo.root);
+      if (begun) await this.tryGit(repo.root, ['merge', '--abort']);
+      if (files.length > 0) return stopped('conflict', repo, { files });
+      // Another git process's lock refused it before it began: that clears as the process ends.
+      if (!begun && refusedOverIndexLock(merge)) return kept(repo, 'index-locked');
+      return stopped('failed', repo, { error: stoppedOn(merge) });
     }
     return { outcome: 'merged' };
   }

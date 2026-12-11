@@ -28,6 +28,7 @@ describe('which stopped merges are waited out', () => {
     ['mid-rebase', [{ repo: 'app', reason: 'wrong-branch', files: [], expected: 'main', rebasing: true }]],
     ['mid-merge', [{ repo: 'app', reason: 'merge-in-progress', files: [] }]],
     ['holding edits the merge changes', [{ repo: 'lib', reason: 'uncommitted-changes', files: ['a.ts'] }]],
+    ['whose index another git process held locked', [{ repo: 'app', reason: 'index-locked', files: [] }]],
   ] satisfies [string, IsolationMergeBlock[]][])('a repository %s', (_, blocked) => {
     expect(blocksThatClear({ outcome: 'blocked', blocked })).toEqual(blocked);
   });

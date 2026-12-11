@@ -451,8 +451,10 @@ export interface IsolationView {
  * was interrupted and could not be rolled back there, so its integration
  * branch holds part of a task. `wrong-branch`: the repo is not on the branch
  * the run started on, and the merge would land on some other one.
+ * `index-locked`: git refused the merge because another git process held the
+ * repo's index lock, before it touched anything.
  */
-export type IsolationMergeBlockReason = 'merge-in-progress' | 'conflict' | 'uncommitted-changes' | 'partial-landing' | 'wrong-branch' | 'git-error';
+export type IsolationMergeBlockReason = 'merge-in-progress' | 'conflict' | 'uncommitted-changes' | 'partial-landing' | 'wrong-branch' | 'index-locked' | 'git-error';
 
 export interface IsolationMergeBlock {
   repo: string;
