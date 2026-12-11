@@ -8,12 +8,36 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.16.3] - 2026-12-11
+
+This release finishes the work on Windows remotes. We checked remote control
+of a Windows machine end to end, and each fix below came out of that check
+(#382).
+
+### Changed
+
+- In the desktop app's project menu, **Connect to a machine…** now offers
+  **Set up a new machine…** too, as the Welcome window does. A window on a
+  remote machine does not offer it, since the setup runs on this computer
+  (#424).
+
 ### Fixed
 
 - The desktop app's remote folder picker marks the folders that are Git
   repositories, a worktree included. On a Windows machine it also lists hidden
   folders such as AppData; folders Windows keeps as system folders stay
-  hidden.
+  hidden (#422).
+- On a Windows remote whose ssh server uses Git Bash as its default shell, the
+  desktop terminal and a runner's sign-in open in the remote folder. Before,
+  they opened a bare PowerShell in the home folder. This also holds when the
+  desktop app runs Git's own `ssh` (#425, #427).
+- `ordewell stop --server` stops a daemon that an administrator's ssh session
+  started on Windows. When it still cannot, it says where to stop it from
+  (#423).
+- After a stop, the daemon's token file is removed. On Windows it used to stay
+  behind (#423).
+- The npm packages depend on each other at their exact version, so installing
+  an older `ordewell` no longer pulls a newer core and daemon (#426).
 
 ## [0.16.2] - 2026-12-10
 
