@@ -21,9 +21,11 @@
 // from it would write.)
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { execFileSync } from 'child_process';
+import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { isAbsolute, join, relative } from 'path';
 import { fakeConfig, removeDir } from '../../testing';
+import { removeSnapshots, snapshotOf, takeSnapshot } from '../repoSnapshot';
 import { hasGit, create, git, task, roots, group, realpath, GROUP } from './gitWorktreeIsolationKit';
 import type { Task } from '../../models/Task';
 import type { IsolationRun, IWorktreeIsolation } from '../../interfaces/IWorktreeIsolation';
@@ -98,6 +100,83 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group: undeclared repos 
     expect(readFileSync(join(web, 'index.html'), 'utf8')).toBe('<p>web</p>\n');
     expect(git(join(dir, 'web'), 'for-each-ref')).toBe(before);
     expect(git(join(dir, 'web'), 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree '))).toHaveLength(1);
+  });
+
+  // The modes deny a write, but the runner owns the files: a write it gives itself back the bit for is caught by what the snapshot holds.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('refuses the landing of a task that lifted the snapshot\'s modes and wrote it, and the next task reads the run\'s start', async () => {
+    const { dir, iso, run } = await startGroup();
+    const first = declaring(1, 'Api only', ['api']);
+    const one = await iso.prepare(first, run);
+    writeFileSync(join(one.cwd, 'api', 'route.ts'), 'route\n');
+    const web = join(one.cwd, 'web');
+    chmodSync(web, 0o755);
+    chmodSync(join(web, 'index.html'), 0o644);
+    writeFileSync(join(web, 'index.html'), 'CHANGED BY TASK 1\n');
+    const apiTip = git(join(dir, 'api'), 'rev-parse', `ordewell/${run.id}/integration`);
+
+    expect(await iso.integrate(first, run)).toBe('failed');
+    expect(run.tasks['task-1'].undeclaredWrites).toEqual(['web']);
+    expect(run.tasks['task-1'].landingError).toMatch(/^it wrote web, which is not among the repos it declares \(api\); the run's read-only snapshot of web keeps none of what it wrote there$/);
+    // Lands nowhere, the repo it declares included.
+    expect(git(join(dir, 'api'), 'rev-parse', `ordewell/${run.id}/integration`)).toBe(apiTip);
+
+    const { cwd } = await iso.prepare(declaring(2, 'Api again', ['api']), run);
+    expect(readFileSync(join(cwd, 'web', 'index.html'), 'utf8')).toBe('<p>web</p>\n');
+    expect(git(join(cwd, 'web'), 'status', '--porcelain', '--ignored')).toBe('');
+    expect(() => writeFileSync(join(cwd, 'web', 'index.html'), 'again\n')).toThrow(/EACCES|EPERM/);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('takes a written snapshot again for the next task, and holds every task that had it to the write', async () => {
+    const { iso, run } = await startGroup();
+    const first = declaring(1, 'Api only', ['api']);
+    const one = await iso.prepare(first, run);
+    const web = join(one.cwd, 'web');
+    chmodSync(web, 0o755);
+    writeFileSync(join(web, 'new.html'), 'new\n');
+
+    // Given while task 1 still runs: it reads the run's start, not task 1's write.
+    const { cwd } = await iso.prepare(declaring(2, 'Infra only', ['infra']), run);
+    expect(existsSync(join(cwd, 'web', 'new.html'))).toBe(false);
+    expect(git(join(cwd, 'web'), 'status', '--porcelain', '--ignored')).toBe('');
+
+    // The snapshot is clean again by the time task 1 lands, and its landing still refuses the write.
+    expect(await iso.integrate(first, run)).toBe('failed');
+    expect(run.tasks['task-1'].undeclaredWrites).toEqual(['web']);
+  });
+
+  // Windows keeps no ctime for git to compare.
+  it.skipIf(process.platform === 'win32')('seals a snapshot with its index fresh, so git hashes no file there again', async () => {
+    const dir = group();
+    const runRoot = join(dir, 'run');
+    const snapshot = snapshotOf(runRoot, 'web');
+    // Sealing a file changes its ctime, and git compares it to the second: a seal a second after the checkout, as a
+    // large repo's is, leaves an index that has git hash every file again on each `git status`, which the read-only
+    // `.git` can never save. What the index records is what the file has.
+    await takeSnapshot(async (cwd, args) => {
+      const out = git(cwd, ...args);
+      if (args.includes('checkout')) await new Promise((resolve) => setTimeout(resolve, 1100));
+      return out;
+    }, join(dir, 'web'), git(join(dir, 'web'), 'rev-parse', 'HEAD'), snapshot);
+    try {
+      const recorded = /ctime: (\d+):/.exec(git(snapshot, 'ls-files', '--debug', 'index.html'));
+      expect(recorded?.[1]).toBe(String(statSync(join(snapshot, 'index.html'), { bigint: true }).ctimeNs / 1_000_000_000n));
+    } finally {
+      await removeSnapshots(runRoot, () => undefined, async (target) => rmSync(target, { recursive: true, force: true }));
+    }
+  });
+
+  // An immutable flag stops the chmod that gives a directory's write bit back, and with it the whole removal (ADR-0046).
+  it.skipIf(process.platform !== 'darwin')('discards the run though a snapshot file is immutable', async () => {
+    const { dir, iso, run } = await startGroup();
+    const first = declaring(1, 'Api only', ['api']);
+    const { cwd } = await iso.prepare(first, run);
+    const snapshot = realpath(join(cwd, 'web'));
+    execFileSync('/usr/bin/chflags', ['uchg', join(snapshot, 'index.html')]);
+    await iso.release(run, first.id, { keep: false });
+
+    await iso.discard(run, { integration: 'delete' });
+    for (const repo of GROUP) expect(git(join(dir, repo), 'branch', '--list', `ordewell/${run.id}/*`), repo).toBe('');
+    expect(existsSync(join(snapshot, '..'))).toBe(false);
   });
 
   it.each(['keep', 'delete', 'delete-merged'] as const)('keeps the snapshots while the run goes on, and removes them when it ends (%s)', async (integration) => {

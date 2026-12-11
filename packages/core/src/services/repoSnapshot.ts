@@ -48,6 +48,11 @@ export async function takeSnapshot(git: (cwd: string, args: string[]) => Promise
     await git(dir, [...NO_HOOKS, 'init', '-q']);
     fs.writeFileSync(path.join(dir, '.git', 'objects', 'info', 'alternates'), `${path.join(common, 'objects')}\n`);
     await git(dir, [...NO_HOOKS, 'checkout', '-q', '--detach', commit]);
+    for (const name of fs.readdirSync(dir)) if (name !== '.git') setWritable(path.join(dir, name), false);
+    // Sealing the files changed their ctime, and a read-only `.git` could never
+    // save the index git refreshes for it: every `git status` there, the one
+    // `snapshotWritten` makes among them, would hash the whole tree again.
+    await git(dir, [...NO_HOOKS, 'update-index', '-q', '--refresh']).catch(() => undefined);
     setWritable(dir, false);
   } catch (err) {
     removeTree(dir);
@@ -55,9 +60,42 @@ export async function takeSnapshot(git: (cwd: string, args: string[]) => Promise
   }
 }
 
-/** Every snapshot of the run goes, write permission given back first: a directory without it keeps what is in it. */
-export function removeSnapshots(runRoot: string): void {
-  removeTree(snapshotsDirOf(runRoot));
+/**
+ * Whether the snapshot at `dir` no longer holds `commit` as taken: a file
+ * written, added or removed, or its HEAD moved. Its modes deny a write, but
+ * the runner owns the files and can give the write bit back (`chmod u+w`), so
+ * what is in it is checked, not trusted. A snapshot not there, or one a crash
+ * cut short, is not: taking it again is `takeSnapshot`'s. One git cannot read
+ * is, as it can no longer be relied on.
+ */
+export async function snapshotWritten(git: (cwd: string, args: string[]) => Promise<string>, dir: string, commit: string): Promise<boolean> {
+  if (!fs.existsSync(path.join(dir, '.git', 'index'))) return false;
+  try {
+    if ((await git(dir, ['rev-parse', '--verify', '-q', 'HEAD'])).trim() !== commit) return true;
+    // Ignored files too: a fresh checkout has none, so any is a write.
+    return (await git(dir, ['status', '--porcelain', '--ignored', '--untracked-files=all'])).trim() !== '';
+  } catch {
+    return true;
+  }
+}
+
+/** One snapshot goes, for `takeSnapshot` to take it again. */
+export function dropSnapshot(dir: string): void {
+  removeTree(dir);
+}
+
+/**
+ * Every snapshot of the run goes, write permission given back first: a
+ * directory without it keeps what is in it. `clear` clears what else would
+ * stop the removal (macOS immutable flags), and `remove` removes a tree, as
+ * the caller removes a task workspace.
+ */
+export async function removeSnapshots(runRoot: string, clear: (dir: string) => void, remove: (dir: string) => Promise<void>): Promise<void> {
+  const dir = snapshotsDirOf(runRoot);
+  if (!fs.existsSync(dir)) return;
+  clear(dir);
+  setWritable(dir, true);
+  await remove(dir);
 }
 
 function removeTree(dir: string): void {
@@ -66,11 +104,13 @@ function removeTree(dir: string): void {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
-/** Owner, group and other write bits off, or the owner's back on; links are neither followed nor changed. */
+/** Owner, group and other write bits off, or the owner's back on; links are neither followed nor changed, nor a mode already so. */
 function setWritable(target: string, writable: boolean): void {
   const stat = fs.lstatSync(target);
   if (stat.isSymbolicLink()) return;
-  const chmod = (): void => fs.chmodSync(target, writable ? stat.mode | 0o200 : stat.mode & ~0o222);
+  const mode = writable ? stat.mode | 0o200 : stat.mode & ~0o222;
+  // A chmod changes a file's ctime even to the mode it has, which `git status` takes for a change to hash again.
+  const chmod = (): void => { if (mode !== stat.mode) fs.chmodSync(target, mode); };
   // A directory is opened up before its entries are reached and closed after them.
   if (writable || !stat.isDirectory()) chmod();
   if (stat.isDirectory()) for (const name of fs.readdirSync(target)) setWritable(path.join(target, name), writable);

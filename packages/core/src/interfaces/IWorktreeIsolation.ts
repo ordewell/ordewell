@@ -184,6 +184,12 @@ export interface IsolationTaskRecord {
    */
   undeclaredWrites?: string[];
   /**
+   * Repos it did not declare whose run snapshot (ADR-0014) was found written
+   * while it had that snapshot linked, in the run's repo order: its landing
+   * refuses them as undeclared writes. Cleared when it lands.
+   */
+  snapshotWrites?: string[];
+  /**
    * The commit the task's done handoff stated, kept from the landing that
    * first brought it: what Ordewell's own commits for the task are written
    * from (ADR-0013), a repair's merge and every later landing included,
