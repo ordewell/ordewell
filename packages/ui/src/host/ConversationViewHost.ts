@@ -1,8 +1,8 @@
-import type { ApprovalRequestMessage, LegacyPlanState, SurfacePlan, SessionMessage } from '@ordewell/core';
+import type { ApprovalRequestMessage, Attachment, LegacyPlanState, SurfacePlan, SessionMessage } from '@ordewell/core';
 // The browser-safe entry: a host that runs in a renderer (the desktop app) folds the same view.
 import {
   aheadOfDraft, EMPTY_CONVERSATION, EMPTY_HOLD, followTurn, fromTranscript, holdPrompt, NO_TURN, reconcileApprovals, stopTurn, unsendAll, unsendLatest,
-  type ConversationInput, type ConversationView, type DisplayBlock, type GatedConversation, type LocalEntry, type PromptHold,
+  attachedNames, type ConversationInput, type ConversationView, type DisplayBlock, type GatedConversation, type HeldPrompt, type LocalEntry, type PromptHold,
   type TurnGate,
 } from '@ordewell/core/plan-utils';
 import { diffConversation } from '../shared/conversationPatch';
@@ -72,12 +72,13 @@ export class ConversationViewHost {
     }
   }
 
-  note(role: LocalEntry['role'], text: string): void {
-    this.fold({ type: 'local_entry', role, text });
+  /** `attachments`: a user's prompt's files, named under it. */
+  note(role: LocalEntry['role'], text: string, attachments: readonly Attachment[] = []): void {
+    this.fold({ type: 'local_entry', role, text, ...(attachments.length > 0 ? { attachments: attachedNames(attachments) } : {}) });
   }
 
-  holdPrompt(text: string): void {
-    this.showHeld(holdPrompt(this.held, text));
+  holdPrompt(text: string, attachments: readonly Attachment[] = []): void {
+    this.showHeld(holdPrompt(this.held, text, attachments));
   }
 
   get holding(): boolean {
@@ -132,24 +133,25 @@ export class ConversationViewHost {
    * they went, since it did not send them itself: a Try Again still offered
    * for the turn before would draw that turn's message a second time.
    */
-  nextPrompt(): string | undefined {
+  nextPrompt(): HeldPrompt | undefined {
     const all = unsendAll(this.held);
     if (!all) return undefined;
     this.showHeld(all.rest);
     this.post({ type: 'heldPromptsSent' });
-    return all.text;
+    return { text: all.text, ...(all.attachments ? { attachments: all.attachments } : {}) };
   }
 
   /**
    * What a Send now sends (ADR-0017 Q2): everything held, glued in the order
    * typed, with `draft` — the composer's text, which may be empty — last. The
-   * hold empties, so nothing is left to follow the forced turn.
+   * hold empties, so nothing is left to follow the forced turn. The files
+   * held with them come along, in the order typed.
    */
-  takeAll(draft: string): string {
+  takeAll(draft: string): HeldPrompt {
     const all = unsendAll(this.held);
-    if (!all) return draft;
+    if (!all) return { text: draft };
     this.showHeld(all.rest);
-    return aheadOfDraft(all.text, draft);
+    return { text: aheadOfDraft(all.text, draft), ...(all.attachments ? { attachments: all.attachments } : {}) };
   }
 
   /**

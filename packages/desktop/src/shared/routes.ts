@@ -29,6 +29,9 @@ const RENDERER_ROUTES = [
   'sessions.taskLogAttempt',
   // The connected machines list's Disconnect (ADR-0084 M9).
   'sessions.disconnect',
+  // The composer's files, each kept in the session before the message naming it, and Remove attachments.
+  'sessions.uploadAttachment',
+  'sessions.removeAttachments',
 
   'children.list',
   'children.get',

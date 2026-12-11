@@ -1,6 +1,6 @@
 import type { RunnerId } from '@ordewell/core';
 import type {
-  ChildCheckpointAnswer, IsolationActionKind, SettingsChange, TaskDraft, TaskEdit, WebviewToHost,
+  ChildCheckpointAnswer, ComposerFile, IsolationActionKind, SettingsChange, TaskDraft, TaskEdit, WebviewToHost,
 } from '../shared/protocol';
 import { isBuiltinSlashCommand } from '../shared/slashCommands';
 import { ChatSessionHost, type SessionPort } from './ChatSessionHost';
@@ -43,6 +43,8 @@ export interface ChatHostPort {
   slashCommand(text: string): Promise<void>;
   /** Stop the planner turn in flight, if any. */
   stopPlanning(): void | Promise<void>;
+  /** Remove attachments: the session's files go, and the chat is redrawn from the transcript that names them. */
+  removeAttachments(): Promise<void>;
   newSession(): void | Promise<void>;
   setPlanner(provider: string, requestId: string): Promise<void>;
   setPlannerModel(modelId: string, effort: string | undefined): Promise<void>;
@@ -127,12 +129,12 @@ export class ChatRouter {
         return;
       case 'sendMessage':
         if (msg.again) await this.chat.sendAgain(msg.text, msg.runners);
-        else await this.send(msg.text, msg.typed ?? false, msg.runners);
+        else await this.send(msg.text, msg.typed ?? false, msg.runners, msg.attachments);
         return;
       // Typed while the chat saw a turn in flight: one that has ended since
       // leaves nothing to wait for, and it goes as typed, a slash command included.
       case 'holdPrompt':
-        if (!(await this.chat.hold(msg.text))) await this.send(msg.text, true, undefined);
+        if (!(await this.chat.hold(msg.text, msg.attachments))) await this.send(msg.text, true, undefined, msg.attachments);
         return;
       case 'unsendPrompt':
         await this.chat.unsend(msg.toComposer);
@@ -143,7 +145,10 @@ export class ChatRouter {
       // A built-in is the host's to run either way; it never stops a turn.
       case 'sendMessageNow':
         if (isBuiltinSlashCommand(msg.text)) await this.send(msg.text, true, undefined);
-        else await this.chat.sendNow(msg.text);
+        else await this.chat.sendNow(msg.text, msg.attachments);
+        return;
+      case 'removeAttachments':
+        await port.removeAttachments();
         return;
       // A Retry compaction is a planner turn the chat did not send, so nothing
       // else releases what was typed while it ran.
@@ -257,9 +262,9 @@ export class ChatRouter {
    * such as `/compact` is a planner turn the chat did not send. Any other
    * `/word` is a skill the planner resolves, a button's included.
    */
-  private async send(text: string, typed: boolean, runners: readonly RunnerId[] | undefined): Promise<void> {
+  private async send(text: string, typed: boolean, runners: readonly RunnerId[] | undefined, files?: readonly ComposerFile[]): Promise<void> {
     if (!isBuiltinSlashCommand(text)) {
-      await this.chat.send(text, typed, runners);
+      await this.chat.send(text, typed, runners, files);
       return;
     }
     try {

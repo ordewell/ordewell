@@ -4,12 +4,13 @@ import ErrorSignIn from './ErrorSignIn';
 import TaskHandoff from './TaskHandoff';
 import ReportBody from './ReportBody';
 import type {
-  CommandBlock, CompactionBlock, RunnerLoadedBlock,
+  AttachedName, CommandBlock, CompactionBlock, RunnerLoadedBlock,
   ApprovalBlock, ApprovalDecision, DisplayBlock, MessageBlock, MessageSectionGroup, PlanBlock, SkillLoadBlock, SubagentBlock, SubagentStatus,
   ThinkingDisplayBlock, ToolBlock, ToolStatus, DiffRow, DiffStat,
 } from '@ordewell/core';
 import { activitySummary, conversationItems } from '../activity';
 import { SpeakerLabelsContext } from '../speakerLabels';
+import { RemoveAttachmentsContext } from '../removeAttachments';
 import { approvalKindText, approvalStatusText, compactionText, diffRows, diffSummary, loadedSkillTokens, markdownHtml, outputLines, outputPreview, planMarkerParts, wakeUpItems } from '@ordewell/core/plan-utils';
 
 /*
@@ -87,7 +88,8 @@ export default function ChatMessage({ block }: { block: MessageBlock }) {
           {labelled && <span className="chat-msg-speaker">You</span>}
           {block.forced && <span className="chat-msg-forced" title="Sent now: it stopped the planner turn in flight">sent now</span>}
           {block.from && <span className="chat-msg-machine">from {block.from}</span>}
-          <FoldedUserText text={block.text}>{block.skills ? <SkillMarkedText text={block.text} skills={block.skills} /> : block.text}</FoldedUserText>
+          {(block.text !== '' || !block.attachments?.length) && <FoldedUserText text={block.text}>{block.skills ? <SkillMarkedText text={block.text} skills={block.skills} /> : block.text}</FoldedUserText>}
+          {block.attachments && block.attachments.length > 0 && <SentWith attachments={block.attachments} />}
         </div>
       </div>
     );
@@ -110,6 +112,28 @@ export default function ChatMessage({ block }: { block: MessageBlock }) {
  * the conversation off screen. Whether it runs past is measured, since only
  * layout knows how its lines wrap.
  */
+/**
+ * The files a message was sent with, by name: never their bytes, which only
+ * the planner is sent. Remove attachments is offered where the host has it.
+ */
+function SentWith({ attachments }: { attachments: readonly AttachedName[] }) {
+  const remove = useContext(RemoveAttachmentsContext);
+  return (
+    <div className="chat-msg-attachments-row">
+      <ul className="chat-msg-attachments" aria-label="Sent with">
+        {attachments.map((a, i) => (
+          <li key={i} className={`chat-msg-attachment chat-msg-attachment-${a.kind}`} title={a.name}>{a.name}</li>
+        ))}
+      </ul>
+      {remove && (
+        <button type="button" className="chat-msg-attachments-remove" onClick={remove} title="Delete every file this session's messages were sent with; each message keeps the file's name">
+          Remove attachments
+        </button>
+      )}
+    </div>
+  );
+}
+
 function FoldedUserText({ text, children }: { text: string; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);

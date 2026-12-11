@@ -6,6 +6,13 @@ import type { ApprovalSource } from '../services/ApprovalPolicy';
 import type { RunnerCommand, RunnerMcpServer } from '../models/RunnerCommand';
 import type { PromptPartKind } from '../models/PromptPart';
 import type { RunnerSignIn } from '../services/signInHint';
+import type { AttachmentKind } from '../models/Attachment';
+
+/** A file a user's message was sent with, as a surface names it: never its bytes or its path. */
+export interface AttachedName {
+  name: string;
+  kind: AttachmentKind;
+}
 
 /**
  * What a surface draws for one planner conversation (#51): an ordered list of
@@ -43,6 +50,8 @@ export interface MessageBlock {
   skills?: readonly string[];
   /** A user's message that was force sent ("Send now"), stopping the turn before it (ADR-0023). */
   forced?: true;
+  /** A user's message: the files it was sent with, in the order attached. */
+  attachments?: readonly AttachedName[];
   /** A user's message sent from a machine other than the one doing the work, by its name (ADR-0084 M9). */
   from?: string;
   /**

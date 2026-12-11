@@ -1,0 +1,33 @@
+import { describe, it, expect } from 'vitest';
+import type { ConversationMessage } from '../../models/Task';
+import type { Attachment } from '../../models/Attachment';
+import { fromTranscript } from '../transcript';
+import { EMPTY_CONVERSATION, reduceConversation } from '../reduce';
+
+const image: Attachment = { id: 'att-1', sha256: 'a'.repeat(64), name: 'shot.png', mime: 'image/png', bytes: 73, width: 3, height: 2, kind: 'image' };
+const pdf: Attachment = { id: 'att-2', sha256: 'b'.repeat(64), name: 'spec.pdf', mime: 'application/pdf', bytes: 3939, kind: 'pdf' };
+
+describe('a message sent with attachments, in the conversation a surface draws', () => {
+  it('names each one under the message, reloaded from the transcript', () => {
+    const history: ConversationMessage[] = [
+      { role: 'user', content: 'this screen breaks', timestamp: '2026-12-11T10:00:00.000Z', attachments: [image, pdf] },
+      { role: 'assistant', content: 'Seen.', timestamp: '2026-12-11T10:00:01.000Z' },
+    ];
+
+    const [sent] = fromTranscript(history, []).blocks;
+
+    expect(sent).toMatchObject({ type: 'message', role: 'user', text: 'this screen breaks', attachments: [{ name: 'shot.png', kind: 'image' }, { name: 'spec.pdf', kind: 'pdf' }] });
+  });
+
+  it('names each one under the message a surface drew as it sent it', () => {
+    const view = reduceConversation(EMPTY_CONVERSATION, { type: 'local_entry', role: 'user', text: '', attachments: [{ name: 'shot.png', kind: 'image' }] });
+
+    expect(view.blocks[0]).toMatchObject({ type: 'message', role: 'user', text: '', attachments: [{ name: 'shot.png', kind: 'image' }] });
+  });
+
+  it('names none for a message sent with none', () => {
+    const [sent] = fromTranscript([{ role: 'user', content: 'plain', timestamp: '2026-12-11T10:00:00.000Z' }], []).blocks;
+
+    expect(sent).not.toHaveProperty('attachments');
+  });
+});

@@ -5,15 +5,15 @@ import {
   saveState, clearState, ModelResolver, RunnerRegistry, plannerNotReadyFor, describePlannerNotReady, CHAT_COMMANDS,
   createEmptyPlan, installedPlannerAnswered, isRunnerApproval, loopRemovalRefusal, PlannerNotReadyError, PlannerTurnDiscardedError, PlannerTurnStoppedError, type INotification, type IRunner,
   type ExecutionCommand, type ExecutionSummary, type OverrideDirection,
-  recordedRunnerAuth, RunnerSignedOutError,
+  recordedRunnerAuth, RunnerSignedOutError, type Attachment,
 } from '@ordewell/core';
-import type { TaskDraft, TaskEdit, WebviewToHost } from '@ordewell/ui/protocol';
+import type { ComposerFile, TaskDraft, TaskEdit, WebviewToHost } from '@ordewell/ui/protocol';
 import type { ChatViewProvider } from '../providers/ChatViewProvider';
 import { VsCodeConfig } from '../adapters/VsCodeConfig';
 import { VsCodeFileSystem } from '../adapters/VsCodeFileSystem';
 import { admitWorkspaceFolder } from '../adapters/workspaceFolder';
 import {
-  removeTaskConfirmation, TaskActions, TaskControls, type SessionCue, type TaskActionPort, type TaskControlPort, type TurnOutcome,
+  removeAttachmentsConfirmation, removeTaskConfirmation, TaskActions, TaskControls, type SessionCue, type TaskActionPort, type TaskControlPort, type TurnOutcome,
 } from '@ordewell/ui/host';
 import { confirm } from './confirm';
 import { showPickRefusal } from '../runnerPick';
@@ -176,6 +176,28 @@ function adoptTurnPlan(prior: string, plan: LegacyPlanState, deps: PlanManagerDe
 /** Said with each user message, so the planner names VS Code's controls whatever host holds the session (ADR-0030). */
 const FROM_VSCODE = { surface: 'vscode' } as const;
 
+/** What a message is sent with: the surface, and the files attached to it when there are any. */
+function sentWith(attachments: readonly Attachment[] = []) {
+  return attachments.length > 0 ? { ...FROM_VSCODE, attachments } : FROM_VSCODE;
+}
+
+/**
+ * The composer's files, kept in the window's session as the daemon's upload
+ * route keeps them (core checks both alike); a message names what this answers.
+ */
+export async function handleAttachFiles(files: readonly ComposerFile[], deps: PlanManagerDeps): Promise<Attachment[]> {
+  return files.map(({ name, mime, data }) => deps.session.attach({ name, mime, bytes: Buffer.from(data, 'base64') }));
+}
+
+/** Remove attachments, once asked: the chat is drawn again from the transcript that now names each file. */
+export async function handleRemoveAttachments(deps: PlanManagerDeps): Promise<void> {
+  if (await confirm(removeAttachmentsConfirmation()) !== 'remove') return;
+  const plan = deps.session.removeAttachments();
+  deps.setCurrentPlan(plan);
+  deps.chatProvider.conversation.reload(plan);
+  deps.saveCurrentSession();
+}
+
 /**
  * A turn refused before it began, so nothing was sent: the chat gives the
  * message back to the composer, as it does for a planner that cannot plan.
@@ -186,6 +208,7 @@ export async function handleStartPlanning(
   userDescription: string,
   deps: PlanManagerDeps,
   pendingRunners?: RunnerId[],
+  attachments: readonly Attachment[] = [],
 ): Promise<void> {
   if (!admitWorkspaceFolder()) return;
   const runners = resolveRunnerSet(deps, pendingRunners, deps.getCurrentPlan().runners);
@@ -198,7 +221,7 @@ export async function handleStartPlanning(
   const requested = !pendingRunners?.length && !installedPlannerAnswered() ? undefined : runners;
   // A goal still waiting for the probe is replaced by this one in the session.
   await inPlannerTurn(deps, async () => {
-    const plan = await deps.session.startPlanning(userDescription, requested, FROM_VSCODE);
+    const plan = await deps.session.startPlanning(userDescription, requested, sentWith(attachments));
     deps.setCurrentGoal(userDescription);
     deps.setCurrentPlan(plan);
     finishPlannerTurn(plan, deps);
@@ -210,11 +233,12 @@ export async function handleStartPlanning(
 export async function handleContinueConversation(
   text: string,
   deps: PlanManagerDeps,
+  attachments: readonly Attachment[] = [],
 ): Promise<void> {
   if (!admitWorkspaceFolder()) return;
   await inPlannerTurn(deps, async () => {
     const prior = JSON.stringify(deps.getCurrentPlan().tasks);
-    adoptTurnPlan(prior, await deps.session.continueConversation(text, FROM_VSCODE), deps);
+    adoptTurnPlan(prior, await deps.session.continueConversation(text, sentWith(attachments)), deps);
   });
 }
 
@@ -227,11 +251,12 @@ export async function handleContinueConversation(
 export async function handleSendMessageNow(
   text: string,
   deps: PlanManagerDeps,
+  attachments: readonly Attachment[] = [],
 ): Promise<TurnOutcome> {
   if (!admitWorkspaceFolder()) return NO_FOLDER_TURN;
   return inPlannerTurn(deps, async () => {
     const prior = JSON.stringify(deps.getCurrentPlan().tasks);
-    adoptTurnPlan(prior, await deps.session.forceSendPrompt(text, FROM_VSCODE), deps);
+    adoptTurnPlan(prior, await deps.session.forceSendPrompt(text, sentWith(attachments)), deps);
   });
 }
 
@@ -319,6 +344,7 @@ export async function handleSendMessage(
   deps: PlanManagerDeps,
   pendingRunners: RunnerId[] | undefined,
   setPendingRunners: (r: RunnerId[] | undefined) => void,
+  attachments: readonly Attachment[] = [],
 ): Promise<TurnOutcome> {
   // Checked before anything reads the plan: with no folder there is no
   // project to plan in, and the refused message goes back to the composer.
@@ -334,9 +360,9 @@ export async function handleSendMessage(
   // (ADR-0029). handleStartPlanning remains only for a truly fresh session.
   if (deps.session.isExecuting || plan.tasks.length > 0 || hasDialogue || deps.session.isConversationActive) {
     ensureSessionPlan(deps);
-    await handleContinueConversation(text, deps);
+    await handleContinueConversation(text, deps, attachments);
   } else {
-    await handleStartPlanning(text, deps, pendingRunners);
+    await handleStartPlanning(text, deps, pendingRunners, attachments);
   }
   // A turn that started reported its own failure.
   return { ok: true };

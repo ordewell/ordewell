@@ -3,7 +3,7 @@ import type { RunnerSignIn } from '../services/signInHint';
 import type { SerializedConversationMessage, SerializedPendingTurn, SessionMessage } from '../services/SessionMessage';
 import { isMeasured } from '../models/Usage';
 import { isCheckpoint } from '../services/conversationSummary';
-import type { CompactionBlock, DisplayBlock, MessageBlock, MessageRole, PlanBlock, ToolBlock } from './blocks';
+import type { AttachedName, CompactionBlock, DisplayBlock, MessageBlock, MessageRole, PlanBlock, ToolBlock } from './blocks';
 import { compactionBlock, pendingTool, planMarker, settledMessage, settledTool, signedOutFailure, skillLoadBlock, toolFromStep, userMessage } from './records';
 import {
   append, appendOutput, closeOpenBlocks, findLastIndex, laneBlocks, laneOf, laneAppend, laneReplace, replaceAt, sealLane, sealed, setUsageLine,
@@ -18,6 +18,8 @@ export interface LocalEntry {
   type: 'local_entry';
   role: 'user' | 'system' | 'error';
   text: string;
+  /** A user's prompt: the files it was sent with. */
+  attachments?: readonly AttachedName[];
 }
 
 export type ConversationInput = SessionMessage | LocalEntry;
@@ -414,7 +416,9 @@ export function reconcileApprovals(view: ConversationView, waiting: readonly Mes
 export function reduceConversation(view: ConversationView, input: ConversationInput): ConversationView {
   switch (input.type) {
     case 'local_entry':
-      return append(view, (id) => settledMessage(id, input.role, input.text));
+      return append(view, (id) => (input.role === 'user' && input.attachments?.length
+        ? userMessage(id, input.text, [], { attachments: input.attachments })
+        : settledMessage(id, input.role, input.text)));
     case 'planner_turn_started':
       return input.prompt === undefined ? view : openTurn(view, input);
     case 'planner_skill_loaded':

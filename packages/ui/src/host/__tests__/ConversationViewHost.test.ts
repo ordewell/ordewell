@@ -378,7 +378,7 @@ describe('ConversationViewHost queued prompts', () => {
     host.receive({ type: 'planner_turn_ended', turnId: TURN, outcome: 'message' });
     const next = host.nextPrompt();
 
-    expect(next).toBe('also cover caching\nand the CLI');
+    expect(next).toEqual({ text: 'also cover caching\nand the CLI' });
     expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: [] });
     expect(host.nextPrompt()).toBeUndefined();
   });
@@ -411,7 +411,7 @@ describe('ConversationViewHost queued prompts', () => {
     host.holdPrompt('one');
     host.holdPrompt('two');
 
-    expect(host.takeAll('use Postgres')).toBe('one\ntwo\nuse Postgres');
+    expect(host.takeAll('use Postgres')).toEqual({ text: 'one\ntwo\nuse Postgres' });
     expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: [] });
     expect(host.nextPrompt()).toBeUndefined();
   });
@@ -420,8 +420,8 @@ describe('ConversationViewHost queued prompts', () => {
     host.holdPrompt('one');
     host.holdPrompt('two');
 
-    expect(host.takeAll('')).toBe('one\ntwo');
-    expect(host.takeAll('use Postgres')).toBe('use Postgres');
+    expect(host.takeAll('')).toEqual({ text: 'one\ntwo' });
+    expect(host.takeAll('use Postgres')).toEqual({ text: 'use Postgres' });
   });
 
   it('gives every held prompt back when the user stops the turn, rather than sending them after it', () => {
@@ -443,7 +443,7 @@ describe('ConversationViewHost queued prompts', () => {
     host.receive({ type: 'planner_turn_ended', turnId: TURN, outcome: 'stopped', forceSent: true });
 
     expect(screen.posts.some((m) => m.type === 'promptUnsent')).toBe(false);
-    expect(host.nextPrompt()).toBe('one\ntwo');
+    expect(host.nextPrompt()).toEqual({ text: 'one\ntwo' });
   });
 
   it('drops held prompts with the conversation on a new session, without putting them in the input', () => {

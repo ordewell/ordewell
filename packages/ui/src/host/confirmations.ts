@@ -29,7 +29,7 @@ export interface ConfirmationRequest<C extends string = string> {
 export type ConfirmationKind =
   | 'remove_task' | 'skip_task' | 'start_past_gate' | 'manual_override' | 'revert_task'
   | 'isolation_blocked' | 'merge_all' | 'merge_past_checks' | 'merge_beside_ops' | 'discard_run'
-  | 'run_setting_risk' | 'fork_stops_run' | 'discard_changes';
+  | 'run_setting_risk' | 'fork_stops_run' | 'discard_changes' | 'remove_attachments';
 
 function yes<C extends string>(kind: ConfirmationKind, message: string, id: C, label: string, detail?: string): ConfirmationRequest<C> {
   return { kind, message, ...(detail !== undefined ? { detail } : {}), choices: [{ id, label }] };
@@ -157,4 +157,15 @@ export function runSettingRiskConfirmations(
 /** Loading a fork replaces the plan and stops the run, which the user would otherwise learn only after the fact. */
 export function forkStopsRunConfirmation(): ConfirmationRequest<'fork'> {
   return yes('fork_stops_run', 'A run is executing. Switching to the fork stops it; the original session is kept as it is.', 'fork', 'Fork and stop the run');
+}
+
+/** Remove attachments deletes files nothing else keeps: the planner's own context may still hold what it read. */
+export function removeAttachmentsConfirmation(): ConfirmationRequest<'remove'> {
+  return yes(
+    'remove_attachments',
+    'Remove every file this session\'s messages were sent with?',
+    'remove',
+    'Remove attachments',
+    'The images and PDFs are deleted. Each message keeps the name of what it was sent with.',
+  );
 }

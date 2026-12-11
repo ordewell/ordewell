@@ -1,6 +1,7 @@
-import type { DaemonErrorCode, RunnerId } from '@ordewell/core';
+import type { Attachment, DaemonErrorCode, RunnerId } from '@ordewell/core';
 // The browser-safe entry: the desktop renderer runs this too.
 import { glued, sendNowGivesBack } from '@ordewell/core/plan-utils';
+import type { ComposerFile } from '../shared/protocol';
 import type { ConversationViewHost } from './ConversationViewHost';
 import { MergeAll, type MergePort } from './MergeAll';
 import { TaskControls, type TaskControlPort } from './TaskControls';
@@ -12,6 +13,8 @@ export interface ChatTurn {
   readonly queued?: boolean;
   /** The runners a fresh session's first turn plans with, as the chat's pills had them. */
   readonly runners?: readonly RunnerId[];
+  /** The files the message was sent with, already the session's (`SessionPort.attach`). */
+  readonly attachments?: readonly Attachment[];
 }
 
 /** How a turn ended, in the daemon's codes, which an in-process session maps its errors to. */
@@ -44,13 +47,20 @@ export interface SessionPort extends TaskControlPort, MergePort {
    * the turn ended.
    */
   converse(text: string, turn: ChatTurn): Promise<TurnOutcome>;
+  /**
+   * Keep the files the composer attached in the session (the daemon's upload
+   * route, or the in-process session's own store), answering each as a
+   * message names it. Throws for one the session refuses. A surface whose
+   * composer attaches nothing need not have it.
+   */
+  attach?(files: readonly ComposerFile[]): Promise<Attachment[]>;
 }
 
 /** A planner queue the session keeps for all its clients (ADR-0084 M8). */
 export interface SharedQueuePort {
   /** Whether a turn the session itself runs is there to wait behind; before it is seen, the chat holds. */
   ready(): boolean;
-  add(text: string): Promise<void>;
+  add(text: string, attachments?: readonly Attachment[]): Promise<void>;
   /** What the removed message said; undefined once a turn already has it. */
   remove(id: string): Promise<string | undefined>;
 }
@@ -82,12 +92,30 @@ export class ChatSessionHost {
    * another turn now would race the one in flight. A button's message (not
    * typed) is not the user's words, so it is neither held nor shown as theirs.
    */
-  async send(text: string, typed: boolean, runners?: readonly RunnerId[]): Promise<void> {
+  async send(text: string, typed: boolean, runners?: readonly RunnerId[], files: readonly ComposerFile[] = []): Promise<void> {
+    // Awaited only with files: a prompt alone is held in the same tick it arrived in, as before.
+    const attachments = files.length > 0 ? await this.upload(text, files) : [];
     if (typed && this.port.generating()) {
-      await this.holdOrQueue(text);
+      await this.holdOrQueue(text, [], attachments);
       return;
     }
-    await this.answer(text, typed, runners);
+    await this.answer(text, typed, runners, attachments);
+  }
+
+  /**
+   * The files go to the session before the message that names them. A
+   * refusal sends nothing: the words go back to the composer, and the
+   * surface says why.
+   */
+  private async upload(text: string, files: readonly ComposerFile[]): Promise<Attachment[]> {
+    if (files.length === 0) return [];
+    try {
+      if (!this.port.attach) throw new Error('This window cannot send attachments.');
+      return await this.port.attach(files);
+    } catch (error) {
+      this.conversation.giveBack(text);
+      throw error;
+    }
   }
 
   /** Try Again: the message of a turn that failed, shown in the conversation already, sent as it was. */
@@ -102,9 +130,9 @@ export class ChatSessionHost {
    * here is the surface's call; false means that turn has ended since, and the
    * surface sends it as typed.
    */
-  async hold(text: string): Promise<boolean> {
+  async hold(text: string, files: readonly ComposerFile[] = []): Promise<boolean> {
     if (!this.port.generating()) return false;
-    await this.holdOrQueue(text);
+    await this.holdOrQueue(text, [], files.length > 0 ? await this.upload(text, files) : []);
     return true;
   }
 
@@ -127,20 +155,21 @@ export class ChatSessionHost {
   /** What was held before the session's turn was seen joins the queue every client is shown. */
   async shareHeld(): Promise<void> {
     if (!this.port.queue?.ready()) return;
-    // This host's composer attaches nothing yet, so its held prompts are words alone.
-    const held = this.conversation.takeHeld().map(({ text }) => text);
-    for (const [at, text] of held.entries()) await this.holdOrQueue(text, held.slice(at + 1));
+    const held = this.conversation.takeHeld();
+    for (const [at, { text, attachments }] of held.entries()) {
+      await this.holdOrQueue(text, held.slice(at + 1).map((p) => p.text), attachments ?? []);
+    }
   }
 
   /** `behind`: taken from the hold with `text` and not tried yet, so a refusal returns them too. */
-  private async holdOrQueue(text: string, behind: readonly string[] = []): Promise<void> {
+  private async holdOrQueue(text: string, behind: readonly string[], attachments: readonly Attachment[]): Promise<void> {
     const queue = this.port.queue;
     if (!queue?.ready()) {
-      this.conversation.holdPrompt(text);
+      this.conversation.holdPrompt(text, attachments);
       return;
     }
     try {
-      await queue.add(text);
+      await (attachments.length > 0 ? queue.add(text, attachments) : queue.add(text));
     } catch (error) {
       this.conversation.giveBack(glued([text, ...behind]));
       throw error;
@@ -154,18 +183,23 @@ export class ChatSessionHost {
    * opens. A forced turn that does not answer gives back what it took, as
    * `sendNowGivesBack` rules for every surface.
    */
-  async sendNow(draft: string): Promise<void> {
-    const text = this.conversation.takeAll(draft);
+  async sendNow(draft: string, files: readonly ComposerFile[] = []): Promise<void> {
+    const own = files.length > 0 ? await this.upload(draft, files) : [];
+    const taken = this.conversation.takeAll(draft);
+    const { text } = taken;
+    const attachments = [...(taken.attachments ?? []), ...own];
     // The session glues its queue ahead of this; what the chat draws and gives back is both.
     const queued = this.conversation.takeQueued();
     const whole = [...queued, ...(text.trim() ? [text] : [])].join('\n');
-    if (!whole.trim()) return;
+    if (!whole.trim() && attachments.length === 0) return;
     if (!this.port.generating() && queued.length === 0) {
-      await this.answer(text, true);
+      await this.answer(text, true, undefined, attachments);
       return;
     }
-    this.conversation.note('user', whole);
-    const outcome = await this.port.converse(text, { now: true, ...(queued.length > 0 ? { queued: true } : {}) });
+    this.conversation.note('user', whole, attachments);
+    const outcome = await this.port.converse(text, {
+      now: true, ...(queued.length > 0 ? { queued: true } : {}), ...(attachments.length > 0 ? { attachments } : {}),
+    });
     if (!outcome.ok && sendNowGivesBack(outcome.code)) this.conversation.giveBack(whole);
     await this.turnEnded();
   }
@@ -218,13 +252,15 @@ export class ChatSessionHost {
 
   private async sendHeld(): Promise<void> {
     const next = this.conversation.nextPrompt();
-    if (next !== undefined) await this.answer(next, true);
+    if (next !== undefined) await this.answer(next.text, true, undefined, next.attachments ?? []);
   }
 
-  private async answer(text: string, typed: boolean, runners?: readonly RunnerId[]): Promise<void> {
-    const shown = typed && text.trim() !== '';
-    if (shown) this.conversation.note('user', text);
-    const outcome = await this.port.converse(text, { now: false, ...(runners ? { runners } : {}) });
+  private async answer(text: string, typed: boolean, runners?: readonly RunnerId[], attachments: readonly Attachment[] = []): Promise<void> {
+    const shown = typed && (text.trim() !== '' || attachments.length > 0);
+    if (shown) this.conversation.note('user', text, attachments);
+    const outcome = await this.port.converse(text, {
+      now: false, ...(runners ? { runners } : {}), ...(attachments.length > 0 ? { attachments } : {}),
+    });
     // Refused before any turn started, nothing was sent: the message, and what
     // was held behind it, go back to the composer. A turn that started and
     // then failed was sent, and keeps its place (ADR-0017 Q2).

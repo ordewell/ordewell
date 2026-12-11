@@ -18,7 +18,7 @@ export type WindowConfirmation<C extends string> = Omit<ConfirmationRequest<C>, 
 };
 
 /** ui's own confirmations whose yes cannot be undone from the window. */
-const DESTRUCTIVE_KINDS: ReadonlySet<string> = new Set(['remove_task', 'revert_task', 'discard_run', 'discard_changes']);
+const DESTRUCTIVE_KINDS: ReadonlySet<string> = new Set(['remove_task', 'revert_task', 'discard_run', 'discard_changes', 'remove_attachments']);
 
 interface DialogProps<C extends string> {
   request: WindowConfirmation<C>;

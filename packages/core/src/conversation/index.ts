@@ -1,11 +1,12 @@
 export type {
-  DisplayBlock, DiffStat, MessageBlock, MessageRole, ThinkingDisplayBlock, ToolBlock, ToolHeadline, ToolStatus, SubagentBlock, SubagentChild,
+  AttachedName, DisplayBlock, DiffStat, MessageBlock, MessageRole, ThinkingDisplayBlock, ToolBlock, ToolHeadline, ToolStatus, SubagentBlock, SubagentChild,
   SubagentStatus, ApprovalBlock, ApprovalStatus, PlanBlock, PlanMarkerStatus, SkillLoadBlock, UsageBlock,
   CommandBlock, CommandStatus, CompactionBlock, CompactionStatus, RunnerLoadedBlock, HandoffBlock, MessageSection, MessageSectionGroup,
 } from './blocks';
 export { EMPTY_CONVERSATION, reconcileApprovals, reduceConversation } from './reduce';
 export type { ConversationInput, ConversationView, LocalEntry } from './reduce';
 export { fromTranscript } from './transcript';
+export { attachedNames } from './records';
 export { EMPTY_TASK_LOG, reduceTaskLog, replayTaskLog, runnerToolSubject } from './taskLog';
 export type { TaskLogView } from './taskLog';
 export { activityLabel, taskActivity } from './activity';

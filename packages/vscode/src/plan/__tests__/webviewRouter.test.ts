@@ -728,3 +728,60 @@ describe('webview messages reach the session through one entry point each', () =
     expect(h.deps.extension[handler]).toHaveBeenCalledWith(...args);
   });
 });
+
+describe('files the composer attached, in a window that holds the session itself', () => {
+  // 3x2.png, as core's attachment fixtures hold it.
+  const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR42mNwaDgAQQxwFgBXFAkBu3uNvAAAAABJRU5ErkJggg==';
+  let h: ReturnType<typeof harness>;
+
+  beforeEach(() => {
+    showWarningMessage.mockReset();
+    h = harness();
+  });
+
+  afterEach(() => {
+    fs.rmSync(h.workspace, { recursive: true, force: true });
+  });
+
+  it('keeps each in the session, then sends the message naming them', async () => {
+    const converse = vi.spyOn(h.session, 'continueConversation').mockResolvedValue(h.session.planState!);
+
+    await h.route({ type: 'sendMessage', text: 'this breaks', typed: true, attachments: [{ name: 'shot.png', mime: 'image/png', data: PNG }] });
+
+    const [kept] = converse.mock.calls[0][1]!.attachments!;
+    expect(converse).toHaveBeenCalledWith('this breaks', { surface: 'vscode', attachments: [kept] });
+    expect(kept).toMatchObject({ name: 'shot.png', mime: 'image/png', width: 3, height: 2, kind: 'image' });
+    expect(h.session.attachedFiles([kept])).toEqual([kept]);
+  });
+
+  it('sends nothing when the session refuses a file, and gives the words back', async () => {
+    const converse = vi.spyOn(h.session, 'continueConversation').mockResolvedValue(h.session.planState!);
+
+    await h.route({ type: 'sendMessage', text: 'this breaks', typed: true, attachments: [{ name: 'fake.png', mime: 'image/png', data: btoa('%PDF-1.3\n') }] });
+
+    expect(converse).not.toHaveBeenCalled();
+    expect(h.posts).toContainEqual({ type: 'promptUnsent', text: 'this breaks' });
+  });
+
+  it('removes the session\'s attachments once asked, and redraws the chat from its transcript', async () => {
+    const kept = h.session.attach({ name: 'shot.png', mime: 'image/png', bytes: Buffer.from(PNG, 'base64') });
+    h.session.planState!.conversationHistory!.push({ role: 'user', content: 'this breaks', timestamp: '2026-01-01T00:00:02Z', attachments: [kept] });
+    showWarningMessage.mockResolvedValue('Remove attachments');
+
+    await h.route({ type: 'removeAttachments' });
+
+    expect(h.session.planState!.conversationHistory!.at(-1)).toMatchObject({ content: 'this breaks\n[image removed: shot.png]' });
+    expect(() => h.session.attachedFiles([kept])).toThrow(/not in this session/);
+    const drawn = h.deps.chatProvider.conversation.blocks.filter((b) => b.type === 'message' && b.role === 'user');
+    expect(drawn.at(-1)).toMatchObject({ text: 'this breaks\n[image removed: shot.png]' });
+  });
+
+  it('removes nothing when the person says no', async () => {
+    const kept = h.session.attach({ name: 'shot.png', mime: 'image/png', bytes: Buffer.from(PNG, 'base64') });
+    showWarningMessage.mockResolvedValue(undefined);
+
+    await h.route({ type: 'removeAttachments' });
+
+    expect(h.session.attachedFiles([kept])).toEqual([kept]);
+  });
+});
