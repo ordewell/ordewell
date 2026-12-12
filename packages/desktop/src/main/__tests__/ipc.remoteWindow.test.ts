@@ -77,7 +77,7 @@ describe('a remote window acts on its machine, never on this one', () => {
     daemonSubscribe: [[{ sessionId: 's1' }]], daemonUnsubscribe: [[1]], daemonJoin: [['s1']], daemonLeave: [['s1']],
     dialogConfirm: [[{ message: 'm', confirmLabel: 'ok' }]], prefsGet: [[]], prefsSet: [['theme', 'dark']],
     updateState: [[]], updateCheck: [[]], updateDownload: [[]], updateRestart: [[]], updateDismissNotice: [[]],
-    feedbackClaim: [[{}]], notifyShow: [[{ id: 'n', title: 't', body: 'b' }]], notifySetBadge: [[1]],
+    feedbackClaim: [[{}]], feedbackClaimShareHint: [['/srv/app']], notifyShow: [[{ id: 'n', title: 't', body: 'b' }]], notifySetBadge: [[1]],
     remoteHosts: [[]], remoteConnect: [[HOST]], remoteListFolder: [[HOST, '~']], remoteRelease: [[HOST]], remoteOpenFolder: [[HOST, '~']],
     // The setup helper writes this computer's ssh config, so a window on another machine never drives it.
     remoteSetupStart: [['me@box', 'box']], remoteSetupStatus: [[]], remoteSetupTest: [[]], remoteSetupCancel: [[]],
