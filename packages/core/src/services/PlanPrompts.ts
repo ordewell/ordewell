@@ -465,12 +465,17 @@ const SHARED_APPEND_FILE_RULE =
  */
 const NO_RESEARCH_TIER: readonly [RegExp, string] = [/^- A research task, for the rest: .*$/m, '- Your own reads, for the rest: you have no agents of your own here and no research tasks, so a wider question you need this turn is yours to read too. Keep only its conclusion, and give anything larger a task.'];
 
-/** Whether the planner writes `repos`: only in a repo group, where a change task writes only what it declares. */
+/**
+ * Whether the planner is taught `repos`: only in a repo group of several
+ * repos, where a list narrows what a change task writes. A group of one has
+ * nothing to narrow, so it is never mentioned there (D48).
+ */
 function declaresRepos(isolated: IsolatedExecution | undefined): boolean {
-  return !!isolated && isRepoGroup(isolated.repos);
+  return !!isolated && isRepoGroup(isolated.repos) && isolated.repos.length > 1;
 }
 
-const REPOS_REQUIRED = '- "repos" is required on every change task (an "ai" task that is neither "readOnly" nor "ops"), at every depth: a subtask that leaves it out takes its parent\'s.';
+// Declared by default: a list too narrow costs one blocked run whose retry keeps the work, and every list saves a checkout per repo it leaves out.
+const REPOS_RULE = '- Declare "repos" on every change task (an "ai" task that is neither "readOnly" nor "ops") by default, at every depth, and leave it out only for a task that must write every repo. A wrong list costs one blocked run, and a retry that keeps the work. Never give an empty list. A read-only, research, script or delegated task declares none; a subtask that leaves it out takes its parent\'s list, or its absence.';
 
 /**
  * What a planner must know about a repo group (ADR-0014), as a section of its
@@ -497,7 +502,9 @@ function repoGroupSection(isolated: IsolatedExecution | undefined): string[] {
     '',
     'REPO GROUP:',
     `- The workspace is a folder of git repositories isolated together: ${isolated.repos.join(', ')} (paths relative to the workspace).`,
-    '- Every task can read all of them at these same relative paths, but it can write only the repos it declares: give each change task "repos", every repo it changes and no other. A read-only, research, script or delegated task declares none. Refer to files by their path from the workspace root.',
+    declaresRepos(isolated)
+      ? '- Every task can read all of them at these same relative paths. A change task with no "repos" may write every one of them; "repos" narrows it to the repos it lists, every repo it changes and no other. It reads the others through a read-only copy of the run\'s start instead of a checkout of its own, which saves disk, and its landing is refused if it wrote one of them. Refer to files by their path from the workspace root.'
+      : '- Every task sees all of them at these same relative paths, so one task can read and change any of them. Refer to files by their path from the workspace root.',
     '- A task lands atomically: its changes to every repository it touched are merged together, or none are.',
     ...(isolated.shared.length > 0
       ? [`- Shared paths are live, linked into every task rather than isolated: ${isolated.shared.join(', ')}. Edits to them take effect at once and are never merged or reviewed, so two tasks that edit the same shared path must not run in parallel — make one depend on the other.`]
@@ -778,7 +785,7 @@ function buildConversationBody(
     '- "sliceType": Same vocabulary as autonomy.',
     '- User tasks (type "user") always have sliceType "HITL".',
     '- "sliceType" is required on every task, and "autonomy" on every "ai" task, at every depth — a "subtasks" entry is a full task object with the same required fields, not a bare label.',
-    ...(declaresRepos(variant.isolatedExecution) ? [REPOS_REQUIRED] : []),
+    ...(declaresRepos(variant.isolatedExecution) ? [REPOS_RULE] : []),
     '',
     ...taskSkillsSection(variant.skills ?? []),
     'DEPENDENCY & PARALLELISM:',
@@ -935,7 +942,7 @@ function corePlannerPrompt(isolatedExecution: IsolatedExecution, tools = false):
   '- AFK tasks have no "userSteps", since they are fully autonomous. HITL tasks may hold userSteps for the human touchpoints.',
   '- User tasks (type "user") always have sliceType "HITL" and must include "userSteps".',
   '- "sliceType" is required on every task, and "autonomy" on every "ai" task, at every depth — a "subtasks" entry is a full task object with all the same required fields, not a bare label.',
-  ...(declaresRepos(isolatedExecution) ? [REPOS_REQUIRED] : []),
+  ...(declaresRepos(isolatedExecution) ? [REPOS_RULE] : []),
   '',
   ...taskSkillsSection([]),
   'DEPENDENCY & PARALLELISM RULES:',

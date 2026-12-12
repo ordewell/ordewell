@@ -616,7 +616,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       run.shared = paths.includes(SELF_REPO)
         ? nested
         : this.sharedPaths(workspaceRoot, run.repos.map((r) => r.path));
-      if (!paths.includes(SELF_REPO)) for (const repo of run.repos) await this.snapshotFor(run, repo);
+      // No snapshot yet: a run whose tasks declare no repos writes every one and reads none through one (D48).
+      // `prepare` takes each, of the run's start, the first time a task that declares repos leaves it out.
       return run;
     });
   }
@@ -642,8 +643,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   /**
-   * The run's read-only snapshot of a repo of its group, taken at the run's
-   * start (ADR-0014), or null when git could not take it: a task then gets a
+   * The run's read-only snapshot of a repo of its group, of the run's start
+   * (ADR-0014), taken the first time a task that declares repos leaves this
+   * one out, or null when git could not take it: a task then gets a
    * worktree there, as a declared repo does, and its landing still refuses
    * what it writes. Taken again here for a run from before snapshots, or one
    * a crash cut short, of the same start, and for one a task wrote: its

@@ -264,8 +264,8 @@ describe('Gemini one-shot planning in a repo group', () => {
   });
   const reply = (text: string) => streamResult([{ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] }]);
 
-  it('asks again for a plan the research loop wrote with a change task that names no repos', async () => {
-    const { requests } = scriptStreams([reply(planReply()), reply(planReply({ repos: ['api'] }))]);
+  it('asks again for a plan the research loop wrote with a change task whose repos are outside the group', async () => {
+    const { requests } = scriptStreams([reply(planReply({ repos: ['mobile'] })), reply(planReply({ repos: ['api'] }))]);
     const { tasks } = await new GeminiService(geminiConfig()).researchAndPlan(
       'add a widget', ['claude-code'], {}, fakeFileSystem() as IFileSystem, () => {}, undefined, undefined,
       { autonomousDefault: false, isolatedExecution: { repos: ['api', 'web'], shared: [] } },
@@ -273,6 +273,17 @@ describe('Gemini one-shot planning in a repo group', () => {
 
     expect(requests).toHaveLength(2);
     expect(tasks.map((t) => t.repos)).toEqual([['api']]);
+  });
+
+  it('takes a plan whose change task leaves its repos out, as one that may write every repo', async () => {
+    const { requests } = scriptStreams([reply(planReply())]);
+    const { tasks } = await new GeminiService(geminiConfig()).researchAndPlan(
+      'add a widget', ['claude-code'], {}, fakeFileSystem() as IFileSystem, () => {}, undefined, undefined,
+      { autonomousDefault: false, isolatedExecution: { repos: ['api', 'web'], shared: [] } },
+    );
+
+    expect(requests).toHaveLength(1);
+    expect(tasks.map((t) => t.repos)).toEqual([undefined]);
   });
 });
 

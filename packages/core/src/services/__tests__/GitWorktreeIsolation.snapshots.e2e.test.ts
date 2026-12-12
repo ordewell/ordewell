@@ -322,8 +322,11 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group: undeclared repos 
 
   // No task was given a snapshot the run's record holds no digest for, so taking it again holds none to a write.
   it('takes again, holding no task, a snapshot the run\'s record holds no digest for, as a take a crash cut short', async () => {
-    const { iso, run } = await startGroup();
-    delete run.snapshotDigests!.web;
+    const { dir, iso, run } = await startGroup();
+    // A take a crash cut short: the snapshot is there, and its digest never reached the run's record.
+    const web = run.repos.find((repo) => repo.path === 'web')!;
+    await takeSnapshot(async (cwd, args) => git(cwd, ...args), web.root, web.baseRef, snapshotOf(join(dir, '.ordewell', 'worktrees', run.id), 'web'));
+    expect(run.snapshotDigests?.web).toBeUndefined();
     const first = declaring(1, 'Api only', ['api']);
     const one = await iso.prepare(first, run);
     writeFileSync(join(one.cwd, 'api', 'route.ts'), 'route\n');
@@ -336,10 +339,10 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group: undeclared repos 
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('refuses the landing of a task that wrote the snapshot\'s .git and a digest to match beside it, and the next task reads the run\'s start', async () => {
     const { dir, iso, run } = await startGroup();
     const snapshots = join(dir, '.ordewell', 'worktrees', run.id, 'snapshots');
-    // Nothing beside the snapshots: no record of them a task's link leads to.
-    expect(readdirSync(snapshots).sort()).toEqual(GROUP);
     const first = declaring(1, 'Api only', ['api']);
     const one = await iso.prepare(first, run);
+    // Nothing beside the snapshots: no record of them a task's link leads to.
+    expect(readdirSync(snapshots).sort()).toEqual(GROUP.filter((repo) => repo !== 'api'));
     writeFileSync(join(one.cwd, 'api', 'route.ts'), 'route\n');
     const web = realpath(join(one.cwd, 'web'));
     for (const at of ['.git', '.git/objects', '.git/refs']) chmodSync(join(web, at), 0o755);

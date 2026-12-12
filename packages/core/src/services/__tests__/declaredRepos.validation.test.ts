@@ -4,10 +4,12 @@ import { applyTaskOps, type TaskOp } from '../TaskOps';
 import { createTask, type Task } from '../../models/Task';
 import { PlanChangeCheck, requestScope, type PlanChangeScope } from '../PlanChangeCheck';
 import { classifyPlannerReply, generatePlanWithRepair } from '../PlanRepair';
+import { declaredWrites } from '../plannerModes';
 
 /**
- * A change task names the repos of its group it may write (`repos`), on every
- * route a planner writes one: submit_plan's intake and edit_plan's ops.
+ * A change task may name the repos of its group it writes (`repos`), held on
+ * every route a planner writes one: submit_plan's intake and edit_plan's ops.
+ * Left out, it may write every repo (D48); a list narrows that.
  */
 
 const GROUP = ['api', 'web'];
@@ -28,10 +30,21 @@ function refusals(tasks: Record<string, unknown>[], group?: readonly string[] | 
   return result.errors.map(({ field, message }) => ({ field, message }));
 }
 
+const EMPTY = (title: string) => `Task "${title}" has an empty "repos", which says neither: leave it out for a task that may write every repo, or list the repos it writes, from api, web`;
+
 describe('a submitted plan in a repo group', () => {
-  it('refuses a change task that names no repos, naming the group', () => {
-    expect(refusals([spec('a')])).toEqual([{ field: 'repos', message: 'Task "Task a" is a change task with no "repos": list the repos it may write, from api, web' }]);
-    expect(refusals([spec('a', { repos: [] })])).toEqual([{ field: 'repos', message: 'Task "Task a" is a change task with no "repos": list the repos it may write, from api, web' }]);
+  it('takes a change task that leaves its repos out, as one that may write every repo, on every kind of change task', () => {
+    const manual = { id: 'u', order: 1, title: 'Task u', description: 'u', type: 'user', sliceType: 'HITL', userSteps: [{ instruction: 'look' }] };
+    const result = submitted([spec('a'), spec('o', { ops: true }), spec('h', { sliceType: 'HITL', autonomy: 'HITL' }), manual]);
+
+    if (!result.ok) throw new Error(result.errors.map((e) => e.message).join('; '));
+    expect(result.tasks.map((t) => t.repos)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it('refuses an empty list, which says neither every repo nor any', () => {
+    expect(refusals([spec('a', { repos: [] })])).toEqual([{ field: 'repos', message: EMPTY('Task a') }]);
+    const manual = { id: 'u', order: 1, title: 'Task u', description: 'u', type: 'user', sliceType: 'HITL', userSteps: [{ instruction: 'look' }], repos: [] };
+    expect(refusals([manual])).toEqual([{ field: 'repos', message: EMPTY('Task u') }]);
   });
 
   it('keeps the repos a change task declares on the task', () => {
@@ -71,6 +84,9 @@ describe('a submitted plan in a repo group', () => {
     expect(refusals([spec('q', { readOnly: true, research: true, repos: ['api'] })])).toEqual([
       { field: 'repos', message: 'Task "Task q" is a research task, which writes no repo: leave "repos" out' },
     ]);
+    expect(refusals([spec('r', { readOnly: true, repos: [] })])).toEqual([
+      { field: 'repos', message: 'Task "Task r" is a read-only task, which writes no repo: leave "repos" out' },
+    ]);
     expect(submitted([spec('r', { readOnly: true }), spec('q', { readOnly: true, research: true })]).ok).toBe(true);
   });
 
@@ -86,10 +102,14 @@ describe('a submitted plan in a repo group', () => {
     expect(result.tasks[0].subtasks.map((t) => t.repos)).toEqual([['api'], ['web']]);
   });
 
-  it('refuses a subtask of a change task that names none when its parent names none either', () => {
-    expect(refusals([spec('a', { subtasks: [spec('a1')] })]).map((e) => e.message)).toEqual([
-      'Task "Task a" is a change task with no "repos": list the repos it may write, from api, web',
-      'subtask "Task a1" of "Task a" is a change task with no "repos": list the repos it may write, from api, web',
+  it('gives a subtask that names none its parent\'s absence of a list, and holds one it names to the group', () => {
+    const result = submitted([spec('a', { subtasks: [spec('a1'), spec('a2', { repos: ['web'] })] })]);
+
+    if (!result.ok) throw new Error(result.errors.map((e) => e.message).join('; '));
+    expect(result.tasks[0].repos).toBeUndefined();
+    expect(result.tasks[0].subtasks.map((t) => t.repos)).toEqual([undefined, ['web']]);
+    expect(refusals([spec('a', { subtasks: [spec('a1', { repos: [] })] })]).map((e) => e.message)).toEqual([
+      'subtask "Task a1" of "Task a" has an empty "repos", which says neither: leave it out for a task that may write every repo, or list the repos it writes, from api, web',
     ]);
   });
 
@@ -111,9 +131,11 @@ describe('a submitted plan with no repo group', () => {
     expect(submitted([spec('a')], ['.']).ok).toBe(true);
   });
 
-  it('asks them of a group that holds one repo, which the planner is told is a group', () => {
-    expect(refusals([spec('a')], ['api'])).toEqual([
-      { field: 'repos', message: 'Task "Task a" is a change task with no "repos": list the repos it may write, from api' },
+  it('takes both forms in a group that holds one repo, and still holds a list to it', () => {
+    expect(submitted([spec('a')], ['api']).ok).toBe(true);
+    expect(submitted([spec('a', { repos: ['api'] })], ['api']).ok).toBe(true);
+    expect(refusals([spec('a', { repos: ['web'] })], ['api'])).toEqual([
+      { field: 'repos', message: 'Task "Task a" has "repos" "web", which is no repo of the group: use api' },
     ]);
   });
 
@@ -133,10 +155,13 @@ describe('an edit in a repo group', () => {
   const edit = (ops: unknown[], group: readonly string[] = GROUP) =>
     applyTaskOps(plan(), ops as TaskOp[], runners, { modelsByRunner: {}, runnerModes: modes }, undefined, { repos: group });
 
-  it('refuses an added change task that names no repos, and takes one that does', () => {
-    const refused = edit([{ op: 'add', task: spec('n') }]);
+  it('takes an added change task that names no repos, or one that does, and refuses an empty list', () => {
+    const omitted = edit([{ op: 'add', task: spec('n') }]);
+    expect(omitted.ok).toBe(true);
+    expect(omitted.tasks.find((t) => t.title === 'Task n')?.repos).toBeUndefined();
+    const refused = edit([{ op: 'add', task: spec('n', { repos: [] }) }]);
     expect(refused.ok).toBe(false);
-    expect(refused.errors.join('\n')).toContain('is a change task with no "repos": list the repos it may write, from api, web');
+    expect(refused.errors.join('\n')).toContain('has an empty "repos", which says neither');
 
     const added = edit([{ op: 'add', task: spec('n', { repos: ['web'] }) }]);
     expect(added.ok).toBe(true);
@@ -170,8 +195,11 @@ describe('an edit to the tasks a plan holds, in a repo group', () => {
     expect(refusal([{ op: 'update', taskId: 'old', changes: { repos: ['mobile'] } }])).toContain('has "repos" "mobile"');
   });
 
-  it('refuses an update that clears a change task\'s repos', () => {
-    expect(refusal([{ op: 'update', taskId: 'a', changes: { repos: [] } }])).toContain('is a change task with no "repos"');
+  it('refuses an update to an empty list, and takes one that leaves the list out, as a task that may write every repo', () => {
+    expect(refusal([{ op: 'update', taskId: 'a', changes: { repos: [] } }])).toContain('has an empty "repos", which says neither');
+    const cleared = edit([{ op: 'update', taskId: 'a', changes: { repos: null } }]);
+    expect(cleared.ok).toBe(true);
+    expect(cleared.tasks.find((t) => t.id === 'a')?.repos).toBeUndefined();
   });
 
   it('refuses making a task read-only while it still declares repos, and takes it with them cleared', () => {
@@ -212,24 +240,27 @@ describe('an edit to the tasks a plan holds, in a repo group', () => {
 describe('the one check a planner\'s change meets, in a repo group', () => {
   const scope = (): PlanChangeScope => ({ ...requestScope({ runners, runnerModes: modes }), repos: () => GROUP });
   const messages = (checked: Awaited<ReturnType<PlanChangeCheck['check']>>) => (checked.ok ? [] : checked.errors.map((e) => e.message));
-  const missing = 'Task "Task a" is a change task with no "repos": list the repos it may write, from api, web';
+  const outside = 'Task "Task a" has "repos" "mobile", which is no repo of the group: use api, web';
+  const mobile = () => spec('a', { repos: ['mobile'] });
 
-  it('refuses a change task with no repos as submit_plan submits it, as a reply\'s plan lands, and as edit_plan adds it', async () => {
+  it('takes a change task with no repos, and refuses a list outside the group, as submit_plan submits it, as a reply\'s plan lands, and as edit_plan adds it', async () => {
     const check = new PlanChangeCheck(scope());
 
-    expect(messages(await check.check({ kind: 'plan', tasks: [spec('a')] }, 'submit'))).toEqual([missing]);
-    const parsed = validatePlanTasks({ tasks: [spec('a')] }, runners, modes);
+    expect(messages(await check.check({ kind: 'plan', tasks: [mobile()] }, 'submit'))).toEqual([outside]);
+    const parsed = validatePlanTasks({ tasks: [mobile()] }, runners, modes);
     if (!parsed.ok) throw new Error('the plan parses with no group');
-    expect(messages(await check.check({ kind: 'plan', tasks: parsed.tasks }, 'land'))).toEqual([missing]);
-    expect(messages(await check.check({ kind: 'ops', ops: [{ op: 'add', task: spec('a') }] as TaskOp[] }, 'land')).join('\n')).toContain(missing);
+    expect(messages(await check.check({ kind: 'plan', tasks: parsed.tasks }, 'land'))).toEqual([outside]);
+    expect(messages(await check.check({ kind: 'ops', ops: [{ op: 'add', task: mobile() }] as TaskOp[] }, 'land')).join('\n')).toContain(outside);
+    expect((await check.check({ kind: 'plan', tasks: [spec('a')] }, 'submit')).ok).toBe(true);
+    expect((await check.check({ kind: 'ops', ops: [{ op: 'add', task: spec('a') }] as TaskOp[] }, 'land')).ok).toBe(true);
     expect((await check.check({ kind: 'plan', tasks: [spec('a', { repos: ['api'] })] }, 'submit')).ok).toBe(true);
   });
 
   it('reads the group from the one-shot planner\'s request', async () => {
     const check = new PlanChangeCheck(requestScope({ runners, runnerModes: modes, isolatedExecution: { repos: GROUP, shared: [] } }));
-    expect(messages(await check.check({ kind: 'plan', tasks: [spec('a')] }, 'submit'))).toEqual([missing]);
+    expect(messages(await check.check({ kind: 'plan', tasks: [mobile()] }, 'submit'))).toEqual([outside]);
     const shared = new PlanChangeCheck(requestScope({ runners, runnerModes: modes, isolatedExecution: false }));
-    expect((await shared.check({ kind: 'plan', tasks: [spec('a')] }, 'submit')).ok).toBe(true);
+    expect((await shared.check({ kind: 'plan', tasks: [mobile()] }, 'submit')).ok).toBe(true);
   });
 });
 
@@ -249,22 +280,36 @@ describe('an edit to a delegated task, in a repo group', () => {
 describe('a plan written as text, in a repo group', () => {
   const reply = (over: Record<string, unknown> = {}) => JSON.stringify({ tasks: [{ ...spec('a'), assignedRunner: 'claude-code', ...over }] });
 
-  it('asks a one-shot planner again, naming the rule, for a change task with no repos', async () => {
+  it('asks a one-shot planner again, naming the rule, for an empty list, and takes one with none', async () => {
     const hints: (string | undefined)[] = [];
-    const replies = [reply(), reply({ repos: ['api'] })];
+    const replies = [reply({ repos: [] }), reply({ repos: ['api'] })];
     const tasks = await generatePlanWithRepair(async (hint) => { hints.push(hint); return replies[hints.length - 1]; }, runners, 2, modes, false, undefined, GROUP);
 
     expect(tasks[0].repos).toEqual(['api']);
-    expect(hints[1]).toContain('Task "Task a" is a change task with no "repos"');
+    expect(hints[1]).toContain('Task "Task a" has an empty "repos", which says neither');
+    const omitted = await generatePlanWithRepair(async () => reply(), runners, 1, modes, false, undefined, GROUP);
+    expect(omitted[0].repos).toBeUndefined();
   });
 
-  it('reads a conversation\'s reply as a broken plan, which is asked for again', () => {
-    expect(classifyPlannerReply(reply(), { runners, runnerModes: modes, repos: GROUP }).kind).toBe('broken_plan');
+  it('reads a conversation\'s reply with a list outside the group as a broken plan, which is asked for again', () => {
+    expect(classifyPlannerReply(reply({ repos: ['mobile'] }), { runners, runnerModes: modes, repos: GROUP }).kind).toBe('broken_plan');
+    expect(classifyPlannerReply(reply(), { runners, runnerModes: modes, repos: GROUP }).kind).toBe('plan');
     expect(classifyPlannerReply(reply({ repos: ['web'] }), { runners, runnerModes: modes, repos: GROUP }).kind).toBe('plan');
   });
 
   it('is told the group by the session\'s intake', () => {
     const check = new PlanChangeCheck({ ...requestScope({ runners, runnerModes: modes }), repos: () => GROUP });
     expect(check.intake().repos).toEqual(GROUP);
+  });
+});
+
+// What a sealed run may write, which repos a task gets a worktree of, and what its landing is held to all read this.
+describe('what a task may write, in a repo group', () => {
+  const change = (repos?: string[]) => createTask({ id: 'a', order: 1, title: 'Task a', prompt: 'do a', ...(repos ? { repos } : {}) });
+
+  it('limits nothing for a task that leaves its repos out, and narrows to a list it declares', () => {
+    expect(declaredWrites(change(), GROUP)).toBeUndefined();
+    expect(declaredWrites(change(['web']), GROUP)).toEqual(['web']);
+    expect(declaredWrites(change(['.']), ['.'])).toBeUndefined();
   });
 });

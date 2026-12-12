@@ -1,7 +1,7 @@
 // Part of GitWorktreeIsolation: a repo group's task lands only the repos it declares (ADR-0014). Helpers: gitWorktreeIsolationKit.ts
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { fakeConfig, removeDir } from '../../testing';
 import { hasGit, create, git, task, roots, group, GROUP } from './gitWorktreeIsolationKit';
@@ -81,6 +81,38 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group, with declared rep
     expect(git(join(dir, 'web'), 'rev-parse', integration)).toBe(before.web);
     expect(git(join(dir, 'infra'), 'rev-parse', integration)).toBe(before.infra);
     expect(run.tasks['task-1'].repos.web.changed).toBe(false);
+  });
+
+  // D48: an omitted list is every repo writable, as before tasks declared any.
+  it('gives a run whose tasks declare nothing no snapshot, a worktree of every repo, and lands every repo they changed', async () => {
+    const dir = group();
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(dir);
+    const integration = `ordewell/${run.id}/integration`;
+    const t = task(1, 'Everywhere');
+    const { cwd } = await iso.prepare(t, run);
+    for (const repo of GROUP) expect(git(join(cwd, repo), 'branch', '--show-current')).toBe(run.tasks['task-1'].branch);
+    writeFileSync(join(cwd, 'web', 'page.html'), 'page\n');
+    writeFileSync(join(cwd, 'api', 'route.ts'), 'route\n');
+
+    expect(await iso.integrate(t, run)).toBe('merged');
+    expect(existsSync(join(dir, '.ordewell', 'worktrees', run.id, 'snapshots'))).toBe(false);
+    expect(run.snapshotDigests).toBeUndefined();
+    expect(git(join(dir, 'web'), 'show', `${integration}:page.html`)).toBe('page');
+    expect(git(join(dir, 'api'), 'show', `${integration}:route.ts`)).toBe('route');
+    expect(run.tasks['task-1'].repos.infra.changed).toBe(false);
+  });
+
+  it('snapshots only the repos a declaring task leaves out, the first time one is given them', async () => {
+    const dir = group();
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(dir);
+    const { cwd } = await iso.prepare({ ...task(1, 'Api only'), repos: ['api'] }, run);
+
+    expect(readdirSync(join(dir, '.ordewell', 'worktrees', run.id, 'snapshots')).sort()).toEqual(['infra', 'web']);
+    expect(Object.keys(run.snapshotDigests ?? {}).sort()).toEqual(['infra', 'web']);
+    expect(git(join(cwd, 'api'), 'branch', '--show-current')).toBe(run.tasks['task-1'].branch);
+    expect(run.tasks['task-1'].repos.web).toBeUndefined();
   });
 
   it('holds a task that declares nothing, as one planned before repos, to no list', async () => {

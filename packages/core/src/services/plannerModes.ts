@@ -22,8 +22,8 @@ export function isRepoGroup(repos: readonly string[]): boolean {
 /**
  * The repos of `group` a task's work may land in: those a change task
  * declares, in a repo group (ADR-0014). Undefined where nothing limits it:
- * outside a group, or a task that declares none, as one planned before
- * `repos` existed did. An ops or manual task's list limits nothing.
+ * outside a group, or a task that leaves `repos` out, which may write every
+ * repo (D48). An ops or manual task's list limits nothing.
  */
 export function declaredWrites(task: Pick<Task, 'type' | 'ops' | 'repos'>, group: readonly string[]): readonly string[] | undefined {
   if (!isRepoGroup(group) || task.type !== 'ai' || task.ops || !task.repos?.length) return undefined;

@@ -8,7 +8,6 @@ import { scriptBodyErrors } from '../models/ScriptTask';
 import { readSpec } from './TaskSpec';
 import { AFTER_ALL } from './AfterAll';
 import { loopErrors, loopSpec } from '../models/Loop';
-import { isRepoGroup } from './plannerModes';
 import { DELEGATION_UNAVAILABLE, delegationErrors, notOnADelegatedMessage, type DelegatedBudget, type DelegationRules, type TaskScope } from '../models/Delegation';
 
 /** One reason a planned task was refused, pinned to the task and field it is about. */
@@ -41,8 +40,7 @@ export interface IntakeCatalog {
   sealsScripts?: (task: Pick<Task, 'commands' | 'script' | 'timeoutMs'>) => boolean;
   /**
    * The run's repo group, as the planner is told it (`plannerLayout`): what a
-   * task's `repos` may name, and, unless it is the lone workspace repo, what
-   * every change task must name some of. Absent where tasks share the
+   * task's `repos` may name, when it names any. Absent where tasks share the
    * workspace root, or where no layout is known: nothing holds `repos` then.
    */
   repos?: readonly string[];
@@ -451,12 +449,13 @@ export function checkPlanInvariants(
 }
 
 /**
- * What a plan's tasks declare they write, held to the run's repo group: every
- * repo stays readable to a task, and only the ones it declares are writable.
- * So only a change task declares any, only repos of the group, and in a group
- * every change task must, as one that declared none could write nothing. A
- * lone repository is the one a change task writes. A script or delegated
- * task's list is refused as a field its kind may not hold.
+ * What a plan's tasks declare they write, held to the run's repo group (D48):
+ * every repo stays readable to a task. A change task that leaves `repos` out
+ * may write every repo, as before tasks declared any; a list narrows it to
+ * those repos, so it names only repos of the group, and an empty one, which
+ * says neither, is refused. A read-only or research task writes nothing, so
+ * it declares nothing. A script or delegated task's list is refused as a
+ * field its kind may not hold.
  */
 function declaredRepoErrors(
   rows: ReturnType<typeof flattenTasksWithParents>,
@@ -465,20 +464,17 @@ function declaredRepoErrors(
 ): PlanTaskError[] {
   const errors: PlanTaskError[] = [];
   for (const { task: t, parent } of rows) {
-    if (t.type === 'script' || t.type === 'delegated') continue;
+    if (t.type === 'script' || t.type === 'delegated' || t.repos === undefined) continue;
     const where = taskWhere(t.title, parent?.title);
     const fail = (message: string) => errors.push({ taskId: t.id, field: 'repos', message: `${where} ${message}` });
-    const declared = t.repos ?? [];
     const readOnly = t.type === 'ai' && t.taskMode !== undefined && t.taskMode === (runnerModes ? taggedReadOnlyMode(runnerModes[t.assignedRunner]) : 'plan');
-    if (declared.length > 0 && (t.research || readOnly)) {
+    const unknown = t.repos.filter((repo) => !group.includes(repo));
+    if (t.research || readOnly) {
       fail(`is a ${t.research ? 'research' : 'read-only'} task, which writes no repo: leave "repos" out`);
-      continue;
-    }
-    const unknown = declared.filter((repo) => !group.includes(repo));
-    if (unknown.length > 0) {
+    } else if (t.repos.length === 0) {
+      fail(`has an empty "repos", which says neither: leave it out for a task that may write every repo, or list the repos it writes, from ${group.join(', ')}`);
+    } else if (unknown.length > 0) {
       fail(`has "repos" ${unknown.map((r) => `"${r}"`).join(', ')}, which ${unknown.length === 1 ? 'is no repo' : 'are no repos'} of the group: use ${group.join(', ')}`);
-    } else if (declared.length === 0 && isRepoGroup(group) && t.type === 'ai' && !t.ops && !readOnly && !t.research) {
-      fail(`is a change task with no "repos": list the repos it may write, from ${group.join(', ')}`);
     }
   }
   return errors;

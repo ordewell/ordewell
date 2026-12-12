@@ -22,7 +22,7 @@ describe('the tool list a runner is actually sent', () => {
     // `task_output`'s `kinds` names the `verdict` entry a reload settles a task by (ADR-0081): 10 bytes, raised by exactly that here and for a delegating planner.
     // It names the `reported` entry too, a `task_complete` report written as accepted (ADR-0081): 6 bytes here and 5 for a delegating planner, raised by exactly that.
     // A script task's `outsideCheckout` mark in `submit_plan`'s fields and `run_script`'s input (ADR-0020), 324 bytes (303 to 324 in the lists below), every planner ceiling raised by exactly that: a sleep and a poll script held two merge gates for over a day.
-    // A change task's `repos` in `submit_plan`'s fields (ADR-0014, v0.17.0), 178 bytes, every planner ceiling raised by exactly that: in a repo group a change task writes only the repos it declares, and the field is how the planner declares them.
+    // A change task's `repos` in `submit_plan`'s fields (ADR-0014, v0.17.0), 178 bytes, every planner ceiling raised by exactly that: in a repo group a list narrows what a change task writes, and the field is how the planner declares one.
     ['PLANNER_TOOLS', PLANNER_TOOLS, 25_398],
     // `checkpoint` says when to ask, since its description is all some runners read as they choose: a call stops the task and what waits on it.
     // `task_complete` says, where it is filled in, that `blocked` is an outside obstacle and not work left, and where a summary over its limit goes: runners stopped on a large brief, and overran the limit up to five times a run.
