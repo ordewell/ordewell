@@ -524,7 +524,7 @@ function withTail(reason: string, errorTail: string, fullOutput?: ScriptFullOutp
   const tail = errorTail.trim();
   const quoted = tail ? `${reason}\n\nThe end of its error output:\n${tail}` : reason;
   if (!fullOutput) return quoted;
-  // No full stop after a path: it would be copied with it. The file keeps the ends of a long output (`ScriptRunner`'s FULL_OUTPUT_END_CHARS).
+  // No full stop after a path: it would be copied with it. The file keeps the ends of a long output (`ScriptRunner`'s FULL_OUTPUT_END_BYTES).
   const cut = fullOutput.droppedChars > 0 ? `, except ${fullOutput.droppedChars} characters from its middle, which were dropped between its first and last 1 MB.` : '';
   return `${quoted}\n\nAll of its output is in ${fullOutput.file}${cut}`;
 }

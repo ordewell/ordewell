@@ -42,12 +42,46 @@ const OUTPUT_KEPT_CHARS = 256 * 1024;
  * 1 MB, so an output of up to 2 MB is whole. Past that the middle is dropped,
  * and a line between the ends says how much: a runaway command cannot fill the
  * disk, and the start and the end, where a failure is looked for, are kept.
+ * Measured in the file's UTF-8 bytes: a character can take up to four of them.
  */
-const FULL_OUTPUT_END_CHARS = 1024 * 1024;
+const FULL_OUTPUT_END_BYTES = 1024 * 1024;
 
 /** The halves of a character past U+FFFF, which a cut must never split. */
 const isHighSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff;
 const isLowSurrogate = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff;
+
+/** The UTF-8 bytes of one code unit that is not half of a pair; a lone half is written as U+FFFD, three bytes. */
+const unitBytes = (unit: number): number => (unit < 0x80 ? 1 : unit < 0x800 ? 2 : 3);
+
+/** How many code units of `text`'s start fit in `budget` UTF-8 bytes, never splitting a character. */
+function headWithin(text: string, budget: number): number {
+  if (Buffer.byteLength(text, 'utf8') <= budget) return text.length;
+  let end = 0;
+  let bytes = 0;
+  while (end < text.length) {
+    const pair = isHighSurrogate(text.charCodeAt(end)) && isLowSurrogate(text.charCodeAt(end + 1));
+    const size = pair ? 4 : unitBytes(text.charCodeAt(end));
+    if (bytes + size > budget) break;
+    bytes += size;
+    end += pair ? 2 : 1;
+  }
+  return end;
+}
+
+/** Where the end of `text` that fits in `budget` UTF-8 bytes starts, never splitting a character. */
+function tailWithin(text: string, budget: number): number {
+  if (Buffer.byteLength(text, 'utf8') <= budget) return 0;
+  let start = text.length;
+  let bytes = 0;
+  while (start > 0) {
+    const pair = start > 1 && isLowSurrogate(text.charCodeAt(start - 1)) && isHighSurrogate(text.charCodeAt(start - 2));
+    const size = pair ? 4 : unitBytes(text.charCodeAt(start - 1));
+    if (bytes + size > budget) break;
+    bytes += size;
+    start -= pair ? 2 : 1;
+  }
+  return start;
+}
 
 /**
  * How long after a step's 'exit' its pipes get to close: long enough for its
@@ -89,7 +123,7 @@ export interface ScriptRunnerDeps {
   /**
    * Where an attempt's output is streamed, beside its task log: the log keeps
    * only the ends of a long output, and a failure is often in the middle. The
-   * file keeps far more ({@link FULL_OUTPUT_END_CHARS}). Prepares the file's
+   * file keeps far more ({@link FULL_OUTPUT_END_BYTES}). Prepares the file's
    * directory and returns its path; none is kept without it.
    */
   fullOutputFile?: (taskId: string, attempt: number) => string;
@@ -412,7 +446,7 @@ export class ScriptSession extends AbstractRunnerSession {
     const target = this.setup.fullOutput;
     if (!target) return;
     const stream = fs.createWriteStream(target.file);
-    const full = { file: target.file, stream, written: 0, headDone: false, tail: [] as string[], tailChars: 0, dropped: 0, failed: false };
+    const full = { file: target.file, stream, written: 0, headDone: false, tail: [] as string[], tailBytes: 0, dropped: 0, failed: false };
     // A full disk or a missing directory loses the file, never the task's run or its verdict.
     stream.on('error', (err) => {
       if (!full.failed) console.error(`[ScriptSession] could not save the output of ${this.id} to ${target.file}:`, err);
@@ -425,11 +459,10 @@ export class ScriptSession extends AbstractRunnerSession {
   private saveOutput(text: string): void {
     const full = this.full;
     if (!full || full.failed) return;
-    let head = full.headDone ? '' : text.slice(0, FULL_OUTPUT_END_CHARS - full.written);
-    // A character split in two would be saved as two U+FFFD: its first half goes to the tail with the rest.
-    if (head.length === FULL_OUTPUT_END_CHARS - full.written && isHighSurrogate(head.charCodeAt(head.length - 1))) head = head.slice(0, -1);
+    // A character that would cross the end of the head goes to the tail whole, with the rest.
+    const head = full.headDone ? '' : text.slice(0, headWithin(text, FULL_OUTPUT_END_BYTES - full.written));
     if (head) {
-      full.written += head.length;
+      full.written += Buffer.byteLength(head, 'utf8');
       full.stream.write(head);
     }
     const rest = text.slice(head.length);
@@ -437,20 +470,18 @@ export class ScriptSession extends AbstractRunnerSession {
     // Once any text has gone to the tail, none may go to the head after it.
     full.headDone = true;
     full.tail.push(rest);
-    full.tailChars += rest.length;
-    if (full.tailChars >= 2 * FULL_OUTPUT_END_CHARS) this.trimTail(full);
+    full.tailBytes += Buffer.byteLength(rest, 'utf8');
+    if (full.tailBytes >= 2 * FULL_OUTPUT_END_BYTES) this.trimTail(full);
   }
 
   /** Drops what came before the tail, counting it. */
   private trimTail(full: NonNullable<ScriptSession['full']>): void {
     const held = full.tail.join('');
-    // The tail keeps what the head left of the two ends: a unit the head gave up to keep a character whole comes back here.
-    let kept = held.slice(-(2 * FULL_OUTPUT_END_CHARS - full.written));
-    // Never keep the second half of a character whose first half was dropped.
-    if (kept.length < held.length && isLowSurrogate(kept.charCodeAt(0))) kept = kept.slice(1);
+    // The tail keeps what the head left of the two ends: bytes the head gave up to keep a character whole come back here.
+    const kept = held.slice(tailWithin(held, 2 * FULL_OUTPUT_END_BYTES - full.written));
     full.dropped += held.length - kept.length;
     full.tail = [kept];
-    full.tailChars = kept.length;
+    full.tailBytes = Buffer.byteLength(kept, 'utf8');
   }
 
   /** Writes the tail after the head, with a line between them for what was dropped; resolves once the file is on disk, so a reader of the exit finds it whole. */
@@ -460,7 +491,7 @@ export class ScriptSession extends AbstractRunnerSession {
     this.full = null;
     if (!full.failed) {
       this.trimTail(full);
-      if (full.dropped > 0) full.stream.write(`\n[Ordewell dropped ${full.dropped} characters of output here, keeping its first and last ${FULL_OUTPUT_END_CHARS}]\n`);
+      if (full.dropped > 0) full.stream.write(`\n[Ordewell dropped ${full.dropped} characters of output here, keeping its first and last ${FULL_OUTPUT_END_BYTES} bytes]\n`);
       if (full.tail[0]) full.stream.write(full.tail[0]);
     }
     await new Promise<void>((resolve) => {
