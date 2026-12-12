@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { IsolationMergeResult, LeftoversResponse, UnmergedLeftover, UnreadableLeftover } from '@ordewell/core';
-import { freedWords } from '@ordewell/core/plan-utils';
+import { DaemonRefusal, freedWords } from '@ordewell/core/plan-utils';
 import { Button } from '@ordewell/ui/design';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
@@ -16,10 +16,24 @@ function parseLeftovers(data: unknown): LeftoversResponse {
   const record = (data && typeof data === 'object' ? data : {}) as { unmerged?: unknown; unreadable?: unknown };
   const rows = <T,>(value: unknown, ok: (row: Record<string, unknown>) => boolean): T[] =>
     Array.isArray(value) ? value.filter((row): row is T => !!row && typeof row === 'object' && ok(row as Record<string, unknown>)) : [];
+  const names = (value: unknown): string[] => (Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string') : []);
   return {
-    unmerged: rows<UnmergedLeftover>(record.unmerged, (r) => typeof r.sessionId === 'string' && typeof r.goal === 'string' && Array.isArray(r.tasks)),
+    // An older daemon names neither the landed tasks nor the checks: none, then.
+    unmerged: rows<UnmergedLeftover>(record.unmerged, (r) => typeof r.sessionId === 'string' && typeof r.goal === 'string' && Array.isArray(r.tasks))
+      .map((row) => ({ ...row, tasks: names(row.tasks), landed: names(row.landed), checks: names(row.checks) })),
     unreadable: rows<UnreadableLeftover>(record.unreadable, (r) => typeof r.path === 'string'),
   };
+}
+
+const counted = (n: number): string => `${n} ${n === 1 ? 'task' : 'tasks'}`;
+
+/** What of the run the user's branch lacks: the work Merge brings in, and the work that never landed, which it does not. */
+function lacksWords(row: UnmergedLeftover): string {
+  const said = [
+    row.landed.length > 0 ? `${counted(row.landed.length)} landed but not in your branch: ${row.landed.join(', ')}` : '',
+    row.tasks.length > 0 ? `${counted(row.tasks.length)} did not land: ${row.tasks.join(', ')}` : '',
+  ].filter(Boolean);
+  return said.length > 0 ? `${said.join('. ')}.` : 'Holds work your branch does not have.';
 }
 
 function mergeWords(result: IsolationMergeResult, freed: boolean): string {
@@ -32,7 +46,8 @@ function mergeWords(result: IsolationMergeResult, freed: boolean): string {
  * What earlier runs left in the workspace that waits for the user, as the
  * daemon's sweep found it: a run holding work their branch lacks, with Merge
  * and Discard, and a folder git can no longer read, with Remove. Nothing here
- * goes without their click, and Discard and Remove ask once more.
+ * goes without their click, and Discard and Remove ask once more, as Merge
+ * does past a check that has not passed.
  */
 export function Leftovers({ host }: { host: DaemonHost }): JSX.Element {
   const daemon = useDaemonStatus();
@@ -42,6 +57,8 @@ export function Leftovers({ host }: { host: DaemonHost }): JSX.Element {
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
+  /** A Merge the daemon held for checks that have not passed, its words naming them, until the user says Merge anyway or Cancel. */
+  const [hold, setHold] = useState<{ sessionId: string; message: string } | null>(null);
   const workspace = host.workspace;
 
   const read = useCallback(async () => {
@@ -54,8 +71,9 @@ export function Leftovers({ host }: { host: DaemonHost }): JSX.Element {
 
   useEffect(() => { if (connected) void read(); }, [connected, read, leftovers.revision]);
 
-  const act = async (key: string, action: () => Promise<string>): Promise<void> => {
+  const act = async (key: string, action: () => Promise<string | null>): Promise<void> => {
     setAsking(null);
+    setHold(null);
     setBusy(key);
     try {
       setSaid(await action());
@@ -66,9 +84,16 @@ export function Leftovers({ host }: { host: DaemonHost }): JSX.Element {
       await read();
     }
   };
-  const merge = (row: UnmergedLeftover) => act(`merge:${row.sessionId}`, async () => {
-    const { result, freed } = await callDaemon('workspaces.leftoverMerge', { sessionId: row.sessionId, workspace });
-    return mergeWords(result, freed);
+  // Held for work no check has passed, as a session's Merge all is (ADR-0055 D9): the user is asked, the checks named, and the yes is the Merge sent again.
+  const merge = (row: UnmergedLeftover, pastChecks = false) => act(`merge:${row.sessionId}`, async () => {
+    try {
+      const { result, freed } = await callDaemon('workspaces.leftoverMerge', { sessionId: row.sessionId, workspace }, pastChecks ? { pastChecks: true } : undefined);
+      return mergeWords(result, freed);
+    } catch (err) {
+      if (!(err instanceof DaemonRefusal && err.code === 'merge_past_check')) throw err;
+      setHold({ sessionId: row.sessionId, message: err.message });
+      return null;
+    }
   });
   const discard = (row: UnmergedLeftover) => act(`discard:${row.sessionId}`, async () => {
     const { preserved } = await callDaemon('workspaces.leftoverDiscard', { sessionId: row.sessionId, workspace });
@@ -96,12 +121,22 @@ export function Leftovers({ host }: { host: DaemonHost }): JSX.Element {
       <ul className="leftovers-list">
         {left.unmerged.map((row) => {
           const confirming = asking === `discard:${row.sessionId}`;
+          const held = hold?.sessionId === row.sessionId ? hold : null;
           return (
             <li key={`run:${row.sessionId}`} className="leftovers-run">
               <span className="leftovers-goal">{row.goal}</span>
-              <span className="muted">{row.tasks.length} {row.tasks.length === 1 ? 'task' : 'tasks'} not merged{row.tasks.length > 0 ? `: ${row.tasks.join(', ')}` : ''}</span>
+              <span className="muted">{lacksWords(row)}</span>
+              {row.checks.length > 0 && <span className="muted">Not passed: {row.checks.join(', ')}.</span>}
+              {held && <span className="leftovers-said" role="alert">{held.message} Merge anyway?</span>}
               <span className="leftovers-actions">
-                <Button size="sm" aria-label={`Merge ${row.goal}`} disabled={disabled} busy={busy === `merge:${row.sessionId}`} onClick={() => { void merge(row); }}>Merge</Button>
+                {held
+                  ? (
+                    <>
+                      <Button size="sm" variant="danger" aria-label={`Merge ${row.goal} anyway`} disabled={disabled} onClick={() => { void merge(row, true); }}>Merge anyway</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setHold(null)}>Cancel</Button>
+                    </>
+                  )
+                  : <Button size="sm" aria-label={`Merge ${row.goal}`} disabled={disabled} busy={busy === `merge:${row.sessionId}`} onClick={() => { void merge(row); }}>Merge</Button>}
                 {confirming
                   ? (
                     <>

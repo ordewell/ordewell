@@ -1,10 +1,13 @@
 import { promises as fsp } from 'fs';
 import * as path from 'path';
 import type { IsolationMergeResult, IsolationRun, IWorktreeIsolation } from '../interfaces/IWorktreeIsolation';
-import type { LegacyPlanState } from '../models/Task';
+import { checksHoldingMerge } from '../models/Delegation';
+import { flattenTasks, type LegacyPlanState } from '../models/Task';
 import { forgetSavedRun, listSessions, readSession } from '../utils/sessionStore';
 import { savedRunLooksLive } from './landingInterlock';
+import { mergePastChecksConfirmation } from './mergeWording';
 import { stateRootOf, worktreesDirOf } from './stateRoot';
+import { taskRefOf } from './TaskRefs';
 
 /** A saved session's run that holds work the user's branch lacks: theirs to merge or discard. */
 export interface UnmergedLeftover {
@@ -13,6 +16,14 @@ export interface UnmergedLeftover {
   runId: string;
   /** The tasks whose records did not land, by title. */
   tasks: string[];
+  /** The tasks whose work landed on the run's integration branch but is not in the user's branch: what Merge brings in, by title. */
+  landed: string[];
+  /**
+   * The checks of a delegated task with landed work that have neither passed
+   * nor been skipped (ADR-0055 D9), as a session's Merge all names them: a
+   * Merge asks the user before it merges past them.
+   */
+  checks: string[];
 }
 
 /** A run's folder git can no longer read: removed only when the user says so. */
@@ -45,6 +56,17 @@ export interface LeftoverSweepDeps {
 /** A Merge, Discard or Remove the sweep would not do, worded for the user. */
 export class LeftoverRefusal extends Error {
   override readonly name = 'LeftoverRefusal';
+}
+
+/**
+ * A Merge held for work no check has passed (ADR-0055 D9), as every Merge all
+ * is: not a refusal of the request, but a question, the checks named, whose
+ * yes is the Merge sent again with `pastChecks`.
+ */
+export class LeftoverMergeHold extends LeftoverRefusal {
+  constructor(readonly checks: readonly string[]) {
+    super(mergePastChecksConfirmation(checks));
+  }
 }
 
 interface SavedRun { run: IsolationRun; goal: string; plan: LegacyPlanState; unreadable: string[] }
@@ -89,11 +111,15 @@ export class LeftoverSweep {
 
   /**
    * The user's Merge of a listed run: its integration branches into what
-   * they have checked out, as Merge all does, refused as it refuses. Once
-   * that leaves nothing of the run their branch lacks, the run is freed.
+   * they have checked out, as Merge all does, refused as it refuses. Work a
+   * delegated task landed that a check has not passed is held as Merge all
+   * holds it, the checks named, until the user's yes comes as `pastChecks`.
+   * Once that leaves nothing of the run their branch lacks, the run is freed.
    */
-  async merge(sessionId: string): Promise<{ result: IsolationMergeResult; freed: boolean }> {
+  async merge(sessionId: string, opts: { pastChecks?: boolean } = {}): Promise<{ result: IsolationMergeResult; freed: boolean }> {
     const judged = await this.listed(sessionId);
+    const checks = checksHolding(judged.run, judged.plan);
+    if (checks.length > 0 && opts.pastChecks !== true) throw new LeftoverMergeHold(checks);
     const result = await this.deps.isolation.mergeIntoCheckedOut(judged.run);
     if (result.outcome !== 'merged') return { result, freed: false };
     const again = await this.judge(sessionId);
@@ -142,9 +168,12 @@ export class LeftoverSweep {
     const { run } = judged;
     for (const folder of judged.unreadable) into.unreadable.push({ sessionId, runId: run.id, path: folder });
     if (judged.kind !== 'unmerged') return;
-    const titles = new Map(judged.plan.tasks.map((t) => [t.id, t.title]));
-    const tasks = Object.values(run.tasks).filter((r) => r.status !== 'merged').map((r) => titles.get(r.taskId) ?? r.title);
-    into.unmerged.push({ sessionId, goal: judged.goal, runId: run.id, tasks });
+    const titles = new Map(flattenTasks(judged.plan.tasks).map((t) => [t.id, t.title]));
+    const records = Object.values(run.tasks);
+    const named = (r: (typeof records)[number]) => titles.get(r.taskId) ?? r.title;
+    const tasks = records.filter((r) => r.status !== 'merged').map(named);
+    const landed = records.filter((r) => awaitsMerge(r)).map(named);
+    into.unmerged.push({ sessionId, goal: judged.goal, runId: run.id, tasks, landed, checks: checksHolding(run, judged.plan) });
   }
 
   private async judge(sessionId: string): Promise<Judged> {
@@ -187,6 +216,22 @@ export class LeftoverSweep {
 function answeredFor(run: IsolationRun, plan: LegacyPlanState): boolean {
   if (savedRunLooksLive(plan)) return true;
   return Object.values(run.tasks).some((r) => r.status === 'active' || r.childSession !== undefined || (r.continuationWork?.length ?? 0) > 0);
+}
+
+/** Landed on the run's integration branch, not yet in the user's: what Merge brings in, and what holds a task at its merge gate. */
+function awaitsMerge(record: IsolationRun['tasks'][string] | undefined): boolean {
+  return !!record && record.status === 'merged' && !record.inHead;
+}
+
+/**
+ * The checks holding a merge of the run (ADR-0055 D9), named as a session's
+ * Merge all names them. Read from the saved plan with no runner's modes, so
+ * an AI task judges as it does in a session that has none: in plan mode.
+ */
+function checksHolding(run: IsolationRun, plan: LegacyPlanState): string[] {
+  const tasks = flattenTasks(plan.tasks);
+  if (!tasks.some((t) => t.type === 'delegated')) return [];
+  return checksHoldingMerge(tasks, (id) => awaitsMerge(run.tasks[id])).map((check) => `${taskRefOf(plan.tasks, check.id) ?? `#${check.order}`} "${check.title}"`);
 }
 
 /** Where the run keeps its worktrees: `.ordewell/worktrees/<run-id>`. */

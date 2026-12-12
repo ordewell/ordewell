@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { WebSocket } from 'ws';
-import { loadSession, saveSession, type IsolationRun, type LegacyPlanState } from '@ordewell/core';
+import { loadSession, saveSession, type IsolationRun, type LegacyPlanState, type Task } from '@ordewell/core';
 import { FakeWorktreeIsolation } from '@ordewell/core/testing';
 import { OrchestratorPool } from '../../pool/orchestratorPool';
 import { workspacesRoute } from '../workspaces';
@@ -22,15 +22,24 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function setUp() {
+/** A delegated task that landed work not yet in the user's branch, and its one check, which failed. */
+const DELEGATED = [
+  { id: 't1', order: 1, title: 'Delegated', description: '', type: 'delegated', status: 'completed', dependencies: [], subtasks: [], assignedRunner: 'codex' },
+  { id: 't2', order: 2, title: 'Check it', description: '', type: 'script', readOnly: true, script: 'npm test', status: 'failed', dependencies: ['t1'], subtasks: [], assignedRunner: 'codex' },
+] as unknown as Task[];
+
+function setUp(opts: { delegated?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'ordewell-leftovers-route-'));
   mkdirSync(join(root, '.git'));
   roots.push(root);
+  const record = opts.delegated
+    ? { taskId: 't1', order: 1, title: 'Delegated', branch: 'ordewell/run-s1/t1', status: 'merged', repos: {} }
+    : { taskId: 't1', order: 1, title: 'Stopped', branch: 'ordewell/run-s1/t1', status: 'kept', repos: {} };
   const run: IsolationRun = {
     id: 'run-s1', session: 's1', workspaceRoot: root, repos: [], shared: [], sharedRepos: [],
-    tasks: { t1: { taskId: 't1', order: 1, title: 'Stopped', branch: 'ordewell/run-s1/t1', status: 'kept', repos: {} } },
+    tasks: { t1: record },
   } as unknown as IsolationRun;
-  const plan: LegacyPlanState = { status: 'completed', tasks: [], runners: ['codex'], generatedAt: '', lastUpdated: '', isolation: { run, resolvers: {} } };
+  const plan: LegacyPlanState = { status: 'completed', tasks: opts.delegated ? DELEGATED : [], runners: ['codex'], generatedAt: '', lastUpdated: '', isolation: { run, resolvers: {} } };
   saveSession(plan, 'An earlier goal', root, 's1');
   const isolation = new FakeWorktreeIsolation();
   isolation.unmergedWork = new Set(['t1']);
@@ -54,7 +63,24 @@ describe('the workspace leftovers routes', () => {
     const res = await app.request(`/api/workspaces/leftovers${q}`);
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ unmerged: [{ sessionId: 's1', goal: 'An earlier goal', runId: 'run-s1', tasks: ['Stopped'] }], unreadable: [] });
+    expect(await res.json()).toEqual({ unmerged: [{ sessionId: 's1', goal: 'An earlier goal', runId: 'run-s1', tasks: ['Stopped'], landed: [], checks: [] }], unreadable: [] });
+  });
+
+  it('asks before a Merge past a delegated task\'s check that failed, as Merge all does, and merges once the user says so', async () => {
+    const { app, q, isolation } = setUp({ delegated: true });
+    isolation.mergeResult = { outcome: 'merged' };
+
+    const listed = await app.request(`/api/workspaces/leftovers${q}`);
+    expect((await listed.json() as { unmerged: Array<{ landed: string[]; checks: string[] }> }).unmerged).toMatchObject([{ landed: ['Delegated'], checks: ['#2 "Check it"'] }]);
+
+    const held = await app.request(`/api/workspaces/leftovers/s1/merge${q}`, { method: 'POST' });
+    expect(held.status).toBe(409);
+    expect(await held.json()).toEqual({ error: 'This merges work no check has passed: #2 "Check it" has not.', code: 'merge_past_check' });
+    expect(isolation.calls.some((c) => c.op === 'mergeIntoCheckedOut')).toBe(false);
+
+    const res = await app.request(`/api/workspaces/leftovers/s1/merge${q}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pastChecks: true }) });
+    expect(res.status).toBe(200);
+    expect(isolation.calls.some((c) => c.op === 'mergeIntoCheckedOut')).toBe(true);
   });
 
   it('discards a listed run, and tells the workspace what is left', async () => {

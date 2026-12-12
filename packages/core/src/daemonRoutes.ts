@@ -170,7 +170,7 @@ export const DAEMON_ROUTES = {
   'workspaces.isolationPreview': row<IsolationPreviewResponse>()({ method: 'GET', path: '/api/workspaces/isolation-preview', query: WS }),
   // What earlier runs left that waits for the user; the sweep that frees the rest says `leftovers_swept`, as each of these actions does.
   'workspaces.leftovers': row<LeftoversResponse>()({ method: 'GET', path: '/api/workspaces/leftovers', query: WS }),
-  'workspaces.leftoverMerge': row<LeftoverMergeResponse>()({ method: 'POST', path: '/api/workspaces/leftovers/:sessionId/merge', query: WS }),
+  'workspaces.leftoverMerge': row<LeftoverMergeResponse, { pastChecks?: true } | undefined>()({ method: 'POST', path: '/api/workspaces/leftovers/:sessionId/merge', query: WS }),
   'workspaces.leftoverDiscard': row<LeftoverDiscardResponse>()({ method: 'POST', path: '/api/workspaces/leftovers/:sessionId/discard', query: WS }),
   'workspaces.leftoverRemove': row<OkResponse, { path: string }>()({ method: 'POST', path: '/api/workspaces/leftovers/remove', query: WS }),
 

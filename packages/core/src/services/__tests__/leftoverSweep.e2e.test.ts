@@ -1,10 +1,10 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { createEmptyPlan } from '../../models/Task';
+import { createEmptyPlan, type Task } from '../../models/Task';
 import { fakeConfig, removeDir } from '../../testing';
 import { loadSession, saveSession } from '../../utils/sessionStore';
-import { LeftoverSweep } from '../leftoverSweep';
+import { LeftoverMergeHold, LeftoverRefusal, LeftoverSweep } from '../leftoverSweep';
 import { hasGit, create, git, task, roots, repo, branches, replaceGitFile } from './gitWorktreeIsolationKit';
 
 afterEach(async () => {
@@ -65,7 +65,7 @@ describe.skipIf(!hasGit)('LeftoverSweep', () => {
     const result = await new LeftoverSweep({ workspace: dir, isolation: iso, held: () => false }).run();
 
     expect(result.freed).toEqual({ bytes: 0, runs: 0 });
-    expect(result.unmerged).toEqual([{ sessionId: SESSION, goal: 'An earlier goal', runId: run.id, tasks: ['Stopped'] }]);
+    expect(result.unmerged).toEqual([{ sessionId: SESSION, goal: 'An earlier goal', runId: run.id, tasks: ['Stopped'], landed: [], checks: [] }]);
     expect(existsSync(cwd)).toBe(true);
     expect(branches(dir)).toEqual(before);
     expect(branches(dir)).toContain(record.branch);
@@ -184,7 +184,8 @@ describe.skipIf(!hasGit)('LeftoverSweep actions', () => {
     const plan = { ...createEmptyPlan(), runners: ['claude-code'], tasks: [{ ...t, status: 'completed' as const }], generatedAt: '2026-01-01T00:00:00.000Z', isolation: { run, resolvers: {} } };
     saveSession(plan, 'Landed goal', dir, SESSION);
     const sweep = new LeftoverSweep({ workspace: dir, isolation: iso, held: () => false });
-    expect((await sweep.read()).unmerged.map((u) => u.runId)).toEqual([run.id]);
+    // Its one task landed but is not in the user's branch: named as what Merge brings in, not as nothing.
+    expect((await sweep.read()).unmerged).toEqual([{ sessionId: SESSION, goal: 'Landed goal', runId: run.id, tasks: [], landed: ['Landed'], checks: [] }]);
 
     const { result, freed } = await sweep.merge(SESSION);
 
@@ -192,6 +193,49 @@ describe.skipIf(!hasGit)('LeftoverSweep actions', () => {
     expect(freed).toBe(true);
     expect(readFileSync(join(dir, 'landed.txt'), 'utf-8')).toBe('landed work\n');
     expect(branches(dir)).toEqual([]);
+    expect(loadSession(SESSION, dir)!.plan.mergedRun).toBe(run.id);
+  });
+
+  /** A saved run whose delegated task landed `delegated.txt`, and whose one check of it failed. */
+  async function savedDelegatedRun() {
+    const dir = repo();
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(dir);
+    run.session = SESSION;
+    const delegated: Task = { ...task(1, 'Delegated'), type: 'delegated' };
+    const { cwd } = await iso.prepare(delegated, run);
+    writeFileSync(join(cwd, 'delegated.txt'), 'delegated work\n');
+    expect(await iso.integrate(delegated, run)).toBe('merged');
+    const check: Task = { ...task(2, 'Check it'), type: 'script', readOnly: true, script: 'npm test', dependencies: [delegated.id], status: 'failed' };
+    const plan = { ...createEmptyPlan(), runners: ['claude-code'], tasks: [{ ...delegated, status: 'completed' as const }, check], generatedAt: '2026-01-01T00:00:00.000Z', isolation: { run, resolvers: {} } };
+    saveSession(plan, 'Delegated goal', dir, SESSION);
+    return { dir, iso, run };
+  }
+
+  it('holds Merge of work a delegated task landed past a check that failed, the check named, and merges nothing', async () => {
+    const { dir, iso, run } = await savedDelegatedRun();
+    const sweep = new LeftoverSweep({ workspace: dir, isolation: iso, held: () => false });
+    expect((await sweep.read()).unmerged).toEqual([{ sessionId: SESSION, goal: 'Delegated goal', runId: run.id, tasks: [], landed: ['Delegated'], checks: ['#2 "Check it"'] }]);
+
+    const held = await sweep.merge(SESSION).catch((err: unknown) => err);
+
+    expect(held).toBeInstanceOf(LeftoverMergeHold);
+    expect(held).toBeInstanceOf(LeftoverRefusal);
+    expect((held as LeftoverMergeHold).checks).toEqual(['#2 "Check it"']);
+    expect((held as Error).message).toBe('This merges work no check has passed: #2 "Check it" has not.');
+    expect(existsSync(join(dir, 'delegated.txt'))).toBe(false);
+    expect(loadSession(SESSION, dir)!.plan.isolation?.run.id).toBe(run.id);
+  });
+
+  it('merges past a check that failed once the user says so', async () => {
+    const { dir, iso, run } = await savedDelegatedRun();
+    const sweep = new LeftoverSweep({ workspace: dir, isolation: iso, held: () => false });
+
+    const { result, freed } = await sweep.merge(SESSION, { pastChecks: true });
+
+    expect(result.outcome).toBe('merged');
+    expect(freed).toBe(true);
+    expect(readFileSync(join(dir, 'delegated.txt'), 'utf-8')).toBe('delegated work\n');
     expect(loadSession(SESSION, dir)!.plan.mergedRun).toBe(run.id);
   });
 });

@@ -104,7 +104,7 @@ export * from './interfaces/IWorktreeIsolation';
 export { describeMergeResult, mergeOutcome, blockNotice, blockNotices, repairedLanded, repairedNotice } from './services/mergeResultNotice';
 export { createIsolationPreview, createWorktreeIsolation } from './services/GitWorktreeIsolation';
 export { discardChildRuns } from './services/childRuns';
-export { LeftoverRefusal, LeftoverSweep } from './services/leftoverSweep';
+export { LeftoverMergeHold, LeftoverRefusal, LeftoverSweep } from './services/leftoverSweep';
 export type { LeftoverSweepDeps, LeftoverSweepResult, Leftovers, UnmergedLeftover, UnreadableLeftover } from './services/leftoverSweep';
 export { describeIsolationPreview } from './services/isolationPreviewText';
 export { freedWords, leftoversNotice } from './services/leftoverWords';

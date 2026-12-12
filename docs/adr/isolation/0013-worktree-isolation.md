@@ -449,7 +449,9 @@ everything below applies per repo of the group.
   regardless.
 - **Opening a workspace sweeps what earlier runs left.** The daemon's first
   socket on a workspace starts one `LeftoverSweep`, in the background a few
-  seconds later, a saved session at a time. It looks only at the runs saved
+  seconds later, a saved session at a time. Once each open: a workspace no
+  socket has named for half a minute is closed, and its next first socket
+  sweeps again; a window moving to another session is the same open. It looks only at the runs saved
   sessions name as their own (`run.session`), and only where nobody holds the
   session, here or by a live lease, and the session does not still answer for
   its run: a landing never finished, a task in progress, a record left
@@ -457,9 +459,13 @@ everything below applies per repo of the group.
   `holdsUnmergedWork` clears (the kept-worktree rule above) goes as a delete
   of its session would take it, worktree folders and branches both, and its
   session forgets it with its header untouched, so the list keeps its order.
-  A run holding work the user's branch lacks is listed, with Merge (Merge all's
-  `mergeIntoCheckedOut`, then freed once nothing is left) and Discard (unlanded
-  work kept on a branch first). A worktree folder git can no longer read is
+  A run holding work the user's branch lacks is listed, naming the tasks that
+  landed but are not in that branch and those that never landed, with Merge
+  (Merge all's `mergeIntoCheckedOut`, then freed once nothing is left) and
+  Discard (unlanded work kept on a branch first). Merge is held as Merge all
+  is (ADR-0055 D9): while a delegated task's landed work has a check that has
+  neither passed nor been skipped, it answers `merge_past_check`, the checks
+  named, and merges only with the user's `pastChecks` yes. A worktree folder git can no longer read is
   listed apart, with Remove, and holds its run back: nothing removes it but
   the user. Each sweep and action tells the workspace's sockets
   `leftovers_swept`, with the bytes and runs freed and what waits.
@@ -790,4 +796,4 @@ literal git command lines or private fields.
 - 2026-12-08 — a landed task's handoff keeps the merge commits that landed it, so its diff is read after the clear-up forgets the run record.
 - 2026-12-11 — a stopped automatic merge is looked at again below Act too, and one that stopped for the user is tried again once their checked-out HEAD moves (ADR-0029).
 - 2026-12-11 — a kept worktree no longer keeps a merged run back by its status: one that is clean, not live, and whose tip the user's branch holds, squash merges included, goes with the run.
-- 2026-12-12 — opening a workspace sweeps the runs of saved sessions nobody holds: merged ones go, folders and branches both; unmerged runs and unreadable folders are listed for the user to merge, discard or remove.
+- 2026-12-12 — opening a workspace sweeps the runs of saved sessions nobody holds: merged ones go, folders and branches both; unmerged runs and unreadable folders are listed for the user to merge, discard or remove. A listed run's Merge asks first past a check that has not passed, and each open of a workspace sweeps it again.

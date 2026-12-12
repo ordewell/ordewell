@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import {
   assertWorkspaceExists,
+  LeftoverMergeHold,
   LeftoverRefusal,
   type IsolationPreviewResponse,
   type LeftoverDiscardResponse,
@@ -53,11 +54,17 @@ export function workspacesRoute(pool: OrchestratorPool) {
       await pool.leftoversChanged(workspace).catch(() => undefined);
       return c.json(answer);
     } catch (err) {
+      // Not a refusal of the request: the user is asked, the checks named, and the yes comes in the body as `pastChecks`, as a session's Merge all takes it.
+      if (err instanceof LeftoverMergeHold) return refuse(c, 409, err.message, 'merge_past_check');
       if (err instanceof LeftoverRefusal) return refuse(c, 409, err.message);
       return failure(c, err, label);
     }
   };
-  router.post('/leftovers/:sessionId/merge', act('merge leftover run', async (sweep, c) => (await sweep.merge(c.req.param('sessionId') ?? '')) satisfies LeftoverMergeResponse));
+  router.post('/leftovers/:sessionId/merge', act('merge leftover run', async (sweep, c) => {
+    const body: unknown = await c.req.json().catch(() => ({}));
+    const pastChecks = typeof body === 'object' && body !== null && Reflect.get(body, 'pastChecks') === true;
+    return (await sweep.merge(c.req.param('sessionId') ?? '', { pastChecks })) satisfies LeftoverMergeResponse;
+  }));
   router.post('/leftovers/:sessionId/discard', act('discard leftover run', async (sweep, c) => (await sweep.discard(c.req.param('sessionId') ?? '')) satisfies LeftoverDiscardResponse));
   router.post('/leftovers/remove', act('remove leftover folder', async (sweep, c) => {
     const body: unknown = await c.req.json().catch(() => null);

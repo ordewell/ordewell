@@ -229,7 +229,7 @@ export interface OrchestratorPoolDeps {
    * socket it starts; the daemon's own config and {@link LEFTOVER_SWEEP_MS}
    * unless a test injects a fake and no wait.
    */
-  leftovers?: { isolation?: IWorktreeIsolation; delayMs?: number };
+  leftovers?: { isolation?: IWorktreeIsolation; delayMs?: number; forgetMs?: number };
 }
 
 /** Long enough for a write and the file watch's report of it to be told once. */
@@ -237,6 +237,13 @@ const SETTINGS_TELL_MS = 100;
 
 /** After a workspace opens, long enough for its first reads (the session, its list, the runners) to have been answered. */
 const LEFTOVER_SWEEP_MS = 5_000;
+
+/**
+ * How long a workspace no socket names stays swept: long enough that a window
+ * moving to another session, its old socket closed before the new one opens,
+ * is no new open of the workspace.
+ */
+const LEFTOVER_FORGET_MS = 30_000;
 
 export class OrchestratorPool {
   // A daemon serves several workspaces; login selection must never follow
@@ -283,10 +290,19 @@ export class OrchestratorPool {
   private settingsWatch: { dispose(): void } | null = null;
   /** Each workspace a socket names, its pins and opens heard from disk: VS Code writes them in its own process. */
   private readonly sessionListWatches = new Map<string, { dispose(): void }>();
-  /** The workspaces whose leftovers this daemon has swept, or set out to: once each per daemon's life. */
+  /**
+   * The workspaces whose leftovers this daemon has swept, or set out to, since
+   * they were opened: once each per open. One no socket has named for
+   * {@link LEFTOVER_FORGET_MS} is forgotten, so its next first socket sweeps again.
+   */
   private readonly sweptWorkspaces = new Set<string>();
-  private readonly leftoverTimers = new Set<ReturnType<typeof setTimeout>>();
-  private readonly leftoverDeps: { isolation?: IWorktreeIsolation; delayMs?: number };
+  /** A sweep's wait for the workspace's first reads, by workspace. */
+  private readonly leftoverTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** A workspace no socket names any more, by its wait before it is forgotten. */
+  private readonly leftoverForgets = new Map<string, ReturnType<typeof setTimeout>>();
+  /** A sweep under way, by workspace: the next one waits for it to end. */
+  private readonly leftoverSweeps = new Map<string, Promise<void>>();
+  private readonly leftoverDeps: { isolation?: IWorktreeIsolation; delayMs?: number; forgetMs?: number };
   private settingsTelling: ReturnType<typeof setTimeout> | null = null;
   private plannerModelMemory = new PlannerModelMemory(this.settingsService);
   /**
@@ -438,6 +454,7 @@ export class OrchestratorPool {
     this.socketMachines.delete(ws);
     this.releaseUnusedAccountLimits();
     this.releaseUnusedSessionListWatches();
+    this.forgetUnnamedSweeps();
     if (this.clients.size === 0) this.stopWatchingSettings();
   }
 
@@ -555,24 +572,55 @@ export class OrchestratorPool {
   }
 
   /**
-   * The workspace's first socket starts its one sweep, once the reads that
-   * opened it have been answered. It runs in the background, one session at
-   * a time, and is told to every socket on the workspace; a sweep that fails
-   * says nothing, and frees nothing more.
+   * The workspace's first socket of an open starts its one sweep, once the
+   * reads that opened it have been answered. It runs in the background, one
+   * session at a time, and is told to every socket on the workspace; a sweep
+   * that fails says nothing, and frees nothing more.
    */
   private sweepLeftoversOnce(workspace: string): void {
     const ws = workspaceKey(workspace);
+    // Named again before it was forgotten: the same open.
+    const forget = this.leftoverForgets.get(ws);
+    if (forget) clearTimeout(forget);
+    this.leftoverForgets.delete(ws);
     if (this.sweptWorkspaces.has(ws)) return;
     this.sweptWorkspaces.add(ws);
     const timer = setTimeout(() => {
-      this.leftoverTimers.delete(timer);
-      void this.leftovers(ws).run().then(
+      this.leftoverTimers.delete(ws);
+      // One sweep of a workspace at a time: an open's waits for the last open's to end.
+      const sweep = (this.leftoverSweeps.get(ws) ?? Promise.resolve()).then(() => this.leftovers(ws).run()).then(
         (result) => this.tellLeftovers(ws, result),
         (err: unknown) => console.warn(`Could not sweep what earlier runs left in ${ws}: ${err instanceof Error ? err.message : String(err)}`),
       );
+      this.leftoverSweeps.set(ws, sweep);
+      void sweep.then(() => { if (this.leftoverSweeps.get(ws) === sweep) this.leftoverSweeps.delete(ws); });
     }, this.leftoverDeps.delayMs ?? LEFTOVER_SWEEP_MS);
     timer.unref?.();
-    this.leftoverTimers.add(timer);
+    this.leftoverTimers.set(ws, timer);
+  }
+
+  /**
+   * A swept workspace no socket names any more is closed: once that has
+   * lasted {@link LEFTOVER_FORGET_MS} it is forgotten, a sweep still waiting
+   * for it dropped, so the first socket of its next open sweeps again.
+   */
+  private forgetUnnamedSweeps(): void {
+    const named = new Set([...this.clients.values()].flatMap((set) => [...set].flatMap((ws) => {
+      const workspace = this.socketWorkspaces.get(ws);
+      return workspace === undefined ? [] : [workspaceKey(workspace)];
+    })));
+    for (const ws of this.sweptWorkspaces) {
+      if (named.has(ws) || this.leftoverForgets.has(ws)) continue;
+      const forget = setTimeout(() => {
+        this.leftoverForgets.delete(ws);
+        this.sweptWorkspaces.delete(ws);
+        const waiting = this.leftoverTimers.get(ws);
+        if (waiting) clearTimeout(waiting);
+        this.leftoverTimers.delete(ws);
+      }, this.leftoverDeps.forgetMs ?? LEFTOVER_FORGET_MS);
+      forget.unref?.();
+      this.leftoverForgets.set(ws, forget);
+    }
   }
 
   /** What is left once the user merged, discarded or removed one, told as a sweep that freed nothing on its own. */
@@ -1908,8 +1956,9 @@ export class OrchestratorPool {
     this.stopWatchingSettings();
     for (const watch of this.sessionListWatches.values()) watch.dispose();
     this.sessionListWatches.clear();
-    for (const timer of this.leftoverTimers) clearTimeout(timer);
+    for (const timer of [...this.leftoverTimers.values(), ...this.leftoverForgets.values()]) clearTimeout(timer);
     this.leftoverTimers.clear();
+    this.leftoverForgets.clear();
     if (this.settingsTelling) clearTimeout(this.settingsTelling);
     this.settingsTelling = null;
   }

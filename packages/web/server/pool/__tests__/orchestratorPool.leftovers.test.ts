@@ -9,7 +9,7 @@ import { OrchestratorPool } from '../orchestratorPool';
 
 /*
  * The first socket on a workspace starts one sweep of what earlier runs left
- * there, after the daemon has answered it, and every socket on the workspace
+ * there each time it is opened, after the daemon has answered it, and every socket on the workspace
  * hears what it freed and what is left for the user.
  */
 
@@ -72,5 +72,41 @@ describe('the leftovers sweep at a workspace\'s first socket', () => {
     expect(first.swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 0 }, unmerged: 2, unreadable: 0 }]);
     expect(second.swept()).toEqual([]);
     expect(isolation.calls.filter((c) => c.op === 'discard')).toEqual([]);
+  });
+
+  it('sweeps a workspace again when it is opened again, once its last socket has gone', async () => {
+    const root = workspace();
+    const isolation = new FakeWorktreeIsolation();
+    isolation.runUnmerged = true;
+    const pool = new OrchestratorPool({ accountLimitCollectors: () => [], leftovers: { isolation, delayMs: 0, forgetMs: 0 } });
+    pools.push(pool);
+    const first = socket();
+    pool.subscribe('s1', first.ws, root);
+    await vi.waitFor(() => expect(first.swept()).toHaveLength(1));
+
+    pool.unsubscribe('s1', first.ws);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const reopened = socket();
+    pool.subscribe('s1', reopened.ws, root);
+
+    await vi.waitFor(() => expect(reopened.swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 0 }, unmerged: 2, unreadable: 0 }]));
+  });
+
+  it('takes a window moving to another session, its old socket gone before the new one came, as the same open', async () => {
+    const root = workspace();
+    const isolation = new FakeWorktreeIsolation();
+    isolation.runUnmerged = true;
+    const pool = new OrchestratorPool({ accountLimitCollectors: () => [], leftovers: { isolation, delayMs: 0, forgetMs: 60_000 } });
+    pools.push(pool);
+    const first = socket();
+    pool.subscribe('s1', first.ws, root);
+    await vi.waitFor(() => expect(first.swept()).toHaveLength(1));
+
+    pool.unsubscribe('s1', first.ws);
+    const moved = socket();
+    pool.subscribe('s2', moved.ws, root);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(moved.swept()).toEqual([]);
   });
 });

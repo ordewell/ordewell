@@ -11,7 +11,7 @@ let hosts: DaemonHost[] = [];
 afterEach(() => { for (const host of hosts) host.dispose(); hosts = []; });
 
 const LEFT = {
-  unmerged: [{ sessionId: 's0', goal: 'Ship the parser', runId: 'r0', tasks: ['Parse the config', 'Write the docs'] }],
+  unmerged: [{ sessionId: 's0', goal: 'Ship the parser', runId: 'r0', tasks: ['Parse the config', 'Write the docs'], landed: [] as string[], checks: [] as string[] }],
   unreadable: [{ sessionId: 's9', runId: 'r9', path: '/work/acme/.ordewell/worktrees/r9/task-1' }],
 };
 
@@ -29,7 +29,7 @@ describe('Left over', () => {
     await open({ 'workspaces.leftovers': () => ok(LEFT) });
 
     expect(await screen.findByText('Ship the parser')).toBeInTheDocument();
-    expect(screen.getByText(/2 tasks not merged/)).toBeInTheDocument();
+    expect(screen.getByText('2 tasks did not land: Parse the config, Write the docs.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Merge Ship the parser' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Discard Ship the parser' })).toBeInTheDocument();
     expect(screen.getByText('/work/acme/.ordewell/worktrees/r9/task-1')).toBeInTheDocument();
@@ -48,6 +48,31 @@ describe('Left over', () => {
     expect(await screen.findByText(/Merged into your branch/)).toBeInTheDocument();
     expect(daemon.call).toHaveBeenCalledWith('workspaces.leftoverMerge', { sessionId: 's0', workspace: '/work/acme' }, undefined);
     expect(screen.queryByRole('button', { name: 'Merge Ship the parser' })).not.toBeInTheDocument();
+  });
+
+  it('names landed work its branch lacks as what Merge brings in, never as nothing unmerged', async () => {
+    await open({ 'workspaces.leftovers': () => ok({ unmerged: [{ ...LEFT.unmerged[0], tasks: [], landed: ['Parse the config'] }], unreadable: [] }) });
+
+    expect(await screen.findByText('1 task landed but not in your branch: Parse the config.')).toBeInTheDocument();
+    expect(screen.queryByText(/0 tasks/)).not.toBeInTheDocument();
+  });
+
+  it('asks before it merges past a check that has not passed, the check named, and merges once the user says so', async () => {
+    const message = 'This merges work no check has passed: #2 "Check it" has not.';
+    const daemon = await open({
+      'workspaces.leftovers': () => ok({ unmerged: [{ ...LEFT.unmerged[0], tasks: [], landed: ['Parse the config'], checks: ['#2 "Check it"'] }], unreadable: [] }),
+      'workspaces.leftoverMerge': (_params, body) => (body ? ok({ result: { outcome: 'merged' }, freed: true }) : { ok: false, status: 409, error: message, data: { ok: false, error: message, code: 'merge_past_check' } }),
+    });
+    expect(await screen.findByText('Not passed: #2 "Check it".')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Merge Ship the parser' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(`${message} Merge anyway?`);
+    expect(screen.queryByText(/Merged into your branch/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Merge Ship the parser anyway' }));
+
+    expect(await screen.findByText(/Merged into your branch/)).toBeInTheDocument();
+    expect(daemon.call).toHaveBeenCalledWith('workspaces.leftoverMerge', { sessionId: 's0', workspace: '/work/acme' }, { pastChecks: true });
   });
 
   it('asks before it discards, and names the branch unlanded work was kept on', async () => {
