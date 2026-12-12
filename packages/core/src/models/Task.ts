@@ -68,6 +68,19 @@ export interface Verdict {
    * git refused it. Dropped once its landing is tried again.
    */
   landingCutShort?: true;
+  /**
+   * A pass whose landing stopped on repos it wrote that its task's repos did
+   * not include (ADR-0014): git refused nothing, so every wait names those
+   * repos. Dropped once its landing is tried again.
+   */
+  undeclaredWrites?: string[];
+  /**
+   * A pass whose landing stopped because the run's read-only snapshot of
+   * these repos was written while it read them (ADR-0014): that write is
+   * gone and may be another task's, so there is no kept work there to land,
+   * only a retry. Dropped once its landing is tried again.
+   */
+  lostSnapshotWrites?: string[];
 }
 
 export interface TaskOutputSummary {
@@ -480,6 +493,14 @@ export interface Task {
    * stores none (see {@link runsAsOps}).
    */
   ops?: boolean;
+  /**
+   * The repos of the run's group a change task may write, by their paths from
+   * the workspace root (ADR-0014): every repo stays readable, only these are
+   * writable. Required on a change task in a group of more than one; a
+   * subtask that names none takes its parent's. Absent on a script, delegated,
+   * read-only or research task, which writes none of its own.
+   */
+  repos?: string[];
   /** A top-level read-only AI task whose report returns to the planner (ADR-0037 R1). */
   research?: boolean;
   /** A retry still owes research's report under its original authority (ADR-0037 R3). */
@@ -1367,6 +1388,7 @@ export function createTask(overrides: Partial<Task> = {}): Task {
     userStoriesCovered: overrides.userStoriesCovered,
     ...(overrides.mergedSlices?.length ? { mergedSlices: [...overrides.mergedSlices] } : {}),
     ...(opsFlag(overrides.ops, overrides.type) ? { ops: true } : {}),
+    ...(overrides.repos !== undefined ? { repos: [...overrides.repos] } : {}),
     ...(skills ? { skills } : {}),
     ...(overrides.addedBy === 'supervisor' ? { addedBy: 'supervisor' as const } : {}),
     ...(overrides.commands !== undefined ? { commands: overrides.commands.map((argv) => [...argv]) } : {}),
@@ -1691,5 +1713,5 @@ export function keepExecutionState(current: readonly Task[], rewrite: Task[]): T
 /** The fields a task edit may set, the planner's and a user's alike. */
 export const UPDATABLE_FIELDS: (keyof Task)[] = [
   'title', 'description', 'prompt', 'dependencies', 'assignedRunner', 'assignedModel', 'taskMode', 'type', 'userSteps', 'autonomy', 'sliceType', 'ops', 'skills',
-  'commands', 'script', 'timeoutMs', 'outsideCheckout', 'loop', 'research',
+  'commands', 'script', 'timeoutMs', 'outsideCheckout', 'loop', 'research', 'repos',
 ];

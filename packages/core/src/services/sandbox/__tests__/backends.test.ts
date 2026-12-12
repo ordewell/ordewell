@@ -490,6 +490,8 @@ describe('BubblewrapBackend.wrap', () => {
       const layouts: Array<[string, SealedRunOptions & { scratch: string }, readonly string[]]> = [
         ['one repository', { workspace: REPO, writable: WORKTREE, scratch: SCRATCH, limits: LIMITS }, [SCRATCH, WORKTREE]],
         ['a repo group', { workspace: REPO, writable: GROUP, worktrees: [ALPHA, BETA], scratch: SCRATCH, limits: LIMITS }, [SCRATCH, ALPHA, BETA]],
+        // ADR-0014: a task writes the repos it declares, and reads the rest.
+        ['a repo group whose task declares one repo', { workspace: REPO, writable: GROUP, worktrees: [ALPHA, BETA], writes: [ALPHA], scratch: SCRATCH, limits: LIMITS }, [SCRATCH, ALPHA]],
       ];
 
       it.each(layouts)('with an overlay, makes only scratch and the admitted worktrees writable: %s', (_name, opts, writables) => {

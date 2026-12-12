@@ -79,6 +79,8 @@ function setup() {
     snapshotWorkspace: async () => null,
     filesChangedSince: async () => [],
     openWorktreesOf: () => [],
+    declaredWorktreesOf: () => undefined,
+    undeclaredWritesOf: () => undefined,
     taskRepos: () => [],
     workspaceOf: () => undefined,
     repoRoots: [],

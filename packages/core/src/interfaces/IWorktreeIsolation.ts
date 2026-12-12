@@ -178,6 +178,25 @@ export interface IsolationTaskRecord {
    */
   landingError?: string;
   /**
+   * The repos a `failed` landing stopped on because the task does not declare
+   * them (ADR-0014), in the run's repo order; set only by that refusal, and
+   * cleared with `landingError`.
+   */
+  undeclaredWrites?: string[];
+  /**
+   * Repos it did not declare whose run snapshot (ADR-0014) was found written
+   * while it had that snapshot linked, in the run's repo order: its landing
+   * refuses them as undeclared writes. Cleared when it lands.
+   */
+  snapshotWrites?: string[];
+  /**
+   * The repos of `snapshotWrites` a `failed` landing stopped on, in the run's
+   * repo order. Unlike `undeclaredWrites` they hold no kept work: the
+   * snapshot was taken again without the write, and which task that had it
+   * wrote it no file says. Set only by that refusal, cleared with `landingError`.
+   */
+  lostSnapshotWrites?: string[];
+  /**
    * The commit the task's done handoff stated, kept from the landing that
    * first brought it: what Ordewell's own commits for the task are written
    * from (ADR-0013), a repair's merge and every later landing included,
@@ -356,6 +375,15 @@ export interface IsolationRun {
    * before they were kept, and on one that reverted nothing.
    */
   revertCommits?: Record<string, string[]>;
+  /**
+   * What the `.git` of each of the run's read-only snapshots held when the run
+   * took it, as a digest, by repo path (ADR-0014). Kept here, where no task is
+   * handed a path, and not beside the snapshot, where a task that wrote `.git`
+   * could write a digest to match. A snapshot the run took that is gone, or
+   * one there with no digest here, is held as written. Absent on a run that
+   * took none.
+   */
+  snapshotDigests?: Record<string, string>;
 }
 
 /**

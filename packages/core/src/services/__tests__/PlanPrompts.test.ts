@@ -1,4 +1,4 @@
-import { forbiddenFields } from '../../models/TaskKind';
+import { taughtForbiddenFields } from '../../models/TaskKind';
 import { describe, it, expect } from 'vitest';
 import { buildConflictRepairPrompt, buildConflictResolutionPrompt, buildConversationSystemPrompt, buildPlanWithResults, buildResearchPrompt, buildResearchToolsPrompt, buildSubagentSystemPrompt, inTurnAgents, NATIVE_SHELL_GUIDE, PARALLELISM_RULE, whoExploresSection } from '../PlanPrompts';
 import { TASK_SEALED_LIMITS } from '../sandbox/plannerSandbox';
@@ -838,13 +838,13 @@ describe('planner rules for a repo group (ADR-0014)', () => {
   const GROUP: RepoGroupLayout = { repos: ['api', 'web'], shared: ['NOTES.md', 'design'] };
   const builders = { conversation, oneShot };
 
-  /** The prompt with its repo-group section cut out, line for line. */
+  /** The prompt with its repo-group section, and each line that teaches `repos`, cut out, line for line. */
   function withoutGroupSection(prompt: string): string {
     const lines = prompt.split('\n');
     const at = lines.indexOf('REPO GROUP:');
     let end = at + 1;
     while (lines[end]?.startsWith('- ')) end++;
-    return [...lines.slice(0, at - 1), ...lines.slice(end)].join('\n');
+    return [...lines.slice(0, at - 1), ...lines.slice(end)].filter((line) => !line.includes('"repos"')).join('\n');
   }
 
   it.each(Object.entries(builders))('tells the %s planner the repos, the shared paths, and what a task sees and lands', (_name, build) => {
@@ -852,10 +852,28 @@ describe('planner rules for a repo group (ADR-0014)', () => {
 
     expect(p).toContain('\n\nREPO GROUP:\n');
     expect(p).toContain('- The workspace is a folder of git repositories isolated together: api, web (paths relative to the workspace).');
-    expect(p).toMatch(/every task sees all of them at these same relative paths/i);
+    expect(p).toContain('- Every task can read all of them at these same relative paths. A change task with no "repos" may write every one of them; "repos" narrows it to the repos it lists, every repo it changes and no other. It reads the others through a read-only copy of the run\'s start instead of a checkout of its own, which saves disk, and its landing is refused if it wrote one of them. Refer to files by their path from the workspace root.');
+    expect(p).not.toMatch(/can read and change any of them/i);
     expect(p).toMatch(/lands atomically: its changes to every repository it touched are merged together, or none are/i);
     expect(p).toContain('NOTES.md, design');
     expect(p).toMatch(/shared paths are live[^\n]*two tasks that edit the same shared path must not run in parallel/i);
+  });
+
+  it.each(Object.entries(builders))('shows the %s planner "repos" in the task schema, and has it declare them on every change task by default', (_name, build) => {
+    const p = build(GROUP);
+
+    expect(p).toContain('      "repos": ["a repo from the REPO GROUP list"],');
+    expect(p).toContain('- Declare "repos" on every change task (an "ai" task that is neither "readOnly" nor "ops") by default, at every depth, and leave it out only for a task that must write every repo. A wrong list costs one blocked run, and a retry that keeps the work. Never give an empty list. A read-only, research, script or delegated task declares none; a subtask that leaves it out takes its parent\'s list, or its absence.');
+    expect(p).not.toMatch(/"repos" is required/);
+    for (const shared of [build(LONE_REPO), build(false)]) expect(shared).not.toContain('"repos"');
+  });
+
+  it.each(Object.entries(builders))('never mentions "repos" to the %s planner of a group of one repo, which a list could not narrow', (_name, build) => {
+    const p = build({ repos: ['api'], shared: [] });
+
+    expect(p).toContain('- The workspace is a folder of git repositories isolated together: api (paths relative to the workspace).');
+    expect(p).toContain('- Every task sees all of them at these same relative paths, so one task can read and change any of them. Refer to files by their path from the workspace root.');
+    expect(p).not.toContain('"repos"');
   });
 
   it.each(Object.entries(builders))('otherwise gives the %s planner exactly the prompt a lone repository gets', (_name, build) => {
@@ -1117,7 +1135,7 @@ describe('script tasks in the conversation prompt (ADR-0035)', () => {
     // A runner asks for such a command, and at Act nobody is there to allow it.
     expect(p).toContain('A script task runs its body with no model and nobody to ask, so full test suites and privileged work (container or sandbox e2e, docker, sysctl, mounts) go in one. Its shape:');
     expect(p).toMatch(/"timeoutMs" is its time limit in milliseconds; ten minutes when left out/);
-    expect(p).toContain('Only a top-level task can be one. Leave out ' + forbiddenFields('script').map((f) => `"${f}"`).join(', ') + '.');
+    expect(p).toContain('Only a top-level task can be one. Leave out ' + taughtForbiddenFields('script').map((f) => `"${f}"`).join(', ') + '.');
   });
 
   it('shows an example the plan\'s own rules accept', () => {

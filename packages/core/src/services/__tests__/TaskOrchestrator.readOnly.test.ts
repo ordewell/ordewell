@@ -77,6 +77,20 @@ describe('a read-only task (ADR-0046)', () => {
     expect(env.record('c2')?.readOnly).toBeUndefined();
   });
 
+  it('in a repo group, is given a shell that may write only the worktrees of the repos it declares (ADR-0014)', async () => {
+    const env = setup();
+    env.isolation.repos = ['api', 'web'];
+    env.orchestrator.loadPlan([readOnly('r1', 1, { repos: ['api'] }), readOnly('r2', 2)]);
+
+    await env.orchestrator.approveReview();
+
+    const [declares, every] = [env.spawned('r1')[0].cwd!, env.spawned('r2')[0].cwd!];
+    expect(env.sites).toEqual([
+      { cwd: declares, writable: declares, worktrees: [`${declares}/api`, `${declares}/web`], writes: [`${declares}/api`] },
+      { cwd: every, writable: every, worktrees: [`${every}/api`, `${every}/web`] },
+    ]);
+  });
+
   it('lands nothing when it passes, whatever it changed: its worktree goes and its report is its result', async () => {
     const env = setup();
     env.orchestrator.loadPlan([readOnly('r1', 1)]);

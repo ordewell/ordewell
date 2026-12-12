@@ -60,6 +60,10 @@ const TASK_FIELDS: Record<string, TaskField> = {
   sliceType: { schema: slice, must: '"AFK" or "HITL"' },
   // Read as any value by design, so judged by no shape: anything but a literal true is a change task (`opsFlag`).
   ops: { schema: z.boolean() },
+  repos: {
+    schema: names.describe('The repos a change task may write, from the repo group, never empty; left out, every repo. All stay readable.'),
+    must: 'a list of repos, as ["<repo>"]',
+  },
   userStoriesCovered: { schema: names, newOnly: true, must: 'a list of story names' },
   skills: { schema: names.describe('Task skills (applies-to: task) by name; their bodies go in the runner\'s prompt. A subtask lists its own.') },
   subtasks: { schema: z.array(z.record(z.string(), z.unknown())), newOnly: true, must: 'a list of tasks' },

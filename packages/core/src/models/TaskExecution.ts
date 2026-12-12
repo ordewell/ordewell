@@ -55,6 +55,7 @@ export const TASK_FIELDS = {
   opsReverted: 'attempt',
   // A plan field, but where a failed task ran is fixed once it has run (ADR-0020): see `keepExecutionState`.
   ops: 'plan',
+  repos: 'plan',
   research: 'plan',
   // A retry still owes research's report under its original authority (ADR-0037 R3).
   researchOrigin: 'execution',

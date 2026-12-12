@@ -45,6 +45,8 @@ function editableChanges(actor: TaskEditActor, raw: Partial<Task> | undefined): 
   if ('ops' in changes) changes.ops = opsFlag(changes.ops);
   if ('skills' in changes) changes.skills = skillNames(changes.skills);
   if ('outsideCheckout' in changes) changes.outsideCheckout = outsideCheckoutFlag(changes.outsideCheckout);
+  // A `null` is how the planner leaves the list out: the task then declares none, never a null one.
+  if ('repos' in changes) changes.repos = Array.isArray(changes.repos) ? changes.repos.map(String) : undefined;
   return clearedBodyFields(changes);
 }
 

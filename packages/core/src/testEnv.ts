@@ -22,8 +22,29 @@ export function patient(ms: number): number {
  * seconds in all, and only a held directory waits. Async, so the event loop is
  * free to run the kill that lets it go.
  */
-export function removeDir(dir: string): Promise<void> {
-  return fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+export async function removeDir(dir: string): Promise<void> {
+  try {
+    await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } catch (err) {
+    // A run's read-only repo snapshots (ADR-0014) left by a test that ended no run: a directory without write permission keeps what is in it.
+    if ((err as NodeJS.ErrnoException).code !== 'EACCES') throw err;
+    giveWriteBack(dir);
+    await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+}
+
+/** Owner write back on `target` and all below it; whatever went meanwhile, a process still at work there, is passed over. */
+function giveWriteBack(target: string): void {
+  let names: string[] = [];
+  try {
+    const stat = fs.lstatSync(target);
+    if (stat.isSymbolicLink()) return;
+    fs.chmodSync(target, stat.mode | 0o200);
+    if (stat.isDirectory()) names = fs.readdirSync(target);
+  } catch {
+    return;
+  }
+  for (const name of names) giveWriteBack(path.join(target, name));
 }
 
 /**

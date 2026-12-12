@@ -33,6 +33,12 @@ export interface SealedRunOptions {
    */
   worktrees?: readonly string[];
   /**
+   * Of a repo group's `worktrees`, the ones a sealed run may write: those of
+   * the repos its task declares (ADR-0014). The rest stay readable, and their
+   * `.git` protected as before. Left out, every worktree is writable.
+   */
+  writes?: readonly string[];
+  /**
    * Every `.git` entry the writable directory held before the task's first
    * sealed run, which a sealed run may not change (ADR-0046). The worktree
    * roots above cover their own `.git`; this covers a submodule's file and a
@@ -255,8 +261,10 @@ export function sealedShellProfile(
   // read-only, so a sealed run cannot plant a repository there (ADR-0046). One
   // repository keeps its writable directory whole.
   const groupRoot = writable !== undefined && worktrees.length > 0 && worktrees.every((worktree) => strictlyWithin(worktree, writable));
+  const writes = opts.writes;
+  const groupWrites = writes ? worktrees.filter((worktree) => writes.includes(worktree)) : worktrees;
   return {
-    write: [opts.scratch, ...(groupRoot ? worktrees : writable ? [writable] : []), opts.tmpdir].filter((p): p is string => !!p),
+    write: [opts.scratch, ...(groupRoot ? groupWrites : writable ? [writable] : []), opts.tmpdir].filter((p): p is string => !!p),
     // Seatbelt refuses a link by its type; under bubblewrap the task shell removes those leading out once the run ends (ADR-0046).
     ...(writable && host.platform === 'darwin' ? { linkless: [writable] } : {}),
     // Keep each worktree's `.git` the repository's, so git run outside the sandbox never loads one a sealed run planted (ADR-0046).
@@ -538,6 +546,7 @@ export class PlannerShellSandbox {
       workspace: canonical(opts.workspace),
       ...(opts.writable ? { writable: canonical(opts.writable) } : {}),
       ...(opts.worktrees ? { worktrees: opts.worktrees.map(canonical) } : {}),
+      ...(opts.writes ? { writes: opts.writes.map(canonical) } : {}),
       ...(opts.gitEntries ? { gitEntries: canonicalGitEntries(opts.gitEntries) } : {}),
       ...(opts.limits ? { limits: opts.limits } : {}),
     }));

@@ -52,6 +52,7 @@ import { SkillsService } from './SkillsService';
 import { capConflictFiles } from './conflictFiles';
 import { resolveWorkspaceEnv, type WorkspaceEnv } from './workspaceEnv';
 import { continuability, reopenMessage, sessionOwner } from './continuation';
+import { declaredWrites } from './plannerModes';
 import { quotedList } from '../utils/quotedList';
 import { namedInBriefs } from './taskStartConfig';
 import { sessionDataDir } from '../utils/sessionStore';
@@ -1959,7 +1960,9 @@ export class TaskOrchestrator {
    */
   private settleUnlanded(task: Task, outcome: UnlandedOutcome, admission: Admitted): void {
     // A merge git refused is no conflict: nothing repairs it, and only fixing what git said lands the kept work.
-    this.store.markAwaitingUser(task.id, outcome.kind === 'awaiting_user' && outcome.reason === 'landing-failed' ? 'landing-failed' : 'conflict');
+    const landingFailed = outcome.kind === 'awaiting_user' && outcome.reason === 'landing-failed';
+    this.store.markAwaitingUser(task.id, landingFailed ? 'landing-failed' : 'conflict');
+    if (landingFailed) this.keepUndeclaredWrites(task.id, this.runs.undeclaredWritesOf(task.id), this.runs.lostSnapshotWritesOf(task.id));
     this.say(outcome.messages);
     if (outcome.kind !== 'repair-needed') return;
     const waitsFor = this.startHolds > 0 ? 'the planner\'s turn ends' : this.onUsageLimit(task) ? 'the usage limit resets' : this.slotsFull() ? 'a slot is free' : null;
@@ -1973,6 +1976,23 @@ export class TaskOrchestrator {
       if (!this.isScheduling) this.starts.oweRepair(task.id);
       this.tell('info', `Task "${task.title}" is repaired once ${waitsFor}.`);
     }
+  }
+
+  /**
+   * Keep on the task's verdict the repos its landing stopped on for not
+   * declaring them (ADR-0014), or drop them: every wait on the task words
+   * that refusal from it, as no git refusal. So with the repos whose run
+   * snapshot it stopped on for being written, which hold no kept work.
+   */
+  private keepUndeclaredWrites(taskId: string, undeclared: readonly string[] | undefined, lostSnapshot: readonly string[] | undefined): void {
+    const verdict = this.store.get(taskId)?.verdict;
+    if (!verdict || (!undeclared && !verdict.undeclaredWrites && !lostSnapshot && !verdict.lostSnapshotWrites)) return;
+    const next = { ...verdict };
+    if (undeclared) next.undeclaredWrites = [...undeclared];
+    else delete next.undeclaredWrites;
+    if (lostSnapshot) next.lostSnapshotWrites = [...lostSnapshot];
+    else delete next.lostSnapshotWrites;
+    this.store.setTaskVerdict(taskId, next);
   }
 
   /** A repair {@link settleUnlanded} left owed, as slots and any start hold allow. */
@@ -2407,6 +2427,7 @@ export class TaskOrchestrator {
       delete verdict.landingCutShort;
       this.store.setTaskVerdict(taskId, verdict);
     }
+    this.keepUndeclaredWrites(taskId, undefined, undefined);
     const landing = await this.holdWhileLanding(taskId, this.landing.landKept(task));
     await this.applyLanding(task, landing, admission, () => {
       this.starts.completed(taskId);
@@ -2583,7 +2604,7 @@ export class TaskOrchestrator {
       this.limitPauses.cancel(taskId);
       this.turnRetries.cancel(taskId);
       this.retryCounts.set(taskId, (this.retryCounts.get(taskId) ?? 0) + 1);
-      const movedFrom = this.movedFrom(task);
+      const movedFrom = this.movedFrom(task) ?? this.widenedFrom(task);
       // A carried-over retry's worktree is the next attempt's to restore, so it stays until that prepare replaces it.
       const { released } = this.ender.end(taskId, movedFrom ? 'carried-over' : 'retried');
       this.store.retry(taskId);
@@ -2686,6 +2707,21 @@ export class TaskOrchestrator {
   private movedFrom(task: Task): RunnerId | undefined {
     const owner = sessionOwner(task);
     return owner && owner !== this.store.resolveTaskRunner(task) ? owner : undefined;
+  }
+
+  /**
+   * The runner whose attempt left the task's work, when its landing stopped
+   * on repos it did not declare and its repos now include them (ADR-0014):
+   * that work is kept, and a retry goes on from it, as a carry-over does,
+   * rather than starting afresh without it.
+   */
+  private widenedFrom(task: Task): RunnerId | undefined {
+    if (task.status !== 'awaiting_user' || task.awaitingReason !== 'landing-failed') return undefined;
+    const undeclared = this.runs.undeclaredWritesOf(task.id);
+    if (!undeclared) return undefined;
+    const declared = declaredWrites(task, this.runs.repoRoots.map((repo) => repo.path));
+    if (declared && !undeclared.every((repo) => declared.includes(repo))) return undefined;
+    return sessionOwner(task) ?? this.store.resolveTaskRunner(task);
   }
 
   /**

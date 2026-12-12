@@ -43,7 +43,7 @@ import { hasLedgeredLanding, hasReverted, keepLandedOn, landingsOf, revertReach 
 import type { LandingSubject } from './landingMessage';
 import { revertScope, type RevertScope, type RevertScopeInput } from './taskRevert';
 import { handoffBranchName } from './mergeWording';
-import type { IsolatedExecution } from './plannerModes';
+import { declaredWrites, type IsolatedExecution } from './plannerModes';
 import { PlanEditError } from './PlanEditError';
 import { SessionHeldError } from './sessionLease';
 import { workspaceRepoGroup } from './repoGroup';
@@ -337,6 +337,8 @@ export class IsolationRunController {
   /** Resolver task id → the conflicted task it resolves; see {@link linkResolver}. */
   private resolvers: Record<string, string> = {};
   private opening: Promise<IsolationStart> | null = null;
+  /** What {@link plannerLayout} last told the planner, before a run decides. */
+  private toldLayout: IsolatedExecution = false;
   private opened = 0;
   /** Bumped by an interrupt, so an activation in flight across it does not open the run it ended. */
   private activations = 0;
@@ -468,6 +470,18 @@ export class IsolationRunController {
     return this.run?.tasks[taskId]?.landingError;
   }
 
+  /** The repos the task's landing stopped on because it does not declare them (ADR-0014); undefined when it stopped on nothing of the kind. */
+  undeclaredWritesOf(taskId: string): readonly string[] | undefined {
+    const repos = this.run?.tasks[taskId]?.undeclaredWrites;
+    return repos?.length ? repos : undefined;
+  }
+
+  /** The repos whose run snapshot the task's landing stopped on because it was written (ADR-0014): nothing there is kept to land; undefined when it stopped on nothing of the kind. */
+  lostSnapshotWritesOf(taskId: string): readonly string[] | undefined {
+    const repos = this.run?.tasks[taskId]?.lostSnapshotWrites;
+    return repos?.length ? repos : undefined;
+  }
+
   /** The conflict repairs the task has had. */
   repairsOf(taskId: string): number {
     return this.run?.tasks[taskId]?.repairs ?? 0;
@@ -517,6 +531,18 @@ export class IsolationRunController {
   /** The task's worktrees in the open run, only while that run isolates, with what was linked into each. */
   openWorktreesOf(taskId: string): { worktree: string; linked: readonly string[] }[] {
     return Object.values(this.openRecord(taskId)?.repos ?? {}).map(({ worktree, linked }) => ({ worktree, linked }));
+  }
+
+  /**
+   * Of the task's {@link openWorktreesOf}, those a sealed run of it may write:
+   * in a repo group, the worktrees of the repos it declares (ADR-0014).
+   * Undefined where nothing limits it.
+   */
+  declaredWorktreesOf(task: Pick<Task, 'id' | 'type' | 'ops' | 'repos'>): string[] | undefined {
+    const record = this.openRecord(task.id);
+    const declared = record && this.run ? declaredWrites(task, this.run.repos.map((repo) => repo.path)) : undefined;
+    if (!record || !declared) return undefined;
+    return Object.entries(record.repos).filter(([repo]) => declared.includes(repo)).map(([, { worktree }]) => worktree);
   }
 
   /** Every task the run holds a record for. */
@@ -723,7 +749,18 @@ export class IsolationRunController {
   async plannerLayout(): Promise<IsolatedExecution> {
     if (this.decided) return this.isolating && this.run ? layoutOf(this.run) : false;
     const decision = await this.assess(this.workspaceRoot());
-    return decision.mode === 'isolated' ? decision.layout : false;
+    this.toldLayout = decision.mode === 'isolated' ? decision.layout : false;
+    return this.toldLayout;
+  }
+
+  /**
+   * The repo group the planner was told (`plannerLayout`), read synchronously
+   * as a change is checked: what each task's `repos` are held to. The run's
+   * once it isolates; undefined where tasks share the workspace root.
+   */
+  plannerRepos(): readonly string[] | undefined {
+    if (this.decided) return this.isolating && this.run ? layoutOf(this.run).repos : undefined;
+    return this.toldLayout ? this.toldLayout.repos : undefined;
   }
 
   /**
