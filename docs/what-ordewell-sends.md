@@ -23,6 +23,16 @@ contacts GitHub only when you ask: when you press **Update** or choose **Check
 for updates…**. See the
 desktop guide's [updates](desktop/README.md#updates).
 
+The desktop app's Markdown preview does not load pictures a document links to
+on other sites: each shows its alt text, and the line **Remote images are not
+loaded.** sits above the document. Only when you press **Load remote images**
+does the app fetch that document's https pictures, each from its own site. Each
+request asks for the picture's address and sends no cookies, credentials or
+referrer, and the site sees your IP address. The app makes it from your
+computer, even when the folder is on another machine. The choice lasts for that
+file until you close its window, switch the window to another folder or quit
+the app. To send nothing, don't press the button.
+
 To show each model's context size, prices and capabilities, Ordewell fetches the
 public model catalog from [models.dev](https://models.dev), a plain request
 that carries no data about you or your work. Set `ORDEWELL_NO_MODELS_DEV=1` to

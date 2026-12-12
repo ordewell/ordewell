@@ -57,12 +57,15 @@ const TARGETS = {
       'react-dom',
       // The file previews' viewers, each in its own lazy chunk (docs/adr/surfaces/0064, Previews).
       'markdown-it',
+      'markdown-it-footnote',
+      // The Markdown preview's sanitizer, for the HTML a file holds.
+      'dompurify',
       'pdfjs-dist',
       'docx-preview',
       'xlsx',
     ],
     // A package offered under a choice of licences, and the one this artifact takes it under.
-    elected: { jszip: 'MIT' },
+    elected: { jszip: 'MIT', dompurify: 'Apache-2.0' },
     notes: [
       'Electron and Chromium ship their own licence files beside the app —',
       '`LICENSE.electron.txt` and `LICENSES.chromium.html`, which electron-builder copies —',

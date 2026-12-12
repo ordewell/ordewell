@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { hostname, userInfo } from 'node:os';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { parseSshTarget, REMOTE_DAEMON_PORT } from '@ordewell/core/daemon-client';
-import { CHANNELS, EVENTS, type AppInfo, type DaemonStatus, type RemoteConnectView, type RemoteHost, type ConfirmSpec, type NotificationClick, type NotificationRequest, type StreamDelivery, type StreamEvent, type TerminalDelivery } from '../shared/bridge';
+import { CHANNELS, EVENTS, type AppInfo, type DaemonStatus, type RemoteConnectView, type RemoteHost, type RemoteImageResult, type ConfirmSpec, type NotificationClick, type NotificationRequest, type StreamDelivery, type StreamEvent, type TerminalDelivery } from '../shared/bridge';
 import { isAppPage } from '../shared/csp';
 import { buildRequest, childStreamPath, liveSessionOf, namingWorkspace, segmentError, sessionStreamPath, type BuildResult, type RouteId } from '../shared/routes';
 import type { DaemonManager } from './daemon/DaemonManager';
@@ -17,6 +17,7 @@ import type { ProjectOpener } from './projectOpener';
 import type { RecentsStore } from './recents';
 import type { MachineSetup } from './remote/MachineSetup';
 import type { RemoteMachines } from './remote/RemoteMachines';
+import { createRemoteImageFetcher } from './remoteImage/fetch';
 import { Shell } from './shell';
 import { bringForward, windowsHidden } from './testWindows';
 import { webLink } from './terminal/link';
@@ -51,6 +52,8 @@ export interface IpcDeps {
   /** The setup helper's steps, per window on this computer (ADR-0084 M13). */
   setup: MachineSetup;
   onDaemonRead?: (route: RouteId) => ((ok: boolean) => void) | undefined;
+  /** A Markdown preview's remote image (remoteImage/fetch.ts); a test gives its own. */
+  remoteImage?: (url: unknown) => Promise<RemoteImageResult>;
 }
 
 /**
@@ -423,6 +426,10 @@ export function registerIpc(deps: IpcDeps): void {
     return { ok: true };
   });
   handle(CHANNELS.terminalClose, (event, id) => { deps.terminals.channel.close(callerOf(event), id); });
+
+  // Always fetched here, by this computer, a remote window's too: the page asks only once the user clicked.
+  const remoteImage = deps.remoteImage ?? createRemoteImageFetcher();
+  handle(CHANNELS.previewRemoteImage, (_event, url) => remoteImage(url));
 
   // A test run's windows are never focused, so there the trusted frame is enough (testWindows.ts).
   const inUse = (event: IpcMainInvokeEvent): boolean =>

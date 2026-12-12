@@ -148,4 +148,28 @@ describe('links in the preview', () => {
     const opened = store.getSnapshot().layout.groups.flatMap((group) => group.tabs).find((tab) => tab.id === 'lib//setup.md');
     expect(opened?.scope).toEqual(CHECKOUT);
   });
+
+  it('open another Markdown file in its preview, scrolled to the heading the link names, even when its tab shows its source', async () => {
+    workspace({
+      '.:docs/guide.md': '# Guide\n\nSee [part two](setup.md#part-two) and [the top](setup.md).\n',
+      '.:docs/setup.md': '# Setup\n\n## Part one\n\n## Part two\n',
+    });
+    const scrolled: string[] = [];
+    // The frame scrolls its own tabs into view too: only the document's scrolls count here.
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { if (this.closest('.md-body')) scrolled.push(this.textContent ?? ''); });
+    await mount();
+    // setup.md is open already, on its source.
+    open('.', 'docs/setup.md');
+    await waitFor(() => expect(editors).toHaveLength(1));
+    open('.', 'docs/guide.md');
+    await waitFor(() => expect(editors).toHaveLength(1));
+    fireEvent.click(within(tabArea()).getByRole('button', { name: 'Preview' }));
+    fireEvent.click(await within(tabArea()).findByRole('link', { name: 'part two' }));
+
+    expect(await within(tabArea()).findByRole('heading', { level: 1, name: 'Setup' })).toBeInTheDocument();
+    expect(pressed('Preview')).toBe('true');
+    await waitFor(() => expect(scrolled).toEqual(['Part two']));
+    expect(document.activeElement).toBe(within(tabArea()).getByRole('heading', { name: 'Part two' }));
+  });
 });
+

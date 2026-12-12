@@ -1,11 +1,30 @@
-/* A rendered Markdown file (preview/viewers/markdown.tsx): a document of about 80 characters a line, in the app's fonts and colours. */
+/*
+ * A rendered Markdown file (preview/viewers/markdown.tsx): a column about as
+ * wide as GitHub's, so an 800 px picture is not squeezed, in the app's fonts
+ * and colours. Every class here is the preview's own (markdown/render.ts):
+ * the sanitizer drops a file's class, style and id, so a file cannot reach
+ * these rules, and the `align` the file gives a block is Chromium's own.
+ */
+
+/* The one line that offers a document's remote images, above it, in the bar look of the preview's notices. */
+.md-remote {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ow-space-2) var(--ow-space-3);
+  padding: var(--ow-space-1) var(--ow-space-3);
+  border-bottom: 1px solid var(--ow-border);
+  color: var(--ow-fg-secondary);
+  font: var(--ow-type-small);
+}
 
 .md-preview { flex: 1 1 auto; min-height: 0; overflow: auto; background: var(--ow-bg); }
 .md-preview:focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: calc(-1 * var(--ow-focus-width)); }
 
 .md-body {
-  box-sizing: content-box;
-  max-width: 80ch;
+  box-sizing: border-box;
+  max-width: 880px;
   margin: 0 auto;
   padding: var(--ow-space-6) var(--ow-space-8) var(--ow-space-12);
   color: var(--ow-fg);
@@ -17,7 +36,8 @@
 .md-body > :first-child { margin-top: 0; }
 .md-body > :last-child { margin-bottom: 0; }
 
-.md-body :is(h1, h2, h3, h4, h5, h6) { margin: 1.5em 0 0.5em; line-height: 1.25; font-weight: 600; scroll-margin-top: var(--ow-space-4); }
+/* The app's own h2 is a small upper-case label (app.css): a document's headings are the document's. */
+.md-body :is(h1, h2, h3, h4, h5, h6) { margin: 1.5em 0 0.5em; color: var(--ow-fg); line-height: 1.25; font-weight: 600; letter-spacing: normal; text-transform: none; scroll-margin-top: var(--ow-space-4); }
 .md-body :is(h1, h2, h3, h4, h5, h6):focus { outline: none; }
 .md-body :is(h1, h2, h3, h4, h5, h6):focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: var(--ow-focus-offset); }
 .md-body h1 { font-size: 1.9em; padding-bottom: 0.3em; border-bottom: 1px solid var(--ow-border); }
@@ -26,22 +46,59 @@
 .md-body h4 { font-size: 1em; }
 .md-body :is(h5, h6) { font-size: 0.9em; color: var(--ow-fg-secondary); }
 
-.md-body :is(p, ul, ol, blockquote, table, pre) { margin: 0 0 1em; }
+.md-body :is(p, ul, ol, dl, blockquote, table, pre, details, figure) { margin: 0 0 1em; }
+/* The app's lists carry no marker (app.css): a document's do, as GitHub draws them. */
 .md-body :is(ul, ol) { padding-left: 2em; }
+.md-body ul { list-style: disc; }
+.md-body :is(ul, ol) ul { list-style: circle; }
+.md-body :is(ul, ol) :is(ul, ol) ul { list-style: square; }
+.md-body ol { list-style: decimal; }
 .md-body li + li { margin-top: 0.25em; }
+.md-body li > p { margin: 0.5em 0; }
 .md-body :is(ul, ol) :is(ul, ol) { margin-bottom: 0; }
+.md-body dt { font-weight: 600; }
+.md-body dd { margin: 0 0 0.5em 1.5em; }
 
-.md-body blockquote { padding: 0 1em; color: var(--ow-fg-secondary); border-left: 3px solid var(--ow-border-contrast); }
+/* A task list as GitHub draws one: the box where the bullet was. */
+.md-body li.md-task { list-style: none; }
+.md-body li.md-task > input[type="checkbox"],
+.md-body li.md-task > p:first-child > input[type="checkbox"] { margin: 0 0.35em 0.2em -1.5em; vertical-align: middle; }
+
+.md-body blockquote { padding: 0 1em; color: var(--ow-fg-secondary); border-left: 3px solid var(--ow-border); }
 .md-body hr { height: 0; margin: 1.5em 0; border: 0; border-top: 1px solid var(--ow-border); }
+
+/* GitHub's alerts: a quote with a title, coloured by its kind. */
+.md-body blockquote.md-alert { padding: 0.5em 1em; color: var(--ow-fg); border-left-width: 3px; }
+.md-body blockquote.md-alert > :last-child { margin-bottom: 0; }
+.md-body .md-alert-title { margin: 0 0 0.25em; font-weight: 600; }
+.md-body .md-alert[data-md-alert="note"] { border-left-color: var(--ow-fg-link); }
+.md-body .md-alert[data-md-alert="note"] .md-alert-title { color: var(--ow-fg-link); }
+.md-body .md-alert[data-md-alert="tip"] { border-left-color: var(--ow-status-passed); }
+.md-body .md-alert[data-md-alert="important"] { border-left-color: var(--ow-status-merge); }
+.md-body .md-alert[data-md-alert="warning"] { border-left-color: var(--ow-status-warning); }
+.md-body .md-alert[data-md-alert="warning"] .md-alert-title { color: var(--ow-status-warning-text); }
+.md-body .md-alert[data-md-alert="caution"] { border-left-color: var(--ow-status-error); }
 
 .md-body a[href] { color: var(--ow-fg-link); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
 .md-body a[href]:hover { text-decoration-thickness: 2px; }
 .md-body a[href]:focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: 1px; border-radius: var(--ow-radius-sm); }
 .md-body a.md-inert { color: inherit; }
+/* A picture that is a link: underlined, a drawn picture would carry a line under it. */
+.md-body a[href]:has(> .md-image[data-md-state="loaded"]:only-child) { text-decoration: none; }
 
-.md-body code { font-family: var(--ow-font-mono); font-size: 0.9em; }
+.md-body :is(code, kbd, samp, tt) { font-family: var(--ow-font-mono); font-size: 0.9em; }
 .md-body :not(pre) > code { padding: 0.1em 0.35em; border-radius: var(--ow-radius-sm); background: var(--ow-bg-code); }
-.md-body pre.md-code {
+.md-body kbd {
+  display: inline-block;
+  padding: 0.05em 0.4em;
+  border: 1px solid var(--ow-border);
+  border-bottom-width: 2px;
+  border-radius: var(--ow-radius-sm);
+  background: var(--ow-bg-code);
+  line-height: 1.4;
+}
+.md-body mark { padding: 0 0.15em; border-radius: var(--ow-radius-sm); }
+.md-body pre {
   padding: var(--ow-space-3) var(--ow-space-4);
   overflow: auto;
   border: 1px solid var(--ow-border);
@@ -50,23 +107,49 @@
   line-height: 1.5;
   white-space: pre;
 }
-.md-body pre.md-code code { font-size: 13px; }
+.md-body pre code { padding: 0; background: none; font-size: 13px; }
 
+/* A wide table scrolls sideways in its own box, as on GitHub, and the column keeps its width. */
 .md-body table { display: block; width: max-content; max-width: 100%; overflow: auto; border-collapse: collapse; }
-.md-body :is(th, td) { padding: 0.35em 0.8em; border: 1px solid var(--ow-border); }
+.md-body :is(th, td) { padding: 0.4em 0.8em; border: 1px solid var(--ow-border); vertical-align: top; }
 .md-body th { font-weight: 600; background: var(--ow-bg-hover); }
+.md-body caption { padding: 0.25em 0; color: var(--ow-fg-secondary); }
 
-.md-body img { max-width: 100%; height: auto; vertical-align: middle; }
+.md-body details > summary { cursor: pointer; }
+.md-body details[open] > summary { margin-bottom: 0.5em; }
+.md-body figcaption { color: var(--ow-fg-secondary); font-size: 0.9em; }
+
+.md-body .md-footnotes { margin-top: 2em; padding-top: 0.75em; border-top: 1px solid var(--ow-border); color: var(--ow-fg-secondary); font-size: 0.9em; }
+.md-body sup > a[href] { text-decoration: none; }
+
+/* Never wider than the column; a height alone is kept, and with a width the picture keeps its shape. */
+.md-body img { max-width: 100%; vertical-align: middle; box-sizing: content-box; }
+.md-body img:is([width], :not([height])) { height: auto; }
+.md-body img[align="left"] { float: left; margin: 0 1em 0.5em 0; }
+.md-body img[align="right"] { float: right; margin: 0 0 0.5em 1em; }
+.md-body img:is([align="center"], [align="middle"]) { display: block; margin-inline: auto; }
+
+/* A picture not drawn: its alt text, small and inline, so a row of badges reads as a row of labels. */
 .md-body .md-image:not([data-md-state="loaded"]) {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--ow-space-2);
+  display: inline-block;
   max-width: 100%;
-  padding: 0.1em 0.5em;
-  border: 1px dashed var(--ow-border-contrast);
+  margin: 0.1em 0;
+  padding: 0 0.45em;
+  border: 1px solid var(--ow-border);
   border-radius: var(--ow-radius-sm);
   color: var(--ow-fg-secondary);
-  font-size: 0.9em;
+  font: var(--ow-type-caption);
+  line-height: 1.6;
+  vertical-align: middle;
 }
-.md-body .md-image-note { color: var(--ow-fg-muted); font: var(--ow-type-caption); }
+.md-body .md-image[data-md-state="remote"] .md-image-alt + .md-image-note {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.md-body .md-image-alt + .md-image-note { margin-left: 0.5em; }
+.md-body .md-image-note { color: var(--ow-fg-muted); }
 .md-body.md-empty { color: var(--ow-fg-secondary); }

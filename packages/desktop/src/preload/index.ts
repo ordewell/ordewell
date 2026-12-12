@@ -178,6 +178,9 @@ const bridge: OrdewellBridge = {
     },
     openLink: (url) => ipcRenderer.invoke(CHANNELS.terminalOpenLink, url),
   },
+  preview: {
+    remoteImage: (url) => ipcRenderer.invoke(CHANNELS.previewRemoteImage, url),
+  },
   clipboard: {
     readText: async () => (fromTheUser()
       ? ipcRenderer.invoke(CHANNELS.clipboardReadText)
