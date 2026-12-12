@@ -104,9 +104,21 @@ const NO_AUTO_MEMORY = { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
  * drops the user's source from it, or for a task that writes keeps the
  * repository's alone. The empty value is the form the account query uses.
  */
-function settingSources(readOnly: boolean, minimal: boolean, handed: LaunchFiles): string[] {
+function settingSources(readOnly: boolean, minimal: boolean, handed: LaunchFiles, attachments?: string): string[] {
   if (readOnly) return [...(minimal ? ['--setting-sources='] : ['--setting-sources', 'user']), '--settings', handed.write(SETTINGS_FILE, PLANNER_SETTINGS)];
-  return minimal ? ['--setting-sources', 'project,local'] : [];
+  return [...(minimal ? ['--setting-sources', 'project,local'] : []), ...(attachments ? ['--settings', handed.write(SETTINGS_FILE, attachmentSettings(attachments))] : [])];
+}
+
+/**
+ * A writing task reads the files its brief names where the session keeps
+ * them, outside its working directory, where each read would otherwise wait
+ * for an answer, and Act denies one that is no command. A Read rule and not
+ * an additional directory, which a mode that accepts edits would also let it
+ * write. `//` starts an absolute path in a rule; a read-only task's reads stay
+ * with its envelope, which asks of every one.
+ */
+function attachmentSettings(folder: string): string {
+  return JSON.stringify({ permissions: { allow: [`Read(/${folder.split(path.sep).join('/')}/**)`] } });
 }
 
 /**
@@ -857,7 +869,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
       '--permission-prompt-tool', 'stdio',
       '--permission-mode', this.requestedMode,
       '--disallowedTools', [...QUESTION_TOOLS, ...SURFACE_DENIED, ...(readOnly ? DISALLOWED_TOOLS : [])].join(','),
-      ...settingSources(readOnly, minimal, handed),
+      ...settingSources(readOnly, minimal, handed, opts.attachments),
       ...(minimal && readOnly ? MINIMAL_READ_ONLY_ARGS : []),
       ...(opts.flags.effort ? claudeThinkingArgs(opts.flags.effort) : []),
     ];

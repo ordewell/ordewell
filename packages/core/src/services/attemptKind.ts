@@ -7,6 +7,7 @@ import type { RepairAttempt } from './Landing';
 import { joinPromptParts, type PromptPart } from '../models/PromptPart';
 import { composePromptParts, composeContinuationPrompt, continuedWorkNote, READ_ONLY_CONTINUED_NOTE, type LandingBeside } from './promptAugment';
 import type { InstallGuard } from './sharedInstall';
+import type { TurnFile } from './harness/turnFiles';
 
 /** A continue the user asked for: their message, and the runner session it resumes (ADR-0018, K1). */
 export interface Continuation {
@@ -223,6 +224,8 @@ export interface AttemptPromptSources {
   actsForUser?: boolean;
   /** The installed dependencies the attempt can reach, the user's (ADR-0013); a continue was told at its start. */
   installs?: InstallGuard;
+  /** The files the task was handed, where the session keeps them; a repair and a continue are not told them again. */
+  files?: readonly TurnFile[];
 }
 
 /**
@@ -259,6 +262,8 @@ export function composeAttemptPrompt(kind: AttemptKind, src: AttemptPromptSource
   const composed = (parts: PromptPart[]) => ({ prompt: joinPromptParts(parts), parts });
   // Told to every kind with a first message: what Act allows, and whose install it can reach.
   const every = { ...(src.actsForUser ? { actsForUser: true } : {}), ...(src.installs ? { installs: src.installs } : {}) };
+  // Under the task's own brief, which a repair's merge replaces.
+  const files = src.files?.length ? { files: src.files } : {};
   switch (kind.kind) {
     case 'continuation': {
       const where = kind.work === 'readOnly' ? READ_ONLY_CONTINUED_NOTE : continuedWorkNote(src.previousWork);
@@ -272,13 +277,13 @@ export function composeAttemptPrompt(kind: AttemptKind, src: AttemptPromptSource
     case 'ops':
       // Its effects outlive a failed attempt and are never rolled back, so
       // the next one is told what the last one did.
-      return composed(composePromptParts(task, plan, { skills: src.skills, previousAttempt: src.previousAttempt(task.id), loop, ...every }));
+      return composed(composePromptParts(task, plan, { skills: src.skills, previousAttempt: src.previousAttempt(task.id), loop, ...every, ...files }));
     case 'change':
-      return composed(composePromptParts(task, plan, { skills: src.skills, loop, ...(src.beside ? { beside: src.beside } : {}), ...every }));
+      return composed(composePromptParts(task, plan, { skills: src.skills, loop, ...(src.beside ? { beside: src.beside } : {}), ...every, ...files }));
     case 'readOnly':
-      return composed(composePromptParts(task, plan, { skills: src.skills, loop, readOnly: true, ...every }));
+      return composed(composePromptParts(task, plan, { skills: src.skills, loop, readOnly: true, ...every, ...files }));
     case 'carryOver':
-      return composed(composePromptParts(task, plan, { skills: src.skills, carriedOver: { from: kind.from, work: src.previousWork, ...(kind.parked ? { parked: kind.parked } : {}) }, loop, ...(src.beside ? { beside: src.beside } : {}), ...every }));
+      return composed(composePromptParts(task, plan, { skills: src.skills, carriedOver: { from: kind.from, work: src.previousWork, ...(kind.parked ? { parked: kind.parked } : {}) }, loop, ...(src.beside ? { beside: src.beside } : {}), ...every, ...files }));
     case 'delegated':
       // A subplanner reads its goal, not a runner's brief.
       return { prompt: task.goal ?? '' };

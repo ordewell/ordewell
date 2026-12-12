@@ -292,6 +292,12 @@ export interface TaskStartOptions extends AgentStartCommon {
    * since the directory is made at the first sealed run.
    */
   sealedScratch?: () => string | undefined;
+  /**
+   * The session's attachments folder, absolute, where the files the brief
+   * names are read in place: the runner may read there, and never write.
+   * Absent for a task handed no file.
+   */
+  attachments?: string;
   /** The task's runner mode id, as the plan names it. */
   mode: string;
   flags: TaskRunnerFlags;

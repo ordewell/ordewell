@@ -74,6 +74,21 @@ describe('read-only runner profiles (ADR-0046)', () => {
     }
   });
 
+  it("allows a read of the session's attachments folder outside both roots, and only a read", () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ordewell-read-attachments-'));
+    dirs.push(dir);
+    const cwd = join(dir, 'task');
+    const workspaceRoot = join(dir, 'workspace');
+    const attachments = join(dir, 'state', '.ordewell', 'sessions', 's1', 'attachments');
+    for (const root of [cwd, workspaceRoot, attachments]) mkdirSync(root, { recursive: true });
+    writeFileSync(join(attachments, 'a.png'), 'png');
+    const file = join(attachments, 'a.png');
+    expect(decideReadOnlyTaskPermission({ kind: 'path', path: file, directory: false }, { cwd, workspaceRoot, attachments })).toEqual({ decision: 'allow' });
+    expect(decideReadOnlyTaskPermission({ kind: 'path', path: file, directory: false }, { cwd, workspaceRoot })).toMatchObject({ decision: 'deny' });
+    // A write tool's request is refused there as everywhere.
+    expect(decideReadOnlyTaskPermission({ kind: 'other', note: 'write' }, { cwd, workspaceRoot, attachments })).toMatchObject({ decision: 'deny' });
+  });
+
   it('keeps a confined read, a language server\'s, to the task worktree, as it was before it was asked', () => {
     const dir = mkdtempSync(join(tmpdir(), 'ordewell-read-confined-'));
     dirs.push(dir);

@@ -160,6 +160,18 @@ describe("a read-only task's shell (ADR-0046)", () => {
     other.end();
   });
 
+  it("reads the session's attachments folder in its sealed runs, and never writes it", async () => {
+    const attachments = join(workspace, '.ordewell', 'sessions', 's1', 'attachments');
+    mkdirSync(attachments, { recursive: true });
+    const fs = session();
+
+    await fs.taskShell({ cwd: worktree, writable: worktree, attachments }).run('npm test');
+
+    const profile = fs.ran[0].profile!;
+    expect(profile.read).toContain(attachments);
+    expect(profile.write.some((dir) => attachments === dir || attachments.startsWith(`${dir}${sep}`))).toBe(false);
+  });
+
   it("protects each worktree's .git in its sealed profile: the one writable worktree, or every repo's in a group (ADR-0046)", async () => {
     const lone = session();
     await lone.taskShell({ cwd: worktree, writable: worktree }).run('npm test');

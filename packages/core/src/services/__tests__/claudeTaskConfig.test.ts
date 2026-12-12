@@ -255,3 +255,23 @@ describe('what a Claude task runner loads of the user\'s setup', () => {
     expect(args).toContain('--mcp-config');
   });
 });
+
+describe('a Claude task runner given the session\'s attachments folder', () => {
+  const folder = '/repo/.ordewell/sessions/s1/attachments';
+
+  it.each([undefined, 'minimal' as const])('may read the files there without asking, and is given no directory it could edit (runner config: %s)', async (runnerConfig) => {
+    const { args, launch } = await started(taskStart({ attachments: folder, ...(runnerConfig ? { runnerConfig } : {}) }));
+    expect(flagJson(launch, '--settings')).toEqual({ permissions: { allow: [`Read(/${folder}/**)`] } });
+    expect(args).not.toContain('--add-dir');
+  });
+
+  it('adds nothing for a task with no files', async () => {
+    const { args } = await started(taskStart());
+    expect(args).not.toContain('--settings');
+  });
+
+  it('leaves a read-only task\'s reads with its envelope, which asks of every one', async () => {
+    const { launch } = await started(taskStart({ flags: readOnlyFlags, attachments: folder }));
+    expect(flagJson<{ permissions: { allow?: string[] } }>(launch, '--settings')?.permissions.allow).toBeUndefined();
+  });
+});

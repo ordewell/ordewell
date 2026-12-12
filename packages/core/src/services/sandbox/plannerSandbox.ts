@@ -40,6 +40,14 @@ export interface SealedRunOptions {
    */
   gitEntries?: readonly SandboxGitEntry[];
   /**
+   * The session's attachments folder, where a runner reads the files a person
+   * sent in place: readable, and never writable nor under the workspace's
+   * throwaway overlay, so a write there fails rather than seeming to succeed.
+   * Listed apart from the workspace, since a child plan's workspace is a task
+   * worktree that does not hold it.
+   */
+  attachments?: string;
+  /**
    * A harness's short per-session temporary directory, writable besides the
    * scratch one (ADR-0036 N2). A native shell needs it: Claude Code writes the
    * shell's working directory there after every command.
@@ -265,7 +273,7 @@ export function sealedShellProfile(
     ...(gitEntries.length ? { gitEntries } : {}),
     // The whole writable directory, since a repo group's runner starts its git at the task workspace's root, which holds no worktree's `.git`.
     ...(writable && host.platform === 'darwin' ? { gitless: [writable] } : {}),
-    read: [...host.reads, opts.workspace],
+    read: [...host.reads, opts.workspace, ...(opts.attachments ? [opts.attachments] : [])],
     ...(host.overlay ? { throwaway: [opts.workspace] } : {}),
     masked: host.masked,
     network: opts.network === true,
@@ -533,9 +541,12 @@ export class PlannerShellSandbox {
     if (!availability.available || !availability.sealed.available) throw new Error('sealed runs are unavailable on this machine');
     // Canonical, because Seatbelt matches the path the kernel resolves, and the workspace is where the command starts.
     const canonical = (p: string) => fsSync.realpathSync(p);
+    // A session that was sent no file has no folder, and a mount of nothing would fail the run.
+    const attachments = opts.attachments ? defaultStat(opts.attachments) : null;
     return availability.backend.wrap(this.invocation(shell), availability.sealed.profile({
       scratch: this.scratchDir('sealed'),
       workspace: canonical(opts.workspace),
+      ...(attachments?.directory ? { attachments: attachments.canonical } : {}),
       ...(opts.writable ? { writable: canonical(opts.writable) } : {}),
       ...(opts.worktrees ? { worktrees: opts.worktrees.map(canonical) } : {}),
       ...(opts.gitEntries ? { gitEntries: canonicalGitEntries(opts.gitEntries) } : {}),

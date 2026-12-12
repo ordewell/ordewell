@@ -60,6 +60,7 @@ export const TASK_FIELDS = {
   researchOrigin: 'execution',
   forcedPastGate: 'attempt',
   skills: 'plan',
+  attachments: 'plan',
   attemptSkills: 'execution',
   // Set by the session, never by an op (ADR-0029): the planner cannot write it.
   addedBy: 'execution',

@@ -145,6 +145,28 @@ describe('sealed runs', async () => {
       expect((await sealed('cat a.md')).out).toBe('one\ntwo\n');
     });
 
+    it("reads a file in the session's attachments folder in place, and can neither change nor remove it", async () => {
+      // Outside the workspace, as a child plan's is: only the allowance reads it.
+      const state = realpathSync(mkdtempSync(join(tmpdir(), 'ordewell-sealed-state-')));
+      const attachments = join(state, '.ordewell', 'sessions', 's1', 'attachments');
+      mkdirSync(attachments, { recursive: true });
+      const file = join(attachments, `${'a'.repeat(64)}.png`);
+      writeFileSync(file, 'image-bytes\n');
+      chmodSync(file, 0o444);
+      try {
+        const launch = await sandbox.launchSealed(POSIX, { workspace, attachments });
+        const read = await run(launch, `cat '${file}'`, workspace);
+        expect(read).toMatchObject({ code: 0, out: 'image-bytes\n' });
+        const write = await run(launch, `chmod 644 '${file}'; echo changed > '${file}'; rm -f '${file}'; touch '${attachments}/new'`, workspace);
+        expect(write.code).not.toBe(0);
+        expect(readFileSync(file, 'utf8')).toBe('image-bytes\n');
+        expect(lstatSync(file).mode & 0o777).toBe(0o444);
+        expect(readdirSync(attachments)).toEqual([basename(file)]);
+      } finally {
+        rmSync(state, { recursive: true, force: true });
+      }
+    });
+
     it("cannot read a file in the user's home directory", async () => {
       // A name of its own, so the check never touches a file the user has there.
       const inHome = join(homedir(), `.ordewell-sealed-check-${process.pid}`);

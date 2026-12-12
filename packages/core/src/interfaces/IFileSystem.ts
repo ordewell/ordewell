@@ -99,6 +99,8 @@ export interface TaskShellSite {
    * group. Left out, the single `writable` worktree's `.git` is protected.
    */
   worktrees?: readonly string[];
+  /** The session's attachments folder, which its sealed runs read in place and never write; absent where the session keeps none. */
+  attachments?: string;
 }
 
 /**

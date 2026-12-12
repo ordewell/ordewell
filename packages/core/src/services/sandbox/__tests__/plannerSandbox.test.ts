@@ -181,6 +181,16 @@ describe('resolvePlannerSandbox', () => {
   });
 });
 
+describe('plannerShellProfile (ADR-0011 B2)', () => {
+  it("reads the session's attachments folder with the rest of the host, and writes only its scratch, with or without the network", () => {
+    for (const network of [false, true]) {
+      const profile = plannerShellProfile({ platform: 'darwin', services: [] }, { scratch: '/tmp/s', network });
+      expect(profile.read).toBe('host');
+      expect(profile.write).toEqual(['/tmp/s']);
+    }
+  });
+});
+
 describe('sealedShellProfile (ADR-0036 S1)', () => {
   const host = { platform: 'linux' as NodeJS.Platform, reads: ['/usr', '/bin'], masked: [], overlay: false };
 
@@ -217,6 +227,21 @@ describe('sealedShellProfile (ADR-0036 S1)', () => {
     const group = sealedShellProfile(overlaid, { scratch: '/tmp/s', workspace: '/work/repo', writable: '/ws', worktrees: ['/ws/alpha', '/ws/beta'] });
     expect(group.throwaway).toEqual(['/work/repo']);
     expect(group.write).toEqual(['/tmp/s', '/ws/alpha', '/ws/beta']);
+  });
+
+  it("reads the session's attachments folder in place, and never writes it, overlay or not", () => {
+    const attachments = '/work/repo/.ordewell/sessions/s1/attachments';
+    for (const overlay of [false, true]) {
+      const profile = sealedShellProfile({ ...host, overlay }, { scratch: '/tmp/s', workspace: '/work/repo', writable: '/work/repo/.ordewell/worktrees/p/t', attachments });
+      expect(profile.read).toContain(attachments);
+      expect(profile.write).toEqual(['/tmp/s', '/work/repo/.ordewell/worktrees/p/t']);
+      // Not under the throwaway overlay, where a write would seem to succeed.
+      expect(profile.throwaway ?? []).not.toContain(attachments);
+    }
+    // Outside the workspace too: a child plan's workspace is a task worktree.
+    expect(sealedShellProfile(host, { workspace: '/ws/.ordewell/worktrees/p/t', attachments: '/ws/.ordewell/sessions/s1/attachments' }).read)
+      .toEqual(['/usr', '/bin', '/ws/.ordewell/worktrees/p/t', '/ws/.ordewell/sessions/s1/attachments']);
+    expect(sealedShellProfile(host, { workspace: '/work/repo' }).read).toEqual(['/usr', '/bin', '/work/repo']);
   });
 
   it('writes one more directory when it is given one, and only then', () => {
@@ -411,6 +436,24 @@ describe('PlannerShellSandbox', () => {
       expect(sealed.write[0]).toBe(sandbox.scratchPath());
       await sandbox.launchSealed(POSIX, { workspace: root, writable: root });
       expect(backend.profiles[2].write).toEqual([sealed.write[0], realpathSync(root)]);
+    } finally {
+      sandbox.end();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reads the session's attachments folder as the kernel names it, and leaves out one the session has not made", async () => {
+    const backend = fakeBackend();
+    const sandbox = new PlannerShellSandbox(availableWith(backend));
+    const root = mkdtempSync(join(tmpdir(), 'ordewell-sealed-att-'));
+    const attachments = join(root, '.ordewell', 'sessions', 's1', 'attachments');
+    try {
+      await sandbox.launchSealed(POSIX, { workspace: root, attachments });
+      expect(backend.profiles[0].read).toEqual(['/usr', realpathSync(root)]);
+      mkdirSync(attachments, { recursive: true });
+      await sandbox.launchSealed(POSIX, { workspace: root, attachments });
+      expect(backend.profiles[1].read).toEqual(['/usr', realpathSync(root), realpathSync(attachments)]);
+      expect(backend.profiles[1].write).toEqual([sandbox.scratchPath()]);
     } finally {
       sandbox.end();
       rmSync(root, { recursive: true, force: true });

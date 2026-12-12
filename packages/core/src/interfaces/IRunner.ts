@@ -256,6 +256,8 @@ export interface IRunner {
     cwd: string;
     /** The session workspace, also readable by an isolated read-only task (ADR-0046). */
     workspaceRoot?: string;
+    /** The session's attachments folder, which the files the brief names are read from in place, and never written; absent for a task handed none. */
+    attachments?: string;
     registry?: RunnerRegistry;
     /** Task order and title — surfaces use these to label task_started/output events. */
     order?: number;

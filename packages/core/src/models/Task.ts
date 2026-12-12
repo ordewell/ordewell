@@ -497,6 +497,12 @@ export interface Task {
    * are its own, never its parent's. Absent means none.
    */
   skills?: string[];
+  /**
+   * Files a person sent that the task was handed: their bytes stay the
+   * session's (`attachments/<sha256>.<ext>`), and the runner is told each
+   * path under its brief, to read the file there. Absent means none.
+   */
+  attachments?: Attachment[];
   /** The skills the latest attempt was given, as read when it spawned. */
   attemptSkills?: TaskSkillSnapshot[];
   /**
@@ -1382,6 +1388,7 @@ export function createTask(overrides: Partial<Task> = {}): Task {
     ...(overrides.mergedSlices?.length ? { mergedSlices: [...overrides.mergedSlices] } : {}),
     ...(opsFlag(overrides.ops, overrides.type) ? { ops: true } : {}),
     ...(skills ? { skills } : {}),
+    ...(overrides.attachments?.length ? { attachments: structuredClone(overrides.attachments) } : {}),
     ...(overrides.addedBy === 'supervisor' ? { addedBy: 'supervisor' as const } : {}),
     ...(overrides.commands !== undefined ? { commands: overrides.commands.map((argv) => [...argv]) } : {}),
     ...(overrides.script !== undefined ? { script: overrides.script } : {}),

@@ -1265,6 +1265,7 @@ export class StructuredRunner extends AbstractRunner<StructuredSession> {
         cwd: opts.cwd,
         workspaceRoot: opts.workspaceRoot,
         ...(opts.shell?.scratch ? { sealedScratch: opts.shell.scratch.bind(opts.shell) } : {}),
+        ...(opts.attachments ? { attachments: opts.attachments } : {}),
         model: opts.modelId,
         mode: opts.mode ?? 'default',
         flags: resolveTaskRunnerFlags(manifest, { mode: opts.mode ?? 'default', model: opts.modelId, thinkingEffort: opts.thinkingEffort }),

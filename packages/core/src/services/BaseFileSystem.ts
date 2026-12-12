@@ -307,7 +307,7 @@ export abstract class BaseFileSystem implements IFileSystem {
    * runs as the planner's command would, until the shell's first sealed run;
    * from then on every command runs sealed. Its scratch directory is its own.
    */
-  taskShell({ cwd, writable, worktrees }: TaskShellSite): TaskShell {
+  taskShell({ cwd, writable, worktrees, attachments }: TaskShellSite): TaskShell {
     const sandbox = this.sandbox.withOwnScratch();
     const task: NonNullable<ShellSite['task']> = { worktree: writable !== undefined, sealed: false };
     const site: ShellSite = {
@@ -315,7 +315,7 @@ export abstract class BaseFileSystem implements IFileSystem {
       root: cwd,
       approval: () => this.approval,
       sandbox,
-      sealed: { workspace: this.getWorkspaceRoot(), ...(writable ? { writable } : {}), ...(worktrees?.length ? { worktrees } : {}), limits: TASK_SEALED_LIMITS },
+      sealed: { workspace: this.getWorkspaceRoot(), ...(writable ? { writable } : {}), ...(worktrees?.length ? { worktrees } : {}), ...(attachments ? { attachments } : {}), limits: TASK_SEALED_LIMITS },
       task,
     };
     // One command at a time: an unsealed one must never read the worktree
