@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-12
+
+No changes to the extension. This release changes the desktop app's Markdown preview and adds a hint to the terminal and desktop apps.
+
 ## [0.17.0] - 2026-12-12
 
 ### Added
