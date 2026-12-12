@@ -109,7 +109,7 @@ describe('plan footer — the keys that fit the selected task', () => {
   });
 
   it('fits one row at 100 columns even with the planning esc hint', () => {
-    expect(packHints(footerHints(plan([task()], { planner: 'planning', queuedPrompts: ['next'] })), 100)).toHaveLength(1);
+    expect(packHints(footerHints(plan([task()], { planner: 'planning', queuedPrompts: [{ text: 'next' }] })), 100)).toHaveLength(1);
   });
 
 });

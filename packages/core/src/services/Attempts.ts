@@ -53,6 +53,8 @@ import { parkDecision, parkResume } from './Parking';
 import { sessionOwner } from './continuation';
 import { TaskControlError } from './TaskControlError';
 import { TaskWebReader } from './taskWebReads';
+import { turnFiles } from './harness/turnFiles';
+import { attachmentsDir, type AttachmentPlace } from '../utils/attachmentStore';
 import { attemptLeaves, endKeeps, endSays, keptLate, type AttemptEnding } from './attemptEnd';
 import type { IWebFetcher } from '../interfaces/IWebFetcher';
 import type { OrchestratorObserver, StartAdmission } from './TaskOrchestrator';
@@ -419,6 +421,8 @@ export interface AttemptsDeps {
   lastLoggedAttempt: (taskId: string) => number;
   /** A read-only attempt's shell (ADR-0046); absent, its runner is given no `run_command`. */
   taskShell?: (site: TaskShellSite) => TaskShell | undefined;
+  /** Where the session keeps the files people sent, which a task's runner reads in place; absent, a task is told of none. */
+  attachmentPlace?: () => AttachmentPlace | undefined;
   /**
    * The session's web fetcher for one read-only attempt, by its task's title
    * (ADR-0046, `IWebFetcher.forTask`), asked once per attempt so each has its
@@ -1451,6 +1455,7 @@ export class Attempts {
       attempt.skills = resolveTaskSkills(task, this.deps.skillsAt(this.skillRoots(cwd)), worktree ? (name) => this.uncommittedSkillFolder(name) : undefined);
     }
     const board = await this.deps.board?.() ?? null;
+    const place = task.attachments?.length ? this.deps.attachmentPlace?.() : undefined;
     const composed = composeAttemptPrompt(kind, {
       task,
       plan: store.planTasks,
@@ -1463,6 +1468,7 @@ export class Attempts {
       ...(worktree && (kind.kind === 'change' || kind.kind === 'carryOver') ? this.landingBeside(task) : {}),
       ...(this.deps.actsForUser?.() ? { actsForUser: true } : {}),
       ...this.installGuard(task, cwd, worktree),
+      ...(place && task.attachments ? { files: turnFiles(place, task.attachments) } : {}),
     });
     // The one push down a tree, and only to an attempt its plan's prompt starts: a continuing one was told at its start (ADR-0057 R10).
     const { prompt, parts } = withBoardPins(composed, board && takesSkills(kind) ? board.pins() : []);
@@ -1474,7 +1480,8 @@ export class Attempts {
       const worktrees = writable ? runs.openWorktreesOf(task.id).map((r) => r.worktree) : [];
       // And it writes only the repos its task declares (ADR-0014).
       const writes = writable ? runs.declaredWorktreesOf(task) : undefined;
-      attempt.shell = this.deps.taskShell?.({ cwd, ...(writable ? { writable } : {}), ...(worktrees.length ? { worktrees } : {}), ...(writes ? { writes } : {}) }) ?? null;
+      // Attachments are read in place, never copied into the worktree, and never writable (the sealed profile's `attachments`).
+      attempt.shell = this.deps.taskShell?.({ cwd, ...(writable ? { writable } : {}), ...(worktrees.length ? { worktrees } : {}), ...(writes ? { writes } : {}), ...(place ? { attachments: attachmentsDir(place) } : {}) }) ?? null;
       const fetcher = this.deps.taskWebFetcher?.(task.title);
       attempt.web = fetcher ? new TaskWebReader(fetcher) : null;
     }
@@ -1513,6 +1520,7 @@ export class Attempts {
       // A read-only attempt, the one given a shell, lands nothing to wait beside, and its token lists no `wait_for`.
       ...(shell ? {} : { waitFor: (args: WaitForArgs) => Promise.resolve(this.waitFor(task.id, attempt, args)) }),
       workspaceRoot: this.deps.workspaceRoot(),
+      ...(place ? { attachments: attachmentsDir(place) } : {}),
       onNotice: (message) => this.host.tell('warn', `Task "${task.title}": ${message}`),
       cancelled: attempt.spawning.signal,
       onAttaching: (spawn) => {

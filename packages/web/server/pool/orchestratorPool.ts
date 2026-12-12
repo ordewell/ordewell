@@ -27,7 +27,6 @@ import {
   thisMachine,
   type ConnectedMachine,
   type MachineIdentity,
-  type MachineLabel,
   type PresenceFrame,
   type SettingsChangedFrame,
   type SessionsChangedFrame,
@@ -51,6 +50,7 @@ import {
   type ConversationCompaction,
   type ChildTreeFrame,
   type ConversationFork,
+  type ConversationRewind,
   type RunView,
   type SessionMessage,
   type SessionNotice,
@@ -1747,7 +1747,7 @@ export class OrchestratorPool {
    * planner had enough context, otherwise the dialogue so far (last
    * assistant message lives in conversationHistory).
    */
-  async startPlanning(sessionId: string, goal: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string, options?: Pick<GeneratePlanOptions, 'surface' | 'unattended' | 'admitted' | 'from'>): Promise<LegacyPlanState> {
+  async startPlanning(sessionId: string, goal: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string, options?: Pick<GeneratePlanOptions, 'surface' | 'unattended' | 'admitted' | 'from' | 'attachments'>): Promise<LegacyPlanState> {
     // Another workspace's open under the id is refused as such first; one held here is this conversation's own, its goal sent again before the opening answered.
     if (!this.live(sessionId, workspace) && hasSavedSession(sessionId, workspace)) throw new SessionExistsError(sessionId);
     const opening = this.openPlanningSession(sessionId, runners, workspace, modelOverride);
@@ -1782,7 +1782,7 @@ export class OrchestratorPool {
    * session's own planner gate waits for the probe, asks a planner recorded
    * signed out again, and judges the planner, as it does for every turn.
    */
-  async continuePlanning(sessionId: string, message: string, workspace: string | undefined, surface?: ClientSurface, extras?: { sender?: PlanSender; from?: MachineLabel }): Promise<LegacyPlanState> {
+  async continuePlanning(sessionId: string, message: string, workspace: string | undefined, surface?: ClientSurface, extras?: Pick<GeneratePlanOptions, 'sender' | 'from' | 'attachments'>): Promise<LegacyPlanState> {
     const session = this.session(sessionId, workspace);
     return session.continueConversation(message, { surface, ...extras });
   }
@@ -1799,7 +1799,7 @@ export class OrchestratorPool {
    * answers this message in the turn that replaces it, ahead of anything
    * waiting.
    */
-  async forceSendPrompt(sessionId: string, message: string, workspace: string | undefined, surface?: ClientSurface, extras?: { sender?: PlanSender; takeQueued?: boolean; from?: MachineLabel }): Promise<LegacyPlanState> {
+  async forceSendPrompt(sessionId: string, message: string, workspace: string | undefined, surface?: ClientSurface, extras?: Pick<GeneratePlanOptions, 'sender' | 'takeQueued' | 'from' | 'attachments'>): Promise<LegacyPlanState> {
     const session = this.session(sessionId, workspace);
     return session.forceSendPrompt(message, { surface, ...extras });
   }
@@ -1878,9 +1878,9 @@ export class OrchestratorPool {
   }
 
   /** A rewind is a fork from an earlier point, so it is adopted the same way. */
-  rewindConversation(sessionId: string, index: number, workspace: string | undefined): AdoptedFork & { rewoundMessage: string } {
+  rewindConversation(sessionId: string, index: number, workspace: string | undefined): AdoptedFork & Pick<ConversationRewind, 'rewoundMessage' | 'rewoundAttachments'> {
     const fork = this.session(sessionId, workspace).rewindConversation(index);
-    return { ...this.adoptFork(fork), rewoundMessage: fork.rewoundMessage };
+    return { ...this.adoptFork(fork), rewoundMessage: fork.rewoundMessage, ...(fork.rewoundAttachments ? { rewoundAttachments: fork.rewoundAttachments } : {}) };
   }
 
   private adoptFork(fork: ConversationFork): AdoptedFork {

@@ -201,6 +201,19 @@ describe('toOrchestratorOptions', () => {
     expect(result.find((o) => o.id === 'zzz/unknown-window')).not.toHaveProperty('contextWindow');
   });
 
+  it('says whether a model reads images where the catalog lists its inputs, and nothing where it does not', () => {
+    const result = toOrchestratorOptions({
+      openrouter: [
+        { ...makeCatalogModel('anthropic/claude-sonnet-4.5'), inputs: ['text', 'image', 'pdf'] },
+        { ...makeCatalogModel('deepseek/deepseek-chat'), inputs: ['text'] },
+        makeCatalogModel('zzz/unlisted'),
+      ],
+    }, []);
+    expect(result.find((o) => o.id === 'anthropic/claude-sonnet-4.5')?.readsImages).toBe(true);
+    expect(result.find((o) => o.id === 'deepseek/deepseek-chat')?.readsImages).toBe(false);
+    expect(result.find((o) => o.id === 'zzz/unlisted')).not.toHaveProperty('readsImages');
+  });
+
   it('overlays shortcut label/description onto matching catalog models; unmatched shortcuts are dropped', () => {
     const result = toOrchestratorOptions(
       { openrouter: [makeCatalogModel('deepseek/deepseek-v4-flash')] },

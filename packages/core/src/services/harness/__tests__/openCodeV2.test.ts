@@ -1671,3 +1671,37 @@ describe('OpenCode 2.x task compaction point (taskCompactAt)', () => {
     adapter.dispose();
   });
 });
+
+describe('OpenCode 2.x — images and PDFs (#61)', () => {
+  it('sends each image and PDF in the prompt\'s files with its bytes in a data URI, and one it cannot read by its path', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ordewell-opencode2-files-'));
+    try {
+      // `png-bytes` is `cG5nLWJ5dGVz` in base64, `pdf-bytes` `cGRmLWJ5dGVz`.
+      writeFileSync(join(dir, 'a1.png'), 'png-bytes');
+      writeFileSync(join(dir, 'b2.pdf'), 'pdf-bytes');
+      const server = fakeServer();
+      const { adapter } = await start(server, plannerStart());
+      const turn = adapter.send('look at these', () => {}, undefined, undefined, [
+        { kind: 'image', mime: 'image/png', path: join(dir, 'a1.png'), name: 'shot.png', width: 800, height: 600 },
+        { kind: 'pdf', mime: 'application/pdf', path: join(dir, 'b2.pdf'), name: 'spec.pdf' },
+        { kind: 'image', mime: 'image/webp', path: join(dir, 'gone.webp'), name: 'gone.webp' },
+      ]);
+      const stream = await server.stream();
+      await until(() => server.requests.some((r) => r.path === `/api/session/${SES}/prompt`));
+      stream.push(started());
+      stream.push(succeeded());
+      await turn;
+
+      expect(server.requests.find((r) => r.path === `/api/session/${SES}/prompt`)?.body).toEqual({
+        text: `look at these\n\nAttached files, on disk for you to read:\n- gone.webp (image): ${join(dir, 'gone.webp')}`,
+        files: [
+          { uri: 'data:image/png;base64,cG5nLWJ5dGVz', name: 'shot.png' },
+          { uri: 'data:application/pdf;base64,cGRmLWJ5dGVz', name: 'spec.pdf' },
+        ],
+      });
+      adapter.dispose();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

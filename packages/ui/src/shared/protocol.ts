@@ -1,4 +1,4 @@
-import type { AccountLimitSnapshot, GlobalRunSettings, IsolationPreview,
+import type { AccountLimitSnapshot, AttachedName, AttachmentMime, GlobalRunSettings, IsolationPreview,
   AiProvider, RunnerAuth, RunnerCommand, RunnerReadiness, RunnerSignIn, DisplayBlock, DiscoveredModel, PromptHold, RunnerId, RunActivity, RunView, SurfacePlan,
   TaskModelAssignment, ChildPlanEntry, ChildPlanView, CardEdit,
 } from '@ordewell/core';
@@ -53,6 +53,19 @@ export interface ModelOption {
   apiProvider?: AiProvider;
   description?: string;
   pricing?: string;
+  /** Whether the model reads images, where its catalog lists its inputs; absent when unknown. */
+  readsImages?: boolean;
+}
+
+/**
+ * A file pasted or dropped on the composer, as it is sent: an image already
+ * shrunk to its caps, its bytes in base64. The host uploads it to the session
+ * and sends the message with what the upload answered.
+ */
+export interface ComposerFile {
+  name: string;
+  mime: AttachmentMime;
+  data: string;
 }
 
 /** One message of the shared planner queue; `own` marks this client's. */
@@ -60,6 +73,8 @@ export interface SharedPrompt {
   id: string;
   text: string;
   own: boolean;
+  /** The files it was sent with, by name: a Send now takes only as many messages as the cap on a message's files allows. */
+  attachments?: AttachedName[];
 }
 
 /**
@@ -140,6 +155,8 @@ export type WebviewToHost =
       typed?: boolean;
       /** Try Again's: the message of a turn that failed, sent as it was, and shown already. */
       again?: boolean;
+      /** The files pasted or dropped with it; with any, `text` may be empty. */
+      attachments?: ComposerFile[];
     }
   | { type: 'sendSystemCommand'; command: SystemCommand; taskId?: string; requestId?: number }
   // `revision`: the plan the edit was made on, which a host sharing the session
@@ -171,7 +188,7 @@ export type WebviewToHost =
    * A prompt typed while the planner answers. The host holds it and sends it
    * when the turn ends — or at once, if the turn ended before this arrived.
    */
-  | { type: 'holdPrompt'; text: string }
+  | { type: 'holdPrompt'; text: string; attachments?: ComposerFile[] }
   /**
    * Take back the newest queued prompt. With `toComposer`, the composer was
    * empty and the host answers with `promptUnsent` to fill it; otherwise the
@@ -184,7 +201,9 @@ export type WebviewToHost =
    * `text` last. `text` is the composer's and may be empty. With no turn
    * running it is a plain send.
    */
-  | { type: 'sendMessageNow'; text: string }
+  | { type: 'sendMessageNow'; text: string; attachments?: ComposerFile[] }
+  /** Remove attachments: delete every file the session's messages were sent with, leaving each one's name in its message. */
+  | { type: 'removeAttachments' }
   | { type: 'ready' }
   /** The user's answer to an escalation in the inbox; the host asks the Session and replies with `escalationAnswered`. */
   | ({ type: 'answerEscalation' } & EscalationAnswer)

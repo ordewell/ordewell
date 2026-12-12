@@ -40,6 +40,9 @@ const RENDERER_ROUTES = [
   'sessions.unpin',
   'sessions.migratePins',
   'sessions.open',
+  // The composer's files, each kept in the session before the message naming it, and Remove attachments.
+  'sessions.uploadAttachment',
+  'sessions.removeAttachments',
 
   'children.list',
   'children.get',

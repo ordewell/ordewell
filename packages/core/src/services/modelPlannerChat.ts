@@ -16,6 +16,7 @@ import {
   withRetry,
   type EffortLevel,
   type FinishReason,
+  type ImageMemory,
   type ModelClient,
   type ModelClientOptions,
   type ModelEvent,
@@ -68,12 +69,13 @@ export class PlannerClients {
   private client: ModelClient | null = null;
   private credentials = '';
 
-  constructor(private readonly factory: ModelClientFactory = defaultModelClient) {}
+  /** `images`: the session's memory of the models that refused an image, which outlives each client. */
+  constructor(private readonly factory: ModelClientFactory = defaultModelClient, private readonly images?: ImageMemory) {}
 
   get(provider: AiProvider, apiKey: string, baseUrl: string): ModelClient {
     const credentials = `${provider}\n${baseUrl}\n${apiKey}`;
     if (!this.client || credentials !== this.credentials) {
-      this.client = this.factory({ provider, apiKey, ...(baseUrl ? { baseUrl } : {}) });
+      this.client = this.factory({ provider, apiKey, ...(baseUrl ? { baseUrl } : {}), ...(this.images ? { images: this.images } : {}) });
       this.credentials = credentials;
     }
     return this.client;

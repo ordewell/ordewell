@@ -92,11 +92,17 @@ export interface EffortUse {
   refused?: true;
 }
 
-/** A model's window as its reporter stated it: what a plan saves of its session's windows (`SessionWindows`). */
-export interface ReportedWindow {
+/**
+ * What a session learned of one model from its reporter: what a plan saves of
+ * its session's models (`SessionWindows`). Each field is absent until stated.
+ */
+export interface ReportedModel {
   source: string;
   model: string;
-  contextWindow: number;
+  /** Its window, as the runner or provider stated it. */
+  contextWindow?: number;
+  /** The provider refused an image for it, so its images go as a note. */
+  readsImages?: false;
 }
 
 /**

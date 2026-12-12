@@ -674,6 +674,11 @@ export class TaskOrchestrator {
         },
         ...(options.research ? { research: options.research } : {}),
         ...(options.taskShell ? { taskShell: options.taskShell } : {}),
+        // Where the session's own upload put them: its id under the state root, as `Session.attach` keeps them.
+        attachmentPlace: () => {
+          const id = options.sessionId?.();
+          return id ? { baseDir: options.stateRoot ?? workspaceRoot(), sessionId: id } : undefined;
+        },
         ...(options.unsealedRefusal ? { unsealedRefusal: options.unsealedRefusal } : {}),
         ...(options.taskWebFetcher ? { taskWebFetcher: options.taskWebFetcher } : {}),
         ...(options.keepPatch ? { keepPatch: options.keepPatch } : {}),

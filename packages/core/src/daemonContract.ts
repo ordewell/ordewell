@@ -1,4 +1,5 @@
 import type { ApprovalDecision } from './interfaces/IApproval';
+import type { Attachment, AttachmentErrorCode } from './models/Attachment';
 import type { ConnectedMachine } from './models/Machine';
 import type { AiProvider, PlannerBackendId } from './interfaces/IConfig';
 import type { IsolationMergeResult, IsolationPreview } from './interfaces/IWorktreeIsolation';
@@ -111,7 +112,9 @@ export type DaemonErrorCode =
   /** An amend of a commit a remote-tracking branch already holds (ADR-0062 G4). */
   | 'pushed'
   /** The user's own git refused the action; the message is git's text (ADR-0062 G5). */
-  | 'git_failed';
+  | 'git_failed'
+  /** An attachment upload refused: its type, its bytes, its size or its pixels; the message says which. */
+  | AttachmentErrorCode;
 
 /** The body of every non-2xx answer a route gives. */
 export interface ErrorBody {
@@ -334,6 +337,8 @@ export interface ConversationForkResponse {
 /** A fork made by a rewind, with the full text of the message it was made just before. */
 export interface ConversationRewindResponse extends ConversationForkResponse {
   rewoundMessage: string;
+  /** The files the message was sent with, in the fork's attachments; absent when it had none. */
+  rewoundAttachments?: Attachment[];
 }
 
 export interface RewindTargetsResponse {
@@ -695,6 +700,25 @@ export interface TaskLogResponse {
   attempt: number;
   events: TaskLogEvent[];
 }
+
+/**
+ * `POST /api/sessions/:id/attachments`: one file, its bytes in base64. An image
+ * is shrunk before it is sent (`MAX_IMAGE_LONG_SIDE`, `MAX_IMAGE_BYTES`); a PDF
+ * is sent as it is, up to `MAX_ATTACHMENT_ORIGINAL_BYTES`. This route's body
+ * may be up to `MAX_ATTACHMENT_UPLOAD_BODY_BYTES`, over the daemon's 10 MiB
+ * cap for every other one; a body over it is refused 413 with
+ * `attachment_too_large`. Every refusal carries an `AttachmentErrorCode` as
+ * its `code`.
+ */
+export interface AttachmentUploadRequest {
+  name: string;
+  mime: string;
+  /** The file's bytes, standard base64 with its padding. */
+  data: string;
+}
+
+/** The attachment as it was kept: a message refers to it by `id`. */
+export type AttachmentUploadResponse = Attachment;
 
 /** `GET /api/sessions/:id/children`: every plan below the root, parents before their children. */
 export interface ChildListResponse {

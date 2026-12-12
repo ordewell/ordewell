@@ -45,6 +45,8 @@ export interface LandedHistory {
   heldFrom: number;
   /** The exchanges since the last cut, oldest first: each opens at a user message, with what replaying it from there sends. */
   exchanges: Array<{ from: number; messages: Array<Pick<ConversationMessage, 'role' | 'content'>> }>;
+  /** The images its user messages were sent with, as placeholders: the live context a summary of it reads holds only their words. */
+  images?: readonly string[];
 }
 
 /** How the planner conversation's own chat condenses its context: through the conversation, by its provider's own calls, saying so as it goes. */
@@ -89,6 +91,7 @@ interface LandedPlan {
   keptFrom: number;
   /** The exchanges from the cut on, as they replay. */
   kept: Array<Pick<ConversationMessage, 'role' | 'content'>>;
+  images: readonly string[];
 }
 
 interface TurnPlan {
@@ -465,8 +468,8 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
     compaction.onCompaction({ phase: 'started', ...phase, at: new Date().toISOString() });
     let version = this.history.version;
     const current = (): boolean => !signal?.aborted && compaction.host.turnId() === turn.id && this.chat.model() === model && this.history.version === version;
-    const summarize = (subject: SummarySubject, messages: readonly CompactableMessage[]): Promise<string> => condense(compaction.summarize, {
-      model, subject, messages, planLines: compaction.host.planLines(), record: subject === 'history' ? compaction.host.record() : null, limits: summaries, signal, current,
+    const summarize = (subject: SummarySubject, messages: readonly CompactableMessage[], images?: readonly string[]): Promise<string> => condense(compaction.summarize, {
+      model, subject, messages, planLines: compaction.host.planLines(), record: subject === 'history' ? compaction.host.record() : null, images, limits: summaries, signal, current,
       // Spend, counted like any call's, that measures nothing of the live context.
       onUsage: (record) => this.chat.onUsage?.({ ...record, aggregate: true }),
     });
@@ -528,13 +531,13 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
     }
     if (keptChars + allowance >= liveChars) return null;
     const kept = landed.exchanges.slice(keep);
-    return { live, keptFrom: kept[0]?.from ?? landed.heldFrom, kept: kept.flatMap((e) => e.messages) };
+    return { live, keptFrom: kept[0]?.from ?? landed.heldFrom, kept: kept.flatMap((e) => e.messages), images: landed.images ?? [] };
   }
 
   private async condenseLanded(
-    plan: LandedPlan, id: string, summarize: (subject: SummarySubject, messages: readonly CompactableMessage[]) => Promise<string>, host: ConversationCompactionHost,
+    plan: LandedPlan, id: string, summarize: (subject: SummarySubject, messages: readonly CompactableMessage[], images?: readonly string[]) => Promise<string>, host: ConversationCompactionHost,
   ): Promise<boolean> {
-    const summary = await summarize('history', plan.live);
+    const summary = await summarize('history', plan.live, plan.images);
     const notice = condensedNotice(summary, 'auto', host.record());
     const view = this.history.view();
     const at = this.turn!.at;
@@ -675,6 +678,7 @@ export async function condenseConversation(live: ResearchChat | undefined, reque
     messages,
     planLines: request.planLines,
     record: request.record ?? null,
+    images: request.replay ? undefined : request.images,
     limits: summaries,
     signal: request.signal,
     current: () => summarizer().model === model,

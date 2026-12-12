@@ -209,7 +209,7 @@ describe('the composer button over every planner/run combination', () => {
 
   it('stops the turn and never the run with a prompt queued behind it', () => {
     post({ type: 'planUpdated', plan: running });
-    post({ type: 'heldPrompts', prompts: ['also cover caching'] });
+    post({ type: 'heldPrompts', prompts: [{ text: 'also cover caching' }] });
     host.session(turnStarted());
     api.postMessage.mockClear();
 

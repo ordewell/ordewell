@@ -14,6 +14,7 @@ import type {
   ModelToolCall,
   ModelUsage,
   ToolChoice,
+  UserPart,
 } from '../types';
 
 // The responses dialect: OpenAI's own models, on the `openai` SDK's Responses
@@ -174,12 +175,25 @@ function wireToolChoice(choice: ToolChoice): OpenAI.Responses.ResponseCreatePara
   return typeof choice === 'string' ? choice : { type: 'function', name: choice.name };
 }
 
+function filePart(part: UserPart): OpenAI.Responses.ResponseInputContent {
+  return part.type === 'image'
+    ? { type: 'input_image', image_url: `data:${part.mime};base64,${part.data}`, detail: 'auto' }
+    : { type: 'input_file', filename: part.name ?? 'attachment.pdf', file_data: `data:application/pdf;base64,${part.data}` };
+}
+
 function wireInput(messages: ModelMessage[]): Input[] {
   const out: Input[] = [];
   for (const message of messages) {
     switch (message.role) {
       case 'user':
-        out.push({ role: 'user', content: message.text });
+        if (!message.parts?.length) {
+          out.push({ role: 'user', content: message.text });
+          break;
+        }
+        out.push({
+          role: 'user',
+          content: [...message.parts.map(filePart), ...(message.text === '' ? [] : [{ type: 'input_text' as const, text: message.text }])],
+        });
         break;
       case 'tool':
         for (const r of message.results) out.push({ type: 'function_call_output', call_id: r.callId, output: r.output });

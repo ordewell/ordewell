@@ -16,6 +16,7 @@ import type {
   ModelToolCall,
   ModelUsage,
   ToolChoice,
+  UserPart,
 } from '../types';
 
 // The chat-completions dialect: OpenRouter and every OpenAI-compatible vendor,
@@ -30,7 +31,15 @@ type AssistantWire = OpenAI.Chat.Completions.ChatCompletionAssistantMessageParam
 type Body = OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming & {
   reasoning?: { effort: string };
   provider?: { order: readonly string[]; allow_fallbacks?: boolean; only?: readonly string[] };
+  plugins?: Array<{ id: 'file-parser'; pdf: { engine: PdfEngine } }>;
 };
+
+/**
+ * How OpenRouter reads a PDF: the model itself where it takes files, else
+ * Cloudflare's free parser. Never left to OpenRouter's default, which falls
+ * back on the paid `mistral-ocr` for a model that reads no file.
+ */
+type PdfEngine = 'native' | 'cloudflare-ai';
 
 const KEYLESS_PLACEHOLDER = 'not-needed';
 const EPHEMERAL = { type: 'ephemeral' } as const;
@@ -185,6 +194,9 @@ export function requestBody(provider: AiProvider, request: ModelRequest, without
   // A fallback stays among the upstreams that take the bare turns, so wherever the call lands takes them.
   const routing = bare ? { ...PREFER_UPSTREAM(bare.upstream), only: bare.only } : routingFor(provider, request, explicitCache);
   if (routing) body.provider = routing;
+  if (provider === 'openrouter' && carriesPdf(request)) {
+    body.plugins = [{ id: 'file-parser', pdf: { engine: request.inputs?.includes('pdf') ? 'native' : 'cloudflare-ai' } }];
+  }
   if (request.tools.length > 0) {
     body.tools = request.tools.map((t) => ({
       type: 'function',
@@ -198,6 +210,10 @@ export function requestBody(provider: AiProvider, request: ModelRequest, without
     else body.reasoning_effort = EFFORT[request.effort];
   }
   return body;
+}
+
+function carriesPdf(request: ModelRequest): boolean {
+  return request.messages.some((m) => m.role === 'user' && m.parts?.some((p) => p.type === 'pdf'));
 }
 
 /**
@@ -264,11 +280,20 @@ function wireMessages(provider: AiProvider, request: ModelRequest, explicitCache
   return out;
 }
 
+function filePart(part: UserPart): OpenAI.Chat.Completions.ChatCompletionContentPart {
+  return part.type === 'image'
+    ? { type: 'image_url', image_url: { url: `data:${part.mime};base64,${part.data}` } }
+    : { type: 'file', file: { filename: part.name ?? 'attachment.pdf', file_data: `data:application/pdf;base64,${part.data}` } };
+}
+
 function wireMessage(provider: AiProvider, message: ModelMessage, cacheHere: boolean, bare: boolean): Chat[] {
   const text = (value: string): string | TextPart[] => (cacheHere ? [{ type: 'text', text: value, cache_control: EPHEMERAL }] : value);
   switch (message.role) {
-    case 'user':
-      return [{ role: 'user', content: text(message.text) }];
+    case 'user': {
+      if (!message.parts?.length) return [{ role: 'user', content: text(message.text) }];
+      const words: TextPart[] = message.text === '' ? [] : [{ type: 'text', text: message.text, ...(cacheHere ? { cache_control: EPHEMERAL } : {}) }];
+      return [{ role: 'user', content: [...message.parts.map(filePart), ...words] }];
+    }
     case 'tool':
       return message.results.map((r, i) => ({
         role: 'tool',

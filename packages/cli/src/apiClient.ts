@@ -5,6 +5,8 @@ import { DEFAULT_PORT, isConnectionRefused } from './daemon';
 import { type ClientSurface, bearerHeaderValue, readDaemonToken, tokenSubprotocols, mintSessionId, DAEMON_ROUTES, DaemonRefusal, refusalOf, machineHeaders, thisMachine } from '@ordewell/core';
 import { routeRequest, sessionOf, socketPath, type CallParts, type QueryKeys, type RouteRequest } from './routeRequest';
 import type {
+  Attachment,
+  AttachmentUploadRequest,
   AccountChangeResponse,
   AccountLoginResponse,
   AccountsChangedFrame,
@@ -109,6 +111,9 @@ const DEFAULT_HTTP_TIMEOUT_MS = 15 * 60 * 1000;
  * `timeout` bounds its socket idleness.
  */
 const daemonAgent = new http.Agent({ keepAlive: true, timeout: 0 });
+
+/** A message's files as its body names them: none named when it has none, as an older daemon expects. */
+const withFiles = (attachments?: readonly Attachment[]): { attachments?: Attachment[] } => (attachments?.length ? { attachments: [...attachments] } : {});
 
 export interface PlanResult {
   sessionId: string;
@@ -437,25 +442,32 @@ export class ApiClient {
     goal: string,
     runners?: string[],
     workspace?: string,
+    attachments?: readonly Attachment[],
   ): Promise<PlanResponse['plan']> {
     return this.planOf('plans.converseStart', 'Planning failed', {
       params: { sessionId },
-      body: { goal, runners: runners || undefined, workspace, surface: this.surface },
+      body: { goal, runners: runners || undefined, workspace, surface: this.surface, ...withFiles(attachments) },
     });
   }
 
-  sendConversationMessage(sessionId: string, message: string): Promise<PlanResponse['plan']> {
-    return this.planOf('plans.converseMessage', 'Planner message failed', { params: { sessionId }, body: { message, surface: this.surface, client: this.clientId } });
+  sendConversationMessage(sessionId: string, message: string, attachments?: readonly Attachment[]): Promise<PlanResponse['plan']> {
+    return this.planOf('plans.converseMessage', 'Planner message failed', { params: { sessionId }, body: { message, surface: this.surface, client: this.clientId, ...withFiles(attachments) } });
   }
 
   /** Send now (ADR-0023, F5): stop the planner turn in flight and answer `message` in the turn that replaces it; `queued` takes the queue along. */
-  forceSendPlannerMessage(sessionId: string, message: string, options?: { queued?: boolean }): Promise<PlanResponse['plan']> {
-    return this.planOf('plans.converseMessageNow', 'Send now failed', { params: { sessionId }, body: { message, surface: this.surface, client: this.clientId, ...options } });
+  forceSendPlannerMessage(sessionId: string, message: string, options?: { queued?: boolean; attachments?: readonly Attachment[] }): Promise<PlanResponse['plan']> {
+    const { attachments, ...rest } = options ?? {};
+    return this.planOf('plans.converseMessageNow', 'Send now failed', { params: { sessionId }, body: { message, surface: this.surface, client: this.clientId, ...rest, ...withFiles(attachments) } });
   }
 
   /** Hold a message in the session's planner queue, which every client of it is shown (ADR-0084 M8). */
-  queuePlannerMessage(sessionId: string, message: string): Promise<QueueMessageResponse> {
-    return this.call('plans.queueMessage', 'Could not queue the message', { params: { sessionId }, body: { message, surface: this.surface, client: this.clientId } });
+  queuePlannerMessage(sessionId: string, message: string, attachments?: readonly Attachment[]): Promise<QueueMessageResponse> {
+    return this.call('plans.queueMessage', 'Could not queue the message', { params: { sessionId }, body: { message, surface: this.surface, client: this.clientId, ...withFiles(attachments) } });
+  }
+
+  /** One file kept in the session's attachments, for a message to name by the reference this answers; the session need not be open yet. */
+  uploadAttachment(sessionId: string, file: AttachmentUploadRequest): Promise<Attachment> {
+    return this.call('sessions.uploadAttachment', 'Could not attach the file', { params: { id: sessionId }, body: file });
   }
 
   /** Take a message out of the queue, whoever queued it. */

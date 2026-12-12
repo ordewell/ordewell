@@ -87,6 +87,18 @@ describe('buildRequest: the IPC allowlist', () => {
     expect(stop.ok && stop.request.turn).toBeFalsy();
   });
 
+  it('reaches the composer\'s upload and Remove attachments, under the session', () => {
+    const file = { name: 'shot.png', mime: 'image/png', data: 'AAAA' };
+    expect(buildRequest('sessions.uploadAttachment', { id: 's', workspace: '/w' }, file)).toEqual({
+      ok: true,
+      request: { method: 'POST', path: '/api/sessions/s/attachments?workspace=%2Fw', body: JSON.stringify(file) },
+    });
+    expect(buildRequest('sessions.removeAttachments', { id: 's', workspace: '/w' })).toEqual({
+      ok: true,
+      request: { method: 'DELETE', path: '/api/sessions/s/attachments?workspace=%2Fw' },
+    });
+  });
+
   it('builds a route with no params at all', () => {
     expect(buildRequest('server.info', undefined)).toEqual({ ok: true, request: { method: 'GET', path: '/api/server' } });
   });

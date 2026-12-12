@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { IFileSystem, ToolOutcome } from '../../interfaces/IFileSystem';
 import type { ConversationMessage, PlannerCompaction } from '../../models/Task';
+import type { Attachment } from '../../models/Attachment';
 import type { SessionMessage } from '../SessionMessage';
 import { fakeConfig, fakeFileSystem } from '../../testing';
 import { createEmptyPlan } from '../../models/Task';
@@ -108,6 +109,7 @@ function pairsValid(messages: SentMessage[]): boolean {
 }
 
 const GOAL = 'map the cache';
+const IMAGE: Attachment = { id: 'image-1', sha256: 'a'.repeat(64), name: '3x2.png', mime: 'image/png', bytes: 73, width: 3, height: 2, kind: 'image' };
 
 /** A session on an OpenRouter planner whose window the test sets once it has measured a call. */
 function plannerSession(provider: FakeProvider, fs: IFileSystem, opts: { auto?: () => boolean } = {}) {
@@ -700,6 +702,39 @@ describe('/compact on an API planner', () => {
     expect(provider.requests.at(-1)!.messages.slice(1).map((m) => m.content)).toEqual([
       transcript.at(-1)!.content, 'second', 'Two.', 'third', 'Three.', expect.stringContaining('fourth'),
     ]);
+  });
+
+  it('tells the summary of the live context of each image a message was sent with, which that context holds only the words of', async () => {
+    const provider = new FakeProvider([says('One.'), says('Two.'), says('Three.')]);
+    const { session } = plannerSession(provider, fakeFileSystem({}));
+    await session.continueConversation('first', { attachments: [IMAGE] });
+    for (const text of ['second', 'third']) await session.continueConversation(text);
+
+    await session.compactConversation();
+
+    expect(provider.summaries[0].messages[0].content).toContain('[image: 3x2.png, 3x2], sent with "first"');
+  });
+});
+
+describe('an API planner condensing history a message sent an image with', () => {
+  beforeEach(() => { createSpy.mockReset(); });
+
+  it('tells the summary of the image, which the live context it condenses holds only the words of', async () => {
+    const provider = new FakeProvider([
+      callsTool('bash_0', 'bash', { command: 'make step0' }), says('Built.'),
+      callsTool('bash_1', 'bash', { command: 'make test' }), says('Tested.'),
+    ]);
+    const bash = vi.fn(async () => out(45_000, 'b'));
+    const { session, catalog } = plannerSession(provider, fakeFileSystem({ bash }));
+
+    await session.continueConversation('run the build', { attachments: [IMAGE] });
+    catalog.windows['vendor/model'] = Math.ceil(provider.requests.at(-1)!.promptTokens * 1.45);
+    catalog.maxOutput = 4_096;
+    await session.continueConversation('run the tests');
+
+    expect(provider.summaries).toHaveLength(1);
+    expect(provider.summaries[0].messages[0].content).toContain('[image: 3x2.png, 3x2], sent with "run the build"');
+    expect(history(session).find((m) => m.content === 'run the build')!.attachments).toEqual([IMAGE]);
   });
 });
 

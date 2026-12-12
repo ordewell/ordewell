@@ -13,7 +13,7 @@ import type { TaskQueryCatalog } from './TaskQuery';
 import { SessionCatalog } from './SessionCatalog';
 import { plannerToolHandler, runnersOf, PLANNER_TURN_ENDED, type PlanEditOutcome, type TaskHead } from './plannerTools';
 import { sharedMcpServer, type McpCaller, type OrdewellMcpServer, type PlannerToolHandler } from './mcp';
-import { ConversationEditError, PlannerContextPausedError, PlannerConversation, PlannerTurnDiscardedError, PlannerTurnStoppedError, PlannerUsageLimitError, type ConversationCompaction, type ConversationOpening, type PlannerConversationHost, type RewindTarget, type WakeUpTurn } from './PlannerConversation';
+import { ConversationBusyError, ConversationEditError, PlannerContextPausedError, PlannerConversation, PlannerTurnDiscardedError, PlannerTurnStoppedError, PlannerUsageLimitError, type ConversationCompaction, type ConversationOpening, type PlannerConversationHost, type RewindTarget, type WakeUpTurn } from './PlannerConversation';
 import { forkPlanState, type ForkedDialogue } from './conversationFork';
 import { PlanTurns, type PlanTurnInput } from './PlanTurns';
 import { TurnGate } from './TurnGate';
@@ -84,9 +84,13 @@ import { PlannerUsageLedger } from './PlannerUsage';
 import { plannerContextFill } from '../models/Usage';
 import { TurnBudgets, contextLine, taskReadsLine, webReadsLine } from './PlannerBudgets';
 import { mintSessionId } from '../utils/sessionId';
+import { attachedFiles, copyAttachments, removeAttachments, storeAttachment, type AttachmentPlace, type AttachmentUpload } from '../utils/attachmentStore';
+import { hasSavedSession } from '../utils/sessionStore';
+import { attachmentsRemoved } from './conversationSummary';
 import { savePrdMarkdown, extractPrdBlock } from '../utils/prdStore';
 import { takeUserActions } from '../utils/userActionLog';
 import { mergeLabels, type MachineLabel } from '../models/Machine';
+import { checkAttachmentCount, MAX_ATTACHMENTS_PER_MESSAGE, type Attachment } from '../models/Attachment';
 import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, wakeUpReply, type LegacyPlanState, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted, type PlanSender } from '../models/Task';
 import { AlreadyExecutingError, NoPlanError } from './SessionErrors';
 import { describeHeld, describeLost, SessionHeldError, type LeaseHost, type SessionHeld, type SessionLease } from './sessionLease';
@@ -143,6 +147,8 @@ export interface GeneratePlanOptions {
   takeQueued?: boolean;
   /** The machine the user sent this from (ADR-0084 M9). */
   from?: MachineLabel;
+  /** The files the message was sent with, already in the session's attachments (`storeAttachment`). */
+  attachments?: readonly Attachment[];
 }
 
 /** A message sent behind the conversation's opening while it waits at the planner gate. */
@@ -213,6 +219,8 @@ export interface ConversationFork {
 /** A fork made by a rewind, and the full text of the message it was made just before. */
 export interface ConversationRewind extends ConversationFork {
   rewoundMessage: string;
+  /** The files the message was sent with, already the fork's; absent when it had none. */
+  rewoundAttachments?: Attachment[];
 }
 
 /** Writes one plan to the saved-session store: {@link saveSession}'s shape, injected so tests never touch disk. `workspace` is the state root. */
@@ -418,9 +426,13 @@ export function createSession(deps: SessionDeps): Session {
     () => webReadsLine(webReads.remaining()),
     () => readLimit.line(),
   ]);
+  // A window a runner or provider reports wins, and every later stream of the
+  // session knows it; the catalogs the resolver already holds serve the rest.
+  const windows = new SessionWindows((source, model) => deps.modelResolver.contextWindowFor?.(source, model));
   // An API planner reads these before each call: its model's limits from the
   // catalogs already held (a fetch is started, never awaited, for a model they
   // lack), and the config file's switch, so a change applies from the next call.
+  // Its clients learn which models refuse an image into the session's record of them.
   const plannerContext: PlannerContextDeps = {
     modelLimits: (source, model) => {
       const contextWindow = windows.get(source, model) ?? deps.modelResolver.contextWindowFor?.(source, model);
@@ -428,15 +440,13 @@ export function createSession(deps: SessionDeps): Session {
       return { contextWindow, maxOutputTokens: deps.modelResolver.maxOutputTokensFor?.(source, model) };
     },
     autoCompaction: () => deps.settings().plannerAutoCompaction !== false,
+    images: windows.images,
   };
   const backend = new PlannerBackend(deps.aiService
     ? { pinned: deps.aiService, busy }
     : { provider: () => deps.config.aiProvider, create: () => createAiService(deps.config, { workspaceRoot: deps.workspaceRoot, mcpServer, turnBudgets, openLease: (signal: AbortSignal): Promise<OpenLease> | undefined => session.openTurnLease(signal), ...plannerContext }), busy });
   const aiService = () => backend.current();
   const store = new PlanStore();
-  // A window a runner or provider reports wins, and every later stream of the
-  // session knows it; the catalogs the resolver already holds serve the rest.
-  const windows = new SessionWindows((source, model) => deps.modelResolver.contextWindowFor?.(source, model));
   // A caller that swaps the log's store keeps the disk untouched, so no output file is made either.
   const scriptRunnerDeps: ScriptRunnerDeps = deps.openTaskLog
     ? {}
@@ -2129,6 +2139,18 @@ export class Session {
   }
 
   /** A new plan on a long-lived Session gets its own persisted identity (unless the host fixed one). */
+  /**
+   * A goal's files were uploaded to the session id the surface knew, which the
+   * goal may have just replaced with a fresh one: they go with it. The id left
+   * behind was never saved, so nothing else names its copies.
+   */
+  private carryGoalAttachments(uploadedTo: string, attachments: readonly Attachment[]): void {
+    if (uploadedTo === this.currentSessionId) return;
+    const from = { baseDir: this.stateRoot, sessionId: uploadedTo };
+    copyAttachments(from, { baseDir: this.stateRoot, sessionId: this.currentSessionId }, attachments);
+    if (!hasSavedSession(uploadedTo, this.stateRoot)) removeAttachments(from);
+  }
+
   private remintSessionId(): void {
     if (this.hostSessionId) return;
     this.currentSessionId = mintSessionId();
@@ -2461,10 +2483,13 @@ export class Session {
   }
 
   private userInput(text: string, options: GeneratePlanOptions | undefined): PlanTurnInput {
+    // Checked here too, not only at the daemon's routes: a surface that holds the session itself passes none.
+    checkAttachmentCount(options?.attachments?.length ?? 0);
     return {
       source: 'user', ...this.resolveSkillInvocation(text), signal: options?.signal,
       ...(options?.sender ? { sender: options.sender, typed: text } : {}),
       ...(options?.from ? { from: options.from } : {}),
+      ...(options?.attachments?.length ? { attachments: [...options.attachments] } : {}),
     };
   }
 
@@ -2559,6 +2584,7 @@ export class Session {
    * settlement — is {@link PlannerConversation}'s; the Session hosts it.
    */
   async startPlanning(goal: string, runners?: RunnerId[], options?: GeneratePlanOptions): Promise<LegacyPlanState> {
+    checkAttachmentCount(options?.attachments?.length ?? 0);
     this.userSurface.heard(options?.surface);
     // A new goal replaces whatever still waits to open: the latest intent wins.
     this.gate.endAll(() => new PlannerTurnDiscardedError());
@@ -2566,14 +2592,20 @@ export class Session {
     this.opening = pending;
     let opened: Promise<{ landed: LegacyPlanState; effects: TurnEffects }>;
     let draft: LegacyPlanState | null = null;
-    const sent = { ...this.resolveSkillInvocation(goal), ...(options?.from ? { from: options.from } : {}) };
+    const attachments = options?.attachments ?? [];
+    const sent = {
+      ...this.resolveSkillInvocation(goal), ...(options?.from ? { from: options.from } : {}),
+      ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
+    };
     try {
       // Wrapped: what this waits on is the opening's admission, not the opening.
       ({ opened } = await this.gate.admit('goal', options?.signal, () => {
         const chosenRunners = this.goalRunners(runners);
         this.plan = null;
         this.goal = goal;
+        const uploadedTo = this.currentSessionId;
         this.remintSessionId();
+        if (attachments.length > 0) this.carryGoalAttachments(uploadedTo, attachments);
         this.beginFreshPlanForTurn();
         this.unattendedGoal = options?.unattended === true;
 
@@ -2686,16 +2718,23 @@ export class Session {
    */
   async forceSendPrompt(text: string, options?: GeneratePlanOptions): Promise<LegacyPlanState> {
     this.userSurface.heard(options?.surface);
+    const own = options?.attachments ?? [];
+    // Before the queue is taken: a refused message leaves it as it was.
+    checkAttachmentCount(own.length);
     this.unattendedGoal = false;
-    const taken = options?.takeQueued ? this.turns.takeAll() : undefined;
+    // As much of the queue as the message's files leave room for; the rest waits behind it.
+    const taken = options?.takeQueued ? this.turns.takeAll(MAX_ATTACHMENTS_PER_MESSAGE - own.length) : undefined;
+    const said = text.trim() !== '' || own.length > 0;
     // Everything queued, a line each in the order sent, then what this client typed (ADR-0017 Q2).
     const whole = [...(taken?.texts ?? []), ...(text.trim() ? [text] : [])].join('\n');
-    if (!whole.trim()) {
+    const attachments = [...(taken?.attachments ?? []), ...own];
+    // Files with no words are a message too.
+    if (!whole.trim() && attachments.length === 0) {
       if (!this.plan) throw new Error('No planning conversation to continue');
       return this.plan;
     }
-    const from = mergeLabels([...(taken?.from ?? []), ...(text.trim() ? [options?.from] : [])]);
-    const input = this.userInput(whole, from ? { ...options, from } : options);
+    const from = mergeLabels([...(taken?.from ?? []), ...(said ? [options?.from] : [])]);
+    const input = this.userInput(whole, { ...options, ...(from ? { from } : {}), attachments });
     // Before the opening opens there is no turn to stop: it goes first behind it.
     if (!this.opening?.held && !this.plan) throw new Error('No planning conversation to continue');
     const sent = this.opening?.held ? this.behindOpening(input, true)! : this.turns.forceSend(input);
@@ -2724,13 +2763,19 @@ export class Session {
    */
   rewindConversation(userMessageIndex: number): ConversationRewind {
     if (!this.plan) throw new ConversationEditError('No planning conversation to rewind');
-    const { dialogue, rewoundMessage } = this.conversation.cloneBefore(userMessageIndex);
-    return { ...this.saveFork(dialogue), rewoundMessage };
+    const { dialogue, rewoundMessage, rewoundAttachments } = this.conversation.cloneBefore(userMessageIndex);
+    // The rewound message's files go too: the fork is where it is sent again.
+    return { ...this.saveFork(dialogue, rewoundAttachments), rewoundMessage, ...(rewoundAttachments ? { rewoundAttachments } : {}) };
   }
 
-  private saveFork(dialogue: ForkedDialogue): ConversationFork {
+  private saveFork(dialogue: ForkedDialogue, alsoAttached: readonly Attachment[] = []): ConversationFork {
     const sessionId = mintSessionId();
     const plan = forkPlanState(this.plan!, this.store.planTasks, dialogue, new Date().toISOString());
+    // Before the save: a fork is listed only once the files its transcript names are its own.
+    const attachments = [...dialogue.conversationHistory.flatMap((m) => m.attachments ?? []), ...alsoAttached];
+    if (attachments.length > 0) {
+      copyAttachments({ baseDir: this.stateRoot, sessionId: this.currentSessionId }, { baseDir: this.stateRoot, sessionId }, attachments);
+    }
     this.save(plan, this.goal, this.stateRoot, sessionId);
     return { sessionId, goal: this.goal, workspace: this.workspace };
   }
@@ -2762,6 +2807,39 @@ export class Session {
       this.broadcast(this.usage.message());
     }
     return compaction;
+  }
+
+  /**
+   * Keep a file a person attached in this session's attachments, checked as
+   * the daemon's upload route checks it; a message then names what this answers.
+   */
+  attach(upload: AttachmentUpload): Attachment {
+    return storeAttachment(this.attachmentPlace, upload);
+  }
+
+  /** The files a message names (as a client sent them), as this session holds them; see `attachedFiles`. */
+  attachedFiles(refs: unknown): Attachment[] {
+    return attachedFiles(this.attachmentPlace, refs);
+  }
+
+  private get attachmentPlace(): AttachmentPlace {
+    return { baseDir: this.stateRoot, sessionId: this.currentSessionId };
+  }
+
+  /**
+   * Delete every file the session's messages were sent with. Each message
+   * keeps its words and says what it was sent with, `[image removed: <name>]`;
+   * the planner's live context, which may hold what it read, is left as it is.
+   * Refused while a turn may be reading them.
+   */
+  removeAttachments(): LegacyPlanState {
+    if (!this.plan) throw new ConversationEditError('No planning conversation to remove attachments from');
+    if (this.conversation.isTurnInFlight) throw new ConversationBusyError('remove attachments');
+    this.plan.conversationHistory = attachmentsRemoved(this.plan.conversationHistory ?? []);
+    // Saved before the files go: a transcript never names one that is not there.
+    this.saves.after();
+    removeAttachments(this.attachmentPlace);
+    return this.plan;
   }
 
   rewindTargets(): RewindTarget[] {

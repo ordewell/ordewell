@@ -2,7 +2,7 @@ import { execSync } from 'child_process';
 import {
   clipboardCopyCommand, getProviderMeta, isApiProvider, isCliProvider, isUserMessage, plannerKeyNeeded, runnerForProvider, describeRefusedPlannerModel, mergeOutcome, confirmedOverride, newTaskFields, taskActionCommand, TERMINAL_UI_COMMANDS, type HasBinFn, type SerializedConversationMessage, type SurfacePlan,
   type PlannerModelRecall,
-  type RunnersResponse, type ExecutionSummary, type SettingsUpdateResponse, type AccountsResponse,
+  type Attachment, type RunnersResponse, type ExecutionSummary, type SettingsUpdateResponse, type AccountsResponse,
 } from '@ordewell/core';
 import { describeConnectionRefused, isConnectionRefused } from '../daemon';
 import { RequestTimeoutError, UnreadableResponseError, deliveryOf, type ApiClient } from '../apiClient';
@@ -14,6 +14,7 @@ import { answerWords, type ChatRestored, type MergeYes } from './reducers/shared
 import type { SessionView } from './state';
 import { closeChildLink, openChildLink, sessionLink, shownSession } from './sessionLink';
 import { FIRST_RUN_FEEDBACK_LINE } from './firstRunFeedback';
+import { CLIPBOARD_IMAGE_NAME, droppedPaths, hostClipboardHelpers, readClipboardImage, takeDroppedFile, takeFile, type ClipboardHelpers, type ComposerFile, type TakenFile } from './attachFiles';
 
 /**
  * The slice of the daemon client the TUI needs. Derived from `ApiClient` rather
@@ -21,7 +22,7 @@ import { FIRST_RUN_FEEDBACK_LINE } from './firstRunFeedback';
  * a test double is checked against what the client really returns.
  */
 export type OrdewellApi = Pick<ApiClient,
-  | 'startConversation' | 'sendConversationMessage' | 'forceSendPlannerMessage' | 'queuePlannerMessage' | 'unqueuePlannerMessage' | 'executePlan' | 'stopExecution' | 'cancelPlanning'
+  | 'startConversation' | 'sendConversationMessage' | 'uploadAttachment' | 'forceSendPlannerMessage' | 'queuePlannerMessage' | 'unqueuePlannerMessage' | 'executePlan' | 'stopExecution' | 'cancelPlanning'
   | 'execute' | 'cancelPlannerResend' | 'retryPlannerCompaction'
   | 'getTaskLogAttempts' | 'getTaskLog'
   | 'invokeTaskCommand' | 'answerEscalation' | 'approveTaskCheckpoint' | 'rejectTaskCheckpoint'
@@ -113,6 +114,8 @@ export interface EffectDeps {
    * again a little later (sessionListFollow's pollSessionList).
    */
   sessionListRead?(): void;
+  /** How a paste reads the system clipboard's image; this host's helpers when absent. Injected so no test reads the real clipboard. */
+  clipboard?: ClipboardHelpers;
 }
 
 type UpdatePlanView = Extract<Action, { type: 'updatePlanned' }>['plan'];
@@ -162,7 +165,9 @@ export async function runEffect(effect: Effect, deps: EffectDeps): Promise<void>
       // A refused opening kept its session for the retry; with none coming,
       // nothing holds it, so it is let go as any refused opening is.
       if (opening) deps.dispatch({ type: 'sessionCleared', sessionId: opening.sessionId, unreached: true });
-      fail({ type: 'failed', message: unreachable(deps) });
+      // Its files reached no server either: the composer has them again.
+      const files = (effect.type === 'startConversation' || effect.type === 'sendMessage') && effect.files?.length ? { unsentFiles: effect.files } : {};
+      fail({ type: 'failed', message: unreachable(deps), ...files });
       // The welcome is not any session: its run settings are the file's again
       // (ADR-0030). Read after the failure is shown, so a daemon that never
       // answers cannot hold the welcome in planning.
@@ -175,7 +180,7 @@ export async function runEffect(effect: Effect, deps: EffectDeps): Promise<void>
       // daemon came back. Whether this opening is still the one on screen is
       // the reducer's to say: a retry from here would take that one over.
       deps.dispatch({ type: 'daemonReconnected' });
-      deps.dispatch({ type: 'openingRevived', sessionId: opening.sessionId, goal: opening.goal });
+      deps.dispatch({ type: 'openingRevived', sessionId: opening.sessionId, goal: opening.goal, ...(opening.files?.length ? { files: opening.files } : {}) });
       return;
     }
 
@@ -197,6 +202,29 @@ export async function runEffect(effect: Effect, deps: EffectDeps): Promise<void>
 }
 
 const unreachable = (deps: EffectDeps): string => deps.lost?.unreachable() ?? describeConnectionRefused(deps.port);
+
+/**
+ * A message's files, kept in its session through the daemon's upload route,
+ * as the references the message names them by: the argument to spread after
+ * the message's own, none for no files. Uploaded as the message goes, since
+ * an opening's session is only minted then; a file the daemon refuses fails
+ * the send, as the message's own refusal would.
+ */
+async function uploaded(deps: EffectDeps, sessionId: string, files: readonly ComposerFile[] | undefined): Promise<[Attachment[]] | []> {
+  if (!files?.length) return [];
+  const kept: Attachment[] = [];
+  for (const { name, mime, data } of files) kept.push(await deps.api.uploadAttachment(sessionId, { name, mime, data }));
+  return [kept];
+}
+
+/** What a paste took, as the action that puts it on the composer. */
+function filesTaken(taken: readonly TakenFile[]): Extract<Action, { type: 'filesTaken' }> {
+  return {
+    type: 'filesTaken',
+    files: taken.flatMap((t) => ('file' in t ? [t.file] : [])),
+    refused: taken.flatMap((t) => ('refused' in t ? [t.refused] : [])),
+  };
+}
 
 /** An effect as `perform` runs it: an opening turn carries the session `runEffect` minted for it. */
 type Performed = Exclude<Effect, { type: 'startConversation' }> | (Extract<Effect, { type: 'startConversation' }> & { sessionId: string });
@@ -241,10 +269,11 @@ async function daemonKeeps(deps: EffectDeps, sessionId: string, err: unknown): P
  * composer gets it back. A turn that started and then failed was sent, and
  * keeps its place in the transcript.
  */
-function unsentBy(effect: Effect, err: unknown): { unsent?: string } {
+function unsentBy(effect: Effect, err: unknown): { unsent?: string; unsentFiles?: readonly ComposerFile[] } {
   if (!(err instanceof DaemonRefusal) || err.code !== 'planner_not_ready') return {};
-  if (effect.type === 'startConversation') return { unsent: effect.goal };
-  if (effect.type === 'sendMessage') return { unsent: effect.message };
+  const files = (effect.type === 'startConversation' || effect.type === 'sendMessage') && effect.files ? { unsentFiles: effect.files } : {};
+  if (effect.type === 'startConversation') return { unsent: effect.goal, ...files };
+  if (effect.type === 'sendMessage') return { unsent: effect.message, ...files };
   return {};
 }
 
@@ -290,7 +319,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       const { sessionId } = effect;
       dispatch({ type: 'sessionStarted', sessionId, goal: effect.goal });
       try {
-        await converse(deps, sessionId, () => api.startConversation(sessionId, effect.goal, undefined, workspace), true);
+        await converse(deps, sessionId, async () => api.startConversation(sessionId, effect.goal, undefined, workspace, ...await uploaded(deps, sessionId, effect.files)), true);
       } catch (err) {
         // The daemon registers a session before the opening turn runs, so a
         // stopped one — by a force send, whose forced turn carries on — leaves
@@ -342,26 +371,43 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
 
     case 'sendMessage':
-      await converse(deps, effect.sessionId, () => api.sendConversationMessage(effect.sessionId, effect.message));
+      await converse(deps, effect.sessionId, async () => api.sendConversationMessage(effect.sessionId, effect.message, ...await uploaded(deps, effect.sessionId, effect.files)));
       return;
 
     // Send now in the planner chat (ADR-0023, F5): the daemon stops the turn
     // in flight and answers the forced prompt in the turn that replaces it,
     // ahead of the queue; its reply settles here like any turn's.
     case 'forceSendPlannerMessage':
-      await converse(deps, effect.sessionId, () => api.forceSendPlannerMessage(effect.sessionId, effect.message, ...(effect.queued ? [{ queued: true }] as const : [])));
+      await converse(deps, effect.sessionId, async () => {
+        const [attachments] = await uploaded(deps, effect.sessionId, effect.files);
+        const options = { ...(effect.queued ? { queued: true } : {}), ...(attachments ? { attachments } : {}) };
+        return api.forceSendPlannerMessage(effect.sessionId, effect.message, ...(Object.keys(options).length > 0 ? [options] : []));
+      });
       return;
 
     case 'queuePrompt':
       try {
         // Listening first, so the queue's own word on it is not missed.
         await sessionLink(deps, effect.sessionId).ensure();
-        await api.queuePlannerMessage(effect.sessionId, effect.message);
+        await api.queuePlannerMessage(effect.sessionId, effect.message, ...await uploaded(deps, effect.sessionId, effect.files));
       } catch (err) {
-        dispatch({ type: 'promptsReturned', sessionId: effect.sessionId, texts: [effect.message] });
+        dispatch({ type: 'promptsReturned', sessionId: effect.sessionId, texts: [effect.message], ...(effect.files ? { files: effect.files } : {}) });
         throw err;
       }
       return;
+
+    case 'pasteClipboardImage': {
+      const image = await readClipboardImage(deps.clipboard ?? hostClipboardHelpers());
+      dispatch(filesTaken('bytes' in image ? [takeFile(image.bytes, CLIPBOARD_IMAGE_NAME)] : [{ refused: image.message }]));
+      return;
+    }
+
+    // The paths are the terminal's, dragged from this machine, whichever machine the daemon is on.
+    case 'attachDropped': {
+      const paths = droppedPaths(effect.text, { cwd: process.cwd(), platform: process.platform });
+      dispatch(paths.length > 0 ? filesTaken(paths.map(takeDroppedFile)) : { type: 'filesTaken', files: [], refused: [], text: effect.text });
+      return;
+    }
 
     case 'unqueuePrompt': {
       // A turn that took it meanwhile already has it: nothing comes back then.

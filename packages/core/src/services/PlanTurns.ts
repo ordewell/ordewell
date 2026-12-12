@@ -6,6 +6,7 @@ import { PlannerResend, type PlannerLimit } from './PlannerResend';
 import type { TurnFailure } from './runnerExit';
 import type { TryAdmission } from './TurnGate';
 import type { SkillInvocation } from './skillInvocation';
+import { MAX_ATTACHMENTS_PER_MESSAGE, messagesThatFit, type Attachment } from '../models/Attachment';
 
 /**
  * How long a turn may hold new starts. Past it the run goes on without the
@@ -18,6 +19,8 @@ export interface PlanTurnInput {
   source: PlanTurnSource;
   text: string;
   skills?: readonly SkillLoad[];
+  /** The files a user's message was sent with; see {@link PendingPlanTurn.attachments}. */
+  attachments?: readonly Attachment[];
   /** The client a user's message came from; one with none is never queued for other clients to see. */
   sender?: PlanSender;
   /** The message as typed, kept for the queue to show and give back; absent when it is `text`. */
@@ -47,6 +50,8 @@ export interface TurnPrompt extends SkillInvocation {
   source: PlanTurnSource;
   /** The machines the user's messages came from, as one label. */
   from?: MachineLabel;
+  /** The files the user's messages were sent with, in the order the messages came. */
+  attachments?: Attachment[];
   wakeUps: string[];
   /** Which of `wakeUps` are asides, not run updates: nothing may bound them away from the words they explain. */
   asides?: string[];
@@ -145,11 +150,13 @@ type Outcome = { ok: true; plan: LegacyPlanState } | { ok: false; err: unknown }
 export function turnPrompt(batch: readonly PendingPlanTurn[]): TurnPrompt {
   const fromUser = batch.filter((t) => t.source === 'user');
   const asides = [...new Set(fromUser.flatMap((t) => t.aside ?? []))];
+  const attachments = fromUser.flatMap((t) => t.attachments ?? []);
   return {
     source: fromUser.length > 0 ? 'user' : 'supervisor',
     // Messages queued together read as one, a line each (ADR-0017 Q2).
     text: fromUser.reduce((all, t, i) => (i === 0 ? t.text : `${all}${t.queued && fromUser[i - 1].queued ? '\n' : '\n\n'}${t.text}`), ''),
     skills: fromUser.flatMap((t) => t.skills ?? []),
+    ...(attachments.length > 0 ? { attachments } : {}),
     wakeUps: [...asides, ...batch.filter((t) => t.source === 'supervisor').map((t) => t.text)],
     ...(asides.length > 0 ? { asides } : {}),
     ...(fromUser.length === 0 ? { authority: authorityOf(batch[0]) } : {}),
@@ -433,7 +440,9 @@ export class PlanTurns {
 
   /** The messages waiting in the queue every client is shown, oldest first. */
   waitingMessages(): QueuedPlannerMessage[] {
-    return this.inQueue().map((t) => ({ id: t.id, text: t.typed ?? t.text, ...(t.sender ? { sender: t.sender } : {}) }));
+    return this.inQueue().map((t) => ({
+      id: t.id, text: t.typed ?? t.text, ...(t.sender ? { sender: t.sender } : {}), ...(t.attachments ? { attachments: t.attachments } : {}),
+    }));
   }
 
   private inQueue(): PendingPlanTurn[] {
@@ -473,9 +482,12 @@ export class PlanTurns {
   /**
    * Everything queued, for a Send now to send as one message. A caller still
    * waiting on one of them is answered with that message's turn, by `answer`.
+   * Only as many, oldest first, as leave the message within the cap on its
+   * files, `room` being what the Send now's own files leave: the rest stay queued.
    */
-  takeAll(): { texts: string[]; from: (MachineLabel | undefined)[]; answer(turn: Promise<LegacyPlanState>): void } {
-    const queued = this.inQueue();
+  takeAll(room = MAX_ATTACHMENTS_PER_MESSAGE): { texts: string[]; from: (MachineLabel | undefined)[]; attachments: Attachment[]; answer(turn: Promise<LegacyPlanState>): void } {
+    const waiting = this.inQueue();
+    const queued = waiting.slice(0, messagesThatFit(waiting, MAX_ATTACHMENTS_PER_MESSAGE - room));
     const from = queued.map((t) => t.from);
     const ids = new Set(queued.map((t) => t.id));
     const waiters = [...ids].flatMap((id) => this.waiters.get(id) ?? []);
@@ -484,6 +496,7 @@ export class PlanTurns {
     return {
       texts,
       from,
+      attachments: queued.flatMap((t) => t.attachments ?? []),
       answer: (turn) => {
         for (const waiter of waiters) void turn.then((plan) => waiter.resolve(plan), (err: unknown) => waiter.reject(err));
       },
@@ -604,6 +617,7 @@ export class PlanTurns {
       text: input.text,
       timestamp: new Date().toISOString(),
       ...(input.skills && input.skills.length > 0 ? { skills: [...input.skills] } : {}),
+      ...(input.attachments && input.attachments.length > 0 ? { attachments: [...input.attachments] } : {}),
       ...(input.sender ? { sender: input.sender } : {}),
       ...(input.from ? { from: input.from } : {}),
       ...(input.typed !== undefined && input.typed !== input.text ? { typed: input.typed } : {}),
@@ -800,7 +814,8 @@ export class PlanTurns {
     // What another client's Stop left queued waits behind a turn something else opens.
     const live = this.queued(plan).filter((t) => !t.parked);
     if (live[0]?.forced) return [live[0]];
-    if (live.some((t) => t.source === 'user')) return live;
+    // Oldest first, as many as keep the turn's message within the cap on its files; the rest go next.
+    if (live.some((t) => t.source === 'user')) return live.slice(0, Math.max(1, messagesThatFit(live)));
     if (this.quiet) return [];
     // A report turn that may not open waits for the user's next message, even beside a supervisor input (ADR-0037 R2).
     const eligible = this.host.mayReport() ? live : live.filter((t) => t.report === undefined);

@@ -1,0 +1,94 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { Hono } from 'hono';
+import { attachedFiles, storeAttachment, type Attachment, type ErrorBody, type LegacyPlanState } from '@ordewell/core';
+import type { OrchestratorPool } from '../../pool/orchestratorPool';
+import { attachmentsRoute } from '../attachments';
+import { plansRoute } from '../plans';
+
+/*
+ * A message names the files it was sent with by the attachments the upload
+ * route answered; the daemon hands the planner each one as the session holds
+ * it, and refuses a message naming one it does not.
+ */
+
+// 3x2.png, as core's attachment fixture holds it.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR42mNwaDgAQQxwFgBXFAkBu3uNvAAAAABJRU5ErkJggg==', 'base64');
+const PLAN: LegacyPlanState = { tasks: [], generatedAt: '2026-12-11T00:00:00Z', lastUpdated: '2026-12-11T00:00:00Z', status: 'draft', runners: ['claude-code'], conversationHistory: [] };
+
+describe('a planner message sent with attachments', () => {
+  let workspace: string;
+  let image: Attachment;
+  let pool: OrchestratorPool & Record<'continuePlanning' | 'forceSendPrompt' | 'startPlanning', ReturnType<typeof vi.fn>>;
+  let session: { attachedFiles(refs: unknown): Attachment[]; queuePrompt: ReturnType<typeof vi.fn>; removeAttachments: ReturnType<typeof vi.fn> };
+  let app: Hono;
+
+  beforeEach(() => {
+    workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-attach-message-'));
+    const where = { baseDir: workspace, sessionId: 's1' };
+    image = storeAttachment(where, { name: 'shot.png', mime: 'image/png', bytes: PNG });
+    session = { attachedFiles: (refs) => attachedFiles(where, refs), queuePrompt: vi.fn(() => 'q1'), removeAttachments: vi.fn(() => PLAN) };
+    pool = {
+      live: () => session, session: () => session, hasSession: () => true,
+      continuePlanning: vi.fn(async () => PLAN),
+      forceSendPrompt: vi.fn(async () => PLAN),
+      startPlanning: vi.fn(async () => PLAN),
+    } as unknown as typeof pool;
+    app = new Hono().route('/api/plans', plansRoute(pool)).route('/api/sessions', attachmentsRoute(pool));
+  });
+
+  afterEach(() => {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  });
+
+  const send = (route: string, body: unknown, method = 'POST') => app.request(`${route}?workspace=${encodeURIComponent(workspace)}`, {
+    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+
+  it('hands the planner each file as the session holds it', async () => {
+    const res = await send('/api/plans/s1/converse/message', { message: 'this breaks', attachments: [{ ...image, width: 9000 }] });
+
+    expect(res.status).toBe(200);
+    expect(pool.continuePlanning).toHaveBeenCalledWith('s1', 'this breaks', workspace, undefined, { attachments: [image] });
+  });
+
+  it('takes files sent with no words', async () => {
+    const res = await send('/api/plans/s1/converse/message', { message: '', attachments: [image] });
+
+    expect(res.status).toBe(200);
+    expect(pool.continuePlanning).toHaveBeenCalledWith('s1', '', workspace, undefined, { attachments: [image] });
+  });
+
+  it('refuses a message naming a file the session does not hold, starting no turn', async () => {
+    const res = await send('/api/plans/s1/converse/message', { message: 'this', attachments: [{ ...image, sha256: 'f'.repeat(64) }] });
+
+    expect(res.status).toBe(400);
+    expect((await res.json() as ErrorBody).code).toBe('attachment_missing');
+    expect(pool.continuePlanning).not.toHaveBeenCalled();
+  });
+
+  it('carries them through Send now and the shared queue', async () => {
+    await send('/api/plans/s1/converse/message/now', { message: 'now', attachments: [image] });
+    await send('/api/plans/s1/converse/queue', { message: 'later', client: 'c1', attachments: [image] });
+
+    expect(pool.forceSendPrompt).toHaveBeenCalledWith('s1', 'now', workspace, undefined, { attachments: [image] });
+    expect(session.queuePrompt).toHaveBeenCalledWith('later', expect.objectContaining({ attachments: [image] }));
+  });
+
+  it('carries them with the goal that opens the conversation, uploaded before it was open', async () => {
+    const res = await send('/api/plans/s1/converse/start', { goal: 'fix this screen', attachments: [image] });
+
+    expect(res.status).toBe(200);
+    expect(pool.startPlanning).toHaveBeenCalledWith('s1', 'fix this screen', undefined, workspace, undefined, expect.objectContaining({ attachments: [image] }));
+  });
+
+  it('removes a session\'s attachments, answering the plan its transcript now reads', async () => {
+    const res = await send('/api/sessions/s1/attachments', undefined, 'DELETE');
+
+    expect(res.status).toBe(200);
+    expect(session.removeAttachments).toHaveBeenCalledOnce();
+    expect((await res.json() as { plan: LegacyPlanState }).plan.status).toBe('draft');
+  });
+});

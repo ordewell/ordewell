@@ -17,6 +17,7 @@ import PlanCardGroup from './components/PlanCardGroup';
 import DecisionRecordPanel from './components/DecisionRecordPanel';
 import PlanApprovalCard from './components/PlanApprovalCard';
 import { SpeakerLabelsContext } from './speakerLabels';
+import { RemoveAttachmentsContext } from './removeAttachments';
 import UsageLine from './components/UsageLine';
 import PendingMessages, { type PendingMessage } from './components/PendingMessages';
 import { PlanRevisionContext } from './planRevision';
@@ -37,7 +38,7 @@ import { INBOX_OFF_NOTE, useInboxPrefs } from './inboxView';
 import { useEscalationAnswers } from './components/escalationAnswers';
 import { ROOT_ANSWERS, useChildAnswers, useChildDrafts } from './childDrafts';
 import { isBuiltinSlashCommand, slashHelp } from '../shared/slashCommands';
-import type { EscalationAnswer, HostToWebview, PlannerBackend, SettingsChange } from '../shared/protocol';
+import type { ComposerFile, EscalationAnswer, HostToWebview, PlannerBackend, SettingsChange } from '../shared/protocol';
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks } from '../shared/conversationPatch';
 import { useChatBridge } from '../bridge';
 import { ModelDiscoveryContext, RunnerModelNotesContext } from './modelLoading';
@@ -402,7 +403,8 @@ export default function App({ layout = 'chat', selection, goal }: {
   const { update: updateInboxView } = inboxView;
   const handleToggleInbox = useCallback(() => updateInboxView({ open: !inboxView.open }), [inboxView.open, updateInboxView]);
 
-  const handleSend = useCallback((text: string) => {
+  const handleSend = useCallback((text: string, files?: ComposerFile[]) => {
+    const attachments = files ? { attachments: files } : {};
     if (text === '/new') {
       const hasContent = blocksRef.current.length > 0 || planRef.current !== null;
       if ((hasContent || processingRef.current) && !showNewSessionConfirm) {
@@ -427,12 +429,13 @@ export default function App({ layout = 'chat', selection, goal }: {
 
     if (text.startsWith('/')) {
       dispatch({ type: 'commandSent' });
-      bridge.post({ type: 'sendMessage', text, runners, typed: true });
+      // A built-in's files stay in the composer (ChatInput's takeFiles); a skill's go with it.
+      bridge.post({ type: 'sendMessage', text, runners, typed: true, ...attachments });
       return;
     }
 
     if (plannerBusy) {
-      bridge.post({ type: 'holdPrompt', text });
+      bridge.post({ type: 'holdPrompt', text, ...attachments });
       return;
     }
 
@@ -442,7 +445,7 @@ export default function App({ layout = 'chat', selection, goal }: {
     // Locked at once rather than when the turn opens: the host may take a
     // moment to start it, and a second send in between would race the first.
     dispatch({ type: 'turnRequested' });
-    bridge.post({ type: 'sendMessage', text, runners, typed: true });
+    bridge.post({ type: 'sendMessage', text, runners, typed: true, ...attachments });
   }, [runners, handleNewSession, showNewSessionConfirm, plannerBusy, inboxView.enabled, updateInboxView]);
 
   // The pills are the saved choice every surface and planner turn reads
@@ -703,15 +706,18 @@ export default function App({ layout = 'chat', selection, goal }: {
   // running it is a plain send. A built-in slash command is the host's either
   // way — the hold never applies to commands — but a skill invocation
   // (`/name …`) is a planner prompt, so Send now stops the turn.
-  const handleSendNow = useCallback((text: string) => {
-    if (isBuiltinSlashCommand(text) || (!plannerBusy && text)) {
-      handleSend(text);
+  const handleSendNow = useCallback((text: string, files?: ComposerFile[]) => {
+    if (isBuiltinSlashCommand(text) || (!plannerBusy && (text || files))) {
+      handleSend(text, files);
       return;
     }
     if (!plannerBusy) return;
     setStopArmed(false);
-    bridge.post({ type: 'sendMessageNow', text });
+    bridge.post({ type: 'sendMessageNow', text, ...(files ? { attachments: files } : {}) });
   }, [plannerBusy, handleSend]);
+
+  // The host asks before anything is deleted.
+  const removeAttachments = useCallback(() => bridge.post({ type: 'removeAttachments' }), []);
 
   // The held group's own Send all now sends only what is held; the composer's
   // draft stays where it is.
@@ -732,7 +738,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       onRemove: () => bridge.post({ type: 'unqueuePrompt', id, toComposer: composerEmptyRef.current }),
       removeTitle: own ? 'Take back' : 'Remove this message',
     })),
-    ...held.map((text, index): PendingMessage => ({
+    ...held.map(({ text }, index): PendingMessage => ({
       key: String(index),
       text,
       state: 'queued',
@@ -869,6 +875,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       runnerProvider: opt.apiProvider,
       runnerProviderLabel: opt.apiProvider ? API_PROVIDER_LABELS[opt.apiProvider] : undefined,
       variants: [],
+      ...(opt.readsImages !== undefined ? { readsImages: opt.readsImages } : {}),
     })),
     [modelOptions],
   );
@@ -906,6 +913,9 @@ export default function App({ layout = 'chat', selection, goal }: {
       thinkingEffort: planner.effort as TaskModelAssignment['thinkingEffort'],
     };
   }, [modelConfig, listedPlannerModels, planner.runner, planner.effort]);
+
+  // Unknown (a runner's own catalog, or one that lists no inputs) keeps the composer's note up.
+  const plannerReadsImages = listedPlannerModels.find((m) => m.modelId === modelConfig?.orchestrator)?.readsImages;
 
   const refusedPlannerModel = useMemo(() => {
     const saved = modelConfig?.orchestrator;
@@ -1409,6 +1419,7 @@ export default function App({ layout = 'chat', selection, goal }: {
     />}
     {/* Hidden, not unmounted: the composer's draft and the scroll position are the root's own. */}
     <SpeakerLabelsContext.Provider value={layout === 'conversation'}>
+    <RemoveAttachmentsContext.Provider value={removeAttachments}>
     <ErrorSignInContext.Provider value={errorSignIn}>
     <div className={`chat-container chat-layout-${layout}`} tabIndex={-1} hidden={inChild} ref={chatContainerRef}>
       {!inChild && childNotice.message && <p role="status">{childNotice.message}</p>}
@@ -1776,9 +1787,11 @@ export default function App({ layout = 'chat', selection, goal }: {
         isTurnRunning={plannerBusy}
         unsent={unsent}
         skills={skills}
+        readsImages={plannerReadsImages}
       />
     </div>
     </ErrorSignInContext.Provider>
+    </RemoveAttachmentsContext.Provider>
     </SpeakerLabelsContext.Provider>
     </OpenPatchContext.Provider>
     </DelegationOfferedContext.Provider>

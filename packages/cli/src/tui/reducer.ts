@@ -3,7 +3,7 @@ import { bodyMode, chatEditorRoomFor } from './geometry';
 import { SPINNER_CYCLE, chatScrollGrowth, chatScrollMax } from './layout';
 import { activeToken, argCompletions, argContext, composerCompletions, findCommand, listingContext, parseRunnerCommand, parseSlash, runnerCommandFor, type ParsedCommand } from './slash';
 import { applyKey, commit } from './editor';
-import { endRunningCompactions, hear, say, wiped } from './transcript';
+import { endRunningCompactions, hear, say, sayPrompt, wiped } from './transcript';
 import { announceMerge, askMergeHeld, blockedPicker, handoffArrived, showDiff } from './handoff';
 import { continuesTask, findTask, isTaskRunning, planPaneOpen, planRows, plannerInFlight, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, type RunStatus, type TaskView, type TuiState } from './state';
 import type { Key } from './keys';
@@ -27,6 +27,7 @@ import {
 } from './reducers/pointer';
 import { clamp, clampSelection, clearNotice, exit, reportError, requestQuit, stale, staleFailure, step, type Action, type Effect, type RunMessage, type Step } from './reducers/shared';
 import { belongsAbove, childFailed, childGone, childKey, childLost, childMessaged, childTreeArrived, childrenListed, commandInChild, leaveChild, onParent, readLanded, routeChild, sendAllToChild, speakToChild, takeBackHeld } from './reducers/children';
+import { dropNewestFile, filesBack, filesTaken, pasteFiles } from './reducers/composerFiles';
 
 export { initialState } from './state';
 export { resolveTaskId } from './reducers/taskEdits';
@@ -211,7 +212,10 @@ function reduceAction(state: TuiState, action: Action): Step {
         : step(say(state, 'system', `${action.reason ?? 'Disconnected'}. It connects again when you send a message or open the session.`));
 
     case 'promptsReturned':
-      return stale(state, action.sessionId) ? step(state) : step(giveBackToEditor(state, action.texts));
+      return stale(state, action.sessionId) ? step(state) : step(filesBack(giveBackToEditor(state, action.texts), action.files));
+
+    case 'filesTaken':
+      return filesTaken(state, action);
 
     case 'promptTakenBack':
       return stale(state, action.sessionId) ? step(state) : step(takenBack(state, action.text));
@@ -586,6 +590,7 @@ function reduceAction(state: TuiState, action: Action): Step {
         state = restoreForced(state, action.code);
       }
       if (action.unsent !== undefined) state = giveBackUnsent(state, action.unsent);
+      state = filesBack(state, action.unsentFiles);
       // As in `planUpdated`: this failure is an ended turn's, and the daemon's next one is still running.
       if (state.planner === 'joined' && state.turnGate.open !== null) return step(reportTurnFailure(state, action.message));
       const quiet = plannerInFlight(state) && state.stopRequested;
@@ -620,7 +625,7 @@ function reduceAction(state: TuiState, action: Action): Step {
         const cleared = reduceAction(state, { type: 'sessionCleared', sessionId: action.sessionId, unreached: true }).state;
         return step(say({ ...cleared, planner: 'idle' }, 'system', `${restarted}. The goal was not sent again, as planning was stopped.`));
       }
-      const retry: Effect = { type: 'startConversation', goal: action.goal, sessionId: action.sessionId };
+      const retry: Effect = { type: 'startConversation', goal: action.goal, sessionId: action.sessionId, ...(action.files?.length ? { files: action.files } : {}) };
       return step(say(state, 'system', `${restarted} and retried.`), [retry]);
     }
 
@@ -966,6 +971,8 @@ function handleKey(state: TuiState, key: Key): Step {
     }
   }
 
+  const pasted = pasteFiles(state, key) ?? dropNewestFile(state, key);
+  if (pasted) return pasted;
   if (key.name === 'enter') return submit(state);
   // Esc takes back only this terminal's queued messages, so another client's have a key of their own, a task chat's.
   if (key.name === 'ctrl-r' && !state.child && !state.taskView) {
@@ -986,7 +993,8 @@ function handleKey(state: TuiState, key: Key): Step {
     const behind = plannerInFlight(state) || state.turnGate.open !== null || state.sharedQueue.length > 0;
     return behind && !builtInCommand(state.editor.text) ? forceSendPlanner(state) : submit(state);
   }
-  if (key.name === 'escape') return step({ ...state, editor: { ...state.editor, text: '', cursor: 0 } });
+  // The files on the composer are part of the draft it clears.
+  if (key.name === 'escape') return step({ ...state, editor: { ...state.editor, text: '', cursor: 0 }, ...(state.taskView || state.child ? {} : { composerFiles: [] }) });
   // Page keys and the wheel scroll the transcript. Up/down always go to the
   // editor: single-line drafts get history recall, multi-line drafts get cursor
   // movement between wrapped lines.
@@ -1015,7 +1023,9 @@ function builtInCommand(text: string): ParsedCommand | null {
 
 function submit(state: TuiState): Step {
   const text = state.editor.text.trim();
-  if (!text) return step(state);
+  // Files alone are a message only on the planner composer, the one that sends them.
+  const files = state.taskView || state.child ? [] : state.composerFiles;
+  if (!text && files.length === 0) return step(state);
 
   const cleared: TuiState = { ...state, editor: commit(state.editor) };
 
@@ -1060,21 +1070,28 @@ function submit(state: TuiState): Step {
 
   // Behind a turn the daemon is running, the prompt waits in the daemon's
   // queue, where every client sees it (ADR-0084 M8).
+  const sent: TuiState = { ...cleared, composerFiles: [] };
+  const carried = files.length > 0 ? { files } : {};
   if (state.turnGate.open !== null && state.sessionId) {
-    return step(cleared, [{ type: 'queuePrompt', sessionId: state.sessionId, message: text }]);
+    return step(sent, [{ type: 'queuePrompt', sessionId: state.sessionId, message: text, ...carried }]);
   }
   // A prompt while a turn of this surface's is on its way is held, not sent:
   // the transcript would otherwise show a message the daemon has not even
   // received yet, and the first turn's registration race turns a second prompt
   // into a 404. It joins the queue once the turn is seen.
   if (plannerInFlight(state)) {
+    // The hold is text glued into one message: files wait on the composer, draft and all, for a send that takes them.
+    if (files.length > 0) return step(reportError(state, 'Files go with a message the planner can take now: press enter once its turn shows, or ctrl-s to send now.'));
     return step({ ...cleared, queuedPrompts: holdPrompt(state.queuedPrompts, text) });
   }
 
-  const spoken = say(cleared, 'user', text);
+  // A plan opens on a goal, which files alone are not: they stay on the composer for one.
+  if (!state.sessionId && !text) return step(reportError(state, 'A plan opens with a goal: type what to do with these files, then press enter.'));
+
+  const spoken = sayPrompt(sent, text, files);
   const effect: Effect = state.sessionId
-    ? { type: 'sendMessage', sessionId: state.sessionId, message: text }
-    : { type: 'startConversation', goal: text };
+    ? { type: 'sendMessage', sessionId: state.sessionId, message: text, ...carried }
+    : { type: 'startConversation', goal: text, ...carried };
 
   return step({ ...spoken, planner: 'planning', stopRequested: false, forceSendPending: null }, [effect]);
 }

@@ -830,7 +830,7 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
     ])('is sent once when %s', async (_case, compact) => {
       h.session.spies.compactConversation.mockImplementation(compact);
       await h.host.start();
-      nextPrompt().mockReturnValueOnce('typed during the compaction');
+      nextPrompt().mockReturnValueOnce({ text: 'typed during the compaction' });
 
       await registered('ordewell.compactConversation')();
 
@@ -841,7 +841,7 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
     it('stays held while the planner is still busy', async () => {
       await h.host.start();
       h.session.spies.isPlannerBusy = true;
-      nextPrompt().mockReturnValueOnce('typed during the compaction');
+      nextPrompt().mockReturnValueOnce({ text: 'typed during the compaction' });
 
       await registered('ordewell.compactConversation')();
 
@@ -855,7 +855,7 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
       await h.host.start();
       (commands.executeCommand as unknown as ReturnType<typeof vi.fn>).mockImplementationOnce((id: string) => registered(id)());
       plannerTakesTheTurn();
-      nextPrompt().mockReturnValueOnce('first').mockReturnValueOnce('second');
+      nextPrompt().mockReturnValueOnce({ text: 'first' }).mockReturnValueOnce({ text: 'second' });
 
       h.chat.messages.fire({ type: 'sendMessage', text: '/compact', typed: true });
 

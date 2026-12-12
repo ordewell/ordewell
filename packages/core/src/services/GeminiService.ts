@@ -64,7 +64,7 @@ export class GeminiService extends BaseAiService implements IAiService {
 
   constructor(config: IConfig, private readonly deps: GeminiServiceDeps = {}) {
     super(config, deps.turnBudgets);
-    this.clients = new PlannerClients(deps.modelClient);
+    this.clients = new PlannerClients(deps.modelClient, deps.images);
   }
 
   /** A replaced key or endpoint must not keep serving from the client built with the old one. */

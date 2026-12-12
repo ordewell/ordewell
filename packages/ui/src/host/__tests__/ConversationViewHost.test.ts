@@ -389,12 +389,12 @@ describe('ConversationViewHost queued prompts', () => {
     host.receive(started);
     host.holdPrompt('also cover caching');
     host.holdPrompt('and the CLI');
-    expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: ['also cover caching', 'and the CLI'] });
+    expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: [{ text: 'also cover caching' }, { text: 'and the CLI' }] });
 
     host.receive({ type: 'planner_turn_ended', turnId: TURN, outcome: 'message' });
     const next = host.nextPrompt();
 
-    expect(next).toBe('also cover caching\nand the CLI');
+    expect(next).toEqual({ text: 'also cover caching\nand the CLI' });
     expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: [] });
     expect(host.nextPrompt()).toBeUndefined();
   });
@@ -407,7 +407,7 @@ describe('ConversationViewHost queued prompts', () => {
     host.unsendPrompt(true);
 
     expect(screen.posts.filter((m) => m.type === 'promptUnsent')).toEqual([{ type: 'promptUnsent', text: 'two' }]);
-    expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: ['one'] });
+    expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: [{ text: 'one' }] });
     expect(screen.posts.some((m) => m.type === 'plannerTurn' && !m.active)).toBe(false);
   });
 
@@ -419,7 +419,7 @@ describe('ConversationViewHost queued prompts', () => {
     host.unsendPrompt(false);
 
     expect(screen.posts.some((m) => m.type === 'promptUnsent')).toBe(false);
-    expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: ['one'] });
+    expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: [{ text: 'one' }] });
   });
 
   it('takes everything held for a Send now, glued in the order typed with the composer\'s text last', () => {
@@ -427,17 +427,26 @@ describe('ConversationViewHost queued prompts', () => {
     host.holdPrompt('one');
     host.holdPrompt('two');
 
-    expect(host.takeAll('use Postgres')).toBe('one\ntwo\nuse Postgres');
+    expect(host.takeAll('use Postgres')).toEqual({ text: 'one\ntwo\nuse Postgres' });
     expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: [] });
     expect(host.nextPrompt()).toBeUndefined();
+  });
+
+  it('takes from the shared queue for a Send now only as far as the cap on a message\'s files, leaving the rest queued', () => {
+    const six = Array.from({ length: 6 }, (_, n) => ({ name: `${n}.png`, kind: 'image' as const }));
+    host.showQueue([{ id: 'q1', text: 'first', own: false }, { id: 'q2', text: 'second', own: false, attachments: six }]);
+
+    expect(host.takeQueued(6)).toEqual(['first']);
+    expect(screen.posts.filter((m) => m.type === 'sharedQueue').at(-1)).toEqual({ type: 'sharedQueue', queue: [{ id: 'q2', text: 'second', own: false, attachments: six }] });
+    expect(host.takeQueued()).toEqual(['second']);
   });
 
   it('takes only what is held for a Send now from an empty composer, and only the text with nothing held', () => {
     host.holdPrompt('one');
     host.holdPrompt('two');
 
-    expect(host.takeAll('')).toBe('one\ntwo');
-    expect(host.takeAll('use Postgres')).toBe('use Postgres');
+    expect(host.takeAll('')).toEqual({ text: 'one\ntwo' });
+    expect(host.takeAll('use Postgres')).toEqual({ text: 'use Postgres' });
   });
 
   it('gives every held prompt back when the user stops the turn, rather than sending them after it', () => {
@@ -459,7 +468,7 @@ describe('ConversationViewHost queued prompts', () => {
     host.receive({ type: 'planner_turn_ended', turnId: TURN, outcome: 'stopped', forceSent: true });
 
     expect(screen.posts.some((m) => m.type === 'promptUnsent')).toBe(false);
-    expect(host.nextPrompt()).toBe('one\ntwo');
+    expect(host.nextPrompt()).toEqual({ text: 'one\ntwo' });
   });
 
   it('drops held prompts with the conversation on a new session, without putting them in the input', () => {
@@ -479,6 +488,6 @@ describe('ConversationViewHost queued prompts', () => {
 
     host.resync();
 
-    expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: ['still waiting'] });
+    expect(lastHold()).toEqual({ type: 'heldPrompts', prompts: [{ text: 'still waiting' }] });
   });
 });

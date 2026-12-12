@@ -58,6 +58,7 @@ export type { SkipOrigin } from './models/SkipOrigin';
 export { betweenRounds, outOfRounds, loopRoundOf, checkOf, inLoop, loopRemovalRefusal, DEFAULT_LOOP_ROUNDS, MAX_LOOP_ROUNDS, type TaskLoop, type LoopSubject } from './models/Loop';
 export * from './models/RunnerCommand';
 export * from './models/Execution';
+export * from './models/Attachment';
 export * from './interfaces/IFileSystem';
 export { BaseFileSystem } from './services/BaseFileSystem';
 export { listTree } from './services/dirListing';
@@ -410,6 +411,7 @@ export { isPinnableId, listPins, migratePins, pinnedFirst, pinSession, unpinSess
 export { watchSessionList, type SessionListChange } from './utils/sessionListWatch';
 export { lastOpenedTimes, markSessionOpened } from './utils/sessionOpened';
 export * from './utils/taskLogStore';
+export * from './utils/attachmentStore';
 export { mintSessionId } from './utils/sessionId';
 export { extractPrdBlock, savePrdMarkdown, sanitizeSlug } from './utils/prdStore';
 export type { PrdBlock } from './utils/prdStore';

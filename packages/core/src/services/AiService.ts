@@ -137,6 +137,8 @@ export interface ContextCondenseRequest {
   planLines: readonly string[] | null;
   /** The decision record the summary is written beside, which the checkpoint restates whole (ADR-0067); null when nothing in it stands. */
   record?: string | null;
+  /** The images the user's messages were sent with, as placeholders: the live context holds only those messages' words. Unset with `replay`, whose messages carry them. */
+  images?: readonly string[];
   /** Liveness and spend: each summary call's usage, which measures nothing of the planner's context. */
   onProgress: (progress: ResearchProgress) => void;
   signal?: AbortSignal;
@@ -340,9 +342,9 @@ export function createAiService(config: IConfig, deps?: CliAgentAiServiceDeps & 
     return new CliAgentAiService(config, { researchAgent: (offer) => harnessResearchChat(config, offer), loginResearch: { command: 'opencode' }, ...deps });
   }
   if (config.aiProvider === 'google') {
-    return new GeminiService(config, { turnBudgets: deps?.turnBudgets, modelLimits: deps?.modelLimits, autoCompaction: deps?.autoCompaction });
+    return new GeminiService(config, { turnBudgets: deps?.turnBudgets, modelLimits: deps?.modelLimits, autoCompaction: deps?.autoCompaction, images: deps?.images });
   }
-  return new OpenAiService(config, { turnBudgets: deps?.turnBudgets, modelLimits: deps?.modelLimits, autoCompaction: deps?.autoCompaction });
+  return new OpenAiService(config, { turnBudgets: deps?.turnBudgets, modelLimits: deps?.modelLimits, autoCompaction: deps?.autoCompaction, images: deps?.images });
 }
 
 /**

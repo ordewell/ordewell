@@ -5,6 +5,7 @@ import { TASK_COMPLETE_TOOL } from './mcp/tools';
 import { SELF_REPO } from './isolationRecord';
 import { renderTaskSkills } from './taskSkills';
 import { renderInstallGuard, type InstallGuard } from './sharedInstall';
+import { filesNote, type TurnFile } from './harness/turnFiles';
 import { joinPromptParts, type PromptPart } from '../models/PromptPart';
 import { betweenRounds, loopRoundOf, type TaskLoop } from '../models/Loop';
 import { quotedMessageArgs } from './landingMessage';
@@ -164,6 +165,19 @@ export interface ComposeOptions {
   actsForUser?: boolean;
   /** The installed dependencies the attempt can reach, which are the user's and every task's (ADR-0013). */
   installs?: InstallGuard;
+  /** The files a person sent that the task was handed, where the session keeps them: named under the brief. */
+  files?: readonly TurnFile[];
+}
+
+/**
+ * Under the brief they belong to: each file's path, for the runner to read
+ * where the session keeps it, with no copy. A runner's own sandbox may let it
+ * write there, so it is told the folder is not its own.
+ */
+function withFiles(brief: string, files: readonly TurnFile[] | undefined): string {
+  if (!files?.length) return brief;
+  const note = `${filesNote(files)}\nRead each where it is: the folder is read-only and outside your worktree. Copy one into the worktree only where the brief asks for the file there.`;
+  return brief ? `${brief}\n\n${note}` : note;
 }
 
 /** Where a change task in an isolated run finds what lands beside it, read from the run's record as its attempt is spawned. */
@@ -434,7 +448,7 @@ export function composePromptParts(task: Task, allTasks: readonly Task[], opts?:
   // Last, against the check's own words: past its dependencies' handoffs, the block a runner reads just before its task is the one it acts on.
   if (task.type === 'ai' && task.loop) parts.push({ kind: 'loopCheck', title: 'You are this loop\'s check', text: renderLoopVerdict(task.loop, opts?.loop?.round) });
 
-  parts.push({ kind: 'brief', title: 'Brief', text: task.prompt ?? '' });
+  parts.push({ kind: 'brief', title: 'Brief', text: withFiles(task.prompt ?? '', opts?.files) });
   return parts;
 }
 

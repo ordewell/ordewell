@@ -64,7 +64,7 @@ export class OpenAiService extends BaseAiService implements IAiService {
 
   constructor(config: IConfig, private readonly deps: OpenAiServiceDeps = {}) {
     super(config, deps.turnBudgets);
-    this.clients = new PlannerClients(deps.modelClient);
+    this.clients = new PlannerClients(deps.modelClient, deps.images);
   }
 
   private limitsOf(model: string): ModelLimits | undefined {

@@ -89,10 +89,11 @@ export const OPENCODE_READ_ONLY_PERMISSION: Record<string, OpenCodeSessionRule['
   bash: 'deny', shell: 'deny',
 };
 
-export function readOnlySessionRules(site: Pick<TaskStartOptions, 'cwd' | 'workspaceRoot'>): OpenCodeSessionRule[] {
+export function readOnlySessionRules(site: Pick<TaskStartOptions, 'cwd' | 'workspaceRoot' | 'attachments'>): OpenCodeSessionRule[] {
   const rules = Object.entries(OPENCODE_READ_ONLY_PERMISSION).map(([action, effect]) => ({ action, resource: '*', effect }));
-  // OpenCode asks external_directory for the original workspace when cwd is a task worktree.
-  for (const root of new Set([site.cwd, site.workspaceRoot].filter((r): r is string => r !== undefined))) {
+  // OpenCode asks external_directory for the original workspace when cwd is a task worktree, and for the
+  // session's attachments, read in place, which a child plan's workspace does not hold. Edits stay denied.
+  for (const root of new Set([site.cwd, site.workspaceRoot, site.attachments].filter((r): r is string => r !== undefined))) {
     let real = root;
     try { real = realpathSync.native(root); } catch { /* A missing root grants no additional real path. */ }
     for (const path of new Set([root, real])) rules.push({ action: 'external_directory', resource: `${path.replace(/[\\/]$/, '')}/*`, effect: 'allow' });
@@ -137,7 +138,7 @@ export interface OpenCodeOrdewellBinding extends OrdewellToolBinding<string> {
    * at the lease's own address with the stand-in, so OpenCode's model traffic
    * never needs the key or the network.
    */
-  configContent(existing: string | undefined, mcp: McpClientConfig | null, role: OrdewellToolRole, projectServers?: Record<string, unknown>, site?: Pick<TaskStartOptions, 'cwd' | 'workspaceRoot'>, nativeShell?: string, gateway?: LeaseGateway, readsAsk?: boolean): string | null;
+  configContent(existing: string | undefined, mcp: McpClientConfig | null, role: OrdewellToolRole, projectServers?: Record<string, unknown>, site?: Pick<TaskStartOptions, 'cwd' | 'workspaceRoot' | 'attachments'>, nativeShell?: string, gateway?: LeaseGateway, readsAsk?: boolean): string | null;
   /** The rules a 2.x session is created with so the server's tools never wait on a person (ADR-0022, S3). */
   sessionRules(mcp: McpClientConfig, role: OrdewellToolRole): OpenCodeSessionRule[];
   /**
@@ -263,7 +264,7 @@ export function withSurfaceOff(content: string | undefined): string | null {
  * layer that also decides the policy, so a user's own config cannot choose a
  * different shell for the planner.
  */
-function mergeOrdewellConfig(existing: string | undefined, mcp: McpClientConfig | null, role: OrdewellToolRole, projectServers: Record<string, unknown> = {}, site?: Pick<TaskStartOptions, 'cwd' | 'workspaceRoot'>, nativeShell?: string, gateway?: LeaseGateway, readsAsk?: boolean): string | null {
+function mergeOrdewellConfig(existing: string | undefined, mcp: McpClientConfig | null, role: OrdewellToolRole, projectServers: Record<string, unknown> = {}, site?: Pick<TaskStartOptions, 'cwd' | 'workspaceRoot' | 'attachments'>, nativeShell?: string, gateway?: LeaseGateway, readsAsk?: boolean): string | null {
   let base: Record<string, unknown> = {};
   if (existing?.trim()) {
     let parsed: unknown;

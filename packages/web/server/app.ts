@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { Server } from 'http';
 import type { Duplex } from 'stream';
+import { attachmentsRoute } from './routes/attachments';
 import { childrenRoute } from './routes/children';
 import { sessionsRoute } from './routes/sessions';
 import { plansRoute } from './routes/plans';
@@ -98,6 +99,7 @@ export function createApp(
 
   app.route('/api/sessions', sessionsRoute(pool));
   app.route('/api/sessions', childrenRoute(pool));
+  app.route('/api/sessions', attachmentsRoute(pool));
   // A run's reads come first: they read the named workspace's saved run, never
   // the pool (ADR-0064 R2), and Hono runs handlers in the order they were
   // mounted, so the plans router's live-session guard never reaches them.

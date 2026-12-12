@@ -1,8 +1,8 @@
-import type { ApprovalRequestMessage, LegacyPlanState, SurfacePlan, SessionMessage } from '@ordewell/core';
+import type { ApprovalRequestMessage, Attachment, LegacyPlanState, SurfacePlan, SessionMessage } from '@ordewell/core';
 // The browser-safe entry: a host that runs in a renderer (the desktop app) folds the same view.
 import {
-  aheadOfDraft, EMPTY_CONVERSATION, EMPTY_HOLD, followTurn, fromTranscript, holdPrompt, NO_TURN, reconcileApprovals, stopTurn, TRIMMED_LOGS_NOTE, unsendAll, unsendLatest,
-  type ConversationInput, type ConversationView, type DisplayBlock, type GatedConversation, type LocalEntry, type PromptHold,
+  aheadOfDraft, EMPTY_CONVERSATION, EMPTY_HOLD, followTurn, fromTranscript, holdPrompt, NO_TURN, reconcileApprovals, stopTurn, TRIMMED_LOGS_NOTE, unsendAll, unsendFitting, unsendLatest, messagesThatFit,
+  attachedNames, type ConversationInput, type ConversationView, type DisplayBlock, type GatedConversation, type HeldPrompt, type LocalEntry, type PromptHold,
   type TurnGate,
 } from '@ordewell/core/plan-utils';
 import { diffConversation } from '../shared/conversationPatch';
@@ -73,12 +73,13 @@ export class ConversationViewHost {
     }
   }
 
-  note(role: LocalEntry['role'], text: string): void {
-    this.fold({ type: 'local_entry', role, text });
+  /** `attachments`: a user's prompt's files, named under it. */
+  note(role: LocalEntry['role'], text: string, attachments: readonly Attachment[] = []): void {
+    this.fold({ type: 'local_entry', role, text, ...(attachments.length > 0 ? { attachments: attachedNames(attachments) } : {}) });
   }
 
-  holdPrompt(text: string): void {
-    this.showHeld(holdPrompt(this.held, text));
+  holdPrompt(text: string, attachments: readonly Attachment[] = []): void {
+    this.showHeld(holdPrompt(this.held, text, attachments));
   }
 
   get holding(): boolean {
@@ -104,10 +105,15 @@ export class ConversationViewHost {
     return [...this.shared].reverse().find((p) => p.own);
   }
 
-  /** What a Send now takes from the shared queue, off the screen at once; the session confirms. */
-  takeQueued(): string[] {
-    const texts = this.shared.map((p) => p.text);
-    this.showQueue([]);
+  /**
+   * What a Send now takes from the shared queue, off the screen at once; the
+   * session confirms. As the session takes it: oldest first, as many as the
+   * message's `files` leave room for, the rest still queued.
+   */
+  takeQueued(files = 0): string[] {
+    const n = messagesThatFit(this.shared, files);
+    const texts = this.shared.slice(0, n).map((p) => p.text);
+    this.showQueue(this.shared.slice(n));
     return texts;
   }
 
@@ -133,24 +139,28 @@ export class ConversationViewHost {
    * they went, since it did not send them itself: a Try Again still offered
    * for the turn before would draw that turn's message a second time.
    */
-  nextPrompt(): string | undefined {
-    const all = unsendAll(this.held);
+  nextPrompt(): HeldPrompt | undefined {
+    // Within the cap on a message's files: what is left goes once this has been answered.
+    const all = unsendFitting(this.held);
     if (!all) return undefined;
     this.showHeld(all.rest);
     this.post({ type: 'heldPromptsSent' });
-    return all.text;
+    return { text: all.text, ...(all.attachments ? { attachments: all.attachments } : {}) };
   }
 
   /**
    * What a Send now sends (ADR-0017 Q2): everything held, glued in the order
    * typed, with `draft` — the composer's text, which may be empty — last. The
-   * hold empties, so nothing is left to follow the forced turn.
+   * hold empties, so nothing is left to follow the forced turn — but for the
+   * cap on a message's files: only as many prompts, oldest first, go as the
+   * draft's own `files` leave room for, and any past it stay held to follow
+   * the forced turn. The files held with them come along, in the order typed.
    */
-  takeAll(draft: string): string {
-    const all = unsendAll(this.held);
-    if (!all) return draft;
+  takeAll(draft: string, files = 0): HeldPrompt {
+    const all = unsendFitting(this.held, files);
+    if (!all) return { text: draft };
     this.showHeld(all.rest);
-    return aheadOfDraft(all.text, draft);
+    return { text: aheadOfDraft(all.text, draft), ...(all.attachments ? { attachments: all.attachments } : {}) };
   }
 
   /**
