@@ -24,6 +24,17 @@ function plan(createdDaysAgo: number): LegacyPlanState {
   return { tasks: [], generatedAt: at, status: 'draft', runners: ['claude-code'], lastUpdated: at, conversationHistory: CONVERSATION };
 }
 
+/** Save as the clock read 90 days ago: a save stamps `updatedAt` from the clock, and the sweep counts a save as use. */
+function savedLongAgo(save: () => void): void {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(Date.now() - 90 * DAY);
+    save();
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 function withLog(workspace: string, id: string, bytes: number): void {
   const dir = path.join(sessionDataDir(id, workspace), 'tasks', 'task-1');
   fs.mkdirSync(dir, { recursive: true });
@@ -80,7 +91,7 @@ describe('the VS Code session picker on sizes and trimmed logs', () => {
   });
 
   it('loads a trimmed session\'s conversation, and tells the chat its logs went', async () => {
-    saveSession(plan(90), 'Old goal', workspace, 'session-aaaaaaaaaaaaaaaa');
+    savedLongAgo(() => saveSession(plan(90), 'Old goal', workspace, 'session-aaaaaaaaaaaaaaaa'));
     withLog(workspace, 'session-aaaaaaaaaaaaaaaa', 2048);
     await new LeftoverSweep({ workspace, isolation: new FakeWorktreeIsolation(), held: () => false }).run();
     const trimmedAt = listSessions(workspace)[0]!.trimmedAt;

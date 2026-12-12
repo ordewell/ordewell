@@ -28,16 +28,18 @@ const RAW_TASK_FILE = /^[1-9]\d*\.(jsonl|output\.txt)$/;
 const time = (at: string | undefined): number => (at === undefined ? NaN : Date.parse(at));
 
 /**
- * Whether a listed session is due a trim at `now`: unpinned, and opened last
- * (or, never opened, created) at least {@link TRIM_AFTER_DAYS} days ago. One
- * trimmed since it was last opened and last saved has nothing more to give.
+ * Whether a listed session is due a trim at `now`: unpinned, and neither
+ * opened, saved nor created in the last {@link TRIM_AFTER_DAYS} days. A save
+ * counts: no session from before `lastOpenedAt` was recorded has one, and not
+ * every way back into a session records an open. One trimmed since it was
+ * last opened and last saved has nothing more to give.
  */
 export function trimDue(meta: SessionMeta, pinned: boolean, now: Date): boolean {
   if (pinned) return false;
-  const last = time(meta.lastOpenedAt ?? meta.createdAt);
-  if (Number.isNaN(last) || now.getTime() - last < TRIM_AFTER_MS) return false;
+  const last = Math.max(...[meta.lastOpenedAt, meta.updatedAt, meta.createdAt].map(time).filter((at) => !Number.isNaN(at)));
+  if (!Number.isFinite(last) || now.getTime() - last < TRIM_AFTER_MS) return false;
   const trimmed = time(meta.trimmedAt);
-  return Number.isNaN(trimmed) || trimmed < last || trimmed < time(meta.updatedAt);
+  return Number.isNaN(trimmed) || trimmed < last;
 }
 
 /** When the session's logs were last trimmed, or undefined for one never trimmed. */

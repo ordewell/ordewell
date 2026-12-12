@@ -608,8 +608,8 @@ and completion evidence.
   attempt's batch is kept because it belongs to another file. The view
   follows newer attempts unless the reader picks an earlier one, and
   ignores late batches from older attempts. Earlier attempts are kept,
-  and the log is deleted with the session. A session nobody has opened for
-  60 days (`lastOpenedAt`, or `createdAt` if never opened), unpinned and held
+  and the log is deleted with the session. A session nobody has opened or saved for
+  60 days (the latest of `lastOpenedAt`, `updatedAt` and `createdAt`), unpinned and held
   by no host, gives its raw logs up earlier: the daemon's background sweep of
   the workspace ([ADR-0013](../isolation/0013-worktree-isolation.md)) removes
   every attempt's `.jsonl` and script `.output.txt`, the research trace and

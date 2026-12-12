@@ -117,7 +117,14 @@ describe('the leftovers sweep at a workspace\'s first socket', () => {
   it('trims the logs of a session unopened for 60 days in the same pass, and has every list read again', async () => {
     const root = workspace();
     const old: LegacyPlanState = { status: 'completed', tasks: [], runners: ['codex'], generatedAt: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString(), lastUpdated: '' };
-    saveSession(old, 'Old goal', root, 's3');
+    // Saved then too: a save stamps `updatedAt` from the clock, and the sweep counts a save as use.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.parse(old.generatedAt));
+      saveSession(old, 'Old goal', root, 's3');
+    } finally {
+      vi.useRealTimers();
+    }
     const log = join(sessionDataDir('s3', root), 'tasks', 'task-1', '1.jsonl');
     mkdirSync(join(log, '..'), { recursive: true });
     writeFileSync(log, 'x'.repeat(2048));

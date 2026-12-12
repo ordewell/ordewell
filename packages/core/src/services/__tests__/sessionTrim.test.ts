@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -28,15 +28,26 @@ const CONVERSATION = [
   { role: 'assistant' as const, content: 'Here is a plan.', timestamp: '2026-01-01T00:00:01Z' },
 ];
 
-/** A saved session created `createdDaysAgo` days before NOW, with a log of every kind its data dir keeps. */
-function savedSession(dir: string, id: string, createdDaysAgo: number): string {
+/** Save as the clock read `daysAgo` days before NOW: a save stamps `updatedAt` from the clock. */
+function saveDaysAgo(daysAgo: number, plan: LegacyPlanState, goal: string, dir: string, id: string): void {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(new Date(daysBefore(daysAgo)));
+    saveSession(plan, goal, dir, id);
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+/** A saved session created `createdDaysAgo` days before NOW and last saved `savedDaysAgo` days before it, with a log of every kind its data dir keeps. */
+function savedSession(dir: string, id: string, createdDaysAgo: number, savedDaysAgo = createdDaysAgo): string {
   const plan: LegacyPlanState = {
     ...createEmptyPlan(),
     runners: ['claude-code'],
     generatedAt: daysBefore(createdDaysAgo),
     conversationHistory: CONVERSATION,
   };
-  saveSession(plan, `Goal of ${id}`, dir, id);
+  saveDaysAgo(savedDaysAgo, plan, `Goal of ${id}`, dir, id);
   const data = sessionDataDir(id, dir);
   const task = join(data, 'tasks', 'task-1');
   mkdirSync(task, { recursive: true });
@@ -79,6 +90,19 @@ describe('the sweep trims sessions unopened for 60 days', () => {
     }
   });
 
+  it('leaves a session saved within 60 days, never recorded as opened or opened before then', async () => {
+    const dir = workspace();
+    // Made before opened.json existed, worked on yesterday through a path that records no open.
+    const neverOpened = savedSession(dir, 'session-aaaaaaaaaaaaaaaa', 90, 1);
+    const openedLongAgo = savedSession(dir, 'session-bbbbbbbbbbbbbbbb', 120, 59);
+    markSessionOpened(dir, 'session-bbbbbbbbbbbbbbbb', new Date(daysBefore(90)));
+
+    const result = await sweep(dir).run();
+
+    expect(result.trimmed).toEqual({ bytes: 0, sessions: 0 });
+    for (const kept of [neverOpened, openedLongAgo]) expect(existsSync(join(kept, 'tasks', 'task-1', '1.jsonl'))).toBe(true);
+  });
+
   it('never trims a pinned session, however long unopened, nor one a host holds', async () => {
     const dir = workspace();
     const pinned = savedSession(dir, 'session-aaaaaaaaaaaaaaaa', 400);
@@ -116,7 +140,7 @@ describe('the sweep trims sessions unopened for 60 days', () => {
     const dir = workspace();
     const id = 'session-aaaaaaaaaaaaaaaa';
     const plan: LegacyPlanState = { ...createEmptyPlan(), runners: ['claude-code'], generatedAt: daysBefore(90), tasks: [createTask({ id: 'task-1', order: 1, title: 'Running', status: 'in_progress' })] };
-    saveSession(plan, 'Interrupted', dir, id);
+    saveDaysAgo(90, plan, 'Interrupted', dir, id);
     const log = join(sessionDataDir(id, dir), 'tasks', 'task-1', '1.jsonl');
     mkdirSync(join(log, '..'), { recursive: true });
     writeFileSync(log, '{"type":"text","text":"raw"}\n');

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Hono } from 'hono';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -22,6 +22,17 @@ const CONVERSATION = [{ role: 'user' as const, content: 'Make the thing', timest
 
 function plan(createdDaysAgo: number): LegacyPlanState {
   return { status: 'draft', tasks: [], runners: ['codex'], generatedAt: new Date(Date.now() - createdDaysAgo * DAY).toISOString(), lastUpdated: '', conversationHistory: CONVERSATION };
+}
+
+/** Save as the clock read 90 days ago: a save stamps `updatedAt` from the clock, and the sweep counts a save as use. */
+function savedLongAgo(save: () => void): void {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(Date.now() - 90 * DAY);
+    save();
+  } finally {
+    vi.useRealTimers();
+  }
 }
 
 describe('the sessions routes on sizes and trimmed logs', () => {
@@ -62,7 +73,7 @@ describe('the sessions routes on sizes and trimmed logs', () => {
   });
 
   it('opens a trimmed session with its conversation, and says when its logs went', async () => {
-    saveSession(plan(90), 'Old goal', workspace, 's1');
+    savedLongAgo(() => saveSession(plan(90), 'Old goal', workspace, 's1'));
     withLog('s1', 4000);
     await new LeftoverSweep({ workspace, isolation: new FakeWorktreeIsolation(), held: () => false }).run();
 
