@@ -283,3 +283,56 @@ test('the repository\'s README draws as GitHub draws it, in both themes, and CHA
   test.info().annotations.push({ type: 'CONTEXT.md', description: `drawn in ${drawn} ms; next frame ${Date.now() - answered} ms later` });
   expect(remote).toEqual([]);
 });
+
+/** The tag a stubbed main keeps of every remote image the page asked it for. */
+interface RemoteStub { ordewellRemoteAsked?: string[] }
+
+test('Load remote images asks main for the document\'s badges, draws them, and is not asked again for that file', async () => {
+  if (!app) throw new Error('the app did not launch');
+  const win = await workspace();
+  const remote = remoteRequests(win);
+  await setTheme(win, 'light');
+  // Main's fetch, stubbed in main: each badge is the fixture PNG, and nothing leaves the machine.
+  const png = [...fs.readFileSync(path.join(PREVIEW_FIXTURES, PREVIEW_FILES.png))];
+  await app.evaluate(({ ipcMain }, { channel, bytes }) => {
+    const asked: string[] = [];
+    (globalThis as RemoteStub).ordewellRemoteAsked = asked;
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, (_event, url: string) => { asked.push(url); return { ok: true, data: new Uint8Array(bytes), type: 'image/png' }; });
+  }, { channel: 'ordewell:preview.remoteImage', bytes: png });
+  const asked = (): Promise<string[]> => app?.evaluate(() => [...((globalThis as RemoteStub).ordewellRemoteAsked ?? [])]) ?? Promise.resolve([]);
+
+  const viewer = await openPreview(win, README_LIKE, { view: 'preview' });
+  const doc = viewer.getByRole('document', { name: 'Markdown preview' });
+  await expect(doc).toBeVisible({ timeout: 30_000 });
+  await expect(viewer.getByText('Remote images are not loaded.')).toBeVisible();
+  const load = viewer.getByRole('button', { name: 'Load remote images' });
+  const box = await load.boundingBox();
+  expect(box?.width).toBeGreaterThanOrEqual(24);
+  expect(box?.height).toBeGreaterThanOrEqual(24);
+  expect(await asked()).toEqual([]);
+
+  // From the keyboard: the button takes focus and Enter presses it.
+  await load.focus();
+  await win.keyboard.press('Enter');
+  await expect(load).toHaveCount(0);
+  for (const name of ['Badge one', 'Badge two', 'Badge three']) {
+    const badge = doc.getByRole('img', { name });
+    await expect(badge).toBeVisible({ timeout: 30_000 });
+    await expect(badge).toHaveAttribute('src', /^blob:/);
+  }
+  // Really drawn: every picture decoded, the badges with the logos and the bands.
+  expect(await drawnPictures(doc)).toBe(5);
+  expect((await asked()).sort()).toEqual(['https://example.com/badge.svg', 'https://example.com/x.png', 'https://img.shields.io/badge/a-b-blue.svg']);
+
+  // To the source and back: the file still has its remote images, and the line does not ask again.
+  await doc.focus();
+  await win.keyboard.press('ControlOrMeta+Shift+V');
+  await expect(doc).toHaveCount(0);
+  const tab = win.getByRole('main', { name: 'Centre' }).locator('.ft').first();
+  await tab.getByRole('button', { name: 'Preview' }).click();
+  await expect(tab.getByRole('document', { name: 'Markdown preview' }).getByRole('img', { name: 'Badge one' })).toBeVisible({ timeout: 30_000 });
+  await expect(tab.getByRole('button', { name: 'Load remote images' })).toHaveCount(0);
+  // The page itself asked the network for nothing: main did, through the stub.
+  expect(remote).toEqual([]);
+});

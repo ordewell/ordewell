@@ -174,9 +174,16 @@ style, frame, object, form, svg or math, no handler, style, class, id, name or
 target, and a URL only when it is http, https, mailto or relative. Only then
 does the preview add its own attributes. An image, from Markdown or HTML, is
 a slot the preview fills with a `blob:` of bytes read through the daemon,
-a `<picture>` choosing its source by the app's theme; a remote image is not
-loaded and shows its alt text. A link to another Markdown file opens its
-preview, at the heading its fragment names.
+a `<picture>` choosing its source by the app's theme. A remote image shows
+its alt text until the user presses Load remote images for that document,
+since an image URL in a file an agent wrote can carry data out. Main then
+fetches each https image over Node's https, never the renderer: only from a
+public address, checked on the connection it really uses and on each of at
+most three redirects, with no cookie, credential or referrer, only an image
+type, at most 10 MiB, and hands back the bytes for a `blob:`, so the
+renderer's policy gains no remote source. The choice is kept in the page's
+memory for that file until the app quits. A link to another Markdown file
+opens its preview, at the heading its fragment names.
 
 ## Testing decisions
 
@@ -254,3 +261,4 @@ preview, at the heading its fragment names.
 - 2026-12-09 — R7: `files.content` answers a file's bytes for a preview with `encoding=base64`, under its own cap; the desktop previews Markdown, images, video, PDF, Word and spreadsheets with the libraries and policy in Previews.
 - 2026-12-10 — R7: a bytes answer carries its `hash`, and `unlessHash` answers `unchanged`; Previews: SVG keeps its source behind the toggle, a line request opens the source, focus follows the toggle, a delimited file that is not UTF-8 is read as bytes, a web link that does not open says why, and a PDF canvas is capped.
 - 2026-12-12 — Previews: a Markdown document draws its raw HTML through a sanitizer and GitHub's allowlist, its pictures by the app's theme, and GitHub's task lists, footnotes, alerts and autolinks; remote images stay unloaded.
+- 2026-12-12 — Previews: a document's remote images load once the user asks, fetched by main from public https addresses only and handed to the page as bytes.

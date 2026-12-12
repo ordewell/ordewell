@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { Button } from '@ordewell/ui/design';
 import { loadMonaco, type MonacoApi } from '../../../../monaco';
 import { useChangesOnDisk } from '../live';
 import { chosenSource, leaveAsText, showImage } from '../markdown/images';
+import { allowRemoteImages, fetchRemoteImage, MAX_REMOTE_IMAGES, REMOTE_NOTES, remoteImagesAllowed } from '../markdown/remote';
 import { fragmentOf, linkKind, renderMarkdown, resolveInRepo } from '../markdown/render';
 import { useWebLink } from '../shell';
 import type { PreviewFile, ViewerProps } from '../types';
@@ -12,7 +14,8 @@ import '../markdown/markdown.css';
  * tab read, or the unsaved buffer when there is one, through the preview's own
  * markdown-it (markdown/render.ts). Nothing in it runs or loads by itself:
  * links go through one click handler, images of the repository arrive as
- * blob: URLs of bytes read through the daemon, remote images not at all.
+ * blob: URLs of bytes read through the daemon, and remote images only once
+ * the user asks, as blob: URLs of bytes main fetched (markdown/remote.ts).
  */
 
 /** The image viewer's cap (registry.ts): a larger image in a document is left as its alt text. */
@@ -64,20 +67,27 @@ function imageType(path: string, contentType: string): string {
   return TYPES[extension] ?? contentType;
 }
 
-/** The blob: URLs one drawing of a document made, by the file each holds. */
-interface Images { urls: Map<string, Promise<string | undefined>>; live: boolean }
+/** A remote image of one drawing: its blob: URL, or why there is none. */
+type RemoteShown = { url: string } | { reason: string };
+
+/** The blob: URLs one drawing of a document made, by the file each holds, and by the remote URL. */
+interface Images { urls: Map<string, Promise<string | undefined>>; remote: Map<string, Promise<RemoteShown>>; live: boolean }
 
 /** A file the preview renders as a document: a link to one opens its preview, not its source. */
 const MARKDOWN = /\.(md|markdown)$/i;
 
-export default function MarkdownViewer({ path, file, readBytes, openFile, openPreview, anchor }: ViewerProps): JSX.Element {
+export default function MarkdownViewer({ path, fileKey, file, readBytes, openFile, openPreview, anchor }: ViewerProps): JSX.Element {
   const [text, setText] = useState(() => textOf(file));
   useEffect(() => { setText(textOf(file)); }, [file]);
   const html = useMemo(() => renderMarkdown(text), [text]);
   const root = useRef<HTMLDivElement>(null);
-  const images = useRef<Images>({ urls: new Map(), live: false });
+  const images = useRef<Images>({ urls: new Map(), remote: new Map(), live: false });
   const dark = useDark();
   const web = useWebLink();
+  const remoteKey = fileKey ?? path;
+  const [remoteOn, setRemoteOn] = useState(() => remoteImagesAllowed(remoteKey));
+  // Whether the drawing holds a remote picture the user has not asked for: the line that offers them.
+  const [remoteWaiting, setRemoteWaiting] = useState(false);
 
   // The file on disk changes while the preview is open: drawn anew when the window comes back, as the source is (live.ts).
   // Only when what is shown is the file on disk; an unsaved buffer stays as it is, and the source says the file changed.
@@ -86,11 +96,12 @@ export default function MarkdownViewer({ path, file, readBytes, openFile, openPr
   // One read and one blob: URL per image of the repository, however often the document shows it, and through
   // a theme change; each revoked when the document changes or the tab closes.
   useEffect(() => {
-    const own: Images = { urls: new Map(), live: true };
+    const own: Images = { urls: new Map(), remote: new Map(), live: true };
     images.current = own;
     return () => {
       own.live = false;
       for (const url of own.urls.values()) void url.then((made) => { if (made) URL.revokeObjectURL(made); });
+      for (const shown of own.remote.values()) void shown.then((made) => { if ('url' in made) URL.revokeObjectURL(made.url); });
     };
   }, [html, path, readBytes]);
 
@@ -112,14 +123,43 @@ export default function MarkdownViewer({ path, file, readBytes, openFile, openPr
       }
       return url;
     };
+    // One fetch per remote URL in a drawing, through a theme change too, and no more of them than the cap.
+    const loadRemote = (src: string): Promise<RemoteShown> => {
+      let shown = own.remote.get(src);
+      if (!shown) {
+        shown = own.remote.size >= MAX_REMOTE_IMAGES
+          ? Promise.resolve({ reason: REMOTE_NOTES.tooMany })
+          : fetchRemoteImage(src).then((result): RemoteShown => {
+            if (!result.ok) return { reason: result.reason };
+            if (!own.live) return { reason: REMOTE_NOTES.failed };
+            return { url: URL.createObjectURL(new Blob([result.data], { type: result.type })) };
+          });
+        own.remote.set(src, shown);
+      }
+      return shown;
+    };
     for (const slot of node.querySelectorAll<HTMLElement>('.md-image')) {
       const src = chosenSource(slot, dark, window.devicePixelRatio || 1);
-      if (slot.dataset.mdChosen === src && slot.dataset.mdState !== undefined) continue;
+      const asked = remoteOn && slot.dataset.mdState === 'remote';
+      if (slot.dataset.mdChosen === src && slot.dataset.mdState !== undefined && !asked) continue;
       slot.dataset.mdChosen = src;
       const kind = linkKind(src);
-      if (kind === 'external') {
+      if (kind === 'external' && !remoteOn) {
         leaveAsText(slot, 'remote', 'Remote image not loaded');
         slot.dataset.mdRemote = src;
+        continue;
+      }
+      if (kind === 'external') {
+        if (!/^https:/i.test(src)) { leaveAsText(slot, 'missing', REMOTE_NOTES.notHttps); continue; }
+        // Being fetched: its alt text alone, as a picture of the repository's is while it is read.
+        delete slot.dataset.mdState;
+        slot.removeAttribute('title');
+        slot.querySelector('.md-image-note')?.remove();
+        void loadRemote(src).then((shown) => {
+          if (!own.live || slot.dataset.mdChosen !== src) return;
+          if ('reason' in shown) { leaveAsText(slot, 'missing', shown.reason); return; }
+          showImage(slot, shown.url, () => { if (own.live) leaveAsText(slot, 'missing', 'The image could not be shown.'); });
+        });
         continue;
       }
       const target = kind === 'file' ? resolveInRepo(path, src) : undefined;
@@ -131,7 +171,15 @@ export default function MarkdownViewer({ path, file, readBytes, openFile, openPr
         showImage(slot, url, () => { if (own.live) leaveAsText(slot, 'missing', 'Image could not be shown'); });
       });
     }
-  }, [html, path, readBytes, dark]);
+    setRemoteWaiting(node.querySelector('.md-image[data-md-state="remote"]') !== null);
+  }, [html, path, readBytes, dark, remoteOn]);
+
+  const loadRemoteImages = (): void => {
+    allowRemoteImages(remoteKey);
+    setRemoteOn(true);
+    // The button goes once pressed: the keyboard goes to the document it was above.
+    root.current?.focus();
+  };
 
   // Code blocks in Monaco's colours, once Monaco is loaded; plain until then, or if it never is.
   useEffect(() => {
@@ -203,6 +251,12 @@ export default function MarkdownViewer({ path, file, readBytes, openFile, openPr
   return (
     <>
       {web.notice}
+      {remoteWaiting && (
+        <div className="md-remote">
+          <span>Remote images are not loaded.</span>
+          <Button size="sm" onClick={loadRemoteImages}>Load remote images</Button>
+        </div>
+      )}
       <div
         ref={root}
         className="md-preview"

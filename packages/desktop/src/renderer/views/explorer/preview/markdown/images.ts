@@ -5,7 +5,7 @@
  *
  * - none yet: its bytes are being read;
  * - `loaded`: an <img> drawn from a blob: URL;
- * - `remote`: an http(s) picture, not loaded; `data-md-remote` holds its URL;
+ * - `remote`: an http(s) picture the user has not asked to load; `data-md-remote` holds its URL;
  * - `missing`: nothing to show, with why.
  *
  * Only ever a blob: URL becomes an <img>'s src: a relative src would be
@@ -78,8 +78,8 @@ const SIZE = /^\d+(?:\.\d+)?%?$/;
 /**
  * Draws a slot from a blob: URL: its alt text, title, width, height and
  * alignment as the file gave them. `onError` hears an image that will not
- * decode. The click-to-load of remote images fills a `remote` slot through
- * here too, with a blob: URL of the bytes it fetched.
+ * decode. A remote image the user asked for is drawn through here too, from a
+ * blob: URL of the bytes main fetched (markdown/remote.ts).
  */
 export function showImage(slot: HTMLElement, blobUrl: string, onError: () => void): void {
   if (!blobUrl.startsWith('blob:')) throw new Error('An image of a document is drawn only from a blob: URL.');

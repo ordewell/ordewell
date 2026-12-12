@@ -94,6 +94,8 @@ describe('a remote window acts on its machine, never on this one', () => {
     terminalWrite: [[1, 'ls\r']], terminalResize: [[1, 100, 30]], terminalWord: [[1, 'left']],
     terminalOpenLink: [['file:///etc/passwd']], terminalClose: [[1]],
     clipboardReadText: [[]], clipboardWriteText: [['x']],
+    // A Markdown preview's remote image is fetched by this computer, and only over https (remoteImage/fetch.ts): this one is refused unsent.
+    previewRemoteImage: [['http://127.0.0.1:7433/api/sessions']],
   };
 
   const event = {
