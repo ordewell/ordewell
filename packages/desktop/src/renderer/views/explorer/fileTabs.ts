@@ -65,17 +65,48 @@ export function onLineRequest(listener: (key: string) => void): () => void {
   return () => { lineListeners.delete(listener); };
 }
 
+/**
+ * Headings to show in a file tab's preview, '' for its top: a link from one
+ * rendered Markdown document to another (`setup.md#part-two`). A tab asked
+ * for one shows its preview, as a tab asked for a line shows its source.
+ */
+const pendingAnchors = new Map<string, string>();
+const anchorListeners = new Set<(key: string) => void>();
+
+export function requestAnchor(tabKey: string, anchor: string): void {
+  pendingAnchors.set(tabKey, anchor);
+  for (const listener of anchorListeners) listener(tabKey);
+}
+
+export function hasAnchor(tabKey: string): boolean {
+  return pendingAnchors.has(tabKey);
+}
+
+export function takeAnchor(tabKey: string): string | undefined {
+  const anchor = pendingAnchors.get(tabKey);
+  pendingAnchors.delete(tabKey);
+  return anchor;
+}
+
+export function onAnchorRequest(listener: (key: string) => void): () => void {
+  anchorListeners.add(listener);
+  return () => { anchorListeners.delete(listener); };
+}
+
 export interface OpenFileOptions extends OpenTabOptions {
   line?: number;
+  /** Open on the preview, scrolled to this heading's anchor; '' for the top. */
+  anchor?: string;
 }
 
 /** Opens a file of `repo` in `scope`; a single click passes `preview`, a double click keeps it. */
 export function openFile(api: FrameApi, repo: string, path: string, scope: ViewScope, options: OpenFileOptions = {}): void {
-  const { line, ...tabOptions } = options;
+  const { line, anchor, ...tabOptions } = options;
   const session = scopeStoreFor(api).getSnapshot().session;
   const plain = { kind: 'file', id: fileTabId(repo, path), title: fileTabTitle(path, scope, session), scope };
   // A tab closed with unsaved edits reopens with them (drafts.ts), so it reopens marked.
   const ref = { ...plain, title: withDirtyMark(plain.title, hasDraft(tabKey(plain))) };
   if (line !== undefined) requestLine(tabKey(ref), line);
+  if (anchor !== undefined) requestAnchor(tabKey(ref), anchor);
   api.openTab(ref, tabOptions);
 }

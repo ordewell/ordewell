@@ -44,6 +44,14 @@ export interface ViewerProps {
   readBytes(path: string, unlessHash?: string): Promise<FileBytes>;
   /** Opens another file of the same repository and scope in a tab, by its path in the repository: Markdown's relative links. */
   openFile?(path: string): void;
+  /**
+   * Opens another file of the same repository and scope in its preview, as
+   * {@link openFile} opens it, scrolled to a heading's anchor ('' for its top):
+   * a Markdown document's links to another.
+   */
+  openPreview?(path: string, anchor: string): void;
+  /** A heading to scroll to once drawn, asked for by a link in another document: a new object for each ask. */
+  anchor?: { fragment: string };
   /** The viewer cannot draw this file: the shell shows its error state, with a way to the file in an editor. */
   onError(message: string): void;
   /**
