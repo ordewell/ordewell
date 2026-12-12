@@ -6,6 +6,7 @@ import { flattenTasks, type LegacyPlanState } from '../models/Task';
 import { forgetSavedRun, listSessions, readSession } from '../utils/sessionStore';
 import { savedRunLooksLive } from './landingInterlock';
 import { mergePastChecksConfirmation } from './mergeWording';
+import type { RunnerModeInfo } from './ModeResolver';
 import { stateRootOf, worktreesDirOf } from './stateRoot';
 import { taskRefOf } from './TaskRefs';
 
@@ -51,6 +52,13 @@ export interface LeftoverSweepDeps {
    * run is that session's to clear (ADR-0062 G7), never the sweep's.
    */
   held(sessionId: string, plan: LegacyPlanState): boolean;
+  /**
+   * The modes of a runner installed here, for what makes an AI task a check
+   * (ADR-0031), as a session reads them from its registry. A runner it cannot
+   * name, or no lookup at all, reads as unknown, and any AI task on it that
+   * depends on a delegated task counts as that task's check (ADR-0055 D9).
+   */
+  runnerModes?(runner: string): readonly RunnerModeInfo[] | undefined;
 }
 
 /** A Merge, Discard or Remove the sweep would not do, worded for the user. */
@@ -118,7 +126,7 @@ export class LeftoverSweep {
    */
   async merge(sessionId: string, opts: { pastChecks?: boolean } = {}): Promise<{ result: IsolationMergeResult; freed: boolean }> {
     const judged = await this.listed(sessionId);
-    const checks = checksHolding(judged.run, judged.plan);
+    const checks = checksHolding(judged.run, judged.plan, this.deps);
     if (checks.length > 0 && opts.pastChecks !== true) throw new LeftoverMergeHold(checks);
     const result = await this.deps.isolation.mergeIntoCheckedOut(judged.run);
     if (result.outcome !== 'merged') return { result, freed: false };
@@ -173,7 +181,7 @@ export class LeftoverSweep {
     const named = (r: (typeof records)[number]) => titles.get(r.taskId) ?? r.title;
     const tasks = records.filter((r) => r.status !== 'merged').map(named);
     const landed = records.filter((r) => awaitsMerge(r)).map(named);
-    into.unmerged.push({ sessionId, goal: judged.goal, runId: run.id, tasks, landed, checks: checksHolding(run, judged.plan) });
+    into.unmerged.push({ sessionId, goal: judged.goal, runId: run.id, tasks, landed, checks: checksHolding(run, judged.plan, this.deps) });
   }
 
   private async judge(sessionId: string): Promise<Judged> {
@@ -225,13 +233,15 @@ function awaitsMerge(record: IsolationRun['tasks'][string] | undefined): boolean
 
 /**
  * The checks holding a merge of the run (ADR-0055 D9), named as a session's
- * Merge all names them. Read from the saved plan with no runner's modes, so
- * an AI task judges as it does in a session that has none: in plan mode.
+ * Merge all names them. Each runner's modes are read as a session reads them,
+ * so a runner whose read-only mode is not `plan` still has its checks; one
+ * nothing here can name holds, so the hold fails closed.
  */
-function checksHolding(run: IsolationRun, plan: LegacyPlanState): string[] {
+function checksHolding(run: IsolationRun, plan: LegacyPlanState, deps: Pick<LeftoverSweepDeps, 'runnerModes'>): string[] {
   const tasks = flattenTasks(plan.tasks);
   if (!tasks.some((t) => t.type === 'delegated')) return [];
-  return checksHoldingMerge(tasks, (id) => awaitsMerge(run.tasks[id])).map((check) => `${taskRefOf(plan.tasks, check.id) ?? `#${check.order}`} "${check.title}"`);
+  const runnerModes = Object.fromEntries(tasks.map((t) => [t.assignedRunner, deps.runnerModes?.(t.assignedRunner)]));
+  return checksHoldingMerge(tasks, (id) => awaitsMerge(run.tasks[id]), { runnerModes }).map((check) => `${taskRefOf(plan.tasks, check.id) ?? `#${check.order}`} "${check.title}"`);
 }
 
 /** Where the run keeps its worktrees: `.ordewell/worktrees/<run-id>`. */

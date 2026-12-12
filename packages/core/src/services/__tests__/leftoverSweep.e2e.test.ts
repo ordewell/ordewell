@@ -5,6 +5,7 @@ import { createEmptyPlan, type Task } from '../../models/Task';
 import { fakeConfig, removeDir } from '../../testing';
 import { loadSession, saveSession } from '../../utils/sessionStore';
 import { LeftoverMergeHold, LeftoverRefusal, LeftoverSweep } from '../leftoverSweep';
+import { ORDEWELL_FULL_MODE, ORDEWELL_MODES, ORDEWELL_READ_ONLY_MODE } from '../../plugins/builtin/ordewell.manifest';
 import { hasGit, create, git, task, roots, repo, branches, replaceGitFile } from './gitWorktreeIsolationKit';
 
 afterEach(async () => {
@@ -196,8 +197,8 @@ describe.skipIf(!hasGit)('LeftoverSweep actions', () => {
     expect(loadSession(SESSION, dir)!.plan.mergedRun).toBe(run.id);
   });
 
-  /** A saved run whose delegated task landed `delegated.txt`, and whose one check of it failed. */
-  async function savedDelegatedRun() {
+  /** A saved run whose delegated task landed `delegated.txt`, and whose one check of it failed: a read-only script, or `checkAs`. */
+  async function savedDelegatedRun(checkAs: Partial<Task> = {}) {
     const dir = repo();
     const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
     const run = await iso.startRun(dir);
@@ -206,7 +207,7 @@ describe.skipIf(!hasGit)('LeftoverSweep actions', () => {
     const { cwd } = await iso.prepare(delegated, run);
     writeFileSync(join(cwd, 'delegated.txt'), 'delegated work\n');
     expect(await iso.integrate(delegated, run)).toBe('merged');
-    const check: Task = { ...task(2, 'Check it'), type: 'script', readOnly: true, script: 'npm test', dependencies: [delegated.id], status: 'failed' };
+    const check: Task = { ...task(2, 'Check it'), type: 'script', readOnly: true, script: 'npm test', dependencies: [delegated.id], status: 'failed', ...checkAs };
     const plan = { ...createEmptyPlan(), runners: ['claude-code'], tasks: [{ ...delegated, status: 'completed' as const }, check], generatedAt: '2026-01-01T00:00:00.000Z', isolation: { run, resolvers: {} } };
     saveSession(plan, 'Delegated goal', dir, SESSION);
     return { dir, iso, run };
@@ -237,5 +238,42 @@ describe.skipIf(!hasGit)('LeftoverSweep actions', () => {
     expect(freed).toBe(true);
     expect(readFileSync(join(dir, 'delegated.txt'), 'utf-8')).toBe('delegated work\n');
     expect(loadSession(SESSION, dir)!.plan.mergedRun).toBe(run.id);
+  });
+
+  /** An AI check on Ordewell's own runner, whose read-only mode is `read-only`, not `plan`. */
+  const ordewellCheck: Partial<Task> = { type: 'ai', assignedRunner: 'anthropic', taskMode: ORDEWELL_READ_ONLY_MODE, readOnly: undefined, script: undefined };
+
+  it('holds Merge past a failed AI check on a runner whose read-only mode is not plan, read from the runner\'s modes', async () => {
+    const { dir, iso, run } = await savedDelegatedRun(ordewellCheck);
+    const sweep = new LeftoverSweep({ workspace: dir, isolation: iso, held: () => false, runnerModes: (runner) => (runner === 'anthropic' ? ORDEWELL_MODES : undefined) });
+    expect((await sweep.read()).unmerged[0]?.checks).toEqual(['#2 "Check it"']);
+
+    const held = await sweep.merge(SESSION).catch((err: unknown) => err);
+
+    expect(held).toBeInstanceOf(LeftoverMergeHold);
+    expect(existsSync(join(dir, 'delegated.txt'))).toBe(false);
+    expect(loadSession(SESSION, dir)!.plan.isolation?.run.id).toBe(run.id);
+  });
+
+  it('holds Merge past a failed AI check whose runner it cannot read: the hold fails closed', async () => {
+    const { dir, iso } = await savedDelegatedRun(ordewellCheck);
+    const sweep = new LeftoverSweep({ workspace: dir, isolation: iso, held: () => false });
+
+    const held = await sweep.merge(SESSION).catch((err: unknown) => err);
+
+    expect(held).toBeInstanceOf(LeftoverMergeHold);
+    expect((held as LeftoverMergeHold).checks).toEqual(['#2 "Check it"']);
+    expect(existsSync(join(dir, 'delegated.txt'))).toBe(false);
+  });
+
+  it('merges past an AI task that depends on the delegated one in a mode that is not read-only: it is no check', async () => {
+    const { dir, iso } = await savedDelegatedRun({ ...ordewellCheck, taskMode: ORDEWELL_FULL_MODE });
+    const sweep = new LeftoverSweep({ workspace: dir, isolation: iso, held: () => false, runnerModes: () => ORDEWELL_MODES });
+    expect((await sweep.read()).unmerged[0]?.checks).toEqual([]);
+
+    const { result } = await sweep.merge(SESSION);
+
+    expect(result.outcome).toBe('merged');
+    expect(readFileSync(join(dir, 'delegated.txt'), 'utf-8')).toBe('delegated work\n');
   });
 });

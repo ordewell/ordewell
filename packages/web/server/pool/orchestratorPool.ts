@@ -568,6 +568,8 @@ export class OrchestratorPool {
       workspace: ws,
       isolation: this.leftoverDeps.isolation ?? createWorktreeIsolation({ config: new WebConfig() }),
       held: (sessionId) => this.holds(sessionId, ws) || (this.leaseHost ?? processLeaseHost()).peek(sessionId, ws) !== null,
+      // As a session reads them, so a check on a runner whose read-only mode is not `plan` still holds a Merge (ADR-0055 D9).
+      runnerModes: (runner) => this.registry.getManifest(runner)?.modes,
     });
   }
 
