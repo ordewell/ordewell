@@ -129,6 +129,26 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group: undeclared repos 
     expect(() => writeFileSync(join(cwd, 'web', 'index.html'), 'again\n')).toThrow(/EACCES|EPERM/);
   });
 
+  // Its list may change while it runs (a planner edit while it waits, a user's edit): the snapshots it was given are checked all the same.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('refuses the landing of a task that wrote a snapshot, after its list was removed or widened to that repo', async () => {
+    for (const repos of [undefined, ['api', 'web']]) {
+      const { dir, iso, run } = await startGroup();
+      const first = declaring(1, 'Api only', ['api']);
+      const one = await iso.prepare(first, run);
+      writeFileSync(join(one.cwd, 'api', 'route.ts'), 'route\n');
+      const web = join(one.cwd, 'web');
+      chmodSync(web, 0o755);
+      chmodSync(join(web, 'index.html'), 0o644);
+      writeFileSync(join(web, 'index.html'), 'CHANGED BY TASK 1\n');
+      const apiTip = git(join(dir, 'api'), 'rev-parse', `ordewell/${run.id}/integration`);
+
+      expect(await iso.integrate({ ...first, repos }, run), String(repos)).toBe('failed');
+      expect(run.tasks['task-1'].lostSnapshotWrites).toEqual(['web']);
+      expect(run.tasks['task-1'].undeclaredWrites).toBeUndefined();
+      expect(git(join(dir, 'api'), 'rev-parse', `ordewell/${run.id}/integration`)).toBe(apiTip);
+    }
+  });
+
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('takes a written snapshot again for the next task, and holds every task that had it to the write', async () => {
     const { iso, run } = await startGroup();
     const first = declaring(1, 'Api only', ['api']);

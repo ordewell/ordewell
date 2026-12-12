@@ -235,6 +235,20 @@ describe('an edit to the tasks a plan holds, in a repo group', () => {
     if (!merged.ok) throw new Error(merged.errors.join('; '));
     expect(merged.tasks.find((t) => t.title === 'Both')?.repos).toEqual(['api', 'web']);
   });
+
+  it('gives a merged task every repo when a merged change task names none, and ignores a read-only one, which names none either', () => {
+    const merged = edit([{ op: 'merge', taskIds: ['a', 'old'], merged: { title: 'Both', sliceType: 'AFK', autonomy: 'AFK' } }]);
+
+    if (!merged.ok) throw new Error(merged.errors.join('; '));
+    const both = merged.tasks.find((t) => t.title === 'Both')!;
+    expect(both.repos).toBeUndefined();
+    expect(declaredWrites(both, GROUP)).toBeUndefined();
+
+    const look = createTask({ id: 'look', order: 4, title: 'Task look', prompt: 'look', assignedRunner: 'claude-code', taskMode: 'plan', sliceType: 'AFK', autonomy: 'AFK' });
+    const withLook = applyTaskOps([...plan(), look], [{ op: 'merge', taskIds: ['a', 'look'], merged: { title: 'Both', sliceType: 'AFK', autonomy: 'AFK' } }] as TaskOp[], runners, { modelsByRunner: {}, runnerModes: modes }, undefined, { repos: GROUP });
+    if (!withLook.ok) throw new Error(withLook.errors.join('; '));
+    expect(withLook.tasks.find((t) => t.title === 'Both')?.repos).toEqual(['api']);
+  });
 });
 
 describe('the one check a planner\'s change meets, in a repo group', () => {

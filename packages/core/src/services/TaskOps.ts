@@ -483,8 +483,11 @@ export function applyTaskOps(
         // Read-only only when every merged task was: one that writes makes the merged task write.
         const writes = toMerge.find((t) => !isReadOnly(t, catalog));
         const stories = [...new Set(toMerge.flatMap((t) => t.userStoriesCovered ?? []))];
-        // The merged task does the work of each, so it may write what any of them could.
-        const repos = [...new Set(toMerge.flatMap((t) => t.repos ?? []))];
+        // The merged task does the work of each, so it may write what any of them could:
+        // every repo, when one that changes repo files names none (D48). A read-only,
+        // research or ops task names none and changes none, so it adds nothing.
+        const everyRepo = toMerge.some((t) => t.type === 'ai' && !t.ops && !t.research && !isReadOnly(t, catalog) && !t.repos?.length);
+        const repos = everyRepo ? [] : [...new Set(toMerge.flatMap((t) => t.repos ?? []))];
         const planned = plannedTask(spec, intake, {
           freshIds: true,
           newId,

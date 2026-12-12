@@ -1783,20 +1783,23 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     // The repos it read through the run's snapshots are checked too: their
     // modes were the runner's to lift, and a write there reaches no branch for
     // the check above to see. Each written one is taken again for the tasks after.
-    if (declared) {
+    // Every snapshot it was given is checked, whatever its repos say now: a
+    // list widened or removed since it was prepared leaves its snapshots
+    // linked, and a write there is lost all the same.
+    const snapshots = run.repos.filter((repo) => !record.repos[repo.path] && isLink(path.join(record.workspace, repo.path)));
+    if (snapshots.length > 0) {
       await this.admin(stateRootOf(run), async () => {
-        for (const repo of run.repos) {
-          if (!record.repos[repo.path] && isLink(path.join(record.workspace, repo.path))) await this.snapshotFor(run, repo);
-        }
+        for (const repo of snapshots) await this.snapshotFor(run, repo);
       });
     }
-    const written = declared ? (record.snapshotWrites ?? []).filter((repoPath) => !declared.includes(repoPath)) : [];
+    // Only ever a repo this attempt had as a snapshot: a write there reached no branch, declared now or not.
+    const written = record.snapshotWrites ?? [];
     const undeclared = declared ? run.repos.filter((repo) => !declared.includes(repo.path) && changed.includes(repo)) : [];
-    if (declared && (undeclared.length > 0 || written.length > 0)) {
+    if (undeclared.length > 0 || written.length > 0) {
       // Work on its branches is kept for a landing once its repos include them;
       // a snapshot write is not: it is gone, and may not be this task's at all.
       const why = [
-        ...(undeclared.length > 0 ? [undeclaredWritesError(undeclared.map((repo) => repo.path), declared)] : []),
+        ...(declared && undeclared.length > 0 ? [undeclaredWritesError(undeclared.map((repo) => repo.path), declared)] : []),
         ...(written.length > 0 ? [snapshotWritesError(written)] : []),
       ].join('; ');
       const first = run.repos.find((repo) => undeclared.includes(repo) || written.includes(repo.path))!;
