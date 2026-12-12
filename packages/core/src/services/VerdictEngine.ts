@@ -518,14 +518,14 @@ function statusText(status: ScriptStatus): string {
 
 /**
  * The tail is all a verdict quotes, and a long command's failure is often
- * above it, so a reason points at the file that holds the whole output.
+ * above it, so a reason points at the file that holds the output.
  */
 function withTail(reason: string, errorTail: string, fullOutput?: ScriptFullOutput): string {
   const tail = errorTail.trim();
   const quoted = tail ? `${reason}\n\nThe end of its error output:\n${tail}` : reason;
   if (!fullOutput) return quoted;
-  // No full stop after a path: it would be copied with it.
-  const cut = fullOutput.droppedChars > 0 ? `, except its last ${fullOutput.droppedChars} characters, which were not saved.` : '';
+  // No full stop after a path: it would be copied with it. The file keeps the ends of a long output (`ScriptRunner`'s FULL_OUTPUT_END_CHARS).
+  const cut = fullOutput.droppedChars > 0 ? `, except ${fullOutput.droppedChars} characters from its middle, which were dropped between its first and last 1 MB.` : '';
   return `${quoted}\n\nAll of its output is in ${fullOutput.file}${cut}`;
 }
 

@@ -1,0 +1,94 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { listPins, migratePins, pinnedFirst, pinSession, unpinSession } from '../sessionPins';
+
+let workspace: string;
+beforeEach(() => { workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-pins-')); });
+afterEach(() => { fs.rmSync(workspace, { recursive: true, force: true }); });
+
+describe('a workspace\'s pinned sessions', () => {
+  it('lists none before anything is pinned', () => {
+    expect(listPins(workspace)).toEqual([]);
+  });
+
+  it('lists a pinned session, the most recently pinned last, kept in .ordewell/pins.json', () => {
+    pinSession(workspace, 'session-a');
+    pinSession(workspace, 'session-b');
+    expect(listPins(workspace)).toEqual(['session-a', 'session-b']);
+    expect(JSON.parse(fs.readFileSync(path.join(workspace, '.ordewell', 'pins.json'), 'utf8')).pins).toEqual(['session-a', 'session-b']);
+  });
+
+  it('unpins only the session named, and keeps the others in their order', () => {
+    for (const id of ['session-a', 'session-b', 'session-c']) pinSession(workspace, id);
+    expect(unpinSession(workspace, 'session-b')).toEqual(['session-a', 'session-c']);
+    expect(listPins(workspace)).toEqual(['session-a', 'session-c']);
+  });
+
+  it('keeps a pinned session where it was when it is pinned again', () => {
+    pinSession(workspace, 'session-a');
+    pinSession(workspace, 'session-b');
+    expect(pinSession(workspace, 'session-a')).toEqual(['session-a', 'session-b']);
+  });
+
+  // The desktop used to let the earliest go past fifty: only an unpin removes one now.
+  it('keeps every pin, however many', () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `session-${i}`);
+    for (const id of ids) pinSession(workspace, id);
+    expect(listPins(workspace)).toEqual(ids);
+  });
+
+  it('refuses an id no session could have, and leaves the list as it was', () => {
+    pinSession(workspace, 'session-a');
+    for (const id of ['', 'x'.repeat(257), 'a\0b']) expect(() => pinSession(workspace, id)).toThrow();
+    expect(listPins(workspace)).toEqual(['session-a']);
+  });
+
+  it('moves an unreadable file aside rather than writing over it', () => {
+    fs.mkdirSync(path.join(workspace, '.ordewell'), { recursive: true });
+    fs.writeFileSync(path.join(workspace, '.ordewell', 'pins.json'), '{"pins": ["session-a"');
+    const warns: string[] = [];
+    expect(pinSession(workspace, 'session-b', { warn: (_ctx: string, msg: string) => { warns.push(msg); } })).toEqual(['session-b']);
+    expect(fs.readdirSync(path.join(workspace, '.ordewell')).filter((f) => f.endsWith('.corrupt'))).toHaveLength(1);
+    expect(warns.join('\n')).toContain('moved aside');
+  });
+});
+
+describe('a session list with its pins laid over it', () => {
+  const rows = [{ id: 'new' }, { id: 'middle' }, { id: 'old' }];
+
+  it('keeps the list\'s own order when nothing is pinned', () => {
+    expect(pinnedFirst(rows, []).map((r) => r.id)).toEqual(['new', 'middle', 'old']);
+  });
+
+  it('puts the pinned rows first, each part in the list\'s own order, and ignores a pin the list lacks', () => {
+    expect(pinnedFirst(rows, ['gone', 'old', 'middle']).map((r) => r.id)).toEqual(['middle', 'old', 'new']);
+  });
+});
+
+describe('pins taken in from a surface that kept its own', () => {
+  it('adds them after the pins already here, losing none of either', () => {
+    pinSession(workspace, 'session-here');
+    expect(migratePins(workspace, 'desktop:/repo', ['session-a', 'session-here', 'session-b'])).toEqual({ migrated: true, pins: ['session-here', 'session-a', 'session-b'] });
+    expect(listPins(workspace)).toEqual(['session-here', 'session-a', 'session-b']);
+  });
+
+  it('takes a source in once: offered again, after an unpin, it brings back nothing', () => {
+    migratePins(workspace, 'desktop:/repo', ['session-a', 'session-b']);
+    unpinSession(workspace, 'session-a');
+    expect(migratePins(workspace, 'desktop:/repo', ['session-a', 'session-b'])).toEqual({ migrated: false, pins: ['session-b'] });
+    expect(listPins(workspace)).toEqual(['session-b']);
+  });
+
+  it('records a source with no pins too, and another source still comes in', () => {
+    expect(migratePins(workspace, 'desktop:/repo', []).migrated).toBe(true);
+    expect(migratePins(workspace, 'desktop:/repo', ['session-a']).migrated).toBe(false);
+    expect(migratePins(workspace, 'desktop:ssh://box/repo', ['session-c'])).toEqual({ migrated: true, pins: ['session-c'] });
+  });
+
+  it('refuses the whole offer if any id is not one, recording nothing', () => {
+    expect(() => migratePins(workspace, 'desktop:/repo', ['session-a', ''])).toThrow();
+    expect(migratePins(workspace, 'desktop:/repo', ['session-a'])).toEqual({ migrated: true, pins: ['session-a'] });
+  });
+});

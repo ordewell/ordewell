@@ -178,6 +178,8 @@ export interface SessionView {
   createdAt: string;
   /** The other machines on it as the list said, on the machine doing the work (ADR-0084 M9). */
   connected?: readonly ConnectedMachine[];
+  /** What its data dir holds on disk, as the daemon measured it; absent from a daemon older than that. */
+  dataBytes?: number;
 }
 
 export interface ModelView {
@@ -567,6 +569,8 @@ export interface TuiState {
   planScroll: number | null;
   runners: RunnerView[];
   sessions: SessionView[];
+  /** The workspace's pinned session ids, as the daemon's one list holds them: the session picker shows them first. */
+  sessionPins: string[];
   /** The open `/rewind` picker's rows; `null` until the daemon has answered. */
   rewindTargets: RewindTargetView[] | null;
   /** The runner accounts and the agents that take them (ADR-0082); `null` until the daemon has answered. */
@@ -955,6 +959,7 @@ export const STATE_SCOPE = {
   planScroll: 'session',
   runners: 'workspace',
   sessions: 'workspace',
+  sessionPins: 'workspace',
   rewindTargets: 'session',
   accounts: 'workspace',
   models: 'workspace',
@@ -1075,6 +1080,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     planScroll: null,
     runners: [],
     sessions: [],
+    sessionPins: [],
     rewindTargets: null,
     accounts: null,
     models: [],

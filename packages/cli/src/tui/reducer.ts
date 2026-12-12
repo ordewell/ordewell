@@ -19,7 +19,7 @@ import { disarmStop, drainQueue, forceSendPlanner, giveBackToEditor, giveBackUns
 import { applySettings, foldRun, followSession, leaveSession, planSnapshot, withRun } from './reducers/incoming';
 import { pulseAfter } from './plannerPulse';
 import { foldSavedFailure, reportTurnFailure } from './reducers/turnFailure';
-import { refillPicker, reseedRunnerChoice } from './reducers/pickers';
+import { refillPicker, refillSessionPicker, reseedRunnerChoice, SESSION_PICKERS } from './reducers/pickers';
 import { openStepperAt, refreshStepper } from './reducers/stepper';
 import { plannerStepper } from './reducers/plannerStepper';
 import {
@@ -472,7 +472,16 @@ function reduceAction(state: TuiState, action: Action): Step {
       ));
 
     case 'sessionsLoaded':
-      return step(refillPicker({ ...state, sessions: action.sessions }, ['load-session', 'delete-session']));
+      return step(refillSessionPicker({ ...state, sessions: action.sessions, sessionPins: action.pins ?? state.sessionPins }));
+
+    case 'sessionPinsLoaded':
+      return step(refillSessionPicker({ ...state, sessionPins: action.pins }));
+
+    // A list on screen reads again; a closed one is read afresh when it opens.
+    case 'sessionsChanged': {
+      const open = state.overlay?.kind === 'picker' && SESSION_PICKERS.includes(state.overlay.picker.action.kind);
+      return step(state, open ? [{ type: 'loadSessions' }] : []);
+    }
 
     case 'revertPreviewed':
       return stale(state, action.sessionId) ? step(state) : revertPreviewed(state, action.taskId, action.preview);

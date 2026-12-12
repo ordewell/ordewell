@@ -6,7 +6,7 @@ import {
 } from '@ordewell/core';
 import { describeConnectionRefused, isConnectionRefused } from '../daemon';
 import { RequestTimeoutError, UnreadableResponseError, deliveryOf, type ApiClient } from '../apiClient';
-import { DaemonRefusal, describeSignInOutcome, planEditChain, runnerEntryReadiness, waitForSignIn, type LoginEnd, type SignInVerdict } from '@ordewell/core';
+import { DaemonRefusal, describeSignInOutcome, planEditChain, runnerEntryReadiness, TRIMMED_LOGS_NOTE, waitForSignIn, type LoginEnd, type SignInVerdict } from '@ordewell/core';
 import { normalizeCatalog } from '../catalog';
 import { plannerSwitchRecall, uninstalledPlannerRefusal } from '../plannerModelSwitch';
 import type { Action, Effect } from './reducer';
@@ -26,7 +26,8 @@ export type OrdewellApi = Pick<ApiClient,
   | 'getTaskLogAttempts' | 'getTaskLog'
   | 'invokeTaskCommand' | 'answerEscalation' | 'approveTaskCheckpoint' | 'rejectTaskCheckpoint'
   | 'addTask' | 'updateTask' | 'removeTask'
-  | 'getSessions' | 'getSession' | 'adoptSession' | 'deleteSession' | 'closeSession'
+  | 'getSessions' | 'getSession' | 'adoptSession' | 'deleteSession' | 'closeSession' | 'recordSessionOpen'
+  | 'getSessionPins' | 'pinSession' | 'unpinSession'
   | 'getIsolationPreview' | 'revertPreview'
   | 'forkConversation' | 'rewindTargets' | 'rewindConversation' | 'compactConversation'
   | 'reviewRunDiff' | 'mergeRun' | 'discardRun' | 'cleanupRun' | 'continueWithStash' | 'continueWithoutIsolation' | 'resolveConflictAsTask'
@@ -99,6 +100,19 @@ export interface EffectDeps {
   claimFirstRunFeedback?(summary: ExecutionSummary): boolean;
   /** Opens `url` in the person's browser, resolving to whether one could be started. Absent, none can. */
   openLink?(url: string): Promise<boolean>;
+  /**
+   * Starts hearing the workspace's pins and opens change, whoever wrote them,
+   * as `sessionsChanged`; asked each time the session list is read. Absent
+   * (a TUI on another machine), only a session's socket says so.
+   */
+  followSessionList?(): void;
+  /**
+   * Told after each session list read that succeeded. A TUI on another
+   * machine has no files to watch here, and with no session's socket open
+   * nothing tells it of a pin made elsewhere: it reads an open picker's list
+   * again a little later (sessionListFollow's pollSessionList).
+   */
+  sessionListRead?(): void;
 }
 
 type UpdatePlanView = Extract<Action, { type: 'updatePlanned' }>['plan'];
@@ -814,6 +828,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       // after it.
       const link = sessionLink(deps, effect.sessionId);
       let goal: string | undefined;
+      let trimmed = false;
       try {
         await link.openFrom(async () => {
           // Adopting registers the session with the daemon, which is what makes the
@@ -825,6 +840,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
             ...(run ? { run } : {}),
             apply: () => {
               goal = adopted.goal;
+              trimmed = adopted.trimmedAt !== undefined;
               dispatch({ type: 'sessionLoaded', sessionId: effect.sessionId, goal: adopted.goal });
               dispatch(restoredChat(plan, effect.sessionId));
               dispatch({ type: 'planUpdated', plan, sessionId: effect.sessionId });
@@ -844,11 +860,16 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       }
       // The link closed under the load: nothing was drawn.
       if (goal === undefined) return;
+      // The user opened it, which every surface's list shows as its lastOpenedAt; a rejoin the TUI made itself is no open.
+      // Not waited on: an older daemon that cannot record it still loaded the session.
+      if (!effect.rejoined) void Promise.resolve().then(() => api.recordSessionOpen(effect.sessionId, workspace)).catch(() => undefined);
       // The restored session has its own run settings, seeded when it opened;
       // the file's values belong to whatever session starts next (ADR-0030).
       await reloadSettings(deps, effect.sessionId);
       const name = goal || effect.sessionId;
-      dispatch({ type: 'notice', message: effect.rejoined ? `Rejoined "${name}" on the daemon an earlier TUI left running.` : `Loaded "${name}".` });
+      const said = effect.rejoined ? `Rejoined "${name}" on the daemon an earlier TUI left running.` : `Loaded "${name}".`;
+      // Its task logs open empty: the session says why as it opens.
+      dispatch({ type: 'notice', message: trimmed ? `${said} ${TRIMMED_LOGS_NOTE}` : said });
       return;
     }
 
@@ -994,15 +1015,22 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
     }
 
+    // A refusal, a run holding unmerged work among them, comes back in the daemon's words.
     case 'deleteSession': {
-      const { ok } = await api.deleteSession(effect.sessionId, workspace);
+      const { ok, message } = await api.deleteSession(effect.sessionId, workspace, { discardUnmerged: effect.discardUnmerged === true });
       await loadSessions(deps);
       // The session is gone: a reconnect would open a socket on nothing.
       if (ok) sessionLink(deps, effect.sessionId).close();
       if (ok) dispatch({ type: 'sessionDeleted', sessionId: effect.sessionId });
       dispatch(ok
-        ? { type: 'notice', message: `Deleted ${effect.sessionId}.` }
-        : { type: 'failed', message: `Could not delete ${effect.sessionId}: no saved session was removed.` });
+        ? { type: 'notice', message: message ? `Deleted ${effect.sessionId}. ${message}` : `Deleted ${effect.sessionId}.` }
+        : { type: 'failed', message: `Could not delete ${effect.sessionId}: ${message ?? 'no saved session was removed.'}` });
+      return;
+    }
+
+    case 'setSessionPin': {
+      const { pins } = await (effect.pinned ? api.pinSession(effect.sessionId, workspace) : api.unpinSession(effect.sessionId, workspace));
+      dispatch({ type: 'sessionPinsLoaded', pins });
       return;
     }
 
@@ -1386,7 +1414,13 @@ async function loadModels(deps: EffectDeps, rediscover = false): Promise<void> {
 }
 
 async function loadSessions(deps: EffectDeps): Promise<void> {
+  // Before the read, so a pin made elsewhere after it is heard. A TUI that
+  // follows no session has no socket to hear one on.
+  deps.followSessionList?.();
+  // Read beside the list: a daemon that cannot answer them (one older than the pin routes) still lists the sessions.
+  const reading = Promise.resolve().then(() => deps.api.getSessionPins(deps.workspace)).then(({ pins }) => pins, () => undefined);
   const sessions = await deps.api.getSessions(deps.workspace);
+  const pins = await reading;
   const list: SessionView[] = sessions.map((s) => ({
     id: String(s.id),
     goal: String(s.goal ?? ''),
@@ -1394,8 +1428,11 @@ async function loadSessions(deps: EffectDeps): Promise<void> {
     status: String(s.status ?? ''),
     createdAt: String(s.createdAt ?? ''),
     ...(s.connected ? { connected: s.connected } : {}),
+    ...(typeof s.dataBytes === 'number' ? { dataBytes: s.dataBytes } : {}),
   }));
-  deps.dispatch({ type: 'sessionsLoaded', sessions: list });
+  deps.dispatch({ type: 'sessionsLoaded', sessions: list, ...(pins ? { pins } : {}) });
+  // After the read, so a daemon that cannot answer is not asked again on a timer.
+  deps.sessionListRead?.();
 }
 
 /**

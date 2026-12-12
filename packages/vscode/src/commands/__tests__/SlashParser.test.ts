@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { window, commands, __quickPicks, __resetQuickPicks, __setWorkspaceFolders } from '../../test/vscode.mock';
+import { window, commands, __quickPicks, __quickPickScript, __resetQuickPicks, __setWorkspaceFolders } from '../../test/vscode.mock';
 import { handleSlashCommand, isKnownSlashCommand, type SlashDeps } from '../SlashParser';
 import { saveSession, type DiscoveredModel, type LegacyPlanState } from '@ordewell/core';
 
@@ -74,7 +74,8 @@ describe('/sessions', () => {
       }
       const other = files.find((f) => f.endsWith('_bbbb0002.json'))!;
       __setWorkspaceFolders([ws]);
-      (window.showQuickPick as unknown as ReturnType<typeof vi.fn>).mockImplementationOnce(async (items: Array<{ sessionId: string }>) => items.find((i) => i.sessionId === 'session-aaaa0001'));
+      __resetQuickPicks();
+      __quickPickScript.push((pick) => pick.__accept(pick.items.findIndex((i) => (i as unknown as { sessionId: string }).sessionId === 'session-aaaa0001')));
       (commands.executeCommand as unknown as ReturnType<typeof vi.fn>).mockClear();
       reads.byFile.clear();
 
@@ -95,14 +96,13 @@ describe('/sessions', () => {
       saveSession({ tasks: [], runners: ['claude-code'], status: 'draft', generatedAt: '2026-01-01T00:00:00Z', lastUpdated: '2026-01-01T00:00:00Z' } as unknown as LegacyPlanState, 'g', ws, 'session-cwd00001');
       vi.spyOn(process, 'cwd').mockReturnValue(ws);
       __setWorkspaceFolders(undefined);
-      const showQuickPick = window.showQuickPick as unknown as ReturnType<typeof vi.fn>;
       const showWarningMessage = window.showWarningMessage as unknown as ReturnType<typeof vi.fn>;
-      showQuickPick.mockClear();
+      __resetQuickPicks();
       showWarningMessage.mockClear();
 
       await handleSlashCommand('/sessions', makeDeps());
 
-      expect(showQuickPick).not.toHaveBeenCalled();
+      expect(__quickPicks).toHaveLength(0);
       expect(showWarningMessage.mock.calls.filter(([text]) => String(text).startsWith('Ordewell needs an open folder'))).toHaveLength(1);
     } finally {
       vi.mocked(process.cwd).mockRestore();

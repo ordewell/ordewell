@@ -2680,7 +2680,11 @@ existing route that gains a field.
 |---|---|---|---|
 | GET | `/api/server` | `pid`, `port`, **`version`, `contract`** | changed — ADR-0063 H3 |
 | GET | `/api/workspaces`, `/api/workspaces/isolation-preview` | repositories, the branch each lands on, or why not isolated | |
-| GET | `/api/sessions` | id, goal, updated, lease holder | |
+| GET, POST | `/api/workspaces/leftovers`, `/leftovers/:sessionId/merge`, `/leftovers/:sessionId/discard`, `/leftovers/remove` | the Left over sidebar: earlier runs holding unmerged work, folders git can no longer read (`path`); each action, and the sweep at a workspace's first socket, says `leftovers_swept` | new — ADR-0013 |
+| GET | `/api/sessions` | id, goal, updated, **`lastOpenedAt?`**, **`trimmedAt?`**, **`dataBytes`**, lease holder | changed — `lastOpenedAt` set only by `/:id/open`; `trimmedAt` by the sweep's 60-day trim (ADR-0018 P1); `dataBytes` the session's data dir on disk |
+| GET, POST | `/api/sessions/pins`, `/api/sessions/pins/migrate` | the workspace's pinned ids, one list every surface shares; a surface's own pins taken in once per computer (machine headers, required) and `source` | new — contract 7 |
+| PUT, DELETE | `/api/sessions/:id/pin` | pin, unpin: the only way a pin goes | new — contract 7 |
+| POST | `/api/sessions/:id/open` | `lastOpenedAt`, when the user opens a session | new — contract 7 |
 | GET | `/api/sessions/:id` | plan, conversation, isolation view | |
 | POST | `/api/sessions/:id/load`, `/:id/close`; DELETE `/:id` | adopt, close, delete | |
 | GET | `/api/sessions/:id/tasks/:taskId/log[/:attempt]` | a task's log | |
@@ -2697,7 +2701,7 @@ existing route that gains a field.
 | GET | `/api/runners` | `id`, `name`, `enabled`, `auth?`, **`version?`** | changed — the Welcome runner cards (W1) |
 | GET | `/api/models`, `/api/settings`, `/api/settings/containers` | | |
 | GET, POST | `/api/approvals/:sessionId`, `/api/approvals/:sessionId/:approvalId` | pending approvals; the decision | |
-| WS | `/ws/session/:sessionId`, `/ws/session/:rootId/child/:childId` | `run_snapshot`, then stamped `SessionMessage`s | |
+| WS | `/ws/session/:sessionId`, `/ws/session/:rootId/child/:childId` | `run_snapshot`, then stamped `SessionMessage`s; unstamped `sessions_changed` on every socket of the workspace after a pin, unpin or open | |
 | GET | `/api/plans/:sessionId/tasks/:taskId/diff` | `names?`, `repo?`, `path?` → `TaskDiffResult` | **new** — ADR-0064 R2, R3 |
 | GET | `/api/files/tree` | `repo`, `scope`, `sessionId?`, `taskId?`, `dir` → entries with kind, ignored, git status | **new** — ADR-0064 |
 | GET | `/api/files/content` | `repo`, `scope`, `path` → `text` + `hash`, or `binary` / `too-large` / `gone`; with `encoding=base64`, the bytes, `contentType` and `hash` for a preview, or `unchanged` for an `unlessHash` the file still has | **new** — ADR-0064 R5, R7 |

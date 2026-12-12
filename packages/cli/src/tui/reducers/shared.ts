@@ -68,7 +68,10 @@ export type Effect =
   | { type: 'accountLogin'; runner: string; label: string }
   /** `rejoined`: it is the session of the daemon an earlier TUI left running. */
   | { type: 'loadSession'; sessionId: string; rejoined?: true }
-  | { type: 'deleteSession'; sessionId: string }
+  /** `discardUnmerged`: give up what the session's run holds that the user's branch lacks, which is otherwise refused. */
+  | { type: 'deleteSession'; sessionId: string; discardUnmerged?: true }
+  /** Pins or unpins it in the workspace's one list, the daemon's, which every surface shows. */
+  | { type: 'setSessionPin'; sessionId: string; pinned: boolean }
   | { type: 'forkConversation'; sessionId: string }
   /** `pick` is `/rewind <n>`: the messages are wanted to quote message n in the confirmation, not to fill the picker. */
   | { type: 'loadRewindTargets'; sessionId: string; pick?: number }
@@ -262,7 +265,11 @@ export type Action =
   /** `read` and `sessionId` say which read this answers, so a late one cannot paint another session's values (ADR-0030). */
   | { type: 'settingsLoaded'; settings: Partial<SettingsResponse>; read?: number; sessionId?: string }
   | { type: 'modelsLoaded'; models: ModelView[]; orchestratorModels?: ModelView[]; providers?: AiProvider[]; providerErrors?: Record<string, string>; runnerErrors?: Record<string, string>; plannerErrors?: Record<string, string>; modesByRunner?: Record<string, ModeView[]> }
-  | { type: 'sessionsLoaded'; sessions: SessionView[] }
+  /** `pins` absent: they could not be read (an older daemon), and the ones held stay. */
+  | { type: 'sessionsLoaded'; sessions: SessionView[]; pins?: string[] }
+  | { type: 'sessionPinsLoaded'; pins: string[] }
+  /** The daemon says the workspace's list or pins changed on some surface (`sessions_changed`). */
+  | { type: 'sessionsChanged' }
   | { type: 'sessionForked'; sessionId: string; goal: string }
   | { type: 'inputPrefilled'; text: string; sessionId?: string }
   | { type: 'revertPreviewed'; sessionId: string; taskId: string; preview: TaskRevertPreview }

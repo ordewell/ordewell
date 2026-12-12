@@ -55,8 +55,13 @@ import type {
   IsolationDiffResponse,
   IsolationMergeResponse,
   IsolationPreviewResponse,
+  LeftoverDiscardResponse,
+  LeftoverMergeResponse,
+  LeftoversResponse,
   MergeGateResponse,
   MergePreflightResponse,
+  MigratePinsRequest,
+  MigratePinsResponse,
   ModelsResponse,
   OkResponse,
   PlanEditResponse,
@@ -69,6 +74,8 @@ import type {
   SkillsResponse,
   ServerInfoResponse,
   SessionListResponse,
+  SessionOpenedResponse,
+  SessionPinsResponse,
   SessionResponse,
   SettingsResponse,
   SettingsUpdateResponse,
@@ -161,12 +168,24 @@ export const DAEMON_ROUTES = {
 
   'workspaces.list': row<WorkspacesResponse>()({ method: 'GET', path: '/api/workspaces' }),
   'workspaces.isolationPreview': row<IsolationPreviewResponse>()({ method: 'GET', path: '/api/workspaces/isolation-preview', query: WS }),
+  // What earlier runs left that waits for the user; the sweep that frees the rest says `leftovers_swept`, as each of these actions does.
+  'workspaces.leftovers': row<LeftoversResponse>()({ method: 'GET', path: '/api/workspaces/leftovers', query: WS }),
+  'workspaces.leftoverMerge': row<LeftoverMergeResponse, { pastChecks?: true } | undefined>()({ method: 'POST', path: '/api/workspaces/leftovers/:sessionId/merge', query: WS }),
+  'workspaces.leftoverDiscard': row<LeftoverDiscardResponse>()({ method: 'POST', path: '/api/workspaces/leftovers/:sessionId/discard', query: WS }),
+  'workspaces.leftoverRemove': row<OkResponse, { path: string }>()({ method: 'POST', path: '/api/workspaces/leftovers/remove', query: WS }),
 
   'sessions.list': row<SessionListResponse>()({ method: 'GET', path: '/api/sessions', query: WS }),
+  // The workspace's one pin list, every surface's: only these routes write it, and each change says `sessions_changed`.
+  'sessions.pins': row<SessionPinsResponse>()({ method: 'GET', path: '/api/sessions/pins', query: WS }),
+  'sessions.migratePins': row<MigratePinsResponse, MigratePinsRequest>()({ method: 'POST', path: '/api/sessions/pins/migrate', query: WS }),
+  'sessions.pin': row<SessionPinsResponse>()({ method: 'PUT', path: '/api/sessions/:id/pin', query: WS }),
+  'sessions.unpin': row<SessionPinsResponse>()({ method: 'DELETE', path: '/api/sessions/:id/pin', query: WS }),
+  // The user opened it: the one thing that moves its `lastOpenedAt`. A load does not, since a surface loads for other reasons.
+  'sessions.open': row<SessionOpenedResponse>()({ method: 'POST', path: '/api/sessions/:id/open', query: WS }),
   'sessions.get': row<SessionResponse>()({ method: 'GET', path: '/api/sessions/:id', query: WS, live: 'id' }),
   'sessions.load': row<AdoptSessionResponse>()({ method: 'POST', path: '/api/sessions/:id/load', query: WS }),
   'sessions.close': row<OkResponse>()({ method: 'POST', path: '/api/sessions/:id/close', query: WS }),
-  'sessions.delete': row<OkResponse>()({ method: 'DELETE', path: '/api/sessions/:id', query: WS }),
+  'sessions.delete': row<OkResponse>()({ method: 'DELETE', path: '/api/sessions/:id', query: [...WS, 'discardUnmerged'] }),
   'sessions.taskLog': row<TaskLogAttemptsResponse>()({ method: 'GET', path: '/api/sessions/:id/tasks/:taskId/log', query: WS, live: 'id' }),
   'sessions.taskLogAttempt': row<TaskLogResponse>()({ method: 'GET', path: '/api/sessions/:id/tasks/:taskId/log/:attempt', query: WS, live: 'id' }),
   // Under a session, so it reaches the daemon that holds it; it closes that machine's sockets on every session there.

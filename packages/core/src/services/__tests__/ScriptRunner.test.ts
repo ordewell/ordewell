@@ -137,15 +137,66 @@ describe('ScriptRunner: the whole output', () => {
     expect(seen).toBe('done\n');
   });
 
-  it('counts what a hard cap does not keep, and says so at the end of the file', async () => {
+  const MB = 1024 * 1024;
+
+  it('keeps the first and the last 1 MB of a longer output, with a line saying how much was dropped between them', async () => {
     const cwd = workspace();
     const file = path.join(cwd, '1.output.txt');
-    const run = await start({ commands: [js("process.stdout.write('x'.repeat(1000))")] }, { cwd, deps: { fullOutputFile: () => file, fullOutputMaxChars: 400 }, attempt: 1 });
+    // 3 MB in pipe-sized chunks: the head ends inside one, the tail spans many.
+    const body = `const MB = ${MB}; process.stdout.write('a'.repeat(MB - 5) + 'HEAD!'); process.stdout.write('m'.repeat(MB)); process.stdout.write('TAIL!' + 'z'.repeat(MB - 5))`;
+    const run = await start({ commands: [js(body)] }, { cwd, deps: { fullOutputFile: () => file }, attempt: 1 });
 
-    expect(await run.exit).toMatchObject({ fullOutput: { file, droppedChars: 600 } });
+    expect(await run.exit).toMatchObject({ outcome: 'passed', fullOutput: { file, droppedChars: MB } });
     const saved = fs.readFileSync(file, 'utf8');
-    expect(saved.startsWith('x'.repeat(400))).toBe(true);
-    expect(saved).toContain('600 more characters were not saved');
+    expect(saved).toBe(`${'a'.repeat(MB - 5)}HEAD!\n[Ordewell dropped ${MB} characters of output here, keeping its first and last ${MB}]\nTAIL!${'z'.repeat(MB - 5)}`);
+    // The session's own output and its log keep the bounds they always had.
+    expect(run.output().length).toBe(3 * MB);
+    expect(run.session.getOutput()).toBe('z'.repeat(256 * 1024));
+    const logged = ofType(run.events, 'script_output');
+    expect(logged.map((e) => e.text).join('')).toBe(`${'a'.repeat(32_000)}${'z'.repeat(16_000)}`);
+    expect(logged.at(-1)!.omittedChars).toBe(3 * MB - 48_000);
+  });
+
+  it('keeps an output of up to 2 MB whole, with no line about dropping any', async () => {
+    const cwd = workspace();
+    const file = path.join(cwd, '1.output.txt');
+    const body = `const MB = ${MB}; process.stdout.write('a'.repeat(MB)); process.stdout.write('MIDDLE'); process.stdout.write('z'.repeat(MB - 6))`;
+    const run = await start({ commands: [js(body)] }, { cwd, deps: { fullOutputFile: () => file }, attempt: 1 });
+
+    expect(await run.exit).toMatchObject({ outcome: 'passed', fullOutput: { file, droppedChars: 0 } });
+    expect(fs.readFileSync(file, 'utf8')).toBe(`${'a'.repeat(MB)}MIDDLE${'z'.repeat(MB - 6)}`);
+  });
+
+  it('keeps whole a character that straddles the end of the head', async () => {
+    const cwd = workspace();
+    const file = path.join(cwd, '1.output.txt');
+    const body = `const MB = ${MB}; process.stdout.write('a'.repeat(MB - 1) + String.fromCodePoint(0x1F600) + 'b'.repeat(10))`;
+    const run = await start({ commands: [js(body)] }, { cwd, deps: { fullOutputFile: () => file }, attempt: 1 });
+
+    expect(await run.exit).toMatchObject({ outcome: 'passed', fullOutput: { file, droppedChars: 0 } });
+    expect(fs.readFileSync(file, 'utf8')).toBe(`${'a'.repeat(MB - 1)}\u{1F600}${'b'.repeat(10)}`);
+  });
+
+  it('keeps whole an output of exactly 2 MB with a character straddling the end of the head', async () => {
+    const cwd = workspace();
+    const file = path.join(cwd, '1.output.txt');
+    // The head gives up the emoji's first half: the tail takes back that one unit, so nothing is dropped.
+    const body = `const MB = ${MB}; process.stdout.write('a'.repeat(MB - 1) + String.fromCodePoint(0x1F600) + 'b'.repeat(MB - 1))`;
+    const run = await start({ commands: [js(body)] }, { cwd, deps: { fullOutputFile: () => file }, attempt: 1 });
+
+    expect(await run.exit).toMatchObject({ outcome: 'passed', fullOutput: { file, droppedChars: 0 } });
+    expect(fs.readFileSync(file, 'utf8')).toBe(`${'a'.repeat(MB - 1)}\u{1F600}${'b'.repeat(MB - 1)}`);
+  });
+
+  it('never starts the tail with half of a character', async () => {
+    const cwd = workspace();
+    const file = path.join(cwd, '1.output.txt');
+    // The last 1 MB would begin with the emoji's second half: the whole emoji is dropped instead.
+    const body = `const MB = ${MB}; process.stdout.write('a'.repeat(MB)); process.stdout.write('m'.repeat(MB)); process.stdout.write(String.fromCodePoint(0x1F600) + 'z'.repeat(MB - 1))`;
+    const run = await start({ commands: [js(body)] }, { cwd, deps: { fullOutputFile: () => file }, attempt: 1 });
+
+    expect(await run.exit).toMatchObject({ outcome: 'passed', fullOutput: { file, droppedChars: MB + 2 } });
+    expect(fs.readFileSync(file, 'utf8')).toBe(`${'a'.repeat(MB)}\n[Ordewell dropped ${MB + 2} characters of output here, keeping its first and last ${MB}]\n${'z'.repeat(MB - 1)}`);
   });
 
   it('runs on without a file when it cannot be written', async () => {

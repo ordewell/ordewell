@@ -623,7 +623,10 @@ export class IsolationRunController {
     const found = await this.findLanded(run);
     if (this.run !== run) return 'unchanged';
     const outcome = found ? 'changed' : 'unchanged';
-    if (this.isOpen || !this.allMerged(run) || this.holdouts(run).length > 0) return outcome;
+    if (this.isOpen || !this.allMerged(run)) return outcome;
+    const holdouts = await this.holdouts(run);
+    if (this.run !== run) return 'unchanged';
+    if (this.isOpen || holdouts.length > 0) return outcome;
     // The record goes before git deletes the run's worktrees and branches: a
     // start that comes in meanwhile then mints a fresh run from HEAD instead
     // of continuing one whose branches are being deleted under it.
@@ -1270,7 +1273,7 @@ export class IsolationRunController {
   /**
    * Clear a settled run up once everything it landed is merged — and only
    * when nothing else is left in it: a live task, a worktree holding work
-   * that never landed, or one a start held at launch left, keeps the whole
+   * the user's branch lacks, or one a start held at launch left, keeps the whole
    * run, worktrees and branches. A held start's worktree may hold nothing,
    * but cleared up, its run would give any start a new one from HEAD, which
    * {@link spentRun} leaves to a person's own start of a task in a worktree
@@ -1279,8 +1282,10 @@ export class IsolationRunController {
   private async clearMerged(run: IsolationRun): Promise<void> {
     // A plan loaded, or a start opened, while the merge went decides about this run itself.
     if (this.run !== run || this.isOpen) return;
+    const holdouts = await this.holdouts(run);
+    if (this.run !== run || this.isOpen) return;
     const live = this.liveRecords(run);
-    const left = this.holdouts(run).filter((r) => !live.includes(r));
+    const left = holdouts.filter((r) => !live.includes(r));
     const held = left.filter((r) => r.status === 'active');
     const unlanded = left.filter((r) => r.status !== 'active');
     if (left.length > 0 || live.length > 0) {
@@ -1315,10 +1320,23 @@ export class IsolationRunController {
     this.forget(run.id);
   }
 
-  /** The records that keep a settled run from being cleared up: live, or not landed, a held start's included. */
-  private holdouts(run: IsolationRun): IsolationTaskRecord[] {
+  /**
+   * The records that keep a settled run from being cleared up: live, a held
+   * start's, a child's code root, one with unrecovered work, or one that did
+   * not land and still holds work the user's branch lacks. A stopped, failed
+   * or cancelled attempt's kept worktree that is clean and merged is left over,
+   * not held, whatever its status says.
+   */
+  private async holdouts(run: IsolationRun): Promise<IsolationTaskRecord[]> {
     const live = this.liveTasks();
-    return Object.values(run.tasks).filter((r) => live.has(r.taskId) || r.status !== 'merged');
+    const held: IsolationTaskRecord[] = [];
+    for (const record of Object.values(run.tasks)) {
+      if (live.has(record.taskId)) held.push(record);
+      else if (record.status === 'merged') continue;
+      else if (record.status === 'active' || record.childSession || (record.continuationWork?.length ?? 0) > 0) held.push(record);
+      else if (await this.isolation.holdsUnmergedWork(run, record).catch(() => true)) held.push(record);
+    }
+    return held;
   }
 
   /** The run's worktrees and merged branches go; false, said, when git would not let them. */

@@ -137,6 +137,23 @@ function isInside(parent: string, child: string): boolean {
 }
 
 /**
+ * Whether a group's task folder holds anything but its repos' worktrees, the
+ * folders on the way to them and links: a file a task wrote beside the
+ * repos, which no git status sees. True where the folder cannot be read.
+ */
+function holdsOutside(dir: string, worktrees: readonly string[]): boolean {
+  if (worktrees.some((w) => path.resolve(w) === path.resolve(dir))) return false;
+  let entries: fs.Dirent[];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return true; }
+  return entries.some((entry) => {
+    if (entry.isSymbolicLink()) return false;
+    const p = path.join(dir, entry.name);
+    if (!entry.isDirectory() || !worktrees.some((w) => path.resolve(w) === path.resolve(p) || isInside(p, w))) return true;
+    return holdsOutside(p, worktrees);
+  });
+}
+
+/**
  * Whether `p`, below `base`, is where its name says, with no link on the way
  * down from `base`: a path the record or a package.json names may run
  * through a link a task put in its worktree, or in place of one. A path that
@@ -1066,6 +1083,128 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       if (await this.worktreeHasChanges(entry, await this.prefixOf(repo))) return true;
     }
     return false;
+  }
+
+  async holdsUnmergedWork(run: IsolationRun, record?: IsolationTaskRecord): Promise<boolean> {
+    try {
+      if (record) return await this.recordUnmerged(run, record);
+      for (const repo of run.repos) {
+        const tip = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', `refs/heads/${repo.integrationBranch}^{commit}`]);
+        if (!tip.ok && tip.code === 1) continue;
+        if (!tip.ok || !(await this.mergedIntoHead(repo, tip.stdout.trim()))) return true;
+      }
+      for (const each of Object.values(run.tasks)) {
+        if (each.status !== 'merged' && (await this.recordUnmerged(run, each))) return true;
+      }
+      return false;
+    } catch {
+      return true;
+    }
+  }
+
+  /**
+   * In each repo: edits in the worktree, or a tip the user's branch lacks: the
+   * worktree's and the task branch's both, since a worktree moved off its
+   * branch leaves the branch's commits to be deleted with it.
+   */
+  private async recordUnmerged(run: IsolationRun, record: IsolationTaskRecord): Promise<boolean> {
+    for (const repo of run.repos) {
+      const entry = record.repos[repo.path];
+      const tips = new Set<string>();
+      if (entry && fs.existsSync(entry.worktree)) {
+        // Asked outside a worktree, git would answer for the repository around it.
+        if (!hasGitEntry(entry.worktree)) return true;
+        if (await this.worktreeHasChanges(entry, await this.prefixOf(repo))) return true;
+        const head = await this.tryGit(entry.worktree, ['rev-parse', '--verify', 'HEAD']);
+        if (!head.ok) return true;
+        tips.add(head.stdout.trim());
+      }
+      const branch = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', `refs/heads/${record.branch}`]);
+      if (!branch.ok && branch.code !== 1) return true;
+      if (branch.ok) tips.add(branch.stdout.trim());
+      for (const tip of tips) {
+        if (!(await this.mergedIntoHead(repo, tip))) return true;
+      }
+    }
+    return false;
+  }
+
+  async unreadableWorktrees(run: IsolationRun): Promise<string[]> {
+    const found: string[] = [];
+    for (const record of Object.values(run.tasks)) {
+      for (const entry of Object.values(record.repos)) {
+        if (!entry.worktree || !fs.existsSync(entry.worktree) || found.includes(entry.worktree)) continue;
+        // Asked outside a worktree, git would answer for the repository around it.
+        if (!hasGitEntry(entry.worktree) || !(await this.tryGit(entry.worktree, ['rev-parse', '--verify', '-q', 'HEAD'])).ok) found.push(entry.worktree);
+      }
+    }
+    return found;
+  }
+
+  removeLandedWorktrees(run: IsolationRun, taskIds: readonly string[]): Promise<string[]> {
+    return this.inTurn(() => this.admin(stateRootOf(run), async () => {
+      const removed: string[] = [];
+      for (const taskId of taskIds) {
+        const record = run.tasks[taskId];
+        if (!record || !(await this.landedWorktreeOnly(run, record))) continue;
+        for (const repo of run.repos) {
+          const entry = record.repos[repo.path];
+          if (entry) await this.removeWorktreeDir(run, repo, entry.worktree, entry.linked);
+        }
+        await this.removeTaskWorkspace(run, record.workspace);
+        removed.push(taskId);
+      }
+      return removed;
+    }));
+  }
+
+  /**
+   * Whether a landed record's worktree is all that is left of it to free:
+   * one is there, and in every repo it holds no edit and no tip the
+   * integration branch lacks, nor does the task branch. No where git cannot say.
+   */
+  private async landedWorktreeOnly(run: IsolationRun, record: IsolationTaskRecord): Promise<boolean> {
+    if (record.status !== 'merged' || record.childSession || (record.continuationWork?.length ?? 0) > 0) return false;
+    // A record is a file anyone can edit: only ever a folder in the run's own.
+    if (!isInside(this.runRoot(run), record.workspace) || !fs.existsSync(record.workspace)) return false;
+    try {
+      for (const repo of run.repos) {
+        const entry = record.repos[repo.path];
+        if (!entry || !fs.existsSync(entry.worktree)) continue;
+        if (path.resolve(entry.worktree) !== path.resolve(record.workspace) && !isInside(record.workspace, entry.worktree)) return false;
+        // Asked outside a worktree, git would answer for the repository around it.
+        if (!hasGitEntry(entry.worktree)) return false;
+        if (await this.worktreeHasChanges(entry, await this.prefixOf(repo))) return false;
+        const head = await this.tryGit(entry.worktree, ['rev-parse', '--verify', 'HEAD']);
+        if (!head.ok || (await this.isAncestor(repo.root, head.stdout.trim(), repo.integrationBranch)) !== 'yes') return false;
+        const branch = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', `refs/heads/${record.branch}`]);
+        if (!branch.ok && branch.code !== 1) return false;
+        if (branch.ok && (await this.isAncestor(repo.root, branch.stdout.trim(), repo.integrationBranch)) !== 'yes') return false;
+      }
+      return !holdsOutside(record.workspace, Object.values(record.repos).map((e) => e.worktree));
+    } catch {
+      return false;
+    }
+  }
+
+  /** HEAD is on a branch and holds `tip`: as an ancestor, or as a merge of it that would change nothing. */
+  private async mergedIntoHead(repo: IsolationRepo, tip: string): Promise<boolean> {
+    if (!(await this.tryGit(repo.root, ['symbolic-ref', '-q', 'HEAD'])).ok) return false;
+    const ancestry = await this.isAncestor(repo.root, tip, 'HEAD');
+    if (ancestry === 'yes') return true;
+    return ancestry === 'no' && this.mergesAsNothing(repo, tip);
+  }
+
+  /**
+   * Whether merging `tip` into HEAD would leave HEAD's tree as it is: what a
+   * squash merge, or a cherry-pick, of it leaves. False where the trial merge
+   * conflicts or git cannot run one (before 2.38).
+   */
+  private async mergesAsNothing(repo: IsolationRepo, tip: string): Promise<boolean> {
+    const trial = await this.tryGit(repo.root, ['merge-tree', '--write-tree', '--no-messages', 'HEAD', tip]);
+    const head = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', 'HEAD^{tree}']);
+    if (!trial.ok || !head.ok) return false;
+    return trial.stdout.split(/\r?\n/)[0].trim() === head.stdout.trim();
   }
 
   /**
@@ -2350,6 +2489,11 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       try {
         const kept = await this.preserve(run, repo, target, opts.intent);
         if (kept) removal.preserved.push({ task, ...kept });
+        // A worktree moved off its task branch leaves the branch's own commits, which `branch -D` below would otherwise lose.
+        if (entry && fs.existsSync(entry.worktree)) {
+          const own = await this.preserve(run, repo, { ...target, worktree: undefined }, opts.intent, kept ? [kept.commit] : []);
+          if (own && own.commit !== kept?.commit) removal.preserved.push({ task, ...own });
+        }
       } catch (err) {
         removal.refused.push({ task, worktree: entry?.worktree ?? record.workspace, reason: firstLine(err instanceof Error ? err.message : String(err)) });
         return removal;
@@ -2372,16 +2516,19 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * `ordewell-preserved/<run-id>/`. With no worktree left, it is the task
    * branch's tip that is kept. Null when there is nothing to keep — the tip is
    * on the integration branch, or, outside a restore, in what the user has
-   * checked out. Throws when there is work git cannot keep, and the caller
+   * checked out, or merges into it as no change, or is in one of `keptIn`, tips
+   * already kept. Throws when there is work git cannot keep, and the caller
    * then removes nothing.
    */
-  private async preserve(run: IsolationRun, repo: IsolationRepo, target: RemovalTarget, intent: PrepareIntent = 'fresh'): Promise<Omit<PreservedWork, 'task'> | null> {
+  private async preserve(run: IsolationRun, repo: IsolationRepo, target: RemovalTarget, intent: PrepareIntent = 'fresh', keptIn: string[] = []): Promise<Omit<PreservedWork, 'task'> | null> {
     const tip = await this.tipToKeep(repo, target);
     if (tip === null) return null;
     // A restore starts from integration, even if the user's HEAD already contains this tip.
-    for (const into of intent === 'restore' ? [repo.integrationBranch] : [repo.integrationBranch, 'HEAD']) {
+    for (const into of [...(intent === 'restore' ? [repo.integrationBranch] : [repo.integrationBranch, 'HEAD']), ...keptIn]) {
       if ((await this.isAncestor(repo.root, tip, into)) === 'yes') return null;
     }
+    // Squash-merged, or cherry-picked: HEAD holds what it changed, under other commits.
+    if (intent !== 'restore' && (await this.mergesAsNothing(repo, tip))) return null;
     return { repo: repo.path, branch: await this.preservedBranch(run, repo, target.name, tip), commit: tip };
   }
 

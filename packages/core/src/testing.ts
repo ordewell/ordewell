@@ -487,7 +487,7 @@ export type FakeIsolationCall =
   | { op: 'handoff' | 'pruneOrphans' | 'reviewDiff' | 'mergeIntoCheckedOut' | 'mergeBlocks' | 'checkedOutHeads' | 'sweep' | 'findInHead' | 'snapshotTree' | 'changedSince' | 'userBranchHolds' }
   | { op: 'diffSince' | 'restoreSince'; paths: string[] }
   | { op: 'discard'; integration: IntegrationDisposal }
-  | { op: 'readLanded' | 'revert'; taskIds: readonly string[] };
+  | { op: 'readLanded' | 'revert' | 'removeLandedWorktrees'; taskIds: readonly string[] };
 
 /**
  * An in-memory {@link IWorktreeIsolation} for scheduling tests: no git, no
@@ -535,6 +535,9 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
   keptOnPrune: IsolationPruneResult['kept'] = [];
   /** Task ids whose worktree `holdsUnlandedWork` finds work in; null, every task's, as for a worktree git cannot read. */
   unlandedWork: Set<string> | null = null;
+  /** Task ids `holdsUnmergedWork` finds work the user's branch lacks in; null, every task's, as where git cannot say. Asked of the whole run, it answers `runUnmerged`. */
+  unmergedWork: Set<string> | null = null;
+  runUnmerged = true;
   /** What `userBranchHolds` answers: no unless a test says git finds every integration tip in the user's branch. */
   branchHolds = false;
   /**
@@ -749,6 +752,19 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
   }
   async holdsUnlandedWork(_run: IsolationRun, record: IsolationTaskRecord): Promise<boolean> {
     return this.unlandedWork?.has(record.taskId) ?? true;
+  }
+  async holdsUnmergedWork(_run: IsolationRun, record?: IsolationTaskRecord): Promise<boolean> {
+    if (!record) return this.runUnmerged;
+    return this.unmergedWork?.has(record.taskId) ?? true;
+  }
+  /** Worktree folders `unreadableWorktrees` finds git cannot read. */
+  unreadable: string[] = [];
+  async unreadableWorktrees(): Promise<string[]> {
+    return this.unreadable;
+  }
+  async removeLandedWorktrees(_run: IsolationRun, taskIds: readonly string[]): Promise<string[]> {
+    this.log({ op: 'removeLandedWorktrees', taskIds });
+    return [];
   }
   async userBranchHolds(): Promise<boolean> {
     this.log({ op: 'userBranchHolds' });

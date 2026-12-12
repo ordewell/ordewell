@@ -58,7 +58,7 @@ describe('the view stubs', () => {
     const off = registerViews(store.api);
     const state = store.getSnapshot();
     expect(state.sidebars.map((s) => `${s.activity}/${s.id}`).sort()).toEqual([
-      'changes/checkout', 'changes/review', 'explorer/files', 'git/branches', 'sessions/needs-you', 'sessions/sessions',
+      'changes/checkout', 'changes/review', 'explorer/files', 'git/branches', 'sessions/leftovers', 'sessions/needs-you', 'sessions/sessions',
     ]);
     expect(Object.keys(state.tabKinds).sort()).toEqual(['commit', 'commit-diff', 'commits', 'diff', 'file', 'plan-graph', 'planner', 'remoteControl', 'settings', 'task']);
     expect(state.panels.map((p) => `${p.region}/${p.id}`).sort()).toEqual(['plan/plan', 'terminal/terminal']);

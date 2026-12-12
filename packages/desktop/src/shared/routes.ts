@@ -19,6 +19,11 @@ const RENDERER_ROUTES = [
 
   'workspaces.list',
   'workspaces.isolationPreview',
+  // The Left over sidebar: what earlier runs left that waits for the user, and their Merge, Discard and Remove of it.
+  'workspaces.leftovers',
+  'workspaces.leftoverMerge',
+  'workspaces.leftoverDiscard',
+  'workspaces.leftoverRemove',
 
   'sessions.list',
   'sessions.get',
@@ -29,6 +34,12 @@ const RENDERER_ROUTES = [
   'sessions.taskLogAttempt',
   // The connected machines list's Disconnect (ADR-0084 M9).
   'sessions.disconnect',
+  // The Sessions sidebar's pins, the workspace's one list every surface shares, and its row opens.
+  'sessions.pins',
+  'sessions.pin',
+  'sessions.unpin',
+  'sessions.migratePins',
+  'sessions.open',
 
   'children.list',
   'children.get',

@@ -30,6 +30,11 @@ import {
   type MachineLabel,
   type PresenceFrame,
   type SettingsChangedFrame,
+  type SessionsChangedFrame,
+  type LeftoversSweptFrame,
+  type LeftoverSweepResult,
+  type IWorktreeIsolation,
+  LeftoverSweep,
   type AccountsResponse,
   type AddAccountRequest,
   type RunnerAccount,
@@ -78,6 +83,7 @@ import {
   type GlobalRunSettings,
   type PlanState,
   type LegacyPlanState,
+  type IsolationRun,
   migratePlanState,
   type RunnerId,
   type RunnerUsability,
@@ -124,6 +130,7 @@ import {
   type IsolationPreview,
   inProcessProvider,
   runnerPlans,
+  watchSessionList,
 } from '@ordewell/core';
 import { ChildStreams } from './childStreams';
 import { StreamSequence } from './streamSequence';
@@ -217,10 +224,26 @@ export interface OrchestratorPoolDeps {
    * one built from the daemon's config; tests inject a fake so no real git runs.
    */
   isolationPreview?: IIsolationPreview;
+  /**
+   * The git the leftovers sweep asks, and how long after a workspace's first
+   * socket it starts; the daemon's own config and {@link LEFTOVER_SWEEP_MS}
+   * unless a test injects a fake and no wait.
+   */
+  leftovers?: { isolation?: IWorktreeIsolation; delayMs?: number; forgetMs?: number };
 }
 
 /** Long enough for a write and the file watch's report of it to be told once. */
 const SETTINGS_TELL_MS = 100;
+
+/** After a workspace opens, long enough for its first reads (the session, its list, the runners) to have been answered. */
+const LEFTOVER_SWEEP_MS = 5_000;
+
+/**
+ * How long a workspace no socket names stays swept: long enough that a window
+ * moving to another session, its old socket closed before the new one opens,
+ * is no new open of the workspace.
+ */
+const LEFTOVER_FORGET_MS = 30_000;
 
 export class OrchestratorPool {
   // A daemon serves several workspaces; login selection must never follow
@@ -265,6 +288,21 @@ export class OrchestratorPool {
   private cachedProviderLists: Record<string, string[]> | undefined;
   private settingsService = new SettingsService();
   private settingsWatch: { dispose(): void } | null = null;
+  /** Each workspace a socket names, its pins and opens heard from disk: VS Code writes them in its own process. */
+  private readonly sessionListWatches = new Map<string, { dispose(): void }>();
+  /**
+   * The workspaces whose leftovers this daemon has swept, or set out to, since
+   * they were opened: once each per open. One no socket has named for
+   * {@link LEFTOVER_FORGET_MS} is forgotten, so its next first socket sweeps again.
+   */
+  private readonly sweptWorkspaces = new Set<string>();
+  /** A sweep's wait for the workspace's first reads, by workspace. */
+  private readonly leftoverTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** A workspace no socket names any more, by its wait before it is forgotten. */
+  private readonly leftoverForgets = new Map<string, ReturnType<typeof setTimeout>>();
+  /** A sweep under way, by workspace: the next one waits for it to end. */
+  private readonly leftoverSweeps = new Map<string, Promise<void>>();
+  private readonly leftoverDeps: { isolation?: IWorktreeIsolation; delayMs?: number; forgetMs?: number };
   private settingsTelling: ReturnType<typeof setTimeout> | null = null;
   private plannerModelMemory = new PlannerModelMemory(this.settingsService);
   /**
@@ -314,6 +352,7 @@ export class OrchestratorPool {
     this.codexSandbox = deps.codexSandbox
       ?? new CodexSandboxAvailability(this.registry, { spawn: nodeSpawn, fetch: globalThis.fetch }, { cwd: process.cwd(), env: process.env });
     this.leaseHost = deps.leaseHost;
+    this.leftoverDeps = deps.leftovers ?? {};
     this.machine = deps.machine ?? thisMachine();
     // What worktreeIsolation and workspaceRepos mean here, which is the config
     // the sessions plan with: the daemon's own environment, not a guess from
@@ -404,6 +443,8 @@ export class OrchestratorPool {
     // A new socket starts from an empty queue, so only a waiting one is news.
     if (session?.queuedPrompts().length) this.tellQueue(sessionId, session, [ws]);
     this.watchSettings();
+    if (workspace !== undefined) this.watchSessionList(workspace);
+    if (workspace !== undefined) this.sweepLeftoversOnce(workspace);
   }
 
   unsubscribe(sessionId: string, ws: WebSocket): void {
@@ -412,6 +453,8 @@ export class OrchestratorPool {
     this.tellPresence(sessionId);
     this.socketMachines.delete(ws);
     this.releaseUnusedAccountLimits();
+    this.releaseUnusedSessionListWatches();
+    this.forgetUnnamedSweeps();
     if (this.clients.size === 0) this.stopWatchingSettings();
   }
 
@@ -501,6 +544,107 @@ export class OrchestratorPool {
     this.settingsTelling.unref?.();
   }
 
+  /**
+   * Every socket that hears `workspace`, whatever session it follows, reads
+   * the workspace's session list or pins again: a sessions list shows more
+   * than the session it is open on, and a pin has no session's frame to say it.
+   */
+  sessionsChanged(workspace: string, change: SessionsChangedFrame['change']): void {
+    const payload = JSON.stringify({ type: 'sessions_changed', workspace, change } satisfies SessionsChangedFrame);
+    const sockets = new Set([...this.clients.values()].flatMap((set) => [...set]));
+    for (const ws of sockets) {
+      if (ws.readyState === ws.OPEN && this.hears(ws, workspace)) ws.send(payload);
+    }
+  }
+
+  /**
+   * What earlier runs left in `workspace`, as the user sees it: a run is
+   * never the sweep's while a session holds it, open here or leased by a
+   * live host elsewhere (ADR-0062 G7).
+   */
+  leftovers(workspace: string): LeftoverSweep {
+    const ws = workspaceKey(workspace);
+    return new LeftoverSweep({
+      workspace: ws,
+      isolation: this.leftoverDeps.isolation ?? createWorktreeIsolation({ config: new WebConfig() }),
+      held: (sessionId) => this.holds(sessionId, ws) || (this.leaseHost ?? processLeaseHost()).peek(sessionId, ws) !== null,
+      // As a session reads them, so a check on a runner whose read-only mode is not `plan` still holds a Merge (ADR-0055 D9).
+      runnerModes: (runner) => this.registry.getManifest(runner)?.modes,
+    });
+  }
+
+  /**
+   * The workspace's first socket of an open starts its one sweep, once the
+   * reads that opened it have been answered. It runs in the background, one
+   * session at a time, and is told to every socket on the workspace; a sweep
+   * that fails says nothing, and frees nothing more.
+   */
+  private sweepLeftoversOnce(workspace: string): void {
+    const ws = workspaceKey(workspace);
+    // Named again before it was forgotten: the same open.
+    const forget = this.leftoverForgets.get(ws);
+    if (forget) clearTimeout(forget);
+    this.leftoverForgets.delete(ws);
+    if (this.sweptWorkspaces.has(ws)) return;
+    this.sweptWorkspaces.add(ws);
+    const timer = setTimeout(() => {
+      this.leftoverTimers.delete(ws);
+      // One sweep of a workspace at a time: an open's waits for the last open's to end.
+      const sweep = (this.leftoverSweeps.get(ws) ?? Promise.resolve()).then(() => this.leftovers(ws).run()).then(
+        (result) => {
+          this.tellLeftovers(ws, result);
+          // A trimmed session's row says so, and is smaller: every list reads again.
+          if (result.trimmed.sessions > 0) this.sessionsChanged(ws, 'trimmed');
+        },
+        (err: unknown) => console.warn(`Could not sweep what earlier runs left in ${ws}: ${err instanceof Error ? err.message : String(err)}`),
+      );
+      this.leftoverSweeps.set(ws, sweep);
+      void sweep.then(() => { if (this.leftoverSweeps.get(ws) === sweep) this.leftoverSweeps.delete(ws); });
+    }, this.leftoverDeps.delayMs ?? LEFTOVER_SWEEP_MS);
+    timer.unref?.();
+    this.leftoverTimers.set(ws, timer);
+  }
+
+  /**
+   * A swept workspace no socket names any more is closed: once that has
+   * lasted {@link LEFTOVER_FORGET_MS} it is forgotten, a sweep still waiting
+   * for it dropped, so the first socket of its next open sweeps again.
+   */
+  private forgetUnnamedSweeps(): void {
+    const named = new Set([...this.clients.values()].flatMap((set) => [...set].flatMap((ws) => {
+      const workspace = this.socketWorkspaces.get(ws);
+      return workspace === undefined ? [] : [workspaceKey(workspace)];
+    })));
+    for (const ws of this.sweptWorkspaces) {
+      if (named.has(ws) || this.leftoverForgets.has(ws)) continue;
+      const forget = setTimeout(() => {
+        this.leftoverForgets.delete(ws);
+        this.sweptWorkspaces.delete(ws);
+        const waiting = this.leftoverTimers.get(ws);
+        if (waiting) clearTimeout(waiting);
+        this.leftoverTimers.delete(ws);
+      }, this.leftoverDeps.forgetMs ?? LEFTOVER_FORGET_MS);
+      forget.unref?.();
+      this.leftoverForgets.set(ws, forget);
+    }
+  }
+
+  /** What is left once the user merged, discarded or removed one, told as a sweep that freed nothing on its own. */
+  async leftoversChanged(workspace: string): Promise<void> {
+    const ws = workspaceKey(workspace);
+    this.tellLeftovers(ws, { freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, ...(await this.leftovers(ws).read()) });
+  }
+
+  /** Every socket that hears `workspace` reads its leftovers again: what went, and how many wait for the user. */
+  private tellLeftovers(workspace: string, result: LeftoverSweepResult): void {
+    const frame: LeftoversSweptFrame = { type: 'leftovers_swept', workspace, freed: result.freed, trimmed: result.trimmed, unmerged: result.unmerged.length, unreadable: result.unreadable.length };
+    const payload = JSON.stringify(frame);
+    const sockets = new Set([...this.clients.values()].flatMap((set) => [...set]));
+    for (const ws of sockets) {
+      if (ws.readyState === ws.OPEN && this.hears(ws, workspace)) ws.send(payload);
+    }
+  }
+
   /** Another process writes the same file (the CLI, a TUI, another daemon): watched while anyone is connected to hear it. */
   private watchSettings(): void {
     this.settingsWatch ??= this.settingsService.watch(() => this.settingsChanged());
@@ -509,6 +653,28 @@ export class OrchestratorPool {
   private stopWatchingSettings(): void {
     this.settingsWatch?.dispose();
     this.settingsWatch = null;
+  }
+
+  /**
+   * A pin or open another process wrote (VS Code, which holds no socket here)
+   * told as this daemon's own routes tell theirs. Its own writes are heard
+   * here too, a second word on the same change that a surface reads again
+   * for nothing. A workspace with no state folder yet is asked again by its
+   * next socket.
+   */
+  private watchSessionList(workspace: string): void {
+    if (this.sessionListWatches.has(workspace)) return;
+    const watch = watchSessionList(workspace, (change) => this.sessionsChanged(workspace, change));
+    if (watch) this.sessionListWatches.set(workspace, watch);
+  }
+
+  private releaseUnusedSessionListWatches(): void {
+    const named = new Set([...this.clients.values()].flatMap((set) => [...set].map((ws) => this.socketWorkspaces.get(ws))));
+    for (const [workspace, watch] of this.sessionListWatches) {
+      if (named.has(workspace)) continue;
+      watch.dispose();
+      this.sessionListWatches.delete(workspace);
+    }
   }
 
   private connectAccountLimits(sessionId: string, ws: WebSocket): void {
@@ -1794,6 +1960,11 @@ export class OrchestratorPool {
   destroyAll(): void {
     for (const id of this.sessions.keys()) this.destroy(id);
     this.stopWatchingSettings();
+    for (const watch of this.sessionListWatches.values()) watch.dispose();
+    this.sessionListWatches.clear();
+    for (const timer of [...this.leftoverTimers.values(), ...this.leftoverForgets.values()]) clearTimeout(timer);
+    this.leftoverTimers.clear();
+    this.leftoverForgets.clear();
     if (this.settingsTelling) clearTimeout(this.settingsTelling);
     this.settingsTelling = null;
   }
@@ -1816,14 +1987,55 @@ export function getSession(sessionId: string, workspace: string) { return loadSe
  * the session to have gone, not only stopped: a closing attempt still brings its
  * work back, and a helper that names a volume already taken makes it again, with
  * no label for anything to find it by.
+ *
+ * The session's own run goes after its children's, integration branch and
+ * all, but only once git finds nothing in it the user's branch lacks, unless
+ * `discardUnmerged` gives that up; a task's work that never landed is still
+ * kept on a branch, which the answer names. A run that is live, here or on
+ * another host, is left as it was.
  */
-export async function removeSession(sessionId: string, workspace: string, stop: () => Promise<void>, close: () => Promise<void>, reclaim: () => Promise<void>): Promise<boolean> {
+export async function removeSession(sessionId: string, workspace: string, stop: () => Promise<void>, close: () => Promise<void>, reclaim: () => Promise<void>, own: OwnRunRemoval = {}): Promise<RemovedSession> {
   await stop();
-  const { refused } = await discardChildRuns(sessionId, workspace, createWorktreeIsolation({ config: new WebConfig() }));
-  if (refused.length > 0) throw new Error(`The session was kept: ${refused.map(({ worktree, reason }) => `${worktree} (${reason})`).join(', ')}`);
+  const isolation = createWorktreeIsolation({ config: new WebConfig() });
+  const run = ownSettledRun(sessionId, workspace, own.runIsLive);
+  if (run && !own.discardUnmerged && await isolation.holdsUnmergedWork(run)) throw new Error(UNMERGED_RUN);
+  const children = await discardChildRuns(sessionId, workspace, isolation);
+  refuseKept(children.refused);
+  const removal = run ? await isolation.discard(run, { integration: 'delete' }) : null;
+  refuseKept(removal?.refused ?? []);
   await close();
   await reclaim();
-  return deleteSession(sessionId, workspace);
+  const preserved = [...new Set(removal?.preserved.map((p) => p.branch) ?? [])];
+  return { removed: deleteSession(sessionId, workspace), ...(preserved.length > 0 ? { preserved } : {}) };
+}
+
+/** What a session delete is told of its own run. */
+export interface OwnRunRemoval {
+  /** Give up what the run holds that the user's branch lacks. */
+  discardUnmerged?: boolean;
+  /** Whether the saved run is live, which a delete leaves alone (ADR-0062 G7). */
+  runIsLive?: (plan: LegacyPlanState) => boolean;
+}
+
+export interface RemovedSession {
+  /** Whether a saved file was there to remove. */
+  removed: boolean;
+  /** The branches a task's work that never landed was kept on as its worktree went. */
+  preserved?: string[];
+}
+
+const UNMERGED_RUN = 'The session was kept: its run holds work your branch does not have. Merge it first, or delete the session with discardUnmerged (--discard-unmerged in the CLI and in /delete in the TUI) to give that work up.';
+
+function refuseKept(refused: readonly { worktree: string; reason: string }[]): void {
+  if (refused.length > 0) throw new Error(`The session was kept: ${refused.map(({ worktree, reason }) => `${worktree} (${reason})`).join(', ')}`);
+}
+
+/** The session's own saved run, when it is this session's and not live; a copy of another session's plan carries that session's run, never this one's. */
+function ownSettledRun(sessionId: string, workspace: string, runIsLive: OwnRunRemoval['runIsLive']): IsolationRun | null {
+  const saved = loadSession(sessionId, workspace);
+  const run = saved?.plan.isolation?.run;
+  if (!saved || !run || run.session !== sessionId) return null;
+  return runIsLive?.(saved.plan) ? null : run;
 }
 
 /** A write's `env`, split into what may reach `process.env` and what may not. */

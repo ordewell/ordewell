@@ -30,9 +30,6 @@ const MAX_PATH = 4096;
 /** Past this many the rest of last session's windows are not reopened: a corrupt file, not a desk. */
 export const MAX_OPEN_PROJECTS = 32;
 
-/** Past this many pins in one workspace the earliest pinned is let go: nobody scans fifty pinned rows. */
-export const MAX_PINS = 50;
-
 /** Past this many workspaces the one pinned in longest ago is forgotten, as with layouts. */
 export const MAX_PIN_WORKSPACES = MAX_LAYOUTS;
 
@@ -80,17 +77,20 @@ function layouts(value: unknown): Record<string, SavedLayout> | undefined {
   return Object.keys(kept).length > 0 || entries.length === 0 ? kept : undefined;
 }
 
-/** One workspace's pinned session ids, deduped, the most recently pinned last and kept past the cap; refused if any is not an id. */
+/** One workspace's pinned session ids, deduped, every one kept; refused if any is not an id. */
 function pinList(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const valid = value.every((id) => typeof id === 'string' && id.length > 0 && id.length <= MAX_SESSION_ID && !id.includes('\0'));
-  return valid ? [...new Set(value as string[])].slice(-MAX_PINS) : undefined;
+  return valid ? [...new Set(value as string[])] : undefined;
 }
 
 /**
  * Each workspace's pinned sessions, by the key its window's layout is kept
  * under (a local path, or `ssh://host/path` for a remote folder), keeping only
- * well-formed entries; refused if none is.
+ * well-formed entries; refused if none is. Pins were kept here before the
+ * workspace's daemon kept them: what is left waits for that window to hand it
+ * to its daemon (the renderer's sessionPins), which then empties the entry.
+ * Nothing writes a pin here any more.
  */
 function sessionPins(value: unknown): Record<string, string[]> | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;

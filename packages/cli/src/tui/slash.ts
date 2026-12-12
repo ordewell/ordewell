@@ -80,7 +80,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'compact', usage: '/compact [retry]', description: 'Condense what the planner is sent into a summary; the full conversation, the last two exchanges and all tasks are kept. retry: retry compaction of a planner paused on its context', category: 'session' },
   { name: 'rewind', usage: '/rewind [<message>]', description: 'Fork the conversation from just before one of your messages, after a confirmation (the original is kept)', category: 'session' },
   { name: 'new', usage: '/new', description: 'Start a new session', category: 'session' },
-  { name: 'delete', usage: '/delete <id>', description: 'Delete a saved session', category: 'session' },
+  { name: 'delete', usage: '/delete <id> [--discard-unmerged]', description: 'Delete a saved session', category: 'session' },
 
   // System
   { name: 'help', usage: '/help', description: 'Show available commands', category: 'system' },

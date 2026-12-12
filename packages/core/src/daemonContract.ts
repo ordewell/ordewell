@@ -24,6 +24,7 @@ import type { TaskRevertPreview } from './services/taskRevert';
 import type { ContainerStatus } from './services/container/containerSetup';
 import type { ContainerProblem } from './services/container/containerPreflight';
 import type { TaskDiffResult } from './services/taskDiffRead';
+import type { UnmergedLeftover, UnreadableLeftover } from './services/leftoverSweep';
 export type { TaskDiffCause } from './services/taskDiffRead';
 
 /**
@@ -477,6 +478,87 @@ export interface SettingsChangedFrame {
 }
 
 /**
+ * Sent unstamped on every socket that hears the workspace when what its
+ * session list says changed with no session's own frame to say it: a pin or
+ * an unpin (`pins`), a session opened (`opened`, which moves its
+ * `lastOpenedAt`), or sessions' logs trimmed by the sweep (`trimmed`, which
+ * sets their `trimmedAt` and shrinks their `dataBytes`). A surface reads the
+ * list, or the pins, again: the frame carries neither, as `settings_changed`
+ * carries no settings.
+ */
+export interface SessionsChangedFrame {
+  type: 'sessions_changed';
+  workspace: string;
+  change: 'pins' | 'opened' | 'trimmed';
+}
+
+/**
+ * Sent unstamped on every socket that hears the workspace once the sweep of
+ * what earlier runs left there has finished: the one the daemon starts when a
+ * workspace's first socket opens, or a Merge, Discard or Remove the user asked
+ * of one. `freed` is what the sweep removed on its own, nothing after an
+ * action: whole runs, and with `worktrees` the worktrees of landed tasks in
+ * runs it kept; `trimmed` the logs of sessions unopened for 60 days it removed
+ * in the same pass; `unmerged` and `unreadable` count what waits for the
+ * user, which `workspaces.leftovers` lists.
+ */
+export interface LeftoversSweptFrame {
+  type: 'leftovers_swept';
+  workspace: string;
+  /** `worktrees` is absent when none went, and from a daemon older than it. */
+  freed: { bytes: number; runs: number; worktrees?: number };
+  /** Absent from a daemon older than the trim. */
+  trimmed?: { bytes: number; sessions: number };
+  unmerged: number;
+  unreadable: number;
+}
+
+/** `workspaces.leftovers`: the runs nobody holds that keep work the user's branch lacks, and the folders git can no longer read. */
+export interface LeftoversResponse {
+  unmerged: UnmergedLeftover[];
+  unreadable: UnreadableLeftover[];
+}
+
+/** `workspaces.leftoverMerge`: Merge all's outcome for the run, and whether the run went once merged. */
+export interface LeftoverMergeResponse {
+  result: IsolationMergeResult;
+  freed: boolean;
+}
+
+/** `workspaces.leftoverDiscard`: the branches a task's work that never landed was kept on. */
+export interface LeftoverDiscardResponse {
+  preserved: string[];
+}
+
+/** The workspace's pinned session ids, the most recently pinned last (`sessions.pins`, `sessions.pin`, `sessions.unpin`). */
+export interface SessionPinsResponse {
+  pins: string[];
+}
+
+/**
+ * `sessions.migratePins`: pins a surface kept on its own, offered once.
+ * `source` names that store (the desktop sends `desktop:` and its window's
+ * key); the daemon keeps it under the computer the request names (its machine
+ * headers), refusing one that names none, so two computers' stores with the
+ * same key are two sources. An offer of a source already taken in from that
+ * computer adds nothing.
+ */
+export interface MigratePinsRequest {
+  source: string;
+  pins: string[];
+}
+
+/** `migrated` false: this computer's source was taken in before, so the surface may forget its own copy all the same. */
+export interface MigratePinsResponse extends SessionPinsResponse {
+  migrated: boolean;
+}
+
+/** `sessions.open`: the time recorded as the session's `lastOpenedAt`. */
+export interface SessionOpenedResponse {
+  lastOpenedAt: string;
+}
+
+/**
  * The messages waiting for the session's planner, whole each time and
  * unstamped, so it replaces what a client holds. Sent on every change, and on
  * join when any wait: a socket's `connected` starts from an empty queue.
@@ -597,6 +679,8 @@ export interface AdoptSessionResponse extends OkResponse {
   plannerCompaction?: PlannerCompactionMessage;
   /** What of the adopted session's socket this answer accounts for, as {@link SessionResponse.position}. */
   position?: StreamStamp;
+  /** When the sweep removed its raw logs, as `SessionMeta.trimmedAt`: the surface says so where they were. */
+  trimmedAt?: string;
 }
 
 export interface TaskLogAttemptsResponse {
@@ -666,8 +750,10 @@ export type SessionHolder = Pick<SessionHeld['holder'], 'pid' | 'host'>;
  * A listed session: its saved record, and `run` while it is at work. No `run` means none, or a daemon that predates it.
  * `connected` is the other machines on it, told only to a caller on the machine doing the work.
  * `heldBy` is the live host that has it open, when that is not this daemon.
+ * `dataBytes` is what its data dir holds on disk, its logs and its children's:
+ * absent from a daemon older than it.
  */
-export type SessionListEntry = SessionMeta & { run?: SessionRunActivity; connected?: ConnectedMachine[]; heldBy?: SessionHolder };
+export type SessionListEntry = SessionMeta & { run?: SessionRunActivity; connected?: ConnectedMachine[]; heldBy?: SessionHolder; dataBytes?: number };
 
 export type SessionListResponse = SessionListEntry[];
 

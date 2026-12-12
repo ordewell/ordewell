@@ -40,8 +40,11 @@ export const DEFAULT_DAEMON_PORT = 3742;
  * no contract-4 daemon serves (ADR-0083).
  * 6: a message typed behind a planner turn goes to `plans.queueMessage`, which
  * no contract-5 daemon serves (ADR-0084).
+ * 7: every surface's session pins and opens go to `sessions.pins`,
+ * `sessions.pin`, `sessions.unpin`, `sessions.migratePins` and
+ * `sessions.open`, which no contract-6 daemon serves.
  */
-export const DAEMON_CONTRACT = 6;
+export const DAEMON_CONTRACT = 7;
 
 // Paths are read at call time, not import time: a test (and a shell that
 // re-exports HOME) changes the home directory after this module loads.

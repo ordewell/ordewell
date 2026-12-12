@@ -1,7 +1,8 @@
 /**
  * Pinning a session in the Sessions sidebar: the pinned row leads the list,
  * from the keyboard as from the pointer, and stays first after the window
- * reloads, since the pins are kept in this computer's prefs, not the session.
+ * reloads, since the workspace's daemon keeps them (`.ordewell/pins.json`),
+ * one list every surface shares, not the session or this computer's prefs.
  *
  * The sessions are real ones, made by first messages. The planner fails each
  * first turn on purpose (firstRunHarness.ts), which keeps its session as a row
@@ -39,7 +40,7 @@ async function startSession(win: Page, composer: Locator, editor: Locator, goal:
 
 test('a pinned session leads the list, and still does after the window reloads', async () => {
   run = await startFirstRun('ordewell-session-pins-', { planner: { held: false, failWith: FAILURE } });
-  const { win, editor, composer, sandbox } = run;
+  const { win, editor, composer, sandbox, workspace } = run;
 
   await test.step('two sessions, the newer first', async () => {
     await startSession(win, composer, editor, OLDER);
@@ -66,15 +67,18 @@ test('a pinned session leads the list, and still does after the window reloads',
     await expect(older.getByRole('button', { name: 'Unpin', exact: true })).toBeFocused();
   });
 
-  await test.step('the pin is kept on this computer, under the folder, not in the session', async () => {
+  await test.step('the pin is kept by the daemon in the workspace\'s state folder, which every surface reads, not in this computer\'s prefs', async () => {
     await expect.poll(() => {
       try {
-        const prefs = JSON.parse(fs.readFileSync(path.join(sandbox.userData, 'prefs.json'), 'utf8')) as { sessionPins?: Record<string, string[]> };
-        return Object.values(prefs.sessionPins ?? {}).flat().length;
+        const pins = JSON.parse(fs.readFileSync(path.join(workspace, '.ordewell', 'pins.json'), 'utf8')) as { pins?: string[] };
+        return pins.pins?.length ?? 0;
       } catch {
         return 0;
       }
     }).toBe(1);
+    const prefsFile = path.join(sandbox.userData, 'prefs.json');
+    const prefs = (fs.existsSync(prefsFile) ? JSON.parse(fs.readFileSync(prefsFile, 'utf8')) : {}) as { sessionPins?: Record<string, string[]> };
+    expect(Object.values(prefs.sessionPins ?? {}).flat()).toEqual([]);
   });
 
   await test.step('after a reload the pinned session still leads', async () => {

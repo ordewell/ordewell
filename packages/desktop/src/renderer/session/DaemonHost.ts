@@ -4,7 +4,7 @@ import { parseMachines } from '../sessions';
 import type {
   AdoptSessionResponse, AiProvider, AnswerEscalationRequest, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, ModelsResponse, PlanResponse, RunnerId, RunTask,
   SessionHeld, SessionMessage, RunnerCommand, SessionResponse, SettingsResponse, SettingsUpdateResponse, StreamStamp, SurfacePlan,
-  SurfacePlanState, Task, RunnerSignIn, PlanEditResponse, PlannerQueueFrame, SettingsChangedFrame,
+  SurfacePlanState, Task, RunnerSignIn, PlanEditResponse, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame, LeftoversSweptFrame,
 } from '@ordewell/core';
 import {
   DaemonRefusal, DELEGATION_OFFERED, describeSignInOutcome, isProviderRunner, loginEndOf, loopRemovalRefusal, planEditChain, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
@@ -49,6 +49,19 @@ export interface SessionSnapshotView {
   presence: Readonly<Record<string, readonly ConnectedMachine[]>>;
   /** The machine doing the work closed this window's connection, in its words; null while connected. */
   disconnected: string | null;
+  /**
+   * How many times the socket said the workspace's session list or pins
+   * changed with no session frame to say it (`sessions_changed`): a pin or an
+   * open on any surface. The Sessions list reads again each time it moves.
+   */
+  sessionsRevision: number;
+  /**
+   * How many times the socket said what earlier runs left in the workspace
+   * changed (`leftovers_swept`), and what the daemon's own sweep last freed
+   * there, null until it freed something. The Left over list reads again
+   * each time it moves.
+   */
+  leftovers: { revision: number; freed: { bytes: number; runs: number; worktrees?: number } | null };
 }
 
 /**
@@ -233,6 +246,14 @@ function isPlannerQueue(frame: { type: string }): frame is PlannerQueueFrame {
 
 function isSettingsChanged(frame: { type: string }): frame is SettingsChangedFrame {
   return frame.type === 'settings_changed';
+}
+
+function isSessionsChanged(frame: { type: string }): frame is SessionsChangedFrame {
+  return frame.type === 'sessions_changed';
+}
+
+function isLeftoversSwept(frame: { type: string }): frame is LeftoversSweptFrame {
+  return frame.type === 'leftovers_swept';
 }
 
 /**
@@ -432,7 +453,7 @@ export class DaemonHost {
     this.chat = this.router.chat;
     this.agents = new AgentDetection(workspace, (msg) => this.emit(msg), options.detectionTimeoutMs, () => this.sessionId);
     const sessionId = mintSessionId();
-    this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null };
+    this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null, sessionsRevision: 0, leftovers: { revision: 0, freed: null } };
     this.follow(sessionId);
   }
 
@@ -2038,6 +2059,16 @@ export class DaemonHost {
       // Unstamped and about the machine, not this session: no transcript or run is drawn from it.
       if (isAccountsChanged(event.frame)) { this.accountsChanged(); return; }
       if (isSettingsChanged(event.frame)) { this.settingsReread.request(); return; }
+      // The workspace's list or pins, changed on some surface: the Sessions list reads them again.
+      if (isSessionsChanged(event.frame)) { this.update({ sessionsRevision: this.snapshot.sessionsRevision + 1 }); return; }
+      // What earlier runs left, swept or acted on from any surface: the Left over list reads it again.
+      const workspaceFrame: { type: string } = event.frame;
+      if (isLeftoversSwept(workspaceFrame)) {
+        const { freed } = workspaceFrame;
+        const { revision, freed: before } = this.snapshot.leftovers;
+        this.update({ leftovers: { revision: revision + 1, freed: freed?.runs > 0 || (freed?.worktrees ?? 0) > 0 ? freed : before } });
+        return;
+      }
       // Widened first: narrowing a session frame to one it never is leaves nothing to read.
       const shared: { type: string } = event.frame;
       if (isPlannerQueue(shared)) {
@@ -2157,7 +2188,7 @@ export class DaemonHost {
         if (saved.plannerCompaction) this.view.receive(saved.plannerCompaction);
       }
       return {
-        conversation: saved.conversation ?? {},
+        conversation: { ...saved.conversation, ...(saved.meta?.trimmedAt ? { trimmedAt: saved.meta.trimmedAt } : {}) },
         ...(saved.run ? { run: saved.run } : {}),
         ...(saved.plannerTurnId ? { plannerTurnId: saved.plannerTurnId } : {}),
         ...(saved.position ? { position: saved.position } : {}),
@@ -2166,7 +2197,7 @@ export class DaemonHost {
     const adopted = await callDaemon('sessions.load', { id: sessionId, workspace: this.workspace });
     if (sessionId === this.sessionId) this.showLoaded(adopted);
     return {
-      conversation: adopted.plan,
+      conversation: { ...adopted.plan, ...(adopted.trimmedAt ? { trimmedAt: adopted.trimmedAt } : {}) },
       ...(adopted.run ? { run: adopted.run } : {}),
       ...(adopted.plannerTurnId ? { plannerTurnId: adopted.plannerTurnId } : {}),
       ...(adopted.position ? { position: adopted.position } : {}),

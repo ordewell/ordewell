@@ -15,6 +15,10 @@ import type {
   MachineIdentity,
   QueueMessageResponse,
   SettingsChangedFrame,
+  SessionOpenedResponse,
+  SessionPinsResponse,
+  SessionsChangedFrame,
+  LeftoversSweptFrame,
   UnqueueMessageResponse,
   AccountsResponse,
   AddAccountRequest,
@@ -196,7 +200,7 @@ export type { SessionMeta };
  * broadcast carries its place in the session's stream, for a client holding
  * several sockets to tell one broadcast's copies from two broadcasts.
  */
-export type WsEvent = SessionFrame | RunSnapshotFrame | AccountLimitsFrame | ChildTreeFrame | AccountsChangedFrame | PlannerQueueFrame | SettingsChangedFrame | PresenceFrame;
+export type WsEvent = SessionFrame | RunSnapshotFrame | AccountLimitsFrame | ChildTreeFrame | AccountsChangedFrame | PlannerQueueFrame | SettingsChangedFrame | SessionsChangedFrame | LeftoversSweptFrame | PresenceFrame;
 
 /**
  * How a held socket ended: its close code, and the error that led there when
@@ -584,7 +588,7 @@ export class ApiClient {
    * until the session is adopted there is no orchestrator behind it, so
    * execute/retry/cancel answer `session_not_found`.
    */
-  async adoptSession(sessionId: string, workspace?: string): Promise<Pick<AdoptSessionResponse, 'plan' | 'goal' | 'run' | 'plannerTurnId' | 'plannerCompaction' | 'position'>> {
+  async adoptSession(sessionId: string, workspace?: string): Promise<Pick<AdoptSessionResponse, 'plan' | 'goal' | 'run' | 'plannerTurnId' | 'plannerCompaction' | 'position' | 'trimmedAt'>> {
     const res = await this.call('sessions.load', 'Failed to load session', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
     return {
       plan: res.plan,
@@ -593,11 +597,34 @@ export class ApiClient {
       ...(res.plannerTurnId ? { plannerTurnId: res.plannerTurnId } : {}),
       ...(res.plannerCompaction ? { plannerCompaction: res.plannerCompaction } : {}),
       ...(res.position ? { position: res.position } : {}),
+      ...(res.trimmedAt ? { trimmedAt: res.trimmedAt } : {}),
     };
   }
 
-  deleteSession(sessionId: string, workspace?: string): Promise<OkResponse> {
-    return this.call('sessions.delete', 'Delete session failed', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
+  /** The user opened the session: the daemon sets its `lastOpenedAt`, which no load or save moves. */
+  recordSessionOpen(sessionId: string, workspace?: string): Promise<SessionOpenedResponse> {
+    return this.call('sessions.open', 'Failed to record the session open', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
+  }
+
+  /** The workspace's one pin list, every surface's, the most recently pinned last. */
+  getSessionPins(workspace?: string): Promise<SessionPinsResponse> {
+    return this.call('sessions.pins', 'Failed to read the pinned sessions', { query: { workspace: workspace || undefined } });
+  }
+
+  pinSession(sessionId: string, workspace?: string): Promise<SessionPinsResponse> {
+    return this.call('sessions.pin', 'Failed to pin the session', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
+  }
+
+  unpinSession(sessionId: string, workspace?: string): Promise<SessionPinsResponse> {
+    return this.call('sessions.unpin', 'Failed to unpin the session', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
+  }
+
+  /** `discardUnmerged` gives up what the session's run holds that the user's branch lacks; without it, such a run refuses the delete. */
+  deleteSession(sessionId: string, workspace?: string, opts: { discardUnmerged?: boolean } = {}): Promise<OkResponse> {
+    return this.call('sessions.delete', 'Delete session failed', {
+      params: { id: sessionId },
+      query: { workspace: workspace || undefined, discardUnmerged: opts.discardUnmerged ? 'true' : undefined },
+    });
   }
 
   /** Copy the conversation and its tasks into a new session the daemon has already adopted. */
