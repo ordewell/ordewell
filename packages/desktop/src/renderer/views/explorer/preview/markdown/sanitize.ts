@@ -10,7 +10,8 @@ import createDOMPurify, { type DOMPurify, type UponSanitizeAttributeHookEvent } 
  *
  * Nothing kept can run code or reach the network: no script, style, frame,
  * object, form, svg or math, no handler, style, class, id or name, no target,
- * and a URL only when it is http, https, mailto or relative. Images keep
+ * and a URL only when it is http, https, mailto or relative. An element's id
+ * or name lives on only as `data-md-id`, which the viewer's #links alone read. Images keep
  * their src here; render.ts turns each into a slot the viewer fills from a
  * blob: URL, so no <img> ever reaches the page holding the file's own src.
  */
@@ -57,6 +58,12 @@ function srcsetUrls(srcset: string): string[] {
 
 let nonce = '';
 
+/** The id and name each element of the file had, which the pass drops: a #link of the file may still name one. */
+const named = new Map<Element, Partial<Record<'id' | 'name', string>>>();
+
+/** The attribute that keeps an element's id or name for the viewer's #links alone, where no script or selector of the page sees it as an id. */
+export const ID = 'data-md-id';
+
 function checkAttribute(node: Element, event: UponSanitizeAttributeHookEvent): void {
   const name = event.attrName;
   if (name === MARK) {
@@ -65,6 +72,7 @@ function checkAttribute(node: Element, event: UponSanitizeAttributeHookEvent): v
     event.forceKeepAttr = own || undefined;
     return;
   }
+  if (name === 'id' || name === 'name') named.set(node, { ...named.get(node), [name]: event.attrValue });
   if (name === 'href' || name === 'src') {
     if (!allowedUrl(event.attrValue, name)) event.keepAttr = false;
   } else if (name === 'srcset') {
@@ -73,6 +81,8 @@ function checkAttribute(node: Element, event: UponSanitizeAttributeHookEvent): v
   // A media query is only read by the viewer, and only on a <picture>'s <source>.
   if (name === 'media' && node.nodeName !== 'SOURCE') event.keepAttr = false;
 }
+
+const LEAD = 'x';
 
 let purifier: DOMPurify | undefined;
 
@@ -93,8 +103,9 @@ export function sanitize(html: string, ownNonce: string): HTMLElement {
   const purify = instance();
   nonce = ownNonce;
   try {
-    // RETURN_DOM answers the <body> it parsed the HTML into.
-    return purify.sanitize(html, {
+    // RETURN_DOM answers the <body> it parsed the HTML into. A character first, which LEAD is, puts the
+    // parser in that body before the file's HTML: a <frameset> met earlier would replace the body.
+    const body = purify.sanitize(`${LEAD}${html}`, {
       ALLOWED_TAGS,
       ALLOWED_ATTR: [...ALLOWED_ATTRIBUTES, MARK],
       ALLOW_DATA_ATTR: false,
@@ -106,7 +117,18 @@ export function sanitize(html: string, ownNonce: string): HTMLElement {
       ADD_FORBID_CONTENTS: ['object', 'embed', 'applet', 'frame', 'frameset', 'noembed', 'select', 'textarea', 'option', 'datalist', 'button', 'canvas', 'map', 'portal'],
       RETURN_DOM: true,
     }) as HTMLElement;
+    const lead = body.firstChild;
+    if (lead?.nodeType === Node.TEXT_NODE && (lead as Text).data.startsWith(LEAD)) {
+      (lead as Text).deleteData(0, LEAD.length);
+      if ((lead as Text).data === '') lead.remove();
+    }
+    for (const [element, { id, name }] of named) {
+      const anchor = id || name;
+      if (anchor && body.contains(element)) element.setAttribute(ID, anchor);
+    }
+    return body;
   } finally {
     nonce = '';
+    named.clear();
   }
 }
