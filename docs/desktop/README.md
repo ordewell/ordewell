@@ -534,7 +534,7 @@ between its source and its preview. A Markdown document renders as GitHub
 renders it, with its pictures from the repository. A picture from another site
 shows its alt text until you press **Load remote images** above the document;
 the app then fetches that document's https pictures, and does again for that
-file until you quit. See [what Ordewell sends](../what-ordewell-sends.md).
+file until you close its window or switch the window to another folder. See [what Ordewell sends](../what-ordewell-sends.md).
 
 ### Changes
 

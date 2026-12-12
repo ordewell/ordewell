@@ -146,6 +146,22 @@ describe('nothing in the file runs or loads', () => {
     assertInert();
     expect(ran).not.toHaveBeenCalled();
   });
+
+  // An HTML parser that meets <frameset> before any text drops the <body>, and everything drawn with it.
+  it.each([
+    ['after a comment', '<!-- top -->\n<frameset>\n\n# Title\n\nText after.\n'],
+    ['with a handler', '<frameset onload=window.ran()>\n\n# Title\n\nText after.\n'],
+    ['after an element with no text', '<div></div>\n<frameset><frame src="https://example.com">\n\n# Title\n\nText after.\n'],
+  ])('draws a file whose HTML opens with a <frameset> %s, the frameset dropped', (_name, text) => {
+    const ran = vi.fn();
+    (window as unknown as { ran: () => void }).ran = ran;
+    draw(text);
+    expect(screen.getByRole('heading', { level: 1, name: 'Title' })).toBeInTheDocument();
+    expect(doc().textContent?.trim()).toMatch(/^Title\s+Text after\.$/);
+    expect(doc().querySelector('frameset, frame')).toBeNull();
+    assertInert();
+    expect(ran).not.toHaveBeenCalled();
+  });
 });
 
 /** The page's prefers-color-scheme, which follows the app's theme (frame/themePref.ts), as a test sets it. */
@@ -282,6 +298,17 @@ describe('GitHub-flavoured Markdown', () => {
     expect(links.map((link) => link.dataset.mdLink)).toEqual(['external', 'external']);
   });
 
+  it('autolinks a www. address as GitHub does, over https as main opens only that, and still no bare domain', () => {
+    draw('Visit www.example.com/docs today, or WWW.Example.org. Not README.md, example.com or foo.www.example.net.\n');
+    const links = within(doc()).getAllByRole('link');
+    expect(links.map((link) => [link.textContent, link.getAttribute('href'), link.dataset.mdLink])).toEqual([
+      ['www.example.com/docs', 'https://www.example.com/docs', 'external'],
+      ['WWW.Example.org', 'https://WWW.Example.org', 'external'],
+    ]);
+    fireEvent.click(links[0] as Element);
+    expect(window.ordewell.shell.openExternal).toHaveBeenCalledWith('https://www.example.com/docs');
+  });
+
   it('aligns table columns with the align attribute, not a style', () => {
     draw('| L | C | R | N |\n|:--|:-:|--:|---|\n| 1 | 2 | 3 | 4 |\n');
     const heads = within(doc()).getAllByRole('columnheader');
@@ -373,6 +400,30 @@ describe('heading anchors', () => {
       'foo', 'foo-1', 'foo-1-1',
       'raw-html-heading',
     ]);
+  });
+
+  it('scrolls to an element by the id or name the file gave it, as GitHub does, keeping neither attribute', () => {
+    const scrolled: Element[] = [];
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { scrolled.push(this); });
+    draw([
+      '<a id="readme-top"></a>',
+      '# Title',
+      '<a name="install"></a>',
+      '## Installation steps',
+      '<div id="faq">FAQ</div>',
+      '<p id="both" name="other">Both</p>',
+      '[back to top](#readme-top) [install](#install) [faq](#user-content-faq) [both](#both)',
+    ].join('\n\n'));
+    for (const name of ['back to top', 'install', 'faq', 'both']) fireEvent.click(within(doc()).getByRole('link', { name }));
+    const [top, install, faq, both] = scrolled;
+    expect(top?.tagName).toBe('A');
+    expect(top?.parentElement?.nextElementSibling?.textContent).toBe('Title');
+    expect(install?.tagName).toBe('A');
+    expect(install?.parentElement?.nextElementSibling?.textContent).toBe('Installation steps');
+    expect(faq?.textContent).toBe('FAQ');
+    expect(both?.textContent).toBe('Both');
+    expect(scrolled).toHaveLength(4);
+    expect(doc().querySelector('article [id], article [name]')).toBeNull();
   });
 });
 

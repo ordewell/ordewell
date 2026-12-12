@@ -8,8 +8,9 @@ import type { RemoteImageResult } from '../../../../../shared/bridge';
  * out, so the fetch waits for the person.
  *
  * The choice is kept in this page's memory, by the file's tab key, so a
- * reload of the file or a trip to its source does not ask again, and the app's
- * next start does. Nothing of it is written anywhere.
+ * reload of the file or a trip to its source does not ask again, and the
+ * page's next load does: the window closed, switched to another folder, or the
+ * app started again. Nothing of it is written anywhere.
  */
 
 const allowed = new Set<string>();

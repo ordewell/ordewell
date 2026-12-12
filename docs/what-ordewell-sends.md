@@ -30,7 +30,8 @@ does the app fetch that document's https pictures, each from its own site. Each
 request asks for the picture's address and sends no cookies, credentials or
 referrer, and the site sees your IP address. The app makes it from your
 computer, even when the folder is on another machine. The choice lasts for that
-file until you quit the app. To send nothing, don't press the button.
+file until you close its window, switch the window to another folder or quit
+the app. To send nothing, don't press the button.
 
 To show each model's context size, prices and capabilities, Ordewell fetches the
 public model catalog from [models.dev](https://models.dev), a plain request

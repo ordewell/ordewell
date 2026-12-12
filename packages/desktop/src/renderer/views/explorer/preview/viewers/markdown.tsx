@@ -5,6 +5,7 @@ import { useChangesOnDisk } from '../live';
 import { chosenSource, leaveAsText, showImage } from '../markdown/images';
 import { allowRemoteImages, fetchRemoteImage, MAX_REMOTE_IMAGES, REMOTE_NOTES, remoteImagesAllowed } from '../markdown/remote';
 import { fragmentOf, linkKind, renderMarkdown, resolveInRepo } from '../markdown/render';
+import { ID } from '../markdown/sanitize';
 import { useWebLink } from '../shell';
 import type { PreviewFile, ViewerProps } from '../types';
 import '../markdown/markdown.css';
@@ -213,7 +214,8 @@ export default function MarkdownViewer({ path, fileKey, file, readBytes, openFil
   const scrollTo = (fragment: string): void => {
     const node = root.current;
     if (!node || fragment === '') return;
-    const find = (name: string): HTMLElement | null => node.querySelector<HTMLElement>(`[data-md-anchor="${CSS.escape(name)}"]`);
+    // A heading's or a footnote's anchor, or an id or name the file gave an element: the first in the document, as GitHub finds it.
+    const find = (name: string): HTMLElement | null => node.querySelector<HTMLElement>(`[data-md-anchor="${CSS.escape(name)}"], [${ID}="${CSS.escape(name)}"]`);
     // GitHub's own anchors are `user-content-` and the heading's, and a link may name either.
     const bare = fragment.replace(/^user-content-/, '');
     const heading = find(fragment) ?? find(fragment.toLowerCase()) ?? find(bare) ?? find(bare.toLowerCase());

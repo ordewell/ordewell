@@ -155,8 +155,17 @@ const FRONT_MATTER = /^\uFEFF?---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?(?:---|\.\.\.)[ \t
 
 function create(): MarkdownIt {
   const md = new MarkdownIt({ html: true, linkify: true, typographer: false });
-  // Only a URL with its scheme, as GitHub links one: not `README.md`, which a fuzzy match reads as a domain.
-  md.linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false });
+  // A URL with its scheme, and one starting `www.`, as GitHub links them: not `README.md`, which a fuzzy
+  // match reads as a domain. A `www.` one goes over https, the only scheme main opens.
+  md.linkify.set({ fuzzyLink: true, fuzzyEmail: false, fuzzyIP: false });
+  const match = md.linkify.match.bind(md.linkify);
+  md.linkify.match = (text) => {
+    const found = match(text);
+    if (!found) return found;
+    return found
+      .filter((link) => link.schema !== '' || /^www\./i.test(link.text))
+      .map((link) => (link.schema === '' ? Object.assign(link, { url: `https://${link.text}` }) : link));
+  };
   md.use(footnote);
   const escape = md.utils.escapeHtml;
   md.core.ruler.push('ordewell_tasks', taskLists);
