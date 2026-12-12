@@ -92,6 +92,30 @@ describe('attachments carried with the message they were sent with', () => {
     expect(landed.attachments).toEqual([image]);
   });
 
+  it('gives back the files of a message taken out of the queue, and of those a client\'s Stop returns, with their words', async () => {
+    let finish: (turn: ConversationTurn) => void = () => {};
+    const continueConversation = vi.fn()
+      .mockImplementationOnce(() => new Promise<ConversationTurn>((resolve) => { finish = resolve; }))
+      .mockResolvedValue(reply('Seen.'));
+    const session = makeSession({ saveSession: sessionStore.saveSession, aiService: { hasActiveConversation: () => true, continueConversation } });
+    sessionStore.saveSession(plannedDialogue(), GOAL, workspace, 'session-original');
+    session.loadPlan(sessionStore.loadSession('session-original', workspace)!.plan, GOAL, workspace, { sessionId: 'session-original' });
+    const image = stored('session-original', '3x2.png', 'image/png');
+    const pdf = stored('session-original', 'one-page.pdf', 'application/pdf');
+    const first = session.continueConversation('first');
+    await vi.waitFor(() => expect(continueConversation).toHaveBeenCalledTimes(1));
+    const id = session.queuePrompt('look at this', { sender: { client: 'desktop' }, attachments: [image] })!;
+    session.queuePrompt('and this', { sender: { client: 'desktop' }, attachments: [pdf] });
+    session.queuePrompt('no files', { sender: { client: 'desktop' } });
+
+    expect(session.unqueuePrompt(id)).toEqual({ text: 'look at this', attachments: [image] });
+    expect(session.unqueuePrompt(id)).toBeUndefined();
+    expect(session.stopPlanner({ client: 'desktop' })).toEqual(expect.objectContaining({ returned: ['and this', 'no files'], returnedAttachments: [pdf] }));
+
+    finish(reply('First seen.'));
+    await first.catch(() => undefined);
+  });
+
   it('names the files of a message queued behind a turn on the turn that takes it, for a surface that drew no line for it', async () => {
     let finish: (turn: ConversationTurn) => void = () => {};
     const continueConversation = vi.fn()

@@ -92,6 +92,60 @@ describe('DaemonHost attachments', () => {
     expect(drawn()).toEqual([{ text: 'this breaks\n[image removed: shot.png]', attachments: undefined }]);
   });
 
+  it('puts a rewound message back in the composer with the files it was sent with, which the fork keeps', async () => {
+    const { daemon, host } = await opened({
+      'plans.rewind': () => ok({ sessionId: 'r1', goal: 'Ship the parser', plan: surfacePlan(TASKS), rewoundMessage: 'this breaks', rewoundAttachments: [KEPT] }),
+    });
+    const seen: HostToWebview[] = [];
+    host.port('conversation').subscribe((msg) => seen.push(msg));
+
+    await act(async () => { await host.handle({ type: 'sendMessage', text: '/rewind 2', typed: true }); });
+
+    expect(daemon.calls('plans.rewind')).toEqual([[{ sessionId: 's1' }, { index: 2 }]]);
+    expect(host.sessionId).toBe('r1');
+    expect(seen).toContainEqual({ type: 'promptUnsent', text: 'this breaks', attachments: [KEPT] });
+  });
+
+  it('gives a rewound message\'s files to a planner chat that mounts after the rewind', async () => {
+    const daemon = fakeDaemon({
+      'sessions.load': () => ok({ ok: true, plan: surfacePlan(TASKS), goal: 'Ship the parser' }),
+      'plans.rewind': () => ok({ sessionId: 'r1', goal: 'Ship the parser', plan: surfacePlan(TASKS), rewoundMessage: 'this breaks', rewoundAttachments: [KEPT] }),
+    });
+    const host = new DaemonHost(WORKSPACE, async () => null, {});
+    hosts.push(host);
+    await act(() => host.open('s1'));
+
+    await act(async () => { await host.handle({ type: 'sendMessage', text: '/rewind 2', typed: true }); });
+    const seen: HostToWebview[] = [];
+    const port = host.port('conversation');
+    port.subscribe((msg) => seen.push(msg));
+    port.post({ type: 'ready' });
+
+    expect(daemon.calls('plans.rewind')).toHaveLength(1);
+    expect(seen).toContainEqual({ type: 'promptUnsent', text: 'this breaks', attachments: [KEPT] });
+  });
+
+  it('gives a message taken out of the shared queue back with its files', async () => {
+    const { daemon, host } = await opened({ 'plans.unqueueMessage': () => ok({ removed: true, text: 'look at this', attachments: [KEPT] }) });
+    const seen: HostToWebview[] = [];
+    host.port('conversation').subscribe((msg) => seen.push(msg));
+
+    await act(async () => { await host.handle({ type: 'unqueuePrompt', id: 'q1', toComposer: true }); });
+
+    expect(daemon.calls('plans.unqueueMessage')).toEqual([[{ sessionId: 's1', queueId: 'q1' }, undefined]]);
+    expect(seen).toContainEqual({ type: 'promptUnsent', text: 'look at this', attachments: [KEPT] });
+  });
+
+  it('gives what this window had queued back on Stop, with the files it was sent with', async () => {
+    const { host } = await opened({ 'plans.stopPlanning': () => ok({ cancelled: true, returned: ['look at this', 'and this'], returnedAttachments: [KEPT] }) });
+    const seen: HostToWebview[] = [];
+    host.port('conversation').subscribe((msg) => seen.push(msg));
+
+    await act(async () => { await host.handle({ type: 'stopResearch' }); });
+
+    expect(seen).toContainEqual({ type: 'promptUnsent', text: 'look at this\nand this', attachments: [KEPT] });
+  });
+
   it('removes nothing when the person says no', async () => {
     const { daemon, host } = await opened({}, () => null);
 

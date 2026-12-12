@@ -209,7 +209,7 @@ export type Action =
   /** The machine doing the work closed this client's connection: it is not asked for again on its own. */
   | { type: 'disconnected'; sessionId: string; reason?: string }
   | { type: 'promptsReturned'; sessionId: string; texts: readonly string[]; files?: readonly ComposerFile[] }
-  | { type: 'promptTakenBack'; sessionId: string; text: string }
+  | { type: 'promptTakenBack'; sessionId: string; text: string; files?: readonly ComposerFile[] }
   /** A planner turn's call returned its plan: the one action that ends the turn. */
   | { type: 'planUpdated'; plan: unknown; sessionId?: string }
   /**
@@ -277,7 +277,7 @@ export type Action =
   /** The daemon says the workspace's list or pins changed on some surface (`sessions_changed`). */
   | { type: 'sessionsChanged' }
   | { type: 'sessionForked'; sessionId: string; goal: string }
-  | { type: 'inputPrefilled'; text: string; sessionId?: string }
+  | { type: 'inputPrefilled'; text: string; sessionId?: string; files?: readonly ComposerFile[] }
   | { type: 'revertPreviewed'; sessionId: string; taskId: string; preview: TaskRevertPreview }
   | { type: 'rewindTargetsLoaded'; targets: RewindTargetView[]; sessionId?: string; pick?: number }
   | { type: 'runnersLoaded'; runners: RunnerView[]; orchestratorModel?: string }

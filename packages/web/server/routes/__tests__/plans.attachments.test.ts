@@ -77,6 +77,24 @@ describe('a planner message sent with attachments', () => {
     expect(session.queuePrompt).toHaveBeenCalledWith('later', expect.objectContaining({ attachments: [image] }));
   });
 
+  it('gives back the files of a message taken out of the shared queue with its words', async () => {
+    Object.assign(session, { unqueuePrompt: vi.fn(() => ({ text: 'later', attachments: [image] })) });
+
+    const res = await send('/api/plans/s1/converse/queue/q1', undefined, 'DELETE');
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ removed: true, text: 'later', attachments: [image] });
+  });
+
+  it('gives back the files of what a client\'s Stop takes out of the queue', async () => {
+    Object.assign(pool, { stopPlanner: vi.fn(() => ({ cancelled: true, returned: ['later'], returnedAttachments: [image] })) });
+
+    const res = await send('/api/plans/s1/planning/stop', { client: 'c1' });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ cancelled: true, returned: ['later'], returnedAttachments: [image] });
+  });
+
   it('carries them with the goal that opens the conversation, uploaded before it was open', async () => {
     const res = await send('/api/plans/s1/converse/start', { goal: 'fix this screen', attachments: [image] });
 

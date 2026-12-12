@@ -3,6 +3,7 @@ import type {
   AccountLimitsFrame, ChildTreeFrame, DaemonFrame, ReplyRun, RunSnapshotFrame, RunView, SessionMessage, SessionNotice, StreamStamp,
 } from '@ordewell/core';
 import type { WsEvent } from '../apiClient';
+import { keptFile } from './attachFiles';
 import type { Action } from './reducer';
 
 /*
@@ -356,7 +357,13 @@ export function createInbound(dispatch: Dispatch, sessionId: string, clientId?: 
           return message ? dispatch({ type: 'notice', message, level: 'info', sessionId }) : undefined;
         }
         case 'planner_queue':
-          return dispatch({ type: 'queueChanged', sessionId, queue: event.queue.map(({ id, text, sender }) => ({ id, text, own: sender !== undefined && sender.client === clientId })) });
+          return dispatch({
+            type: 'queueChanged',
+            sessionId,
+            queue: event.queue.map(({ id, text, sender, attachments }) => ({
+              id, text, own: sender !== undefined && sender.client === clientId, ...(attachments?.length ? { files: attachments.map(keptFile) } : {}),
+            })),
+          });
         default: return stream.receive(event);
       }
     },

@@ -379,8 +379,8 @@ export class DaemonHost {
   private navigator: SessionNavigator | null = null;
   /** The Changes view's review of the run and its preflighted Merge all (#19); absent while that view is not registered. */
   private reviewer: Reviewer | null = null;
-  /** Text for the planner's composer that no planner chat was mounted to take yet. */
-  private prefill: string | null = null;
+  /** Text, and files the session keeps, for the planner's composer that no planner chat was mounted to take yet. */
+  private prefill: Extract<HostToWebview, { type: 'promptUnsent' }> | null = null;
   private plannerChats = 0;
   /** The last status a plan cue gave the dock, kept over re-reads until the next one: a stop is a draft at once. */
   private dock: 'draft' | null = null;
@@ -433,7 +433,8 @@ export class DaemonHost {
         },
         remove: async (id) => {
           const answer = await callDaemon('plans.unqueueMessage', { sessionId: this.sessionId, queueId: id });
-          return answer.removed ? answer.text : undefined;
+          if (!answer.removed || answer.text === undefined) return undefined;
+          return { text: answer.text, ...(answer.attachments?.length ? { attachments: answer.attachments } : {}) };
         },
       },
       tasks: () => this.planTasks(),
@@ -658,11 +659,13 @@ export class DaemonHost {
   /**
    * Put text in the planner's composer ahead of the draft, unsent, as a
    * queued prompt taken back is: the person reads it and sends it. A planner
-   * chat that mounts later is given it on its `ready`.
+   * chat that mounts later is given it on its `ready`. `attachments`: files
+   * this window's session keeps, which go back on the composer with the text.
    */
-  askPlanner(text: string): void {
-    if (this.plannerChats > 0) { this.emit({ type: 'promptUnsent', text }); return; }
-    this.prefill = text;
+  askPlanner(text: string, attachments: readonly Attachment[] = []): void {
+    const unsent: Extract<HostToWebview, { type: 'promptUnsent' }> = { type: 'promptUnsent', text, ...(attachments.length > 0 ? { attachments: [...attachments] } : {}) };
+    if (this.plannerChats > 0) { this.emit(unsent); return; }
+    this.prefill = unsent;
   }
 
   /** Show a task's chat in its tab, the way a card's "Open chat" does; nothing while no task tab kind is registered. */
@@ -692,7 +695,7 @@ export class DaemonHost {
       post: (msg) => {
         if (msg.type === 'ready' && listener) {
           this.replay(listener);
-          if (place === 'conversation' && this.prefill !== null) { listener({ type: 'promptUnsent', text: this.prefill }); this.prefill = null; }
+          if (place === 'conversation' && this.prefill !== null) { listener(this.prefill); this.prefill = null; }
         }
         void this.handle(msg);
       },
@@ -1298,8 +1301,8 @@ export class DaemonHost {
   private async stopPlanning(sessionId: string): Promise<void> {
     try {
       // Only what this window queued comes back; another client's stays queued.
-      const { returned } = await callDaemon('plans.stopPlanning', { sessionId }, { client: this.clientId });
-      if (returned?.length && sessionId === this.sessionId) this.view.conversation.giveBack(returned.join('\n'));
+      const { returned, returnedAttachments } = await callDaemon('plans.stopPlanning', { sessionId }, { client: this.clientId });
+      if (returned?.length && sessionId === this.sessionId) this.view.conversation.giveBack(returned.join('\n'), returnedAttachments);
     } catch (error) {
       if (!(error instanceof DaemonRefusal && error.code === 'session_not_found')) throw error;
     }
@@ -1491,7 +1494,8 @@ export class DaemonHost {
     }
     await this.open(fork.sessionId);
     if (this.sessionId !== fork.sessionId) return;
-    this.askPlanner(fork.rewoundMessage);
+    // Its files were copied into the fork, which keeps them for the message to go again.
+    this.askPlanner(fork.rewoundMessage, fork.rewoundAttachments);
     this.view.conversation.note('system', `Rewound ${original} into a fork, ${fork.sessionId}: you are in the fork now, and the original is kept. Use /sessions to go back.`);
   }
 
@@ -2099,8 +2103,9 @@ export class DaemonHost {
       // Widened first: narrowing a session frame to one it never is leaves nothing to read.
       const shared: { type: string } = event.frame;
       if (isPlannerQueue(shared)) {
+        // The files themselves stay on the host, for a Send now that takes the message and is refused to give back.
         this.view.conversation.showQueue(shared.queue.map(({ id, text, sender, attachments }) => ({
-          id, text, own: sender?.client === this.clientId, ...(attachments?.length ? { attachments: attachedNames(attachments) } : {}),
+          id, text, own: sender?.client === this.clientId, ...(attachments?.length ? { attachments: attachedNames(attachments), files: attachments } : {}),
         })));
         return;
       }

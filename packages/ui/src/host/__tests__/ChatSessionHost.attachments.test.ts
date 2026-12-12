@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { Attachment } from '@ordewell/core';
-import { ChatSessionHost, type ChatTurn, type SessionPort, type SharedQueuePort } from '../ChatSessionHost';
+import { ChatSessionHost, type ChatTurn, type SessionPort, type SharedQueuePort, type TurnOutcome } from '../ChatSessionHost';
 import { ConversationViewHost } from '../ConversationViewHost';
 import type { ComposerFile, HostToWebview } from '../../shared/protocol';
 
@@ -17,7 +17,7 @@ function harness({ queue }: { queue?: SharedQueuePort } = {}) {
   const posts: HostToWebview[] = [];
   const conversation = new ConversationViewHost((msg) => posts.push(msg));
   const turns: { text: string; turn: ChatTurn }[] = [];
-  const state = { busy: false, refuseUpload: undefined as string | undefined };
+  const state = { busy: false, refuseUpload: undefined as string | undefined, outcome: { ok: true } as TurnOutcome };
   const attach = vi.fn(async (files: readonly ComposerFile[]) => {
     if (state.refuseUpload) throw new Error(state.refuseUpload);
     return files.map((f) => kept(f.name));
@@ -27,7 +27,7 @@ function harness({ queue }: { queue?: SharedQueuePort } = {}) {
     answering: () => false,
     converse: async (text: string, turn: ChatTurn) => {
       turns.push({ text, turn });
-      return { ok: true as const };
+      return state.outcome;
     },
     attach,
     ...(queue ? { queue } : {}),
@@ -37,6 +37,8 @@ function harness({ queue }: { queue?: SharedQueuePort } = {}) {
     chat, conversation, state, turns, attach,
     held: () => posts.filter((m): m is Extract<HostToWebview, { type: 'heldPrompts' }> => m.type === 'heldPrompts').at(-1)?.prompts ?? [],
     unsent: () => posts.flatMap((m) => (m.type === 'promptUnsent' ? [m.text] : [])),
+    /** What came back to the composer, words and files. */
+    givenBack: () => posts.flatMap((m) => (m.type === 'promptUnsent' ? [{ text: m.text, attachments: m.attachments ?? [] }] : [])),
   };
 }
 
@@ -138,5 +140,107 @@ describe('ChatSessionHost attachments', () => {
     await h.chat.sendNow('now', [file('b.png')]);
 
     expect(h.turns).toEqual([{ text: 'held\nnow', turn: { now: true, attachments: [kept('a.png'), kept('b.png')] } }]);
+  });
+});
+
+/*
+ * Whatever gives a message back to the composer gives its files back with its
+ * words: the session keeps them already, so they go again by reference.
+ */
+describe('ChatSessionHost giving files back', () => {
+  it('gives a held prompt its files back with its words when Esc takes it back', async () => {
+    const h = harness();
+    h.state.busy = true;
+    await h.chat.send('first', true, undefined, [file('a.png')]);
+    await h.chat.send('look at this', true, undefined, [file('shot.png')]);
+
+    await h.chat.unsend(true);
+
+    expect(h.givenBack()).toEqual([{ text: 'look at this', attachments: [kept('shot.png')] }]);
+    expect(h.held()).toEqual([{ text: 'first', attachments: [kept('a.png')] }]);
+  });
+
+  it('gives a held prompt of files alone back too', async () => {
+    const h = harness();
+    h.state.busy = true;
+    await h.chat.send('', true, undefined, [file('shot.png')]);
+
+    await h.chat.unsend(true);
+
+    expect(h.givenBack()).toEqual([{ text: '', attachments: [kept('shot.png')] }]);
+  });
+
+  it('gives every held prompt its files back on Stop', async () => {
+    const h = harness();
+    h.state.busy = true;
+    await h.chat.send('one', true, undefined, [file('a.png')]);
+    await h.chat.send('two', true, undefined, [file('b.png')]);
+
+    h.conversation.stop();
+
+    expect(h.givenBack()).toEqual([{ text: 'one\ntwo', attachments: [kept('a.png'), kept('b.png')] }]);
+    expect(h.held()).toEqual([]);
+  });
+
+  it('gives a message taken out of the shared queue its files back', async () => {
+    const remove = vi.fn(async () => ({ text: 'look at this', attachments: [kept('shot.png')] }));
+    const h = harness({ queue: { ready: () => true, add: async () => undefined, remove } });
+
+    await h.chat.unqueue('q1', true);
+
+    expect(remove).toHaveBeenCalledWith('q1');
+    expect(h.givenBack()).toEqual([{ text: 'look at this', attachments: [kept('shot.png')] }]);
+  });
+
+  it('gives back the files of a message the shared queue refused, and of those taken behind it', async () => {
+    const queue = { ready: () => false, add: vi.fn(async () => { throw new Error('The session was closed.'); }), remove: async () => undefined };
+    const h = harness({ queue });
+    h.state.busy = true;
+    await h.chat.send('one', true, undefined, [file('a.png')]);
+    await h.chat.send('two', true, undefined, [file('b.png')]);
+    queue.ready = () => true;
+
+    await expect(h.chat.shareHeld()).rejects.toThrow('The session was closed.');
+
+    expect(h.givenBack()).toEqual([{ text: 'one\ntwo', attachments: [kept('a.png'), kept('b.png')] }]);
+  });
+
+  it('gives a refused Send now its files back: the queued messages\', the held ones\' and its own', async () => {
+    const h = harness({ queue: { ready: () => true, add: async () => undefined, remove: async () => undefined } });
+    h.conversation.holdPrompt('held', [kept('a.png')]);
+    h.conversation.showQueue([{ id: 'q1', text: 'queued', own: false, attachments: [{ name: 'q.png', kind: 'image' }], files: [kept('q.png')] }]);
+    h.state.busy = true;
+    h.state.outcome = { ok: false, code: 'planner_not_ready' };
+
+    await h.chat.sendNow('now', [file('b.png')]);
+
+    expect(h.givenBack()).toEqual([{ text: 'queued\nheld\nnow', attachments: [kept('q.png'), kept('a.png'), kept('b.png')] }]);
+  });
+
+  it('gives a message the planner refused before its turn its files back', async () => {
+    const h = harness();
+    h.state.outcome = { ok: false, code: 'planner_not_ready' };
+
+    await h.chat.send('this breaks', true, undefined, [file('shot.png')]);
+
+    expect(h.givenBack()).toEqual([{ text: 'this breaks', attachments: [kept('shot.png')] }]);
+  });
+
+  it('sends a file given back as the session keeps it, uploading only the new ones', async () => {
+    const h = harness();
+
+    await h.chat.send('again', true, undefined, [{ kept: kept('shot.png') }, file('b.png')]);
+
+    expect(h.attach).toHaveBeenCalledWith([file('b.png')]);
+    expect(h.turns).toEqual([{ text: 'again', turn: { now: false, attachments: [kept('shot.png'), kept('b.png')] } }]);
+  });
+
+  it('gives the files the session keeps back when an upload beside them is refused', async () => {
+    const h = harness();
+    h.state.refuseUpload = 'The file is not image/png.';
+
+    await expect(h.chat.send('again', true, undefined, [{ kept: kept('shot.png') }, file('b.png')])).rejects.toThrow('The file is not image/png.');
+
+    expect(h.givenBack()).toEqual([{ text: 'again', attachments: [kept('shot.png')] }]);
   });
 });

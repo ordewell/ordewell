@@ -1,7 +1,7 @@
 import type { Attachment, DaemonErrorCode, RunnerId } from '@ordewell/core';
 // The browser-safe entry: the desktop renderer runs this too.
-import { glued, sendNowGivesBack } from '@ordewell/core/plan-utils';
-import type { ComposerFile } from '../shared/protocol';
+import { glued, sendNowGivesBack, type HeldPrompt } from '@ordewell/core/plan-utils';
+import type { ComposerFile, SentFile } from '../shared/protocol';
 import type { ConversationViewHost } from './ConversationViewHost';
 import { MergeAll, type MergePort } from './MergeAll';
 import { TaskControls, type TaskControlPort } from './TaskControls';
@@ -61,9 +61,12 @@ export interface SharedQueuePort {
   /** Whether a turn the session itself runs is there to wait behind; before it is seen, the chat holds. */
   ready(): boolean;
   add(text: string, attachments?: readonly Attachment[]): Promise<void>;
-  /** What the removed message said; undefined once a turn already has it. */
-  remove(id: string): Promise<string | undefined>;
+  /** What the removed message said, with the files it was sent with; undefined once a turn already has it. */
+  remove(id: string): Promise<HeldPrompt | undefined>;
 }
+
+/** The files the session keeps already, of those a message is sent with. */
+const keptOf = (files: readonly SentFile[]): Attachment[] => files.flatMap((f) => ('kept' in f ? [f.kept] : []));
 
 /**
  * The planner chat's prompt actions, the same on every surface (ADR-0017 Q1,
@@ -92,7 +95,7 @@ export class ChatSessionHost {
    * another turn now would race the one in flight. A button's message (not
    * typed) is not the user's words, so it is neither held nor shown as theirs.
    */
-  async send(text: string, typed: boolean, runners?: readonly RunnerId[], files: readonly ComposerFile[] = []): Promise<void> {
+  async send(text: string, typed: boolean, runners?: readonly RunnerId[], files: readonly SentFile[] = []): Promise<void> {
     // Awaited only with files: a prompt alone is held in the same tick it arrived in, as before.
     const attachments = files.length > 0 ? await this.upload(text, files) : [];
     if (typed && this.port.generating()) {
@@ -103,17 +106,21 @@ export class ChatSessionHost {
   }
 
   /**
-   * The files go to the session before the message that names them. A
-   * refusal sends nothing: the words go back to the composer, and the
-   * surface says why.
+   * The files go to the session before the message that names them, in the
+   * order attached; one the session keeps already (given back to the
+   * composer) goes as it is. A refusal sends nothing: the words go back to
+   * the composer with the files the session keeps, and the surface says why.
    */
-  private async upload(text: string, files: readonly ComposerFile[]): Promise<Attachment[]> {
+  private async upload(text: string, files: readonly SentFile[]): Promise<Attachment[]> {
     if (files.length === 0) return [];
+    const fresh = files.filter((f): f is ComposerFile => !('kept' in f));
     try {
+      if (fresh.length === 0) return keptOf(files);
       if (!this.port.attach) throw new Error('This window cannot send attachments.');
-      return await this.port.attach(files);
+      const uploaded = await this.port.attach(fresh);
+      return files.map((f) => ('kept' in f ? f.kept : uploaded[fresh.indexOf(f)]));
     } catch (error) {
-      this.conversation.giveBack(text);
+      this.conversation.giveBack(text, keptOf(files));
       throw error;
     }
   }
@@ -130,7 +137,7 @@ export class ChatSessionHost {
    * here is the surface's call; false means that turn has ended since, and the
    * surface sends it as typed.
    */
-  async hold(text: string, files: readonly ComposerFile[] = []): Promise<boolean> {
+  async hold(text: string, files: readonly SentFile[] = []): Promise<boolean> {
     if (!this.port.generating()) return false;
     await this.holdOrQueue(text, [], files.length > 0 ? await this.upload(text, files) : []);
     return true;
@@ -146,10 +153,10 @@ export class ChatSessionHost {
     if (own) await this.unqueue(own.id, toComposer);
   }
 
-  /** A queued row's ×, whoever queued it. It refills an empty composer only. */
+  /** A queued row's ×, whoever queued it. It refills an empty composer only, its files with its words. */
   async unqueue(id: string, toComposer: boolean): Promise<void> {
-    const text = await this.port.queue?.remove(id);
-    if (text !== undefined && toComposer) this.conversation.giveBack(text);
+    const removed = await this.port.queue?.remove(id);
+    if (removed !== undefined && toComposer) this.conversation.giveBack(removed.text, removed.attachments);
   }
 
   /** What was held before the session's turn was seen joins the queue every client is shown. */
@@ -157,12 +164,12 @@ export class ChatSessionHost {
     if (!this.port.queue?.ready()) return;
     const held = this.conversation.takeHeld();
     for (const [at, { text, attachments }] of held.entries()) {
-      await this.holdOrQueue(text, held.slice(at + 1).map((p) => p.text), attachments ?? []);
+      await this.holdOrQueue(text, held.slice(at + 1), attachments ?? []);
     }
   }
 
-  /** `behind`: taken from the hold with `text` and not tried yet, so a refusal returns them too. */
-  private async holdOrQueue(text: string, behind: readonly string[], attachments: readonly Attachment[]): Promise<void> {
+  /** `behind`: taken from the hold with `text` and not tried yet, so a refusal returns them too, files and all. */
+  private async holdOrQueue(text: string, behind: readonly HeldPrompt[], attachments: readonly Attachment[]): Promise<void> {
     const queue = this.port.queue;
     if (!queue?.ready()) {
       this.conversation.holdPrompt(text, attachments);
@@ -171,7 +178,7 @@ export class ChatSessionHost {
     try {
       await (attachments.length > 0 ? queue.add(text, attachments) : queue.add(text));
     } catch (error) {
-      this.conversation.giveBack(glued([text, ...behind]));
+      this.conversation.giveBack(glued([text, ...behind.map((p) => p.text)]), [...attachments, ...behind.flatMap((p) => p.attachments ?? [])]);
       throw error;
     }
   }
@@ -183,7 +190,7 @@ export class ChatSessionHost {
    * opens. A forced turn that does not answer gives back what it took, as
    * `sendNowGivesBack` rules for every surface.
    */
-  async sendNow(draft: string, files: readonly ComposerFile[] = []): Promise<void> {
+  async sendNow(draft: string, files: readonly SentFile[] = []): Promise<void> {
     const own = files.length > 0 ? await this.upload(draft, files) : [];
     // Held and queued messages go only as far as the cap on a message's files; the rest follow.
     const taken = this.conversation.takeAll(draft, own.length);
@@ -191,7 +198,7 @@ export class ChatSessionHost {
     const attachments = [...(taken.attachments ?? []), ...own];
     // The session glues its queue ahead of this; what the chat draws and gives back is both.
     const queued = this.conversation.takeQueued(attachments.length);
-    const whole = [...queued, ...(text.trim() ? [text] : [])].join('\n');
+    const whole = [...queued.map((p) => p.text), ...(text.trim() ? [text] : [])].join('\n');
     if (!whole.trim() && attachments.length === 0) return;
     if (!this.port.generating() && queued.length === 0) {
       await this.answer(text, true, undefined, attachments);
@@ -201,7 +208,7 @@ export class ChatSessionHost {
     const outcome = await this.port.converse(text, {
       now: true, ...(queued.length > 0 ? { queued: true } : {}), ...(attachments.length > 0 ? { attachments } : {}),
     });
-    if (!outcome.ok && sendNowGivesBack(outcome.code)) this.conversation.giveBack(whole);
+    if (!outcome.ok && sendNowGivesBack(outcome.code)) this.conversation.giveBack(whole, [...queued.flatMap((p) => p.attachments ?? []), ...attachments]);
     await this.turnEnded();
   }
 
@@ -266,7 +273,7 @@ export class ChatSessionHost {
     // was held behind it, go back to the composer. A turn that started and
     // then failed was sent, and keeps its place (ADR-0017 Q2).
     if (shown && !outcome.ok && outcome.code === 'planner_not_ready') {
-      this.conversation.unsent(text);
+      this.conversation.unsent(text, attachments);
       return;
     }
     await this.turnEnded();

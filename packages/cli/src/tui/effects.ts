@@ -14,7 +14,7 @@ import { answerWords, type ChatRestored, type MergeYes } from './reducers/shared
 import type { SessionView } from './state';
 import { closeChildLink, openChildLink, sessionLink, shownSession } from './sessionLink';
 import { FIRST_RUN_FEEDBACK_LINE } from './firstRunFeedback';
-import { CLIPBOARD_IMAGE_NAME, droppedPaths, hostClipboardHelpers, readClipboardImage, takeDroppedFile, takeFile, type ClipboardHelpers, type ComposerFile, type TakenFile } from './attachFiles';
+import { CLIPBOARD_IMAGE_NAME, droppedPaths, hostClipboardHelpers, keptFile, readClipboardImage, takeDroppedFile, takeFile, type ClipboardHelpers, type ComposerFile, type TakenFile } from './attachFiles';
 
 /**
  * The slice of the daemon client the TUI needs. Derived from `ApiClient` rather
@@ -213,7 +213,8 @@ const unreachable = (deps: EffectDeps): string => deps.lost?.unreachable() ?? de
 async function uploaded(deps: EffectDeps, sessionId: string, files: readonly ComposerFile[] | undefined): Promise<[Attachment[]] | []> {
   if (!files?.length) return [];
   const kept: Attachment[] = [];
-  for (const { name, mime, data } of files) kept.push(await deps.api.uploadAttachment(sessionId, { name, mime, data }));
+  // One given back to the composer is the session's already: it goes as it is.
+  for (const file of files) kept.push('kept' in file ? file.kept : await deps.api.uploadAttachment(sessionId, { name: file.name, mime: file.mime, data: file.data }));
   return [kept];
 }
 
@@ -411,8 +412,10 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
 
     case 'unqueuePrompt': {
       // A turn that took it meanwhile already has it: nothing comes back then.
-      const { removed, text } = await api.unqueuePlannerMessage(effect.sessionId, effect.id);
-      if (removed && text !== undefined) dispatch({ type: 'promptTakenBack', sessionId: effect.sessionId, text });
+      const { removed, text, attachments } = await api.unqueuePlannerMessage(effect.sessionId, effect.id);
+      if (removed && text !== undefined) {
+        dispatch({ type: 'promptTakenBack', sessionId: effect.sessionId, text, ...(attachments?.length ? { files: attachments.map(keptFile) } : {}) });
+      }
       return;
     }
 
@@ -427,8 +430,10 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
 
     case 'cancelPlanning': {
-      const { cancelled, returned } = await api.cancelPlanning(effect.sessionId);
-      if (returned?.length) dispatch({ type: 'promptsReturned', sessionId: effect.sessionId, texts: returned });
+      const { cancelled, returned, returnedAttachments } = await api.cancelPlanning(effect.sessionId);
+      if (returned?.length) {
+        dispatch({ type: 'promptsReturned', sessionId: effect.sessionId, texts: returned, ...(returnedAttachments?.length ? { files: returnedAttachments.map(keptFile) } : {}) });
+      }
       // Nothing to cancel — the turn already settled (a race with the daemon,
       // not a stale request), and its own planner_message/planUpdated already
       // carries whatever feedback there is.
@@ -951,7 +956,11 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       dispatch(restoredChat(fork.plan, fork.sessionId));
       dispatch({ type: 'planUpdated', plan: fork.plan, sessionId: fork.sessionId });
       await reloadSettings(deps, fork.sessionId);
-      dispatch({ type: 'inputPrefilled', text: fork.rewoundMessage, sessionId: fork.sessionId });
+      // Its files were copied into the fork, which keeps them for the message to go again.
+      dispatch({
+        type: 'inputPrefilled', text: fork.rewoundMessage, sessionId: fork.sessionId,
+        ...(fork.rewoundAttachments?.length ? { files: fork.rewoundAttachments.map(keptFile) } : {}),
+      });
       dispatch({ type: 'notice', message: `Forked ${effect.sessionId} into ${fork.sessionId} from before that message: the original is kept (/sessions to go back). The message is ready to edit and resend.` });
       return;
     }

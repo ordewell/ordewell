@@ -6,22 +6,29 @@ import { fileURLToPath } from 'url';
 import {
   ATTACHMENT_TYPES, AttachmentError, MAX_ATTACHMENT_ORIGINAL_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_LONG_SIDE,
   attachmentName, inspectAttachment, isAttachmentMime,
-  type AttachmentInspection, type AttachmentKind, type AttachmentMime,
+  type Attachment, type AttachmentInspection, type AttachmentKind, type AttachmentMime,
 } from '@ordewell/core';
 
 /**
  * A file on the composer, checked and waiting for its message: the bytes in
  * base64, as the upload route takes them, since a session to upload to may
- * not exist until the message opens one.
+ * not exist until the message opens one. One given back with its words (a
+ * rewind, a message taken out of the queue) is `kept`: the session holds it
+ * already, so it goes again by reference and is never uploaded twice.
  */
-export interface ComposerFile {
+export type ComposerFile = {
   name: string;
   mime: AttachmentMime;
   kind: AttachmentKind;
   bytes: number;
   width?: number;
   height?: number;
-  data: string;
+} & ({ data: string } | { kept: Attachment });
+
+/** A file the session keeps, as the composer holds it once it is given back. */
+export function keptFile(kept: Attachment): ComposerFile {
+  const { name, mime, kind, bytes, width, height } = kept;
+  return { name, mime, kind, bytes, ...(width !== undefined && height !== undefined ? { width, height } : {}), kept };
 }
 
 export type TakenFile = { file: ComposerFile } | { refused: string };

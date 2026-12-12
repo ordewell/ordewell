@@ -1,6 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import type { Attachment } from '@ordewell/core';
 import ChatInput, { MAY_NOT_BE_READABLE } from '../ChatInput';
 
 /*
@@ -18,6 +19,10 @@ const PDF_TEXT = '%PDF-1.3\n%%EOF\n';
 
 const png = (name = 'shot.png') => new File([Uint8Array.from(atob(PNG_BASE64), (c) => c.charCodeAt(0))], name, { type: 'image/png' });
 const pdf = (name = 'spec.pdf') => new File([PDF_TEXT], name, { type: 'application/pdf' });
+/** A file the session keeps already, as a rewind or a prompt taken back gives it back. */
+const kept = (name: string): Attachment => name.endsWith('.pdf')
+  ? { id: `att-${name}`, sha256: 'b'.repeat(64), name, mime: 'application/pdf', bytes: 15, kind: 'pdf' }
+  : { id: `att-${name}`, sha256: 'a'.repeat(64), name, mime: 'image/png', bytes: 69, width: 3, height: 2, kind: 'image' };
 
 function renderInput(props: Partial<React.ComponentProps<typeof ChatInput>> = {}) {
   const onSend = vi.fn();
@@ -151,6 +156,79 @@ describe('ChatInput attachments', () => {
 
     expect(resizeImage.mock.calls.map(([, side, mime]) => [side, mime])).toEqual([[2000, 'image/png'], [2000, 'image/webp']]);
     expect(onSend).toHaveBeenCalledWith('', [{ name: 'photo.webp', mime: 'image/webp', data: WEBP_3x2 }]);
+  });
+
+  it('counts a file removed while it is being read once, so its failed read after opens no room for an eleventh', async () => {
+    let fail: (err: unknown) => void = () => {};
+    const resizeImage = vi.fn(() => new Promise<Blob>((_, reject) => { fail = reject; }));
+    const { onSend, textarea } = renderInput({ resizeImage });
+    paste(textarea, [new File([Uint8Array.from(atob(PNG_2001x1), (c) => c.charCodeAt(0))], 'wide.png', { type: 'image/png' })]);
+    await waitFor(() => expect(resizeImage).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove wide.png' }));
+    await act(async () => { fail(new Error('no canvas')); });
+    paste(textarea, Array.from({ length: 11 }, (_, i) => png(`shot-${i + 1}.png`)));
+
+    expect(screen.getByRole('status').textContent).toBe('A message takes at most 10 files: shot-11.png not attached.');
+    await readyChip('shot-10.png');
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(onSend.mock.calls[0][1]).toHaveLength(10);
+  });
+
+  it('keeps a file still being read on the composer when a send now takes the ones that are ready', async () => {
+    let finish: (image: Blob) => void = () => {};
+    const resizeImage = vi.fn(() => new Promise<Blob>((resolve) => { finish = resolve; }));
+    const onSendNow = vi.fn();
+    const { textarea } = renderInput({ resizeImage, onSendNow, isTurnRunning: true, heldCount: 1 });
+    paste(textarea, [png('ready.png')]);
+    await readyChip('ready.png');
+    paste(textarea, [new File([Uint8Array.from(atob(PNG_2001x1), (c) => c.charCodeAt(0))], 'wide.png', { type: 'image/png' })]);
+    await waitFor(() => expect(resizeImage).toHaveBeenCalled());
+
+    fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true, metaKey: true });
+
+    expect(onSendNow).toHaveBeenCalledWith('', [expect.objectContaining({ name: 'ready.png' })]);
+    await act(async () => { finish(png('wide.png')); });
+    await readyChip('wide.png');
+    expect(screen.queryByText('ready.png')).toBeNull();
+  });
+
+  it('puts the files given back with the words on the composer, and sends them again as the session keeps them', async () => {
+    const onSend = vi.fn();
+    const { rerender } = render(<ChatInput onSend={onSend} disabled={false} />);
+    const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
+    paste(textarea, [png('new.png')]);
+    await readyChip('new.png');
+
+    rerender(<ChatInput onSend={onSend} disabled={false} unsent={{ text: 'look at this', seq: 1, attachments: [kept('shot.png'), kept('spec.pdf')] }} />);
+
+    expect(textarea.value).toBe('look at this');
+    await readyChip('shot.png');
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(onSend).toHaveBeenCalledWith('look at this', [
+      { kept: kept('shot.png') }, { kept: kept('spec.pdf') }, { name: 'new.png', mime: 'image/png', data: PNG_BASE64 },
+    ]);
+  });
+
+  it('keeps every file given back past the cap on a message, and sends none until enough are removed', async () => {
+    const onSend = vi.fn();
+    const { rerender } = render(<ChatInput onSend={onSend} disabled={false} />);
+    const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
+    const twelve = Array.from({ length: 12 }, (_, i) => kept(`shot-${i + 1}.png`));
+
+    rerender(<ChatInput onSend={onSend} disabled={false} unsent={{ text: 'all of these', seq: 1, attachments: twelve }} />);
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(12);
+    expect(screen.getByRole('status').textContent).toBe('A message takes at most 10 files: remove 2 to send.');
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(onSend).not.toHaveBeenCalled();
+    paste(textarea, [png('one-more.png')]);
+    expect(screen.queryByText('one-more.png')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove shot-1.png' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove shot-2.png' }));
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(onSend.mock.calls[0][1]).toHaveLength(10);
   });
 
   it('leaves a drag of text to the field', () => {

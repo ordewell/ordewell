@@ -47,8 +47,18 @@ export function filesTaken(state: TuiState, { files, refused, text }: Extract<Ac
   return step(next);
 }
 
-/** Files a send could not deliver come back to the composer, ahead of any attached since. */
+/**
+ * Files a send could not deliver, or given back with their words, come back
+ * to the composer, ahead of any attached since: every one of them, even past
+ * the cap on a message, which a send then waits on ({@link overCap}).
+ */
 export function filesBack(state: TuiState, files: readonly ComposerFile[] | undefined): TuiState {
   if (!files?.length) return state;
-  return { ...state, composerFiles: [...files, ...state.composerFiles].slice(0, MAX_ATTACHMENTS_PER_MESSAGE) };
+  return { ...state, composerFiles: [...files, ...state.composerFiles] };
+}
+
+/** Why the composer's `files` cannot go as one message, or null when they can. */
+export function overCap(files: readonly ComposerFile[]): string | null {
+  const over = files.length - MAX_ATTACHMENTS_PER_MESSAGE;
+  return over > 0 ? `A message carries at most ${MAX_ATTACHMENTS_PER_MESSAGE} files: remove ${over} (backspace on an empty draft takes the newest), then send.` : null;
 }

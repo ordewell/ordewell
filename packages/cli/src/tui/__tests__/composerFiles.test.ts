@@ -8,7 +8,7 @@ import { initialState, reduce, type Action, type Effect } from '../reducer';
 import { render } from '../render';
 import { stripAnsi } from '../ansi';
 import type { TuiState } from '../state';
-import type { ClipboardHelpers } from '../attachFiles';
+import { keptFile, type ClipboardHelpers } from '../attachFiles';
 import { messagesOf } from './chat';
 
 /** Core's 3×2 PNG fixture (models/__tests__/fixtures/attachments/3x2.png). */
@@ -72,7 +72,12 @@ function harness(clipboard: ClipboardHelpers = macClipboard(PNG), workspace = '/
       }
     }
   }
-  return { act, api: api as unknown as Mocked<OrdewellApi> & typeof api, effects, get state() { return state; } };
+  /** `effect` run as the runtime would, and what it dispatched reduced. */
+  async function perform(effect: Effect): Promise<void> {
+    await runEffect(effect, deps);
+    for (const action of pending.splice(0)) await act(action);
+  }
+  return { act, perform, api: api as unknown as Mocked<OrdewellApi> & typeof api, effects, get state() { return state; } };
 }
 
 const paste = (text: string): Action => ({ type: 'key', key: { name: 'paste', text } });
@@ -226,5 +231,85 @@ describe('the files on the planner composer', () => {
   it('are not taken by a task\'s composer, where a paste stays text', () => {
     const { effects } = reduce(initialState({ taskView: { taskId: 't1' } as TuiState['taskView'] }), paste(''));
     expect(effects).toEqual([]);
+  });
+});
+
+/*
+ * Words given back to the planner composer bring the files they were sent
+ * with: the session keeps them already, so they go again by reference and are
+ * never uploaded twice.
+ */
+describe('files given back to the planner composer', () => {
+  const plan = { tasks: [], conversationHistory: [] } as unknown as Awaited<ReturnType<OrdewellApi['rewindConversation']>>['plan'];
+
+  it('come back with a rewound message, and go with it again as the fork keeps them', async () => {
+    const h = harness();
+    Object.assign(h.api, {
+      rewindConversation: vi.fn(async () => ({ sessionId: 'f1', goal: 'g', plan, rewoundMessage: 'this breaks', rewoundAttachments: [stored('shot.png')] })),
+    });
+    await h.act({ type: 'sessionStarted', sessionId: 's1', goal: 'g' });
+
+    await h.perform({ type: 'rewindConversation', sessionId: 's1', index: 2 });
+
+    expect(h.state.sessionId).toBe('f1');
+    expect(h.state.editor.text).toBe('this breaks');
+    expect(painted(h.state)).toContain('+ shot.png · image 3×2');
+    await h.act(enter);
+    expect(h.api.uploadAttachment).not.toHaveBeenCalled();
+    expect(h.api.sendConversationMessage).toHaveBeenCalledWith('f1', 'this breaks', [stored('shot.png')]);
+  });
+
+  it('come back with a message taken out of the shared queue', async () => {
+    const h = harness();
+    Object.assign(h.api, { unqueuePlannerMessage: vi.fn(async () => ({ removed: true, text: 'look at this', attachments: [stored('shot.png')] })) });
+    await h.act({ type: 'sessionStarted', sessionId: 's1', goal: 'g' });
+
+    await h.perform({ type: 'unqueuePrompt', sessionId: 's1', id: 'q1' });
+
+    expect(h.state.editor.text).toBe('look at this');
+    expect(h.state.composerFiles.map((f) => f.name)).toEqual(['shot.png']);
+  });
+
+  it('come back with what this client queued when it stops the planner', async () => {
+    const h = harness();
+    Object.assign(h.api, { cancelPlanning: vi.fn(async () => ({ cancelled: true, returned: ['look at this', 'and this'], returnedAttachments: [stored('a.png'), stored('b.png')] })) });
+    await h.act({ type: 'sessionStarted', sessionId: 's1', goal: 'g' });
+
+    await h.perform({ type: 'cancelPlanning', sessionId: 's1' });
+
+    expect(h.state.editor.text).toBe('look at this\nand this');
+    expect(h.state.composerFiles.map((f) => f.name)).toEqual(['a.png', 'b.png']);
+  });
+
+  it('come back with a refused Send now: the queued messages\' files it took, then its own', async () => {
+    const h = harness();
+    Object.assign(h.api, { forceSendPlannerMessage: vi.fn(async () => { throw new DaemonRefusal('The planner is not ready.', 409, { code: 'planner_not_ready' }); }) });
+    await h.act({ type: 'sessionStarted', sessionId: 's1', goal: 'g' });
+    await h.act({ type: 'queueChanged', sessionId: 's1', queue: [{ id: 'q1', text: 'queued', own: false, files: [keptFile(stored('q.png'))] }] });
+    await h.act(paste(''));
+    await h.act(paste('now'));
+
+    await h.act({ type: 'key', key: { name: 'ctrl-s' } });
+
+    expect(h.api.forceSendPlannerMessage).toHaveBeenCalledWith('s1', 'now', { queued: true, attachments: [stored('clipboard.png')] });
+    expect(h.state.editor.text).toBe('queued\nnow');
+    expect(h.state.composerFiles.map((f) => f.name)).toEqual(['q.png', 'clipboard.png']);
+  });
+
+  it('all stay past the cap on a message, which waits until enough are removed', async () => {
+    const h = harness();
+    const twelve = Array.from({ length: 12 }, (_, i) => stored(`shot-${i + 1}.png`));
+    Object.assign(h.api, { cancelPlanning: vi.fn(async () => ({ cancelled: true, returned: ['all of these'], returnedAttachments: twelve })) });
+    await h.act({ type: 'sessionStarted', sessionId: 's1', goal: 'g' });
+    await h.perform({ type: 'cancelPlanning', sessionId: 's1' });
+    expect(h.state.composerFiles).toHaveLength(12);
+
+    await h.act(enter);
+
+    expect(h.api.sendConversationMessage).not.toHaveBeenCalled();
+    expect(h.state.editor.text).toBe('all of these');
+    expect(messagesOf(h.state).at(-1)).toMatchObject({ role: 'error', text: 'A message carries at most 10 files: remove 2 (backspace on an empty draft takes the newest), then send.' });
+    await h.act(paste(''));
+    expect(h.state.composerFiles).toHaveLength(12);
   });
 });

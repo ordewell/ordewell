@@ -12,6 +12,20 @@ const FLUSH_MS = 30;
 
 const isUserMessage = (block: DisplayBlock): boolean => block.type === 'message' && block.role === 'user';
 
+/**
+ * One message of the shared queue as the host keeps it: what the webview is
+ * shown, and the files it was sent with, which a Send now that takes it and is
+ * refused gives back to the composer. The webview is never sent `files`.
+ */
+export type QueuedPrompt = SharedPrompt & { readonly files?: readonly Attachment[] };
+
+const shownQueue = (queue: readonly QueuedPrompt[]): SharedPrompt[] => queue.map(({ files: _files, ...shown }) => shown);
+
+/** Words going back to the composer, and the files they were sent with, which the session keeps. */
+const unsentPrompt = (text: string, attachments: readonly Attachment[] = []): HostToWebview => ({
+  type: 'promptUnsent', text, ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
+});
+
 /** What a reopened session is drawn from; `trimmedAt`, its `SessionMeta`'s, when the sweep removed its raw logs. */
 export type SavedConversation = (Pick<SurfacePlan, 'conversationHistory' | 'researchLog' | 'plannerUsage' | 'pendingTurns'> | Pick<LegacyPlanState, 'conversationHistory' | 'researchLog' | 'plannerUsage' | 'pendingTurns'>) & { trimmedAt?: string };
 
@@ -38,7 +52,7 @@ export class ConversationViewHost {
   private gate: TurnGate = NO_TURN;
   private held: PromptHold = EMPTY_HOLD;
   /** The queue the session's clients share, as last told; empty where the host holds prompts alone. */
-  private shared: readonly SharedPrompt[] = [];
+  private shared: readonly QueuedPrompt[] = [];
   /** The open turn produced output since the last flush; see `plannerTurnAlive`. */
   private alive = false;
   /** The planner is parked on the agent probe; a webview that opens now was never told. */
@@ -94,10 +108,10 @@ export class ConversationViewHost {
   }
 
   /** The shared queue as the session says it stands now. */
-  showQueue(queue: readonly SharedPrompt[]): void {
+  showQueue(queue: readonly QueuedPrompt[]): void {
     if (queue.length === 0 && this.shared.length === 0) return;
     this.shared = queue;
-    this.post({ type: 'sharedQueue', queue: [...queue] });
+    this.post({ type: 'sharedQueue', queue: shownQueue(queue) });
   }
 
   /** This client's newest in the shared queue, the one Esc takes back. */
@@ -108,13 +122,14 @@ export class ConversationViewHost {
   /**
    * What a Send now takes from the shared queue, off the screen at once; the
    * session confirms. As the session takes it: oldest first, as many as the
-   * message's `files` leave room for, the rest still queued.
+   * message's `files` leave room for, the rest still queued. Each with the
+   * files the host was told it carries, for a refusal to give back.
    */
-  takeQueued(files = 0): string[] {
+  takeQueued(files = 0): HeldPrompt[] {
     const n = messagesThatFit(this.shared, files);
-    const texts = this.shared.slice(0, n).map((p) => p.text);
+    const taken = this.shared.slice(0, n).map((p) => ({ text: p.text, ...(p.files?.length ? { attachments: p.files } : {}) }));
     this.showQueue(this.shared.slice(n));
-    return texts;
+    return taken;
   }
 
   /**
@@ -127,7 +142,7 @@ export class ConversationViewHost {
   unsendPrompt(toComposer: boolean): void {
     const latest = unsendLatest(this.held);
     if (!latest) return;
-    if (toComposer) this.post({ type: 'promptUnsent', text: latest.text });
+    if (toComposer) this.post(unsentPrompt(latest.text, latest.attachments));
     this.showHeld(latest.rest);
   }
 
@@ -168,9 +183,10 @@ export class ConversationViewHost {
    * the hold and the composer goes back to the composer, above anything typed
    * since, rather than being lost with a turn that never ran (as the TUI's
    * restoreForced does). A stop is not a refusal: its caller does not call this.
+   * The files it took come back with it, files alone included.
    */
-  giveBack(text: string): void {
-    if (text.trim()) this.post({ type: 'promptUnsent', text });
+  giveBack(text: string, attachments: readonly Attachment[] = []): void {
+    if (text.trim() || attachments.length > 0) this.post(unsentPrompt(text, attachments));
   }
 
   /**
@@ -180,7 +196,7 @@ export class ConversationViewHost {
    * above anything typed since, so none of it is sent into the same refusal
    * and nothing has to be typed again (as the TUI's giveBackUnsent does).
    */
-  unsent(text: string): void {
+  unsent(text: string, attachments: readonly Attachment[] = []): void {
     const { blocks } = this.view;
     let at = blocks.length - 1;
     while (at >= 0 && !isUserMessage(blocks[at])) at--;
@@ -188,7 +204,7 @@ export class ConversationViewHost {
     if (drawn?.type === 'message' && drawn.text === text) this.show({ ...this.view, blocks: [...blocks.slice(0, at), ...blocks.slice(at + 1)] });
     const held = unsendAll(this.held);
     if (held) this.showHeld(held.rest);
-    this.giveBack(held ? aheadOfDraft(text, held.text) : text);
+    this.giveBack(held ? aheadOfDraft(text, held.text) : text, [...attachments, ...(held?.attachments ?? [])]);
   }
 
   /**
@@ -220,7 +236,7 @@ export class ConversationViewHost {
   stop(): void {
     const all = unsendAll(this.held);
     if (all) {
-      this.post({ type: 'promptUnsent', text: all.text });
+      this.post(unsentPrompt(all.text, all.attachments));
       this.showHeld(all.rest);
     }
     if (this.gate.open === null) {
@@ -266,7 +282,7 @@ export class ConversationViewHost {
     this.sent = [];
     this.flush();
     this.post({ type: 'heldPrompts', prompts: this.held });
-    if (this.shared.length > 0) this.post({ type: 'sharedQueue', queue: [...this.shared] });
+    if (this.shared.length > 0) this.post({ type: 'sharedQueue', queue: shownQueue(this.shared) });
     this.postTurn();
     if (this.detecting) this.post({ type: 'plannerDetection', waiting: true });
   }

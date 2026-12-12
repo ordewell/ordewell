@@ -1,6 +1,6 @@
 import type { RunnerId } from '@ordewell/core';
 import type {
-  ChildCheckpointAnswer, ComposerFile, IsolationActionKind, SettingsChange, TaskDraft, TaskEdit, WebviewToHost,
+  ChildCheckpointAnswer, IsolationActionKind, SentFile, SettingsChange, TaskDraft, TaskEdit, WebviewToHost,
 } from '../shared/protocol';
 import { isBuiltinSlashCommand } from '../shared/slashCommands';
 import { ChatSessionHost, type SessionPort } from './ChatSessionHost';
@@ -262,7 +262,7 @@ export class ChatRouter {
    * such as `/compact` is a planner turn the chat did not send. Any other
    * `/word` is a skill the planner resolves, a button's included.
    */
-  private async send(text: string, typed: boolean, runners: readonly RunnerId[] | undefined, files?: readonly ComposerFile[]): Promise<void> {
+  private async send(text: string, typed: boolean, runners: readonly RunnerId[] | undefined, files?: readonly SentFile[]): Promise<void> {
     if (!isBuiltinSlashCommand(text)) {
       await this.chat.send(text, typed, runners, files);
       return;

@@ -203,8 +203,10 @@ export function plansRoute(pool: OrchestratorPool) {
       const from = sender(typeof body === 'object' && body !== null ? Reflect.get(body, 'client') : undefined);
       const sessionId = c.req.param('sessionId');
       if (from) {
-        const { cancelled, returned } = pool.stopPlanner(sessionId, callerWorkspace(c), from);
-        return c.json({ cancelled, ...(returned?.length ? { returned } : {}) } satisfies CancelPlanningResponse);
+        const { cancelled, returned, returnedAttachments } = pool.stopPlanner(sessionId, callerWorkspace(c), from);
+        return c.json({
+          cancelled, ...(returned?.length ? { returned } : {}), ...(returnedAttachments?.length ? { returnedAttachments } : {}),
+        } satisfies CancelPlanningResponse);
       }
       return c.json({ cancelled: pool.cancelPlanning(sessionId, callerWorkspace(c)) } satisfies CancelPlanningResponse);
     } catch (err) {
@@ -529,8 +531,10 @@ export function plansRoute(pool: OrchestratorPool) {
 
   router.delete('/:sessionId/converse/queue/:queueId', (c) => {
     try {
-      const text = pool.session(c.req.param('sessionId'), callerWorkspace(c)).unqueuePrompt(c.req.param('queueId'));
-      return c.json((text === undefined ? { removed: false } : { removed: true, text }) satisfies UnqueueMessageResponse);
+      const back = pool.session(c.req.param('sessionId'), callerWorkspace(c)).unqueuePrompt(c.req.param('queueId'));
+      return c.json((back === undefined
+        ? { removed: false }
+        : { removed: true, text: back.text, ...(back.attachments?.length ? { attachments: [...back.attachments] } : {}) }) satisfies UnqueueMessageResponse);
     } catch (err) {
       return failure(c, err, 'conversation message');
     }

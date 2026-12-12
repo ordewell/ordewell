@@ -249,6 +249,8 @@ export interface SharedPrompt {
   id: string;
   text: string;
   own: boolean;
+  /** The files it was sent with, which the session keeps: a Send now that takes it and is refused gives them back. */
+  files?: readonly ComposerFile[];
 }
 
 export interface PickerState {
@@ -474,7 +476,7 @@ export function sendNowTarget(tv: TaskLogState): number {
 /** What a force send took out of the queue and the composer, glued into the one message it sent. */
 export interface ForcedPrompt {
   text: string;
-  /** The composer's files it carried. */
+  /** The files it carried: the queued messages' it took, then the composer's. */
   files?: readonly ComposerFile[];
 }
 

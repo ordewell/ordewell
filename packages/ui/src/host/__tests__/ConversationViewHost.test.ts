@@ -436,9 +436,20 @@ describe('ConversationViewHost queued prompts', () => {
     const six = Array.from({ length: 6 }, (_, n) => ({ name: `${n}.png`, kind: 'image' as const }));
     host.showQueue([{ id: 'q1', text: 'first', own: false }, { id: 'q2', text: 'second', own: false, attachments: six }]);
 
-    expect(host.takeQueued(6)).toEqual(['first']);
+    expect(host.takeQueued(6)).toEqual([{ text: 'first' }]);
     expect(screen.posts.filter((m) => m.type === 'sharedQueue').at(-1)).toEqual({ type: 'sharedQueue', queue: [{ id: 'q2', text: 'second', own: false, attachments: six }] });
-    expect(host.takeQueued()).toEqual(['second']);
+    expect(host.takeQueued()).toEqual([{ text: 'second' }]);
+  });
+
+  it('keeps the files of a shared queue\'s message on the host, never showing the webview more than their names', () => {
+    const shot = { id: 'att-1', sha256: 'a'.repeat(64), name: 'shot.png', mime: 'image/png' as const, bytes: 3, width: 3, height: 2, kind: 'image' as const };
+    host.showQueue([{ id: 'q1', text: 'look', own: true, attachments: [{ name: 'shot.png', kind: 'image' }], files: [shot] }]);
+    host.resync();
+
+    for (const posted of screen.posts.filter((m) => m.type === 'sharedQueue')) {
+      expect(posted).toEqual({ type: 'sharedQueue', queue: [{ id: 'q1', text: 'look', own: true, attachments: [{ name: 'shot.png', kind: 'image' }] }] });
+    }
+    expect(host.takeQueued()).toEqual([{ text: 'look', attachments: [shot] }]);
   });
 
   it('takes only what is held for a Send now from an empty composer, and only the text with nothing held', () => {

@@ -38,7 +38,7 @@ import { INBOX_OFF_NOTE, useInboxPrefs } from './inboxView';
 import { useEscalationAnswers } from './components/escalationAnswers';
 import { ROOT_ANSWERS, useChildAnswers, useChildDrafts } from './childDrafts';
 import { isBuiltinSlashCommand, slashHelp } from '../shared/slashCommands';
-import type { ComposerFile, EscalationAnswer, HostToWebview, PlannerBackend, SettingsChange } from '../shared/protocol';
+import type { EscalationAnswer, HostToWebview, PlannerBackend, SettingsChange, SentFile } from '../shared/protocol';
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks } from '../shared/conversationPatch';
 import { useChatBridge } from '../bridge';
 import { ModelDiscoveryContext, RunnerModelNotesContext } from './modelLoading';
@@ -403,7 +403,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   const { update: updateInboxView } = inboxView;
   const handleToggleInbox = useCallback(() => updateInboxView({ open: !inboxView.open }), [inboxView.open, updateInboxView]);
 
-  const handleSend = useCallback((text: string, files?: ComposerFile[]) => {
+  const handleSend = useCallback((text: string, files?: SentFile[]) => {
     const attachments = files ? { attachments: files } : {};
     if (text === '/new') {
       const hasContent = blocksRef.current.length > 0 || planRef.current !== null;
@@ -706,7 +706,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   // running it is a plain send. A built-in slash command is the host's either
   // way — the hold never applies to commands — but a skill invocation
   // (`/name …`) is a planner prompt, so Send now stops the turn.
-  const handleSendNow = useCallback((text: string, files?: ComposerFile[]) => {
+  const handleSendNow = useCallback((text: string, files?: SentFile[]) => {
     if (isBuiltinSlashCommand(text) || (!plannerBusy && (text || files))) {
       handleSend(text, files);
       return;

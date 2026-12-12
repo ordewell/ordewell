@@ -291,6 +291,8 @@ export interface CancelPlanningResponse {
   cancelled: boolean;
   /** What the stopping client had queued, for its composer; absent from a daemon older than the queue. */
   returned?: string[];
+  /** The files those messages were sent with, in the order sent, for the composer to send again; absent when none. */
+  returnedAttachments?: Attachment[];
 }
 
 /** `POST …/converse/resend/cancel`: `cancelled` is false when nothing waited. */
@@ -605,6 +607,8 @@ export interface QueueMessageResponse {
 export interface UnqueueMessageResponse {
   removed: boolean;
   text?: string;
+  /** The files it was sent with, which the session keeps, for the composer to send again; absent when none. */
+  attachments?: Attachment[];
 }
 
 /** One skill as a composer lists it: never its body (a task card shows the name, the planner reads the rest). */

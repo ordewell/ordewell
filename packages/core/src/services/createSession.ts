@@ -91,6 +91,7 @@ import { savePrdMarkdown, extractPrdBlock } from '../utils/prdStore';
 import { takeUserActions } from '../utils/userActionLog';
 import { mergeLabels, type MachineLabel } from '../models/Machine';
 import { checkAttachmentCount, MAX_ATTACHMENTS_PER_MESSAGE, type Attachment } from '../models/Attachment';
+import type { HeldPrompt } from '../conversation/promptHold';
 import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, wakeUpReply, type LegacyPlanState, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted, type PlanSender } from '../models/Task';
 import { AlreadyExecutingError, NoPlanError } from './SessionErrors';
 import { describeHeld, describeLost, SessionHeldError, type LeaseHost, type SessionHeld, type SessionLease } from './sessionLease';
@@ -2445,10 +2446,16 @@ export class Session {
    * One client's Stop (ADR-0084 M8): the planner stops, what that client had
    * queued comes back for its composer, and other clients' messages stay queued.
    */
-  stopPlanner(by?: PlanSender): { cancelled: boolean; returned: string[] } {
+  stopPlanner(by?: PlanSender): { cancelled: boolean; returned: string[]; returnedAttachments?: Attachment[] } {
     // Ahead of the stop, which drops the rest of this client's waiting messages without giving them back.
-    const returned = by ? this.turns.removeOf(by) : [];
-    return { cancelled: this.abortPlannerTurn(by) || returned.length > 0, returned };
+    const back = by ? this.turns.removeOf(by) : [];
+    // Their files come back with their words, in the order sent, for the composer to send again.
+    const files = back.flatMap((b) => b.attachments ?? []);
+    return {
+      cancelled: this.abortPlannerTurn(by) || back.length > 0,
+      returned: back.map((b) => b.text),
+      ...(files.length > 0 ? { returnedAttachments: files } : {}),
+    };
   }
 
   /**
@@ -2470,8 +2477,8 @@ export class Session {
     return this.turns.queue(input);
   }
 
-  /** Take a message out of the queue, whoever queued it; what it said, or undefined once a turn has it. */
-  unqueuePrompt(id: string): string | undefined {
+  /** Take a message out of the queue, whoever queued it; what it said with its files, or undefined once a turn has it. */
+  unqueuePrompt(id: string): HeldPrompt | undefined {
     return this.turns.remove(id);
   }
 

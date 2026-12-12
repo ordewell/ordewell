@@ -71,6 +71,27 @@ describe('queued prompts', () => {
     expect(document.querySelector('.chat-msg-working')).not.toBeNull();
   });
 
+  it('puts the files the host gives back on the composer with the words, and sends them again as the session keeps them', () => {
+    const shot = { id: 'att-1', sha256: 'a'.repeat(64), name: 'shot.png', mime: 'image/png' as const, bytes: 3, width: 3, height: 2, kind: 'image' as const };
+
+    post({ type: 'promptUnsent', text: 'look at this', attachments: [shot] });
+
+    expect(textarea().value).toBe('look at this');
+    expect(document.querySelector('.chat-input-attachment-name')?.textContent).toBe('shot.png');
+    press('Enter');
+    expect(api.post).toHaveBeenCalledWith({ type: 'sendMessage', text: 'look at this', runners: expect.anything(), typed: true, attachments: [{ kept: shot }] });
+  });
+
+  it('gives a composer drawn for another session none of the last one\'s files', () => {
+    const shot = { id: 'att-1', sha256: 'a'.repeat(64), name: 'shot.png', mime: 'image/png' as const, bytes: 3, width: 3, height: 2, kind: 'image' as const };
+    post({ type: 'promptUnsent', text: 'look at this', attachments: [shot] });
+
+    act(() => { post({ type: 'restoreChat', messages: [] } as never); });
+
+    expect(textarea().value).toBe('');
+    expect(document.querySelector('.chat-input-attachment-name')).toBeNull();
+  });
+
   it('discards the newest with its × over a draft, as Esc does', () => {
     post({ type: 'plannerTurn', active: true });
     post({ type: 'heldPrompts', prompts: [{ text: 'one' }, { text: 'two' }] });

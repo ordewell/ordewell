@@ -27,7 +27,7 @@ import {
 } from './reducers/pointer';
 import { clamp, clampSelection, clearNotice, exit, reportError, requestQuit, stale, staleFailure, step, type Action, type Effect, type RunMessage, type Step } from './reducers/shared';
 import { belongsAbove, childFailed, childGone, childKey, childLost, childMessaged, childTreeArrived, childrenListed, commandInChild, leaveChild, onParent, readLanded, routeChild, sendAllToChild, speakToChild, takeBackHeld } from './reducers/children';
-import { dropNewestFile, filesBack, filesTaken, pasteFiles } from './reducers/composerFiles';
+import { dropNewestFile, filesBack, filesTaken, overCap, pasteFiles } from './reducers/composerFiles';
 
 export { initialState } from './state';
 export { resolveTaskId } from './reducers/taskEdits';
@@ -218,7 +218,7 @@ function reduceAction(state: TuiState, action: Action): Step {
       return filesTaken(state, action);
 
     case 'promptTakenBack':
-      return stale(state, action.sessionId) ? step(state) : step(takenBack(state, action.text));
+      return stale(state, action.sessionId) ? step(state) : step(takenBack(state, action.text, action.files));
 
     case 'planUpdated': {
       if (stale(state, action.sessionId)) return step(state);
@@ -505,13 +505,14 @@ function reduceAction(state: TuiState, action: Action): Step {
 
     // The rewound message comes back as a draft to edit and resend, so it lands
     // as if just typed: history is not being browsed, and nothing is parked.
+    // Its files come back on the composer with it.
     case 'inputPrefilled':
       if (stale(state, action.sessionId)) return step(state);
-      return step({
+      return step(filesBack({
         ...state,
         focus: 'chat',
         editor: { ...state.editor, text: action.text, cursor: action.text.length, historyIndex: state.editor.history.length, draft: '' },
-      });
+      }, action.files));
 
     case 'sharedSettingsChanged':
       return step(state, [{ type: 'loadScope', ...(state.sessionId ? { sessionId: state.sessionId } : {}) }]);
@@ -1067,6 +1068,10 @@ function submit(state: TuiState): Step {
   const builtIn = builtInCommand(text);
   if (builtIn) return commandInChild(cleared, builtIn.name) ?? runCommand(cleared, builtIn);
   if (state.child) return speakToChild(state, cleared, text);
+
+  // Files given back past the cap on a message stay, draft and all, until enough are removed.
+  const tooMany = overCap(files);
+  if (tooMany) return step(reportError(state, tooMany));
 
   // Behind a turn the daemon is running, the prompt waits in the daemon's
   // queue, where every client sees it (ADR-0084 M8).

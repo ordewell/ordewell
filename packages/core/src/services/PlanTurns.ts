@@ -7,6 +7,7 @@ import type { TurnFailure } from './runnerExit';
 import type { TryAdmission } from './TurnGate';
 import type { SkillInvocation } from './skillInvocation';
 import { MAX_ATTACHMENTS_PER_MESSAGE, messagesThatFit, type Attachment } from '../models/Attachment';
+import type { HeldPrompt } from '../conversation/promptHold';
 
 /**
  * How long a turn may hold new starts. Past it the run goes on without the
@@ -469,14 +470,18 @@ export class PlanTurns {
     return entry.id;
   }
 
-  /** Take one message out of the queue, whoever queued it; what it said, or undefined once a turn has it. */
-  remove(id: string): string | undefined {
-    return this.take_(new Set([id])).texts[0];
+  /**
+   * Take one message out of the queue, whoever queued it: what it said, with
+   * the files it was sent with, for a composer to send again; undefined once a
+   * turn has it.
+   */
+  remove(id: string): HeldPrompt | undefined {
+    return this.take_(new Set([id])).back[0];
   }
 
-  /** Take back what one client queued, as its Stop does. */
-  removeOf(sender: PlanSender | undefined): string[] {
-    return this.take_(new Set(this.inQueue().filter((t) => sentBy(t, sender)).map((t) => t.id))).texts;
+  /** Take back what one client queued, as its Stop does, files and all. */
+  removeOf(sender: PlanSender | undefined): HeldPrompt[] {
+    return this.take_(new Set(this.inQueue().filter((t) => sentBy(t, sender)).map((t) => t.id))).back;
   }
 
   /**
@@ -503,15 +508,16 @@ export class PlanTurns {
     };
   }
 
-  private take_(ids: ReadonlySet<string>): { texts: string[] } {
+  private take_(ids: ReadonlySet<string>): { texts: string[]; back: HeldPrompt[] } {
     const plan = this.host.plan();
     const taken = this.inQueue().filter((t) => ids.has(t.id));
-    if (!plan || taken.length === 0) return { texts: [] };
+    if (!plan || taken.length === 0) return { texts: [], back: [] };
     this.take(plan, new Set(taken.map((t) => t.id)));
     this.host.persist();
     this.tellQueue();
     for (const t of taken) this.settle(t.id, (w) => w.reject(new PlannerTurnStoppedError()));
-    return { texts: taken.map((t) => t.typed ?? t.text) };
+    const back = taken.map((t) => ({ text: t.typed ?? t.text, ...(t.attachments?.length ? { attachments: [...t.attachments] } : {}) }));
+    return { texts: back.map((b) => b.text), back };
   }
 
   private tellQueue(): void {
