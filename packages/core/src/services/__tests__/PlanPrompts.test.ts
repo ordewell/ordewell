@@ -852,7 +852,7 @@ describe('planner rules for a repo group (ADR-0014)', () => {
 
     expect(p).toContain('\n\nREPO GROUP:\n');
     expect(p).toContain('- The workspace is a folder of git repositories isolated together: api, web (paths relative to the workspace).');
-    expect(p).toContain('- Every task can read all of them at these same relative paths. A change task with no "repos" may write every one of them; "repos" narrows it to the repos it lists, every repo it changes and no other. It reads the others through a read-only copy of the run\'s start instead of a checkout of its own, which saves disk, and its landing is refused if it wrote one of them. Refer to files by their path from the workspace root.');
+    expect(p).toContain('- Every task can read all of them at these same relative paths. A change task with no "repos" may write every one of them; "repos" narrows it to the repos it lists, every repo it changes and no other. It reads the others through a read-only copy of the run\'s start, or of what its dependencies landed there, instead of a checkout of its own, which saves disk, and its landing is refused if it wrote one of them. Refer to files by their path from the workspace root.');
     expect(p).not.toMatch(/can read and change any of them/i);
     expect(p).toMatch(/lands atomically: its changes to every repository it touched are merged together, or none are/i);
     expect(p).toContain('NOTES.md, design');

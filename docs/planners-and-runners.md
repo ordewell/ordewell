@@ -164,9 +164,11 @@ repository. Either way, the task reads every repository at its usual path.
 - **No list.** The task may write every repository, as before tasks declared
   any. Each repository it changed lands, and its landing refuses none of them.
 - **A list.** The task writes only the repositories it lists. Each of the others
-  is a read-only snapshot of where the run started, there to read. If the task's
-  work changes one of them, its landing refuses that work: none of it lands, and
-  the task waits on you.
+  is a read-only snapshot of where the run started, there to read. Where a task
+  it depends on, directly or through another, has landed work in one of them, the
+  snapshot is of that repository as it stood when the task started, with that
+  work in it. If the task's work changes one of them, its landing refuses that
+  work: none of it lands, and the task waits on you.
 
 The wait names the repository, such as `it wrote web, which is not among its
 repos`. The task's work is kept. Ask the planner to add that repository to the

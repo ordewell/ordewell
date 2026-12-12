@@ -197,6 +197,13 @@ export interface IsolationTaskRecord {
    */
   lostSnapshotWrites?: string[];
   /**
+   * By repo path, the integration tip of each repo it reads through a
+   * snapshot of that tip rather than of the run's start: one a task it
+   * depends on, directly or not, had landed in when it was cut (D20).
+   * Absent where it read every repo as the run started.
+   */
+  snapshotTips?: Record<string, string>;
+  /**
    * The commit the task's done handoff stated, kept from the landing that
    * first brought it: what Ordewell's own commits for the task are written
    * from (ADR-0013), a repair's merge and every later landing included,
@@ -384,6 +391,11 @@ export interface IsolationRun {
    * took none.
    */
   snapshotDigests?: Record<string, string>;
+  /**
+   * The same for its snapshots of a later integration tip (D20), by repo path
+   * and then commit. Absent on a run that took none.
+   */
+  tipSnapshotDigests?: Record<string, Record<string, string>>;
 }
 
 /**

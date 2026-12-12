@@ -317,7 +317,7 @@ export class Landing {
         reason: 'landing-failed',
         messages: [{
           level: 'error',
-          text: `Task "${task.title}" passed, but ${landingError ?? snapshotWritesError(lost)}, so none of it landed. Retry it: the retry reads ${lost.join(', ')} as the run started.`,
+          text: `Task "${task.title}" passed, but ${landingError ?? snapshotWritesError(lost)}, so none of it landed. Retry it: the retry reads ${lost.join(', ')} again without that write.`,
         }],
       };
     }

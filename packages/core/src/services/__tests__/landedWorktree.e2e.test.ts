@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import type { IsolationRun, IsolationTaskRecord } from '../../interfaces/IWorktreeIsolation';
 import { createEmptyPlan, type Task } from '../../models/Task';
@@ -210,6 +210,45 @@ describe.skipIf(!hasGit)('a landed task\'s worktree in a run the sweep keeps', (
 
     expect(result.freed).toEqual({ bytes: 0, runs: 0 });
     expect(existsSync(cwd)).toBe(true);
+  });
+});
+
+// Merged into the user's branch, the run would be freed whole: a landed record's leftover worktree is looked at first.
+describe.skipIf(!hasGit)('a landed task\'s leftover worktree in a run the user\'s branch merged', () => {
+  async function mergedByUser() {
+    const landed = await savedLandedRun();
+    git(landed.dir, 'merge', '-q', '--no-ff', '-m', 'Take it in', landed.run.repos[0].integrationBranch);
+    return landed;
+  }
+
+  it('frees the run while the worktree holds nothing the user\'s branch lacks', async () => {
+    const { dir, iso, cwd } = await mergedByUser();
+
+    const result = await sweepOf(dir, iso).run();
+
+    expect(result.freed.runs).toBe(1);
+    expect(existsSync(cwd)).toBe(false);
+  });
+
+  it.each([
+    ['an uncommitted edit', (cwd: string) => writeFileSync(join(cwd, 'landed.txt'), 'edited after landing\n')],
+    ['a commit made after the landing', (cwd: string) => {
+      writeFileSync(join(cwd, 'later.txt'), 'committed after landing\n');
+      git(cwd, 'add', '-A');
+      git(cwd, 'commit', '-q', '-m', 'Later work');
+    }],
+  ])('keeps the run, listed, while the worktree holds %s', async (_, work) => {
+    const { dir, iso, run, cwd } = await mergedByUser();
+    work(cwd);
+    const before = readdirSync(cwd).sort();
+
+    const result = await sweepOf(dir, iso).run();
+
+    expect(result.freed.runs).toBe(0);
+    expect(result.unmerged.map((u) => u.runId)).toEqual([run.id]);
+    expect(readdirSync(cwd).sort()).toEqual(before);
+    expect(git(dir, 'branch', '--list', 'ordewell-preserved/*')).toBe('');
+    expect(loadSession(SESSION, dir)!.plan.isolation?.run.id).toBe(run.id);
   });
 });
 

@@ -62,7 +62,7 @@ import { landingMessage, messageArgs, revertMessage, runMergeMessage, type Landi
 import { childDirs, groupPaths, hasGitEntry, workspaceRepoGroup } from './repoGroup';
 import { runnerConfigFromTop } from './repositoryRunnerConfig';
 import { declaredWrites, snapshotWritesError, undeclaredWritesError } from './plannerModes';
-import { dropSnapshot, isSnapshotsEntry, removeSnapshots, snapshotOf, snapshotWritten, takeSnapshot } from './repoSnapshot';
+import { dropSnapshot, isSnapshotsEntry, removeSnapshots, snapshotAtOf, snapshotOf, snapshotWritten, takeSnapshot } from './repoSnapshot';
 
 export type { GitExecFn } from './gitExec';
 
@@ -143,16 +143,37 @@ function isInside(parent: string, child: string): boolean {
  * folders on the way to them and links: a file a task wrote beside the
  * repos, which no git status sees. True where the folder cannot be read.
  */
-function holdsOutside(dir: string, worktrees: readonly string[]): boolean {
+function holdsOutside(dir: string, worktrees: readonly string[], shared: readonly string[] = [], rel = ''): boolean {
   if (worktrees.some((w) => path.resolve(w) === path.resolve(dir))) return false;
   let entries: fs.Dirent[];
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return true; }
   return entries.some((entry) => {
     if (entry.isSymbolicLink()) return false;
+    const name = rel ? `${rel}/${entry.name}` : entry.name;
+    // A path the run shares, hard-linked or copied in where no link could be made, is the run's, not the task's work.
+    if (shared.includes(name)) return false;
     const p = path.join(dir, entry.name);
     if (!entry.isDirectory() || !worktrees.some((w) => path.resolve(w) === path.resolve(p) || isInside(p, w))) return true;
-    return holdsOutside(p, worktrees);
+    return holdsOutside(p, worktrees, shared, name);
   });
+}
+
+/** What the run's record holds of a snapshot's `.git` as taken: of the run's start, or with `at` of that integration tip. */
+function snapshotDigestOf(run: IsolationRun, repoPath: string, at: string | undefined): string | undefined {
+  return at === undefined ? run.snapshotDigests?.[repoPath] : run.tipSnapshotDigests?.[repoPath]?.[at];
+}
+
+/** Records a snapshot's digest, or with undefined forgets it. */
+function keepSnapshotDigest(run: IsolationRun, repoPath: string, at: string | undefined, digest: string | undefined): void {
+  if (at === undefined) {
+    if (digest !== undefined) run.snapshotDigests = { ...run.snapshotDigests, [repoPath]: digest };
+    else if (run.snapshotDigests) delete run.snapshotDigests[repoPath];
+    return;
+  }
+  const byTip = { ...run.tipSnapshotDigests?.[repoPath] };
+  if (digest !== undefined) byTip[at] = digest;
+  else delete byTip[at];
+  run.tipSnapshotDigests = { ...run.tipSnapshotDigests, [repoPath]: byTip };
 }
 
 /**
@@ -671,22 +692,23 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * held to that write. What each snapshot's `.git` held when taken is kept
    * in the run's record (`snapshotDigests`), which no task is handed a path
    * to: a snapshot the run took that is gone, or one there the record holds
-   * no digest for, is held as written too.
+   * no digest for, is held as written too. With `at`, the snapshot of that
+   * later integration tip instead (D20), held to the same checks.
    */
-  private async snapshotFor(run: IsolationRun, repo: IsolationRepo): Promise<string | null> {
-    const dir = snapshotOf(this.runRoot(run), repo.path);
+  private async snapshotFor(run: IsolationRun, repo: IsolationRepo, at?: string): Promise<string | null> {
+    const dir = at === undefined ? snapshotOf(this.runRoot(run), repo.path) : snapshotAtOf(this.runRoot(run), repo.path, at);
     const git = (cwd: string, args: string[]): Promise<string> => this.git(cwd, args);
     try {
       ensureStateDirIgnored(stateRootOf(run));
-      let taken = run.snapshotDigests?.[repo.path];
-      if (await snapshotWritten(git, dir, repo.baseRef, taken)) {
-        this.heldToSnapshotWrite(run, repo);
+      let taken = snapshotDigestOf(run, repo.path, at);
+      if (await snapshotWritten(git, dir, at ?? repo.baseRef, taken)) {
+        this.heldToSnapshotWrite(run, repo, at);
         // The digest goes with the snapshot: a take that fails now leaves neither, which is a snapshot never taken.
-        if (run.snapshotDigests) delete run.snapshotDigests[repo.path];
+        keepSnapshotDigest(run, repo.path, at, undefined);
         taken = undefined;
         dropSnapshot(dir);
       }
-      run.snapshotDigests = { ...run.snapshotDigests, [repo.path]: await takeSnapshot(git, repo.root, repo.baseRef, dir, taken) };
+      keepSnapshotDigest(run, repo.path, at, await takeSnapshot(git, repo.root, at ?? repo.baseRef, dir, taken));
       return dir;
     } catch {
       return null;
@@ -694,15 +716,29 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   /**
-   * The run's snapshot of `repo` was written. Any task that has it linked may
+   * The integration tip a task reads `repo` at when it does not declare it:
+   * the branch's tip as it is cut, once a task it depends on, directly or
+   * not, has landed there (D20), so it reads the work it was ordered after;
+   * else undefined, the run's start, which every other reading keeps.
+   */
+  private async readsAt(run: IsolationRun, task: Task, repo: IsolationRepo): Promise<string | undefined> {
+    const dependencies = run.landedOn?.[task.id] ?? [];
+    if (!dependencies.some((id) => landedIn(run, id, repo.path))) return undefined;
+    const tip = (await this.git(repo.root, ['rev-parse', '--verify', `${repo.integrationBranch}^{commit}`])).trim();
+    return tip === repo.baseRef ? undefined : tip;
+  }
+
+  /**
+   * The run's snapshot of `repo` (of its start, or with `at` of that tip) was
+   * written. Any task that has it linked may
    * have written it, the one landing now or one still running, and which one
    * did no file says: each one's landing is refused (ADR-0014), in words
    * that claim the write for none of them, so none lands as if it had kept
    * to its repos, and none is offered a landing of kept work the write is not in.
    */
-  private heldToSnapshotWrite(run: IsolationRun, repo: IsolationRepo): void {
+  private heldToSnapshotWrite(run: IsolationRun, repo: IsolationRepo, at?: string): void {
     for (const record of Object.values(run.tasks)) {
-      if (record.repos[repo.path] || !isLink(path.join(record.workspace, repo.path))) continue;
+      if (record.repos[repo.path] || !isLink(path.join(record.workspace, repo.path)) || record.snapshotTips?.[repo.path] !== at) continue;
       const written = new Set([...(record.snapshotWrites ?? []), repo.path]);
       record.snapshotWrites = run.repos.map((r) => r.path).filter((p) => written.has(p));
     }
@@ -787,16 +823,20 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       let restoration: PreparedTask['restoration'];
       try {
         ensureStateDirIgnored(stateRootOf(run));
-        // A repo group's change task writes only the repos it declares; it reads the rest through the run's snapshots (ADR-0014).
+        // A repo group's change task writes only the repos it declares; it reads the rest through the run's snapshots (ADR-0014),
+        // of the run's start, or of the integration tip where a task it depends on landed (D20).
         // A repo its kept work is restored into gets a worktree too, so the attempt can go on from that work or undo it.
         const declared = declaredWrites(task, run.repos.map((repo) => repo.path));
         const restored = new Set(intent === 'restore' ? preserved.map((kept) => kept.repo) : []);
         for (const repo of run.repos) {
           const worktree = path.join(dir, repo.path);
           fs.mkdirSync(path.dirname(worktree), { recursive: true });
-          const snapshot = declared && !declared.includes(repo.path) && !restored.has(repo.path) ? await this.snapshotFor(run, repo) : null;
+          const reads = declared && !declared.includes(repo.path) && !restored.has(repo.path);
+          const at = reads ? await this.readsAt(run, task, repo) : undefined;
+          const snapshot = reads ? await this.snapshotFor(run, repo, at) : null;
           if (snapshot) {
             linkPath(snapshot, worktree, this.platform);
+            if (at !== undefined) record.snapshotTips = { ...record.snapshotTips, [repo.path]: at };
             continue;
           }
           const tip = (await this.git(repo.root, ['rev-parse', repo.integrationBranch])).trim();
@@ -1159,10 +1199,12 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
         if (!tip.ok && tip.code === 1) continue;
         if (!tip.ok || !(await this.mergedIntoHead(repo, tip.stdout.trim()))) return true;
       }
+      // A landed record too: a worktree its landing's clean-up left can hold an edit or a commit made since, which a discard
+      // would keep on a branch the sweep names to no one.
       for (const each of Object.values(run.tasks)) {
-        if (each.status !== 'merged' && (await this.recordUnmerged(run, each))) return true;
+        if (await this.recordUnmerged(run, each)) return true;
       }
-      return false;
+      return await this.unownedUnmerged(run);
     } catch {
       return true;
     }
@@ -1171,9 +1213,14 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   /**
    * In each repo: edits in the worktree, or a tip the user's branch lacks: the
    * worktree's and the task branch's both, since a worktree moved off its
-   * branch leaves the branch's commits to be deleted with it.
+   * branch leaves the branch's commits to be deleted with it. And a file in
+   * its task folder outside every repo, which no git status sees and the
+   * folder's removal takes, as {@link landedWorktreeOnly} counts it.
    */
   private async recordUnmerged(run: IsolationRun, record: IsolationTaskRecord): Promise<boolean> {
+    // Only ever a folder in the run's own: one a record names elsewhere is never removed. A read-only task's keeps nothing (ADR-0046).
+    if (!record.readOnly && isInside(this.runRoot(run), record.workspace) && fs.existsSync(record.workspace)
+      && holdsOutside(record.workspace, Object.values(record.repos).map((e) => e.worktree), run.shared)) return true;
     for (const repo of run.repos) {
       const entry = record.repos[repo.path];
       const tips = new Set<string>();
@@ -1190,6 +1237,42 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       if (branch.ok) tips.add(branch.stdout.trim());
       for (const tip of tips) {
         if (!(await this.mergedIntoHead(repo, tip))) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * What a crash or a lost save leaves that no record names, and a discard
+   * would keep on a branch ({@link removeUnowned}) or remove: a task folder in
+   * the run's directory, its worktrees and what is beside them, and a branch
+   * of the run's. Judged as a record's are.
+   */
+  private async unownedUnmerged(run: IsolationRun): Promise<boolean> {
+    const owned = new Set(Object.values(run.tasks).map((r) => path.resolve(r.workspace)));
+    const root = this.runRoot(run);
+    for (const entry of fs.existsSync(root) ? fs.readdirSync(root) : []) {
+      const dir = path.join(root, entry);
+      if (entry === INTEGRATION_DIR || isSnapshotsEntry(entry) || owned.has(path.resolve(dir))) continue;
+      for (const repo of run.repos) {
+        const worktree = path.join(dir, repo.path);
+        if (isLink(worktree) || !fs.existsSync(worktree)) continue;
+        if (!hasGitEntry(worktree)) return true;
+        const prefix = await this.prefixOf(repo);
+        if (await this.worktreeHasChanges({ worktree, linked: leftoverLinks(path.join(worktree, prefix)) }, prefix)) return true;
+        const head = await this.tryGit(worktree, ['rev-parse', '--verify', 'HEAD']);
+        if (!head.ok || !(await this.mergedIntoHead(repo, head.stdout.trim()))) return true;
+      }
+      if (holdsOutside(dir, run.repos.map((repo) => path.join(dir, repo.path)), run.shared)) return true;
+    }
+    const taskBranches = new Set(Object.values(run.tasks).map((r) => r.branch));
+    for (const repo of run.repos) {
+      const listed = await this.tryGit(repo.root, ['branch', '--list', `ordewell/${run.id}/*`, '--format=%(refname:short)']);
+      if (!listed.ok) return true;
+      for (const branch of listed.stdout.split('\n').map((b) => b.trim()).filter(Boolean)) {
+        if (branch === repo.integrationBranch || taskBranches.has(branch)) continue;
+        const tip = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', `refs/heads/${branch}^{commit}`]);
+        if (!tip.ok || !(await this.mergedIntoHead(repo, tip.stdout.trim()))) return true;
       }
     }
     return false;
@@ -1247,7 +1330,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
         if (!branch.ok && branch.code !== 1) return false;
         if (branch.ok && (await this.isAncestor(repo.root, branch.stdout.trim(), repo.integrationBranch)) !== 'yes') return false;
       }
-      return !holdsOutside(record.workspace, Object.values(record.repos).map((e) => e.worktree));
+      return !holdsOutside(record.workspace, Object.values(record.repos).map((e) => e.worktree), run.shared);
     } catch {
       return false;
     }
@@ -1791,6 +1874,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       // repo has), so it is left rather than cutting the rest of the discard short.
       await removeSnapshots(this.runRoot(run), (dir) => clearImmutableFlags(this.platform, dir), (dir) => this.removeDir(dir)).catch(() => undefined);
       delete run.snapshotDigests;
+      delete run.tipSnapshotDigests;
       if (opts.integration !== 'keep') {
         for (const repo of run.repos) {
           if (opts.integration === 'delete') await this.tryGit(repo.root, ['branch', '-D', repo.integrationBranch]);
@@ -1928,7 +2012,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const snapshots = run.repos.filter((repo) => !record.repos[repo.path] && isLink(path.join(record.workspace, repo.path)));
     if (snapshots.length > 0) {
       await this.admin(stateRootOf(run), async () => {
-        for (const repo of snapshots) await this.snapshotFor(run, repo);
+        for (const repo of snapshots) await this.snapshotFor(run, repo, record.snapshotTips?.[repo.path]);
       });
     }
     // Only ever a repo this attempt had as a snapshot: a write there reached no branch, declared now or not.

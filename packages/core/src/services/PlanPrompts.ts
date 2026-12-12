@@ -503,7 +503,7 @@ function repoGroupSection(isolated: IsolatedExecution | undefined): string[] {
     'REPO GROUP:',
     `- The workspace is a folder of git repositories isolated together: ${isolated.repos.join(', ')} (paths relative to the workspace).`,
     declaresRepos(isolated)
-      ? '- Every task can read all of them at these same relative paths. A change task with no "repos" may write every one of them; "repos" narrows it to the repos it lists, every repo it changes and no other. It reads the others through a read-only copy of the run\'s start instead of a checkout of its own, which saves disk, and its landing is refused if it wrote one of them. Refer to files by their path from the workspace root.'
+      ? '- Every task can read all of them at these same relative paths. A change task with no "repos" may write every one of them; "repos" narrows it to the repos it lists, every repo it changes and no other. It reads the others through a read-only copy of the run\'s start, or of what its dependencies landed there, instead of a checkout of its own, which saves disk, and its landing is refused if it wrote one of them. Refer to files by their path from the workspace root.'
       : '- Every task sees all of them at these same relative paths, so one task can read and change any of them. Refer to files by their path from the workspace root.',
     '- A task lands atomically: its changes to every repository it touched are merged together, or none are.',
     ...(isolated.shared.length > 0

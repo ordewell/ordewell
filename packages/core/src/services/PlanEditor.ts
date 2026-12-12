@@ -60,7 +60,12 @@ export interface PlanEditorDeps {
    */
   mutate: (op: () => boolean, notify?: () => void) => LegacyPlanState | null;
   scheduler: Pick<TaskOrchestrator, 'tick' | 'busyForRemoval' | 'stopForRemoval' | 'releaseTask' | 'releaseMovedResume' | 'planEdited' | 'resolverRefusal' | 'startWhenAllowed'>;
-  runs: Pick<IsolationRunController, 'taskState' | 'conflictOf' | 'handoffBranch' | 'linkResolver'>;
+  /**
+   * With `plannerRepos`, the repo group a task's `repos` are held to, as the
+   * planner's routes hold them (D45): absent, or answering undefined, where
+   * tasks share the workspace root and nothing holds them.
+   */
+  runs: Pick<IsolationRunController, 'taskState' | 'conflictOf' | 'handoffBranch' | 'linkResolver'> & Partial<Pick<IsolationRunController, 'plannerRepos'>>;
   broadcast: SessionBroadcaster;
   /** The workspace's skill catalog under its repo group's layout, which a hand-set skill list is checked against. */
   taskSkills: () => SkillLookup;
@@ -263,9 +268,9 @@ export class PlanEditor {
     if (broken) throw new PlanEditError(broken.message);
   }
 
-  /** The first rule `tasks` breaks that the plan does not already break, or none. */
+  /** The first rule `tasks` breaks that the plan does not already break, or none: a task's `repos` held to the group the planner's routes hold them to. */
   private firstBreach(tasks: readonly Task[], catalog: AssignmentCatalog): PlanTaskError | undefined {
-    return newBreaches(this.store.planTasks, tasks, undefined, catalog.runnerModes)[0]?.error;
+    return newBreaches(this.store.planTasks, tasks, undefined, catalog.runnerModes, this.runs.plannerRepos?.())[0]?.error;
   }
 
   private commitTaskUpdate(taskId: string, changes: Partial<Task>): Promise<LegacyPlanState | null> {

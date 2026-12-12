@@ -224,7 +224,7 @@ describe.skipIf(!hasGit)('a change task in a repo group that writes a repo it do
     expect(verdict?.undeclaredWrites).toBeUndefined();
     const text = said(notifications);
     expect(text).toContain('Task "Change the api" passed, but the run\'s read-only snapshot of web was written while it read it, by it or by another task that read it too');
-    expect(text).toContain('Retry it: the retry reads web as the run started.');
+    expect(text).toContain('Retry it: the retry reads web again without that write.');
     expect(text).not.toMatch(/once its repos include|land its kept work|git could not/i);
   });
 

@@ -88,6 +88,61 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group: undeclared repos 
     expect(run.tasks['task-2'].repos.web).toBeUndefined();
   });
 
+  /** A run whose first task landed `web/page.html`, the integration tip after it, and what the controller records as two more tasks are cut: task 2 depends on task 1, task 3 on nothing. */
+  async function landedPage() {
+    const started = await startGroup();
+    const { dir, iso, run } = started;
+    const first = declaring(1, 'Web page', ['web']);
+    const one = await iso.prepare(first, run);
+    writeFileSync(join(one.cwd, 'web', 'page.html'), 'page\n');
+    expect(await iso.integrate(first, run)).toBe('merged');
+    run.landedOn = { ...run.landedOn, 'task-2': ['task-1'], 'task-3': [] };
+    return { ...started, tip: git(join(dir, 'web'), 'rev-parse', `ordewell/${run.id}/integration`) };
+  }
+
+  // D20: a sibling's landing in a repo a task only reads is the task's to read when it depends on that sibling, and only then.
+  it('reads an undeclared repo at the integration tip once a task it depends on landed there, and leaves every other reading at the run\'s start', async () => {
+    const { dir, iso, run, tip } = await landedPage();
+
+    const dependent = await iso.prepare(declaring(2, 'Api, after the page', ['api']), run);
+    const other = await iso.prepare(declaring(3, 'Api, unordered', ['api']), run);
+
+    expect(readFileSync(join(dependent.cwd, 'web', 'page.html'), 'utf8')).toBe('page\n');
+    expect(git(join(dependent.cwd, 'web'), 'rev-parse', 'HEAD')).toBe(tip);
+    expect(git(join(dependent.cwd, 'web'), 'status', '--porcelain')).toBe('');
+    expect(run.tasks['task-2'].snapshotTips).toEqual({ web: tip });
+    expect(existsSync(join(other.cwd, 'web', 'page.html'))).toBe(false);
+    expect(run.tasks['task-3'].snapshotTips).toBeUndefined();
+    // Its own snapshot, outside the task workspace and every repo; infra, where no dependency landed, is the run's start both read.
+    const snapshot = realpath(join(dependent.cwd, 'web'));
+    expect(snapshot).not.toBe(realpath(join(other.cwd, 'web')));
+    for (const outside of [dependent.cwd, ...GROUP.map((repo) => join(dir, repo))]) expect(isInside(outside, snapshot), outside).toBe(false);
+    expect(realpath(join(dependent.cwd, 'infra'))).toBe(realpath(join(other.cwd, 'infra')));
+
+    await iso.discard(run, { integration: 'delete' });
+    expect(existsSync(snapshot)).toBe(false);
+    expect(run.tipSnapshotDigests).toBeUndefined();
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('refuses the landing of a dependent that wrote its snapshot of the tip, and holds no task that read the run\'s start', async () => {
+    const { iso, run } = await landedPage();
+    const dependentTask = declaring(2, 'Api, after the page', ['api']);
+    const otherTask = declaring(3, 'Api, unordered', ['api']);
+    const dependent = await iso.prepare(dependentTask, run);
+    const other = await iso.prepare(otherTask, run);
+    writeFileSync(join(dependent.cwd, 'api', 'route.ts'), 'route\n');
+    writeFileSync(join(other.cwd, 'api', 'other.ts'), 'other\n');
+    const web = join(dependent.cwd, 'web');
+    expect(() => writeFileSync(join(web, 'page.html'), 'changed\n')).toThrow(/EACCES|EPERM/);
+    chmodSync(web, 0o755);
+    writeFileSync(join(web, 'new.html'), 'new\n');
+
+    expect(await iso.integrate(dependentTask, run)).toBe('failed');
+    expect(run.tasks['task-2'].lostSnapshotWrites).toEqual(['web']);
+    expect(await iso.integrate(otherTask, run)).toBe('merged');
+    expect(run.tasks['task-3'].snapshotWrites).toBeUndefined();
+  });
+
   // File modes: Windows keeps no write bit on a directory, and root writes whatever the modes say.
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('denies a write to the snapshot, by file or by git, and the user\'s repo takes nothing', async () => {
     const { dir, iso, run } = await startGroup();

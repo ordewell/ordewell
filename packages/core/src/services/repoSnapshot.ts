@@ -6,7 +6,8 @@ import { NO_HOOKS } from './gitExec';
 /**
  * A run's read-only snapshots of its repo group (ADR-0014): one checkout per
  * repo of the run's start, which a change task reads in place of each repo it
- * does not declare. A snapshot is its own repository, `git init` with
+ * does not declare, and one of a later integration tip for a task that
+ * depends on one that landed in that repo. A snapshot is its own repository, `git init` with
  * alternates onto the repo's objects and its start checked out detached, so
  * every read command a task runs answers (log, show, ls-tree, cat-file,
  * rev-parse, diff, status) and nothing it writes reaches the user's repo: it
@@ -40,6 +41,16 @@ export function isSnapshotsEntry(name: string): boolean {
 
 export function snapshotOf(runRoot: string, repoPath: string): string {
   return path.join(snapshotsDirOf(runRoot), repoPath);
+}
+
+/**
+ * The snapshot of a repo at a later commit of the run's integration branch,
+ * which a task reads once a task it depends on landed there (D20): one per
+ * repo and commit, beside the run's start, so every other task's reading
+ * stays as it was. No repo's name ends in `@` and a commit id.
+ */
+export function snapshotAtOf(runRoot: string, repoPath: string, commit: string): string {
+  return path.join(snapshotsDirOf(runRoot), `${repoPath}@${commit}`);
 }
 
 /**

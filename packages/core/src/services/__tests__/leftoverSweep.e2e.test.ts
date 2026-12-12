@@ -6,7 +6,8 @@ import { fakeConfig, removeDir } from '../../testing';
 import { loadSession, saveSession } from '../../utils/sessionStore';
 import { LeftoverMergeHold, LeftoverRefusal, LeftoverSweep } from '../leftoverSweep';
 import { ORDEWELL_FULL_MODE, ORDEWELL_MODES, ORDEWELL_READ_ONLY_MODE } from '../../plugins/builtin/ordewell.manifest';
-import { hasGit, create, git, task, roots, repo, branches, replaceGitFile } from './gitWorktreeIsolationKit';
+import { hasGit, create, git, task, roots, repo, pair, branches, replaceGitFile } from './gitWorktreeIsolationKit';
+import type { IsolationTaskRecord } from '../../interfaces/IWorktreeIsolation';
 
 afterEach(async () => {
   while (roots.length) await removeDir(roots.pop()!);
@@ -98,6 +99,63 @@ describe.skipIf(!hasGit)('LeftoverSweep', () => {
 
     expect(result).toEqual({ freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, unmerged: [], unreadable: [] });
     expect(existsSync(cwd)).toBe(true);
+  });
+
+  // No git status sees a file beside the repos, and freeing the run removes the task folder it is in.
+  it('lists a group run whose kept task wrote a file in its folder outside every repository, and leaves it in place', async () => {
+    const dir = pair();
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(dir);
+    run.session = SESSION;
+    const t = task(1, 'Stopped');
+    const { cwd } = await iso.prepare(t, run);
+    writeFileSync(join(cwd, 'BESIDE.md'), 'written beside the repos\n');
+    await iso.release(run, t.id, { keep: true });
+    saveSession({ ...createEmptyPlan(), runners: ['claude-code'], tasks: [{ ...t, status: 'failed' as const }], generatedAt: '2026-01-01T00:00:00.000Z', isolation: { run, resolvers: {} } }, 'An earlier goal', dir, SESSION);
+
+    const result = await new LeftoverSweep({ workspace: dir, isolation: iso, held: () => false }).run();
+
+    expect(result.freed.runs).toBe(0);
+    expect(result.unmerged.map((u) => u.runId)).toEqual([run.id]);
+    expect(readFileSync(join(cwd, 'BESIDE.md'), 'utf-8')).toBe('written beside the repos\n');
+  });
+
+  /** A kept run whose task record was lost, as a crash or a lost save leaves it: its integration branch holds nothing for the user to merge. */
+  async function lostRecord(leave: (dir: string, record: IsolationTaskRecord) => void) {
+    const kept = await savedKeptRun();
+    leave(kept.dir, kept.record);
+    const saved = loadSession(SESSION, kept.dir)!;
+    delete saved.plan.isolation!.run.tasks[kept.record.taskId];
+    saveSession(saved.plan, saved.meta.goal, kept.dir, SESSION);
+    return kept;
+  }
+
+  // A discard would keep it on a branch the sweep names to no one.
+  it('lists a run whose task folder no record names holds a commit the user lacks, and keeps it', async () => {
+    const { dir, iso, run, cwd } = await lostRecord((repoDir, record) => {
+      git(record.workspace, 'checkout', '-q', '--detach');
+      git(repoDir, 'branch', '-D', record.branch);
+    });
+
+    const result = await new LeftoverSweep({ workspace: dir, isolation: iso, held: () => false }).run();
+
+    expect(result.freed.runs).toBe(0);
+    expect(result.unmerged.map((u) => u.runId)).toEqual([run.id]);
+    expect(readFileSync(join(cwd, 'kept.txt'), 'utf-8')).toContain('kept work');
+    expect(branches(dir, 'ordewell-preserved/*')).toEqual([]);
+  });
+
+  it('lists a run whose task branch no record names holds a commit the user lacks, and keeps it', async () => {
+    const { dir, iso, run, record } = await lostRecord((repoDir, lost) => {
+      git(repoDir, 'worktree', 'remove', '--force', lost.workspace);
+    });
+
+    const result = await new LeftoverSweep({ workspace: dir, isolation: iso, held: () => false }).run();
+
+    expect(result.freed.runs).toBe(0);
+    expect(result.unmerged.map((u) => u.runId)).toEqual([run.id]);
+    expect(git(dir, 'show', `${record.branch}:kept.txt`)).toContain('kept work');
+    expect(branches(dir, 'ordewell-preserved/*')).toEqual([]);
   });
 
   it('leaves a held session\'s run alone, merged or not', async () => {

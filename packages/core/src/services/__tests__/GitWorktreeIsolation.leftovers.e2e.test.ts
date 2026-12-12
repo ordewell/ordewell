@@ -1,10 +1,10 @@
 // Part of GitWorktreeIsolation: split by describe so CI's shards (vitest splits by file) balance. Helpers: gitWorktreeIsolationKit.ts
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { existsSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { fakeConfig, removeDir } from '../../testing';
-import { hasGit, create, git, task, roots, repo, branches, worktreePaths, realpath } from './gitWorktreeIsolationKit';
+import { hasGit, create, git, task, roots, repo, group, branches, worktreePaths, realpath } from './gitWorktreeIsolationKit';
 
 afterEach(async () => {
   while (roots.length) await removeDir(roots.pop()!);
@@ -101,6 +101,48 @@ describe.skipIf(!hasGit)('holdsUnmergedWork', () => {
     expect(await iso.holdsUnmergedWork(run)).toBe(true);
     expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'merged' });
     expect(await iso.holdsUnmergedWork(run)).toBe(false);
+  });
+
+  /** A run over a repo group whose one task wrote nothing and was stopped, its task folder kept: every repo's worktree and the shared links. */
+  async function keptGroupAttempt() {
+    const dir = group();
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(dir);
+    const t = task(1, 'Stopped');
+    const { cwd } = await iso.prepare(t, run);
+    await iso.release(run, t.id, { keep: true });
+    return { dir, iso, run, record: run.tasks[t.id], cwd };
+  }
+
+  it('finds none in a group task\'s folder that holds only its worktrees and the links the run shares', async () => {
+    const { iso, run, record, cwd } = await keptGroupAttempt();
+    expect(existsSync(join(cwd, 'NOTES.md'))).toBe(true);
+    expect(existsSync(join(cwd, 'design', 'mock.txt'))).toBe(true);
+
+    expect(await iso.holdsUnmergedWork(run, record)).toBe(false);
+    expect(await iso.holdsUnmergedWork(run)).toBe(false);
+  });
+
+  // Where links cannot be made a shared file is hard-linked or copied in: it is the run's, not the task's work.
+  it('finds none in a shared file a group task\'s folder holds as a copy', async () => {
+    const { iso, run, record, cwd } = await keptGroupAttempt();
+    rmSync(join(cwd, 'NOTES.md'));
+    writeFileSync(join(cwd, 'NOTES.md'), 'notes\n');
+
+    expect(await iso.holdsUnmergedWork(run, record)).toBe(false);
+  });
+
+  // No git status sees it, and discarding the run removes the folder it is in.
+  it.each([
+    ['beside the repos', ['BESIDE.md']],
+    ['in a folder of its own', ['drafts', 'plan.md']],
+  ])('finds work in a file a group task wrote in its folder outside every repository, %s', async (_, at) => {
+    const { iso, run, record, cwd } = await keptGroupAttempt();
+    mkdirSync(join(cwd, ...at.slice(0, -1)), { recursive: true });
+    writeFileSync(join(cwd, ...at), 'written beside the repos\n');
+
+    expect(await iso.holdsUnmergedWork(run, record)).toBe(true);
+    expect(await iso.holdsUnmergedWork(run)).toBe(true);
   });
 
   it('asked of the whole run, finds the work of a kept attempt its integration branch never had', async () => {
