@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync } from 'fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { WebSocket } from 'ws';
@@ -42,6 +42,22 @@ describe('a pin written by another process', () => {
     pools.push(pool);
     const listening = socket();
     pool.subscribe('s1', listening.ws, root);
+
+    pinSession(root, 's1');
+
+    await vi.waitFor(() => expect(listening.changes()).toEqual([{ type: 'sessions_changed', workspace: root, change: 'pins' }]));
+  });
+
+  // A picker opened in a fresh folder makes no state folder; VS Code or another daemon may make it with the first pin.
+  it('is heard when it is the first thing written, making the state folder after the socket subscribed', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ordewell-pins-pool-'));
+    mkdirSync(join(root, '.git'));
+    roots.push(root);
+    const pool = new OrchestratorPool({ accountLimitCollectors: () => [] });
+    pools.push(pool);
+    const listening = socket();
+    pool.subscribe('s1', listening.ws, root);
+    expect(existsSync(join(root, '.ordewell'))).toBe(false);
 
     pinSession(root, 's1');
 

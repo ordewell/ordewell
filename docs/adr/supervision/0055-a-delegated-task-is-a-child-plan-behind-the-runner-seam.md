@@ -322,11 +322,16 @@ the child cannot reach follows it in the parent's plan.**
     that names them. A child at work cannot have them taken from under it, so the
     stop comes first, and the delete waits for it (D16). What git could not let go
     stops the delete, the Session left open and stopped. The root's own run goes
-    after its children's, integration branch and all, unless it is live (ADR-0062
-    G7), here or on another host, which leaves it as it was. Before anything goes,
-    a run holding work the user's branch lacks refuses the delete, unless the
-    request sets `discardUnmerged`; a task's work that never landed is still kept
-    on a branch, which the answer names.
+    after its children's, integration branch and all. Before anything goes, a run
+    holding work the user's branch lacks refuses the delete, unless the request
+    sets `discardUnmerged`; a task's work that never landed is still kept on a
+    branch, which the answer names. That is asked before the tree stops, a read
+    of git a run at work can bear, so a refused delete leaves a session at work
+    running, and asked again once it has stopped, since a closing attempt brings
+    its work back. A run still live once this host's tree has stopped (ADR-0062
+    G7, another host's) refuses the delete too, whatever it holds yet: once the
+    session's file has gone nothing names it, so no sweep or list would find
+    what it lands. With `discardUnmerged` such a run is left as it was.
   - `Session.hostChild` seats a child: it mints the child's id, names it on the
     delegated task's run record (`childSession`), and hands back what `createSession`
     builds the child from. Asked again it finds the same child, so a reopen does too.
@@ -817,3 +822,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-11-10 — D20's TUI holds what is typed while a subplanner answers: Esc takes the newest held message back before it goes up a plan, and ctrl-s sends all held without interrupting.
 - 2026-11-24 — the stray `.ordewell/.gitignore` swept into a landing (above) is gone: the generated rules file now ignores itself (ADR-0013, ADR-0024).
 - 2026-12-11 — D11: deleting a root discards its own run too, unless it is live; one holding work the user's branch lacks refuses the delete without `discardUnmerged`.
+- 2026-12-12 — from review: D11 asks about unmerged work before the tree stops, so a refused delete leaves a session at work running, and a run still live on another host refuses the delete without `discardUnmerged` rather than outliving the only record that names it.

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -52,6 +53,48 @@ describe('a workspace\'s pinned sessions', () => {
     expect(pinSession(workspace, 'session-b', { warn: (_ctx: string, msg: string) => { warns.push(msg); } })).toEqual(['session-b']);
     expect(fs.readdirSync(path.join(workspace, '.ordewell')).filter((f) => f.endsWith('.corrupt'))).toHaveLength(1);
     expect(warns.join('\n')).toContain('moved aside');
+  });
+});
+
+/*
+ * Each TUI starts a daemon of its own, the desktop another, and VS Code
+ * writes from its own process: several processes change one list. A real
+ * second process, since a change is synchronous: it holds the list's lock as
+ * it would between its read and its rename, then saves its own change.
+ */
+describe('a change another process is making at the same moment', () => {
+  const others: Array<[string, (ws: string) => unknown, string[]]> = [
+    ['a pin', (ws) => pinSession(ws, 'session-mine'), ['session-a', 'session-other', 'session-mine']],
+    ['an unpin', (ws) => unpinSession(ws, 'session-a'), ['session-other']],
+    ['pins taken in', (ws) => migratePins(ws, 'desktop:/repo', ['session-mine']), ['session-a', 'session-other', 'session-mine']],
+  ];
+
+  it.each(others)('waits for it, and keeps what it saved, before %s of its own', async (_what, change, after) => {
+    pinSession(workspace, 'session-a');
+    const file = path.join(workspace, '.ordewell', 'pins.json');
+    const lock = `${file}.lock`;
+    fs.writeFileSync(lock, 'other');
+    const other = spawn(process.execPath, ['-e', `
+      const fs = require('fs');
+      const [file, lock] = process.argv.slice(1);
+      setTimeout(() => {
+        fs.writeFileSync(file + '.other.tmp', JSON.stringify({ pins: ['session-a', 'session-other'], migrated: [] }));
+        fs.renameSync(file + '.other.tmp', file);
+        fs.rmSync(lock);
+      }, 300);
+    `, file, lock]);
+    const exited = new Promise((resolve) => other.on('exit', resolve));
+
+    change(workspace);
+    await exited;
+
+    expect(listPins(workspace)).toEqual(after);
+    expect(fs.existsSync(lock)).toBe(false);
+  });
+
+  it('makes no state folder for an unpin where nothing was ever pinned', () => {
+    expect(unpinSession(workspace, 'session-a')).toEqual([]);
+    expect(fs.readdirSync(workspace)).toEqual([]);
   });
 });
 

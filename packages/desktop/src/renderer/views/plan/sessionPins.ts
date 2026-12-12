@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { callDaemon } from '../../session/daemon';
 
 /**
@@ -102,8 +102,10 @@ async function toggle(key: string, workspace: string, id: string): Promise<void>
  * The window's pinned session ids, and a toggle for one; no pins until they
  * are read. `revision` moves when the daemon says the workspace's pins
  * changed (another surface pinned or unpinned), and reads them again.
+ * `connected` says whether the daemon's socket is up: while it is down no
+ * change is heard, so they are read again once it is back.
  */
-export function useSessionPins(workspace: string, key: string, revision = 0): { pins: readonly string[]; toggle: (id: string) => Promise<void> } {
+export function useSessionPins(workspace: string, key: string, revision = 0, connected = true): { pins: readonly string[]; toggle: (id: string) => Promise<void> } {
   const subscribe = useCallback((listener: () => void) => {
     const set = listeners.get(key) ?? new Set();
     set.add(listener);
@@ -111,6 +113,11 @@ export function useSessionPins(workspace: string, key: string, revision = 0): { 
     return () => { set.delete(listener); };
   }, [key]);
   const pins = useSyncExternalStore(subscribe, () => pinned.get(key) ?? NONE);
-  useEffect(() => { void read(key, workspace, revision > 0); }, [key, workspace, revision]);
+  const wasConnected = useRef(connected);
+  useEffect(() => {
+    const back = connected && !wasConnected.current;
+    wasConnected.current = connected;
+    if (connected) void read(key, workspace, revision > 0 || back);
+  }, [key, workspace, revision, connected]);
   return { pins, toggle: useCallback((id: string) => toggle(key, workspace, id), [key, workspace]) };
 }

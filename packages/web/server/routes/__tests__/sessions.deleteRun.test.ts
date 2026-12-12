@@ -121,11 +121,78 @@ describe('DELETE /api/sessions/:id and the session\'s own run', () => {
     expect(ownBranches(ws)).toEqual([]);
   });
 
-  it('leaves a live run as it was, and deletes the session as before', async () => {
+  // A running session nearly always holds unmerged work: a delete refused for it must not have stopped it first.
+  it('refuses before it stops the session\'s tree, so a session at work is left running', async () => {
+    const { worktree } = await sessionWithKeptWork();
+    const { hono, pool } = app();
+
+    const body = (await (await del(hono)).json()) as { ok: boolean; message?: string };
+
+    expect(body.ok).toBe(false);
+    expect(body.message).toContain('discardUnmerged');
+    expect(pool.stopTree).not.toHaveBeenCalled();
+    expect(pool.close).not.toHaveBeenCalled();
+    expect(existsSync(worktree)).toBe(true);
+  });
+
+  it('asks again once the tree has stopped: work a stopping attempt brought back refuses the delete', async () => {
+    const { worktree, branch } = await sessionWithKeptWork();
+    git(ws, 'merge', '-q', '--squash', branch);
+    git(ws, 'commit', '-q', '-m', 'Squashed');
+    const { hono, pool } = app({
+      stopTree: vi.fn(async () => {
+        writeFileSync(join(worktree, 'late.txt'), 'brought back as it stopped\n');
+        git(worktree, 'add', '-A');
+        git(worktree, 'commit', '-q', '-m', 'Late work');
+      }),
+    } as Partial<OrchestratorPool>);
+
+    const body = (await (await del(hono)).json()) as { ok: boolean; message?: string };
+
+    expect(body.ok).toBe(false);
+    expect(body.message).toContain('discardUnmerged');
+    expect(pool.stopTree).toHaveBeenCalledTimes(1);
+    expect(pool.close).not.toHaveBeenCalled();
+    expect(listSessions(ws).map((s) => s.id)).toEqual(['root']);
+    expect(existsSync(join(worktree, 'late.txt'))).toBe(true);
+  });
+
+  // Once the session's file has gone, nothing names the run: no sweep, no Merge, no list would find its work.
+  it('refuses for a live run holding work the user\'s branch lacks, leaving the run and the session', async () => {
+    const { worktree, branch } = await sessionWithKeptWork();
+    const { hono, pool } = app({ holds: vi.fn().mockReturnValue(false), userRunIsLive: vi.fn().mockReturnValue(true) } as Partial<OrchestratorPool>);
+
+    const body = (await (await del(hono)).json()) as { ok: boolean; message?: string };
+
+    expect(body.ok).toBe(false);
+    expect(body.message).toContain('discardUnmerged');
+    expect(pool.close).not.toHaveBeenCalled();
+    expect(listSessions(ws).map((s) => s.id)).toEqual(['root']);
+    expect(existsSync(worktree)).toBe(true);
+    expect(ownBranches(ws)).toContain(branch);
+  });
+
+  it('refuses for a run still at work on another host once this one\'s tree has stopped, whatever it holds yet', async () => {
+    const { worktree, branch } = await sessionWithKeptWork();
+    git(ws, 'merge', '-q', '--squash', branch);
+    git(ws, 'commit', '-q', '-m', 'Squashed');
+    const { hono, pool } = app({ holds: vi.fn().mockReturnValue(false), userRunIsLive: vi.fn().mockReturnValue(true) } as Partial<OrchestratorPool>);
+
+    const body = (await (await del(hono)).json()) as { ok: boolean; message?: string };
+
+    expect(body.ok).toBe(false);
+    expect(body.message).toContain('still at work');
+    expect(body.message).toContain('discardUnmerged');
+    expect(pool.close).not.toHaveBeenCalled();
+    expect(listSessions(ws).map((s) => s.id)).toEqual(['root']);
+    expect(existsSync(worktree)).toBe(true);
+  });
+
+  it('leaves a live run as it was with discardUnmerged, and deletes the session as before', async () => {
     const { worktree, branch } = await sessionWithKeptWork();
     const { hono, pool } = app({ userRunIsLive: vi.fn().mockReturnValue(true) } as Partial<OrchestratorPool>);
 
-    const body = await (await del(hono)).json();
+    const body = await (await del(hono, '&discardUnmerged=true')).json();
 
     expect(body).toEqual({ ok: true });
     expect(pool.userRunIsLive).toHaveBeenCalledWith('root', ws, expect.objectContaining({ isolation: expect.anything() }));

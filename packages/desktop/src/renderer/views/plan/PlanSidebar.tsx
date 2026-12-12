@@ -102,7 +102,7 @@ export function Sessions({ host, remote = false, pins: pinsKey = host.workspace 
   // list changed on another surface: each is a row this list lacks or shows
   // stale. Every other row's run is the list's own word.
   const sessions = useSessionList(host.workspace, connected, ownId, JSON.stringify([sessionId, goal, planStatus, progress !== undefined, sessionsRevision]));
-  const { pins, toggle } = useSessionPins(host.workspace, pinsKey, sessionsRevision);
+  const { pins, toggle } = useSessionPins(host.workspace, pinsKey, sessionsRevision, connected);
   const idBase = useId();
   const list = useRef<HTMLUListElement>(null);
   // A pinned or unpinned row moves, and the keyboard's place moves with its button.

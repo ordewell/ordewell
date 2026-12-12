@@ -271,15 +271,18 @@ export function sessionsRoute(pool: OrchestratorPool) {
   });
 
   // The live session goes before its files: it persists as it changes, so one
-  // left running would write its file back and reappear in the list. A delete
-  // refused before that point leaves it open, its tree stopped. Only this
+  // left running would write its file back and reappear in the list. Only this
   // workspace's: another's open under the same id is not the one deleted, and
   // the containers its tree runs in carry the same id. The pool judges whose
   // session the id names at each step, not here: the tree stop can take long
   // enough for another workspace to open its own session of the id.
   // `discardUnmerged`, as a query parameter or in a JSON body, gives up what
   // the session's run holds that the user's branch lacks; without it, such a
-  // run refuses the delete.
+  // run refuses the delete, and so does a run still at work on another host.
+  // That refusal is judged before the tree stops, so a session at work is left
+  // running; one that comes only once it has stopped (work a closing attempt
+  // brought back, a child's worktree git could not let go) leaves the session
+  // open, its tree stopped.
   router.delete('/:id', async (c) => {
     const ws = c.req.query('workspace') || process.cwd();
     const id = c.req.param('id');

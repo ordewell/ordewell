@@ -40,10 +40,29 @@ describe('watching a workspace\'s session list', () => {
     await vi.waitFor(() => expect(heard).toEqual(['pins', 'pins', 'opened']));
   });
 
-  it('watches nothing, and writes nothing, in a folder Ordewell has never written to', () => {
+  // Another process (VS Code, another daemon) may be the first to write there: the folder and the pins come at once.
+  it('writes nothing in a folder Ordewell has never written to, and hears the first pins once another writer makes it', async () => {
     fs.rmSync(path.join(workspace, '.ordewell'), { recursive: true });
-    expect(watchSessionList(workspace, () => {})).toBeUndefined();
+    const heard: string[] = [];
+    watching = watchSessionList(workspace, (change) => heard.push(change));
+    expect(watching).toBeDefined();
     expect(fs.readdirSync(workspace)).toEqual([]);
+
+    pinSession(workspace, 'session-a');
+    await vi.waitFor(() => expect(heard).toEqual(['pins']));
+
+    markSessionOpened(workspace, 'session-a');
+    await vi.waitFor(() => expect(heard).toEqual(['pins', 'opened']));
+  });
+
+  it('hears nothing, once disposed, of a state folder made after it began', async () => {
+    fs.rmSync(path.join(workspace, '.ordewell'), { recursive: true });
+    const heard: string[] = [];
+    watching = watchSessionList(workspace, (change) => heard.push(change));
+    watching!.dispose();
+    pinSession(workspace, 'session-a');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(heard).toEqual([]);
   });
 
   it('says nothing once disposed', async () => {

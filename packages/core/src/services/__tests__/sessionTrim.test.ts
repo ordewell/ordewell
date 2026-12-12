@@ -148,4 +148,23 @@ describe('the sweep trims sessions unopened for 60 days', () => {
     expect((await sweep(dir).run()).trimmed.sessions).toBe(0);
     expect(existsSync(log)).toBe(true);
   });
+
+  it('trims nothing while the record of opens will not parse, nor for 60 days after it is moved aside', async () => {
+    const dir = workspace();
+    // Saved long ago, opened ten days ago: due only to a sweep that cannot see the open.
+    const reopened = savedSession(dir, 'session-aaaaaaaaaaaaaaaa', 90);
+    markSessionOpened(dir, 'session-aaaaaaaaaaaaaaaa', new Date(daysBefore(10)));
+    writeFileSync(join(dir, '.ordewell', 'opened.json'), '{"session-aaaaaaaaaaaaaaaa": "');
+
+    expect((await sweep(dir).run()).trimmed.sessions).toBe(0);
+
+    // The next open moves the file aside and starts a fresh one, without the open it held.
+    markSessionOpened(dir, 'session-bbbbbbbbbbbbbbbb', new Date(daysBefore(5)), { warn: () => undefined });
+    expect((await sweep(dir).run()).trimmed.sessions).toBe(0);
+    expect(existsSync(join(reopened, 'tasks', 'task-1', '1.jsonl'))).toBe(true);
+
+    // Sixty days on, any open the lost file held is older than the window.
+    const later = new Date(NOW.getTime() + 60 * DAY);
+    expect((await new LeftoverSweep({ workspace: dir, isolation: new FakeWorktreeIsolation(), held: () => false, now: () => later }).run()).trimmed.sessions).toBe(1);
+  });
 });

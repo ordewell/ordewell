@@ -123,12 +123,14 @@ describe('the pin routes', () => {
 
     await desktop.call('PUT', '/session-a/pin');
 
-    await vi.waitFor(() => expect(tui.changes()).toEqual([{ type: 'sessions_changed', workspace, change: 'pins' }]));
+    // The daemon also hears its own write from the file, a second word a surface reads again for nothing.
+    await vi.waitFor(() => expect(tui.changes()).toContainEqual({ type: 'sessions_changed', workspace, change: 'pins' }));
     expect(await pins(tui)).toEqual(['session-a']);
 
+    const heard = desktop.changes().length;
     await tui.call('DELETE', '/session-a/pin');
-    await vi.waitFor(() => expect(desktop.changes()).toHaveLength(2));
-    expect(desktop.changes()[1]).toEqual({ type: 'sessions_changed', workspace, change: 'pins' });
+    await vi.waitFor(() => expect(desktop.changes().length).toBeGreaterThan(heard));
+    expect(desktop.changes().at(-1)).toEqual({ type: 'sessions_changed', workspace, change: 'pins' });
     expect(await pins(desktop)).toEqual([]);
   });
 
@@ -139,7 +141,7 @@ describe('the pin routes', () => {
 
     await here.call('PUT', '/session-a/pin');
 
-    await vi.waitFor(() => expect(here.changes()).toHaveLength(1));
+    await vi.waitFor(() => expect(here.changes()).toContainEqual({ type: 'sessions_changed', workspace, change: 'pins' }));
     expect(elsewhere.changes()).toEqual([]);
     expect(await pins(elsewhere)).toEqual([]);
   });
@@ -215,7 +217,9 @@ describe('opening a session', () => {
     expect(opened.status).toBe(200);
     expect(Date.parse(opened.body.lastOpenedAt)).not.toBeNaN();
     expect((await listed()).lastOpenedAt).toBe(opened.body.lastOpenedAt);
-    await vi.waitFor(() => expect(tui.changes()).toEqual([{ type: 'sessions_changed', workspace, change: 'opened' }]));
+    // Said by the route, and again by the daemon's watch of the file: no other change.
+    await vi.waitFor(() => expect(tui.changes()).toContainEqual({ type: 'sessions_changed', workspace, change: 'opened' }));
+    expect(tui.changes().every((frame) => frame.change === 'opened')).toBe(true);
 
     saveSession(createEmptyPlan(), 'a goal', workspace, id);
     expect((await listed()).lastOpenedAt).toBe(opened.body.lastOpenedAt);

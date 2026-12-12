@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { defaultLogger, type ILogger } from '../interfaces/ILogger';
+import { withFileLock } from './fileLock';
 import { ensureStateDirIgnored, getStateDir, writeFileAtomic } from './fsHelpers';
 
 /**
@@ -11,10 +12,10 @@ import { ensureStateDirIgnored, getStateDir, writeFileAtomic } from './fsHelpers
  * alone: a pin goes only when the user unpins it, never because a session went
  * missing from a list, was deleted, or the list grew long.
  *
- * Every change is a read, a change and an atomic write in one synchronous
- * step: the daemon runs them one at a time on its one thread, so two surfaces
- * pinning through it at once each land on the list the other left. A VS Code
- * change in the same instant as the daemon's could still lose one of the two.
+ * Every change is a read, a change and an atomic write under the file's lock
+ * (`withFileLock`): several processes write it (each TUI starts a daemon of
+ * its own, the desktop uses another, VS Code writes from its own), and each
+ * change lands on the list the one before it left.
  */
 
 const PINS_FILE = 'pins.json';
@@ -55,7 +56,13 @@ function read(workspace: string, logger: ILogger): PinsRecord {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { pins: [], migrated: [] };
     if (!(err instanceof SyntaxError)) throw err;
     const aside = `${file}.${Date.now()}.corrupt`;
-    fs.renameSync(file, aside);
+    try {
+      fs.renameSync(file, aside);
+    } catch (moving) {
+      // A reader that takes no lock (a list) moved it aside first.
+      if ((moving as NodeJS.ErrnoException).code !== 'ENOENT') throw moving;
+      return { pins: [], migrated: [] };
+    }
     logger.warn('sessionPins', `${PINS_FILE} is not valid JSON; moved aside to ${path.basename(aside)} rather than overwritten`);
     return { pins: [], migrated: [] };
   }
@@ -63,9 +70,20 @@ function read(workspace: string, logger: ILogger): PinsRecord {
   return { pins: strings(record.pins, isPinnableId), migrated: strings(record.migrated, anyString) };
 }
 
-function write(workspace: string, record: PinsRecord): void {
+/**
+ * Reads the list, changes it and saves it, holding the file's lock
+ * throughout, so a change another process makes meanwhile is waited for and
+ * built on rather than written over. `change` answers whether it changed
+ * anything; the list is saved only then.
+ */
+function update(workspace: string, logger: ILogger, change: (record: PinsRecord) => boolean): PinsRecord {
+  // The lock sits beside the file, so the folder comes first.
   ensureStateDirIgnored(workspace);
-  writeFileAtomic(pinsPath(workspace), `${JSON.stringify(record, null, 2)}\n`);
+  return withFileLock(pinsPath(workspace), () => {
+    const record = read(workspace, logger);
+    if (change(record)) writeFileAtomic(pinsPath(workspace), `${JSON.stringify(record, null, 2)}\n`);
+    return record;
+  }, 'save the pinned sessions');
 }
 
 /** The workspace's pinned session ids, the most recently pinned last. */
@@ -78,11 +96,11 @@ export { pinnedFirst } from './pinnedFirst';
 /** Pins `id`; one already pinned keeps its place. Answers the list as it now stands. */
 export function pinSession(workspace: string, id: string, logger: ILogger = defaultLogger): string[] {
   if (!isPinnableId(id)) throw new Error('Not a session id');
-  const record = read(workspace, logger);
-  if (record.pins.includes(id)) return record.pins;
-  record.pins.push(id);
-  write(workspace, record);
-  return record.pins;
+  return update(workspace, logger, (record) => {
+    if (record.pins.includes(id)) return false;
+    record.pins.push(id);
+    return true;
+  }).pins;
 }
 
 /**
@@ -95,19 +113,24 @@ export function pinSession(workspace: string, id: string, logger: ILogger = defa
  */
 export function migratePins(workspace: string, source: string, ids: readonly string[], logger: ILogger = defaultLogger): { migrated: boolean; pins: string[] } {
   if (!anyString(source) || !ids.every(isPinnableId)) throw new Error('Not a session id');
-  const record = read(workspace, logger);
-  if (record.migrated.includes(source)) return { migrated: false, pins: record.pins };
-  record.pins = [...new Set([...record.pins, ...ids])];
-  record.migrated.push(source);
-  write(workspace, record);
-  return { migrated: true, pins: record.pins };
+  let migrated = false;
+  const { pins } = update(workspace, logger, (record) => {
+    if (record.migrated.includes(source)) return false;
+    record.pins = [...new Set([...record.pins, ...ids])];
+    record.migrated.push(source);
+    migrated = true;
+    return true;
+  });
+  return { migrated, pins };
 }
 
 /** Unpins `id`, the one way a pin goes. Answers the list as it now stands. */
 export function unpinSession(workspace: string, id: string, logger: ILogger = defaultLogger): string[] {
-  const record = read(workspace, logger);
-  if (!record.pins.includes(id)) return record.pins;
-  record.pins = record.pins.filter((pin) => pin !== id);
-  write(workspace, record);
-  return record.pins;
+  // Nothing is pinned where there is no state folder, and an unpin makes none.
+  if (!fs.existsSync(getStateDir(workspace))) return [];
+  return update(workspace, logger, (record) => {
+    if (!record.pins.includes(id)) return false;
+    record.pins = record.pins.filter((pin) => pin !== id);
+    return true;
+  }).pins;
 }

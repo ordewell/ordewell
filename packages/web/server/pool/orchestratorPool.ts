@@ -659,8 +659,9 @@ export class OrchestratorPool {
    * A pin or open another process wrote (VS Code, which holds no socket here)
    * told as this daemon's own routes tell theirs. Its own writes are heard
    * here too, a second word on the same change that a surface reads again
-   * for nothing. A workspace with no state folder yet is asked again by its
-   * next socket.
+   * for nothing. A workspace with no state folder yet is watched for one, so
+   * the first pin there is heard whoever writes it; one that could not be
+   * watched at all is asked again by its next socket.
    */
   private watchSessionList(workspace: string): void {
     if (this.sessionListWatches.has(workspace)) return;
@@ -1991,14 +1992,25 @@ export function getSession(sessionId: string, workspace: string) { return loadSe
  * The session's own run goes after its children's, integration branch and
  * all, but only once git finds nothing in it the user's branch lacks, unless
  * `discardUnmerged` gives that up; a task's work that never landed is still
- * kept on a branch, which the answer names. A run that is live, here or on
- * another host, is left as it was.
+ * kept on a branch, which the answer names. That is asked before the tree
+ * stops, so a delete refused for it leaves a session at work running, and
+ * again once it has stopped, since a closing attempt brings its work back. A
+ * run still live once this host's tree has stopped (another host's) refuses
+ * the delete too: once the file has gone nothing would name it, nor list
+ * what it lands. With `discardUnmerged` such a run is left as it was.
  */
 export async function removeSession(sessionId: string, workspace: string, stop: () => Promise<void>, close: () => Promise<void>, reclaim: () => Promise<void>, own: OwnRunRemoval = {}): Promise<RemovedSession> {
-  await stop();
   const isolation = createWorktreeIsolation({ config: new WebConfig() });
-  const run = ownSettledRun(sessionId, workspace, own.runIsLive);
-  if (run && !own.discardUnmerged && await isolation.holdsUnmergedWork(run)) throw new Error(UNMERGED_RUN);
+  const keepUnmerged = own.discardUnmerged !== true;
+  // A read of git alone, which a run at work can bear.
+  const before = ownRun(sessionId, workspace);
+  if (before && keepUnmerged && await isolation.holdsUnmergedWork(before.run)) throw new Error(UNMERGED_RUN);
+  await stop();
+  const after = ownRun(sessionId, workspace);
+  const live = after !== null && own.runIsLive?.(after.plan) === true;
+  if (live && keepUnmerged) throw new Error(LIVE_RUN);
+  const run = live ? null : after?.run ?? null;
+  if (run && keepUnmerged && await isolation.holdsUnmergedWork(run)) throw new Error(UNMERGED_RUN);
   const children = await discardChildRuns(sessionId, workspace, isolation);
   refuseKept(children.refused);
   const removal = run ? await isolation.discard(run, { integration: 'delete' }) : null;
@@ -2013,7 +2025,7 @@ export async function removeSession(sessionId: string, workspace: string, stop: 
 export interface OwnRunRemoval {
   /** Give up what the run holds that the user's branch lacks. */
   discardUnmerged?: boolean;
-  /** Whether the saved run is live, which a delete leaves alone (ADR-0062 G7). */
+  /** Whether the saved run is live, which a delete refuses, or with `discardUnmerged` leaves alone (ADR-0062 G7). */
   runIsLive?: (plan: LegacyPlanState) => boolean;
 }
 
@@ -2026,16 +2038,18 @@ export interface RemovedSession {
 
 const UNMERGED_RUN = 'The session was kept: its run holds work your branch does not have. Merge it first, or delete the session with discardUnmerged (--discard-unmerged in the CLI and in /delete in the TUI) to give that work up.';
 
+const LIVE_RUN = 'The session was kept: its run is still at work in another window or on another computer. Stop it there and merge what it made first, or delete the session with discardUnmerged (--discard-unmerged in the CLI and in /delete in the TUI) to give that work up.';
+
 function refuseKept(refused: readonly { worktree: string; reason: string }[]): void {
   if (refused.length > 0) throw new Error(`The session was kept: ${refused.map(({ worktree, reason }) => `${worktree} (${reason})`).join(', ')}`);
 }
 
-/** The session's own saved run, when it is this session's and not live; a copy of another session's plan carries that session's run, never this one's. */
-function ownSettledRun(sessionId: string, workspace: string, runIsLive: OwnRunRemoval['runIsLive']): IsolationRun | null {
+/** The session's own saved run and the plan that holds it; a copy of another session's plan carries that session's run, never this one's. */
+function ownRun(sessionId: string, workspace: string): { run: IsolationRun; plan: LegacyPlanState } | null {
   const saved = loadSession(sessionId, workspace);
   const run = saved?.plan.isolation?.run;
   if (!saved || !run || run.session !== sessionId) return null;
-  return runIsLive?.(saved.plan) ? null : run;
+  return { run, plan: saved.plan };
 }
 
 /** A write's `env`, split into what may reach `process.env` and what may not. */

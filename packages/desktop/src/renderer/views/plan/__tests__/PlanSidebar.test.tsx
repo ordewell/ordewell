@@ -392,6 +392,23 @@ describe('pinning sessions', () => {
     await vi.waitFor(() => expect(goals()).toEqual(['New goal', 'Middle goal', 'Old goal']));
   });
 
+  // No socket, no word of a change: a pin made elsewhere meanwhile is read once the daemon is back.
+  it('reads the pins again once the daemon is back after a disconnect', async () => {
+    const daemon = fakeDaemon({ 'sessions.list': () => ok(LISTED) });
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    render(<Sessions host={host} />);
+    expect(await screen.findByRole('button', { name: /Old goal/ })).toBeInTheDocument();
+    expect(goals()).toEqual(['New goal', 'Middle goal', 'Old goal']);
+
+    act(() => daemon.setStatus({ state: 'reconnecting', port: 3700, attempt: 1, canStart: false }));
+    // The TUI pinned it while this window could not hear of it.
+    daemon.daemonPins['/work/acme'] = ['a'];
+    act(() => daemon.setStatus({ state: 'connected', port: 3700, owned: true, daemon: { version: '0.12.3', contract: 1 } }));
+
+    await vi.waitFor(() => expect(goals()).toEqual(['Old goal', 'New goal', 'Middle goal']));
+  });
+
   it('tells the daemon a session was opened when its row is clicked, and only then', async () => {
     const daemon = fakeDaemon({
       'sessions.list': () => ok(LISTED),

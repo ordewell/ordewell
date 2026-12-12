@@ -4,6 +4,7 @@ import * as path from 'path';
 import type { SessionMeta } from '../models/Session';
 import { TRIM_AFTER_DAYS } from '../services/leftoverWords';
 import { writeFileAtomic } from './fsHelpers';
+import { opensRecordedSince } from './sessionOpened';
 import { savedWhileRunning, sessionDataDir } from './sessionStore';
 
 /*
@@ -58,10 +59,13 @@ export function sessionTrimmedAt(sessionId: string, baseDir?: string): string | 
  * Remove a session's raw logs and record when; the bytes they held. Null,
  * removing nothing, for a session saved with a task still at work: the load
  * that settles such a task reads its verdict from the attempt's log
- * (ADR-0081). The caller has made sure nobody holds the session.
+ * (ADR-0081). Null too while the workspace's record of opens cannot vouch for
+ * the last 60 days (`opensRecordedSince`): a session opened in them would read
+ * as unopened. The caller has made sure nobody holds the session.
  */
 export async function trimSession(sessionId: string, baseDir: string, now: Date): Promise<{ bytes: number } | null> {
   if (savedWhileRunning(sessionId, baseDir)) return null;
+  if (!opensRecordedSince(baseDir, new Date(now.getTime() - TRIM_AFTER_MS))) return null;
   const data = sessionDataDir(sessionId, baseDir);
   const bytes = await trimDataDir(data);
   writeFileAtomic(path.join(data, MARK_FILE), `${JSON.stringify({ trimmedAt: now.toISOString() })}\n`);
