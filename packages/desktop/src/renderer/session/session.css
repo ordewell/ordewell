@@ -41,6 +41,12 @@
 .chat-msg-wake-up { background: var(--ow-bg-selected); }
 
 .sessions { margin: 0; padding: 0 0 var(--ow-space-1); list-style: none; }
+/* Left over: what earlier runs left that waits for the user, each with its actions under it. */
+.leftovers-list { margin: 0; padding: 0 0 var(--ow-space-1); list-style: none; }
+.leftovers-list li { display: flex; flex-direction: column; gap: var(--ow-space-half); padding: var(--ow-space-1) var(--ow-space-3); font: var(--ow-type-small); }
+.leftovers-goal, .leftovers-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ow-type-body); }
+.leftovers-actions { display: flex; gap: var(--ow-space-1); }
+.leftovers-freed, .leftovers-said { margin: 0; padding: var(--ow-space-1) var(--ow-space-3); font: var(--ow-type-small); }
 .sessions li:has(> .session-row) { position: relative; display: block; padding: 0; }
 /* Two lines: the goal, then the status as a shape and a word and when it last moved. */
 .session-row { position: relative; display: flex; flex-direction: column; gap: var(--ow-space-half); width: 100%; min-height: 44px; padding: var(--ow-space-1) var(--ow-space-3); border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }

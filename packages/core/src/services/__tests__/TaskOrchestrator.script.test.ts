@@ -200,7 +200,7 @@ describe('TaskOrchestrator: script tasks (ADR-0035)', () => {
     expect(e.orchestrator.storeInstance.get('s1')!.handoff!.artifacts).toEqual([{ kind: 'file', path: file }]);
   });
 
-  it('says how much of the output a hard cap did not keep', async () => {
+  it('says how much of the middle of the output its file dropped', async () => {
     const e = setup();
     e.orchestrator.loadPlan([script('s1', 1)]);
     await e.orchestrator.approveReview();
@@ -208,7 +208,7 @@ describe('TaskOrchestrator: script tasks (ADR-0035)', () => {
     e.end('s1', { outcome: 'timed-out', command: 'make', timeoutMs: 600_000, errorTail: '', fullOutput: { file: '/out.txt', droppedChars: 1234 } });
 
     await vi.waitFor(() => expect(e.status('s1')).toBe('failed'));
-    expect(e.orchestrator.storeInstance.get('s1')!.verdict!.reason).toContain('All of its output is in /out.txt, except its last 1234 characters, which were not saved.');
+    expect(e.orchestrator.storeInstance.get('s1')!.verdict!.reason).toContain('All of its output is in /out.txt, except 1234 characters from its middle, which were dropped between its first and last 1 MB.');
   });
 
   it('fails a script its time limit ended, saying so', async () => {

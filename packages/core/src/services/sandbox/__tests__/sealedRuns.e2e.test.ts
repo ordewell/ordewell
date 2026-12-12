@@ -145,6 +145,28 @@ describe('sealed runs', async () => {
       expect((await sealed('cat a.md')).out).toBe('one\ntwo\n');
     });
 
+    it("reads a file in the session's attachments folder in place, and can neither change nor remove it", async () => {
+      // Outside the workspace, as a child plan's is: only the allowance reads it.
+      const state = realpathSync(mkdtempSync(join(tmpdir(), 'ordewell-sealed-state-')));
+      const attachments = join(state, '.ordewell', 'sessions', 's1', 'attachments');
+      mkdirSync(attachments, { recursive: true });
+      const file = join(attachments, `${'a'.repeat(64)}.png`);
+      writeFileSync(file, 'image-bytes\n');
+      chmodSync(file, 0o444);
+      try {
+        const launch = await sandbox.launchSealed(POSIX, { workspace, attachments });
+        const read = await run(launch, `cat '${file}'`, workspace);
+        expect(read).toMatchObject({ code: 0, out: 'image-bytes\n' });
+        const write = await run(launch, `chmod 644 '${file}'; echo changed > '${file}'; rm -f '${file}'; touch '${attachments}/new'`, workspace);
+        expect(write.code).not.toBe(0);
+        expect(readFileSync(file, 'utf8')).toBe('image-bytes\n');
+        expect(lstatSync(file).mode & 0o777).toBe(0o444);
+        expect(readdirSync(attachments)).toEqual([basename(file)]);
+      } finally {
+        rmSync(state, { recursive: true, force: true });
+      }
+    });
+
     it("cannot read a file in the user's home directory", async () => {
       // A name of its own, so the check never touches a file the user has there.
       const inHome = join(homedir(), `.ordewell-sealed-check-${process.pid}`);
@@ -1044,6 +1066,35 @@ describe('sealed runs', async () => {
           const planted = await shell.run('mkdir -p alpha/sub && mkdir alpha/sub/.git');
           if (process.platform === 'linux') expect(planted.output).toContain('alpha/sub/.git');
           expect(existsSync(join(alpha, 'sub', '.git'))).toBe(false);
+        } finally {
+          shell.end();
+          git(repo, 'worktree', 'remove', '--force', alpha);
+          git(repo, 'worktree', 'remove', '--force', beta);
+          rmSync(group, { recursive: true, force: true });
+        }
+      });
+
+      it("in a repo group, writes only the worktrees of the repos its task declares (ADR-0014)", async () => {
+        const group = join(repo, '.ordewell', 'worktrees', 'run', '4-declared');
+        const alpha = join(group, 'alpha');
+        const beta = join(group, 'beta');
+        git(repo, 'worktree', 'add', '-q', '-b', 'ordewell/run/4-declared-alpha', alpha);
+        git(repo, 'worktree', 'add', '-q', '-b', 'ordewell/run/4-declared-beta', beta);
+        const fs = new HostFileSystem(repo, sandbox);
+        const shell = fs.taskShell({ cwd: group, writable: group, worktrees: [alpha, beta], writes: [alpha] });
+        try {
+          const declared = await shell.run('echo changed > alpha/a.md && cat alpha/a.md');
+          expect(declared.success).toBe(true);
+          expect(declared.output).toContain('changed');
+
+          // Readable, but no write of it reaches the worktree: refused where it
+          // is a read-only bind, discarded with bubblewrap's throwaway overlay.
+          const undeclared = await shell.run('echo nope > beta/b.md');
+          const overlaid = availability.available && availability.sealed.available
+            && (availability.sealed.profile({ workspace: repo }).throwaway?.length ?? 0) > 0;
+          if (!overlaid) expect(undeclared.success).toBe(false);
+          expect(existsSync(join(beta, 'b.md'))).toBe(false);
+          expect((await shell.run('git -C beta status --short')).success).toBe(true);
         } finally {
           shell.end();
           git(repo, 'worktree', 'remove', '--force', alpha);

@@ -12,6 +12,8 @@ export interface SessionRow {
   connected?: ConnectedMachine[];
   /** The live host that has it open, when that is not the daemon listing it. */
   heldBy?: SessionHolder;
+  /** What its data dir holds on disk, as the daemon measured it; absent from a daemon older than that. */
+  dataBytes?: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -63,6 +65,7 @@ export function parseSessions(data: unknown): SessionRow[] | undefined {
       ...(run ? { run } : {}),
       ...(connected.length > 0 ? { connected } : {}),
       ...(heldBy ? { heldBy } : {}),
+      ...(isCount(meta.dataBytes) ? { dataBytes: meta.dataBytes } : {}),
     });
   }
   rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -75,14 +78,5 @@ export function parseSessions(data: unknown): SessionRow[] | undefined {
   });
 }
 
-/**
- * The Sessions list's order once the user's pins are laid over it: the pinned
- * rows first, then the rest, each part keeping the list's own order (newest
- * first). A pin of a session the list does not hold is ignored. Only the
- * desktop's list reads pins; every other reader of the list keeps its order.
- */
-export function pinnedFirst(rows: readonly SessionRow[], pinned: readonly string[]): SessionRow[] {
-  if (pinned.length === 0) return [...rows];
-  const pins = new Set(pinned);
-  return [...rows.filter((row) => pins.has(row.id)), ...rows.filter((row) => !pins.has(row.id))];
-}
+/** The Sessions list's order once the pins are laid over it, as the TUI's and VS Code's pickers order theirs. */
+export { pinnedFirst } from '@ordewell/core/plan-utils';

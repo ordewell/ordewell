@@ -31,7 +31,7 @@ function fromEntry(entry: SerializedConversationMessage, loaded: readonly SkillL
       compactionId: checkpoint?.id, origin: 'ordewell', trigger: checkpoint?.trigger ?? 'manual', status: 'condensed', summary: entry.content,
     });
   }
-  if (entry.role === 'user' && !entry.kind) return (id) => userMessage(id(), entry.content, loaded.map(skillLoadNotice), { forced: entry.forced, from: entry.from });
+  if (entry.role === 'user' && !entry.kind) return (id) => userMessage(id(), entry.content, loaded.map(skillLoadNotice), { forced: entry.forced, from: entry.from, attachments: entry.attachments });
   const { signIn } = entry;
   if (signIn) return (id) => signedOutFailure(id(), entry.content, signIn);
   return (id) => settledMessage(id(), roleOf(entry), entry.content);

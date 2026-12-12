@@ -13,7 +13,7 @@ import { generatePlanWithRepair } from './PlanRepair';
 import { PLANNER_ESCAPE_HINT } from './plannerReadiness';
 import type { RunnerModeInfo } from './ModeResolver';
 import { ContextCollector } from './ContextCollector';
-import { DEFAULT_PLANNER_MODES, type PlannerModes } from './plannerModes';
+import { DEFAULT_PLANNER_MODES, layoutRepos, type PlannerModes } from './plannerModes';
 import { IAiService, ConversationRequest, ConversationTurn, type ContextCondenseRequest } from './AiService';
 import type { TurnBudgets } from './PlannerBudgets';
 import { BaseAiService, ResearchChat, ConversationTurnContext, type PlanTextCall } from './BaseAiService';
@@ -22,6 +22,7 @@ import { condenseConversation, type ContextSummarizer } from './budgetedChat';
 import type { SummaryCall } from './contextSummary';
 import { TokenGauge, callBudget, largestReplyTokens, replyTokens, type ChatBudget, type ModelLimits, type PlannerContextDeps, type PlannerContextStatus } from './plannerContextBudget';
 import type { EffortLevel, ModelClient, ToolDefinition } from './model';
+import { userParts } from './harness/turnFiles';
 import {
   ModelPlannerChat,
   PlannerClients,
@@ -64,7 +65,7 @@ export class GeminiService extends BaseAiService implements IAiService {
 
   constructor(config: IConfig, private readonly deps: GeminiServiceDeps = {}) {
     super(config, deps.turnBudgets);
-    this.clients = new PlannerClients(deps.modelClient);
+    this.clients = new PlannerClients(deps.modelClient, deps.images);
   }
 
   /** A replaced key or endpoint must not keep serving from the client built with the old one. */
@@ -219,7 +220,7 @@ export class GeminiService extends BaseAiService implements IAiService {
 
     const combinedSignal = this.startAbortScope(req.signal);
     try {
-      const result = await this.runConversationTurn(ctx, req.initialMessage ?? req.goal, req.onProgress, combinedSignal);
+      const result = await this.runConversationTurn(ctx, req.initialMessage ?? req.goal, req.onProgress, combinedSignal, undefined, userParts(req.initialFiles));
       if (result.kind === 'plan') this.conversation = null;
       return result;
     } finally {
@@ -298,7 +299,7 @@ export class GeminiService extends BaseAiService implements IAiService {
       onUsage: (record) => onProgress({ type: 'usage', record }),
     });
 
-    const result = await this.runResearchLoop(researchChat, firstMessage, fs, onProgress, runners, undefined, fetcher, userDescription, runnerModes, autonomousDefault, signal);
+    const result = await this.runResearchLoop(researchChat, firstMessage, fs, onProgress, runners, undefined, fetcher, userDescription, runnerModes, autonomousDefault, signal, layoutRepos(modes.isolatedExecution));
     const review = (tasks: Task[], log: ResearchLogEntry[]) => this.reviewLongChain(tasks, userDescription, contextStr, result.researchResults, modelsByRunner, runners, onProgress, runnerModes, signal, modes, log, fs);
     if (result.tasks) return { tasks: await review(result.tasks, result.researchLog), researchLog: result.researchLog, researchResults: result.researchResults };
     const fallback = await this.generatePlanFallback(userDescription, contextStr, result.researchResults, modelsByRunner, runners, onProgress, result.researchLog, runnerModes, autonomousDefault, signal, modes);
@@ -330,6 +331,8 @@ export class GeminiService extends BaseAiService implements IAiService {
       2,
       runnerModes,
       autonomousDefault,
+      undefined,
+      layoutRepos(modes.isolatedExecution),
     );
   }
 

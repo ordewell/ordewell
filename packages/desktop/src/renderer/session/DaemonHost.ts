@@ -1,10 +1,10 @@
-import { DISCONNECTED_CLOSE_CODE } from '@ordewell/core/plan-utils';
+import { attachedNames, DISCONNECTED_CLOSE_CODE } from '@ordewell/core/plan-utils';
 import type { ConnectedMachine, PresenceFrame } from '@ordewell/core';
 import { parseMachines } from '../sessions';
 import type {
   AdoptSessionResponse, AiProvider, AnswerEscalationRequest, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, ModelsResponse, PlanResponse, RunnerId, RunTask,
   SessionHeld, SessionMessage, RunnerCommand, SessionResponse, SettingsResponse, SettingsUpdateResponse, StreamStamp, SurfacePlan,
-  SurfacePlanState, Task, RunnerSignIn, PlanEditResponse, PlannerQueueFrame, SettingsChangedFrame,
+  SurfacePlanState, Task, RunnerSignIn, PlanEditResponse, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame, LeftoversSweptFrame, Attachment,
 } from '@ordewell/core';
 import {
   DaemonRefusal, DELEGATION_OFFERED, describeSignInOutcome, isProviderRunner, loginEndOf, loopRemovalRefusal, planEditChain, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
@@ -12,12 +12,12 @@ import {
 } from '@ordewell/core/plan-utils';
 import { INITIAL_HOST_STATE, reduceHost, type ChatBridge, type HostState } from '@ordewell/ui';
 import {
-  ChatRouter, DaemonSessionStream, SessionView, TaskLogViewHost, discardRunConfirmation, removeTaskConfirmation, runSettingRiskConfirmations,
+  ChatRouter, DaemonSessionStream, SessionView, TaskLogViewHost, discardRunConfirmation, removeAttachmentsConfirmation, removeTaskConfirmation, runSettingRiskConfirmations,
   type ChatHostPort, type ChatSessionHost, type ChatTurn, type ConfirmationRequest, type DaemonFrame, type DaemonSessionState, type MergeCall, type SessionCue, type TurnOutcome,
 } from '@ordewell/ui/host';
 import {
   resolveSlashAlias, slashHelp,
-  type HostToWebview, type IsolationActionKind, type SettingsChange, type WebviewToHost,
+  type ComposerFile, type HostToWebview, type IsolationActionKind, type SettingsChange, type WebviewToHost,
 } from '@ordewell/ui/protocol';
 import { runnerName } from '@ordewell/ui/design';
 import { confirm as askInWindow } from './ConfirmDialog';
@@ -49,6 +49,19 @@ export interface SessionSnapshotView {
   presence: Readonly<Record<string, readonly ConnectedMachine[]>>;
   /** The machine doing the work closed this window's connection, in its words; null while connected. */
   disconnected: string | null;
+  /**
+   * How many times the socket said the workspace's session list or pins
+   * changed with no session frame to say it (`sessions_changed`): a pin or an
+   * open on any surface. The Sessions list reads again each time it moves.
+   */
+  sessionsRevision: number;
+  /**
+   * How many times the socket said what earlier runs left in the workspace
+   * changed (`leftovers_swept`), and what the daemon's own sweep last freed
+   * there, null until it freed something. The Left over list reads again
+   * each time it moves.
+   */
+  leftovers: { revision: number; freed: { bytes: number; runs: number; worktrees?: number } | null };
 }
 
 /**
@@ -235,6 +248,14 @@ function isSettingsChanged(frame: { type: string }): frame is SettingsChangedFra
   return frame.type === 'settings_changed';
 }
 
+function isSessionsChanged(frame: { type: string }): frame is SessionsChangedFrame {
+  return frame.type === 'sessions_changed';
+}
+
+function isLeftoversSwept(frame: { type: string }): frame is LeftoversSweptFrame {
+  return frame.type === 'leftovers_swept';
+}
+
 /**
  * `settings`: a change that may be this window's own save, which a view reads
  * again without a sign of it. `accounts`: an account added, renamed, removed or
@@ -358,8 +379,8 @@ export class DaemonHost {
   private navigator: SessionNavigator | null = null;
   /** The Changes view's review of the run and its preflighted Merge all (#19); absent while that view is not registered. */
   private reviewer: Reviewer | null = null;
-  /** Text for the planner's composer that no planner chat was mounted to take yet. */
-  private prefill: string | null = null;
+  /** Text, and files the session keeps, for the planner's composer that no planner chat was mounted to take yet. */
+  private prefill: Extract<HostToWebview, { type: 'promptUnsent' }> | null = null;
   private plannerChats = 0;
   /** The last status a plan cue gave the dock, kept over re-reads until the next one: a stop is a draft at once. */
   private dock: 'draft' | null = null;
@@ -401,15 +422,19 @@ export class DaemonHost {
         this.reconnectSession();
         return this.turn(text, turn);
       },
+      attach: (files) => this.upload(files),
       queue: {
         // Until the daemon's turn is seen there is nothing to wait behind there, and the chat holds.
         ready: () => this.snapshot.state.isResearchActive && !this.fresh,
-        add: async (text) => {
-          await callDaemon('plans.queueMessage', { sessionId: this.sessionId }, { message: text, surface: 'desktop', client: this.clientId });
+        add: async (text, attachments) => {
+          await callDaemon('plans.queueMessage', { sessionId: this.sessionId }, {
+            message: text, surface: 'desktop', client: this.clientId, ...(attachments?.length ? { attachments: [...attachments] } : {}),
+          });
         },
         remove: async (id) => {
           const answer = await callDaemon('plans.unqueueMessage', { sessionId: this.sessionId, queueId: id });
-          return answer.removed ? answer.text : undefined;
+          if (!answer.removed || answer.text === undefined) return undefined;
+          return { text: answer.text, ...(answer.attachments?.length ? { attachments: answer.attachments } : {}) };
         },
       },
       tasks: () => this.planTasks(),
@@ -432,7 +457,7 @@ export class DaemonHost {
     this.chat = this.router.chat;
     this.agents = new AgentDetection(workspace, (msg) => this.emit(msg), options.detectionTimeoutMs, () => this.sessionId);
     const sessionId = mintSessionId();
-    this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null };
+    this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null, sessionsRevision: 0, leftovers: { revision: 0, freed: null } };
     this.follow(sessionId);
   }
 
@@ -634,11 +659,13 @@ export class DaemonHost {
   /**
    * Put text in the planner's composer ahead of the draft, unsent, as a
    * queued prompt taken back is: the person reads it and sends it. A planner
-   * chat that mounts later is given it on its `ready`.
+   * chat that mounts later is given it on its `ready`. `attachments`: files
+   * this window's session keeps, which go back on the composer with the text.
    */
-  askPlanner(text: string): void {
-    if (this.plannerChats > 0) { this.emit({ type: 'promptUnsent', text }); return; }
-    this.prefill = text;
+  askPlanner(text: string, attachments: readonly Attachment[] = []): void {
+    const unsent: Extract<HostToWebview, { type: 'promptUnsent' }> = { type: 'promptUnsent', text, ...(attachments.length > 0 ? { attachments: [...attachments] } : {}) };
+    if (this.plannerChats > 0) { this.emit(unsent); return; }
+    this.prefill = unsent;
   }
 
   /** Show a task's chat in its tab, the way a card's "Open chat" does; nothing while no task tab kind is registered. */
@@ -668,7 +695,7 @@ export class DaemonHost {
       post: (msg) => {
         if (msg.type === 'ready' && listener) {
           this.replay(listener);
-          if (place === 'conversation' && this.prefill !== null) { listener({ type: 'promptUnsent', text: this.prefill }); this.prefill = null; }
+          if (place === 'conversation' && this.prefill !== null) { listener(this.prefill); this.prefill = null; }
         }
         void this.handle(msg);
       },
@@ -1084,6 +1111,7 @@ export class DaemonHost {
         if (!this.fresh || this.firstMessage !== null) await this.stopPlanning(this.sessionId);
       },
       newSession: () => this.newSession(),
+      removeAttachments: () => this.removeAttachments(),
       setPlanner: (provider, requestId) => this.setPlanner(provider, requestId),
       setPlannerModel: (modelId, effort) => this.setPlannerModel(modelId, effort),
       setRunnerEnabled: (runnerId, enabled, requestId) => this.setRunnerEnabled(runnerId, enabled, requestId),
@@ -1151,7 +1179,30 @@ export class DaemonHost {
    * is a message. A turn whose session was left meanwhile ended well enough:
    * nothing is given back into another session's composer.
    */
-  private async turn(text: string, { now, queued, runners }: ChatTurn): Promise<TurnOutcome> {
+  /**
+   * The composer's files, each kept in this window's session by the daemon,
+   * in order: what it answers is what the message names. The session need
+   * not be open yet: a fresh one's goal is sent after its files.
+   */
+  private async upload(files: readonly ComposerFile[]): Promise<Attachment[]> {
+    const sessionId = this.sessionId;
+    const kept: Attachment[] = [];
+    for (const file of files) kept.push(await callDaemon('sessions.uploadAttachment', { id: sessionId, workspace: this.workspace }, file));
+    return kept;
+  }
+
+  /** Remove attachments, once asked: the transcript the daemon answers names what each message was sent with. */
+  private async removeAttachments(): Promise<void> {
+    if (await this.ask(removeAttachmentsConfirmation()) !== 'remove') return;
+    const sessionId = this.sessionId;
+    const { plan } = await callDaemon('sessions.removeAttachments', { id: sessionId, workspace: this.workspace });
+    if (sessionId !== this.sessionId) return;
+    this.view.reload(plan);
+    this.showPlan(plan);
+  }
+
+  private async turn(text: string, { now, queued, runners, attachments: files }: ChatTurn): Promise<TurnOutcome> {
+    const attachments = files?.length ? { attachments: [...files] } : {};
     let outcome: TurnOutcome = { ok: true };
     const queuedBefore = this.queuedTurns;
     await this.plannerTurn(async (sessionId) => {
@@ -1166,7 +1217,7 @@ export class DaemonHost {
         const chosen = runners ?? this.snapshot.state.enabledRunnerIds;
         this.firstMessage = text;
         try {
-          response = await callDaemon('plans.converseStart', { sessionId, workspace: this.workspace }, { goal: text, surface: 'desktop', ...(chosen.length ? { runners: [...chosen] } : {}) });
+          response = await callDaemon('plans.converseStart', { sessionId, workspace: this.workspace }, { goal: text, surface: 'desktop', ...(chosen.length ? { runners: [...chosen] } : {}), ...attachments });
         } catch (error) {
           if (sessionId === this.sessionId) await this.firstTurnFailed(sessionId, text, error);
           throw error;
@@ -1177,7 +1228,7 @@ export class DaemonHost {
         this.fresh = false;
         this.update({ goal: text });
       } else {
-        const message = { message: text, surface: 'desktop' as const, client: this.clientId };
+        const message = { message: text, surface: 'desktop' as const, client: this.clientId, ...attachments };
         response = now
           ? await callDaemon('plans.converseMessageNow', { sessionId }, { ...message, ...(queued ? { queued } : {}) })
           : await callDaemon('plans.converseMessage', { sessionId }, message);
@@ -1250,8 +1301,8 @@ export class DaemonHost {
   private async stopPlanning(sessionId: string): Promise<void> {
     try {
       // Only what this window queued comes back; another client's stays queued.
-      const { returned } = await callDaemon('plans.stopPlanning', { sessionId }, { client: this.clientId });
-      if (returned?.length && sessionId === this.sessionId) this.view.conversation.giveBack(returned.join('\n'));
+      const { returned, returnedAttachments } = await callDaemon('plans.stopPlanning', { sessionId }, { client: this.clientId });
+      if (returned?.length && sessionId === this.sessionId) this.view.conversation.giveBack(returned.join('\n'), returnedAttachments);
     } catch (error) {
       if (!(error instanceof DaemonRefusal && error.code === 'session_not_found')) throw error;
     }
@@ -1443,7 +1494,8 @@ export class DaemonHost {
     }
     await this.open(fork.sessionId);
     if (this.sessionId !== fork.sessionId) return;
-    this.askPlanner(fork.rewoundMessage);
+    // Its files were copied into the fork, which keeps them for the message to go again.
+    this.askPlanner(fork.rewoundMessage, fork.rewoundAttachments);
     this.view.conversation.note('system', `Rewound ${original} into a fork, ${fork.sessionId}: you are in the fork now, and the original is kept. Use /sessions to go back.`);
   }
 
@@ -2038,10 +2090,23 @@ export class DaemonHost {
       // Unstamped and about the machine, not this session: no transcript or run is drawn from it.
       if (isAccountsChanged(event.frame)) { this.accountsChanged(); return; }
       if (isSettingsChanged(event.frame)) { this.settingsReread.request(); return; }
+      // The workspace's list or pins, changed on some surface: the Sessions list reads them again.
+      if (isSessionsChanged(event.frame)) { this.update({ sessionsRevision: this.snapshot.sessionsRevision + 1 }); return; }
+      // What earlier runs left, swept or acted on from any surface: the Left over list reads it again.
+      const workspaceFrame: { type: string } = event.frame;
+      if (isLeftoversSwept(workspaceFrame)) {
+        const { freed } = workspaceFrame;
+        const { revision, freed: before } = this.snapshot.leftovers;
+        this.update({ leftovers: { revision: revision + 1, freed: freed?.runs > 0 || (freed?.worktrees ?? 0) > 0 ? freed : before } });
+        return;
+      }
       // Widened first: narrowing a session frame to one it never is leaves nothing to read.
       const shared: { type: string } = event.frame;
       if (isPlannerQueue(shared)) {
-        this.view.conversation.showQueue(shared.queue.map(({ id, text, sender }) => ({ id, text, own: sender?.client === this.clientId })));
+        // The files themselves stay on the host, for a Send now that takes the message and is refused to give back.
+        this.view.conversation.showQueue(shared.queue.map(({ id, text, sender, attachments }) => ({
+          id, text, own: sender?.client === this.clientId, ...(attachments?.length ? { attachments: attachedNames(attachments), files: attachments } : {}),
+        })));
         return;
       }
       if (isPresence(shared)) {
@@ -2157,7 +2222,7 @@ export class DaemonHost {
         if (saved.plannerCompaction) this.view.receive(saved.plannerCompaction);
       }
       return {
-        conversation: saved.conversation ?? {},
+        conversation: { ...saved.conversation, ...(saved.meta?.trimmedAt ? { trimmedAt: saved.meta.trimmedAt } : {}) },
         ...(saved.run ? { run: saved.run } : {}),
         ...(saved.plannerTurnId ? { plannerTurnId: saved.plannerTurnId } : {}),
         ...(saved.position ? { position: saved.position } : {}),
@@ -2166,7 +2231,7 @@ export class DaemonHost {
     const adopted = await callDaemon('sessions.load', { id: sessionId, workspace: this.workspace });
     if (sessionId === this.sessionId) this.showLoaded(adopted);
     return {
-      conversation: adopted.plan,
+      conversation: { ...adopted.plan, ...(adopted.trimmedAt ? { trimmedAt: adopted.trimmedAt } : {}) },
       ...(adopted.run ? { run: adopted.run } : {}),
       ...(adopted.plannerTurnId ? { plannerTurnId: adopted.plannerTurnId } : {}),
       ...(adopted.position ? { position: adopted.position } : {}),

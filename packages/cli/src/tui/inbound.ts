@@ -1,8 +1,9 @@
-import { DaemonStream, stampOf } from '@ordewell/core';
+import { DaemonStream, leftoversNotice, stampOf } from '@ordewell/core';
 import type {
   AccountLimitsFrame, ChildTreeFrame, DaemonFrame, ReplyRun, RunSnapshotFrame, RunView, SessionMessage, SessionNotice, StreamStamp,
 } from '@ordewell/core';
 import type { WsEvent } from '../apiClient';
+import { keptFile } from './attachFiles';
 import type { Action } from './reducer';
 
 /*
@@ -348,8 +349,21 @@ export function createInbound(dispatch: Dispatch, sessionId: string, clientId?: 
         case 'accounts_changed': return dispatch({ type: 'accountsChanged' });
         case 'presence': return dispatch({ type: 'presenceChanged', sessionId: event.sessionId, machines: event.machines });
         case 'settings_changed': return dispatch({ type: 'sharedSettingsChanged' });
+        // The workspace's pins or opens, changed on some surface: an open session picker reads the list again.
+        case 'sessions_changed': return dispatch({ type: 'sessionsChanged' });
+        // What earlier runs left in the workspace: what the sweep freed, and a count of what waits, whose actions are the desktop's.
+        case 'leftovers_swept': {
+          const message = leftoversNotice(event);
+          return message ? dispatch({ type: 'notice', message, level: 'info', sessionId }) : undefined;
+        }
         case 'planner_queue':
-          return dispatch({ type: 'queueChanged', sessionId, queue: event.queue.map(({ id, text, sender }) => ({ id, text, own: sender !== undefined && sender.client === clientId })) });
+          return dispatch({
+            type: 'queueChanged',
+            sessionId,
+            queue: event.queue.map(({ id, text, sender, attachments }) => ({
+              id, text, own: sender !== undefined && sender.client === clientId, ...(attachments?.length ? { files: attachments.map(keptFile) } : {}),
+            })),
+          });
         default: return stream.receive(event);
       }
     },

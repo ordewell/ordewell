@@ -45,7 +45,7 @@ describe('approval overlay rendering', () => {
     const out = screenWith(SHELL, {
       planner: 'planning',
       sessionId: 's1',
-      queuedPrompts: ['a parked thought'],
+      queuedPrompts: [{ text: 'a parked thought' }],
     });
     expect(out).toMatch(/esc takes back the newest queued prompt/i);
     expect(out).not.toMatch(/esc twice stops planning/i);
@@ -56,7 +56,7 @@ describe('approval overlay rendering', () => {
     const out = screenWith(SHELL, {
       planner: 'planning',
       sessionId: 's1',
-      queuedPrompts: ['a parked thought'],
+      queuedPrompts: [{ text: 'a parked thought' }],
       editor: { ...base.editor, text: 'typing', cursor: 6 },
     });
     expect(out.replace(/\s+/g, ' ')).toMatch(/esc drops the newest queued prompt/i);
@@ -64,13 +64,13 @@ describe('approval overlay rendering', () => {
 
   it('keeps the take-back hint legible at narrow and wide widths', () => {
     for (const cols of [40, 120]) {
-      const out = screenWith(SHELL, { planner: 'planning', sessionId: 's1', queuedPrompts: ['held'], cols });
+      const out = screenWith(SHELL, { planner: 'planning', sessionId: 's1', queuedPrompts: [{ text: 'held' }], cols });
       expect(out.replace(/\s+/g, ' ')).toMatch(/esc takes back the newest queued prompt/i);
     }
   });
 
   it('keeps the deny wording while no turn is in flight', () => {
-    const out = screenWith(SHELL, { queuedPrompts: ['held but not a turn'] });
+    const out = screenWith(SHELL, { queuedPrompts: [{ text: 'held but not a turn' }] });
     expect(out).toMatch(/n or esc denies/i);
     expect(out).not.toMatch(/esc twice stops planning/i);
   });

@@ -6,7 +6,7 @@ import type { Key } from '../keys';
 import { handleApprovalKey, scrollApproval } from './approvals';
 import { endpointKeyPrompt, keyPrompt, newSession, pickRewindTarget, remoteGuide, saveCustom, updateRefusal, withIdlePlanner } from './commands';
 import { chooseBlocked, confirmedHandoff, handleHandoffKey, type BlockedChoice } from '../handoff';
-import { CONNECT_STEPS_ROW, DEFAULT_EFFORT, pickerItemsFor } from './pickers';
+import { CONNECT_STEPS_ROW, DEFAULT_EFFORT, pickerItemsFor, SESSION_PICKERS } from './pickers';
 import { WHEEL_NOTCH, isWheel, pageNotch, scrollPointed } from './pointer';
 import { taskActionEffect } from './planPane';
 import { assignTaskEffort, assignTaskSkills, assignTaskMode, assignTaskModel, assignTaskRunner } from './taskEdits';
@@ -195,6 +195,13 @@ function handlePickerKey(state: TuiState, picker: PickerState, key: Key): Step {
   }
 
   if (key.name === 'enter') return choose(state, picker, items[picker.index]);
+
+  // Pins the highlighted session, or unpins it, in the list every surface shares; the row moves once the daemon answers.
+  if (key.name === 'ctrl-p' && SESSION_PICKERS.includes(picker.action.kind)) {
+    const item = items[picker.index];
+    if (!item) return reopen(picker);
+    return step(state, [{ type: 'setSessionPin', sessionId: item.id, pinned: !state.sessionPins.includes(item.id) }]);
+  }
 
   if (!picker.filterable) {
     const row = digitRow(key);

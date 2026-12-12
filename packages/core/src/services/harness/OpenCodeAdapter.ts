@@ -21,6 +21,7 @@ import type { ApprovalDecision } from '../../interfaces/IApproval';
 import type { AgentEvent, AgentStartOptions, PlannerStartOptions, TaskModeAgentAdapter, TaskStartOptions } from './AgentAdapter';
 import { SubagentTracker, subagentBrief } from './subagentTracker';
 import { TurnOutcome } from './turnOutcome';
+import { fileDataUrl, placeFiles, type TurnFile } from './turnFiles';
 import { UsageRecordBuilder } from './usageBuilder';
 
 const SERVER_READY_TIMEOUT_MS = 30000;
@@ -193,6 +194,20 @@ interface OpenCodeMessageResponse {
  */
 /** The server answered, and refused. */
 class OpenCodeHttpError extends Error {}
+
+/**
+ * A message's parts as 1.x takes them: each image and PDF as a `file` part
+ * (`SessionV1.FilePartInput`) with its bytes in a `data:` URL, so the server
+ * reads nothing from disk, ahead of the text. A file that cannot be read is
+ * named by its path in the text.
+ */
+function openCodeParts(text: string, files: readonly TurnFile[] | undefined): Array<Record<string, unknown>> {
+  const placed = placeFiles(text, files, (file) => {
+    const url = fileDataUrl(file);
+    return url === undefined ? undefined : { type: 'file', mime: file.mime, filename: file.name, url };
+  });
+  return [...placed.parts, ...(placed.text !== '' || placed.parts.length === 0 ? [{ type: 'text', text: placed.text }] : [])];
+}
 
 function describeError(err: unknown): string {
   const visited = new Set<unknown>();
@@ -603,7 +618,7 @@ export class OpenCodeAdapter extends ProcessLifecycle implements TaskModeAgentAd
     this.loaded = null;
   }
 
-  async send(message: string, onEvent: (event: AgentEvent) => void, signal?: AbortSignal, onActivity?: () => void): Promise<void> {
+  async send(message: string, onEvent: (event: AgentEvent) => void, signal?: AbortSignal, onActivity?: () => void, files?: readonly TurnFile[]): Promise<void> {
     if (!this.baseUrl || !this.sessionId) throw new Error(`OpenCode ${this.role} session is not started`);
     this.emitLoaded(onEvent);
     if (this.exited) {
@@ -611,11 +626,11 @@ export class OpenCodeAdapter extends ProcessLifecycle implements TaskModeAgentAd
       return;
     }
     if (this.v2) {
-      await this.v2.send(message, onEvent, signal, onActivity);
+      await this.v2.send(message, onEvent, signal, onActivity, files);
       if (signal?.aborted) this.dispose();
       return;
     }
-    if (this.task) return this.sendTask(this.task, message, onEvent, signal, onActivity);
+    if (this.task) return this.sendTask(this.task, message, onEvent, signal, onActivity, undefined, files);
 
     const turn = newTurnState();
     const stream = await this.openStream(turn, onEvent, onActivity);
@@ -623,7 +638,7 @@ export class OpenCodeAdapter extends ProcessLifecycle implements TaskModeAgentAd
     try {
       const model = this.planner?.model ? splitModelId(this.planner.model) : null;
       const body = {
-        parts: [{ type: 'text', text: message }],
+        parts: openCodeParts(message, files),
         // The read-only guarantee: OpenCode's own plan agent has no write tools.
         agent: 'plan',
         tools: DISABLED_TOOLS,
@@ -667,6 +682,7 @@ export class OpenCodeAdapter extends ProcessLifecycle implements TaskModeAgentAd
     signal?: AbortSignal,
     onActivity?: () => void,
     command?: { name: string; args: string },
+    files?: readonly TurnFile[],
   ): Promise<void> {
     const state = newTurnState();
     this.outcome.open();
@@ -697,7 +713,7 @@ export class OpenCodeAdapter extends ProcessLifecycle implements TaskModeAgentAd
             return;
           }
         } else {
-          await this.json('POST', `/session/${this.sessionId}/prompt_async`, this.taskPromptBody(task, message), signal);
+          await this.json('POST', `/session/${this.sessionId}/prompt_async`, this.taskPromptBody(task, message, undefined, files), signal);
         }
       } catch (err) {
         if (signal?.aborted) { this.dispose(); return; }
@@ -781,10 +797,10 @@ export class OpenCodeAdapter extends ProcessLifecycle implements TaskModeAgentAd
    * prompt carries the completion contract as its `system`, which the server
    * keeps whole where it summarises the messages themselves.
    */
-  private taskPromptBody(task: TaskStartOptions, message: string, messageID?: string): Record<string, unknown> {
+  private taskPromptBody(task: TaskStartOptions, message: string, messageID?: string, files?: readonly TurnFile[]): Record<string, unknown> {
     const model = task.model ? splitModelId(task.model) : null;
     return {
-      parts: [{ type: 'text', text: message }],
+      parts: openCodeParts(message, files),
       // The manifest's meaning of the task's mode (ADR-0001): for OpenCode a mode is an agent.
       agent: task.flags.permissionMode,
       tools: readOnlyTask(task) ? READ_ONLY_DISABLED_TOOLS : TASK_DISABLED_TOOLS,
@@ -796,7 +812,7 @@ export class OpenCodeAdapter extends ProcessLifecycle implements TaskModeAgentAd
   }
 
   /** Hand a message into the running task turn (ADR-0023, D2), naming it so its delivery is observable. */
-  async steer(id: string, text: string): Promise<boolean> {
+  async steer(id: string, text: string, files?: readonly TurnFile[]): Promise<boolean> {
     const task = this.task;
     const turn = this.taskTurn;
     // 1.x's mid-turn path is the validated one (ADR-0023). 2.x has none yet, so
@@ -804,7 +820,7 @@ export class OpenCodeAdapter extends ProcessLifecycle implements TaskModeAgentAd
     if (this.v2 || !task || !this.process || !this.sessionId || this.exited || !turn || turn.done || this.outcome.requested) return false;
     const messageID = newUserMessageId();
     this.steers.hand(messageID, id);
-    const posted = await this.json('POST', `/session/${this.sessionId}/prompt_async`, this.taskPromptBody(task, text, messageID))
+    const posted = await this.json('POST', `/session/${this.sessionId}/prompt_async`, this.taskPromptBody(task, text, messageID, files))
       .then(() => true, () => false);
     if (posted) return true;
     // The request failed. If the delivery still arrived, the model has it and

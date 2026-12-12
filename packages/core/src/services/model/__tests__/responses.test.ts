@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { acceptedEfforts, clampEffort, createResponsesClient, requestBody } from '../adapters/responses';
 import { ModelError } from '../ModelError';
 import type { ModelEvent, ModelRequest } from '../types';
-import { BASE_REQUEST, collect, failure, fixture, refusal, replay, sse, type Replay } from './replay';
+import { BASE_REQUEST, collect, failure, fixture, refusal, replay, sse, WITH_FILES, type Replay } from './replay';
 
 const recorded = (name: string) => sse(fixture('responses', name));
 const REASONER = 'gpt-5.2';
@@ -159,6 +159,29 @@ describe('responses adapter: streams', () => {
     controller.abort(new Error('stopped by the user'));
     const err = await failure(clientFor(replay(recorded('text.sse'))), BASE_REQUEST, controller.signal);
     expect(err).toBe(controller.signal.reason);
+  });
+});
+
+describe('responses adapter: files', () => {
+  it('sends an image as input_image and a PDF as input_file, ahead of the text', async () => {
+    const transport = replay(recorded('text.sse'));
+    await collect(clientFor(transport), WITH_FILES);
+    expect(transport.sent[0].body.input).toEqual([{
+      role: 'user',
+      content: [
+        { type: 'input_image', image_url: 'data:image/png;base64,iVBORw0KGgo=', detail: 'auto' },
+        { type: 'input_file', filename: 'spec.pdf', file_data: 'data:application/pdf;base64,JVBERi0xLjc=' },
+        { type: 'input_text', text: 'What does this show?' },
+      ],
+    }]);
+  });
+
+  it('names an unnamed PDF and sends no empty text beside files', () => {
+    const body = requestBody({ ...BASE_REQUEST, messages: [{ role: 'user', text: '', parts: [{ type: 'pdf', data: 'JVBERi0=' }] }] });
+    expect(body.input).toEqual([{
+      role: 'user',
+      content: [{ type: 'input_file', filename: 'attachment.pdf', file_data: 'data:application/pdf;base64,JVBERi0=' }],
+    }]);
   });
 });
 

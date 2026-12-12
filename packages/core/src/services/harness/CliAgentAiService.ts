@@ -51,11 +51,12 @@ import { baseRunnerOf } from '../runnerAccountIds';
 import { collectResearchContext } from '../ContextCollector';
 import { sensitiveEnvValues } from '../outboundSecrets';
 import type { AgentAdapter, AgentEvent, AgentProcessDeps, PlannerAsk, PlannerStartOptions, UsageLimitSignal } from './AgentAdapter';
+import type { TurnFile } from './turnFiles';
 import type { PlannerReadLimit } from '../plannerReadLimit';
 import { connectorFor, createPlannerAdapter } from './connectors';
 import { isOrdewellTool, mapAgentTool, normalizeAgentArgs } from './agentTools';
 import { decidePlannerPermission, type PlannerPermissionGate } from './plannerPermissions';
-import { DEFAULT_PLANNER_MODES, type PlannerModes } from '../plannerModes';
+import { DEFAULT_PLANNER_MODES, type IsolatedExecution, type PlannerModes } from '../plannerModes';
 import { mcpClientConfig, sharedMcpServer, type OrdewellMcpServer } from '../mcp';
 import { instructionsBlock, repoRoot } from './repoConfig';
 import { claimRunnerFirstUseNotice } from '../RunnerFirstUseNotice';
@@ -123,6 +124,8 @@ interface OneShotCatalog {
   autonomousDefault?: boolean;
   /** Where the plan's tasks look their skills up; a submission attaching a planner skill is refused. */
   taskSkills?: SkillLookup;
+  /** Where the plan's tasks will work: a group's repos are what each task's `repos` are held to. */
+  isolatedExecution?: IsolatedExecution;
 }
 
 /** One one-shot agent session: the plan its accepted submit_plan call recorded, if any, and why its last refused one was refused. */
@@ -302,11 +305,11 @@ class CheckTurn {
   /** The check reads the turn's end, not its outcome, which only a passed check's listener is owed. */
   readonly ended: Promise<void>;
 
-  constructor(readonly adapter: AgentAdapter, message: string, signal: AbortSignal | undefined, onActivity: () => void) {
+  constructor(readonly adapter: AgentAdapter, message: string, signal: AbortSignal | undefined, onActivity: () => void, files?: readonly TurnFile[]) {
     this.sent = adapter.send(message, (event) => {
       if (this.listener) this.listener(event);
       else this.kept.push(event);
-    }, signal, onActivity);
+    }, signal, onActivity, files);
     this.ended = this.sent.then(() => undefined, () => undefined);
   }
 
@@ -509,7 +512,7 @@ export class CliAgentAiService implements IAiService {
       // turn that throws is a start that failed: no conversation began.
       session.start = start;
       try {
-        const turn = await this.runConversation(session, this.openingMessage(req), req.onProgress, req.signal);
+        const turn = await this.runConversation(session, this.openingMessage(req), req.onProgress, req.signal, req.initialFiles);
         recordUnusable(session.adapter?.unusableProjectServers?.() ?? [], req.approval);
         return turn;
       } catch (err) {
@@ -533,7 +536,7 @@ export class CliAgentAiService implements IAiService {
     // research the agent already paid for. The agent gets it as context, not
     // as turns: the reply we act on is the one the user's new message opens.
     const opening = this.openingMessage(req);
-    return this.runConversation(session, opening, req.onProgress, req.signal);
+    return this.runConversation(session, opening, req.onProgress, req.signal, req.initialFiles);
   }
 
   /**
@@ -556,7 +559,7 @@ export class CliAgentAiService implements IAiService {
       const named = adapter?.nativeSessionId();
       // Codex and OpenCode may answer a missing session with a new one, which heard none of what `since` leaves out.
       if (!named || named === sessionId) {
-        const turn = await this.runConversation(session, this.openingMessage({ ...req, priorHistory: resume.since }), req.onProgress, req.signal);
+        const turn = await this.runConversation(session, this.openingMessage({ ...req, priorHistory: resume.since }), req.onProgress, req.signal, req.initialFiles);
         // A turn failed in the session names it; one that named none never reached it.
         if (turn.kind !== 'message' || !turn.failed || turn.aborted || !session.takingUp) return turn;
       }
@@ -579,10 +582,11 @@ export class CliAgentAiService implements IAiService {
     userMessage: string,
     onProgress: (progress: ResearchProgress) => void,
     signal?: AbortSignal,
+    files?: readonly TurnFile[],
   ): Promise<ConversationTurn> {
     const session = this.session;
     if (!session?.start) throw new Error('No active planner conversation. Start planning first.');
-    return this.runConversation(session, userMessage, onProgress, signal);
+    return this.runConversation(session, userMessage, onProgress, signal, files);
   }
 
   private openingMessage(req: ConversationRequest): string {
@@ -615,9 +619,12 @@ export class CliAgentAiService implements IAiService {
     message: string,
     onProgress: (progress: ResearchProgress) => void,
     signal?: AbortSignal,
+    files?: readonly TurnFile[],
   ): Promise<ConversationTurn> {
     this.activeAbort = abortScope(signal);
     const combined = this.activeAbort.signal;
+    // Sent with the message alone: a corrective retry is said into the session that already holds them.
+    let unsent = files?.length ? files : undefined;
     // Text from turns Ordewell continued past on the user's behalf. A wait is
     // not a new user message, so the reply they read is the whole answer.
     const carried: string[] = [];
@@ -632,12 +639,14 @@ export class CliAgentAiService implements IAiService {
       calls.failed += turn.ordewellCalls?.failed ?? 0;
     };
     const send = async (text: string): Promise<ReplyAttempt> => {
+      const these = unsent;
+      unsent = undefined;
       const { turn, researchLog } = await this.runTurnAwaitingAgents(session, text, onProgress, combined, waits, (past) => {
         count(past);
         carried.push(past.text);
         // The wait that follows is a call the turn made after them.
         carriedRuns.push(...past.runs.map((run): TurnRun => ({ ...run, narration: true })));
-      });
+      }, undefined, these);
       count(turn);
       return {
         text: turn.text,
@@ -693,8 +702,9 @@ export class CliAgentAiService implements IAiService {
     waits: { used: number },
     onWaitedPast?: (turn: HarnessTurn) => void,
     then?: string,
+    files?: readonly TurnFile[],
   ): Promise<{ turn: HarnessTurn; researchLog: ResearchLogEntry[] }> {
-    let turn = await this.runTurn(session, message, onProgress, signal);
+    let turn = await this.runTurn(session, message, onProgress, signal, files);
     const researchLog: ResearchLogEntry[] = [...turn.researchLog];
     while (turn.backgroundAgents > 0 && waits.used < MAX_AGENT_WAITS && turn.text.trim() && !turn.error && !turn.aborted && !signal?.aborted) {
       waits.used++;
@@ -710,12 +720,13 @@ export class CliAgentAiService implements IAiService {
     message: string,
     onProgress: (progress: ResearchProgress) => void,
     signal?: AbortSignal,
+    files?: readonly TurnFile[],
   ): Promise<HarnessTurn> {
     const checks: CheckTurn[] = [];
     const firstTurn: FirstTurn | undefined = this.spawnsOnFirstTurn()
       ? {
         send: (candidate) => {
-          const check = new CheckTurn(candidate, message, signal, () => onProgress({ type: 'liveness' }));
+          const check = new CheckTurn(candidate, message, signal, () => onProgress({ type: 'liveness' }), files);
           checks.push(check);
           return check.ended;
         },
@@ -965,7 +976,7 @@ export class CliAgentAiService implements IAiService {
       onProgress(progress);
     };
     const sink = session.turnSink;
-    const sent = check ? check.listen(onEvent) : adapter.send(message, onEvent, signal, () => onProgress({ type: 'liveness' }));
+    const sent = check ? check.listen(onEvent) : adapter.send(message, onEvent, signal, () => onProgress({ type: 'liveness' }), files);
     try {
       await sent;
     } catch (err) {
@@ -1501,5 +1512,5 @@ function oneShotCatalog(
   runnerModes: Record<RunnerId, RunnerModeInfo[]> | undefined,
   modes: PlannerModes,
 ): OneShotCatalog {
-  return { runners, modelsByRunner, runnerModes, autonomousDefault: modes.autonomousDefault, taskSkills: modes.taskSkills };
+  return { runners, modelsByRunner, runnerModes, autonomousDefault: modes.autonomousDefault, taskSkills: modes.taskSkills, isolatedExecution: modes.isolatedExecution };
 }

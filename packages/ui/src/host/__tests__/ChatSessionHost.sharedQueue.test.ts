@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { HeldPrompt } from '@ordewell/core';
 import { ChatSessionHost, type SessionPort, type SharedQueuePort } from '../ChatSessionHost';
 import { ConversationViewHost } from '../ConversationViewHost';
 import type { HostToWebview } from '../../protocol';
@@ -15,7 +16,7 @@ function harness() {
   const queue = {
     ready: () => state.ready,
     add: vi.fn(async (_text: string) => {}),
-    remove: vi.fn(async (id: string): Promise<string | undefined> => (id === 'mine' ? 'use sqlite' : 'add a cache')),
+    remove: vi.fn(async (id: string): Promise<HeldPrompt | undefined> => ({ text: id === 'mine' ? 'use sqlite' : 'add a cache' })),
   } satisfies SharedQueuePort;
   const converse = vi.fn(async () => ({ ok: true as const }));
   const port = { generating: () => state.busy, answering: () => false, converse, queue } as unknown as SessionPort;
@@ -81,7 +82,7 @@ describe('the shared queue behind the chat', () => {
     const { chat, queue, state, posted } = harness();
     state.ready = false;
     await chat.send('use sqlite', true);
-    expect(posted('heldPrompts').at(-1)).toEqual({ type: 'heldPrompts', prompts: ['use sqlite'] });
+    expect(posted('heldPrompts').at(-1)).toEqual({ type: 'heldPrompts', prompts: [{ text: 'use sqlite' }] });
 
     state.ready = true;
     await chat.shareHeld();

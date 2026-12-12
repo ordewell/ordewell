@@ -5,22 +5,30 @@
  * either can draw it as is. Every surface follows one rule (ADR-0017 Q1-Q3):
  * the turn's end and Send now send everything held as one message, glued in the
  * order typed (Send now with the composer's text last), and Esc takes back only
- * the newest.
+ * the newest. A prompt's attachments go wherever its words go.
  */
 import type { DaemonErrorCode } from '../daemonContract';
+import { messagesThatFit, type Attachment } from '../models/Attachment';
 
-export type PromptHold = readonly string[];
+/** A prompt as it was typed, with the files attached to it, which go wherever its words go. */
+export interface HeldPrompt {
+  text: string;
+  attachments?: readonly Attachment[];
+}
+
+export type PromptHold = readonly HeldPrompt[];
 
 export const EMPTY_HOLD: PromptHold = [];
 
-/** One prompt taken out of the hold, and what is left behind. */
+/** One prompt taken out of the hold, its attachments with it, and what is left behind. */
 export interface TakenPrompt {
   text: string;
+  attachments?: readonly Attachment[];
   rest: PromptHold;
 }
 
-export function holdPrompt(hold: PromptHold, text: string): PromptHold {
-  return [...hold, text];
+export function holdPrompt(hold: PromptHold, text: string, attachments: readonly Attachment[] = []): PromptHold {
+  return [...hold, { text, ...(attachments.length > 0 ? { attachments: [...attachments] } : {}) }];
 }
 
 /**
@@ -30,7 +38,7 @@ export function holdPrompt(hold: PromptHold, text: string): PromptHold {
  */
 export function unsendLatest(hold: PromptHold): TakenPrompt | undefined {
   if (hold.length === 0) return undefined;
-  return { text: hold[hold.length - 1], rest: hold.slice(0, -1) };
+  return { ...hold[hold.length - 1], rest: hold.slice(0, -1) };
 }
 
 /**
@@ -41,7 +49,20 @@ export function unsendLatest(hold: PromptHold): TakenPrompt | undefined {
  */
 export function unsendAll(hold: PromptHold): TakenPrompt | undefined {
   if (hold.length === 0) return undefined;
-  return { text: glued(hold), rest: EMPTY_HOLD };
+  const attachments = hold.flatMap((p) => p.attachments ?? []);
+  return { text: glued(hold.map((p) => p.text)), ...(attachments.length > 0 ? { attachments } : {}), rest: EMPTY_HOLD };
+}
+
+/**
+ * {@link unsendAll} for a message that is sent: only as many prompts, oldest
+ * first, as keep it within the cap on a message's files beside the `files` it
+ * carries already, the rest held for the message after. With no files of its
+ * own it takes the oldest whatever that carries, so a hold always moves.
+ */
+export function unsendFitting(hold: PromptHold, files = 0): TakenPrompt | undefined {
+  const n = Math.max(files === 0 ? 1 : 0, messagesThatFit(hold, files));
+  const taken = unsendAll(hold.slice(0, n));
+  return taken && { ...taken, rest: hold.slice(n) };
 }
 
 /**

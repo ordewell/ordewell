@@ -1,4 +1,8 @@
-import { describe, it, expect, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { Attachment } from '../../models/Attachment';
 import { TaskOrchestrator } from '../TaskOrchestrator';
 import { createTask, type Task } from '../../models/Task';
 import { BufferedTaskOutputSource } from '../BufferedTaskOutputSource';
@@ -15,7 +19,7 @@ import type { RunnerSpawnOptions } from '../AbstractRunner';
  * that goes whatever it changed, its runner is given `run_command` from the
  * task's shell, and its report is all that comes back.
  */
-function setup(opts: { config?: Partial<IConfig> } = {}) {
+function setup(opts: { config?: Partial<IConfig>; sessionId?: string; stateRoot?: string } = {}) {
   const isolation = new FakeWorktreeIsolation();
   const sessions: FakeRunnerSession[] = [];
   const requests: RunnerSpawnOptions[] = [];
@@ -41,6 +45,8 @@ function setup(opts: { config?: Partial<IConfig> } = {}) {
     isolation,
     workspaceRoot: () => '/repo',
     workspaceEnv: async () => ({ env: {}, blockedEnvrc: null, refused: [], trackedEnvFile: null }),
+    ...(opts.sessionId ? { sessionId: () => opts.sessionId!, treeId: () => opts.sessionId! } : {}),
+    ...(opts.stateRoot ? { stateRoot: opts.stateRoot } : {}),
     taskShell: (site) => {
       sites.push(site);
       const shell = { run: vi.fn(async () => ({ success: true, output: 'ran', truncated: false })), end: vi.fn() };
@@ -75,6 +81,20 @@ describe('a read-only task (ADR-0046)', () => {
     expect(env.spawned('r1')[0].shell).toBe(env.shells[0]);
     expect(env.spawned('c2')[0].shell).toBeUndefined();
     expect(env.record('c2')?.readOnly).toBeUndefined();
+  });
+
+  it('in a repo group, is given a shell that may write only the worktrees of the repos it declares (ADR-0014)', async () => {
+    const env = setup();
+    env.isolation.repos = ['api', 'web'];
+    env.orchestrator.loadPlan([readOnly('r1', 1, { repos: ['api'] }), readOnly('r2', 2)]);
+
+    await env.orchestrator.approveReview();
+
+    const [declares, every] = [env.spawned('r1')[0].cwd!, env.spawned('r2')[0].cwd!];
+    expect(env.sites).toEqual([
+      { cwd: declares, writable: declares, worktrees: [`${declares}/api`, `${declares}/web`], writes: [`${declares}/api`] },
+      { cwd: every, writable: every, worktrees: [`${every}/api`, `${every}/web`] },
+    ]);
   });
 
   it('lands nothing when it passes, whatever it changed: its worktree goes and its report is its result', async () => {
@@ -129,5 +149,55 @@ describe('a read-only task (ADR-0046)', () => {
     expect(env.spawned('r1')[0].cwd).toBe('/repo');
     expect(env.sites).toEqual([{ cwd: '/repo' }]);
     expect(env.isolation.taskIdsFor('prepare')).toEqual([]);
+  });
+});
+
+describe('the files a task was handed', () => {
+  const image: Attachment = { id: 'att-1', sha256: 'a'.repeat(64), name: 'mockup.png', mime: 'image/png', bytes: 73, width: 3, height: 2, kind: 'image' };
+  const gone: Attachment = { ...image, id: 'att-2', sha256: 'b'.repeat(64), name: 'old.png' };
+  let stateRoot: string;
+  let folder: string;
+  let line: string;
+
+  beforeEach(() => {
+    stateRoot = realpathSync.native(mkdtempSync(join(tmpdir(), 'ordewell-readonly-files-')));
+    folder = join(stateRoot, '.ordewell', 'sessions', 'sess-1', 'attachments');
+    line = `- mockup.png (image, 3x2): ${join(folder, `${'a'.repeat(64)}.png`)}`;
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, `${'a'.repeat(64)}.png`), 'png');
+  });
+
+  afterEach(() => {
+    rmSync(stateRoot, { recursive: true, force: true });
+  });
+
+  it('names one the session no longer holds by its name alone, as removed', async () => {
+    const env = setup({ sessionId: 'sess-1', stateRoot });
+    env.orchestrator.loadPlan([task('c1', 1, { attachments: [image, gone] })]);
+
+    await env.orchestrator.approveReview();
+
+    await vi.waitFor(() => expect(env.spawned('c1')).toHaveLength(1));
+    const { prompt } = env.spawned('c1')[0];
+    expect(prompt).toContain(`do c1\n\nAttached files, on disk for you to read:\n${line}\n`);
+    expect(prompt).toContain('Attached files since removed from the session, so not there to read:\n- old.png (image, 3x2)');
+    expect(prompt).not.toContain('b'.repeat(64));
+  });
+
+  it('names each one by its path in the session under the brief, and lets a read-only task\'s sealed runs read that folder', async () => {
+    const env = setup({ sessionId: 'sess-1', stateRoot });
+    env.orchestrator.loadPlan([readOnly('r1', 1, { attachments: [image] }), task('c2', 2, { attachments: [image] }), task('c3', 3)]);
+
+    await env.orchestrator.approveReview();
+
+    await vi.waitFor(() => expect(env.spawned('c3')).toHaveLength(1));
+    expect(env.spawned('r1')[0].prompt).toContain(`do r1\n\nAttached files, on disk for you to read:\n${line}\n`);
+    expect(env.spawned('c2')[0].prompt).toContain(`do c2\n\nAttached files, on disk for you to read:\n${line}\n`);
+    expect(env.spawned('c3')[0].prompt).not.toContain('Attached files');
+    // The runner may read that folder, for a runner whose own rules would ask of a read outside its worktree.
+    expect(env.spawned('c2')[0].attachments).toBe(folder);
+    expect(env.spawned('c3')[0].attachments).toBeUndefined();
+    const cwd = env.spawned('r1')[0].cwd;
+    expect(env.sites).toEqual([{ cwd, writable: cwd, worktrees: [cwd], attachments: folder }]);
   });
 });

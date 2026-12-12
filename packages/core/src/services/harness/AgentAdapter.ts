@@ -9,6 +9,7 @@ import type { PlannerShellSandbox } from '../sandbox/plannerSandbox';
 import type { AttachState } from './ordewellBinding';
 import type { RunnerPlacement } from '../executionLease';
 import type { HeldSecrets } from '../HeldSecrets';
+import type { TurnFile } from './turnFiles';
 
 
 /**
@@ -291,6 +292,12 @@ export interface TaskStartOptions extends AgentStartCommon {
    * since the directory is made at the first sealed run.
    */
   sealedScratch?: () => string | undefined;
+  /**
+   * The session's attachments folder, absolute, where the files the brief
+   * names are read in place: the runner may read there, and never write.
+   * Absent for a task handed no file.
+   */
+  attachments?: string;
   /** The task's runner mode id, as the plan names it. */
   mode: string;
   flags: TaskRunnerFlags;
@@ -341,8 +348,12 @@ export interface AgentAdapter {
    * using presence-of-events as a liveness signal would read that silence as
    * a hang. `onActivity` is the seam that keeps liveness detection from being
    * coupled to what each adapter chooses to surface.
+   *
+   * `files` are the images and PDFs the message was sent with. Each goes as
+   * its runner's protocol takes it, and one the protocol does not take is
+   * named in the text by its path (`placeFiles`).
    */
-  send(message: string, onEvent: (event: AgentEvent) => void, signal?: AbortSignal, onActivity?: () => void): Promise<void>;
+  send(message: string, onEvent: (event: AgentEvent) => void, signal?: AbortSignal, onActivity?: () => void, files?: readonly TurnFile[]): Promise<void>;
 
   /** The agent's native session id once it has announced one. Resumption hint only. */
   nativeSessionId(): string | null;
@@ -467,9 +478,9 @@ export interface TaskModeAgentAdapter extends AgentAdapter {
    * carry `message_delivered` or `message_dropped` for `id`. False when the
    * runner refused it or no turn is running; the caller keeps it for the
    * turn's end. Absent on an adapter whose runner cannot take a message
-   * mid-turn.
+   * mid-turn. `files` go as they do with {@link AgentAdapter.send}.
    */
-  steer?(id: string, text: string): Promise<boolean>;
+  steer?(id: string, text: string, files?: readonly TurnFile[]): Promise<boolean>;
   /**
    * Present on a runner that reads a message handed to {@link steer} only at
    * set points of its turn — Claude Code: once a main-thread tool call's

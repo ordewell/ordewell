@@ -206,6 +206,7 @@ Report options:
 Sessions options:
   --workspace /path   Workspace to list sessions from (default: cwd)
   --json              Output the list as JSON
+  --discard-unmerged  delete: give up work the session's run holds that your branch lacks
 
 Skills options:
   --workspace /path   Workspace to read skills from (default: cwd)

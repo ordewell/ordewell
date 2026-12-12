@@ -659,6 +659,27 @@ describe('CliAgentAiService — Claude Code', () => {
     expect(writes(spawned.processes[0])).toHaveLength(2);
   });
 
+  it('hands the user\'s files to the agent with the message they came with, and not again on a corrective turn', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ordewell-planner-files-'));
+    try {
+      const png = join(dir, 'shot.png');
+      writeFileSync(png, Buffer.from('89504e470d0a1a0a', 'hex'));
+      const file = { kind: 'image' as const, mime: 'image/png' as const, path: png, name: 'shot.png', width: 3, height: 2 };
+      const { svc, spawned } = service('claude-code', [fixture('claude-code', 'prose'), claudeSays(''), fixture('claude-code', 'prose')]);
+      await svc.startConversation(request({ initialFiles: [file] }));
+      await svc.continueConversation('what is wrong in this screenshot', () => {}, undefined, [file]);
+
+      const sent = writes(spawned.processes[0]);
+      expect(sent).toHaveLength(3);
+      expect(sent[0]).toContain('"type":"image"');
+      expect(sent[1]).toContain('"type":"image"');
+      expect(sent[1]).toContain('what is wrong in this screenshot');
+      expect(sent[2]).not.toContain('"type":"image"');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('kills the agent process on reset', async () => {
     const { svc, spawned } = service('claude-code', [fixture('claude-code', 'prose')]);
     await svc.startConversation(request());

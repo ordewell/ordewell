@@ -15,7 +15,7 @@ const said = (rows: string[]): string => rows.map((row) => plain(row).slice(2).r
 describe('queued prompt rows on a narrow pane', () => {
   for (const cols of [58, 30, 14]) {
     it(`keeps every word of a long prompt at ${cols} columns`, () => {
-      const rows = queuedPromptRows(initialState({ queuedPrompts: [words] }), cols);
+      const rows = queuedPromptRows(initialState({ queuedPrompts: [{ text: words }] }), cols);
 
       expect(rows.length).toBeGreaterThan(1);
       expect(rows.every((row) => width(row) <= cols)).toBe(true);
@@ -24,7 +24,7 @@ describe('queued prompt rows on a narrow pane', () => {
   }
 
   it('names the hint on a wide pane', () => {
-    const [row] = queuedPromptRows(initialState({ queuedPrompts: ['a parked thought'] }), 120);
+    const [row] = queuedPromptRows(initialState({ queuedPrompts: [{ text: 'a parked thought' }] }), 120);
     expect(plain(row)).toContain('a parked thought · queued · esc takes back · ctrl-s sends all now');
   });
 });

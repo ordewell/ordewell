@@ -2,6 +2,7 @@ import type { ConnectedMachine } from '@ordewell/core';
 import { taskPlacement } from '@ordewell/core/plan-utils';
 import { DEFAULT_DAEMON_PORT, DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
 import type { PlannerPulse } from './plannerPulse';
+import type { ComposerFile } from './attachFiles';
 import { emptyEditor, type EditorState } from './editor';
 import type { RunnersResponse } from '../apiClient';
 import type { SaveSettingsEffect } from './reducers/settings';
@@ -178,6 +179,8 @@ export interface SessionView {
   createdAt: string;
   /** The other machines on it as the list said, on the machine doing the work (ADR-0084 M9). */
   connected?: readonly ConnectedMachine[];
+  /** What its data dir holds on disk, as the daemon measured it; absent from a daemon older than that. */
+  dataBytes?: number;
 }
 
 export interface ModelView {
@@ -246,6 +249,8 @@ export interface SharedPrompt {
   id: string;
   text: string;
   own: boolean;
+  /** The files it was sent with, which the session keeps: a Send now that takes it and is refused gives them back. */
+  files?: readonly ComposerFile[];
 }
 
 export interface PickerState {
@@ -471,6 +476,8 @@ export function sendNowTarget(tv: TaskLogState): number {
 /** What a force send took out of the queue and the composer, glued into the one message it sent. */
 export interface ForcedPrompt {
   text: string;
+  /** The files it carried: the queued messages' it took, then the composer's. */
+  files?: readonly ComposerFile[];
 }
 
 /** A turn failure drawn ahead of its saved copy: its text, and the id of the user line the turn answered (null before any). */
@@ -567,6 +574,8 @@ export interface TuiState {
   planScroll: number | null;
   runners: RunnerView[];
   sessions: SessionView[];
+  /** The workspace's pinned session ids, as the daemon's one list holds them: the session picker shows them first. */
+  sessionPins: string[];
   /** The open `/rewind` picker's rows; `null` until the daemon has answered. */
   rewindTargets: RewindTargetView[] | null;
   /** The runner accounts and the agents that take them (ADR-0082); `null` until the daemon has answered. */
@@ -712,6 +721,8 @@ export interface TuiState {
    * settling turn, oldest first.
    */
   queuedPrompts: PromptHold;
+  /** The files on the planner composer, checked and waiting to go with the next message it sends. */
+  composerFiles: readonly ComposerFile[];
   /** The plan an open editor or picker was opened on, which the edit it makes names (ADR-0084 M8). */
   editBase: string | null;
   /** The planner queue as the daemon last told it, every client's messages; `own` marks this terminal's (ADR-0084 M8). */
@@ -955,6 +966,7 @@ export const STATE_SCOPE = {
   planScroll: 'session',
   runners: 'workspace',
   sessions: 'workspace',
+  sessionPins: 'workspace',
   rewindTargets: 'session',
   accounts: 'workspace',
   models: 'workspace',
@@ -1006,6 +1018,7 @@ export const STATE_SCOPE = {
   overlay: 'screen',
   pendingApprovals: 'session',
   queuedPrompts: 'session',
+  composerFiles: 'session',
   sharedQueue: 'session',
   presence: 'workspace',
   editBase: 'session',
@@ -1075,6 +1088,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     planScroll: null,
     runners: [],
     sessions: [],
+    sessionPins: [],
     rewindTargets: null,
     accounts: null,
     models: [],
@@ -1120,6 +1134,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     overlay: null,
     pendingApprovals: [],
     queuedPrompts: EMPTY_HOLD,
+    composerFiles: [],
     sharedQueue: [],
     presence: {},
     editBase: null,

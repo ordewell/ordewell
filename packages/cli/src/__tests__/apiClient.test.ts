@@ -598,6 +598,16 @@ describe('ApiClient — adopting a saved session', () => {
     expect((await new ApiClient(server.port).adoptSession('s1')).plannerTurnId).toBe('t1');
   });
 
+  it('hands on when the sweep trimmed the session\'s logs', async () => {
+    const server = await startCustomServer((_req, res) => {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ ok: true, plan: {}, goal: '', trimmedAt: '2026-12-01T00:00:00.000Z' }));
+    });
+    servers.push(server);
+
+    expect((await new ApiClient(server.port).adoptSession('s1')).trimmedAt).toBe('2026-12-01T00:00:00.000Z');
+  });
+
   it('hands on the planner compaction the session is running, which no turn names', async () => {
     const started = { type: 'planner_compaction', compaction: { phase: 'started', id: 'c1', origin: 'ordewell', trigger: 'auto', at: '2026-01-02T00:00:00.000Z' } };
     const server = await startCustomServer((_req, res) => {

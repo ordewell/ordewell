@@ -657,6 +657,7 @@ function renderPicker(picker: PickerState, rows: number, cols: number): string[]
   const footer = keyHints([
     ...(picker.multi ? [['space', 'toggles'] as const] : []),
     ['enter', picker.multi ? 'confirms' : 'selects'],
+    ...(picker.action.kind === 'load-session' || picker.action.kind === 'delete-session' ? [['ctrl-p', 'pins or unpins'] as const] : []),
     ['esc', 'cancels'],
     ...(picker.filterable ? [['type', 'to filter'] as const] : []),
   ]);

@@ -2,7 +2,9 @@ import { aheadOfDraft, EMPTY_HOLD, sendNowGivesBack, unsendAll, unsendLatest as 
 import { commit } from '../editor';
 import { plannerInFlight, planPaneOpen, type TuiState } from '../state';
 import { cutTurn, say, unsay } from '../transcript';
-import { step, type Effect, type Step } from './shared';
+import { reportError, step, type Effect, type Step } from './shared';
+import { filesBack, overCap } from './composerFiles';
+import type { ComposerFile } from '../attachFiles';
 
 /**
  * A planner turn ending is the moment the queued prompts go out. The actions
@@ -41,7 +43,7 @@ export function restoreForced(state: TuiState, code: DaemonErrorCode | undefined
   if (!forced) return state;
   if (!sendNowGivesBack(code)) return { ...state, forceSendPending: null };
   const text = aheadOfDraft(forced.text, state.editor.text);
-  return { ...state, forceSendPending: null, editor: { ...state.editor, text, cursor: text.length } };
+  return filesBack({ ...state, forceSendPending: null, editor: { ...state.editor, text, cursor: text.length } }, forced.files);
 }
 
 /**
@@ -124,10 +126,17 @@ export function forceSendPlanner(state: TuiState): Step {
   // The daemon glues what it queued ahead of this; a failure gives all of it back.
   const shared = state.sharedQueue.map((p) => p.text);
   const whole = [...shared, ...(text ? [text] : [])].join('\n');
-  if (!whole) return step(say(state, 'system', 'Nothing to send now: type a message, or queue some with enter.'));
+  const files = state.composerFiles;
+  if (!whole && files.length === 0) return step(say(state, 'system', 'Nothing to send now: type a message, or queue some with enter.'));
+  const tooMany = overCap(files);
+  if (tooMany) return step(reportError(state, tooMany));
   const editor = draft ? commit(state.editor) : state.editor;
-  return step({ ...state, editor, queuedPrompts: held?.rest ?? state.queuedPrompts, sharedQueue: [], stopRequested: false, forceSendPending: { text: whole } }, [
-    { type: 'forceSendPlannerMessage', sessionId: state.sessionId, message: text, ...(shared.length > 0 ? { queued: true as const } : {}) },
+  const carried = files.length > 0 ? { files } : {};
+  // The daemon sends the queued messages' files itself; a refusal gives them back with their words.
+  const taken = [...state.sharedQueue.flatMap((p) => p.files ?? []), ...files];
+  const forced = { text: whole, ...(taken.length > 0 ? { files: taken } : {}) };
+  return step({ ...state, editor, composerFiles: [], queuedPrompts: held?.rest ?? state.queuedPrompts, sharedQueue: [], stopRequested: false, forceSendPending: forced }, [
+    { type: 'forceSendPlannerMessage', sessionId: state.sessionId, message: text, ...(shared.length > 0 ? { queued: true as const } : {}), ...carried },
   ]);
 }
 
@@ -150,16 +159,16 @@ export function giveBackToEditor(state: TuiState, texts: readonly string[]): Tui
   return { ...state, editor: { ...state.editor, text, cursor: text.length } };
 }
 
-/** A message taken back one at a time refills an empty composer, and is dropped beside a draft. */
-export function takenBack(state: TuiState, text: string): TuiState {
-  return state.editor.text.trim() ? state : giveBackToEditor(state, [text]);
+/** A message taken back one at a time refills an empty composer, its files with it, and is dropped beside a draft. */
+export function takenBack(state: TuiState, text: string, files?: readonly ComposerFile[]): TuiState {
+  return state.editor.text.trim() ? state : filesBack(giveBackToEditor(state, [text]), files);
 }
 
 /** What was held before the daemon's turn was seen joins the queue every client is shown. */
 export function shareHeld(state: TuiState): Step {
   const { sessionId } = state;
   if (!sessionId || state.queuedPrompts.length === 0) return step(state);
-  return step({ ...state, queuedPrompts: EMPTY_HOLD }, state.queuedPrompts.map((message): Effect => ({ type: 'queuePrompt', sessionId, message })));
+  return step({ ...state, queuedPrompts: EMPTY_HOLD }, state.queuedPrompts.map(({ text }): Effect => ({ type: 'queuePrompt', sessionId, message: text })));
 }
 
 /**

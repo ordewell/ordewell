@@ -11,6 +11,7 @@ import * as commitGraphTab from './git/CommitGraphTab';
 import * as gitSidebar from './git/GitSidebar';
 import * as needsYou from './needsYou/NeedsYou';
 import * as planSidebar from './plan/PlanSidebar';
+import * as leftovers from './plan/Leftovers';
 import * as planTab from './plan/PlanTab';
 import * as plannerPanel from './planner/PlannerPanel';
 import * as liveWork from './project/liveWork';
@@ -27,7 +28,7 @@ import * as updateNotice from './update/UpdateNotice';
  * slice edits its own modules; this list changes only when a module is added.
  */
 const VIEWS: ReadonlyArray<{ register(api: FrameApi): Unregister }> = [
-  planSidebar, planTab, plannerPanel, taskTab,
+  planSidebar, leftovers, planTab, plannerPanel, taskTab,
   needsYou, connectionBanners, settingsTab, statusSlots,
   explorerSidebar, fileTab, scopeSwitcher,
   changesSidebar, diffTab, checkoutGroup,

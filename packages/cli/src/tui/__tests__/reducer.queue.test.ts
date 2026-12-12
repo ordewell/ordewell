@@ -37,7 +37,7 @@ describe('submitting while a planner turn is in flight', () => {
     const { state, effects } = run('also cover caching', planningState());
 
     expect(effects).toEqual([]);
-    expect(state.queuedPrompts).toEqual(['also cover caching']);
+    expect(state.queuedPrompts).toEqual([{ text: 'also cover caching' }]);
     expect(messagesOf(state).some((m) => m.role === 'user')).toBe(false);
     expect(state.editor.text).toBe('');
   });
@@ -45,14 +45,14 @@ describe('submitting while a planner turn is in flight', () => {
   it('queues for a research turn too, the other in-flight status', () => {
     const { effects, state } = run('follow-up', planningState({ planner: 'planning' }));
     expect(effects).toEqual([]);
-    expect(state.queuedPrompts).toEqual(['follow-up']);
+    expect(state.queuedPrompts).toEqual([{ text: 'follow-up' }]);
   });
 
   it('keeps queueing several prompts in order', () => {
     const first = run('one', planningState()).state;
     const second = submitInto(first, 'two');
 
-    expect(second.queuedPrompts).toEqual(['one', 'two']);
+    expect(second.queuedPrompts).toEqual([{ text: 'one' }, { text: 'two' }]);
     expect(messagesOf(second).every((m) => m.role !== 'user')).toBe(true);
   });
 
@@ -146,7 +146,7 @@ describe('esc takes the newest queued prompt back', () => {
     const { state: after, effects } = press(state, 'escape');
 
     expect(effects).toEqual([]);
-    expect(after.queuedPrompts).toEqual(['first']);
+    expect(after.queuedPrompts).toEqual([{ text: 'first' }]);
     expect(after.editor.text).toBe('second\nthoughts');
     expect(after.editor.cursor).toBe('second\nthoughts'.length);
     expect(after.planner).toBe('planning');
@@ -161,7 +161,7 @@ describe('esc takes the newest queued prompt back', () => {
     const { state: after, effects } = press(drafted, 'escape');
 
     expect(effects).toEqual([]);
-    expect(after.queuedPrompts).toEqual(['first']);
+    expect(after.queuedPrompts).toEqual([{ text: 'first' }]);
     expect(after.editor).toEqual(drafted.editor);
     expect(after.planner).toBe('planning');
   });
@@ -314,7 +314,7 @@ describe('leftover queue on a settling turn whose queue was emptied another way'
 
     // Unsend `two` back to the editor; `one` is still queued.
     const unsent = press(state, 'escape').state;
-    expect(unsent.queuedPrompts).toEqual(['one']);
+    expect(unsent.queuedPrompts).toEqual([{ text: 'one' }]);
     expect(unsent.editor.text).toBe('two');
     expect(unsent.editor.cursor).toBe(3);
 
@@ -328,7 +328,7 @@ describe('rendering — queued prompts', () => {
   it('renders as dimmed bubbles below the transcript, in order, the newest marked `queued · esc takes back`', () => {
     style.enabled = false;
     try {
-      const out = render(planningState({ queuedPrompts: ['extra thought', 'and another'] })).join('\n');
+      const out = render(planningState({ queuedPrompts: [{ text: 'extra thought' }, { text: 'and another' }] })).join('\n');
 
       expect(out).toContain('extra thought');
       expect(out).toContain('queued · esc takes back');
@@ -353,7 +353,7 @@ describe('rendering — queued prompts', () => {
   it('the bubble is dimmed, so it reads as unsent beside a bright user turn', () => {
     style.enabled = true;
     try {
-      const out = render(planningState({ queuedPrompts: ['a parked thought'] })).join('\n');
+      const out = render(planningState({ queuedPrompts: [{ text: 'a parked thought' }] })).join('\n');
       const line = out.split('\n').find((l) => l.includes('a parked thought')) ?? '';
       expect(line).toContain('\x1b[90m'); // style.grey
     } finally {
@@ -400,7 +400,7 @@ describe('a plan broadcast during the surface\'s own turn', () => {
     });
 
     expect(after.planner).toBe('planning');
-    expect(after.queuedPrompts).toEqual(['follow up']);
+    expect(after.queuedPrompts).toEqual([{ text: 'follow up' }]);
     expect(effects).toEqual([]);
   });
 

@@ -19,7 +19,7 @@ import {
 import { generatePlanWithRepair } from './PlanRepair';
 import type { RunnerModeInfo } from './ModeResolver';
 import { ContextCollector } from './ContextCollector';
-import { DEFAULT_PLANNER_MODES, type PlannerModes } from './plannerModes';
+import { DEFAULT_PLANNER_MODES, layoutRepos, type PlannerModes } from './plannerModes';
 import { IAiService, ConversationRequest, ConversationTurn, type ContextCondenseRequest } from './AiService';
 import type { TurnBudgets } from './PlannerBudgets';
 import { BaseAiService, ResearchChat, ConversationTurnContext, type PlanTextCall } from './BaseAiService';
@@ -31,6 +31,7 @@ import type { SummaryCall } from './contextSummary';
 import { CONTEXT_BUDGET, TokenGauge, callBudget, largestReplyTokens, replyTokens, type ChatBudget, type ModelLimits, type PlannerContextDeps, type PlannerContextStatus } from './plannerContextBudget';
 import type { UsageRecord } from '../models/Usage';
 import type { EffortLevel, ModelClient } from './model';
+import { userParts } from './harness/turnFiles';
 import {
   ModelPlannerChat,
   PlannerClients,
@@ -64,7 +65,7 @@ export class OpenAiService extends BaseAiService implements IAiService {
 
   constructor(config: IConfig, private readonly deps: OpenAiServiceDeps = {}) {
     super(config, deps.turnBudgets);
-    this.clients = new PlannerClients(deps.modelClient);
+    this.clients = new PlannerClients(deps.modelClient, deps.images);
   }
 
   private limitsOf(model: string): ModelLimits | undefined {
@@ -264,7 +265,7 @@ export class OpenAiService extends BaseAiService implements IAiService {
 
     const combinedSignal = this.startAbortScope(req.signal);
     try {
-      const result = await this.runConversationTurn(ctx, req.initialMessage ?? userText, req.onProgress, combinedSignal);
+      const result = await this.runConversationTurn(ctx, req.initialMessage ?? userText, req.onProgress, combinedSignal, undefined, userParts(req.initialFiles));
       if (result.kind === 'plan') this.conversation = null;
       return result;
     } finally {
@@ -308,7 +309,7 @@ export class OpenAiService extends BaseAiService implements IAiService {
       budget: this.plannerBudget(),
     });
 
-    const result = await this.runResearchLoop(researchChat, firstMessage, fs, onProgress, runners, undefined, fetcher, userDescription, runnerModes, autonomousDefault, signal);
+    const result = await this.runResearchLoop(researchChat, firstMessage, fs, onProgress, runners, undefined, fetcher, userDescription, runnerModes, autonomousDefault, signal, layoutRepos(modes.isolatedExecution));
     const review = (tasks: Task[], log: ResearchLogEntry[]) => this.reviewLongChain(tasks, userDescription, contextStr, result.researchResults, modelsByRunner, runners, onProgress, runnerModes, signal, modes, log, fs);
     if (result.tasks) return { tasks: await review(result.tasks, result.researchLog), researchLog: result.researchLog, researchResults: result.researchResults };
     const fallback = await this.generatePlanFallback(userDescription, contextStr, result.researchResults, modelsByRunner, runners, onProgress, result.researchLog, runnerModes, autonomousDefault, signal, modes);
@@ -340,6 +341,8 @@ export class OpenAiService extends BaseAiService implements IAiService {
       2,
       runnerModes,
       autonomousDefault,
+      undefined,
+      layoutRepos(modes.isolatedExecution),
     );
   }
 

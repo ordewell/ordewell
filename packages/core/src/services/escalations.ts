@@ -15,6 +15,7 @@ import { redactAgentText } from '../utils/redactSecrets';
 import { andList, heldBehindRefusal, type ModeRefusal } from './modeRefusal';
 import { blockNotices, retriesWhen, stoppedForYou } from './mergeResultNotice';
 import type { MergeWaiting } from './MergeBlockWait';
+import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 
 /**
  * What an escalation waits on (ADR-0053). `approval`, `checkpoint`, `input`,
@@ -339,12 +340,22 @@ function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait
       };
     }
     case 'landing-failed':
+      // A written run snapshot holds no kept work, and the write may be another task's: only a retry goes on.
+      if (task.verdict?.lostSnapshotWrites?.length) {
+        return {
+          kind: 'landing-failed',
+          reason: naming(row, `It passed, but ${snapshotWrittenWords(task.verdict.lostSnapshotWrites)}, so none of its work landed. That write is gone: retry it, and it reads the run's start there.`, input, rows),
+          options: [...retry(row, input), SKIP, ...completeOption(row, input.run)],
+        };
+      }
       // It passed and its work is kept: landing it starts nothing, so what holds a new start does not hold it.
       return {
         kind: 'landing-failed',
         reason: naming(row, task.verdict?.landingCutShort
           ? 'It passed, but Ordewell stopped before its work landed, and the work is kept. Land it now.'
-          : 'It passed, but git refused to land its work, which is kept. Fix what git said, then land it.', input, rows),
+          : task.verdict?.undeclaredWrites?.length
+            ? `It passed, but ${undeclaredWritesWords(task.verdict.undeclaredWrites)}, so none of its work landed. The work is kept: add ${task.verdict.undeclaredWrites.length === 1 ? 'it' : 'them'} to its repos, then land it.`
+            : 'It passed, but git refused to land its work, which is kept. Fix what git said, then land it.', input, rows),
         options: [{ id: 'land', label: 'Land its work' }, ...retry(row, input), SKIP, ...completeOption(row, input.run)],
       };
     case 'files-changed':

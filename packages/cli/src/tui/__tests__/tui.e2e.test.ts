@@ -397,7 +397,7 @@ describe('TUI end to end', () => {
     h.type('\r');
 
     // Parked, visibly, not sent.
-    await vi.waitFor(() => expect(h.app.getState().queuedPrompts).toEqual(['Use SQLite']));
+    await vi.waitFor(() => expect(h.app.getState().queuedPrompts).toEqual([{ text: 'Use SQLite' }]));
     expect(h.screen()).toContain('Use SQLite');
     expect(h.screen()).toContain('queued · esc takes back');
     expect(h.daemon.mocks.sendConversationMessage).not.toHaveBeenCalled();
@@ -424,7 +424,7 @@ describe('TUI end to end', () => {
 
     h.type('Use SQLite');
     h.type('\r');
-    await vi.waitFor(() => expect(h.app.getState().queuedPrompts).toEqual(['Use SQLite']));
+    await vi.waitFor(() => expect(h.app.getState().queuedPrompts).toEqual([{ text: 'Use SQLite' }]));
 
     h.type('\x1b');
     await vi.waitFor(() => expect(h.app.getState().queuedPrompts).toEqual([]));

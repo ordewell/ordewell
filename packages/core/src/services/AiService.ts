@@ -16,6 +16,7 @@ import type { IsolatedExecution, PlannerModes } from './plannerModes';
 import type { PlannerToolHandler } from './mcp';
 import type { SkillInfo } from './SkillsService';
 import type { TaskRunnerConfig, UsageLimitSignal } from './harness/AgentAdapter';
+import type { TurnFile } from './harness/turnFiles';
 import type { RunnerSignIn } from './signInHint';
 import type { PlannerContextDeps } from './plannerContextBudget';
 import type { ConversationCompactionHost } from './budgetedChat';
@@ -86,6 +87,12 @@ export interface ConversationRequest {
    * carries the user's new message.
    */
   initialMessage?: string;
+  /**
+   * The files the opening message was sent with, where the session keeps
+   * them: a harness planner's agent is handed each as its protocol takes it,
+   * and an API planner's model each it reads, as parts of that message.
+   */
+  initialFiles?: readonly TurnFile[];
   plannerTools?: PlannerToolsOffer;
   /** The planner's own reads, refused past the limit in a turn (ADR-0068); off when the limit is. */
   readLimit?: PlannerReadLimit;
@@ -137,6 +144,8 @@ export interface ContextCondenseRequest {
   planLines: readonly string[] | null;
   /** The decision record the summary is written beside, which the checkpoint restates whole (ADR-0067); null when nothing in it stands. */
   record?: string | null;
+  /** The images the user's messages were sent with, as placeholders: the live context holds only those messages' words. Unset with `replay`, whose messages carry them. */
+  images?: readonly string[];
   /** Liveness and spend: each summary call's usage, which measures nothing of the planner's context. */
   onProgress: (progress: ResearchProgress) => void;
   signal?: AbortSignal;
@@ -191,12 +200,14 @@ export interface IAiService {
 
   /**
    * Feed the user's reply into the active conversation and return the next
-   * planner turn. Throws if no conversation is active.
+   * planner turn. Throws if no conversation is active. `files`: what the
+   * message was sent with, handed over as {@link ConversationRequest.initialFiles} is.
    */
   continueConversation(
     userMessage: string,
     onProgress: (progress: ResearchProgress) => void,
     signal?: AbortSignal,
+    files?: readonly TurnFile[],
   ): Promise<ConversationTurn>;
 
   /**
@@ -340,9 +351,9 @@ export function createAiService(config: IConfig, deps?: CliAgentAiServiceDeps & 
     return new CliAgentAiService(config, { researchAgent: (offer) => harnessResearchChat(config, offer), loginResearch: { command: 'opencode' }, ...deps });
   }
   if (config.aiProvider === 'google') {
-    return new GeminiService(config, { turnBudgets: deps?.turnBudgets, modelLimits: deps?.modelLimits, autoCompaction: deps?.autoCompaction });
+    return new GeminiService(config, { turnBudgets: deps?.turnBudgets, modelLimits: deps?.modelLimits, autoCompaction: deps?.autoCompaction, images: deps?.images });
   }
-  return new OpenAiService(config, { turnBudgets: deps?.turnBudgets, modelLimits: deps?.modelLimits, autoCompaction: deps?.autoCompaction });
+  return new OpenAiService(config, { turnBudgets: deps?.turnBudgets, modelLimits: deps?.modelLimits, autoCompaction: deps?.autoCompaction, images: deps?.images });
 }
 
 /**

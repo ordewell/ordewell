@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { attemptPrompt, composeAttemptPrompt } from '../attemptKind';
 import { joinPromptParts, promptPartSpans } from '../../models/PromptPart';
 import { withBoardPins } from '../promptAugment';
+import type { TurnFile } from '../harness/turnFiles';
 import { PROMPT_SCENARIOS } from './fixtures/promptScenarios';
 import firstMessages from './fixtures/firstMessages.json';
 
@@ -171,5 +172,54 @@ describe('the guard on the shared install', () => {
     expect(composeAttemptPrompt(found('ops').kind, { ...src, installs: { in: 'checkout', installs: [] } }).parts?.map((p) => p.kind)).not.toContain('installs');
     expect(composeAttemptPrompt({ kind: 'continuation', work: 'change', message: 'go on', resumeSessionId: 's' }, { ...src, installs: worktree }).prompt).not.toContain('Installed dependencies');
     expect(composeAttemptPrompt({ kind: 'delegated', readOnly: false }, { ...src, task: { ...src.task, goal: 'Ship it' }, installs: worktree })).toEqual({ prompt: 'Ship it' });
+  });
+});
+
+describe('the files a task was handed', () => {
+  const found = (name: string) => {
+    const scenario = PROMPT_SCENARIOS.find((s) => s.name === name);
+    if (!scenario) throw new Error(`no scenario ${name}`);
+    return scenario;
+  };
+  const DIR = '/work/app/.ordewell/sessions/s1/attachments';
+  const files: TurnFile[] = [
+    { kind: 'image', mime: 'image/png', path: `${DIR}/${'a'.repeat(64)}.png`, name: 'mockup.png', width: 1200, height: 800 },
+    { kind: 'pdf', mime: 'application/pdf', path: `${DIR}/${'b'.repeat(64)}.pdf`, name: 'spec.pdf' },
+  ];
+  const NOTE = [
+    'Attached files, on disk for you to read:',
+    `- mockup.png (image, 1200x800): ${DIR}/${'a'.repeat(64)}.png`,
+    `- spec.pdf (PDF): ${DIR}/${'b'.repeat(64)}.pdf`,
+    'Read each where it is: the folder is read-only and outside your worktree. Copy one into the worktree only where the brief asks for the file there.',
+  ].join('\n');
+
+  it.each(['change, beside and retried', 'read-only', 'ops', 'carried over'])('names each file\'s path under the brief of a %s attempt', (name) => {
+    const { kind, src } = found(name);
+
+    const { prompt, parts = [] } = composeAttemptPrompt(kind, { ...src, files });
+
+    expect(parts.at(-1)).toEqual({ kind: 'brief', title: 'Brief', text: `${src.task.prompt}\n\n${NOTE}` });
+    expect(prompt).toBe(`${golden[name]}\n\n${NOTE}`);
+  });
+
+  it('names a file the session no longer holds by its name alone, after those it holds', () => {
+    const { kind, src } = found('change, beside and retried');
+
+    const { prompt } = composeAttemptPrompt(kind, { ...src, files: [files[1]], removedFiles: [files[0]] });
+
+    expect(prompt).toBe([
+      golden['change, beside and retried'],
+      [
+        'Attached files, on disk for you to read:',
+        `- spec.pdf (PDF): ${DIR}/${'b'.repeat(64)}.pdf`,
+        'Read each where it is: the folder is read-only and outside your worktree. Copy one into the worktree only where the brief asks for the file there.',
+      ].join('\n'),
+      'Attached files since removed from the session, so not there to read:\n- mockup.png (image, 1200x800)',
+    ].join('\n\n'));
+  });
+
+  it('leaves a brief with no files, and a repair\'s merge, as they were', () => {
+    expect(composeAttemptPrompt(found('read-only').kind, { ...found('read-only').src, files: [] }).prompt).toBe(golden['read-only']);
+    expect(composeAttemptPrompt(found('repair').kind, { ...found('repair').src, files }).prompt).toBe(golden.repair);
   });
 });

@@ -168,7 +168,7 @@ describe('ChatRouter: the chat\'s prompts', () => {
     const h = harness();
     h.state.busy = true;
     await h.route({ type: 'holdPrompt', text: 'and tests' });
-    expect(h.held()).toEqual(['and tests']);
+    expect(h.held()).toEqual([{ text: 'and tests' }]);
     expect(h.turns).toEqual([]);
 
     h.state.busy = false;
@@ -182,7 +182,7 @@ describe('ChatRouter: the chat\'s prompts', () => {
     await h.route({ type: 'holdPrompt', text: 'first' });
     await h.route({ type: 'holdPrompt', text: 'second' });
     await h.route({ type: 'unsendPrompt', toComposer: true });
-    expect(h.held()).toEqual(['first']);
+    expect(h.held()).toEqual([{ text: 'first' }]);
     expect(h.posts).toContainEqual({ type: 'promptUnsent', text: 'second' });
   });
 

@@ -123,10 +123,13 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
       );
     case 'new':
       return requestNewSession(state);
-    case 'delete':
-      return args[0]
-        ? step(state, [{ type: 'deleteSession', sessionId: args[0] }])
-        : fail(state, 'Usage: /delete <session-id>');
+    case 'delete': {
+      const discardUnmerged = args.includes('--discard-unmerged');
+      const [sessionId] = args.filter((a) => a !== '--discard-unmerged');
+      return sessionId
+        ? step(state, [{ type: 'deleteSession', sessionId, ...(discardUnmerged ? { discardUnmerged: true as const } : {}) }])
+        : fail(state, 'Usage: /delete <session-id> [--discard-unmerged]');
+    }
 
     case 'add-task':
       return addTask(state, args.join(' '));

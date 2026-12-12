@@ -178,6 +178,32 @@ export interface IsolationTaskRecord {
    */
   landingError?: string;
   /**
+   * The repos a `failed` landing stopped on because the task does not declare
+   * them (ADR-0014), in the run's repo order; set only by that refusal, and
+   * cleared with `landingError`.
+   */
+  undeclaredWrites?: string[];
+  /**
+   * Repos it did not declare whose run snapshot (ADR-0014) was found written
+   * while it had that snapshot linked, in the run's repo order: its landing
+   * refuses them as undeclared writes. Cleared when it lands.
+   */
+  snapshotWrites?: string[];
+  /**
+   * The repos of `snapshotWrites` a `failed` landing stopped on, in the run's
+   * repo order. Unlike `undeclaredWrites` they hold no kept work: the
+   * snapshot was taken again without the write, and which task that had it
+   * wrote it no file says. Set only by that refusal, cleared with `landingError`.
+   */
+  lostSnapshotWrites?: string[];
+  /**
+   * By repo path, the integration tip of each repo it reads through a
+   * snapshot of that tip rather than of the run's start: one a task it
+   * depends on, directly or not, had landed in when it was cut (D20).
+   * Absent where it read every repo as the run started.
+   */
+  snapshotTips?: Record<string, string>;
+  /**
    * The commit the task's done handoff stated, kept from the landing that
    * first brought it: what Ordewell's own commits for the task are written
    * from (ADR-0013), a repair's merge and every later landing included,
@@ -356,6 +382,20 @@ export interface IsolationRun {
    * before they were kept, and on one that reverted nothing.
    */
   revertCommits?: Record<string, string[]>;
+  /**
+   * What the `.git` of each of the run's read-only snapshots held when the run
+   * took it, as a digest, by repo path (ADR-0014). Kept here, where no task is
+   * handed a path, and not beside the snapshot, where a task that wrote `.git`
+   * could write a digest to match. A snapshot the run took that is gone, or
+   * one there with no digest here, is held as written. Absent on a run that
+   * took none.
+   */
+  snapshotDigests?: Record<string, string>;
+  /**
+   * The same for its snapshots of a later integration tip (D20), by repo path
+   * and then commit. Absent on a run that took none.
+   */
+  tipSnapshotDigests?: Record<string, Record<string, string>>;
 }
 
 /**
@@ -820,6 +860,39 @@ export interface IWorktreeIsolation {
    * holds work.
    */
   holdsUnlandedWork(run: IsolationRun, record: IsolationTaskRecord): Promise<boolean>;
+
+  /**
+   * Whether anything of the run is work the user's branch lacks, judged as
+   * a leftover may be removed: a worktree with uncommitted edits holds work,
+   * and a tip is merged when HEAD, on a branch, contains it, or when a trial
+   * merge of it into HEAD (`git merge-tree --write-tree`) changes nothing,
+   * which a squash merge leaves. With `record`, that record's worktree and
+   * branch alone; without, every integration branch the run still has and
+   * every record that did not land. Where git cannot say, it holds work.
+   */
+  holdsUnmergedWork(run: IsolationRun, record?: IsolationTaskRecord): Promise<boolean>;
+
+  /**
+   * The run's worktree folders that are there but that git can no longer
+   * read: no `.git` entry, or one naming no repository git can open. Each
+   * holds work as far as anything can tell, so nothing removes one but the
+   * user (ADR-0013).
+   */
+  unreadableWorktrees(run: IsolationRun): Promise<string[]>;
+
+  /**
+   * Free the disk a landed task's worktree still takes (ADR-0013): of the
+   * records of `taskIds`, tasks the caller found passed, each that landed
+   * (`merged`), is no child's code root and has a worktree left, in every
+   * repo with no uncommitted edit, no untracked file but ignored output, and
+   * its worktree's and task branch's tips on the integration branch. Only the
+   * worktree and git's link to it go: the task branch, its commits, the
+   * integration branch and the record stay, so a revert, a retry or a later
+   * discard finds them as a landing that removed its worktree leaves them.
+   * Where git cannot say, the worktree stays. The ids of the tasks whose
+   * worktree went.
+   */
+  removeLandedWorktrees(run: IsolationRun, taskIds: readonly string[]): Promise<string[]>;
 
   /**
    * Whether the user's branch holds everything the run's integration branches

@@ -104,6 +104,18 @@ describe('handleSessions', () => {
     fs.rmSync(ws, { recursive: true, force: true });
   });
 
+  it('asks the daemon to give up unmerged work only with --discard-unmerged', async () => {
+    const hits: string[] = [];
+    const srv = await sessionsServer(hits);
+    const { handleSessions } = await import('../sessions');
+    await capture(() => handleSessions(['delete', 'session-42', '--workspace', WS], new ApiClient(srv.port)));
+    await capture(() => handleSessions(['delete', 'session-42', '--discard-unmerged', '--workspace', WS], new ApiClient(srv.port)));
+
+    expect(hits[0]).not.toContain('discardUnmerged');
+    expect(hits[1]).toContain('discardUnmerged=true');
+    srv.close();
+  });
+
   it('lists sessions from the sessionStore-backed endpoint', async () => {
     const hits: string[] = [];
     const srv = await sessionsServer(hits);

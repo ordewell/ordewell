@@ -5,6 +5,7 @@ import { TASK_COMPLETE_TOOL } from './mcp/tools';
 import { SELF_REPO } from './isolationRecord';
 import { renderTaskSkills } from './taskSkills';
 import { renderInstallGuard, type InstallGuard } from './sharedInstall';
+import { filesNote, removedFilesNote, type TurnFile } from './harness/turnFiles';
 import { joinPromptParts, type PromptPart } from '../models/PromptPart';
 import { betweenRounds, loopRoundOf, type TaskLoop } from '../models/Loop';
 import { quotedMessageArgs } from './landingMessage';
@@ -155,7 +156,7 @@ export interface ComposeOptions {
   /** An ops task's last attempt, as its output ended (ADR-0020); absent on a first attempt. */
   previousAttempt?: string;
   /** A carry-over: the runner whose usage-limit-paused attempt this one starts from, and what became of that work. */
-  carriedOver?: { from: string; work?: PreviousWork; parked?: string };
+  carriedOver?: { from: string; work?: PreviousWork; parked?: string; undeclared?: readonly string[]; stillUndeclared?: readonly string[] };
   /** The AI check's next round, after its body has landed (ADR-0047). */
   loop?: { round: number; previousHandoff?: StoredHandoff; previousReport?: string };
   /** A change task in an isolated run with work that may land beside it: where that lands and how it is taken in (ADR-0013). */
@@ -164,6 +165,24 @@ export interface ComposeOptions {
   actsForUser?: boolean;
   /** The installed dependencies the attempt can reach, which are the user's and every task's (ADR-0013). */
   installs?: InstallGuard;
+  /** The files a person sent that the task was handed, where the session keeps them: named under the brief. */
+  files?: readonly TurnFile[];
+  /** Those of them the session no longer holds (Remove attachments, a trim): named under the brief by name alone. */
+  removedFiles?: readonly TurnFile[];
+}
+
+/**
+ * Under the brief they belong to: each file's path, for the runner to read
+ * where the session keeps it, with no copy. A runner's own sandbox may let it
+ * write there, so it is told the folder is not its own. One since removed is
+ * named with no path, which would only send the runner looking.
+ */
+function withFiles(brief: string, files: readonly TurnFile[] | undefined, removed: readonly TurnFile[] | undefined): string {
+  const notes = [
+    ...(files?.length ? [`${filesNote(files)}\nRead each where it is: the folder is read-only and outside your worktree. Copy one into the worktree only where the brief asks for the file there.`] : []),
+    ...(removed?.length ? [removedFilesNote(removed)] : []),
+  ];
+  return [brief, ...notes].filter((t) => t !== '').join('\n\n');
 }
 
 /** Where a change task in an isolated run finds what lands beside it, read from the run's record as its attempt is spawned. */
@@ -315,12 +334,18 @@ export function delegatedWorkNote(title: string, work: PreviousWork | undefined)
  * runner finds files it did not write, and nothing of the reasoning behind
  * them, so it is told where they came from and not to trust them as done. A
  * parked task's fresh session is told the same, after what it waited for
- * (ADR-0074).
+ * (ADR-0074), and so is a retry of work that landed nowhere for writing
+ * repos its task did not then declare (ADR-0014).
  */
-function renderCarriedOver({ from, work, parked }: NonNullable<ComposeOptions['carriedOver']>): string {
+function renderCarriedOver({ from, work, parked, undeclared, stillUndeclared }: NonNullable<ComposeOptions['carriedOver']>): string {
   const moved = parked
     ? `An earlier attempt of this task on ${from} stopped to wait for other tasks' work, and its session cannot be continued, so this is a fresh one. ${parked}`
-    : `This task was paused on ${from}'s usage limit and moved to you.`;
+    : undeclared && stillUndeclared?.length
+      // Moved to another runner without its repos widened: that write is still not its to land.
+      ? `An earlier attempt of this task on ${from} wrote ${undeclared.join(', ')}, which its repos did not include, so none of its work landed. Its repos still do not include ${stillUndeclared.join(', ')}, and this is a fresh session: undo what that attempt changed in ${stillUndeclared.length === 1 ? 'it' : 'them'}, or none of your work will land either.`
+      : undeclared
+        ? `An earlier attempt of this task on ${from} wrote ${undeclared.join(', ')}, which its repos did not include then, so none of its work landed. Its repos include ${undeclared.length === 1 ? 'it' : 'them'} now, and this is a fresh session.`
+        : `This task was paused on ${from}'s usage limit and moved to you.`;
   const body = work?.outcome === 'fallback'
     ? `${moved} The work its previous attempt on ${from} left could not be applied on top of the integration tip, so your working tree starts fresh at the integration tip. `
       + `${keptWorkLines(work.preserved, "the previous attempt's work")} It may be unfinished.`
@@ -428,7 +453,7 @@ export function composePromptParts(task: Task, allTasks: readonly Task[], opts?:
   // Last, against the check's own words: past its dependencies' handoffs, the block a runner reads just before its task is the one it acts on.
   if (task.type === 'ai' && task.loop) parts.push({ kind: 'loopCheck', title: 'You are this loop\'s check', text: renderLoopVerdict(task.loop, opts?.loop?.round) });
 
-  parts.push({ kind: 'brief', title: 'Brief', text: task.prompt ?? '' });
+  parts.push({ kind: 'brief', title: 'Brief', text: withFiles(task.prompt ?? '', opts?.files, opts?.removedFiles) });
   return parts;
 }
 

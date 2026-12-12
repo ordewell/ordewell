@@ -109,7 +109,7 @@ describe('ChatSessionHost', () => {
     h.state.busy = true;
 
     await h.chat.send('and add tests', true);
-    expect(h.held()).toEqual(['and add tests']);
+    expect(h.held()).toEqual([{ text: 'and add tests' }]);
     expect(h.turns).toEqual([]);
 
     h.state.busy = false;
@@ -210,7 +210,7 @@ describe('ChatSessionHost', () => {
     h.state.busy = false;
     expect(await h.chat.hold('two')).toBe(false);
 
-    expect(h.held()).toEqual(['one']);
+    expect(h.held()).toEqual([{ text: 'one' }]);
   });
 
   it('takes back the newest held prompt, into the composer when asked', () => {
@@ -221,7 +221,7 @@ describe('ChatSessionHost', () => {
 
     h.chat.unsend(true);
 
-    expect(h.held()).toEqual(['one']);
+    expect(h.held()).toEqual([{ text: 'one' }]);
     expect(h.unsent()).toEqual(['two']);
   });
 
@@ -704,7 +704,7 @@ describe('ChatSessionHost system commands', () => {
 
       await h.chat.systemCommand('skip', 't1');
       expect(h.turns).toEqual([]);
-      expect(h.held()).toEqual(['and add tests']);
+      expect(h.held()).toEqual([{ text: 'and add tests' }]);
 
       await h.chat.release();
       expect(h.sent()).toEqual([['and add tests', false]]);
@@ -886,7 +886,7 @@ describe('ChatSessionHost Merge all (ADR-0020, ADR-0055 D9)', () => {
 
     await h.chat.mergeAll();
 
-    expect(h.held()).toEqual(['and add tests']);
+    expect(h.held()).toEqual([{ text: 'and add tests' }]);
     expect(h.turns).toEqual([]);
     expect(h.executed).toEqual([]);
     expect(h.port.settled).not.toHaveBeenCalled();

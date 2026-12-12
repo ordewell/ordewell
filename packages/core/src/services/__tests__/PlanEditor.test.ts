@@ -36,7 +36,7 @@ function tasks(): Task[] {
  * is the session's contract in miniature — the op runs, and only a change is
  * saved and announced — so what the editor hands it is all that is asserted.
  */
-function setup(opts: { tasks?: Task[]; runners?: RunnerId[]; plan?: boolean; allowlist?: Partial<Record<RunnerId, string[]>>; catalogs?: Record<RunnerId, RunnerCatalog>; conflict?: TaskConflict; skills?: SkillInfo[]; uncommitted?: SkillLookup['uncommitted']; live?: (taskId: string) => boolean; plannedWith?: () => boolean } = {}) {
+function setup(opts: { tasks?: Task[]; runners?: RunnerId[]; plan?: boolean; allowlist?: Partial<Record<RunnerId, string[]>>; catalogs?: Record<RunnerId, RunnerCatalog>; conflict?: TaskConflict; skills?: SkillInfo[]; uncommitted?: SkillLookup['uncommitted']; live?: (taskId: string) => boolean; plannedWith?: () => boolean; repos?: readonly string[] } = {}) {
   const store = new PlanStore();
   const now = '2026-01-01T00:00:00Z';
   const runners = opts.runners ?? ['claude-code'];
@@ -80,6 +80,7 @@ function setup(opts: { tasks?: Task[]; runners?: RunnerId[]; plan?: boolean; all
     conflictOf: (taskId: string) => (taskId === 't1' ? conflict ?? null : null),
     handoffBranch: conflict ? 'ordewell/run1/integration' : null,
     linkResolver: vi.fn(),
+    plannerRepos: () => opts.repos,
   };
   const notice = vi.fn();
   const approve = vi.fn<(ids: readonly string[]) => void>();
@@ -323,6 +324,56 @@ describe('PlanEditor.updateTask', () => {
 
     expect(task('t2')).not.toHaveProperty('ops', false);
     expect(task('t2')!.ops).toBeUndefined();
+  });
+});
+
+// D45, D47: a user's edit and a hand-added task meet the checks submit_plan and edit_plan hold `repos` to.
+describe('a task\'s repos, set directly in a repo group', () => {
+  const group = ['api', 'web'];
+
+  it.each([
+    ['an empty list', [], /has an empty "repos", which says neither/],
+    ['a repo the group does not have', ['mobile'], /has "repos" "mobile", which is no repo of the group: use api, web/],
+  ])('refuses %s, and leaves the task as it was', async (_, repos, refusal) => {
+    const { editor, task, mutate } = setup({ repos: group });
+
+    await expect(editor.updateTask('t2', { repos })).rejects.toThrow(refusal);
+    expect(task('t2')!.repos).toBeUndefined();
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a list on a read-only task, which writes no repo', async () => {
+    const planned = tasks();
+    planned[1] = { ...planned[1], taskMode: 'plan' };
+    const modes = [...CATALOGS['claude-code'].modes, { id: 'plan', label: 'Plan', description: '', readOnly: true }];
+    const { editor, task } = setup({ tasks: planned, repos: group, catalogs: { ...CATALOGS, 'claude-code': { ...CATALOGS['claude-code'], modes } } });
+
+    await expect(editor.updateTask('t2', { repos: ['api'] })).rejects.toThrow(/is a read-only task, which writes no repo/);
+    expect(task('t2')!.repos).toBeUndefined();
+  });
+
+  it('takes a list of the group\'s repos, and leaving it out', async () => {
+    const { editor, task } = setup({ repos: group });
+
+    await editor.updateTask('t2', { repos: ['web'] });
+    expect(task('t2')!.repos).toEqual(['web']);
+    await editor.updateTask('t2', { repos: null as unknown as string[] });
+    expect(task('t2')!.repos).toBeUndefined();
+  });
+
+  it('refuses a hand-added task whose list names a repo the group does not have', async () => {
+    const { editor, store } = setup({ repos: group });
+    const before = store.planTasks.length;
+
+    await expect(editor.addTask({ title: 'Mobile', prompt: 'p', repos: ['mobile'] })).rejects.toThrow(/which is no repo of the group/);
+    expect(store.planTasks).toHaveLength(before);
+  });
+
+  it('holds no list to a group where tasks share the workspace root', async () => {
+    const { editor, task } = setup();
+
+    await editor.updateTask('t2', { repos: ['anything'] });
+    expect(task('t2')!.repos).toEqual(['anything']);
   });
 });
 

@@ -23,6 +23,7 @@ export { isAgentSettingsPath } from './services/repositoryRunnerConfig';
 export { live as standingRecord } from './services/decisionRecord';
 export { describeMergeResult, mergeOutcome, blockNotice, blockNotices, repairedLanded, repairedNotice } from './services/mergeResultNotice';
 export { describeIsolationPreview } from './services/isolationPreviewText';
+export { bytesWord, freedWords, leftoversNotice, TRIM_AFTER_DAYS, TRIMMED_LOGS_NOTE, trimmedWords } from './services/leftoverWords';
 export type { IsolationPreviewNotice } from './services/isolationPreviewText';
 export { checkoutRule, handoffBaseLine, handoffBranchName, isRepoGroup, mergeBesideOpsConfirmation, mergePastChecksConfirmation, mergeTarget, repoBaseLine, repoResultLines } from './services/mergeWording';
 export type { HandoffForkRepo } from './services/mergeWording';
@@ -98,9 +99,13 @@ export { StreamOrder, stampOf, type Placement } from './utils/streamOrder';
 export { DaemonStream, type ConnectedFrame, type DaemonFrame } from './utils/daemonStream';
 export { planEditChain } from './utils/planEditChain';
 export { ReconnectBackoff } from './utils/reconnectBackoff';
+// The Sessions list's order with the pins laid over it, the same on every surface.
+export { pinnedFirst } from './utils/pinnedFirst';
 // The daemon's routes, from which the desktop derives the allowlist its renderer calls through (ADR-0063 H4).
 export { DAEMON_ROUTES, type DaemonRoute, type DaemonRouteId, type HttpMethod, type RouteBody, type RouteResponse, type RouteSpec } from './daemonRoutes';
 // *Control from another machine* and the setup helper's steps (ADR-0084 M12, M13), which a renderer draws.
 export { otherMachineGuide, remoteControlGuide, sshOsOf, type GuideLine, type GuideSection, type RemoteGuideInput } from './remote/controlGuide';
 // A folder on another machine is read by its path's own shape, drive letters and backslashes included.
 export { isWindowsPath, onMachine, remoteBasename, remoteJoin, remoteParent } from './remote/paths';
+// The attachment contract and its caps, so a renderer checks a file the way the daemon does before it sends it.
+export * from './models/Attachment';

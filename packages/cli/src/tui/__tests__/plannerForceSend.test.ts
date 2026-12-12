@@ -82,13 +82,13 @@ describe('ctrl-s in the planner chat', () => {
   });
 
   it('glues every queued prompt, in the order typed, into one forced message and empties the hold', () => {
-    const { state, effects } = reduce(planning({ queuedPrompts: ['a', 'b', 'c'] }), ctrlS);
+    const { state, effects } = reduce(planning({ queuedPrompts: [{ text: 'a' }, { text: 'b' }, { text: 'c' }] }), ctrlS);
     expect(effects).toEqual([{ type: 'forceSendPlannerMessage', sessionId: 's1', message: 'a\nb\nc' }]);
     expect(state.queuedPrompts).toEqual([]);
   });
 
   it('glues the composer text after the queued prompts and empties both', () => {
-    const { state, effects } = reduce(withDraft(planning({ queuedPrompts: ['a', 'b', 'c'] }), ' d '), ctrlS);
+    const { state, effects } = reduce(withDraft(planning({ queuedPrompts: [{ text: 'a' }, { text: 'b' }, { text: 'c' }] }), ' d '), ctrlS);
     expect(effects).toEqual([{ type: 'forceSendPlannerMessage', sessionId: 's1', message: 'a\nb\nc\nd' }]);
     expect(state.queuedPrompts).toEqual([]);
     expect(state.editor.text).toBe('');
@@ -124,7 +124,7 @@ describe('the queue across a stop', () => {
     const held = submitAll(sent, ['one', 'two']);
     const { state, effects } = reduce(held, { type: 'failed', message: 'The planner turn was stopped.', code: 'planner_turn_stopped', turn: true });
 
-    expect(state.queuedPrompts).toEqual(['one', 'two']);
+    expect(state.queuedPrompts).toEqual([{ text: 'one' }, { text: 'two' }]);
     expect(state.planner).toBe('planning');
     expect(effects).toEqual([]);
   });
@@ -135,7 +135,7 @@ describe('the queue across a stop', () => {
     const stopped = reduce(held, { type: 'planUpdated', plan: {}, sessionId: 's1' });
 
     expect(stopped.effects).toEqual([]);
-    expect(stopped.state.queuedPrompts).toEqual(['one', 'two']);
+    expect(stopped.state.queuedPrompts).toEqual([{ text: 'one' }, { text: 'two' }]);
     expect(stopped.state.planner).toBe('planning');
 
     const forced = reduce(stopped.state, { type: 'planUpdated', plan: {}, sessionId: 's1' });
@@ -172,7 +172,7 @@ describe('the queue across a stop', () => {
   });
 
   it('puts the glued queued prompts back in the composer, above what was typed since, when the send failed', () => {
-    const sent = reduce(planning({ queuedPrompts: ['one', 'two', 'three'] }), ctrlS).state;
+    const sent = reduce(planning({ queuedPrompts: [{ text: 'one' }, { text: 'two' }, { text: 'three' }] }), ctrlS).state;
     expect(sent.queuedPrompts).toEqual([]);
 
     const { state, effects } = reduce(withDraft(sent, 'and also'), { type: 'failed', message: 'nope', code: 'session_not_found', turn: true });
@@ -184,7 +184,7 @@ describe('the queue across a stop', () => {
   });
 
   it('still returns the queue to the input on a user stop', () => {
-    const state = withDraft(planning({ queuedPrompts: ['one', 'two'] }), '/stop');
+    const state = withDraft(planning({ queuedPrompts: [{ text: 'one' }, { text: 'two' }] }), '/stop');
     const { state: stopped, effects } = reduce(state, key('enter'));
 
     expect(effects).toEqual([{ type: 'cancelPlanning', sessionId: 's1' }]);
@@ -195,24 +195,24 @@ describe('the queue across a stop', () => {
 
 describe('what the planner chat shows for force send', () => {
   it('names ctrl-s on the queued prompt, the hint dropping first at a narrow width', () => {
-    const state = planning({ queuedPrompts: ['a parked thought'], cols: 200 });
+    const state = planning({ queuedPrompts: [{ text: 'a parked thought' }], cols: 200 });
     const row = plain(state).split('\n').find((line) => line.includes('a parked thought')) ?? '';
     expect(row).toContain('queued · esc takes back · ctrl-s sends all now');
 
-    const narrow = planning({ queuedPrompts: ['a parked thought'], cols: 50 });
+    const narrow = planning({ queuedPrompts: [{ text: 'a parked thought' }], cols: 50 });
     const narrowRow = plain(narrow).split('\n').find((line) => line.includes('a parked thought')) ?? '';
     expect(narrowRow).toContain('a parked thought');
     expect(narrowRow).not.toContain('ctrl-s sends all now');
   });
 
   it('puts the queued hints on the newest prompt only, the one esc takes', () => {
-    const out = plain(planning({ queuedPrompts: ['first thought', 'second thought'], cols: 200 }));
+    const out = plain(planning({ queuedPrompts: [{ text: 'first thought' }, { text: 'second thought' }], cols: 200 }));
     expect(out).toMatch(/first thought · queued(?! ·)/);
     expect(out).toContain('second thought · queued · esc takes back · ctrl-s sends all now');
   });
 
   it('says esc drops the newest prompt while the composer holds text, and ctrl-s still sends it all', () => {
-    const out = plain(withDraft(planning({ queuedPrompts: ['a parked thought'], cols: 200 }), 'typing'));
+    const out = plain(withDraft(planning({ queuedPrompts: [{ text: 'a parked thought' }], cols: 200 }), 'typing'));
     expect(out).toContain('a parked thought · queued · esc drops · ctrl-s sends all now');
   });
 
@@ -231,7 +231,7 @@ describe('what the planner chat shows for force send', () => {
   });
 
   it('names what esc and ctrl-s do with queued prompts in the chat footer', () => {
-    const held = planning({ queuedPrompts: ['one', 'two'] });
+    const held = planning({ queuedPrompts: [{ text: 'one' }, { text: 'two' }] });
     expect(footerHints(held)).toEqual(expect.arrayContaining(['esc take back newest', 'ctrl-s send all now']));
     expect(footerHints(withDraft(held, 'typing'))).toEqual(expect.arrayContaining(['esc drop newest', 'ctrl-s send all now']));
   });

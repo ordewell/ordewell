@@ -1,10 +1,10 @@
 import { baseRunnerOf } from './runnerAccountIds';
-import { forbiddenFields, taskKinds, TASK_KINDS } from '../models/TaskKind';
+import { taughtForbiddenFields, taskKinds, TASK_KINDS } from '../models/TaskKind';
 import { SESSION_RESERVE_TOKENS } from '../models/TreeEvent';
 import { onOneLine } from '../models/lineBreaks';
 import { DiscoveredModel, RunnerId, type Task } from '../models/Task';
 import { readOnlyRunners, type RunnerModeInfo } from './ModeResolver';
-import { DEFAULT_PLANNER_MODES, type IsolatedExecution, type PlannerModes } from './plannerModes';
+import { DEFAULT_PLANNER_MODES, isRepoGroup, type IsolatedExecution, type PlannerModes } from './plannerModes';
 import { TASK_QUERY_PROTOCOL, TASK_READ_TOOLS_PROTOCOL } from './TaskQuery';
 import { SELF_REPO } from './isolationRecord';
 import { taskRefOf } from './TaskRefs';
@@ -466,6 +466,18 @@ const SHARED_APPEND_FILE_RULE =
 const NO_RESEARCH_TIER: readonly [RegExp, string] = [/^- A research task, for the rest: .*$/m, '- Your own reads, for the rest: you have no agents of your own here and no research tasks, so a wider question you need this turn is yours to read too. Keep only its conclusion, and give anything larger a task.'];
 
 /**
+ * Whether the planner is taught `repos`: only in a repo group of several
+ * repos, where a list narrows what a change task writes. A group of one has
+ * nothing to narrow, so it is never mentioned there (D48).
+ */
+function declaresRepos(isolated: IsolatedExecution | undefined): boolean {
+  return !!isolated && isRepoGroup(isolated.repos) && isolated.repos.length > 1;
+}
+
+// Declared by default: a list too narrow costs one blocked run whose retry keeps the work, and every list saves a checkout per repo it leaves out.
+const REPOS_RULE = '- Declare "repos" on every change task (an "ai" task that is neither "readOnly" nor "ops") by default, at every depth, and leave it out only for a task that must write every repo. A wrong list costs one blocked run, and a retry that keeps the work. Never give an empty list. A read-only, research, script or delegated task declares none; a subtask that leaves it out takes its parent\'s list, or its absence.';
+
+/**
  * What a planner must know about a repo group (ADR-0014), as a section of its
  * own; nothing for tasks in the shared root or a lone repository with nothing
  * shared, whose prompts stay as they were. The repos are named as the workspace
@@ -477,7 +489,7 @@ function repoGroupSection(isolated: IsolatedExecution | undefined): string[] {
   if (!isolated) return [];
   // A lone repository isolates, but the repositories nested in it cannot; they
   // are linked live, and the planner must keep parallel tasks off the same one.
-  if (isolated.repos.length === 1 && isolated.repos[0] === SELF_REPO) {
+  if (!isRepoGroup(isolated.repos)) {
     if (isolated.shared.length === 0) return [];
     return [
       '',
@@ -490,7 +502,9 @@ function repoGroupSection(isolated: IsolatedExecution | undefined): string[] {
     '',
     'REPO GROUP:',
     `- The workspace is a folder of git repositories isolated together: ${isolated.repos.join(', ')} (paths relative to the workspace).`,
-    '- Every task sees all of them at these same relative paths, so one task can read and change any of them. Refer to files by their path from the workspace root.',
+    declaresRepos(isolated)
+      ? '- Every task can read all of them at these same relative paths. A change task with no "repos" may write every one of them; "repos" narrows it to the repos it lists, every repo it changes and no other. It reads the others through a read-only copy of the run\'s start, or of what its dependencies landed there, instead of a checkout of its own, which saves disk, and its landing is refused if it wrote one of them. Refer to files by their path from the workspace root.'
+      : '- Every task sees all of them at these same relative paths, so one task can read and change any of them. Refer to files by their path from the workspace root.',
     '- A task lands atomically: its changes to every repository it touched are merged together, or none are.',
     ...(isolated.shared.length > 0
       ? [`- Shared paths are live, linked into every task rather than isolated: ${isolated.shared.join(', ')}. Edits to them take effect at once and are never merged or reviewed, so two tasks that edit the same shared path must not run in parallel — make one depend on the other.`]
@@ -596,8 +610,8 @@ function subplannerSection({ protectedPaths, readOnly }: SubplannerBrief): strin
   ];
 }
 
-/** `skills` shows the field only beside a catalog: an example name with none listed is read as one to attach. */
-function planJsonExample(runnerChoices: string, includeScripts: boolean, skills: boolean): string[] {
+/** `skills` shows the field only beside a catalog: an example name with none listed is read as one to attach; `repos` only in a repo group. */
+function planJsonExample(runnerChoices: string, includeScripts: boolean, skills: boolean, repos: boolean): string[] {
   return [
     '{',
     '  "tasks": [',
@@ -617,6 +631,7 @@ function planJsonExample(runnerChoices: string, includeScripts: boolean, skills:
     '      "autonomy": "AFK|HITL",',
     '      "sliceType": "AFK|HITL",',
     '      "ops": true,',
+    ...(repos ? ['      "repos": ["a repo from the REPO GROUP list"],'] : []),
     ...(skills ? ['      "skills": ["task-skill-name"],'] : []),
     '      "userStoriesCovered": ["user story text"],',
     '      "subtasks": []',
@@ -632,7 +647,7 @@ function delegationSection({ tokens, delegatedTasks, grantable }: PlannerDelegat
     'DELEGATED TASKS:',
     'A delegated task hands one part of the goal to a child plan, with its own planner, worktree and budget. A flat plan stays the default: delegate only a separable subdomain with a clear boundary, such as a service, a package or a research question. One coherent feature, or a change with cross-cutting invariants, stays flat. Delegating is not how work goes parallel: a flat plan already fans out, and a child plan may be serial.',
     '{ "id": "api-1", "order": 3, "title": "Move the API to v2", "description": "The API serves v2", "type": "delegated", "goal": "What the child plan must achieve, standing alone: it sees nothing of this conversation", "budget": { "tokens": 2000000, "wallClockMs": 7200000 }, "protectedPaths": ["tests/", "package.json"], "dependencies": [], "sliceType": "AFK", "assignedRunner": "..." }',
-    `- ${TASK_KINDS.delegated.topLevelOnly ? 'Only a top-level task can be one. ' : ''}It has "goal" in place of "prompt". Leave out ${forbiddenFields('delegated').map((f) => `"${f}"`).join(', ')} and "subtasks". "assignedRunner" and "assignedModel" are its planner's, which runs on that runner. An edit adds one with these same fields, its check in the same batch; it cannot be merged or split, or become another type of task.`,
+    `- ${TASK_KINDS.delegated.topLevelOnly ? 'Only a top-level task can be one. ' : ''}It has "goal" in place of "prompt". Leave out ${taughtForbiddenFields('delegated').map((f) => `"${f}"`).join(', ')} and "subtasks". "assignedRunner" and "assignedModel" are its planner's, which runs on that runner. An edit adds one with these same fields, its check in the same batch; it cannot be merged or split, or become another type of task.`,
     `- "budget" is required: "tokens" comes out of what this plan has left, and "wallClockMs" is a time limit, a day when left out. As you start, this plan has ${tokens} tokens left, and the budgets of its delegated tasks still to run cannot together pass that: a change that takes them past it is refused, naming what is left then. A budget that runs out ends the task blocked. Every model call is charged its whole context, cache reads included, so a call costs tens of thousands of tokens and a planning turn is many calls. Its subplanner keeps ${SESSION_RESERVE_TOKENS} for its own turns and each task it starts needs ${SESSION_RESERVE_TOKENS} more free to start, so size a budget for those and for planning first, then for the work.`,
     '- "protectedPaths" is required unless "readOnly" is true: the paths its child may not change, from the repository\'s root, whatever their case. A folder covers everything in it. `*` is the one wildcard, `**` crossing folders, and a pattern with no slash matches that name at any depth, so "**/*.test.ts" and "*.test.ts" are the same rule. List what its check runs and the configuration that runs it, since a child that rewrites the check turns it green without the work. A change to one fails the task. A goal that must edit one of them needs a read-only AI check told to read that change.',
     `- Every delegated task needs a check: a task that depends on it directly and is a read-only AI task, or a script task with "readOnly": true, which runs sealed in a throwaway worktree cut from the integration tip, past no merge gate. Keep a check out of its child's reach: a goal never names it. On a "readOnly" delegated task, which answers a question and lands nothing, the check must be a read-only AI task, which reads its handoff.`,
@@ -745,7 +760,7 @@ function buildConversationBody(
     'PLAN FORMAT:',
     tools ? 'submit_plan takes {"tasks": [...]}, every task in this shape:' : 'Generate a task plan using this JSON format:',
     '',
-    ...planJsonExample(tools ? 'a runner id from list_runners' : runners.join('|'), true, modelInvocableTaskSkills(variant.skills ?? []).length > 0),
+    ...planJsonExample(tools ? 'a runner id from list_runners' : runners.join('|'), true, modelInvocableTaskSkills(variant.skills ?? []).length > 0, declaresRepos(variant.isolatedExecution)),
     '',
     'A script task runs its body with no model and nobody to ask, so full test suites and privileged work (container or sandbox e2e, docker, sysctl, mounts) go in one. Its shape:',
     '{ "id": "push-1", "order": 3, "title": "Push the release branch", "description": "What it does", "type": "script", "dependencies": ["task-2"], "commands": [["git", "push", "origin", "release"]], "sliceType": "AFK" }',
@@ -754,7 +769,7 @@ function buildConversationBody(
     '- "timeoutMs" is its time limit in milliseconds; ten minutes when left out.',
     '- "outsideCheckout": true (CHANGE AND OPS TASKS) runs it in a scratch folder, so it names what it reads in full: gh --repo owner/name.',
     '{ "id": "ci-1", "order": 4, "title": "Wait for CI", "description": "Passes when CI does", "type": "script", "dependencies": ["push-1"], "commands": [["gh", "run", "watch", "--repo", "owner/name", "--exit-status"]], "outsideCheckout": true, "sliceType": "AFK" }',
-    `- ${TASK_KINDS.script.topLevelOnly ? 'Only a top-level task can be one. ' : ''}Leave out ${forbiddenFields('script').map((f) => `"${f}"`).join(', ')}.`,
+    `- ${TASK_KINDS.script.topLevelOnly ? 'Only a top-level task can be one. ' : ''}Leave out ${taughtForbiddenFields('script').map((f) => `"${f}"`).join(', ')}.`,
     '',
     'A research task is a read-only AI task with "research": true (see READ-ONLY TASKS below). Its prompt is a brief that stands alone:',
     '{ "id": "scout-1", "order": 2, "title": "Why does the cache serve stale entries?", "description": "Reports the evidence for and against one hypothesis", "type": "ai", "dependencies": [], "prompt": "Hypothesis: entries are keyed by path, so a rename keeps the old entry. Start at src/cache/store.ts. Reproduce it with a test in your own worktree. Report: whether it holds, the evidence for and against it with file:line references, and the command you ran with its result.", "readOnly": true, "research": true, "autonomy": "AFK", "sliceType": "AFK" }',
@@ -770,6 +785,7 @@ function buildConversationBody(
     '- "sliceType": Same vocabulary as autonomy.',
     '- User tasks (type "user") always have sliceType "HITL".',
     '- "sliceType" is required on every task, and "autonomy" on every "ai" task, at every depth — a "subtasks" entry is a full task object with the same required fields, not a bare label.',
+    ...(declaresRepos(variant.isolatedExecution) ? [REPOS_RULE] : []),
     '',
     ...taskSkillsSection(variant.skills ?? []),
     'DEPENDENCY & PARALLELISM:',
@@ -911,7 +927,7 @@ function corePlannerPrompt(isolatedExecution: IsolatedExecution, tools = false):
   '',
   tools ? 'submit_plan takes a plan using this schema:' : 'Generate a task plan using this JSON format:',
   '',
-  ...planJsonExample('{{RUNNER_CHOICES}}', false, false),
+  ...planJsonExample('{{RUNNER_CHOICES}}', false, false, declaresRepos(isolatedExecution)),
   '',
   'VERTICAL SLICE PLANNING:',
   'Design each task as a VERTICAL TRACER-BULLET SLICE — a narrow but complete, independently demoable path that cuts through all layers (schema → backend logic → API/route → UI/consumer → tests). Do not create horizontal layer-by-layer tasks (e.g. "build all models", then "build all routes", then "build all tests"). Each slice should stand alone as a working end-to-end increment.',
@@ -926,6 +942,7 @@ function corePlannerPrompt(isolatedExecution: IsolatedExecution, tools = false):
   '- AFK tasks have no "userSteps", since they are fully autonomous. HITL tasks may hold userSteps for the human touchpoints.',
   '- User tasks (type "user") always have sliceType "HITL" and must include "userSteps".',
   '- "sliceType" is required on every task, and "autonomy" on every "ai" task, at every depth — a "subtasks" entry is a full task object with all the same required fields, not a bare label.',
+  ...(declaresRepos(isolatedExecution) ? [REPOS_RULE] : []),
   '',
   ...taskSkillsSection([]),
   'DEPENDENCY & PARALLELISM RULES:',

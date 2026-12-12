@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef } from 'react';
 import { Pin, Plus } from 'lucide-react';
-import { controlledFrom } from '@ordewell/core/plan-utils';
+import { bytesWord, controlledFrom } from '@ordewell/core/plan-utils';
 import { IconButton, LoadingState, StatusIndicator, type StatusId } from '@ordewell/ui/design';
 import type { DaemonStatus } from '../../../shared/bridge';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
+import { callDaemon } from '../../session/daemon';
 import { holderShort, joinedShort } from '../../session/holder';
 import { useSession } from '../../session/useSession';
 import { pinnedFirst, type SessionRow } from '../../sessions';
@@ -80,12 +81,12 @@ function awayWords(status: DaemonStatus | undefined): string {
 
 /**
  * `remote`: the folder is on another machine, so each row says who there holds it, a thing nobody here can see (ADR-0084 M6).
- * `pins`: the key this window's pinned sessions are kept under on this computer (see {@link pinKey}); its folder's path by default.
+ * `pins`: the key that tells this window's pin list from another's, and named its pins in this computer's prefs before the daemon kept them (see {@link pinKey}); its folder's path by default.
  */
 export function Sessions({ host, remote = false, pins: pinsKey = host.workspace }: { host: DaemonHost; remote?: boolean; pins?: string }): JSX.Element {
   const daemon = useDaemonStatus();
   const connected = daemon?.state === 'connected';
-  const { sessionId, goal, state, link, readOnly, presence } = useSession(host);
+  const { sessionId, goal, state, link, readOnly, presence, sessionsRevision } = useSession(host);
   const joined = link?.kind === 'joined' ? joinedShort(link.holder) : undefined;
   // A read-only view draws its holder's saved file and hears none of its run, so its row is the list's to say, as any other's.
   const ownId = readOnly ? undefined : sessionId;
@@ -97,10 +98,11 @@ export function Sessions({ host, remote = false, pins: pinsKey = host.workspace 
   const live = progress ? { status: 'running' as const, word: `Running ${progress.done}/${progress.total}` } : planning;
   // Read again when the session changes, the planner names a new one's goal,
   // the open plan moves on (approved, running, done), or its run stops being
-  // live, which leaves the saved status as it was: each is a row this list
-  // lacks or shows stale. Every other row's run is the list's own word.
-  const sessions = useSessionList(host.workspace, connected, ownId, JSON.stringify([sessionId, goal, planStatus, progress !== undefined]));
-  const { pins, toggle } = useSessionPins(pinsKey);
+  // live, which leaves the saved status as it was, or the daemon says the
+  // list changed on another surface: each is a row this list lacks or shows
+  // stale. Every other row's run is the list's own word.
+  const sessions = useSessionList(host.workspace, connected, ownId, JSON.stringify([sessionId, goal, planStatus, progress !== undefined, sessionsRevision]));
+  const { pins, toggle } = useSessionPins(host.workspace, pinsKey, sessionsRevision, connected);
   const idBase = useId();
   const list = useRef<HTMLUListElement>(null);
   // A pinned or unpinned row moves, and the keyboard's place moves with its button.
@@ -120,8 +122,12 @@ export function Sessions({ host, remote = false, pins: pinsKey = host.workspace 
   if (sessions === undefined) return <LoadingState label="Loading sessions…" />;
   if (typeof sessions === 'string') return <p className="frame-empty error">{sessions}</p>;
   if (sessions.length === 0) return <p className="frame-empty">No sessions yet. Describe a goal to the planner.</p>;
-  const listed = sessions.map((session) => session.id);
   const pinnedIds = new Set(pins);
+  const openRow = (id: string): void => {
+    void host.open(id);
+    // The user opening it, which no load or save says: every surface's list hears it as its lastOpenedAt.
+    void callDaemon('sessions.open', { id, workspace: host.workspace }).catch(() => undefined);
+  };
   return (
     <ul ref={list} className="sessions" aria-disabled={connected ? undefined : 'true'}>
       {pinnedFirst(sessions, pins).map((session, index) => {
@@ -142,14 +148,14 @@ export function Sessions({ host, remote = false, pins: pinsKey = host.workspace 
               aria-current={session.id === sessionId ? 'true' : undefined}
               disabled={!connected}
               title={session.goal || session.id}
-              onClick={() => { if (session.id !== sessionId) void host.open(session.id); }}
+              onClick={() => { if (session.id !== sessionId) openRow(session.id); }}
             >
               <span className="session-goal" id={goalId}>{session.goal || session.id}</span>
               <span className="session-meta">
                 {joined && session.id === sessionId && <span className="session-joined" role="img" aria-label={`Joined · ${joined}`} title={`Joined · ${joined}`}>⇄</span>}
                 <StatusIndicator status={status} size={12} />
                 <span className="session-status">{word}</span>
-                <span className="muted">· {session.taskCount} {session.taskCount === 1 ? 'task' : 'tasks'}{when && ` · ${when}`}</span>
+                <span className="muted">· {session.taskCount} {session.taskCount === 1 ? 'task' : 'tasks'}{session.dataBytes !== undefined && ` · ${bytesWord(session.dataBytes)}`}{when && ` · ${when}`}</span>
               </span>
               {heldBy && <span className="session-held">Held by {holderShort(heldBy)}</span>}
               {controlled && <span className="session-controlled">{controlled}</span>}
@@ -162,7 +168,7 @@ export function Sessions({ host, remote = false, pins: pinsKey = host.workspace 
               aria-describedby={goalId}
               data-session={session.id}
               disabled={!connected}
-              onClick={() => { refocus.current = session.id; void toggle(session.id, listed); }}
+              onClick={() => { refocus.current = session.id; void toggle(session.id); }}
             />
           </li>
         );

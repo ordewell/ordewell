@@ -74,6 +74,21 @@ describe('read-only runner profiles (ADR-0046)', () => {
     }
   });
 
+  it("allows a read of the session's attachments folder outside both roots, and only a read", () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ordewell-read-attachments-'));
+    dirs.push(dir);
+    const cwd = join(dir, 'task');
+    const workspaceRoot = join(dir, 'workspace');
+    const attachments = join(dir, 'state', '.ordewell', 'sessions', 's1', 'attachments');
+    for (const root of [cwd, workspaceRoot, attachments]) mkdirSync(root, { recursive: true });
+    writeFileSync(join(attachments, 'a.png'), 'png');
+    const file = join(attachments, 'a.png');
+    expect(decideReadOnlyTaskPermission({ kind: 'path', path: file, directory: false }, { cwd, workspaceRoot, attachments })).toEqual({ decision: 'allow' });
+    expect(decideReadOnlyTaskPermission({ kind: 'path', path: file, directory: false }, { cwd, workspaceRoot })).toMatchObject({ decision: 'deny' });
+    // A write tool's request is refused there as everywhere.
+    expect(decideReadOnlyTaskPermission({ kind: 'other', note: 'write' }, { cwd, workspaceRoot, attachments })).toMatchObject({ decision: 'deny' });
+  });
+
   it('keeps a confined read, a language server\'s, to the task worktree, as it was before it was asked', () => {
     const dir = mkdtempSync(join(tmpdir(), 'ordewell-read-confined-'));
     dirs.push(dir);
@@ -116,6 +131,16 @@ describe('read-only runner profiles (ADR-0046)', () => {
     const config = JSON.parse(OPENCODE_ORDEWELL.configContent(undefined, null, 'readOnlyTask', {}, site)!) as { permission: { external_directory: unknown } };
     expect(config.permission.external_directory).toEqual({ '*': 'deny', '/task/*': 'allow', '/workspace/*': 'allow' });
     expect(JSON.stringify(readOnlySessionRules(site))).not.toContain('/scratch/attempt-1');
+  });
+
+  // A child plan's workspace is a task worktree, and the session's attachments live under the root state root, outside both.
+  it('names the session\'s attachments folder among OpenCode\'s external directories, for 1.x and 2.x alike', () => {
+    const site = { cwd: '/ws/.ordewell/worktrees/p/child/t', workspaceRoot: '/ws/.ordewell/worktrees/p/child', attachments: '/ws/.ordewell/sessions/s1/attachments' };
+    const config = JSON.parse(OPENCODE_ORDEWELL.configContent(undefined, null, 'readOnlyTask', {}, site)!) as { permission: { external_directory: unknown } };
+    expect(config.permission.external_directory).toEqual({ '*': 'deny', [`${site.cwd}/*`]: 'allow', [`${site.workspaceRoot}/*`]: 'allow', [`${site.attachments}/*`]: 'allow' });
+    expect(readOnlySessionRules(site)).toContainEqual({ action: 'external_directory', resource: `${site.attachments}/*`, effect: 'allow' });
+    // A task with no files names no folder.
+    expect(JSON.stringify(readOnlySessionRules({ cwd: site.cwd, workspaceRoot: site.workspaceRoot }))).not.toContain('attachments');
   });
 
   it('hands a read-only attempt\'s runner the scratch its own shell names, asked at each read', async () => {

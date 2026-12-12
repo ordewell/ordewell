@@ -271,7 +271,7 @@ describe('a request that really died after it went out still reconciles', () => 
     const { api, counts } = realApi((options) => String(options.path).includes('/converse/message')
       ? { kind: 'reset' }
       : { kind: 'answer', body: JSON.stringify({ ok: true, plan: PLAN, goal: 'g', plannerTurnId: 't1' }) });
-    const t = tui(api, { sessionId: 's1', planner: 'planning', queuedPrompts: ['and the tests'] });
+    const t = tui(api, { sessionId: 's1', planner: 'planning', queuedPrompts: [{ text: 'and the tests' }] });
     await t.run({ type: 'sendMessage', sessionId: 's1', message: 'first' });
 
     expect(lossLines(t).length).toBeGreaterThan(0);
@@ -280,7 +280,7 @@ describe('a request that really died after it went out still reconciles', () => 
     expect(t.state.sessionId).toBe('s1');
     expect(t.state.planner).toBe('awaiting');
     expect(t.state.turnGate.open).toBe('t1');
-    expect(t.state.queuedPrompts).toEqual(['and the tests']);
+    expect(t.state.queuedPrompts).toEqual([{ text: 'and the tests' }]);
     expect(t.effects.filter((e) => e.type === 'sendMessage')).toEqual([]);
   });
 
@@ -288,7 +288,7 @@ describe('a request that really died after it went out still reconciles', () => 
     const { api, counts } = realApi((options) => String(options.path).includes('/converse/message')
       ? { kind: 'hangup' }
       : { kind: 'answer', body: JSON.stringify({ ok: true, plan: PLAN, goal: 'g' }) });
-    const t = tui(api, { sessionId: 's1', planner: 'planning', queuedPrompts: ['and the tests'] });
+    const t = tui(api, { sessionId: 's1', planner: 'planning', queuedPrompts: [{ text: 'and the tests' }] });
     await t.run({ type: 'sendMessage', sessionId: 's1', message: 'first' });
 
     expect(lossLines(t).length).toBeGreaterThan(0);
@@ -310,7 +310,7 @@ describe('the lost-reply warning says why the request failed', () => {
     const { api, counts } = realApi((options) => String(options.path).includes('/converse/message')
       ? { kind: 'timeout', afterMs: 150 }
       : { kind: 'answer', body: JSON.stringify({ ok: true, plan: PLAN, goal: 'g', plannerTurnId: 't1' }) });
-    const t = tui(api, { sessionId: 's1', planner: 'planning', queuedPrompts: ['and the tests'] });
+    const t = tui(api, { sessionId: 's1', planner: 'planning', queuedPrompts: [{ text: 'and the tests' }] });
     await t.run({ type: 'sendMessage', sessionId: 's1', message: prompt });
 
     const line = diagnostics(t);
@@ -323,7 +323,7 @@ describe('the lost-reply warning says why the request failed', () => {
     expect(counts.send).toBe(1);
     expect(t.state.planner).toBe('awaiting');
     expect(t.state.turnGate.open).toBe('t1');
-    expect(t.state.queuedPrompts).toEqual(['and the tests']);
+    expect(t.state.queuedPrompts).toEqual([{ text: 'and the tests' }]);
   });
 
   it('names a timeout on a turn that had no bound at all, without claiming one', async () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createAnthropicMessagesClient, requestBody } from '../adapters/anthropicMessages';
 import { ModelError } from '../ModelError';
 import type { ModelEvent, ModelMessage, ModelRequest } from '../types';
-import { BASE_REQUEST, collect, failure, fixture, refusal, replay, sse, type Replay } from './replay';
+import { BASE_REQUEST, collect, failure, fixture, refusal, replay, sse, WITH_FILES, type Replay } from './replay';
 
 const recorded = (name: string) => sse(fixture('anthropic-messages', name));
 
@@ -207,6 +207,26 @@ describe('anthropic-messages adapter: streams', () => {
     const reason = new Error('stopped by the user');
     controller.abort(reason);
     expect(await failure(clientFor(replay(recorded('text.sse'))), BASE_REQUEST, controller.signal)).toBe(reason);
+  });
+});
+
+describe('anthropic-messages adapter: files', () => {
+  it('sends an image as a base64 image block and a PDF as a document block, ahead of the text', async () => {
+    const transport = replay(recorded('text.sse'));
+    await collect(clientFor(transport), WITH_FILES);
+    expect(transport.sent[0].body.messages).toEqual([{
+      role: 'user',
+      content: [
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } },
+        { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0xLjc=' } },
+        { type: 'text', text: 'What does this show?' },
+      ],
+    }]);
+  });
+
+  it('sends no stand-in text beside files when the message has no words', () => {
+    const body = requestBody({ ...BASE_REQUEST, messages: [{ role: 'user', text: ' ', parts: [{ type: 'image', mime: 'image/jpeg', data: '/9j/' }] }] });
+    expect(body.messages[0].content).toEqual([{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: '/9j/' } }]);
   });
 });
 

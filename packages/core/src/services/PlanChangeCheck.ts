@@ -11,6 +11,8 @@ import { SCRIPT_PAST_THE_RULES, delegatedRequest, mandateRefusalText, missingGra
 import { planSize, scopeOverlaps } from '../models/Delegation';
 import { scriptBodyOf } from '../models/ScriptTask';
 import { effectRuleFor } from './effectAllowlist';
+import type { IsolatedExecution } from './plannerModes';
+import type { Attachment } from '../models/Attachment';
 
 /**
  * When a planner's change is checked: as the planner submits it, where a
@@ -104,6 +106,14 @@ export interface PlanChangeScope {
   guard?(before: readonly Task[], after: readonly Task[]): string | undefined;
   /** The node, below the root: a child's change is held to its mandate, where a commit would otherwise approve with no command (ADR-0056 M6). Absent, or undefined, at the root. */
   child?(): NodeAuthority | undefined;
+  /**
+   * The run's repo group as the planner was told it (`plannerLayout`), which
+   * each task's `repos` are held to. Absent, or undefined, where tasks share
+   * the workspace root: no task declares what it writes there.
+   */
+  repos?(): readonly string[] | undefined;
+  /** The files the conversation's messages were sent with, which a task's `attachments` may name; absent, none were. */
+  attachments?(): readonly Attachment[];
 }
 
 /** What a whole plan's JSON is held to as it is submitted. */
@@ -111,6 +121,10 @@ export interface PlanIntake {
   runners: RunnerId[];
   runnerModes?: Record<RunnerId, RunnerModeInfo[]>;
   autonomousDefault?: boolean;
+  /** The run's repo group, which each task's `repos` are held to. */
+  repos?: readonly string[];
+  /** The files a task's `attachments` may name. */
+  attachments?: readonly Attachment[];
 }
 
 const NO_SKILLS: SkillCheck = { errors: [], warnings: [] };
@@ -143,7 +157,7 @@ export class PlanChangeCheck {
   intake(): PlanIntake {
     const runners = this.scope.runners('plan');
     const { runnerModes, autonomousDefault } = this.scope.catalog(runners);
-    return { runners, ...(runnerModes ? { runnerModes } : {}), ...(autonomousDefault !== undefined ? { autonomousDefault } : {}) };
+    return { runners, ...(runnerModes ? { runnerModes } : {}), ...(autonomousDefault !== undefined ? { autonomousDefault } : {}), ...this.repoRules(), ...this.fileRules() };
   }
 
   /**
@@ -185,17 +199,32 @@ export class PlanChangeCheck {
   private read<P extends CheckPhase>(change: PlannerChange<P>, phase: P): PlanTasksResult | undefined {
     if (change.kind !== 'plan' || phase !== 'submit') return undefined;
     const { runners, runnerModes, autonomousDefault } = this.intake();
-    return validatePlanTasks({ tasks: change.tasks }, runners, runnerModes, autonomousDefault, this.delegation());
+    return validatePlanTasks({ tasks: change.tasks }, runners, runnerModes, autonomousDefault, this.intakeRules());
+  }
+
+  /** What a new task is held to past the catalog, on every route: what may delegate, the repo group, and the files it may be handed. */
+  private intakeRules(): Pick<IntakeCatalog, 'delegationRefusal' | 'sealsScripts' | 'repos' | 'attachments'> {
+    return { ...this.repoRules(), ...this.delegation(), ...this.fileRules() };
+  }
+
+  private fileRules(): Pick<IntakeCatalog, 'attachments'> {
+    const attachments = this.scope.attachments?.();
+    return attachments?.length ? { attachments } : {};
   }
 
   /** Whether this node may write a delegated task: read on every route, since a parse that took one anyway would only be refused later (ADR-0055 D21). */
-  private delegation(): { delegationRefusal?: string | null; sealsScripts?: IntakeCatalog['sealsScripts'] } {
+  private delegation(): Pick<IntakeCatalog, 'delegationRefusal' | 'sealsScripts'> {
     const node = this.scope.node?.();
     if (!node) return {};
     return {
       delegationRefusal: node.mandate.grants.has('delegate') ? null : missingGrant(node.level, node.mandate, 'delegate'),
       ...(node.level > 0 ? { sealsScripts: (task) => runsSealed(node.mandate, task) } : {}),
     };
+  }
+
+  private repoRules(): Pick<IntakeCatalog, 'repos'> {
+    const repos = this.scope.repos?.();
+    return repos ? { repos } : {};
   }
 
   /**
@@ -212,7 +241,7 @@ export class PlanChangeCheck {
     const before = this.scope.tasks();
     const base = { before, runners, catalog };
     if (change.kind === 'ops') {
-      return { ...base, kind: 'ops', applied: applyTaskOps(before, change.ops, runners, catalog, this.scope.handles?.(), this.delegation()) };
+      return { ...base, kind: 'ops', applied: applyTaskOps(before, change.ops, runners, catalog, this.scope.handles?.(), this.intakeRules()) };
     }
     const written = read?.ok ? read.tasks : [...landing(change)];
     const resolved = resolveAssignments(written, before, catalog);
@@ -233,7 +262,7 @@ export class PlanChangeCheck {
       if (ungranted.length > 0) return this.refused(change, ungranted);
       // A landing plan waited out the rest of its reply, so the runners it was accepted against may be gone (ADR-0003 V1).
       const sealing = canSeal === false ? { canSeal } : {};
-      const broken = phase === 'land' || canSeal === false ? rewriteBreaches(before, tasks, runners, catalog.runnerModes, sealing) : [];
+      const broken = phase === 'land' || canSeal === false ? rewriteBreaches(before, tasks, runners, catalog.runnerModes, { ...sealing, ...this.repoRules() }) : [];
       skillErrors.push(...unprovided(tasks));
       if (broken.length > 0 || skillErrors.length > 0) return this.refused(change, [...broken, ...skillErrors]);
       const warnings = [...(read?.ok ? read.warnings ?? [] : []), ...skills.warnings, ...unsealedReadOnly(normal, canSeal)];
@@ -379,13 +408,13 @@ function rewriteBreaches(
   tasks: readonly Task[],
   runners: readonly RunnerId[],
   runnerModes: ChangeCatalog['runnerModes'],
-  sealing: { canSeal?: boolean },
+  rules: { canSeal?: boolean; repos?: readonly string[] },
 ): PlanTaskError[] {
-  const errors = checkPlanInvariants(tasks, runners, runnerModes, sealing);
+  const errors = checkPlanInvariants(tasks, runners, runnerModes, rules);
   const settled = new Set(flattenTasks(before).filter(isSettledTask).map((task) => task.id));
   if (settled.size === 0) return errors;
   const told = (error: PlanTaskError) => `${error.taskId ?? ''}\u0000${error.field}\u0000${error.message}`;
-  const fresh = new Set(newBreaches(before, tasks, runners, runnerModes).map(({ error }) => told(error)));
+  const fresh = new Set(newBreaches(before, tasks, runners, runnerModes, rules.repos).map(({ error }) => told(error)));
   return errors.filter((error) => !error.taskId || !settled.has(error.taskId) || fresh.has(told(error)));
 }
 
@@ -421,8 +450,10 @@ export function requestScope(request: {
   modelsByRunner?: AssignmentCatalog['modelsByRunner'];
   perRunnerAllowlist?: AssignmentCatalog['perRunnerAllowlist'];
   taskSkills?: SkillLookup;
+  /** Where the request said its tasks will work: a group's repos are what each task's `repos` are held to. */
+  isolatedExecution?: IsolatedExecution;
 }): PlanChangeScope {
-  const { taskSkills } = request;
+  const { taskSkills, isolatedExecution } = request;
   return {
     tasks: () => [],
     runners: () => request.runners,
@@ -433,5 +464,6 @@ export function requestScope(request: {
       ...(request.autonomousDefault !== undefined ? { autonomousDefault: request.autonomousDefault } : {}),
     }),
     ...(taskSkills ? { skills: () => taskSkills } : {}),
+    ...(isolatedExecution ? { repos: () => isolatedExecution.repos } : {}),
   };
 }

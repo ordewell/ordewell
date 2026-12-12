@@ -21,16 +21,16 @@ const AI_ASSIGNMENT = ['assignedModel', 'taskMode', 'autonomy', 'ops'] as const;
 
 // ADR-0035 and ADR-0055 D1: a script's body and a child's goal are not runner prompts.
 export const TASK_KINDS = {
-  ai: { forbidden: [], plannerEditForbidden: [], leaving: ['research'], entering: ['userSteps'], topLevelOnly: false, mayHaveSubtasks: true, runsInMode: true, hasRunner: true, mayBeOps: true, mayBeResearch: true },
+  ai: { forbidden: [], plannerEditForbidden: [], leaving: ['research', 'repos'], entering: ['userSteps'], topLevelOnly: false, mayHaveSubtasks: true, runsInMode: true, hasRunner: true, mayBeOps: true, mayBeResearch: true },
   user: { forbidden: [], plannerEditForbidden: [], leaving: [], entering: AI_ASSIGNMENT, topLevelOnly: false, mayHaveSubtasks: true, runsInMode: false, hasRunner: false, mayBeOps: false, mayBeResearch: false },
   script: {
-    forbidden: ['assignedRunner', 'assignedModel', 'thinkingEffort', 'taskMode', 'readOnly', 'prompt', 'skills', 'userSteps', 'ops', 'subtasks'],
+    forbidden: ['assignedRunner', 'assignedModel', 'thinkingEffort', 'taskMode', 'readOnly', 'prompt', 'skills', 'userSteps', 'ops', 'repos', 'subtasks'],
     plannerEditForbidden: PLANNER_EDIT_FIELDS,
     leaving: ['commands', 'script', 'timeoutMs', 'outsideCheckout'], entering: [...AI_ASSIGNMENT, 'prompt', 'skills', 'userSteps'],
     topLevelOnly: true, mayHaveSubtasks: false, runsInMode: false, hasRunner: false, mayBeOps: false, mayBeResearch: false,
   },
   delegated: {
-    forbidden: ['prompt', 'taskMode', 'skills', 'userSteps', 'ops', 'commands', 'script', 'timeoutMs', 'outsideCheckout', 'research'],
+    forbidden: ['prompt', 'taskMode', 'skills', 'userSteps', 'ops', 'repos', 'commands', 'script', 'timeoutMs', 'outsideCheckout', 'research'],
     plannerEditForbidden: PLANNER_EDIT_FIELDS,
     leaving: [], entering: [],
     topLevelOnly: true, mayHaveSubtasks: false, runsInMode: false, hasRunner: true, mayBeOps: false, mayBeResearch: false,
@@ -39,6 +39,15 @@ export const TASK_KINDS = {
 
 export function forbiddenFields(kind: TaskType, boundary: 'task' | 'plannerEdit' = 'task'): readonly Field[] {
   return boundary === 'plannerEdit' ? TASK_KINDS[kind].plannerEditForbidden : TASK_KINDS[kind].forbidden;
+}
+
+/**
+ * What a planner is told to leave out of a kind. `repos` is taught with the
+ * repo group, where there is one (ADR-0014): a planner with none never hears
+ * of the field, so naming it would only cost every planner turn.
+ */
+export function taughtForbiddenFields(kind: TaskType): readonly Field[] {
+  return forbiddenFields(kind).filter((field) => field !== 'repos');
 }
 
 /**

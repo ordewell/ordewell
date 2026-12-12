@@ -1,4 +1,4 @@
-import type { AccountLimitSnapshot, GlobalRunSettings, IsolationPreview } from '@ordewell/core';
+import type { AccountLimitSnapshot, Attachment, GlobalRunSettings, IsolationPreview } from '@ordewell/core';
 import type { SurfacePlan, DiscoveredModel, RunnerId, RunnerSignIn, RunActivity, RunView, RunTask, AiProvider } from '@ordewell/core';
 import { DEFAULT_RUNNERS, EMPTY_HOLD, EMPTY_RUN, IDLE_ACTIVITY, type PromptHold } from '@ordewell/core/plan-utils';
 import type { HostToWebview, PlannerBackend, RunnerMeta, SharedPrompt } from '../shared/protocol';
@@ -21,6 +21,8 @@ export interface ModelOption {
   apiProvider?: AiProvider;
   description?: string;
   pricing?: string;
+  /** Whether the model reads images, where its catalog lists its inputs; absent when unknown. */
+  readsImages?: boolean;
 }
 
 /** A question waiting on the person, as the card draws it. */
@@ -69,8 +71,8 @@ export interface HostState {
   queue: SharedPrompt[];
   /** The plan the last word on it named, which an edit made now is made on. */
   planRevision: string | undefined;
-  /** The last queued text the host gave back; `seq` makes a repeat of the same words land again. */
-  unsent: { text: string; seq: number } | null;
+  /** The last queued text the host gave back, with its files; `seq` makes a repeat of the same words land again. */
+  unsent: { text: string; seq: number; attachments?: Attachment[] } | null;
   modesByRunner: Record<string, RunnerMode[]>;
   /** The one line a runner's modes being off on this host puts above the plan, with the page that explains it. */
   runnerNotice: { line: string; docs: string } | null;
@@ -287,6 +289,8 @@ export function resetSession(state: HostState, kind: SessionResetKind): HostStat
   next.isExecuting = false;
   next.held = EMPTY_HOLD;
   next.queue = [];
+  // A composer drawn for another session must not take it again: its files are the old session's.
+  next.unsent = null;
   next.stopped = kind === 'new';
   next.sessionCleared = kind === 'new';
   return next;
@@ -566,7 +570,10 @@ export function reduceHost(state: HostState, action: HostAction): HostState {
       return { ...state, error: '', errorCode: undefined, errorResend: undefined, errorSignIn: undefined };
 
     case 'promptUnsent':
-      return { ...state, unsent: { text: action.text, seq: (state.unsent?.seq ?? 0) + 1 } };
+      return {
+        ...state,
+        unsent: { text: action.text, seq: (state.unsent?.seq ?? 0) + 1, ...(action.attachments?.length ? { attachments: action.attachments } : {}) },
+      };
 
     case 'setTaskSkills':
       return { ...state, taskSkills: action.skills ?? [] };

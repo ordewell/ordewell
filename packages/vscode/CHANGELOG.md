@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-12
+
+### Added
+
+- Paste or drop images and PDFs on the composer to send them with your message. An image is shrunk to fit 2000 px and 5 MB, and a message takes up to 10 files of 20 MB each. The planner sees the files and can hand them to the tasks that need them. Remove attachments deletes a session's files after asking.
+- Pin sessions from the session quick pick. Pins belong to the workspace, so a pin made in VS Code shows in the desktop app and the terminal app, and theirs show here.
+- The session quick pick shows how much disk each session uses. A session whose logs were removed after 60 days without being opened says so when you open it.
+- In a workspace of several repositories, a change task may list the repos it writes. With no list, it may write every repo, as before. With a list, work in a repo it did not list is refused when it lands, and the task waits on you with its work kept. The list is not yet a sandbox: the runner can still write to other repos while it runs, and only the landing refuses those writes.
+
+### Changed
+
+- A script task's output file keeps its first and last 1 MB. Output up to 2 MB is kept whole.
+
 ## [0.16.4] - 2026-12-11
 
 ### Fixed

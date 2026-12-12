@@ -38,11 +38,50 @@ const LOG_TAIL_CHARS = 16_000;
 const OUTPUT_KEPT_CHARS = 256 * 1024;
 
 /**
- * The most an attempt's own file keeps. It is a guard against a runaway
- * command filling the disk, not a budget: the log's ends are what is bounded
- * for reading, and this is the whole output a failure is looked up in.
+ * How much of each end an attempt's own file keeps: its first and its last
+ * 1 MB, so an output of up to 2 MB is whole. Past that the middle is dropped,
+ * and a line between the ends says how much: a runaway command cannot fill the
+ * disk, and the start and the end, where a failure is looked for, are kept.
+ * Measured in the file's UTF-8 bytes: a character can take up to four of them.
  */
-const FULL_OUTPUT_MAX_CHARS = 64 * 1024 * 1024;
+const FULL_OUTPUT_END_BYTES = 1024 * 1024;
+
+/** The halves of a character past U+FFFF, which a cut must never split. */
+const isHighSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff;
+const isLowSurrogate = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff;
+
+/** The UTF-8 bytes of one code unit that is not half of a pair; a lone half is written as U+FFFD, three bytes. */
+const unitBytes = (unit: number): number => (unit < 0x80 ? 1 : unit < 0x800 ? 2 : 3);
+
+/** How many code units of `text`'s start fit in `budget` UTF-8 bytes, never splitting a character. */
+function headWithin(text: string, budget: number): number {
+  if (Buffer.byteLength(text, 'utf8') <= budget) return text.length;
+  let end = 0;
+  let bytes = 0;
+  while (end < text.length) {
+    const pair = isHighSurrogate(text.charCodeAt(end)) && isLowSurrogate(text.charCodeAt(end + 1));
+    const size = pair ? 4 : unitBytes(text.charCodeAt(end));
+    if (bytes + size > budget) break;
+    bytes += size;
+    end += pair ? 2 : 1;
+  }
+  return end;
+}
+
+/** Where the end of `text` that fits in `budget` UTF-8 bytes starts, never splitting a character. */
+function tailWithin(text: string, budget: number): number {
+  if (Buffer.byteLength(text, 'utf8') <= budget) return 0;
+  let start = text.length;
+  let bytes = 0;
+  while (start > 0) {
+    const pair = start > 1 && isLowSurrogate(text.charCodeAt(start - 1)) && isHighSurrogate(text.charCodeAt(start - 2));
+    const size = pair ? 4 : unitBytes(text.charCodeAt(start - 1));
+    if (bytes + size > budget) break;
+    bytes += size;
+    start -= pair ? 2 : 1;
+  }
+  return start;
+}
 
 /**
  * How long after a step's 'exit' its pipes get to close: long enough for its
@@ -82,14 +121,12 @@ export interface ScriptRunnerDeps {
   /** How the launch seam looks a program up on Windows (ADR-0010); the real filesystem and environment unless set. */
   launch?: Pick<LaunchDeps, 'exists' | 'comSpec' | 'powerShell' | 'pathExt'>;
   /**
-   * Where an attempt's whole output is streamed, beside its task log: the log
-   * keeps only the ends of a long output, and a failure is often in the
-   * middle. Prepares the file's directory and returns its path; none is kept
-   * without it.
+   * Where an attempt's output is streamed, beside its task log: the log keeps
+   * only the ends of a long output, and a failure is often in the middle. The
+   * file keeps far more ({@link FULL_OUTPUT_END_BYTES}). Prepares the file's
+   * directory and returns its path; none is kept without it.
    */
   fullOutputFile?: (taskId: string, attempt: number) => string;
-  /** The most characters that file keeps; the {@link FULL_OUTPUT_MAX_CHARS} guard unless a test sets one. */
-  fullOutputMaxChars?: number;
 }
 
 /** What one step is launched as: a program and its arguments, or a script for the host shell. */
@@ -110,7 +147,7 @@ interface ScriptSessionSetup {
   platform: NodeJS.Platform;
   launch: LaunchDeps;
   shell: () => ResearchShell;
-  fullOutput?: { file: string; maxChars: number };
+  fullOutput?: { file: string };
   /** A read-only script runs here, or not at all (ADR-0055 D8). */
   sealed?: TaskShell;
   /** The lease's container, which every step runs in (ADR-0059 L5). */
@@ -156,7 +193,8 @@ export class ScriptSession extends AbstractRunnerSession {
   private logged = 0;
   private logTail = '';
   private omitted = 0;
-  private full: { file: string; stream: fs.WriteStream; written: number; dropped: number; failed: boolean } | null = null;
+  /** The attempt's own file: its head as it streams; its tail, held here, once the step ends. */
+  private full: { file: string; stream: fs.WriteStream; written: number; headDone: boolean; tail: string[]; tailBytes: number; dropped: number; failed: boolean } | null = null;
   /** Aborted to end a sealed step, which has no process of its own here to signal. */
   private readonly sealedEnd = new AbortController();
   private markGone!: () => void;
@@ -408,7 +446,7 @@ export class ScriptSession extends AbstractRunnerSession {
     const target = this.setup.fullOutput;
     if (!target) return;
     const stream = fs.createWriteStream(target.file);
-    const full = { file: target.file, stream, written: 0, dropped: 0, failed: false };
+    const full = { file: target.file, stream, written: 0, headDone: false, tail: [] as string[], tailBytes: 0, dropped: 0, failed: false };
     // A full disk or a missing directory loses the file, never the task's run or its verdict.
     stream.on('error', (err) => {
       if (!full.failed) console.error(`[ScriptSession] could not save the output of ${this.id} to ${target.file}:`, err);
@@ -417,22 +455,45 @@ export class ScriptSession extends AbstractRunnerSession {
     this.full = full;
   }
 
+  /** Streams the head to the file; past it, holds the latest text for the tail, at most twice its size. */
   private saveOutput(text: string): void {
     const full = this.full;
     if (!full || full.failed) return;
-    const kept = text.slice(0, Math.max(0, this.setup.fullOutput!.maxChars - full.written));
-    full.dropped += text.length - kept.length;
-    if (!kept) return;
-    full.written += kept.length;
-    full.stream.write(kept);
+    // A character that would cross the end of the head goes to the tail whole, with the rest.
+    const head = full.headDone ? '' : text.slice(0, headWithin(text, FULL_OUTPUT_END_BYTES - full.written));
+    if (head) {
+      full.written += Buffer.byteLength(head, 'utf8');
+      full.stream.write(head);
+    }
+    const rest = text.slice(head.length);
+    if (!rest) return;
+    // Once any text has gone to the tail, none may go to the head after it.
+    full.headDone = true;
+    full.tail.push(rest);
+    full.tailBytes += Buffer.byteLength(rest, 'utf8');
+    if (full.tailBytes >= 2 * FULL_OUTPUT_END_BYTES) this.trimTail(full);
   }
 
-  /** Resolves once the file is on disk, so a reader of the exit finds it whole. */
+  /** Drops what came before the tail, counting it. */
+  private trimTail(full: NonNullable<ScriptSession['full']>): void {
+    const held = full.tail.join('');
+    // The tail keeps what the head left of the two ends: bytes the head gave up to keep a character whole come back here.
+    const kept = held.slice(tailWithin(held, 2 * FULL_OUTPUT_END_BYTES - full.written));
+    full.dropped += held.length - kept.length;
+    full.tail = [kept];
+    full.tailBytes = Buffer.byteLength(kept, 'utf8');
+  }
+
+  /** Writes the tail after the head, with a line between them for what was dropped; resolves once the file is on disk, so a reader of the exit finds it whole. */
   private async closeFullOutput(): Promise<ScriptFullOutput | undefined> {
     const full = this.full;
     if (!full) return undefined;
     this.full = null;
-    if (!full.failed && full.dropped > 0) full.stream.write(`\n[Ordewell stopped saving output here: ${full.dropped} more characters were not saved]\n`);
+    if (!full.failed) {
+      this.trimTail(full);
+      if (full.dropped > 0) full.stream.write(`\n[Ordewell dropped ${full.dropped} characters of output here, keeping its first and last ${FULL_OUTPUT_END_BYTES} bytes]\n`);
+      if (full.tail[0]) full.stream.write(full.tail[0]);
+    }
     await new Promise<void>((resolve) => {
       // A stream that failed to open is already closed, and says so only once.
       if (full.stream.closed) { resolve(); return; }
@@ -541,7 +602,7 @@ export class ScriptRunner extends AbstractRunner<ScriptSession> {
       shell: this.deps.shell ?? (() => resolveResearchShell()),
       ...(opts.sealed ? { sealed: opts.sealed } : {}),
       ...(opts.placement ? { placement: opts.placement } : {}),
-      ...(fullOutput ? { fullOutput: { file: fullOutput, maxChars: this.deps.fullOutputMaxChars ?? FULL_OUTPUT_MAX_CHARS } } : {}),
+      ...(fullOutput ? { fullOutput: { file: fullOutput } } : {}),
     });
     this.registerSession(session.id, session);
     session.begin();

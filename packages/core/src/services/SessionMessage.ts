@@ -1,4 +1,5 @@
 import type { MachineLabel } from '../models/Machine';
+import type { Attachment } from '../models/Attachment';
 import type { AccountLimitSnapshot } from '../models/AccountLimits';
 import type { RunnerSignIn } from './signInHint';
 import { rejoinPlanTree, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type LegacyPlanState, type PlanState, type PendingPlanTurn, type PlannerCompaction, type PlanSender, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
@@ -17,6 +18,7 @@ import type { IsolationHandoff, IsolationMergeResult, TaskIsolation } from '../i
 import type { QueuedTaskMessage } from '../interfaces/IRunner';
 import { canContinue } from './continuation';
 import { skillLoadNotice, surfaceStep } from '../conversation/records';
+import type { AttachedName } from '../conversation/blocks';
 import { blockingFailures, type BlockingSubject } from './blocking';
 import type { SkipOrigin } from '../models/SkipOrigin';
 import type { RunningLongEvent } from './RunningLong';
@@ -175,6 +177,8 @@ export interface QueuedPlannerMessage {
   /** As its sender typed it, so a client that takes it back can edit it. */
   text: string;
   sender?: PlanSender;
+  /** The files it was sent with, which go with it. */
+  attachments?: Attachment[];
 }
 
 /**
@@ -264,9 +268,11 @@ export type SessionMessage =
    * wake-up turn, which no user message opened (ADR-0029). `forced`: the
    * prompt was force sent, and this turn replaces the one it stopped.
    * `startedAt` (ISO) is when it began, which a surface counts its elapsed
-   * time from (#81); an older daemon sends none.
+   * time from (#81); an older daemon sends none. `attachments` names the
+   * files the prompt was sent with, every message of its batch's in order,
+   * absent when none: a surface that drew no line for the prompt names them.
    */
-  | { type: 'planner_turn_started'; turnId: string; prompt?: string; skills?: SkillLoadNotice[]; wakeUps?: string[]; supervisor?: true; forced?: true; queued?: true; startedAt?: string; from?: MachineLabel }
+  | { type: 'planner_turn_started'; turnId: string; prompt?: string; skills?: SkillLoadNotice[]; wakeUps?: string[]; supervisor?: true; forced?: true; queued?: true; startedAt?: string; from?: MachineLabel; attachments?: AttachedName[] }
   | { type: 'planner_skill_loaded'; turnId: string; skill: SkillLoadNotice }
   /**
    * A planner turn is over; nothing more carries its `turnId`. Emitted exactly

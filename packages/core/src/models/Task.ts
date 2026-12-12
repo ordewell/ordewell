@@ -1,9 +1,10 @@
 import { isTaskType, TASK_KINDS } from './TaskKind';
 import { v4 as uuidv4 } from 'uuid';
 import type { PlanIsolation } from '../interfaces/IWorktreeIsolation';
-import type { AttemptUsage, PlannerUsage, ReportedWindow, RunnerSessionCost, UsageRecord, UsageTotals } from './Usage';
+import type { AttemptUsage, PlannerUsage, ReportedModel, RunnerSessionCost, UsageRecord, UsageTotals } from './Usage';
 import type { ExecutionRecord, ScriptConsent, SupervisorLevel } from './Execution';
 import type { MachineLabel } from './Machine';
+import type { Attachment } from './Attachment';
 import type { SkillSource } from '../services/SkillsService';
 import type { SupervisionMemorySnapshot } from '../services/LoopGuards';
 import type { SupervisorSnapshot } from '../services/Supervisor';
@@ -68,6 +69,19 @@ export interface Verdict {
    * git refused it. Dropped once its landing is tried again.
    */
   landingCutShort?: true;
+  /**
+   * A pass whose landing stopped on repos it wrote that its task's repos did
+   * not include (ADR-0014): git refused nothing, so every wait names those
+   * repos. Dropped once its landing is tried again.
+   */
+  undeclaredWrites?: string[];
+  /**
+   * A pass whose landing stopped because the run's read-only snapshot of
+   * these repos was written while it read them (ADR-0014): that write is
+   * gone and may be another task's, so there is no kept work there to land,
+   * only a retry. Dropped once its landing is tried again.
+   */
+  lostSnapshotWrites?: string[];
 }
 
 export interface TaskOutputSummary {
@@ -480,6 +494,14 @@ export interface Task {
    * stores none (see {@link runsAsOps}).
    */
   ops?: boolean;
+  /**
+   * The repos of the run's group a change task may write, by their paths from
+   * the workspace root (ADR-0014): every repo stays readable, only these are
+   * writable. Required on a change task in a group of more than one; a
+   * subtask that names none takes its parent's. Absent on a script, delegated,
+   * read-only or research task, which writes none of its own.
+   */
+  repos?: string[];
   /** A top-level read-only AI task whose report returns to the planner (ADR-0037 R1). */
   research?: boolean;
   /** A retry still owes research's report under its original authority (ADR-0037 R3). */
@@ -496,6 +518,12 @@ export interface Task {
    * are its own, never its parent's. Absent means none.
    */
   skills?: string[];
+  /**
+   * Files a person sent that the task was handed: their bytes stay the
+   * session's (`attachments/<sha256>.<ext>`), and the runner is told each
+   * path under its brief, to read the file there. Absent means none.
+   */
+  attachments?: Attachment[];
   /** The skills the latest attempt was given, as read when it spawned. */
   attemptSkills?: TaskSkillSnapshot[];
   /**
@@ -753,6 +781,8 @@ export interface DiscoveredModel {
   plannerRefusal?: string;
   /** The longest reply the catalog says the model is served with, when it says. */
   maxOutputTokens?: number;
+  /** Whether the model reads images, where its catalog lists its inputs; absent when unknown. */
+  readsImages?: boolean;
 }
 
 export type PlanStatus = 'draft' | 'approved' | 'rejected' | 'running' | 'completed';
@@ -816,6 +846,12 @@ export interface ConversationMessage {
    * reading its words (ADR-0052). The entry is otherwise the reply it was.
    */
   signIn?: RunnerSignIn;
+  /**
+   * The files a user's message was sent with, in the order attached: their
+   * bytes are the session's (`attachments/<sha256>.<ext>`), named here, never
+   * inlined. Absent on a message sent with none.
+   */
+  attachments?: Attachment[];
 }
 
 /**
@@ -1027,6 +1063,8 @@ export interface PendingPlanTurn {
   timestamp: string;
   /** What its `/name` tokens loaded when it was sent, so a replay sends the same skills. */
   skills?: SkillLoad[];
+  /** The files a user's message was sent with: they land on its transcript entry. */
+  attachments?: Attachment[];
   /** Force sent: it waits ahead of every input not forced, and its turn is its own (ADR-0023, F2). */
   forced?: true;
   /**
@@ -1181,8 +1219,11 @@ export interface LegacyPlanState {
   mergedRun?: string;
   /** Kept so a reopened session shows the same token line (#49). */
   plannerUsage?: PlannerUsage;
-  /** The windows reported over the session, so a reopened one knows each model's from its first call. */
-  contextWindows?: ReportedWindow[];
+  /**
+   * What was reported of each model over the session (its window, an image
+   * refusal), so a reopened one knows it from its first call.
+   */
+  contextWindows?: ReportedModel[];
   /** The planner hit its usage limit and the inputs its turn took wait to be sent again; absent otherwise. */
   plannerResend?: PlannerResendState;
   /** The planner's context could not fit its model's window: its turn's inputs wait for Retry compaction; absent otherwise. */
@@ -1367,7 +1408,9 @@ export function createTask(overrides: Partial<Task> = {}): Task {
     userStoriesCovered: overrides.userStoriesCovered,
     ...(overrides.mergedSlices?.length ? { mergedSlices: [...overrides.mergedSlices] } : {}),
     ...(opsFlag(overrides.ops, overrides.type) ? { ops: true } : {}),
+    ...(overrides.repos !== undefined ? { repos: [...overrides.repos] } : {}),
     ...(skills ? { skills } : {}),
+    ...(overrides.attachments?.length ? { attachments: structuredClone(overrides.attachments) } : {}),
     ...(overrides.addedBy === 'supervisor' ? { addedBy: 'supervisor' as const } : {}),
     ...(overrides.commands !== undefined ? { commands: overrides.commands.map((argv) => [...argv]) } : {}),
     ...(overrides.script !== undefined ? { script: overrides.script } : {}),
@@ -1691,5 +1734,5 @@ export function keepExecutionState(current: readonly Task[], rewrite: Task[]): T
 /** The fields a task edit may set, the planner's and a user's alike. */
 export const UPDATABLE_FIELDS: (keyof Task)[] = [
   'title', 'description', 'prompt', 'dependencies', 'assignedRunner', 'assignedModel', 'taskMode', 'type', 'userSteps', 'autonomy', 'sliceType', 'ops', 'skills',
-  'commands', 'script', 'timeoutMs', 'outsideCheckout', 'loop', 'research',
+  'commands', 'script', 'timeoutMs', 'outsideCheckout', 'loop', 'research', 'repos',
 ];

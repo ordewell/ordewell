@@ -4548,6 +4548,88 @@ body.vscode-high-contrast-light .task-card.expanded {
   color: var(--text-hint);
 }
 
+/* Files pasted or dropped on the composer, a chip each, and what is said of them. */
+.chat-input-attachments,
+.chat-msg-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 6px 8px 0;
+  list-style: none;
+}
+
+.chat-input-attachment,
+.chat-msg-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 220px;
+  padding: 1px 4px 1px 8px;
+  border: 1px solid var(--border-muted);
+  border-radius: 10px;
+  font-size: 11px;
+}
+
+.chat-msg-attachment {
+  padding-right: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-input-attachment.preparing {
+  opacity: 0.6;
+}
+
+.chat-input-attachment-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-input-attachment-remove {
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  line-height: 1;
+}
+
+.chat-input-attachment-note,
+.chat-input-attachment-refused {
+  padding: 4px 10px 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-hint);
+}
+
+.chat-input-attachment-refused {
+  color: var(--warning-text);
+}
+
+.chat-msg-attachments-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-msg-attachments {
+  padding: 4px 0 0;
+}
+
+.chat-msg-attachments-remove {
+  border: none;
+  background: none;
+  color: var(--text-hint);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 4px 0 0;
+  text-decoration: underline;
+}
+
 .slash-suggestion-item.skill .slash-suggestion-label {
   color: var(--slash-token-fg);
 }

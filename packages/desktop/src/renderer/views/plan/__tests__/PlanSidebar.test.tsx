@@ -122,6 +122,21 @@ describe('Sessions', () => {
     expect(await screen.findByRole('button', { name: /Ship the parser.*Planning · 0 tasks/ })).toBeInTheDocument();
   });
 
+  it('says what each session holds on disk, as the daemon measured its data dir', async () => {
+    fakeDaemon({
+      'sessions.list': () => ok([
+        { id: 's1', goal: 'Ship the parser', status: 'draft', taskCount: 1, updatedAt: '2026-11-03T09:00:00.000Z', dataBytes: 3 * 1024 * 1024 },
+        { id: 's2', goal: 'Older daemon', status: 'draft', taskCount: 1, updatedAt: '2026-11-02T09:00:00.000Z' },
+      ]),
+    });
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    render(<Sessions host={host} />);
+
+    expect(await screen.findByRole('button', { name: /Ship the parser.*Draft · 1 task · 3\.0 MB/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Older daemon/ }).textContent).not.toMatch(/\d B\b|KB|MB/);
+  });
+
   it('reads Planning on the open session while the planner works on a plan that already has tasks, and Running once a run is live', async () => {
     const daemon = fakeDaemon({
       'sessions.load': () => ok({ ok: true, plan: surfacePlan(TASKS, 'draft'), goal: 'Ship the parser' }),
@@ -249,7 +264,7 @@ describe('pinning sessions', () => {
     return within(item).getByRole('button', { name: /^(Pin|Unpin)$/ });
   };
 
-  it('pins a row to the top from its Pin button, saves it under the workspace, and unpins it back to its place', async () => {
+  it('pins a row to the top from its Pin button, through the daemon, and unpins it back to its place', async () => {
     const daemon = fakeDaemon({ 'sessions.list': () => ok(LISTED) });
     const host = new DaemonHost('/work/acme');
     hosts.push(host);
@@ -263,7 +278,10 @@ describe('pinning sessions', () => {
     pin.focus();
     fireEvent.click(pin);
     await vi.waitFor(() => expect(goals()).toEqual(['Old goal', 'New goal', 'Middle goal']));
-    expect(daemon.sessionPins).toEqual({ '/work/acme': ['a'] });
+    expect(daemon.calls('sessions.pin')).toEqual([[{ id: 'a', workspace: '/work/acme' }, undefined]]);
+    expect(daemon.daemonPins).toEqual({ '/work/acme': ['a'] });
+    // Only the daemon keeps pins now: the window writes none to its prefs.
+    expect(daemon.prefsSet).not.toHaveBeenCalled();
     expect(pinOf('Old goal')).toHaveAccessibleName('Unpin');
     expect(pinOf('Old goal').closest('li')).toHaveClass('session-pinned');
     // The button keeps the keyboard's place though its row moved.
@@ -271,7 +289,8 @@ describe('pinning sessions', () => {
 
     fireEvent.click(pinOf('Old goal'));
     await vi.waitFor(() => expect(goals()).toEqual(['New goal', 'Middle goal', 'Old goal']));
-    expect(daemon.sessionPins).toEqual({});
+    expect(daemon.calls('sessions.unpin')).toEqual([[{ id: 'a', workspace: '/work/acme' }, undefined]]);
+    expect(daemon.daemonPins).toEqual({ '/work/acme': [] });
     expect(pinOf('Old goal')).toHaveAccessibleName('Pin');
     expect(pinOf('Old goal')).toHaveFocus();
   });
@@ -289,11 +308,11 @@ describe('pinning sessions', () => {
     await vi.waitFor(() => expect(goals()).toEqual(['Middle goal', 'Old goal', 'New goal']));
   });
 
-  it('starts from the pins saved before, ignoring one whose session is gone, and lets it go on the next change', async () => {
+  it('starts from the daemon\'s pins, keeping one whose session is gone: only an unpin lets a pin go', async () => {
     const daemon = fakeDaemon({ 'sessions.list': () => ok(LISTED) });
-    daemon.sessionPins['/work/acme'] = ['gone', 'a'];
-    // Another workspace's pins are its own: they neither order this list nor are pruned by it.
-    daemon.sessionPins['/work/other'] = ['c'];
+    daemon.daemonPins['/work/acme'] = ['gone', 'a'];
+    // Another workspace's pins are its own: they neither order this list nor are touched by it.
+    daemon.daemonPins['/work/other'] = ['c'];
     const host = new DaemonHost('/work/acme');
     hosts.push(host);
     render(<Sessions host={host} />);
@@ -302,24 +321,108 @@ describe('pinning sessions', () => {
 
     fireEvent.click(pinOf('Middle goal'));
     await vi.waitFor(() => expect(goals()).toEqual(['Middle goal', 'Old goal', 'New goal']));
-    expect(daemon.sessionPins).toEqual({ '/work/acme': ['a', 'b'], '/work/other': ['c'] });
+    expect(daemon.daemonPins).toEqual({ '/work/acme': ['gone', 'a', 'b'], '/work/other': ['c'] });
+  });
+
+  it('takes the pins its prefs kept into the daemon once, and forgets them there only after', async () => {
+    const daemon = fakeDaemon({ 'sessions.list': () => ok(LISTED) });
+    daemon.daemonPins['/work/acme'] = ['c'];
+    daemon.sessionPins['/work/acme'] = ['gone', 'a'];
+    daemon.sessionPins['/work/other'] = ['b'];
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    render(<Sessions host={host} />);
+    await vi.waitFor(() => expect(goals()).toEqual(['New goal', 'Old goal', 'Middle goal']));
+
+    expect(daemon.calls('sessions.migratePins')).toEqual([[{ workspace: '/work/acme' }, { source: 'desktop:/work/acme', pins: ['gone', 'a'] }]]);
+    expect(daemon.daemonPins['/work/acme']).toEqual(['c', 'gone', 'a']);
+    // Another window's pins wait for that window, which knows its daemon.
+    await vi.waitFor(() => expect(daemon.sessionPins).toEqual({ '/work/other': ['b'] }));
+    const migrated = daemon.call.mock.invocationCallOrder[daemon.call.mock.calls.findIndex(([route]) => route === 'sessions.migratePins')]!;
+    expect(daemon.prefsSet.mock.invocationCallOrder[0]).toBeGreaterThan(migrated);
+  });
+
+  it('keeps the prefs\' pins, offering them again next time, when the daemon could not take them in', async () => {
+    const daemon = fakeDaemon({
+      'sessions.list': () => ok(LISTED),
+      'sessions.migratePins': { ok: false, status: 500, error: 'disk full' },
+    });
+    daemon.sessionPins['/work/acme'] = ['a'];
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    render(<Sessions host={host} />);
+    expect(await screen.findByRole('button', { name: /Old goal/ })).toBeInTheDocument();
+    await vi.waitFor(() => expect(daemon.calls('sessions.migratePins')).toHaveLength(1));
+    await act(async () => { await Promise.resolve(); });
+    expect(daemon.prefsSet).not.toHaveBeenCalled();
+    expect(daemon.sessionPins).toEqual({ '/work/acme': ['a'] });
   });
 
   it('draws the list in its own order, with nothing pinned, when the pins cannot be read', async () => {
-    const daemon = fakeDaemon({ 'sessions.list': () => ok(LISTED) });
-    daemon.prefsGet.mockRejectedValue(new Error('no prefs'));
-    daemon.sessionPins['/work/acme'] = ['a'];
+    const daemon = fakeDaemon({ 'sessions.list': () => ok(LISTED), 'sessions.pins': { ok: false, status: 500, error: 'unreadable' } });
+    daemon.daemonPins['/work/acme'] = ['a'];
     const host = new DaemonHost('/work/acme');
     hosts.push(host);
     render(<Sessions host={host} />);
     expect(await screen.findByRole('button', { name: /Old goal/ })).toBeInTheDocument();
     await act(async () => { await Promise.resolve(); });
     expect(goals()).toEqual(['New goal', 'Middle goal', 'Old goal']);
-    // A pin it cannot read is never overwritten by one written blind.
+    // Not knowing what is pinned, a click cannot tell a pin from an unpin: it sends neither.
     fireEvent.click(pinOf('New goal'));
     await act(async () => { await Promise.resolve(); });
-    expect(daemon.prefsSet).not.toHaveBeenCalled();
-    expect(daemon.sessionPins).toEqual({ '/work/acme': ['a'] });
+    expect(daemon.calls('sessions.pin')).toEqual([]);
+    expect(daemon.calls('sessions.unpin')).toEqual([]);
+  });
+
+  it('reads the pins again when its socket says another surface changed them', async () => {
+    const daemon = fakeDaemon({ 'sessions.list': () => ok(LISTED) });
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    render(<Sessions host={host} />);
+    expect(await screen.findByRole('button', { name: /Old goal/ })).toBeInTheDocument();
+    expect(goals()).toEqual(['New goal', 'Middle goal', 'Old goal']);
+
+    // The TUI pinned it.
+    daemon.daemonPins['/work/acme'] = ['a'];
+    await act(async () => { daemon.push(host.sessionId, { type: 'sessions_changed', workspace: '/work/acme', change: 'pins' }); });
+    await vi.waitFor(() => expect(goals()).toEqual(['Old goal', 'New goal', 'Middle goal']));
+
+    daemon.daemonPins['/work/acme'] = [];
+    await act(async () => { daemon.push(host.sessionId, { type: 'sessions_changed', workspace: '/work/acme', change: 'pins' }); });
+    await vi.waitFor(() => expect(goals()).toEqual(['New goal', 'Middle goal', 'Old goal']));
+  });
+
+  // No socket, no word of a change: a pin made elsewhere meanwhile is read once the daemon is back.
+  it('reads the pins again once the daemon is back after a disconnect', async () => {
+    const daemon = fakeDaemon({ 'sessions.list': () => ok(LISTED) });
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    render(<Sessions host={host} />);
+    expect(await screen.findByRole('button', { name: /Old goal/ })).toBeInTheDocument();
+    expect(goals()).toEqual(['New goal', 'Middle goal', 'Old goal']);
+
+    act(() => daemon.setStatus({ state: 'reconnecting', port: 3700, attempt: 1, canStart: false }));
+    // The TUI pinned it while this window could not hear of it.
+    daemon.daemonPins['/work/acme'] = ['a'];
+    act(() => daemon.setStatus({ state: 'connected', port: 3700, owned: true, daemon: { version: '0.12.3', contract: 1 } }));
+
+    await vi.waitFor(() => expect(goals()).toEqual(['Old goal', 'New goal', 'Middle goal']));
+  });
+
+  it('tells the daemon a session was opened when its row is clicked, and only then', async () => {
+    const daemon = fakeDaemon({
+      'sessions.list': () => ok(LISTED),
+      'sessions.load': () => ok({ ok: true, plan: surfacePlan(TASKS, 'draft'), goal: 'Old goal' }),
+    });
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    render(<Sessions host={host} />);
+    expect(await screen.findByRole('button', { name: /Old goal/ })).toBeInTheDocument();
+    expect(daemon.calls('sessions.open')).toEqual([]);
+
+    fireEvent.click(screen.getByRole('button', { name: /Old goal/ }));
+
+    await vi.waitFor(() => expect(daemon.calls('sessions.open')).toEqual([[{ id: 'a', workspace: '/work/acme' }, undefined]]));
   });
 
   it('offers no pin while the daemon is away, as the rest of the list', async () => {
@@ -394,8 +497,9 @@ describe("a remote window's sessions", () => {
     { id: 's3', goal: 'Ship the parser', status: 'draft', taskCount: 1 },
   ]);
 
-  const open = (host?: string): ReturnType<typeof fakeDaemon> => {
+  const open = (host?: string, prefsPins: Record<string, string[]> = {}): ReturnType<typeof fakeDaemon> => {
     const daemon = fakeDaemon({ 'sessions.list': rows });
+    Object.assign(daemon.sessionPins, prefsPins);
     const store = new FrameStore({ workspace: '/work/acme', platform: 'linux', ...(host !== undefined ? { host } : {}) });
     offs.push(registerFrameCommands(store), registerViews(store.api));
     render(<FrameProvider value={store}><Frame daemon={{ state: 'connected', port: 3742, owned: false, daemon: { version: '0.16.0', contract: 6 } }} /></FrameProvider>);
@@ -410,14 +514,20 @@ describe("a remote window's sessions", () => {
     expect(screen.getByRole('button', { name: /Ship the parser/ })).not.toHaveTextContent('Held by');
   });
 
-  it('keeps its pins apart from a local folder at the same path', async () => {
-    const daemon = open('me@devbox');
+  it('keeps its pins with the machine\'s daemon, and takes in only the prefs kept for that machine', async () => {
+    // A local folder at the same path is another workspace: its window takes its own pins in.
+    const daemon = open('me@devbox', { 'ssh://me@devbox/work/acme': ['s1'], '/work/acme': ['s2'] });
     expect(await screen.findByRole('button', { name: /Ship the parser/ })).toBeInTheDocument();
     const rowsOf = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.sessions > li')];
+    await vi.waitFor(() => expect(rowsOf()[0]).toHaveTextContent('Add SSO login'));
+    expect(daemon.calls('sessions.migratePins')).toEqual([[{ workspace: '/work/acme' }, { source: 'desktop:ssh://me@devbox/work/acme', pins: ['s1'] }]]);
+    await vi.waitFor(() => expect(daemon.sessionPins).toEqual({ '/work/acme': ['s2'] }));
+
     const item = rowsOf().find((li) => li.textContent?.includes('Ship the parser'));
     fireEvent.click(within(item!).getByRole('button', { name: 'Pin' }));
-    await vi.waitFor(() => expect(rowsOf()[0]).toHaveTextContent('Ship the parser'));
-    expect(daemon.sessionPins).toEqual({ 'ssh://me@devbox/work/acme': ['s3'] });
+    await vi.waitFor(() => expect(rowsOf().map((li) => li.classList.contains('session-pinned'))).toEqual([true, true, false]));
+    expect(rowsOf()[1]).toHaveTextContent('Ship the parser');
+    expect(daemon.calls('sessions.pin')).toEqual([[{ id: 's3', workspace: '/work/acme' }, undefined]]);
   });
 
   it('leaves a local window as it was', async () => {

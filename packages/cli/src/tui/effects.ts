@@ -2,11 +2,11 @@ import { execSync } from 'child_process';
 import {
   clipboardCopyCommand, getProviderMeta, isApiProvider, isCliProvider, isUserMessage, plannerKeyNeeded, runnerForProvider, describeRefusedPlannerModel, mergeOutcome, confirmedOverride, newTaskFields, taskActionCommand, TERMINAL_UI_COMMANDS, type HasBinFn, type SerializedConversationMessage, type SurfacePlan,
   type PlannerModelRecall,
-  type RunnersResponse, type ExecutionSummary, type SettingsUpdateResponse, type AccountsResponse,
+  type Attachment, type RunnersResponse, type ExecutionSummary, type SettingsUpdateResponse, type AccountsResponse,
 } from '@ordewell/core';
 import { describeConnectionRefused, isConnectionRefused } from '../daemon';
 import { RequestTimeoutError, UnreadableResponseError, deliveryOf, type ApiClient } from '../apiClient';
-import { DaemonRefusal, describeSignInOutcome, planEditChain, runnerEntryReadiness, waitForSignIn, type LoginEnd, type SignInVerdict } from '@ordewell/core';
+import { DaemonRefusal, describeSignInOutcome, planEditChain, runnerEntryReadiness, TRIMMED_LOGS_NOTE, waitForSignIn, type LoginEnd, type SignInVerdict } from '@ordewell/core';
 import { normalizeCatalog } from '../catalog';
 import { plannerSwitchRecall, uninstalledPlannerRefusal } from '../plannerModelSwitch';
 import type { Action, Effect } from './reducer';
@@ -14,6 +14,7 @@ import { answerWords, type ChatRestored, type MergeYes } from './reducers/shared
 import type { SessionView } from './state';
 import { closeChildLink, openChildLink, sessionLink, shownSession } from './sessionLink';
 import { FIRST_RUN_FEEDBACK_LINE } from './firstRunFeedback';
+import { CLIPBOARD_IMAGE_NAME, droppedPaths, hostClipboardHelpers, keptFile, readClipboardImage, takeDroppedFile, takeFile, type ClipboardHelpers, type ComposerFile, type TakenFile } from './attachFiles';
 
 /**
  * The slice of the daemon client the TUI needs. Derived from `ApiClient` rather
@@ -21,12 +22,13 @@ import { FIRST_RUN_FEEDBACK_LINE } from './firstRunFeedback';
  * a test double is checked against what the client really returns.
  */
 export type OrdewellApi = Pick<ApiClient,
-  | 'startConversation' | 'sendConversationMessage' | 'forceSendPlannerMessage' | 'queuePlannerMessage' | 'unqueuePlannerMessage' | 'executePlan' | 'stopExecution' | 'cancelPlanning'
+  | 'startConversation' | 'sendConversationMessage' | 'uploadAttachment' | 'forceSendPlannerMessage' | 'queuePlannerMessage' | 'unqueuePlannerMessage' | 'executePlan' | 'stopExecution' | 'cancelPlanning'
   | 'execute' | 'cancelPlannerResend' | 'retryPlannerCompaction'
   | 'getTaskLogAttempts' | 'getTaskLog'
   | 'invokeTaskCommand' | 'answerEscalation' | 'approveTaskCheckpoint' | 'rejectTaskCheckpoint'
   | 'addTask' | 'updateTask' | 'removeTask'
-  | 'getSessions' | 'getSession' | 'adoptSession' | 'deleteSession' | 'closeSession'
+  | 'getSessions' | 'getSession' | 'adoptSession' | 'deleteSession' | 'closeSession' | 'recordSessionOpen'
+  | 'getSessionPins' | 'pinSession' | 'unpinSession'
   | 'getIsolationPreview' | 'revertPreview'
   | 'forkConversation' | 'rewindTargets' | 'rewindConversation' | 'compactConversation'
   | 'reviewRunDiff' | 'mergeRun' | 'discardRun' | 'cleanupRun' | 'continueWithStash' | 'continueWithoutIsolation' | 'resolveConflictAsTask'
@@ -99,6 +101,21 @@ export interface EffectDeps {
   claimFirstRunFeedback?(summary: ExecutionSummary): boolean;
   /** Opens `url` in the person's browser, resolving to whether one could be started. Absent, none can. */
   openLink?(url: string): Promise<boolean>;
+  /**
+   * Starts hearing the workspace's pins and opens change, whoever wrote them,
+   * as `sessionsChanged`; asked each time the session list is read. Absent
+   * (a TUI on another machine), only a session's socket says so.
+   */
+  followSessionList?(): void;
+  /**
+   * Told after each session list read that succeeded. A TUI on another
+   * machine has no files to watch here, and with no session's socket open
+   * nothing tells it of a pin made elsewhere: it reads an open picker's list
+   * again a little later (sessionListFollow's pollSessionList).
+   */
+  sessionListRead?(): void;
+  /** How a paste reads the system clipboard's image; this host's helpers when absent. Injected so no test reads the real clipboard. */
+  clipboard?: ClipboardHelpers;
 }
 
 type UpdatePlanView = Extract<Action, { type: 'updatePlanned' }>['plan'];
@@ -148,7 +165,9 @@ export async function runEffect(effect: Effect, deps: EffectDeps): Promise<void>
       // A refused opening kept its session for the retry; with none coming,
       // nothing holds it, so it is let go as any refused opening is.
       if (opening) deps.dispatch({ type: 'sessionCleared', sessionId: opening.sessionId, unreached: true });
-      fail({ type: 'failed', message: unreachable(deps) });
+      // Its files reached no server either: the composer has them again.
+      const files = (effect.type === 'startConversation' || effect.type === 'sendMessage') && effect.files?.length ? { unsentFiles: effect.files } : {};
+      fail({ type: 'failed', message: unreachable(deps), ...files });
       // The welcome is not any session: its run settings are the file's again
       // (ADR-0030). Read after the failure is shown, so a daemon that never
       // answers cannot hold the welcome in planning.
@@ -161,7 +180,7 @@ export async function runEffect(effect: Effect, deps: EffectDeps): Promise<void>
       // daemon came back. Whether this opening is still the one on screen is
       // the reducer's to say: a retry from here would take that one over.
       deps.dispatch({ type: 'daemonReconnected' });
-      deps.dispatch({ type: 'openingRevived', sessionId: opening.sessionId, goal: opening.goal });
+      deps.dispatch({ type: 'openingRevived', sessionId: opening.sessionId, goal: opening.goal, ...(opening.files?.length ? { files: opening.files } : {}) });
       return;
     }
 
@@ -183,6 +202,30 @@ export async function runEffect(effect: Effect, deps: EffectDeps): Promise<void>
 }
 
 const unreachable = (deps: EffectDeps): string => deps.lost?.unreachable() ?? describeConnectionRefused(deps.port);
+
+/**
+ * A message's files, kept in its session through the daemon's upload route,
+ * as the references the message names them by: the argument to spread after
+ * the message's own, none for no files. Uploaded as the message goes, since
+ * an opening's session is only minted then; a file the daemon refuses fails
+ * the send, as the message's own refusal would.
+ */
+async function uploaded(deps: EffectDeps, sessionId: string, files: readonly ComposerFile[] | undefined): Promise<[Attachment[]] | []> {
+  if (!files?.length) return [];
+  const kept: Attachment[] = [];
+  // One given back to the composer is the session's already: it goes as it is.
+  for (const file of files) kept.push('kept' in file ? file.kept : await deps.api.uploadAttachment(sessionId, { name: file.name, mime: file.mime, data: file.data }));
+  return [kept];
+}
+
+/** What a paste took, as the action that puts it on the composer. */
+function filesTaken(taken: readonly TakenFile[]): Extract<Action, { type: 'filesTaken' }> {
+  return {
+    type: 'filesTaken',
+    files: taken.flatMap((t) => ('file' in t ? [t.file] : [])),
+    refused: taken.flatMap((t) => ('refused' in t ? [t.refused] : [])),
+  };
+}
 
 /** An effect as `perform` runs it: an opening turn carries the session `runEffect` minted for it. */
 type Performed = Exclude<Effect, { type: 'startConversation' }> | (Extract<Effect, { type: 'startConversation' }> & { sessionId: string });
@@ -227,10 +270,11 @@ async function daemonKeeps(deps: EffectDeps, sessionId: string, err: unknown): P
  * composer gets it back. A turn that started and then failed was sent, and
  * keeps its place in the transcript.
  */
-function unsentBy(effect: Effect, err: unknown): { unsent?: string } {
+function unsentBy(effect: Effect, err: unknown): { unsent?: string; unsentFiles?: readonly ComposerFile[] } {
   if (!(err instanceof DaemonRefusal) || err.code !== 'planner_not_ready') return {};
-  if (effect.type === 'startConversation') return { unsent: effect.goal };
-  if (effect.type === 'sendMessage') return { unsent: effect.message };
+  const files = (effect.type === 'startConversation' || effect.type === 'sendMessage') && effect.files ? { unsentFiles: effect.files } : {};
+  if (effect.type === 'startConversation') return { unsent: effect.goal, ...files };
+  if (effect.type === 'sendMessage') return { unsent: effect.message, ...files };
   return {};
 }
 
@@ -276,7 +320,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       const { sessionId } = effect;
       dispatch({ type: 'sessionStarted', sessionId, goal: effect.goal });
       try {
-        await converse(deps, sessionId, () => api.startConversation(sessionId, effect.goal, undefined, workspace), true);
+        await converse(deps, sessionId, async () => api.startConversation(sessionId, effect.goal, undefined, workspace, ...await uploaded(deps, sessionId, effect.files)), true);
       } catch (err) {
         // The daemon registers a session before the opening turn runs, so a
         // stopped one — by a force send, whose forced turn carries on — leaves
@@ -328,31 +372,50 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
 
     case 'sendMessage':
-      await converse(deps, effect.sessionId, () => api.sendConversationMessage(effect.sessionId, effect.message));
+      await converse(deps, effect.sessionId, async () => api.sendConversationMessage(effect.sessionId, effect.message, ...await uploaded(deps, effect.sessionId, effect.files)));
       return;
 
     // Send now in the planner chat (ADR-0023, F5): the daemon stops the turn
     // in flight and answers the forced prompt in the turn that replaces it,
     // ahead of the queue; its reply settles here like any turn's.
     case 'forceSendPlannerMessage':
-      await converse(deps, effect.sessionId, () => api.forceSendPlannerMessage(effect.sessionId, effect.message, ...(effect.queued ? [{ queued: true }] as const : [])));
+      await converse(deps, effect.sessionId, async () => {
+        const [attachments] = await uploaded(deps, effect.sessionId, effect.files);
+        const options = { ...(effect.queued ? { queued: true } : {}), ...(attachments ? { attachments } : {}) };
+        return api.forceSendPlannerMessage(effect.sessionId, effect.message, ...(Object.keys(options).length > 0 ? [options] : []));
+      });
       return;
 
     case 'queuePrompt':
       try {
         // Listening first, so the queue's own word on it is not missed.
         await sessionLink(deps, effect.sessionId).ensure();
-        await api.queuePlannerMessage(effect.sessionId, effect.message);
+        await api.queuePlannerMessage(effect.sessionId, effect.message, ...await uploaded(deps, effect.sessionId, effect.files));
       } catch (err) {
-        dispatch({ type: 'promptsReturned', sessionId: effect.sessionId, texts: [effect.message] });
+        dispatch({ type: 'promptsReturned', sessionId: effect.sessionId, texts: [effect.message], ...(effect.files ? { files: effect.files } : {}) });
         throw err;
       }
       return;
 
+    case 'pasteClipboardImage': {
+      const image = await readClipboardImage(deps.clipboard ?? hostClipboardHelpers());
+      dispatch(filesTaken('bytes' in image ? [takeFile(image.bytes, CLIPBOARD_IMAGE_NAME)] : [{ refused: image.message }]));
+      return;
+    }
+
+    // The paths are the terminal's, dragged from this machine, whichever machine the daemon is on.
+    case 'attachDropped': {
+      const paths = droppedPaths(effect.text, { cwd: process.cwd(), platform: process.platform });
+      dispatch(paths.length > 0 ? filesTaken(paths.map(takeDroppedFile)) : { type: 'filesTaken', files: [], refused: [], text: effect.text });
+      return;
+    }
+
     case 'unqueuePrompt': {
       // A turn that took it meanwhile already has it: nothing comes back then.
-      const { removed, text } = await api.unqueuePlannerMessage(effect.sessionId, effect.id);
-      if (removed && text !== undefined) dispatch({ type: 'promptTakenBack', sessionId: effect.sessionId, text });
+      const { removed, text, attachments } = await api.unqueuePlannerMessage(effect.sessionId, effect.id);
+      if (removed && text !== undefined) {
+        dispatch({ type: 'promptTakenBack', sessionId: effect.sessionId, text, ...(attachments?.length ? { files: attachments.map(keptFile) } : {}) });
+      }
       return;
     }
 
@@ -367,8 +430,10 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
 
     case 'cancelPlanning': {
-      const { cancelled, returned } = await api.cancelPlanning(effect.sessionId);
-      if (returned?.length) dispatch({ type: 'promptsReturned', sessionId: effect.sessionId, texts: returned });
+      const { cancelled, returned, returnedAttachments } = await api.cancelPlanning(effect.sessionId);
+      if (returned?.length) {
+        dispatch({ type: 'promptsReturned', sessionId: effect.sessionId, texts: returned, ...(returnedAttachments?.length ? { files: returnedAttachments.map(keptFile) } : {}) });
+      }
       // Nothing to cancel — the turn already settled (a race with the daemon,
       // not a stale request), and its own planner_message/planUpdated already
       // carries whatever feedback there is.
@@ -814,6 +879,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       // after it.
       const link = sessionLink(deps, effect.sessionId);
       let goal: string | undefined;
+      let trimmed = false;
       try {
         await link.openFrom(async () => {
           // Adopting registers the session with the daemon, which is what makes the
@@ -825,6 +891,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
             ...(run ? { run } : {}),
             apply: () => {
               goal = adopted.goal;
+              trimmed = adopted.trimmedAt !== undefined;
               dispatch({ type: 'sessionLoaded', sessionId: effect.sessionId, goal: adopted.goal });
               dispatch(restoredChat(plan, effect.sessionId));
               dispatch({ type: 'planUpdated', plan, sessionId: effect.sessionId });
@@ -844,11 +911,16 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       }
       // The link closed under the load: nothing was drawn.
       if (goal === undefined) return;
+      // The user opened it, which every surface's list shows as its lastOpenedAt; a rejoin the TUI made itself is no open.
+      // Not waited on: an older daemon that cannot record it still loaded the session.
+      if (!effect.rejoined) void Promise.resolve().then(() => api.recordSessionOpen(effect.sessionId, workspace)).catch(() => undefined);
       // The restored session has its own run settings, seeded when it opened;
       // the file's values belong to whatever session starts next (ADR-0030).
       await reloadSettings(deps, effect.sessionId);
       const name = goal || effect.sessionId;
-      dispatch({ type: 'notice', message: effect.rejoined ? `Rejoined "${name}" on the daemon an earlier TUI left running.` : `Loaded "${name}".` });
+      const said = effect.rejoined ? `Rejoined "${name}" on the daemon an earlier TUI left running.` : `Loaded "${name}".`;
+      // Its task logs open empty: the session says why as it opens.
+      dispatch({ type: 'notice', message: trimmed ? `${said} ${TRIMMED_LOGS_NOTE}` : said });
       return;
     }
 
@@ -884,7 +956,11 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       dispatch(restoredChat(fork.plan, fork.sessionId));
       dispatch({ type: 'planUpdated', plan: fork.plan, sessionId: fork.sessionId });
       await reloadSettings(deps, fork.sessionId);
-      dispatch({ type: 'inputPrefilled', text: fork.rewoundMessage, sessionId: fork.sessionId });
+      // Its files were copied into the fork, which keeps them for the message to go again.
+      dispatch({
+        type: 'inputPrefilled', text: fork.rewoundMessage, sessionId: fork.sessionId,
+        ...(fork.rewoundAttachments?.length ? { files: fork.rewoundAttachments.map(keptFile) } : {}),
+      });
       dispatch({ type: 'notice', message: `Forked ${effect.sessionId} into ${fork.sessionId} from before that message: the original is kept (/sessions to go back). The message is ready to edit and resend.` });
       return;
     }
@@ -994,15 +1070,22 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
     }
 
+    // A refusal, a run holding unmerged work among them, comes back in the daemon's words.
     case 'deleteSession': {
-      const { ok } = await api.deleteSession(effect.sessionId, workspace);
+      const { ok, message } = await api.deleteSession(effect.sessionId, workspace, { discardUnmerged: effect.discardUnmerged === true });
       await loadSessions(deps);
       // The session is gone: a reconnect would open a socket on nothing.
       if (ok) sessionLink(deps, effect.sessionId).close();
       if (ok) dispatch({ type: 'sessionDeleted', sessionId: effect.sessionId });
       dispatch(ok
-        ? { type: 'notice', message: `Deleted ${effect.sessionId}.` }
-        : { type: 'failed', message: `Could not delete ${effect.sessionId}: no saved session was removed.` });
+        ? { type: 'notice', message: message ? `Deleted ${effect.sessionId}. ${message}` : `Deleted ${effect.sessionId}.` }
+        : { type: 'failed', message: `Could not delete ${effect.sessionId}: ${message ?? 'no saved session was removed.'}` });
+      return;
+    }
+
+    case 'setSessionPin': {
+      const { pins } = await (effect.pinned ? api.pinSession(effect.sessionId, workspace) : api.unpinSession(effect.sessionId, workspace));
+      dispatch({ type: 'sessionPinsLoaded', pins });
       return;
     }
 
@@ -1386,7 +1469,13 @@ async function loadModels(deps: EffectDeps, rediscover = false): Promise<void> {
 }
 
 async function loadSessions(deps: EffectDeps): Promise<void> {
+  // Before the read, so a pin made elsewhere after it is heard. A TUI that
+  // follows no session has no socket to hear one on.
+  deps.followSessionList?.();
+  // Read beside the list: a daemon that cannot answer them (one older than the pin routes) still lists the sessions.
+  const reading = Promise.resolve().then(() => deps.api.getSessionPins(deps.workspace)).then(({ pins }) => pins, () => undefined);
   const sessions = await deps.api.getSessions(deps.workspace);
+  const pins = await reading;
   const list: SessionView[] = sessions.map((s) => ({
     id: String(s.id),
     goal: String(s.goal ?? ''),
@@ -1394,8 +1483,11 @@ async function loadSessions(deps: EffectDeps): Promise<void> {
     status: String(s.status ?? ''),
     createdAt: String(s.createdAt ?? ''),
     ...(s.connected ? { connected: s.connected } : {}),
+    ...(typeof s.dataBytes === 'number' ? { dataBytes: s.dataBytes } : {}),
   }));
-  deps.dispatch({ type: 'sessionsLoaded', sessions: list });
+  deps.dispatch({ type: 'sessionsLoaded', sessions: list, ...(pins ? { pins } : {}) });
+  // After the read, so a daemon that cannot answer is not asked again on a timer.
+  deps.sessionListRead?.();
 }
 
 /**

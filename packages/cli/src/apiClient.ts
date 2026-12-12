@@ -5,6 +5,8 @@ import { DEFAULT_PORT, isConnectionRefused } from './daemon';
 import { type ClientSurface, bearerHeaderValue, readDaemonToken, tokenSubprotocols, mintSessionId, DAEMON_ROUTES, DaemonRefusal, refusalOf, machineHeaders, thisMachine } from '@ordewell/core';
 import { routeRequest, sessionOf, socketPath, type CallParts, type QueryKeys, type RouteRequest } from './routeRequest';
 import type {
+  Attachment,
+  AttachmentUploadRequest,
   AccountChangeResponse,
   AccountLoginResponse,
   AccountsChangedFrame,
@@ -15,6 +17,10 @@ import type {
   MachineIdentity,
   QueueMessageResponse,
   SettingsChangedFrame,
+  SessionOpenedResponse,
+  SessionPinsResponse,
+  SessionsChangedFrame,
+  LeftoversSweptFrame,
   UnqueueMessageResponse,
   AccountsResponse,
   AddAccountRequest,
@@ -106,6 +112,9 @@ const DEFAULT_HTTP_TIMEOUT_MS = 15 * 60 * 1000;
  */
 const daemonAgent = new http.Agent({ keepAlive: true, timeout: 0 });
 
+/** A message's files as its body names them: none named when it has none, as an older daemon expects. */
+const withFiles = (attachments?: readonly Attachment[]): { attachments?: Attachment[] } => (attachments?.length ? { attachments: [...attachments] } : {});
+
 export interface PlanResult {
   sessionId: string;
   plan: SurfacePlanState;
@@ -196,7 +205,7 @@ export type { SessionMeta };
  * broadcast carries its place in the session's stream, for a client holding
  * several sockets to tell one broadcast's copies from two broadcasts.
  */
-export type WsEvent = SessionFrame | RunSnapshotFrame | AccountLimitsFrame | ChildTreeFrame | AccountsChangedFrame | PlannerQueueFrame | SettingsChangedFrame | PresenceFrame;
+export type WsEvent = SessionFrame | RunSnapshotFrame | AccountLimitsFrame | ChildTreeFrame | AccountsChangedFrame | PlannerQueueFrame | SettingsChangedFrame | SessionsChangedFrame | LeftoversSweptFrame | PresenceFrame;
 
 /**
  * How a held socket ended: its close code, and the error that led there when
@@ -433,25 +442,32 @@ export class ApiClient {
     goal: string,
     runners?: string[],
     workspace?: string,
+    attachments?: readonly Attachment[],
   ): Promise<PlanResponse['plan']> {
     return this.planOf('plans.converseStart', 'Planning failed', {
       params: { sessionId },
-      body: { goal, runners: runners || undefined, workspace, surface: this.surface },
+      body: { goal, runners: runners || undefined, workspace, surface: this.surface, ...withFiles(attachments) },
     });
   }
 
-  sendConversationMessage(sessionId: string, message: string): Promise<PlanResponse['plan']> {
-    return this.planOf('plans.converseMessage', 'Planner message failed', { params: { sessionId }, body: { message, surface: this.surface, client: this.clientId } });
+  sendConversationMessage(sessionId: string, message: string, attachments?: readonly Attachment[]): Promise<PlanResponse['plan']> {
+    return this.planOf('plans.converseMessage', 'Planner message failed', { params: { sessionId }, body: { message, surface: this.surface, client: this.clientId, ...withFiles(attachments) } });
   }
 
   /** Send now (ADR-0023, F5): stop the planner turn in flight and answer `message` in the turn that replaces it; `queued` takes the queue along. */
-  forceSendPlannerMessage(sessionId: string, message: string, options?: { queued?: boolean }): Promise<PlanResponse['plan']> {
-    return this.planOf('plans.converseMessageNow', 'Send now failed', { params: { sessionId }, body: { message, surface: this.surface, client: this.clientId, ...options } });
+  forceSendPlannerMessage(sessionId: string, message: string, options?: { queued?: boolean; attachments?: readonly Attachment[] }): Promise<PlanResponse['plan']> {
+    const { attachments, ...rest } = options ?? {};
+    return this.planOf('plans.converseMessageNow', 'Send now failed', { params: { sessionId }, body: { message, surface: this.surface, client: this.clientId, ...rest, ...withFiles(attachments) } });
   }
 
   /** Hold a message in the session's planner queue, which every client of it is shown (ADR-0084 M8). */
-  queuePlannerMessage(sessionId: string, message: string): Promise<QueueMessageResponse> {
-    return this.call('plans.queueMessage', 'Could not queue the message', { params: { sessionId }, body: { message, surface: this.surface, client: this.clientId } });
+  queuePlannerMessage(sessionId: string, message: string, attachments?: readonly Attachment[]): Promise<QueueMessageResponse> {
+    return this.call('plans.queueMessage', 'Could not queue the message', { params: { sessionId }, body: { message, surface: this.surface, client: this.clientId, ...withFiles(attachments) } });
+  }
+
+  /** One file kept in the session's attachments, for a message to name by the reference this answers; the session need not be open yet. */
+  uploadAttachment(sessionId: string, file: AttachmentUploadRequest): Promise<Attachment> {
+    return this.call('sessions.uploadAttachment', 'Could not attach the file', { params: { id: sessionId }, body: file });
   }
 
   /** Take a message out of the queue, whoever queued it. */
@@ -584,7 +600,7 @@ export class ApiClient {
    * until the session is adopted there is no orchestrator behind it, so
    * execute/retry/cancel answer `session_not_found`.
    */
-  async adoptSession(sessionId: string, workspace?: string): Promise<Pick<AdoptSessionResponse, 'plan' | 'goal' | 'run' | 'plannerTurnId' | 'plannerCompaction' | 'position'>> {
+  async adoptSession(sessionId: string, workspace?: string): Promise<Pick<AdoptSessionResponse, 'plan' | 'goal' | 'run' | 'plannerTurnId' | 'plannerCompaction' | 'position' | 'trimmedAt'>> {
     const res = await this.call('sessions.load', 'Failed to load session', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
     return {
       plan: res.plan,
@@ -593,11 +609,34 @@ export class ApiClient {
       ...(res.plannerTurnId ? { plannerTurnId: res.plannerTurnId } : {}),
       ...(res.plannerCompaction ? { plannerCompaction: res.plannerCompaction } : {}),
       ...(res.position ? { position: res.position } : {}),
+      ...(res.trimmedAt ? { trimmedAt: res.trimmedAt } : {}),
     };
   }
 
-  deleteSession(sessionId: string, workspace?: string): Promise<OkResponse> {
-    return this.call('sessions.delete', 'Delete session failed', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
+  /** The user opened the session: the daemon sets its `lastOpenedAt`, which no load or save moves. */
+  recordSessionOpen(sessionId: string, workspace?: string): Promise<SessionOpenedResponse> {
+    return this.call('sessions.open', 'Failed to record the session open', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
+  }
+
+  /** The workspace's one pin list, every surface's, the most recently pinned last. */
+  getSessionPins(workspace?: string): Promise<SessionPinsResponse> {
+    return this.call('sessions.pins', 'Failed to read the pinned sessions', { query: { workspace: workspace || undefined } });
+  }
+
+  pinSession(sessionId: string, workspace?: string): Promise<SessionPinsResponse> {
+    return this.call('sessions.pin', 'Failed to pin the session', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
+  }
+
+  unpinSession(sessionId: string, workspace?: string): Promise<SessionPinsResponse> {
+    return this.call('sessions.unpin', 'Failed to unpin the session', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
+  }
+
+  /** `discardUnmerged` gives up what the session's run holds that the user's branch lacks; without it, such a run refuses the delete. */
+  deleteSession(sessionId: string, workspace?: string, opts: { discardUnmerged?: boolean } = {}): Promise<OkResponse> {
+    return this.call('sessions.delete', 'Delete session failed', {
+      params: { id: sessionId },
+      query: { workspace: workspace || undefined, discardUnmerged: opts.discardUnmerged ? 'true' : undefined },
+    });
   }
 
   /** Copy the conversation and its tasks into a new session the daemon has already adopted. */

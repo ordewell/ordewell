@@ -9,6 +9,7 @@ import { readSpec } from './TaskSpec';
 import { AFTER_ALL } from './AfterAll';
 import { loopErrors, loopSpec } from '../models/Loop';
 import { DELEGATION_UNAVAILABLE, delegationErrors, notOnADelegatedMessage, type DelegatedBudget, type DelegationRules, type TaskScope } from '../models/Delegation';
+import type { Attachment } from '../models/Attachment';
 
 /** One reason a planned task was refused, pinned to the task and field it is about. */
 export interface PlanTaskError {
@@ -38,12 +39,23 @@ export interface IntakeCatalog {
   delegationRefusal?: string | null;
   /** Which of a child's script tasks run sealed (ADR-0056 M9): each such lands read-only, on every route. */
   sealsScripts?: (task: Pick<Task, 'commands' | 'script' | 'timeoutMs'>) => boolean;
+  /**
+   * The run's repo group, as the planner is told it (`plannerLayout`): what a
+   * task's `repos` may name, when it names any. Absent where tasks share the
+   * workspace root, or where no layout is known: nothing holds `repos` then.
+   */
+  repos?: readonly string[];
+  /**
+   * The files the conversation's messages were sent with: what a task's
+   * `attachments` may name. Absent, no message was sent with any.
+   */
+  attachments?: readonly Attachment[];
 }
 
 /** Where a planned task lands, which decides what it inherits. */
 export interface Placement {
   /** The task it is a subtask of. */
-  parent?: Pick<Task, 'title' | 'sliceType' | 'autonomy'> & { readOnly: boolean };
+  parent?: Pick<Task, 'title' | 'sliceType' | 'autonomy' | 'repos' | 'attachments'> & { readOnly: boolean };
   /**
    * A task made from others — a merge, or a split part: what the planner
    * leaves out comes from these fields, and it stays read-only when they were.
@@ -147,6 +159,36 @@ const skillsAsked = new WeakMap<Task, unknown[]>();
 export function requestedSkills(task: Task): readonly unknown[] | undefined {
   return skillsAsked.get(task);
 }
+
+/**
+ * The files a task's `attachments` names, each as the conversation holds it:
+ * by its id, or by its name where no other file the user sent is called that.
+ * `attachments` is undefined where the field is no list, which its shape
+ * check refuses; each name that finds no one file is an error.
+ */
+export function handedFiles(raw: unknown, known: readonly Attachment[] | undefined): { attachments?: Attachment[]; errors: string[] } {
+  if (raw === null) return { attachments: [], errors: [] };
+  if (!Array.isArray(raw)) return { errors: [] };
+  const attachments: Attachment[] = [];
+  const errors: string[] = [];
+  for (const ref of raw.map(String)) {
+    const byId = known?.find((a) => a.id === ref);
+    // Two uploads of the same bytes under one name are one file; the latest names it.
+    const named = byId ? [] : [...new Map((known ?? []).filter((a) => a.name === ref).map((a) => [a.sha256, a])).values()];
+    const found = byId ?? (named.length === 1 ? named[0] : undefined);
+    if (!found) {
+      errors.push(named.length > 1
+        ? `names the file "${ref}", which ${named.length} files the user sent are called: name it by its id (${named.map((a) => a.id).join(', ')})`
+        : `names the file "${ref}", which no message in this conversation was sent with: name a file by the id its message lists`);
+    } else if (!attachments.some((a) => a.id === found.id)) {
+      attachments.push(found);
+    }
+  }
+  return { attachments, errors };
+}
+
+/** Why a task of this kind cannot be handed files: only an AI task's runner reads one. */
+export const FILES_AI_ONLY = 'is not an AI task, and only an AI task\'s runner reads a file: leave "attachments" out';
 
 /** The model as a task stores it; a top-level `thinkingEffort` is the model's, as the effort has one home. */
 function modelOf(raw: Record<string, unknown>, from: TaskModelAssignment | undefined): TaskModelAssignment | undefined {
@@ -277,11 +319,20 @@ export function plannedTask(spec: unknown, catalog: IntakeCatalog, at: Placement
   // Explicit child values always win; inheritance only fills a gap, and only for `ai` tasks.
   const autonomy = ai ? slice(raw.autonomy) ?? base.autonomy ?? parent?.autonomy : undefined;
   const sliceType = slice(raw.sliceType) ?? base.sliceType ?? (ai ? parent?.sliceType : undefined);
+  // A script or delegated task's is refused above, so it is never kept; a subtask's own list wins over its parent's.
+  // A read-only task writes no repo, so it takes none from its parent or from the task it is made from.
+  const written = Array.isArray(raw.repos) ? raw.repos.map(String) : undefined;
+  const repos = ai ? written ?? (readOnly ? undefined : base.repos ?? parent?.repos) : type === 'user' ? written : undefined;
+  // Files the user sent, which only an AI task's runner reads; a subtask that names none takes its parent's.
+  const handed = handedFiles(raw.attachments, catalog.attachments);
+  for (const message of handed.errors) errors.push({ taskId: id, field: 'attachments', message: `${where} ${message}` });
+  if (!ai && handed.attachments?.length) errors.push({ taskId: id, field: 'attachments', message: `${where} ${FILES_AI_ONLY}` });
+  const attachments = ai ? handed.attachments ?? base.attachments ?? parent?.attachments : undefined;
 
   const subtasks: Task[] = [];
   if (Array.isArray(raw.subtasks)) {
     for (const s of raw.subtasks) {
-      const child = plannedTask(s, catalog, { parent: { title, sliceType, autonomy, readOnly }, freshIds, newId });
+      const child = plannedTask(s, catalog, { parent: { title, sliceType, autonomy, readOnly, repos, attachments }, freshIds, newId });
       subtasks.push(child.task);
       errors.push(...child.errors);
       ignored.push(...child.ignored);
@@ -309,8 +360,10 @@ export function plannedTask(spec: unknown, catalog: IntakeCatalog, at: Placement
     sliceType,
     userStoriesCovered: Array.isArray(raw.userStoriesCovered) ? raw.userStoriesCovered.map(String) : base.userStoriesCovered,
     ops: script || delegated ? undefined : ops,
+    repos,
     research: typeof raw.research === 'boolean' ? raw.research : base.research,
     skills: script || delegated ? undefined : from ? inheritedSkills(raw.skills, base.skills) : skillNames(raw.skills),
+    ...(attachments?.length ? { attachments: [...attachments] } : {}),
     ...body.fields,
     ...(script && (raw.outsideCheckout === true || (raw.outsideCheckout === undefined && base.outsideCheckout === true)) ? { outsideCheckout: true } : {}),
     ...('loop' in loop && loop.loop ? { loop: loop.loop } : {}),
@@ -375,7 +428,7 @@ export function checkPlanInvariants(
   tasks: readonly Task[],
   runners: readonly RunnerId[] | undefined,
   runnerModes?: Partial<Record<RunnerId, readonly RunnerModeInfo[]>>,
-  delegation: Pick<DelegationRules, 'canSeal'> = {},
+  { repos: group, ...delegation }: Pick<DelegationRules, 'canSeal'> & Pick<IntakeCatalog, 'repos'> = {},
 ): PlanTaskError[] {
   const rows = flattenTasksWithParents(tasks);
   const errors: PlanTaskError[] = [];
@@ -412,12 +465,15 @@ export function checkPlanInvariants(
       // Top-level like a script task, and its child plan's tasks are the child's own (ADR-0055 D1).
       if (TASK_KINDS[t.type].topLevelOnly && parent !== null) fail('type', `${where} is a delegated task: only a top-level task can be delegated`);
       if (!TASK_KINDS[t.type].mayHaveSubtasks && t.subtasks?.length) fail('subtasks', `${where} is a delegated task, which has no subtasks: its child plan's tasks are its child's own`);
+      // Its child writes in a worktree of its own, so an edit cannot give it a list either.
+      if (presentForbiddenFields('delegated', t).includes('repos')) fail('repos', `${where} ${notOnADelegatedMessage(['repos'])}`);
     }
     for (const e of scriptBodyErrors(t)) fail(e.field, `${where} ${e.message}`);
     if (t.ops && t.taskMode !== undefined && t.taskMode === taggedReadOnlyMode(runnerModes?.[t.assignedRunner])) {
       fail('taskMode', `${where} is an ops task, which acts in the workspace, so it cannot use the read-only profile`);
     }
   }
+  if (group) errors.push(...declaredRepoErrors(rows, group, runnerModes));
   errors.push(...checkPlanRunners(tasks, runners));
   errors.push(...loopErrors(tasks));
   errors.push(...delegationErrors(tasks, { ...(runnerModes ? { runnerModes } : {}), ...delegation }));
@@ -434,6 +490,38 @@ export function checkPlanInvariants(
   return errors;
 }
 
+/**
+ * What a plan's tasks declare they write, held to the run's repo group (D48):
+ * every repo stays readable to a task. A change task that leaves `repos` out
+ * may write every repo, as before tasks declared any; a list narrows it to
+ * those repos, so it names only repos of the group, and an empty one, which
+ * says neither, is refused. A read-only or research task writes nothing, so
+ * it declares nothing. A script or delegated task's list is refused as a
+ * field its kind may not hold.
+ */
+function declaredRepoErrors(
+  rows: ReturnType<typeof flattenTasksWithParents>,
+  group: readonly string[],
+  runnerModes: Partial<Record<RunnerId, readonly RunnerModeInfo[]>> | undefined,
+): PlanTaskError[] {
+  const errors: PlanTaskError[] = [];
+  for (const { task: t, parent } of rows) {
+    if (t.type === 'script' || t.type === 'delegated' || t.repos === undefined) continue;
+    const where = taskWhere(t.title, parent?.title);
+    const fail = (message: string) => errors.push({ taskId: t.id, field: 'repos', message: `${where} ${message}` });
+    const readOnly = t.type === 'ai' && t.taskMode !== undefined && t.taskMode === (runnerModes ? taggedReadOnlyMode(runnerModes[t.assignedRunner]) : 'plan');
+    const unknown = t.repos.filter((repo) => !group.includes(repo));
+    if (t.research || readOnly) {
+      fail(`is a ${t.research ? 'research' : 'read-only'} task, which writes no repo: leave "repos" out`);
+    } else if (t.repos.length === 0) {
+      fail(`has an empty "repos", which says neither: leave it out for a task that may write every repo, or list the repos it writes, from ${group.join(', ')}`);
+    } else if (unknown.length > 0) {
+      fail(`has "repos" ${unknown.map((r) => `"${r}"`).join(', ')}, which ${unknown.length === 1 ? 'is no repo' : 'are no repos'} of the group: use ${group.join(', ')}`);
+    }
+  }
+  return errors;
+}
+
 /** A rule `after` breaks, with what tells it apart from another breach. */
 export interface PlanBreach {
   error: PlanTaskError;
@@ -446,19 +534,24 @@ export interface PlanBreach {
  * never blocks an unrelated edit. A breach is told by its task and rule, not
  * its wording, which carries the title an edit may change; a runner's breach
  * by the runner too, as moving a task from one runner switched off to another
- * is the edit's own.
+ * is the edit's own. A task's `repos` breach is told by its list too: a plan
+ * saved before tasks declared any still takes an edit to its title, but not
+ * a list that names a repo outside the group.
  */
 export function newBreaches(
   before: readonly Task[],
   after: readonly Task[],
   runners: readonly RunnerId[] | undefined,
   runnerModes?: Partial<Record<RunnerId, readonly RunnerModeInfo[]>>,
+  repos?: readonly string[],
 ): PlanBreach[] {
   const breaches = (tasks: readonly Task[]): PlanBreach[] => {
-    const runnerOf = new Map(flattenTasksWithParents(tasks).map(({ task }) => [task.id, task.assignedRunner]));
-    return checkPlanInvariants(tasks, runners, runnerModes).map((error) => {
-      const runner = error.field === 'assignedRunner' ? `\u0000${runnerOf.get(error.taskId ?? '') ?? ''}` : '';
-      return { error, key: `${error.taskId ?? ''}\u0000${error.field}${runner}` };
+    const byId = new Map(flattenTasksWithParents(tasks).map(({ task }) => [task.id, task]));
+    return checkPlanInvariants(tasks, runners, runnerModes, repos ? { repos } : {}).map((error) => {
+      const task = byId.get(error.taskId ?? '');
+      const told = error.field === 'assignedRunner' ? `\u0000${task?.assignedRunner ?? ''}`
+        : error.field === 'repos' ? `\u0000${JSON.stringify(task?.repos ?? [])}` : '';
+      return { error, key: `${error.taskId ?? ''}\u0000${error.field}${told}` };
     });
   };
   const standing = new Set(breaches(before).map((b) => b.key));

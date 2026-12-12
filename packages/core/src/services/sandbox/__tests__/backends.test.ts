@@ -490,6 +490,8 @@ describe('BubblewrapBackend.wrap', () => {
       const layouts: Array<[string, SealedRunOptions & { scratch: string }, readonly string[]]> = [
         ['one repository', { workspace: REPO, writable: WORKTREE, scratch: SCRATCH, limits: LIMITS }, [SCRATCH, WORKTREE]],
         ['a repo group', { workspace: REPO, writable: GROUP, worktrees: [ALPHA, BETA], scratch: SCRATCH, limits: LIMITS }, [SCRATCH, ALPHA, BETA]],
+        // ADR-0014: a task writes the repos it declares, and reads the rest.
+        ['a repo group whose task declares one repo', { workspace: REPO, writable: GROUP, worktrees: [ALPHA, BETA], writes: [ALPHA], scratch: SCRATCH, limits: LIMITS }, [SCRATCH, ALPHA]],
       ];
 
       it.each(layouts)('with an overlay, makes only scratch and the admitted worktrees writable: %s', (_name, opts, writables) => {
@@ -545,6 +547,30 @@ describe('BubblewrapBackend.wrap', () => {
         }
       });
     });
+  });
+});
+
+describe("the session's attachments folder in a sealed run", () => {
+  const ATTACHMENTS = `${REPO}/.ordewell/sessions/s1/attachments`;
+  const opts = { workspace: REPO, writable: WORKTREE, attachments: ATTACHMENTS, scratch: SCRATCH, limits: LIMITS };
+
+  it.each([true, false])('is bound read-only by bubblewrap, over the overlaid checkout too (overlay: %s)', (overlay) => {
+    const m = mounts(new BubblewrapBackend('/usr/bin/bwrap', { isDirectory: () => true }).wrap(SH, sealedShellProfile({ ...SEALED_HOST, overlay }, opts)).args);
+    const bound = m.findIndex((mount) => mount.op === '--ro-bind' && mount.src === ATTACHMENTS && mount.dest === ATTACHMENTS);
+    expect(bound).toBeGreaterThan(-1);
+    // After the checkout it lies in, so a write there fails rather than landing in the throwaway layer.
+    expect(bound).toBeGreaterThan(m.findIndex((mount) => mount.dest === REPO));
+    // And no writable bind covers it afterwards.
+    for (const later of m.slice(bound + 1)) if (later.op === '--bind') expect(`${ATTACHMENTS}/`.startsWith(`${later.dest}/`)).toBe(false);
+  });
+
+  it('is read by Seatbelt and under no rule that writes', () => {
+    const { args } = new SeatbeltBackend().wrap(SH, sealedShellProfile({ ...SEALED_HOST, platform: 'darwin', overlay: false }, opts));
+    const read = args.find((arg) => arg.endsWith(`=${ATTACHMENTS}`));
+    expect(read).toMatch(/^READ_\d+=/);
+    const writable = args.filter((arg) => /^WRITABLE_\d+=/.test(arg)).map((arg) => arg.slice(arg.indexOf('=') + 1));
+    expect(writable).toEqual([SCRATCH, WORKTREE]);
+    for (const dir of writable) expect(`${ATTACHMENTS}/`.startsWith(`${dir}/`)).toBe(false);
   });
 });
 

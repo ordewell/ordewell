@@ -1737,9 +1737,15 @@ describe('catalogs and sessions', () => {
   it('deletes a session and refreshes the list', async () => {
     const h = harness();
     await runEffect({ type: 'deleteSession', sessionId: 's9' }, h.deps);
-    expect(h.api.deleteSession).toHaveBeenCalledWith('s9', '/ws');
+    expect(h.api.deleteSession).toHaveBeenCalledWith('s9', '/ws', { discardUnmerged: false });
     expect(types(h.actions)).toContain('sessionsLoaded');
     expect(h.actions).toContainEqual({ type: 'sessionDeleted', sessionId: 's9' });
+  });
+
+  it('asks the daemon to give up unmerged work only when told to', async () => {
+    const h = harness();
+    await runEffect({ type: 'deleteSession', sessionId: 's9', discardUnmerged: true }, h.deps);
+    expect(h.api.deleteSession).toHaveBeenCalledWith('s9', '/ws', { discardUnmerged: true });
   });
 
   it('reports a delete the daemon refused instead of announcing it', async () => {
@@ -1748,6 +1754,13 @@ describe('catalogs and sessions', () => {
 
     expect(messageOf(h.actions, 'failed')).toBe('Could not delete s9: no saved session was removed.');
     expect(h.actions.some((a) => a.type === 'notice' && /Deleted/.test(a.message))).toBe(false);
+  });
+
+  it('reports a refusal in the daemon\'s words', async () => {
+    const h = harness({ deleteSession: vi.fn().mockResolvedValue({ ok: false, message: 'The session was kept: its run holds work.' }) });
+    await runEffect({ type: 'deleteSession', sessionId: 's9' }, h.deps);
+
+    expect(messageOf(h.actions, 'failed')).toBe('Could not delete s9: The session was kept: its run holds work.');
   });
 
   it('refresh re-reads runners, settings and models', async () => {

@@ -1,5 +1,8 @@
 import React, { useState, useRef, useEffect, useId, useMemo } from 'react';
-import { aheadOfDraft, composerTip, type ComposerTipContext } from '@ordewell/core/plan-utils';
+import type { Attachment } from '@ordewell/core';
+import { aheadOfDraft, composerTip, MAX_ATTACHMENTS_PER_MESSAGE, type ComposerTipContext } from '@ordewell/core/plan-utils';
+import type { SentFile } from '../../shared/protocol';
+import { FileRefused, prepareFile, type ImageResize } from '../composerFiles';
 import { ALL_SLASH_COMMANDS, SLASH_COMMAND_NAMES, isBuiltinSlashCommand } from '../../shared/slashCommands';
 import { QUEUE_TITLE, SendKeyHint, isSendNowKey } from './PendingMessages';
 
@@ -16,8 +19,19 @@ export interface SkillEntry {
   appliesTo?: 'planner' | 'task';
 }
 
+/** A file on the composer: its chip shows at once, and it can be sent once it is `ready`. */
+interface AttachedEntry {
+  key: number;
+  name: string;
+  ready?: SentFile;
+}
+
+/** Said under the chips while the model's image support is not known to be there. */
+export const MAY_NOT_BE_READABLE = 'This model may not read images or PDFs: what is attached may not be readable.';
+
 interface ChatInputProps {
-  onSend: (text: string) => void;
+  /** `attachments`: the files pasted, dropped or given back with it, passed only when there are any. */
+  onSend: (text: string, attachments?: SentFile[]) => void;
   disabled: boolean;
   placeholder?: string;
   /** A planner turn is in flight: with nothing typed the button stops it; with text typed, Enter queues it. Either way Ctrl+Enter (Cmd+Enter on macOS) sends now whatever there is. A run is not the composer's to stop. */
@@ -27,7 +41,7 @@ interface ChatInputProps {
    * sends everything held with `text` last. `text` is empty when only what is
    * held goes; with no turn running the host sends it as a plain message.
    */
-  onSendNow?: (text: string) => void;
+  onSendNow?: (text: string, attachments?: SentFile[]) => void;
   /** How many prompts are held for the turn's end: with any, send now has something to send even with nothing typed. */
   heldCount?: number;
   onStop?: () => void;
@@ -44,10 +58,17 @@ interface ChatInputProps {
   hint?: string;
   /** What the host has said that decides whether a tip is news, such as whether any provider key is set. */
   tipContext?: ComposerTipContext;
-  /** Queued text taken back from the host; it lands above the current draft. */
-  unsent?: { text: string; seq: number } | null;
+  /** Queued text taken back from the host, with the files it was sent with; it lands above the current draft. */
+  unsent?: { text: string; seq: number; attachments?: readonly Attachment[] } | null;
   /** Discovered skills (global ~/.ordewell/skills/ + workspace .ordewell/skills/) merged into the / suggestion dropdown. */
   skills?: SkillEntry[];
+  /**
+   * Whether the planner's model reads images: anything but true (unknown
+   * included) shows {@link MAY_NOT_BE_READABLE} under what is attached.
+   */
+  readsImages?: boolean;
+  /** How an image over its caps is drawn smaller; the page's canvas unless a test passes its own. */
+  resizeImage?: ImageResize;
 }
 
 const COMMAND_SUGGESTIONS: readonly SlashSuggestion[] = ALL_SLASH_COMMANDS;
@@ -202,8 +223,18 @@ export default function ChatInput({
   skills = [],
   hint,
   tipContext,
+  readsImages,
+  resizeImage,
 }: ChatInputProps) {
   const [text, setText] = useState('');
+  const [attached, setAttached] = useState<readonly AttachedEntry[]>([]);
+  const [refusals, setRefusals] = useState<readonly string[]>([]);
+  // The files on the composer by key, claimed as each is picked, before it is
+  // read: two pastes in a row must not both fit under the cap that only one of
+  // them leaves room for. A key, not a count, so a file removed while it is
+  // read and then failing is let go of once, not twice.
+  const claimedRef = useRef(new Set<number>());
+  const nextKeyRef = useRef(0);
   // The caret offset into `text` — tracked separately from `text` itself since
   // it can move (click, arrow keys) without the text changing, and a mid-prompt
   // skill token is only "active" (eligible for a hint/highlight-while-typing)
@@ -383,18 +414,30 @@ export default function ChatInput({
 
   useEffect(() => {
     if (!unsent) return;
-    setText((draft) => aheadOfDraft(unsent.text, draft));
-    pendingCursorRef.current = unsent.text.length;
+    if (unsent.text) {
+      setText((draft) => aheadOfDraft(unsent.text, draft));
+      pendingCursorRef.current = unsent.text.length;
+    }
+    // Its files come back ahead of any attached since, as its words do; all of
+    // them, even past the cap, which then holds the send until some are removed.
+    const given = (unsent.attachments ?? []).map((kept): AttachedEntry => ({ key: nextKeyRef.current++, name: kept.name, ready: { kept } }));
+    if (given.length > 0) {
+      for (const { key } of given) claimedRef.current.add(key);
+      setAttached((now) => [...given, ...now]);
+    }
     textareaRef.current?.focus();
   }, [unsent]);
 
-  const canSend = !disabled && text.trim().length > 0;
+  const preparing = attached.some((a) => !a.ready);
+  const files = attached.flatMap((a) => (a.ready ? [a.ready] : []));
+  const overCap = Math.max(0, attached.length - MAX_ATTACHMENTS_PER_MESSAGE);
+  const canSend = !disabled && !preparing && overCap === 0 && (text.trim().length > 0 || files.length > 0);
   const canSubmit = isTurnRunning || canSend;
   // A live planner turn and something to send: Enter queues what is typed for
   // the turn's end, Ctrl+Enter stops the turn and sends everything held with
   // the typed text last. Held prompts alone are enough, so the chord still
   // works on an empty composer.
-  const canSendNow = !!onSendNow && isTurnRunning && !disabled && (canSend || heldCount > 0);
+  const canSendNow = !!onSendNow && isTurnRunning && !disabled && overCap === 0 && (canSend || heldCount > 0);
   // A built-in command is the host's either way, never held, so neither key
   // the hint names would apply to it.
   const queues = canSendNow && canSend && !isBuiltinSlashCommand(text.trim());
@@ -405,10 +448,77 @@ export default function ChatInput({
   // A run alone never makes it Stop: the run has its own control.
   const stops = isTurnRunning && !canSend;
 
+  /**
+   * What goes with a send: the files that are ready, which then leave the
+   * composer, or nothing for a built-in command, which they wait out. One still
+   * being read (a send now with held prompts does not wait for it) stays.
+   */
+  const takeFiles = (sent: string): [SentFile[]] | [] => {
+    if (files.length === 0 || isBuiltinSlashCommand(sent)) return [];
+    const taken = new Set(attached.flatMap((a) => (a.ready ? [a.key] : [])));
+    for (const key of taken) claimedRef.current.delete(key);
+    setAttached((now) => now.filter((a) => !taken.has(a.key)));
+    setRefusals([]);
+    return [files];
+  };
+
   const sendNow = () => {
     if (!canSendNow) return;
-    onSendNow!(text.trim());
+    const sent = text.trim();
+    onSendNow!(sent, ...takeFiles(sent));
     setText('');
+  };
+
+  const attach = (picked: readonly File[]) => {
+    const room = Math.max(0, MAX_ATTACHMENTS_PER_MESSAGE - claimedRef.current.size);
+    const taken = picked.slice(0, room);
+    const refused = picked.length > taken.length
+      ? [`A message takes at most ${MAX_ATTACHMENTS_PER_MESSAGE} files: ${picked.slice(room).map((f) => f.name).join(', ')} not attached.`]
+      : [];
+    const entries = taken.map((file): AttachedEntry => ({ key: nextKeyRef.current++, name: file.name }));
+    for (const { key } of entries) claimedRef.current.add(key);
+    setAttached((now) => [...now, ...entries]);
+    setRefusals(refused);
+    taken.forEach((file, i) => {
+      const { key } = entries[i];
+      prepareFile(file, resizeImage).then((ready) => {
+        setAttached((now) => now.map((a) => (a.key === key ? { ...a, ready } : a)));
+      }, (err: unknown) => {
+        // Removed while it was read, it was let go of then, and says nothing now.
+        if (!claimedRef.current.delete(key)) return;
+        setAttached((now) => now.filter((a) => a.key !== key));
+        setRefusals((now) => [...now, err instanceof FileRefused ? err.message : `${file.name} could not be read.`]);
+      });
+    });
+  };
+
+  const detach = (key: number) => {
+    claimedRef.current.delete(key);
+    setAttached((now) => now.filter((a) => a.key !== key));
+  };
+
+  // A file on the clipboard is attached as itself. The path or name a file
+  // manager puts beside it as text is never pasted: that is not what was meant.
+  const handlePaste = (e: React.ClipboardEvent) => {
+    const pasted = Array.from(e.clipboardData?.files ?? []);
+    if (pasted.length === 0) return;
+    e.preventDefault();
+    attach(pasted);
+  };
+
+  const carriesFiles = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (!carriesFiles(e) || disabled) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    const dropped = Array.from(e.dataTransfer?.files ?? []);
+    if (dropped.length === 0 || disabled) return;
+    e.preventDefault();
+    attach(dropped);
   };
 
   // Splices a chosen skill into the token being composed mid-prompt, leaving
@@ -429,15 +539,16 @@ export default function ChatInput({
       applyMidPromptSkill(s);
       return;
     }
-    onSend(s.insertText);
+    onSend(s.insertText, ...takeFiles(s.insertText));
     setText('');
   };
 
   // `canSubmit` is also true for a Stop button with nothing typed; the button
   // stops on click, but Enter comes here and must not send an empty prompt.
   const handleSubmit = () => {
-    if (disabled || !text.trim()) return;
-    onSend(text.trim());
+    if (!canSend) return;
+    const sent = text.trim();
+    onSend(sent, ...takeFiles(sent));
     setText('');
   };
 
@@ -522,7 +633,7 @@ export default function ChatInput({
   ));
 
   return (
-    <div className={`chat-input ${disabled ? 'disabled' : ''}`}>
+    <div className={`chat-input ${disabled ? 'disabled' : ''}`} onDragOver={handleDragOver} onDrop={handleDrop}>
       {showSuggestions && (
         <div className="slash-suggestions" ref={suggestionsRef}>
           <div className="slash-suggestions-header">
@@ -536,6 +647,22 @@ export default function ChatInput({
       )}
       <div className="chat-input-wrapper">
         <div className="chat-input-inner">
+          {attached.length > 0 && (
+            <ul className="chat-input-attachments" aria-label="Attached files">
+              {attached.map((a) => (
+                <li key={a.key} className={`chat-input-attachment${a.ready ? '' : ' preparing'}`} aria-busy={!a.ready}>
+                  <span className="chat-input-attachment-name" title={a.name}>{a.name}</span>
+                  <button type="button" className="chat-input-attachment-remove" aria-label={`Remove ${a.name}`} title="Remove" onClick={() => detach(a.key)}>×</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {attached.length > 0 && readsImages !== true && <div className="chat-input-attachment-note">{MAY_NOT_BE_READABLE}</div>}
+          {(refusals.length > 0 || overCap > 0) && (
+            <div className="chat-input-attachment-refused" role="status">
+              {[...refusals, ...(overCap > 0 ? [`A message takes at most ${MAX_ATTACHMENTS_PER_MESSAGE} files: remove ${overCap} to send.`] : [])].join(' ')}
+            </div>
+          )}
           <div className="chat-input-row">
             <div className="chat-input-highlight-wrap">
               <div className="chat-input-highlight-backdrop" ref={backdropRef} aria-hidden="true">
@@ -551,6 +678,7 @@ export default function ChatInput({
                 onClick={(e) => setCursor(e.currentTarget.selectionStart ?? 0)}
                 onKeyUp={(e) => setCursor(e.currentTarget.selectionStart ?? 0)}
                 onKeyDown={handleKeyDown}
+                onPaste={handlePaste}
                 onScroll={syncBackdropScroll}
                 placeholder={placeholderText}
                 aria-label="Message the planner"

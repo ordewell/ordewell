@@ -1,12 +1,25 @@
-import { Hono } from 'hono';
-import { OrchestratorPool, getSessionList, removeSession } from '../pool/orchestratorPool';
+import { Hono, type Context } from 'hono';
+import { OrchestratorPool, getSessionList, removeSession, type RemovedSession } from '../pool/orchestratorPool';
 import {
+  assertWorkspaceExists,
+  hasSavedSession,
+  isPinnableId,
+  listPins,
+  markSessionOpened,
+  migratePins,
+  pinSession,
+  unpinSession,
+  type MigratePinsResponse,
+  type SessionOpenedResponse,
+  type SessionPinsResponse,
   listTaskLogAttempts,
   listedPlanStatus,
   machineFromHeaders,
   type DisconnectResponse,
   migratePlanState,
   readSession,
+  sessionDataBytes,
+  sessionTrimmedAt,
   readTaskLog,
   surfacePlan,
   surfacePlanState,
@@ -20,7 +33,7 @@ import {
   type TaskLogAttemptsResponse,
   type TaskLogResponse,
 } from '@ordewell/core';
-import { failure, jsonObject, refuse } from './errors';
+import { failure, InvalidBodyError, jsonObject, refuse } from './errors';
 import { callerWorkspace, sameWorkspace } from './liveSession';
 
 /**
@@ -28,7 +41,8 @@ import { callerWorkspace, sameWorkspace } from './liveSession';
  * in memory: `lastUpdated` is stamped at each save, so it stands for the file's
  * `updatedAt`.
  */
-function liveMeta(id: string, goal: string, plan: LegacyPlanState): SessionMeta {
+function liveMeta(id: string, goal: string, plan: LegacyPlanState, ws: string): SessionMeta {
+  const trimmedAt = sessionTrimmedAt(id, ws);
   return {
     id,
     goal: goal || '(untitled)',
@@ -37,26 +51,114 @@ function liveMeta(id: string, goal: string, plan: LegacyPlanState): SessionMeta 
     status: listedPlanStatus(plan),
     createdAt: plan.generatedAt,
     updatedAt: plan.lastUpdated,
+    ...(trimmedAt ? { trimmedAt } : {}),
   };
 }
+
+const MAX_PIN_SOURCE = 4200;
 
 export function sessionsRoute(pool: OrchestratorPool) {
   const router = new Hono();
 
-  router.get('/', (c) => {
+  router.get('/', async (c) => {
     try {
       const ws = c.req.query('workspace') || process.cwd();
       // The saved status reads approved for as long as a run lasts: whether one is at work is the pool's word, or its holder's.
       // Who else is connected is said to the machine doing the work only (ADR-0084 M9).
       const caller = machineFromHeaders(c.req.header());
       const here = caller !== undefined && caller.id === pool.machine?.id;
-      const sessions: SessionListResponse = getSessionList(ws).map((meta) => {
+      const sessions: SessionListResponse = await Promise.all(getSessionList(ws).map(async (meta) => {
         const connected = here ? pool.connectedTo(meta.id, ws) : [];
-        return { ...meta, ...pool.listedActivity(meta.id, ws), ...(connected.length > 0 ? { connected } : {}) };
-      });
+        // Walked with the event loop free between reads, so a list of long sessions holds no other request up.
+        const dataBytes = await sessionDataBytes(meta.id, ws);
+        return { ...meta, ...pool.listedActivity(meta.id, ws), ...(connected.length > 0 ? { connected } : {}), dataBytes };
+      }));
       return c.json(sessions);
     } catch (err) {
       return failure(c, err, 'list sessions');
+    }
+  });
+
+  /*
+   * The workspace's one pin list (core's sessionPins): every surface reads and
+   * changes it here, and nothing else writes it. Each change is told on every
+   * socket of the workspace, so a pin made on one surface shows on the others.
+   * Registered before `/:id`, which would take `pins` for a session id.
+   */
+  const workspaceOf = (c: Context): string => {
+    const ws = c.req.query('workspace') || process.cwd();
+    // A typo must not make a folder: the state folder is created on the first write.
+    assertWorkspaceExists(ws);
+    return ws;
+  };
+  const pinId = (c: Context): string => {
+    const id = c.req.param('id');
+    if (!isPinnableId(id)) throw new InvalidBodyError('Not a session id.');
+    return id;
+  };
+
+  router.get('/pins', (c) => {
+    try {
+      return c.json({ pins: listPins(workspaceOf(c)) } satisfies SessionPinsResponse);
+    } catch (err) {
+      return failure(c, err, 'list pins');
+    }
+  });
+
+  router.post('/pins/migrate', async (c) => {
+    try {
+      const ws = workspaceOf(c);
+      const { source, pins } = await jsonObject<{ source?: unknown; pins?: unknown }>(c);
+      // A source names a surface's store, `desktop:` and a window's key (a path): no longer than a path and its prefix.
+      if (typeof source !== 'string' || !source || source.length > MAX_PIN_SOURCE) return refuse(c, 400, 'source is required');
+      if (!Array.isArray(pins) || !pins.every(isPinnableId)) return refuse(c, 400, 'pins must be session ids');
+      // A source is one computer's store: two computers' desktops on the same remote
+      // workspace send the same window key, and the second's pins must not be taken as
+      // already in. So the source is kept under the computer that sent it, and an offer
+      // that names none could be anyone's.
+      const machine = machineFromHeaders(c.req.header());
+      if (!machine) return refuse(c, 400, 'the request must name its computer');
+      const answer = migratePins(ws, `${machine.id}:${source}`, pins);
+      if (answer.migrated) pool.sessionsChanged(ws, 'pins');
+      return c.json(answer satisfies MigratePinsResponse);
+    } catch (err) {
+      return failure(c, err, 'migrate pins');
+    }
+  });
+
+  router.put('/:id/pin', (c) => {
+    try {
+      const ws = workspaceOf(c);
+      const pins = pinSession(ws, pinId(c));
+      pool.sessionsChanged(ws, 'pins');
+      return c.json({ pins } satisfies SessionPinsResponse);
+    } catch (err) {
+      return failure(c, err, 'pin session');
+    }
+  });
+
+  router.delete('/:id/pin', (c) => {
+    try {
+      const ws = workspaceOf(c);
+      const pins = unpinSession(ws, pinId(c));
+      pool.sessionsChanged(ws, 'pins');
+      return c.json({ pins } satisfies SessionPinsResponse);
+    } catch (err) {
+      return failure(c, err, 'unpin session');
+    }
+  });
+
+  // What a surface calls when its user opens a session, and nothing else: a load or a save leaves `lastOpenedAt` as it was.
+  router.post('/:id/open', (c) => {
+    try {
+      const ws = workspaceOf(c);
+      const id = pinId(c);
+      if (!pool.holds(id, ws) && !hasSavedSession(id, ws)) return refuse(c, 404, 'Session not found', 'session_not_found');
+      const lastOpenedAt = markSessionOpened(ws, id);
+      pool.sessionsChanged(ws, 'opened');
+      return c.json({ lastOpenedAt } satisfies SessionOpenedResponse);
+    } catch (err) {
+      return failure(c, err, 'record session open');
     }
   });
 
@@ -97,7 +199,7 @@ export function sessionsRoute(pool: OrchestratorPool) {
       // The phase-tagged plan keeps no transcript: a client that joins or only reads the session redraws its chat from this.
       const { conversationHistory, researchLog, plannerUsage, pendingTurns } = surfacePlan(livePlan ?? saved!.plan);
       return c.json({
-        meta: saved?.meta ?? liveMeta(id, pool.getGoal(id), livePlan!),
+        meta: saved?.meta ?? liveMeta(id, pool.getGoal(id), livePlan!, ws),
         plan: surfacePlanState(livePlanState ?? migratePlanState(saved!.plan)),
         conversation: { conversationHistory, researchLog, plannerUsage, pendingTurns },
         ...(run ? { run } : {}),
@@ -124,10 +226,12 @@ export function sessionsRoute(pool: OrchestratorPool) {
       const run = pool.runSnapshot(id);
       const plannerTurnId = pool.plannerTurnId(id);
       const plannerCompaction = pool.plannerCompaction(id);
+      const trimmedAt = sessionTrimmedAt(id, ws);
       return c.json({
         ok: true,
         plan: surfacePlan(plan),
         goal: pool.getGoal(id),
+        ...(trimmedAt ? { trimmedAt } : {}),
         ...(run ? { run } : {}),
         ...(plannerTurnId ? { plannerTurnId } : {}),
         ...(plannerCompaction ? { plannerCompaction } : {}),
@@ -167,26 +271,38 @@ export function sessionsRoute(pool: OrchestratorPool) {
   });
 
   // The live session goes before its files: it persists as it changes, so one
-  // left running would write its file back and reappear in the list. A delete
-  // refused before that point leaves it open, its tree stopped. Only this
+  // left running would write its file back and reappear in the list. Only this
   // workspace's: another's open under the same id is not the one deleted, and
   // the containers its tree runs in carry the same id. The pool judges whose
   // session the id names at each step, not here: the tree stop can take long
   // enough for another workspace to open its own session of the id.
+  // `discardUnmerged`, as a query parameter or in a JSON body, gives up what
+  // the session's run holds that the user's branch lacks; without it, such a
+  // run refuses the delete, and so does a run still at work on another host.
+  // That refusal is judged before the tree stops, so a session at work is left
+  // running; one that comes only once it has stopped (work a closing attempt
+  // brought back, a child's worktree git could not let go) leaves the session
+  // open, its tree stopped.
   router.delete('/:id', async (c) => {
     const ws = c.req.query('workspace') || process.cwd();
     const id = c.req.param('id');
     const held = pool.holds(id, ws);
-    let removed: boolean;
+    const body: unknown = await c.req.json().catch(() => null);
+    const discardUnmerged = c.req.query('discardUnmerged') === 'true' || (!!body && typeof body === 'object' && (body as { discardUnmerged?: unknown }).discardUnmerged === true);
+    let removed: RemovedSession;
     try {
-      removed = await removeSession(id, ws, () => pool.stopTree(id, ws), () => pool.close(id, ws), () => pool.reclaim(id, ws));
+      removed = await removeSession(id, ws, () => pool.stopTree(id, ws), () => pool.close(id, ws), () => pool.reclaim(id, ws), {
+        discardUnmerged,
+        runIsLive: (plan) => pool.userRunIsLive(id, ws, plan),
+      });
     } catch (err) {
       return c.json({ ok: false, message: err instanceof Error ? err.message : String(err) } satisfies OkResponse);
     }
-    const ok = held || removed;
+    const ok = held || removed.removed;
+    const kept = removed.preserved ? `Work that never landed was kept on ${removed.preserved.join(', ')}.` : undefined;
     return c.json({
       ok,
-      ...(ok ? {} : { message: `No session "${id}" was found in ${ws}.` }),
+      ...(ok ? (kept ? { message: kept } : {}) : { message: `No session "${id}" was found in ${ws}.` }),
     } satisfies OkResponse);
   });
 

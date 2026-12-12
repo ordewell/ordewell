@@ -414,7 +414,12 @@ everything below applies per repo of the group.
   above instead of handed over. So is a settled run whose session is loaded
   after the user merged it: the saved record cannot know what was merged since,
   so adopting a run asks git again, and a run still holding kept or conflicted
-  work stays. So does one with an attempt left `active` and nothing live in it,
+  work the user's branch lacks stays. A stopped, failed, skipped or cancelled
+  attempt's kept worktree is judged by what git finds, not by its status: one
+  with no uncommitted edit, no live attempt, and its tip in HEAD, on a branch,
+  as a commit or as a trial merge (`git merge-tree --write-tree`) that would
+  change nothing, as a squash merge leaves it, holds nothing and goes with the
+  run, keeping no branch. So does one with an attempt left `active` and nothing live in it,
   as a start held at launch leaves one, whatever git finds in its worktree:
   cleared up, the run would leave the next start of anyone's a run from HEAD,
   which a spent run's replacement leaves to a person's own start of a task in
@@ -442,6 +447,44 @@ everything below applies per repo of the group.
   its integration branch at HEAD, and only its worktree says it may be live in
   another plan. A sweep that fails is a warning notice; the run starts
   regardless.
+- **Opening a workspace sweeps what earlier runs left.** The daemon's first
+  socket on a workspace starts one `LeftoverSweep`, in the background a few
+  seconds later, a saved session at a time. Once each open: a workspace no
+  socket has named for half a minute is closed, and its next first socket
+  sweeps again; a window moving to another session is the same open. It looks only at the runs saved
+  sessions name as their own (`run.session`), and only where nobody holds the
+  session, here or by a live lease, and the session does not still answer for
+  its run: a landing never finished, a task in progress, a record left
+  `active`, a seated child or work to recover. A run the whole-run
+  `holdsUnmergedWork` clears (the kept-worktree rule above) goes as a delete
+  of its session would take it, worktree folders and branches both, and its
+  session forgets it with its header untouched, so the list keeps its order.
+  A run holding work the user's branch lacks is listed, naming the tasks that
+  landed but are not in that branch and those that never landed, with Merge
+  (Merge all's `mergeIntoCheckedOut`, then freed once nothing is left) and
+  Discard (unlanded work kept on a branch first). Merge is held as Merge all
+  is (ADR-0055 D9): while a delegated task's landed work has a check that has
+  neither passed nor been skipped, it answers `merge_past_check`, the checks
+  named, and merges only with the user's `pastChecks` yes. In a run it lists,
+  the sweep still frees the disk of each task whose verdict passed and whose
+  record landed, yet whose worktree is still there (a landing whose clean-up
+  failed): `removeLandedWorktrees` removes that worktree and git's link to it
+  only when, in every repo, it has no uncommitted edit and no untracked file
+  but ignored output, its tip and the task branch's are on the integration
+  branch, the task folder holds nothing beside the repos but links, and the
+  record is no child's code root with no work to recover. The task branch,
+  its commits, the integration branch and the record stay, so Merge, Discard,
+  Revert and Retry find the run as a landing that removed its worktree
+  leaves it: a revert reads the integration branch, and a retry's `prepare`
+  cuts a new worktree from its tip. A failed, stopped or skipped task's kept
+  worktree is never one of these. A worktree folder git can no longer read is
+  listed apart, with Remove, and holds its run back: nothing removes it but
+  the user. Each sweep and action tells the workspace's sockets
+  `leftovers_swept`, with the bytes, runs and landed worktrees freed and what waits. The same
+  pass trims the raw logs of each session unopened for 60 days, unpinned and
+  held by nobody ([ADR-0018](../runners/0018-structured-runner-transport.md)
+  P1), counted in the frame's `trimmed`, and a sweep that trimmed any says
+  `sessions_changed` (`trimmed`) so every list reads its sizes again.
 - **Crash recovery.** `pruneOrphans` runs when a session is adopted, in every
   repo: it drops worktrees of tasks that were `active` when the process died,
   directories and branches under the run that no record owns, and stale
@@ -768,3 +811,8 @@ literal git command lines or private fields.
 - 2026-12-04 — Two tasks emptied the shared node_modules: an ops task's `npm ci` in the user's checkout, and a task's `npm ci` through a whole-folder link. Tasks are told the install is shared; package managers' records are no longer linked; the install is checked at run start and after each attempt.
 - 2026-12-08 — a landed task's handoff keeps the merge commits that landed it, so its diff is read after the clear-up forgets the run record.
 - 2026-12-11 — a stopped automatic merge is looked at again below Act too, and one that stopped for the user is tried again once their checked-out HEAD moves (ADR-0029).
+- 2026-12-11 — a kept worktree no longer keeps a merged run back by its status: one that is clean, not live, and whose tip the user's branch holds, squash merges included, goes with the run.
+- 2026-12-12 — opening a workspace sweeps the runs of saved sessions nobody holds: merged ones go, folders and branches both; unmerged runs and unreadable folders are listed for the user to merge, discard or remove. A listed run's Merge asks first past a check that has not passed, and each open of a workspace sweeps it again.
+- 2026-12-12 — the same sweep trims the raw logs of sessions unopened for 60 days (ADR-0018 P1), counts them in `leftovers_swept`, and says `sessions_changed` once it trimmed any.
+- 2026-12-12 — in a run the sweep keeps for the user, a passed, landed task's worktree still left is removed once it is clean and its commits are on the integration branch; its branch, commits and record stay, and `leftovers_swept` counts it in `freed.worktrees`.
+- 2026-12-12 — a file a group task wrote in its task folder outside every repo, which no git status sees, is work: a kept record holding one keeps a merged run from clearing up and from the sweep, as it keeps a landed worktree (the run's own shared links aside). The sweep also judges all else a discard would keep on a branch: a landed task's worktree left behind holding an edit or a later commit, and a task folder or branch of the run no record names. Such a run is listed for the user's Merge or Discard, which names the branches it keeps, rather than freed with that work moved to a branch no one is told of, or deleted.

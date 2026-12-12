@@ -26,6 +26,7 @@ import { isCredentialVariable } from './credentialEnv';
 import { claudeCompactWindowOf } from '../taskCompactWindow';
 import { SubagentTracker, subagentBrief } from './subagentTracker';
 import { TurnOutcome } from './turnOutcome';
+import { fileBase64, placeFiles, type TurnFile } from './turnFiles';
 import { UsageRecordBuilder, type CallUsage } from './usageBuilder';
 import { modeRefusedMessage } from '../modeRefusal';
 import type { NativeShellLauncher } from '../sandbox/nativeShellLauncher';
@@ -103,9 +104,33 @@ const NO_AUTO_MEMORY = { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
  * drops the user's source from it, or for a task that writes keeps the
  * repository's alone. The empty value is the form the account query uses.
  */
-function settingSources(readOnly: boolean, minimal: boolean, handed: LaunchFiles): string[] {
+function settingSources(readOnly: boolean, minimal: boolean, handed: LaunchFiles, attachments?: string): string[] {
   if (readOnly) return [...(minimal ? ['--setting-sources='] : ['--setting-sources', 'user']), '--settings', handed.write(SETTINGS_FILE, PLANNER_SETTINGS)];
-  return minimal ? ['--setting-sources', 'project,local'] : [];
+  return [...(minimal ? ['--setting-sources', 'project,local'] : []), ...(attachments ? ['--settings', handed.write(SETTINGS_FILE, attachmentSettings(attachments))] : [])];
+}
+
+/**
+ * A writing task reads the files its brief names where the session keeps
+ * them, outside its working directory, where each read would otherwise wait
+ * for an answer, and Act denies one that is no command. A Read rule and not
+ * an additional directory, which a mode that accepts edits would also let it
+ * write. A read-only task's reads stay with its envelope, which asks of every
+ * one.
+ */
+function attachmentSettings(folder: string): string {
+  return JSON.stringify({ permissions: { allow: [`Read(${absoluteRulePath(folder)}/**)`] } });
+}
+
+/**
+ * An absolute folder as a permission rule writes it: `//` starts an absolute
+ * path, where a single `/` is relative to the settings file's folder, and the
+ * path is in POSIX form, a Windows drive as `/c/...` (`C:\Users` is
+ * `//c/Users`).
+ */
+export function absoluteRulePath(folder: string, sep: string = path.sep): string {
+  const posix = folder.split(sep).join('/');
+  const drive = /^([A-Za-z]):(?=\/|$)/.exec(posix);
+  return drive ? `//${drive[1].toLowerCase()}${posix.slice(2)}` : `/${posix}`;
 }
 
 /**
@@ -595,6 +620,20 @@ function editDiff(result: unknown): string {
   return structuredPatchText(structuredPatch);
 }
 
+/**
+ * A user message's content as stream-json takes it: each image as a base64
+ * block of the Messages API, ahead of the text as Anthropic advises, and a PDF
+ * by its path in the text, for the CLI's Read tool, which reads PDFs.
+ */
+function claudeContent(text: string, files: readonly TurnFile[] | undefined): Array<Record<string, unknown>> {
+  const placed = placeFiles(text, files, (file) => {
+    const data = file.kind === 'image' ? fileBase64(file) : undefined;
+    return data === undefined ? undefined : { type: 'image', source: { type: 'base64', media_type: file.mime, data } };
+  });
+  // The Messages API refuses an empty text block, as a message of images alone would carry.
+  return [...placed.parts, ...(placed.text !== '' || placed.parts.length === 0 ? [{ type: 'text', text: placed.text }] : [])];
+}
+
 export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter {
   readonly agentId = 'claude-code';
 
@@ -842,7 +881,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
       '--permission-prompt-tool', 'stdio',
       '--permission-mode', this.requestedMode,
       '--disallowedTools', [...QUESTION_TOOLS, ...SURFACE_DENIED, ...(readOnly ? DISALLOWED_TOOLS : [])].join(','),
-      ...settingSources(readOnly, minimal, handed),
+      ...settingSources(readOnly, minimal, handed, opts.attachments),
       ...(minimal && readOnly ? MINIMAL_READ_ONLY_ARGS : []),
       ...(opts.flags.effort ? claudeThinkingArgs(opts.flags.effort) : []),
     ];
@@ -970,13 +1009,13 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
    * flight, and before a `--resume` is taken up: a refused resume closes stdin
    * with the message unread.
    */
-  async steer(id: string, text: string): Promise<boolean> {
+  async steer(id: string, text: string, files?: readonly TurnFile[]): Promise<boolean> {
     if (this.role !== 'task' || !this.process || this.outcome.requested || this.pendingResume) return false;
     const uuid = randomUUID();
     this.steers.set(uuid, id);
     // It runs once the turn it was sent into ends, if the CLI runs it as a command at all.
     this.noteModelCommand(text, 2);
-    this.writeLine({ type: 'user', uuid, message: { role: 'user', content: [{ type: 'text', text }] } });
+    this.writeLine({ type: 'user', uuid, message: { role: 'user', content: claudeContent(text, files) } });
     return true;
   }
 
@@ -1071,12 +1110,12 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     this.followOnTimer = null;
   }
 
-  protected turnPayload(message: string): string {
+  protected turnPayload(message: string, files?: readonly TurnFile[]): string {
     this.openTurnState();
     this.noteModelCommand(message, 1);
     return `${JSON.stringify({
       type: 'user',
-      message: { role: 'user', content: [{ type: 'text', text: message }] },
+      message: { role: 'user', content: claudeContent(message, files) },
     })}\n`;
   }
 

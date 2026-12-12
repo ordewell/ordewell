@@ -143,4 +143,18 @@ describe('a landing Ordewell stopped before (ADR-0081)', () => {
   it('still says git refused a landing git refused', () => {
     expect(taskReport(owed(false), undefined)).toContain('git refused to land its work');
   });
+
+  it('names the repos a landing stopped on for not declaring them, which git never refused (ADR-0014)', () => {
+    const report = taskReport({ ...owed(false), verdict: { ...owed(false).verdict, undeclaredWrites: ['web'] } }, undefined);
+
+    expect(report).toContain('It passed, but it wrote web, which is not among its repos, so none of its work landed. The work is kept; once its repos include web, retry_task from "session" lands its kept work');
+    expect(report).not.toContain('git refused');
+  });
+
+  it('offers a fresh retry for a written run snapshot, whose write no landing brings back (ADR-0014)', () => {
+    const report = taskReport({ ...owed(false), verdict: { ...owed(false).verdict, lostSnapshotWrites: ['web'] } }, undefined);
+
+    expect(report).toContain('It passed, but the run\'s read-only snapshot of web was written while it read it, by it or by another task that read it too, so none of its work landed. That write is gone: retry_task from "fresh" runs it again');
+    expect(report).not.toMatch(/git refused|from "session"|it wrote web/);
+  });
 });

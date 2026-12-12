@@ -42,6 +42,8 @@ import {
   type UnqueueMessageResponse,
   type PlanEditRevision,
   type MachineLabel,
+  type Attachment,
+  attachedFiles,
   RUNNER_PLAN_REFUSAL,
   callerInRunnerGroup,
   clientSurface,
@@ -73,10 +75,20 @@ function sender(client: unknown): PlanSender | undefined {
 }
 
 /** What a planner message's request adds to its words; empty for an older client, so nothing is passed on. */
-function messageExtras(client: unknown, from: MachineLabel | undefined, queued?: unknown): [{ sender?: PlanSender; takeQueued?: boolean; from?: MachineLabel }] | [] {
+function messageExtras(
+  client: unknown, from: MachineLabel | undefined, queued?: unknown, attachments: Attachment[] = [],
+): [{ sender?: PlanSender; takeQueued?: boolean; from?: MachineLabel; attachments?: Attachment[] }] | [] {
   const by = sender(client);
-  if (!by && !from && queued !== true) return [];
-  return [{ ...(by ? { sender: by } : {}), ...(from ? { from } : {}), ...(queued === true ? { takeQueued: true } : {}) }];
+  if (!by && !from && queued !== true && attachments.length === 0) return [];
+  return [{
+    ...(by ? { sender: by } : {}), ...(from ? { from } : {}), ...(queued === true ? { takeQueued: true } : {}),
+    ...(attachments.length > 0 ? { attachments } : {}),
+  }];
+}
+
+/** The files a message names, as the live session holds them: a reference to one it does not is refused before any turn. */
+function messageAttachments(c: Context, pool: OrchestratorPool, refs: unknown): Attachment[] {
+  return refs === undefined ? [] : pool.session(c.req.param('sessionId') ?? '', callerWorkspace(c)).attachedFiles(refs);
 }
 
 /**
@@ -191,8 +203,10 @@ export function plansRoute(pool: OrchestratorPool) {
       const from = sender(typeof body === 'object' && body !== null ? Reflect.get(body, 'client') : undefined);
       const sessionId = c.req.param('sessionId');
       if (from) {
-        const { cancelled, returned } = pool.stopPlanner(sessionId, callerWorkspace(c), from);
-        return c.json({ cancelled, ...(returned?.length ? { returned } : {}) } satisfies CancelPlanningResponse);
+        const { cancelled, returned, returnedAttachments } = pool.stopPlanner(sessionId, callerWorkspace(c), from);
+        return c.json({
+          cancelled, ...(returned?.length ? { returned } : {}), ...(returnedAttachments?.length ? { returnedAttachments } : {}),
+        } satisfies CancelPlanningResponse);
       }
       return c.json({ cancelled: pool.cancelPlanning(sessionId, callerWorkspace(c)) } satisfies CancelPlanningResponse);
     } catch (err) {
@@ -448,15 +462,19 @@ export function plansRoute(pool: OrchestratorPool) {
   // planner committed the plan.
   router.post('/:sessionId/converse/start', async (c) => {
     try {
-      const { goal, runners, workspace, model, surface } = await jsonObject<{
-        goal?: string; runners?: string[]; workspace?: string; model?: string; surface?: unknown;
+      const { goal, runners, workspace, model, surface, attachments: refs } = await jsonObject<{
+        goal?: string; runners?: string[]; workspace?: string; model?: string; surface?: unknown; attachments?: unknown;
       }>(c);
       if (!goal) return c.json({ error: 'goal is required' }, 400);
       const ws = workspace || c.req.query('workspace') || process.cwd();
+      // The session may not be open yet: its files are where the upload route kept them.
+      const attachments = attachedFiles({ baseDir: ws, sessionId: c.req.param('sessionId') }, refs);
       // As in generate: none requested is read by the session, after its gate.
       const runnerList: string[] | undefined = Array.isArray(runners) ? runners : (runners ? [runners] : undefined);
       const from = callerMachine(c, pool);
-      const plan = await pool.startPlanning(c.req.param('sessionId'), goal, runnerList, ws, model, { surface: clientSurface(surface), ...(from ? { from } : {}) });
+      const plan = await pool.startPlanning(c.req.param('sessionId'), goal, runnerList, ws, model, {
+        surface: clientSurface(surface), ...(from ? { from } : {}), ...(attachments.length > 0 ? { attachments } : {}),
+      });
       return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
     } catch (err) {
       return failure(c, err, 'converse start', { message: 'Planning failed' });
@@ -467,9 +485,10 @@ export function plansRoute(pool: OrchestratorPool) {
   // The planner decides what happens next.
   router.post('/:sessionId/converse/message', async (c) => {
     try {
-      const { message, surface, client } = await jsonObject<{ message?: string; surface?: unknown; client?: unknown }>(c);
-      if (!message) return c.json({ error: 'message is required' }, 400);
-      const plan = await pool.continuePlanning(c.req.param('sessionId'), message, callerWorkspace(c), clientSurface(surface), ...messageExtras(client, callerMachine(c, pool)));
+      const { message, surface, client, attachments: refs } = await jsonObject<{ message?: string; surface?: unknown; client?: unknown; attachments?: unknown }>(c);
+      const attachments = messageAttachments(c, pool, refs);
+      if (!message && attachments.length === 0) return c.json({ error: 'message is required' }, 400);
+      const plan = await pool.continuePlanning(c.req.param('sessionId'), message ?? '', callerWorkspace(c), clientSurface(surface), ...messageExtras(client, callerMachine(c, pool), undefined, attachments));
       return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
     } catch (err) {
       return failure(c, err, 'conversation message');
@@ -481,9 +500,10 @@ export function plansRoute(pool: OrchestratorPool) {
   // anything waiting. With no turn in flight it is the plain send above.
   router.post('/:sessionId/converse/message/now', async (c) => {
     try {
-      const { message, surface, client, queued } = await jsonObject<{ message?: string; surface?: unknown; client?: unknown; queued?: unknown }>(c);
-      if (!message && queued !== true) return c.json({ error: 'message is required' }, 400);
-      const plan = await pool.forceSendPrompt(c.req.param('sessionId'), message ?? '', callerWorkspace(c), clientSurface(surface), ...messageExtras(client, callerMachine(c, pool), queued));
+      const { message, surface, client, queued, attachments: refs } = await jsonObject<{ message?: string; surface?: unknown; client?: unknown; queued?: unknown; attachments?: unknown }>(c);
+      const attachments = messageAttachments(c, pool, refs);
+      if (!message && queued !== true && attachments.length === 0) return c.json({ error: 'message is required' }, 400);
+      const plan = await pool.forceSendPrompt(c.req.param('sessionId'), message ?? '', callerWorkspace(c), clientSurface(surface), ...messageExtras(client, callerMachine(c, pool), queued, attachments));
       return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
     } catch (err) {
       return failure(c, err, 'conversation message');
@@ -495,11 +515,14 @@ export function plansRoute(pool: OrchestratorPool) {
   // becomes of it.
   router.post('/:sessionId/converse/queue', async (c) => {
     try {
-      const { message, surface, client } = await jsonObject<{ message?: string; surface?: unknown; client?: unknown }>(c);
-      if (!message) return c.json({ error: 'message is required' }, 400);
+      const { message, surface, client, attachments: refs } = await jsonObject<{ message?: string; surface?: unknown; client?: unknown; attachments?: unknown }>(c);
+      const attachments = messageAttachments(c, pool, refs);
+      if (!message && attachments.length === 0) return c.json({ error: 'message is required' }, 400);
       const by = sender(client);
       const from = callerMachine(c, pool);
-      const id = pool.session(c.req.param('sessionId'), callerWorkspace(c)).queuePrompt(message, { surface: clientSurface(surface), ...(by ? { sender: by } : {}), ...(from ? { from } : {}) });
+      const id = pool.session(c.req.param('sessionId'), callerWorkspace(c)).queuePrompt(message ?? '', {
+        surface: clientSurface(surface), ...(by ? { sender: by } : {}), ...(from ? { from } : {}), ...(attachments.length > 0 ? { attachments } : {}),
+      });
       return c.json({ ...(id ? { id } : {}) } satisfies QueueMessageResponse);
     } catch (err) {
       return failure(c, err, 'conversation message');
@@ -508,8 +531,10 @@ export function plansRoute(pool: OrchestratorPool) {
 
   router.delete('/:sessionId/converse/queue/:queueId', (c) => {
     try {
-      const text = pool.session(c.req.param('sessionId'), callerWorkspace(c)).unqueuePrompt(c.req.param('queueId'));
-      return c.json((text === undefined ? { removed: false } : { removed: true, text }) satisfies UnqueueMessageResponse);
+      const back = pool.session(c.req.param('sessionId'), callerWorkspace(c)).unqueuePrompt(c.req.param('queueId'));
+      return c.json((back === undefined
+        ? { removed: false }
+        : { removed: true, text: back.text, ...(back.attachments?.length ? { attachments: [...back.attachments] } : {}) }) satisfies UnqueueMessageResponse);
     } catch (err) {
       return failure(c, err, 'conversation message');
     }

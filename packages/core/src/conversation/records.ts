@@ -2,7 +2,8 @@ import { shownMachine, type MachineLabel } from '../models/Machine';
 import type { ResearchStep, ResearchStepOutcome, SkillLoadNotice } from '../models/Task';
 import type { UsageLine } from '../models/Usage';
 import type { RunnerSignIn } from '../services/signInHint';
-import type { CompactionBlock, MessageBlock, MessageRole, PlanMarkerStatus, SkillLoadBlock, SubagentBlock, ToolBlock, ToolStatus, UsageBlock } from './blocks';
+import type { Attachment } from '../models/Attachment';
+import type { AttachedName, CompactionBlock, MessageBlock, MessageRole, PlanMarkerStatus, SkillLoadBlock, SubagentBlock, ToolBlock, ToolStatus, UsageBlock } from './blocks';
 import { diffStat, outputLines, toolHeadline } from './format';
 import { isFileEditTool } from '../services/harness/agentTools';
 import { ranSealed, withoutSealedMark } from '../services/researchStepSummary';
@@ -27,7 +28,10 @@ export function signedOutFailure(id: string, text: string, signIn: RunnerSignIn,
 }
 
 /** The user's message, marked with the skills it loaded when it loaded any, and when it was force sent. */
-export function userMessage(id: string, text: string, skills: readonly SkillLoadNotice[], { turnId, forced, from }: { turnId?: string; forced?: boolean; from?: MachineLabel } = {}): MessageBlock {
+export function userMessage(
+  id: string, text: string, skills: readonly SkillLoadNotice[],
+  { turnId, forced, from, attachments }: { turnId?: string; forced?: boolean; from?: MachineLabel; attachments?: readonly AttachedName[] } = {},
+): MessageBlock {
   const block = settledMessage(id, 'user', text, turnId);
   const elsewhere = shownMachine(from);
   return {
@@ -35,7 +39,13 @@ export function userMessage(id: string, text: string, skills: readonly SkillLoad
     ...(skills.length > 0 ? { skills: skills.map((s) => s.name) } : {}),
     ...(forced ? { forced: true } : {}),
     ...(elsewhere ? { from: elsewhere } : {}),
+    ...(attachments?.length ? { attachments: attachedNames(attachments) } : {}),
   };
+}
+
+/** What a surface is told of a message's files: each one's name and kind. */
+export function attachedNames(attachments: readonly (AttachedName | Attachment)[]): AttachedName[] {
+  return attachments.map(({ name, kind }) => ({ name, kind }));
 }
 
 /** What a surface is told of a load: everything but the body, which only the planner is sent. */
