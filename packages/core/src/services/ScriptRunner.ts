@@ -194,7 +194,7 @@ export class ScriptSession extends AbstractRunnerSession {
   private logTail = '';
   private omitted = 0;
   /** The attempt's own file: its head as it streams; its tail, held here, once the step ends. */
-  private full: { file: string; stream: fs.WriteStream; written: number; headDone: boolean; tail: string[]; tailChars: number; dropped: number; failed: boolean } | null = null;
+  private full: { file: string; stream: fs.WriteStream; written: number; headDone: boolean; tail: string[]; tailBytes: number; dropped: number; failed: boolean } | null = null;
   /** Aborted to end a sealed step, which has no process of its own here to signal. */
   private readonly sealedEnd = new AbortController();
   private markGone!: () => void;
