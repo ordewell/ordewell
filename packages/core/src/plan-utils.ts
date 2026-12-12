@@ -99,6 +99,8 @@ export { StreamOrder, stampOf, type Placement } from './utils/streamOrder';
 export { DaemonStream, type ConnectedFrame, type DaemonFrame } from './utils/daemonStream';
 export { planEditChain } from './utils/planEditChain';
 export { ReconnectBackoff } from './utils/reconnectBackoff';
+// The Sessions list's order with the pins laid over it, the same on every surface.
+export { pinnedFirst } from './utils/pinnedFirst';
 // The daemon's routes, from which the desktop derives the allowlist its renderer calls through (ADR-0063 H4).
 export { DAEMON_ROUTES, type DaemonRoute, type DaemonRouteId, type HttpMethod, type RouteBody, type RouteResponse, type RouteSpec } from './daemonRoutes';
 // *Control from another machine* and the setup helper's steps (ADR-0084 M12, M13), which a renderer draws.

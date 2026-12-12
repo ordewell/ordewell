@@ -73,16 +73,7 @@ export function listPins(workspace: string, logger: ILogger = defaultLogger): st
   return read(workspace, logger).pins;
 }
 
-/**
- * A session list's order once the pins are laid over it, as every surface
- * shows it: the pinned rows first, then the rest, each part keeping the
- * list's own order. A pin of a session the list does not hold is ignored.
- */
-export function pinnedFirst<T extends { id: string }>(rows: readonly T[], pins: readonly string[]): T[] {
-  if (pins.length === 0) return [...rows];
-  const pinned = new Set(pins);
-  return [...rows.filter((row) => pinned.has(row.id)), ...rows.filter((row) => !pinned.has(row.id))];
-}
+export { pinnedFirst } from './pinnedFirst';
 
 /** Pins `id`; one already pinned keeps its place. Answers the list as it now stands. */
 export function pinSession(workspace: string, id: string, logger: ILogger = defaultLogger): string[] {

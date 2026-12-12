@@ -79,4 +79,4 @@ export function parseSessions(data: unknown): SessionRow[] | undefined {
 }
 
 /** The Sessions list's order once the pins are laid over it, as the TUI's and VS Code's pickers order theirs. */
-export { pinnedFirst } from '@ordewell/core';
+export { pinnedFirst } from '@ordewell/core/plan-utils';
