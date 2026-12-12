@@ -79,9 +79,11 @@ function clientMemory(): ImageMemory {
 }
 
 /**
- * The client, sending only what the model reads. A model whose provider
- * refuses an image is sent the same turn once more with the note in the
- * image's place, and every later request to it the note alone.
+ * The client, sending only what the model reads. A model whose inputs are
+ * unknown and whose provider refuses an image is sent the same turn once more
+ * with the note in the image's place, and every later request to it the note
+ * alone. A model whose inputs are known is never second-guessed: its refusal
+ * stands as the error it is.
  */
 export function withReadableParts(client: ModelClient, memory: ImageMemory = clientMemory()): ModelClient {
   const { provider } = client;
@@ -89,7 +91,8 @@ export function withReadableParts(client: ModelClient, memory: ImageMemory = cli
     provider,
     dialect: client.dialect,
     async *stream(request: ModelRequest, signal?: AbortSignal): AsyncIterable<ModelEvent> {
-      const readable = readableRequest(request, provider, memory.refused(provider, request.model));
+      const unknown = request.inputs === undefined;
+      const readable = readableRequest(request, provider, unknown && memory.refused(provider, request.model));
       let streamed = false;
       try {
         for await (const event of client.stream(readable, signal)) {
@@ -98,7 +101,7 @@ export function withReadableParts(client: ModelClient, memory: ImageMemory = cli
         }
         return;
       } catch (err) {
-        if (streamed || signal?.aborted || !readable.messages.some(carriesImage) || !refusesImages(err)) throw err;
+        if (streamed || signal?.aborted || !unknown || !readable.messages.some(carriesImage) || !refusesImages(err)) throw err;
         memory.refuse(provider, request.model);
       }
       yield* client.stream(readableRequest(request, provider, true), signal);

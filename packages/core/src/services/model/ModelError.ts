@@ -68,6 +68,8 @@ export function isModelError(err: unknown): err is ModelError {
 // The ways a provider words its refusal of an image its model cannot read:
 // OpenRouter's (no upstream of the model takes one), Anthropic's, OpenAI's,
 // Gemini's, and an OpenAI-compatible server's that parses no image part at all.
+// Not `invalid_image`: OpenRouter and OpenAI both mean by it an image that is
+// corrupt or unreadable, sent to a model that reads images.
 const IMAGE_REFUSAL = new RegExp([
   'no endpoints found that support image input',
   'does not support image input',
@@ -79,7 +81,7 @@ const IMAGE_REFUSAL = new RegExp([
 /** The provider refused the request because the model cannot read the image it carried. */
 export function refusesImages(err: unknown): boolean {
   if (!isModelError(err) || err.kind !== 'bad-request') return false;
-  return err.errorType === 'invalid_image' || err.code === 'invalid_image' || IMAGE_REFUSAL.test(err.message);
+  return IMAGE_REFUSAL.test(err.message);
 }
 
 /** A failed HTTP exchange, as an adapter reads it off its SDK's error. */

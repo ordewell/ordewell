@@ -183,13 +183,6 @@ describe('createModelClient: a model that turns out not to read images', () => {
       status: 400,
       body: { error: { code: 400, message: 'Image input modality is not enabled for models/gemma-3-1b-it', status: 'INVALID_ARGUMENT' } },
     },
-    {
-      name: 'OpenRouter, as an upstream\'s invalid_image',
-      provider: 'openrouter',
-      dialect: 'chat-completions',
-      status: 400,
-      body: { error: { message: 'Provider returned error', code: 400, metadata: { provider_name: 'Mistral', error_type: 'invalid_image', raw: '{"message":"Image is not valid"}' } } },
-    },
   ];
 
   it.each(REFUSALS)('sends the turn once more with the note when $name refuses the image', async ({ provider, dialect, status, body }) => {
@@ -230,5 +223,52 @@ describe('createModelClient: a model that turns out not to read images', () => {
     const client = createModelClient({ provider: 'deepseek', apiKey: 'k', fetch: transport.fetch });
     expect(await failure(client, IMAGE_ONLY)).toMatchObject({ kind: 'bad-request' });
     expect(transport.sent).toHaveLength(1);
+  });
+
+  function memoryOf(refused: Set<string>) {
+    return { refused: (provider: AiProvider, model: string) => refused.has(`${provider} ${model}`), refuse: (provider: AiProvider, model: string) => { refused.add(`${provider} ${model}`); } };
+  }
+
+  // invalid_image means a corrupt or unreadable image, not a model that reads none.
+  const CORRUPT_IMAGES: ReadonlyArray<{ name: string; provider: AiProvider; status: number; body: unknown }> = [
+    {
+      name: 'OpenRouter, as an upstream\'s invalid_image',
+      provider: 'openrouter',
+      status: 400,
+      body: { error: { message: 'Provider returned error', code: 400, metadata: { provider_name: 'Mistral', error_type: 'invalid_image', raw: '{"message":"Image is not valid"}' } } },
+    },
+    {
+      name: 'OpenAI\'s invalid_image',
+      provider: 'openai',
+      status: 400,
+      body: { error: { message: 'You uploaded an unsupported image. Please make sure your image is valid.', type: 'invalid_request_error', param: null, code: 'invalid_image' } },
+    },
+  ];
+
+  it.each(CORRUPT_IMAGES)('neither resends nor remembers when $name reports a corrupt image', async ({ provider, status, body }) => {
+    const refused = new Set<string>();
+    const transport = replay(refusal(status, body));
+    const client = createModelClient({ provider, apiKey: 'k', baseUrl: 'https://api.provider.test/v1', fetch: transport.fetch, images: memoryOf(refused) });
+    expect(await failure(client, IMAGE_ONLY)).toMatchObject({ kind: 'bad-request' });
+    expect(transport.sent).toHaveLength(1);
+    expect([...refused]).toEqual([]);
+  });
+
+  it('neither resends nor remembers for a model listed as reading images, whatever the refusal says', async () => {
+    const refused = new Set<string>();
+    const transport = replay(refusal(404, { error: { message: 'No endpoints found that support image input', code: 404 } }));
+    const client = createModelClient({ provider: 'openrouter', apiKey: 'k', fetch: transport.fetch, images: memoryOf(refused) });
+    expect(await failure(client, { ...IMAGE_ONLY, inputs: ['text', 'image'] })).toMatchObject({ kind: 'bad-request', status: 404 });
+    expect(transport.sent).toHaveLength(1);
+    expect([...refused]).toEqual([]);
+  });
+
+  it('still sends the image to a model listed as reading images that an earlier refusal was remembered for', async () => {
+    const transport = replay(sse(fixture('chat-completions', 'text.sse')));
+    const images = memoryOf(new Set(['openrouter test-model']));
+    await collect(createModelClient({ provider: 'openrouter', apiKey: 'k', fetch: transport.fetch, images }), { ...IMAGE_ONLY, inputs: ['text', 'image'] });
+    const body = JSON.stringify(transport.sent[0].body);
+    expect(body).toContain('iVBORw0KGgo=');
+    expect(body).not.toContain(NOTE);
   });
 });
