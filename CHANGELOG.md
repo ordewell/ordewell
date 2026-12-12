@@ -8,6 +8,56 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-12
+
+This release brings files to the chat, cleans up after old sessions and runs,
+and lets a task in a workspace of several repositories say which ones it
+writes.
+
+### Added
+
+- Attach images and PDFs to a chat message. In the desktop app and VS Code,
+  paste or drop them on the composer, and an image is shrunk to fit 2000 px
+  and 5 MB. In the terminal app, paste a clipboard image or drag a file onto
+  the composer. The terminal cannot shrink an image, so it refuses one over
+  2000 px or 5 MB and asks you to resize it first. A message takes up to 10
+  files of 20 MB each.
+- The planner sees a message's files and can hand them to the tasks that need
+  them. Agents and models that read images or PDFs get the file itself; the
+  others are told where it is. Remove attachments deletes a session's files
+  after asking.
+- Pin sessions in the terminal app and VS Code as well as the desktop app.
+  Pins belong to the workspace, and a pin made in one app shows in the others
+  straight away.
+- Session lists in the desktop app, the terminal app and VS Code show how much
+  disk each session uses.
+- When a workspace opens, Ordewell clears out earlier runs whose work is
+  already in your branch. Runs that still hold unmerged work are listed under
+  Left over in the desktop app, with Merge and Discard, and the terminal app
+  shows how many there are.
+- Sessions that are not pinned and have not been opened for 60 days lose their
+  logs, script output and attachments. The session itself, its reports and its
+  patches stay, and opening it says the logs were removed.
+- In a workspace of several repositories, a change task may list the repos it
+  writes. With no list, it may write every repo, as before. With a list, the
+  other repos are read-only, and work in a repo the task did not list is
+  refused when it lands: the task waits on you with its work kept, until you
+  add that repo to its list or retry it.
+
+### Changed
+
+- A script task's output file keeps its first and last 1 MB, so a runaway
+  command can no longer fill the disk. Output up to 2 MB is kept whole.
+- Deleting a session also discards its run, and asks first if the run holds
+  unmerged work. The CLI and the terminal app can now discard unmerged work
+  too.
+
+### Known limits
+
+- A change task's list of repos is not yet a sandbox. Its runner can still
+  write to the workspace's other repos while it runs. Those writes are refused
+  when the work lands.
+
 ## [0.16.4] - 2026-12-11
 
 ### Fixed
