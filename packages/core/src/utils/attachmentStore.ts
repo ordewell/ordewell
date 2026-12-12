@@ -33,6 +33,15 @@ export function attachmentFile(where: AttachmentPlace, attachment: Pick<Attachme
 }
 
 /**
+ * Whether `where` still holds the attachment's file. Remove attachments and a
+ * trim take the files and leave the tasks they were handed to naming them, so
+ * a path is handed on only for a file that is there.
+ */
+export function attachmentOnDisk(where: AttachmentPlace, attachment: Pick<Attachment, 'sha256' | 'mime'>): boolean {
+  return SHA256_HEX.test(attachment.sha256) && isAttachmentMime(attachment.mime) && fs.existsSync(attachmentFile(where, attachment));
+}
+
+/**
  * Check an upload (`inspectAttachment`) and keep its bytes in the session's
  * attachments. Throws `AttachmentError` for one refused, and writes nothing.
  */

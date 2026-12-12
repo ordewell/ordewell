@@ -291,6 +291,29 @@ describe('attachments carried with the message they were sent with', () => {
     }
   });
 
+  it('gives a rewind\'s fork the files its tasks hold, sent after the message it rewound to', () => {
+    const image = stored('session-original', '3x2.png', 'image/png');
+    const plan = plannedDialogue();
+    plan.tasks = [createTask({ id: 't1', order: 1, title: 'Parse JSON', prompt: 'do it', assignedRunner: 'claude-code', attachments: [image] })];
+    plan.conversationHistory!.push(
+      { role: 'user', content: 'first follow-up, no files', timestamp: '2026-01-01T00:00:02Z' },
+      { role: 'assistant', content: 'Noted.', timestamp: '2026-01-01T00:00:03Z' },
+      { role: 'user', content: 'here is the screen', timestamp: '2026-01-01T00:00:04Z', attachments: [image] },
+      { role: 'assistant', content: 'Handed to task 1.', timestamp: '2026-01-01T00:00:05Z' },
+    );
+    const session = makeSession({ saveSession: sessionStore.saveSession });
+    sessionStore.saveSession(plan, GOAL, workspace, 'session-original');
+    session.loadPlan(sessionStore.loadSession('session-original', workspace)!.plan, GOAL, workspace, { sessionId: 'session-original' });
+
+    const rewind = session.rewindConversation(2);
+
+    const forked = sessionStore.loadSession(rewind.sessionId, workspace)!.plan;
+    expect(forked.conversationHistory!.flatMap((m) => m.attachments ?? [])).toEqual([]);
+    expect(forked.tasks[0].attachments).toEqual([image]);
+    expect(fs.readFileSync(attachmentFile({ baseDir: workspace, sessionId: rewind.sessionId }, image)))
+      .toEqual(fs.readFileSync(attachmentFile({ baseDir: workspace, sessionId: 'session-original' }, image)));
+  });
+
   it('gives back no attachments for a rewound message sent with none', () => {
     const { session } = attachedSession();
     session.planState!.conversationHistory!.push({ role: 'user', content: 'plain', timestamp: '2026-01-01T00:00:06Z' });

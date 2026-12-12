@@ -2782,8 +2782,13 @@ export class Session {
   private saveFork(dialogue: ForkedDialogue, alsoAttached: readonly Attachment[] = []): ConversationFork {
     const sessionId = mintSessionId();
     const plan = forkPlanState(this.plan!, this.store.planTasks, dialogue, new Date().toISOString());
-    // Before the save: a fork is listed only once the files its transcript names are its own.
-    const attachments = [...dialogue.conversationHistory.flatMap((m) => m.attachments ?? []), ...alsoAttached];
+    // Before the save: a fork is listed only once the files its transcript and its tasks name are its own.
+    // A rewind keeps the tasks as they are, so a task may hold a file sent after the message it rewound to.
+    const attachments = [
+      ...dialogue.conversationHistory.flatMap((m) => m.attachments ?? []),
+      ...alsoAttached,
+      ...flattenTasks(plan.tasks).flatMap((t) => t.attachments ?? []),
+    ];
     if (attachments.length > 0) {
       copyAttachments({ baseDir: this.stateRoot, sessionId: this.currentSessionId }, { baseDir: this.stateRoot, sessionId }, attachments);
     }
@@ -2841,6 +2846,8 @@ export class Session {
    * Delete every file the session's messages were sent with. Each message
    * keeps its words and says what it was sent with, `[image removed: <name>]`;
    * the planner's live context, which may hold what it read, is left as it is.
+   * A task handed one keeps naming it, as after a trim: its runner is told the
+   * file was removed, never its path, and no other task can be handed it.
    * Refused while a turn may be reading them.
    */
   removeAttachments(): LegacyPlanState {

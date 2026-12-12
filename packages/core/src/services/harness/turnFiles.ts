@@ -100,7 +100,15 @@ export function filesNote(files: readonly TurnFile[]): string {
   return ['Attached files, on disk for you to read:', ...files.map(fileLine)].join('\n');
 }
 
+/** The lines that name files no longer on disk (`fileOnDisk`), by name alone. */
+export function removedFilesNote(files: readonly TurnFile[]): string {
+  return ['Attached files since removed from the session, so not there to read:', ...files.map((file) => `- ${file.name} (${fileWhat(file)})`)].join('\n');
+}
+
 function fileLine(file: TurnFile): string {
-  const what = file.kind === 'pdf' ? 'PDF' : file.width !== undefined && file.height !== undefined ? `image, ${file.width}x${file.height}` : 'image';
-  return `- ${file.name} (${what}): ${file.path}`;
+  return `- ${file.name} (${fileWhat(file)}): ${file.path}`;
+}
+
+function fileWhat(file: TurnFile): string {
+  return file.kind === 'pdf' ? 'PDF' : file.width !== undefined && file.height !== undefined ? `image, ${file.width}x${file.height}` : 'image';
 }

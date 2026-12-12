@@ -202,6 +202,22 @@ describe('the files a task was handed', () => {
     expect(prompt).toBe(`${golden[name]}\n\n${NOTE}`);
   });
 
+  it('names a file the session no longer holds by its name alone, after those it holds', () => {
+    const { kind, src } = found('change, beside and retried');
+
+    const { prompt } = composeAttemptPrompt(kind, { ...src, files: [files[1]], removedFiles: [files[0]] });
+
+    expect(prompt).toBe([
+      golden['change, beside and retried'],
+      [
+        'Attached files, on disk for you to read:',
+        `- spec.pdf (PDF): ${DIR}/${'b'.repeat(64)}.pdf`,
+        'Read each where it is: the folder is read-only and outside your worktree. Copy one into the worktree only where the brief asks for the file there.',
+      ].join('\n'),
+      'Attached files since removed from the session, so not there to read:\n- mockup.png (image, 1200x800)',
+    ].join('\n\n'));
+  });
+
   it('leaves a brief with no files, and a repair\'s merge, as they were', () => {
     expect(composeAttemptPrompt(found('read-only').kind, { ...found('read-only').src, files: [] }).prompt).toBe(golden['read-only']);
     expect(composeAttemptPrompt(found('repair').kind, { ...found('repair').src, files }).prompt).toBe(golden.repair);

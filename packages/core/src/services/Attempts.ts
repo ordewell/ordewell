@@ -53,7 +53,7 @@ import { parkDecision, parkResume } from './Parking';
 import { sessionOwner } from './continuation';
 import { TaskControlError } from './TaskControlError';
 import { TaskWebReader } from './taskWebReads';
-import { turnFiles } from './harness/turnFiles';
+import { fileOnDisk, turnFiles } from './harness/turnFiles';
 import { attachmentsDir, type AttachmentPlace } from '../utils/attachmentStore';
 import { attemptLeaves, endKeeps, endSays, keptLate, type AttemptEnding } from './attemptEnd';
 import type { IWebFetcher } from '../interfaces/IWebFetcher';
@@ -1456,6 +1456,10 @@ export class Attempts {
     }
     const board = await this.deps.board?.() ?? null;
     const place = task.attachments?.length ? this.deps.attachmentPlace?.() : undefined;
+    // Remove attachments and a trim take the files and leave the task naming them.
+    const handed = place && task.attachments ? turnFiles(place, task.attachments) : [];
+    const files = handed.filter(fileOnDisk);
+    const removedFiles = handed.filter((file) => !files.includes(file));
     const composed = composeAttemptPrompt(kind, {
       task,
       plan: store.planTasks,
@@ -1468,7 +1472,8 @@ export class Attempts {
       ...(worktree && (kind.kind === 'change' || kind.kind === 'carryOver') ? this.landingBeside(task) : {}),
       ...(this.deps.actsForUser?.() ? { actsForUser: true } : {}),
       ...this.installGuard(task, cwd, worktree),
-      ...(place && task.attachments ? { files: turnFiles(place, task.attachments) } : {}),
+      ...(files.length ? { files } : {}),
+      ...(removedFiles.length ? { removedFiles } : {}),
     });
     // The one push down a tree, and only to an attempt its plan's prompt starts: a continuing one was told at its start (ADR-0057 R10).
     const { prompt, parts } = withBoardPins(composed, board && takesSkills(kind) ? board.pins() : []);

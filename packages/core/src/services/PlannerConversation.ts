@@ -36,7 +36,7 @@ import { boundedWakeUps } from './WakePolicy';
 import { lastWakeAccount, TASKS_UPDATED } from './wakeAccount';
 import { CATALOG_MODEL_CAP } from './PlanPrompts';
 import { turnFiles, type TurnFile } from './harness/turnFiles';
-import { attachmentFile, type AttachmentPlace } from '../utils/attachmentStore';
+import { attachmentFile, attachmentOnDisk, type AttachmentPlace } from '../utils/attachmentStore';
 
 /** Stands in for the catalog block where the planner pulls the catalog itself (ADR-0022, L3). */
 const PLANNER_TOOLS_REMINDER =
@@ -64,7 +64,13 @@ export function plannerFilesNote(attachments: readonly Attachment[] | undefined,
   if (!attachments?.length) return undefined;
   return [
     'Files sent with this message. To hand one to a task, list its id in the task\'s "attachments": its runner is told where the file is, to read it there.',
-    ...attachments.map((a) => `- ${a.name} (${fileKind(a)}), id ${a.id}${place ? `, on disk at ${attachmentFile(place, a)}` : ''}`),
+    ...attachments.map((a) => {
+      if (!place) return `- ${a.name} (${fileKind(a)}), id ${a.id}`;
+      // Taken by a trim, which leaves the transcript as it was: no id, since no task can be handed it.
+      return attachmentOnDisk(place, a)
+        ? `- ${a.name} (${fileKind(a)}), id ${a.id}, on disk at ${attachmentFile(place, a)}`
+        : `- ${a.name} (${fileKind(a)}), removed: it is no longer on disk, and no task can be handed it`;
+    }),
   ].join('\n');
 }
 
@@ -1433,13 +1439,16 @@ export class PlannerConversation {
   /**
    * Every file the user sent that a task may be handed: those the
    * conversation's messages were sent with, the open turn's among them before
-   * it lands, and those the plan's tasks already hold.
+   * it lands, and those the plan's tasks already hold. Only those still on
+   * disk: a task still names a file Remove attachments or a trim took.
    */
   filesSent(): Attachment[] {
     const held = this.openTurn?.writes.entries.map(({ entry }) => entry) ?? [];
     const sent = [...this.transcript, ...held].flatMap((m) => m.attachments ?? []);
     const handed = flattenTasksWithParents(this.host.tasks()).flatMap(({ task }) => task.attachments ?? []);
-    return [...new Map([...handed, ...sent].map((a) => [a.id, a])).values()];
+    const place = this.host.attachmentPlace?.();
+    const files = [...new Map([...handed, ...sent].map((a) => [a.id, a])).values()];
+    return place ? files.filter((a) => attachmentOnDisk(place, a)) : files;
   }
 
   /**

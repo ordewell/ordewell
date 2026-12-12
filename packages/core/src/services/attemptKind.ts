@@ -231,6 +231,8 @@ export interface AttemptPromptSources {
   installs?: InstallGuard;
   /** The files the task was handed, where the session keeps them; a repair and a continue are not told them again. */
   files?: readonly TurnFile[];
+  /** Those of them the session no longer holds, told as removed, alike. */
+  removedFiles?: readonly TurnFile[];
 }
 
 /**
@@ -268,7 +270,7 @@ export function composeAttemptPrompt(kind: AttemptKind, src: AttemptPromptSource
   // Told to every kind with a first message: what Act allows, and whose install it can reach.
   const every = { ...(src.actsForUser ? { actsForUser: true } : {}), ...(src.installs ? { installs: src.installs } : {}) };
   // Under the task's own brief, which a repair's merge replaces.
-  const files = src.files?.length ? { files: src.files } : {};
+  const files = { ...(src.files?.length ? { files: src.files } : {}), ...(src.removedFiles?.length ? { removedFiles: src.removedFiles } : {}) };
   switch (kind.kind) {
     case 'continuation': {
       const where = kind.work === 'readOnly' ? READ_ONLY_CONTINUED_NOTE : continuedWorkNote(src.previousWork);
