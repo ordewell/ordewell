@@ -6,6 +6,19 @@
  * these rules, and the `align` the file gives a block is Chromium's own.
  */
 
+/* The one line that offers a document's remote images, above it, in the bar look of the preview's notices. */
+.md-remote {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ow-space-2) var(--ow-space-3);
+  padding: var(--ow-space-1) var(--ow-space-3);
+  border-bottom: 1px solid var(--ow-border);
+  color: var(--ow-fg-secondary);
+  font: var(--ow-type-small);
+}
+
 .md-preview { flex: 1 1 auto; min-height: 0; overflow: auto; background: var(--ow-bg); }
 .md-preview:focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: calc(-1 * var(--ow-focus-width)); }
 

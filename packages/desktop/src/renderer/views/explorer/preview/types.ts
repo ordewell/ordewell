@@ -34,6 +34,12 @@ export type PreviewFile = (
 export interface ViewerProps {
   /** The file's path in its repository, `docs/a.md`: what a relative link in it is resolved against. */
   path: string;
+  /**
+   * The file's tab key, its repository and scope with its path: what a viewer
+   * remembers of a file until the app quits is kept by it (a Markdown
+   * document's choice to load its remote images). The path when absent.
+   */
+  fileKey?: string;
   file: PreviewFile;
   /**
    * Another file of the same repository and scope, by its path in the

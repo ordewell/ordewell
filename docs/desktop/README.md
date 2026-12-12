@@ -528,6 +528,14 @@ integration branch are read-only; the banner offers to open the same path in
 your checkout. Quick open is `⌘P`/`Ctrl+P`; **Open in editor** hands the file to
 your own editor.
 
+Markdown, images, video, PDF, Word documents and spreadsheets open in a
+preview, and `⌘⇧V`/`Ctrl+Shift+V` switches a Markdown, CSV or SVG file
+between its source and its preview. A Markdown document renders as GitHub
+renders it, with its pictures from the repository. A picture from another site
+shows its alt text until you press **Load remote images** above the document;
+the app then fetches that document's https pictures, and does again for that
+file until you quit. See [what Ordewell sends](../what-ordewell-sends.md).
+
 ### Changes
 
 In a run scope, Changes lists the changed files of a task or of the whole run,

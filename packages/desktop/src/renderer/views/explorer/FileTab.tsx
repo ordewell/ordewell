@@ -471,6 +471,7 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
         label={`Loading ${baseTitle}`}
         actions={ways}
         path={path}
+        fileKey={tab.key}
         file={load.file}
         readBytes={readBytes}
         openFile={openOther}
