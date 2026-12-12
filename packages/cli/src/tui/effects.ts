@@ -6,7 +6,7 @@ import {
 } from '@ordewell/core';
 import { describeConnectionRefused, isConnectionRefused } from '../daemon';
 import { RequestTimeoutError, UnreadableResponseError, deliveryOf, type ApiClient } from '../apiClient';
-import { DaemonRefusal, describeSignInOutcome, planEditChain, runnerEntryReadiness, waitForSignIn, type LoginEnd, type SignInVerdict } from '@ordewell/core';
+import { DaemonRefusal, describeSignInOutcome, planEditChain, runnerEntryReadiness, TRIMMED_LOGS_NOTE, waitForSignIn, type LoginEnd, type SignInVerdict } from '@ordewell/core';
 import { normalizeCatalog } from '../catalog';
 import { plannerSwitchRecall, uninstalledPlannerRefusal } from '../plannerModelSwitch';
 import type { Action, Effect } from './reducer';
@@ -828,6 +828,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       // after it.
       const link = sessionLink(deps, effect.sessionId);
       let goal: string | undefined;
+      let trimmed = false;
       try {
         await link.openFrom(async () => {
           // Adopting registers the session with the daemon, which is what makes the
@@ -839,6 +840,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
             ...(run ? { run } : {}),
             apply: () => {
               goal = adopted.goal;
+              trimmed = adopted.trimmedAt !== undefined;
               dispatch({ type: 'sessionLoaded', sessionId: effect.sessionId, goal: adopted.goal });
               dispatch(restoredChat(plan, effect.sessionId));
               dispatch({ type: 'planUpdated', plan, sessionId: effect.sessionId });
@@ -865,7 +867,9 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       // the file's values belong to whatever session starts next (ADR-0030).
       await reloadSettings(deps, effect.sessionId);
       const name = goal || effect.sessionId;
-      dispatch({ type: 'notice', message: effect.rejoined ? `Rejoined "${name}" on the daemon an earlier TUI left running.` : `Loaded "${name}".` });
+      const said = effect.rejoined ? `Rejoined "${name}" on the daemon an earlier TUI left running.` : `Loaded "${name}".`;
+      // Its task logs open empty: the session says why as it opens.
+      dispatch({ type: 'notice', message: trimmed ? `${said} ${TRIMMED_LOGS_NOTE}` : said });
       return;
     }
 
@@ -1424,6 +1428,7 @@ async function loadSessions(deps: EffectDeps): Promise<void> {
     status: String(s.status ?? ''),
     createdAt: String(s.createdAt ?? ''),
     ...(s.connected ? { connected: s.connected } : {}),
+    ...(typeof s.dataBytes === 'number' ? { dataBytes: s.dataBytes } : {}),
   }));
   deps.dispatch({ type: 'sessionsLoaded', sessions: list, ...(pins ? { pins } : {}) });
   // After the read, so a daemon that cannot answer is not asked again on a timer.

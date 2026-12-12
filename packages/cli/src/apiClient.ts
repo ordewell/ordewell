@@ -588,7 +588,7 @@ export class ApiClient {
    * until the session is adopted there is no orchestrator behind it, so
    * execute/retry/cancel answer `session_not_found`.
    */
-  async adoptSession(sessionId: string, workspace?: string): Promise<Pick<AdoptSessionResponse, 'plan' | 'goal' | 'run' | 'plannerTurnId' | 'plannerCompaction' | 'position'>> {
+  async adoptSession(sessionId: string, workspace?: string): Promise<Pick<AdoptSessionResponse, 'plan' | 'goal' | 'run' | 'plannerTurnId' | 'plannerCompaction' | 'position' | 'trimmedAt'>> {
     const res = await this.call('sessions.load', 'Failed to load session', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
     return {
       plan: res.plan,
@@ -597,6 +597,7 @@ export class ApiClient {
       ...(res.plannerTurnId ? { plannerTurnId: res.plannerTurnId } : {}),
       ...(res.plannerCompaction ? { plannerCompaction: res.plannerCompaction } : {}),
       ...(res.position ? { position: res.position } : {}),
+      ...(res.trimmedAt ? { trimmedAt: res.trimmedAt } : {}),
     };
   }
 

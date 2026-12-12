@@ -26,6 +26,15 @@ describe('the daemon\'s word that it swept the workspace\'s leftovers', () => {
   });
 
   it('says nothing when it freed nothing and nothing waits', () => {
-    expect(heard({ freed: { bytes: 0, runs: 0 }, unmerged: 0, unreadable: 0 })).toEqual([]);
+    expect(heard({ freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, unmerged: 0, unreadable: 0 })).toEqual([]);
+  });
+
+  it('says whose logs the same pass removed, sessions unopened for 60 days', () => {
+    expect(heard({ freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 3 * 1024 * 1024, sessions: 2 }, unmerged: 0, unreadable: 0 })).toEqual([{
+      type: 'notice',
+      level: 'info',
+      sessionId: 's1',
+      message: 'Removed 3.0 MB of logs from 2 sessions unopened for 60 days.',
+    }]);
   });
 });

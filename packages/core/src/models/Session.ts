@@ -15,6 +15,12 @@ export interface SessionMeta {
    * adds it: no save writes it (see `sessionOpened`).
    */
   lastOpenedAt?: string;
+  /**
+   * When its raw logs were removed after 60 days unopened
+   * (`sessionTrim`); absent for one never trimmed. A listing or a load adds
+   * it, from the data dir: no save writes it.
+   */
+  trimmedAt?: string;
 }
 
 export interface SessionData {

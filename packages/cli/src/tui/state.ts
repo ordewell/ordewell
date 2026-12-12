@@ -178,6 +178,8 @@ export interface SessionView {
   createdAt: string;
   /** The other machines on it as the list said, on the machine doing the work (ADR-0084 M9). */
   connected?: readonly ConnectedMachine[];
+  /** What its data dir holds on disk, as the daemon measured it; absent from a daemon older than that. */
+  dataBytes?: number;
 }
 
 export interface ModelView {

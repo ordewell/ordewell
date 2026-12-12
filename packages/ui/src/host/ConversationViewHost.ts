@@ -1,7 +1,7 @@
 import type { ApprovalRequestMessage, LegacyPlanState, SurfacePlan, SessionMessage } from '@ordewell/core';
 // The browser-safe entry: a host that runs in a renderer (the desktop app) folds the same view.
 import {
-  aheadOfDraft, EMPTY_CONVERSATION, EMPTY_HOLD, followTurn, fromTranscript, holdPrompt, NO_TURN, reconcileApprovals, stopTurn, unsendAll, unsendLatest,
+  aheadOfDraft, EMPTY_CONVERSATION, EMPTY_HOLD, followTurn, fromTranscript, holdPrompt, NO_TURN, reconcileApprovals, stopTurn, TRIMMED_LOGS_NOTE, unsendAll, unsendLatest,
   type ConversationInput, type ConversationView, type DisplayBlock, type GatedConversation, type LocalEntry, type PromptHold,
   type TurnGate,
 } from '@ordewell/core/plan-utils';
@@ -12,7 +12,8 @@ const FLUSH_MS = 30;
 
 const isUserMessage = (block: DisplayBlock): boolean => block.type === 'message' && block.role === 'user';
 
-export type SavedConversation = Pick<SurfacePlan, 'conversationHistory' | 'researchLog' | 'plannerUsage' | 'pendingTurns'> | Pick<LegacyPlanState, 'conversationHistory' | 'researchLog' | 'plannerUsage' | 'pendingTurns'>;
+/** What a reopened session is drawn from; `trimmedAt`, its `SessionMeta`'s, when the sweep removed its raw logs. */
+export type SavedConversation = (Pick<SurfacePlan, 'conversationHistory' | 'researchLog' | 'plannerUsage' | 'pendingTurns'> | Pick<LegacyPlanState, 'conversationHistory' | 'researchLog' | 'plannerUsage' | 'pendingTurns'>) & { trimmedAt?: string };
 
 /**
  * The planner conversation the chat webview draws (#53), held on the host:
@@ -226,6 +227,8 @@ export class ConversationViewHost {
   /** The view a saved session reopens with, built from its records alone (#51). */
   reload(saved: SavedConversation): void {
     this.replace(fromTranscript(saved.conversationHistory, saved.researchLog, saved.plannerUsage, saved.pendingTurns));
+    // A task's log opened from here finds nothing: the session says why before anyone looks.
+    if (saved.trimmedAt !== undefined) this.note('system', TRIMMED_LOGS_NOTE);
   }
 
   /**

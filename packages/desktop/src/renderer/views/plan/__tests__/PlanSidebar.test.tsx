@@ -122,6 +122,21 @@ describe('Sessions', () => {
     expect(await screen.findByRole('button', { name: /Ship the parser.*Planning · 0 tasks/ })).toBeInTheDocument();
   });
 
+  it('says what each session holds on disk, as the daemon measured its data dir', async () => {
+    fakeDaemon({
+      'sessions.list': () => ok([
+        { id: 's1', goal: 'Ship the parser', status: 'draft', taskCount: 1, updatedAt: '2026-11-03T09:00:00.000Z', dataBytes: 3 * 1024 * 1024 },
+        { id: 's2', goal: 'Older daemon', status: 'draft', taskCount: 1, updatedAt: '2026-11-02T09:00:00.000Z' },
+      ]),
+    });
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    render(<Sessions host={host} />);
+
+    expect(await screen.findByRole('button', { name: /Ship the parser.*Draft · 1 task · 3\.0 MB/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Older daemon/ }).textContent).not.toMatch(/\d B\b|KB|MB/);
+  });
+
   it('reads Planning on the open session while the planner works on a plan that already has tasks, and Running once a run is live', async () => {
     const daemon = fakeDaemon({
       'sessions.load': () => ok({ ok: true, plan: surfacePlan(TASKS, 'draft'), goal: 'Ship the parser' }),

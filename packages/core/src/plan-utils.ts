@@ -23,7 +23,7 @@ export { isAgentSettingsPath } from './services/repositoryRunnerConfig';
 export { live as standingRecord } from './services/decisionRecord';
 export { describeMergeResult, mergeOutcome, blockNotice, blockNotices, repairedLanded, repairedNotice } from './services/mergeResultNotice';
 export { describeIsolationPreview } from './services/isolationPreviewText';
-export { freedWords, leftoversNotice } from './services/leftoverWords';
+export { bytesWord, freedWords, leftoversNotice, TRIM_AFTER_DAYS, TRIMMED_LOGS_NOTE, trimmedWords } from './services/leftoverWords';
 export type { IsolationPreviewNotice } from './services/isolationPreviewText';
 export { checkoutRule, handoffBaseLine, handoffBranchName, isRepoGroup, mergeBesideOpsConfirmation, mergePastChecksConfirmation, mergeTarget, repoBaseLine, repoResultLines } from './services/mergeWording';
 export type { HandoffForkRepo } from './services/mergeWording';

@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { listPins, listSessions, markSessionOpened, pinnedFirst, pinSession, unpinSession, watchSessionList, type SessionMeta } from '@ordewell/core';
+import { bytesWord, listPins, listSessions, markSessionOpened, pinnedFirst, pinSession, sessionDataBytes, unpinSession, watchSessionList, type SessionMeta } from '@ordewell/core';
 
 /**
  * The window's saved-session picker. The pins are the workspace's one list,
@@ -25,19 +25,29 @@ export interface SessionPickerOptions {
   matchOnDetail?: boolean;
 }
 
-function rows(workspace: string, sessions: readonly SessionMeta[], options: SessionPickerOptions): Row[] {
+function rows(workspace: string, sessions: readonly SessionMeta[], options: SessionPickerOptions, sizes: ReadonlyMap<string, number>): Row[] {
   const pins = listPins(workspace);
   const pinned = new Set(pins);
   const ordered = pinnedFirst(sessions, pins);
   const shown = options.limit === undefined
     ? ordered
     : [...ordered.filter((s) => pinned.has(s.id)), ...ordered.filter((s) => !pinned.has(s.id)).slice(0, options.limit)];
-  return shown.map((meta) => ({
-    label: pinned.has(meta.id) ? `$(pinned) ${meta.goal}` : meta.goal,
-    ...options.describe(meta),
-    sessionId: meta.id,
-    buttons: [pinned.has(meta.id) ? UNPIN : PIN],
-  }));
+  return shown.map((meta) => {
+    const described = options.describe(meta);
+    const size = sizes.get(meta.id);
+    return {
+      label: pinned.has(meta.id) ? `$(pinned) ${meta.goal}` : meta.goal,
+      ...described,
+      ...(size !== undefined ? { description: [described.description, bytesWord(size)].filter(Boolean).join(' · ') } : {}),
+      sessionId: meta.id,
+      buttons: [pinned.has(meta.id) ? UNPIN : PIN],
+    };
+  });
+}
+
+/** What each listed session's data dir holds on disk, as every surface's list says it. */
+async function measured(workspace: string, sessions: readonly SessionMeta[]): Promise<Map<string, number>> {
+  return new Map(await Promise.all(sessions.map(async (meta) => [meta.id, await sessionDataBytes(meta.id, workspace)] as const)));
 }
 
 /** The session the user picked, or undefined when they dismissed the picker. `sessions`: the list as just read. */
@@ -47,20 +57,33 @@ export function pickSession(workspace: string, sessions: readonly SessionMeta[],
   pick.matchOnDescription = options.matchOnDescription ?? false;
   pick.matchOnDetail = options.matchOnDetail ?? false;
   let listed = sessions;
+  let sizes: ReadonlyMap<string, number> = new Map();
+  let closed = false;
 
   // The highlight stays on the row it was on, wherever a pin moved it.
   const show = (): void => {
     const on = pick.activeItems[0]?.sessionId;
-    pick.items = rows(workspace, listed, options);
+    pick.items = rows(workspace, listed, options, sizes);
     const again = pick.items.find((row) => row.sessionId === on);
     if (again) pick.activeItems = [again];
   };
+  // Walked after the rows are up, so a long session's logs never hold the picker back; a size it cannot read is left off.
+  const measure = (): void => {
+    const of = listed;
+    void measured(workspace, of).then((found) => {
+      if (closed || of !== listed) return;
+      sizes = found;
+      show();
+    }, () => undefined);
+  };
   show();
+  measure();
 
   // Read afresh, the list too: the change may be a session another surface just opened or saved.
   const watching = watchSessionList(workspace, () => {
     listed = listSessions(workspace);
     show();
+    measure();
   });
 
   return new Promise((resolve) => {
@@ -79,6 +102,7 @@ export function pickSession(workspace: string, sessions: readonly SessionMeta[],
       pick.hide();
     });
     pick.onDidHide(() => {
+      closed = true;
       watching?.dispose();
       pick.dispose();
       resolve(picked);

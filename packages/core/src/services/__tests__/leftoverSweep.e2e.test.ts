@@ -96,7 +96,7 @@ describe.skipIf(!hasGit)('LeftoverSweep', () => {
 
     const result = await new LeftoverSweep({ workspace: dir, isolation: iso, held: () => false }).run();
 
-    expect(result).toEqual({ freed: { bytes: 0, runs: 0 }, unmerged: [], unreadable: [] });
+    expect(result).toEqual({ freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, unmerged: [], unreadable: [] });
     expect(existsSync(cwd)).toBe(true);
   });
 
@@ -106,7 +106,7 @@ describe.skipIf(!hasGit)('LeftoverSweep', () => {
 
     const result = await new LeftoverSweep({ workspace: dir, isolation: iso, held: (id) => id === SESSION }).run();
 
-    expect(result).toEqual({ freed: { bytes: 0, runs: 0 }, unmerged: [], unreadable: [] });
+    expect(result).toEqual({ freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, unmerged: [], unreadable: [] });
     expect(existsSync(cwd)).toBe(true);
   });
 });

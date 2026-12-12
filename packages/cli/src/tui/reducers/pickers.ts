@@ -1,4 +1,4 @@
-import { controlledFrom, pinnedFirst } from '@ordewell/core';
+import { bytesWord, controlledFrom, pinnedFirst } from '@ordewell/core';
 import { CLI_PROVIDERS, getProviderMeta, plannerBackendEntries, plannerKeyNeeded, runnerForProvider, type PlannerUsability } from '@ordewell/core';
 import { signInWord } from '../../accountWords';
 import { plannerNamesOr } from '../../runnerNames';
@@ -187,7 +187,7 @@ export function pickerItemsFor(state: TuiState, action: PickerState['action']): 
       return {
         id: s.id,
         label: s.goal || s.id,
-        detail: `${pinned.has(s.id) ? 'pinned · ' : ''}${s.taskCount} ${s.taskCount === 1 ? 'task' : 'tasks'} · ${SESSION_STATUS_WORD[s.status] ?? s.status}${controlled ? ` · ${controlled}` : ''}`,
+        detail: `${pinned.has(s.id) ? 'pinned · ' : ''}${s.taskCount} ${s.taskCount === 1 ? 'task' : 'tasks'} · ${SESSION_STATUS_WORD[s.status] ?? s.status}${s.dataBytes !== undefined ? ` · ${bytesWord(s.dataBytes)}` : ''}${controlled ? ` · ${controlled}` : ''}`,
       };
     });
   }

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from 'react';
 import { Pin, Plus } from 'lucide-react';
-import { controlledFrom } from '@ordewell/core/plan-utils';
+import { bytesWord, controlledFrom } from '@ordewell/core/plan-utils';
 import { IconButton, LoadingState, StatusIndicator, type StatusId } from '@ordewell/ui/design';
 import type { DaemonStatus } from '../../../shared/bridge';
 import type { FrameApi, Unregister } from '../../frame/api';
@@ -155,7 +155,7 @@ export function Sessions({ host, remote = false, pins: pinsKey = host.workspace 
                 {joined && session.id === sessionId && <span className="session-joined" role="img" aria-label={`Joined · ${joined}`} title={`Joined · ${joined}`}>⇄</span>}
                 <StatusIndicator status={status} size={12} />
                 <span className="session-status">{word}</span>
-                <span className="muted">· {session.taskCount} {session.taskCount === 1 ? 'task' : 'tasks'}{when && ` · ${when}`}</span>
+                <span className="muted">· {session.taskCount} {session.taskCount === 1 ? 'task' : 'tasks'}{session.dataBytes !== undefined && ` · ${bytesWord(session.dataBytes)}`}{when && ` · ${when}`}</span>
               </span>
               {heldBy && <span className="session-held">Held by {holderShort(heldBy)}</span>}
               {controlled && <span className="session-controlled">{controlled}</span>}

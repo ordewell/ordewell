@@ -591,7 +591,11 @@ export class OrchestratorPool {
       this.leftoverTimers.delete(ws);
       // One sweep of a workspace at a time: an open's waits for the last open's to end.
       const sweep = (this.leftoverSweeps.get(ws) ?? Promise.resolve()).then(() => this.leftovers(ws).run()).then(
-        (result) => this.tellLeftovers(ws, result),
+        (result) => {
+          this.tellLeftovers(ws, result);
+          // A trimmed session's row says so, and is smaller: every list reads again.
+          if (result.trimmed.sessions > 0) this.sessionsChanged(ws, 'trimmed');
+        },
         (err: unknown) => console.warn(`Could not sweep what earlier runs left in ${ws}: ${err instanceof Error ? err.message : String(err)}`),
       );
       this.leftoverSweeps.set(ws, sweep);
@@ -628,12 +632,12 @@ export class OrchestratorPool {
   /** What is left once the user merged, discarded or removed one, told as a sweep that freed nothing on its own. */
   async leftoversChanged(workspace: string): Promise<void> {
     const ws = workspaceKey(workspace);
-    this.tellLeftovers(ws, { freed: { bytes: 0, runs: 0 }, ...(await this.leftovers(ws).read()) });
+    this.tellLeftovers(ws, { freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, ...(await this.leftovers(ws).read()) });
   }
 
   /** Every socket that hears `workspace` reads its leftovers again: what went, and how many wait for the user. */
   private tellLeftovers(workspace: string, result: LeftoverSweepResult): void {
-    const frame: LeftoversSweptFrame = { type: 'leftovers_swept', workspace, freed: result.freed, unmerged: result.unmerged.length, unreadable: result.unreadable.length };
+    const frame: LeftoversSweptFrame = { type: 'leftovers_swept', workspace, freed: result.freed, trimmed: result.trimmed, unmerged: result.unmerged.length, unreadable: result.unreadable.length };
     const payload = JSON.stringify(frame);
     const sockets = new Set([...this.clients.values()].flatMap((set) => [...set]));
     for (const ws of sockets) {

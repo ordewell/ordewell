@@ -2188,7 +2188,7 @@ export class DaemonHost {
         if (saved.plannerCompaction) this.view.receive(saved.plannerCompaction);
       }
       return {
-        conversation: saved.conversation ?? {},
+        conversation: { ...saved.conversation, ...(saved.meta?.trimmedAt ? { trimmedAt: saved.meta.trimmedAt } : {}) },
         ...(saved.run ? { run: saved.run } : {}),
         ...(saved.plannerTurnId ? { plannerTurnId: saved.plannerTurnId } : {}),
         ...(saved.position ? { position: saved.position } : {}),
@@ -2197,7 +2197,7 @@ export class DaemonHost {
     const adopted = await callDaemon('sessions.load', { id: sessionId, workspace: this.workspace });
     if (sessionId === this.sessionId) this.showLoaded(adopted);
     return {
-      conversation: adopted.plan,
+      conversation: { ...adopted.plan, ...(adopted.trimmedAt ? { trimmedAt: adopted.trimmedAt } : {}) },
       ...(adopted.run ? { run: adopted.run } : {}),
       ...(adopted.plannerTurnId ? { plannerTurnId: adopted.plannerTurnId } : {}),
       ...(adopted.position ? { position: adopted.position } : {}),

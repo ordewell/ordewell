@@ -112,7 +112,7 @@ export async function pickTaskFor(action: keyof typeof PICK_WORDS, plan: LegacyP
  * be loaded (e.g. runner mismatch).
  */
 function applyLoadedSession(
-  loaded: { meta: { id: string; goal: string }; plan: LegacyPlanState },
+  loaded: { meta: { id: string; goal: string; trimmedAt?: string }; plan: LegacyPlanState },
   deps: CommandDeps,
 ): boolean {
   try {
@@ -125,7 +125,7 @@ function applyLoadedSession(
   deps.setCurrentGoal(loaded.meta.goal);
   // restoreChat first — it resets any stuck stop/busy state in the webview
   // before the plan and goal messages land.
-  deps.chatProvider.restoreChat(loaded.plan);
+  deps.chatProvider.restoreChat(loaded.meta.trimmedAt ? { ...loaded.plan, trimmedAt: loaded.meta.trimmedAt } : loaded.plan);
   if (loaded.plan.tasks.length > 0) deps.chatProvider.showPlan(loaded.plan);
   // The loaded session's run is a plan no message carried: seed the run view
   // from the session, so isolation marks and a pending checkpoint come with it.

@@ -12,6 +12,8 @@ export interface SessionRow {
   connected?: ConnectedMachine[];
   /** The live host that has it open, when that is not the daemon listing it. */
   heldBy?: SessionHolder;
+  /** What its data dir holds on disk, as the daemon measured it; absent from a daemon older than that. */
+  dataBytes?: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -63,6 +65,7 @@ export function parseSessions(data: unknown): SessionRow[] | undefined {
       ...(run ? { run } : {}),
       ...(connected.length > 0 ? { connected } : {}),
       ...(heldBy ? { heldBy } : {}),
+      ...(isCount(meta.dataBytes) ? { dataBytes: meta.dataBytes } : {}),
     });
   }
   rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));

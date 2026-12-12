@@ -11,6 +11,7 @@ import { ensureDir, ensureStateDirIgnored, getStateDir, writeFileAtomic } from '
 import { mintSessionId } from './sessionId';
 import { lastOpenedTimes } from './sessionOpened';
 import { getSessionsDir, idSegment } from './sessionDir';
+import { sessionTrimmedAt } from './sessionTrim';
 
 export { idSegment };
 
@@ -290,7 +291,13 @@ export function listSessions(baseDir?: string, logger: ILogger = defaultLogger):
   const opened = lastOpenedTimes(baseDir ?? process.cwd());
   return [...listed.values()]
     .map((meta) => (Object.hasOwn(opened, meta.id) ? { ...meta, lastOpenedAt: opened[meta.id] } : meta))
+    .map((meta) => withTrimmedAt(meta, baseDir))
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
+function withTrimmedAt(meta: SessionMeta, baseDir: string | undefined): SessionMeta {
+  const trimmedAt = sessionTrimmedAt(meta.id, baseDir);
+  return trimmedAt === undefined ? meta : { ...meta, trimmedAt };
 }
 
 const savedAt = (meta: SessionMeta | undefined): number => {
@@ -363,6 +370,20 @@ export function forgetSavedRun(sessionId: string, runId: string, opts: { merged:
   if (opts.merged) plan.mergedRun = runId;
   writeFileAtomic(path.join(sessionsDir, found.file), JSON.stringify({ ...found.session, plan }));
   return true;
+}
+
+/**
+ * Whether the session's file, as saved, holds a task at work: a host that
+ * died mid-run, whose task a load settles from the attempt's log (ADR-0081).
+ * Read raw, since a load has already settled or failed it.
+ */
+export function savedWhileRunning(sessionId: string, baseDir?: string): boolean {
+  const sessionsDir = getSessionsDir(baseDir);
+  if (!fs.existsSync(sessionsDir)) return false;
+  const tasks = findSessionFile(sessionsDir, sessionId, defaultLogger)?.session.plan.tasks ?? [];
+  return tasks.some(function atWork(task): boolean {
+    return task.status === 'in_progress' || (task.subtasks ?? []).some(atWork);
+  });
 }
 
 /**
@@ -495,7 +516,8 @@ function loaded(sessionId: string, baseDir: string | undefined, logger: ILogger,
         return null;
       }
       const savedBy = naming ? ownerOnLoad(found.session.plan, sessionId, sessionsDir, found.file) : undefined;
-      return settledOnLoad(found.session, researchLogPath(sessionId, baseDir), { baseDir: baseDir ?? process.cwd(), sessionId }, logger, savedBy);
+      const settled = settledOnLoad(found.session, researchLogPath(sessionId, baseDir), { baseDir: baseDir ?? process.cwd(), sessionId }, logger, savedBy);
+      return { ...settled, meta: withTrimmedAt(settled.meta, baseDir) };
     }
   } catch (err: unknown) {
     logger.warn('sessionStore', `failed to list sessions directory while searching for ${sessionId}`, err);

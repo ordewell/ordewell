@@ -367,6 +367,17 @@ describe('the session picker', () => {
     expect(pickerItemsFor(state, { kind: 'load-session' }).map((i) => i.detail)).toEqual(['1 task · started', '3 tasks · started']);
   });
 
+  it('says what each session holds on disk, where the daemon measured it', () => {
+    const state = send(initialState(), {
+      type: 'sessionsLoaded',
+      sessions: [
+        { id: 's1', goal: 'g', taskCount: 1, status: 'approved', createdAt: '', dataBytes: 2 * 1024 * 1024 },
+        { id: 's2', goal: 'h', taskCount: 3, status: 'approved', createdAt: '' },
+      ],
+    });
+    expect(pickerItemsFor(state, { kind: 'load-session' }).map((i) => i.detail)).toEqual(['1 task · started · 2.0 MB', '3 tasks · started']);
+  });
+
   // One verb: a plan the user ran (and maybe merged) keeps the saved status 'approved', which no row may name.
   it('words each saved status, so a plan that was run never reads as approved', () => {
     const statuses = ['draft', 'approved', 'running', 'completed', 'rejected'];

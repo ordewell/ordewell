@@ -480,14 +480,16 @@ export interface SettingsChangedFrame {
 /**
  * Sent unstamped on every socket that hears the workspace when what its
  * session list says changed with no session's own frame to say it: a pin or
- * an unpin (`pins`), or a session opened (`opened`, which moves its
- * `lastOpenedAt`). A surface reads the list, or the pins, again: the frame
- * carries neither, as `settings_changed` carries no settings.
+ * an unpin (`pins`), a session opened (`opened`, which moves its
+ * `lastOpenedAt`), or sessions' logs trimmed by the sweep (`trimmed`, which
+ * sets their `trimmedAt` and shrinks their `dataBytes`). A surface reads the
+ * list, or the pins, again: the frame carries neither, as `settings_changed`
+ * carries no settings.
  */
 export interface SessionsChangedFrame {
   type: 'sessions_changed';
   workspace: string;
-  change: 'pins' | 'opened';
+  change: 'pins' | 'opened' | 'trimmed';
 }
 
 /**
@@ -495,13 +497,16 @@ export interface SessionsChangedFrame {
  * what earlier runs left there has finished: the one the daemon starts when a
  * workspace's first socket opens, or a Merge, Discard or Remove the user asked
  * of one. `freed` is what the sweep removed on its own, nothing after an
- * action; `unmerged` and `unreadable` count what waits for the user, which
- * `workspaces.leftovers` lists.
+ * action, and `trimmed` the logs of sessions unopened for 60 days it removed
+ * in the same pass; `unmerged` and `unreadable` count what waits for the
+ * user, which `workspaces.leftovers` lists.
  */
 export interface LeftoversSweptFrame {
   type: 'leftovers_swept';
   workspace: string;
   freed: { bytes: number; runs: number };
+  /** Absent from a daemon older than the trim. */
+  trimmed?: { bytes: number; sessions: number };
   unmerged: number;
   unreadable: number;
 }
@@ -672,6 +677,8 @@ export interface AdoptSessionResponse extends OkResponse {
   plannerCompaction?: PlannerCompactionMessage;
   /** What of the adopted session's socket this answer accounts for, as {@link SessionResponse.position}. */
   position?: StreamStamp;
+  /** When the sweep removed its raw logs, as `SessionMeta.trimmedAt`: the surface says so where they were. */
+  trimmedAt?: string;
 }
 
 export interface TaskLogAttemptsResponse {
@@ -741,8 +748,10 @@ export type SessionHolder = Pick<SessionHeld['holder'], 'pid' | 'host'>;
  * A listed session: its saved record, and `run` while it is at work. No `run` means none, or a daemon that predates it.
  * `connected` is the other machines on it, told only to a caller on the machine doing the work.
  * `heldBy` is the live host that has it open, when that is not this daemon.
+ * `dataBytes` is what its data dir holds on disk, its logs and its children's:
+ * absent from a daemon older than it.
  */
-export type SessionListEntry = SessionMeta & { run?: SessionRunActivity; connected?: ConnectedMachine[]; heldBy?: SessionHolder };
+export type SessionListEntry = SessionMeta & { run?: SessionRunActivity; connected?: ConnectedMachine[]; heldBy?: SessionHolder; dataBytes?: number };
 
 export type SessionListResponse = SessionListEntry[];
 

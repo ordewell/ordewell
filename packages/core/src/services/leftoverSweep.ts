@@ -3,7 +3,9 @@ import * as path from 'path';
 import type { IsolationMergeResult, IsolationRun, IWorktreeIsolation } from '../interfaces/IWorktreeIsolation';
 import { checksHoldingMerge } from '../models/Delegation';
 import { flattenTasks, type LegacyPlanState } from '../models/Task';
+import { listPins } from '../utils/sessionPins';
 import { forgetSavedRun, listSessions, readSession } from '../utils/sessionStore';
+import { bytesUnder, trimDue, trimSession } from '../utils/sessionTrim';
 import { savedRunLooksLive } from './landingInterlock';
 import { mergePastChecksConfirmation } from './mergeWording';
 import type { RunnerModeInfo } from './ModeResolver';
@@ -42,6 +44,8 @@ export interface Leftovers {
 export interface LeftoverSweepResult extends Leftovers {
   /** What the sweep removed: the bytes its runs' folders held, and how many runs went. */
   freed: { bytes: number; runs: number };
+  /** The sessions unopened for 60 days whose raw logs it removed, and the bytes those held (`sessionTrim`). */
+  trimmed: { bytes: number; sessions: number };
 }
 
 export interface LeftoverSweepDeps {
@@ -59,6 +63,8 @@ export interface LeftoverSweepDeps {
    * depends on a delegated task counts as that task's check (ADR-0055 D9).
    */
   runnerModes?(runner: string): readonly RunnerModeInfo[] | undefined;
+  /** The time a trim is judged by; the clock's, unless a test sets it. */
+  now?(): Date;
 }
 
 /** A Merge, Discard or Remove the sweep would not do, worded for the user. */
@@ -93,6 +99,10 @@ type Judged = { kind: 'none' } | { kind: 'held' } | Actionable | SavedRun & { ki
  * session's, one with an attempt left active or a child seated in it, or one
  * whose landing never finished.
  *
+ * In the same pass, a session nobody holds, unpinned and unopened for 60
+ * days, has its raw logs trimmed (`sessionTrim`): what reopening it needs
+ * stays.
+ *
  * One session at a time, each awaited, so a sweep shares git and the event
  * loop with whatever else the daemon is doing.
  */
@@ -101,20 +111,33 @@ export class LeftoverSweep {
 
   /** Remove what is safe to, and say what is left for the user. */
   async run(): Promise<LeftoverSweepResult> {
-    const result: LeftoverSweepResult = { freed: { bytes: 0, runs: 0 }, unmerged: [], unreadable: [] };
-    for (const { id } of listSessions(this.deps.workspace)) {
+    const result: LeftoverSweepResult = { freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, unmerged: [], unreadable: [] };
+    const pins = new Set(listPins(this.deps.workspace));
+    for (const meta of listSessions(this.deps.workspace)) {
+      const { id } = meta;
       const judged = await this.judge(id);
-      if (judged.kind === 'safe') {
-        const freed = await this.free(id, judged.run, { merged: true });
-        if ('bytes' in freed) {
-          result.freed.runs += 1;
-          result.freed.bytes += freed.bytes;
-          continue;
-        }
-      }
-      this.list(id, judged, result);
+      const freed = judged.kind === 'safe' ? await this.free(id, judged.run, { merged: true }) : undefined;
+      if (freed && 'bytes' in freed) {
+        result.freed.runs += 1;
+        result.freed.bytes += freed.bytes;
+      } else this.list(id, judged, result);
+      if (judged.kind !== 'held' && trimDue(meta, pins.has(id), this.now())) await this.trim(id, result);
     }
     return result;
+  }
+
+  private now(): Date {
+    return this.deps.now?.() ?? new Date();
+  }
+
+  /** Asked again just before, as a free is: a session opened meanwhile is its holder's. */
+  private async trim(sessionId: string, into: LeftoverSweepResult): Promise<void> {
+    const saved = readSession(sessionId, this.deps.workspace);
+    if (!saved || this.deps.held(sessionId, saved.plan)) return;
+    const trimmed = await trimSession(sessionId, this.deps.workspace, this.now());
+    if (!trimmed) return;
+    into.trimmed.sessions += 1;
+    into.trimmed.bytes += trimmed.bytes;
   }
 
   /**
@@ -210,13 +233,13 @@ export class LeftoverSweep {
     const saved = readSession(sessionId, this.deps.workspace);
     if (!saved || saved.plan.isolation?.run.id !== run.id || this.deps.held(sessionId, saved.plan)) return { refused: 'The session was opened meanwhile: act on its run from the session.' };
     const folder = runFolderOf(run);
-    const before = await sizeOf(folder);
+    const before = await bytesUnder(folder);
     const removal = await this.deps.isolation.discard(run, { integration: 'delete' });
     const preserved = [...new Set(removal.preserved.map((p) => p.branch))];
     // The record stays the one pointer to a worktree git would not let go.
     if (removal.refused.length > 0) return { refused: `Git kept ${removal.refused.map(({ worktree, reason }) => `${worktree} (${reason})`).join(', ')}.` };
     forgetSavedRun(sessionId, run.id, opts, this.deps.workspace);
-    return { bytes: Math.max(0, before - (await sizeOf(folder))), preserved };
+    return { bytes: Math.max(0, before - (await bytesUnder(folder))), preserved };
   }
 }
 
@@ -254,24 +277,3 @@ function isBelow(dir: string, p: string): boolean {
   const rel = path.relative(path.resolve(dir), path.resolve(p));
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
-
-/** The bytes under `p`, links counted as themselves: a task workspace links the real one's dependencies in. */
-async function sizeOf(p: string): Promise<number> {
-  let stat;
-  try {
-    stat = await fsp.lstat(p);
-  } catch {
-    return 0;
-  }
-  if (!stat.isDirectory()) return stat.size;
-  let entries: string[];
-  try {
-    entries = await fsp.readdir(p);
-  } catch {
-    return 0;
-  }
-  let total = 0;
-  for (const entry of entries) total += await sizeOf(path.join(p, entry));
-  return total;
-}
-

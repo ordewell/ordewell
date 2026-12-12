@@ -18,6 +18,8 @@ import {
   type DisconnectResponse,
   migratePlanState,
   readSession,
+  sessionDataBytes,
+  sessionTrimmedAt,
   readTaskLog,
   surfacePlan,
   surfacePlanState,
@@ -39,7 +41,8 @@ import { callerWorkspace, sameWorkspace } from './liveSession';
  * in memory: `lastUpdated` is stamped at each save, so it stands for the file's
  * `updatedAt`.
  */
-function liveMeta(id: string, goal: string, plan: LegacyPlanState): SessionMeta {
+function liveMeta(id: string, goal: string, plan: LegacyPlanState, ws: string): SessionMeta {
+  const trimmedAt = sessionTrimmedAt(id, ws);
   return {
     id,
     goal: goal || '(untitled)',
@@ -48,6 +51,7 @@ function liveMeta(id: string, goal: string, plan: LegacyPlanState): SessionMeta 
     status: listedPlanStatus(plan),
     createdAt: plan.generatedAt,
     updatedAt: plan.lastUpdated,
+    ...(trimmedAt ? { trimmedAt } : {}),
   };
 }
 
@@ -56,17 +60,19 @@ const MAX_PIN_SOURCE = 4200;
 export function sessionsRoute(pool: OrchestratorPool) {
   const router = new Hono();
 
-  router.get('/', (c) => {
+  router.get('/', async (c) => {
     try {
       const ws = c.req.query('workspace') || process.cwd();
       // The saved status reads approved for as long as a run lasts: whether one is at work is the pool's word, or its holder's.
       // Who else is connected is said to the machine doing the work only (ADR-0084 M9).
       const caller = machineFromHeaders(c.req.header());
       const here = caller !== undefined && caller.id === pool.machine?.id;
-      const sessions: SessionListResponse = getSessionList(ws).map((meta) => {
+      const sessions: SessionListResponse = await Promise.all(getSessionList(ws).map(async (meta) => {
         const connected = here ? pool.connectedTo(meta.id, ws) : [];
-        return { ...meta, ...pool.listedActivity(meta.id, ws), ...(connected.length > 0 ? { connected } : {}) };
-      });
+        // Walked with the event loop free between reads, so a list of long sessions holds no other request up.
+        const dataBytes = await sessionDataBytes(meta.id, ws);
+        return { ...meta, ...pool.listedActivity(meta.id, ws), ...(connected.length > 0 ? { connected } : {}), dataBytes };
+      }));
       return c.json(sessions);
     } catch (err) {
       return failure(c, err, 'list sessions');
@@ -193,7 +199,7 @@ export function sessionsRoute(pool: OrchestratorPool) {
       // The phase-tagged plan keeps no transcript: a client that joins or only reads the session redraws its chat from this.
       const { conversationHistory, researchLog, plannerUsage, pendingTurns } = surfacePlan(livePlan ?? saved!.plan);
       return c.json({
-        meta: saved?.meta ?? liveMeta(id, pool.getGoal(id), livePlan!),
+        meta: saved?.meta ?? liveMeta(id, pool.getGoal(id), livePlan!, ws),
         plan: surfacePlanState(livePlanState ?? migratePlanState(saved!.plan)),
         conversation: { conversationHistory, researchLog, plannerUsage, pendingTurns },
         ...(run ? { run } : {}),
@@ -220,10 +226,12 @@ export function sessionsRoute(pool: OrchestratorPool) {
       const run = pool.runSnapshot(id);
       const plannerTurnId = pool.plannerTurnId(id);
       const plannerCompaction = pool.plannerCompaction(id);
+      const trimmedAt = sessionTrimmedAt(id, ws);
       return c.json({
         ok: true,
         plan: surfacePlan(plan),
         goal: pool.getGoal(id),
+        ...(trimmedAt ? { trimmedAt } : {}),
         ...(run ? { run } : {}),
         ...(plannerTurnId ? { plannerTurnId } : {}),
         ...(plannerCompaction ? { plannerCompaction } : {}),

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync } from 'fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { WebSocket } from 'ws';
-import { loadSession, saveSession, type IsolationRun, type LegacyPlanState } from '@ordewell/core';
+import { loadSession, saveSession, sessionDataDir, type IsolationRun, type LegacyPlanState } from '@ordewell/core';
 import { FakeWorktreeIsolation } from '@ordewell/core/testing';
 import { OrchestratorPool } from '../orchestratorPool';
 
@@ -36,7 +36,11 @@ function workspace(): string {
 function socket() {
   const frames: Array<Record<string, unknown>> = [];
   const ws = { OPEN: 1, readyState: 1, bufferedAmount: 0, send: (payload: string) => frames.push(JSON.parse(payload) as Record<string, unknown>) };
-  return { ws: ws as unknown as WebSocket, swept: () => frames.filter((f) => f.type === 'leftovers_swept') };
+  return {
+    ws: ws as unknown as WebSocket,
+    swept: () => frames.filter((f) => f.type === 'leftovers_swept'),
+    listChanged: () => frames.filter((f) => f.type === 'sessions_changed'),
+  };
 }
 
 describe('the leftovers sweep at a workspace\'s first socket', () => {
@@ -50,7 +54,7 @@ describe('the leftovers sweep at a workspace\'s first socket', () => {
 
     pool.subscribe('s1', listening.ws, root);
 
-    await vi.waitFor(() => expect(listening.swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 2 }, unmerged: 0, unreadable: 0 }]));
+    await vi.waitFor(() => expect(listening.swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 2 }, trimmed: { bytes: 0, sessions: 0 }, unmerged: 0, unreadable: 0 }]));
     expect(loadSession('s1', root)!.plan.isolation).toBeUndefined();
     expect(loadSession('s2', root)!.plan.mergedRun).toBe('run-s2');
   });
@@ -69,7 +73,7 @@ describe('the leftovers sweep at a workspace\'s first socket', () => {
     pool.subscribe('s2', second.ws, root);
     await new Promise((resolve) => setTimeout(resolve, 100));
 
-    expect(first.swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 0 }, unmerged: 2, unreadable: 0 }]);
+    expect(first.swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, unmerged: 2, unreadable: 0 }]);
     expect(second.swept()).toEqual([]);
     expect(isolation.calls.filter((c) => c.op === 'discard')).toEqual([]);
   });
@@ -89,7 +93,7 @@ describe('the leftovers sweep at a workspace\'s first socket', () => {
     const reopened = socket();
     pool.subscribe('s1', reopened.ws, root);
 
-    await vi.waitFor(() => expect(reopened.swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 0 }, unmerged: 2, unreadable: 0 }]));
+    await vi.waitFor(() => expect(reopened.swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, unmerged: 2, unreadable: 0 }]));
   });
 
   it('takes a window moving to another session, its old socket gone before the new one came, as the same open', async () => {
@@ -108,5 +112,26 @@ describe('the leftovers sweep at a workspace\'s first socket', () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
 
     expect(moved.swept()).toEqual([]);
+  });
+
+  it('trims the logs of a session unopened for 60 days in the same pass, and has every list read again', async () => {
+    const root = workspace();
+    const old: LegacyPlanState = { status: 'completed', tasks: [], runners: ['codex'], generatedAt: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString(), lastUpdated: '' };
+    saveSession(old, 'Old goal', root, 's3');
+    const log = join(sessionDataDir('s3', root), 'tasks', 'task-1', '1.jsonl');
+    mkdirSync(join(log, '..'), { recursive: true });
+    writeFileSync(log, 'x'.repeat(2048));
+    const isolation = new FakeWorktreeIsolation();
+    isolation.runUnmerged = true;
+    const pool = new OrchestratorPool({ accountLimitCollectors: () => [], leftovers: { isolation, delayMs: 0 } });
+    pools.push(pool);
+    const listening = socket();
+
+    pool.subscribe('s1', listening.ws, root);
+
+    await vi.waitFor(() => expect(listening.swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 2048, sessions: 1 }, unmerged: 2, unreadable: 0 }]));
+    expect(listening.listChanged()).toEqual([{ type: 'sessions_changed', workspace: root, change: 'trimmed' }]);
+    expect(existsSync(log)).toBe(false);
+    expect(loadSession('s3', root)!.meta.trimmedAt).toBeDefined();
   });
 });

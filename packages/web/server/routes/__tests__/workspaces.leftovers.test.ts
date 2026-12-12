@@ -92,7 +92,7 @@ describe('the workspace leftovers routes', () => {
     expect(await res.json()).toEqual({ preserved: [] });
     expect(isolation.calls.filter((c) => c.op === 'discard')).toEqual([{ op: 'discard', integration: 'delete' }]);
     expect(loadSession('s1', root)!.plan.isolation).toBeUndefined();
-    expect(swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 0 }, unmerged: 0, unreadable: 0 }]);
+    expect(swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, unmerged: 0, unreadable: 0 }]);
   });
 
   it('merges a listed run as Merge all does, and says it stayed while work is still unmerged', async () => {
@@ -105,7 +105,7 @@ describe('the workspace leftovers routes', () => {
     expect(await res.json()).toEqual({ result: { outcome: 'merged' }, freed: false });
     expect(isolation.calls.some((c) => c.op === 'mergeIntoCheckedOut')).toBe(true);
     expect(loadSession('s1', root)!.plan.isolation?.run.id).toBe('run-s1');
-    expect(swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 0 }, unmerged: 1, unreadable: 0 }]);
+    expect(swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, unmerged: 1, unreadable: 0 }]);
   });
 
   it('refuses a Discard of a session open here, and discards nothing', async () => {
