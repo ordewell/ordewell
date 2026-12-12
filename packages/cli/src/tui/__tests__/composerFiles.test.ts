@@ -134,10 +134,10 @@ describe('a file dragged onto the planner composer', () => {
 
   // macOS names a screenshot with U+202F before its AM or PM, which a terminal does not escape.
   it.skipIf(process.platform === 'win32')('keeps a narrow no-break space inside the path', async () => {
-    const name = 'Screenshot 2026-12-12 at 10.00.00 AM.png';
+    const name = 'Screenshot 2026-12-12 at 10.00.00\u202FAM.png';
     const dir = folderWith({ [name]: PNG });
     const h = harness();
-    await h.act(paste(`${dir}/Screenshot\\ 2026-12-12\\ at\\ 10.00.00 AM.png `));
+    await h.act(paste(`${dir}/Screenshot\\ 2026-12-12\\ at\\ 10.00.00\u202FAM.png `));
     // The name it is shown and kept by is core's `attachmentName`, which makes the space a plain one.
     expect(h.state.composerFiles).toEqual([expect.objectContaining({ name: 'Screenshot 2026-12-12 at 10.00.00 AM.png', data: PNG.toString('base64') })]);
     expect(h.state.editor.text).toBe('');
