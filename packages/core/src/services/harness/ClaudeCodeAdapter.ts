@@ -26,6 +26,7 @@ import { isCredentialVariable } from './credentialEnv';
 import { claudeCompactWindowOf } from '../taskCompactWindow';
 import { SubagentTracker, subagentBrief } from './subagentTracker';
 import { TurnOutcome } from './turnOutcome';
+import { fileBase64, placeFiles, type TurnFile } from './turnFiles';
 import { UsageRecordBuilder, type CallUsage } from './usageBuilder';
 import { modeRefusedMessage } from '../modeRefusal';
 import type { NativeShellLauncher } from '../sandbox/nativeShellLauncher';
@@ -595,6 +596,20 @@ function editDiff(result: unknown): string {
   return structuredPatchText(structuredPatch);
 }
 
+/**
+ * A user message's content as stream-json takes it: each image as a base64
+ * block of the Messages API, ahead of the text as Anthropic advises, and a PDF
+ * by its path in the text, for the CLI's Read tool, which reads PDFs.
+ */
+function claudeContent(text: string, files: readonly TurnFile[] | undefined): Array<Record<string, unknown>> {
+  const placed = placeFiles(text, files, (file) => {
+    const data = file.kind === 'image' ? fileBase64(file) : undefined;
+    return data === undefined ? undefined : { type: 'image', source: { type: 'base64', media_type: file.mime, data } };
+  });
+  // The Messages API refuses an empty text block, as a message of images alone would carry.
+  return [...placed.parts, ...(placed.text !== '' || placed.parts.length === 0 ? [{ type: 'text', text: placed.text }] : [])];
+}
+
 export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter {
   readonly agentId = 'claude-code';
 
@@ -970,13 +985,13 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
    * flight, and before a `--resume` is taken up: a refused resume closes stdin
    * with the message unread.
    */
-  async steer(id: string, text: string): Promise<boolean> {
+  async steer(id: string, text: string, files?: readonly TurnFile[]): Promise<boolean> {
     if (this.role !== 'task' || !this.process || this.outcome.requested || this.pendingResume) return false;
     const uuid = randomUUID();
     this.steers.set(uuid, id);
     // It runs once the turn it was sent into ends, if the CLI runs it as a command at all.
     this.noteModelCommand(text, 2);
-    this.writeLine({ type: 'user', uuid, message: { role: 'user', content: [{ type: 'text', text }] } });
+    this.writeLine({ type: 'user', uuid, message: { role: 'user', content: claudeContent(text, files) } });
     return true;
   }
 
@@ -1071,12 +1086,12 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     this.followOnTimer = null;
   }
 
-  protected turnPayload(message: string): string {
+  protected turnPayload(message: string, files?: readonly TurnFile[]): string {
     this.openTurnState();
     this.noteModelCommand(message, 1);
     return `${JSON.stringify({
       type: 'user',
-      message: { role: 'user', content: [{ type: 'text', text: message }] },
+      message: { role: 'user', content: claudeContent(message, files) },
     })}\n`;
   }
 
