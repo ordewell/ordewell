@@ -8,6 +8,29 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-12
+
+This release makes the desktop app's Markdown preview show a README the way
+GitHub does, and adds a one-time pointer to `ordewell report`.
+
+### Added
+
+- The desktop app's Markdown preview now draws a README as GitHub does. HTML in
+  the file shows through a safe allowlist, and scripts stay out. Pictures
+  written in Markdown or HTML are drawn, and a `<picture>` chooses its source
+  by the app's theme. Links between files and to headings work, and so do task
+  lists, tables with aligned columns, footnotes, alerts, front matter and
+  plain web addresses.
+- A remote picture in a Markdown file, such as a README badge, stays unloaded
+  and shows its alt text. A Load remote images button above the document
+  fetches them when you click it. It is off until then, it fetches only https
+  addresses that are public, and the choice lasts for that file until you quit
+  the app.
+- The first time a run's work is merged in a workspace, the terminal app and
+  the desktop app say one quiet line: `ordewell report` writes a summary of the
+  run and an optional README badge. It shows once per workspace, and
+  `ORDEWELL_NO_FEEDBACK_NOTICE` turns it off.
+
 ## [0.17.0] - 2026-12-12
 
 This release brings files to the chat, cleans up after old sessions and runs,
