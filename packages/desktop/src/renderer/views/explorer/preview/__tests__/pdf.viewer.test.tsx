@@ -244,7 +244,11 @@ describe('the PDF viewer', () => {
     expect(fakes).toHaveLength(1);
     answer = bytes('%PDF-1.4 second');
     next.push(() => fakeDocument([LETTER, LETTER]));
-    act(() => { window.dispatchEvent(new Event('focus')); });
+    // A focus while the first read is still hashing its bytes is ignored, so focus again until the viewer reads.
+    await waitFor(() => {
+      act(() => { window.dispatchEvent(new Event('focus')); });
+      expect(readBytes).toHaveBeenCalledTimes(2);
+    });
     expect(await screen.findByRole('status', { name: 'Page 1 of 2' })).toBeInTheDocument();
     expect(fakes).toHaveLength(2);
     expect(new TextDecoder().decode(opened[1])).toBe('%PDF-1.4 second');
