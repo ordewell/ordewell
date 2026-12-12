@@ -580,7 +580,8 @@ function reduceAction(state: TuiState, action: Action): Step {
         if (action.code === 'planner_turn_stopped') return step({ ...state, forceSendPending: null, planner: plannerInFlight(state) ? 'planning' : 'idle' });
         state = restoreForced(state, action.code);
       }
-      if (action.unsent !== undefined) state = filesBack(giveBackUnsent(state, action.unsent), action.unsentFiles);
+      if (action.unsent !== undefined) state = giveBackUnsent(state, action.unsent);
+      state = filesBack(state, action.unsentFiles);
       // As in `planUpdated`: this failure is an ended turn's, and the daemon's next one is still running.
       if (state.planner === 'joined' && state.turnGate.open !== null) return step(reportTurnFailure(state, action.message));
       const quiet = plannerInFlight(state) && state.stopRequested;
@@ -615,7 +616,7 @@ function reduceAction(state: TuiState, action: Action): Step {
         const cleared = reduceAction(state, { type: 'sessionCleared', sessionId: action.sessionId, unreached: true }).state;
         return step(say({ ...cleared, planner: 'idle' }, 'system', `${restarted}. The goal was not sent again, as planning was stopped.`));
       }
-      const retry: Effect = { type: 'startConversation', goal: action.goal, sessionId: action.sessionId };
+      const retry: Effect = { type: 'startConversation', goal: action.goal, sessionId: action.sessionId, ...(action.files?.length ? { files: action.files } : {}) };
       return step(say(state, 'system', `${restarted} and retried.`), [retry]);
     }
 
@@ -1074,6 +1075,9 @@ function submit(state: TuiState): Step {
     if (files.length > 0) return step(reportError(state, 'Files go with a message the planner can take now: press enter once its turn shows, or ctrl-s to send now.'));
     return step({ ...cleared, queuedPrompts: holdPrompt(state.queuedPrompts, text) });
   }
+
+  // A plan opens on a goal, which files alone are not: they stay on the composer for one.
+  if (!state.sessionId && !text) return step(reportError(state, 'A plan opens with a goal: type what to do with these files, then press enter.'));
 
   const spoken = sayPrompt(sent, text, files);
   const effect: Effect = state.sessionId

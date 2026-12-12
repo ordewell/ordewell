@@ -295,7 +295,9 @@ export type Action =
    * so does an approval answer's: once that session is off screen it is dropped.
    * `unsent` is the user's message a refusal before any turn started (409
    * planner_not_ready) kept from being sent: it goes back to the composer,
-   * and so do the files it carried, `unsentFiles`.
+   * and so do the files it carried, `unsentFiles`. A turn that reached no
+   * server and no revived one gives back its files alone: its text is still
+   * on screen to copy, and they are not.
    */
   | { type: 'failed'; message: string; code?: DaemonErrorCode; turn?: true; sessionId?: string; unsent?: string; unsentFiles?: readonly ComposerFile[] }
   /**
@@ -304,7 +306,7 @@ export type Action =
    */
   | { type: 'filesTaken'; files: readonly ComposerFile[]; refused: readonly string[]; text?: string }
   /** The daemon refused an opening and has been revived: the reducer decides whether the opening is still the one on screen to retry. */
-  | { type: 'openingRevived'; sessionId: string; goal: string }
+  | { type: 'openingRevived'; sessionId: string; goal: string; files?: readonly ComposerFile[] }
   /**
    * `holdPlace` is for a notice that reports on text already on screen rather
    * than moving the conversation on: it must not take a scrolled-back reader

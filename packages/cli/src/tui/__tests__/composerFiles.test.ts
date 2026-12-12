@@ -31,7 +31,7 @@ function macClipboard(image?: Buffer): ClipboardHelpers {
 
 const stored = (name: string): Attachment => ({ id: `id-${name}`, sha256: 'a'.repeat(64), name, mime: 'image/png', bytes: PNG.length, width: 3, height: 2, kind: 'image' });
 
-function harness(clipboard: ClipboardHelpers = macClipboard(PNG), workspace = '/ws') {
+function harness(clipboard: ClipboardHelpers = macClipboard(PNG), workspace = '/ws', revives = false) {
   const api = {
     uploadAttachment: vi.fn(async (_sessionId: string, file: { name: string }) => stored(file.name)),
     startConversation: vi.fn().mockResolvedValue({ tasks: [] }),
@@ -54,7 +54,7 @@ function harness(clipboard: ClipboardHelpers = macClipboard(PNG), workspace = '/
     pipeToClipboard: () => {},
     login: vi.fn(),
     writeTerminal: () => {},
-    reviveDaemon: async () => false,
+    reviveDaemon: async () => revives,
     exit: () => {},
     clipboard,
   } satisfies EffectDeps;
@@ -132,6 +132,17 @@ describe('a file dragged onto the planner composer', () => {
     expect(messagesOf(h.state).at(-1)).toMatchObject({ role: 'error', text: 'wide.png is 2001×1 px, over 2000 px on its long side: resize it first.' });
   });
 
+  // macOS names a screenshot with U+202F before its AM or PM, which a terminal does not escape.
+  it.skipIf(process.platform === 'win32')('keeps a narrow no-break space inside the path', async () => {
+    const name = 'Screenshot 2026-12-12 at 10.00.00 AM.png';
+    const dir = folderWith({ [name]: PNG });
+    const h = harness();
+    await h.act(paste(`${dir}/Screenshot\\ 2026-12-12\\ at\\ 10.00.00 AM.png `));
+    // The name it is shown and kept by is core's `attachmentName`, which makes the space a plain one.
+    expect(h.state.composerFiles).toEqual([expect.objectContaining({ name: 'Screenshot 2026-12-12 at 10.00.00 AM.png', data: PNG.toString('base64') })]);
+    expect(h.state.editor.text).toBe('');
+  });
+
   it('types a path to no file as the text it is', async () => {
     const dir = folderWith({});
     const h = harness();
@@ -159,6 +170,36 @@ describe('the files on the planner composer', () => {
     await h.act(enter);
     expect(h.api.sendConversationMessage).toHaveBeenCalledWith('s1', '', [stored('clipboard.png')]);
     expect(painted(h.state)).toContain('1 file');
+  });
+
+  it('alone open no plan: they stay on the composer for a goal', async () => {
+    const h = harness();
+    await h.act(paste(''));
+    await h.act(enter);
+    expect(h.api.uploadAttachment).not.toHaveBeenCalled();
+    expect(h.api.startConversation).not.toHaveBeenCalled();
+    expect(h.state.composerFiles.map((f) => f.name)).toEqual(['clipboard.png']);
+    expect(messagesOf(h.state).at(-1)).toMatchObject({ role: 'error', text: 'A plan opens with a goal: type what to do with these files, then press enter.' });
+  });
+
+  it('go with the opening a revived daemon retries', async () => {
+    const h = harness(macClipboard(PNG), '/ws', true);
+    h.api.uploadAttachment.mockRejectedValueOnce(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }));
+    await h.act(paste(''));
+    await h.act(paste('what is this?'));
+    await h.act(enter);
+    expect(h.api.startConversation).toHaveBeenCalledTimes(1);
+    expect(h.api.startConversation).toHaveBeenCalledWith('session-new', 'what is this?', undefined, '/ws', [stored('clipboard.png')]);
+  });
+
+  it('come back to the composer when the daemon is down and cannot be revived', async () => {
+    const h = harness();
+    h.api.uploadAttachment.mockRejectedValueOnce(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }));
+    await h.act(paste(''));
+    await h.act(paste('what is this?'));
+    await h.act(enter);
+    expect(h.api.startConversation).not.toHaveBeenCalled();
+    expect(h.state.composerFiles.map((f) => f.name)).toEqual(['clipboard.png']);
   });
 
   it('lose the newest to backspace on an empty draft, and all to Esc', async () => {

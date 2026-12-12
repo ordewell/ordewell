@@ -109,7 +109,12 @@ function namedFiles(text: string, platform: NodeJS.Platform): string[] {
   return words.every((word) => ATTACHABLE_EXTENSIONS.has(path.extname(word).toLowerCase())) ? words : [];
 }
 
-/** Split on unquoted, unescaped whitespace. On Windows a backslash separates folders, so it escapes nothing. */
+/**
+ * Split on unquoted, unescaped whitespace: a shell's, space, tab and line
+ * breaks only. A terminal escapes no other space, so a name holding one (macOS
+ * puts U+202F before a screenshot's AM or PM) is one word. On Windows a
+ * backslash separates folders, so it escapes nothing.
+ */
 function shellWords(text: string, backslashEscapes: boolean): string[] {
   const words: string[] = [];
   let word = '';
@@ -125,7 +130,7 @@ function shellWords(text: string, backslashEscapes: boolean): string[] {
     }
     if (ch === '"' || ch === "'") { quote = ch; started = true; continue; }
     if (ch === '\\' && backslashEscapes && i + 1 < text.length) { word += text[++i]; started = true; continue; }
-    if (/\s/.test(ch)) {
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
       if (started) words.push(word);
       word = '';
       started = false;

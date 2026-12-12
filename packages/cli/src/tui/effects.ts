@@ -151,7 +151,9 @@ export async function runEffect(effect: Effect, deps: EffectDeps): Promise<void>
       // A refused opening kept its session for the retry; with none coming,
       // nothing holds it, so it is let go as any refused opening is.
       if (opening) deps.dispatch({ type: 'sessionCleared', sessionId: opening.sessionId, unreached: true });
-      fail({ type: 'failed', message: unreachable(deps) });
+      // Its files reached no server either: the composer has them again.
+      const files = (effect.type === 'startConversation' || effect.type === 'sendMessage') && effect.files?.length ? { unsentFiles: effect.files } : {};
+      fail({ type: 'failed', message: unreachable(deps), ...files });
       // The welcome is not any session: its run settings are the file's again
       // (ADR-0030). Read after the failure is shown, so a daemon that never
       // answers cannot hold the welcome in planning.
@@ -164,7 +166,7 @@ export async function runEffect(effect: Effect, deps: EffectDeps): Promise<void>
       // daemon came back. Whether this opening is still the one on screen is
       // the reducer's to say: a retry from here would take that one over.
       deps.dispatch({ type: 'daemonReconnected' });
-      deps.dispatch({ type: 'openingRevived', sessionId: opening.sessionId, goal: opening.goal });
+      deps.dispatch({ type: 'openingRevived', sessionId: opening.sessionId, goal: opening.goal, ...(opening.files?.length ? { files: opening.files } : {}) });
       return;
     }
 
