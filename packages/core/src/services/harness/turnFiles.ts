@@ -1,6 +1,7 @@
 import { accessSync, constants, readFileSync } from 'fs';
 import type { Attachment, AttachmentKind, AttachmentMime } from '../../models/Attachment';
 import { attachmentFile, type AttachmentPlace } from '../../utils/attachmentStore';
+import type { UserPart } from '../model/types';
 
 /**
  * A file a message is sent to a runner with: an attachment as its session
@@ -48,6 +49,22 @@ export function fileOnDisk(file: TurnFile): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * The files as parts of an API model's user message, each as its bytes: the
+ * model is sent those its listing says it reads (`readableRequest`). A file
+ * that cannot be read is left out, as the message's text still names it.
+ */
+export function userParts(files: readonly TurnFile[] | undefined): UserPart[] {
+  const parts: UserPart[] = [];
+  for (const file of files ?? []) {
+    const data = fileBase64(file);
+    if (data === undefined) continue;
+    if (file.mime === 'application/pdf') parts.push({ type: 'pdf', data, name: file.name });
+    else parts.push({ type: 'image', mime: file.mime, data, name: file.name, ...(file.width !== undefined && file.height !== undefined ? { width: file.width, height: file.height } : {}) });
+  }
+  return parts;
 }
 
 /** The file as a `data:` URL, or nothing when it cannot be read. */

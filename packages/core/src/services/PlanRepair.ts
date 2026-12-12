@@ -7,6 +7,7 @@ import { parsePlanJson, looksLikePlanAttempt } from './PlanValidator';
 import { parseTaskOpsJson, textHasTaskOps, type TaskOp } from './TaskOps';
 import { parseTaskQueryJson, textHasTaskQuery, type TaskQuery } from './TaskQuery';
 import type { RunnerModeInfo } from './ModeResolver';
+import type { Attachment } from '../models/Attachment';
 
 /**
  * The one owner of "the model emitted something unusable — correct it and
@@ -155,6 +156,8 @@ export function classifyPlannerReply(
     autonomousDefault?: boolean;
     /** The run's repo group, which each task's `repos` are held to. */
     repos?: readonly string[];
+    /** The files the conversation's messages were sent with, which a task's `attachments` names. */
+    attachments?: readonly Attachment[];
   },
 ): PlannerReplyClassification {
   if (textHasTaskOps(text)) {
@@ -192,7 +195,7 @@ export function classifyPlannerReply(
   if (text.includes(`"${PLAN_ENVELOPE_KEY}"`)) {
     try {
       const notes: string[] = [];
-      return { kind: 'plan', tasks: parsePlanJson(text, opts.runners, opts.runnerModes, opts.autonomousDefault, notes, opts.repos), notes };
+      return { kind: 'plan', tasks: parsePlanJson(text, opts.runners, opts.runnerModes, opts.autonomousDefault, notes, opts.repos, opts.attachments), notes };
     } catch (err) {
       if (!(err instanceof PlanParseError)) throw err;
       if (looksLikePlanAttempt(text)) return { kind: 'broken_plan', error: err };

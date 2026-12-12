@@ -6,6 +6,7 @@ import { validatePlanTasks } from '../PlanValidator';
 import { PlanParseError } from '../JsonExtractor';
 import { PlanStore } from '../PlanStore';
 import { createTask, type Task } from '../../models/Task';
+import type { Attachment } from '../../models/Attachment';
 
 function samplePlan(): Task[] {
   return [
@@ -1163,6 +1164,67 @@ describe('applyTaskOps — an added task\'s subtask skills', () => {
     expect(added.subtasks.map((s) => s.skills)).toEqual([['deploy'], undefined]);
     expect(added.subtasks[0].subtasks[0].skills).toEqual(['later']);
     expect('skills' in added.subtasks[1]).toBe(false);
+  });
+});
+
+describe('applyTaskOps — the files a task is handed', () => {
+  const shot: Attachment = { id: 'att-shot', sha256: 'a1', name: 'shot.png', mime: 'image/png', bytes: 73, width: 3, height: 2, kind: 'image' };
+  const spec: Attachment = { id: 'att-spec', sha256: 'b2', name: 'spec.pdf', mime: 'application/pdf', bytes: 3939, kind: 'pdf' };
+  const sent = { attachments: [shot, spec] };
+  const sub = (title: string, more: Partial<Task> = {}) => {
+    const task: Partial<Task> = createTask({ title });
+    delete task.taskMode;
+    return { ...task, subtasks: [], ...more } as Task;
+  };
+
+  it('resolves the ids an added task names to the files sent, its subtasks taking them unless they say otherwise', () => {
+    const res = applyTaskOps(samplePlan(), [{
+      op: 'add',
+      task: { title: 'Fix the screen', attachments: ['att-shot', 'spec.pdf'] as never, subtasks: [sub('Inherits'), sub('Takes none', { attachments: [] as never })] },
+    }], ['claude-code'], undefined, new Map(), sent);
+
+    expect(res.ok).toBe(true);
+    const added = res.tasks[3];
+    expect(added.attachments).toEqual([shot, spec]);
+    expect(added.subtasks[0].attachments).toEqual([shot, spec]);
+    expect(added.subtasks[1].attachments).toBeUndefined();
+  });
+
+  it('refuses an id no message was sent with, a name two files share, and a file on a task that is not the AI\'s', () => {
+    const twin: Attachment = { ...shot, id: 'att-twin', sha256: 'c3' };
+    const unknown = applyTaskOps(samplePlan(), [{ op: 'add', task: { title: 'x', attachments: ['att-gone'] as never } }], ['claude-code'], undefined, new Map(), sent);
+    const ambiguous = applyTaskOps(samplePlan(), [{ op: 'add', task: { title: 'x', attachments: ['shot.png'] as never } }], ['claude-code'], undefined, new Map(), { attachments: [shot, twin] });
+    const notAi = applyTaskOps(samplePlan(), [{ op: 'add', task: { title: 'x', type: 'user', attachments: ['att-shot'] as never } }], ['claude-code'], undefined, new Map(), sent);
+
+    expect(unknown.ok).toBe(false);
+    expect(unknown.errors.join('\n')).toMatch(/att-gone/);
+    expect(ambiguous.ok).toBe(false);
+    expect(ambiguous.errors.join('\n')).toMatch(/att-shot.*att-twin/);
+    expect(notAi.ok).toBe(false);
+    expect(notAi.errors.join('\n')).toMatch(/only an AI task's runner reads a file/);
+  });
+
+  it('hands files by an update, and takes them away with []', () => {
+    const handed = applyTaskOps(samplePlan(), [{ op: 'update', taskId: 'b', changes: { attachments: ['shot.png'] as never } }], ['claude-code'], undefined, new Map(), sent);
+    expect(handed.ok).toBe(true);
+    expect(handed.tasks[1].attachments).toEqual([shot]);
+
+    const cleared = applyTaskOps(handed.tasks, [{ op: 'update', taskId: 'b', changes: { attachments: [] as never } }], ['claude-code'], undefined, new Map(), sent);
+    expect(cleared.ok).toBe(true);
+    expect(cleared.tasks[1].attachments).toBeUndefined();
+  });
+
+  it('keeps every file of the tasks a merge joins, and the files of the task a split divides on each part', () => {
+    const plan = samplePlan();
+    plan[0].attachments = [shot];
+    plan[1].attachments = [shot, spec];
+    const merged = applyTaskOps(plan, [{ op: 'merge', taskIds: ['a', 'b'], merged: { title: 'Setup + Build' } }], ['claude-code'], undefined, new Map(), sent);
+    expect(merged.ok).toBe(true);
+    expect(merged.tasks.find((t) => t.title === 'Setup + Build')!.attachments).toEqual([shot, spec]);
+
+    const split = applyTaskOps(plan, [{ op: 'split', taskId: 'b', parts: [{ title: 'One', prompt: 'p' }, { title: 'Two', prompt: 'p' }] }], ['claude-code'], undefined, new Map(), sent);
+    expect(split.ok).toBe(true);
+    expect(split.tasks.filter((t) => t.title === 'One' || t.title === 'Two').map((t) => t.attachments)).toEqual([[shot, spec], [shot, spec]]);
   });
 });
 

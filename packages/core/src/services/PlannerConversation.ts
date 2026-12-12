@@ -35,6 +35,8 @@ import { PlannerContextExhaustedError } from './plannerContextBudget';
 import { boundedWakeUps } from './WakePolicy';
 import { lastWakeAccount, TASKS_UPDATED } from './wakeAccount';
 import { CATALOG_MODEL_CAP } from './PlanPrompts';
+import { turnFiles, type TurnFile } from './harness/turnFiles';
+import { attachmentFile, type AttachmentPlace } from '../utils/attachmentStore';
 
 /** Stands in for the catalog block where the planner pulls the catalog itself (ADR-0022, L3). */
 const PLANNER_TOOLS_REMINDER =
@@ -50,6 +52,33 @@ const PLANNER_TOOLS_REMINDER =
 function plannerInput(parts: readonly (string | undefined)[]): string {
   const message = parts.filter((part): part is string => Boolean(part)).join('\n\n');
   return message.startsWith('/') ? `The user's message follows:\n\n${message}` : message;
+}
+
+/**
+ * The lines that name a message's files for the planner, each by the id a
+ * task's `attachments` hands it on with. The files go beside the message, as
+ * its planner's protocol or model takes them; a replay, which carries words
+ * alone, says where each is on disk instead (`place`).
+ */
+export function plannerFilesNote(attachments: readonly Attachment[] | undefined, place?: AttachmentPlace): string | undefined {
+  if (!attachments?.length) return undefined;
+  return [
+    'Files sent with this message. To hand one to a task, list its id in the task\'s "attachments": its runner is told where the file is, to read it there.',
+    ...attachments.map((a) => `- ${a.name} (${fileKind(a)}), id ${a.id}${place ? `, on disk at ${attachmentFile(place, a)}` : ''}`),
+  ].join('\n');
+}
+
+function fileKind(a: Attachment): string {
+  if (a.kind === 'pdf') return 'PDF';
+  return a.width !== undefined && a.height !== undefined ? `image, ${a.width}x${a.height}` : 'image';
+}
+
+/** A replayed transcript, each message naming the files it was sent with, which a replay cannot carry. */
+function filesNamed(messages: readonly ConversationMessage[], place: AttachmentPlace | undefined): ConversationMessage[] {
+  return messages.map((m) => {
+    const note = plannerFilesNote(m.attachments, place);
+    return note ? { ...m, content: [m.content, note].filter(Boolean).join('\n\n') } : m;
+  });
 }
 
 /**
@@ -387,6 +416,11 @@ export interface PlannerConversationHost {
   usageLimit(said: TurnFailure, answered: boolean): PlannerLimit;
   /** A turn ended with the planner paused on its context: arm the pause on the inputs it took, saved with the failure it records. */
   contextPaused(details: Pick<PlannerContextPause, 'model' | 'reason' | 'done' | 'doneTruncated'>, committed?: boolean): PlannerContextPause;
+  /**
+   * Where the session keeps the files its messages were sent with, which the
+   * planner is handed in place (D33). Absent, a message's files are only named.
+   */
+  attachmentPlace?(): AttachmentPlace;
 }
 
 /** What the conversation is built with besides its host. */
@@ -1281,12 +1315,14 @@ export class PlannerConversation {
       this.blocks.restart();
       // What no prompt states, the surface and settings among it, rides the first message: told once the turn lands.
       userTurn.briefing = this.briefing.brief();
+      const files = this.filesOf(goal.attachments);
       const turn = await this.host.aiService().startConversation({
         ...opening,
         // The system prompt's goal is the text as typed; skill bodies ride the
         // first message alone, so the planner holds each one once.
         goal: goal.text,
-        initialMessage: plannerInput([...userTurn.briefing.blocks, plannerMessage(goal.text, goal.skills)]),
+        initialMessage: plannerInput([...userTurn.briefing.blocks, plannerMessage(goal.text, goal.skills), plannerFilesNote(goal.attachments)]),
+        ...(files.length > 0 ? { initialFiles: files } : {}),
         onProgress: userTurn.stream.sink(),
         signal: userTurn.signal,
         compaction: this.compaction,
@@ -1360,7 +1396,7 @@ export class PlannerConversation {
   }
 
   /** The turn's message to the planner, sent on the live context or a replay of the transcript. */
-  private async sendTurn(message: SkillInvocation, wakeUps: readonly string[], userTurn: UserTurn, priorHistory: ConversationMessage[], fromUser: boolean): Promise<ConversationTurn> {
+  private async sendTurn(message: SentMessage, wakeUps: readonly string[], userTurn: UserTurn, priorHistory: ConversationMessage[], fromUser: boolean): Promise<ConversationTurn> {
     const { signal } = userTurn;
     // Decided before the briefing is built: a replay's opening states autorun
     // and the runners itself, so the briefing says neither again. A paused
@@ -1375,15 +1411,35 @@ export class PlannerConversation {
     // and as what changed where it does (ADR-0012 T10).
     userTurn.blocks = this.blocks.next();
     const contextBlock = [...userTurn.blocks.blocks, ...userTurn.briefing.blocks].join('\n\n');
-    const said = fromUser ? plannerMessage(message.text, message.skills) : '';
+    const said = fromUser ? [plannerMessage(message.text, message.skills), plannerFilesNote(message.attachments)].filter(Boolean).join('\n\n') : '';
+    // The files go with the message itself, as its planner takes them (D31): a wake-up carries none.
+    const files = fromUser ? this.filesOf(message.attachments) : [];
     const asides = userTurn.asides ?? [];
     const updates = wakeUps.filter((wakeUp) => !asides.includes(wakeUp));
     // Never saved, as the brief is not: a replay is told it again from the record it is read from.
     const account = userTurn.wakeUp && !fromUser ? lastWakeAccount(this.requirePlan().conversationHistory ?? []) : undefined;
     const outgoing = plannerInput([contextBlock, ...asides, account, ...boundedWakeUps(updates, account?.length), userTurn.briefing.wakeBrief, said]);
     return reopened
-      ? this.resume(reopened, outgoing, priorHistory, signal, userTurn.stream.sink(), native)
-      : this.host.aiService().continueConversation(outgoing, userTurn.stream.sink(), signal);
+      ? this.resume(reopened, outgoing, priorHistory, signal, userTurn.stream.sink(), native, files)
+      : this.host.aiService().continueConversation(outgoing, userTurn.stream.sink(), signal, ...(files.length > 0 ? [files] : []));
+  }
+
+  /** A message's files where the session keeps them, for the planner to be handed in place. */
+  private filesOf(attachments: readonly Attachment[] | undefined): TurnFile[] {
+    const place = attachments?.length ? this.host.attachmentPlace?.() : undefined;
+    return place && attachments ? turnFiles(place, attachments) : [];
+  }
+
+  /**
+   * Every file the user sent that a task may be handed: those the
+   * conversation's messages were sent with, the open turn's among them before
+   * it lands, and those the plan's tasks already hold.
+   */
+  filesSent(): Attachment[] {
+    const held = this.openTurn?.writes.entries.map(({ entry }) => entry) ?? [];
+    const sent = [...this.transcript, ...held].flatMap((m) => m.attachments ?? []);
+    const handed = flattenTasksWithParents(this.host.tasks()).flatMap(({ task }) => task.attachments ?? []);
+    return [...new Map([...handed, ...sent].map((a) => [a.id, a])).values()];
   }
 
   /**
@@ -1714,8 +1770,11 @@ export class PlannerConversation {
     signal: AbortSignal,
     onProgress: (progress: ResearchProgress) => void,
     native?: NonNullable<LegacyPlanState['plannerSession']>,
+    files: readonly TurnFile[] = [],
   ): Promise<ConversationTurn> {
-    const replayed = plannerTranscript(priorHistory);
+    // An earlier message's files are named, with where each is, as a replay carries no file.
+    const place = this.host.attachmentPlace?.();
+    const replayed = plannerTranscript(filesNamed(priorHistory, place));
     // The opening message as typed, unless a compaction has since condensed it
     // away. Its skill bodies replay with it in the transcript, not in the goal.
     const opener = priorHistory[0] && isUserMessage(priorHistory[0]) ? priorHistory[0].content : undefined;
@@ -1727,8 +1786,9 @@ export class PlannerConversation {
       onProgress,
       signal,
       priorHistory: replayed,
-      ...(native && native.heard <= priorHistory.length ? { resume: { session: native, since: plannerTranscript(priorHistory.slice(native.heard)) } } : {}),
+      ...(native && native.heard <= priorHistory.length ? { resume: { session: native, since: plannerTranscript(filesNamed(priorHistory.slice(native.heard), place)) } } : {}),
       initialMessage: message,
+      ...(files.length > 0 ? { initialFiles: files } : {}),
       compaction: this.compaction,
     });
   }
@@ -2098,7 +2158,7 @@ export class PlannerConversation {
       const runFields = isMan
         ? `steps:${t.userSteps?.length ?? 0}`
         : `${t.assignedModel ? `model:${t.assignedModel.modelId} ` : ''}${readOnly ? 'read-only ' : ''}effort:${t.assignedModel?.thinkingEffort ?? '-'}`;
-      return `${parent ? '  ' : ''}${refOf.get(t.id)} id=${t.id} "${t.title}" [${t.status}] type:${isMan ? 'MAN' : t.ops ? 'AI ops' : 'AI'} ${isMan ? '' : `runner:${t.assignedRunner} `}${runFields} autonomy:${t.autonomy ?? '-'} slice:${t.sliceType ?? '-'} deps:${refs(t.dependencies)}${t.skills?.length ? ` skills:[${t.skills.join(', ')}]` : ''}`;
+      return `${parent ? '  ' : ''}${refOf.get(t.id)} id=${t.id} "${t.title}" [${t.status}] type:${isMan ? 'MAN' : t.ops ? 'AI ops' : 'AI'} ${isMan ? '' : `runner:${t.assignedRunner} `}${runFields} autonomy:${t.autonomy ?? '-'} slice:${t.sliceType ?? '-'} deps:${refs(t.dependencies)}${t.skills?.length ? ` skills:[${t.skills.join(', ')}]` : ''}${t.attachments?.length ? ` attachments:[${t.attachments.map((a) => a.id).join(', ')}]` : ''}`;
     };
     const named = (row: (typeof rows)[number]): UnlistedRow => ({ id: row.task.id, ref: row.ref, title: row.task.title, status: row.task.status, fields: fieldsOf(row) });
     const listed = (row: (typeof rows)[number]): PlanRow => {

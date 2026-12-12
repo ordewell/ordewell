@@ -29,5 +29,5 @@ export { dialectOf } from './dialects';
 export type { Dialect } from './dialects';
 export { createModelClient } from './createModelClient';
 export type { ModelClientOptions } from './createModelClient';
-export { IMAGE_OMITTED, IMAGES_KEPT, imageLine } from './readableParts';
+export { IMAGE_OMITTED, IMAGES_KEPT, imageLine, PDF_OMITTED } from './readableParts';
 export type { ImageMemory } from './readableParts';

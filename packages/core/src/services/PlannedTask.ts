@@ -9,6 +9,7 @@ import { readSpec } from './TaskSpec';
 import { AFTER_ALL } from './AfterAll';
 import { loopErrors, loopSpec } from '../models/Loop';
 import { DELEGATION_UNAVAILABLE, delegationErrors, notOnADelegatedMessage, type DelegatedBudget, type DelegationRules, type TaskScope } from '../models/Delegation';
+import type { Attachment } from '../models/Attachment';
 
 /** One reason a planned task was refused, pinned to the task and field it is about. */
 export interface PlanTaskError {
@@ -44,12 +45,17 @@ export interface IntakeCatalog {
    * workspace root, or where no layout is known: nothing holds `repos` then.
    */
   repos?: readonly string[];
+  /**
+   * The files the conversation's messages were sent with: what a task's
+   * `attachments` may name. Absent, no message was sent with any.
+   */
+  attachments?: readonly Attachment[];
 }
 
 /** Where a planned task lands, which decides what it inherits. */
 export interface Placement {
   /** The task it is a subtask of. */
-  parent?: Pick<Task, 'title' | 'sliceType' | 'autonomy' | 'repos'> & { readOnly: boolean };
+  parent?: Pick<Task, 'title' | 'sliceType' | 'autonomy' | 'repos' | 'attachments'> & { readOnly: boolean };
   /**
    * A task made from others — a merge, or a split part: what the planner
    * leaves out comes from these fields, and it stays read-only when they were.
@@ -153,6 +159,36 @@ const skillsAsked = new WeakMap<Task, unknown[]>();
 export function requestedSkills(task: Task): readonly unknown[] | undefined {
   return skillsAsked.get(task);
 }
+
+/**
+ * The files a task's `attachments` names, each as the conversation holds it:
+ * by its id, or by its name where no other file the user sent is called that.
+ * `attachments` is undefined where the field is no list, which its shape
+ * check refuses; each name that finds no one file is an error.
+ */
+export function handedFiles(raw: unknown, known: readonly Attachment[] | undefined): { attachments?: Attachment[]; errors: string[] } {
+  if (raw === null) return { attachments: [], errors: [] };
+  if (!Array.isArray(raw)) return { errors: [] };
+  const attachments: Attachment[] = [];
+  const errors: string[] = [];
+  for (const ref of raw.map(String)) {
+    const byId = known?.find((a) => a.id === ref);
+    // Two uploads of the same bytes under one name are one file; the latest names it.
+    const named = byId ? [] : [...new Map((known ?? []).filter((a) => a.name === ref).map((a) => [a.sha256, a])).values()];
+    const found = byId ?? (named.length === 1 ? named[0] : undefined);
+    if (!found) {
+      errors.push(named.length > 1
+        ? `names the file "${ref}", which ${named.length} files the user sent are called: name it by its id (${named.map((a) => a.id).join(', ')})`
+        : `names the file "${ref}", which no message in this conversation was sent with: name a file by the id its message lists`);
+    } else if (!attachments.some((a) => a.id === found.id)) {
+      attachments.push(found);
+    }
+  }
+  return { attachments, errors };
+}
+
+/** Why a task of this kind cannot be handed files: only an AI task's runner reads one. */
+export const FILES_AI_ONLY = 'is not an AI task, and only an AI task\'s runner reads a file: leave "attachments" out';
 
 /** The model as a task stores it; a top-level `thinkingEffort` is the model's, as the effort has one home. */
 function modelOf(raw: Record<string, unknown>, from: TaskModelAssignment | undefined): TaskModelAssignment | undefined {
@@ -287,11 +323,16 @@ export function plannedTask(spec: unknown, catalog: IntakeCatalog, at: Placement
   // A read-only task writes no repo, so it takes none from its parent or from the task it is made from.
   const written = Array.isArray(raw.repos) ? raw.repos.map(String) : undefined;
   const repos = ai ? written ?? (readOnly ? undefined : base.repos ?? parent?.repos) : type === 'user' ? written : undefined;
+  // Files the user sent, which only an AI task's runner reads; a subtask that names none takes its parent's.
+  const handed = handedFiles(raw.attachments, catalog.attachments);
+  for (const message of handed.errors) errors.push({ taskId: id, field: 'attachments', message: `${where} ${message}` });
+  if (!ai && handed.attachments?.length) errors.push({ taskId: id, field: 'attachments', message: `${where} ${FILES_AI_ONLY}` });
+  const attachments = ai ? handed.attachments ?? base.attachments ?? parent?.attachments : undefined;
 
   const subtasks: Task[] = [];
   if (Array.isArray(raw.subtasks)) {
     for (const s of raw.subtasks) {
-      const child = plannedTask(s, catalog, { parent: { title, sliceType, autonomy, readOnly, repos }, freshIds, newId });
+      const child = plannedTask(s, catalog, { parent: { title, sliceType, autonomy, readOnly, repos, attachments }, freshIds, newId });
       subtasks.push(child.task);
       errors.push(...child.errors);
       ignored.push(...child.ignored);
@@ -322,6 +363,7 @@ export function plannedTask(spec: unknown, catalog: IntakeCatalog, at: Placement
     repos,
     research: typeof raw.research === 'boolean' ? raw.research : base.research,
     skills: script || delegated ? undefined : from ? inheritedSkills(raw.skills, base.skills) : skillNames(raw.skills),
+    ...(attachments?.length ? { attachments: [...attachments] } : {}),
     ...body.fields,
     ...(script && (raw.outsideCheckout === true || (raw.outsideCheckout === undefined && base.outsideCheckout === true)) ? { outsideCheckout: true } : {}),
     ...('loop' in loop && loop.loop ? { loop: loop.loop } : {}),

@@ -31,6 +31,7 @@ import type { SummaryCall } from './contextSummary';
 import { CONTEXT_BUDGET, TokenGauge, callBudget, largestReplyTokens, replyTokens, type ChatBudget, type ModelLimits, type PlannerContextDeps, type PlannerContextStatus } from './plannerContextBudget';
 import type { UsageRecord } from '../models/Usage';
 import type { EffortLevel, ModelClient } from './model';
+import { userParts } from './harness/turnFiles';
 import {
   ModelPlannerChat,
   PlannerClients,
@@ -264,7 +265,7 @@ export class OpenAiService extends BaseAiService implements IAiService {
 
     const combinedSignal = this.startAbortScope(req.signal);
     try {
-      const result = await this.runConversationTurn(ctx, req.initialMessage ?? userText, req.onProgress, combinedSignal);
+      const result = await this.runConversationTurn(ctx, req.initialMessage ?? userText, req.onProgress, combinedSignal, undefined, userParts(req.initialFiles));
       if (result.kind === 'plan') this.conversation = null;
       return result;
     } finally {

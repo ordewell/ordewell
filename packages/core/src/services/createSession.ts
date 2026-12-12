@@ -1018,6 +1018,8 @@ export class Session {
       notice: (level, message) => this.notice(level, message),
       adoptTasks: (tasks, how) => this.adoptPlannerTasks(tasks, how),
       capturePrd: (text) => this.capturePrd(text),
+      // Where the user's files are kept, so a planner turn hands each to the planner in place.
+      attachmentPlace: () => this.attachmentPlace,
       // A prompt raised by a turn nobody is waiting on has no one left to
       // serve; denying it at once unblocks the research loop, which otherwise
       // sat out the approval's five-minute timeout before seeing the stop.
@@ -1541,6 +1543,8 @@ export class Session {
       canSeal: async () => (await this.fsAdapter.canSeal?.()) ?? false,
       // The group the planner was told, so a task's `repos` are held to the repos it could name.
       repos: () => this.runs.plannerRepos(),
+      // The files the user sent, which a task's `attachments` names by the ids the planner was told.
+      attachments: () => this.conversation.filesSent(),
     };
   }
 

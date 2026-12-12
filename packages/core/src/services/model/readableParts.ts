@@ -2,13 +2,17 @@ import type { AiProvider } from '../../interfaces/IConfig';
 import { refusesImages } from './ModelError';
 import type { ModelClient, ModelEvent, ModelMessage, ModelRequest, UserPart } from './types';
 
-/** What stands in an image's place for a model that refused one. */
+/** What stands in an image's place for a model that refused one, or is not listed as reading one. */
 export const IMAGE_OMITTED = '[image omitted: this model cannot read images]';
+
+/** The same for a PDF the model is not sent. */
+export const PDF_OMITTED = '[PDF omitted: this model cannot read PDFs]';
 
 /**
  * The request as the model can read it: a user message's file goes out only
  * where the request's `inputs` name its type, so a provider is never sent an
- * image or a PDF its model was not listed as reading. Where the inputs are
+ * image or a PDF its model was not listed as reading, and a note stands in
+ * its place, so the model is still told a file was sent. Where the inputs are
  * unknown an image is sent all the same, since most models read one and the
  * provider says so when it cannot; `noImages` then puts the note in its place.
  * OpenRouter takes every PDF: one its model does not read, a parser reads for
@@ -24,11 +28,11 @@ export function readableRequest(request: ModelRequest, provider?: AiProvider, no
   if (!request.messages.some((m) => m.role === 'user' && m.parts?.length)) return request;
   const reads = request.inputs ? new Set(request.inputs) : undefined;
   const recent = new Set(request.messages.filter(carriesImage).slice(-IMAGES_KEPT));
-  /** What goes in a part's place: the part itself, a line of text, or nothing. */
-  const placeOf = (part: UserPart, inRecent: boolean): UserPart | string | undefined => {
+  /** What goes in a part's place: the part itself, or a line of text. */
+  const placeOf = (part: UserPart, inRecent: boolean): UserPart | string => {
     if (part.type === 'image' && !inRecent) return imageLine(part);
     const sent = part.type === 'pdf' && provider === 'openrouter' ? true : reads ? reads.has(part.type) : part.type === 'image';
-    if (!sent) return undefined;
+    if (!sent) return part.type === 'image' ? IMAGE_OMITTED : PDF_OMITTED;
     return part.type === 'image' && noImages ? IMAGE_OMITTED : part;
   };
   const messages = request.messages.map((m): ModelMessage => {
@@ -39,7 +43,7 @@ export function readableRequest(request: ModelRequest, provider?: AiProvider, no
     for (const part of parts) {
       const placed = placeOf(part, recent.has(m));
       if (typeof placed === 'string') notes.push(placed);
-      else if (placed) kept.push(placed);
+      else kept.push(placed);
     }
     const text = notes.length > 0 ? [notes.join('\n'), rest.text].filter((t) => t !== '').join('\n\n') : rest.text;
     return kept.length > 0 ? { ...rest, text, parts: kept } : { ...rest, text };

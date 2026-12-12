@@ -27,6 +27,7 @@ import {
   type ProviderState,
   type SystemPart,
   type ToolDefinition,
+  type UserPart,
 } from './model';
 
 /*
@@ -47,6 +48,8 @@ export interface PlannerMessage extends CompactableMessage {
   tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }>;
   /** What the adapter needs back to continue its own turn: reasoning, thought signatures. */
   providerState?: ProviderState;
+  /** A user message's files, which the request sends where its model reads them (`readableRequest`). */
+  parts?: UserPart[];
 }
 
 /** How a planner reaches its provider: a client made per credentials, replaceable in tests. */
@@ -139,8 +142,12 @@ export function plannerRequest(messages: readonly PlannerMessage[], shape: Reque
         system.push({ text, cacheBreakpoint: true });
         break;
       case 'user':
-        if (shape.mergeSameRole && last?.role === 'user') last.text = `${last.text}\n\n${text}`;
-        else out.push({ role: 'user', text });
+        if (shape.mergeSameRole && last?.role === 'user') {
+          last.text = `${last.text}\n\n${text}`;
+          if (m.parts?.length) last.parts = [...last.parts ?? [], ...m.parts];
+        } else {
+          out.push({ role: 'user', text, ...(m.parts?.length ? { parts: [...m.parts] } : {}) });
+        }
         break;
       case 'assistant': {
         const toolCalls: ModelToolCall[] = (m.tool_calls ?? []).map((c) => ({
@@ -428,8 +435,8 @@ export class ModelPlannerChat extends BudgetedChat<PlannerMessage> {
     });
   }
 
-  protected userMessage(text: string): PlannerMessage {
-    return { role: 'user', content: text };
+  protected userMessage(text: string, parts?: readonly UserPart[]): PlannerMessage {
+    return { role: 'user', content: text, ...(parts?.length ? { parts: [...parts] } : {}) };
   }
 
   offeredTools(): ReadonlySet<string> {

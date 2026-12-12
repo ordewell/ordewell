@@ -66,6 +66,10 @@ const TASK_FIELDS: Record<string, TaskField> = {
   },
   userStoriesCovered: { schema: names, newOnly: true, must: 'a list of story names' },
   skills: { schema: names.describe('Task skills (applies-to: task) by name; their bodies go in the runner\'s prompt. A subtask lists its own.') },
+  attachments: {
+    schema: names.describe('Files the user sent, by the id their message lists them with: the AI task\'s runner is told where each is on disk, to read it there. Left out, a subtask takes its parent\'s; [] hands none.'),
+    must: 'a list of file ids, as ["<id>"]',
+  },
   subtasks: { schema: z.array(z.record(z.string(), z.unknown())), newOnly: true, must: 'a list of tasks' },
   // ADR-0035.
   commands: { schema: z.array(z.array(z.string())).describe('A script task\'s argument vectors, run in order with no shell, stopping at the first that fails. Exactly one of commands or script.') },

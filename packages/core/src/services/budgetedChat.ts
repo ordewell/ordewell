@@ -3,6 +3,7 @@ import type { ConversationMessage, PlannerCompaction, PlannerCompactionOutcome }
 import type { UsageRecord } from '../models/Usage';
 import type { ContextCondenseRequest } from './AiService';
 import type { ResearchChat, ResearchTurn, ToolCall, ToolResult } from './BaseAiService';
+import type { UserPart } from './model/types';
 import { ChatHistory, historyProblem, messageChars, type CompactableMessage } from './contextCompaction';
 import { condensedNotice } from './conversationSummary';
 import { callKey, condense, effectLedger, effectReceipts, summaryLimits, turnProgressNote, ContextSummaryError, type SummaryCall, type SummaryLimits, type SummarySubject } from './contextSummary';
@@ -152,7 +153,8 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
     this.history = new ChatHistory(seed, (m) => this.messageSize(m));
   }
 
-  protected abstract userMessage(text: string): M;
+  /** `parts`: the files the message was sent with, which go out where the model reads them (`readableRequest`). */
+  protected abstract userMessage(text: string, parts?: readonly UserPart[]): M;
   protected abstract resultMessages(results: ToolResult[]): M[];
   /** A result for a call nothing ran. */
   protected abstract notExecuted(callId: string, name: string, text: string): M;
@@ -169,12 +171,12 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
   /** Make the call, and on success add its input and the reply to the history. */
   protected abstract callApi(input: CallInput<M>, model: string, maxTokens: number, signal?: AbortSignal): Promise<ResearchTurn>;
 
-  async sendMessage(text: string, signal?: AbortSignal): Promise<ResearchTurn> {
+  async sendMessage(text: string, signal?: AbortSignal, parts?: readonly UserPart[]): Promise<ResearchTurn> {
     if (signal?.aborted) throw stopped();
     this.supersedeHeld();
     this.answerAbandonedCalls();
     this.follow();
-    return this.send({ kind: 'message', messages: [this.userMessage(text)] }, signal);
+    return this.send({ kind: 'message', messages: [this.userMessage(text, parts)] }, signal);
   }
 
   async sendToolResults(results: ToolResult[], signal?: AbortSignal): Promise<ResearchTurn> {

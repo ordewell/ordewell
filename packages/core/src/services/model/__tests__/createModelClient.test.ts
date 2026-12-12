@@ -4,6 +4,7 @@ import { VENDORS } from '../../apiProviders';
 import { createModelClient } from '../createModelClient';
 import { dialectOf } from '../dialects';
 import { ModelError } from '../ModelError';
+import { IMAGE_OMITTED, PDF_OMITTED } from '../readableParts';
 import type { ModelRequest, UserPart } from '../types';
 import { BASE_REQUEST, collect, failure, fixture, refusal, replay, sse, WITH_FILES } from './replay';
 
@@ -67,6 +68,19 @@ describe('createModelClient: files a model reads', () => {
 
   it('sends an image, but no PDF, to a model whose inputs are unknown', async () => {
     expect(await sentContent(undefined)).toEqual(['image', 'text']);
+  });
+
+  it('puts a note in the place of each file it leaves out, so the model is told one was sent', async () => {
+    const textOf = async (inputs: readonly string[] | undefined): Promise<string | undefined> => {
+      const transport = replay(sse(fixture('anthropic-messages', 'text.sse')));
+      const client = createModelClient({ provider: 'anthropic', apiKey: 'k', baseUrl: 'https://api.anthropic.test/v1', fetch: transport.fetch });
+      await collect(client, { ...WITH_FILES, ...(inputs ? { inputs } : {}) });
+      return (transport.sent[0].body.messages as Array<{ content: Array<{ type: string; text?: string }> }>)[0].content.find((b) => b.type === 'text')?.text;
+    };
+    expect(await textOf(['text'])).toBe(`${IMAGE_OMITTED}\n${PDF_OMITTED}\n\nWhat does this show?`);
+    expect(await textOf(['text', 'image'])).toBe(`${PDF_OMITTED}\n\nWhat does this show?`);
+    expect(await textOf(undefined)).toBe(`${PDF_OMITTED}\n\nWhat does this show?`);
+    expect(await textOf(['text', 'image', 'pdf'])).toBe('What does this show?');
   });
 });
 

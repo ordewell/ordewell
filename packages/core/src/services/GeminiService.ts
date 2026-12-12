@@ -22,6 +22,7 @@ import { condenseConversation, type ContextSummarizer } from './budgetedChat';
 import type { SummaryCall } from './contextSummary';
 import { TokenGauge, callBudget, largestReplyTokens, replyTokens, type ChatBudget, type ModelLimits, type PlannerContextDeps, type PlannerContextStatus } from './plannerContextBudget';
 import type { EffortLevel, ModelClient, ToolDefinition } from './model';
+import { userParts } from './harness/turnFiles';
 import {
   ModelPlannerChat,
   PlannerClients,
@@ -219,7 +220,7 @@ export class GeminiService extends BaseAiService implements IAiService {
 
     const combinedSignal = this.startAbortScope(req.signal);
     try {
-      const result = await this.runConversationTurn(ctx, req.initialMessage ?? req.goal, req.onProgress, combinedSignal);
+      const result = await this.runConversationTurn(ctx, req.initialMessage ?? req.goal, req.onProgress, combinedSignal, undefined, userParts(req.initialFiles));
       if (result.kind === 'plan') this.conversation = null;
       return result;
     } finally {

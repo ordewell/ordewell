@@ -12,7 +12,7 @@ import { AFTER_ALL } from './AfterAll';
 import { extractObjectsWithKey, stripTrailingCommas, escapeControlCharsInStrings, PlanParseError, TASK_OPS_ENVELOPE_KEY } from './JsonExtractor';
 import { reshapeRefusal } from './TaskEditValidator';
 import type { AssignmentAdjustment, AssignmentCatalog } from './TaskAssignment';
-import { plannedTask, newBreaches, taskWhere, type IntakeCatalog, type PlannedTask } from './PlannedTask';
+import { FILES_AI_ONLY, handedFiles, plannedTask, newBreaches, taskWhere, type IntakeCatalog, type PlannedTask } from './PlannedTask';
 import { loopRemovalRefusal, loopReshapeRefusal, loopSpec } from '../models/Loop';
 import { freshAttempt } from '../models/TaskExecution';
 import { askedReadOnly, isReadOnly, prepareTaskEdit, UPDATABLE_FIELDS, type PlannerTaskSpec } from './TaskEdit';
@@ -253,7 +253,7 @@ export function applyTaskOps(
   runners: RunnerId[],
   catalog?: AssignmentCatalog,
   earlierHandles: ReadonlyMap<string, string> = new Map(),
-  intakeRules: Pick<IntakeCatalog, 'delegationRefusal' | 'sealsScripts' | 'repos'> = {},
+  intakeRules: Pick<IntakeCatalog, 'delegationRefusal' | 'sealsScripts' | 'repos' | 'attachments'> = {},
 ): ApplyTaskOpsResult {
   const opLabel = (i: number): OpRef => ({ number: i + 1, kind: ops[i].op });
   let tasks: Task[] = JSON.parse(JSON.stringify(currentTasks));
@@ -372,6 +372,15 @@ export function applyTaskOps(
     if (!prep.ok) return { error: prep.error };
     const { target, changes: landed, fields, cleared } = prep;
     adjustments.push(...prep.adjustments);
+    // Named as the planner was told them, and resolved here, where the conversation's files are known.
+    if (op.changes && 'attachments' in op.changes) {
+      const handed = handedFiles(op.changes.attachments, intake.attachments);
+      if (handed.errors.length) return { error: `"${target.title}" ${handed.errors[0]}` };
+      const files = handed.attachments ?? [];
+      if (files.length > 0 && (landed.type ?? target.type) !== 'ai') return { error: `"${target.title}" ${FILES_AI_ONLY}` };
+      landed.attachments = files.length > 0 ? files : undefined;
+      fields.push('attachments');
+    }
     // Dependency refs are still unresolved (e.g. "#3") until here. The shared
     // plan invariants check their ids on the final graph: a later op may finish a rewire.
     if ('dependencies' in landed) {
@@ -508,6 +517,8 @@ export function applyTaskOps(
               skills: toMerge.flatMap((t) => t.skills ?? []),
               userStoriesCovered: stories.length ? stories : undefined,
               repos: repos.length ? repos : undefined,
+              // The merged task does the work of each, so it reads every file any of them was handed.
+              attachments: [...new Map(toMerge.flatMap((t) => t.attachments ?? []).map((a) => [a.id, a])).values()],
             },
           },
         });
@@ -569,6 +580,7 @@ export function applyTaskOps(
                 skills: target.skills,
                 userStoriesCovered: target.userStoriesCovered,
                 repos: target.repos,
+                attachments: target.attachments,
               },
             },
           });

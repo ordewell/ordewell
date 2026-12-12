@@ -12,6 +12,7 @@ import { planSize, scopeOverlaps } from '../models/Delegation';
 import { scriptBodyOf } from '../models/ScriptTask';
 import { effectRuleFor } from './effectAllowlist';
 import type { IsolatedExecution } from './plannerModes';
+import type { Attachment } from '../models/Attachment';
 
 /**
  * When a planner's change is checked: as the planner submits it, where a
@@ -111,6 +112,8 @@ export interface PlanChangeScope {
    * the workspace root: no task declares what it writes there.
    */
   repos?(): readonly string[] | undefined;
+  /** The files the conversation's messages were sent with, which a task's `attachments` may name; absent, none were. */
+  attachments?(): readonly Attachment[];
 }
 
 /** What a whole plan's JSON is held to as it is submitted. */
@@ -120,6 +123,8 @@ export interface PlanIntake {
   autonomousDefault?: boolean;
   /** The run's repo group, which each task's `repos` are held to. */
   repos?: readonly string[];
+  /** The files a task's `attachments` may name. */
+  attachments?: readonly Attachment[];
 }
 
 const NO_SKILLS: SkillCheck = { errors: [], warnings: [] };
@@ -152,7 +157,7 @@ export class PlanChangeCheck {
   intake(): PlanIntake {
     const runners = this.scope.runners('plan');
     const { runnerModes, autonomousDefault } = this.scope.catalog(runners);
-    return { runners, ...(runnerModes ? { runnerModes } : {}), ...(autonomousDefault !== undefined ? { autonomousDefault } : {}), ...this.repoRules() };
+    return { runners, ...(runnerModes ? { runnerModes } : {}), ...(autonomousDefault !== undefined ? { autonomousDefault } : {}), ...this.repoRules(), ...this.fileRules() };
   }
 
   /**
@@ -197,9 +202,14 @@ export class PlanChangeCheck {
     return validatePlanTasks({ tasks: change.tasks }, runners, runnerModes, autonomousDefault, this.intakeRules());
   }
 
-  /** What a new task is held to past the catalog, on every route: what may delegate, and the repo group. */
-  private intakeRules(): Pick<IntakeCatalog, 'delegationRefusal' | 'sealsScripts' | 'repos'> {
-    return { ...this.repoRules(), ...this.delegation() };
+  /** What a new task is held to past the catalog, on every route: what may delegate, the repo group, and the files it may be handed. */
+  private intakeRules(): Pick<IntakeCatalog, 'delegationRefusal' | 'sealsScripts' | 'repos' | 'attachments'> {
+    return { ...this.repoRules(), ...this.delegation(), ...this.fileRules() };
+  }
+
+  private fileRules(): Pick<IntakeCatalog, 'attachments'> {
+    const attachments = this.scope.attachments?.();
+    return attachments?.length ? { attachments } : {};
   }
 
   /** Whether this node may write a delegated task: read on every route, since a parse that took one anyway would only be refused later (ADR-0055 D21). */

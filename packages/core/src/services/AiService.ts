@@ -16,6 +16,7 @@ import type { IsolatedExecution, PlannerModes } from './plannerModes';
 import type { PlannerToolHandler } from './mcp';
 import type { SkillInfo } from './SkillsService';
 import type { TaskRunnerConfig, UsageLimitSignal } from './harness/AgentAdapter';
+import type { TurnFile } from './harness/turnFiles';
 import type { RunnerSignIn } from './signInHint';
 import type { PlannerContextDeps } from './plannerContextBudget';
 import type { ConversationCompactionHost } from './budgetedChat';
@@ -86,6 +87,12 @@ export interface ConversationRequest {
    * carries the user's new message.
    */
   initialMessage?: string;
+  /**
+   * The files the opening message was sent with, where the session keeps
+   * them: a harness planner's agent is handed each as its protocol takes it,
+   * and an API planner's model each it reads, as parts of that message.
+   */
+  initialFiles?: readonly TurnFile[];
   plannerTools?: PlannerToolsOffer;
   /** The planner's own reads, refused past the limit in a turn (ADR-0068); off when the limit is. */
   readLimit?: PlannerReadLimit;
@@ -193,12 +200,14 @@ export interface IAiService {
 
   /**
    * Feed the user's reply into the active conversation and return the next
-   * planner turn. Throws if no conversation is active.
+   * planner turn. Throws if no conversation is active. `files`: what the
+   * message was sent with, handed over as {@link ConversationRequest.initialFiles} is.
    */
   continueConversation(
     userMessage: string,
     onProgress: (progress: ResearchProgress) => void,
     signal?: AbortSignal,
+    files?: readonly TurnFile[],
   ): Promise<ConversationTurn>;
 
   /**

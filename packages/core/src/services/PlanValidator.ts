@@ -4,6 +4,7 @@ import type { RunnerModeInfo } from './ModeResolver';
 import { scopeOverlaps } from '../models/Delegation';
 import { plannedTask, checkPlanInvariants, taskWhere, type IntakeCatalog, type PlanTaskError } from './PlannedTask';
 import { resolveDependencyIds, unknownDependencies, unknownDependencyHint } from './PlanDependencyIds';
+import type { Attachment } from '../models/Attachment';
 
 export function parsePlanJson(
   raw: string,
@@ -12,6 +13,7 @@ export function parsePlanJson(
   autonomousDefault = false,
   notes?: string[],
   repos?: readonly string[],
+  attachments?: readonly Attachment[],
 ): Task[] {
   const { matches, fallback, sawUnbalanced } = extractObjectsWithKey(raw, PLAN_ENVELOPE_KEY);
 
@@ -24,7 +26,7 @@ export function parsePlanJson(
   let lastError: PlanParseError | null = null;
   for (const json of candidates) {
     try {
-      return parsePlanObject(json, raw, runners, runnerModes, autonomousDefault, notes, repos);
+      return parsePlanObject(json, raw, runners, runnerModes, autonomousDefault, notes, { ...(repos ? { repos } : {}), ...(attachments ? { attachments } : {}) });
     } catch (err) {
       if (!(err instanceof PlanParseError)) throw err;
       // Prefer surfacing the error from the most plan-like candidate: the
@@ -52,7 +54,7 @@ function parsePlanObject(
   runnerModes?: Record<RunnerId, RunnerModeInfo[]>,
   autonomousDefault = false,
   notes?: string[],
-  repos?: readonly string[],
+  intake: Pick<IntakeCatalog, 'repos' | 'attachments'> = {},
 ): Task[] {
   const cleaned = stripTrailingCommas(escapeControlCharsInStrings(json));
 
@@ -66,7 +68,7 @@ function parsePlanObject(
 
   // A one-shot reply is the model's last word: an id it spelled a little off is read as the task it means, so the run's spend is not lost to it.
   const resolved = resolveDependencyIds(parsed);
-  const result = validatePlanTasks(parsed, runners, runnerModes, autonomousDefault, repos ? { repos } : {});
+  const result = validatePlanTasks(parsed, runners, runnerModes, autonomousDefault, intake);
   if (result.ok) {
     notes?.push(...resolved);
     return result.tasks;
@@ -98,7 +100,7 @@ export function validatePlanTasks(
   runners: RunnerId[],
   runnerModes?: Record<RunnerId, RunnerModeInfo[]>,
   autonomousDefault = false,
-  intake: Pick<IntakeCatalog, 'delegationRefusal' | 'sealsScripts' | 'repos'> = {},
+  intake: Pick<IntakeCatalog, 'delegationRefusal' | 'sealsScripts' | 'repos' | 'attachments'> = {},
 ): PlanTasksResult {
   const rawTasks = isRecord(obj) ? obj.tasks : undefined;
   if (!Array.isArray(rawTasks)) {
