@@ -77,7 +77,7 @@ describe('the queue both clients see', () => {
     opening(queue);
     const id = queue.queue(say('use sqlite', desktop));
 
-    expect(queue.remove(id)).toBe('use sqlite');
+    expect(queue.remove(id)).toEqual({ text: 'use sqlite' });
     expect(queue.remove(id)).toBeUndefined();
     expect(waiting()).toEqual([]);
 
