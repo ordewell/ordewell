@@ -1,3 +1,4 @@
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { NO_HOOKS } from './gitExec';
@@ -17,6 +18,17 @@ import { NO_HOOKS } from './gitExec';
 /** Under the run's directory, beside its task workspaces: outside every repo and every runner's working directory. */
 const SNAPSHOT_DIR = 'snapshots';
 
+/**
+ * Checked out as the commit's blobs are, byte for byte: no filter, line-ending
+ * or encoding conversion, so what a file holds is what its blob id names and
+ * `snapshotWritten` can hash it as `git hash-object --no-filters` does. In
+ * `.git/info/attributes`, which wins over the tree's own.
+ */
+const RAW_CHECKOUT = '* -text -filter -ident -working-tree-encoding\n';
+
+/** Files hashed at once by `snapshotWritten`. */
+const HASH_CONCURRENCY = 8;
+
 export function snapshotsDirOf(runRoot: string): string {
   return path.join(runRoot, SNAPSHOT_DIR);
 }
@@ -31,66 +43,92 @@ export function snapshotOf(runRoot: string, repoPath: string): string {
 }
 
 /**
+ * Where what a snapshot's `.git` held when it was taken is kept: beside it,
+ * outside the tree a task reads and the `.git` it can write.
+ */
+function recordOf(dir: string): string {
+  return path.join(path.dirname(dir), `.${path.basename(dir)}.taken`);
+}
+
+/**
  * Check `commit` of the repo at `repoRoot` out at `dir`, read-only, unless a
  * snapshot is there already. `git` runs git in a directory and throws on a
  * failure, which leaves nothing at `dir`.
  */
 export async function takeSnapshot(git: (cwd: string, args: string[]) => Promise<string>, repoRoot: string, commit: string, dir: string): Promise<void> {
-  // The index is written last by the checkout and the top directory sealed last, so either missing means a take a crash cut short.
-  if (fs.existsSync(path.join(dir, '.git', 'index'))) {
+  // The record is written last, after the seal, so one missing means a take a crash cut short.
+  if (fs.existsSync(recordOf(dir)) && fs.existsSync(path.join(dir, '.git', 'index'))) {
     if (fs.statSync(dir).mode & 0o222) setWritable(dir, false);
     return;
   }
-  removeTree(dir);
+  dropSnapshot(dir);
   fs.mkdirSync(dir, { recursive: true });
   try {
     const common = (await git(repoRoot, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim();
     await git(dir, [...NO_HOOKS, 'init', '-q']);
     fs.writeFileSync(path.join(dir, '.git', 'objects', 'info', 'alternates'), `${path.join(common, 'objects')}\n`);
+    fs.mkdirSync(path.join(dir, '.git', 'info'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.git', 'info', 'attributes'), RAW_CHECKOUT);
     await git(dir, [...NO_HOOKS, 'checkout', '-q', '--detach', commit]);
     for (const name of fs.readdirSync(dir)) if (name !== '.git') setWritable(path.join(dir, name), false);
     // Sealing the files changed their ctime, and a read-only `.git` could never
-    // save the index git refreshes for it: every `git status` there, the one
-    // `snapshotWritten` makes among them, would hash the whole tree again.
+    // save the index git refreshes for it: every `git status` there would hash
+    // the whole tree again.
     await git(dir, [...NO_HOOKS, 'update-index', '-q', '--refresh']).catch(() => undefined);
     setWritable(dir, false);
+    fs.writeFileSync(recordOf(dir), `${await gitDirDigest(path.join(dir, '.git'))}\n`);
   } catch (err) {
-    removeTree(dir);
+    dropSnapshot(dir);
     throw err;
   }
 }
 
 /**
  * Whether the snapshot at `dir` no longer holds `commit` as taken: a file
- * written, added or removed, or its HEAD moved. Its modes deny a write, but
- * the runner owns the files and can give the write bit back (`chmod u+w`), so
- * what is in it is checked, not trusted. A snapshot not there, or one a crash
- * cut short, is not: taking it again is `takeSnapshot`'s. One git cannot read
- * is, as it can no longer be relied on.
+ * written, added or removed, a mode changed, or anything in its `.git`. Its
+ * modes deny a write, but the runner owns the files and can lift them, and
+ * once it can write `.git` it can have git report whatever it likes (an index
+ * flag, forged stat data, a filter or attribute, a work tree elsewhere). So
+ * nothing git or the index says is trusted: `.git` must be byte for byte what
+ * was recorded when it was taken, its index aside, whose entries must be the
+ * commit's tree's, and every file in the tree, found by a plain walk, must
+ * hash to the blob the commit's tree names for it, with its mode.
+ * A snapshot not there, or one a crash cut short before its checkout, is not
+ * written: taking it again is `takeSnapshot`'s. One that cannot be checked,
+ * or whose record is gone, is, as it can no longer be relied on.
  */
 export async function snapshotWritten(git: (cwd: string, args: string[]) => Promise<string>, dir: string, commit: string): Promise<boolean> {
-  if (!fs.existsSync(path.join(dir, '.git', 'index'))) return false;
-  // A runner that can lift the modes can also write `.git`, so what git is
-  // told there is not trusted either: its repository, work tree and every
-  // setting that has `status` skip a file are named here, over its config.
+  const recorded = fs.existsSync(recordOf(dir));
+  if (!recorded && !fs.existsSync(path.join(dir, '.git', 'index'))) return false;
+  const gitDir = path.join(dir, '.git');
+  // Its repository, work tree and every setting that has `status` skip a file
+  // are named here, over its config, and `status` saves no index it refreshed.
   const asTaken = [
-    '--no-replace-objects', `--git-dir=${path.join(dir, '.git')}`, `--work-tree=${dir}`,
+    '--no-replace-objects', '--no-optional-locks', `--git-dir=${gitDir}`, `--work-tree=${dir}`,
     '-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-c', 'core.trustctime=true', '-c', 'core.checkStat=default',
   ];
   try {
+    if (!recorded || fs.lstatSync(dir).isSymbolicLink()) return true;
+    // HEAD, refs, config, info (attributes included), hooks, objects: all as taken, or the git run below could be told anything.
+    if (fs.readFileSync(recordOf(dir), 'utf8').trim() !== await gitDirDigest(gitDir)) return true;
     if ((await git(dir, [...asTaken, 'rev-parse', '--verify', '-q', 'HEAD'])).trim() !== commit) return true;
     // A checkout flags no entry, so any skip-worktree (`S`) or assume-unchanged (lower case) one hides a write from `status`.
     if ((await git(dir, [...asTaken, 'ls-files', '-v'])).split('\n').some((line) => line !== '' && !line.startsWith('H '))) return true;
+    const tree = await git(dir, [...asTaken, 'ls-tree', '-r', '-z', '--full-tree', commit]);
+    // The index, git's cache that a reader's git may save again, is held to what it lists, not to its bytes: the tree's own entries, unmerged none.
+    if (indexEntriesDiffer(await git(dir, [...asTaken, 'ls-files', '-s', '-z']), tree)) return true;
     // Ignored files too: a fresh checkout has none, so any is a write.
-    return (await git(dir, [...asTaken, 'status', '--porcelain', '--ignored', '--untracked-files=all'])).trim() !== '';
+    if ((await git(dir, [...asTaken, 'status', '--porcelain', '--ignored', '--untracked-files=all'])).trim() !== '') return true;
+    return await treeDiffers(dir, tree, commit.length === 64 ? 'sha256' : 'sha1', fileModeKept(gitDir));
   } catch {
     return true;
   }
 }
 
-/** One snapshot goes, for `takeSnapshot` to take it again. */
+/** One snapshot goes, and its record, for `takeSnapshot` to take it again. */
 export function dropSnapshot(dir: string): void {
   removeTree(dir);
+  fs.rmSync(recordOf(dir), { force: true });
 }
 
 /**
@@ -105,6 +143,141 @@ export async function removeSnapshots(runRoot: string, clear: (dir: string) => v
   clear(dir);
   setWritable(dir, true);
   await remove(dir);
+}
+
+interface TreeEntry { mode: string; oid: string; path: string }
+
+/** Whether the index (`ls-files -s -z`) lists other than the tree (`ls-tree -r -z`): another path, mode or blob, or a stage but 0. */
+function indexEntriesDiffer(index: string, tree: string): boolean {
+  const listed = (records: string, entry: (fields: string[]) => string): Set<string> => new Set(records.split('\0').filter(Boolean).map((record) => {
+    const tab = record.indexOf('\t');
+    return `${entry(record.slice(0, tab).split(' '))}\t${record.slice(tab + 1)}`;
+  }));
+  const inTree = listed(tree, ([mode, , oid]) => `${mode} ${oid} 0`);
+  const inIndex = listed(index, ([mode, oid, stage]) => `${mode} ${oid} ${stage}`);
+  return inIndex.size !== inTree.size || [...inIndex].some((entry) => !inTree.has(entry));
+}
+
+/**
+ * Whether the files under `dir`, its `.git` aside, differ from `tree`
+ * (`ls-tree -r -z` of the commit): one more or one fewer, of another kind, an
+ * executable bit other than its mode's (where the snapshot's file system keeps
+ * one), or content whose blob id is not the one named. A submodule is the
+ * empty directory a checkout leaves for it.
+ */
+async function treeDiffers(dir: string, tree: string, algorithm: 'sha1' | 'sha256', execBits: boolean): Promise<boolean> {
+  const expected = new Map<string, TreeEntry>();
+  const parents = new Set<string>();
+  for (const record of tree.split('\0')) {
+    if (record === '') continue;
+    const tab = record.indexOf('\t');
+    const [mode, , oid] = record.slice(0, tab).split(' ');
+    const entry = { mode, oid, path: record.slice(tab + 1) };
+    expected.set(keyOf(entry.path), entry);
+    for (let at = entry.path.lastIndexOf('/'); at > 0; at = entry.path.lastIndexOf('/', at - 1)) parents.add(keyOf(entry.path.slice(0, at)));
+  }
+  const files: { entry: TreeEntry; full: string; kind: 'file' | 'link' }[] = [];
+  const pending = [''];
+  let seen = 0;
+  while (pending.length) {
+    const rel = pending.pop()!;
+    for (const dirent of await fs.promises.readdir(path.join(dir, rel), { withFileTypes: true })) {
+      if (rel === '' && dirent.name === '.git') continue;
+      const name = rel === '' ? dirent.name : `${rel}/${dirent.name}`;
+      const key = keyOf(name);
+      const entry = expected.get(key);
+      if (dirent.isDirectory()) {
+        if (entry?.mode === '160000') seen++;
+        else if (!parents.has(key)) return true;
+        // A submodule's directory is walked too: anything in it is in no tree entry.
+        pending.push(name);
+      } else if (!entry || entry.mode === '160000') {
+        return true;
+      } else if (dirent.isFile() || dirent.isSymbolicLink()) {
+        seen++;
+        files.push({ entry, full: path.join(dir, name), kind: dirent.isFile() ? 'file' : 'link' });
+      } else {
+        return true;
+      }
+    }
+  }
+  if (seen !== expected.size) return true;
+  let differs = false;
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (!differs && next < files.length) {
+      const { entry, full, kind } = files[next++];
+      if (!(await fileMatches(entry, full, kind, algorithm, execBits))) differs = true;
+    }
+  };
+  await Promise.all(Array.from({ length: HASH_CONCURRENCY }, worker));
+  return differs;
+}
+
+/** A file against its tree entry. A symlink checked out where links are not kept is a file that holds its target, as git leaves it. */
+async function fileMatches(entry: TreeEntry, full: string, kind: 'file' | 'link', algorithm: 'sha1' | 'sha256', execBits: boolean): Promise<boolean> {
+  if (kind === 'link') return entry.mode === '120000' && blobId(algorithm, Buffer.from(await fs.promises.readlink(full, { encoding: 'buffer' }))) === entry.oid;
+  if (entry.mode !== '100644' && entry.mode !== '100755' && entry.mode !== '120000') return false;
+  // Opened without following a link one swapped in since the walk, and read from the handle, so what is hashed is the file the mode is read from.
+  const handle = await fs.promises.open(full, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) return false;
+    if (execBits && entry.mode !== '120000' && ((stat.mode & 0o100) !== 0) !== (entry.mode === '100755')) return false;
+    const hash = crypto.createHash(algorithm).update(`blob ${stat.size}\0`);
+    const chunk = Buffer.allocUnsafe(1024 * 1024);
+    let size = 0;
+    for (let read; (read = (await handle.read(chunk, 0, chunk.length, null)).bytesRead) > 0; size += read) hash.update(chunk.subarray(0, read));
+    return size === stat.size && hash.digest('hex') === entry.oid;
+  } finally {
+    await handle.close();
+  }
+}
+
+/** What `git hash-object --no-filters` names this content. */
+function blobId(algorithm: 'sha1' | 'sha256', content: Buffer): string {
+  return crypto.createHash(algorithm).update(`blob ${content.length}\0`).update(content).digest('hex');
+}
+
+/** A path as the file system names it: macOS may hand back a name decomposed that the tree has composed. */
+function keyOf(name: string): string {
+  return process.platform === 'darwin' ? name.normalize('NFC') : name;
+}
+
+/** Whether the snapshot's file system keeps the executable bit: `git init` found out, and wrote it in the config the digest holds as taken. */
+function fileModeKept(gitDir: string): boolean {
+  return process.platform !== 'win32' && !/^\s*filemode\s*=\s*false\s*$/im.test(fs.readFileSync(path.join(gitDir, 'config'), 'utf8'));
+}
+
+/**
+ * Everything in a `.git` but its index, as one digest: each entry's path and
+ * kind, a file's content and executable bit, a link's target. Write bits are
+ * left out: the seal sets them, and lifting one writes nothing.
+ */
+async function gitDirDigest(gitDir: string): Promise<string> {
+  const lines: string[] = [];
+  const walk = async (rel: string): Promise<void> => {
+    const names = (await fs.promises.readdir(path.join(gitDir, rel))).sort();
+    for (const name of names) {
+      if (rel === '' && name === 'index') continue;
+      const entry = rel === '' ? name : `${rel}/${name}`;
+      const full = path.join(gitDir, entry);
+      const stat = await fs.promises.lstat(full);
+      if (stat.isDirectory()) {
+        lines.push(`d ${entry}`);
+        await walk(entry);
+      } else if (stat.isSymbolicLink()) {
+        lines.push(`l ${entry} ${await fs.promises.readlink(full)}`);
+      } else if (stat.isFile()) {
+        const content = crypto.createHash('sha256').update(await fs.promises.readFile(full)).digest('hex');
+        lines.push(`f ${entry} ${stat.mode & 0o111 ? 'x' : '-'} ${content}`);
+      } else {
+        lines.push(`o ${entry}`);
+      }
+    }
+  };
+  await walk('');
+  return crypto.createHash('sha256').update(lines.join('\0')).digest('hex');
 }
 
 function removeTree(dir: string): void {

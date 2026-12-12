@@ -22,11 +22,11 @@
 
 import { describe, it, expect, afterEach } from 'vitest';
 import { execFileSync } from 'child_process';
-import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'fs';
 import { isAbsolute, join, relative } from 'path';
 import { fakeConfig, removeDir } from '../../testing';
-import { removeSnapshots, snapshotOf, takeSnapshot } from '../repoSnapshot';
-import { hasGit, create, git, task, roots, group, realpath, GROUP } from './gitWorktreeIsolationKit';
+import { removeSnapshots, snapshotOf, snapshotWritten, takeSnapshot } from '../repoSnapshot';
+import { hasGit, create, git, task, roots, group, makeRepo, realpath, GROUP } from './gitWorktreeIsolationKit';
 import type { Task } from '../../models/Task';
 import type { IsolationRun, IWorktreeIsolation } from '../../interfaces/IWorktreeIsolation';
 
@@ -200,6 +200,143 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group: undeclared repos 
 
     expect(await iso.integrate(first, run)).toBe('failed');
     expect(run.tasks['task-1'].lostSnapshotWrites).toEqual(['web']);
+  });
+
+  // The index is the runner's to write too: a clean filter that hashes the old content has `update-index --refresh`
+  // record a write's own stat data as clean, and nothing git reports tells it apart, so what the files hold is checked.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each([
+    ['a write of another length, its filter removed after', 'HIDDEN WRITE OF ANY LENGTH AT ALL\n', true],
+    ['a write of the same length, its filter left in place', '<p>WEB</p>\n', false],
+  ])('refuses the landing of a task that hid %s by refreshing the index through a clean filter', async (_, content, removeFilter) => {
+    const { iso, run } = await startGroup();
+    const first = declaring(1, 'Api only', ['api']);
+    const one = await iso.prepare(first, run);
+    writeFileSync(join(one.cwd, 'api', 'route.ts'), 'route\n');
+    const web = realpath(join(one.cwd, 'web'));
+    const original = join(one.cwd, 'original.html');
+    writeFileSync(original, readFileSync(join(web, 'index.html')));
+    chmodSync(web, 0o755);
+    chmodSync(join(web, 'index.html'), 0o644);
+    writeFileSync(join(web, 'index.html'), content);
+    chmodSync(join(web, 'index.html'), 0o444);
+    const gitDir = join(web, '.git');
+    chmodSync(gitDir, 0o755);
+    chmodSync(join(gitDir, 'config'), 0o644);
+    mkdirSync(join(gitDir, 'info'), { recursive: true });
+    chmodSync(join(gitDir, 'info'), 0o755);
+    const attributes = join(gitDir, 'info', 'attributes');
+    const [config, attributesAsTaken] = [readFileSync(join(gitDir, 'config')), existsSync(attributes) ? readFileSync(attributes) : null];
+    if (attributesAsTaken) chmodSync(attributes, 0o644);
+    git(web, 'config', 'filter.h.clean', `cat '${original}'`);
+    writeFileSync(attributes, `${attributesAsTaken ?? ''}index.html filter=h\n`);
+    git(web, 'update-index', '--cacheinfo', `100644,${git(web, 'rev-parse', 'HEAD:index.html')},index.html`);
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    git(web, 'update-index', '-q', '--refresh');
+    if (removeFilter) {
+      // Config and attributes put back byte for byte: only the index keeps the forged stat data.
+      writeFileSync(join(gitDir, 'config'), config);
+      if (attributesAsTaken) writeFileSync(attributes, attributesAsTaken);
+      else rmSync(attributes);
+    }
+    // Nothing git says of the snapshot shows the write.
+    expect(git(web, 'status', '--porcelain', '--ignored', '--untracked-files=all')).toBe('');
+    expect(git(web, 'ls-files', '-v')).toBe('H index.html');
+    expect(readFileSync(join(web, 'index.html'), 'utf8')).toBe(content);
+
+    expect(await iso.integrate(first, run)).toBe('failed');
+    expect(run.tasks['task-1'].lostSnapshotWrites).toEqual(['web']);
+    const { cwd } = await iso.prepare(declaring(2, 'Api again', ['api']), run);
+    expect(readFileSync(join(cwd, 'web', 'index.html'), 'utf8')).toBe('<p>web</p>\n');
+  });
+
+  // `.git` untouched and `status` silent: only a walk of the tree finds a directory with nothing in it.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('refuses the landing of a task that added only an empty directory to the snapshot', async () => {
+    const { iso, run } = await startGroup();
+    const first = declaring(1, 'Api only', ['api']);
+    const one = await iso.prepare(first, run);
+    const web = join(one.cwd, 'web');
+    chmodSync(web, 0o755);
+    mkdirSync(join(web, 'drafts'));
+    chmodSync(web, 0o555);
+    expect(git(web, 'status', '--porcelain', '--ignored', '--untracked-files=all')).toBe('');
+
+    expect(await iso.integrate(first, run)).toBe('failed');
+    expect(run.tasks['task-1'].lostSnapshotWrites).toEqual(['web']);
+  });
+
+  // The files untouched, `.git` alone can have the next task read what the run's start never held.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each([
+    ['a replace ref that has git show another blob', (web: string) => {
+      chmodSync(join(web, '.git', 'objects'), 0o755);
+      chmodSync(join(web, '.git', 'refs'), 0o755);
+      const forged = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: web, input: '<p>forged</p>\n', encoding: 'utf8' }).trim();
+      git(web, 'replace', git(web, 'rev-parse', 'HEAD:index.html'), forged);
+      expect(git(web, 'show', 'HEAD:index.html')).toBe('<p>forged</p>');
+    }],
+    ['a config setting', (web: string) => {
+      chmodSync(join(web, '.git', 'config'), 0o644);
+      git(web, 'config', 'alias.st', 'status');
+    }],
+  ])('refuses the landing of a task that wrote only the snapshot\'s .git: %s', async (_, write) => {
+    const { iso, run } = await startGroup();
+    const first = declaring(1, 'Api only', ['api']);
+    const one = await iso.prepare(first, run);
+    const web = realpath(join(one.cwd, 'web'));
+    chmodSync(join(web, '.git'), 0o755);
+    write(web);
+    expect(git(web, 'status', '--porcelain', '--ignored', '--untracked-files=all')).toBe('');
+
+    expect(await iso.integrate(first, run)).toBe('failed');
+    expect(run.tasks['task-1'].lostSnapshotWrites).toEqual(['web']);
+  });
+
+  // The index is git's cache, which a reader's git may save again where `.git` takes a write (Windows keeps no write bit
+  // on a directory): what it lists is held to the tree, not its bytes, or an honest landing beside it would be refused.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('lands a task whose snapshot\'s index was only saved again, its entries the same', async () => {
+    const { iso, run } = await startGroup();
+    const first = declaring(1, 'Api only', ['api']);
+    const one = await iso.prepare(first, run);
+    writeFileSync(join(one.cwd, 'api', 'route.ts'), 'route\n');
+    const web = realpath(join(one.cwd, 'web'));
+    const index = readFileSync(join(web, '.git', 'index'));
+    chmodSync(join(web, '.git'), 0o755);
+    git(web, 'update-index', '--index-version', '4');
+    chmodSync(join(web, '.git'), 0o555);
+    expect(readFileSync(join(web, '.git', 'index')).equals(index)).toBe(false);
+
+    expect(await iso.integrate(first, run)).toBe('merged');
+  });
+
+  // What a checkout writes is what the blobs hold, whatever the user's config or the tree's attributes convert, or every
+  // snapshot of such a repo would read as written and every landing beside it be refused.
+  it.skipIf(process.platform === 'win32')('judges a snapshot as taken unwritten, with executables, links, folders and converting attributes', async () => {
+    const repo = makeRepo({
+      '.gitattributes': '*.txt text eol=crlf\n*.up filter=up\n*.c ident\n',
+      'notes.txt': 'one\ntwo\n',
+      'shout.up': 'quiet\n',
+      'src/deep/id.c': '/* $Id$ */\n',
+      'bin/run.sh': '#!/bin/sh\necho run\n',
+      'empty.txt': '',
+    });
+    roots.push(repo);
+    chmodSync(join(repo, 'bin', 'run.sh'), 0o755);
+    symlinkSync('src/deep', join(repo, 'link'));
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'more');
+    const converting = async (cwd: string, args: string[]) => git(cwd, '-c', 'core.autocrlf=true', '-c', 'filter.up.smudge=tr a-z A-Z', '-c', 'filter.up.clean=tr A-Z a-z', ...args);
+    const runRoot = join(group(), 'run');
+    const snapshot = snapshotOf(runRoot, 'repo');
+    const head = git(repo, 'rev-parse', 'HEAD');
+    await takeSnapshot(converting, repo, head, snapshot);
+    try {
+      expect(readFileSync(join(snapshot, 'shout.up'), 'utf8')).toBe('quiet\n');
+      expect(await snapshotWritten(converting, snapshot, head)).toBe(false);
+      // Taken twice is taken once.
+      await takeSnapshot(converting, repo, head, snapshot);
+      expect(await snapshotWritten(converting, snapshot, head)).toBe(false);
+    } finally {
+      await removeSnapshots(runRoot, () => undefined, async (target) => rmSync(target, { recursive: true, force: true }));
+    }
   });
 
   // Windows keeps no ctime for git to compare.
