@@ -76,14 +76,16 @@ describe('the document', () => {
 });
 
 describe('tables, task lists and code', () => {
-  it('draws a table with its header and cells, and a task list as plain text', () => {
+  it('draws a table with its header and cells, and a task list as disabled checkboxes', () => {
     draw('| Kind | Count |\n| --- | ---: |\n| Tasks | 3 |\n\n- [x] done\n- [ ] open\n');
     const table = within(doc()).getByRole('table');
     expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Kind', 'Count']);
     expect(within(table).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['Tasks', '3']);
-    // No task-list plugin: the boxes are the file's own text, and nothing to tick.
-    expect(doc().querySelector('input')).toBeNull();
-    expect([...doc().querySelectorAll('li')].map((li) => li.textContent)).toEqual(['[x] done', '[ ] open']);
+    // As GitHub draws a task list: a box for each, ticked or not, and nothing to tick.
+    const boxes = within(doc()).getAllByRole('checkbox');
+    expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual([true, false]);
+    for (const box of boxes) expect(box).toBeDisabled();
+    expect([...doc().querySelectorAll('li')].map((li) => li.textContent)).toEqual(['done', 'open']);
   });
 
   it('colours a fenced block in Monaco\'s colours by its language, and leaves an unknown one plain', async () => {
@@ -258,10 +260,10 @@ describe('images', () => {
 });
 
 describe('nothing in the file runs', () => {
-  it('shows raw HTML, scripts and inline handlers as text, never as elements', () => {
+  it('draws raw HTML through the allowlist: scripts, frames, handlers and styles gone, and nothing runs', async () => {
     const ran = vi.fn();
     (window as unknown as { ran: () => void }).ran = ran;
-    draw([
+    const { props } = draw([
       '<script>window.ran()</script>',
       '',
       '<img src="x" onerror="window.ran()">',
@@ -270,11 +272,14 @@ describe('nothing in the file runs', () => {
       '',
       '<div style="position:fixed">styled</div>',
     ].join('\n'));
-    expect(doc().querySelector('script, iframe, b, div, [onerror], [onclick], [style]')).toBeNull();
+    expect(doc().querySelector('b')?.textContent).toBe('bold');
+    expect(doc().querySelector('div')?.textContent).toBe('styled');
+    expect(doc().querySelector('script, iframe, [onerror], [onclick], [style]')).toBeNull();
+    expect(doc().textContent).not.toContain('window.ran()');
+    // The image is a slot, never an <img> holding the file's src: x is no file, so its slot says so.
+    await waitFor(() => expect(doc().querySelector<HTMLElement>('.md-image')?.dataset.mdState).toBe('missing'));
+    expect(props.readBytes).toHaveBeenCalledWith('docs/x');
     expect(doc().querySelector('img')).toBeNull();
-    expect(doc().textContent).toContain('<script>window.ran()</script>');
-    expect(doc().textContent).toContain('<img src="x" onerror="window.ran()">');
-    expect(doc().textContent).toContain('<b onclick="window.ran()">bold</b>');
     for (const element of doc().querySelectorAll('*')) {
       for (const attribute of element.attributes) expect(attribute.name).not.toMatch(/^on/i);
     }

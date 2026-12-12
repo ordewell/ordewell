@@ -10,7 +10,7 @@ import { useScope } from '../scope/useScope';
 import { clearDraft, getDraft, setDraft, stripDirtyMark, withDirtyMark } from './drafts';
 import { EditorPane } from './EditorPane';
 import { Banner, EditorSkeleton, FileHeader, formatSize, ScopeBadge } from './fileView';
-import { hasLine, onLineRequest, openFile, parseFileTabId, takeLine } from './fileTabs';
+import { hasAnchor, hasLine, onAnchorRequest, onLineRequest, openFile, parseFileTabId, takeAnchor, takeLine } from './fileTabs';
 import { hasPreviewToggle, previewFor } from './preview/registry';
 import { isBinaryDelimited } from './preview/sheet/delimited';
 import { PreviewSkeleton, PreviewTooLarge, ViewerHost, ViewToggle } from './preview/shell';
@@ -389,6 +389,13 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
   // One function for the tab's life, so a viewer may depend on it in an effect.
   const readBytes = useCallback((other: string, unlessHash?: string) => filesApi.bytes(targetRef.current, other, unlessHash), []);
   const openOther = useCallback((other: string) => openFile(api, repo, other, scope, { preview: false }), [api, repo, scope]);
+  const openPreviewOf = useCallback((other: string, anchor: string) => openFile(api, repo, other, scope, { preview: false, anchor }), [api, repo, scope]);
+  // A heading a link from another document asked for (fileTabs.ts, requestAnchor), a new object each time it is asked.
+  const [anchor, setAnchor] = useState(() => { const asked = takeAnchor(tab.key); return asked ? { fragment: asked } : undefined; });
+  useEffect(() => onAnchorRequest((key) => {
+    const asked = key === tab.key ? takeAnchor(key) : undefined;
+    if (asked) setAnchor({ fragment: asked });
+  }), [tab.key]);
 
   useEffect(() => {
     let live = true;
@@ -467,6 +474,8 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
         file={load.file}
         readBytes={readBytes}
         openFile={openOther}
+        openPreview={openPreviewOf}
+        {...(anchor ? { anchor } : {})}
         fallback={<SourceFallback target={target} path={path} tabKey={tab.key} />}
         autoFocus={focusViewer.current}
       />
@@ -499,6 +508,10 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
  */
 function PreviewableTab({ api, tab, entry }: { api: FrameApi; tab: Tab; entry: PreviewEntry }): JSX.Element {
   const [view, setView] = useState<PreviewView>(() => {
+    if (entry.toggle && hasAnchor(tab.key)) {
+      setViewOf(tab.key, 'preview');
+      return 'preview';
+    }
     if (!entry.toggle || !hasLine(tab.key)) return viewOf(tab.key, entry);
     setViewOf(tab.key, 'source');
     return 'source';
@@ -523,7 +536,8 @@ function PreviewableTab({ api, tab, entry }: { api: FrameApi; tab: Tab; entry: P
     if (!entry.toggle) return undefined;
     const offToggle = onPreviewToggle((key) => { if (key === tab.key) flip(); });
     const offLine = onLineRequest((key) => { if (key === tab.key && hasLine(key)) choose('source', false); });
-    return () => { offToggle(); offLine(); };
+    const offAnchor = onAnchorRequest((key) => { if (key === tab.key && hasAnchor(key)) choose('preview'); });
+    return () => { offToggle(); offLine(); offAnchor(); };
   }, [entry.toggle, tab.key, flip, choose]);
 
   if (!entry.toggle) return <PreviewTab api={api} tab={tab} entry={entry} />;
