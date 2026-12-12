@@ -209,6 +209,21 @@ export function queuedPromptRows(state: TuiState, cols: number): string[] {
   return rows.flatMap(({ text, own }, i) => queuedBubble(text, i === newest ? [' · queued', takeBack(own), ' · ctrl-s sends all now'] : [' · queued'], cols));
 }
 
+/**
+ * The files on the planner composer, one row each, oldest first, under what
+ * is queued: they go with the next message sent, so they sit nearest it.
+ * Backspace on an empty draft takes the newest, so the key is named there.
+ */
+export function composerFileRows(state: TuiState, cols: number): string[] {
+  if (state.child || state.composerFiles.length === 0) return [];
+  const newest = state.composerFiles.length - 1;
+  return state.composerFiles.map((file, i) => {
+    const size = file.width !== undefined && file.height !== undefined ? ` ${file.width}×${file.height}` : '';
+    const row = `+ ${sanitize(file.name)} · ${file.kind}${size}`;
+    return style.grey(truncate(`${row}${i === newest ? hintAfter(row, [' · backspace removes'], cols) : ''}`, cols));
+  });
+}
+
 /** The columns a queued row's marker (or its continuation indent) takes before the text. */
 const MARKER_LEAD = 2;
 
@@ -646,7 +661,7 @@ function chatParts(state: TuiState, rows: number, cols: number): ChatParts {
   // The queued prompts paint as part of the tail, newest last — they are the
   // turns that have not gone out yet, and they travel where a sent message
   // would have appeared. A task's queue is its own, taken back one at a time.
-  const bubbles = tv ? taskQueuedRows(state, cols) : queuedPromptRows(state, cols);
+  const bubbles = tv ? taskQueuedRows(state, cols) : [...queuedPromptRows(state, cols), ...composerFileRows(state, cols)];
   const taskHeader = [...remoteHeaderLines(state, rows, cols), ...presenceHeaderLines(state, rows, cols), ...childHeaderLines(state, cols), ...(tv ? taskHeaderLines(state, tv, cols) : [])];
   // The usage rows are the session's (or the opened task's), not lines of the
   // transcript: they keep the pane's bottom rows while everything above them

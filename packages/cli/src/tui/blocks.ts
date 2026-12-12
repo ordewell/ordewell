@@ -118,6 +118,11 @@ function messageLines(block: MessageBlock, cols: number, detailAll = false): str
   const rest: Paint = ROLE_CONTINUATION[block.role] ?? ((t) => t);
   const rows = wrapped.map((line, i) => (i === 0 ? ROLE_PREFIX[block.role](line) : rest(`  ${line}`)));
   if (shown.hiddenChars > 0) rows.push(textCutNote(shown.hiddenChars));
+  if (block.role === 'user' && block.attachments?.length) {
+    // A message of files alone has no text to head them: its first row counts them.
+    if (!text.trim()) rows.splice(0, rows.length, ROLE_PREFIX.user(countOf(block.attachments.length, 'file')));
+    rows.push(...block.attachments.map(({ name, kind }) => style.grey(truncate(`  + ${sanitize(name)} · ${kind}`, cols))));
+  }
   const marks = block.role === 'user' ? [...(block.forced ? ['sent now'] : []), ...(block.from ? [`from ${sanitize(block.from)}`] : [])] : [];
   if (marks.length > 0) {
     const note = style.grey(` · ${marks.join(' · ')}`);

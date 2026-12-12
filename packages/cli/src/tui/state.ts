@@ -2,6 +2,7 @@ import type { ConnectedMachine } from '@ordewell/core';
 import { taskPlacement } from '@ordewell/core/plan-utils';
 import { DEFAULT_DAEMON_PORT, DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
 import type { PlannerPulse } from './plannerPulse';
+import type { ComposerFile } from './attachFiles';
 import { emptyEditor, type EditorState } from './editor';
 import type { RunnersResponse } from '../apiClient';
 import type { SaveSettingsEffect } from './reducers/settings';
@@ -471,6 +472,8 @@ export function sendNowTarget(tv: TaskLogState): number {
 /** What a force send took out of the queue and the composer, glued into the one message it sent. */
 export interface ForcedPrompt {
   text: string;
+  /** The composer's files it carried. */
+  files?: readonly ComposerFile[];
 }
 
 /** A turn failure drawn ahead of its saved copy: its text, and the id of the user line the turn answered (null before any). */
@@ -712,6 +715,8 @@ export interface TuiState {
    * settling turn, oldest first.
    */
   queuedPrompts: PromptHold;
+  /** The files on the planner composer, checked and waiting to go with the next message it sends. */
+  composerFiles: readonly ComposerFile[];
   /** The plan an open editor or picker was opened on, which the edit it makes names (ADR-0084 M8). */
   editBase: string | null;
   /** The planner queue as the daemon last told it, every client's messages; `own` marks this terminal's (ADR-0084 M8). */
@@ -1006,6 +1011,7 @@ export const STATE_SCOPE = {
   overlay: 'screen',
   pendingApprovals: 'session',
   queuedPrompts: 'session',
+  composerFiles: 'session',
   sharedQueue: 'session',
   presence: 'workspace',
   editBase: 'session',
@@ -1120,6 +1126,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     overlay: null,
     pendingApprovals: [],
     queuedPrompts: EMPTY_HOLD,
+    composerFiles: [],
     sharedQueue: [],
     presence: {},
     editBase: null,

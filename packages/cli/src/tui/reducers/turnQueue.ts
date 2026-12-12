@@ -3,6 +3,7 @@ import { commit } from '../editor';
 import { plannerInFlight, planPaneOpen, type TuiState } from '../state';
 import { cutTurn, say, unsay } from '../transcript';
 import { step, type Effect, type Step } from './shared';
+import { filesBack } from './composerFiles';
 
 /**
  * A planner turn ending is the moment the queued prompts go out. The actions
@@ -41,7 +42,7 @@ export function restoreForced(state: TuiState, code: DaemonErrorCode | undefined
   if (!forced) return state;
   if (!sendNowGivesBack(code)) return { ...state, forceSendPending: null };
   const text = aheadOfDraft(forced.text, state.editor.text);
-  return { ...state, forceSendPending: null, editor: { ...state.editor, text, cursor: text.length } };
+  return filesBack({ ...state, forceSendPending: null, editor: { ...state.editor, text, cursor: text.length } }, forced.files);
 }
 
 /**
@@ -124,10 +125,12 @@ export function forceSendPlanner(state: TuiState): Step {
   // The daemon glues what it queued ahead of this; a failure gives all of it back.
   const shared = state.sharedQueue.map((p) => p.text);
   const whole = [...shared, ...(text ? [text] : [])].join('\n');
-  if (!whole) return step(say(state, 'system', 'Nothing to send now: type a message, or queue some with enter.'));
+  const files = state.composerFiles;
+  if (!whole && files.length === 0) return step(say(state, 'system', 'Nothing to send now: type a message, or queue some with enter.'));
   const editor = draft ? commit(state.editor) : state.editor;
-  return step({ ...state, editor, queuedPrompts: held?.rest ?? state.queuedPrompts, sharedQueue: [], stopRequested: false, forceSendPending: { text: whole } }, [
-    { type: 'forceSendPlannerMessage', sessionId: state.sessionId, message: text, ...(shared.length > 0 ? { queued: true as const } : {}) },
+  const carried = files.length > 0 ? { files } : {};
+  return step({ ...state, editor, composerFiles: [], queuedPrompts: held?.rest ?? state.queuedPrompts, sharedQueue: [], stopRequested: false, forceSendPending: { text: whole, ...carried } }, [
+    { type: 'forceSendPlannerMessage', sessionId: state.sessionId, message: text, ...(shared.length > 0 ? { queued: true as const } : {}), ...carried },
   ]);
 }
 
