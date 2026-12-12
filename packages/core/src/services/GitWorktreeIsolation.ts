@@ -649,18 +649,25 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * a crash cut short, of the same start, and for one a task wrote: its
    * modes are the runner's to lift, so what is in it is checked each time a
    * task is given it or lands, and every task that could have written it is
-   * held to that write.
+   * held to that write. What each snapshot's `.git` held when taken is kept
+   * in the run's record (`snapshotDigests`), which no task is handed a path
+   * to: a snapshot the run took that is gone, or one there the record holds
+   * no digest for, is held as written too.
    */
   private async snapshotFor(run: IsolationRun, repo: IsolationRepo): Promise<string | null> {
     const dir = snapshotOf(this.runRoot(run), repo.path);
     const git = (cwd: string, args: string[]): Promise<string> => this.git(cwd, args);
     try {
       ensureStateDirIgnored(stateRootOf(run));
-      if (await snapshotWritten(git, dir, repo.baseRef)) {
+      let taken = run.snapshotDigests?.[repo.path];
+      if (await snapshotWritten(git, dir, repo.baseRef, taken)) {
         this.heldToSnapshotWrite(run, repo);
+        // The digest goes with the snapshot: a take that fails now leaves neither, which is a snapshot never taken.
+        if (run.snapshotDigests) delete run.snapshotDigests[repo.path];
+        taken = undefined;
         dropSnapshot(dir);
       }
-      await takeSnapshot(git, repo.root, repo.baseRef, dir);
+      run.snapshotDigests = { ...run.snapshotDigests, [repo.path]: await takeSnapshot(git, repo.root, repo.baseRef, dir, taken) };
       return dir;
     } catch {
       return null;
@@ -1642,6 +1649,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       // Cleared and retried as a task workspace is; one that still will not go holds no work (a checkout of a commit the
       // repo has), so it is left rather than cutting the rest of the discard short.
       await removeSnapshots(this.runRoot(run), (dir) => clearImmutableFlags(this.platform, dir), (dir) => this.removeDir(dir)).catch(() => undefined);
+      delete run.snapshotDigests;
       if (opts.integration !== 'keep') {
         for (const repo of run.repos) {
           if (opts.integration === 'delete') await this.tryGit(repo.root, ['branch', '-D', repo.integrationBranch]);

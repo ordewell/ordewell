@@ -375,6 +375,15 @@ export interface IsolationRun {
    * before they were kept, and on one that reverted nothing.
    */
   revertCommits?: Record<string, string[]>;
+  /**
+   * What the `.git` of each of the run's read-only snapshots held when the run
+   * took it, as a digest, by repo path (ADR-0014). Kept here, where no task is
+   * handed a path, and not beside the snapshot, where a task that wrote `.git`
+   * could write a digest to match. A snapshot the run took that is gone, or
+   * one there with no digest here, is held as written. Absent on a run that
+   * took none.
+   */
+  snapshotDigests?: Record<string, string>;
 }
 
 /**

@@ -43,23 +43,19 @@ export function snapshotOf(runRoot: string, repoPath: string): string {
 }
 
 /**
- * Where what a snapshot's `.git` held when it was taken is kept: beside it,
- * outside the tree a task reads and the `.git` it can write.
+ * Check `commit` of the repo at `repoRoot` out at `dir`, read-only, and
+ * return what its `.git` holds, the digest `snapshotWritten` holds it to.
+ * The caller keeps that digest where no task is handed a path (the run's
+ * record), never beside the snapshot, where a task that wrote `.git` could
+ * write the digest to match. `taken` is the digest of the snapshot already at
+ * `dir`, which `snapshotWritten` has just found unwritten: it is kept, not
+ * taken again. Without one, whatever is at `dir` goes first. `git` runs git in
+ * a directory and throws on a failure, which leaves nothing at `dir`.
  */
-function recordOf(dir: string): string {
-  return path.join(path.dirname(dir), `.${path.basename(dir)}.taken`);
-}
-
-/**
- * Check `commit` of the repo at `repoRoot` out at `dir`, read-only, unless a
- * snapshot is there already. `git` runs git in a directory and throws on a
- * failure, which leaves nothing at `dir`.
- */
-export async function takeSnapshot(git: (cwd: string, args: string[]) => Promise<string>, repoRoot: string, commit: string, dir: string): Promise<void> {
-  // The record is written last, after the seal, so one missing means a take a crash cut short.
-  if (fs.existsSync(recordOf(dir)) && fs.existsSync(path.join(dir, '.git', 'index'))) {
+export async function takeSnapshot(git: (cwd: string, args: string[]) => Promise<string>, repoRoot: string, commit: string, dir: string, taken?: string): Promise<string> {
+  if (taken !== undefined && fs.existsSync(path.join(dir, '.git', 'index'))) {
     if (fs.statSync(dir).mode & 0o222) setWritable(dir, false);
-    return;
+    return taken;
   }
   dropSnapshot(dir);
   fs.mkdirSync(dir, { recursive: true });
@@ -76,7 +72,7 @@ export async function takeSnapshot(git: (cwd: string, args: string[]) => Promise
     // the whole tree again.
     await git(dir, [...NO_HOOKS, 'update-index', '-q', '--refresh']).catch(() => undefined);
     setWritable(dir, false);
-    fs.writeFileSync(recordOf(dir), `${await gitDirDigest(path.join(dir, '.git'))}\n`);
+    return await gitDirDigest(path.join(dir, '.git'));
   } catch (err) {
     dropSnapshot(dir);
     throw err;
@@ -93,13 +89,17 @@ export async function takeSnapshot(git: (cwd: string, args: string[]) => Promise
  * was recorded when it was taken, its index aside, whose entries must be the
  * commit's tree's, and every file in the tree, found by a plain walk, must
  * hash to the blob the commit's tree names for it, with its mode.
- * A snapshot not there, or one a crash cut short before its checkout, is not
- * written: taking it again is `takeSnapshot`'s. One that cannot be checked,
- * or whose record is gone, is, as it can no longer be relied on.
+ * `taken` is the digest `takeSnapshot` returned for it, from the caller's
+ * record, which no task can reach: undefined when the caller holds none.
+ * Nothing at `dir` and no digest is a snapshot never taken, not written. Any
+ * other pairing is written, as it can no longer be relied on: a snapshot the
+ * caller took that is gone, or one there that it holds no digest for (a take
+ * a crash cut short, which no task was given, or one from before digests were
+ * kept). So is one that cannot be checked.
  */
-export async function snapshotWritten(git: (cwd: string, args: string[]) => Promise<string>, dir: string, commit: string): Promise<boolean> {
-  const recorded = fs.existsSync(recordOf(dir));
-  if (!recorded && !fs.existsSync(path.join(dir, '.git', 'index'))) return false;
+export async function snapshotWritten(git: (cwd: string, args: string[]) => Promise<string>, dir: string, commit: string, taken: string | undefined): Promise<boolean> {
+  const there = fs.lstatSync(dir, { throwIfNoEntry: false }) !== undefined;
+  if (taken === undefined || !there) return there || taken !== undefined;
   const gitDir = path.join(dir, '.git');
   // Its repository, work tree and every setting that has `status` skip a file
   // are named here, over its config, and `status` saves no index it refreshed.
@@ -108,9 +108,9 @@ export async function snapshotWritten(git: (cwd: string, args: string[]) => Prom
     '-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-c', 'core.trustctime=true', '-c', 'core.checkStat=default',
   ];
   try {
-    if (!recorded || fs.lstatSync(dir).isSymbolicLink()) return true;
+    if (fs.lstatSync(dir).isSymbolicLink()) return true;
     // HEAD, refs, config, info (attributes included), hooks, objects: all as taken, or the git run below could be told anything.
-    if (fs.readFileSync(recordOf(dir), 'utf8').trim() !== await gitDirDigest(gitDir)) return true;
+    if (taken !== await gitDirDigest(gitDir)) return true;
     if ((await git(dir, [...asTaken, 'rev-parse', '--verify', '-q', 'HEAD'])).trim() !== commit) return true;
     // A checkout flags no entry, so any skip-worktree (`S`) or assume-unchanged (lower case) one hides a write from `status`.
     if ((await git(dir, [...asTaken, 'ls-files', '-v'])).split('\n').some((line) => line !== '' && !line.startsWith('H '))) return true;
@@ -125,10 +125,9 @@ export async function snapshotWritten(git: (cwd: string, args: string[]) => Prom
   }
 }
 
-/** One snapshot goes, and its record, for `takeSnapshot` to take it again. */
+/** One snapshot goes, for `takeSnapshot` to take it again. */
 export function dropSnapshot(dir: string): void {
   removeTree(dir);
-  fs.rmSync(recordOf(dir), { force: true });
 }
 
 /**

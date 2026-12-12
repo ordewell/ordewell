@@ -21,9 +21,10 @@
 // from it would write.)
 
 import { describe, it, expect, afterEach } from 'vitest';
+import { createHash } from 'crypto';
 import { execFileSync } from 'child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'fs';
-import { isAbsolute, join, relative } from 'path';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'fs';
+import { dirname, isAbsolute, join, relative } from 'path';
 import { fakeConfig, removeDir } from '../../testing';
 import { removeSnapshots, snapshotOf, snapshotWritten, takeSnapshot } from '../repoSnapshot';
 import { hasGit, create, git, task, roots, group, makeRepo, realpath, GROUP } from './gitWorktreeIsolationKit';
@@ -290,6 +291,70 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group: undeclared repos 
     expect(run.tasks['task-1'].lostSnapshotWrites).toEqual(['web']);
   });
 
+  // A snapshot the run took is held to the digest in its record, so a task cannot pass its write off as a take a crash cut short.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each([
+    ['its index deleted', (web: string) => {
+      chmodSync(join(web, '.git'), 0o755);
+      rmSync(join(web, '.git', 'index'));
+    }],
+    ['the whole snapshot deleted', (web: string) => {
+      execFileSync('chmod', ['-R', 'u+w', web]);
+      rmSync(web, { recursive: true, force: true });
+    }],
+  ])('refuses the landing of a task that wrote the snapshot and left it as a cut-short take: %s', async (_, undo) => {
+    const { iso, run } = await startGroup();
+    const first = declaring(1, 'Api only', ['api']);
+    const one = await iso.prepare(first, run);
+    writeFileSync(join(one.cwd, 'api', 'route.ts'), 'route\n');
+    const web = realpath(join(one.cwd, 'web'));
+    chmodSync(web, 0o755);
+    chmodSync(join(web, 'index.html'), 0o644);
+    writeFileSync(join(web, 'index.html'), 'HIDDEN WRITE\n');
+    undo(web);
+    // And whatever beside it could say it was taken, as a record kept there once did.
+    for (const name of readdirSync(dirname(web))) if (name.startsWith('.web')) rmSync(join(dirname(web), name), { force: true });
+
+    expect(await iso.integrate(first, run)).toBe('failed');
+    expect(run.tasks['task-1'].lostSnapshotWrites).toEqual(['web']);
+    const { cwd } = await iso.prepare(declaring(2, 'Api again', ['api']), run);
+    expect(readFileSync(join(cwd, 'web', 'index.html'), 'utf8')).toBe('<p>web</p>\n');
+  });
+
+  // No task was given a snapshot the run's record holds no digest for, so taking it again holds none to a write.
+  it('takes again, holding no task, a snapshot the run\'s record holds no digest for, as a take a crash cut short', async () => {
+    const { iso, run } = await startGroup();
+    delete run.snapshotDigests!.web;
+    const first = declaring(1, 'Api only', ['api']);
+    const one = await iso.prepare(first, run);
+    writeFileSync(join(one.cwd, 'api', 'route.ts'), 'route\n');
+    expect(run.snapshotDigests?.web).toMatch(/^[0-9a-f]{64}$/);
+
+    expect(await iso.integrate(first, run)).toBe('merged');
+  });
+
+  // The digest a `.git` write is held to is not where a task can write one to match it.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('refuses the landing of a task that wrote the snapshot\'s .git and a digest to match beside it, and the next task reads the run\'s start', async () => {
+    const { dir, iso, run } = await startGroup();
+    const snapshots = join(dir, '.ordewell', 'worktrees', run.id, 'snapshots');
+    // Nothing beside the snapshots: no record of them a task's link leads to.
+    expect(readdirSync(snapshots).sort()).toEqual(GROUP);
+    const first = declaring(1, 'Api only', ['api']);
+    const one = await iso.prepare(first, run);
+    writeFileSync(join(one.cwd, 'api', 'route.ts'), 'route\n');
+    const web = realpath(join(one.cwd, 'web'));
+    for (const at of ['.git', '.git/objects', '.git/refs']) chmodSync(join(web, at), 0o755);
+    const forged = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: web, input: '<p>forged</p>\n', encoding: 'utf8' }).trim();
+    git(web, 'replace', git(web, 'rev-parse', 'HEAD:index.html'), forged);
+    chmodSync(join(web, '.git'), 0o555);
+    // Where the digest was kept before, and every name a task could guess beside the snapshot.
+    for (const name of ['.web.taken', 'web.taken', '.web.digest']) writeFileSync(join(dirname(web), name), `${gitDirDigestOf(join(web, '.git'))}\n`);
+
+    expect(await iso.integrate(first, run)).toBe('failed');
+    expect(run.tasks['task-1'].lostSnapshotWrites).toEqual(['web']);
+    const { cwd } = await iso.prepare(declaring(2, 'Api again', ['api']), run);
+    expect(git(join(cwd, 'web'), 'show', 'HEAD:index.html')).toBe('<p>web</p>');
+  });
+
   // The index is git's cache, which a reader's git may save again where `.git` takes a write (Windows keeps no write bit
   // on a directory): what it lists is held to the tree, not its bytes, or an honest landing beside it would be refused.
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('lands a task whose snapshot\'s index was only saved again, its entries the same', async () => {
@@ -327,13 +392,13 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group: undeclared repos 
     const runRoot = join(group(), 'run');
     const snapshot = snapshotOf(runRoot, 'repo');
     const head = git(repo, 'rev-parse', 'HEAD');
-    await takeSnapshot(converting, repo, head, snapshot);
+    const taken = await takeSnapshot(converting, repo, head, snapshot);
     try {
       expect(readFileSync(join(snapshot, 'shout.up'), 'utf8')).toBe('quiet\n');
-      expect(await snapshotWritten(converting, snapshot, head)).toBe(false);
+      expect(await snapshotWritten(converting, snapshot, head, taken)).toBe(false);
       // Taken twice is taken once.
-      await takeSnapshot(converting, repo, head, snapshot);
-      expect(await snapshotWritten(converting, snapshot, head)).toBe(false);
+      expect(await takeSnapshot(converting, repo, head, snapshot, taken)).toBe(taken);
+      expect(await snapshotWritten(converting, snapshot, head, taken)).toBe(false);
     } finally {
       await removeSnapshots(runRoot, () => undefined, async (target) => rmSync(target, { recursive: true, force: true }));
     }
@@ -430,6 +495,31 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group: undeclared repos 
     expect(git(join(retry.cwd, 'infra'), 'branch', '--show-current')).toBe('');
   });
 });
+
+/** A task's copy of how `repoSnapshot` digests a `.git`: the algorithm is in the source for any task to read. */
+function gitDirDigestOf(gitDir: string): string {
+  const lines: string[] = [];
+  const walk = (rel: string): void => {
+    for (const name of readdirSync(join(gitDir, rel)).sort()) {
+      if (rel === '' && name === 'index') continue;
+      const entry = rel === '' ? name : `${rel}/${name}`;
+      const full = join(gitDir, entry);
+      const stat = lstatSync(full);
+      if (stat.isDirectory()) {
+        lines.push(`d ${entry}`);
+        walk(entry);
+      } else if (stat.isSymbolicLink()) {
+        lines.push(`l ${entry} ${readlinkSync(full)}`);
+      } else if (stat.isFile()) {
+        lines.push(`f ${entry} ${stat.mode & 0o111 ? 'x' : '-'} ${createHash('sha256').update(readFileSync(full)).digest('hex')}`);
+      } else {
+        lines.push(`o ${entry}`);
+      }
+    }
+  };
+  walk('');
+  return createHash('sha256').update(lines.join('\0')).digest('hex');
+}
 
 function isInside(parent: string, child: string): boolean {
   const rel = relative(parent, child);
