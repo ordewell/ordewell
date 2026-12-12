@@ -1,7 +1,7 @@
-import type { AccountLimitSnapshot, GlobalRunSettings, IsolationPreview } from '@ordewell/core';
+import type { AccountLimitSnapshot, Attachment, GlobalRunSettings, IsolationPreview } from '@ordewell/core';
 import type { SurfacePlan, DiscoveredModel, RunnerId, RunnerSignIn, RunActivity, RunView, RunTask, AiProvider } from '@ordewell/core';
 import { DEFAULT_RUNNERS, EMPTY_HOLD, EMPTY_RUN, IDLE_ACTIVITY, type PromptHold } from '@ordewell/core/plan-utils';
-import type { HostToWebview, PlannerBackend, RunnerMeta } from '../shared/protocol';
+import type { HostToWebview, PlannerBackend, RunnerMeta, SharedPrompt } from '../shared/protocol';
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, type PatchedView } from '../shared/conversationPatch';
 import { appendTaskOutput, type TaskOutputMap } from './taskOutput';
 import { isPlanRevision, nextDock } from './planDock';
@@ -21,6 +21,8 @@ export interface ModelOption {
   apiProvider?: AiProvider;
   description?: string;
   pricing?: string;
+  /** Whether the model reads images, where its catalog lists its inputs; absent when unknown. */
+  readsImages?: boolean;
 }
 
 /** A question waiting on the person, as the card draws it. */
@@ -65,8 +67,12 @@ export interface HostState {
   pendingPlanner: { provider: string; requestId: string } | null;
   /** Queued prompts: what the host is holding for the next planner turn. */
   held: PromptHold;
-  /** The last queued text the host gave back; `seq` makes a repeat of the same words land again. */
-  unsent: { text: string; seq: number } | null;
+  /** The planner queue the session's clients share (ADR-0084 M8). */
+  queue: SharedPrompt[];
+  /** The plan the last word on it named, which an edit made now is made on. */
+  planRevision: string | undefined;
+  /** The last queued text the host gave back, with its files; `seq` makes a repeat of the same words land again. */
+  unsent: { text: string; seq: number; attachments?: Attachment[] } | null;
   modesByRunner: Record<string, RunnerMode[]>;
   /** The one line a runner's modes being off on this host puts above the plan, with the page that explains it. */
   runnerNotice: { line: string; docs: string } | null;
@@ -183,6 +189,8 @@ export const INITIAL_HOST_STATE: HostState = {
   pendingRunners: {},
   pendingPlanner: null,
   held: EMPTY_HOLD,
+  queue: [],
+  planRevision: undefined,
   unsent: null,
   modesByRunner: {},
   runnerNotice: null,
@@ -270,6 +278,7 @@ export function resetSession(state: HostState, kind: SessionResetKind): HostStat
     activity: IDLE_ACTIVITY,
     starting: false,
     startRequestId: null,
+    planRevision: undefined,
     dockExpanded: nextDock(state.dockExpanded, 'session-reset'),
   };
   if (kind === 'empty') return next;
@@ -279,6 +288,9 @@ export function resetSession(state: HostState, kind: SessionResetKind): HostStat
   next.turnLost = false;
   next.isExecuting = false;
   next.held = EMPTY_HOLD;
+  next.queue = [];
+  // A composer drawn for another session must not take it again: its files are the old session's.
+  next.unsent = null;
   next.stopped = kind === 'new';
   next.sessionCleared = kind === 'new';
   return next;
@@ -390,7 +402,7 @@ export function reduceHost(state: HostState, action: HostAction): HostState {
     case 'planUpdated': {
       if (state.stopped) return state;
       const incoming: SurfacePlan | null = action.plan ?? null;
-      let next: HostState = { ...state, plan: incoming };
+      let next: HostState = { ...state, plan: incoming, planRevision: incoming?.revision ?? state.planRevision };
       // Not a turn's end: a run's status tick arrives mid-turn too, and the
       // host's `plannerTurn` is what says a turn is over.
       if (incoming) {
@@ -464,6 +476,8 @@ export function reduceHost(state: HostState, action: HostAction): HostState {
       return {
         ...state,
         run: action.view,
+        // A patch another client made is told by the run view alone; only a change of its word is news.
+        planRevision: action.view.revision !== undefined && action.view.revision !== state.run.revision ? action.view.revision : state.planRevision,
         activity,
         checkpoint,
         answeredCheckpoint: answered ? state.answeredCheckpoint : null,
@@ -548,12 +562,18 @@ export function reduceHost(state: HostState, action: HostAction): HostState {
     case 'heldPrompts':
       return { ...state, held: action.prompts };
 
+    case 'sharedQueue':
+      return { ...state, queue: action.queue };
+
     // The held message's turn is a new one, as the user's own send is (turnRequested).
     case 'heldPromptsSent':
       return { ...state, error: '', errorCode: undefined, errorResend: undefined, errorSignIn: undefined };
 
     case 'promptUnsent':
-      return { ...state, unsent: { text: action.text, seq: (state.unsent?.seq ?? 0) + 1 } };
+      return {
+        ...state,
+        unsent: { text: action.text, seq: (state.unsent?.seq ?? 0) + 1, ...(action.attachments?.length ? { attachments: action.attachments } : {}) },
+      };
 
     case 'setTaskSkills':
       return { ...state, taskSkills: action.skills ?? [] };

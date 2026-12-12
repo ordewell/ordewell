@@ -50,6 +50,7 @@ function updater(install: 'error' | 'stall'): UpdaterPort {
     autoInstallOnAppQuit: false,
     allowDowngrade: false,
     allowPrerelease: false,
+    disableDifferentialDownload: false,
     checkForUpdates: async () => ({ isUpdateAvailable: true, updateInfo: { version: '1.4.0' } }),
     downloadUpdate: async () => [],
     quitAndInstall: () => {

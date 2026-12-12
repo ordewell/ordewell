@@ -5,7 +5,7 @@ import { ChatRouter, type ChatHostPort, type ChatSessionHost, type SessionPort, 
 import { markWalkthroughStep } from '../firstRun';
 import { handleIsolationAction, mergePort } from './isolation';
 import {
-  handleAddTask, handleCheckpointAnswer, handleEscalationAnswer, handleResolveApproval, handleNewSession, handleRemoveTask,
+  handleAddTask, handleAttachFiles, handleCheckpointAnswer, handleEscalationAnswer, handleResolveApproval, handleNewSession, handleRemoveAttachments, handleRemoveTask,
   handleSendMessage, handleSendMessageNow, handleStopPlanning, handleTaskControl, handleTaskEdit, taskControlPort, type PlanManagerDeps,
 } from './PlanManager';
 
@@ -87,10 +87,11 @@ function sessionPort(deps: WebviewRouterDeps): SessionPort {
     answering: () => deps.isGeneratingPlan(),
     converse: async (text, turn) => {
       markWalkthroughStep('goalGiven');
-      if (turn.now) return handleSendMessageNow(text, deps);
+      if (turn.now) return handleSendMessageNow(text, deps, turn.attachments);
       // A turn that started reported its own failure; one refused before it began is given back.
-      return handleSendMessage(text, deps, turn.runners ? [...turn.runners] : deps.getPendingRunners(), deps.setPendingRunners);
+      return handleSendMessage(text, deps, turn.runners ? [...turn.runners] : deps.getPendingRunners(), deps.setPendingRunners, turn.attachments);
     },
+    attach: (files) => handleAttachFiles(files, deps),
   };
 }
 
@@ -101,6 +102,7 @@ function hostPort(deps: WebviewRouterDeps, chat: () => ChatSessionHost): ChatHos
     refreshModels: () => extension.refreshModels(),
     slashCommand: (text) => extension.runSlashCommand(text),
     stopPlanning: () => handleStopPlanning(deps),
+    removeAttachments: () => handleRemoveAttachments(deps),
     newSession: () => handleNewSession(deps),
     setPlanner: (provider, requestId) => extension.setPlanner(provider, requestId),
     setPlannerModel: (modelId, effort) => extension.setPlannerModel(modelId, effort),

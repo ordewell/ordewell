@@ -33,12 +33,26 @@ export interface SealedRunOptions {
    */
   worktrees?: readonly string[];
   /**
+   * Of a repo group's `worktrees`, the ones a sealed run may write: those of
+   * the repos its task declares (ADR-0014). The rest stay readable, and their
+   * `.git` protected as before. Left out, every worktree is writable.
+   */
+  writes?: readonly string[];
+  /**
    * Every `.git` entry the writable directory held before the task's first
    * sealed run, which a sealed run may not change (ADR-0046). The worktree
    * roots above cover their own `.git`; this covers a submodule's file and a
    * vendored repository, whose content a run could otherwise rearm.
    */
   gitEntries?: readonly SandboxGitEntry[];
+  /**
+   * The session's attachments folder, where a runner reads the files a person
+   * sent in place: readable, and never writable nor under the workspace's
+   * throwaway overlay, so a write there fails rather than seeming to succeed.
+   * Listed apart from the workspace, since a child plan's workspace is a task
+   * worktree that does not hold it.
+   */
+  attachments?: string;
   /**
    * A harness's short per-session temporary directory, writable besides the
    * scratch one (ADR-0036 N2). A native shell needs it: Claude Code writes the
@@ -255,8 +269,10 @@ export function sealedShellProfile(
   // read-only, so a sealed run cannot plant a repository there (ADR-0046). One
   // repository keeps its writable directory whole.
   const groupRoot = writable !== undefined && worktrees.length > 0 && worktrees.every((worktree) => strictlyWithin(worktree, writable));
+  const writes = opts.writes;
+  const groupWrites = writes ? worktrees.filter((worktree) => writes.includes(worktree)) : worktrees;
   return {
-    write: [opts.scratch, ...(groupRoot ? worktrees : writable ? [writable] : []), opts.tmpdir].filter((p): p is string => !!p),
+    write: [opts.scratch, ...(groupRoot ? groupWrites : writable ? [writable] : []), opts.tmpdir].filter((p): p is string => !!p),
     // Seatbelt refuses a link by its type; under bubblewrap the task shell removes those leading out once the run ends (ADR-0046).
     ...(writable && host.platform === 'darwin' ? { linkless: [writable] } : {}),
     // Keep each worktree's `.git` the repository's, so git run outside the sandbox never loads one a sealed run planted (ADR-0046).
@@ -265,7 +281,7 @@ export function sealedShellProfile(
     ...(gitEntries.length ? { gitEntries } : {}),
     // The whole writable directory, since a repo group's runner starts its git at the task workspace's root, which holds no worktree's `.git`.
     ...(writable && host.platform === 'darwin' ? { gitless: [writable] } : {}),
-    read: [...host.reads, opts.workspace],
+    read: [...host.reads, opts.workspace, ...(opts.attachments ? [opts.attachments] : [])],
     ...(host.overlay ? { throwaway: [opts.workspace] } : {}),
     masked: host.masked,
     network: opts.network === true,
@@ -533,11 +549,15 @@ export class PlannerShellSandbox {
     if (!availability.available || !availability.sealed.available) throw new Error('sealed runs are unavailable on this machine');
     // Canonical, because Seatbelt matches the path the kernel resolves, and the workspace is where the command starts.
     const canonical = (p: string) => fsSync.realpathSync(p);
+    // A session that was sent no file has no folder, and a mount of nothing would fail the run.
+    const attachments = opts.attachments ? defaultStat(opts.attachments) : null;
     return availability.backend.wrap(this.invocation(shell), availability.sealed.profile({
       scratch: this.scratchDir('sealed'),
       workspace: canonical(opts.workspace),
+      ...(attachments?.directory ? { attachments: attachments.canonical } : {}),
       ...(opts.writable ? { writable: canonical(opts.writable) } : {}),
       ...(opts.worktrees ? { worktrees: opts.worktrees.map(canonical) } : {}),
+      ...(opts.writes ? { writes: opts.writes.map(canonical) } : {}),
       ...(opts.gitEntries ? { gitEntries: canonicalGitEntries(opts.gitEntries) } : {}),
       ...(opts.limits ? { limits: opts.limits } : {}),
     }));

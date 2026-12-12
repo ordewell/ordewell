@@ -62,7 +62,8 @@ that depends on.**
   model. It is an ops task by its type, so it carries no `ops` mark, and
   everything this ADR says of where and when ops tasks run holds for it: the
   workspace root, the merge gate, the Merge-all exclusion and the tracked-file
-  check. Only its evidence differs (see Running ops tasks).
+  check, unless it is marked as working outside the checkout (below). Only its
+  evidence differs (see Running ops tasks).
 - **Only top-level tasks.** A subtask runs with its parent.
 - **The planner sets it** by one test — is the task's result a file change? —
   and splits a mixed request into a change and an ops task that depends on it
@@ -152,7 +153,7 @@ that depends on.**
   of truth, as for shared paths (ADR-0014).
 - **Merge all holds for a running ops task, unless the user confirms it.** An
   ops task does not start during a merge, and a merge does not start while an
-  ops task runs: it would rewrite files the task may be reading, building or
+  ops task runs (a script that works outside the checkout is no such task, above): it would rewrite files the task may be reading, building or
   committing, the one collision the planner cannot order, because the merge is
   the user's. Only the user can say an ops task works outside their checkout
   (a deployment, a cloud setting), so only the user's own Merge all goes beside
@@ -215,6 +216,47 @@ that depends on.**
 
 - **Below the root (ADR-0055 D2, D10).** No ops task runs in a child plan: it is refused at plan time. A child's gate means the delegated task's branch, and a script task marked `readOnly` runs sealed in a worktree of its own, so it is no ops task and passes no gate ([ADR-0055](../supervision/0055-a-delegated-task-is-a-child-plan-behind-the-runner-seam.md) D8).
 
+### A script that works outside the checkout
+
+- **A script task that only sleeps, waits or polls something elsewhere is
+  marked `outsideCheckout: true`.** Watching CI, waiting for a release, a
+  registry or a timer reads nothing of the user's checkout, yet as an ops task
+  it held every merge for as long as it ran, and waited at a gate for work it
+  never reads. Absent or `false` means an ordinary script task, so saved plans
+  need no migration, and a saved value that is not a literal `true` is read as
+  none.
+- **Script tasks only.** `submit_plan`, `edit_plan`, `run_script` and the
+  user's edit take it; on an AI, manual or delegated task it is refused,
+  saying that such a task works in the checkout or a worktree. A script's body
+  is literal, so where it works can be read off what the user consents to; an
+  AI ops task's cannot be known before it runs. So the mark is part of the
+  consent: `run_script`'s card says such a script runs from a scratch folder
+  outside the checkout, past its gate and beside every merge, and an edit
+  that sets or clears the mark takes the task's approval back, as a changed
+  body does (ADR-0035). A read-only script runs sealed
+  in a worktree of its own whatever it is marked (ADR-0055 D8). It leaves the
+  task when the task stops being a script.
+- **Where it runs.** On this host, from a fresh scratch folder in the system's
+  temporary folder, made as its attempt opens and removed as the attempt ends,
+  with the variables of the workspace root, as every script has (ADR-0016).
+  Under the `containers` setting it runs in its container's copy, as any
+  script does (ADR-0059 L5).
+- **What it holds.** Nothing: it is not counted by the Merge-all exclusion, so
+  the user's Merge all, automatic merges at gates and at the end of a run, and
+  the supervisor's and the planner's `merge_all` go beside it with no one
+  asked, and it is never named as what an automatic merge waits for. It starts
+  during a merge.
+- **No merge gate.** It starts once its dependencies are done, merged or not.
+- **No checkout check.** It decides no isolation, and its run takes no
+  tracked-file snapshot.
+- Otherwise it is an ops task: top-level only, refused below the root unless
+  sealed, never in a worktree, landing nothing.
+- **The planner marks a script that only waits** (CI, GitHub, a registry, a
+  release, a timer) and never one that builds, pushes, or reads or writes the
+  checkout; such a script names what it reads in full (`gh --repo owner/name`),
+  as its folder is no repository. The plan rows show it as a script task: the
+  kind tag is one per row, and the mark adds none.
+
 ### Isolation is decided at the first change task
 
 An ops task needs no isolation, so a run decides whether it isolates **when its
@@ -239,12 +281,16 @@ it.
 - **Rejected: Merge all and ops tasks never overlap, the user's merge
   included.** The first design. Most ops tasks act outside the checkout, so the
   hold made the user wait out a pipeline to merge work it never touches.
-- **Deferred: a planner-set "works outside the checkout" mark on an ops task.**
-  A merge, automatic ones included, could go beside a task so marked with no
-  one asked. It rests on the planner's judgement of where a task works, which
-  the tree check catches only after the fact, so it waits until unattended
-  merges beside ops tasks are needed; the user's confirmation covers the case
-  where someone is there to ask.
+- **Deferred: a planner-set "works outside the checkout" mark on an AI ops
+  task.** Decided for script tasks above, whose literal body shows where they
+  work. On an AI ops task it would rest on the planner's judgement of where a
+  task works, which the tree check catches only after the fact; the user's
+  confirmation covers the case where someone is there to ask.
+- **Rejected: run a waiting script beside merges without a mark.** Which
+  scripts only wait cannot be read from a body reliably (`gh` both watches and
+  pushes), so the planner says it, and the plan records it.
+- **Rejected: run a marked script in the checkout, only unheld.** A merge
+  would rewrite the folder it runs in; a scratch folder makes the mark true.
 - **Rejected: run ops tasks one at a time.** Most share nothing. The only
   overlap that needs code is with the user's merge; the rest is ordering the
   planner already does with dependencies.
@@ -313,3 +359,4 @@ it.
 - 2026-12-02 — at Act an ops task's tracked changes are attributed, the named kept and its own unrequested ones reverted after a patch is saved ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
 - 2026-12-04 — an ops task's prompt says the checkout's install is every task's, and where an install runs from (ADR-0013).
 - 2026-12-07: an automatic merge that waits for a running ops task is said, wakes the supervisor and lists its gate; it had waited in silence, with the gate hidden as one that merges by itself.
+- 2026-12-11 — the deferred "works outside the checkout" mark is decided for script tasks: `outsideCheckout: true` runs one from a scratch folder, beside every merge and past its merge gate. Two scripts that only slept or polled `gh` had held two gates for over a day.

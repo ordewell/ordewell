@@ -17,8 +17,10 @@ import PlanCardGroup from './components/PlanCardGroup';
 import DecisionRecordPanel from './components/DecisionRecordPanel';
 import PlanApprovalCard from './components/PlanApprovalCard';
 import { SpeakerLabelsContext } from './speakerLabels';
+import { RemoveAttachmentsContext } from './removeAttachments';
 import UsageLine from './components/UsageLine';
 import PendingMessages, { type PendingMessage } from './components/PendingMessages';
+import { PlanRevisionContext } from './planRevision';
 import HandoffCard from './components/HandoffCard';
 import CheckpointPanel from './components/CheckpointPanel';
 import RunSettingsBlock from './components/RunSettingsBlock';
@@ -36,7 +38,7 @@ import { INBOX_OFF_NOTE, useInboxPrefs } from './inboxView';
 import { useEscalationAnswers } from './components/escalationAnswers';
 import { ROOT_ANSWERS, useChildAnswers, useChildDrafts } from './childDrafts';
 import { isBuiltinSlashCommand, slashHelp } from '../shared/slashCommands';
-import type { EscalationAnswer, HostToWebview, PlannerBackend, SettingsChange } from '../shared/protocol';
+import type { EscalationAnswer, HostToWebview, PlannerBackend, SettingsChange, SentFile } from '../shared/protocol';
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks } from '../shared/conversationPatch';
 import { useChatBridge } from '../bridge';
 import { ModelDiscoveryContext, RunnerModelNotesContext } from './modelLoading';
@@ -152,7 +154,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   const delegationOffered = useDelegationOffered() || told;
   const {
     conversation, plan, isExecuting, isResearchActive, error, models, modelsByRunner,
-    runnerList, enabledRunnerIds, pendingRunners, pendingPlanner, modelAllowlist, held, unsent, modesByRunner, runnerNotice, modelConfig,
+    runnerList, enabledRunnerIds, pendingRunners, pendingPlanner, modelAllowlist, held, queue, planRevision, unsent, modesByRunner, runnerNotice, modelConfig,
     modelOptions, configuredProviders, providersKnown, planner, plannerKnown, plannerDetecting, runnersKnown, detectionError, isReady, modelDiscoveryErrors,
     runnerDiscoveryErrors, plannerDiscoveryErrors, modelDiscovery,
     skills, taskSkills, checkpoint, taskOutput, run, activity, starting, dockExpanded, dockHeight, settingsRequest, accountLimits, plannerTurnStartedAt,
@@ -261,7 +263,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   // The pinned working line and the stack of queued prompts above the
   // composer take height from the list: each must be followed too, or the
   // newest output ends up past the fold.
-  const followRef = useFollowOutput<HTMLDivElement>([blocks, held, plannerBusy], { follow: hasContent });
+  const followRef = useFollowOutput<HTMLDivElement>([blocks, held, queue, plannerBusy], { follow: hasContent });
   const messageListCallbackRef = useCallback((el: HTMLDivElement | null) => {
     messageListRef.current = el;
     followRef(el);
@@ -401,7 +403,8 @@ export default function App({ layout = 'chat', selection, goal }: {
   const { update: updateInboxView } = inboxView;
   const handleToggleInbox = useCallback(() => updateInboxView({ open: !inboxView.open }), [inboxView.open, updateInboxView]);
 
-  const handleSend = useCallback((text: string) => {
+  const handleSend = useCallback((text: string, files?: SentFile[]) => {
+    const attachments = files ? { attachments: files } : {};
     if (text === '/new') {
       const hasContent = blocksRef.current.length > 0 || planRef.current !== null;
       if ((hasContent || processingRef.current) && !showNewSessionConfirm) {
@@ -426,12 +429,13 @@ export default function App({ layout = 'chat', selection, goal }: {
 
     if (text.startsWith('/')) {
       dispatch({ type: 'commandSent' });
-      bridge.post({ type: 'sendMessage', text, runners, typed: true });
+      // A built-in's files stay in the composer (ChatInput's takeFiles); a skill's go with it.
+      bridge.post({ type: 'sendMessage', text, runners, typed: true, ...attachments });
       return;
     }
 
     if (plannerBusy) {
-      bridge.post({ type: 'holdPrompt', text });
+      bridge.post({ type: 'holdPrompt', text, ...attachments });
       return;
     }
 
@@ -441,7 +445,7 @@ export default function App({ layout = 'chat', selection, goal }: {
     // Locked at once rather than when the turn opens: the host may take a
     // moment to start it, and a second send in between would race the first.
     dispatch({ type: 'turnRequested' });
-    bridge.post({ type: 'sendMessage', text, runners, typed: true });
+    bridge.post({ type: 'sendMessage', text, runners, typed: true, ...attachments });
   }, [runners, handleNewSession, showNewSessionConfirm, plannerBusy, inboxView.enabled, updateInboxView]);
 
   // The pills are the saved choice every surface and planner turn reads
@@ -472,26 +476,31 @@ export default function App({ layout = 'chat', selection, goal }: {
     setPlan((current) => (current ? { ...current, tasks: patchIn(current.tasks) } : current));
   }, []);
 
-  const handlePromptChange = useCallback((taskId: string, prompt: string) => {
-    bridge.post({ type: 'editTask', taskId, edit: { kind: 'prompt', prompt } });
+  // The plan an edit is made on, for a host that refuses one made on an old plan.
+  const revisionRef = useRef(planRevision);
+  revisionRef.current = planRevision;
+  const madeOn = useCallback((revision = revisionRef.current) => (revision === undefined ? {} : { revision }), []);
+
+  const handlePromptChange = useCallback((taskId: string, prompt: string, revision?: string) => {
+    bridge.post({ type: 'editTask', taskId, edit: { kind: 'prompt', prompt }, ...madeOn(revision) });
     echoTask(taskId, { prompt, description: prompt });
-  }, [echoTask]);
+  }, [echoTask, madeOn]);
 
   // No optimistic removal: the host asks for confirmation, so the card must
   // survive a "Cancel" and only disappear when the host echoes the new plan.
   const handleRemoveTask = useCallback((taskId: string) => {
-    bridge.post({ type: 'removeTask', taskId });
-  }, []);
+    bridge.post({ type: 'removeTask', taskId, ...madeOn() });
+  }, [madeOn]);
 
   // Not echoed either: the host validates the edit against the whole graph and
   // refuses some lists, so the checkboxes must show what was accepted.
   const handleDependenciesChange = useCallback((taskId: string, dependencies: string[]) => {
-    bridge.post({ type: 'editTask', taskId, edit: { kind: 'dependencies', dependencies } });
-  }, []);
+    bridge.post({ type: 'editTask', taskId, edit: { kind: 'dependencies', dependencies }, ...madeOn() });
+  }, [madeOn]);
 
   const handleAddTask = useCallback((draft: TaskDraft) => {
-    bridge.post({ type: 'addTask', draft });
-  }, []);
+    bridge.post({ type: 'addTask', draft, ...madeOn() });
+  }, [madeOn]);
 
   // Activation-time discovery can cache a degraded (empty) catalog for a runner
   // that was cold or unconfigured at that moment (see ModelDiscovery's
@@ -541,33 +550,33 @@ export default function App({ layout = 'chat', selection, goal }: {
   }, []);
 
   const handleModelChange = useCallback((taskId: string, assignment: TaskModelAssignment) => {
-    bridge.post({ type: 'editTask', taskId, edit: { kind: 'model', assignment } });
+    bridge.post({ type: 'editTask', taskId, edit: { kind: 'model', assignment }, ...madeOn() });
     echoTask(taskId, { assignedModel: assignment });
-  }, [echoTask]);
+  }, [echoTask, madeOn]);
 
   // Only the runner is echoed optimistically. The model, effort and mode that
   // follow from it come from the new runner's catalog, which only the host can
   // read — guessing them here would display an unspawnable assignment until the
   // retargeted plan arrives.
   const handleRunnerChange = useCallback((taskId: string, runner: string) => {
-    bridge.post({ type: 'editTask', taskId, edit: { kind: 'runner', runner } });
+    bridge.post({ type: 'editTask', taskId, edit: { kind: 'runner', runner }, ...madeOn() });
     echoTask(taskId, { assignedRunner: runner });
-  }, [echoTask]);
+  }, [echoTask, madeOn]);
 
   const handleModeChange = useCallback((taskId: string, mode: string) => {
-    bridge.post({ type: 'editTask', taskId, edit: { kind: 'mode', mode } });
+    bridge.post({ type: 'editTask', taskId, edit: { kind: 'mode', mode }, ...madeOn() });
     echoTask(taskId, { taskMode: mode });
-  }, [echoTask]);
+  }, [echoTask, madeOn]);
 
   const handleSkillsChange = useCallback((taskId: string, skills: string[]) => {
-    bridge.post({ type: 'editTask', taskId, edit: { kind: 'skills', skills } });
+    bridge.post({ type: 'editTask', taskId, edit: { kind: 'skills', skills }, ...madeOn() });
     echoTask(taskId, { skills: skills.length > 0 ? skills : undefined });
-  }, [echoTask]);
+  }, [echoTask, madeOn]);
 
   const handleOpsChange = useCallback((taskId: string, ops: boolean) => {
-    bridge.post({ type: 'editTask', taskId, edit: { kind: 'ops', ops } });
+    bridge.post({ type: 'editTask', taskId, edit: { kind: 'ops', ops }, ...madeOn() });
     echoTask(taskId, { ops });
-  }, [echoTask]);
+  }, [echoTask, madeOn]);
 
   const handleRetry = useCallback((taskId: string) => {
     bridge.post({ type: 'sendSystemCommand', command: 'retry', taskId });
@@ -697,15 +706,18 @@ export default function App({ layout = 'chat', selection, goal }: {
   // running it is a plain send. A built-in slash command is the host's either
   // way — the hold never applies to commands — but a skill invocation
   // (`/name …`) is a planner prompt, so Send now stops the turn.
-  const handleSendNow = useCallback((text: string) => {
-    if (isBuiltinSlashCommand(text) || (!plannerBusy && text)) {
-      handleSend(text);
+  const handleSendNow = useCallback((text: string, files?: SentFile[]) => {
+    if (isBuiltinSlashCommand(text) || (!plannerBusy && (text || files))) {
+      handleSend(text, files);
       return;
     }
     if (!plannerBusy) return;
     setStopArmed(false);
-    bridge.post({ type: 'sendMessageNow', text });
+    bridge.post({ type: 'sendMessageNow', text, ...(files ? { attachments: files } : {}) });
   }, [plannerBusy, handleSend]);
+
+  // The host asks before anything is deleted.
+  const removeAttachments = useCallback(() => bridge.post({ type: 'removeAttachments' }), []);
 
   // The held group's own Send all now sends only what is held; the composer's
   // draft stays where it is.
@@ -714,15 +726,26 @@ export default function App({ layout = 'chat', selection, goal }: {
     bridge.post({ type: 'sendMessageNow', text: '' });
   }, []);
 
-  // Prompts held for the next planner turn. Only the newest carries the ×:
-  // unsend always takes the newest, as Esc does, so it never promises another.
-  const pending = useMemo((): PendingMessage[] => held.map((text, index) => ({
-    key: String(index),
-    text,
-    state: 'queued',
-    onRemove: index === held.length - 1 ? () => handleUnsend(composerEmptyRef.current) : undefined,
-    removeTitle: 'Take back (Esc)',
-  })), [held, handleUnsend]);
+  // Prompts waiting for the next planner turn: the queue every client of the
+  // session shares, any of which can be removed by name, then what this chat
+  // still holds itself. Only the newest held carries the ×: unsend takes it, as
+  // Esc does, so it never promises another.
+  const pending = useMemo((): PendingMessage[] => [
+    ...queue.map(({ id, text, own }): PendingMessage => ({
+      key: id,
+      text,
+      state: 'queued',
+      onRemove: () => bridge.post({ type: 'unqueuePrompt', id, toComposer: composerEmptyRef.current }),
+      removeTitle: own ? 'Take back' : 'Remove this message',
+    })),
+    ...held.map(({ text }, index): PendingMessage => ({
+      key: String(index),
+      text,
+      state: 'queued',
+      onRemove: index === held.length - 1 ? () => handleUnsend(composerEmptyRef.current) : undefined,
+      removeTitle: 'Take back (Esc)',
+    })),
+  ], [queue, held, handleUnsend]);
 
   const stopTurn = useCallback(() => {
     dispatch({ type: 'turnStopped' });
@@ -738,7 +761,8 @@ export default function App({ layout = 'chat', selection, goal }: {
       return true;
     }
     if (!plannerBusy) return false;
-    if (held.length > 0) {
+    // Esc takes back only what this client typed; another's goes by its ×.
+    if (held.length > 0 || queue.some((p) => p.own)) {
       setStopArmed(false);
       handleUnsend(composerEmpty);
     } else if (stopArmed) {
@@ -748,7 +772,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       setStopArmed(true);
     }
     return true;
-  }, [expandedTaskId, plannerBusy, held, stopArmed, handleUnsend, stopTurn]);
+  }, [expandedTaskId, plannerBusy, held, queue, stopArmed, handleUnsend, stopTurn]);
 
   // Esc closes an open card first, wherever in this app focus is. Inner
   // handlers (card editors, pickers, the input) mark theirs with
@@ -851,6 +875,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       runnerProvider: opt.apiProvider,
       runnerProviderLabel: opt.apiProvider ? API_PROVIDER_LABELS[opt.apiProvider] : undefined,
       variants: [],
+      ...(opt.readsImages !== undefined ? { readsImages: opt.readsImages } : {}),
     })),
     [modelOptions],
   );
@@ -888,6 +913,9 @@ export default function App({ layout = 'chat', selection, goal }: {
       thinkingEffort: planner.effort as TaskModelAssignment['thinkingEffort'],
     };
   }, [modelConfig, listedPlannerModels, planner.runner, planner.effort]);
+
+  // Unknown (a runner's own catalog, or one that lists no inputs) keeps the composer's note up.
+  const plannerReadsImages = listedPlannerModels.find((m) => m.modelId === modelConfig?.orchestrator)?.readsImages;
 
   const refusedPlannerModel = useMemo(() => {
     const saved = modelConfig?.orchestrator;
@@ -1341,6 +1369,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   if (layout === 'plan') {
     return (
       <RunnerNamesContext.Provider value={runnerLabelMap}>
+      <PlanRevisionContext.Provider value={planRevision}>
       <ModelDiscoveryContext.Provider value={modelDiscovery}>
       <RunnerModelNotesContext.Provider value={runnerDiscoveryErrors}>
       <DelegationOfferedContext.Provider value={delegationOffered}>
@@ -1354,12 +1383,14 @@ export default function App({ layout = 'chat', selection, goal }: {
       </DelegationOfferedContext.Provider>
       </RunnerModelNotesContext.Provider>
       </ModelDiscoveryContext.Provider>
+      </PlanRevisionContext.Provider>
       </RunnerNamesContext.Provider>
     );
   }
 
   return (
     <RunnerNamesContext.Provider value={runnerLabelMap}>
+    <PlanRevisionContext.Provider value={planRevision}>
     <ModelDiscoveryContext.Provider value={modelDiscovery}>
     <RunnerModelNotesContext.Provider value={runnerDiscoveryErrors}>
     <DelegationOfferedContext.Provider value={delegationOffered}>
@@ -1388,6 +1419,7 @@ export default function App({ layout = 'chat', selection, goal }: {
     />}
     {/* Hidden, not unmounted: the composer's draft and the scroll position are the root's own. */}
     <SpeakerLabelsContext.Provider value={layout === 'conversation'}>
+    <RemoveAttachmentsContext.Provider value={removeAttachments}>
     <ErrorSignInContext.Provider value={errorSignIn}>
     <div className={`chat-container chat-layout-${layout}`} tabIndex={-1} hidden={inChild} ref={chatContainerRef}>
       {!inChild && childNotice.message && <p role="status">{childNotice.message}</p>}
@@ -1738,13 +1770,13 @@ export default function App({ layout = 'chat', selection, goal }: {
 
       <PlannerPauseBar pause={plan?.plannerContextPause} busy={plannerBusy} onRetry={handleRetryCompaction} onStop={stopTurn} />
 
-      <PendingMessages messages={pending} onSendAllNow={plannerBusy ? handleSendHeldNow : undefined} />
+      <PendingMessages messages={pending} onSendAllNow={plannerBusy || queue.length > 0 ? handleSendHeldNow : undefined} />
 
       <ChatInput
         key={composerSession}
         onSend={handleSend}
         onSendNow={handleSendNow}
-        heldCount={held.length}
+        heldCount={held.length + queue.length}
         onEmptyChange={handleComposerEmpty}
         onStop={stopTurn}
         onEscape={handleEscape}
@@ -1755,14 +1787,17 @@ export default function App({ layout = 'chat', selection, goal }: {
         isTurnRunning={plannerBusy}
         unsent={unsent}
         skills={skills}
+        readsImages={plannerReadsImages}
       />
     </div>
     </ErrorSignInContext.Provider>
+    </RemoveAttachmentsContext.Provider>
     </SpeakerLabelsContext.Provider>
     </OpenPatchContext.Provider>
     </DelegationOfferedContext.Provider>
     </RunnerModelNotesContext.Provider>
     </ModelDiscoveryContext.Provider>
+    </PlanRevisionContext.Provider>
     </RunnerNamesContext.Provider>
   );
 }

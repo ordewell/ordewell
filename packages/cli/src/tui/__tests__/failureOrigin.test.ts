@@ -61,7 +61,7 @@ describe('a failure that is not the planner turn\'s', () => {
     const { state, effects } = await settle(midTurn(), { type: 'openTaskLog', sessionId: 's1', taskId: 'a' }, { getTaskLogAttempts: rejects });
 
     expect(chatActivity(state)?.label).toBe('Planning…');
-    expect(state.queuedPrompts).toEqual(['and a README']);
+    expect(state.queuedPrompts).toEqual([{ text: 'and a README' }]);
     expect(effects).toEqual([]);
     expect(messagesOf(state).at(-1)).toMatchObject({ role: 'error', text: 'socket hang up' });
   });
@@ -70,7 +70,7 @@ describe('a failure that is not the planner turn\'s', () => {
     const { state, effects } = await settle(midTurn(), { type: 'respondApproval', sessionId: 's1', approvalId: 'ap1', granted: true }, { respondToApproval: rejects });
 
     expect(chatActivity(state)?.label).toBe('Planning…');
-    expect(state.queuedPrompts).toEqual(['and a README']);
+    expect(state.queuedPrompts).toEqual([{ text: 'and a README' }]);
     expect(effects).toEqual([]);
     expect(messagesOf(state).at(-1)).toMatchObject({ role: 'error', text: 'Could not deliver the approval answer: the planner will treat it as denied.' });
   });
@@ -81,7 +81,7 @@ describe('a failure that is not the planner turn\'s', () => {
     const { state, effects } = await settle(midTurn(), { type: 'openTaskLog', sessionId: 's1', taskId: 'a' }, { getTaskLogAttempts: refused });
 
     expect(chatActivity(state)?.label).toBe('Planning…');
-    expect(state.queuedPrompts).toEqual(['and a README']);
+    expect(state.queuedPrompts).toEqual([{ text: 'and a README' }]);
     expect(effects).toEqual([]);
     expect(messagesOf(state).at(-1)?.text).toContain('3742');
   });
@@ -110,7 +110,7 @@ describe('a failure of the planner turn itself', () => {
     });
 
     expect(chatActivity(state)?.label).toBe('Waiting for the planner…');
-    expect(state.queuedPrompts).toEqual(['and a README']);
+    expect(state.queuedPrompts).toEqual([{ text: 'and a README' }]);
     expect(effects).toEqual([]);
   });
 

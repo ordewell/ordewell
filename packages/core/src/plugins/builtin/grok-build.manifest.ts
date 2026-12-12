@@ -91,7 +91,8 @@ export const GROK_BUILD_MANIFEST: RunnerManifest = {
   // auth-required error, which the adapter words as "not signed in", and
   // with only XAI_API_KEY it asks for an `authenticate` call Ordewell never
   // makes (ADR-0060), naming no auth method.
-  auth: { loginArgs: ['login'], signedOut: /Authentication required|no auth method id provided/i },
+  // `--device-auth` prints a link and a code, so the browser can be on another machine.
+  auth: { loginArgs: ['login'], remoteLoginArgs: ['login', '--device-auth'], signedOut: /Authentication required|no auth method id provided/i },
   signIn: 'run grok and sign in with your grok.com account there',
   firstUseNotice: GROK_FIRST_USE_NOTICE,
   // Only on its own sign-in: on Ordewell's key it reaches OpenRouter, not xAI.

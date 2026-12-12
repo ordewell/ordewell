@@ -396,7 +396,7 @@ describe('Merge all at the end of the run', () => {
     await vi.waitFor(() => expect(messages.some((m) => m.type === 'execution_complete')).toBe(true));
 
     expect(merged(iso)).toHaveLength(1);
-    expect(notices.map((n) => n.message)).toContain('Automatic Merge all at the end of the run stopped. The run is handed over to you to merge.');
+    expect(notices.map((n) => n.message)).toContain('Automatic Merge all at the end of the run stopped: merging into your branch conflicts: merge it with git and resolve the conflict, or change your branch so it no longer conflicts. The run is handed over to you to merge; Ordewell tries again by itself once your checked-out branch moves, or when you use Merge all.');
     expect(handoffs(messages)).toEqual([expect.objectContaining({ landed: [expect.objectContaining({ taskId: 'c1' })] })]);
     expect(messages.findIndex((m) => m.type === 'isolation_merge')).toBeLessThan(messages.findIndex((m) => m.type === 'isolation_handoff'));
   });
@@ -415,7 +415,7 @@ describe('Merge all at the end of the run', () => {
     expect(session.isolationView()?.handoff.landed).toHaveLength(1);
   });
 
-  it('does not merge again once a gate merge stopped: the run is handed over', async () => {
+  it('does not merge again at the run\'s end while a gate merge waits for the user: the run is handed over', async () => {
     const iso = new FakeWorktreeIsolation();
     iso.mergeResult = { outcome: 'conflict', repo: '.' };
     const { session, pass, messages } = harness(iso);
@@ -429,6 +429,30 @@ describe('Merge all at the end of the run', () => {
 
     expect(merged(iso)).toHaveLength(1);
     expect(handoffs(messages)).toHaveLength(1);
+  });
+
+  it('merges at the run\'s end once what stopped a gate merge clears: automatic merging is not off for the run', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    cleanup.push(() => vi.useRealTimers());
+    const iso = new FakeWorktreeIsolation();
+    iso.mergeResult = { outcome: 'conflict', repo: '.' };
+    const { session, pass, messages } = harness(iso);
+    mergesAtGatesIn(session, true);
+    session.loadPlan(plans([change, user]), 'goal', '/repo');
+    await session.execute({ command: 'run_plan' }, { kind: 'user' });
+    pass();
+    await vi.waitFor(() => expect(session.mergeGate('u2')).toEqual(['c1']));
+    await session.execute({ command: 'mark_complete', task: 'u2' }, { kind: 'user' });
+    await vi.waitFor(() => expect(handoffs(messages)).toHaveLength(1));
+
+    // The user sorts the conflict out in their checkout, which moves its HEAD.
+    iso.heads = { '.': 'head-2' };
+    iso.mergeResult = { outcome: 'merged' };
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    await vi.waitFor(() => expect(messages).toContainEqual({ type: 'isolation_merge', result: { outcome: 'merged' }, trigger: { kind: 'run_end' } }));
+    expect(merged(iso)).toHaveLength(2);
+    await vi.waitFor(() => expect(session.isolationView()).toBeNull());
   });
 
   it('leaves a run merged in full at its gates as before: cleared, with nothing more to merge', async () => {
@@ -605,7 +629,7 @@ function repo(): string {
 }
 
 describe('automatic gate merging with real git', () => {
-  it.each(['conflict', 'dirty'] as const)('aborts a %s and leaves HEAD, index and user files untouched', async (reason) => {
+  it.each(['conflict', 'dirty'] as const)('stops on a %s and leaves HEAD, index and user files untouched', async (reason) => {
     const root = repo();
     const iso = createWorktreeIsolation({ config: fakeConfig({ worktreeIsolation: true }), resolvePath: async () => process.env.PATH ?? '' });
     const { session, spawn, pass, notices } = harness(iso, root);
@@ -623,13 +647,105 @@ describe('automatic gate merging with real git', () => {
     }
     const before = [git(root, 'rev-parse', 'HEAD'), git(root, 'ls-files', '-s'), git(root, 'status', '--porcelain'), readFileSync(join(root, 'x'), 'utf8')];
     pass();
-    await vi.waitFor(() => expect(notices.some((n) => n.message.includes('merge gate is waiting for you'))).toBe(true), { timeout: 10000 });
+    // A conflict waits for the user; an uncommitted edit is waited out, the checkout looked at again by itself.
+    const said = reason === 'conflict' ? 'merge gate is waiting for you' : 'is held back: . has uncommitted changes to x';
+    await vi.waitFor(() => expect(notices.some((n) => n.message.includes(said))).toBe(true), { timeout: 10000 });
     expect(session.mergeGate('o2')).toEqual(['c1']);
     expect(session.runMergeView()).toMatchObject({ waitingAtGate: true, paused: true });
     expect(spawn).toHaveBeenCalledTimes(1);
     expect([git(root, 'rev-parse', 'HEAD'), git(root, 'ls-files', '-s'), git(root, 'status', '--porcelain'), readFileSync(join(root, 'x'), 'utf8')]).toEqual(before);
     expect(existsSync(join(root, '.git', 'MERGE_HEAD'))).toBe(false);
   }, patient(15000));
+
+  /** The wait's next look, run to its end: each reads real git, so the next is set only once it has. */
+  async function looksAgain(): Promise<void> {
+    await vi.advanceTimersToNextTimerAsync();
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
+  }
+
+  /**
+   * A run whose one task changed x, gated by an ops task, with the supervisor
+   * Off and the clock the wait's: `before` is what the user does to their
+   * checkout before the task's work lands. Resolves once the gate's merge stopped.
+   */
+  async function stoppedAtGate(before: (root: string) => void, said: string) {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    cleanup.push(() => vi.useRealTimers());
+    const root = repo();
+    const iso = createWorktreeIsolation({ config: fakeConfig({ worktreeIsolation: true }), resolvePath: async () => process.env.PATH ?? '' });
+    const { session, spawn, pass, notices } = harness(iso, root);
+    mergesAtGatesIn(session, true);
+    session.loadPlan(plans(), 'goal', root);
+    await session.execute({ command: 'run_plan' }, { kind: 'user' });
+    const cwd = spawn.mock.calls[0][0].cwd!;
+    writeFileSync(join(cwd, 'x'), 'runner\n');
+    git(cwd, 'add', 'x');
+    git(cwd, 'commit', '-qm', 'runner change');
+    before(root);
+    pass();
+    await vi.waitFor(() => expect(notices.some((n) => n.message.includes(said))).toBe(true), { timeout: 10000 });
+    expect(spawn).toHaveBeenCalledTimes(1);
+    /** Move the wait's clock on, and wait for the gated task to start. */
+    const startsAfter = async (ms: number) => {
+      await vi.advanceTimersByTimeAsync(ms);
+      await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(2), { timeout: 10000 });
+      expect(session.mergeGate('o2')).toEqual([]);
+      expect(git(root, 'show', 'HEAD:x')).toBe('runner');
+    };
+    return { root, session, spawn, notices, startsAfter };
+  }
+
+  it.each(['stashes', 'commits'] as const)('waits out an uncommitted edit the merge would overwrite, and merges once the user %s it', async (does) => {
+    const { root, notices, startsAfter } = await stoppedAtGate((r) => writeFileSync(join(r, 'x'), does === 'commits' ? 'runner\n' : 'user\n'), 'is held back: . has uncommitted changes to x');
+    expect(readFileSync(join(root, 'x'), 'utf8')).toBe(does === 'commits' ? 'runner\n' : 'user\n');
+
+    if (does === 'stashes') git(root, 'stash', '-q');
+    // Their edit is what the run's work says, so committing it leaves nothing to conflict over.
+    else git(root, 'commit', '-qam', 'the same edit');
+    await startsAfter(60_000);
+
+    expect(notices.filter((n) => n.message.includes('held back'))).toHaveLength(1);
+    expect(git(root, 'status', '--porcelain')).toBe('');
+  }, patient(30000));
+
+  it('waits out a checkout on another branch with the supervisor Off, and merges once the user is back on the branch the run started on', async () => {
+    const { root, startsAfter } = await stoppedAtGate((r) => git(r, 'checkout', '-q', '-b', 'elsewhere'), 'is held back: your checkout is on elsewhere; this run started on main');
+    await looksAgain();
+    expect(git(root, 'show', 'main:x')).toBe('original');
+
+    git(root, 'checkout', '-q', 'main');
+    await startsAfter(2 * 60_000);
+
+    expect(git(root, 'show', 'elsewhere:x')).toBe('original');
+  }, patient(30000));
+
+  it('leaves a conflict for the user, and tries again once their checked-out HEAD moves', async () => {
+    const { root, session, notices, startsAfter } = await stoppedAtGate((r) => {
+      writeFileSync(join(r, 'x'), 'user\n');
+      git(r, 'commit', '-qam', 'user change');
+    }, 'merge gate is waiting for you');
+    expect(session.escalations().find((e) => e.kind === 'merge-gate')?.reason).toMatch(/Automatic merging stopped: merging into your branch conflicts in x: merge it with git and resolve the conflict, or change your branch so it no longer conflicts\. Ordewell tries again by itself once your checked-out branch moves, or when you use Merge all\./);
+    await looksAgain();
+    await looksAgain();
+    expect(git(root, 'show', 'HEAD:x')).toBe('user');
+
+    git(root, 'revert', '--no-edit', 'HEAD');
+    await startsAfter(4 * 60_000);
+
+    expect(notices.filter((n) => n.message.includes('Automatic Merge all for task 2 stopped'))).toHaveLength(1);
+  }, patient(30000));
+
+  it('says once what it waits for, however many times it looks', async () => {
+    const { notices, session } = await stoppedAtGate((r) => writeFileSync(join(r, 'x'), 'user\n'), 'is held back');
+
+    for (let look = 0; look < 4; look++) await looksAgain();
+
+    const said = notices.map((n) => n.message);
+    expect(said.filter((m) => m.includes('held back'))).toHaveLength(1);
+    expect(said.filter((m) => m.startsWith('Merged nothing'))).toHaveLength(1);
+    expect(new Set(said).size).toBe(said.length);
+    expect(session.mergeGate('o2')).toEqual(['c1']);
+  }, patient(30000));
 
   // A reopened run shows its own copy, not a file another session changed (ADR-0030): the user's change here is what the next run reads.
   it('persists the run\'s own copy and restores it, shown as the session\'s, and the next run reads the user\'s change', async () => {

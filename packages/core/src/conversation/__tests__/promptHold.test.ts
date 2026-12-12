@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { EMPTY_HOLD, aheadOfDraft, glued, holdPrompt, sendNowGivesBack, unsendAll, unsendLatest } from '../promptHold';
+import type { Attachment } from '../../models/Attachment';
 
 describe('prompt hold', () => {
   it('takes back the newest prompt and leaves the older ones to send', () => {
@@ -7,7 +8,7 @@ describe('prompt hold', () => {
 
     const unsent = unsendLatest(held);
 
-    expect(unsent).toEqual({ text: 'three', rest: ['one', 'two'] });
+    expect(unsent).toEqual({ text: 'three', rest: [{ text: 'one' }, { text: 'two' }] });
     expect(unsendLatest(EMPTY_HOLD)).toBeUndefined();
   });
 
@@ -16,6 +17,16 @@ describe('prompt hold', () => {
 
     expect(unsendAll(held)).toEqual({ text: 'one\ntwo', rest: [] });
     expect(unsendAll(EMPTY_HOLD)).toBeUndefined();
+  });
+
+  it('keeps the attachments of a prompt typed during a turn: Esc gives back its own, the turn\'s end sends them all in the order typed', () => {
+    const shot: Attachment = { id: 'att-1', sha256: 'a'.repeat(64), name: 'shot.png', mime: 'image/png', bytes: 73, width: 3, height: 2, kind: 'image' };
+    const spec: Attachment = { id: 'att-2', sha256: 'b'.repeat(64), name: 'spec.pdf', mime: 'application/pdf', bytes: 3939, kind: 'pdf' };
+    const held = holdPrompt(holdPrompt(holdPrompt(EMPTY_HOLD, 'look', [shot]), 'plain'), 'and this', [spec]);
+
+    expect(held).toEqual([{ text: 'look', attachments: [shot] }, { text: 'plain' }, { text: 'and this', attachments: [spec] }]);
+    expect(unsendLatest(held)).toEqual({ text: 'and this', attachments: [spec], rest: [{ text: 'look', attachments: [shot] }, { text: 'plain' }] });
+    expect(unsendAll(held)).toEqual({ text: 'look\nplain\nand this', attachments: [shot, spec], rest: [] });
   });
 
   it('glues held messages into one, oldest first, a line each (ADR-0023, F1, F5)', () => {

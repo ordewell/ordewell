@@ -1,0 +1,72 @@
+/* A rendered Markdown file (preview/viewers/markdown.tsx): a document of about 80 characters a line, in the app's fonts and colours. */
+
+.md-preview { flex: 1 1 auto; min-height: 0; overflow: auto; background: var(--ow-bg); }
+.md-preview:focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: calc(-1 * var(--ow-focus-width)); }
+
+.md-body {
+  box-sizing: content-box;
+  max-width: 80ch;
+  margin: 0 auto;
+  padding: var(--ow-space-6) var(--ow-space-8) var(--ow-space-12);
+  color: var(--ow-fg);
+  font-family: var(--ow-font-sans);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: break-word;
+}
+.md-body > :first-child { margin-top: 0; }
+.md-body > :last-child { margin-bottom: 0; }
+
+.md-body :is(h1, h2, h3, h4, h5, h6) { margin: 1.5em 0 0.5em; line-height: 1.25; font-weight: 600; scroll-margin-top: var(--ow-space-4); }
+.md-body :is(h1, h2, h3, h4, h5, h6):focus { outline: none; }
+.md-body :is(h1, h2, h3, h4, h5, h6):focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: var(--ow-focus-offset); }
+.md-body h1 { font-size: 1.9em; padding-bottom: 0.3em; border-bottom: 1px solid var(--ow-border); }
+.md-body h2 { font-size: 1.45em; padding-bottom: 0.3em; border-bottom: 1px solid var(--ow-border); }
+.md-body h3 { font-size: 1.2em; }
+.md-body h4 { font-size: 1em; }
+.md-body :is(h5, h6) { font-size: 0.9em; color: var(--ow-fg-secondary); }
+
+.md-body :is(p, ul, ol, blockquote, table, pre) { margin: 0 0 1em; }
+.md-body :is(ul, ol) { padding-left: 2em; }
+.md-body li + li { margin-top: 0.25em; }
+.md-body :is(ul, ol) :is(ul, ol) { margin-bottom: 0; }
+
+.md-body blockquote { padding: 0 1em; color: var(--ow-fg-secondary); border-left: 3px solid var(--ow-border-contrast); }
+.md-body hr { height: 0; margin: 1.5em 0; border: 0; border-top: 1px solid var(--ow-border); }
+
+.md-body a[href] { color: var(--ow-fg-link); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+.md-body a[href]:hover { text-decoration-thickness: 2px; }
+.md-body a[href]:focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: 1px; border-radius: var(--ow-radius-sm); }
+.md-body a.md-inert { color: inherit; }
+
+.md-body code { font-family: var(--ow-font-mono); font-size: 0.9em; }
+.md-body :not(pre) > code { padding: 0.1em 0.35em; border-radius: var(--ow-radius-sm); background: var(--ow-bg-code); }
+.md-body pre.md-code {
+  padding: var(--ow-space-3) var(--ow-space-4);
+  overflow: auto;
+  border: 1px solid var(--ow-border);
+  border-radius: var(--ow-radius-md);
+  background: var(--ow-bg-code);
+  line-height: 1.5;
+  white-space: pre;
+}
+.md-body pre.md-code code { font-size: 13px; }
+
+.md-body table { display: block; width: max-content; max-width: 100%; overflow: auto; border-collapse: collapse; }
+.md-body :is(th, td) { padding: 0.35em 0.8em; border: 1px solid var(--ow-border); }
+.md-body th { font-weight: 600; background: var(--ow-bg-hover); }
+
+.md-body img { max-width: 100%; height: auto; vertical-align: middle; }
+.md-body .md-image:not([data-md-state="loaded"]) {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--ow-space-2);
+  max-width: 100%;
+  padding: 0.1em 0.5em;
+  border: 1px dashed var(--ow-border-contrast);
+  border-radius: var(--ow-radius-sm);
+  color: var(--ow-fg-secondary);
+  font-size: 0.9em;
+}
+.md-body .md-image-note { color: var(--ow-fg-muted); font: var(--ow-type-caption); }
+.md-body.md-empty { color: var(--ow-fg-secondary); }

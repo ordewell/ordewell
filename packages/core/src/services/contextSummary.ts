@@ -1,6 +1,6 @@
 import type { UsageRecord } from '../models/Usage';
 import { RECOVERABLE_READ_TOOLS, type CompactableMessage } from './contextCompaction';
-import { currentPlanBlock, extractSummary, HISTORY_KEEPS, recordBeside, SUMMARY_KEEPS, SUMMARY_TAGS } from './conversationSummary';
+import { currentPlanBlock, extractSummary, HISTORY_KEEPS, imagesBeside, oneLine, recordBeside, SUMMARY_KEEPS, SUMMARY_TAGS } from './conversationSummary';
 import { PLANNER_TASK_READ_TOOLS } from './mcp/tools';
 import { CONTEXT_BUDGET, callBudget, replyTokens, type ModelLimits } from './plannerContextBudget';
 
@@ -108,6 +108,8 @@ export interface CondenseRequest {
   planLines?: readonly string[] | null;
   /** The decision record a summary of the history is written beside (ADR-0067). */
   record?: string | null;
+  /** The images sent with the history's messages, which `messages` hold only the words of (`imagesSent`). */
+  images?: readonly string[];
   limits: SummaryLimits;
   signal?: AbortSignal;
   /**
@@ -127,7 +129,7 @@ export interface CondenseRequest {
  */
 export async function condense(call: SummaryCall, request: CondenseRequest): Promise<string> {
   const { limits, signal } = request;
-  const instructions = summaryInstructions(request.subject, request.planLines ?? null, request.record ?? null);
+  const instructions = summaryInstructions(request.subject, request.planLines ?? null, request.record ?? null, request.images ?? []);
   const allowance = Math.ceil(limits.maxOutputTokens * limits.charsPerToken);
   const partChars = limits.inputChars - instructions.length - allowance - PART_FRAME_CHARS;
   if (partChars < SUMMARY_LIMITS.minPartChars) {
@@ -237,11 +239,6 @@ function pack(blocks: readonly string[], max: number): string[] {
 /** Reads a stub or a second call does no harm to: everything else a call does is listed as done. */
 const REPEATABLE_READS: ReadonlySet<string> = new Set([...RECOVERABLE_READ_TOOLS, ...PLANNER_TASK_READ_TOOLS.map((t) => t.name)]);
 
-function oneLine(s: string, max: number): string {
-  const line = s.replace(/\s+/g, ' ').trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
-}
-
 interface EffectCall {
   name: string;
   args: string;
@@ -313,7 +310,7 @@ export function turnProgressNote(summary: string, ledger: readonly string[]): st
   ].join('\n');
 }
 
-function summaryInstructions(subject: SummarySubject, planLines: readonly string[] | null, record: string | null): string {
+function summaryInstructions(subject: SummarySubject, planLines: readonly string[] | null, record: string | null, images: readonly string[]): string {
   const common = [
     ...SUMMARY_KEEPS,
     'Write plain prose or short lists. Do not address the user, do not call tools, and do not write task operations or plan JSON: nothing you write is acted on.',
@@ -334,5 +331,6 @@ function summaryInstructions(subject: SummarySubject, planLines: readonly string
     HISTORY_KEEPS,
     ...common,
     ...recordBeside(record),
+    ...imagesBeside(images),
   ].join('\n');
 }

@@ -72,6 +72,8 @@ function setup(opts: { tasks?: Task[]; runners?: string[]; spawn?: Spawn; repair
     revertSince: async () => null,
     release: vi.fn(async () => undefined),
     openWorktreesOf: () => [],
+    declaredWorktreesOf: () => undefined,
+    undeclaredWritesOf: () => undefined,
     taskRepos: () => [],
     workspaceOf: () => undefined,
     repoRoots: [],

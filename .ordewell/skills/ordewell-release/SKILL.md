@@ -24,8 +24,8 @@ says what each publish job does. Do only the stages your brief asks for.
 1. `git fetch origin --tags`, then work on a `release/X.Y.Z` branch in a separate
    worktree from `origin/main`. Never use the user's checkout.
 2. Confirm that tag `vX.Y.Z` and that version on npm do not exist yet.
-3. Set every `package.json` to X.Y.Z, `packages/cli-alias` included. Internal
-   `@ordewell/*` ranges are `^X.Y.Z`; `cli-alias` pins `@ordewell/cli` exactly.
+3. Set every `package.json` to X.Y.Z, `packages/cli-alias` included. Every internal
+   `@ordewell/*` dependency pins `X.Y.Z` exactly, with no `^`.
    Update `package-lock.json` and the old version's mentions in READMEs and
    `SECURITY.md`; the previous `release:` commit shows which files changed.
 4. Move the `[Unreleased]` entries under the new version and its date in

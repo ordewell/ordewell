@@ -11,9 +11,11 @@ import * as commitGraphTab from './git/CommitGraphTab';
 import * as gitSidebar from './git/GitSidebar';
 import * as needsYou from './needsYou/NeedsYou';
 import * as planSidebar from './plan/PlanSidebar';
+import * as leftovers from './plan/Leftovers';
 import * as planTab from './plan/PlanTab';
 import * as plannerPanel from './planner/PlannerPanel';
 import * as liveWork from './project/liveWork';
+import * as remoteControl from './remoteControl/RemoteControl';
 import * as scopeSwitcher from './scope/ScopeSwitcher';
 import * as settingsTab from './settings/SettingsTab';
 import * as statusSlots from './status/StatusSlots';
@@ -26,12 +28,12 @@ import * as updateNotice from './update/UpdateNotice';
  * slice edits its own modules; this list changes only when a module is added.
  */
 const VIEWS: ReadonlyArray<{ register(api: FrameApi): Unregister }> = [
-  planSidebar, planTab, plannerPanel, taskTab,
+  planSidebar, leftovers, planTab, plannerPanel, taskTab,
   needsYou, connectionBanners, settingsTab, statusSlots,
   explorerSidebar, fileTab, scopeSwitcher,
   changesSidebar, diffTab, checkoutGroup,
   gitSidebar, commitGraphTab, commitDiffTab,
-  terminalPanel, liveWork, updateNotice, firstRunFeedback,
+  terminalPanel, liveWork, updateNotice, firstRunFeedback, remoteControl,
 ];
 
 export function registerViews(api: FrameApi): Unregister {

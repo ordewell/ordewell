@@ -36,7 +36,7 @@ function tasks(): Task[] {
  * is the session's contract in miniature — the op runs, and only a change is
  * saved and announced — so what the editor hands it is all that is asserted.
  */
-function setup(opts: { tasks?: Task[]; runners?: RunnerId[]; plan?: boolean; allowlist?: Partial<Record<RunnerId, string[]>>; catalogs?: Record<RunnerId, RunnerCatalog>; conflict?: TaskConflict; skills?: SkillInfo[]; uncommitted?: SkillLookup['uncommitted']; live?: (taskId: string) => boolean; plannedWith?: () => boolean } = {}) {
+function setup(opts: { tasks?: Task[]; runners?: RunnerId[]; plan?: boolean; allowlist?: Partial<Record<RunnerId, string[]>>; catalogs?: Record<RunnerId, RunnerCatalog>; conflict?: TaskConflict; skills?: SkillInfo[]; uncommitted?: SkillLookup['uncommitted']; live?: (taskId: string) => boolean; plannedWith?: () => boolean; repos?: readonly string[] } = {}) {
   const store = new PlanStore();
   const now = '2026-01-01T00:00:00Z';
   const runners = opts.runners ?? ['claude-code'];
@@ -68,6 +68,8 @@ function setup(opts: { tasks?: Task[]; runners?: RunnerId[]; plan?: boolean; all
     releaseMovedResume: (_taskId: string, changes: Partial<Task>) => changes,
     tick: vi.fn(async () => { events.push('tick'); }),
     releaseTask: vi.fn(async (taskId: string) => { events.push(`release:${taskId}`); }),
+    busyForRemoval: vi.fn(() => false),
+    stopForRemoval: vi.fn(async () => []),
     planEdited: vi.fn(),
     resolverRefusal: vi.fn((): string | null => null),
     startWhenAllowed: vi.fn(),
@@ -78,6 +80,7 @@ function setup(opts: { tasks?: Task[]; runners?: RunnerId[]; plan?: boolean; all
     conflictOf: (taskId: string) => (taskId === 't1' ? conflict ?? null : null),
     handoffBranch: conflict ? 'ordewell/run1/integration' : null,
     linkResolver: vi.fn(),
+    plannerRepos: () => opts.repos,
   };
   const notice = vi.fn();
   const approve = vi.fn<(ids: readonly string[]) => void>();
@@ -113,6 +116,18 @@ describe('PlanEditor.updateTask', () => {
 
     await expect(editor.updateTask('s1', { dependencies: ['s2'] })).rejects.toThrow(/cycle/i);
     await expect(editor.updateTask('s1', { ops: true })).rejects.toThrow('subtask');
+  });
+
+  it('marks a script task as working outside the checkout, reads anything but true as no mark, and refuses it on an AI task (ADR-0020)', async () => {
+    const watch = createTask({ id: 'w1', order: 3, title: 'Watch CI', type: 'script', commands: [['gh', 'run', 'watch']] });
+    const { editor, task } = setup({ tasks: [...tasks(), watch] });
+
+    await editor.updateTask('w1', { outsideCheckout: true });
+    expect(task('w1')!.outsideCheckout).toBe(true);
+    await editor.updateTask('w1', { outsideCheckout: 'yes' } as unknown as Partial<Task>);
+    expect(task('w1')!.outsideCheckout).toBeUndefined();
+
+    await expect(editor.updateTask('t2', { outsideCheckout: true })).rejects.toThrow('"Build" is not a script task, so it has no "outsideCheckout"');
   });
 
   // Bug: the flip derived nothing, so the task ran on the legacy `build` default and its runner's own model.
@@ -231,7 +246,7 @@ describe('PlanEditor.updateTask', () => {
     await editor.updateTask('t2', { title: 'Build it' });
 
     expect(task('t2')!.title).toBe('Build it');
-    expect(sent).toEqual([{ type: 'task_updated', taskId: 't2', changes: { title: 'Build it' } }]);
+    expect(sent).toEqual([{ type: 'task_updated', taskId: 't2', changes: { title: 'Build it' }, revision: expect.any(String) }]);
     expect(events).toEqual(['saved', 'task_updated', 'tick']);
   });
 
@@ -309,6 +324,56 @@ describe('PlanEditor.updateTask', () => {
 
     expect(task('t2')).not.toHaveProperty('ops', false);
     expect(task('t2')!.ops).toBeUndefined();
+  });
+});
+
+// D45, D47: a user's edit and a hand-added task meet the checks submit_plan and edit_plan hold `repos` to.
+describe('a task\'s repos, set directly in a repo group', () => {
+  const group = ['api', 'web'];
+
+  it.each([
+    ['an empty list', [], /has an empty "repos", which says neither/],
+    ['a repo the group does not have', ['mobile'], /has "repos" "mobile", which is no repo of the group: use api, web/],
+  ])('refuses %s, and leaves the task as it was', async (_, repos, refusal) => {
+    const { editor, task, mutate } = setup({ repos: group });
+
+    await expect(editor.updateTask('t2', { repos })).rejects.toThrow(refusal);
+    expect(task('t2')!.repos).toBeUndefined();
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a list on a read-only task, which writes no repo', async () => {
+    const planned = tasks();
+    planned[1] = { ...planned[1], taskMode: 'plan' };
+    const modes = [...CATALOGS['claude-code'].modes, { id: 'plan', label: 'Plan', description: '', readOnly: true }];
+    const { editor, task } = setup({ tasks: planned, repos: group, catalogs: { ...CATALOGS, 'claude-code': { ...CATALOGS['claude-code'], modes } } });
+
+    await expect(editor.updateTask('t2', { repos: ['api'] })).rejects.toThrow(/is a read-only task, which writes no repo/);
+    expect(task('t2')!.repos).toBeUndefined();
+  });
+
+  it('takes a list of the group\'s repos, and leaving it out', async () => {
+    const { editor, task } = setup({ repos: group });
+
+    await editor.updateTask('t2', { repos: ['web'] });
+    expect(task('t2')!.repos).toEqual(['web']);
+    await editor.updateTask('t2', { repos: null as unknown as string[] });
+    expect(task('t2')!.repos).toBeUndefined();
+  });
+
+  it('refuses a hand-added task whose list names a repo the group does not have', async () => {
+    const { editor, store } = setup({ repos: group });
+    const before = store.planTasks.length;
+
+    await expect(editor.addTask({ title: 'Mobile', prompt: 'p', repos: ['mobile'] })).rejects.toThrow(/which is no repo of the group/);
+    expect(store.planTasks).toHaveLength(before);
+  });
+
+  it('holds no list to a group where tasks share the workspace root', async () => {
+    const { editor, task } = setup();
+
+    await editor.updateTask('t2', { repos: ['anything'] });
+    expect(task('t2')!.repos).toEqual(['anything']);
   });
 });
 
@@ -478,6 +543,16 @@ describe('PlanEditor.removeTask', () => {
     expect(events).toEqual(['release:t1', 'saved', 'plan announced', 'tick']);
     expect(task('t1')).toBeUndefined();
     expect(task('t2')!.dependencies).toEqual([]);
+  });
+
+  it('stops what a freed slot started meanwhile before it releases anything', async () => {
+    const { editor, scheduler, events } = setup();
+    scheduler.busyForRemoval.mockReturnValueOnce(true).mockReturnValueOnce(true);
+    scheduler.stopForRemoval.mockImplementation(async () => { events.push('stop:t1'); return []; });
+
+    await editor.removeTask('t1');
+
+    expect(events.slice(0, 3)).toEqual(['stop:t1', 'stop:t1', 'release:t1']);
   });
 
   it('releases nothing for a task not in the plan', async () => {

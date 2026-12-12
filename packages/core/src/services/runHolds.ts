@@ -4,6 +4,7 @@ import { repeatingChecks } from './blocking';
 import { afterAllReader } from './AfterAll';
 import type { StartWait } from './readiness';
 import { isCheckoutConfigHold, isChildPlanConfigHold, isConfigHold, isFolderConfigHold } from './taskStartConfig';
+import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 
 /**
  * What a supervisor is told of a start held for configuration in a
@@ -38,8 +39,8 @@ const configRelease = (reason: string | undefined): string => (isChildPlanConfig
  */
 export interface RunHold {
   taskId: string;
-  /** On hold with why, or waiting on a person for what: `cutShort` a landing Ordewell stopped before, which git never refused (ADR-0081). */
-  hold: { kind: 'on-hold'; reason?: string } | { kind: 'waiting'; reason?: AwaitingReason; cutShort?: true };
+  /** On hold with why, or waiting on a person for what: `cutShort` a landing Ordewell stopped before, which git never refused (ADR-0081); `undeclared` the repos it wrote that its task does not declare, which its landing stopped on (ADR-0014); `snapshotWritten` the repos whose run snapshot its landing stopped on for being written, which keep nothing to land. */
+  hold: { kind: 'on-hold'; reason?: string } | { kind: 'waiting'; reason?: AwaitingReason; cutShort?: true; undeclared?: string[]; snapshotWritten?: string[] };
   /** The tasks not yet done that need it, however far down. */
   holdsBack: number;
 }
@@ -63,7 +64,9 @@ function holdOf(task: Readonly<Task>, waits: ReadonlyMap<string, readonly StartW
   if (task.status === 'awaiting_user') {
     if (task.awaitingReason === 'usage-limit' || resumesOnItsOwn(task)) return undefined;
     const cutShort = task.awaitingReason === 'landing-failed' && task.verdict?.landingCutShort;
-    return { kind: 'waiting', ...(task.awaitingReason ? { reason: task.awaitingReason } : {}), ...(cutShort ? { cutShort: true as const } : {}) };
+    const undeclared = task.awaitingReason === 'landing-failed' && !cutShort && task.verdict?.undeclaredWrites?.length ? task.verdict.undeclaredWrites : undefined;
+    const snapshotWritten = task.awaitingReason === 'landing-failed' && !cutShort && !undeclared && task.verdict?.lostSnapshotWrites?.length ? task.verdict.lostSnapshotWrites : undefined;
+    return { kind: 'waiting', ...(task.awaitingReason ? { reason: task.awaitingReason } : {}), ...(cutShort ? { cutShort: true as const } : {}), ...(undeclared ? { undeclared: [...undeclared] } : {}), ...(snapshotWritten ? { snapshotWritten: [...snapshotWritten] } : {}) };
   }
   const onHold = (waits.get(task.id) ?? []).find((w): w is Extract<StartWait, { kind: 'on-hold' }> => w.kind === 'on-hold');
   return onHold ? { kind: 'on-hold', ...(onHold.reason ? { reason: onHold.reason } : {}) } : undefined;
@@ -118,6 +121,8 @@ export function standingKey({ taskId, block }: StandingBlock): string {
 export function standingWords(block: StandingBlock['block']): string {
   if (block.kind === 'failed') return 'failed';
   if (block.kind === 'on-hold') return `on hold${block.reason ? ` (${block.reason})` : ''}`;
+  if (block.undeclared) return undeclaredWaitWords(block.undeclared);
+  if (block.snapshotWritten) return snapshotWaitWords(block.snapshotWritten);
   return WAITING_WORDS[block.reason ?? 'input'];
 }
 
@@ -163,7 +168,7 @@ function releaseLine(block: StandingBlock['block']): string {
 
 /** One key per distinct set of holds: the same tasks, held the same way. */
 export function runHoldsKey(holds: readonly RunHold[]): string {
-  return holds.map((h) => `${h.taskId}:${h.hold.kind}:${h.hold.reason ?? ''}${h.hold.kind === 'waiting' && h.hold.cutShort ? ':cut-short' : ''}`).sort().join('\n');
+  return holds.map((h) => `${h.taskId}:${h.hold.kind}:${h.hold.reason ?? ''}${h.hold.kind === 'waiting' && h.hold.cutShort ? ':cut-short' : ''}${h.hold.kind === 'waiting' && h.hold.undeclared ? `:undeclared=${h.hold.undeclared.join(',')}` : ''}${h.hold.kind === 'waiting' && h.hold.snapshotWritten ? `:snapshot-written=${h.hold.snapshotWritten.join(',')}` : ''}`).sort().join('\n');
 }
 
 /** The commands that leave a task on hold, as an execution record names them. */
@@ -205,6 +210,12 @@ const WAITING_WORDS: Record<AwaitingReason, string> = {
 /** A landing owed after Ordewell stopped, said as what it is: git refused nothing (ADR-0081). */
 const CUT_SHORT_WORDS = 'waiting on a landing Ordewell stopped before, its work kept';
 
+/** A landing stopped on repos its task does not declare, said as what it is: git refused nothing (ADR-0014). */
+const undeclaredWaitWords = (undeclared: readonly string[]): string => `waiting on its kept work, which did not land: ${undeclaredWritesWords(undeclared)}`;
+
+/** A landing stopped on a written run snapshot, said as what it is: git refused nothing, and the write is gone (ADR-0014). */
+const snapshotWaitWords = (written: readonly string[]): string => `waiting on a retry, none of its work landed: ${snapshotWrittenWords(written)}`;
+
 /**
  * The supervisor's line for a run idle behind its holds (ADR-0057 R4): one
  * sentence a hold, saying what holds it, who put it on hold, and how many
@@ -215,7 +226,7 @@ export function runHeldDetail(holds: readonly RunHold[], describe: (taskId: stri
     const back = holdsBack === 0 ? 'holds back no other task' : `holds back ${holdsBack} ${holdsBack === 1 ? 'task' : 'tasks'}`;
     const what = hold.kind === 'on-hold'
       ? `is on hold${hold.reason ? ` (${hold.reason})` : ''}, put there by ${by(taskId)},`
-      : `is ${hold.cutShort ? CUT_SHORT_WORDS : WAITING_WORDS[hold.reason ?? 'input']},`;
+      : `is ${hold.cutShort ? CUT_SHORT_WORDS : hold.undeclared ? undeclaredWaitWords(hold.undeclared) : hold.snapshotWritten ? snapshotWaitWords(hold.snapshotWritten) : WAITING_WORDS[hold.reason ?? 'input']},`;
     return `Task ${describe(taskId)} ${what} and ${back}.`;
   });
   const onHold = holds.filter((h) => h.hold.kind === 'on-hold');

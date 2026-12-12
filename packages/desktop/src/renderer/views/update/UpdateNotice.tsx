@@ -15,7 +15,9 @@ function words(state: UpdateState, latest: string): Pick<Banner, 'body'> {
   if (state.method === 'download') return {};
   switch (updater.phase) {
     case 'checking': return { body: 'Finding the download…' };
-    case 'downloading': return { body: `Downloading… ${Math.round(updater.percent)}%` };
+    case 'downloading':
+      if (updater.step === 'preparing') return { body: 'Preparing the update…' };
+      return { body: `${updater.step === 'retrying' ? 'Retrying the download…' : 'Downloading…'} ${Math.round(updater.percent)}%` };
     case 'ready': return { body: 'Downloaded. Restart Ordewell to finish updating.' };
     case 'error': return { body: `The update failed: ${updater.message}` };
     // The daily check names a release the updater has no build of yet (release.yml may skip the desktop).
@@ -27,7 +29,11 @@ function words(state: UpdateState, latest: string): Pick<Banner, 'body'> {
 /** One label in the status bar while a version is known: where the banner can always be had again. */
 function indicatorText(state: UpdateState, latest: string): string {
   if (state.updater.phase === 'ready') return `↑ ${latest} ready`;
-  if (state.updater.phase === 'downloading') return `↑ ${latest} · ${Math.round(state.updater.percent)}%`;
+  if (state.updater.phase === 'downloading') {
+    const { step, percent } = state.updater;
+    if (step === 'preparing') return `↑ ${latest} · preparing`;
+    return `↑ ${latest} · ${step === 'retrying' ? 'retrying ' : ''}${Math.round(percent)}%`;
+  }
   if (state.updater.phase === 'error') return `↑ ${latest} · update failed`;
   return `↑ ${latest} available`;
 }

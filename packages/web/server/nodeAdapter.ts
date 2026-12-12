@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import type { Hono } from 'hono';
+import { MAX_ATTACHMENT_UPLOAD_BODY_BYTES, type ErrorBody } from '@ordewell/core';
 import { decideAdmission, type AdmissionContext } from './security/admission';
 
 /**
@@ -10,11 +11,35 @@ import { decideAdmission, type AdmissionContext } from './security/admission';
  */
 export const MAX_BODY_BYTES = 10 * 1024 * 1024;
 
+/** `POST /api/sessions/:id/attachments`, whose body is a file in base64 (`attachmentsRoute`). */
+const ATTACHMENT_UPLOAD_PATH = /^\/api\/sessions\/[^/?#]+\/attachments(?:[?#]|$)/;
+
+interface BodyCap {
+  max: number;
+  /** What a body over `max` is refused as. */
+  message: string;
+  code?: ErrorBody['code'];
+}
+
+/**
+ * The cap `req`'s body is read at. An attachment upload takes a PDF of 20 MiB,
+ * which base64 makes larger than any other body: that one route is read up to
+ * `MAX_ATTACHMENT_UPLOAD_BODY_BYTES`, and refused past it as an attachment
+ * too large, the code the route itself refuses one with.
+ */
+function bodyCap(req: IncomingMessage, maxBodyBytes: number): BodyCap {
+  if (req.method === 'POST' && ATTACHMENT_UPLOAD_PATH.test(req.url ?? '')) {
+    const max = Math.max(maxBodyBytes, MAX_ATTACHMENT_UPLOAD_BODY_BYTES);
+    return { max, code: 'attachment_too_large', message: `An attachment upload must be at most ${max} bytes, its file in base64.` };
+  }
+  return { max: maxBodyBytes, message: `Request body must be at most ${maxBodyBytes} bytes.` };
+}
+
 class BodyTooLargeError extends Error {}
 
 /** A body over the cap, or a request the admission check refused, answered and closed. */
-function refuse(req: IncomingMessage, res: ServerResponse, status: number, message: string): void {
-  const payload = JSON.stringify({ error: message });
+function refuse(req: IncomingMessage, res: ServerResponse, status: number, message: string, code?: ErrorBody['code']): void {
+  const payload = JSON.stringify({ error: message, ...(code ? { code } : {}) } satisfies ErrorBody);
   res.writeHead(status, {
     'Content-Type': 'application/json',
     'Content-Length': Buffer.byteLength(payload),
@@ -83,18 +108,19 @@ export function createRequestListener(app: Hono, admission: AdmissionContext, ma
       return;
     }
 
+    const cap = bodyCap(req, maxBodyBytes);
     const declared = Number(req.headers['content-length']);
-    if (Number.isFinite(declared) && declared > maxBodyBytes) {
-      refuse(req, res, 413, `Request body must be at most ${maxBodyBytes} bytes.`);
+    if (Number.isFinite(declared) && declared > cap.max) {
+      refuse(req, res, 413, cap.message, cap.code);
       return;
     }
 
     let body: string | undefined;
     try {
-      body = await readBody(req, maxBodyBytes);
+      body = await readBody(req, cap.max);
     } catch (err) {
       if (err instanceof BodyTooLargeError) {
-        refuse(req, res, 413, `Request body must be at most ${maxBodyBytes} bytes.`);
+        refuse(req, res, 413, cap.message, cap.code);
         return;
       }
       throw err;

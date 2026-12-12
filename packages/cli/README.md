@@ -6,7 +6,7 @@ and model assigned to each AI task. With worktree isolation enabled, code tasks
 run in separate worktrees; ops and script tasks run at the workspace root.
 Ordewell records task outcomes and combines code changes for review and merging.
 
-This README describes 0.15.10. See the [published releases](https://github.com/ordewell/ordewell/releases)
+This README describes 0.17.0. See the [published releases](https://github.com/ordewell/ordewell/releases)
 for versions available to install and their release notes.
 
 ## Installation
@@ -79,6 +79,11 @@ whether they get isolated worktrees.
 effort in one flow, so there is no separate model or effort command. Press `?` in
 the plan pane for the full key sheet; the footer shows only the keys that apply
 to the selected task.
+
+On macOS and Linux a run outlives the terminal UI. Quitting during a run asks
+whether to keep it running in the background or stop it, and a lost terminal,
+such as a dropped SSH connection, keeps it running. Run `ordewell tui` in the
+same folder to get back to it. On Windows, closing the terminal UI stops the run.
 
 Most commands in the terminal UI are also subcommands. The exceptions: `/help`
 is `ordewell --help`; `/quit`, `/new` (every `ordewell plan` starts a fresh

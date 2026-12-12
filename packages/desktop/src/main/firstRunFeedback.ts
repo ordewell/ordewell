@@ -1,4 +1,4 @@
-import { claimFirstRunFeedback, type ExecutionSummary, type FirstRunFeedbackOptions } from '@ordewell/core';
+import { claimFirstRunFeedback, claimShareHint, type ExecutionSummary, type FirstRunFeedbackOptions, type ShareHintOptions } from '@ordewell/core';
 
 const COUNTS = ['total', 'completed', 'failed', 'blocked', 'skipped'] as const;
 
@@ -19,4 +19,13 @@ function summaryOf(raw: unknown): ExecutionSummary | undefined {
 export function claimForWindow(raw: unknown, options: FirstRunFeedbackOptions): boolean {
   const summary = summaryOf(raw);
   return summary !== undefined && claimFirstRunFeedback(summary, options);
+}
+
+/**
+ * Whether the window that saw a run's work merged says the hint to
+ * `ordewell report`, once per workspace. Main holds the claim, as it holds the
+ * first-run notice's, and checks what a page sends: a path, as a string.
+ */
+export function claimShareHintForWindow(raw: unknown, options: Omit<ShareHintOptions, 'workspace'>): boolean {
+  return typeof raw === 'string' && raw !== '' && raw.length <= 4096 && claimShareHint({ ...options, workspace: raw });
 }

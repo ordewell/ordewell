@@ -60,10 +60,11 @@ export function readOnlyTask(opts: AgentStartOptions | null | undefined): boolea
  * which is refused like any other, and a link a sealed run left there is
  * judged where it leads.
  */
-export function decideReadOnlyTaskPermission(ask: PlannerAsk | undefined, site: Pick<TaskStartOptions, 'cwd' | 'workspaceRoot' | 'sealedScratch'>): ApprovalDecision {
+export function decideReadOnlyTaskPermission(ask: PlannerAsk | undefined, site: Pick<TaskStartOptions, 'cwd' | 'workspaceRoot' | 'sealedScratch' | 'attachments'>): ApprovalDecision {
   if (ask?.kind === 'path') {
     const target = resolveWithin(site.cwd, ask.path).abs;
-    const roots = ask.confined ? [site.cwd] : [site.cwd, site.workspaceRoot, site.sealedScratch?.()];
+    // The session's attachments too, where the files the brief names are read in place: a child plan's workspace does not hold them.
+    const roots = ask.confined ? [site.cwd] : [site.cwd, site.workspaceRoot, site.sealedScratch?.(), site.attachments];
     if (roots.some((root) => root !== undefined && readTarget(root, target).inside)) return ALLOW;
     return deny('This read is outside the task worktree and workspace. Nobody can approve it here.');
   }

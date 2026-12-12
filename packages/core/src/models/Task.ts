@@ -1,8 +1,10 @@
 import { isTaskType, TASK_KINDS } from './TaskKind';
 import { v4 as uuidv4 } from 'uuid';
 import type { PlanIsolation } from '../interfaces/IWorktreeIsolation';
-import type { AttemptUsage, PlannerUsage, ReportedWindow, RunnerSessionCost, UsageRecord, UsageTotals } from './Usage';
+import type { AttemptUsage, PlannerUsage, ReportedModel, RunnerSessionCost, UsageRecord, UsageTotals } from './Usage';
 import type { ExecutionRecord, ScriptConsent, SupervisorLevel } from './Execution';
+import type { MachineLabel } from './Machine';
+import type { Attachment } from './Attachment';
 import type { SkillSource } from '../services/SkillsService';
 import type { SupervisionMemorySnapshot } from '../services/LoopGuards';
 import type { SupervisorSnapshot } from '../services/Supervisor';
@@ -67,6 +69,19 @@ export interface Verdict {
    * git refused it. Dropped once its landing is tried again.
    */
   landingCutShort?: true;
+  /**
+   * A pass whose landing stopped on repos it wrote that its task's repos did
+   * not include (ADR-0014): git refused nothing, so every wait names those
+   * repos. Dropped once its landing is tried again.
+   */
+  undeclaredWrites?: string[];
+  /**
+   * A pass whose landing stopped because the run's read-only snapshot of
+   * these repos was written while it read them (ADR-0014): that write is
+   * gone and may be another task's, so there is no kept work there to land,
+   * only a retry. Dropped once its landing is tried again.
+   */
+  lostSnapshotWrites?: string[];
 }
 
 export interface TaskOutputSummary {
@@ -175,6 +190,8 @@ export function migrateLoadedTasks(tasks: readonly Task[]): void {
     if (typeof task.retryNote?.text !== 'string') delete task.retryNote;
     if (task.opsReverted && (!isIds(task.opsReverted.files) || typeof task.opsReverted.patch !== 'string')) delete task.opsReverted;
     if (typeof task.runnerSessionOwner !== 'string') delete task.runnerSessionOwner;
+    // Read as anything but a literal true on a script, the mark would let a task run beside a merge (ADR-0020).
+    if (task.outsideCheckout !== true || task.type !== 'script') delete task.outsideCheckout;
     const legacy = task as Task & { transport?: { kind?: unknown; nativeSessionId?: unknown } };
     if (!task.runnerSessionId && legacy.transport?.kind === 'structured' && typeof legacy.transport.nativeSessionId === 'string') {
       task.runnerSessionId = legacy.transport.nativeSessionId;
@@ -477,6 +494,14 @@ export interface Task {
    * stores none (see {@link runsAsOps}).
    */
   ops?: boolean;
+  /**
+   * The repos of the run's group a change task may write, by their paths from
+   * the workspace root (ADR-0014): every repo stays readable, only these are
+   * writable. Required on a change task in a group of more than one; a
+   * subtask that names none takes its parent's. Absent on a script, delegated,
+   * read-only or research task, which writes none of its own.
+   */
+  repos?: string[];
   /** A top-level read-only AI task whose report returns to the planner (ADR-0037 R1). */
   research?: boolean;
   /** A retry still owes research's report under its original authority (ADR-0037 R3). */
@@ -493,6 +518,12 @@ export interface Task {
    * are its own, never its parent's. Absent means none.
    */
   skills?: string[];
+  /**
+   * Files a person sent that the task was handed: their bytes stay the
+   * session's (`attachments/<sha256>.<ext>`), and the runner is told each
+   * path under its brief, to read the file there. Absent means none.
+   */
+  attachments?: Attachment[];
   /** The skills the latest attempt was given, as read when it spawned. */
   attemptSkills?: TaskSkillSnapshot[];
   /**
@@ -523,6 +554,13 @@ export interface Task {
   script?: string;
   /** A script task's time limit; absent means ten minutes (`DEFAULT_SCRIPT_TIMEOUT_MS`). */
   timeoutMs?: number;
+  /**
+   * A script task that works outside the checkout (ADR-0020): one that only
+   * sleeps, waits or polls something elsewhere. It runs in a scratch folder of
+   * its own, holds no merge and waits at no merge gate. Script tasks only;
+   * stored only as `true` (see {@link worksOutsideCheckout}).
+   */
+  outsideCheckout?: boolean;
   /** What a delegated task's child plan must achieve, in place of a prompt (ADR-0055 D1). */
   goal?: string;
   /** A delegated task's budget (ADR-0056 M5). */
@@ -743,6 +781,8 @@ export interface DiscoveredModel {
   plannerRefusal?: string;
   /** The longest reply the catalog says the model is served with, when it says. */
   maxOutputTokens?: number;
+  /** Whether the model reads images, where its catalog lists its inputs; absent when unknown. */
+  readsImages?: boolean;
 }
 
 export type PlanStatus = 'draft' | 'approved' | 'rejected' | 'running' | 'completed';
@@ -771,10 +811,14 @@ export interface ConversationMessage {
    * 'error' is a planner turn that ended on the planner's usage limit, drawn
    * as a failure and never replayed to the planner: it is not the planner's
    * answer, and its inputs are sent again (see {@link PlannerResendState}).
+   * 'machine_action' is a plan edit or an answer to the planner that has no
+   * other record, kept for the machine it came from (ADR-0084 M9).
    * Absent for ordinary chat turns, so sessions saved before markers existed
    * degrade gracefully.
    */
-  kind?: 'plan_generated' | 'system' | 'compaction' | 'skill_load' | 'execution' | 'wake_up' | 'supervisor' | 'error';
+  kind?: 'plan_generated' | 'system' | 'compaction' | 'skill_load' | 'execution' | 'wake_up' | 'supervisor' | 'error' | 'machine_action';
+  /** The machine a user's message or action came from (ADR-0084 M9); absent when its client named none, and on one saved before. */
+  from?: MachineLabel;
   actor?: 'Ordewell setting';
   /** Present exactly when `kind` is 'skill_load'. */
   skill?: SkillLoad;
@@ -802,6 +846,12 @@ export interface ConversationMessage {
    * reading its words (ADR-0052). The entry is otherwise the reply it was.
    */
   signIn?: RunnerSignIn;
+  /**
+   * The files a user's message was sent with, in the order attached: their
+   * bytes are the session's (`attachments/<sha256>.<ext>`), named here, never
+   * inlined. Absent on a message sent with none.
+   */
+  attachments?: Attachment[];
 }
 
 /**
@@ -924,7 +974,7 @@ export function repeatsUnansweredOpening(
   transcript: readonly Pick<ConversationMessage, 'role' | 'kind' | 'content'>[],
   message: { readonly text: string; readonly skills?: readonly unknown[] },
 ): boolean {
-  const [goal, ...rest] = transcript.filter((entry) => entry.kind !== 'error');
+  const [goal, ...rest] = transcript.filter((entry) => entry.kind !== 'error' && entry.kind !== 'machine_action');
   return goal !== undefined && isUserMessage(goal) && goal.content === message.text
     && rest.length === (message.skills?.length ?? 0) && rest.every((entry) => entry.kind === 'skill_load');
 }
@@ -983,6 +1033,11 @@ export interface QueuedMessage {
 /** Who a planner turn answers (ADR-0029): the user's message, or a wake-up batch the supervisor is given. */
 export type PlanTurnSource = 'user' | 'supervisor';
 
+/** Which client sent something, as the client says: no credential, only a way to tell two apart. */
+export interface PlanSender {
+  client: string;
+}
+
 /**
  * A planner turn's input not yet answered by a turn that ended. It leaves the
  * plan with the change its turn made, in the same save, so a reload replays
@@ -993,11 +1048,23 @@ export type PlanTurnSource = 'user' | 'supervisor';
 export interface PendingPlanTurn {
   id: string;
   source: PlanTurnSource;
+  /** The client a user's message came from, when it named itself (ADR-0084 M8); absent on one saved before. */
+  sender?: PlanSender;
+  /** The machine a user's message came from (ADR-0084 M9). */
+  from?: MachineLabel;
+  /** Waiting in the queue every client is shown, until a turn takes it. */
+  queued?: true;
+  /** Another client's Stop left it queued: it waits behind the next turn something else opens. */
+  parked?: true;
+  /** A queued message as its sender typed it, where `text` is what its skills left of it. */
+  typed?: string;
   /** The user's message, or a wake-up batch's digest. */
   text: string;
   timestamp: string;
   /** What its `/name` tokens loaded when it was sent, so a replay sends the same skills. */
   skills?: SkillLoad[];
+  /** The files a user's message was sent with: they land on its transcript entry. */
+  attachments?: Attachment[];
   /** Force sent: it waits ahead of every input not forced, and its turn is its own (ADR-0023, F2). */
   forced?: true;
   /**
@@ -1152,8 +1219,11 @@ export interface LegacyPlanState {
   mergedRun?: string;
   /** Kept so a reopened session shows the same token line (#49). */
   plannerUsage?: PlannerUsage;
-  /** The windows reported over the session, so a reopened one knows each model's from its first call. */
-  contextWindows?: ReportedWindow[];
+  /**
+   * What was reported of each model over the session (its window, an image
+   * refusal), so a reopened one knows it from its first call.
+   */
+  contextWindows?: ReportedModel[];
   /** The planner hit its usage limit and the inputs its turn took wait to be sent again; absent otherwise. */
   plannerResend?: PlannerResendState;
   /** The planner's context could not fit its model's window: its turn's inputs wait for Retry compaction; absent otherwise. */
@@ -1338,11 +1408,14 @@ export function createTask(overrides: Partial<Task> = {}): Task {
     userStoriesCovered: overrides.userStoriesCovered,
     ...(overrides.mergedSlices?.length ? { mergedSlices: [...overrides.mergedSlices] } : {}),
     ...(opsFlag(overrides.ops, overrides.type) ? { ops: true } : {}),
+    ...(overrides.repos !== undefined ? { repos: [...overrides.repos] } : {}),
     ...(skills ? { skills } : {}),
+    ...(overrides.attachments?.length ? { attachments: structuredClone(overrides.attachments) } : {}),
     ...(overrides.addedBy === 'supervisor' ? { addedBy: 'supervisor' as const } : {}),
     ...(overrides.commands !== undefined ? { commands: overrides.commands.map((argv) => [...argv]) } : {}),
     ...(overrides.script !== undefined ? { script: overrides.script } : {}),
     ...(overrides.timeoutMs !== undefined ? { timeoutMs: overrides.timeoutMs } : {}),
+    ...(overrides.outsideCheckout === true ? { outsideCheckout: true as const } : {}),
     ...(overrides.goal !== undefined ? { goal: overrides.goal } : {}),
     ...(overrides.budget !== undefined ? { budget: { ...overrides.budget } } : {}),
     ...(overrides.grants !== undefined ? { grants: [...overrides.grants] } : {}),
@@ -1407,6 +1480,23 @@ export function opsFlag(value: unknown, type: Task['type'] = 'ai'): true | undef
  */
 export function runsAsOps(task: Pick<Task, 'ops' | 'type' | 'readOnly'>): boolean {
   return (task.type === 'script' && !task.readOnly) || opsFlag(task.ops, task.type) === true;
+}
+
+/**
+ * Whether a task is an ops task that works outside the checkout (ADR-0020): a
+ * script task marked so, unless it is read-only, which runs sealed in a
+ * worktree of its own whatever it is marked (ADR-0055 D8). It is still an ops
+ * task ({@link runsAsOps}); what the mark changes is where it runs and that it
+ * neither holds a merge nor waits at a merge gate. Only a literal `true`
+ * counts: the planner's JSON and a saved plan are untyped.
+ */
+export function worksOutsideCheckout(task: Pick<Task, 'type' | 'readOnly' | 'outsideCheckout'>): boolean {
+  return task.type === 'script' && !task.readOnly && task.outsideCheckout === true;
+}
+
+/** The `outsideCheckout` mark as an edit stores it: a literal `true`, else absent. */
+export function outsideCheckoutFlag(value: unknown): true | undefined {
+  return value === true ? true : undefined;
 }
 
 /** Whether a task's pass lands work on the run's branch: an AI or delegated task's change, not a read-only task's, an ops task's or a person's. */
@@ -1640,3 +1730,9 @@ export function keepExecutionState(current: readonly Task[], rewrite: Task[]): T
 
   return renumberTasks(overlay(rewrite, current));
 }
+
+/** The fields a task edit may set, the planner's and a user's alike. */
+export const UPDATABLE_FIELDS: (keyof Task)[] = [
+  'title', 'description', 'prompt', 'dependencies', 'assignedRunner', 'assignedModel', 'taskMode', 'type', 'userSteps', 'autonomy', 'sliceType', 'ops', 'skills',
+  'commands', 'script', 'timeoutMs', 'outsideCheckout', 'loop', 'research', 'repos',
+];

@@ -1,9 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readJsonFile, writeJsonFile } from '../jsonFile';
-import { DEFAULT_PREFS, MAX_LAYOUTS, MAX_OPEN_PROJECTS, PrefsStore, validPref } from '../prefs';
+import { DEFAULT_PREFS, MAX_LAYOUTS, MAX_OPEN_PROJECTS, MAX_PIN_WORKSPACES, PrefsStore, validPref } from '../prefs';
 import { droppedFolder } from '../droppedFolder';
 import { MAX_RECENTS, RecentsStore, displayPath } from '../recents';
 
@@ -133,6 +133,48 @@ describe('RecentsStore', () => {
     expect(new RecentsStore(file, () => true).list().map((r) => r.path)).toEqual(['/ok']);
     writeFileSync(file, 'garbage');
     expect(new RecentsStore(file, () => true).list()).toEqual([]);
+  });
+});
+
+describe('RecentsStore, remote folders', () => {
+  const at = (iso: string) => () => new Date(iso);
+
+  it('keeps the machine with the folder, never checks the path here, and tells it from the same path on this machine', () => {
+    const exists = vi.fn(() => false);
+    const store = new RecentsStore(join(dir, 'recents.json'), exists, at('2026-11-03T00:00:00.000Z'), '/elsewhere');
+    store.touch('/home/me/app');
+    store.touch('/home/me/app', 'me@devbox');
+    expect(store.list()).toEqual([
+      { path: '/home/me/app', name: 'app', displayPath: '/home/me/app', openedAt: '2026-11-03T00:00:00.000Z', missing: false, host: 'me@devbox' },
+      { path: '/home/me/app', name: 'app', displayPath: '/home/me/app', openedAt: '2026-11-03T00:00:00.000Z', missing: true },
+    ]);
+    store.forget('/home/me/app');
+    exists.mockClear();
+    store.list();
+    expect(exists).not.toHaveBeenCalled();
+  });
+
+  it('forgets and brings back the remote entry alone', () => {
+    const store = new RecentsStore(join(dir, 'recents.json'), () => true, at('2026-11-03T00:00:00.000Z'));
+    store.touch('/srv/app');
+    store.touch('/srv/app', 'devbox');
+    expect(store.forget('/srv/app', 'devbox').map((r) => r.host)).toEqual([undefined]);
+    expect(store.unforget('/srv/app', 'devbox').map((r) => r.host)).toEqual(['devbox', undefined]);
+  });
+
+  it('records facts a page learned only about this machine\'s folder', () => {
+    const store = new RecentsStore(join(dir, 'recents.json'), () => true, at('2026-11-03T00:00:00.000Z'));
+    store.touch('/srv/app', 'devbox');
+    expect(store.remember('/srv/app', { git: { kind: 'none' } })).toBe(false);
+  });
+
+  it('drops a stored machine name that is not one', () => {
+    const file = join(dir, 'recents.json');
+    writeFileSync(file, JSON.stringify({ version: 1, entries: [
+      { path: '/a', openedAt: 'x', host: '-oProxyCommand=x' },
+      { path: '/b', openedAt: 'x', host: 'devbox' },
+    ] }));
+    expect(new RecentsStore(file, () => true).list().map((r) => [r.path, r.host])).toEqual([['/b', 'devbox']]);
   });
 });
 
@@ -284,6 +326,57 @@ describe('prefs', () => {
     expect(new PrefsStore(file).get().openProjects).toEqual([join(dir, 'a')]);
   });
 
+  it('accepts pinned sessions only as lists of ids under a workspace key, local or remote', () => {
+    expect(DEFAULT_PREFS.sessionPins).toEqual({});
+    expect(validPref('sessionPins', { '/repo': ['session-a', 'session-b'], 'ssh://box/repo': ['session-c'] }))
+      .toEqual({ sessionPins: { '/repo': ['session-a', 'session-b'], 'ssh://box/repo': ['session-c'] } });
+    // Unpinning the last one sends an empty list, which the merge reads as "forget this workspace".
+    expect(validPref('sessionPins', { '/repo': [] })).toEqual({ sessionPins: { '/repo': [] } });
+    expect(validPref('sessionPins', { '/repo': ['session-a', 'session-a'] })).toEqual({ sessionPins: { '/repo': ['session-a'] } });
+    expect(validPref('sessionPins', { '/repo': 'session-a' })).toBeUndefined();
+    expect(validPref('sessionPins', { '/repo': ['session-a', 7] })).toBeUndefined();
+    expect(validPref('sessionPins', { '/repo': [''] })).toBeUndefined();
+    expect(validPref('sessionPins', { '/repo': ['x'.repeat(257)] })).toBeUndefined();
+    expect(validPref('sessionPins', { '': ['session-a'] })).toBeUndefined();
+    expect(validPref('sessionPins', { '/ok': ['session-a'], '/bad': 3 })).toEqual({ sessionPins: { '/ok': ['session-a'] } });
+    expect(validPref('sessionPins', ['session-a'])).toBeUndefined();
+    expect(validPref('sessionPins', null)).toBeUndefined();
+    const hostile = JSON.parse('{"__proto__": ["session-a"]}') as unknown;
+    expect(validPref('sessionPins', hostile)).toBeUndefined();
+  });
+
+  // What prefs still hold is only waiting to go to the daemon's list, which has no cap: none is let go on the way.
+  it('keeps every pinned id it holds, however many', () => {
+    const ids = Array.from({ length: 80 }, (_, i) => `session-${i}`);
+    expect(validPref('sessionPins', { '/repo': ids })).toEqual({ sessionPins: { '/repo': ids } });
+  });
+
+  it('merges one workspace\'s pins into the others, drops a workspace left with none, and forgets the oldest past the cap', () => {
+    const file = join(dir, 'prefs.json');
+    const store = new PrefsStore(file);
+    store.set({ sessionPins: { '/a': ['s1'] } });
+    expect(store.set({ sessionPins: { 'ssh://box/a': ['s2'] } }).sessionPins).toEqual({ '/a': ['s1'], 'ssh://box/a': ['s2'] });
+    expect(store.set({ sessionPins: { '/a': ['s1', 's3'] } }).sessionPins).toEqual({ 'ssh://box/a': ['s2'], '/a': ['s1', 's3'] });
+    expect(store.set({ sessionPins: { 'ssh://box/a': [] } }).sessionPins).toEqual({ '/a': ['s1', 's3'] });
+    // A restart reads them back from the file.
+    expect(new PrefsStore(file).get().sessionPins).toEqual({ '/a': ['s1', 's3'] });
+    // Layouts and pins are kept apart: writing one leaves the other.
+    expect(store.set({ layouts: { '/a': { sidebar: 300 } } }).sessionPins).toEqual({ '/a': ['s1', 's3'] });
+    for (let i = 0; i < MAX_PIN_WORKSPACES; i += 1) store.set({ sessionPins: { [`/w${i}`]: ['s'] } });
+    const kept = Object.keys(store.get().sessionPins);
+    expect(kept).toHaveLength(MAX_PIN_WORKSPACES);
+    expect(kept).not.toContain('/a');
+    expect(kept.at(-1)).toBe(`/w${MAX_PIN_WORKSPACES - 1}`);
+  });
+
+  it('reads no pins from a file whose pins are not well formed', () => {
+    const file = join(dir, 'prefs.json');
+    for (const sessionPins of ['s1', ['s1'], { '/a': 's1' }, { '/a': [1] }]) {
+      writeFileSync(file, JSON.stringify({ sessionPins }));
+      expect(new PrefsStore(file).get().sessionPins).toEqual({});
+    }
+  });
+
   it('reads defaults, keeps a set value and drops unknown keys from the file', () => {
     const file = join(dir, 'prefs.json');
     const store = new PrefsStore(file);
@@ -294,5 +387,13 @@ describe('prefs', () => {
     writeFileSync(file, JSON.stringify({ theme: 'neon' }));
     expect(new PrefsStore(file).get()).toEqual(DEFAULT_PREFS);
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ theme: 'neon' });
+  });
+});
+
+describe('RecentsStore, a Windows machine', () => {
+  it('names a folder by its last part, drive letter and backslashes and all', () => {
+    const store = new RecentsStore(join(dir, 'recents.json'), () => true);
+    store.touch('C:\\code\\my app', 'winbox');
+    expect(store.list()[0]).toMatchObject({ name: 'my app', displayPath: 'C:\\code\\my app', host: 'winbox', missing: false });
   });
 });

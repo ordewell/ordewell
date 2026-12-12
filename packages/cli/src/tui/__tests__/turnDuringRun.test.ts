@@ -65,7 +65,7 @@ describe('the run and the turn end on their own', () => {
 
     expect(state.status).toBe('idle');
     expect(chatActivity(state)?.label).toBe('Planning…');
-    expect(state.queuedPrompts).toEqual(['and a CHANGELOG']);
+    expect(state.queuedPrompts).toEqual([{ text: 'and a CHANGELOG' }]);
     expect(effects).toEqual([]);
   });
 
@@ -120,7 +120,7 @@ describe('a run autorun starts inside the turn that landed its plan', () => {
     const { state, effects } = midTurn();
 
     expect(chatActivity(state)?.label).toBe('Planning…');
-    expect(state.queuedPrompts).toEqual(['and a README']);
+    expect(state.queuedPrompts).toEqual([{ text: 'and a README' }]);
     expect(effects).toEqual([]);
   });
 

@@ -608,7 +608,19 @@ and completion evidence.
   attempt's batch is kept because it belongs to another file. The view
   follows newer attempts unless the reader picks an earlier one, and
   ignores late batches from older attempts. Earlier attempts are kept,
-  and the log is deleted with the session.
+  and the log is deleted with the session. A session nobody has opened or saved for
+  60 days (the latest of `lastOpenedAt`, `updatedAt` and `createdAt`), unpinned and held
+  by no host, gives its raw logs up earlier: the daemon's background sweep of
+  the workspace ([ADR-0013](../isolation/0013-worktree-isolation.md)) removes
+  every attempt's `.jsonl` and script `.output.txt`, the research trace and
+  the `attachments` folder, its children's too, one session at a time
+  (`sessionTrim`). The session file, with the conversation and each task's
+  report, and each read-only attempt's `.patch` stay. One saved with a task
+  still `in_progress` keeps its logs, since its load settles that task from
+  them (ADR-0081). `trimmedAt`, kept in the data dir as `trimmed.json` so no
+  save rewrites it, joins `SessionMeta` on a listing or a load, and every
+  surface opens such a session with "Logs removed after 60 days of
+  inactivity." Every list shows each session's data dir size.
 - **Approvals (A1, #56).** A runner's tool request goes through `IApproval` /
   `PendingApprovals` / `resolveApproval` as a new kind, `runner_tool`, carrying
   the task id, with **no timeout** below a supervisor at Act (the planner keeps
@@ -852,3 +864,4 @@ transport is retained for take-over.
 - 2026-12-02 — at Act a failed turn a wait fixes and a limit with no reset time retry from the saved session on a growing delay, requests have a ten-minute deadline, and Claude's other control requests are answered ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
 - 2026-12-02 — K1: the noted native session id is written as a changed status is, not with the next usage save (ADR-0081).
 - 2026-12-05 — M1: on Claude Code a message is handed over at the next main-thread tool call, removable until then ([ADR-0023](0023-messages-reach-a-running-task.md) D2).
+- 2026-12-12 — P1: a session unopened for 60 days, unpinned and held by nobody, has its raw logs trimmed by the workspace sweep; its file, reports and patches stay, it records `trimmedAt`, and every list shows each session's data dir size.

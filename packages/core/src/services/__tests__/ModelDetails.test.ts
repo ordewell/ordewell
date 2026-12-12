@@ -59,6 +59,22 @@ describe('trimModelsDev', () => {
     const table = trimModelsDev({ openai: { models: { 'gpt-5': { id: 'gpt-5', limit: { context: 400_000, input: 272_000, output: 128_000 } } } } });
     expect(table.openai['gpt-5']).toEqual({ contextWindow: 400_000, inputLimit: 272_000, maxOutputTokens: 128_000 });
   });
+
+  it('keeps the inputs models.dev lists, and none for a model it lists none for', () => {
+    // In the shape models.dev's api.json states them: `modalities.input` beside `modalities.output`.
+    const table = trimModelsDev({
+      anthropic: { models: { 'claude-sonnet-4-5': { id: 'claude-sonnet-4-5', modalities: { input: ['text', 'image', 'pdf'], output: ['text'] } } } },
+      openai: { models: {
+        'gpt-4o-audio': { id: 'gpt-4o-audio', modalities: { input: ['text', 'audio'], output: ['text', 'audio'] } },
+        'no-modalities': { id: 'no-modalities' },
+        'empty-input': { id: 'empty-input', modalities: { input: [], output: ['text'] } },
+      } },
+    });
+    expect(table.anthropic['claude-sonnet-4-5'].inputs).toEqual(['text', 'image', 'pdf']);
+    expect(table.openai['gpt-4o-audio'].inputs).toEqual(['text', 'audio']);
+    expect(table.openai['no-modalities'].inputs).toBeUndefined();
+    expect(table.openai['empty-input'].inputs).toBeUndefined();
+  });
 });
 
 describe('lookup', () => {
@@ -164,6 +180,13 @@ describe('enrichCatalogModel', () => {
   it('lets what the listing states win', () => {
     const listed = { ...bare, contextLength: 123, maxOutputTokens: 5, tools: false, pricing: { prompt: '0.000001', completion: '0.000002' } };
     expect(enrichCatalogModel('anthropic', listed, store())).toMatchObject({ contextLength: 123, maxOutputTokens: 5, tools: false, pricing: listed.pricing });
+  });
+
+  it('fills the inputs the listing left out, and keeps the ones it lists', () => {
+    const details = store({ snapshot: { anthropic: { 'claude-sonnet-4-5': { inputs: ['text', 'image', 'pdf'] } } } });
+    expect(enrichCatalogModel('anthropic', bare, details).inputs).toEqual(['text', 'image', 'pdf']);
+    expect(enrichCatalogModel('anthropic', { ...bare, inputs: ['text'] }, details).inputs).toEqual(['text']);
+    expect(enrichCatalogModel('anthropic', bare, store()).inputs).toBeUndefined();
   });
 
   it('leaves an unknown model as it was', () => {

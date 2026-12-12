@@ -154,6 +154,7 @@ const EMPTY_PREFS: Prefs = {
   versionCheck: true,
   settingsAdvancedOpen: false,
   editorCommand: '',
+  sessionPins: {},
 };
 
 /**
@@ -206,22 +207,25 @@ export function useSettings(host: DaemonHost, sessionId: string): {
 
   const sessionParam = useCallback((): RouteParams => (sessionId ? { sessionId } : {}), [sessionId]);
 
-  const read = useCallback(async (mode: 'load' | 'refresh' | 'quiet'): Promise<void> => {
+  // `unseen` is a quiet read with no loading line either, which would move the rows under the pointer.
+  const read = useCallback(async (mode: 'load' | 'refresh' | 'quiet' | 'unseen'): Promise<void> => {
     const sequence = ++readSequence.current;
     const current = (): boolean => sequence === readSequence.current;
     const startedAt = toggleClock.current;
     if (mode === 'load') setView((current) => ({ ...current, loading: true, error: undefined }));
     if (mode === 'refresh') setView((current) => ({ ...current, busy: true, error: undefined }));
-    // A quiet re-read (an account change, a sign-in, the window's focus) keeps
-    // the catalog drawn until the new one lands: its "Refreshing models…" line
-    // would push every row under the planner down and back up.
-    setView((current) => ({
-      ...current,
-      modelsLoading: mode !== 'quiet' || current.models === undefined,
-      modelsError: undefined,
-      runnersLoading: !runnersListed.current,
-      runnersError: undefined,
-    }));
+    // A quiet re-read (a sign-in, the window's focus) keeps the catalog drawn
+    // until the new one lands: its "Refreshing models…" line would push every
+    // row under the planner down and back up. An unseen one touches nothing.
+    if (mode !== 'unseen') {
+      setView((current) => ({
+        ...current,
+        modelsLoading: mode !== 'quiet' || current.models === undefined,
+        modelsError: undefined,
+        runnersLoading: !runnersListed.current,
+        runnersError: undefined,
+      }));
+    }
     // The catalog can outlive the settings read: each region settles on its own answer.
     // The daemon answers it without waiting for a slow runner, which is read for until it answers.
     const readModels = (again: boolean) => within(callDaemon('models.list', modelsQuery(host.workspace, again)), SETTINGS_TIMEOUT_MS, 'its models');
@@ -308,7 +312,9 @@ export function useSettings(host: DaemonHost, sessionId: string): {
   useEffect(() => { void refresh(); return () => { readSequence.current++; }; }, [refresh]);
   // A sign-in or a saved key changed the daemon's catalog: re-read it without
   // blanking the page, so the row that asked shows the answer where it stands.
-  useEffect(() => host.onCatalogChange(() => { void read('quiet'); }), [host, read]);
+  // A settings or account change is read with no loading line at all: the
+  // planner's would push every runner row down and back up again.
+  useEffect(() => host.onCatalogChange((why) => { void read(why === undefined ? 'quiet' : 'unseen'); }), [host, read]);
   // A window that comes back is the moment a CLI the user just installed (or
   // signed in to) should show, once the daemon's probes have let it go.
   // Throttled: alt-tabbing must not re-read over and over.

@@ -1,0 +1,14 @@
+/* The Word viewer (viewers/docx.tsx). The document's own look is in its shadow root (docxDocument.ts). */
+
+.pv-docx { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.pv-docx > .fv-state { flex: 1 1 auto; }
+.pv-docx-note {
+  margin: 0;
+  padding: var(--ow-space-2) var(--ow-space-3);
+  border-bottom: 1px solid var(--ow-border);
+  color: var(--ow-fg-secondary);
+  font: var(--ow-type-small);
+}
+.pv-docx-document { flex: 1 1 auto; min-height: 0; overflow: auto; background: var(--ow-bg-sidebar); }
+.pv-docx-document[hidden] { display: none; }
+.pv-docx-document:focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: calc(-1 * var(--ow-focus-width)); }

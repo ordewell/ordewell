@@ -2,7 +2,7 @@ import { expandSessionId, hasFlag, positionals, saveLastSession, readLastSession
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
 
-const USAGE = 'Usage: ordewell sessions list|load <id>|delete <id> [--workspace /path] [--json]';
+const USAGE = 'Usage: ordewell sessions list|load <id>|delete <id> [--discard-unmerged] [--workspace /path] [--json]';
 
 /**
  * Named sessions come straight from core's sessionStore (via `/api/sessions`);
@@ -67,7 +67,8 @@ export async function handleSessions(subArgs: string[], injectedApi?: ApiClient)
       process.exit(1);
     }
     try {
-      const result = await api.deleteSession(target, workspace);
+      // Without it, a session whose run holds work the user's branch lacks is refused, in the daemon's words.
+      const result = await api.deleteSession(target, workspace, { discardUnmerged: hasFlag(subArgs, '--discard-unmerged') });
       if (!result.ok) {
         console.error(result.message ?? `No session "${target}" was found in ${workspace}.`);
         process.exit(1);

@@ -1,6 +1,8 @@
+import type { ConnectedMachine } from '@ordewell/core';
 import { taskPlacement } from '@ordewell/core/plan-utils';
-import { DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
+import { DEFAULT_DAEMON_PORT, DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
 import type { PlannerPulse } from './plannerPulse';
+import type { ComposerFile } from './attachFiles';
 import { emptyEditor, type EditorState } from './editor';
 import type { RunnersResponse } from '../apiClient';
 import type { SaveSettingsEffect } from './reducers/settings';
@@ -175,6 +177,10 @@ export interface SessionView {
   taskCount: number;
   status: string;
   createdAt: string;
+  /** The other machines on it as the list said, on the machine doing the work (ADR-0084 M9). */
+  connected?: readonly ConnectedMachine[];
+  /** What its data dir holds on disk, as the daemon measured it; absent from a daemon older than that. */
+  dataBytes?: number;
 }
 
 export interface ModelView {
@@ -234,7 +240,18 @@ export type PickerAction =
   | { kind: 'set-task-skills'; taskId: string }
   /** The escalation inbox: choosing a row opens that escalation's answers (ADR-0053). */
   | { kind: 'inbox' }
-  | { kind: 'inbox-answer'; escalationId: string };
+  | { kind: 'inbox-answer'; escalationId: string }
+  /** `/remote` while machines are connected: choosing one asks before disconnecting it. */
+  | { kind: 'connected' };
+
+/** One message of the planner queue the daemon holds. */
+export interface SharedPrompt {
+  id: string;
+  text: string;
+  own: boolean;
+  /** The files it was sent with, which the session keeps: a Send now that takes it and is refused gives them back. */
+  files?: readonly ComposerFile[];
+}
 
 export interface PickerState {
   title: string;
@@ -320,6 +337,8 @@ export interface ConfirmOption {
   label: string;
   /** Whether choosing this runs the overlay's `action`; otherwise it just closes. */
   confirms: boolean;
+  /** Run in place of the overlay's, where the options differ in what they do. */
+  action?: ConfirmAction;
 }
 
 export interface ConfirmChoice {
@@ -347,6 +366,8 @@ export type PromptAction =
 
 /** A confirmation overlay for destructive actions — enter confirms, escape cancels, unless it offers a `choice`. */
 export type ConfirmAction =
+  /** Quitting during a live run: the TUI exits either way, and `keepRun` leaves its daemon to finish. */
+  | { kind: 'quit'; keepRun: boolean }
   | { kind: 'new-session' }
   /** `/update`: the TUI exits and the update runs on its terminal (ADR-0048). */
   | { kind: 'update' }
@@ -364,6 +385,7 @@ export type ConfirmAction =
   | ({ kind: 'merge-run' } & MergeYes)
   | { kind: 'discard-run' }
   | { kind: 'rewind'; index: number }
+  | { kind: 'disconnect-machine'; sessionId: string; machine: string; name: string }
   /** The yes an escalation option's own question asks for; the answer carries it as `confirmed`. */
   | { kind: 'answer-escalation'; escalationId: string; option: string; note?: string };
 
@@ -454,6 +476,8 @@ export function sendNowTarget(tv: TaskLogState): number {
 /** What a force send took out of the queue and the composer, glued into the one message it sent. */
 export interface ForcedPrompt {
   text: string;
+  /** The files it carried: the queued messages' it took, then the composer's. */
+  files?: readonly ComposerFile[];
 }
 
 /** A turn failure drawn ahead of its saved copy: its text, and the id of the user line the turn answered (null before any). */
@@ -550,6 +574,8 @@ export interface TuiState {
   planScroll: number | null;
   runners: RunnerView[];
   sessions: SessionView[];
+  /** The workspace's pinned session ids, as the daemon's one list holds them: the session picker shows them first. */
+  sessionPins: string[];
   /** The open `/rewind` picker's rows; `null` until the daemon has answered. */
   rewindTargets: RewindTargetView[] | null;
   /** The runner accounts and the agents that take them (ADR-0082); `null` until the daemon has answered. */
@@ -695,6 +721,14 @@ export interface TuiState {
    * settling turn, oldest first.
    */
   queuedPrompts: PromptHold;
+  /** The files on the planner composer, checked and waiting to go with the next message it sends. */
+  composerFiles: readonly ComposerFile[];
+  /** The plan an open editor or picker was opened on, which the edit it makes names (ADR-0084 M8). */
+  editBase: string | null;
+  /** The planner queue as the daemon last told it, every client's messages; `own` marks this terminal's (ADR-0084 M8). */
+  sharedQueue: readonly SharedPrompt[];
+  /** The other machines on each session of the daemon, as its socket says (ADR-0084 M9); empty off the machine doing the work. */
+  presence: Readonly<Record<string, readonly ConnectedMachine[]>>;
   /**
    * A first Esc during a planner turn: the stop is armed and one more Esc
    * commits it. Cleared by `stopDisarmed`, which the runtime schedules, or by
@@ -728,6 +762,14 @@ export interface TuiState {
   rows: number;
   cols: number;
   exiting: boolean;
+  /** The machine the workspace is on when `--ssh` reached it (ADR-0084 M5), '' for this one. */
+  remoteHost: string;
+  /** This computer and the port of the server the session is on, as `/remote` words them. */
+  reachedAs: { platform: string; user: string; hostname: string; port: number };
+  /** This TUI's daemon outlives it, so quitting during a run asks what to do with the run (ADR-0084 M7). */
+  quitAsks: boolean;
+  /** How the person answered that: the daemon is left running as this TUI exits. */
+  keepRunOnExit: boolean;
   /** Cycles while a task is running to animate the plan pane's spinner. */
   spinnerFrame: number;
   /**
@@ -924,6 +966,7 @@ export const STATE_SCOPE = {
   planScroll: 'session',
   runners: 'workspace',
   sessions: 'workspace',
+  sessionPins: 'workspace',
   rewindTargets: 'session',
   accounts: 'workspace',
   models: 'workspace',
@@ -975,6 +1018,10 @@ export const STATE_SCOPE = {
   overlay: 'screen',
   pendingApprovals: 'session',
   queuedPrompts: 'session',
+  composerFiles: 'session',
+  sharedQueue: 'session',
+  presence: 'workspace',
+  editBase: 'session',
   stopArmed: 'session',
   stopArmToken: 'screen',
   stopRequested: 'session',
@@ -984,6 +1031,10 @@ export const STATE_SCOPE = {
   rows: 'screen',
   cols: 'screen',
   exiting: 'screen',
+  remoteHost: 'screen',
+  reachedAs: 'screen',
+  quitAsks: 'screen',
+  keepRunOnExit: 'screen',
   spinnerFrame: 'screen',
   now: 'screen',
 } satisfies Record<keyof TuiState, Scope>;
@@ -1037,6 +1088,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     planScroll: null,
     runners: [],
     sessions: [],
+    sessionPins: [],
     rewindTargets: null,
     accounts: null,
     models: [],
@@ -1082,6 +1134,10 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     overlay: null,
     pendingApprovals: [],
     queuedPrompts: EMPTY_HOLD,
+    composerFiles: [],
+    sharedQueue: [],
+    presence: {},
+    editBase: null,
     stopArmed: false,
     stopArmToken: 0,
     stopRequested: false,
@@ -1091,6 +1147,10 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     rows: 24,
     cols: 80,
     exiting: false,
+    remoteHost: '',
+    reachedAs: { platform: process.platform, user: '', hostname: '', port: DEFAULT_DAEMON_PORT },
+    quitAsks: false,
+    keepRunOnExit: false,
     spinnerFrame: 0,
     now: 0,
     mergeAsked: false,

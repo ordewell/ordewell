@@ -182,7 +182,7 @@ describe('words held while the subplanner answers', () => {
     const { state, effects } = reduce(typed(answering(), 'also check the docs'), key('enter'));
 
     expect(effects).toEqual([]);
-    expect(state.queuedPrompts).toEqual(['also check the docs']);
+    expect(state.queuedPrompts).toEqual([{ text: 'also check the docs' }]);
     expect(said(state)).not.toContain('also check the docs');
     expect(state.editor.text).toBe('');
     expect(screen(state)).toMatch(/also check the docs · queued/);
@@ -205,7 +205,7 @@ describe('words held while the subplanner answers', () => {
 
     const taken = step(two, key('escape'));
     expect(taken.sessionId).toBe('c1');
-    expect(taken.queuedPrompts).toEqual(['first']);
+    expect(taken.queuedPrompts).toEqual([{ text: 'first' }]);
     expect(taken.editor.text).toBe('second');
 
     // The composer holds words now, so the next one taken back is dropped rather than heaped on them.

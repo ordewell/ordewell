@@ -255,7 +255,7 @@ describe('POST /:sessionId/tasks/:taskId/resolve-conflict', () => {
     const res = await post(app, 'tasks/t2/resolve-conflict');
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ plan: { tasks: [{ id: 'resolver', subtasks: [] }] } });
+    expect(await res.json()).toEqual({ plan: { tasks: [{ id: 'resolver', subtasks: [] }], revision: expect.any(String) } });
     expect(resolveConflictAsTask).toHaveBeenCalledWith('t2');
   });
 

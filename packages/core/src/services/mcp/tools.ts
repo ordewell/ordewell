@@ -242,7 +242,8 @@ const runScriptInput = z.object({
     .describe('Argument vectors run in order with no shell, stopping at the first that fails, like [["git", "push", "origin", "main"]]. Exactly one of commands or script.'),
   script: z.string().optional().describe('A script, run by the shell your own commands use unless its first line is a #! line naming another shell (bash, zsh), for an effect that needs one (a pipe, a loop). Exactly one of commands or script.'),
   timeoutMs: z.number().optional().describe('Its time limit in milliseconds; ten minutes when left out.'),
-  dependencies: z.array(taskRef).optional().describe('Tasks in the plan it runs after. It waits for the user to merge their work into their branch first.'),
+  outsideCheckout: z.boolean().optional().describe('As in submit_plan: never for one that builds, pushes or touches the checkout.'),
+  dependencies: z.array(taskRef).optional().describe('Tasks in the plan it runs after. It waits for the user to merge their work into their branch first, unless outsideCheckout.'),
 });
 
 const answerApprovalInput = z.object({

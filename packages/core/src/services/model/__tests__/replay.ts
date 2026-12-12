@@ -65,3 +65,16 @@ export const BASE_REQUEST: ModelRequest = {
   messages: [{ role: 'user', text: 'Run the tests.' }],
   tools: [],
 };
+
+/** A user message with an image and a PDF beside its text; the bytes are stand-ins, since no adapter reads them. */
+export const WITH_FILES: ModelRequest = {
+  ...BASE_REQUEST,
+  messages: [{
+    role: 'user',
+    text: 'What does this show?',
+    parts: [
+      { type: 'image', mime: 'image/png', data: 'iVBORw0KGgo=' },
+      { type: 'pdf', data: 'JVBERi0xLjc=', name: 'spec.pdf' },
+    ],
+  }],
+};

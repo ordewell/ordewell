@@ -5,7 +5,7 @@ import { IFileSystem, type ToolOutcome } from '../interfaces/IFileSystem';
 import type { PlannerReadLimit } from './plannerReadLimit';
 import { IWebFetcher } from '../interfaces/IWebFetcher';
 import { buildPlanWithResults } from './PlanPrompts';
-import { DEFAULT_PLANNER_MODES, type PlannerModes } from './plannerModes';
+import { DEFAULT_PLANNER_MODES, layoutRepos, type PlannerModes } from './plannerModes';
 import { generatePlanWithRepair, classifyPlannerReply, repairLoop } from './PlanRepair';
 import { CHAIN_REVIEW_MIN, applyChainReview, chainReviewMessage, longestChain, waitWall, waitsAfter } from './PlanChainReview';
 import { shapeFanOut } from './PlanFanOut';
@@ -25,7 +25,8 @@ import type { ConversationTurn, TurnRun } from './AiService';
 import type { UsageRecord } from '../models/Usage';
 import { abortScope } from '../utils/abortScope';
 import { withTurnBudgets, type TurnBudgets } from './PlannerBudgets';
-import { isModelError, type EffortLevel } from './model';
+import { isModelError, type EffortLevel, type UserPart } from './model';
+import { userParts, type TurnFile } from './harness/turnFiles';
 import { writtenToolCall } from './textCall';
 
 /** What a one-shot plan call reports besides its text. */
@@ -154,7 +155,8 @@ export interface ResearchTurn {
 }
 
 export interface ResearchChat {
-  sendMessage(text: string, signal?: AbortSignal): Promise<ResearchTurn>;
+  /** `parts`: the files the message was sent with, as its model is to be sent them. */
+  sendMessage(text: string, signal?: AbortSignal, parts?: readonly UserPart[]): Promise<ResearchTurn>;
   sendToolResults(results: ToolResult[], signal?: AbortSignal): Promise<ResearchTurn>;
   /**
    * Optional: prune older workspace reads from the history (everything else,
@@ -252,13 +254,14 @@ export abstract class BaseAiService {
     userMessage: string,
     onProgress: (progress: ResearchProgress) => void,
     signal?: AbortSignal,
+    files?: readonly TurnFile[],
   ): Promise<ConversationTurn> {
     this.ensureInit();
     if (!this.conversation) throw new Error('No active planner conversation. Start planning first.');
     this.conversation.setProgress(onProgress);
     const combinedSignal = this.startAbortScope(signal);
     try {
-      const result = await this.runConversationTurn(this.conversation.ctx, userMessage, onProgress, combinedSignal);
+      const result = await this.runConversationTurn(this.conversation.ctx, userMessage, onProgress, combinedSignal, undefined, userParts(files));
       if (result.kind === 'plan') this.conversation = null;
       return result;
     } finally {
@@ -555,17 +558,22 @@ export abstract class BaseAiService {
     signal?: AbortSignal,
     /** What the turn's first call is, in place of sending `message`: a held input sent again. */
     firstCall?: () => Promise<ResearchTurn>,
+    /** The files `message` was sent with: on its first send alone, as a corrective retry follows it in the history that holds them. */
+    parts?: readonly UserPart[],
   ): Promise<ConversationTurn> {
     // Context pressure is the chat's to handle, before each of its calls.
     const { chat } = ctx;
     let first = firstCall;
+    let files = parts?.length ? parts : undefined;
     return settleReply({
       // The turn's own input carries the budgets, not the system prompt, which stays cacheable.
       message: withTurnBudgets(this.turnBudgets, message),
       send: (text) => {
         const opening = first;
+        const these = files;
         first = undefined;
-        return this.runToolRounds(chat, ctx, text, onProgress, signal, opening);
+        files = undefined;
+        return this.runToolRounds(chat, ctx, text, onProgress, signal, opening, these);
       },
       classify: { autonomousDefault: ctx.autonomousDefault, ...(ctx.liveScope?.() ?? { runners: ctx.runners, runnerModes: ctx.runnerModes }) },
       onProgress,
@@ -582,6 +590,7 @@ export abstract class BaseAiService {
     onProgress: (progress: ResearchProgress) => void,
     signal?: AbortSignal,
     firstCall?: () => Promise<ResearchTurn>,
+    parts?: readonly UserPart[],
   ): Promise<ReplyAttempt> {
     const researchLog: ResearchLogEntry[] = [];
     const MAX_STEPS = this.config.researchMaxSteps;
@@ -600,7 +609,7 @@ export abstract class BaseAiService {
     };
     const runs = (): TurnRun[] => (last ? [...narration, last] : [...narration]);
     try {
-      let turn = await call(firstCall ?? (() => chat.sendMessage(message, signal)));
+      let turn = await call(firstCall ?? (() => chat.sendMessage(message, signal, parts)));
 
       // Wrap-up rounds after the tool budget runs out: the pending calls are
       // answered synthetically (never executed) so the API history stays
@@ -773,6 +782,7 @@ export abstract class BaseAiService {
     runnerModes?: Record<RunnerId, RunnerModeInfo[]>,
     autonomousDefault?: boolean,
     signal?: AbortSignal,
+    repos?: readonly string[],
   ): Promise<{ tasks: Task[] | null; researchLog: ResearchLogEntry[]; researchResults: string }> {
     const researchLog: ResearchLogEntry[] = initialLog ? [...initialLog] : [];
     if (!initialLog && userGoal) {
@@ -807,7 +817,8 @@ export abstract class BaseAiService {
       // carries a tasks key — not only when it starts with `{`. Reasoning models often
       // emit a short preamble before the JSON; throwing that away forced a wasteful
       // second LLM call even when the plan was already in hand.
-      const reply = classifyPlannerReply(turn.text, { runners, runnerModes, autonomousDefault });
+      // Held to the repo group as the land check holds it, so a plan it would refuse goes on to the repairing fallback.
+      const reply = classifyPlannerReply(turn.text, { runners, runnerModes, autonomousDefault, repos });
       if (reply.kind === 'plan') {
         for (const line of reply.notes) researchLog.push(systemEntry(line));
         return { tasks: reply.tasks, researchLog, researchResults };
@@ -988,6 +999,7 @@ export abstract class BaseAiService {
       runnerModes,
       autonomousDefault,
       (line) => researchLog.push(systemEntry(line)),
+      layoutRepos(modes.isolatedExecution),
     );
     return { tasks, researchLog };
   }

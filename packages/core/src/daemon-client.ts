@@ -16,6 +16,7 @@ export {
   daemonHttpGet,
   isDaemonRunning,
   probeDaemon,
+  probeForwardedDaemon,
   stopDaemonAt,
 } from './utils/daemonProcess';
 export type { DaemonHttpResponse, DaemonIdentity, DaemonProbe, DaemonStopOutcome } from './utils/daemonProcess';
@@ -26,8 +27,11 @@ export {
   tokenSubprotocols,
   DAEMON_SUBPROTOCOL,
 } from './utils/daemonToken';
+export { thisMachine } from './utils/machine';
+export { machineHeaders, type MachineIdentity } from './models/Machine';
 export { augmentedPath, withPath } from './utils/shellPath';
 export { globalDataDir } from './utils/globalDataDir';
 export { compareVersions } from './utils/version';
 export { readLiveHolder, LEASE_STALE_MS } from './utils/leaseRecord';
 export type { LeaseHostKind, SessionLeaseRecord, LiveHolderProbes } from './utils/leaseRecord';
+export * from './remote';

@@ -580,7 +580,8 @@ spawn (`modelAtSpawn`), or is restricted by a config home holding an allow list.
 ## Releasing
 
 Releases are driven by a version tag. On a `release/X.Y.Z` branch, bump every
-package to the same version (`cli-alias` pins `@ordewell/cli` exactly), move
+package to the same version, and pin every internal `@ordewell/*` dependency to
+it exactly (no `^`: the packages release in lockstep), move
 each changelog's `[Unreleased]` entries under the new version (`CHANGELOG.md`,
 and `packages/vscode/CHANGELOG.md`, which ships in the extension and keeps only
 what a VS Code user sees) and commit as `release: X.Y.Z`. Open a pull request,

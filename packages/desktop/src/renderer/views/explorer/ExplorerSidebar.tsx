@@ -8,7 +8,7 @@ import { openRun } from '../git/gitActions';
 import { folderIsView, scopeName, viewRepos, WORKSPACE, type ScopeSession } from '../scope/scopeStore';
 import { useScope } from '../scope/useScope';
 import { openFile } from './fileTabs';
-import { revealLabel } from './shellLabels';
+import { editorLabel, revealLabel } from './shellLabels';
 import { flatten, isExpandable, windowOf, type Row } from './treeModel';
 import { useTree } from './useTree';
 import './explorer.css';
@@ -179,6 +179,8 @@ function Tree({ api, target, session, onGone, reloadKey, onRepository }: TreePro
               onActivate={activate}
               opensRepository={onRepository !== undefined}
               onTask={openTask}
+              local={api.host === undefined}
+              editorLabel={editorLabel(api)}
               onReveal={(entry) => void shellAction(api, 'reveal', target.repo, entry.path)}
               onEditor={(entry) => void shellAction(api, 'openInEditor', target.repo, entry.path)}
             />
@@ -207,6 +209,10 @@ interface RowProps {
   /** Whether a repository row opens that repository, rather than sitting inert. */
   opensRepository: boolean;
   onTask(taskId: string): void;
+  /** The folder is on this machine, where Reveal acts (ADR-0084 M10). */
+  local: boolean;
+  /** What opening a file in an editor is called, absent where it is not offered. */
+  editorLabel: string | undefined;
   onReveal(entry: TreeEntry): void;
   onEditor(entry: TreeEntry): void;
 }
@@ -216,7 +222,7 @@ interface RowProps {
  * thing that shrinks and nothing can be drawn under an icon (design.md, Layout
  * rules that prevent overlap).
  */
-function TreeRow({ row, index, total, focused, checkout, platform, session, onFocus, onActivate, opensRepository, onTask, onReveal, onEditor }: RowProps): JSX.Element {
+function TreeRow({ row, index, total, focused, checkout, platform, session, onFocus, onActivate, opensRepository, onTask, local, editorLabel, onReveal, onEditor }: RowProps): JSX.Element {
   const top = index * ROW_HEIGHT;
   const guides = Array.from({ length: row.depth }, (_, level) => <span key={level} className="ex-guide" aria-hidden="true" />);
   if (row.type === 'note') {
@@ -274,13 +280,15 @@ function TreeRow({ row, index, total, focused, checkout, platform, session, onFo
             </span>
           )}
         </span>
-        {checkout && entry.kind !== 'symlink' && (
+        {checkout && entry.kind !== 'symlink' && (local || (editorLabel !== undefined && entry.kind === 'file')) && (
           <span className="ex-actions">
-            <button type="button" tabIndex={-1} title={revealLabel(platform)} aria-label={`${revealLabel(platform)}: ${entry.name}`} onClick={(event) => { event.stopPropagation(); onReveal(entry); }}>
-              <Icon icon={FolderOpen} size={14} />
-            </button>
-            {entry.kind === 'file' && (
-              <button type="button" tabIndex={-1} title="Open in editor" aria-label={`Open in editor: ${entry.name}`} onClick={(event) => { event.stopPropagation(); onEditor(entry); }}>
+            {local && (
+              <button type="button" tabIndex={-1} title={revealLabel(platform)} aria-label={`${revealLabel(platform)}: ${entry.name}`} onClick={(event) => { event.stopPropagation(); onReveal(entry); }}>
+                <Icon icon={FolderOpen} size={14} />
+              </button>
+            )}
+            {editorLabel !== undefined && entry.kind === 'file' && (
+              <button type="button" tabIndex={-1} title={editorLabel} aria-label={`${editorLabel}: ${entry.name}`} onClick={(event) => { event.stopPropagation(); onEditor(entry); }}>
                 <Icon icon={SquareArrowOutUpRight} size={14} />
               </button>
             )}

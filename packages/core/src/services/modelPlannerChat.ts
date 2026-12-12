@@ -16,6 +16,7 @@ import {
   withRetry,
   type EffortLevel,
   type FinishReason,
+  type ImageMemory,
   type ModelClient,
   type ModelClientOptions,
   type ModelEvent,
@@ -26,6 +27,7 @@ import {
   type ProviderState,
   type SystemPart,
   type ToolDefinition,
+  type UserPart,
 } from './model';
 
 /*
@@ -46,6 +48,8 @@ export interface PlannerMessage extends CompactableMessage {
   tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }>;
   /** What the adapter needs back to continue its own turn: reasoning, thought signatures. */
   providerState?: ProviderState;
+  /** A user message's files, which the request sends where its model reads them (`readableRequest`). */
+  parts?: UserPart[];
 }
 
 /** How a planner reaches its provider: a client made per credentials, replaceable in tests. */
@@ -68,12 +72,13 @@ export class PlannerClients {
   private client: ModelClient | null = null;
   private credentials = '';
 
-  constructor(private readonly factory: ModelClientFactory = defaultModelClient) {}
+  /** `images`: the session's memory of the models that refused an image, which outlives each client. */
+  constructor(private readonly factory: ModelClientFactory = defaultModelClient, private readonly images?: ImageMemory) {}
 
   get(provider: AiProvider, apiKey: string, baseUrl: string): ModelClient {
     const credentials = `${provider}\n${baseUrl}\n${apiKey}`;
     if (!this.client || credentials !== this.credentials) {
-      this.client = this.factory({ provider, apiKey, ...(baseUrl ? { baseUrl } : {}) });
+      this.client = this.factory({ provider, apiKey, ...(baseUrl ? { baseUrl } : {}), ...(this.images ? { images: this.images } : {}) });
       this.credentials = credentials;
     }
     return this.client;
@@ -137,8 +142,12 @@ export function plannerRequest(messages: readonly PlannerMessage[], shape: Reque
         system.push({ text, cacheBreakpoint: true });
         break;
       case 'user':
-        if (shape.mergeSameRole && last?.role === 'user') last.text = `${last.text}\n\n${text}`;
-        else out.push({ role: 'user', text });
+        if (shape.mergeSameRole && last?.role === 'user') {
+          last.text = `${last.text}\n\n${text}`;
+          if (m.parts?.length) last.parts = [...last.parts ?? [], ...m.parts];
+        } else {
+          out.push({ role: 'user', text, ...(m.parts?.length ? { parts: [...m.parts] } : {}) });
+        }
         break;
       case 'assistant': {
         const toolCalls: ModelToolCall[] = (m.tool_calls ?? []).map((c) => ({
@@ -426,8 +435,8 @@ export class ModelPlannerChat extends BudgetedChat<PlannerMessage> {
     });
   }
 
-  protected userMessage(text: string): PlannerMessage {
-    return { role: 'user', content: text };
+  protected userMessage(text: string, parts?: readonly UserPart[]): PlannerMessage {
+    return { role: 'user', content: text, ...(parts?.length ? { parts: [...parts] } : {}) };
   }
 
   offeredTools(): ReadonlySet<string> {

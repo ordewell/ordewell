@@ -86,13 +86,12 @@ describe('adversarial: what was open on the session left behind stays with it', 
       { type: 'turnJoined', sessionId: 'b', turnId: 'turn-b' },
     ] as Action[];
     const joined = onB.reduce((s, action) => reduce(s, action).state, initialState({ sessionId: 'a', planner: 'planning' }));
-    const queued = reduce(withDraft(joined, 'queued for B'), enter).state;
-    expect(queued.queuedPrompts).toEqual(['queued for B']);
+    const queued = reduce(joined, { type: 'queueChanged', sessionId: 'b', queue: [{ id: 'q-b', text: 'queued for B', own: true }] }).state;
 
     const { state, effects } = reduce(queued, { type: 'failed', message: 'Provider 500 while planning session A', turn: true, sessionId: 'a' });
     expect(effects).toEqual([]);
     expect(state.planner).toBe('joined');
-    expect(state.queuedPrompts).toEqual(['queued for B']);
+    expect(state.sharedQueue.map((p) => p.text)).toEqual(['queued for B']);
     expect(JSON.stringify(state.conversation)).not.toContain('Provider 500');
 
     const own = reduce(initialState({ sessionId: 'b', planner: 'planning' }), { type: 'failed', message: 'refused', turn: true, sessionId: 'b' }).state;

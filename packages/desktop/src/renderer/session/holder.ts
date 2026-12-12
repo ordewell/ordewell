@@ -1,14 +1,12 @@
-import type { SessionHeld } from '@ordewell/core';
+import type { SessionHeld, SessionHolder } from '@ordewell/core';
 import type { HolderView } from '../../shared/bridge';
 import type { DaemonHost } from './DaemonHost';
-
-type Holder = SessionHeld['holder'];
 
 /**
  * The holder as W16 names it in a chip or a status item: a daemon with an
  * owner is a TUI's private one, named by the TUI's pid, as the person knows it.
  */
-export function holderShort(holder: Holder): string {
+export function holderShort(holder: SessionHolder): string {
   const host = holder.host;
   if (host?.kind === 'vscode') return `VS Code (pid ${holder.pid})`;
   if (host?.kind === 'daemon') return host.ownerPid !== undefined ? `TUI (pid ${host.ownerPid})` : `daemon :${host.port} (pid ${holder.pid})`;

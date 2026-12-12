@@ -33,7 +33,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/hero-plan-to-run.gif" width="800" alt="One goal becomes a plan you can edit. Its tasks run in parallel, each on its own agent and its own git branch, and each passes only on evidence. Then you review and merge.">
+  <img src="assets/readme/hero-plan-to-run.webp" width="800" alt="A real run in the Ordewell terminal app: one goal becomes a plan of five tasks, Claude Code, Codex and OpenCode run three of them in parallel, each on its own git branch, a failing test check is fixed, and the work merges.">
 </p>
 
 | 使う場所 | インストール |
@@ -53,7 +53,7 @@
 3. 計画を編集してから実行します。独立したタスクは並行して実行されます。git リポジトリでは、各タスクが専用の worktree の専用ブランチで動きます。
 4. タスクは証拠があるときだけ合格します。証拠とは、エージェントの報告か、スクリプトの正常終了です。diff を読み、この実行を自分のブランチにマージするか、破棄します。
 
-[デスクトップアプリ](#デスクトップアプリのダウンロード)、[ターミナル](#ターミナルアプリのインストール)、[VS Code](#vs-code)、コマンドラインのいずれでも使えます。どれも同じ計画、ランナー、設定を操作します。この README は 0.15.10 について説明しています。インストールできるバージョンとそのリリースノートは、[公開済みのリリース](https://github.com/ordewell/ordewell/releases)を参照してください。
+[デスクトップアプリ](#デスクトップアプリのダウンロード)、[ターミナル](#ターミナルアプリのインストール)、[VS Code](#vs-code)、コマンドラインのいずれでも使えます。どれも同じ計画、ランナー、設定を操作します。この README は 0.17.0 について説明しています。インストールできるバージョンとそのリリースノートは、[公開済みのリリース](https://github.com/ordewell/ordewell/releases)を参照してください。
 
 ## Ordewell を使う理由
 

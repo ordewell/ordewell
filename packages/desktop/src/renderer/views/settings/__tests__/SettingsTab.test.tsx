@@ -186,6 +186,23 @@ describe('the Settings view', () => {
     expect(screen.getByRole('heading', { name: 'Run' })).toBeInTheDocument();
   });
 
+  // This window's own saves come back as a change too (ADR-0084 M8): a loading line would move the rows under the pointer.
+  it('reads another client\'s change without a loading line', async () => {
+    const { w } = await mount();
+    await screen.findByRole('checkbox', { name: /Claude Code/ });
+    await waitFor(() => expect(screen.queryByText(/(Loading|Refreshing) models…/)).toBeNull());
+    const reads = w.daemon.calls('models.list').length;
+    w.daemon.answers['models.list'] = () => new Promise(() => undefined);
+    w.daemon.answers['settings.get'] = () => ok({ ...SETTINGS, maxParallel: 7 });
+    const host = daemonHost(WORKSPACE);
+
+    await act(async () => { w.daemon.push(host.sessionId, { type: 'settings_changed' }); });
+
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /Parallel tasks/ })).toHaveValue('7'));
+    expect(w.daemon.calls('models.list').length).toBeGreaterThan(reads);
+    expect(screen.queryByText(/(Loading|Refreshing) models…/)).toBeNull();
+  });
+
   it('draws the planner, the runners and the run rules the daemon holds', async () => {
     await mount();
     expect(await screen.findByRole('heading', { name: 'Planner' })).toBeInTheDocument();
@@ -668,6 +685,37 @@ describe('the Settings view', () => {
     await waitFor(() => expect(w.daemon.calls('runners.list').length).toBeGreaterThan(reads));
     // The row still stands: the refresh is in place, not a blank "Loading settings…".
     expect(screen.getByRole('heading', { name: 'Planner' })).toBeInTheDocument();
+  });
+
+  // An account added, renamed or removed leaves its agent's row where it
+  // stands (accounts.spec.ts measures it): the planner's loading line above
+  // would push the row down and back while the catalog is read again.
+  it('reads the catalog again after an account change without a loading line', async () => {
+    const { w } = await mount();
+    await screen.findByRole('checkbox', { name: /Codex/ });
+    await waitFor(() => expect(screen.queryByText(/(Loading|Refreshing) models…/)).toBeNull());
+    const reads = w.daemon.calls('accounts.list').length;
+    const modelReads = w.daemon.calls('models.list').length;
+    let answered = 0;
+    // Slow enough that a loading line, were one drawn, would be committed before the answer.
+    w.daemon.answers['models.list'] = () => new Promise((resolve) => {
+      setTimeout(() => { answered += 1; resolve(ok({ ...MODELS })); }, 30);
+    });
+    const flashes: string[] = [];
+    const observer = new MutationObserver(() => {
+      const line = /(Loading|Refreshing) models…/.exec(document.body.textContent ?? '');
+      if (line) flashes.push(line[0]);
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+
+    await act(async () => { daemonHost(WORKSPACE).accountsChanged(); });
+    // The chat's detection reads the catalog first, then Settings its own copy, with the accounts.
+    await waitFor(() => expect(w.daemon.calls('accounts.list').length).toBeGreaterThan(reads));
+    // Every catalog read since the change has answered: the Settings read is over.
+    await waitFor(() => expect(answered).toBe(w.daemon.calls('models.list').length - modelReads));
+    expect(answered).toBeGreaterThan(1);
+    observer.disconnect();
+    expect(flashes).toEqual([]);
   });
 
   // A re-read nobody asked for (an account change, a sign-in, the window's

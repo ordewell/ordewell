@@ -4,6 +4,7 @@ import type { DaemonCallResult, DaemonStatus, JoinResult, LiveWorkKind, StreamEv
 import type { RouteId, RouteParams } from '../../../shared/routes';
 import { forgetDaemonStatus } from '../../useDaemonStatus';
 import { forgetSessionLists } from '../../views/plan/useSessionList';
+import { forgetSessionPins } from '../../views/plan/sessionPins';
 
 const CONNECTED: DaemonStatus = { state: 'connected', port: 3700, owned: true, daemon: { version: '0.12.3', contract: 1 } };
 
@@ -29,6 +30,52 @@ export const ok = (data: unknown): DaemonCallResult => ({ ok: true, status: 200,
 export function fakeDaemon(answers: Partial<Record<RouteId, Answer>> = {}) {
   forgetDaemonStatus();
   forgetSessionLists();
+  forgetSessionPins();
+  // main's prefs file, where pins were kept before the daemon kept them: each window's, merged as main merges them, until taken in.
+  const sessionPins: Record<string, string[]> = {};
+  // The daemon's own pin list, per workspace, as its routes keep it: only an unpin removes one, and a source comes in once.
+  const daemonPins: Record<string, string[]> = {};
+  const migratedSources = new Set<string>();
+  const pinsOf = (params: RouteParams | undefined): string[] => {
+    const workspace = String(params?.workspace ?? '');
+    daemonPins[workspace] ??= [];
+    return daemonPins[workspace]!;
+  };
+  const pinRoutes: Partial<Record<RouteId, Answer>> = {
+    'sessions.pins': (params) => ok({ pins: [...pinsOf(params)] }),
+    'sessions.pin': (params) => {
+      const pins = pinsOf(params);
+      const id = String(params?.id);
+      if (!pins.includes(id)) pins.push(id);
+      return ok({ pins: [...pins] });
+    },
+    'sessions.unpin': (params) => {
+      const pins = pinsOf(params);
+      const at = pins.indexOf(String(params?.id));
+      if (at >= 0) pins.splice(at, 1);
+      return ok({ pins: [...pins] });
+    },
+    'sessions.migratePins': (params, body) => {
+      const { source, pins: offered } = body as { source: string; pins: string[] };
+      const pins = pinsOf(params);
+      const key = `${String(params?.workspace)}\0${source}`;
+      if (migratedSources.has(key)) return ok({ migrated: false, pins: [...pins] });
+      migratedSources.add(key);
+      for (const id of offered) if (!pins.includes(id)) pins.push(id);
+      return ok({ migrated: true, pins: [...pins] });
+    },
+    'sessions.open': () => ok({ lastOpenedAt: '2026-12-11T09:00:00.000Z' }),
+  };
+  const prefsGet = vi.fn(async () => ({ sessionPins: { ...sessionPins } }));
+  const prefsSet = vi.fn(async (key: string, value: unknown) => {
+    if (key === 'sessionPins') {
+      for (const [workspace, ids] of Object.entries(value as Record<string, string[]>)) {
+        delete sessionPins[workspace];
+        if (ids.length > 0) sessionPins[workspace] = ids;
+      }
+    }
+    return { sessionPins: { ...sessionPins } };
+  });
   const sockets = new Map<string, Set<(event: StreamEvent) => void>>();
   const statusListeners = new Set<(status: DaemonStatus) => void>();
   let current: DaemonStatus = CONNECTED;
@@ -36,7 +83,7 @@ export function fakeDaemon(answers: Partial<Record<RouteId, Answer>> = {}) {
   const join = vi.fn(async (sessionId: string): Promise<JoinResult> => joinAnswer(sessionId));
   const leave = vi.fn(async (_sessionId: string): Promise<void> => undefined);
   const call = vi.fn(async (route: RouteId, params?: RouteParams, body?: unknown): Promise<DaemonCallResult> => {
-    const answer = answers[route];
+    const answer = answers[route] ?? pinRoutes[route];
     if (typeof answer === 'function') return answer(params, body);
     return answer ?? ok({ ok: true });
   });
@@ -53,6 +100,7 @@ export function fakeDaemon(answers: Partial<Record<RouteId, Answer>> = {}) {
     value: {
       app: { reportLiveWork },
       shell: { openExternal },
+      prefs: { get: prefsGet, set: prefsSet },
       daemon: {
         status: async () => current,
         onStatus: (cb: (status: DaemonStatus) => void) => { statusListeners.add(cb); return () => { statusListeners.delete(cb); }; },
@@ -75,13 +123,19 @@ export function fakeDaemon(answers: Partial<Record<RouteId, Answer>> = {}) {
     join,
     leave,
     answers,
+    /** The pins main's prefs kept before the daemon did, by window key: set them before a list is drawn to see them taken in. */
+    sessionPins,
+    /** The daemon's pin list, by workspace: set it before a list is drawn to start from pins saved there. */
+    daemonPins,
+    prefsGet,
+    prefsSet,
     /** What main says when the window asks to join a session's holder. */
     joinWith(answer: JoinResult | ((sessionId: string) => JoinResult)): void {
       joinAnswer = typeof answer === 'function' ? answer : () => answer;
     },
     /** The session's socket closing, as when its daemon goes away. */
-    close(sessionId: string): void {
-      for (const cb of [...(sockets.get(sessionId) ?? [])]) cb({ kind: 'closed', code: 1006, reason: '' });
+    close(sessionId: string, code = 1006, reason = ''): void {
+      for (const cb of [...(sockets.get(sessionId) ?? [])]) cb({ kind: 'closed', code, reason });
     },
     /** Each frame as the session's socket would deliver it, numbered in one stream. */
     push(sessionId: string, ...frames: unknown[]): void {

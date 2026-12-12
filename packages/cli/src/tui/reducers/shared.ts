@@ -1,9 +1,11 @@
+import type { ConnectedMachine } from '@ordewell/core';
 import type { AccountLimitSnapshot, AccountsResponse, AddAccountRequest } from '@ordewell/core';
 import type { AiProvider, ChildPlanEntry, ChildPlanView, ApprovalDecision, ApprovalRequestMessage, DaemonErrorCode, ExecutionSummary, IsolationPreview, PlannerUsage, ResearchLogEntry, RunView, SerializedConversationMessage, SerializedPendingTurn, SessionMessage, SettingsResponse, GlobalRunSettings, StreamStamp, TaskAction, TaskRevertPreview, TaskLogEvent, TaskStatus } from '@ordewell/core';
 import type { Key } from '../keys';
+import type { ComposerFile } from '../attachFiles';
 import type {
   LandedTaskView, ModelView, ModeView, RewindTargetView, RunnerView, SessionView,
-  TuiState,
+  SharedPrompt, TuiState,
 } from '../state';
 import { say } from '../transcript';
 
@@ -23,14 +25,22 @@ export type MergeYes = { pastChecks?: true; besideOps?: true };
 
 export type Effect =
   /** `sessionId` is only ever set on the retry after a revived daemon (`openingRevived`): the session the refused attempt minted, not revived for again. */
-  | { type: 'startConversation'; goal: string; sessionId?: string }
-  | { type: 'sendMessage'; sessionId: string; message: string }
+  | { type: 'startConversation'; goal: string; sessionId?: string; files?: readonly ComposerFile[] }
+  /** `files` (here and on the turns below): the composer's, uploaded to the session as the message goes. */
+  | { type: 'sendMessage'; sessionId: string; message: string; files?: readonly ComposerFile[] }
   /** Read the session back from the daemon after a planner turn's reply was lost, and settle the turn if the daemon is done with it. */
   | { type: 'reconcileTurn'; sessionId: string }
   /** The stream skipped a broadcast and no turn of this surface's is out: read the conversation back (ADR-0017). */
   | { type: 'resyncConversation'; sessionId: string }
   /** Send now in the planner chat (ADR-0023, F5): stop the turn in flight and answer `message` next. */
-  | { type: 'forceSendPlannerMessage'; sessionId: string; message: string }
+  | { type: 'forceSendPlannerMessage'; sessionId: string; message: string; queued?: true; files?: readonly ComposerFile[] }
+  /** Hold a message in the daemon's queue, which every client of the session is shown (ADR-0084 M8). */
+  | { type: 'queuePrompt'; sessionId: string; message: string; files?: readonly ComposerFile[] }
+  /** An empty paste: the image on the system clipboard, if it holds one, goes on the composer. */
+  | { type: 'pasteClipboardImage' }
+  /** A paste that may be dropped files: each goes on the composer if all are there, else the text is typed. */
+  | { type: 'attachDropped'; text: string }
+  | { type: 'unqueuePrompt'; sessionId: string; id: string }
   | { type: 'setPlanner'; provider: string; /** The shell's AI_PROVIDER overrides this choice; said once the daemon accepts it. */ overrideNotice?: string }
   /** `/planner`'s three answers at once, so the daemon never holds a provider with the old backend's model. `noticeLevel` reddens the confirmation while that agent's own login is missing (ADR-0052). */
   | { type: 'setPlannerChoice'; provider: string; modelId: string; effort: string; notice: string; noticeLevel?: 'error' }
@@ -59,10 +69,15 @@ export type Effect =
   /** `runner` is the account's runner id, which a rename leaves as it is. */
   | { type: 'renameAccount'; runner: string; label: string }
   | { type: 'removeAccount'; runner: string }
+  | { type: 'disconnectMachine'; sessionId: string; machine: string; name: string }
   /** The agent's own login under an account's folder; the daemon names the command and the variable. */
   | { type: 'accountLogin'; runner: string; label: string }
-  | { type: 'loadSession'; sessionId: string }
-  | { type: 'deleteSession'; sessionId: string }
+  /** `rejoined`: it is the session of the daemon an earlier TUI left running. */
+  | { type: 'loadSession'; sessionId: string; rejoined?: true }
+  /** `discardUnmerged`: give up what the session's run holds that the user's branch lacks, which is otherwise refused. */
+  | { type: 'deleteSession'; sessionId: string; discardUnmerged?: true }
+  /** Pins or unpins it in the workspace's one list, the daemon's, which every surface shows. */
+  | { type: 'setSessionPin'; sessionId: string; pinned: boolean }
   | { type: 'forkConversation'; sessionId: string }
   /** `pick` is `/rewind <n>`: the messages are wanted to quote message n in the confirmation, not to fill the picker. */
   | { type: 'loadRewindTargets'; sessionId: string; pick?: number }
@@ -92,11 +107,11 @@ export type Effect =
   | { type: 'previewRevert'; sessionId: string; taskId: string }
   /** The user's yes to that list; `seen` is the ids they were shown. */
   | { type: 'revertTask'; sessionId: string; taskId: string; seen: string[] }
-  | { type: 'addTask'; sessionId: string; title: string }
+  | { type: 'addTask'; sessionId: string; title: string; revision?: string }
   /** `/settings`: only the changed values, saved the way their headless commands save them, then `message` as one notice. */
   | { type: 'saveSettings'; run: Partial<GlobalRunSettings>; autonomous?: boolean; maxParallel?: number; message: string; sessionId?: string }
-  | { type: 'updateTask'; sessionId: string; taskId: string; changes: Record<string, unknown>; message: string }
-  | { type: 'removeTask'; sessionId: string; taskId: string }
+  | { type: 'updateTask'; sessionId: string; taskId: string; changes: Record<string, unknown>; message: string; revision?: string }
+  | { type: 'removeTask'; sessionId: string; taskId: string; revision?: string }
   /** Reads a structured task's saved log (ADR-0018, P1) so its view opens with its history. `rootId`: the session is a child plan, read through this root. */
   | { type: 'openTaskLog'; sessionId: string; taskId: string; rootId?: string }
   /** Reads one saved attempt, for switching to an earlier one. */
@@ -147,8 +162,12 @@ export type Effect =
   | { type: 'answerChildCheckpoint'; rootId: string; childId: string; taskId: string; answer: 'approve' | 'reject'; question: string; reason?: string }
   /** A run's end stood with every task passed: show the first-run feedback notice if this machine still owes it (ADR-0075). */
   | { type: 'firstRunFeedback'; summary: ExecutionSummary }
+  /** A run's work was merged: say the hint to `ordewell report` if this workspace has not heard it. */
+  | { type: 'shareHint' }
   /** Opens a page in the browser: only ever because the person typed the command that names it. */
   | { type: 'openLink'; url: string }
+  /** Asks the daemon whether a run is live before the TUI quits. */
+  | { type: 'checkQuit' }
   | { type: 'exit' };
 
 /** A delegated task, named by the plan that holds it: a task's id means nothing outside its plan. */
@@ -186,6 +205,13 @@ export type Action =
   | { type: 'turnReconciled'; plan: unknown; plannerTurnId?: string; plannerCompaction?: Extract<SessionMessage, { type: 'planner_compaction' }>; chat: ChatRestored; sessionId: string; reason?: string }
   /** A session was adopted while the daemon runs planner turn `turnId`, which no call here will settle. */
   | { type: 'turnJoined'; turnId: string; sessionId: string }
+  | { type: 'queueChanged'; sessionId: string; queue: readonly SharedPrompt[] }
+  | { type: 'presenceChanged'; sessionId: string; machines: readonly ConnectedMachine[] }
+  | { type: 'presenceCleared' }
+  /** The machine doing the work closed this client's connection: it is not asked for again on its own. */
+  | { type: 'disconnected'; sessionId: string; reason?: string }
+  | { type: 'promptsReturned'; sessionId: string; texts: readonly string[]; files?: readonly ComposerFile[] }
+  | { type: 'promptTakenBack'; sessionId: string; text: string; files?: readonly ComposerFile[] }
   /** A planner turn's call returned its plan: the one action that ends the turn. */
   | { type: 'planUpdated'; plan: unknown; sessionId?: string }
   /**
@@ -247,9 +273,13 @@ export type Action =
   /** `read` and `sessionId` say which read this answers, so a late one cannot paint another session's values (ADR-0030). */
   | { type: 'settingsLoaded'; settings: Partial<SettingsResponse>; read?: number; sessionId?: string }
   | { type: 'modelsLoaded'; models: ModelView[]; orchestratorModels?: ModelView[]; providers?: AiProvider[]; providerErrors?: Record<string, string>; runnerErrors?: Record<string, string>; plannerErrors?: Record<string, string>; modesByRunner?: Record<string, ModeView[]> }
-  | { type: 'sessionsLoaded'; sessions: SessionView[] }
+  /** `pins` absent: they could not be read (an older daemon), and the ones held stay. */
+  | { type: 'sessionsLoaded'; sessions: SessionView[]; pins?: string[] }
+  | { type: 'sessionPinsLoaded'; pins: string[] }
+  /** The daemon says the workspace's list or pins changed on some surface (`sessions_changed`). */
+  | { type: 'sessionsChanged' }
   | { type: 'sessionForked'; sessionId: string; goal: string }
-  | { type: 'inputPrefilled'; text: string; sessionId?: string }
+  | { type: 'inputPrefilled'; text: string; sessionId?: string; files?: readonly ComposerFile[] }
   | { type: 'revertPreviewed'; sessionId: string; taskId: string; preview: TaskRevertPreview }
   | { type: 'rewindTargetsLoaded'; targets: RewindTargetView[]; sessionId?: string; pick?: number }
   | { type: 'runnersLoaded'; runners: RunnerView[]; orchestratorModel?: string }
@@ -273,11 +303,19 @@ export type Action =
    * failure names the session it was for, as every other turn result does, and
    * so does an approval answer's: once that session is off screen it is dropped.
    * `unsent` is the user's message a refusal before any turn started (409
-   * planner_not_ready) kept from being sent: it goes back to the composer.
+   * planner_not_ready) kept from being sent: it goes back to the composer,
+   * and so do the files it carried, `unsentFiles`. A turn that reached no
+   * server and no revived one gives back its files alone: its text is still
+   * on screen to copy, and they are not.
    */
-  | { type: 'failed'; message: string; code?: DaemonErrorCode; turn?: true; sessionId?: string; unsent?: string }
+  | { type: 'failed'; message: string; code?: DaemonErrorCode; turn?: true; sessionId?: string; unsent?: string; unsentFiles?: readonly ComposerFile[] }
+  /**
+   * What a paste put on the composer: the files taken, why each refused one
+   * was, and, for a paste that named no files after all, its text to type.
+   */
+  | { type: 'filesTaken'; files: readonly ComposerFile[]; refused: readonly string[]; text?: string }
   /** The daemon refused an opening and has been revived: the reducer decides whether the opening is still the one on screen to retry. */
-  | { type: 'openingRevived'; sessionId: string; goal: string }
+  | { type: 'openingRevived'; sessionId: string; goal: string; files?: readonly ComposerFile[] }
   /**
    * `holdPlace` is for a notice that reports on text already on screen rather
    * than moving the conversation on: it must not take a scrolled-back reader
@@ -290,6 +328,10 @@ export type Action =
   /** What `/update` would run, or why it runs nothing (`status` non-zero when that is a failure). */
   /** The version check named a newer version; `line` is its full sentence, as the transcript shows it. */
   | { type: 'updateKnown'; latest: string; line: string }
+  /** The daemon's answer to `checkQuit`. */
+  | { type: 'quitChecked'; live: boolean }
+  /** At start: this TUI joined the daemon an earlier one left, which holds `sessionId`. */
+  | { type: 'rejoin'; sessionId: string }
   | { type: 'updatePlanned'; plan: { kind: 'run'; shown: string } | { kind: 'none'; message: string; status: number } }
   | { type: 'resize'; rows: number; cols: number }
   /** Every plan below `sessionId`, the root, whole: the list replaces the one held (ADR-0055 D20). */
@@ -314,6 +356,11 @@ export interface Step {
 export function step(state: TuiState, effects: Effect[] = []): Step {
   return { state, effects };
 }
+
+export const exit = (state: TuiState): Step => step({ ...state, exiting: true }, [{ type: 'exit' }]);
+
+/** A daemon that goes with the TUI takes its run with it, so there is nothing to ask. */
+export const requestQuit = (state: TuiState): Step => (state.quitAsks ? step(state, [{ type: 'checkQuit' }]) : exit(state));
 
 export const fail = (state: TuiState, message: string): Step => step(reportError(state, message));
 

@@ -13,19 +13,21 @@ export interface EditorPaneProps {
   readOnly: boolean;
   onChange?(text: string): void;
   onSave?(): void;
+  /** Mod+Shift+V inside the editor; given only for a file with a source/preview toggle. Read once, when the editor is made. */
+  onTogglePreview?(): void;
   handle: MutableRefObject<EditorHandle | undefined>;
   /** Called once the editor exists, so the tab can reveal a line or focus it. */
   onReady?(handle: EditorHandle): void;
 }
 
 /** One Monaco editor in a div; Monaco itself loads on the first one (monaco/index.ts). */
-export function EditorPane({ modelKey, path, text, readOnly, onChange, onSave, handle, onReady }: EditorPaneProps): JSX.Element {
+export function EditorPane({ modelKey, path, text, readOnly, onChange, onSave, onTogglePreview, handle, onReady }: EditorPaneProps): JSX.Element {
   const host = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState<string>();
   const [ready, setReady] = useState(false);
   // Callbacks change every render; the editor is made once and calls the latest.
-  const callbacks = useRef({ onChange, onSave, onReady });
-  callbacks.current = { onChange, onSave, onReady };
+  const callbacks = useRef({ onChange, onSave, onReady, onTogglePreview });
+  callbacks.current = { onChange, onSave, onReady, onTogglePreview };
   // Monaco loads asynchronously: what it opens with is what the props say by then.
   const latest = useRef({ text, readOnly });
   latest.current = { text, readOnly };
@@ -43,6 +45,7 @@ export function EditorPane({ modelKey, path, text, readOnly, onChange, onSave, h
           readOnly: latest.current.readOnly,
           onChange: (value) => callbacks.current.onChange?.(value),
           onSave: () => callbacks.current.onSave?.(),
+          ...(callbacks.current.onTogglePreview ? { onTogglePreview: () => callbacks.current.onTogglePreview?.() } : {}),
         });
         handle.current = created;
         setReady(true);

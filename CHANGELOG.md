@@ -8,6 +8,232 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-12
+
+This release brings files to the chat, cleans up after old sessions and runs,
+and lets a task in a workspace of several repositories say which ones it
+writes.
+
+### Added
+
+- Attach images and PDFs to a chat message. In the desktop app and VS Code,
+  paste or drop them on the composer, and an image is shrunk to fit 2000 px
+  and 5 MB. In the terminal app, paste a clipboard image or drag a file onto
+  the composer. The terminal cannot shrink an image, so it refuses one over
+  2000 px or 5 MB and asks you to resize it first. A message takes up to 10
+  files of 20 MB each.
+- The planner sees a message's files and can hand them to the tasks that need
+  them. Agents and models that read images or PDFs get the file itself; the
+  others are told where it is. Remove attachments deletes a session's files
+  after asking.
+- Pin sessions in the terminal app and VS Code as well as the desktop app.
+  Pins belong to the workspace, and a pin made in one app shows in the others
+  straight away.
+- Session lists in the desktop app, the terminal app and VS Code show how much
+  disk each session uses.
+- When a workspace opens, Ordewell clears out earlier runs whose work is
+  already in your branch. Runs that still hold unmerged work are listed under
+  Left over in the desktop app, with Merge and Discard, and the terminal app
+  shows how many there are.
+- Sessions that are not pinned and have not been opened for 60 days lose their
+  logs, script output and attachments. The session itself, its reports and its
+  patches stay, and opening it says the logs were removed.
+- In a workspace of several repositories, a change task may list the repos it
+  writes. With no list, it may write every repo, as before. With a list, the
+  other repos are read-only, and work in a repo the task did not list is
+  refused when it lands: the task waits on you with its work kept, until you
+  add that repo to its list or retry it.
+
+### Changed
+
+- A script task's output file keeps its first and last 1 MB, so a runaway
+  command can no longer fill the disk. Output up to 2 MB is kept whole.
+- Deleting a session also discards its run, and asks first if the run holds
+  unmerged work. The CLI and the terminal app can now discard unmerged work
+  too.
+
+### Known limits
+
+- A change task's list of repos is not yet a sandbox. Its runner can still
+  write to the workspace's other repos while it runs. Those writes are refused
+  when the work lands.
+
+## [0.16.4] - 2026-12-11
+
+### Fixed
+
+- With automatic merging on, Ordewell now merges at every gate. That includes
+  gates reached while a run waits out a usage limit, when you start a single
+  task, and after `run_script`. Needs you lists the gates and approvals that
+  need you. A refused merge tries again by itself, and a conflict waits for you
+  until your branch moves. A script that only waits no longer holds back
+  merges (#429).
+
+## [0.16.3] - 2026-12-11
+
+This release finishes the work on Windows remotes. We checked remote control
+of a Windows machine end to end, and each fix below came out of that check
+(#382).
+
+### Changed
+
+- In the desktop app's project menu, **Connect to a machine…** now offers
+  **Set up a new machine…** too, as the Welcome window does. A window on a
+  remote machine does not offer it, since the setup runs on this computer
+  (#424).
+
+### Fixed
+
+- The desktop app's remote folder picker marks the folders that are Git
+  repositories, a worktree included. On a Windows machine it also lists hidden
+  folders such as AppData; folders Windows keeps as system folders stay
+  hidden (#422).
+- On a Windows remote whose ssh server uses Git Bash as its default shell, the
+  desktop terminal and a runner's sign-in open in the remote folder. Before,
+  they opened a bare PowerShell in the home folder. This also holds when the
+  desktop app runs Git's own `ssh` (#425, #427).
+- `ordewell stop --server` stops a daemon that an administrator's ssh session
+  started on Windows. When it still cannot, it says where to stop it from
+  (#423).
+- After a stop, the daemon's token file is removed. On Windows it used to stay
+  behind (#423).
+- The npm packages depend on each other at their exact version, so installing
+  an older `ordewell` no longer pulls a newer core and daemon (#426).
+
+## [0.16.2] - 2026-12-10
+
+### Added
+
+- In the desktop app's project menu, **Connect to a machine…** connects to
+  another machine without going back to the Welcome window. The folder opens in
+  a window of its own. Setting up a new machine stays on the Welcome window
+  (#420).
+
+### Fixed
+
+- In the desktop app, the "Repositories and branches" card no longer stays on
+  "The daemon is not running" after the daemon comes up. It reads the
+  repositories again once the daemon answers (#420).
+- When Ordewell cannot read the Git repositories, the note no longer ends in a
+  doubled stop (#420).
+
+## [0.16.1] - 2026-12-10
+
+### Added
+
+- The desktop app's file tab previews Markdown, images, video, PDF, Word
+  documents, and Excel, OpenDocument and CSV spreadsheets, the last three in a
+  read-only grid. On Markdown, CSV and SVG files, Shift+Cmd+V (Shift+Ctrl+V on
+  Windows and Linux) switches between the source and the preview (#409, #411 to
+  #418).
+- Pin a session in the desktop app to keep it at the top of the Sessions list
+  (#406).
+- During a run, the desktop app and VS Code can skip a task that has not
+  started yet, as the terminal app already could. The question before Skip
+  names every task that was waiting on it (#408, #410).
+
+### Changed
+
+- After a task lands, its diff in the desktop app shows whole files, and
+  the banner shown when only the changed lines are available is calmer (#401).
+- The README opens with a new terminal animation (#398, #403).
+
+### Fixed
+
+- On macOS, the desktop app downloads an update once, and its progress no longer
+  jumps back to 0%. A retried download now says so, and the last step says
+  "Preparing the update…". The update from 0.16.0 to 0.16.1 still runs
+  0.16.0's updater, so you see this from the next update on (#405).
+- On macOS, you can drag the desktop app's window from the empty title-bar space
+  after the folder path (#407).
+- When the daemon the desktop app was attached to stops, the app says it is
+  reconnecting and keeps trying. Before, a daemon that stopped at the moment
+  the app checked on it could show "Port taken" until you clicked Retry (#404).
+- Adding, renaming or removing an account in the desktop app's Settings no
+  longer makes the runner list jump down and back while models are read again
+  (#404).
+
+## [0.16.0] - 2026-12-08
+
+### Added
+
+- **Remote control over SSH.** Work on one machine from another, with your own
+  `ssh`, keys and `~/.ssh/config`. The session stays on the machine whose
+  folder it works in, and there is no Ordewell server in between. Install the
+  same version on both machines.
+  [Remote control](https://github.com/ordewell/ordewell/blob/main/docs/remote.md)
+  has the details. Thanks @Friessein for the idea (#335, #397).
+  - **Connect to a machine…** in the desktop app opens a folder there in its own
+    window. Plans, runs, diffs, git, the terminal and agent sign-ins in that
+    window happen on that machine.
+  - `ordewell tui --ssh <host> [path]` does it from the terminal.
+  - **Control from another machine** (`/remote` in the terminal app) shows the
+    steps and commands for the machine doing the work.
+  - One session can be used from two machines at once. The machine doing the
+    work shows who is connected and can disconnect them.
+  - **Set up a new machine…** is the desktop app's SSH setup helper: it makes a
+    key if you have none, copies it there, saves a short name and tests it.
+  - Connecting to a Windows machine is a preview. It has not been verified on a
+    real Windows machine yet (#382).
+- **A terminal app run keeps going after you quit** (macOS and Linux). Quitting
+  during a run asks whether to keep it running, the default, or stop it. A
+  closed tab or a dropped SSH session keeps it. Run `ordewell tui` in the same
+  folder to get back to it.
+
+### Changed
+
+- In the desktop app and the terminal app, a message typed while the planner is
+  working shows in every window and terminal on that session, and Stop takes
+  back only your own.
+- A plan edit made on an outdated plan is now refused and shows you the newer
+  plan, instead of overwriting the other change.
+- A settings change reaches every connected window and terminal.
+
+### Fixed
+
+- A task's diff stays readable after its run merges. Before, the planner could
+  get an error saying there was no isolated run, which the terminal app showed
+  in red. Where there is no diff to show, Ordewell now says why (#396).
+
+## [0.15.11] - 2026-12-07
+
+### Added
+
+- **Contributors:** more unit tests, for quoted lists in messages (#357; thanks
+  @yashh1323), for stop signals and the account sign-in wording (#358, #359;
+  thanks @lb1192176991-lab) and for session folders (#362; thanks
+  @victorvlr).
+
+### Fixed
+
+- Since Cursor was renamed to Grok Build, the vendor's current pages install a
+  new unified CLI that Ordewell has not been tested with. Ordewell's install
+  links now give the earlier installers (#369).
+  - Cursor users should install the Cursor CLI with
+    `curl https://cursor.com/install -fsS | bash`, or on Windows in PowerShell
+    `irm 'https://cursor.com/install?win32=true' | iex`, then sign in with
+    `cursor-agent login`.
+  - Grok Build users who are on a `2.x` version can go back with
+    `curl -fsSL https://x.ai/cli/install.sh | bash && grok update --legacy-stable`,
+    or on Windows `irm https://x.ai/cli/install.ps1 | iex` and then
+    `grok update --legacy-stable`.
+  - A Cursor planner, a read-only Cursor task and a Grok Build planner now
+    refuse to start where Ordewell recognizes the unified CLI, and say what to
+    install instead. Writable tasks are not checked, and neither is Cursor on
+    Windows.
+- A held automatic merge is now explained. When it waits for an ops or script
+  task running in your checkout, Ordewell says so and names the task, and
+  lists the merge gate under what needs you, so you can use Merge all without
+  waiting. The planner is also told that a long wait or poll script
+  delays merge gates (#370).
+
+### Documentation
+
+- [Planners and runners](docs/planners-and-runners.md) has sections for GitHub
+  Copilot CLI and Cursor (#360, #361; thanks @lb1192176991-lab).
+- [Skills](docs/skills.md) walks through writing a planner skill from start to
+  finish (#364; thanks @victorvlr).
+
 ## [0.15.10] - 2026-12-06
 
 ### Added

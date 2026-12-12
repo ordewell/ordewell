@@ -1,0 +1,31 @@
+/* The image and video viewers (preview/media.tsx): a bar of facts and controls over a stage that centres the file. */
+
+.pv-media { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.pv-media-bar { flex: none; flex-wrap: wrap; min-height: var(--ow-height-header); padding: var(--ow-space-half) var(--ow-space-3); border-bottom: 1px solid var(--ow-border); }
+.pv-media-facts { display: inline-flex; align-items: center; gap: var(--ow-space-3); min-width: 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.pv-image-zoom { min-width: 4ch; color: var(--ow-fg-secondary); font: var(--ow-type-small); font-variant-numeric: tabular-nums; text-align: right; }
+
+/* margin: auto on the file centres it and, unlike centring by alignment, leaves all of it reachable by scrolling once it outgrows the stage. */
+.pv-image-stage, .pv-video-stage { display: flex; flex: 1 1 auto; min-height: 0; padding: var(--ow-space-3); overflow: auto; background: var(--ow-bg); }
+.pv-image-stage:focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring, var(--ow-accent)); outline-offset: calc(var(--ow-focus-width) * -1); }
+.pv-image-zoomed { cursor: grab; }
+.pv-image-zoomed:active { cursor: grabbing; }
+
+/* The checkerboard sits on the image itself, so it shows only through its transparent pixels: two greys a step apart, in either theme. */
+.pv-image-img {
+  flex: none;
+  margin: auto;
+  background-color: var(--ow-bg);
+  background-image:
+    linear-gradient(45deg, var(--ow-bg-hover) 25%, transparent 25%, transparent 75%, var(--ow-bg-hover) 75%),
+    linear-gradient(45deg, var(--ow-bg-hover) 25%, transparent 25%, transparent 75%, var(--ow-bg-hover) 75%);
+  background-position: 0 0, 8px 8px;
+  background-size: 16px 16px;
+  box-shadow: 0 0 0 1px var(--ow-border);
+  user-select: none;
+}
+.pv-image-fitted .pv-image-img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.pv-image-zoomed .pv-image-img { max-width: none; max-height: none; image-rendering: auto; }
+
+.pv-video-stage video { flex: none; margin: auto; max-width: 100%; max-height: 100%; background: #000; }

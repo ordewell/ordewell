@@ -3,7 +3,7 @@ import { createGeminiClient, thinkingConfig } from '../adapters/gemini';
 import { createModelClient } from '../createModelClient';
 import { ModelError } from '../ModelError';
 import type { ModelEvent, ModelMessage, ModelRequest } from '../types';
-import { BASE_REQUEST, collect, failure, fixture, refusal, replay, sse, type Replay } from './replay';
+import { BASE_REQUEST, collect, failure, fixture, refusal, replay, sse, WITH_FILES, type Replay } from './replay';
 
 const recorded = (name: string) => sse(fixture('gemini', name));
 
@@ -207,6 +207,27 @@ describe('gemini adapter: streams', () => {
     const events = await collect(clientFor(replay(sse(body))), { ...BASE_REQUEST, tools: TOOLS });
     expect(ofType(events, 'tool-call-complete').map((e) => e.call.arguments)).toEqual([{ pattern: 'TODO' }]);
     expect(events.at(-1)).toEqual({ type: 'finish', reason: 'length' });
+  });
+});
+
+describe('gemini adapter: files', () => {
+  it('sends an image and a PDF as inlineData parts, ahead of the text', async () => {
+    const transport = replay(recorded('text.sse'));
+    await collect(clientFor(transport), { ...WITH_FILES, model: 'gemini-2.5-flash' });
+    expect(transport.sent[0].body.contents).toEqual([{
+      role: 'user',
+      parts: [
+        { inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' } },
+        { inlineData: { mimeType: 'application/pdf', data: 'JVBERi0xLjc=' } },
+        { text: 'What does this show?' },
+      ],
+    }]);
+  });
+
+  it('sends no empty text beside files', async () => {
+    const transport = replay(recorded('text.sse'));
+    await collect(clientFor(transport), { ...BASE_REQUEST, model: 'gemini-2.5-flash', messages: [{ role: 'user', text: '', parts: [{ type: 'image', mime: 'image/webp', data: 'UklGRg==' }] }] });
+    expect(transport.sent[0].body.contents).toEqual([{ role: 'user', parts: [{ inlineData: { mimeType: 'image/webp', data: 'UklGRg==' } }] }]);
   });
 });
 

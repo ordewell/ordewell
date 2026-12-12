@@ -71,7 +71,7 @@ function changeTask(tasks: RunTask[], taskId: string, change: (task: RunTask) =>
 const PATCHABLE: ReadonlySet<string> = new Set<keyof PlanFields>([
   'order', 'title', 'type', 'status', 'description', 'dependencies', 'assignedRunner', 'assignedModel', 'taskMode', 'prompt',
   'userSteps', 'autonomy', 'sliceType', 'userStoriesCovered', 'awaitingReason', 'resumeAt', 'skipReason', 'skipOrigin', 'ops', 'skills', 'addedBy', 'attemptUsage',
-  'commands', 'script', 'timeoutMs', 'loop', 'loopRound', 'research', 'goal',
+  'commands', 'script', 'timeoutMs', 'outsideCheckout', 'loop', 'loopRound', 'research', 'goal',
 ]);
 
 function patchTask(task: RunTask, changes: Record<string, unknown>): RunTask {
@@ -122,13 +122,19 @@ function planTasks(plan: SurfacePlan | SurfacePlanState): SurfaceTask[] {
   return rejoinPlanTree<SurfaceTask>(plan.pendingTasks, plan.phase === 'executing' ? plan.executionLog : []);
 }
 
+/** An older daemon names no revision, which says nothing of the one already held. */
+function named(revision: string | undefined): Pick<RunView, 'revision'> {
+  return revision === undefined ? {} : { revision };
+}
+
 export function reduceRun(view: RunView, input: RunInput): RunView {
   switch (input.type) {
     case 'plan_generated':
-      return { ...view, tasks: refresh(view.tasks, input.plan.tasks), runSettings: input.plan.runSettings };
+      return { ...view, ...named(input.plan.revision), tasks: refresh(view.tasks, input.plan.tasks), runSettings: input.plan.runSettings };
     case 'plan_snapshot':
       return {
         ...view,
+        ...named(input.plan.revision),
         tasks: refresh(view.tasks, planTasks(input.plan).map(serializeTask)),
         // A saved plan's phase-tagged form has no run settings to say.
         runSettings: 'tasks' in input.plan ? input.plan.runSettings : view.runSettings,
@@ -146,7 +152,10 @@ export function reduceRun(view: RunView, input: RunInput): RunView {
     case 'task_started':
     case 'task_updated': {
       const tasks = changeTask(view.tasks, input.taskId, (task) => (input.type === 'task_started' ? startTask(task) : patchTask(task, input.changes)));
-      return tasks === view.tasks ? view : { ...view, tasks };
+      const revision = input.type === 'task_updated' ? input.revision : undefined;
+      // A patch that changes nothing drawn can still name a newer plan.
+      if (tasks === view.tasks && (revision === undefined || revision === view.revision)) return view;
+      return { ...view, ...named(revision), tasks };
     }
     case 'isolation_handoff':
       return { ...view, handoff: handoffOf(input) };
@@ -188,6 +197,7 @@ export function reduceRun(view: RunView, input: RunInput): RunView {
     case 'approval_request':
     case 'approval_settled':
     case 'approval_decided':
+    case 'machine_action':
       return view;
     default: {
       // Listed rather than defaulted, so a new message fails to compile until

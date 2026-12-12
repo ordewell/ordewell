@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import {
   AlreadyExecutingError,
+  AttachmentError,
   ConversationBusyError,
   ConversationEditError,
   NoPlanError,
@@ -73,6 +74,10 @@ export async function jsonObject<T extends object = Record<string, unknown>>(c: 
  */
 function classify(err: unknown): Classified | undefined {
   if (err instanceof InvalidBodyError) return { status: 400, code: 'refused' };
+  // An attachment refused for what it is: a type not taken is 415, one over its cap 413, the rest 400.
+  if (err instanceof AttachmentError) {
+    return { status: err.code === 'attachment_type' ? 415 : err.code === 'attachment_too_large' ? 413 : 400, code: err.code };
+  }
   if (err instanceof SessionNotFoundError) return { status: 404, code: 'session_not_found' };
   if (err instanceof ChildNotFoundError) return { status: 404, code: 'child_not_found' };
   // 409: the session exists; another host has it open right now (ADR-0049).

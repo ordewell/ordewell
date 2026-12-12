@@ -2,7 +2,7 @@ import { flipClears, isTaskType, presentForbiddenFields, unknownTypeRefusal } fr
 import { Task, flattenTasksWithParents, waitsMidAttempt } from '../models/Task';
 import { canSetDependencies } from './PlanTree';
 import { NOT_STARTED } from '../taskRow/status';
-import { notOnAScriptMessage, opsPlacementRefusal } from './PlannedTask';
+import { notOnAScriptMessage, opsPlacementRefusal, OUTSIDE_CHECKOUT_SCRIPTS_ONLY } from './PlannedTask';
 import { SCRIPT_BODY_FIELDS } from '../models/ScriptTask';
 
 /**
@@ -124,6 +124,9 @@ function typeCoherenceCheck(target: Task, changes: Partial<Task>): TaskEditCheck
  */
 function scriptCheck(target: Task, changes: Partial<Task>): TaskEditCheck | null {
   if ((changes.type ?? target.type) !== 'script') {
+    if (changes.outsideCheckout === true) {
+      return { ok: false, error: `"${target.title}" is not a script task, so it has no "outsideCheckout": ${OUTSIDE_CHECKOUT_SCRIPTS_ONLY}` };
+    }
     const body = SCRIPT_BODY_FIELDS.filter((f) => changes[f] !== undefined);
     if (body.length === 0) return null;
     return { ok: false, error: `"${target.title}" is not a script task, so it has no ${body.map((f) => `"${f}"`).join(', ')}: set "type": "script" with it, or leave it out` };

@@ -261,6 +261,9 @@ export interface FakeQuickPick<T = FakeQuickPickItem> {
   onDidAccept(cb: () => void): { dispose(): void };
   onDidHide(cb: () => void): { dispose(): void };
   onDidTriggerButton(cb: (button: unknown) => void): { dispose(): void };
+  onDidTriggerItemButton(cb: (event: { item: T; button: unknown }) => void): { dispose(): void };
+  /** The user clicking the `button`-th button of the item at `index`. */
+  __triggerItemButton(index: number, button?: number): void;
   /** Accept the highlighted item, or the one at `index` after moving the highlight there. */
   __accept(index?: number): void;
   __back(): void;
@@ -281,6 +284,7 @@ export function __resetQuickPicks(): void {
 function createFakeQuickPick(): FakeQuickPick {
   const accept: Array<() => void> = [];
   const button: Array<(b: unknown) => void> = [];
+  const itemButton: Array<(event: { item: FakeQuickPickItem; button: unknown }) => void> = [];
   const hide: Array<() => void> = [];
   const subscribe = <F>(list: F[], cb: F) => {
     list.push(cb);
@@ -302,7 +306,12 @@ function createFakeQuickPick(): FakeQuickPick {
     },
     onDidAccept: (cb) => subscribe(accept, cb),
     onDidTriggerButton: (cb) => subscribe(button, cb),
+    onDidTriggerItemButton: (cb) => subscribe(itemButton, cb),
     onDidHide: (cb) => subscribe(hide, cb),
+    __triggerItemButton(index, at = 0) {
+      const item = pick.items[index] as FakeQuickPickItem & { buttons?: readonly unknown[] };
+      for (const cb of [...itemButton]) cb({ item, button: item.buttons?.[at] });
+    },
     __accept(index) {
       if (index !== undefined) pick.activeItems = [pick.items[index]];
       pick.selectedItems = [...pick.activeItems];

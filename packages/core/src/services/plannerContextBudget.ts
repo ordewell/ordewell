@@ -11,6 +11,8 @@
  * too long stays the backstop. An estimate never leaves this module as usage.
  */
 
+import type { ImageMemory } from './model';
+
 /** What a provider's own catalog states about a model; either may be unknown. */
 export interface ModelLimits {
   /** The whole window: the prompt and the reply together, as an OpenAI-compatible catalog states it. */
@@ -30,6 +32,8 @@ export interface PlannerContextDeps {
   modelLimits?: (source: string, model: string) => ModelLimits | undefined;
   /** The config file's `plannerAutoCompaction`, read at each call; absent means on. */
   autoCompaction?: () => boolean;
+  /** The session's record of the models whose provider refused an image; each client's own when absent. */
+  images?: ImageMemory;
 }
 
 export const CONTEXT_BUDGET = {

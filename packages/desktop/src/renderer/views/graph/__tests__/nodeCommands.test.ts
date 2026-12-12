@@ -24,10 +24,17 @@ describe('nodeCommands', () => {
     expect(ids).not.toContain('stop');
   });
 
-  it('offers a task that has not started neither Stop nor Retry', () => {
+  it('offers a task that has not started Skip, but neither Stop nor Retry', () => {
     const ids = commandsOf(runTask({ id: 'a', order: 1, type: 'ai', assignedRunner: 'claude-code' }));
+    expect(ids).toContain('skip');
     expect(ids).not.toContain('stop');
     expect(ids).not.toContain('retry');
+    expect(commandsOf(runTask({ id: 'a', order: 1, type: 'user' }))).toContain('skip');
+  });
+
+  it('offers no Skip on a parent whose subtask would still run, nor on a loop\'s check', () => {
+    expect(commandsOf(runTask({ id: 'p', order: 1, subtasks: [runTask({ id: 'p1', order: 1 })] }))).not.toContain('skip');
+    expect(commandsOf(runTask({ id: 'c', order: 1, loop: { body: ['f'], maxRounds: 2 } }))).not.toContain('skip');
   });
 
   it('offers the diff of a task that worked in isolation', () => {

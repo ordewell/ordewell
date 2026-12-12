@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { taskCommand, useRunnerCommands, useTaskCommands } from './RunnerCommands';
 import SubTaskCard from './SubTaskCard';
 import { TaskAssignmentReadout } from './TaskAssignment';
@@ -15,6 +15,7 @@ import { useDelegationOffered } from '../delegationOffered';
 import { checkLabel, verdictSummary } from '../checkLabel';
 import { useFollowOutput } from '../followOutput';
 import { usePlanFilterActive } from '../planFilter';
+import { PlanRevisionContext } from '../planRevision';
 import { blockedByLabel, dependencyCandidates, capConflictFiles, cardEditable, handoffFindingsText, holdLabel, pausedOnLimit, scriptTaskText, skippedLabel, taskRefOf, taskRowView } from '@ordewell/core/plan-utils';
 import type { Task, DiscoveredModel, TaskModelAssignment, RunTask, TaskRowAction, TaskRowView, TaskStatusKind, AssignmentScope } from '@ordewell/core';
 
@@ -113,7 +114,8 @@ interface TaskCardProps {
   taskSkills?: { name: string; description: string }[];
   onSkillsChange?: (taskId: string, skills: string[]) => void;
   onRemoveTask?: (taskId: string) => void;
-  onPromptChange?: (taskId: string, prompt: string) => void;
+  /** `revision`: the plan the editor opened on. */
+  onPromptChange?: (taskId: string, prompt: string, revision?: string) => void;
   onRetry?: (taskId: string) => void;
   onSkip?: (taskId: string) => void;
   onCancel?: (taskId: string) => void;
@@ -489,6 +491,8 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
     else setInternalExpanded(next);
   };
   const [editingPrompt, setEditingPrompt] = useState<string | null>(null);
+  const planRevision = useContext(PlanRevisionContext);
+  const openedOn = useRef<{ revision: string | undefined; prompt: string }>({ revision: undefined, prompt: '' });
   const [editingDeps, setEditingDeps] = useState(false);
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
   const [offeringResolve, setOfferingResolve] = useState(false);
@@ -580,10 +584,17 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
   }, [canEdit]);
 
   const handlePromptSave = () => {
-    if (editingPrompt !== null && editingPrompt !== task.prompt) {
-      onPromptChange?.(task.id, editingPrompt);
+    // An editor left as it opened writes nothing, however the task changed under it.
+    const opened = openedOn.current;
+    if (editingPrompt !== null && editingPrompt !== task.prompt && editingPrompt !== opened.prompt) {
+      onPromptChange?.(task.id, editingPrompt, ...(opened.revision === undefined ? [] : [opened.revision] as const));
     }
     setEditingPrompt(null);
+  };
+
+  const openPromptEditor = () => {
+    openedOn.current = { revision: planRevision, prompt: task.prompt ?? '' };
+    setEditingPrompt(task.prompt ?? '');
   };
 
   const handlePromptKeyDown = (e: React.KeyboardEvent) => {
@@ -821,7 +832,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
                   <div className="task-prompt task-prompt-readonly">{task.prompt}</div>
                 ) : editingPrompt === null ? (
                   <button type="button" className="task-prompt task-prompt-editable" aria-label={`Edit task prompt: ${task.prompt}`}
-                    onClick={(e) => { e.stopPropagation(); setEditingPrompt(task.prompt ?? ''); }} title="Click to edit prompt">
+                    onClick={(e) => { e.stopPropagation(); openPromptEditor(); }} title="Click to edit prompt">
                     {task.prompt}
                     <span className="task-prompt-edit-icon">&#9998;</span>
                   </button>

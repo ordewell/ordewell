@@ -106,6 +106,12 @@ describe('ChatMessage', () => {
     expect(container.querySelector('.chat-msg-user .chat-msg-content')!.textContent).toBe('stop, use Postgres');
   });
 
+  it('names the machine a message came from, when it is not the one doing the work', () => {
+    const { container } = render(<ChatMessage block={message({ role: 'user', text: 'use Postgres', from: 'laptop' })} />);
+    expect(container.querySelector('.chat-msg-user .chat-msg-machine')!.textContent).toBe('from laptop');
+    expect(container.querySelector('.chat-msg-user .chat-msg-content')!.textContent).toBe('use Postgres');
+  });
+
   it('renders a planner reply as markdown', () => {
     const { container } = render(<ChatMessage block={message({ text: 'Use **JWT** in `auth.ts`' })} />);
     expect(container.querySelector('.chat-msg-planner strong')!.textContent).toBe('JWT');

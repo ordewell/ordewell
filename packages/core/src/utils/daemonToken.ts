@@ -73,8 +73,14 @@ export function readDaemonToken(port: number): string | undefined {
   }
 }
 
-/** Best-effort cleanup on shutdown, so a dead daemon leaves no usable-looking token behind. */
-export function clearDaemonToken(port: number): void {
+/**
+ * Best-effort cleanup on shutdown, so a dead daemon leaves no usable-looking
+ * token behind. With `only`, the file goes only while it still holds that
+ * token: a client cleaning up after a daemon it stopped must not take the one
+ * a daemon started since has minted.
+ */
+export function clearDaemonToken(port: number, only?: string): void {
+  if (only !== undefined && readDaemonToken(port) !== only) return;
   try {
     unlinkSync(daemonTokenPath(port));
   } catch {

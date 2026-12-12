@@ -185,7 +185,7 @@ function planningOutcome(session: SessionResponse): { over: false } | { over: tr
   if (session.plannerTurnId !== undefined) return { over: false };
   const history: History = session.conversation?.conversationHistory ?? [];
   const lastAsked = history.map((entry) => entry.role).lastIndexOf('user');
-  const said = history.slice(lastAsked + 1).filter((entry) => entry.role === 'assistant' && entry.kind !== 'skill_load' && entry.kind !== 'plan_generated').at(-1);
+  const said = history.slice(lastAsked + 1).filter((entry) => entry.role === 'assistant' && entry.kind !== 'skill_load' && entry.kind !== 'plan_generated' && entry.kind !== 'machine_action').at(-1);
   const oneShot = history.length === 0 && [...tasksOf(session.plan)].length > 0;
   const committed = oneShot || history.some((entry) => entry.kind === 'plan_generated');
   return { over: true, committed, ...(said ? { said } : {}) };

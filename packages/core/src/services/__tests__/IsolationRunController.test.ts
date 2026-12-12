@@ -589,6 +589,52 @@ describe('IsolationRunController', () => {
       expect(notifications.info).toHaveBeenCalledWith('The run is not cleared up: Task "Task t2" holds work that has not landed, so its worktree stays, and so do the run\'s branches.');
     });
 
+    it('clears the run after Merge all when a kept worktree holds nothing the user\'s branch lacks', async () => {
+      const { runs, isolation, listener } = await closedRun('kept');
+      // Clean, unleased, and its tip in the user's branch: a stopped attempt that left nothing.
+      isolation.unmergedWork = new Set();
+
+      expect(await runs.merge()).toEqual({ outcome: 'merged' });
+
+      expect(isolation.calls).toContainEqual(expect.objectContaining({ op: 'discard', integration: 'delete-merged' }));
+      expect(listener.ended).toHaveBeenCalledTimes(1);
+      expect(runs.planIsolation).toBeNull();
+    });
+
+    it('keeps the run after Merge all while a merged, clean worktree is still leased to a live attempt', async () => {
+      const { runs, isolation, listener, live, notifications } = await closedRun('kept');
+      isolation.unmergedWork = new Set();
+      live.add('t2');
+
+      expect(await runs.merge()).toEqual({ outcome: 'merged' });
+
+      expect(ops(isolation)).not.toContain('discard');
+      expect(listener.ended).not.toHaveBeenCalled();
+      expect(notifications.info).toHaveBeenCalledWith(expect.stringContaining('Task "Task t2" is still running or waiting on you'));
+    });
+
+    it('clears an adopted run whose only leftover is a kept worktree the user\'s branch holds', async () => {
+      const first = await closedRun('kept');
+      const saved = structuredClone(first.runs.planIsolation);
+      const env = setup();
+      env.isolation.mergedByHand.add('t1');
+      env.isolation.unmergedWork = new Set();
+
+      expect(await env.runs.adopt(saved)).toBe('cleared');
+      expect(env.isolation.calls).toContainEqual(expect.objectContaining({ op: 'discard', integration: 'delete-merged' }));
+    });
+
+    it('keeps an adopted run whose kept worktree holds work the user\'s branch lacks', async () => {
+      const first = await closedRun('kept');
+      const saved = structuredClone(first.runs.planIsolation);
+      const env = setup();
+      env.isolation.mergedByHand.add('t1');
+      env.isolation.unmergedWork = new Set(['t2']);
+
+      expect(await env.runs.adopt(saved)).not.toBe('cleared');
+      expect(ops(env.isolation)).not.toContain('discard');
+    });
+
     it('keeps the run after Merge all while a task is live, even one the run looks closed under', async () => {
       const { runs, isolation, live, notifications } = await closedRun('active');
       live.add('t2');

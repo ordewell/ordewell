@@ -448,7 +448,9 @@ export async function readTaskDiff(invoker: GitInvoker, run: IsolationRun, taskI
     for (const repo of run.repos) {
       if (options.repo !== undefined && repo.path !== options.repo) continue;
       const entry = record.repos[repo.path];
-      if (!entry?.baseRef) return taskDiffUnavailable('not-attributable', `Task diff is not available for repository ${repo.path}: this older run did not record the task's starting commit.`);
+      // A repo the task read through the run's snapshot, not declaring it, holds none of its changes (ADR-0014).
+      if (!entry) continue;
+      if (!entry.baseRef) return taskDiffUnavailable('not-attributable', `Task diff is not available for repository ${repo.path}: this older run did not record the task's starting commit.`);
       if (!/^[a-f0-9]{40,64}$/.test(entry.baseRef)) throw new Error('Invalid recorded starting commit.');
       const live = record.status !== 'merged' && fs.existsSync(entry.worktree);
       const cwd = live ? entry.worktree : repo.root;

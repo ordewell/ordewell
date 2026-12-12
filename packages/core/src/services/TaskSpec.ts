@@ -60,13 +60,26 @@ const TASK_FIELDS: Record<string, TaskField> = {
   sliceType: { schema: slice, must: '"AFK" or "HITL"' },
   // Read as any value by design, so judged by no shape: anything but a literal true is a change task (`opsFlag`).
   ops: { schema: z.boolean() },
+  repos: {
+    schema: names.describe('The repos a change task may write, from the repo group, never empty; left out, every repo. All stay readable.'),
+    must: 'a list of repos, as ["<repo>"]',
+  },
   userStoriesCovered: { schema: names, newOnly: true, must: 'a list of story names' },
   skills: { schema: names.describe('Task skills (applies-to: task) by name; their bodies go in the runner\'s prompt. A subtask lists its own.') },
+  attachments: {
+    schema: names.describe('Files the user sent, by the id their message lists them with: the AI task\'s runner is told where each is on disk, to read it there. Left out, a subtask takes its parent\'s; [] hands none.'),
+    must: 'a list of file ids, as ["<id>"]',
+  },
   subtasks: { schema: z.array(z.record(z.string(), z.unknown())), newOnly: true, must: 'a list of tasks' },
   // ADR-0035.
   commands: { schema: z.array(z.array(z.string())).describe('A script task\'s argument vectors, run in order with no shell, stopping at the first that fails. Exactly one of commands or script.') },
   script: { schema: z.string().describe('A script task\'s script, run by the research shell. Exactly one of commands or script.') },
   timeoutMs: { schema: z.number().describe('A script task\'s time limit in milliseconds; ten minutes when left out.') },
+  // ADR-0020.
+  outsideCheckout: {
+    schema: z.boolean().describe('A script task that only waits or polls outside the repository: run in a scratch folder, it holds and waits for no merge.'),
+    must: 'true or false',
+  },
   research: { schema: z.boolean().describe('A top-level read-only AI task whose report wakes the planner (ADR-0037 R1). Never in a loop body.'), must: 'true or false' },
   // ADR-0045.
   loop: {

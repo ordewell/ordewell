@@ -64,7 +64,7 @@ describe('surfaceSettingsBlock', () => {
 
   it('never has the user merge when automatic merging is on', () => {
     const block = surfaceSettingsBlock({ ...settings, automaticMerging: 'on' });
-    expect(block).toContain('Merges at merge gates and at the end of a run happen by themselves, so never ask the user to merge.');
+    expect(block).toContain('Merges at the merge gates of approved tasks and at the end of a run happen by themselves, so never ask the user to merge; a task added since the user ran the plan waits for them to start it, and its gate merges then.');
     expect(block).not.toContain('waits for the user\'s merge');
   });
 

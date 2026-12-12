@@ -161,6 +161,22 @@ describe('a new version, on a signed build', () => {
     expect(await indicator()).toHaveTextContent('↑ 1.3.0 ready');
   });
 
+  it('says so when the download starts over, and while the update is being prepared', async () => {
+    const w = main({ ...SIGNED, updater: { phase: 'downloading', version: '1.3.0', percent: 100 } });
+    mount();
+    await waitFor(async () => expect(await banner()).toHaveTextContent('Downloading… 100%'));
+    expect(await indicator()).toHaveTextContent('↑ 1.3.0 · 100%');
+
+    act(() => w.push({ ...SIGNED, updater: { phase: 'downloading', version: '1.3.0', percent: 7, step: 'retrying' } }));
+    await waitFor(async () => expect(await banner()).toHaveTextContent('Retrying the download… 7%'));
+    expect(await indicator()).toHaveTextContent('↑ 1.3.0 · retrying 7%');
+
+    act(() => w.push({ ...SIGNED, updater: { phase: 'downloading', version: '1.3.0', percent: 100, step: 'preparing' } }));
+    await waitFor(async () => expect(await banner()).toHaveTextContent('Preparing the update…'));
+    expect(await banner()).not.toHaveTextContent('100%');
+    expect(await indicator()).toHaveTextContent('↑ 1.3.0 · preparing');
+  });
+
   it('says why when the updater fails, and offers the download page instead', async () => {
     const w = main({ ...SIGNED, updater: { phase: 'error', message: 'net::ERR_INTERNET_DISCONNECTED' } });
     mount();

@@ -1,5 +1,5 @@
 import type { Command, Unregister } from './api';
-import { ACTIVITIES, PLAN_GRAPH_TAB, PLANNER_TAB, shown, type ActivityId } from './layout';
+import { ACTIVITIES, activeTab, PLAN_GRAPH_TAB, PLANNER_TAB, shown, type ActivityId } from './layout';
 import type { FrameStore } from './store';
 import { THEME_CHOICES, setThemePref } from './themePref';
 
@@ -44,6 +44,27 @@ function focusNextRegion(delta: 1 | -1): void {
   const target = root?.querySelector<HTMLElement>(FOCUSABLE) ?? root;
   if (target && target === root && !root.hasAttribute('tabindex')) root.tabIndex = -1;
   target?.focus();
+}
+
+/**
+ * Whether the keyboard is in a control that takes Mod+Shift+V itself: the
+ * terminal pastes with it, and a text field pastes plain text with Chromium's
+ * Ctrl+Shift+V. Monaco's text area is one too: it binds the chord in its own
+ * keymap (monaco/index.ts), which runs before the frame hears the key.
+ */
+export function typingAt(element: Element | null): boolean {
+  if (!element) return false;
+  if (element.closest('[data-region="terminal"], .xterm, [contenteditable]:not([contenteditable="false"])')) return true;
+  return element.matches('input, textarea, select');
+}
+
+/** The focused group's active tab's preview toggle, when its kind says it has one (TabKind.previewToggle). */
+function previewToggleOf(store: FrameStore): (() => void) | undefined {
+  const { layout, overlay, tabKinds } = store.getSnapshot();
+  // From the palette the keyboard is in its search field, but the toggle is still the tab's.
+  if (overlay !== 'palette' && typeof document !== 'undefined' && typingAt(document.activeElement)) return undefined;
+  const tab = activeTab(layout.groups[layout.focusedGroup]);
+  return tab ? tabKinds[tab.kind]?.previewToggle?.(tab) : undefined;
 }
 
 /**
@@ -124,6 +145,14 @@ export function registerFrameCommands(store: FrameStore): Unregister {
     { id: 'tab.next', title: 'Next tab', keys: 'Ctrl+Tab', run: () => store.dispatch({ type: 'cycle', delta: 1 }) },
     { id: 'tab.previous', title: 'Previous tab', keys: 'Ctrl+Shift+Tab', run: () => store.dispatch({ type: 'cycle', delta: -1 }) },
     { id: 'editor.split', title: 'Split editor right', keys: 'Mod+\\', run: () => store.dispatch({ type: 'split' }) },
+    {
+      id: 'preview.toggle',
+      title: 'Toggle preview',
+      keys: 'Mod+Shift+V',
+      // Off anywhere else, so the terminal's paste and a text field's plain-text paste keep the chord.
+      enabled: () => previewToggleOf(store) !== undefined,
+      run: () => previewToggleOf(store)?.(),
+    },
     { id: 'focus.nextRegion', title: 'Focus the next region', keys: 'F6', run: () => focusNextRegion(1) },
     { id: 'focus.previousRegion', title: 'Focus the previous region', keys: 'Shift+F6', run: () => focusNextRegion(-1) },
     {

@@ -107,6 +107,27 @@ describe('SessionWindows', () => {
     expect(reloaded.snapshot()).toEqual([]);
   });
 
+  it('keeps a model\'s image refusal in its record beside its window, and knows it again once restored', () => {
+    const windows = new SessionWindows(catalog);
+    windows.report('openrouter', 'deepseek/deepseek-v4', 128_000);
+    windows.images.refuse('openrouter', 'deepseek/deepseek-v4');
+    windows.images.refuse('openrouter', 'mistralai/devstral');
+    const saved = windows.snapshot();
+    expect(saved).toEqual([
+      { source: 'openrouter', model: 'deepseek/deepseek-v4', contextWindow: 128_000, readsImages: false },
+      { source: 'openrouter', model: 'mistralai/devstral', readsImages: false },
+    ]);
+
+    const reloaded = new SessionWindows(catalog);
+    reloaded.restore(JSON.parse(JSON.stringify(saved)) as typeof saved);
+    expect(reloaded.images.refused('openrouter', 'mistralai/devstral')).toBe(true);
+    expect(reloaded.images.refused('openrouter', 'deepseek/deepseek-v4')).toBe(true);
+    expect(reloaded.get('openrouter', 'deepseek/deepseek-v4')).toBe(128_000);
+    // Keyed by provider and the exact model id.
+    expect(reloaded.images.refused('mistral', 'mistralai/devstral')).toBe(false);
+    expect(reloaded.images.refused('openrouter', 'mistralai/devstral-2')).toBe(false);
+  });
+
   it('takes the latest window a reporter stated for a model', () => {
     const windows = new SessionWindows(catalog);
     new ContextWindowFill(windows).fill({ source: 'claude-code', model: 'sonnet', contextWindow: 1_000_000 });

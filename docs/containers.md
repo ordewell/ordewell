@@ -466,7 +466,9 @@ A script runs in a container, because what it runs over is what containers wrote
 exit status is its evidence, as it is on your machine, but a few things differ:
 
 - It runs on a copy of what your checkout has committed, once its merge gate has let
-  it start. Your uncommitted changes do not reach it.
+  it start. Your uncommitted changes do not reach it. A script the plan marks as
+  working outside your checkout (one that only waits on CI, a release or a timer)
+  has no merge gate and holds no merge, in a container or not.
 - What it writes stays in its container. A script that changes your checkout passes
   with nothing changed, and Ordewell says so the first time.
 - It holds no login, and none of your machine's credentials. A `git push` or a deploy

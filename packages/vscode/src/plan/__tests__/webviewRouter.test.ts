@@ -191,9 +191,19 @@ describe('webview messages reach the session through one entry point each', () =
 
   describe('task actions', () => {
     it('skip ends the task as skipped through the scheduler, landing nothing, so its dependents can start', async () => {
+      showWarningMessage.mockResolvedValueOnce('Skip');
       await h.route({ type: 'sendSystemCommand', command: 'skip', taskId: 't1' });
 
+      // #2 waits on it, so the user is asked once first (ADR-0029).
+      expect(showWarningMessage).toHaveBeenCalledWith('Skip #1 Parse JSON? #2 Stream it depends on it and will go ahead without it.', { modal: true }, 'Skip');
       expect(taskOf(h.session, 't1')?.status).toBe('skipped');
+    });
+
+    it('skip of a task not started leaves it as it was when its question is dismissed', async () => {
+      showWarningMessage.mockResolvedValueOnce(undefined);
+      await h.route({ type: 'sendSystemCommand', command: 'skip', taskId: 't1' });
+
+      expect(taskOf(h.session, 't1')?.status).toBe('pending');
     });
 
     // Execute re-adopts the plan into the Session; adopting it under an empty
@@ -201,6 +211,7 @@ describe('webview messages reach the session through one entry point each', () =
     // host's cwd instead of the workspace's session store.
     it('execute keeps the session saving into the workspace', async () => {
       await h.route({ type: 'sendSystemCommand', command: 'executePlan', taskId: '' });
+      showWarningMessage.mockResolvedValueOnce('Skip');
       await h.route({ type: 'sendSystemCommand', command: 'skip', taskId: 't1' });
 
       const saved = loadSession(h.session.sessionId, h.workspace);
@@ -526,7 +537,7 @@ describe('webview messages reach the session through one entry point each', () =
 
       expect(converse).not.toHaveBeenCalled();
       const holds = h.posts.filter((m): m is Extract<HostToWebview, { type: 'heldPrompts' }> => m.type === 'heldPrompts');
-      expect(holds.at(-1)?.prompts).toEqual(['typed during the retry']);
+      expect(holds.at(-1)?.prompts).toEqual([{ text: 'typed during the retry' }]);
     });
   });
 
@@ -561,7 +572,7 @@ describe('webview messages reach the session through one entry point each', () =
       expect(converse).toHaveBeenCalledWith('a normal reply', { surface: 'vscode' });
     });
 
-    function lastHold(): readonly string[] | undefined {
+    function lastHold(): readonly { text: string }[] | undefined {
       const holds = h.posts.filter((m): m is Extract<HostToWebview, { type: 'heldPrompts' }> => m.type === 'heldPrompts');
       return holds.at(-1)?.prompts;
     }
@@ -641,7 +652,7 @@ describe('webview messages reach the session through one entry point each', () =
 
       await h.route({ type: 'unsendPrompt', toComposer });
 
-      expect(lastHold()).toEqual(['one']);
+      expect(lastHold()).toEqual([{ text: 'one' }]);
       expect(h.posts.flatMap((m) => (m.type === 'promptUnsent' ? [m.text] : []))).toEqual(unsent);
     });
 
@@ -715,5 +726,62 @@ describe('webview messages reach the session through one entry point each', () =
     await h.route(msg as WebviewToHost);
 
     expect(h.deps.extension[handler]).toHaveBeenCalledWith(...args);
+  });
+});
+
+describe('files the composer attached, in a window that holds the session itself', () => {
+  // 3x2.png, as core's attachment fixtures hold it.
+  const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR42mNwaDgAQQxwFgBXFAkBu3uNvAAAAABJRU5ErkJggg==';
+  let h: ReturnType<typeof harness>;
+
+  beforeEach(() => {
+    showWarningMessage.mockReset();
+    h = harness();
+  });
+
+  afterEach(() => {
+    fs.rmSync(h.workspace, { recursive: true, force: true });
+  });
+
+  it('keeps each in the session, then sends the message naming them', async () => {
+    const converse = vi.spyOn(h.session, 'continueConversation').mockResolvedValue(h.session.planState!);
+
+    await h.route({ type: 'sendMessage', text: 'this breaks', typed: true, attachments: [{ name: 'shot.png', mime: 'image/png', data: PNG }] });
+
+    const [kept] = converse.mock.calls[0][1]!.attachments!;
+    expect(converse).toHaveBeenCalledWith('this breaks', { surface: 'vscode', attachments: [kept] });
+    expect(kept).toMatchObject({ name: 'shot.png', mime: 'image/png', width: 3, height: 2, kind: 'image' });
+    expect(h.session.attachedFiles([kept])).toEqual([kept]);
+  });
+
+  it('sends nothing when the session refuses a file, and gives the words back', async () => {
+    const converse = vi.spyOn(h.session, 'continueConversation').mockResolvedValue(h.session.planState!);
+
+    await h.route({ type: 'sendMessage', text: 'this breaks', typed: true, attachments: [{ name: 'fake.png', mime: 'image/png', data: btoa('%PDF-1.3\n') }] });
+
+    expect(converse).not.toHaveBeenCalled();
+    expect(h.posts).toContainEqual({ type: 'promptUnsent', text: 'this breaks' });
+  });
+
+  it('removes the session\'s attachments once asked, and redraws the chat from its transcript', async () => {
+    const kept = h.session.attach({ name: 'shot.png', mime: 'image/png', bytes: Buffer.from(PNG, 'base64') });
+    h.session.planState!.conversationHistory!.push({ role: 'user', content: 'this breaks', timestamp: '2026-01-01T00:00:02Z', attachments: [kept] });
+    showWarningMessage.mockResolvedValue('Remove attachments');
+
+    await h.route({ type: 'removeAttachments' });
+
+    expect(h.session.planState!.conversationHistory!.at(-1)).toMatchObject({ content: 'this breaks\n[image removed: shot.png]' });
+    expect(() => h.session.attachedFiles([kept])).toThrow(/not in this session/);
+    const drawn = h.deps.chatProvider.conversation.blocks.filter((b) => b.type === 'message' && b.role === 'user');
+    expect(drawn.at(-1)).toMatchObject({ text: 'this breaks\n[image removed: shot.png]' });
+  });
+
+  it('removes nothing when the person says no', async () => {
+    const kept = h.session.attach({ name: 'shot.png', mime: 'image/png', bytes: Buffer.from(PNG, 'base64') });
+    showWarningMessage.mockResolvedValue(undefined);
+
+    await h.route({ type: 'removeAttachments' });
+
+    expect(h.session.attachedFiles([kept])).toEqual([kept]);
   });
 });

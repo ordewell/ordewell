@@ -147,10 +147,10 @@ describe('ESC in the plan pane while planning', () => {
   });
 
   it('backs out of the pane first even with a prompt queued, then unsends on the next esc', () => {
-    const queued = { ...key(planning(), 'right').state, queuedPrompts: ['next'] };
+    const queued = { ...key(planning(), 'right').state, queuedPrompts: [{ text: 'next' }] };
     const closed = key(queued, 'escape').state;
     expect(closed.expandedTaskId).toBeNull();
-    expect(closed.queuedPrompts).toEqual(['next']);
+    expect(closed.queuedPrompts).toEqual([{ text: 'next' }]);
 
     expect(key(closed, 'escape').state.queuedPrompts).toEqual([]);
   });

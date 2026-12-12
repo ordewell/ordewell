@@ -1,4 +1,4 @@
-import { followTurn, reduceConversation, stopTurn, type ConversationInput, type ConversationView, type GatedConversation, type LocalEntry } from '@ordewell/core';
+import { followTurn, reduceConversation, stopTurn, type AttachmentKind, type ConversationInput, type ConversationView, type GatedConversation, type LocalEntry } from '@ordewell/core';
 import type { TuiState } from './state';
 
 /*
@@ -27,6 +27,13 @@ export function say(state: TuiState, role: LocalEntry['role'], text: string, fol
   const said = fold(state, { type: 'local_entry', role, text });
   if (!followTail) return said;
   return said.conversation.nextId > state.conversation.nextId ? { ...said, scroll: 0 } : said;
+}
+
+/** The user's prompt as it is sent, naming the files it carries. */
+export function sayPrompt(state: TuiState, text: string, files: readonly { name: string; kind: AttachmentKind }[]): TuiState {
+  if (files.length === 0) return say(state, 'user', text);
+  const said = fold(state, { type: 'local_entry', role: 'user', text, attachments: files.map(({ name, kind }) => ({ name, kind })) });
+  return { ...said, scroll: 0 };
 }
 
 /**

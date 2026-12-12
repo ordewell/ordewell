@@ -39,6 +39,8 @@ describe('a capped turn names what it leaves out (ADR-0057 R5)', () => {
     ['landing_conflict', { kind: 'landing_conflict', taskId: 't1' }, 'could not land'],
     ['landing_failed', { kind: 'landing_failed', taskId: 't1', detail: 'git commit failed: Author identity unknown' }, 'git refused to land'],
     ['landing_failed', { kind: 'landing_failed', taskId: 't1', cutShort: true }, 'Ordewell stopped before its work landed'],
+    ['landing_failed', { kind: 'landing_failed', taskId: 't1', undeclared: ['web'] }, 'it wrote web, which is not among its repos, so none of its work landed'],
+    ['landing_failed', { kind: 'landing_failed', taskId: 't1', snapshotWritten: ['web'] }, 'the run\'s read-only snapshot of web was written while it read it, by it or by another task that read it too, so none of its work landed'],
     ['auto_merge_stopped', { kind: 'auto_merge_stopped', taskId: 't1' }, 'stopped'],
     ['waiting_approval', { kind: 'waiting_approval', taskId: 't1', detail: 'd'.repeat(300) }, 'waiting for approval'],
     ['task_idle', { kind: 'task_idle', taskId: 't1', detail: 'd'.repeat(300) }, 'gone quiet'],

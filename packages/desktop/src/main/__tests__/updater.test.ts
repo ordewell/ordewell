@@ -4,25 +4,36 @@ import { describe, expect, it, vi } from 'vitest';
 import { autoUpdateDefine } from '../../../tsup.config';
 import { AUTO_UPDATE_ENABLED, UpdateController, autoUpdaterOf, type UpdaterPort } from '../updater';
 
-type Port = UpdaterPort & { progress(percent: number): void };
+type Port = UpdaterPort & { progress(percent: number): void; downloaded(): void };
 
 /** electron-updater's autoUpdater as far as the app drives it: a feed that has `latest`, or nothing newer. */
 const port = (overrides: Partial<UpdaterPort> = {}, latest?: string): Port => {
   const listeners: Array<(progress: { percent: number }) => void> = [];
+  const downloaded: Array<() => void> = [];
   return {
     autoDownload: true,
     autoInstallOnAppQuit: true,
     allowDowngrade: true,
     allowPrerelease: true,
+    disableDifferentialDownload: false,
     checkForUpdates: vi.fn(async () => (latest ? { isUpdateAvailable: true, updateInfo: { version: latest } } : null)),
     downloadUpdate: vi.fn(async () => []),
     quitAndInstall: vi.fn(),
     on: vi.fn((event: string, listener: (value: never) => void) => {
       if (event === 'download-progress') listeners.push(listener as (progress: { percent: number }) => void);
+      if (event === 'update-downloaded') downloaded.push(listener as () => void);
     }),
     progress: (percent) => { for (const listener of listeners) listener({ percent }); },
+    downloaded: () => { for (const listener of downloaded) listener(); },
     ...overrides,
   };
+};
+
+/** A download held open until `finish`, so a test can report progress into it. */
+const held = (): { updater: Port; finish: () => void } => {
+  let finish: () => void = () => undefined;
+  const updater = port({ downloadUpdate: vi.fn(() => new Promise<unknown>((resolve) => { finish = () => resolve([]); })) }, '1.4.0');
+  return { updater, finish: () => finish() };
 };
 
 describe('auto-update gate', () => {
@@ -118,6 +129,51 @@ describe('UpdateController when enabled', () => {
     expect(controller.status()).toEqual({ phase: 'ready', version: '1.4.0' });
     expect(updater.autoInstallOnAppQuit).toBe(true);
     expect(seen).toEqual(['checking', 'available', 'downloading 0', 'downloading 41', 'ready']);
+  });
+
+  it('turns differential downloads off on macOS only', async () => {
+    for (const [platform, off] of [['darwin', true], ['win32', false], ['linux', false]] as const) {
+      const updater = port();
+      const controller = new UpdateController({ enabled: true, packaged: true, platform, load: () => updater, log: vi.fn() });
+      await controller.check();
+      expect(updater.disableDifferentialDownload).toBe(off);
+    }
+  });
+
+  it('never takes the progress back under the same words: a download that starts over reads as retrying', async () => {
+    const { updater, finish } = held();
+    const controller = new UpdateController({ enabled: true, packaged: true, platform: 'win32', load: () => updater, log: vi.fn() });
+    const seen: string[] = [];
+    controller.onChange((status) => { if (status.phase === 'downloading') seen.push(`${status.step ?? 'downloading'} ${status.percent}`); });
+    const downloaded = controller.download();
+    await vi.waitFor(() => expect(controller.status()).toMatchObject({ phase: 'downloading' }));
+    // A differential pass to its end, then electron-updater's fallback to the whole file from 0.
+    for (const percent of [40, 100, 3, 3, 61, 100]) updater.progress(percent);
+    finish();
+    await downloaded;
+    expect(seen).toEqual([
+      'downloading 0', 'downloading 40', 'downloading 100',
+      'retrying 3', 'retrying 3', 'retrying 61', 'retrying 100',
+    ]);
+    expect(controller.status()).toEqual({ phase: 'ready', version: '1.4.0' });
+  });
+
+  it('reads as preparing once the file is here and the updater is still taking it in', async () => {
+    const { updater, finish } = held();
+    const controller = new UpdateController({ enabled: true, packaged: true, load: () => updater, log: vi.fn() });
+    const downloaded = controller.download();
+    await vi.waitFor(() => expect(controller.status()).toMatchObject({ phase: 'downloading' }));
+    updater.progress(97.5);
+    expect(controller.status()).toEqual({ phase: 'downloading', version: '1.4.0', percent: 97 });
+    updater.downloaded();
+    expect(controller.status()).toEqual({ phase: 'downloading', version: '1.4.0', percent: 100, step: 'preparing' });
+    finish();
+    await downloaded;
+    expect(controller.status()).toEqual({ phase: 'ready', version: '1.4.0' });
+    // Outside a download it changes nothing.
+    updater.downloaded();
+    updater.progress(10);
+    expect(controller.status()).toEqual({ phase: 'ready', version: '1.4.0' });
   });
 
   it('restarts into the update only once it is downloaded', async () => {

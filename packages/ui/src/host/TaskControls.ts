@@ -1,9 +1,9 @@
 import type { ExecutionCommand, OverrideDirection, Task, TaskAction, TaskRevertPreview } from '@ordewell/core';
 // The browser-safe entry: the desktop renderer runs this too.
 import {
-  confirmedOverride, manualOverrideStopFirst, overrideNeedsConfirmation, taskActionCommand, titledRefs, titledTaskRefOf, walkPlan,
+  confirmedOverride, manualOverrideStopFirst, overrideNeedsConfirmation, skipQuestion, taskActionCommand, titledRefs, titledTaskRefOf, walkPlan,
 } from '@ordewell/core/plan-utils';
-import { overrideConfirmation, revertConfirmation, startPastGateConfirmation, type ConfirmationRequest } from './confirmations';
+import { overrideConfirmation, revertConfirmation, skipTaskConfirmation, startPastGateConfirmation, type ConfirmationRequest } from './confirmations';
 
 /**
  * What a task's by-hand actions need of a surface: what it knows of the plan,
@@ -54,13 +54,12 @@ export interface TaskControlPort extends TaskActionPort {
   settled(): void;
 }
 
-/** The webview's names for the task controls that are one command each; Force start and Run go through the merge gate instead. */
+/** The webview's names for the task controls that are one command each; Force start and Run go through the merge gate, and Skip through its question, instead. */
 const ONE_COMMAND_ACTIONS = {
   cancel: 'cancel',
   cancelResume: 'cancel-resume',
   resumeNow: 'resume-now',
   retry: 'retry',
-  skip: 'skip',
 } as const satisfies Record<string, TaskAction>;
 
 /**
@@ -99,6 +98,19 @@ export class TaskActions {
     }
     if (await port.ask(overrideConfirmation(direction, label)) !== 'override') return;
     await port.execute(confirmedOverride(command, task.status));
+  }
+
+  /**
+   * Skip (ADR-0029). A task that has not started, with tasks still waiting on
+   * it, asks once first, naming them: they go ahead without it. Anything else
+   * asks nothing, as before. The seam has the last word, so a task that
+   * started while the user was asked is refused, not skipped.
+   */
+  async skip(taskId: string): Promise<void> {
+    const { port } = this;
+    const question = skipQuestion(port.tasks(), taskId);
+    if (question && await port.ask(skipTaskConfirmation(question)) !== 'skip') return;
+    await port.execute(taskActionCommand('skip', taskId));
   }
 
   /**
@@ -177,13 +189,15 @@ export class TaskControls {
       case 'retryPlannerCompaction':
         await port.retryPlannerCompaction();
         return;
-      // Skip lands nothing, so it is never a mark: only Mark complete vouches for work.
       case 'cancel':
       case 'cancelResume':
       case 'resumeNow':
       case 'retry':
-      case 'skip':
         await port.execute(taskActionCommand(ONE_COMMAND_ACTIONS[command], taskId));
+        return;
+      // Skip lands nothing, so it is never a mark: only Mark complete vouches for work.
+      case 'skip':
+        await actions.skip(taskId);
         return;
       case 'markComplete':
         await actions.markByHand('complete', taskId);

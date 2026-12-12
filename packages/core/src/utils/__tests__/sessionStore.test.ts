@@ -257,6 +257,18 @@ describe('sessionStore', () => {
       expect(loadSession(id, tmpDir)!.plan.tasks.map((t) => t.id)).toEqual(['t1']);
     });
 
+    it('keeps a script task\'s outside-the-checkout mark, and reads a mark that is not true as none (ADR-0020)', () => {
+      const watch = createTask({ id: 's1', order: 1, title: 'Watch CI', type: 'script', commands: [['gh', 'run', 'watch']], outsideCheckout: true });
+      const garbled = { ...createTask({ id: 's2', order: 2, title: 'Push', type: 'script', commands: [['git', 'push']] }), outsideCheckout: 'yes' } as unknown as Task;
+      const plan = { ...createEmptyPlan(), runners: ['claude-code'], tasks: [watch, garbled] };
+
+      const { id } = saveSession(plan, 'Goal', tmpDir);
+
+      const [kept, other] = loadSession(id, tmpDir)!.plan.tasks;
+      expect(kept).toMatchObject({ id: 's1', type: 'script', outsideCheckout: true });
+      expect(other.outsideCheckout).toBeUndefined();
+    });
+
     it('drops the plan\'s retired fields', () => {
       const task = { ...createTask({ id: 't1', order: 1, title: 'One', prompt: 'x' }), researchWait: true };
       const plan = { ...createEmptyPlan(), runners: ['claude-code'], tasks: [task], researchBudget: 3 };

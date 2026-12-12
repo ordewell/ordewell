@@ -1,8 +1,10 @@
-import { aheadOfDraft, sendNowGivesBack, unsendAll, unsendLatest as unsendNewest, type DaemonErrorCode } from '@ordewell/core';
+import { aheadOfDraft, EMPTY_HOLD, sendNowGivesBack, unsendAll, unsendLatest as unsendNewest, type DaemonErrorCode } from '@ordewell/core';
 import { commit } from '../editor';
 import { plannerInFlight, planPaneOpen, type TuiState } from '../state';
 import { cutTurn, say, unsay } from '../transcript';
-import { step, type Effect, type Step } from './shared';
+import { reportError, step, type Effect, type Step } from './shared';
+import { filesBack, overCap } from './composerFiles';
+import type { ComposerFile } from '../attachFiles';
 
 /**
  * A planner turn ending is the moment the queued prompts go out. The actions
@@ -41,7 +43,7 @@ export function restoreForced(state: TuiState, code: DaemonErrorCode | undefined
   if (!forced) return state;
   if (!sendNowGivesBack(code)) return { ...state, forceSendPending: null };
   const text = aheadOfDraft(forced.text, state.editor.text);
-  return { ...state, forceSendPending: null, editor: { ...state.editor, text, cursor: text.length } };
+  return filesBack({ ...state, forceSendPending: null, editor: { ...state.editor, text, cursor: text.length } }, forced.files);
 }
 
 /**
@@ -121,11 +123,52 @@ export function forceSendPlanner(state: TuiState): Step {
   const draft = state.editor.text.trim();
   const held = unsendAll(state.queuedPrompts);
   const text = held ? aheadOfDraft(held.text, draft) : draft;
-  if (!text) return step(say(state, 'system', 'Nothing to send now: type a message, or queue some with enter.'));
+  // The daemon glues what it queued ahead of this; a failure gives all of it back.
+  const shared = state.sharedQueue.map((p) => p.text);
+  const whole = [...shared, ...(text ? [text] : [])].join('\n');
+  const files = state.composerFiles;
+  if (!whole && files.length === 0) return step(say(state, 'system', 'Nothing to send now: type a message, or queue some with enter.'));
+  const tooMany = overCap(files);
+  if (tooMany) return step(reportError(state, tooMany));
   const editor = draft ? commit(state.editor) : state.editor;
-  return step({ ...state, editor, queuedPrompts: held?.rest ?? state.queuedPrompts, stopRequested: false, forceSendPending: { text } }, [
-    { type: 'forceSendPlannerMessage', sessionId: state.sessionId, message: text },
+  const carried = files.length > 0 ? { files } : {};
+  // The daemon sends the queued messages' files itself; a refusal gives them back with their words.
+  const taken = [...state.sharedQueue.flatMap((p) => p.files ?? []), ...files];
+  const forced = { text: whole, ...(taken.length > 0 ? { files: taken } : {}) };
+  return step({ ...state, editor, composerFiles: [], queuedPrompts: held?.rest ?? state.queuedPrompts, sharedQueue: [], stopRequested: false, forceSendPending: forced }, [
+    { type: 'forceSendPlannerMessage', sessionId: state.sessionId, message: text, ...(shared.length > 0 ? { queued: true as const } : {}), ...carried },
   ]);
+}
+
+/** The message out of the daemon's queue, gone from the screen at once; what it said comes back with the answer. */
+function unqueue(state: TuiState, id: string): Step {
+  if (!state.sessionId) return step(state);
+  return step({ ...state, sharedQueue: state.sharedQueue.filter((p) => p.id !== id), stopArmed: false }, [{ type: 'unqueuePrompt', sessionId: state.sessionId, id }]);
+}
+
+/** ctrl-r: the newest queued message, another client's included (ADR-0084 M8). */
+export function unqueueNewest(state: TuiState): Step | null {
+  const newest = state.sharedQueue[state.sharedQueue.length - 1];
+  return newest ? unqueue(state, newest.id) : null;
+}
+
+/** Words a Stop or a failed send gives back go above what was typed since (ADR-0017 Q2). */
+export function giveBackToEditor(state: TuiState, texts: readonly string[]): TuiState {
+  if (texts.length === 0) return state;
+  const text = aheadOfDraft(texts.join('\n'), state.editor.text);
+  return { ...state, editor: { ...state.editor, text, cursor: text.length } };
+}
+
+/** A message taken back one at a time refills an empty composer, its files with it, and is dropped beside a draft. */
+export function takenBack(state: TuiState, text: string, files?: readonly ComposerFile[]): TuiState {
+  return state.editor.text.trim() ? state : filesBack(giveBackToEditor(state, [text]), files);
+}
+
+/** What was held before the daemon's turn was seen joins the queue every client is shown. */
+export function shareHeld(state: TuiState): Step {
+  const { sessionId } = state;
+  if (!sessionId || state.queuedPrompts.length === 0) return step(state);
+  return step({ ...state, queuedPrompts: EMPTY_HOLD }, state.queuedPrompts.map(({ text }): Effect => ({ type: 'queuePrompt', sessionId, message: text })));
 }
 
 /**
@@ -142,10 +185,15 @@ export function forceSendPlanner(state: TuiState): Step {
  * rows open — those are things the user opened and can close.
  */
 export function plannerEscape(state: TuiState): Step | null {
-  if (!plannerInFlight(state) || !state.sessionId
+  if (!state.sessionId
       || (state.overlay && state.overlay.kind !== 'approval')
       || planPaneOpen(state)) return null;
-  if (state.queuedPrompts.length > 0) return unsendLatest(state);
+  const inFlight = plannerInFlight(state);
+  if (inFlight && state.queuedPrompts.length > 0) return unsendLatest(state);
+  // Only this client's: another's is never taken by a habit of pressing Esc (ADR-0084 M8). Its Stop leaves them too.
+  const own = [...state.sharedQueue].reverse().find((p) => p.own);
+  if (own) return unqueue(state, own.id);
+  if (!inFlight) return null;
   if (state.stopArmed) return stopPlanning(state, state.sessionId);
   const arm = state.stopArmToken + 1;
   return step({ ...state, stopArmed: true, stopArmToken: arm }, [{ type: 'disarmStop', afterMs: STOP_ARM_MS, arm }]);

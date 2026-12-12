@@ -676,6 +676,12 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
   - An open running card shows the output tail: a 6-line `type.code` box.
   - Hovering or focusing a row shows its first action and `⋯`; the rest of the
     row actions are in `⋯` and the context menu.
+  - *Skip* is offered on a task that failed, is blocked or waits for input, and
+    on a top-level task that has not started, after its start or its Mark
+    complete. It is not offered on a loop's check or body task, on an ops or
+    script task waiting at its merge gate, or on a parent whose subtasks have
+    not all completed or been skipped (ADR-0029). When tasks still wait on the
+    task, Skip asks once, naming them: they go ahead without it.
   - *Stop* in the title bar asks first, naming the running tasks.
   - `G`, with the panel focused, opens the graph tab.
 - **Loading.** On opening a session with a live run, the panel draws from
@@ -2437,6 +2443,7 @@ strokes converging on a teal dot. They are drawn on a 24 px grid, with a
 | ⌘W / Ctrl+W, ⌃Tab / Ctrl+Tab | Close tab (never the planner tab), next tab |
 | ⌘\\ / Ctrl+\\ | Split the editor |
 | ⌘S / Ctrl+S | Save (checkout only) |
+| ⌘⇧V / Ctrl+Shift+V | Toggle a Markdown, CSV or SVG file between its source and its preview, and move the keyboard with it; the terminal and text fields keep it as paste |
 | ⌘⏎ / Ctrl+Enter | Send now while a turn runs: in the planner chat, the queued messages and the composer's text as one; commit in the commit box |
 | Esc | Close a popover, peek, drawer or dialog; return focus where it was |
 | F6 / Shift+F6 | Move focus between regions: title bar, sidebar, centre, plan panel, terminal, status bar |
@@ -2673,7 +2680,11 @@ existing route that gains a field.
 |---|---|---|---|
 | GET | `/api/server` | `pid`, `port`, **`version`, `contract`** | changed — ADR-0063 H3 |
 | GET | `/api/workspaces`, `/api/workspaces/isolation-preview` | repositories, the branch each lands on, or why not isolated | |
-| GET | `/api/sessions` | id, goal, updated, lease holder | |
+| GET, POST | `/api/workspaces/leftovers`, `/leftovers/:sessionId/merge`, `/leftovers/:sessionId/discard`, `/leftovers/remove` | the Left over sidebar: earlier runs holding unmerged work, folders git can no longer read (`path`); each action, and the sweep at a workspace's first socket, says `leftovers_swept` | new — ADR-0013 |
+| GET | `/api/sessions` | id, goal, updated, **`lastOpenedAt?`**, **`trimmedAt?`**, **`dataBytes`**, lease holder | changed — `lastOpenedAt` set only by `/:id/open`; `trimmedAt` by the sweep's 60-day trim (ADR-0018 P1); `dataBytes` the session's data dir on disk |
+| GET, POST | `/api/sessions/pins`, `/api/sessions/pins/migrate` | the workspace's pinned ids, one list every surface shares; a surface's own pins taken in once per computer (machine headers, required) and `source` | new — contract 7 |
+| PUT, DELETE | `/api/sessions/:id/pin` | pin, unpin: the only way a pin goes | new — contract 7 |
+| POST | `/api/sessions/:id/open` | `lastOpenedAt`, when the user opens a session | new — contract 7 |
 | GET | `/api/sessions/:id` | plan, conversation, isolation view | |
 | POST | `/api/sessions/:id/load`, `/:id/close`; DELETE `/:id` | adopt, close, delete | |
 | GET | `/api/sessions/:id/tasks/:taskId/log[/:attempt]` | a task's log | |
@@ -2690,10 +2701,10 @@ existing route that gains a field.
 | GET | `/api/runners` | `id`, `name`, `enabled`, `auth?`, **`version?`** | changed — the Welcome runner cards (W1) |
 | GET | `/api/models`, `/api/settings`, `/api/settings/containers` | | |
 | GET, POST | `/api/approvals/:sessionId`, `/api/approvals/:sessionId/:approvalId` | pending approvals; the decision | |
-| WS | `/ws/session/:sessionId`, `/ws/session/:rootId/child/:childId` | `run_snapshot`, then stamped `SessionMessage`s | |
+| WS | `/ws/session/:sessionId`, `/ws/session/:rootId/child/:childId` | `run_snapshot`, then stamped `SessionMessage`s; unstamped `sessions_changed` on every socket of the workspace after a pin, unpin or open | |
 | GET | `/api/plans/:sessionId/tasks/:taskId/diff` | `names?`, `repo?`, `path?` → `TaskDiffResult` | **new** — ADR-0064 R2, R3 |
 | GET | `/api/files/tree` | `repo`, `scope`, `sessionId?`, `taskId?`, `dir` → entries with kind, ignored, git status | **new** — ADR-0064 |
-| GET | `/api/files/content` | `repo`, `scope`, `path` → `text` + `hash`, or `binary` / `too-large` / `gone` | **new** — ADR-0064 R5 |
+| GET | `/api/files/content` | `repo`, `scope`, `path` → `text` + `hash`, or `binary` / `too-large` / `gone`; with `encoding=base64`, the bytes, `contentType` and `hash` for a preview, or `unchanged` for an `unlessHash` the file still has | **new** — ADR-0064 R5, R7 |
 | GET | `/api/files/find` | `repo`, `scope`, `query`, `text?`, `limit?` → paths, or matching lines; capped | **new** — ADR-0064 |
 | GET | `/api/git/repos` | branch, upstream, ahead/behind, detached | **new** — ADR-0064 |
 | GET | `/api/git/status` | staged, unstaged, untracked, conflicted | **new** — ADR-0064 R6 |

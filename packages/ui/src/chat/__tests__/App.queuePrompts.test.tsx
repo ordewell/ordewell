@@ -22,7 +22,7 @@ describe('queued prompts', () => {
     Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => 600 });
     Object.defineProperty(list, 'scrollTop', { configurable: true, get: () => top, set: (v: number) => { top = v; } });
 
-    post({ type: 'heldPrompts', prompts: ['also cover caching'] });
+    post({ type: 'heldPrompts', prompts: [{ text: 'also cover caching' }] });
 
     expect(top).toBe(600);
   });
@@ -38,7 +38,7 @@ describe('queued prompts', () => {
     expect(posted().some((m) => m.type === 'sendMessage')).toBe(false);
     expect(textarea().value).toBe('');
 
-    post({ type: 'heldPrompts', prompts: ['also cover caching'] });
+    post({ type: 'heldPrompts', prompts: [{ text: 'also cover caching' }] });
 
     const items = [...document.querySelectorAll('.pending-messages .pending-message')];
     expect(items).toHaveLength(1);
@@ -52,7 +52,7 @@ describe('queued prompts', () => {
 
   it('takes the newest back into an empty composer with its ×, and planning keeps going', () => {
     post({ type: 'plannerTurn', active: true });
-    post({ type: 'heldPrompts', prompts: ['one', 'two'] });
+    post({ type: 'heldPrompts', prompts: [{ text: 'one' }, { text: 'two' }] });
 
     const unsend = document.querySelectorAll('.pending-message-remove');
     expect(unsend).toHaveLength(1);
@@ -63,7 +63,7 @@ describe('queued prompts', () => {
     expect(api.post).toHaveBeenCalledWith({ type: 'unsendPrompt', toComposer: true });
     // The host answers with what it really took back.
     post({ type: 'promptUnsent', text: 'two' });
-    post({ type: 'heldPrompts', prompts: ['one'] });
+    post({ type: 'heldPrompts', prompts: [{ text: 'one' }] });
 
     expect(textarea().value).toBe('two');
     expect(document.querySelectorAll('.pending-message')).toHaveLength(1);
@@ -71,9 +71,30 @@ describe('queued prompts', () => {
     expect(document.querySelector('.chat-msg-working')).not.toBeNull();
   });
 
+  it('puts the files the host gives back on the composer with the words, and sends them again as the session keeps them', () => {
+    const shot = { id: 'att-1', sha256: 'a'.repeat(64), name: 'shot.png', mime: 'image/png' as const, bytes: 3, width: 3, height: 2, kind: 'image' as const };
+
+    post({ type: 'promptUnsent', text: 'look at this', attachments: [shot] });
+
+    expect(textarea().value).toBe('look at this');
+    expect(document.querySelector('.chat-input-attachment-name')?.textContent).toBe('shot.png');
+    press('Enter');
+    expect(api.post).toHaveBeenCalledWith({ type: 'sendMessage', text: 'look at this', runners: expect.anything(), typed: true, attachments: [{ kept: shot }] });
+  });
+
+  it('gives a composer drawn for another session none of the last one\'s files', () => {
+    const shot = { id: 'att-1', sha256: 'a'.repeat(64), name: 'shot.png', mime: 'image/png' as const, bytes: 3, width: 3, height: 2, kind: 'image' as const };
+    post({ type: 'promptUnsent', text: 'look at this', attachments: [shot] });
+
+    act(() => { post({ type: 'restoreChat', messages: [] } as never); });
+
+    expect(textarea().value).toBe('');
+    expect(document.querySelector('.chat-input-attachment-name')).toBeNull();
+  });
+
   it('discards the newest with its × over a draft, as Esc does', () => {
     post({ type: 'plannerTurn', active: true });
-    post({ type: 'heldPrompts', prompts: ['one', 'two'] });
+    post({ type: 'heldPrompts', prompts: [{ text: 'one' }, { text: 'two' }] });
     type('half a thought');
 
     fireEvent.click(document.querySelector('.pending-message-remove')!);
@@ -83,7 +104,7 @@ describe('queued prompts', () => {
 
   it('takes the newest back on Esc while something is queued, instead of arming a stop', () => {
     post({ type: 'plannerTurn', active: true });
-    post({ type: 'heldPrompts', prompts: ['one', 'two'] });
+    post({ type: 'heldPrompts', prompts: [{ text: 'one' }, { text: 'two' }] });
 
     press('Escape');
 
@@ -94,7 +115,7 @@ describe('queued prompts', () => {
 
   it('discards the newest on Esc over a draft, keeping the draft', () => {
     post({ type: 'plannerTurn', active: true });
-    post({ type: 'heldPrompts', prompts: ['one'] });
+    post({ type: 'heldPrompts', prompts: [{ text: 'one' }] });
     type('draft');
 
     press('Escape');
@@ -156,7 +177,7 @@ describe('queued prompts', () => {
 
   it('offers one Send now for the whole held group, which leaves the draft where it is', () => {
     post({ type: 'plannerTurn', active: true });
-    post({ type: 'heldPrompts', prompts: ['one', 'two'] });
+    post({ type: 'heldPrompts', prompts: [{ text: 'one' }, { text: 'two' }] });
     type('half a thought');
 
     const buttons = [...document.querySelectorAll('.pending-messages-now')];
@@ -171,7 +192,7 @@ describe('queued prompts', () => {
 
   it('sends the held group now on Ctrl+Enter while focus is on a held row', () => {
     post({ type: 'plannerTurn', active: true });
-    post({ type: 'heldPrompts', prompts: ['one', 'two'] });
+    post({ type: 'heldPrompts', prompts: [{ text: 'one' }, { text: 'two' }] });
 
     fireEvent.keyDown(document.querySelectorAll('.pending-message')[0], { key: 'Enter', ctrlKey: true });
 
@@ -180,7 +201,7 @@ describe('queued prompts', () => {
 
   it('names the chord under an empty composer while prompts are held', () => {
     post({ type: 'plannerTurn', active: true });
-    post({ type: 'heldPrompts', prompts: ['one'] });
+    post({ type: 'heldPrompts', prompts: [{ text: 'one' }] });
 
     expect(document.querySelector('.send-key-hint')?.textContent).toBe('Ctrl+Enter send all now');
     expect(document.querySelector('.send-btn')?.getAttribute('title')).toBe('Stop (Esc Esc)');
@@ -213,7 +234,7 @@ describe('queued prompts', () => {
     ['Cmd+Enter', { metaKey: true }],
   ])('sends what is held now on %s with an empty composer', (_name, chord) => {
     post({ type: 'plannerTurn', active: true });
-    post({ type: 'heldPrompts', prompts: ['one', 'two'] });
+    post({ type: 'heldPrompts', prompts: [{ text: 'one' }, { text: 'two' }] });
 
     fireEvent.keyDown(textarea(), { key: 'Enter', ...chord });
 

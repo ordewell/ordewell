@@ -61,6 +61,13 @@ describe('DaemonProxy.call', () => {
     expect(seen?.headers.referer).toBeUndefined();
   });
 
+  it('names the remote daemon\'s own port in Host when it is reached through a forward (ADR-0084 M3)', async () => {
+    const d = await daemon((_seen, res) => { res.writeHead(200, { 'Content-Type': 'application/json' }).end('{}'); });
+    const proxy = new DaemonProxy({ port: () => d.port, hostPort: () => 3742, token: () => 'remote' });
+    await proxy.call({ method: 'GET', path: '/api/server' });
+    expect(d.seen[0]?.headers.host).toBe('127.0.0.1:3742');
+  });
+
   it('sends a JSON body with its length', async () => {
     const d = await daemon((_seen, res) => { res.writeHead(204).end(); });
     const proxy = new DaemonProxy({ port: () => d.port, token: () => 'tok' });
@@ -88,6 +95,18 @@ describe('DaemonProxy.call', () => {
     const result = await proxy.call({ method: 'GET', path: '/api/server' });
     expect(d.seen[0]?.headers.authorization).toBeUndefined();
     expect(result).toEqual({ ok: false, status: 401, error: 'missing bearer token', data: { error: 'missing bearer token' } });
+  });
+
+  it('carries a file\'s bytes intact as base64 in JSON, every byte value included', async () => {
+    const bytes = Buffer.from([...Array.from({ length: 256 }, (_, i) => i), 0xc3, 0x28, 0xff, 0xfe, 0x00]);
+    const d = await daemon((_seen, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ kind: 'bytes', base64: bytes.toString('base64'), contentType: 'image/png', size: bytes.length }));
+    });
+    const proxy = new DaemonProxy({ port: () => d.port, token: () => 'tok' });
+    const result = await proxy.call({ method: 'GET', path: '/api/files/content?path=a.png&encoding=base64' });
+    expect(result).toMatchObject({ ok: true, status: 200, data: { kind: 'bytes', contentType: 'image/png', size: bytes.length } });
+    const data = result.ok ? result.data as { base64: string } : undefined;
+    expect(Buffer.from(data?.base64 ?? '', 'base64').equals(bytes)).toBe(true);
   });
 
   it('passes a non-JSON error body as its text', async () => {
@@ -135,6 +154,17 @@ describe('DaemonProxy.stream', () => {
     expect(headers.host).toBe(`127.0.0.1:${d.port}`);
     await vi.waitFor(() => expect(events.at(-1)?.kind).toBe('closed'));
     expect(events).toEqual([{ kind: 'frame', frame: { type: 'run_snapshot' } }, { kind: 'closed', code: 1000, reason: 'done' }]);
+  });
+
+  it('opens a socket through a forward with the remote port in Host', async () => {
+    const d = await daemon((_seen, res) => { res.writeHead(404).end(); });
+    const upgrade = new Promise<http.IncomingHttpHeaders>((resolve) => {
+      d.wss.on('connection', (socket, req) => { resolve(req.headers); socket.close(1000, 'done'); });
+    });
+    const proxy = new DaemonProxy({ port: () => d.port, hostPort: () => 3742, token: () => 'remote' });
+    const close = proxy.stream('/ws/session/s1', () => {});
+    expect((await upgrade).host).toBe('127.0.0.1:3742');
+    close();
   });
 
   it('closes at once, opening nothing, without a token', async () => {

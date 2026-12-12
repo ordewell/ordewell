@@ -14,6 +14,8 @@ export interface OrchestratorOption {
   contextWindow?: number;
   /** The longest reply the catalog says the model is served with, when it says. */
   maxOutputTokens?: number;
+  /** Whether the model reads images, where the catalog lists its inputs; absent when unknown. */
+  readsImages?: boolean;
 }
 
 import type { CatalogModel } from './ModelCatalog';
@@ -237,6 +239,7 @@ export function toOrchestratorOptions(
         pricing,
         ...(m.contextLength > 0 ? { contextWindow: m.contextLength } : {}),
         ...(m.maxOutputTokens !== undefined ? { maxOutputTokens: m.maxOutputTokens } : {}),
+        ...(m.inputs ? { readsImages: m.inputs.includes('image') } : {}),
       });
     }
   }

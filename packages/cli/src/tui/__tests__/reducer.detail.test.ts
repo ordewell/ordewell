@@ -96,14 +96,14 @@ describe('ctrl-o toggles full detail', () => {
 
 describe('ctrl-o leaves the queued-prompt machinery alone', () => {
   it('keeps the editor draft and the queued bubbles', () => {
-    const state = { ...chatty(), queuedPrompts: ['follow-up'] };
+    const state = { ...chatty(), queuedPrompts: [{ text: 'follow-up' }] };
     const drafted = { ...state, editor: { ...state.editor, text: 'a draft', cursor: 7 } };
 
     const after = press(drafted, { name: 'ctrl-o' });
 
     expect(after.detailAll).toBe(true);
     expect(after.editor.text).toBe('a draft');
-    expect(after.queuedPrompts).toEqual(['follow-up']);
+    expect(after.queuedPrompts).toEqual([{ text: 'follow-up' }]);
   });
 
   it('never arms the stop itself, and esc still arms after it', () => {

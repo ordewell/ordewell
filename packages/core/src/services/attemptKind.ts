@@ -7,6 +7,7 @@ import type { RepairAttempt } from './Landing';
 import { joinPromptParts, type PromptPart } from '../models/PromptPart';
 import { composePromptParts, composeContinuationPrompt, continuedWorkNote, READ_ONLY_CONTINUED_NOTE, type LandingBeside } from './promptAugment';
 import type { InstallGuard } from './sharedInstall';
+import type { TurnFile } from './harness/turnFiles';
 
 /** A continue the user asked for: their message, and the runner session it resumes (ADR-0018, K1). */
 export interface Continuation {
@@ -26,6 +27,9 @@ export interface Continuation {
  * - `ops`: an ops task's attempt, from the workspace root (ADR-0020). A
  *   script task's attempt is one too (ADR-0035), though it is told nothing:
  *   it runs its body, with no runner or prompt.
+ * - `outside`: the attempt of a script task that works outside the checkout
+ *   (ADR-0020), from a scratch folder of its own: it holds no merge, decides
+ *   no isolation and has no tree to check.
  * - `repair`: a conflict repair, in the worktree kept for it (ADR-0015).
  * - `continuation`: the task's saved runner session resumed with the user's
  *   message (ADR-0018), running where the task it continues runs; `work`
@@ -34,7 +38,10 @@ export interface Continuation {
  *   another runner (ADR-0018, U1). A fresh session — none can cross runners —
  *   in a worktree that starts from the paused attempt's work. Also a parked
  *   task whose runner left no session it can resume (ADR-0074): `parked` is
- *   what it is told of the work it waited for.
+ *   what it is told of the work it waited for. And a retry of a task whose
+ *   landing stopped on the `undeclared` repos it wrote, once its repos
+ *   include them (ADR-0014), or once it is moved to another runner: then
+ *   `stillUndeclared` names those its repos still do not include.
  * - `delegated`: a delegated task's attempt, a child plan in its worktree
  *   (ADR-0055 D3). `readOnly` lands nothing, and its worktree goes as a
  *   read-only task's does.
@@ -43,18 +50,19 @@ export type AttemptKind =
   | { readonly kind: 'change' }
   | { readonly kind: 'readOnly' }
   | { readonly kind: 'ops' }
+  | { readonly kind: 'outside' }
   | { readonly kind: 'repair'; readonly repair: RepairAttempt }
   | ({ readonly kind: 'continuation'; readonly work: TaskWork } & Readonly<Continuation>)
-  | { readonly kind: 'carryOver'; readonly from: RunnerId; readonly parked?: string }
+  | { readonly kind: 'carryOver'; readonly from: RunnerId; readonly parked?: string; readonly undeclared?: readonly string[]; readonly stillUndeclared?: readonly string[] }
   | { readonly kind: 'delegated'; readonly readOnly: boolean };
 
 /**
  * What a task's work is, whichever attempt does it: a change that lands, an
- * ops task's effects from the checkout (ADR-0020), or a read-only task's,
- * which lands nothing (ADR-0046), or a child plan's (ADR-0055), which lands
- * unless it is read-only.
+ * ops task's effects from the checkout (ADR-0020) or from outside it, a
+ * read-only task's, which lands nothing (ADR-0046), or a child plan's
+ * (ADR-0055), which lands unless it is read-only.
  */
-export type TaskWork = 'change' | 'ops' | 'readOnly' | 'delegated' | 'delegatedReadOnly';
+export type TaskWork = 'change' | 'ops' | 'outside' | 'readOnly' | 'delegated' | 'delegatedReadOnly';
 
 /**
  * The kind of an attempt about to start, from what its task's work is and
@@ -66,13 +74,15 @@ export type TaskWork = 'change' | 'ops' | 'readOnly' | 'delegated' | 'delegatedR
  */
 export function classifyAttempt(
   work: TaskWork,
-  owed: { repair?: RepairAttempt | null; continuation?: Continuation | null; carriedFrom?: RunnerId | null; parked?: { from: RunnerId; message: string } | null } = {},
+  owed: { repair?: RepairAttempt | null; continuation?: Continuation | null; carriedFrom?: RunnerId | null; parked?: { from: RunnerId; message: string } | null; undeclared?: readonly string[] | null; stillUndeclared?: readonly string[] | null } = {},
 ): AttemptKind {
   if (owed.continuation) return { kind: 'continuation', work, ...owed.continuation };
   if (owed.repair) return { kind: 'repair', repair: owed.repair };
   if (work === 'delegated' || work === 'delegatedReadOnly') return { kind: 'delegated', readOnly: work === 'delegatedReadOnly' };
   if (work !== 'change') return { kind: work };
-  if (owed.carriedFrom) return { kind: 'carryOver', from: owed.carriedFrom, ...(owed.parked ? { parked: owed.parked.message } : {}) };
+  if (owed.carriedFrom) {
+    return { kind: 'carryOver', from: owed.carriedFrom, ...(owed.parked ? { parked: owed.parked.message } : {}), ...(owed.undeclared?.length ? { undeclared: owed.undeclared, ...(owed.stillUndeclared?.length ? { stillUndeclared: owed.stillUndeclared } : {}) } : {}) };
+  }
   return owed.parked ? { kind: 'carryOver', from: owed.parked.from, parked: owed.parked.message } : { kind: 'change' };
 }
 
@@ -93,6 +103,11 @@ export function handoffKept(task: Pick<Task, 'type' | 'handoff'> | undefined, ki
 /** An ops task's attempt, fresh or continued, acts from the user's checkout (ADR-0020). */
 function inCheckout(kind: AttemptKind): boolean {
   return kind.kind === 'ops' || (kind.kind === 'continuation' && kind.work === 'ops');
+}
+
+/** A script task's attempt that works outside the checkout (ADR-0020), in a scratch folder of its own. */
+export function outsideCheckout(kind: AttemptKind): boolean {
+  return kind.kind === 'outside' || (kind.kind === 'continuation' && kind.work === 'outside');
 }
 
 /**
@@ -119,7 +134,8 @@ export function writesCommit(kind: AttemptKind): boolean {
  * ops attempt acts from, and it is the one collision the planner cannot order,
  * because the merge is the user's. Both sides read this: an attempt it holds
  * does not start while a merge is under way, and a merge does not start while
- * one runs, unless the user confirms it, knowing where the task works.
+ * one runs, unless the user confirms it, knowing where the task works. Work
+ * outside the checkout is not held: a merge does not touch it.
  */
 export function mergeExcludes(kind: AttemptKind): boolean {
   return inCheckout(kind);
@@ -128,10 +144,11 @@ export function mergeExcludes(kind: AttemptKind): boolean {
 /**
  * Whether starting the attempt makes the run decide whether it isolates
  * (ADR-0020). Work in the checkout needs no worktree, so a run of only ops
- * tasks never asks and is never blocked by a dirty tree.
+ * tasks never asks and is never blocked by a dirty tree. Nor does work
+ * outside the checkout.
  */
 export function decidesIsolation(kind: AttemptKind): boolean {
-  return !inCheckout(kind);
+  return !inCheckout(kind) && !outsideCheckout(kind);
 }
 
 /**
@@ -181,7 +198,8 @@ export function checksTree(kind: AttemptKind): boolean {
  * (ADR-0059): the kind is resolved here, before a backend sees it.
  */
 export function attemptWorkspace(kind: AttemptKind): LeaseWorkspaceIntent {
-  if (inCheckout(kind)) return { kind: 'checkout' };
+  // Work outside the checkout opens it too, for the variables it runs with and a container's copy: on this host it runs from a scratch folder.
+  if (inCheckout(kind) || outsideCheckout(kind)) return { kind: 'checkout' };
   if (kind.kind === 'repair') return { kind: 'worktree', intent: 'repair' };
   // A child's code root, which a Continue reopens whether or not it lands (ADR-0055 D17).
   if (kind.kind === 'continuation' && kind.work === 'delegatedReadOnly') return { kind: 'worktree', intent: 'restore' };
@@ -211,6 +229,10 @@ export interface AttemptPromptSources {
   actsForUser?: boolean;
   /** The installed dependencies the attempt can reach, the user's (ADR-0013); a continue was told at its start. */
   installs?: InstallGuard;
+  /** The files the task was handed, where the session keeps them; a repair and a continue are not told them again. */
+  files?: readonly TurnFile[];
+  /** Those of them the session no longer holds, told as removed, alike. */
+  removedFiles?: readonly TurnFile[];
 }
 
 /**
@@ -247,6 +269,8 @@ export function composeAttemptPrompt(kind: AttemptKind, src: AttemptPromptSource
   const composed = (parts: PromptPart[]) => ({ prompt: joinPromptParts(parts), parts });
   // Told to every kind with a first message: what Act allows, and whose install it can reach.
   const every = { ...(src.actsForUser ? { actsForUser: true } : {}), ...(src.installs ? { installs: src.installs } : {}) };
+  // Under the task's own brief, which a repair's merge replaces.
+  const files = { ...(src.files?.length ? { files: src.files } : {}), ...(src.removedFiles?.length ? { removedFiles: src.removedFiles } : {}) };
   switch (kind.kind) {
     case 'continuation': {
       const where = kind.work === 'readOnly' ? READ_ONLY_CONTINUED_NOTE : continuedWorkNote(src.previousWork);
@@ -256,16 +280,17 @@ export function composeAttemptPrompt(kind: AttemptKind, src: AttemptPromptSource
       // A merge to resolve is not the task's own work, so its skills do not
       // apply, nor a check's verdict rule: the repair confirms no problem.
       return composed(composePromptParts({ ...task, prompt: src.repairPrompt(task), loop: undefined, retryNote: undefined }, plan, every));
+    case 'outside':
     case 'ops':
       // Its effects outlive a failed attempt and are never rolled back, so
       // the next one is told what the last one did.
-      return composed(composePromptParts(task, plan, { skills: src.skills, previousAttempt: src.previousAttempt(task.id), loop, ...every }));
+      return composed(composePromptParts(task, plan, { skills: src.skills, previousAttempt: src.previousAttempt(task.id), loop, ...every, ...files }));
     case 'change':
-      return composed(composePromptParts(task, plan, { skills: src.skills, loop, ...(src.beside ? { beside: src.beside } : {}), ...every }));
+      return composed(composePromptParts(task, plan, { skills: src.skills, loop, ...(src.beside ? { beside: src.beside } : {}), ...every, ...files }));
     case 'readOnly':
-      return composed(composePromptParts(task, plan, { skills: src.skills, loop, readOnly: true, ...every }));
+      return composed(composePromptParts(task, plan, { skills: src.skills, loop, readOnly: true, ...every, ...files }));
     case 'carryOver':
-      return composed(composePromptParts(task, plan, { skills: src.skills, carriedOver: { from: kind.from, work: src.previousWork, ...(kind.parked ? { parked: kind.parked } : {}) }, loop, ...(src.beside ? { beside: src.beside } : {}), ...every }));
+      return composed(composePromptParts(task, plan, { skills: src.skills, carriedOver: { from: kind.from, work: src.previousWork, ...(kind.parked ? { parked: kind.parked } : {}), ...(kind.undeclared ? { undeclared: kind.undeclared } : {}), ...(kind.stillUndeclared ? { stillUndeclared: kind.stillUndeclared } : {}) }, loop, ...(src.beside ? { beside: src.beside } : {}), ...every, ...files }));
     case 'delegated':
       // A subplanner reads its goal, not a runner's brief.
       return { prompt: task.goal ?? '' };

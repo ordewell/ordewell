@@ -1,5 +1,8 @@
-import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterAll, afterEach, beforeEach, vi } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { join } from 'path';
+import type { TurnFile } from '../turnFiles';
 import { OpenCodeAdapter } from '../OpenCodeAdapter';
 import { REQUEST_TIMEOUT_MS } from '../openCodeTransport';
 import type { AgentEvent, AgentProcessDeps, AgentStartOptions, SpawnFn, TaskStartOptions, TaskModeAgentAdapter } from '../AgentAdapter';
@@ -1740,6 +1743,47 @@ describe('OpenCodeAdapter 1.x task compaction point (taskCompactAt)', () => {
     await turn;
     expect(adapter.compactWindowTokens).toBe(150_000);
     await expectCompactionChain(events, adapter.compactWindowTokens);
+    adapter.dispose();
+  });
+});
+
+describe('OpenCodeAdapter task mode — images and PDFs (#61)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ordewell-opencode-files-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  // `png-bytes` is `cG5nLWJ5dGVz` in base64, `pdf-bytes` `cGRmLWJ5dGVz`.
+  writeFileSync(join(dir, 'a1.png'), 'png-bytes');
+  writeFileSync(join(dir, 'b2.pdf'), 'pdf-bytes');
+  const files: TurnFile[] = [
+    { kind: 'image', mime: 'image/png', path: join(dir, 'a1.png'), name: 'shot.png', width: 800, height: 600 },
+    { kind: 'pdf', mime: 'application/pdf', path: join(dir, 'b2.pdf'), name: 'spec.pdf' },
+  ];
+  const FILE_PARTS = [
+    { type: 'file', mime: 'image/png', filename: 'shot.png', url: 'data:image/png;base64,cG5nLWJ5dGVz' },
+    { type: 'file', mime: 'application/pdf', filename: 'spec.pdf', url: 'data:application/pdf;base64,cGRmLWJ5dGVz' },
+  ];
+  const prompts = (server: ReturnType<typeof fakeServer>) =>
+    server.requests.filter((r) => r.path === `/session/${SES}/prompt_async`).map((r) => (r.body as { parts: unknown }).parts);
+
+  it('sends each image and PDF as a file part with its bytes in a data URL, ahead of the text', async () => {
+    const server = fakeServer();
+    const { adapter } = await startTask(server);
+    const turn = adapter.send('look at these', () => {}, undefined, undefined, files);
+    const stream = await server.stream();
+    stream.push(status('busy'));
+    stream.push(status('idle'));
+    await turn;
+
+    expect(prompts(server)).toEqual([[...FILE_PARTS, { type: 'text', text: 'look at these' }]]);
+    adapter.dispose();
+  });
+
+  it('steers them into the running turn the same way', async () => {
+    const server = fakeServer();
+    const { adapter } = await turnWith(server, taskStart());
+    await until(() => prompts(server).length === 1);
+
+    expect(await adapter.steer('m-1', '', files)).toBe(true);
+    expect(prompts(server)[1]).toEqual(FILE_PARTS);
     adapter.dispose();
   });
 });

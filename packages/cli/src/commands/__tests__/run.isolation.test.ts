@@ -130,6 +130,15 @@ describe('ordewell run at the end of an isolated run', () => {
     expect(stdout).toContain('Run finished, and merged into your branch automatically.');
     expect(stdout).not.toContain('ordewell merge');
   });
+
+  it('never points a merged run at `ordewell report`: that hint is for the terminal UI and the desktop app', async () => {
+    const merged: Event = { type: 'isolation_merge', result: { outcome: 'merged' }, trigger: { kind: 'run_end' } };
+    const { client } = liveDaemon({ execute: [merged, complete] });
+
+    const { stdout, stderr } = await capture(() => handleRun(['--session-id', 's1'], client));
+
+    expect(`${stdout}\n${stderr}`).not.toMatch(/ordewell report|Share this run|badge/);
+  });
 });
 
 describe('ordewell run over a repo group', () => {

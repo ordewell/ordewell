@@ -1,10 +1,11 @@
 // Part of GitWorktreeIsolation: split by describe so CI's shards (vitest splits by file) balance. Helpers: gitWorktreeIsolationKit.ts
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { type GitExecFn, type WorktreeIsolationDeps } from '../GitWorktreeIsolation';
+import { blocksThatClear } from '../MergeBlockWait';
 import type { IsolationRun } from '../../interfaces/IWorktreeIsolation';
 import { fakeConfig, removeDir } from '../../testing';
 import { realpath, hasGit, create, git, initRepo, task, worktreePaths, realpathSafe, branches, execFileAsync, subcommand, roots, repo, pair, integrationOf } from './gitWorktreeIsolationKit';
@@ -232,13 +233,13 @@ describe.skipIf(!hasGit)('WorktreeIsolation end-of-run handoff', () => {
     expect(() => git(root, 'merge', 'feature')).toThrow();
     writeFileSync(join(root, 'shared.txt'), 'resolved by hand\n');
 
-    expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'failed', repo: '.' });
+    expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'merge-in-progress', files: [] }] });
     expect(git(root, 'rev-parse', '-q', '--verify', 'MERGE_HEAD')).toBe(git(root, 'rev-parse', 'feature'));
     expect(readFileSync(join(root, 'shared.txt'), 'utf8')).toBe('resolved by hand\n');
     expect(existsSync(join(root, 'alpha.txt'))).toBe(false);
   });
 
-  it('names what git objected to when a lone repository cannot take its merge, and leaves the user\'s edit alone', async () => {
+  it('calls a lone repository whose uncommitted edit git will not merge over blocked by it, naming the file, and leaves the edit alone', async () => {
     const root = repo({ 'shared.txt': 'base\n' });
     const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
     const run = await iso.startRun(root);
@@ -248,10 +249,144 @@ describe.skipIf(!hasGit)('WorktreeIsolation end-of-run handoff', () => {
     await iso.integrate(t, run);
     await iso.handoff(run);
     writeFileSync(join(root, 'shared.txt'), 'uncommitted\n');
+    const before = [git(root, 'rev-parse', 'HEAD'), git(root, 'status', '--porcelain')];
 
-    expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'failed', repo: '.', error: expect.stringContaining('would be overwritten by merge') });
+    expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'uncommitted-changes', files: ['shared.txt'] }] });
 
     expect(readFileSync(join(root, 'shared.txt'), 'utf8')).toBe('uncommitted\n');
+    expect([git(root, 'rev-parse', 'HEAD'), git(root, 'status', '--porcelain')]).toEqual(before);
+  });
+
+  it('calls a repository whose index another git process holds locked blocked by it, which clears by itself, and merges once the lock is gone', async () => {
+    const root = repo({ 'shared.txt': 'base\n' });
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(root);
+    const t = task(1, 'Edit shared');
+    const { cwd } = await iso.prepare(t, run);
+    writeFileSync(join(cwd, 'shared.txt'), 'run\n');
+    await iso.integrate(t, run);
+    await iso.handoff(run);
+    const lock = join(git(root, 'rev-parse', '--absolute-git-dir'), 'index.lock');
+    writeFileSync(lock, '');
+    const head = git(root, 'rev-parse', 'HEAD');
+
+    const result = await iso.mergeIntoCheckedOut(run);
+    expect(result).toEqual({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'index-locked', files: [] }] });
+    expect(blocksThatClear(result)).not.toBeNull();
+    expect(git(root, 'rev-parse', 'HEAD')).toBe(head);
+
+    unlinkSync(lock);
+    expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'merged' });
+    expect(readFileSync(join(root, 'shared.txt'), 'utf8')).toBe('run\n');
+  });
+
+  it('calls a merge whose index git could not write, with no other process holding its lock, a failure for the user, not a lock to wait out', async () => {
+    const root = repo({ 'shared.txt': 'base\n' });
+    // A full disk: git writes no index, and no index.lock is left behind.
+    const exec: GitExecFn = async (file, args, opts) => {
+      if (subcommand(args) === 'merge' && !args.includes('--abort') && opts.cwd === root) {
+        throw Object.assign(new Error('fatal: Unable to write index.'), { stderr: 'fatal: Unable to write index.\n', stdout: '', code: 128 });
+      }
+      const { stdout, stderr } = await execFileAsync(file, args, { cwd: opts.cwd, env: opts.env });
+      return { stdout: String(stdout), stderr: String(stderr) };
+    };
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }), execFileImpl: exec });
+    const run = await iso.startRun(root);
+    const t = task(1, 'Edit shared');
+    const { cwd } = await iso.prepare(t, run);
+    writeFileSync(join(cwd, 'shared.txt'), 'run\n');
+    await iso.integrate(t, run);
+    await iso.handoff(run);
+
+    const result = await iso.mergeIntoCheckedOut(run);
+    expect(result).toMatchObject({ outcome: 'failed', repo: '.', error: expect.stringContaining('Unable to write index') });
+    expect(blocksThatClear(result)).toBeNull();
+  });
+
+  it('finds a lone repository\'s uncommitted edit in the merge\'s way without merging, and nothing once it is stashed', async () => {
+    const root = repo({ 'shared.txt': 'base\n' });
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(root);
+    const t = task(1, 'Edit shared');
+    const { cwd } = await iso.prepare(t, run);
+    writeFileSync(join(cwd, 'shared.txt'), 'run\n');
+    await iso.integrate(t, run);
+    await iso.handoff(run);
+    writeFileSync(join(root, 'shared.txt'), 'uncommitted\n');
+    const head = git(root, 'rev-parse', 'HEAD');
+
+    expect(await iso.mergeBlocks!(run)).toEqual([{ repo: '.', reason: 'uncommitted-changes', files: ['shared.txt'] }]);
+    expect(git(root, 'rev-parse', 'HEAD')).toBe(head);
+    git(root, 'stash', '-q');
+    expect(await iso.mergeBlocks!(run)).toEqual([]);
+  });
+
+  it('reads the checked-out HEAD of each repository, changing nothing', async () => {
+    const { root, iso, run } = await finishedRun();
+    await iso.handoff(run);
+
+    expect(await iso.checkedOutHeads!(run)).toEqual({ '.': git(root, 'rev-parse', 'HEAD') });
+  });
+
+  it('calls a lone repository blocked by an untracked file the merge would write over, and leaves the file alone', async () => {
+    const root = repo({ 'shared.txt': 'base\n' });
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(root);
+    const t = task(1, 'Add alpha');
+    const { cwd } = await iso.prepare(t, run);
+    writeFileSync(join(cwd, 'alpha.txt'), 'run\n');
+    await iso.integrate(t, run);
+    await iso.handoff(run);
+    writeFileSync(join(root, 'alpha.txt'), 'the user\'s own\n');
+
+    expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'uncommitted-changes', files: ['alpha.txt'] }] });
+
+    expect(readFileSync(join(root, 'alpha.txt'), 'utf8')).toBe('the user\'s own\n');
+    expect(git(root, 'status', '--porcelain')).toBe('?? alpha.txt');
+  });
+
+  it('calls a lone repository blocked by staged files a merge commit will not go over, and leaves the index alone', async () => {
+    const root = repo({ 'shared.txt': 'base\n', 'other.txt': 'other\n' });
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(root);
+    const t = task(1, 'Add alpha');
+    const { cwd } = await iso.prepare(t, run);
+    writeFileSync(join(cwd, 'alpha.txt'), 'run\n');
+    await iso.integrate(t, run);
+    await iso.handoff(run);
+    // Diverged, so the merge makes a commit, which git refuses over a staged file however unrelated.
+    writeFileSync(join(root, 'shared.txt'), 'user\n');
+    git(root, 'commit', '-q', '-am', 'user edit');
+    writeFileSync(join(root, 'other.txt'), 'staged\n');
+    git(root, 'add', 'other.txt');
+    const index = git(root, 'ls-files', '-s');
+
+    const result = await iso.mergeIntoCheckedOut(run);
+
+    expect(result).toMatchObject({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'uncommitted-changes' }] });
+    expect(git(root, 'ls-files', '-s')).toBe(index);
+    expect(existsSync(join(root, 'alpha.txt'))).toBe(false);
+  });
+
+  it('names each of several staged files git refused a merge commit over, though git lists them on one line', async () => {
+    const root = repo({ 'shared.txt': 'base\n', 'b.txt': 'b\n', 'c d.txt': 'c\n' });
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(root);
+    const t = task(1, 'Add alpha');
+    const { cwd } = await iso.prepare(t, run);
+    writeFileSync(join(cwd, 'alpha.txt'), 'run\n');
+    await iso.integrate(t, run);
+    await iso.handoff(run);
+    writeFileSync(join(root, 'shared.txt'), 'user\n');
+    git(root, 'commit', '-q', '-am', 'user edit');
+    writeFileSync(join(root, 'b.txt'), 'staged\n');
+    writeFileSync(join(root, 'c d.txt'), 'staged\n');
+    git(root, 'add', 'b.txt', 'c d.txt');
+
+    const result = await iso.mergeIntoCheckedOut(run);
+
+    expect(result).toMatchObject({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'uncommitted-changes' }] });
+    expect(result.outcome === 'blocked' && [...result.blocked[0].files].sort()).toEqual(['b.txt', 'c d.txt']);
   });
 
   it('after Merge all, discarding what is merged leaves no branch, worktree or directory of the run, and the work on the user\'s branch', async () => {
@@ -629,6 +764,18 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group', () => {
         expect(readFileSync(join(dir, 'web', 'web.txt'), 'utf8')).toBe('user web\n');
         expect(() => git(join(dir, 'web'), 'rev-parse', '-q', '--verify', 'MERGE_HEAD')).toThrow();
         expect(git237.ran.some((args) => args[0] === 'merge-tree')).toBe(false);
+      });
+
+      it('calls a repository whose uncommitted edit git will not merge over blocked by it, and says which merged before it', async () => {
+        const { dir, iso, run } = await handedOff({ execFileImpl: oldGit().exec });
+        writeFileSync(join(dir, 'web', 'web.txt'), 'uncommitted\n');
+        const webHead = git(join(dir, 'web'), 'rev-parse', 'HEAD');
+
+        expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'blocked', blocked: [{ repo: 'web', reason: 'uncommitted-changes', files: ['web.txt'] }], landed: ['api'] });
+
+        expect(readFileSync(join(dir, 'api', 'api.txt'), 'utf8')).toBe('run api\n');
+        expect(git(join(dir, 'web'), 'rev-parse', 'HEAD')).toBe(webHead);
+        expect(readFileSync(join(dir, 'web', 'web.txt'), 'utf8')).toBe('uncommitted\n');
       });
 
       it('merges every repository when none fails', async () => {

@@ -188,6 +188,19 @@ describe('the summary', () => {
     expect(request?.messages[0]?.role === 'user' ? request.messages[0].text : '').toContain('[tool result read]\nfile contents');
   });
 
+  it('names each image of the middle in its place, however recent, and sends none of them', async () => {
+    const client = scriptedClient([[{ type: 'text-delta', text: FULL_SUMMARY }, STOP]]);
+    const shot: ModelMessage = {
+      role: 'user',
+      text: 'Match this layout.',
+      parts: [{ type: 'image', mime: 'image/png', data: 'iVBORw0KGgo=', name: 'layout.png', width: 1280, height: 720 }, { type: 'pdf', data: 'JVBERi0xLjc=', name: 'spec.pdf' }],
+    };
+    await summarize(client, info, [shot, assistant('done')], { maxInputChars: 10_000 });
+    const [request] = client.requests;
+    expect(request?.messages.every((m) => m.role !== 'user' || !m.parts)).toBe(true);
+    expect(request?.messages[0]?.role === 'user' ? request.messages[0].text : '').toContain('[user]\n[image: layout.png, 1280x720]\n[pdf: spec.pdf]\nMatch this layout.');
+  });
+
   it('fails on an empty reply rather than compacting to nothing', async () => {
     await expect(summarize(scriptedClient([[STOP]]), info, [assistant('x')], { maxInputChars: 1_000 })).rejects.toThrow(/empty summary/);
   });

@@ -30,7 +30,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/hero-plan-to-run.gif" width="800" alt="One goal becomes a plan you can edit. Its tasks run in parallel, each on its own agent and its own git branch, and each passes only on evidence. Then you review and merge.">
+  <img src="assets/readme/hero-plan-to-run.webp" width="800" alt="A real run in the Ordewell terminal app: one goal becomes a plan of five tasks, Claude Code, Codex and OpenCode run three of them in parallel, each on its own git branch, a failing test check is fixed, and the work merges.">
 </p>
 
 | Use it in | Install |
@@ -57,7 +57,7 @@ No coding agent yet? `npx ordewell demo` plays a full Ordewell run in your termi
 
 Use it in the [desktop app](#download-the-desktop-app), the
 [terminal](#install-the-terminal-app), [VS Code](#vs-code) or the command line.
-All of them drive the same plans, runners and settings. This README describes 0.15.10; see the
+All of them drive the same plans, runners and settings. This README describes 0.17.0; see the
 [published releases](https://github.com/ordewell/ordewell/releases) for the
 versions you can install and their release notes.
 
@@ -171,6 +171,7 @@ See the [extension guide](packages/vscode/README.md) for setup.
 Ordewell also supports [command-line workflows](https://ordewell.ai/docs#first-plan)
 for scripting.
 From an MCP client such as Cursor or Zed, see [Ordewell over MCP](docs/mcp.md).
+To start or follow runs on another machine over SSH, see [remote control](docs/remote.md).
 
 Tried it? [Tell us how your first run went](https://github.com/ordewell/ordewell/discussions/115).
 

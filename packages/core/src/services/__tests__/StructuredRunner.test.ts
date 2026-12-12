@@ -16,7 +16,7 @@ import type { TaskToolHandler } from '../mcp/tools';
 import { TASK_COMPLETION_CONTRACT, taskCompletionContract } from '../mcp';
 import { ClaudeCodeAdapter } from '../harness/ClaudeCodeAdapter';
 import { McpAttachTimeout } from '../harness/ordewellBinding';
-import { argvWithFiles, claudeSteerAtOnce, claudeTurnEndQueue, claudeSteerRecording, fakeSpawn, fixture, flagFile, type FakeSpawnResult, type ScriptedReply } from './harnessTestKit';
+import { argvWithFiles, claudeSteerAtOnce, claudeTurnEndQueue, claudeSteerRecording, fakeSpawn, fixture, flagFile, flagJson, type FakeSpawnResult, type ScriptedReply } from './harnessTestKit';
 
 /**
  * The structured transport (ADR-0018) driven through the real Claude Code
@@ -186,6 +186,13 @@ describe('StructuredRunner spawn', () => {
     const args = spawned.lastArgs();
     expect(args).not.toContain('--strict-mcp-config');
     expect(args[args.indexOf('--setting-sources') + 1]).toBe('project,local');
+    session.kill();
+  });
+
+  it("hands the session's attachments folder to the Claude start, which lets it read there", async () => {
+    const { runner, spawned } = harness([]);
+    const session = await runner.spawn(options({ mode: 'acceptEdits', attachments: '/repo/.ordewell/sessions/s1/attachments' }));
+    expect(flagJson(spawned.lastLaunch(), '--settings')).toEqual({ permissions: { allow: ['Read(//repo/.ordewell/sessions/s1/attachments/**)'] } });
     session.kill();
   });
 

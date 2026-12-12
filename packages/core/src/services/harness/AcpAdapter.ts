@@ -44,6 +44,7 @@ import { dirname } from 'path';
 import { spawnedCommand } from '../../plugins/types';
 import { taskCompletionContract, type McpClientConfig } from '../mcp';
 import { TurnOutcome } from './turnOutcome';
+import { fileBase64, placeFiles, type TurnFile } from './turnFiles';
 import { failedRestrictionCheck, isUntestedBuild } from './acpRestrictionCheck';
 
 /** `env` less every variable any of `keys` sets. */
@@ -769,15 +770,20 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   }
 
   /** A process that left its restricted mode takes no further turn: the error is said again, since the first may have had no turn to reach. */
-  override async send(message: string, onEvent: (event: AgentEvent) => void, signal?: AbortSignal, onActivity?: () => void): Promise<void> {
+  override async send(message: string, onEvent: (event: AgentEvent) => void, signal?: AbortSignal, onActivity?: () => void, files?: readonly TurnFile[]): Promise<void> {
     if (this.failure !== null) {
       onEvent({ type: 'error', message: this.failure });
       return;
     }
-    await super.send(message, onEvent, signal, onActivity);
+    await super.send(message, onEvent, signal, onActivity, files);
   }
 
-  protected turnPayload(message: string): string {
+  /**
+   * An image goes as an ACP `image` block only to an agent whose
+   * `promptCapabilities.image` says it takes one; every other file is named
+   * by its path in the text, which every agent takes.
+   */
+  protected turnPayload(message: string, files?: readonly TurnFile[]): string {
     const started = this.requireStarted();
     this.turn = newTurn({ source: this.agentId, ...(started.model ? { model: started.model } : {}) });
     this.reports = new Map();
@@ -788,9 +794,15 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     this.noteModelCommand(message);
     this.commandTurn = this.isCommand(message);
     this.turnAnswered = new Promise<boolean>((resolve) => { this.answerTurn = resolve; });
-    const text = this.preamble ? `${this.preamble}\n\n${message}` : message;
+    const takesImages = this.capabilities.promptCapabilities?.image === true;
+    const placed = placeFiles(message, files, (file) => {
+      const data = takesImages && file.kind === 'image' ? fileBase64(file) : undefined;
+      return data === undefined ? undefined : { type: 'image', mimeType: file.mime, data };
+    });
+    const text = this.preamble ? `${this.preamble}\n\n${placed.text}` : placed.text;
     this.preamble = null;
-    return this.rpc.frame('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text }] }, (response) => this.promptAnswered(response));
+    const prompt = [...placed.parts, ...(text !== '' || placed.parts.length === 0 ? [{ type: 'text', text }] : [])];
+    return this.rpc.frame('session/prompt', { sessionId: this.sessionId, prompt }, (response) => this.promptAnswered(response));
   }
 
   /**

@@ -17,6 +17,11 @@ export interface CatalogModel {
   efforts?: string[];
   /** USD per million tokens, when a source states them. */
   cachePricing?: { read?: number; write?: number };
+  /**
+   * What the model reads (`text`, `image`, `pdf`, and any other a source
+   * names), when a source lists it. Absent: unknown, never text alone.
+   */
+  inputs?: string[];
 }
 
 interface OpenRouterModel {
@@ -33,6 +38,27 @@ interface OpenRouterModel {
   /** The provider OpenRouter routes to by default, and the reply cap it serves. */
   top_provider?: { max_completion_tokens?: number | null };
   supported_parameters?: string[];
+  architecture?: { input_modalities?: unknown };
+}
+
+// OpenRouter's `file` input is its PDF input: the one file type it reads.
+const OPENROUTER_INPUTS: Readonly<Record<string, string>> = { file: 'pdf' };
+
+/**
+ * What a model reads, as a source lists it, lowercase and once each; undefined
+ * for a list that is absent, empty or not a list of words, since a source that
+ * names none has not said the model reads text alone.
+ */
+export function listedInputs(value: unknown, rename: Readonly<Record<string, string>> = {}): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || item.trim() === '') continue;
+    const word = item.trim().toLowerCase();
+    const input = rename[word] ?? word;
+    if (!out.includes(input)) out.push(input);
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 /** The first positive window a listing entry states, or 0 for none. */
@@ -80,20 +106,24 @@ export class ModelCatalog {
     }
 
     const data = (await response.json()) as { data?: OpenRouterModel[] };
-    const models: CatalogModel[] = (data.data ?? []).map((m) => ({
-      id: m.id,
-      name: m.name,
-      description: m.description ?? '',
-      pricing: {
-        prompt: m.pricing?.prompt ?? '?',
-        completion: m.pricing?.completion ?? '?',
-      },
-      contextLength: statedWindow(m),
-      ...(typeof m.top_provider?.max_completion_tokens === 'number' && m.top_provider.max_completion_tokens > 0
-        ? { maxOutputTokens: m.top_provider.max_completion_tokens }
-        : {}),
-      ...(Array.isArray(m.supported_parameters) ? { tools: m.supported_parameters.includes('tools') } : {}),
-    }));
+    const models: CatalogModel[] = (data.data ?? []).map((m) => {
+      const inputs = listedInputs(m.architecture?.input_modalities, OPENROUTER_INPUTS);
+      return {
+        id: m.id,
+        name: m.name,
+        description: m.description ?? '',
+        pricing: {
+          prompt: m.pricing?.prompt ?? '?',
+          completion: m.pricing?.completion ?? '?',
+        },
+        contextLength: statedWindow(m),
+        ...(typeof m.top_provider?.max_completion_tokens === 'number' && m.top_provider.max_completion_tokens > 0
+          ? { maxOutputTokens: m.top_provider.max_completion_tokens }
+          : {}),
+        ...(Array.isArray(m.supported_parameters) ? { tools: m.supported_parameters.includes('tools') } : {}),
+        ...(inputs ? { inputs } : {}),
+      };
+    });
 
     if (useFileCache) this.writeCache(storageKey(url), models);
     return models;

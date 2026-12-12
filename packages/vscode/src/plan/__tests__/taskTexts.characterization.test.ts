@@ -35,7 +35,10 @@ describe('host task texts, pinned before they move to core', () => {
 
   it('skip reaches the command seam as the user, and never marks the task complete', async () => {
     const { d, session } = deps([]);
+    showWarningMessage.mockResolvedValue('Skip');
     await handleSystemCommand('skip', 'fix', d);
+    // A task not started with a task waiting on it asks first (ADR-0029).
+    expect(showWarningMessage.mock.calls[0][0]).toBe('Skip #1 Fix? #2 Deploy depends on it and will go ahead without it.');
     expect(session.execute).toHaveBeenCalledWith({ command: 'skip_task', task: 'fix' }, { kind: 'user' });
     expect(session.execute).not.toHaveBeenCalledWith(expect.objectContaining({ command: 'mark_complete' }), expect.anything());
   });

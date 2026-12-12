@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { FileQuestion, FileText, FileWarning, FileX, FolderOpen, Save, SquareArrowOutUpRight } from 'lucide-react';
 import { Badge, Button, EmptyState, IconButton } from '@ordewell/ui/design';
 import { describeError, filesApi, FilesError, type FileContent, type ReadTarget } from '../../files/api';
@@ -9,9 +9,14 @@ import { scopeName } from '../scope/scopeStore';
 import { useScope } from '../scope/useScope';
 import { clearDraft, getDraft, setDraft, stripDirtyMark, withDirtyMark } from './drafts';
 import { EditorPane } from './EditorPane';
-import { Banner, EditorSkeleton, FileHeader, ScopeBadge } from './fileView';
-import { onLineRequest, openFile, parseFileTabId, takeLine } from './fileTabs';
-import { revealLabel } from './shellLabels';
+import { Banner, EditorSkeleton, FileHeader, formatSize, ScopeBadge } from './fileView';
+import { hasLine, onLineRequest, openFile, parseFileTabId, takeLine } from './fileTabs';
+import { hasPreviewToggle, previewFor } from './preview/registry';
+import { isBinaryDelimited } from './preview/sheet/delimited';
+import { PreviewSkeleton, PreviewTooLarge, ViewerHost, ViewToggle } from './preview/shell';
+import { onPreviewToggle, requestPreviewToggle, setViewOf, viewOf } from './preview/toggle';
+import type { PreviewEntry, PreviewFile, PreviewView } from './preview/types';
+import { editorLabel, revealLabel } from './shellLabels';
 import './explorer.css';
 
 const CHECKOUT: ViewScope = { kind: 'checkout' };
@@ -21,19 +26,26 @@ type Load =
   | { status: 'error'; message: string; gone: boolean }
   | { status: 'ready'; content: FileContent };
 
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 /** What the user is told when the file on disk is not the one the buffer was read from. */
 type Conflict = 'changed' | 'stale';
 
-function FileTab({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
+interface SourceTabProps {
+  api: FrameApi;
+  tab: Tab;
+  /** The source/preview toggle, for a file that has one; Mod+Shift+V inside Monaco flips it too. */
+  toggle?: { node: ReactNode; flip(): void };
+  /** Focus Monaco once it is made: the view was flipped to the source, so the keyboard follows. Read when the tab mounts. */
+  focus?: boolean;
+}
+
+/** A file in Monaco, or the notice for one it cannot open: the tab as it was before previews. */
+function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Element {
   const { repo, path } = parseFileTabId(tab.id);
   const scope = tab.scope ?? CHECKOUT;
   const editable = scope.kind === 'checkout';
+  // Reveal acts on this machine, where a remote window's file is not (ADR-0084 M10).
+  const local = api.host === undefined;
+  const openLabel = editorLabel(api);
   const { store, state } = useScope(api);
   const target: ReadTarget = { workspace: api.workspace, repo, scope };
   const targetRef = useRef(target);
@@ -47,6 +59,7 @@ function FileTab({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
   const editor = useRef<EditorHandle>();
+  const focusOnReady = useRef(focus);
   const baseHash = useRef<string | null>(null);
   const savedText = useRef('');
   // The buffer as last typed: the editor is already gone when the tab's own cleanup runs.
@@ -249,10 +262,11 @@ function FileTab({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
         )}
         actions={(
           <>
+            {toggle?.node}
             {canEdit && dirty && <Button size="sm" onClick={discardEdits}>Revert</Button>}
             {canEdit && <Button variant="primary" size="sm" icon={Save} disabled={!dirty || saving} onClick={() => void save()}>Save</Button>}
-            {editable && <IconButton icon={SquareArrowOutUpRight} label="Open in editor" onClick={() => void shell('openInEditor')} />}
-            {editable && <IconButton icon={FolderOpen} label={revealLabel(api.platform)} onClick={() => void shell('reveal')} />}
+            {editable && openLabel && <IconButton icon={SquareArrowOutUpRight} label={openLabel} onClick={() => void shell('openInEditor')} />}
+            {editable && local && <IconButton icon={FolderOpen} label={revealLabel(api.platform)} onClick={() => void shell('reveal')} />}
           </>
         )}
       />
@@ -287,24 +301,249 @@ function FileTab({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
           handle={editor}
           onChange={onChange}
           onSave={() => void save()}
-          onReady={() => { const line = takeLine(tab.key); if (line !== undefined) editor.current?.revealLine(line); }}
+          {...(toggle ? { onTogglePreview: toggle.flip } : {})}
+          onReady={() => {
+            const line = takeLine(tab.key);
+            if (line !== undefined) editor.current?.revealLine(line);
+            if (focusOnReady.current) editor.current?.focus();
+          }}
         />
       ) : (
-        <div className="fv-state">
-          <EmptyState
-            icon={content.kind === 'binary' ? FileQuestion : FileWarning}
-            title={content.kind === 'binary' ? 'This is a binary file' : 'This file is too large to show'}
-            body={content.kind === 'binary'
-              ? `This is a binary file (${formatSize(content.size)}), so it is not shown.`
-              : `This file is ${formatSize(content.size)}, over the ${formatSize(content.limit)} the viewer opens.`}
-            action={editable ? <Button size="sm" icon={SquareArrowOutUpRight} onClick={() => void shell('openInEditor')}>Open in editor</Button> : undefined}
-          />
-        </div>
+        <FileNotice content={content} action={editable && openLabel ? <Button size="sm" icon={SquareArrowOutUpRight} onClick={() => void shell('openInEditor')}>{openLabel}</Button> : undefined} />
       )}
     </div>
   );
 }
 
+/** Why a file is not shown: binary, or over the cap of what the tab reads. */
+function FileNotice({ content, action }: { content: Exclude<FileContent, { kind: 'text' }>; action?: ReactNode }): JSX.Element {
+  return (
+    <div className="fv-state">
+      <EmptyState
+        icon={content.kind === 'binary' ? FileQuestion : FileWarning}
+        title={content.kind === 'binary' ? 'This is a binary file' : 'This file is too large to show'}
+        body={content.kind === 'binary'
+          ? `This is a binary file (${formatSize(content.size)}), so it is not shown.`
+          : `This file is ${formatSize(content.size)}, over the ${formatSize(content.limit)} the viewer opens.`}
+        action={action}
+      />
+    </div>
+  );
+}
+
+/**
+ * What a stub viewer draws (preview/types.ts, `fallback`): the file as the
+ * tab showed it before it had a preview, read-only, under the preview's header.
+ */
+function SourceFallback({ target, path, tabKey }: { target: ReadTarget; path: string; tabKey: string }): JSX.Element {
+  const [content, setContent] = useState<FileContent | { kind: 'failed'; message: string }>();
+  const handle = useRef<EditorHandle>();
+  const targetRef = useRef(target);
+  targetRef.current = target;
+  useEffect(() => {
+    let live = true;
+    filesApi.content(targetRef.current, path).then(
+      (read) => { if (live) setContent(read); },
+      (error: unknown) => { if (live) setContent({ kind: 'failed', message: describeError(error) }); },
+    );
+    return () => { live = false; };
+  }, [path]);
+  if (content === undefined) return <EditorSkeleton label="Loading…" />;
+  if (content.kind === 'failed') return <div className="fv-state"><EmptyState icon={FileWarning} title="The file could not be read" body={<span role="alert">{content.message}</span>} /></div>;
+  if (content.kind !== 'text') return <FileNotice content={content} />;
+  return <EditorPane modelKey={`${tabKey}:fallback`} path={path} text={content.text} readOnly handle={handle} />;
+}
+
+type PreviewLoad =
+  | { status: 'loading' }
+  | { status: 'error'; message: string; gone: boolean }
+  | { status: 'too-large'; size: number; limit: number }
+  /** The daemon sent no preview's worth: older than bytes reads, or a text kind that is not text. The tab shows the source. */
+  | { status: 'source' }
+  | { status: 'ready'; file: PreviewFile };
+
+interface PreviewTabProps {
+  api: FrameApi;
+  tab: Tab;
+  entry: PreviewEntry;
+  /** A text kind's toggle, and the way back to its source when the preview fails. */
+  toggle?: { node: ReactNode; showSource(): void };
+  /** Focus the viewer once it is drawn: the view was flipped to the preview. Read when the tab mounts. */
+  focus?: boolean;
+}
+
+/** A file in its viewer (preview/registry.ts), inside the shell's header and states. */
+function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps): JSX.Element {
+  const { repo, path } = parseFileTabId(tab.id);
+  const scope = tab.scope ?? CHECKOUT;
+  const editable = scope.kind === 'checkout';
+  const local = api.host === undefined;
+  const openLabel = editorLabel(api);
+  const { store, state } = useScope(api);
+  const target: ReadTarget = { workspace: api.workspace, repo, scope };
+  const targetRef = useRef(target);
+  targetRef.current = target;
+  const [load, setLoad] = useState<PreviewLoad>({ status: 'loading' });
+  const focusViewer = useRef(focus);
+  const baseTitle = stripDirtyMark(tab.title);
+  // One function for the tab's life, so a viewer may depend on it in an effect.
+  const readBytes = useCallback((other: string, unlessHash?: string) => filesApi.bytes(targetRef.current, other, unlessHash), []);
+  const openOther = useCallback((other: string) => openFile(api, repo, other, scope, { preview: false }), [api, repo, scope]);
+
+  useEffect(() => {
+    let live = true;
+    setLoad({ status: 'loading' });
+    const settle = (next: PreviewLoad): void => { if (live) setLoad(next); };
+    const tooLarge = (size: number): PreviewLoad | undefined => (size > entry.maxBytes ? { status: 'too-large', size, limit: entry.maxBytes } : undefined);
+    // Unsaved edits are what the source shows, so the preview draws them too (drafts.ts): as text, with no hash of the file on disk.
+    const draft = entry.toggle && editable ? getDraft(tab.key)?.text : undefined;
+    // The bytes, as a byte kind reads them and a text kind with a bytes fallback does (types.ts); `refused` where there are none.
+    const asBytes = async (refused: PreviewLoad): Promise<PreviewLoad> => {
+      const read = await filesApi.bytes(targetRef.current, path);
+      if (read.kind === 'unsupported' || read.kind === 'unchanged') return refused;
+      if (read.kind === 'too-large') return { status: 'too-large', size: read.size, limit: Math.min(read.limit, entry.maxBytes) };
+      // A zip named .csv is binary, not text in some other encoding: the source's binary notice, as before previews.
+      if (entry.bytesFallback && isBinaryDelimited(read.data)) return refused;
+      if (draft !== undefined) return tooLarge(read.size) ?? { status: 'ready', file: { kind: 'text', text: draft } };
+      return tooLarge(read.size) ?? { status: 'ready', file: { kind: 'bytes', data: read.data, contentType: read.contentType, ...(read.hash !== undefined ? { hash: read.hash } : {}) } };
+    };
+    void (async () => {
+      try {
+        if (entry.needsBytes) {
+          settle(await asBytes({ status: 'source' }));
+          return;
+        }
+        const read = await filesApi.content(targetRef.current, path);
+        if (read.kind === 'binary') settle(entry.bytesFallback ? await asBytes({ status: 'source' }) : { status: 'source' });
+        // Past the text read's cap, a text kind whose own cap is higher (delimited text) previews the bytes (types.ts, maxBytes).
+        else if (read.kind === 'too-large') {
+          const refused: PreviewLoad = { status: 'too-large', size: read.size, limit: Math.min(read.limit, entry.maxBytes) };
+          settle(read.size > entry.maxBytes || entry.maxBytes <= read.limit ? refused : await asBytes(refused));
+        } else settle(tooLarge(read.size) ?? { status: 'ready', file: draft !== undefined ? { kind: 'text', text: draft } : { kind: 'text', text: read.text, hash: read.hash } });
+      } catch (error) {
+        const gone = error instanceof FilesError && error.code === 'gone';
+        if (gone) store.fallBack(repo, describeError(error));
+        settle({ status: 'error', message: describeError(error), gone });
+      }
+    })();
+    return () => { live = false; };
+  }, [entry, path, repo, store, editable, tab.key]);
+
+  if (load.status === 'source') return <SourceTab api={api} tab={tab} />;
+
+  const shell = async (action: 'reveal' | 'openInEditor'): Promise<void> => {
+    const result = await window.ordewell.shell[action]({ repo, path });
+    if (!result.ok) api.announce(result.message ?? 'That did not work.');
+  };
+  const checkout = (): void => openFile(api, repo, path, CHECKOUT, { preview: false });
+  const label = `${repo === '.' ? '' : `${repo}/`}${path}`;
+  const scopeLabel = scopeName(scope, state.session);
+  // Where a failed or refused preview leads: the source of a text kind, an editor for the file on disk.
+  const ways = (
+    <>
+      {toggle && <Button size="sm" onClick={toggle.showSource}>Show source</Button>}
+      {editable && openLabel && <Button size="sm" icon={SquareArrowOutUpRight} onClick={() => void shell('openInEditor')}>{openLabel}</Button>}
+      {!editable && <Button size="sm" onClick={checkout}>Open Your checkout</Button>}
+    </>
+  );
+
+  let body: JSX.Element;
+  if (load.status === 'loading') body = <PreviewSkeleton label={`Loading ${baseTitle}`} />;
+  else if (load.status === 'too-large') body = <PreviewTooLarge size={load.size} limit={load.limit} actions={ways} />;
+  else if (load.status === 'error') {
+    body = (
+      <div className="fv-state">
+        <EmptyState icon={load.gone ? FileX : FileWarning} title={load.gone ? 'This file is gone' : 'The file could not be read'} body={<span role="alert">{load.message}</span>} action={ways} />
+      </div>
+    );
+  } else {
+    body = (
+      <ViewerHost
+        key={`${tab.key}:${entry.kind}`}
+        entry={entry}
+        label={`Loading ${baseTitle}`}
+        actions={ways}
+        path={path}
+        file={load.file}
+        readBytes={readBytes}
+        openFile={openOther}
+        fallback={<SourceFallback target={target} path={path} tabKey={tab.key} />}
+        autoFocus={focusViewer.current}
+      />
+    );
+  }
+
+  return (
+    <div className="ft">
+      <FileHeader
+        label={baseTitle}
+        path={label}
+        scope={<ScopeBadge name={scopeLabel} readOnly={!editable} />}
+        actions={(
+          <>
+            {toggle?.node}
+            {editable && openLabel && <IconButton icon={SquareArrowOutUpRight} label={openLabel} onClick={() => void shell('openInEditor')} />}
+            {editable && local && <IconButton icon={FolderOpen} label={revealLabel(api.platform)} onClick={() => void shell('reveal')} />}
+          </>
+        )}
+      />
+      {body}
+    </div>
+  );
+}
+
+/**
+ * A file with a viewer: its preview, or where it has a toggle its source, as
+ * the toggle was left. A line asked for (a search result) is in the source,
+ * so a tab asked for one shows its source. The keyboard follows a flip.
+ */
+function PreviewableTab({ api, tab, entry }: { api: FrameApi; tab: Tab; entry: PreviewEntry }): JSX.Element {
+  const [view, setView] = useState<PreviewView>(() => {
+    if (!entry.toggle || !hasLine(tab.key)) return viewOf(tab.key, entry);
+    setViewOf(tab.key, 'source');
+    return 'source';
+  });
+  // Whether the view about to be drawn takes the keyboard: a flip yes, a line request no.
+  const focusNext = useRef(false);
+  const choose = useCallback((next: PreviewView, focus = true): void => {
+    focusNext.current = focus;
+    setViewOf(tab.key, next);
+    setView(next);
+  }, [tab.key]);
+  const flip = useCallback((): void => {
+    focusNext.current = true;
+    setView((now) => {
+      const next = now === 'source' ? 'preview' : 'source';
+      setViewOf(tab.key, next);
+      return next;
+    });
+  }, [tab.key]);
+
+  useEffect(() => {
+    if (!entry.toggle) return undefined;
+    const offToggle = onPreviewToggle((key) => { if (key === tab.key) flip(); });
+    const offLine = onLineRequest((key) => { if (key === tab.key && hasLine(key)) choose('source', false); });
+    return () => { offToggle(); offLine(); };
+  }, [entry.toggle, tab.key, flip, choose]);
+
+  if (!entry.toggle) return <PreviewTab api={api} tab={tab} entry={entry} />;
+  const node = <ViewToggle view={view} onChange={choose} platform={api.platform} />;
+  if (view === 'source') return <SourceTab api={api} tab={tab} toggle={{ node, flip }} focus={focusNext.current} />;
+  return <PreviewTab api={api} tab={tab} entry={entry} toggle={{ node, showSource: () => choose('source') }} focus={focusNext.current} />;
+}
+
+/** The registry decides first (preview/registry.ts): a file it names opens in its viewer, any other as before. */
+function FileTab({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
+  const entry = previewFor(parseFileTabId(tab.id).path);
+  // Keyed: the view a tab was left on is its own, never the last file's.
+  return entry ? <PreviewableTab key={tab.key} api={api} tab={tab} entry={entry} /> : <SourceTab api={api} tab={tab} />;
+}
+
 export function register(api: FrameApi): Unregister {
-  return api.registerTabKind({ kind: 'file', icon: FileText, render: (tab) => <FileTab api={api} tab={tab} /> });
+  return api.registerTabKind({
+    kind: 'file',
+    icon: FileText,
+    render: (tab) => <FileTab api={api} tab={tab} />,
+    previewToggle: (tab) => (hasPreviewToggle(parseFileTabId(tab.id).path) ? () => requestPreviewToggle(tab.key) : undefined),
+  });
 }

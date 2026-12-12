@@ -1,5 +1,6 @@
 import type { AgentEvent } from '../AgentAdapter';
 import type { UsageRecord } from '../../../models/Usage';
+import { imageLine } from '../../model';
 import type { ModelClient, ModelMessage, ModelRequest, ModelUsage, SystemPart, ToolDefinition } from '../../model';
 import type { ModelInfo } from './models';
 import type { CompactionEntry, LoadedTranscript, TranscriptStore } from './transcript';
@@ -257,7 +258,9 @@ export function renderConversation(messages: readonly ModelMessage[], maxResultC
   const blocks: string[] = [];
   for (const message of messages) {
     if (message.role === 'user') {
-      blocks.push(`[user]\n${message.text}`);
+      // A summary is text: each file the message carried is named in its place, as an image too old to send is.
+      const files = (message.parts ?? []).map((part) => (part.type === 'image' ? imageLine(part) : `[pdf: ${part.name ?? 'unnamed'}]`));
+      blocks.push(['[user]', ...files, message.text].join('\n'));
     } else if (message.role === 'assistant') {
       const calls = (message.toolCalls ?? []).map((call) => `[tool call ${call.name}] ${clip(call.rawArguments)}`);
       blocks.push([`[assistant]${message.text ? `\n${message.text}` : ''}`, ...calls].join('\n'));

@@ -7,7 +7,20 @@ export interface SessionMeta {
   taskCount: number;
   status: PlanStatus;
   createdAt: string;
+  /** Stamped by every save, whoever made it: when the session last changed, not when anyone looked at it. */
   updatedAt: string;
+  /**
+   * When the user last opened it on any surface, as the daemon's open route
+   * recorded; absent for one never opened since the field existed. A listing
+   * adds it: no save writes it (see `sessionOpened`).
+   */
+  lastOpenedAt?: string;
+  /**
+   * When its raw logs were removed after 60 days unopened
+   * (`sessionTrim`); absent for one never trimmed. A listing or a load adds
+   * it, from the data dir: no save writes it.
+   */
+  trimmedAt?: string;
 }
 
 export interface SessionData {

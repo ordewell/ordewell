@@ -39,7 +39,7 @@ describe('POST /:sessionId/conversation/fork', () => {
     const res = await post(app, 'conversation/fork');
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ sessionId: 'session-fork', plan: { tasks: [] } });
+    expect(await res.json()).toEqual({ sessionId: 'session-fork', plan: { tasks: [], revision: expect.any(String) } });
     expect(forkConversation).toHaveBeenCalledWith('s1', undefined);
   });
 
@@ -88,7 +88,7 @@ describe('POST /:sessionId/conversation/rewind', () => {
     const res = await post(app, 'conversation/rewind', { index: 2 });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(fork);
+    expect(await res.json()).toEqual({ ...fork, plan: { ...fork.plan, revision: expect.any(String) } });
     expect(rewindConversation).toHaveBeenCalledWith('s1', 2, undefined);
   });
 
@@ -132,7 +132,7 @@ describe('POST /:sessionId/conversation/compact', () => {
     const res = await post(app, 'conversation/compact');
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ plan: { tasks: [] }, summary: 'the state', keptMessages: 4 });
+    expect(await res.json()).toEqual({ plan: { tasks: [], revision: expect.any(String) }, summary: 'the state', keptMessages: 4 });
     expect(compactConversation).toHaveBeenCalledWith('s1', undefined);
   });
 
@@ -192,7 +192,7 @@ describe('POST /:sessionId/converse/message/now', () => {
     const res = await post(app, 'converse/message/now', { message: 'use Postgres instead' });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ plan: { tasks: [] } });
+    expect(await res.json()).toEqual({ plan: { tasks: [], revision: expect.any(String) } });
     expect(forceSendPrompt).toHaveBeenCalledWith('s1', 'use Postgres instead', undefined, undefined);
   });
 

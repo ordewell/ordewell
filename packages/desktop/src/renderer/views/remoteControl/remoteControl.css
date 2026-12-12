@@ -1,0 +1,9 @@
+/* Control from another machine: steps to read, commands to copy. */
+
+.remote-control { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: var(--ow-space-4) var(--ow-space-6) var(--ow-space-8); display: flex; flex-direction: column; gap: var(--ow-space-4); }
+.remote-control h2 { margin: 0; font: var(--ow-type-title); }
+.remote-control section { display: flex; flex-direction: column; gap: var(--ow-space-2); max-width: 780px; }
+.remote-control h3 { margin: 0; font: var(--ow-type-heading); }
+.remote-control p { margin: 0; max-width: 72ch; font: var(--ow-type-body); user-select: text; }
+.remote-control-command { display: flex; align-items: center; justify-content: space-between; gap: var(--ow-space-2); padding: var(--ow-space-1) var(--ow-space-2); border: 1px solid var(--ow-surface-card-border); border-radius: var(--ow-radius-sm); background: var(--ow-surface-inset); }
+.remote-control-command code { min-width: 0; overflow-wrap: anywhere; font: var(--ow-type-code-small); user-select: text; }

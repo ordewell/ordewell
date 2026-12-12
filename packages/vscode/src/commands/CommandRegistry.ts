@@ -19,7 +19,8 @@ import { configureModelAllowlist } from './configureModelAllowlist';
 import { manageAccounts, type AccountsDeps } from './accounts';
 import { registerContainers, type ContainersDeps } from './containers';
 import { toggleRunner } from './enabledRunners';
-import { executeUserCommand, forceStartPastGate, handleNewSession, markTaskByHand } from '../plan/PlanManager';
+import { pickSession, recordSessionOpen } from './sessionPicker';
+import { executeUserCommand, forceStartPastGate, handleNewSession, markTaskByHand, skipTaskByHand } from '../plan/PlanManager';
 
 export interface CommandDeps {
   session: Session;
@@ -68,11 +69,13 @@ export function orderLabelItems(plan: LegacyPlanState): { label: string; descrip
 /**
  * Whether a task's card offers `action`: a fresh retry on a failed task, else
  * what its row offers, read against the plan as the card reads it, so a task
- * held up by a failed dependency is blocked and offers Skip.
+ * held up by a failed dependency is blocked and offers Skip. `gateOf` is the
+ * run's merge gate, which the card reads off the run too.
  */
-function offers(action: Exclude<TaskAction, 'run' | 'complete' | 'uncomplete'>, task: Task, parent: Task | null, plan: LegacyPlanState): boolean {
+function offers(action: Exclude<TaskAction, 'run' | 'complete' | 'uncomplete'>, task: Task, parent: Task | null, plan: LegacyPlanState, gateOf?: (taskId: string) => readonly string[]): boolean {
   if (action === 'retry') return task.status === 'failed' && task.type !== 'user';
-  return taskRowView(task, { parent, tasks: plan.tasks }).actions.includes(action);
+  const mergeGate = gateOf?.(task.id);
+  return taskRowView({ ...task, ...(mergeGate ? { mergeGate } : {}) }, { parent, tasks: plan.tasks }).actions.includes(action);
 }
 
 const PICK_WORDS = {
@@ -87,11 +90,11 @@ const PICK_WORDS = {
  * from those it applies to. The Command Palette passes none, and these
  * commands did nothing from it.
  */
-export async function pickTaskFor(action: keyof typeof PICK_WORDS, plan: LegacyPlanState, passed?: Task | string): Promise<string | undefined> {
+export async function pickTaskFor(action: keyof typeof PICK_WORDS, plan: LegacyPlanState, passed?: Task | string, gateOf?: (taskId: string) => readonly string[]): Promise<string | undefined> {
   const id = typeof passed === 'string' ? passed : passed?.id;
   if (id) return id;
   const items = flattenTasksWithParents(plan.tasks)
-    .filter(({ task, parent }) => offers(action, task, parent, plan))
+    .filter(({ task, parent }) => offers(action, task, parent, plan, gateOf))
     .map(({ task, label }) => ({ label: `${label}. ${task.title}`, description: task.id }));
   if (items.length === 0) {
     vscode.window.showInformationMessage(PICK_WORDS[action].none);
@@ -109,7 +112,7 @@ export async function pickTaskFor(action: keyof typeof PICK_WORDS, plan: LegacyP
  * be loaded (e.g. runner mismatch).
  */
 function applyLoadedSession(
-  loaded: { meta: { id: string; goal: string }; plan: LegacyPlanState },
+  loaded: { meta: { id: string; goal: string; trimmedAt?: string }; plan: LegacyPlanState },
   deps: CommandDeps,
 ): boolean {
   try {
@@ -122,7 +125,7 @@ function applyLoadedSession(
   deps.setCurrentGoal(loaded.meta.goal);
   // restoreChat first — it resets any stuck stop/busy state in the webview
   // before the plan and goal messages land.
-  deps.chatProvider.restoreChat(loaded.plan);
+  deps.chatProvider.restoreChat(loaded.meta.trimmedAt ? { ...loaded.plan, trimmedAt: loaded.meta.trimmedAt } : loaded.plan);
   if (loaded.plan.tasks.length > 0) deps.chatProvider.showPlan(loaded.plan);
   // The loaded session's run is a plan no message carried: seed the run view
   // from the session, so isolation marks and a pending checkpoint come with it.
@@ -348,9 +351,9 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
   );
   context.subscriptions.push(
     vscode.commands.registerCommand('ordewell.skipTask', async (taskItem?: Task | string) => {
-      const taskId = await pickTaskFor('skip', deps.getCurrentPlan(), taskItem);
+      const taskId = await pickTaskFor('skip', deps.getCurrentPlan(), taskItem, (id) => deps.session.mergeGate(id));
       if (!taskId) return;
-      await userCommand(taskActionCommand('skip', taskId));
+      await userCommand(() => skipTaskByHand(taskId, deps));
     }),
   );
   context.subscriptions.push(
@@ -385,29 +388,29 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
   context.subscriptions.push(
     vscode.commands.registerCommand('ordewell.loadSession', async () => {
       if (!admitWorkspaceFolder()) return;
-      const sessions = listSessions(deps.fsAdapter.getWorkspaceRoot());
+      const workspace = deps.fsAdapter.getWorkspaceRoot();
+      const sessions = listSessions(workspace);
       if (sessions.length === 0) {
         vscode.window.showInformationMessage('No previous sessions found.');
         return;
       }
-      const items = sessions.map((s) => ({
-        label: s.goal,
-        description: `${new Date(s.createdAt).toLocaleDateString()}: ${s.taskCount} tasks: ${s.runners.join(', ')}`,
-        detail: `Status: ${s.status} | Updated: ${new Date(s.updatedAt).toLocaleString()}`,
-        sessionId: s.id,
-      }));
-      const picked = await vscode.window.showQuickPick(items, {
-        placeHolder: `Load a previous session (${sessions.length} available)`,
+      const picked = await pickSession(workspace, sessions, {
+        placeholder: (count) => `Load a previous session (${count} available)`,
+        describe: (s) => ({
+          description: `${new Date(s.createdAt).toLocaleDateString()}: ${s.taskCount} tasks: ${s.runners.join(', ')}`,
+          detail: `Status: ${s.status} | Updated: ${new Date(s.updatedAt).toLocaleString()}`,
+        }),
         matchOnDescription: true,
         matchOnDetail: true,
       });
       if (!picked) return;
-      const loaded = loadSession(picked.sessionId, deps.fsAdapter.getWorkspaceRoot());
+      const loaded = loadSession(picked, workspace);
       if (!loaded) {
         vscode.window.showErrorMessage('Failed to load session.');
         return;
       }
       if (!applyLoadedSession(loaded, deps)) return;
+      recordSessionOpen(workspace, loaded.meta.id, deps.log);
       deps.log(`Loaded session: ${loaded.meta.id}: "${loaded.meta.goal}"`);
       vscode.window.showInformationMessage(`Loaded session: "${loaded.meta.goal}" (${loaded.meta.taskCount} tasks)`);
     }),

@@ -151,6 +151,36 @@ The planner gives each AI task a runner, a model, a thinking effort and a mode, 
 you can change any of them before the run. A model an API planner can use is not
 thereby one a runner offers: pick a task's model from its runner's choices.
 
+## Tasks in a workspace of several repositories
+
+A workspace that is one repository needs nothing here: a change task writes it, as
+it always has.
+
+In a workspace that is a folder of several git repositories, a change task may
+declare its repos, the repositories it is meant to change. The planner declares
+them by default, and leaves the list out only for a task that must write every
+repository. Either way, the task reads every repository at its usual path.
+
+- **No list.** The task may write every repository, as before tasks declared
+  any. Each repository it changed lands, and its landing refuses none of them.
+- **A list.** The task writes only the repositories it lists. Each of the others
+  is a read-only snapshot of where the run started, there to read. Where a task
+  it depends on, directly or through another, has landed work in one of them, the
+  snapshot is of that repository as it stood when the task started, with that
+  work in it. If the task's work changes one of them, its landing refuses that
+  work: none of it lands, and the task waits on you.
+
+The wait names the repository, such as `it wrote web, which is not among its
+repos`. The task's work is kept. Ask the planner to add that repository to the
+task's repos, then land the kept work, or retry the task to go on from it. A
+retry before the repository is added starts afresh. A write made inside a
+snapshot itself, rather than in the task's own checkout, cannot be kept: the
+wait says that write is gone, and a retry starts afresh.
+
+A declared list is not yet a sandbox. A change task's runner can still write
+files in another repository of the workspace during its run, and only the
+landing refuses those writes.
+
 ## Several accounts for one agent
 
 You can keep more than one sign-in for Claude Code, Codex, Pi, Qwen Code or Kimi
@@ -341,6 +371,51 @@ Antigravity terms, as of 2026-12-02, permit running the unmodified harness
 through ACP and from another harness, and that enforcing them is Google's.
 Breaking them, for example by using agy's sign-in in other software or sharing
 one account's entitlements across people, may suspend your Antigravity access.
+
+## GitHub Copilot CLI
+
+[GitHub Copilot CLI](https://docs.github.com/en/copilot) 1.0.105 or later
+(`copilot`) runs tasks over its own ACP server (`copilot --acp --stdio`), and
+plans. Sign in with `copilot login`. Copilot has no status command, so Ordewell
+learns of a signed-out account when a session is refused with an authentication
+error, or when every listed model is refused at start.
+
+A task in `Ask before actions`, the default under Guarded autonomy, waits for
+your approval before edits and commands; one in `Read-only` runs native reads
+and Ordewell commands and lands nothing; one in `Allow all` runs edits and
+commands without asking (it passes `--allow-all`).
+
+Models come from `copilot help config`, the catalog that command prints, plus an
+`Auto` entry that lets Copilot route the task itself. Ordewell lists them only
+once a session starts on one of the catalog's models. The catalog is Copilot's
+whole list, not what your account may use, so a listed model can still be
+refused when a task runs.
+
+A Copilot planner, and a read-only Copilot task, start outside the repository,
+so Ordewell hands them its instruction files as text:
+`.github/copilot-instructions.md`, `AGENTS.md`, `CLAUDE.md`,
+`.claude/CLAUDE.md`, `GEMINI.md` and the `*.instructions.md` files under
+`.github/instructions/`.
+
+## Cursor
+
+Ordewell's Cursor runner drives the earlier Cursor CLI (`cursor-agent`), which
+`curl https://cursor.com/install -fsS | bash` installs on macOS and Linux.
+Cursor is now Grok Build, and its new unified CLI is not tested with Ordewell.
+The runner runs tasks over the earlier CLI's own ACP server (`cursor-agent acp`),
+and plans. The runner id is `cursor-agent`, not `cursor`. The installer also
+links the same binary as `agent`, a name too generic to start, so Ordewell
+starts the longer name. Sign in with `cursor-agent login`. `cursor-agent status`
+exits 0 whether you are signed in or not, so Ordewell learns of a sign-out from
+the authentication error on a new session.
+
+A task in `Ask before commands`, the default under Guarded autonomy, waits for
+approval before every command and MCP tool outside your Cursor allowlist, while
+Cursor writes file edits without asking. Under Full autonomy, tasks get
+`Allow all`, which runs commands and tools without asking (it passes `--force`).
+One in `Read-only` keeps Cursor's own tools off, so it lands nothing; it is not
+Cursor's `plan` or `ask` mode. Ordewell's own tools are allowed without asking
+in every mode. Models are listed by Cursor itself when a session opens.
 
 ## DeepSeek Harness
 

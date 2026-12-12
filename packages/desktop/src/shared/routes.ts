@@ -19,6 +19,11 @@ const RENDERER_ROUTES = [
 
   'workspaces.list',
   'workspaces.isolationPreview',
+  // The Left over sidebar: what earlier runs left that waits for the user, and their Merge, Discard and Remove of it.
+  'workspaces.leftovers',
+  'workspaces.leftoverMerge',
+  'workspaces.leftoverDiscard',
+  'workspaces.leftoverRemove',
 
   'sessions.list',
   'sessions.get',
@@ -27,6 +32,17 @@ const RENDERER_ROUTES = [
   'sessions.delete',
   'sessions.taskLog',
   'sessions.taskLogAttempt',
+  // The connected machines list's Disconnect (ADR-0084 M9).
+  'sessions.disconnect',
+  // The Sessions sidebar's pins, the workspace's one list every surface shares, and its row opens.
+  'sessions.pins',
+  'sessions.pin',
+  'sessions.unpin',
+  'sessions.migratePins',
+  'sessions.open',
+  // The composer's files, each kept in the session before the message naming it, and Remove attachments.
+  'sessions.uploadAttachment',
+  'sessions.removeAttachments',
 
   'children.list',
   'children.get',
@@ -64,6 +80,8 @@ const RENDERER_ROUTES = [
   'plans.converseStart',
   'plans.converseMessage',
   'plans.converseMessageNow',
+  'plans.queueMessage',
+  'plans.unqueueMessage',
   'plans.cancelResend',
   'plans.fork',
   'plans.rewindTargets',

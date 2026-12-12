@@ -37,6 +37,12 @@ function sharedLine(shared: readonly string[]): string | undefined {
   return `Shared live between tasks: ${more > 0 ? `${named} and ${more} more` : named}`;
 }
 
+/** An error may already end its sentence ("The daemon is not running."); it gets a stop only when it has none. */
+function sentence(error: string): string {
+  const trimmed = error.trimEnd();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
 /**
  * The words for a preview. Only `ready` and `dirty` promise isolation, `dirty`
  * after the start-time decision; `failed` promises nothing and never says
@@ -65,7 +71,7 @@ export function describeIsolationPreview(preview: IsolationPreview): IsolationPr
     case 'failed':
       return notice(
         "Could not read the Git repositories just now, so Ordewell can't say yet whether code tasks get isolated worktrees.",
-        `${preview.error ?? 'Git did not answer'}. It is checked again when a run starts.`,
+        `${sentence(preview.error?.trim() || 'Git did not answer')} It is checked again when a run starts.`,
       );
   }
 }

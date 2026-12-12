@@ -86,7 +86,11 @@ holds the token.**
   daemon contract or the socket frames change incompatibly, and whenever a
   client comes to need a route, or a value on an existing one, that an older
   daemon lacks or refuses: the same contract would attach, and the client would
-  meet a 404 or a refusal it cannot tell from a real one. Main compares the
+  meet a 404 or a refusal it cannot tell from a real one. A value an older
+  daemon ignores, answering as it would without it in a shape the client tells
+  apart, needs no raise: a preview's `encoding=base64` on `files.content`
+  ([ADR-0064](../surfaces/0064-a-host-reads-files-and-git-for-the-user-confined-to-the-workspace.md)
+  R7), which a 0.16.0 daemon answers with the text or `binary`. Main compares the
   contract with the one it was built against before it relays a single request.
   The same contract attaches, whatever the patch version, and the status bar
   shows the daemon's version. A different contract, or a daemon too old to
@@ -95,7 +99,9 @@ holds the token.**
 - **The token stays in main (H4).** The renderer runs with context isolation,
   the sandbox on and Node integration off, loads only the app's own bundle under
   a content security policy that allows no remote origin, and may not navigate
-  or open windows. Its one way out is the preload's `window.ordewell` bridge,
+  or open windows. The policy's one way in for content is a `blob:` the page
+  made of bytes main handed it, for a file preview's image or video (`img-src`
+  and `media-src`, ADR-0064 R7): no eval, no WebAssembly, no frame, no plugin. Its one way out is the preload's `window.ordewell` bridge,
   whose daemon calls name a route from a fixed table, never a URL. Main adds the
   bearer, sends no `Origin`, opens each session socket itself with the token in
   `Sec-WebSocket-Protocol`, and relays frames over IPC. Admission is unchanged:
@@ -159,6 +165,19 @@ holds the token.**
     process, with no daemon to join. The app shows the saved state read-only,
     redrawn as the holder saves it, or starts a new session in the workspace.
     Taking over follows ADR-0049.
+  - **On another machine, the same join over SSH**
+    ([ADR-0084](0084-another-machine-drives-a-session-over-ssh-and-the-session-stays-where-it-runs.md)
+    M6). In a remote window, main reads the lease file and the holder's token
+    file on that machine, both over `ssh` and in one command, and judges the
+    holder live by that machine's clock and processes. It reaches the holder's
+    loopback port through a forward of its own, which ends with the last join
+    that uses it, and checks pid and contract as above. The app's own daemon in
+    these rules is then that machine's shared daemon, so *Continue here* adopts
+    the session there. Neither daemon reads the other's token. The machine's
+    session list names the live host that holds each session, and a remote
+    window shows it. A machine that cannot be asked counts as `unreachable`,
+    never `free`. Since each ask is an `ssh` login, a refused join is asked
+    again less often than a local one.
 
 - **Signed where credentials exist; updates only where signed (H9).**
   `scripts/package.mjs` reads the signing variables, picks one route per OS
@@ -646,3 +665,4 @@ allows script only from the app's own bundle, with no inline script.
 - 2026-11-18 — H11: `homebrew-verify` also installs the release's cask on the macOS runners and checks its version and Gatekeeper.
 - 2026-11-25 — H11: the `winget` job syncs the token's fork before submitting and stops with GitHub's reason if it cannot, titles a submission `New version` once upstream holds the package, and closes the account's older open submissions as superseded (`scripts/winget-submit.mjs`).
 - 2026-12-05 — H9: `autoInstallOnAppQuit` is set before the download, so Squirrel.Mac stages it and Restart to update installs; an install that fails or never quits brings the daemon back and shows the error.
+- 2026-12-09 — H3, H4: a value an older daemon ignores and answers as without needs no contract raise (a preview's `encoding=base64`); the renderer's policy lets an image or a video load from a `blob:` the page made.

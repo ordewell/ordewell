@@ -44,9 +44,12 @@ export interface StartOptions {
   rows: number;
   send(id: number, event: TerminalEvent): void;
   words?: WordChannel;
+  /** The pty runs `ssh`: what runs on the other machine cannot be seen from here. */
+  remote?: boolean;
 }
 
 interface Entry {
+  remote: boolean;
   pty: PtyProcess;
   owner: number;
   shell: string;
@@ -111,7 +114,7 @@ export class TerminalHost {
       this.entries.delete(key);
       options.send(options.id, { kind: 'exit', exitCode, ...(signal ? { signal } : {}) });
     });
-    this.entries.set(key, { pty, owner: options.owner, shell: options.file, flush, words });
+    this.entries.set(key, { pty, owner: options.owner, shell: options.file, flush, words, remote: options.remote === true });
     words?.attach(pty, () => options.send(options.id, { kind: 'words' }));
   }
 
@@ -165,7 +168,8 @@ export class TerminalHost {
   /**
    * Terminals with something other than their shell in the foreground:
    * quitting would end that work (ADR-0063 H5), and closing the window that
-   * owns them, when `owner` names it.
+   * owns them, when `owner` names it. One on another machine always counts,
+   * since its foreground is `ssh` whatever runs there.
    */
   busy(shellNameOf: (file: string) => string, owner?: number): number {
     // A login shell may report itself as `-zsh`, and Windows as `powershell.exe`.
@@ -173,7 +177,7 @@ export class TerminalHost {
     let count = 0;
     for (const entry of this.entries.values()) {
       if (owner !== undefined && entry.owner !== owner) continue;
-      if (plain(entry.pty.process) !== plain(shellNameOf(entry.shell))) count += 1;
+      if (entry.remote || plain(entry.pty.process) !== plain(shellNameOf(entry.shell))) count += 1;
     }
     return count;
   }

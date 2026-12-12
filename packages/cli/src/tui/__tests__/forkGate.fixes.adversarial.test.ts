@@ -60,7 +60,7 @@ describe('adversarial: a session change around the turn gate beyond the fork', (
   });
 
   it('a draft parked on the old session is not carried into the new one\'s gate', () => {
-    const queued = reduce(withDraft(midTurn({ planner: 'planning' as const }), 'second prompt'), enter).state;
+    const queued = reduce(withDraft(initialState({ sessionId: 's1', planner: 'planning' }), 'second prompt'), enter).state;
     expect(queued.queuedPrompts).toHaveLength(1);
 
     const deleted = reduce(queued, { type: 'sessionDeleted', sessionId: 's1' }).state;

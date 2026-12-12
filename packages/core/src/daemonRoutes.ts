@@ -1,4 +1,5 @@
 import type { ApprovalDecision } from './interfaces/IApproval';
+import type { Attachment } from './models/Attachment';
 import type { Task } from './models/Task';
 import type { CardEdit } from './services/CardEdit';
 import type { ExecutionCommand } from './services/ExecutionCommands';
@@ -15,6 +16,8 @@ import type {
   ApprovalAnswerResponse,
   ApprovalsResponse,
   ApproveReviewResponse,
+  AttachmentUploadRequest,
+  AttachmentUploadResponse,
   CancelPlanningResponse,
   CancelResumeResponse,
   ChildListResponse,
@@ -25,6 +28,8 @@ import type {
   ConversationCompactResponse,
   ConversationForkResponse,
   ConversationRewindResponse,
+  DisconnectRequest,
+  DisconnectResponse,
   EscalationsResponse,
   ExecuteCommandResponse,
   ExecuteResponse,
@@ -53,10 +58,17 @@ import type {
   IsolationDiffResponse,
   IsolationMergeResponse,
   IsolationPreviewResponse,
+  LeftoverDiscardResponse,
+  LeftoverMergeResponse,
+  LeftoversResponse,
   MergeGateResponse,
   MergePreflightResponse,
+  MigratePinsRequest,
+  MigratePinsResponse,
   ModelsResponse,
   OkResponse,
+  PlanEditResponse,
+  QueueMessageResponse,
   PlanResponse,
   PrdResponse,
   ResolveConflictResponse,
@@ -65,6 +77,8 @@ import type {
   SkillsResponse,
   ServerInfoResponse,
   SessionListResponse,
+  SessionOpenedResponse,
+  SessionPinsResponse,
   SessionResponse,
   SettingsResponse,
   SettingsUpdateResponse,
@@ -74,6 +88,7 @@ import type {
   TaskLogResponse,
   TaskMessageResponse,
   TaskRevertPreviewResponse,
+  UnqueueMessageResponse,
   UserGitTarget,
   WorkspacesResponse,
 } from './daemonContract';
@@ -126,15 +141,24 @@ function row<Response, Body = undefined>() {
 }
 
 const WS = ['workspace'] as const;
+/** `revision`: the plan the edit was made on; absent from a client with no view of it, whose edit lands as made. */
+const EDIT = ['workspace', 'revision'] as const;
 /** What the file and git reads take to pick the tree (ADR-0064 R2): the repo and the view scope. */
 const AT = ['workspace', 'repo', 'scope', 'sessionId', 'taskId'] as const;
 
 /** `surface`: the client the user typed in, so the planner names its controls (ADR-0030); an older client sends none. */
-interface GoalRequest { goal: string; runners?: string[]; workspace?: string; model?: string; surface?: ClientSurface }
+interface GoalRequest { goal: string; runners?: string[]; workspace?: string; model?: string; surface?: ClientSurface; attachments?: Attachment[] }
 /** The caller's process chain (ADR-0083 S4): a runner's is refused. */
 interface PlanStartRequest { goal: string; runners?: string[]; workspace?: string; ancestry?: { pid: number; pgid: number }[] }
 interface MessageRequest { message: string }
-interface PlannerMessageRequest { message: string; surface?: ClientSurface }
+/**
+ * `client`: which client typed it, so a Stop on one leaves another's queued (ADR-0084 M8).
+ * `attachments`: the files sent with it, as the upload route answered them; with any, `message` may be empty.
+ */
+interface PlannerMessageRequest { message: string; surface?: ClientSurface; client?: string; attachments?: Attachment[] }
+/** `queued`: everything in the planner queue goes along, ahead of `message`, which may then be empty. */
+interface SendNowRequest extends PlannerMessageRequest { queued?: boolean }
+interface StopPlanningRequest { client?: string }
 interface ChildCheckpointRequest { question: string; reason?: string }
 interface CheckpointRequest { reason?: string; raiseTokens?: number }
 /** A runner request's whole answer (ADR-0018 A1), or the planner prompt's yes or no. */
@@ -145,17 +169,37 @@ interface SettingsUpdateRequest { run?: Partial<GlobalRunSettings>; sessionId?: 
 // Ids are `area.verb`, as the design's Daemon routes table names them.
 export const DAEMON_ROUTES = {
   'server.info': row<ServerInfoResponse>()({ method: 'GET', path: '/api/server' }),
+  // What a stop the OS refused a signal falls back to: a daemon started elevated may still end itself.
+  'server.shutdown': row<OkResponse>()({ method: 'POST', path: '/api/server/shutdown' }),
 
   'workspaces.list': row<WorkspacesResponse>()({ method: 'GET', path: '/api/workspaces' }),
   'workspaces.isolationPreview': row<IsolationPreviewResponse>()({ method: 'GET', path: '/api/workspaces/isolation-preview', query: WS }),
+  // What earlier runs left that waits for the user; the sweep that frees the rest says `leftovers_swept`, as each of these actions does.
+  'workspaces.leftovers': row<LeftoversResponse>()({ method: 'GET', path: '/api/workspaces/leftovers', query: WS }),
+  'workspaces.leftoverMerge': row<LeftoverMergeResponse, { pastChecks?: true } | undefined>()({ method: 'POST', path: '/api/workspaces/leftovers/:sessionId/merge', query: WS }),
+  'workspaces.leftoverDiscard': row<LeftoverDiscardResponse>()({ method: 'POST', path: '/api/workspaces/leftovers/:sessionId/discard', query: WS }),
+  'workspaces.leftoverRemove': row<OkResponse, { path: string }>()({ method: 'POST', path: '/api/workspaces/leftovers/remove', query: WS }),
 
   'sessions.list': row<SessionListResponse>()({ method: 'GET', path: '/api/sessions', query: WS }),
+  // The workspace's one pin list, every surface's: only these routes write it, and each change says `sessions_changed`.
+  'sessions.pins': row<SessionPinsResponse>()({ method: 'GET', path: '/api/sessions/pins', query: WS }),
+  'sessions.migratePins': row<MigratePinsResponse, MigratePinsRequest>()({ method: 'POST', path: '/api/sessions/pins/migrate', query: WS }),
+  'sessions.pin': row<SessionPinsResponse>()({ method: 'PUT', path: '/api/sessions/:id/pin', query: WS }),
+  'sessions.unpin': row<SessionPinsResponse>()({ method: 'DELETE', path: '/api/sessions/:id/pin', query: WS }),
+  // The user opened it: the one thing that moves its `lastOpenedAt`. A load does not, since a surface loads for other reasons.
+  'sessions.open': row<SessionOpenedResponse>()({ method: 'POST', path: '/api/sessions/:id/open', query: WS }),
   'sessions.get': row<SessionResponse>()({ method: 'GET', path: '/api/sessions/:id', query: WS, live: 'id' }),
   'sessions.load': row<AdoptSessionResponse>()({ method: 'POST', path: '/api/sessions/:id/load', query: WS }),
   'sessions.close': row<OkResponse>()({ method: 'POST', path: '/api/sessions/:id/close', query: WS }),
-  'sessions.delete': row<OkResponse>()({ method: 'DELETE', path: '/api/sessions/:id', query: WS }),
+  'sessions.delete': row<OkResponse>()({ method: 'DELETE', path: '/api/sessions/:id', query: [...WS, 'discardUnmerged'] }),
   'sessions.taskLog': row<TaskLogAttemptsResponse>()({ method: 'GET', path: '/api/sessions/:id/tasks/:taskId/log', query: WS, live: 'id' }),
   'sessions.taskLogAttempt': row<TaskLogResponse>()({ method: 'GET', path: '/api/sessions/:id/tasks/:taskId/log/:attempt', query: WS, live: 'id' }),
+  // Under a session, so it reaches the daemon that holds it; it closes that machine's sockets on every session there.
+  'sessions.disconnect': row<DisconnectResponse, DisconnectRequest>()({ method: 'POST', path: '/api/sessions/:id/presence/disconnect', query: WS, live: 'id' }),
+  // One attachment, kept in the session's attachments by its content; a message refers to it by the id this answers.
+  'sessions.uploadAttachment': row<AttachmentUploadResponse, AttachmentUploadRequest>()({ method: 'POST', path: '/api/sessions/:id/attachments', query: WS, live: 'id' }),
+  // Every file the session's messages were sent with, deleted; each message then names what it was sent with.
+  'sessions.removeAttachments': row<PlanResponse>()({ method: 'DELETE', path: '/api/sessions/:id/attachments', query: WS, live: 'id' }),
 
   'children.list': row<ChildListResponse>()({ method: 'GET', path: '/api/sessions/:id/children', query: WS, live: 'id' }),
   'children.get': row<ChildPlanResponse>()({ method: 'GET', path: '/api/sessions/:id/children/:childId', query: WS, live: 'id' }),
@@ -171,7 +215,7 @@ export const DAEMON_ROUTES = {
   'plans.start': row<PlanStartResponse, PlanStartRequest>()({ method: 'POST', path: '/api/plans/:sessionId/start', query: WS, live: 'sessionId' }),
   'plans.execute': row<ExecuteResponse>()({ method: 'POST', path: '/api/plans/:sessionId/execute', query: WS, live: 'sessionId' }),
   'plans.stop': row<StopResponse>()({ method: 'POST', path: '/api/plans/:sessionId/stop', query: WS, live: 'sessionId' }),
-  'plans.stopPlanning': row<CancelPlanningResponse>()({ method: 'POST', path: '/api/plans/:sessionId/planning/stop', query: WS, live: 'sessionId' }),
+  'plans.stopPlanning': row<CancelPlanningResponse, StopPlanningRequest | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/planning/stop', query: WS, live: 'sessionId' }),
   'plans.executeCommand': row<ExecuteCommandResponse, ExecutionCommand>()({ method: 'POST', path: '/api/plans/:sessionId/execute-command', query: WS, live: 'sessionId' }),
   'plans.escalations': row<EscalationsResponse>()({ method: 'GET', path: '/api/plans/:sessionId/escalations', query: WS, live: 'sessionId' }),
   'plans.answerEscalation': row<ExecuteCommandResponse, AnswerEscalationRequest>()({ method: 'POST', path: '/api/plans/:sessionId/escalations/answer', query: WS, live: 'sessionId' }),
@@ -190,14 +234,16 @@ export const DAEMON_ROUTES = {
   'plans.checkpointApprove': row<OkResponse, CheckpointRequest | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/checkpoint/approve', query: WS, live: 'sessionId' }),
   'plans.checkpointReject': row<OkResponse, CheckpointRequest | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/checkpoint/reject', query: WS, live: 'sessionId' }),
   'plans.resolveConflict': row<ResolveConflictResponse>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/resolve-conflict', query: WS, live: 'sessionId' }),
-  'plans.addTask': row<OkResponse, Partial<Task>>()({ method: 'POST', path: '/api/plans/:sessionId/tasks', query: WS, live: 'sessionId' }),
-  'plans.cardEdit': row<OkResponse, CardEdit>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/card-edit', query: WS, live: 'sessionId' }),
-  'plans.updateTask': row<OkResponse, Partial<Task>>()({ method: 'PUT', path: '/api/plans/:sessionId/tasks/:taskId', query: WS, live: 'sessionId' }),
-  'plans.deleteTask': row<OkResponse>()({ method: 'DELETE', path: '/api/plans/:sessionId/tasks/:taskId', query: WS, live: 'sessionId' }),
+  'plans.addTask': row<PlanEditResponse, Partial<Task>>()({ method: 'POST', path: '/api/plans/:sessionId/tasks', query: EDIT, live: 'sessionId' }),
+  'plans.cardEdit': row<PlanEditResponse, CardEdit>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/card-edit', query: EDIT, live: 'sessionId' }),
+  'plans.updateTask': row<PlanEditResponse, Partial<Task>>()({ method: 'PUT', path: '/api/plans/:sessionId/tasks/:taskId', query: EDIT, live: 'sessionId' }),
+  'plans.deleteTask': row<PlanEditResponse>()({ method: 'DELETE', path: '/api/plans/:sessionId/tasks/:taskId', query: EDIT, live: 'sessionId' }),
   'plans.approveReview': row<ApproveReviewResponse>()({ method: 'POST', path: '/api/plans/:sessionId/review/approve', query: WS, live: 'sessionId' }),
   'plans.converseStart': row<PlanResponse, GoalRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/start', query: WS, turn: true, live: 'sessionId' }),
   'plans.converseMessage': row<PlanResponse, PlannerMessageRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/message', query: WS, turn: true, live: 'sessionId' }),
-  'plans.converseMessageNow': row<PlanResponse, PlannerMessageRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/message/now', query: WS, turn: true, live: 'sessionId' }),
+  'plans.converseMessageNow': row<PlanResponse, SendNowRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/message/now', query: WS, turn: true, live: 'sessionId' }),
+  'plans.queueMessage': row<QueueMessageResponse, PlannerMessageRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/queue', query: WS, live: 'sessionId' }),
+  'plans.unqueueMessage': row<UnqueueMessageResponse>()({ method: 'DELETE', path: '/api/plans/:sessionId/converse/queue/:queueId', query: WS, live: 'sessionId' }),
   'plans.cancelResend': row<CancelResumeResponse>()({ method: 'POST', path: '/api/plans/:sessionId/converse/resend/cancel', query: WS, live: 'sessionId' }),
   'plans.fork': row<ConversationForkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/conversation/fork', query: WS, live: 'sessionId' }),
   'plans.rewindTargets': row<RewindTargetsResponse>()({ method: 'GET', path: '/api/plans/:sessionId/conversation/rewind-targets', query: WS, live: 'sessionId' }),
@@ -229,7 +275,10 @@ export const DAEMON_ROUTES = {
   'accounts.login': row<AccountLoginResponse>()({ method: 'POST', path: '/api/accounts/:id/login', query: WS }),
 
   'files.tree': row<FileTreeResponse>()({ method: 'GET', path: '/api/files/tree', query: [...AT, 'dir'] }),
-  'files.content': row<FileContentResponse>()({ method: 'GET', path: '/api/files/content', query: [...AT, 'path'] }),
+  // `encoding=base64` asks for the bytes, for a preview: added without a contract raise (ADR-0063 H3), since an
+  // older daemon ignores it and answers the text or `binary`, which a client tells from `bytes` by its kind.
+  // `unlessHash`, with it, answers `unchanged` for a file still at that hash: an older daemon sends the bytes anyway.
+  'files.content': row<FileContentResponse>()({ method: 'GET', path: '/api/files/content', query: [...AT, 'path', 'encoding', 'unlessHash'] }),
   'files.find': row<FileFindResponse>()({ method: 'GET', path: '/api/files/find', query: [...AT, 'query', 'text', 'limit'] }),
   'files.save': row<GitActionResponse, FileSaveRequest>()({ method: 'PUT', path: '/api/files/content' }),
 

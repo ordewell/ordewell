@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import {
-  AccountLimitMonitor, DELEGATION_OFFERED, SettingsService, listRunnerAccounts, runnerAccountsFile, assignedRunnerOf, createSession, createSkillsService, detectInstalledPlanner, createEmptyPlan, flattenTasks, parseMaxParallel, sessionRuntimeSettings, taskRefOf,
+  AccountLimitMonitor, DELEGATION_OFFERED, SettingsService, listRunnerAccounts, runnerAccountsFile, assignedRunnerOf, createSession, createSkillsService, detectInstalledPlanner, createEmptyPlan, flattenTasks, parseMaxParallel, sessionRuntimeSettings, sessionTrimmedAt, taskRefOf,
   type IIsolationPreview, type PlannerBackendId, type GlobalRunSettings, type LegacyPlanState, type RunnerId, type Session, type SessionDeps,
 } from '@ordewell/core';
 import { registerCommands, type CommandDeps } from './commands/CommandRegistry';
@@ -548,7 +548,11 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     // stopped/busy state before the plan message arrives. A turn still
     // streaming has not been saved yet, so its live view is sent instead.
     if (managerDeps.isGeneratingPlan()) services.chatProvider.conversation.resync();
-    else services.chatProvider.restoreChat(state.plan);
+    else {
+      // A reconnect redraws the conversation whole: a trimmed session says again where its logs went.
+      const trimmedAt = sessionTrimmedAt(managerDeps.session.sessionId, services.fsAdapter.getWorkspaceRoot());
+      services.chatProvider.restoreChat(trimmedAt ? { ...state.plan, trimmedAt } : state.plan);
+    }
     services.chatProvider.conversation.waiting(managerDeps.session.announcedApprovals());
     if (state.plan.tasks.length > 0) {
       services.chatProvider.showPlan(state.plan);

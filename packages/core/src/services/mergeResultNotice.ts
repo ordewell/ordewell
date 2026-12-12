@@ -10,6 +10,7 @@ export function blockNotice({ repo, reason, files, expected, actual, rebasing }:
     case 'uncommitted-changes': return `${repo} has uncommitted changes to ${files.join(', ')}`;
     case 'partial-landing': return `${repo} holds part of a task whose landing could not be rolled back`;
     case 'wrong-branch': return `${repo === SELF_REPO ? 'your checkout' : repo} is ${actual ? `on ${actual}` : rebasing ? 'in the middle of a rebase' : 'on a detached HEAD'}; this run started on ${expected}`;
+    case 'index-locked': return `another git process held ${repo === SELF_REPO ? 'your checkout' : repo}'s index lock (.git/index.lock)`;
     case 'git-error': return `git could not check ${repo}`;
   }
 }
@@ -17,6 +18,35 @@ export function blockNotice({ repo, reason, files, expected, actual, rebasing }:
 /** Every repo's reason, in the order "Merge all" named them, so a surface can list them or join them. */
 export function blockNotices(blocked: readonly IsolationMergeBlock[]): string[] {
   return blocked.map(blockNotice);
+}
+
+/** Where a merge stopped, as the user calls it. */
+function place(repo: string): string {
+  return repo === SELF_REPO ? 'your branch' : repo;
+}
+
+/**
+ * Why an automatic merge stopped for the user, and what they do about it, as
+ * a clause: what a conflict, a partial landing or a git error leaves them to
+ * put right, which nothing but them clears.
+ */
+export function stoppedForYou(stop: Exclude<IsolationMergeResult, { outcome: 'merged' }>): string {
+  switch (stop.outcome) {
+    case 'conflict':
+      return `merging into ${place(stop.repo)} conflicts${stop.files?.length ? ` in ${stop.files.join(', ')}` : ''}: merge it with git and resolve the conflict, or change your branch so it no longer conflicts`;
+    case 'failed':
+      return stop.error
+        ? `git said "${stop.error}"${stop.repo === SELF_REPO ? '' : ` in ${stop.repo}`}: put right what it names`
+        : `${place(stop.repo)} could not take the merge: look at it with git`;
+    case 'blocked':
+      return `${blockNotices(stop.blocked).join('; ')}: put that right with git`;
+  }
+}
+
+/** When an automatic merge that stopped for the user is tried again, as a sentence without its full stop. */
+export function retriesWhen(stop: Exclude<IsolationMergeResult, { outcome: 'merged' }>): string {
+  const repos = [...new Set(stop.outcome === 'blocked' ? stop.blocked.map((b) => b.repo) : [stop.repo])].filter((repo) => repo !== SELF_REPO);
+  return `Ordewell tries again by itself once your checked-out branch moves${repos.length > 0 ? ` in ${repos.join(', ')}` : ''}, or when you use Merge all`;
 }
 
 /** What to do about repos that are off their branch, when that is all that kept the merge back. */
@@ -80,6 +110,11 @@ export function describeMergeResult(
       return { level: 'info', message: `${base}${repairedNoticeText}` };
     }
     case 'blocked':
+      // Refused by git part-way, in a repo a preflight could not look at first: those before it took theirs.
+      if (result.landed?.length) {
+        const stoppedAt = result.blocked.map((b) => b.repo).join(', ');
+        return { level: 'warn', message: `Stopped before ${stoppedAt}, which is as it was: ${blockNotices(result.blocked).join('; ')}. ${landedNotice(result.landed)}` };
+      }
       return { level: 'warn', message: `Merged nothing, so every tree is as it was: ${blockNotices(result.blocked).join('; ')}.${branchFix(result.blocked)}` };
     case 'conflict':
       return {

@@ -484,10 +484,10 @@ export type FakeIsolationCall =
   | { op: 'prepare' | 'reopen' | 'verifyRepair'; taskId: string }
   | { op: 'integrate'; taskId: string }
   | { op: 'release'; taskId: string; keep: boolean }
-  | { op: 'handoff' | 'pruneOrphans' | 'reviewDiff' | 'mergeIntoCheckedOut' | 'mergeBlocks' | 'sweep' | 'findInHead' | 'snapshotTree' | 'changedSince' | 'userBranchHolds' }
+  | { op: 'handoff' | 'pruneOrphans' | 'reviewDiff' | 'mergeIntoCheckedOut' | 'mergeBlocks' | 'checkedOutHeads' | 'sweep' | 'findInHead' | 'snapshotTree' | 'changedSince' | 'userBranchHolds' }
   | { op: 'diffSince' | 'restoreSince'; paths: string[] }
   | { op: 'discard'; integration: IntegrationDisposal }
-  | { op: 'readLanded' | 'revert'; taskIds: readonly string[] };
+  | { op: 'readLanded' | 'revert' | 'removeLandedWorktrees'; taskIds: readonly string[] };
 
 /**
  * An in-memory {@link IWorktreeIsolation} for scheduling tests: no git, no
@@ -513,6 +513,8 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
   conflictFiles = new Map<string, string[]>();
   /** What `mergeIntoCheckedOut` answers; a `merged` one also puts every landed task in HEAD, as git would. */
   mergeResult: IsolationMergeResult = { outcome: 'merged' };
+  /** What {@link checkedOutHeads} reads: the commit each repo has checked out, by path. Move one to stand for the user acting there. */
+  heads: Record<string, string> = { '.': 'head-1' };
   /** Task ids whose landed work `findInHead` finds in HEAD besides those a merge put there, as a merge by hand would. */
   mergedByHand = new Set<string>();
   /** What `snapshotTree` answers; null as for a workspace with no repo. */
@@ -533,6 +535,9 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
   keptOnPrune: IsolationPruneResult['kept'] = [];
   /** Task ids whose worktree `holdsUnlandedWork` finds work in; null, every task's, as for a worktree git cannot read. */
   unlandedWork: Set<string> | null = null;
+  /** Task ids `holdsUnmergedWork` finds work the user's branch lacks in; null, every task's, as where git cannot say. Asked of the whole run, it answers `runUnmerged`. */
+  unmergedWork: Set<string> | null = null;
+  runUnmerged = true;
   /** What `userBranchHolds` answers: no unless a test says git finds every integration tip in the user's branch. */
   branchHolds = false;
   /**
@@ -748,6 +753,19 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
   async holdsUnlandedWork(_run: IsolationRun, record: IsolationTaskRecord): Promise<boolean> {
     return this.unlandedWork?.has(record.taskId) ?? true;
   }
+  async holdsUnmergedWork(_run: IsolationRun, record?: IsolationTaskRecord): Promise<boolean> {
+    if (!record) return this.runUnmerged;
+    return this.unmergedWork?.has(record.taskId) ?? true;
+  }
+  /** Worktree folders `unreadableWorktrees` finds git cannot read. */
+  unreadable: string[] = [];
+  async unreadableWorktrees(): Promise<string[]> {
+    return this.unreadable;
+  }
+  async removeLandedWorktrees(_run: IsolationRun, taskIds: readonly string[]): Promise<string[]> {
+    this.log({ op: 'removeLandedWorktrees', taskIds });
+    return [];
+  }
   async userBranchHolds(): Promise<boolean> {
     this.log({ op: 'userBranchHolds' });
     return this.branchHolds;
@@ -764,6 +782,10 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
   async mergeBlocks(): Promise<IsolationMergeBlock[]> {
     this.log({ op: 'mergeBlocks' });
     return this.mergeResult.outcome === 'blocked' ? this.mergeResult.blocked : [];
+  }
+  async checkedOutHeads(): Promise<Record<string, string>> {
+    this.log({ op: 'checkedOutHeads' });
+    return { ...this.heads };
   }
   async findInHead(run: IsolationRun): Promise<string[]> {
     this.log({ op: 'findInHead' });

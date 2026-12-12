@@ -23,6 +23,7 @@ import { codexSessionBilling, codexUsageLimitSignal, mergeCodexRateLimits, type 
 import { SubagentTracker } from './subagentTracker';
 import { UsageRecordBuilder } from './usageBuilder';
 import { TurnOutcome, type TurnError } from './turnOutcome';
+import { fileOnDisk, placeFiles, type TurnFile } from './turnFiles';
 import { taskCompactAtOf, type TaskCompactAt } from '../taskCompactWindow';
 
 const HANDSHAKE_TIMEOUT_MS = 30000;
@@ -94,6 +95,20 @@ interface WebSearchAction {
   queries?: string[] | null;
   url?: string | null;
   pattern?: string | null;
+}
+
+/** A `UserInput` of the app-server protocol, of the kinds Ordewell sends (codex-cli 0.172.0's generated schema). */
+type CodexInput = { type: 'text'; text: string } | { type: 'localImage'; path: string };
+
+/**
+ * A message as `turn/start` and `turn/steer` take it: each image as a
+ * `localImage` Codex reads by its path, ahead of the text, and a PDF, which
+ * Codex has no input for, by its path in the text.
+ */
+function codexInput(text: string, files?: readonly TurnFile[]): CodexInput[] {
+  const placed = placeFiles(text, files, (file): CodexInput | undefined => (file.kind === 'image' && fileOnDisk(file) ? { type: 'localImage', path: file.path } : undefined));
+  if (placed.parts.length === 0) return [{ type: 'text', text: placed.text }];
+  return [...placed.parts, ...(placed.text !== '' ? [{ type: 'text' as const, text: placed.text }] : [])];
 }
 
 /** A message steered into a turn (ADR-0023), until its `userMessage` item shows the model has it. */
@@ -841,7 +856,7 @@ export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdap
    * the turn's id, so a steer asked for before Codex named the turn waits for
    * it, as an interrupt does. Refused when the turn has ended or is another one.
    */
-  steer(id: string, text: string): Promise<boolean> {
+  steer(id: string, text: string, files?: readonly TurnFile[]): Promise<boolean> {
     const turn = this.turn;
     if (!this.process || !turn) return Promise.resolve(false);
     const clientId = randomUUID();
@@ -858,7 +873,7 @@ export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdap
         },
       };
       turn.steers.set(clientId, steer);
-      const send = () => this.requestSteer(turn.id!, text, clientId, (ok) => {
+      const send = () => this.requestSteer(turn.id!, codexInput(text, files), clientId, (ok) => {
         // An answer landing after the turn closed is for a steer already refused there.
         if (!ok || this.turn !== turn) {
           steer.settle(false);
@@ -872,10 +887,10 @@ export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdap
   }
 
   /** The one way input reaches a running turn: a task message, or a deny note. */
-  private requestSteer(turnId: string, text: string, clientUserMessageId?: string, answered?: (ok: boolean) => void): void {
+  private requestSteer(turnId: string, input: CodexInput[], clientUserMessageId?: string, answered?: (ok: boolean) => void): void {
     this.rpc.send(
       'turn/steer',
-      { threadId: this.threadId, expectedTurnId: turnId, input: [{ type: 'text', text }], ...(clientUserMessageId ? { clientUserMessageId } : {}) },
+      { threadId: this.threadId, expectedTurnId: turnId, input, ...(clientUserMessageId ? { clientUserMessageId } : {}) },
       (response) => answered?.(response.ok),
     );
   }
@@ -893,10 +908,10 @@ export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdap
     this.rpc.respond(requestId, TASK_APPROVALS[method].answer(decision.decision, params));
     // A planner's denial note is the envelope's, not a person's message, and stays out of its thread.
     const note = decision.decision === 'deny' && this.role === 'task' ? decision.note?.trim() : undefined;
-    if (note && this.turn?.id) this.requestSteer(this.turn.id, note);
+    if (note && this.turn?.id) this.requestSteer(this.turn.id, codexInput(note));
   }
 
-  protected turnPayload(message: string): string {
+  protected turnPayload(message: string, files?: readonly TurnFile[]): string {
     const turn: CodexTurn = { id: null, steers: new Map(), onNamed: [] };
     this.turn = turn;
     this.outcome.open();
@@ -908,7 +923,7 @@ export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdap
       threadId: this.threadId,
       input: [
         ...(skill && this.command ? [{ type: 'skill', name: this.command, path: skill.path }] : []),
-        { type: 'text', text: message },
+        ...codexInput(message, files),
       ],
       ...(this.effort() ? { effort: this.effort() } : {}),
     }, (response, emit) => this.turnAnswered(turn, response, emit));

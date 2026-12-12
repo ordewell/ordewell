@@ -104,6 +104,12 @@ export interface EditorOptions {
   /** Cmd/Ctrl+S inside the editor. */
   onSave?(): void;
   onChange?(text: string): void;
+  /**
+   * Cmd/Ctrl+Shift+V inside the editor, for a file with a source/preview
+   * toggle: Monaco has the keyboard there, so the frame's binding never sees
+   * the chord. Without it the chord is left to Monaco and the page.
+   */
+  onTogglePreview?(): void;
 }
 
 export interface EditorHandle {
@@ -123,6 +129,8 @@ export function createEditor(monaco: MonacoApi, host: HTMLElement, options: Edit
   let applying = false;
   const subscription = model.onDidChangeContent(() => { if (!applying) options.onChange?.(model.getValue()); });
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => { options.onSave?.(); });
+  const { onTogglePreview } = options;
+  if (onTogglePreview) editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyV, () => { onTogglePreview(); });
   return {
     getText: () => model.getValue(),
     setText: (text) => { applying = true; try { model.setValue(text); } finally { applying = false; } },

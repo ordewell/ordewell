@@ -58,6 +58,7 @@ export type { SkipOrigin } from './models/SkipOrigin';
 export { betweenRounds, outOfRounds, loopRoundOf, checkOf, inLoop, loopRemovalRefusal, DEFAULT_LOOP_ROUNDS, MAX_LOOP_ROUNDS, type TaskLoop, type LoopSubject } from './models/Loop';
 export * from './models/RunnerCommand';
 export * from './models/Execution';
+export * from './models/Attachment';
 export * from './interfaces/IFileSystem';
 export { BaseFileSystem } from './services/BaseFileSystem';
 export { listTree } from './services/dirListing';
@@ -83,7 +84,8 @@ export { startVersionCheck, VERSION_CHECK_URL, VERSION_CHECK_NOTICE } from './se
 export type { PingFetch, VersionCheck, VersionCheckOptions } from './services/VersionCheck';
 export { claimFirstRunFeedback, type FirstRunFeedbackOptions } from './services/FirstRunFeedback';
 export { claimTrailerDisclosure, TRAILER_DISCLOSURE, type TrailerDisclosureOptions } from './services/TrailerDisclosure';
-export { FIRST_RUN_FEEDBACK, FEEDBACK_DISCUSSION_URL, REPOSITORY_URL, type FeedbackAction } from './services/feedbackNotice';
+export { claimShareHint, type ShareHintOptions } from './services/ShareHint';
+export { FIRST_RUN_FEEDBACK, SHARE_HINT, FEEDBACK_DISCUSSION_URL, REPOSITORY_URL, type FeedbackAction } from './services/feedbackNotice';
 export type { ApprovalMode, ApprovalModeSetting, ApprovalPolicyOptions, ApprovalSource } from './services/ApprovalPolicy';
 export { DEFAULT_PLANNER_ALLOWLIST, parseAllowlist, commandAllowedBy, toolAllowed, scopeAllowed } from './services/plannerAllowlist';
 export type { PlannerAllowlist, CommandWords } from './services/plannerAllowlist';
@@ -104,7 +106,11 @@ export * from './interfaces/IWorktreeIsolation';
 export { describeMergeResult, mergeOutcome, blockNotice, blockNotices, repairedLanded, repairedNotice } from './services/mergeResultNotice';
 export { createIsolationPreview, createWorktreeIsolation } from './services/GitWorktreeIsolation';
 export { discardChildRuns } from './services/childRuns';
+export { LeftoverMergeHold, LeftoverRefusal, LeftoverSweep } from './services/leftoverSweep';
+export type { LeftoverSweepDeps, LeftoverSweepResult, Leftovers, UnmergedLeftover, UnreadableLeftover } from './services/leftoverSweep';
 export { describeIsolationPreview } from './services/isolationPreviewText';
+export { bytesWord, freedWords, leftoversNotice, TRIM_AFTER_DAYS, TRIMMED_LOGS_NOTE, trimmedWords } from './services/leftoverWords';
+export { sessionDataBytes, sessionTrimmedAt } from './utils/sessionTrim';
 export type { IsolationPreviewNotice } from './services/isolationPreviewText';
 export { isolationViewOfPlan, migratePlanIsolation } from './services/isolationRecord';
 export { capConflictFiles } from './services/conflictFiles';
@@ -139,7 +145,7 @@ export { ModelResolver } from './services/ModelResolver';
 export type { ModelResolverDeps } from './services/ModelResolver';
 export { RunnerInstallation } from './services/RunnerInstallation';
 export type { RunnerInstallationOptions, RunnerUsability } from './services/RunnerInstallation';
-export { forgetRunnerAuth, forgetSignedOutRunnerAuth, readRunnerAuth, recordRunnerAuth, recordedRunnerAuth, recordedRunnerEvidence, resetRunnerAuth, rewordSignIn, runnerAuthClock, runnerSignIn, signedOutAuth, signedOutFromFailure } from './services/runnerAuth';
+export { forgetRunnerAuth, forgetSignedOutRunnerAuth, readRunnerAuth, recordRunnerAuth, recordedRunnerAuth, recordedRunnerEvidence, remoteLoginArgv, resetRunnerAuth, rewordSignIn, runnerAuthClock, runnerSignIn, signedOutAuth, signedOutFromFailure } from './services/runnerAuth';
 export type { RecordRunnerAuthOptions, RunnerAuth, RunnerAuthEvidence, RunnerAuthExec, RunnerAuthExecOptions, RunnerAuthExecResult, RunnerAuthSource, ReadRunnerAuthOptions } from './services/runnerAuth';
 export { checksSignInByHandshake, orderByChoice, recheckRunnerSignIn, refuseBlockedPick, runnerChoice, runnerSignInChecks, runnerChoiceRefusal, runnerEntryChoice, runnerEntryReadiness, runnerReadiness, verifyRunnerSignIn, RunnerNotReadyError, type RunnerChoice, type RunnerReadiness, type RunnerReadinessFields, type RunnerPickCheck, type RunnerRecheck, type RunnerRecoveryKind, type RunnerSignInCheck } from './services/runnerReadiness';
 export { workspaceEnvOf } from './services/workspaceEnv';
@@ -207,13 +213,23 @@ export { changeContainers, containerStatus, describeContainers, type ContainerCh
 export { describeProblems, type ContainerProblem } from './services/container/containerPreflight';
 export type { DockerCli } from './services/container/dockerCli';
 export { abbreviateHome, resolveSkillInvocation, plannerMessage, plannerTranscript, type SkillInvocation } from './services/skillInvocation';
-export { PlanEditError } from './services/PlanEditError';
+export { PlanEditError, PlanOutdatedError } from './services/PlanEditError';
+export { planRevision } from './services/planRevision';
+export type { PlanEditRevision } from './services/PlanEditor';
+export type { PlanSender } from './models/Task';
+export {
+  controlledFrom, DISCONNECT_NOTE, DISCONNECTED_CLOSE_CODE, labelFrom, machineFromHeaders, machineHeaders, mergeLabels, shownMachine,
+  type ConnectedMachine, type MachineIdentity, type MachineLabel,
+} from './models/Machine';
+export { thisMachine } from './utils/machine';
+export type { QueuedPlannerMessage } from './services/SessionMessage';
 export type * from './daemonContract';
 export { DaemonRefusal, refusalOf } from './utils/daemonRefusal';
 export { redactAgentText } from './utils/redactSecrets';
 export { DAEMON_ROUTES, type DaemonRoute, type DaemonRouteId, type HttpMethod, type RouteBody, type RouteResponse, type RouteSpec } from './daemonRoutes';
 export { StreamOrder, stampOf, type Placement } from './utils/streamOrder';
 export { DaemonStream, type ConnectedFrame, type DaemonFrame } from './utils/daemonStream';
+export { planEditChain } from './utils/planEditChain';
 export { ReconnectBackoff } from './utils/reconnectBackoff';
 export { SessionNotFoundError, NoPlanError, AlreadyExecutingError } from './services/SessionErrors';
 export { LeaseHost, processLeaseHost, SessionHeldError, describeHeld, describeHolder, LEASE_HEARTBEAT_MS, LEASE_STALE_MS, type LeaseHostKind, type LeaseHostOptions, type SessionHeld, type SessionLease, type SessionLeaseRecord } from './services/sessionLease';
@@ -352,10 +368,15 @@ export {
   daemonHttpGet,
   isDaemonRunning,
   probeDaemon,
+  probeForwardedDaemon,
   stopDaemonAt,
+  claimDaemon,
+  daemonClaimedBy,
+  releaseDaemonClaim,
 } from './utils/daemonProcess';
 export type { DaemonHttpResponse, DaemonIdentity, DaemonProbe, DaemonStopOutcome } from './utils/daemonProcess';
-export { killTree } from './utils/processTree';
+export { killTree, processAlive } from './utils/processTree';
+export { listLiveHolders } from './utils/leaseRecord';
 export type { KillTreeDeps } from './utils/processTree';
 export { augmentedPath, clearAugmentedPathCache, withPath, wellKnownBinDirs } from './utils/shellPath';
 export {
@@ -387,7 +408,11 @@ export { inProcessProvider } from './plugins/types';
 export * from './utils/fsHelpers';
 export * from './utils/stateStore';
 export * from './utils/sessionStore';
+export { isPinnableId, listPins, migratePins, pinnedFirst, pinSession, unpinSession } from './utils/sessionPins';
+export { watchSessionList, type SessionListChange } from './utils/sessionListWatch';
+export { lastOpenedTimes, markSessionOpened } from './utils/sessionOpened';
 export * from './utils/taskLogStore';
+export * from './utils/attachmentStore';
 export { mintSessionId } from './utils/sessionId';
 export { extractPrdBlock, savePrdMarkdown, sanitizeSlug } from './utils/prdStore';
 export type { PrdBlock } from './utils/prdStore';
@@ -426,3 +451,4 @@ export type { TreeTask, TaskPlacement } from './services/PlanTree';
 // The OpenCode 2.x login research agent's parts (ADR-0066), for its live probe in bench/live.
 export { confinedRead } from './services/ResearchSubagents';
 export { loginResearchAgent, startResearchServe, lazyServe, openCodeResearchAgent, researchToolNames } from './services/harness/openCodeResearchAgent';
+export * from './remote';

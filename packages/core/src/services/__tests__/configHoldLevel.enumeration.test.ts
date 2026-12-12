@@ -201,6 +201,8 @@ async function decideIn(c: Case, unread: Unread, where: ReturnType<typeof places
     revertSince: async () => null,
     release: vi.fn(async () => undefined),
     openWorktreesOf: () => [],
+    declaredWorktreesOf: () => undefined,
+    undeclaredWritesOf: () => undefined,
     taskRepos: (taskId) => (taskId === 't1' ? where.repos : []),
     workspaceOf: (taskId) => (taskId === 't1' ? where.worktree : where.first),
     repoRoots: [],

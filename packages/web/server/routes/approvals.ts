@@ -1,8 +1,9 @@
 import { Hono } from 'hono';
-import { isGranted, toApprovalDecision, type ApprovalAnswer, type ApprovalAnswerResponse, type ApprovalsResponse } from '@ordewell/core';
+import { isGranted, toApprovalDecision, type ApprovalAnswer, type ApprovalAnswerResponse, type ApprovalsResponse, type MachineLabel } from '@ordewell/core';
 import type { OrchestratorPool } from '../pool/orchestratorPool';
 import { failure, refuse } from './errors';
 import { callerWorkspace, sameWorkspace } from './liveSession';
+import { callerMachine, recordedMachine, userActor } from './machine';
 
 /**
  * A body's answer. `{ decision, note? }` carries a runner request's whole
@@ -17,6 +18,11 @@ function answerOf(body: unknown): ApprovalAnswer {
   if (decision === 'allow' || decision === 'allowForTask') return { decision };
   if (decision === 'deny' && typeof note === 'string' && note.trim()) return { decision, note: note.trim() };
   return { decision: 'deny' };
+}
+
+/** An answer to the planner's own prompt, with the machine it is recorded for when there is one to record. */
+function resolve(session: ReturnType<OrchestratorPool['session']>, id: string, answer: ApprovalAnswer, from: MachineLabel | undefined): boolean {
+  return from ? session.resolveApproval(id, answer, from) : session.resolveApproval(id, answer);
 }
 
 /**
@@ -62,10 +68,10 @@ export function approvalsRoute(pool: OrchestratorPool) {
       if (request?.taskId) {
         const outcome = await session.execute(
           { command: 'answer_approval', task: request.taskId, approval: approvalId, answer: decided.decision, ...(decided.decision === 'deny' && decided.note ? { note: decided.note } : {}) },
-          { kind: 'user' },
+          userActor(callerMachine(c, pool)),
         );
         if (!outcome.ok) return refuse(c, 400, outcome.message, 'refused');
-      } else if (!session.resolveApproval(approvalId, answer)) {
+      } else if (!resolve(session, approvalId, answer, recordedMachine(c, pool, sessionId))) {
         return refuse(c, 409, 'Approval is no longer outstanding: it timed out or was already answered.', 'approval_not_outstanding');
       }
     } catch (err) {

@@ -487,6 +487,15 @@ describe('a status update carries the task type a surface tags it by', () => {
   });
 });
 
+describe('a script task that works outside the checkout on the wire (ADR-0020)', () => {
+  it('carries its mark with the plan, and nothing on a script task without one', () => {
+    const watch = createTask({ id: 't1', title: 'Watch CI', type: 'script', commands: [['gh', 'run', 'watch']], outsideCheckout: true });
+
+    expect(serializeTask(surfaceTask(watch)).outsideCheckout).toBe(true);
+    expect(serializeTask(surfaceTask(createTask({ id: 't2', type: 'script', commands: [['git', 'push']] })))).not.toHaveProperty('outsideCheckout');
+  });
+});
+
 describe('a started task on the wire', () => {
   it('carries its attempted mark with the plan and with a status update, and nothing on a task never run', () => {
     const started = createTask({ id: 't1', title: 'Build', attempted: true });

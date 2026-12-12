@@ -9,9 +9,10 @@ import { expectNoHumanWait, fakeClock, hasGit, runScenario, task, type RunnerSte
  * nobody at the keyboard. A repository the run never touched takes no merge,
  * so nothing its user does there holds the run (ADR-0042). One the run did
  * touch, taken off the branch the run started on, holds the merge until it is
- * back: at Act Ordewell looks again by itself, on a growing schedule and
- * without touching the checkout, and merges once it is; below Act the merge
- * waits for the user, as it always has.
+ * back: at every supervisor level Ordewell looks again by itself, on a growing
+ * schedule and without touching the checkout, and merges once it is. One the
+ * user committed over the same lines waits for the user, and is tried again
+ * once their checked-out HEAD moves there.
  */
 
 const MINUTE = 60_000;
@@ -59,12 +60,12 @@ describe.skipIf(!hasGit)('a repository the run never touched', () => {
 });
 
 describe.skipIf(!hasGit)('a repository the run touched, taken off its branch', () => {
-  it('holds the merge at Act until it is back on its branch, then merges by itself, telling the user once', async () => {
+  it.each(['act', 'watch', 'off'] as const)('holds the merge at %s until it is back on its branch, then merges by itself, telling the user once', async (supervisorLevel) => {
     const clock = fakeClock();
     let elsewhere = '';
     let movedAt = 0;
     const result = await runScenario({
-      workspace: 'git-group', supervisorLevel: 'act', autonomy: 'full', autorun: true, clock,
+      workspace: 'git-group', supervisorLevel, autonomy: 'full', autorun: true, clock,
       settings: { mergeAtGatesAutomatically: true },
       afterConclusionMs: 45 * MINUTE,
       plan: [task('t1', 1)],
@@ -97,29 +98,10 @@ describe.skipIf(!hasGit)('a repository the run touched, taken off its branch', (
     expect(result.waits[0]).toMatchObject({ kind: 'awaiting-user', source: 'merge-all' });
   });
 
-  it.each(['watch', 'off'] as const)('at %s, keeps the merge for the user, as it always has', async (supervisorLevel) => {
-    const result = await runScenario({
-      workspace: 'git-group', supervisorLevel, autonomy: 'full', autorun: true,
-      settings: { mergeAtGatesAutomatically: true },
-      plan: [task('t1', 1)],
-      runnerScript: {
-        t1: touchesApp((root) => {
-          const app = join(root, 'app');
-          git(app, 'checkout', '-q', '-b', 'elsewhere');
-          setTimeout(() => git(app, 'checkout', '-q', 'main'), 1.5 * MINUTE);
-        }),
-      },
-      horizonMs: 45 * MINUTE,
-    });
-
-    expect(merges(result)).toEqual(['blocked']);
-    expect(result.openWaits).toContainEqual(expect.objectContaining({ source: 'merge-all' }));
-    expect(() => readFileSync(join(result.workspace, 'app', 'feature.txt'))).toThrow();
-  });
 });
 
 describe.skipIf(!hasGit)('a repository the run touched, where the user committed over the same lines', () => {
-  it('is no wait the checkout clears: at Act the supervisor is woken, as it always was, and nothing is retried', async () => {
+  it('is no wait the checkout clears: at Act the supervisor is woken, as it always was, and nothing is retried while the user\'s HEAD stays', async () => {
     const wakes: string[] = [];
     const result = await runScenario({
       workspace: 'git-group', supervisorLevel: 'act', autonomy: 'full', autorun: true,
@@ -140,8 +122,44 @@ describe.skipIf(!hasGit)('a repository the run touched, where the user committed
     expect(merges(result)).toEqual(['blocked']);
     expect(wakes.some((m) => m.includes('automatic Merge all at the end of the run stopped'))).toBe(true);
     expect(result.openWaits).toContainEqual(expect.objectContaining({ source: 'merge-all' }));
-    expect(result.openWaits.find((w) => w.source === 'merge-all')?.reason).not.toMatch(/looks again/);
+    expect(result.openWaits.find((w) => w.source === 'merge-all')?.reason).toMatch(/app would conflict in README\.md: put that right with git\. Ordewell tries again by itself once your checked-out branch moves in app, or when you use Merge all\./);
     expect(readFileSync(join(result.workspace, 'app', 'README.md'), 'utf8')).toBe('app, by hand\n');
+  });
+
+  it.each(['act', 'off'] as const)('at %s, is tried again once the user moves their HEAD there, and merges, telling them once', async (supervisorLevel) => {
+    const clock = fakeClock();
+    let resolvedAt = 0;
+    const result = await runScenario({
+      workspace: 'git-group', supervisorLevel, autonomy: 'full', autorun: true, clock,
+      settings: { mergeAtGatesAutomatically: true },
+      plan: [task('t1', 1)],
+      runnerScript: {
+        t1: [
+          { do: 'write', file: join('app', 'README.md'), content: 'app, by the run\n' },
+          { do: 'user', act: (root) => {
+            const app = join(root, 'app');
+            writeFileSync(join(app, 'README.md'), 'app, by hand\n');
+            git(app, 'commit', '-qam', 'by hand');
+            // The user settles it their way a minute and a half on: their branch now says what the run's does.
+            setTimeout(() => {
+              writeFileSync(join(app, 'README.md'), 'app, by the run\n');
+              git(app, 'commit', '-qam', 'take the run\'s');
+              resolvedAt = clock.elapsed();
+            }, 1.5 * MINUTE);
+          } },
+          { do: 'complete' },
+        ],
+      },
+      afterConclusionMs: 45 * MINUTE,
+    });
+
+    expect(merges(result)).toEqual(['blocked', 'merged']);
+    // Looked at a minute on (no move yet), then two more: the move is seen at the second look.
+    expect(result.elapsedMs - resolvedAt).toBeLessThan(2 * MINUTE);
+    const app = join(result.workspace, 'app');
+    expect(readFileSync(join(app, 'README.md'), 'utf8')).toBe('app, by the run\n');
+    expect(git(app, 'status', '--porcelain')).toBe('');
+    expect(result.notified).toHaveLength(1);
   });
 });
 

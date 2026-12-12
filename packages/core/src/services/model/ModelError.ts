@@ -22,6 +22,8 @@ export interface ModelErrorInit {
   code?: string;
   /** The request parameter the provider blamed, where it named one. */
   param?: string;
+  /** An aggregator's canonical error type (OpenRouter's `error_type`), where it gave one. */
+  errorType?: string;
   /** `rate-limited`: how long the provider asked to wait, from Retry-After or its reset headers. */
   retryAfterMs?: number;
   /** `usage-limit`: when the quota resets (epoch ms), where the provider said. */
@@ -38,6 +40,7 @@ export class ModelError extends Error {
   readonly status?: number;
   readonly code?: string;
   readonly param?: string;
+  readonly errorType?: string;
   readonly retryAfterMs?: number;
   readonly resetsAt?: number;
   readonly network?: boolean;
@@ -50,6 +53,7 @@ export class ModelError extends Error {
     if (init.status !== undefined) this.status = init.status;
     if (init.code !== undefined) this.code = init.code;
     if (init.param !== undefined) this.param = init.param;
+    if (init.errorType !== undefined) this.errorType = init.errorType;
     if (init.retryAfterMs !== undefined) this.retryAfterMs = init.retryAfterMs;
     if (init.resetsAt !== undefined) this.resetsAt = init.resetsAt;
     if (init.network) this.network = true;
@@ -59,6 +63,25 @@ export class ModelError extends Error {
 
 export function isModelError(err: unknown): err is ModelError {
   return err instanceof ModelError;
+}
+
+// The ways a provider words its refusal of an image its model cannot read:
+// OpenRouter's (no upstream of the model takes one), Anthropic's, OpenAI's,
+// Gemini's, and an OpenAI-compatible server's that parses no image part at all.
+// Not `invalid_image`: OpenRouter and OpenAI both mean by it an image that is
+// corrupt or unreadable, sent to a model that reads images.
+const IMAGE_REFUSAL = new RegExp([
+  'no endpoints found that support image input',
+  'does not support image input',
+  'image_url is only supported by certain models',
+  'image input modality is not enabled',
+  'unknown variant `image_url`',
+].join('|'), 'i');
+
+/** The provider refused the request because the model cannot read the image it carried. */
+export function refusesImages(err: unknown): boolean {
+  if (!isModelError(err) || err.kind !== 'bad-request') return false;
+  return IMAGE_REFUSAL.test(err.message);
 }
 
 /** A failed HTTP exchange, as an adapter reads it off its SDK's error. */
@@ -120,6 +143,7 @@ export function classifyHttpFailure(failure: HttpFailure, now: number = Date.now
     cause: failure.cause,
     ...(failure.code !== undefined && failure.code !== null ? { code: String(failure.code) } : {}),
     ...(failure.param ? { param: failure.param } : {}),
+    ...(upstream?.errorType ? { errorType: upstream.errorType } : {}),
   };
   // A mid-stream error carries no status, but OpenRouter puts the HTTP one in its code.
   const status = failure.status ?? (typeof failure.code === 'number' && isHttpError(failure.code) ? failure.code : undefined);

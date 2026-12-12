@@ -1,6 +1,6 @@
 import type { RunnerId } from '@ordewell/core';
 import type {
-  ChildCheckpointAnswer, IsolationActionKind, SettingsChange, TaskDraft, TaskEdit, WebviewToHost,
+  ChildCheckpointAnswer, IsolationActionKind, SentFile, SettingsChange, TaskDraft, TaskEdit, WebviewToHost,
 } from '../shared/protocol';
 import { isBuiltinSlashCommand } from '../shared/slashCommands';
 import { ChatSessionHost, type SessionPort } from './ChatSessionHost';
@@ -43,6 +43,8 @@ export interface ChatHostPort {
   slashCommand(text: string): Promise<void>;
   /** Stop the planner turn in flight, if any. */
   stopPlanning(): void | Promise<void>;
+  /** Remove attachments: the session's files go, and the chat is redrawn from the transcript that names them. */
+  removeAttachments(): Promise<void>;
   newSession(): void | Promise<void>;
   setPlanner(provider: string, requestId: string): Promise<void>;
   setPlannerModel(modelId: string, effort: string | undefined): Promise<void>;
@@ -55,9 +57,10 @@ export interface ChatHostPort {
   answerCheckpoint(answer: CheckpointAnswerMessage): Promise<void>;
   /** Answered back with `escalationAnswered`, refused or not. */
   answerEscalation(answer: EscalationAnswerMessage): Promise<void>;
-  editTask(taskId: string, edit: TaskEdit): Promise<void>;
-  removeTask(taskId: string): Promise<void>;
-  addTask(draft: TaskDraft): Promise<void>;
+  /** `revision`: the plan the edit was made on; a session with one client may ignore it. */
+  editTask(taskId: string, edit: TaskEdit, revision?: string): Promise<void>;
+  removeTask(taskId: string, revision?: string): Promise<void>;
+  addTask(draft: TaskDraft, revision?: string): Promise<void>;
   taskMessage(message: TaskComposerMessage): void | Promise<void>;
   /** Answered back with `taskCommands`. */
   taskCommands(taskId: string): void | Promise<void>;
@@ -126,20 +129,26 @@ export class ChatRouter {
         return;
       case 'sendMessage':
         if (msg.again) await this.chat.sendAgain(msg.text, msg.runners);
-        else await this.send(msg.text, msg.typed ?? false, msg.runners);
+        else await this.send(msg.text, msg.typed ?? false, msg.runners, msg.attachments);
         return;
       // Typed while the chat saw a turn in flight: one that has ended since
       // leaves nothing to wait for, and it goes as typed, a slash command included.
       case 'holdPrompt':
-        if (!this.chat.hold(msg.text)) await this.send(msg.text, true, undefined);
+        if (!(await this.chat.hold(msg.text, msg.attachments))) await this.send(msg.text, true, undefined, msg.attachments);
         return;
       case 'unsendPrompt':
-        this.chat.unsend(msg.toComposer);
+        await this.chat.unsend(msg.toComposer);
+        return;
+      case 'unqueuePrompt':
+        await this.chat.unqueue(msg.id, msg.toComposer);
         return;
       // A built-in is the host's to run either way; it never stops a turn.
       case 'sendMessageNow':
         if (isBuiltinSlashCommand(msg.text)) await this.send(msg.text, true, undefined);
-        else await this.chat.sendNow(msg.text);
+        else await this.chat.sendNow(msg.text, msg.attachments);
+        return;
+      case 'removeAttachments':
+        await port.removeAttachments();
         return;
       // A Retry compaction is a planner turn the chat did not send, so nothing
       // else releases what was typed while it ran.
@@ -184,13 +193,13 @@ export class ChatRouter {
         await port.answerEscalation(msg);
         return;
       case 'editTask':
-        await port.editTask(msg.taskId, msg.edit);
+        await port.editTask(msg.taskId, msg.edit, ...(msg.revision === undefined ? [] : [msg.revision] as const));
         return;
       case 'removeTask':
-        await port.removeTask(msg.taskId);
+        await port.removeTask(msg.taskId, ...(msg.revision === undefined ? [] : [msg.revision] as const));
         return;
       case 'addTask':
-        await port.addTask(msg.draft);
+        await port.addTask(msg.draft, ...(msg.revision === undefined ? [] : [msg.revision] as const));
         return;
       case 'sendTaskMessage':
       case 'sendTaskMessageNow':
@@ -253,9 +262,9 @@ export class ChatRouter {
    * such as `/compact` is a planner turn the chat did not send. Any other
    * `/word` is a skill the planner resolves, a button's included.
    */
-  private async send(text: string, typed: boolean, runners: readonly RunnerId[] | undefined): Promise<void> {
+  private async send(text: string, typed: boolean, runners: readonly RunnerId[] | undefined, files?: readonly SentFile[]): Promise<void> {
     if (!isBuiltinSlashCommand(text)) {
-      await this.chat.send(text, typed, runners);
+      await this.chat.send(text, typed, runners, files);
       return;
     }
     try {

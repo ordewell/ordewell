@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { Server } from 'http';
 import type { Duplex } from 'stream';
+import { attachmentsRoute } from './routes/attachments';
 import { childrenRoute } from './routes/children';
 import { sessionsRoute } from './routes/sessions';
 import { plansRoute } from './routes/plans';
@@ -26,6 +27,7 @@ import {
   createUserGit,
   createWorkspaceReader,
   landingRuns,
+  type OkResponse,
   type ServerInfoResponse,
   type UserGit,
   type WorkspaceReader,
@@ -49,6 +51,8 @@ export function createApp(
   admission: AdmissionContext,
   reader: WorkspaceReader = createWorkspaceReader({ config: new WebConfig() }),
   userGit: UserGit = userGitFor(pool, reader),
+  /** The daemon's own shutdown; absent, as in an app a test builds, nothing serves a stop. */
+  stop?: () => void,
 ) {
   const app = new Hono();
 
@@ -80,10 +84,22 @@ export function createApp(
     version: serverVersion(),
     contract: DAEMON_CONTRACT,
     live: pool.workLive(),
+    runLive: pool.runLive(),
   } satisfies ServerInfoResponse));
+
+  // `ordewell stop --server` asks here when the OS refuses its signal: a
+  // daemon an administrator's ssh session started runs elevated on Windows,
+  // and the user's own session may not terminate it, but may hold its token.
+  app.post('/api/server/shutdown', (c) => {
+    if (!stop) return c.json({ ok: false, message: 'This server cannot be stopped on request.' }, 501);
+    // After the answer has left: the shutdown exits the process.
+    setTimeout(stop, 100);
+    return c.json({ ok: true } satisfies OkResponse);
+  });
 
   app.route('/api/sessions', sessionsRoute(pool));
   app.route('/api/sessions', childrenRoute(pool));
+  app.route('/api/sessions', attachmentsRoute(pool));
   // A run's reads come first: they read the named workspace's saved run, never
   // the pool (ADR-0064 R2), and Hono runs handlers in the order they were
   // mounted, so the plans router's live-session guard never reaches them.
@@ -107,7 +123,8 @@ export function createApp(
   return app;
 }
 
-export function attachWsHandler(server: Server, pool: OrchestratorPool, admission: AdmissionContext) {
+/** Answers how many sockets are open, which is who is following something here. */
+export function attachWsHandler(server: Server, pool: OrchestratorPool, admission: AdmissionContext): () => number {
   const handler = createWsHandler(pool);
   server.on('upgrade', (request, socket, head) => {
     const decision = decideAdmission({
@@ -128,6 +145,7 @@ export function attachWsHandler(server: Server, pool: OrchestratorPool, admissio
       socket.destroy();
     }
   });
+  return handler.connected;
 }
 
 const REASON_PHRASE: Record<number, string> = { 401: 'Unauthorized', 403: 'Forbidden' };

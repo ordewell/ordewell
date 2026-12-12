@@ -1,4 +1,4 @@
-import type { AccountLimitSnapshot, GlobalRunSettings, IsolationPreview,
+import type { AccountLimitSnapshot, AttachedName, Attachment, AttachmentMime, GlobalRunSettings, IsolationPreview,
   AiProvider, RunnerAuth, RunnerCommand, RunnerReadiness, RunnerSignIn, DisplayBlock, DiscoveredModel, PromptHold, RunnerId, RunActivity, RunView, SurfacePlan,
   TaskModelAssignment, ChildPlanEntry, ChildPlanView, CardEdit,
 } from '@ordewell/core';
@@ -53,6 +53,40 @@ export interface ModelOption {
   apiProvider?: AiProvider;
   description?: string;
   pricing?: string;
+  /** Whether the model reads images, where its catalog lists its inputs; absent when unknown. */
+  readsImages?: boolean;
+}
+
+/**
+ * A file pasted or dropped on the composer, as it is sent: an image already
+ * shrunk to its caps, its bytes in base64. The host uploads it to the session
+ * and sends the message with what the upload answered.
+ */
+export interface ComposerFile {
+  name: string;
+  mime: AttachmentMime;
+  data: string;
+}
+
+/**
+ * A file the session keeps already, given back to the composer with its words
+ * (a rewind, a prompt taken back): it goes again by reference, never uploaded
+ * twice, since the composer holds no bytes for it.
+ */
+export interface KeptFile {
+  kept: Attachment;
+}
+
+/** A file as the composer sends it: new bytes to upload, or one the session keeps. */
+export type SentFile = ComposerFile | KeptFile;
+
+/** One message of the shared planner queue; `own` marks this client's. */
+export interface SharedPrompt {
+  id: string;
+  text: string;
+  own: boolean;
+  /** The files it was sent with, by name: a Send now takes only as many messages as the cap on a message's files allows. */
+  attachments?: AttachedName[];
 }
 
 /**
@@ -133,12 +167,18 @@ export type WebviewToHost =
       typed?: boolean;
       /** Try Again's: the message of a turn that failed, sent as it was, and shown already. */
       again?: boolean;
+      /** The files pasted or dropped with it, or given back to the composer; with any, `text` may be empty. */
+      attachments?: SentFile[];
     }
   | { type: 'sendSystemCommand'; command: SystemCommand; taskId?: string; requestId?: number }
-  | { type: 'editTask'; taskId: string; edit: TaskEdit }
+  // `revision`: the plan the edit was made on, which a host sharing the session
+  // refuses once it has changed (ADR-0084 M8).
+  | { type: 'editTask'; taskId: string; edit: TaskEdit; revision?: string }
   /** Asks the host to remove a task; the host confirms first, naming what depends on it. */
-  | { type: 'removeTask'; taskId: string }
-  | { type: 'addTask'; draft: TaskDraft }
+  | { type: 'removeTask'; taskId: string; revision?: string }
+  | { type: 'addTask'; draft: TaskDraft; revision?: string }
+  /** Remove a message from the queue every client of the session shares, whoever queued it. */
+  | { type: 'unqueuePrompt'; id: string; toComposer: boolean }
   /** The user's answer to a task paused at a checkpoint; a rejection resumes the agent with the reason. A delegated task's approval may carry words and a raise of its budget (ADR-0056 M5, M8). */
   | { type: 'answerCheckpoint'; /** This answer's own identity, which its `checkpointResult` names back. */ answerId: string; taskId: string; approved: boolean; reason?: string; raiseTokens?: number }
   /** A user message to a structured task (ADR-0018): queued behind its turn, or delivered at once if it waits for input. */
@@ -160,7 +200,7 @@ export type WebviewToHost =
    * A prompt typed while the planner answers. The host holds it and sends it
    * when the turn ends — or at once, if the turn ended before this arrived.
    */
-  | { type: 'holdPrompt'; text: string }
+  | { type: 'holdPrompt'; text: string; attachments?: SentFile[] }
   /**
    * Take back the newest queued prompt. With `toComposer`, the composer was
    * empty and the host answers with `promptUnsent` to fill it; otherwise the
@@ -173,7 +213,9 @@ export type WebviewToHost =
    * `text` last. `text` is the composer's and may be empty. With no turn
    * running it is a plain send.
    */
-  | { type: 'sendMessageNow'; text: string }
+  | { type: 'sendMessageNow'; text: string; attachments?: SentFile[] }
+  /** Remove attachments: delete every file the session's messages were sent with, leaving each one's name in its message. */
+  | { type: 'removeAttachments' }
   | { type: 'ready' }
   /** The user's answer to an escalation in the inbox; the host asks the Session and replies with `escalationAnswered`. */
   | ({ type: 'answerEscalation' } & EscalationAnswer)
@@ -291,8 +333,14 @@ export type HostToWebview =
   | { type: 'taskOutput'; taskId: string; text: string }
   /** The queued prompts the host is holding for the next planner turn, oldest first. */
   | { type: 'heldPrompts'; prompts: PromptHold }
-  /** Queued text the host gave back, to go above whatever is in the input. */
-  | { type: 'promptUnsent'; text: string }
+  /** The planner queue every client of the session shares, oldest first (ADR-0084 M8). */
+  | { type: 'sharedQueue'; queue: SharedPrompt[] }
+  /**
+   * Queued text the host gave back, to go above whatever is in the input, with
+   * the files it was sent with: the session keeps them already, so the
+   * composer sends them again as they are (see {@link KeptFile}).
+   */
+  | { type: 'promptUnsent'; text: string; attachments?: Attachment[] }
   /**
    * The host sent what was held as the next turn's message, as the user's own
    * send would: what the turn before it failed with, and its Try Again, are over.

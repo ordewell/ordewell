@@ -49,6 +49,7 @@ const SHAPES: Record<ExecutionCommandName, Record<string, Field>> = {
     commands: { kind: 'commandLines' },
     script: { kind: 'string' },
     timeoutMs: { kind: 'number' },
+    outsideCheckout: { kind: 'boolean' },
     dependencies: { kind: 'strings' },
   },
 };

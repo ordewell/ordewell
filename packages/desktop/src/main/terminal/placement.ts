@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs';
 import type { RouteId, RouteParams } from '../../shared/routes';
 import { taskOf, terminalScopeDecision, type TerminalScope } from '../../shared/terminalScope';
-import { resolveTarget } from '../shell';
+import { resolveRemoteTarget, resolveTarget, type Resolved } from '../shell';
 
 /**
  * The directory a terminal starts in. The page names a repo and a scope and
@@ -16,10 +16,22 @@ export type Placement = { ok: true; cwd: string; scope: TerminalScope } | { ok: 
 
 export interface PlacementDeps {
   call(routeId: RouteId, params: RouteParams): Promise<{ ok: boolean; data?: unknown; error?: string }>;
+  /** The folder a repo of the workspace names, or why it names none. */
+  locate(workspace: string, target: { repo: unknown }): Resolved;
   isDirectory(path: string): boolean;
 }
 
-export const fileSystemPlacement: Pick<PlacementDeps, 'isDirectory'> = {
+/**
+ * A folder on another machine: its path is only checked as text, and the
+ * command run there says when it is gone (ADR-0084 M10).
+ */
+export const remotePlacement: Pick<PlacementDeps, 'locate' | 'isDirectory'> = {
+  locate: resolveRemoteTarget,
+  isDirectory: () => true,
+};
+
+export const fileSystemPlacement: Pick<PlacementDeps, 'locate' | 'isDirectory'> = {
+  locate: resolveTarget,
   isDirectory: (path) => {
     try {
       return statSync(path).isDirectory();
@@ -53,7 +65,7 @@ export async function placeTerminal(deps: PlacementDeps, workspace: string, repo
   if (!scope) return { ok: false, message: 'That is not a place a terminal can open.' };
 
   if (scope.kind === 'checkout') {
-    const resolved = resolveTarget(workspace, { repo });
+    const resolved = deps.locate(workspace, { repo });
     if (!resolved.ok) return { ok: false, message: resolved.message };
     return deps.isDirectory(resolved.path)
       ? { ok: true, cwd: resolved.path, scope }
@@ -64,8 +76,8 @@ export async function placeTerminal(deps: PlacementDeps, workspace: string, repo
   const decided = terminalScopeDecision(scope, undefined);
   if (scope.kind === 'integration') return refused(decided.ok ? 'No worktree.' : decided.reason);
 
-  // taskId and repo are checked as path segments and a repo name by the route builder and resolveTarget.
-  const checked = resolveTarget(workspace, { repo });
+  // taskId and repo are checked as path segments and a repo name by the route builder and locate.
+  const checked = deps.locate(workspace, { repo });
   if (!checked.ok) return { ok: false, message: checked.message };
   const session = await deps.call('sessions.get', { id: scope.sessionId, workspace });
   if (!session.ok) return refused('Could not read the run to check that the task is stopped.');

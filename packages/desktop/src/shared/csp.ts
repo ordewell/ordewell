@@ -12,7 +12,12 @@ export const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
  * The built app's policy. Nothing reaches the network: every daemon request
  * goes through main, so `connect-src` is `'none'`, and there is no remote
  * script, style, frame or form target. Monaco's web workers load from
- * `script-src 'self'`, since `worker-src` falls back to it.
+ * `script-src 'self'`, since `worker-src` falls back to it, and so does pdf.js's.
+ *
+ * A file preview draws an image or a video from a `blob:` the page made of
+ * bytes main already handed it (ADR-0064, Previews): a blob URL names memory
+ * of this page, never the network or the disk, so `img-src` and `media-src`
+ * take it and nothing else is opened.
  */
 export function productionCsp(): string {
   return [
@@ -23,7 +28,8 @@ export function productionCsp(): string {
     // run no script, and with connect-src 'none' and no remote img-src or
     // font-src they have nowhere to send anything; script-src stays 'self'.
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
+    "img-src 'self' data: blob:",
+    "media-src blob:",
     "font-src 'self'",
     "connect-src 'none'",
     "object-src 'none'",
@@ -44,7 +50,8 @@ export function developmentCsp(devOrigin: string): string {
     "default-src 'none'",
     `script-src 'self' 'unsafe-inline' ${devOrigin}`,
     `style-src 'self' 'unsafe-inline' ${devOrigin}`,
-    `img-src 'self' data: ${devOrigin}`,
+    `img-src 'self' data: blob: ${devOrigin}`,
+    'media-src blob:',
     `font-src 'self' ${devOrigin}`,
     `connect-src ${devOrigin} ${socket}`,
     "object-src 'none'",

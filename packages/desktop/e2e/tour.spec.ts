@@ -186,7 +186,8 @@ function inPageChecks(loadingSource: string): PageChecks {
   };
   const shown = (el: Element): boolean => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
   // Monaco parks its screen-reader live region off-screen on purpose: it is the editor's, not a layout fault.
-  const foreignSelector = '.monaco-editor, .monaco-aria-container, .xterm';
+  // A preview's viewer draws a canvas or a library's own DOM (a PDF page, a Word document), marked `.preview-foreign`.
+  const foreignSelector = '.monaco-editor, .monaco-aria-container, .xterm, .preview-foreign';
   const foreign = (el: Element): boolean => el.closest(foreignSelector) !== null;
   // A modal's scrim lies over the whole window by design, so what it covers is not a fault.
   const overlay = '[role="dialog"], [role="menu"], [role="listbox"], .frame-popover, .frame-scrim';

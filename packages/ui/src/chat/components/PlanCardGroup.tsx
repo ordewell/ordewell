@@ -42,7 +42,7 @@ interface PlanCardGroupProps {
   taskSkills?: { name: string; description: string }[];
   onSkillsChange?: (taskId: string, skills: string[]) => void;
   onRemoveTask?: (taskId: string) => void;
-  onPromptChange?: (taskId: string, prompt: string) => void;
+  onPromptChange?: (taskId: string, prompt: string, revision?: string) => void;
   onRetry?: (taskId: string) => void;
   /** Each signed-out agent's way in, keyed by runner id, for the cards whose task failed on it. */
   runnerSignIn?: Readonly<Record<string, RunnerSignInView>>;

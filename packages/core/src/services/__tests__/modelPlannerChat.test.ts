@@ -1,10 +1,13 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import type { IConfig } from '../../interfaces/IConfig';
 import type { IFileSystem } from '../../interfaces/IFileSystem';
 import { fakeFileSystem } from '../../testing';
 import { OpenAiService } from '../OpenAiService';
 import { PlannerClients, plannerEffort, plannerRequest, streamReply, usageRecordOf, type PlannerMessage } from '../modelPlannerChat';
-import { createModelClient, ModelError, type ModelClient, type ModelEvent, type ModelRequest, type ToolDefinition } from '../model';
+import { createModelClient, ModelError, type ImageMemory, type ModelClient, type ModelClientOptions, type ModelEvent, type ModelRequest, type ToolDefinition } from '../model';
 
 const tool: ToolDefinition = { name: 'read_file', description: 'Read a file.', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } };
 
@@ -131,6 +134,15 @@ describe('the planner\'s transport', () => {
     expect(sent).toEqual([expect.stringMatching(/^http:\/\/127\.0\.0\.1:9\/v1\/chat\/completions .*add a cache/s)]);
   });
 
+  it('hands every client it makes the session\'s memory of the models that refused an image', () => {
+    const images: ImageMemory = { refused: () => false, refuse: () => undefined };
+    const made: ModelClientOptions[] = [];
+    const clients = new PlannerClients((options) => { made.push(options); return createModelClient(options); }, images);
+    clients.get('openrouter', 'key', '');
+    clients.get('openrouter', 'another key', '');
+    expect(made.map((o) => o.images)).toEqual([images, images]);
+  });
+
   it('reaches a chat-completions provider through the global fetch by default, so a proxy set for it applies', async () => {
     const { fetch, sent } = recording();
     vi.stubGlobal('fetch', fetch);
@@ -165,6 +177,52 @@ describe('a usage limit on the API planner (ADR-0044)', () => {
     });
 
     expect(reply).toMatchObject({ kind: 'message', failed: true, usageLimit: { resetsAt: '2026-11-15T03:00:00.000Z' } });
+  });
+});
+
+describe('the user\'s files to an API planner', () => {
+  it('go as parts of the user message they came with, at the opening and on a reply, and not on a corrective request', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ordewell-api-planner-files-'));
+    try {
+      const png = join(dir, 'shot.png');
+      writeFileSync(png, Buffer.from('89504e470d0a1a0a', 'hex'));
+      const file = { kind: 'image' as const, mime: 'image/png' as const, path: png, name: 'shot.png', width: 3, height: 2 };
+      const requests: ModelRequest[] = [];
+      const replies = ['Seen.', '', 'A red border.'];
+      const client: ModelClient = {
+        provider: 'openai',
+        dialect: 'responses',
+        async *stream(request): AsyncIterable<ModelEvent> {
+          requests.push(JSON.parse(JSON.stringify(request)) as ModelRequest);
+          yield { type: 'text-delta', text: replies[requests.length - 1] ?? 'Done.' };
+          yield { type: 'finish', reason: 'stop' };
+        },
+      };
+      const config = { aiProvider: 'openai', orchestratorModel: 'openai:gpt-5', getProviderBaseUrl: () => '', getProviderApiKey: () => 'sk-test' } as unknown as IConfig;
+      const svc = new OpenAiService(config, { modelClient: () => client });
+
+      await svc.startConversation({ goal: 'fix this screen', runners: ['claude-code'], modelsByRunner: {}, fs: fakeFileSystem() as IFileSystem, onProgress: () => {}, initialFiles: [file] });
+      await svc.continueConversation('what is wrong in this screenshot', () => {}, undefined, [file]);
+
+      const image = { type: 'image', mime: 'image/png', data: Buffer.from('89504e470d0a1a0a', 'hex').toString('base64'), name: 'shot.png', width: 3, height: 2 };
+      const userParts = (r: ModelRequest) => r.messages.filter((m) => m.role === 'user').map((m) => (m as { parts?: unknown[] }).parts);
+      expect(userParts(requests[0])).toEqual([[image]]);
+      // The opening, the reply, and the nudge its empty answer drew, which carries no file of its own.
+      expect(requests).toHaveLength(3);
+      expect(requests[1].messages.at(-1)).toMatchObject({ role: 'user', parts: [image] });
+      const last = requests[2];
+      expect(userParts(last).filter(Boolean)).toEqual([[image], [image]]);
+      expect(last.messages.at(-1)).not.toHaveProperty('parts');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('are joined with the user turn they merge into, as the Gemini planner sends them', () => {
+    const image = { type: 'image' as const, mime: 'image/png' as const, data: 'AA==' };
+    const messages: PlannerMessage[] = [{ role: 'user', content: 'goal', parts: [image] }, { role: 'user', content: 'budgets' }];
+    expect(plannerRequest(messages, { model: 'm', tools: [], maxOutputTokens: 10, mergeSameRole: true }).messages).toEqual([{ role: 'user', text: 'goal\n\nbudgets', parts: [image] }]);
+    expect(plannerRequest(messages, { model: 'm', tools: [], maxOutputTokens: 10 }).messages[0]).toEqual({ role: 'user', text: 'goal', parts: [image] });
   });
 });
 

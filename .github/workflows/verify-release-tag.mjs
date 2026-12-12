@@ -35,20 +35,17 @@ for (const pkgPath of packages) {
   }
 }
 
-// Internal packages are released in lockstep. Checking versions alone is not
-// enough: for 0.x, `^0.10.12` excludes 0.11.0, so a minor bump tagged here
-// would still publish a CLI or extension that resolves the previous core (or
-// web). cli-alias pins @ordewell/cli exactly — its bin is the published entry
-// point — while every other internal dependency must be `^<version>`.
-const cliAliasPath = 'packages/cli-alias/package.json';
+// Internal packages are released in lockstep, so every internal dependency is
+// pinned to exactly this version. Checking versions alone is not enough, and a
+// range is too loose: `^0.16.1` let `npm i ordewell@0.16.1` resolve core and
+// web 0.16.2, and run a daemon that reported the newer version.
 for (const pkgPath of packages.slice(1)) {
   const pkg = JSON.parse(readFileSync(join(process.cwd(), pkgPath), 'utf8'));
   for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
     for (const [dep, range] of Object.entries(pkg[field] ?? {})) {
       if (!dep.startsWith('@ordewell/')) continue;
-      const expected = pkgPath === cliAliasPath ? version : `^${version}`;
-      if (range !== expected) {
-        failures.push(`${pkgPath}: ${dep} is ${range}, expected ${expected}`);
+      if (range !== version) {
+        failures.push(`${pkgPath}: ${dep} is ${range}, expected ${version}`);
       }
     }
   }

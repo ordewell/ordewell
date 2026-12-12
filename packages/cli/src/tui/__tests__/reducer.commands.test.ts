@@ -523,6 +523,8 @@ describe('sessions', () => {
 
   it('/delete removes a session by id', () => {
     expect(run('/delete session-9').effects).toEqual([{ type: 'deleteSession', sessionId: 'session-9' }]);
+    expect(run('/delete session-9 --discard-unmerged').effects).toEqual([{ type: 'deleteSession', sessionId: 'session-9', discardUnmerged: true }]);
+    expect(run('/delete --discard-unmerged').effects).toEqual([]);
   });
 
   it('/new asks for confirmation when there is a plan to lose', () => {

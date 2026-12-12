@@ -55,6 +55,8 @@ export class AgentDetection {
   private run = 0;
   /** Set while a failed detection waits for the daemon to be back, to try once more on its own. */
   private offStatus: (() => void) | null = null;
+  /** The newest detection, settled once its reads are. */
+  private detecting: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly workspace: string,
@@ -82,17 +84,40 @@ export class AgentDetection {
   }
 
   /**
+   * Read again what is already drawn, as a settings change asks (ADR-0084 M8),
+   * this window's own save among them: nothing goes back to loading, so a
+   * picker that is open stays so, and a read that fails leaves what is shown.
+   * A detection under way is waited out rather than overtaken, since its
+   * caller answers once what it read is drawn.
+   */
+  async reread(): Promise<void> {
+    for (let waited: Promise<unknown> | null = null; waited !== this.detecting;) {
+      waited = this.detecting;
+      await waited;
+    }
+    await this.detect({ quiet: true });
+  }
+
+  /**
    * Detect again; a detection still under way is overtaken, its late answers
    * dropped. `refresh` is the user asking: the daemon then asks every runner
    * for its models again rather than answering from what it holds.
    */
-  async detect({ refresh = false }: { refresh?: boolean } = {}): Promise<void> {
+  detect(options: { refresh?: boolean; quiet?: boolean } = {}): Promise<void> {
+    const detection = this.read(options);
+    this.detecting = detection.catch(() => undefined);
+    return detection;
+  }
+
+  private async read({ refresh = false, quiet = false }: { refresh?: boolean; quiet?: boolean }): Promise<void> {
     const run = ++this.run;
     const current = () => run === this.run;
     this.offStatus?.();
     this.offStatus = null;
-    this.emit({ type: 'agentDetection', state: 'detecting' });
-    this.emit({ type: 'modelDiscovery', state: 'loading' });
+    if (!quiet) {
+      this.emit({ type: 'agentDetection', state: 'detecting' });
+      this.emit({ type: 'modelDiscovery', state: 'loading' });
+    }
     const workspace = { workspace: this.workspace };
     const sessionId = this.sessionId?.();
     const settingsQuery = { workspace: this.workspace, ...(sessionId ? { sessionId } : {}) };
@@ -148,10 +173,11 @@ export class AgentDetection {
     };
     const runnersFailed = (error: unknown) => {
       // A list already drawn stays: only a detection with nothing to show has failed.
-      if (!current() || runners) return;
+      if (!current() || runners || quiet) return;
       this.emit({ type: 'agentDetection', state: 'failed', error: messageOf(error) });
     };
-    const listed = readRunners(false).then((data) => {
+    // A settings change probes no agent anew: the daemon's list as it stands says which are switched on.
+    const listed = readRunners(quiet).then((data) => {
       applyRunners(data);
       if (data.pendingRunners?.length) void followRunners(data).catch(runnersFailed);
     });
@@ -162,7 +188,7 @@ export class AgentDetection {
       this.showCatalog(models);
     };
     const catalogFailed = (error: unknown) => {
-      if (current()) this.emit({ type: 'modelDiscovery', state: 'failed', error: messageOf(error) });
+      if (current() && !quiet) this.emit({ type: 'modelDiscovery', state: 'failed', error: messageOf(error) });
     };
     // Detached from the detection, which has its answer: the slow runners land on their own.
     const followCatalog = async (first: ModelsResponse) => {
@@ -211,7 +237,7 @@ export class AgentDetection {
 
     const [found] = await Promise.allSettled([listed, catalog, chosen]);
     if (!current()) return;
-    if (found.status === 'rejected') {
+    if (found.status === 'rejected' && !quiet) {
       // The chat leaves "Loading…" on this, to show the failure.
       this.emit({ type: 'setConfiguredProviders', providers });
       this.emit({ type: 'agentDetection', state: 'failed', error: messageOf(found.reason) });

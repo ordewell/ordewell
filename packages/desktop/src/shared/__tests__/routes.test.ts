@@ -30,6 +30,14 @@ describe('buildRequest: the IPC allowlist', () => {
     });
   });
 
+  it("asks for a file's bytes through files.content's encoding, read from the checkout or a commit scope alike", () => {
+    expect(buildRequest('files.content', { workspace: '/w', repo: '.', scope: 'integration', sessionId: 's1', path: 'img/a b.png', encoding: 'base64' })).toEqual({
+      ok: true,
+      request: { method: 'GET', path: '/api/files/content?workspace=%2Fw&repo=.&scope=integration&sessionId=s1&path=img%2Fa+b.png&encoding=base64' },
+    });
+    expect(buildRequest('files.content', { workspace: '/w', path: 'a.png', mime: 'image/png' })).toEqual({ ok: false, error: 'files.content: unknown param mime' });
+  });
+
   it('fills path parameters as encoded segments', () => {
     expect(buildRequest('sessions.taskLog', { id: 'a b', taskId: 't#1' })).toEqual({
       ok: true,
@@ -77,6 +85,18 @@ describe('buildRequest: the IPC allowlist', () => {
     expect(built).toEqual({ ok: true, request: { method: 'POST', path: '/api/plans/s/converse/message', body: '{"message":"hi"}', turn: true } });
     const stop = buildRequest('plans.stop', { sessionId: 's' });
     expect(stop.ok && stop.request.turn).toBeFalsy();
+  });
+
+  it('reaches the composer\'s upload and Remove attachments, under the session', () => {
+    const file = { name: 'shot.png', mime: 'image/png', data: 'AAAA' };
+    expect(buildRequest('sessions.uploadAttachment', { id: 's', workspace: '/w' }, file)).toEqual({
+      ok: true,
+      request: { method: 'POST', path: '/api/sessions/s/attachments?workspace=%2Fw', body: JSON.stringify(file) },
+    });
+    expect(buildRequest('sessions.removeAttachments', { id: 's', workspace: '/w' })).toEqual({
+      ok: true,
+      request: { method: 'DELETE', path: '/api/sessions/s/attachments?workspace=%2Fw' },
+    });
   });
 
   it('builds a route with no params at all', () => {

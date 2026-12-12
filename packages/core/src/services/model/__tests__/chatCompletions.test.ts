@@ -4,7 +4,7 @@ import { ModelError } from '../ModelError';
 import { withRetry } from '../retry';
 import type { AiProvider } from '../../../interfaces/IConfig';
 import type { ModelEvent, ModelRequest } from '../types';
-import { BASE_REQUEST, collect, failure, fixture, refusal, replay, sse, type Replay } from './replay';
+import { BASE_REQUEST, collect, failure, fixture, refusal, replay, sse, WITH_FILES, type Replay } from './replay';
 
 const recorded = (name: string) => sse(fixture('chat-completions', name));
 
@@ -204,6 +204,32 @@ describe('chat-completions adapter: streams', () => {
     controller.abort(reason);
     const err = await failure(clientFor('groq', replay(recorded('text.sse'))), BASE_REQUEST, controller.signal);
     expect(err).toBe(reason);
+  });
+});
+
+describe('chat-completions adapter: files', () => {
+  it('sends an image as an image_url data URL and a PDF as a file with file_data, ahead of the text', async () => {
+    const transport = replay(recorded('text.sse'));
+    await collect(clientFor('openrouter', transport), WITH_FILES);
+    expect(transport.sent[0].body.messages).toEqual([
+      { role: 'system', content: 'You are a coding agent.' },
+      {
+        role: 'user',
+        content: [
+          { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } },
+          { type: 'file', file: { filename: 'spec.pdf', file_data: 'data:application/pdf;base64,JVBERi0xLjc=' } },
+          { type: 'text', text: 'What does this show?' },
+        ],
+      },
+    ]);
+  });
+
+  it('names an unnamed PDF and sends no empty text beside files', () => {
+    const body = requestBody('openai_compatible', { ...BASE_REQUEST, messages: [{ role: 'user', text: '', parts: [{ type: 'pdf', data: 'JVBERi0=' }] }] });
+    expect(body.messages.at(-1)).toEqual({
+      role: 'user',
+      content: [{ type: 'file', file: { filename: 'attachment.pdf', file_data: 'data:application/pdf;base64,JVBERi0=' } }],
+    });
   });
 });
 

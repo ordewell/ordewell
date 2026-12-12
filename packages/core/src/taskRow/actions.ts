@@ -21,6 +21,13 @@ interface ActionSubject {
   continuable?: boolean;
   /** A conflict repair of it will start by itself, which Stop withdraws (ADR-0015). */
   repairWaits?: unknown;
+  ops?: boolean;
+  /** The unmerged work its merge gate waits on (ADR-0020). */
+  mergeGate?: readonly string[];
+  /** A loop's check, or a task in a loop's body (ADR-0045). */
+  inLoop?: boolean;
+  /** A subtask of it has not completed or been skipped, so it would still run (ADR-0034). */
+  openSubtasks?: boolean;
 }
 
 type Rule = readonly [TaskRowAction, (task: ActionSubject) => boolean];
@@ -36,6 +43,18 @@ const RESUMABLE = (t: ActionSubject): boolean => PAUSED(t) && t.continuable === 
 /** Work that holds up what depends on it until someone acts: Skip lets the run go on without it. */
 const HOLDS_UP = (t: ActionSubject): boolean => t.status === 'failed' || t.status === 'blocked' || t.status === 'awaiting_user';
 
+/**
+ * The user's Skip of a top-level task that has not started (ADR-0029): the run
+ * goes on without it. Not where a skip does more than that: in a loop it closes
+ * or stops the loop (ADR-0045); at an ops or script task's merge gate it drops
+ * an outward effect (ADR-0053); on a parent its subtasks still run (ADR-0034).
+ */
+const UNSTARTED_SKIP = (t: ActionSubject): boolean => QUEUED(t)
+  && (t.type === 'ai' || t.type === 'user' || t.type === 'script')
+  && !t.inLoop
+  && !t.openSubtasks
+  && !((t.ops || t.type === 'script') && (t.mergeGate?.length ?? 0) > 0);
+
 /** There is something for a Stop to end: a runner, or a repair about to start one. */
 const STOPPABLE = (t: ActionSubject): boolean => t.status === 'in_progress' || !!t.repairWaits;
 
@@ -49,6 +68,8 @@ const TASK_RULES: readonly Rule[] = [
   // A manual task has no runner to report it done, so it can always be marked;
   // a skipped one's kept work can still be vouched for.
   ['complete', (t) => t.status === 'awaiting_user' || t.status === 'skipped' || t.type === 'user'],
+  // After a start or a mark, which a task not started is more often given.
+  ['skip', UNSTARTED_SKIP],
   ['uncomplete', (t) => t.status === 'completed'],
 ];
 

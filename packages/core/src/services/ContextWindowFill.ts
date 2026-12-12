@@ -1,4 +1,6 @@
-import type { ReportedWindow, UsageRecord } from '../models/Usage';
+import type { ReportedModel, UsageRecord } from '../models/Usage';
+import type { AiProvider } from '../interfaces/IConfig';
+import type { ImageMemory } from './model';
 import type { IRunner, IRunnerSession, StructuredEvent } from '../interfaces/IRunner';
 
 /**
@@ -22,31 +24,55 @@ export interface StreamModel {
  * a turn's last line, and a task is often one long turn, so without the
  * planner's or an earlier attempt's report on the same model the task would
  * have none for its whole run. Saved with the plan, so a reload knows them too.
+ * Each model's record also keeps whether its provider refused it an image.
  *
  * Holds only what a reporter stated — never a catalog's window, which the
  * catalog serves again, and never a table kept in Ordewell (ADR-0017 U1).
  */
 export class SessionWindows {
-  private readonly reported = new Map<string, ReportedWindow>();
+  private readonly reported = new Map<string, ReportedModel>();
 
   constructor(readonly catalog: CatalogWindow = () => undefined) {}
 
+  /**
+   * The models whose provider refused an image over the session, which a
+   * client sends the note in place of one: kept in the same record as the
+   * model's window, so a reload knows them too.
+   */
+  readonly images: ImageMemory = {
+    refused: (provider, model) => this.reported.get(modelKey(provider, model))?.readsImages === false,
+    refuse: (provider, model) => { this.record(provider, model).readsImages = false; },
+  };
+
   report(source: string, model: string, contextWindow: number): void {
     // 0 is a reporter saying it does not know, not a window.
-    if (contextWindow > 0) this.reported.set(modelKey(source, model), { source, model, contextWindow });
+    if (contextWindow > 0) this.record(source, model).contextWindow = contextWindow;
   }
 
   get(source: string, model: string): number | undefined {
     return this.reported.get(modelKey(source, model))?.contextWindow;
   }
 
-  snapshot(): ReportedWindow[] {
-    return [...this.reported.values()];
+  snapshot(): ReportedModel[] {
+    return [...this.reported.values()].map((r) => ({ ...r }));
   }
 
-  restore(saved: readonly ReportedWindow[] | undefined): void {
+  restore(saved: readonly ReportedModel[] | undefined): void {
     this.reported.clear();
-    for (const { source, model, contextWindow } of saved ?? []) this.report(source, model, contextWindow);
+    for (const { source, model, contextWindow, readsImages } of saved ?? []) {
+      if (contextWindow !== undefined) this.report(source, model, contextWindow);
+      if (readsImages === false) this.images.refuse(source as AiProvider, model);
+    }
+  }
+
+  private record(source: string, model: string): ReportedModel {
+    const key = modelKey(source, model);
+    let record = this.reported.get(key);
+    if (!record) {
+      record = { source, model };
+      this.reported.set(key, record);
+    }
+    return record;
   }
 
   clear(): void {

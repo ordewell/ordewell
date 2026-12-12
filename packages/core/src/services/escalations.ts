@@ -13,8 +13,9 @@ import type { PendingApproval } from './PendingApprovals';
 import type { RunMergeView } from './SessionMessage';
 import { redactAgentText } from '../utils/redactSecrets';
 import { andList, heldBehindRefusal, type ModeRefusal } from './modeRefusal';
-import { blockNotices } from './mergeResultNotice';
-import type { IsolationMergeBlock } from '../interfaces/IWorktreeIsolation';
+import { blockNotices, retriesWhen, stoppedForYou } from './mergeResultNotice';
+import type { MergeWaiting } from './MergeBlockWait';
+import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 
 /**
  * What an escalation waits on (ADR-0053). `approval`, `checkpoint`, `input`,
@@ -115,16 +116,17 @@ export interface EscalationRun {
   advancing: boolean;
   /** A Merge all is under way. */
   merging: boolean;
-  /** Ordewell merges at gates by itself: the setting is on, and no merge has stopped it. While {@link opsInCheckout} names a task, it waits for that task first. */
+  /** Ordewell merges at the gate of every approved task by itself, whether or not anything schedules the run: the setting is on, and no merge has stopped it. While {@link opsInCheckout} names a task, it waits for that task first. */
   autoMerges: boolean;
   /** The run's close merges what landed by itself, so nobody has to; a Stop or a merge that stopped ends this, and the wait is real. */
   mergesAtClose: boolean;
   /**
-   * What the user's checkout holds an automatic merge back with, which
-   * Ordewell looks at again by itself and merges past once it clears; null
-   * (or absent) when no stopped merge is waited out.
+   * What an automatic merge stopped on, which Ordewell looks at again by
+   * itself: `byItself` when the user's checkout holds it back until it
+   * clears, otherwise until the user acts, which moves a checked-out HEAD.
+   * Null (or absent) when no stopped merge is waited on.
    */
-  mergeWait?: readonly IsolationMergeBlock[] | null;
+  mergeWait?: MergeWaiting | null;
   /** What Merge all would merge now. */
   merge: RunMergeView | null;
   /** The checks that have not passed work Merge all would merge (ADR-0055 D9): the user's is not held, and its confirmation names them. */
@@ -338,12 +340,22 @@ function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait
       };
     }
     case 'landing-failed':
+      // A written run snapshot holds no kept work, and the write may be another task's: only a retry goes on.
+      if (task.verdict?.lostSnapshotWrites?.length) {
+        return {
+          kind: 'landing-failed',
+          reason: naming(row, `It passed, but ${snapshotWrittenWords(task.verdict.lostSnapshotWrites)}, so none of its work landed. That write is gone: retry it, and it reads the run's start there.`, input, rows),
+          options: [...retry(row, input), SKIP, ...completeOption(row, input.run)],
+        };
+      }
       // It passed and its work is kept: landing it starts nothing, so what holds a new start does not hold it.
       return {
         kind: 'landing-failed',
         reason: naming(row, task.verdict?.landingCutShort
           ? 'It passed, but Ordewell stopped before its work landed, and the work is kept. Land it now.'
-          : 'It passed, but git refused to land its work, which is kept. Fix what git said, then land it.', input, rows),
+          : task.verdict?.undeclaredWrites?.length
+            ? `It passed, but ${undeclaredWritesWords(task.verdict.undeclaredWrites)}, so none of its work landed. The work is kept: add ${task.verdict.undeclaredWrites.length === 1 ? 'it' : 'them'} to its repos, then land it.`
+            : 'It passed, but git refused to land its work, which is kept. Fix what git said, then land it.', input, rows),
         options: [{ id: 'land', label: 'Land its work' }, ...retry(row, input), SKIP, ...completeOption(row, input.run)],
       };
     case 'files-changed':
@@ -506,7 +518,9 @@ function unstarted(row: TaskWithParent, input: EscalationInput, rows: Rows): Wai
     };
   }
   const gate = waitOf(waits, 'merge-gate');
-  if (gate) {
+  // Automatic merging merges only for an approved task: one added since the run waits for the user's Start first.
+  const startFirst = input.run.autoMerges && !!waitOf(waits, 'unapproved') && task.type !== 'user';
+  if (gate && !startFirst) {
     if (input.run.autoMerges && !heldByOps(input.run)) return null;
     const refs = gate.unmerged.map((id) => rows.get(id)?.ref ?? id);
     return {
@@ -522,7 +536,8 @@ function unstarted(row: TaskWithParent, input: EscalationInput, rows: Rows): Wai
   if (task.type === 'user') return waitOf(waits, 'by-hand') ? { kind: 'by-hand', reason: BY_HAND, options: completeOption(row, input.run) } : null;
   if (waitOf(waits, 'unapproved')) {
     const afterDelegated = task.dependencies.some((id) => rows.get(id)?.task.type === 'delegated');
-    return { kind: 'unapproved', reason: input.waitsForApproval(task.id) ? 'Added since you ran the plan, so it waits for you to start it.' : afterDelegated ? 'Its delegated task has ended, and it waits for you to start it.' : 'Its loop is carried on, and waits for you to start it.', options: [{ id: 'run', label: 'Start' }] };
+    const merges = gate ? ' Automatic merging then merges the work it waits on.' : '';
+    return { kind: 'unapproved', reason: input.waitsForApproval(task.id) ? `Added since you ran the plan, so it waits for you to start it.${merges}` : afterDelegated ? 'Its delegated task has ended, and it waits for you to start it.' : 'Its loop is carried on, and waits for you to start it.', options: [{ id: 'run', label: 'Start' }] };
   }
   return null;
 }
@@ -615,8 +630,10 @@ function heldByOps(run: EscalationRun): boolean {
 /** Why the automatic merge is held back and that it goes ahead by itself, as a sentence to append; empty when nothing holds it. */
 function mergeWaitNote(run: EscalationRun): string {
   if (heldByOps(run)) return ` Automatic merging waits for ${andList(run.opsInCheckout)}, which ${run.opsInCheckout.length === 1 ? 'runs' : 'run'} in your checkout.`;
-  if (!run.mergeWait?.length) return '';
-  return ` It is held back because ${blockNotices(run.mergeWait).join('; ')}; Ordewell looks again by itself and merges once that clears.`;
+  const wait = run.mergeWait;
+  if (!wait) return '';
+  if (!wait.byItself) return ` Automatic merging stopped: ${stoppedForYou(wait.stop)}. ${retriesWhen(wait.stop)}.`;
+  return wait.blocked.length > 0 ? ` It is held back because ${blockNotices(wait.blocked).join('; ')}; Ordewell looks again by itself and merges once that clears.` : '';
 }
 
 /** What a chosen option comes to: a command at the seam, or a Session operation that has none. */

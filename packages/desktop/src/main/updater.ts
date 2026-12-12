@@ -24,10 +24,13 @@ export interface UpdaterPort {
   autoInstallOnAppQuit: boolean;
   allowDowngrade: boolean;
   allowPrerelease: boolean;
+  disableDifferentialDownload: boolean;
   checkForUpdates(): Promise<{ isUpdateAvailable: boolean; updateInfo: { version: string } } | null>;
   downloadUpdate(): Promise<unknown>;
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void;
   on(event: 'download-progress', listener: (progress: { percent: number }) => void): unknown;
+  /** The file is here and checked; MacUpdater emits it before Squirrel.Mac stages the zip, which downloadUpdate still waits for. */
+  on(event: 'update-downloaded', listener: () => void): unknown;
   /** Also how an install that fails after quitAndInstall returned is told: Squirrel.Mac's, which MacUpdater passes on. */
   on(event: 'error', listener: (error: Error) => void): unknown;
 }
@@ -39,6 +42,8 @@ export interface UpdaterDeps {
   /** Loaded only once the gate is open, so a disabled build never evaluates electron-updater. */
   load: () => UpdaterPort | Promise<UpdaterPort>;
   log: (message: string) => void;
+  /** The platform the app runs on; `process.platform` by default. */
+  platform?: NodeJS.Platform;
   /** How long the app may still be running after asking the updater to quit into the installer; a minute by default. */
   installTimeoutMs?: number;
 }
@@ -173,9 +178,24 @@ export class UpdateController {
         updater.autoInstallOnAppQuit = false;
         updater.allowDowngrade = false;
         updater.allowPrerelease = false;
+        // MacUpdater tries a differential download whenever an earlier
+        // in-app update left its update.zip in the cache, and checks the
+        // result only after the last byte: when that zip no longer matches
+        // the running version's blockmap (the app was installed another way
+        // since), the person watches 0 to 100% and then the whole zip again.
+        // Windows keeps it: its installer has no report of the same.
+        updater.disableDifferentialDownload = (this.deps.platform ?? process.platform) === 'darwin';
         updater.on('download-progress', (progress) => {
           if (this.current.phase !== 'downloading') return;
-          this.set({ ...this.current, percent: Math.max(0, Math.min(100, Math.floor(progress.percent))) });
+          const { step, ...current } = this.current;
+          const percent = Math.max(0, Math.min(100, Math.floor(progress.percent)));
+          // A download that started over says so, rather than going back under the same words.
+          const next = percent < current.percent ? 'retrying' : step;
+          this.set({ ...current, percent, ...(next ? { step: next } : {}) });
+        });
+        updater.on('update-downloaded', () => {
+          if (this.current.phase !== 'downloading') return;
+          this.set({ ...this.current, percent: 100, step: 'preparing' });
         });
         updater.on('error', (error) => this.failed(error));
         return updater;

@@ -971,6 +971,8 @@ export class RunSupervision {
       case 'conflict': return { kind: 'landing_conflict', taskId };
       case 'landing-failed': {
         if (task.verdict?.landingCutShort) return { kind: 'landing_failed', taskId, cutShort: true };
+        if (task.verdict?.undeclaredWrites?.length) return { kind: 'landing_failed', taskId, undeclared: [...task.verdict.undeclaredWrites] };
+        if (task.verdict?.lostSnapshotWrites?.length) return { kind: 'landing_failed', taskId, snapshotWritten: [...task.verdict.lostSnapshotWrites] };
         const refused = this.host.landingError?.(taskId);
         return { kind: 'landing_failed', taskId, ...(refused ? { detail: refused } : {}) };
       }

@@ -68,10 +68,24 @@ export function daemonCommand(
 /** The poll (of 500 ms each) after which a start that has not answered says so: about five seconds in, as the desktop app's card. */
 const STILL_WAITING_POLL = DAEMON_STILL_WAITING_MS / 500;
 
-export async function startDaemon(
-  port: number = DEFAULT_PORT,
-  opts?: { detached?: boolean; quiet?: boolean; cwd?: string },
-): Promise<void> {
+export interface StartOptions {
+  /** A TUI's private daemon, which watches the TUI that starts it. */
+  tui?: boolean;
+  quiet?: boolean;
+  cwd?: string;
+  platform?: NodeJS.Platform;
+}
+
+/**
+ * Whether a TUI's daemon keeps its run going without the TUI (ADR-0084 M7).
+ * Not on Windows: detached there it has no console, and every runner it starts
+ * would open a console window of its own.
+ */
+export function tuiDaemonOutlives(platform: NodeJS.Platform = process.platform): boolean {
+  return platform !== 'win32';
+}
+
+export async function startDaemon(port: number = DEFAULT_PORT, opts?: StartOptions): Promise<void> {
   // A raw-mode full-screen client cannot afford stray writes to stdout: they
   // land inside the frame it is painting. `quiet` is for a revive that happens
   // while the TUI is on screen, not for startup, where the messages are useful.
@@ -82,26 +96,19 @@ export async function startDaemon(
   }
 
   const pidFile = daemonPidFilePath(port);
-  // detached=false puts the daemon in the caller's own process group, so a
-  // terminal hangup (closing the tab) reaches it via the same kernel-delivered
-  // SIGHUP as the caller — no JS-level signal relay required, and none of the
-  // native stdio-teardown races a JS handler is exposed to on that path. Only
-  // the TUI opts into this; every other command wants the default detached,
-  // outlives-this-invocation daemon.
-  const detached = opts?.detached ?? true;
+  // Detached, the daemon leads a session of its own, which a terminal hangup
+  // does not reach. Every daemon is, but a TUI's on a platform where it dies
+  // with the TUI: there it shares the TUI's process group and polls for it.
+  const outlives = !opts?.tui || tuiDaemonOutlives(opts.platform);
 
-  // Belt-and-braces for the not-detached case: process-group SIGHUP covers a
-  // closed terminal tab, but not a caller killed by PID directly (`kill -9`)
-  // or a multiplexer that doesn't relay the signal. `--watch-parent` has the
-  // daemon poll for that and self-terminate, so an owned daemon never
-  // outlives the CLI that spawned it and orphans don't accumulate.
   const command = daemonCommand([
     '--port', String(port),
     // The daemon writes the file itself once it is listening, and removes it
     // on shutdown. A CLI-side write before the bind would leave the loser of a
     // two-CLI race owning the winner's entry, or a dead PID after a crash.
     '--pid-file', pidFile,
-    ...(detached ? [] : ['--watch-parent', String(process.pid)]),
+    ...(opts?.tui ? ['--watch-parent', String(process.pid)] : []),
+    ...(opts?.tui && outlives ? ['--exit-when-idle'] : []),
   ], getWebServerPath);
 
   const dir = globalDataDir();
@@ -111,7 +118,7 @@ export async function startDaemon(
 
   const logFd = openSync(daemonLogPath(), 'a');
   const child = spawn(command.file, command.args, {
-    detached,
+    detached: outlives,
     stdio: ['ignore', logFd, logFd],
     env: withoutParentSession(process.env),
     // A daemon owned by a workspace client must ask that workspace's account
@@ -119,7 +126,7 @@ export async function startDaemon(
     ...(opts?.cwd ? { cwd: opts.cwd } : {}),
   });
 
-  if (detached) child.unref();
+  if (outlives) child.unref();
 
   for (let i = 0; i < 30; i++) {
     await new Promise((r) => setTimeout(r, 500));
@@ -161,6 +168,12 @@ export async function stopDaemon(port: number = DEFAULT_PORT): Promise<boolean> 
     case 'stale':
       console.log('Server was not running (stale PID removed).');
       return true;
+    case 'not-permitted':
+      console.error(
+        `The server on port ${port} (PID ${outcome.pid}) runs elevated or as another account, so this session may not stop it, and it did not stop when asked. `
+        + `On Windows a server started over ssh by an administrator runs elevated. Stop it from that ssh session or an elevated terminal with: ${stopServerCommand(port)}`,
+      );
+      return false;
     case 'stopped':
       console.log(outcome.pid === outcome.filePid
         ? `Server stopped (PID ${outcome.pid}).`
@@ -183,7 +196,7 @@ export async function ensureDaemon(port?: number): Promise<number> {
  */
 export async function ensureDaemonOwned(
   port?: number,
-  opts?: { detached?: boolean; quiet?: boolean; cwd?: string },
+  opts?: StartOptions,
 ): Promise<{ port: number; owned: boolean }> {
   const p = port || DEFAULT_PORT;
   const note = opts?.quiet ? () => {} : (msg: string) => console.error(msg);
@@ -223,8 +236,12 @@ const PORT_RELEASE_MS = 10_000;
  * the port. One with work under way, or too old to say, is left running: a
  * stop would cut that work off, so the user is told how to go on instead.
  */
+function stopServerCommand(port: number): string {
+  return `ordewell stop --server${port === DEFAULT_PORT ? '' : ` --port ${port}`}`;
+}
+
 async function stopIdleDaemon(port: number, found: DaemonProbe): Promise<void> {
-  const stopCommand = `ordewell stop --server${port === DEFAULT_PORT ? '' : ` --port ${port}`}`;
+  const stopCommand = stopServerCommand(port);
   const cannotDrive = `The server on port ${port} runs ${ranBy(found)}, which this Ordewell ${cliVersion()} cannot drive.`;
   const goOn = `Once nothing runs there, stop it with \`${stopCommand}\` and run this again.`;
   const live = found.kind === 'daemon' ? found.identity.live : undefined;

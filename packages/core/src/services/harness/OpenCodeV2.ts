@@ -16,6 +16,7 @@ import { settleWithin } from './settleWithin';
 import { SubagentTracker, subagentBrief } from './subagentTracker';
 import { TurnOutcome } from './turnOutcome';
 import { UsageRecordBuilder } from './usageBuilder';
+import { fileDataUrl, placeFiles, type TurnFile } from './turnFiles';
 /** A turn's end is also read from `/api/session/active`, behind the stream, which can drop a frame. */
 const ACTIVE_POLL_INTERVAL_MS = 1000;
 /**
@@ -443,8 +444,19 @@ export class OpenCodeV2 {
     if (!response.ok) throw new Error(`OpenCode did not take the planner instructions: ${response.status} ${response.statusText}`);
   }
 
-  async send(message: string, onEvent: (event: AgentEvent) => void, signal?: AbortSignal, onActivity?: () => void): Promise<void> {
-    return this.runTurn(() => this.host.json('POST', `/api/session/${this.sessionId}/prompt`, { text: message }, signal, null), onEvent, signal, onActivity);
+  /**
+   * Each image and PDF goes in the prompt's `files` (`PromptInput.FileAttachment`,
+   * as OpenCode 2.4.1 defines it) with its bytes in a `data:` URI, so the
+   * server reads nothing from disk. A file that cannot be read is named by its
+   * path in the text.
+   */
+  async send(message: string, onEvent: (event: AgentEvent) => void, signal?: AbortSignal, onActivity?: () => void, files?: readonly TurnFile[]): Promise<void> {
+    const placed = placeFiles(message, files, (file) => {
+      const uri = fileDataUrl(file);
+      return uri === undefined ? undefined : { uri, name: file.name };
+    });
+    const body = { text: placed.text, ...(placed.parts.length > 0 ? { files: placed.parts } : {}) };
+    return this.runTurn(() => this.host.json('POST', `/api/session/${this.sessionId}/prompt`, body, signal, null), onEvent, signal, onActivity);
   }
 
   async invokeCommand(name: string, args: string, onEvent: (event: AgentEvent) => void, signal?: AbortSignal, skillId?: string): Promise<void> {

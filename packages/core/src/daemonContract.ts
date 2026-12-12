@@ -1,4 +1,6 @@
 import type { ApprovalDecision } from './interfaces/IApproval';
+import type { Attachment, AttachmentErrorCode } from './models/Attachment';
+import type { ConnectedMachine } from './models/Machine';
 import type { AiProvider, PlannerBackendId } from './interfaces/IConfig';
 import type { IsolationMergeResult, IsolationPreview } from './interfaces/IWorktreeIsolation';
 import type { SessionMeta } from './models/Session';
@@ -6,7 +8,7 @@ import type { DiscoveredModel } from './models/Task';
 import type { PlannerNotReady } from './services/plannerReadiness';
 import type { SessionHeld } from './services/sessionLease';
 import type { PendingApproval } from './services/PendingApprovals';
-import type { AccountLimitsMessage, ChildMessageOutcome, ChildPlanEntry, ChildPlanView, RunView, SessionMessage, SessionNotice, SurfacePlan, SurfacePlanState } from './services/SessionMessage';
+import type { AccountLimitsMessage, ChildMessageOutcome, ChildPlanEntry, ChildPlanView, QueuedPlannerMessage, RunView, SessionMessage, SessionNotice, SurfacePlan, SurfacePlanState } from './services/SessionMessage';
 import type { ConversationCompaction, RewindTarget } from './services/PlannerConversation';
 import type { PlannerModelRecall } from './services/PlannerModelMemory';
 import type { OrchestratorOption } from './services/ProviderRouting';
@@ -23,6 +25,7 @@ import type { TaskRevertPreview } from './services/taskRevert';
 import type { ContainerStatus } from './services/container/containerSetup';
 import type { ContainerProblem } from './services/container/containerPreflight';
 import type { TaskDiffResult } from './services/taskDiffRead';
+import type { UnmergedLeftover, UnreadableLeftover } from './services/leftoverSweep';
 export type { TaskDiffCause } from './services/taskDiffRead';
 
 /**
@@ -54,6 +57,8 @@ export type DaemonErrorCode =
   | 'conversation_busy'
   /** The user stopped the planner turn: the turn ended as asked, so a client stays quiet. */
   | 'planner_turn_stopped'
+  /** A plan edit made on a plan that has changed since (ADR-0084 M8); `plan` is the newer one. */
+  | 'plan_outdated'
   /** The planner turn settled after its plan was dropped; nothing it produced was kept. */
   | 'planner_turn_discarded'
   /** The selected planner cannot plan yet (no key, no base URL, no model); `plannerNotReady` says which. */
@@ -107,12 +112,16 @@ export type DaemonErrorCode =
   /** An amend of a commit a remote-tracking branch already holds (ADR-0062 G4). */
   | 'pushed'
   /** The user's own git refused the action; the message is git's text (ADR-0062 G5). */
-  | 'git_failed';
+  | 'git_failed'
+  /** An attachment upload refused: its type, its bytes, its size or its pixels; the message says which. */
+  | AttachmentErrorCode;
 
 /** The body of every non-2xx answer a route gives. */
 export interface ErrorBody {
   error: string;
   code?: DaemonErrorCode;
+  /** Set with `plan_outdated`: the plan as it is now, for the client to show instead of the one it edited. */
+  plan?: SurfacePlan;
   /** Set with `planner_not_ready`: the reason as data, so a client can word it in its own commands. */
   plannerNotReady?: PlannerNotReady;
   /** Set with `runner_not_ready`: the runner and its readiness, for a client to word and offer its recovery (`runnerChoice`). */
@@ -142,6 +151,11 @@ export interface OkResponse extends Worded {
   ok: boolean;
 }
 
+/** A plan edit's answer: `revision` is the plan this edit left, which the client's next edit is made on. */
+export interface PlanEditResponse extends OkResponse {
+  revision?: string;
+}
+
 /**
  * `GET /api/server`: which process owns the port, so a stop can be verified
  * before it signals one, and which daemon it is, so a client it did not start
@@ -160,6 +174,11 @@ export interface ServerInfoResponse {
    * drive, and leaves a live one running (ADR-0048).
    */
   live: boolean;
+  /**
+   * A run is live in a session it holds, a planner turn not counted: what a
+   * TUI asks before it quits (ADR-0084 M7).
+   */
+  runLive: boolean;
 }
 
 /**
@@ -270,6 +289,10 @@ export interface PlanStartResponse {
 
 export interface CancelPlanningResponse {
   cancelled: boolean;
+  /** What the stopping client had queued, for its composer; absent from a daemon older than the queue. */
+  returned?: string[];
+  /** The files those messages were sent with, in the order sent, for the composer to send again; absent when none. */
+  returnedAttachments?: Attachment[];
 }
 
 /** `POST …/converse/resend/cancel`: `cancelled` is false when nothing waited. */
@@ -316,6 +339,8 @@ export interface ConversationForkResponse {
 /** A fork made by a rewind, with the full text of the message it was made just before. */
 export interface ConversationRewindResponse extends ConversationForkResponse {
   rewoundMessage: string;
+  /** The files the message was sent with, in the fork's attachments; absent when it had none. */
+  rewoundAttachments?: Attachment[];
 }
 
 export interface RewindTargetsResponse {
@@ -450,6 +475,142 @@ export interface AccountsChangedFrame {
   accounts: RunnerAccountRef[];
 }
 
+/**
+ * Sent on every session socket after a settings write the daemon takes, and
+ * when the settings file changes under it (ADR-0084 M8), unstamped: it only
+ * says to read them again, since what a client reads depends on its session.
+ */
+export interface SettingsChangedFrame {
+  type: 'settings_changed';
+}
+
+/**
+ * Sent unstamped on every socket that hears the workspace when what its
+ * session list says changed with no session's own frame to say it: a pin or
+ * an unpin (`pins`), a session opened (`opened`, which moves its
+ * `lastOpenedAt`), or sessions' logs trimmed by the sweep (`trimmed`, which
+ * sets their `trimmedAt` and shrinks their `dataBytes`). A surface reads the
+ * list, or the pins, again: the frame carries neither, as `settings_changed`
+ * carries no settings.
+ */
+export interface SessionsChangedFrame {
+  type: 'sessions_changed';
+  workspace: string;
+  change: 'pins' | 'opened' | 'trimmed';
+}
+
+/**
+ * Sent unstamped on every socket that hears the workspace once the sweep of
+ * what earlier runs left there has finished: the one the daemon starts when a
+ * workspace's first socket opens, or a Merge, Discard or Remove the user asked
+ * of one. `freed` is what the sweep removed on its own, nothing after an
+ * action: whole runs, and with `worktrees` the worktrees of landed tasks in
+ * runs it kept; `trimmed` the logs of sessions unopened for 60 days it removed
+ * in the same pass; `unmerged` and `unreadable` count what waits for the
+ * user, which `workspaces.leftovers` lists.
+ */
+export interface LeftoversSweptFrame {
+  type: 'leftovers_swept';
+  workspace: string;
+  /** `worktrees` is absent when none went, and from a daemon older than it. */
+  freed: { bytes: number; runs: number; worktrees?: number };
+  /** Absent from a daemon older than the trim. */
+  trimmed?: { bytes: number; sessions: number };
+  unmerged: number;
+  unreadable: number;
+}
+
+/** `workspaces.leftovers`: the runs nobody holds that keep work the user's branch lacks, and the folders git can no longer read. */
+export interface LeftoversResponse {
+  unmerged: UnmergedLeftover[];
+  unreadable: UnreadableLeftover[];
+}
+
+/** `workspaces.leftoverMerge`: Merge all's outcome for the run, and whether the run went once merged. */
+export interface LeftoverMergeResponse {
+  result: IsolationMergeResult;
+  freed: boolean;
+}
+
+/** `workspaces.leftoverDiscard`: the branches a task's work that never landed was kept on. */
+export interface LeftoverDiscardResponse {
+  preserved: string[];
+}
+
+/** The workspace's pinned session ids, the most recently pinned last (`sessions.pins`, `sessions.pin`, `sessions.unpin`). */
+export interface SessionPinsResponse {
+  pins: string[];
+}
+
+/**
+ * `sessions.migratePins`: pins a surface kept on its own, offered once.
+ * `source` names that store (the desktop sends `desktop:` and its window's
+ * key); the daemon keeps it under the computer the request names (its machine
+ * headers), refusing one that names none, so two computers' stores with the
+ * same key are two sources. An offer of a source already taken in from that
+ * computer adds nothing.
+ */
+export interface MigratePinsRequest {
+  source: string;
+  pins: string[];
+}
+
+/** `migrated` false: this computer's source was taken in before, so the surface may forget its own copy all the same. */
+export interface MigratePinsResponse extends SessionPinsResponse {
+  migrated: boolean;
+}
+
+/** `sessions.open`: the time recorded as the session's `lastOpenedAt`. */
+export interface SessionOpenedResponse {
+  lastOpenedAt: string;
+}
+
+/**
+ * The messages waiting for the session's planner, whole each time and
+ * unstamped, so it replaces what a client holds. Sent on every change, and on
+ * join when any wait: a socket's `connected` starts from an empty queue.
+ */
+export interface PlannerQueueFrame {
+  type: 'planner_queue';
+  sessionId: string;
+  queue: QueuedPlannerMessage[];
+}
+
+/**
+ * The other machines with a socket open on a session (ADR-0084 M9), whole each
+ * time and unstamped. Sent only to sockets of the machine doing the work, for
+ * every session of the daemon: on each change, and on join where any are
+ * connected, so a socket's `connected` starts from none.
+ */
+export interface PresenceFrame {
+  type: 'presence';
+  sessionId: string;
+  machines: ConnectedMachine[];
+}
+
+/** `POST /api/sessions/:id/presence/disconnect`: the id of a machine in a {@link PresenceFrame}. */
+export interface DisconnectRequest {
+  machine: string;
+}
+
+/** How many of that machine's sockets were closed, on every session of this daemon. */
+export interface DisconnectResponse {
+  disconnected: number;
+}
+
+/** A queued message's id; absent while it waits behind an opening that has none to give yet. */
+export interface QueueMessageResponse {
+  id?: string;
+}
+
+/** `removed` is false when a turn already had the message, which then must not come back to a composer. */
+export interface UnqueueMessageResponse {
+  removed: boolean;
+  text?: string;
+  /** The files it was sent with, which the session keeps, for the composer to send again; absent when none. */
+  attachments?: Attachment[];
+}
+
 /** One skill as a composer lists it: never its body (a task card shows the name, the planner reads the rest). */
 export interface SkillEntry {
   name: string;
@@ -527,6 +688,8 @@ export interface AdoptSessionResponse extends OkResponse {
   plannerCompaction?: PlannerCompactionMessage;
   /** What of the adopted session's socket this answer accounts for, as {@link SessionResponse.position}. */
   position?: StreamStamp;
+  /** When the sweep removed its raw logs, as `SessionMeta.trimmedAt`: the surface says so where they were. */
+  trimmedAt?: string;
 }
 
 export interface TaskLogAttemptsResponse {
@@ -541,6 +704,25 @@ export interface TaskLogResponse {
   attempt: number;
   events: TaskLogEvent[];
 }
+
+/**
+ * `POST /api/sessions/:id/attachments`: one file, its bytes in base64. An image
+ * is shrunk before it is sent (`MAX_IMAGE_LONG_SIDE`, `MAX_IMAGE_BYTES`); a PDF
+ * is sent as it is, up to `MAX_ATTACHMENT_ORIGINAL_BYTES`. This route's body
+ * may be up to `MAX_ATTACHMENT_UPLOAD_BODY_BYTES`, over the daemon's 10 MiB
+ * cap for every other one; a body over it is refused 413 with
+ * `attachment_too_large`. Every refusal carries an `AttachmentErrorCode` as
+ * its `code`.
+ */
+export interface AttachmentUploadRequest {
+  name: string;
+  mime: string;
+  /** The file's bytes, standard base64 with its padding. */
+  data: string;
+}
+
+/** The attachment as it was kept: a message refers to it by `id`. */
+export type AttachmentUploadResponse = Attachment;
 
 /** `GET /api/sessions/:id/children`: every plan below the root, parents before their children. */
 export interface ChildListResponse {
@@ -589,8 +771,17 @@ export interface SessionRunActivity {
   total?: number;
 }
 
-/** A listed session: its saved record, and `run` while it is at work. No `run` means none, or a daemon that predates it. */
-export type SessionListEntry = SessionMeta & { run?: SessionRunActivity };
+/** Another live host that has a listed session open (ADR-0049): its lease's process and what kind of host it is. */
+export type SessionHolder = Pick<SessionHeld['holder'], 'pid' | 'host'>;
+
+/**
+ * A listed session: its saved record, and `run` while it is at work. No `run` means none, or a daemon that predates it.
+ * `connected` is the other machines on it, told only to a caller on the machine doing the work.
+ * `heldBy` is the live host that has it open, when that is not this daemon.
+ * `dataBytes` is what its data dir holds on disk, its logs and its children's:
+ * absent from a daemon older than it.
+ */
+export type SessionListEntry = SessionMeta & { run?: SessionRunActivity; connected?: ConnectedMachine[]; heldBy?: SessionHolder; dataBytes?: number };
 
 export type SessionListResponse = SessionListEntry[];
 
@@ -783,11 +974,31 @@ export interface FileTreeResponse {
   entries: FileTreeEntry[];
 }
 
-/** `GET /api/files/content`: a file's text and the sha256 of its bytes, or why there is none (ADR-0064 R5). */
+/**
+ * `GET /api/files/content`: a file's text and the sha256 of its bytes, or why there is none (ADR-0064 R5).
+ * With `encoding=base64`, its bytes whatever they hold, typed by its extension, under a cap of their own:
+ * a daemon older than the value ignores it and answers as without, which a client takes for "no bytes here".
+ * With `unlessHash` too, `unchanged` when the file's sha256 is still that one, so a client that shows a file
+ * asks whether it changed without the bytes crossing again.
+ */
 export type FileContentResponse =
   | { at: ReadAt; path: string; kind: 'text'; text: string; hash: string; size: number }
   | { at: ReadAt; path: string; kind: 'binary'; size: number }
-  | { at: ReadAt; path: string; kind: 'too-large'; size: number; limit: number };
+  | { at: ReadAt; path: string; kind: 'too-large'; size: number; limit: number }
+  | FileBytesAnswer
+  | FileUnchangedAnswer;
+
+/**
+ * `encoding=base64`'s answer: `base64` decodes to the file's `size` bytes; `contentType` is read from its extension
+ * alone; `hash` is their sha256, as a text read's is.
+ */
+export interface FileBytesAnswer { at: ReadAt; path: string; kind: 'bytes'; base64: string; contentType: string; hash: string; size: number }
+
+/** `unlessHash`'s answer when the file is still the one with that hash: no bytes. */
+export interface FileUnchangedAnswer { at: ReadAt; path: string; kind: 'unchanged'; hash: string; size: number }
+
+/** What `encoding=base64` answers: the bytes, `unchanged` against `unlessHash`, or `too-large` against the bytes cap. */
+export type FileBytesResponse = FileBytesAnswer | FileUnchangedAnswer | Extract<FileContentResponse, { kind: 'too-large' }>;
 
 export interface FileFindMatch {
   path: string;

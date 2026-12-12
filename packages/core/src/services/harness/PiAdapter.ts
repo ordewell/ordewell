@@ -22,6 +22,7 @@ import { privateTempDir } from '../../utils/privateTempDir';
 import { stripAnsi } from '../../utils/shell';
 import { spawnedCommand } from '../../plugins/types';
 import { PI_MANIFEST } from '../../plugins/builtin/pi.manifest';
+import { fileBase64, placeFiles, type TurnFile } from './turnFiles';
 
 /** Pi's own tools a restricted start keeps: the read tools, none that writes or runs a command (ADR-0009, ADR-0046). */
 const READ_TOOLS = ['read', 'grep', 'find', 'ls'];
@@ -293,12 +294,26 @@ export class PiAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter
     return message.replace(new RegExp(`^(?:\\x1b\\[[0-9;]*m)*Warning: No project session found with id '${escapeRegex(id)}'; creating a new session with that id\\.(?:\\x1b\\[[0-9;]*m)*(?:\\n|$)`, 'm'), '').trimEnd();
   }
 
-  protected turnPayload(message: string): string {
+  /**
+   * A `prompt` takes images as RPC `ImageContent`, base64 with its MIME type;
+   * Pi has no content for a PDF, which is named by its path in the message.
+   */
+  protected turnPayload(message: string, files?: readonly TurnFile[]): string {
     this.outcome.open();
     this.failure = null;
     this.settled = new Promise((resolve) => { this.settle = resolve; });
+    const placed = placeFiles(message, files, (file) => {
+      const data = file.kind === 'image' ? fileBase64(file) : undefined;
+      return data === undefined ? undefined : { type: 'image', data, mimeType: file.mime };
+    });
     // `followUp` changes nothing for an idle Pi; a run Ordewell did not see start, an extension's, gets the message queued behind it, not refused.
-    return `${JSON.stringify({ id: `turn-${++this.turns}`, type: 'prompt', message, streamingBehavior: 'followUp' })}\n`;
+    return `${JSON.stringify({
+      id: `turn-${++this.turns}`,
+      type: 'prompt',
+      message: placed.text,
+      ...(placed.parts.length > 0 ? { images: placed.parts } : {}),
+      streamingBehavior: 'followUp',
+    })}\n`;
   }
 
   protected handleLine(raw: string, emit: (event: AgentEvent) => void): void {

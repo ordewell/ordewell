@@ -43,6 +43,15 @@ record of who built what, rather than `git log`.
 - [@Fegendet](https://github.com/Fegendet) — suggested runner accounts, several
   sign-ins for one coding agent, and showed them working in a patched copy
   (#150).
+- **Yash Kashyap** ([@yashh1323](https://github.com/yashh1323)) — added tests
+  for the quoted lists in messages (#357).
+- [@lb1192176991-lab](https://github.com/lb1192176991-lab) — added tests for the
+  stop rules and the account sign-in wording (#358, #359) and documented GitHub
+  Copilot CLI and Cursor as planners and runners (#360, #361).
+- [@victorvlr](https://github.com/victorvlr) — added tests for session folders
+  (#362) and wrote the planner skill walkthrough (#364).
+- [@Friessein](https://github.com/Friessein) — suggested driving Ordewell on
+  another machine, which became remote control over SSH (#335).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 

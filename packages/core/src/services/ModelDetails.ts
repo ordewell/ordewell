@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import type { AiProvider } from '../interfaces/IConfig';
-import type { CatalogModel } from './ModelCatalog';
+import { listedInputs, type CatalogModel } from './ModelCatalog';
 import { globalDataDir } from '../utils/globalDataDir';
 import snapshotJson from './modelDetailsSnapshot.json';
 
@@ -37,6 +37,8 @@ export interface ModelDetails {
   reasoning?: boolean;
   /** Effort levels the model takes, when models.dev lists them. */
   efforts?: string[];
+  /** What the model reads (`text`, `image`, `pdf`, `audio`, ...), when models.dev lists it. */
+  inputs?: string[];
 }
 
 /** A snapshot or cache body: our provider id, then the model's normalized key. */
@@ -112,6 +114,7 @@ interface RawModel {
   reasoning_options?: unknown;
   limit?: { context?: unknown; input?: unknown; output?: unknown };
   cost?: { input?: unknown; output?: unknown; cache_read?: unknown; cache_write?: unknown };
+  modalities?: { input?: unknown };
 }
 
 const positive = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined);
@@ -137,6 +140,8 @@ function detailsFromRaw(raw: RawModel): ModelDetails {
   }
   if (typeof raw.tool_call === 'boolean') out.tools = raw.tool_call;
   if (typeof raw.reasoning === 'boolean') out.reasoning = raw.reasoning;
+  const inputs = listedInputs(raw.modalities?.input);
+  if (inputs) out.inputs = inputs;
   if (Array.isArray(raw.reasoning_options)) {
     for (const option of raw.reasoning_options as { type?: unknown; values?: unknown }[]) {
       if (option?.type === 'effort' && Array.isArray(option.values)) {
@@ -320,6 +325,7 @@ export function enrichCatalogModel(provider: AiProvider, model: CatalogModel, st
     };
   }
   if (out.tools === undefined && details.tools !== undefined) out.tools = details.tools;
+  if (out.inputs === undefined && details.inputs) out.inputs = details.inputs;
   if (details.reasoning !== undefined) out.reasoning = details.reasoning;
   if (details.efforts) out.efforts = details.efforts;
   if ((!out.name || out.name === out.id) && details.name) out.name = details.name;

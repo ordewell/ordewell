@@ -43,7 +43,7 @@ import { hasLedgeredLanding, hasReverted, keepLandedOn, landingsOf, revertReach 
 import type { LandingSubject } from './landingMessage';
 import { revertScope, type RevertScope, type RevertScopeInput } from './taskRevert';
 import { handoffBranchName } from './mergeWording';
-import type { IsolatedExecution } from './plannerModes';
+import { declaredWrites, type IsolatedExecution } from './plannerModes';
 import { PlanEditError } from './PlanEditError';
 import { SessionHeldError } from './sessionLease';
 import { workspaceRepoGroup } from './repoGroup';
@@ -337,6 +337,8 @@ export class IsolationRunController {
   /** Resolver task id → the conflicted task it resolves; see {@link linkResolver}. */
   private resolvers: Record<string, string> = {};
   private opening: Promise<IsolationStart> | null = null;
+  /** What {@link plannerLayout} last told the planner, before a run decides. */
+  private toldLayout: IsolatedExecution = false;
   private opened = 0;
   /** Bumped by an interrupt, so an activation in flight across it does not open the run it ended. */
   private activations = 0;
@@ -468,6 +470,18 @@ export class IsolationRunController {
     return this.run?.tasks[taskId]?.landingError;
   }
 
+  /** The repos the task's landing stopped on because it does not declare them (ADR-0014); undefined when it stopped on nothing of the kind. */
+  undeclaredWritesOf(taskId: string): readonly string[] | undefined {
+    const repos = this.run?.tasks[taskId]?.undeclaredWrites;
+    return repos?.length ? repos : undefined;
+  }
+
+  /** The repos whose run snapshot the task's landing stopped on because it was written (ADR-0014): nothing there is kept to land; undefined when it stopped on nothing of the kind. */
+  lostSnapshotWritesOf(taskId: string): readonly string[] | undefined {
+    const repos = this.run?.tasks[taskId]?.lostSnapshotWrites;
+    return repos?.length ? repos : undefined;
+  }
+
   /** The conflict repairs the task has had. */
   repairsOf(taskId: string): number {
     return this.run?.tasks[taskId]?.repairs ?? 0;
@@ -517,6 +531,18 @@ export class IsolationRunController {
   /** The task's worktrees in the open run, only while that run isolates, with what was linked into each. */
   openWorktreesOf(taskId: string): { worktree: string; linked: readonly string[] }[] {
     return Object.values(this.openRecord(taskId)?.repos ?? {}).map(({ worktree, linked }) => ({ worktree, linked }));
+  }
+
+  /**
+   * Of the task's {@link openWorktreesOf}, those a sealed run of it may write:
+   * in a repo group, the worktrees of the repos it declares (ADR-0014).
+   * Undefined where nothing limits it.
+   */
+  declaredWorktreesOf(task: Pick<Task, 'id' | 'type' | 'ops' | 'repos'>): string[] | undefined {
+    const record = this.openRecord(task.id);
+    const declared = record && this.run ? declaredWrites(task, this.run.repos.map((repo) => repo.path)) : undefined;
+    if (!record || !declared) return undefined;
+    return Object.entries(record.repos).filter(([repo]) => declared.includes(repo)).map(([, { worktree }]) => worktree);
   }
 
   /** Every task the run holds a record for. */
@@ -623,7 +649,10 @@ export class IsolationRunController {
     const found = await this.findLanded(run);
     if (this.run !== run) return 'unchanged';
     const outcome = found ? 'changed' : 'unchanged';
-    if (this.isOpen || !this.allMerged(run) || this.holdouts(run).length > 0) return outcome;
+    if (this.isOpen || !this.allMerged(run)) return outcome;
+    const holdouts = await this.holdouts(run);
+    if (this.run !== run) return 'unchanged';
+    if (this.isOpen || holdouts.length > 0) return outcome;
     // The record goes before git deletes the run's worktrees and branches: a
     // start that comes in meanwhile then mints a fresh run from HEAD instead
     // of continuing one whose branches are being deleted under it.
@@ -720,7 +749,18 @@ export class IsolationRunController {
   async plannerLayout(): Promise<IsolatedExecution> {
     if (this.decided) return this.isolating && this.run ? layoutOf(this.run) : false;
     const decision = await this.assess(this.workspaceRoot());
-    return decision.mode === 'isolated' ? decision.layout : false;
+    this.toldLayout = decision.mode === 'isolated' ? decision.layout : false;
+    return this.toldLayout;
+  }
+
+  /**
+   * The repo group the planner was told (`plannerLayout`), read synchronously
+   * as a change is checked: what each task's `repos` are held to. The run's
+   * once it isolates; undefined where tasks share the workspace root.
+   */
+  plannerRepos(): readonly string[] | undefined {
+    if (this.decided) return this.isolating && this.run ? layoutOf(this.run).repos : undefined;
+    return this.toldLayout ? this.toldLayout.repos : undefined;
   }
 
   /**
@@ -1174,15 +1214,17 @@ export class IsolationRunController {
    * tasks still to land. Once a settled run merged everything, it has nothing
    * left to hand over, so it is cleared up and forgotten; a branch the user's
    * HEAD somehow does not contain stays for the next run's sweep.
+   * `says`: whether to say how it went, which an automatic merge that
+   * stopped the same way as before does not.
    */
-  async merge(): Promise<IsolationMergeResult> {
+  async merge(says: (result: IsolationMergeResult) => boolean = () => true): Promise<IsolationMergeResult> {
     const run = this.requireRun();
     const repaired = repairedLanded(handoffOf(run));
     const result = await this.isolation.mergeIntoCheckedOut(run);
     const branch = handoffBranchName(run);
     const group = run.repos.some((r) => r.path !== SELF_REPO);
     const { level, message } = describeMergeResult(result, branch, group, repaired);
-    this.tell(level, message);
+    if (says(result)) this.tell(level, message);
     if (result.outcome !== 'merged') return result;
     await this.refreshInHead();
     if (!this.isOpen) await this.clearMerged(run);
@@ -1194,6 +1236,13 @@ export class IsolationRunController {
     const { run } = this;
     if (!run || !this.isolation.mergeBlocks) return null;
     return this.isolation.mergeBlocks(run);
+  }
+
+  /** The commit each repo of the run has checked out; null where the isolation cannot read it, or no run is isolated. */
+  async checkedOutHeads(): Promise<Record<string, string> | null> {
+    const { run } = this;
+    if (!run || !this.isolation.checkedOutHeads) return null;
+    return this.isolation.checkedOutHeads(run);
   }
 
   /** What git says of landed work a revert would take; see {@link IWorktreeIsolation.readLanded}. */
@@ -1261,7 +1310,7 @@ export class IsolationRunController {
   /**
    * Clear a settled run up once everything it landed is merged — and only
    * when nothing else is left in it: a live task, a worktree holding work
-   * that never landed, or one a start held at launch left, keeps the whole
+   * the user's branch lacks, or one a start held at launch left, keeps the whole
    * run, worktrees and branches. A held start's worktree may hold nothing,
    * but cleared up, its run would give any start a new one from HEAD, which
    * {@link spentRun} leaves to a person's own start of a task in a worktree
@@ -1270,8 +1319,10 @@ export class IsolationRunController {
   private async clearMerged(run: IsolationRun): Promise<void> {
     // A plan loaded, or a start opened, while the merge went decides about this run itself.
     if (this.run !== run || this.isOpen) return;
+    const holdouts = await this.holdouts(run);
+    if (this.run !== run || this.isOpen) return;
     const live = this.liveRecords(run);
-    const left = this.holdouts(run).filter((r) => !live.includes(r));
+    const left = holdouts.filter((r) => !live.includes(r));
     const held = left.filter((r) => r.status === 'active');
     const unlanded = left.filter((r) => r.status !== 'active');
     if (left.length > 0 || live.length > 0) {
@@ -1306,10 +1357,23 @@ export class IsolationRunController {
     this.forget(run.id);
   }
 
-  /** The records that keep a settled run from being cleared up: live, or not landed, a held start's included. */
-  private holdouts(run: IsolationRun): IsolationTaskRecord[] {
+  /**
+   * The records that keep a settled run from being cleared up: live, a held
+   * start's, a child's code root, one with unrecovered work, or one that did
+   * not land and still holds work the user's branch lacks. A stopped, failed
+   * or cancelled attempt's kept worktree that is clean and merged is left over,
+   * not held, whatever its status says.
+   */
+  private async holdouts(run: IsolationRun): Promise<IsolationTaskRecord[]> {
     const live = this.liveTasks();
-    return Object.values(run.tasks).filter((r) => live.has(r.taskId) || r.status !== 'merged');
+    const held: IsolationTaskRecord[] = [];
+    for (const record of Object.values(run.tasks)) {
+      if (live.has(record.taskId)) held.push(record);
+      else if (record.status === 'merged') continue;
+      else if (record.status === 'active' || record.childSession || (record.continuationWork?.length ?? 0) > 0) held.push(record);
+      else if (await this.isolation.holdsUnmergedWork(run, record).catch(() => true)) held.push(record);
+    }
+    return held;
   }
 
   /** The run's worktrees and merged branches go; false, said, when git would not let them. */

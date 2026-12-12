@@ -32,7 +32,7 @@ describe('Esc with a task card expanded', () => {
 
   it('collapses the card from the input and does nothing else, then arms the stop on the next Esc', () => {
     post({ type: 'plannerTurn', active: true });
-    post({ type: 'heldPrompts', prompts: ['one'] });
+    post({ type: 'heldPrompts', prompts: [{ text: 'one' }] });
     type('draft');
     expect(expandedCards()).toBe(1);
 

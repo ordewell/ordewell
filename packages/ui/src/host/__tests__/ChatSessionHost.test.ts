@@ -109,7 +109,7 @@ describe('ChatSessionHost', () => {
     h.state.busy = true;
 
     await h.chat.send('and add tests', true);
-    expect(h.held()).toEqual(['and add tests']);
+    expect(h.held()).toEqual([{ text: 'and add tests' }]);
     expect(h.turns).toEqual([]);
 
     h.state.busy = false;
@@ -203,14 +203,14 @@ describe('ChatSessionHost', () => {
     expect(h.userNotes()).toEqual([]);
   });
 
-  it('holds what the chat held only while a turn still holds the session', () => {
+  it('holds what the chat held only while a turn still holds the session', async () => {
     const h = harness();
     h.state.busy = true;
-    expect(h.chat.hold('one')).toBe(true);
+    expect(await h.chat.hold('one')).toBe(true);
     h.state.busy = false;
-    expect(h.chat.hold('two')).toBe(false);
+    expect(await h.chat.hold('two')).toBe(false);
 
-    expect(h.held()).toEqual(['one']);
+    expect(h.held()).toEqual([{ text: 'one' }]);
   });
 
   it('takes back the newest held prompt, into the composer when asked', () => {
@@ -221,7 +221,7 @@ describe('ChatSessionHost', () => {
 
     h.chat.unsend(true);
 
-    expect(h.held()).toEqual(['one']);
+    expect(h.held()).toEqual([{ text: 'one' }]);
     expect(h.unsent()).toEqual(['two']);
   });
 
@@ -339,6 +339,53 @@ describe('ChatSessionHost system commands', () => {
       expect(h.executed).toEqual([sent]);
       expect(h.asked).toEqual([]);
       expect(h.refused).toEqual([]);
+    });
+  });
+
+  describe('Skip of a task that has not started (ADR-0029)', () => {
+    it('skips a task nothing waits on, asking nothing', async () => {
+      const h = harness();
+      h.state.tasks = [ai('a', 1, 'Build'), ai('b', 2, 'Docs', { type: 'user' })];
+
+      await h.chat.systemCommand('skip', 'b');
+
+      expect(h.asked).toEqual([]);
+      expect(h.executed).toEqual([{ command: 'skip_task', task: 'b' }]);
+    });
+
+    it('asks once, naming what waits on it, and skips on the yes', async () => {
+      const h = harness();
+      h.state.tasks = [ai('a', 1, 'Build'), ai('b', 2, 'Ship', { dependencies: ['a'] })];
+
+      await h.chat.systemCommand('skip', 'a');
+
+      expect(h.asked).toEqual([{
+        kind: 'skip_task',
+        message: 'Skip #1 Build? #2 Ship depends on it and will go ahead without it.',
+        choices: [{ id: 'skip', label: 'Skip' }],
+      }]);
+      expect(h.executed).toEqual([{ command: 'skip_task', task: 'a' }]);
+    });
+
+    it.each([['null', null], ['undefined', undefined]])('skips nothing when the dialog is dismissed (%s)', async (_surface, reply) => {
+      const h = harness();
+      h.state.tasks = [ai('a', 1, 'Build'), ai('b', 2, 'Ship', { dependencies: ['a'] })];
+      h.state.reply = reply;
+
+      await h.chat.systemCommand('skip', 'a');
+
+      expect(h.asked).toHaveLength(1);
+      expect(h.executed).toEqual([]);
+    });
+
+    it('says the seam\'s refusal when the task started while the user was asked', async () => {
+      const h = harness();
+      h.state.tasks = [ai('a', 1, 'Build'), ai('b', 2, 'Ship', { dependencies: ['a'] })];
+      h.state.seamRefuses = 'Task #1 "Build" is running: stop it first, or wait for it to finish.';
+
+      await h.chat.systemCommand('skip', 'a');
+
+      expect(h.refused).toEqual(['Task #1 "Build" is running: stop it first, or wait for it to finish.']);
     });
   });
 
@@ -657,7 +704,7 @@ describe('ChatSessionHost system commands', () => {
 
       await h.chat.systemCommand('skip', 't1');
       expect(h.turns).toEqual([]);
-      expect(h.held()).toEqual(['and add tests']);
+      expect(h.held()).toEqual([{ text: 'and add tests' }]);
 
       await h.chat.release();
       expect(h.sent()).toEqual([['and add tests', false]]);
@@ -839,7 +886,7 @@ describe('ChatSessionHost Merge all (ADR-0020, ADR-0055 D9)', () => {
 
     await h.chat.mergeAll();
 
-    expect(h.held()).toEqual(['and add tests']);
+    expect(h.held()).toEqual([{ text: 'and add tests' }]);
     expect(h.turns).toEqual([]);
     expect(h.executed).toEqual([]);
     expect(h.port.settled).not.toHaveBeenCalled();

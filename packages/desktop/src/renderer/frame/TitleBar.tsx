@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { ChevronRight, Ellipsis } from 'lucide-react';
 import { Button, Icon, IconButton, NeedsYouGlyph } from '@ordewell/ui/design';
+import { onMachine } from '@ordewell/core/plan-utils';
 import { formatChord, isMac, parseChord } from './keys';
 import { onMenuKey, Popover } from './Popover';
 import { ProjectSwitcher, workspaceName } from './ProjectSwitcher';
@@ -47,6 +48,9 @@ export function TitleBar(): JSX.Element {
             ))}
           </ol>
         </nav>
+        {store.api.host !== undefined && (
+          <span className="frame-chip frame-remote-badge" title={`This folder is on ${store.api.host}`}>{onMachine(store.api.host, store.api.workspace)}</span>
+        )}
         {scopes.map((view) => <div key={view.id} className="frame-title-slot frame-title-scope">{view.render()}</div>)}
         <div className="frame-title-drag" />
         <div className="frame-title-anchor">

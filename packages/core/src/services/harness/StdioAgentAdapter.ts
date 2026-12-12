@@ -1,6 +1,7 @@
 import { ProcessLifecycle } from './ProcessLifecycle';
 import { LineBuffer, type AgentAdapter, type AgentEvent, type AgentProcessDeps, type AgentStartOptions } from './AgentAdapter';
 import type { UsageRecord } from '../../models/Usage';
+import type { TurnFile } from './turnFiles';
 
 /** An idle agent that chatters must not grow the between-turn buffer without bound. */
 const BETWEEN_TURN_EVENT_CAP = 50;
@@ -79,8 +80,8 @@ export abstract class StdioAgentAdapter extends ProcessLifecycle implements Agen
    */
   protected abstract spawnSpec(opts: AgentStartOptions, workspace: Record<string, string>): SpawnSpec | Promise<SpawnSpec>;
 
-  /** The bytes written to stdin to open one user turn. Must end with a newline. */
-  protected abstract turnPayload(message: string): string;
+  /** The bytes written to stdin to open one user turn, with the files it was sent with. Must end with a newline. */
+  protected abstract turnPayload(message: string, files?: readonly TurnFile[]): string;
 
   /**
    * Interpret one line of the agent's protocol, emitting normalized events.
@@ -154,7 +155,7 @@ export abstract class StdioAgentAdapter extends ProcessLifecycle implements Agen
   /** The environment the agent was spawned under, for any side process a handshake needs. */
   protected get spawnEnv(): NodeJS.ProcessEnv { return this.runner.env; }
 
-  async send(message: string, onEvent: (event: AgentEvent) => void, signal?: AbortSignal, onActivity?: () => void): Promise<void> {
+  async send(message: string, onEvent: (event: AgentEvent) => void, signal?: AbortSignal, onActivity?: () => void, files?: readonly TurnFile[]): Promise<void> {
     if (!this.process) throw new Error(`${this.agentId} ${this.role} session is not started`);
     if (this.runner.exit) {
       onEvent({ type: 'error', message: this.exitMessage() });
@@ -216,7 +217,7 @@ export abstract class StdioAgentAdapter extends ProcessLifecycle implements Agen
       }
 
       try {
-        this.process!.stdin!.write(this.turnPayload(message));
+        this.process!.stdin!.write(this.turnPayload(message, files));
       } catch (err) {
         emit({ type: 'error', message: `Could not send to ${this.agentId}: ${err instanceof Error ? err.message : String(err)}` });
       }

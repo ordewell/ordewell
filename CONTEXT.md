@@ -2206,7 +2206,11 @@ not in their tree. Every surface shows it apart from done and failed (the task
 row view's `skipped` status kind), and run summaries count it on its own. A
 new run leaves it skipped, as it leaves a completed task done; a retry or Mark
 complete takes it out of the state. The user may skip any task that is not
-running or completed, a reason optional; the supervisor only at Act, with a
+running or completed, a reason optional; the surfaces offer it on a task that
+failed, is blocked or is waiting for input, and on a top-level task that has
+not started, unless it is in a loop, an ops or script task at its merge gate,
+or a parent with subtasks left to run, and ask once first when tasks wait on
+it (`skipQuestion`). The supervisor skips only at Act, with a
 reason, and only a task that failed, is blocked or is waiting for input — and
 it never runs a skipped task again (ADR-0029).
 Who skipped it is stored as `skipOrigin` (`user`, `supervisor`, `loop` or
@@ -2650,7 +2654,9 @@ research shell's interpreter, or for the shell its first `#!` line names, outsid
 (ten minutes unless the task sets one) ends it as failed. It is top-level only,
 runs at the workspace root with the workspace's environment, and is an ops task
 in everything else: the merge gate, the Merge-all exclusion and the tracked-file
-check. Its verdict is its exit status, handed to `VerdictEngine` as the
+check. One marked `outsideCheckout` (a script that only sleeps, waits or polls
+something elsewhere; ADR-0020) runs from a scratch folder instead, with none of
+those three. Its verdict is its exit status, handed to `VerdictEngine` as the
 attempt's evidence in place of a `task_complete` call: every step exiting 0
 passes. The planner adds one with `edit_plan` or `submit_plan`, or adds it and
 starts it at once with `run_script`; the user consents to the body as written,
@@ -2718,15 +2724,17 @@ off by default, set in `/settings` (or `ordewell automerge` headless) and indepe
 (ADR-0029, ADR-0030). When a task waits on nothing but its merge gate — the
 *Start rule* gives no other reason — Ordewell runs Merge all
 itself through the same queue and preflight. A conflict or a dirty overlap
-aborts with the user's tree untouched, and the gate waits for the user with a
-notice. At Act a merge only the checkout stopped (wrong branch, merge in
-progress, uncommitted overlap) is looked at again until it can go ahead, and
-none runs while landed runner configuration no brief names is held outside Full. The orchestrator's `onAutoMerge` observer event carries the gated task
+stops it with the user's tree untouched, said once. At every Supervisor level a
+merge only the checkout stopped (wrong branch, merge in progress, uncommitted
+or untracked overlap) is looked at again until it can go ahead, and one that
+stopped for the user (a conflict, a partial landing, a git error) is tried
+again once their checked-out HEAD moves where it stopped; none runs while
+landed runner configuration no brief names is held outside Full. The orchestrator's `onAutoMerge` observer event carries the gated task
 and merge result for a supervisor's wake-up. A gate's merge also waits while an
 ops task runs: Ordewell says which task, wakes the supervisor and lists the gate
-as an **Escalation** until it ends (ADR-0020). A failed automatic merge that is
-not looked at again waits for
-a user merge or the next run before automatic merging resumes. The run's copy
+as an **Escalation** until it ends (ADR-0020). A stopped automatic merge holds
+gate and end-of-run merges only until what stopped it clears, or the user's
+Merge all; it never turns automatic merging off for the run. The run's copy
 is in `runSettings`, which the scheduler reads as it decides each merge (it
 holds no copy of its own); a change applies to it at once in the session it is
 made in. The timeline records "auto-merged for task N", attributed to "Ordewell setting". It also merges at the end of a run (ADR-0029): the
@@ -3974,7 +3982,8 @@ order typed; a new or reloaded session drops them. Drawn after the
 conversation, never in it: a prompt joins the conversation only once it is
 sent. The rule is the same on every surface: the TUI's ctrl-s is the send now,
 with or without a draft, and its Esc the unsend; a subplanner's chat holds and
-sends the same way.
+sends the same way. Where the session is the daemon's, a prompt typed behind a
+planner turn goes on to the **Planner queue**, which every client sees.
 *Avoid:* "pending message" (that names the whole queue's existence, not one
 entry); *Avoid:* treating unsend as cancel — nothing in flight is stopped; the
 prompt simply never goes; *Avoid:* "queued prompt" for an input a **Live
@@ -4633,7 +4642,7 @@ load` both *read* and *adopt*, and the distinction is what the bug was.
 **Desktop app** (`packages/desktop`; ADR-0063) — the Electron surface: a client
 of the shared local daemon on port 3742, which it attaches to or starts and
 owns. It is not a host and holds no session lease. One window shows one
-workspace, and its UI is the one in `packages/ui` that the VS Code webview also
+workspace on one machine (see **Remote window**), and its UI is the one in `packages/ui` that the VS Code webview also
 draws. Its design is `docs/desktop/design.md`.
 *Avoid:* "Electron host" (the daemon is the host), "GUI", "web UI".
 
@@ -4672,6 +4681,77 @@ daemon's bearer token, for whom the daemon reads files and git (ADR-0064) and
 performs *user git actions* (ADR-0062). Their reads are bounded by confinement
 to the workspace, not by the planner envelope, which bounds a model.
 *Avoid:* "the user's planner", "unsandboxed".
+
+## Remote control
+
+**Remote control** (ADR-0084; `docs/remote.md`): another machine driving a
+session over the system's `ssh`, as one more client of the daemon on the machine
+whose folder the session works in. That machine keeps the session lease and the
+run; the other one disconnecting ends only its connection.
+*Avoid:* "remote execution" (nothing runs on the connecting machine), "sync",
+"sharing" (nothing is switched on or copied).
+
+**Machine doing the work** and **connecting machine**: the two ends. The first
+holds the folder, the daemon and the runners; the second shows them.
+*Avoid:* "server" and "client" for the computers (a **Surface** is the client),
+"host" for the first one where it could mean a session's **live host**.
+
+**Forward** (`forwardToDaemon`, `core/src/remote/connect.ts`): the `ssh -L` from
+a loopback port on the connecting machine to a daemon's loopback port on the
+other. The daemon's routes and admission are unchanged; the client names the
+daemon's own port in `Host` and presents the token it read over `ssh`.
+*Avoid:* "tunnel server", "relay" (a relay is a later, separate thing).
+
+**Remote shell** (`RemoteShell`, `core/src/remote/`): every command Ordewell
+runs on the other machine, as `sh` (`POSIX_SHELL`) or PowerShell
+(`WINDOWS_SHELL`). A new remote command is written in both.
+*Avoid:* building a remote command anywhere else.
+
+**Remote window**: a desktop window on a folder of another machine, marked
+*On \<host>*. Every daemon call goes to that machine, and no action in it runs or
+opens anything on this one, apart from a clicked web link, the clipboard and
+notifications. A Windows machine reads *(preview)*.
+*Avoid:* mixing machines in one session list.
+
+**Remote join** (`readRemoteHolder`, `core/src/remote/holder.ts`; ADR-0063 H8):
+the desktop app's join of a session that a live host on the other machine holds,
+a TUI's daemon included. The lease and the holder's token are read over `ssh`,
+and the holder is reached by its own **forward**. The holder keeps the lease.
+*Avoid:* "take over" (that moves the lease).
+
+**Kept daemon**: a TUI's private daemon that outlives its TUI, on macOS and
+Linux, because the person chose to keep a live run or the terminal went away. It
+exits once idle, and a later `ordewell tui` in the folder *rejoins* it.
+*Avoid:* "shared daemon" (that is the one on port 3742).
+
+**Planner queue** (`planner_queue` frame; ADR-0084 M8): the messages waiting
+behind a planner turn that the daemon holds and every client of the session
+shows. Any client may remove one; a Stop takes back only the stopping client's.
+*Avoid:* "queued prompt" for it (that is one surface's own hold).
+
+**Plan revision** (`planRevision`, `services/planRevision.ts`): a fingerprint of
+what an edit may change in a plan. An edit that names an older one is refused
+(`plan_outdated`) and the newer plan shown; nothing is merged.
+*Avoid:* "version", a counter, treating a task's status change as a new
+revision.
+
+**Presence**: which other machines are connected to a session, told only to
+clients on the **machine doing the work** as *Controlled from \<machine> · N
+connected*. **Disconnect** closes that machine's connection; it does not lock it
+out, which removing its SSH key does.
+*Avoid:* "users online", counting windows (it counts machines), "block" or
+"revoke" for Disconnect.
+
+**Machine label** (`MachineLabel`, `core/src/models/Machine.ts`): the name of the
+machine a planner message, approval or plan edit came from, kept in the session
+and shown in the chat for a machine that is not doing the work. The client says
+its own name, so it is a label, not an identity check.
+*Avoid:* "user", "author" (it names a computer).
+
+**Setup helper** (*Set up a new machine…*; `core/src/remote/setup.ts`): the
+connecting machine's side of SSH setup: a key, its copy at `ssh`'s own prompt, a
+`~/.ssh/config` alias and a test. For the other machine it shows steps only.
+*Avoid:* "pairing".
 
 ## Platform
 

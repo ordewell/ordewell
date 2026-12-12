@@ -13,7 +13,7 @@ import type { TaskQueryCatalog } from './TaskQuery';
 import { SessionCatalog } from './SessionCatalog';
 import { plannerToolHandler, runnersOf, PLANNER_TURN_ENDED, type PlanEditOutcome, type TaskHead } from './plannerTools';
 import { sharedMcpServer, type McpCaller, type OrdewellMcpServer, type PlannerToolHandler } from './mcp';
-import { ConversationEditError, PlannerContextPausedError, PlannerConversation, PlannerTurnDiscardedError, PlannerTurnStoppedError, PlannerUsageLimitError, type ConversationCompaction, type ConversationOpening, type PlannerConversationHost, type RewindTarget, type WakeUpTurn } from './PlannerConversation';
+import { ConversationBusyError, ConversationEditError, PlannerContextPausedError, PlannerConversation, PlannerTurnDiscardedError, PlannerTurnStoppedError, PlannerUsageLimitError, type ConversationCompaction, type ConversationOpening, type PlannerConversationHost, type RewindTarget, type WakeUpTurn } from './PlannerConversation';
 import { forkPlanState, type ForkedDialogue } from './conversationFork';
 import { PlanTurns, type PlanTurnInput } from './PlanTurns';
 import { TurnGate } from './TurnGate';
@@ -43,7 +43,7 @@ import { jsonlEventStore, treeEventLogFile } from '../utils/treeEventLog';
 import { ensureStateDirIgnored } from '../utils/fsHelpers';
 import { PendingApprovals, type PendingApproval } from './PendingApprovals';
 import { RunnerApprovals } from './RunnerApprovals';
-import { approvalScopes, isRunnerApproval, type ApprovalAnswer, type ApprovalRequest } from '../interfaces/IApproval';
+import { approvalScopes, isRunnerApproval, toApprovalDecision, type ApprovalAnswer, type ApprovalRequest } from '../interfaces/IApproval';
 import { HttpWebFetcher, type WebTransport } from './HttpWebFetcher';
 import type { ResolveAll } from './egressGuard';
 import type { ISearchProvider } from '../interfaces/ISearchProvider';
@@ -63,7 +63,7 @@ import { SkillsService } from './SkillsService';
 import { resolveSkillInvocation, type SkillInvocation } from './skillInvocation';
 import { plannedSkillLookup, type SkillCatalogLookup } from './taskSkills';
 import { claimTrailerDisclosure, TRAILER_DISCLOSURE } from './TrailerDisclosure';
-import { surfacePlan, type RunActivity, type RunMergeView, type RunView, type SessionBroadcaster, type SessionMessage, type SessionNotice } from './SessionMessage';
+import { surfacePlan, type QueuedPlannerMessage, type RunActivity, type RunMergeView, type RunView, type SessionBroadcaster, type SessionMessage, type SessionNotice } from './SessionMessage';
 import { EMPTY_RUN, reduceRun } from './runView';
 import { SessionEventRelay } from './SessionEventRelay';
 import { SessionSaves, type RunControls } from './SessionSaves';
@@ -84,9 +84,15 @@ import { PlannerUsageLedger } from './PlannerUsage';
 import { plannerContextFill } from '../models/Usage';
 import { TurnBudgets, contextLine, taskReadsLine, webReadsLine } from './PlannerBudgets';
 import { mintSessionId } from '../utils/sessionId';
+import { attachedFiles, copyAttachments, removeAttachments, storeAttachment, type AttachmentPlace, type AttachmentUpload } from '../utils/attachmentStore';
+import { hasSavedSession } from '../utils/sessionStore';
+import { attachmentsRemoved } from './conversationSummary';
 import { savePrdMarkdown, extractPrdBlock } from '../utils/prdStore';
 import { takeUserActions } from '../utils/userActionLog';
-import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, wakeUpReply, type LegacyPlanState, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted } from '../models/Task';
+import { mergeLabels, type MachineLabel } from '../models/Machine';
+import { checkAttachmentCount, MAX_ATTACHMENTS_PER_MESSAGE, type Attachment } from '../models/Attachment';
+import type { HeldPrompt } from '../conversation/promptHold';
+import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, wakeUpReply, type LegacyPlanState, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted, type PlanSender } from '../models/Task';
 import { AlreadyExecutingError, NoPlanError } from './SessionErrors';
 import { describeHeld, describeLost, SessionHeldError, type LeaseHost, type SessionHeld, type SessionLease } from './sessionLease';
 import { PlannerNotReadyError, plannerNotReadyFor } from './plannerReadiness';
@@ -100,7 +106,7 @@ import type { IRunner } from '../interfaces/IRunner';
 import type { TaskOutputSource } from '../interfaces/TaskOutputSource';
 import type { IsolationHandoff, IsolationMergeResult, IsolationView, IWorktreeIsolation } from '../interfaces/IWorktreeIsolation';
 import type { IsolationRunController } from './IsolationRunController';
-import { PlanEditor, type TaskEditOptions } from './PlanEditor';
+import { PlanEditor, type PlanEditRevision, type TaskEditOptions } from './PlanEditor';
 import { cardEditPatch, type CardEdit } from './CardEdit';
 import { cardEditNeedsUnstarted, runHoldsEditors } from '../taskRow';
 import type { PlannerDelegation, SubplannerBrief } from './PlanPrompts';
@@ -136,12 +142,22 @@ export interface GeneratePlanOptions {
   unattended?: true;
   /** Told once the goal is admitted, past every refusal, while its first turn runs on. */
   admitted?: () => void;
+  /** The client the user sent this from, where several share the session (ADR-0084 M8). */
+  sender?: PlanSender;
+  /** A Send now takes everything queued along, ahead of its own text, which may be empty. */
+  takeQueued?: boolean;
+  /** The machine the user sent this from (ADR-0084 M9). */
+  from?: MachineLabel;
+  /** The files the message was sent with, already in the session's attachments (`storeAttachment`). */
+  attachments?: readonly Attachment[];
 }
 
 /** A message sent behind the conversation's opening while it waits at the planner gate. */
 interface HeldFollowUp {
   input: PlanTurnInput;
   forced: boolean;
+  /** Typed into the queue, so it joins it rather than waiting with a caller. */
+  queued?: true;
   resolve(plan: LegacyPlanState): void;
   reject(err: unknown): void;
 }
@@ -204,6 +220,8 @@ export interface ConversationFork {
 /** A fork made by a rewind, and the full text of the message it was made just before. */
 export interface ConversationRewind extends ConversationFork {
   rewoundMessage: string;
+  /** The files the message was sent with, already the fork's; absent when it had none. */
+  rewoundAttachments?: Attachment[];
 }
 
 /** Writes one plan to the saved-session store: {@link saveSession}'s shape, injected so tests never touch disk. `workspace` is the state root. */
@@ -409,9 +427,13 @@ export function createSession(deps: SessionDeps): Session {
     () => webReadsLine(webReads.remaining()),
     () => readLimit.line(),
   ]);
+  // A window a runner or provider reports wins, and every later stream of the
+  // session knows it; the catalogs the resolver already holds serve the rest.
+  const windows = new SessionWindows((source, model) => deps.modelResolver.contextWindowFor?.(source, model));
   // An API planner reads these before each call: its model's limits from the
   // catalogs already held (a fetch is started, never awaited, for a model they
   // lack), and the config file's switch, so a change applies from the next call.
+  // Its clients learn which models refuse an image into the session's record of them.
   const plannerContext: PlannerContextDeps = {
     modelLimits: (source, model) => {
       const contextWindow = windows.get(source, model) ?? deps.modelResolver.contextWindowFor?.(source, model);
@@ -419,15 +441,13 @@ export function createSession(deps: SessionDeps): Session {
       return { contextWindow, maxOutputTokens: deps.modelResolver.maxOutputTokensFor?.(source, model) };
     },
     autoCompaction: () => deps.settings().plannerAutoCompaction !== false,
+    images: windows.images,
   };
   const backend = new PlannerBackend(deps.aiService
     ? { pinned: deps.aiService, busy }
     : { provider: () => deps.config.aiProvider, create: () => createAiService(deps.config, { workspaceRoot: deps.workspaceRoot, mcpServer, turnBudgets, openLease: (signal: AbortSignal): Promise<OpenLease> | undefined => session.openTurnLease(signal), ...plannerContext }), busy });
   const aiService = () => backend.current();
   const store = new PlanStore();
-  // A window a runner or provider reports wins, and every later stream of the
-  // session knows it; the catalogs the resolver already holds serve the rest.
-  const windows = new SessionWindows((source, model) => deps.modelResolver.contextWindowFor?.(source, model));
   // A caller that swaps the log's store keeps the disk untouched, so no output file is made either.
   const scriptRunnerDeps: ScriptRunnerDeps = deps.openTaskLog
     ? {}
@@ -853,6 +873,8 @@ export class Session {
   private unattendedTurn: string | undefined;
   /** The goal that opening sent, until a person's own message: a turn that sends it again at a usage limit's reset is as unattended. */
   private unattendedGoal = false;
+  /** Who is told when the planner queue changes (ADR-0084 M8). */
+  private readonly queueListeners = new Set<() => void>();
   /** The turn in flight sends {@link unattendedGoal} again. */
   private resendingUnattended = false;
   private readonly editor: PlanEditor;
@@ -997,6 +1019,8 @@ export class Session {
       notice: (level, message) => this.notice(level, message),
       adoptTasks: (tasks, how) => this.adoptPlannerTasks(tasks, how),
       capturePrd: (text) => this.capturePrd(text),
+      // Where the user's files are kept, so a planner turn hands each to the planner in place.
+      attachmentPlace: () => this.attachmentPlace,
       // A prompt raised by a turn nobody is waiting on has no one left to
       // serve; denying it at once unblocks the research loop, which otherwise
       // sat out the approval's five-minute timeout before seeing the stop.
@@ -1068,6 +1092,7 @@ export class Session {
         this.announcePlan();
         this.supervision.settle();
       },
+      queueChanged: () => { for (const listener of this.queueListeners) listener(); },
       interrupt: () => { this.conversation.stopTurn('force_send'); },
       holdStarts: () => this.orchestrator.holdStarts(),
       tryAdmit: (request) => this.gate.tryAdmit(request),
@@ -1082,7 +1107,7 @@ export class Session {
       },
       run: async (prompt, { taken, signal }) => {
         const reply = (turnSignal: AbortSignal | undefined, wakeUp?: WakeUpTurn) => this.conversation.reply(prompt, {
-          signal: turnSignal, onCommit: taken, wakeUps: prompt.wakeUps, asides: prompt.asides, forced: prompt.forced, ...(wakeUp ? { wakeUp } : {}), ...(prompt.recovery ? { recovery: prompt.recovery } : {}),
+          signal: turnSignal, onCommit: taken, wakeUps: prompt.wakeUps, asides: prompt.asides, forced: prompt.forced, queued: prompt.queued, ...(wakeUp ? { wakeUp } : {}), ...(prompt.recovery ? { recovery: prompt.recovery } : {}),
         });
         // Wake-ups that ride with a user's message are context for the user's turn, which answers them, a failed one's retry included.
         const carries = prompt.wakeUps.length > (prompt.asides?.length ?? 0);
@@ -1224,9 +1249,9 @@ export class Session {
         open: scheduled || resumable,
         advancing: advancesOnItsOwn,
         merging: this.orchestrator.isMerging,
-        autoMerges: this.orchestrator.mergesAtGates,
+        autoMerges: this.orchestrator.gatesMergeByThemselves,
         mergesAtClose: this.orchestrator.mergesAtClose,
-        mergeWait: this.orchestrator.autoMergeWait?.blocked ?? null,
+        mergeWait: this.orchestrator.autoMergeWait,
         merge: this.runMergeView(),
         mergeHold: this.mergeHold(),
         opsInCheckout: this.opsInCheckout(),
@@ -1267,8 +1292,8 @@ export class Session {
   }
 
   /** The user's answer to an escalation; see {@link ExecutionCommands.answerEscalation}. `raiseTokens` goes with an Approve of a delegated task (ADR-0056 M5). */
-  async answerEscalation(id: string, option: string, note?: string, confirmed?: boolean, raiseTokens?: number): Promise<CommandOutcome> {
-    return this.commands.answerEscalation(id, option, note, confirmed, raiseTokens);
+  async answerEscalation(id: string, option: string, note?: string, confirmed?: boolean, raiseTokens?: number, from?: MachineLabel): Promise<CommandOutcome> {
+    return this.commands.answerEscalation(id, option, note, confirmed, raiseTokens, from);
   }
 
   /** Run one planner turn with its own {@link TurnEffects}, which only a turn that lands hands back. */
@@ -1432,6 +1457,7 @@ export class Session {
       ...(call.commands !== undefined ? { commands: call.commands } : {}),
       ...(call.script !== undefined ? { script: call.script } : {}),
       ...(call.timeoutMs !== undefined ? { timeoutMs: call.timeoutMs } : {}),
+      ...(call.outsideCheckout !== undefined ? { outsideCheckout: call.outsideCheckout } : {}),
       ...(call.dependencies !== undefined ? { dependencies: call.dependencies } : {}),
     };
     // A script attaches no skill, so nothing waits between the check and the start that follows it.
@@ -1516,6 +1542,10 @@ export class Session {
         return { mandate: this.mandate(), level: this.authority.depth, ...(budget ? { budget } : {}) };
       },
       canSeal: async () => (await this.fsAdapter.canSeal?.()) ?? false,
+      // The group the planner was told, so a task's `repos` are held to the repos it could name.
+      repos: () => this.runs.plannerRepos(),
+      // The files the user sent, which a task's `attachments` names by the ids the planner was told.
+      attachments: () => this.conversation.filesSent(),
     };
   }
 
@@ -1682,8 +1712,46 @@ export class Session {
    * server's HTTP route, the VS Code webview, the TUI prompt — so the decision
    * path is identical regardless of who is looking.
    */
-  resolveApproval(id: string, answer: ApprovalAnswer): boolean {
-    return this.approvals.resolve(id, answer);
+  resolveApproval(id: string, answer: ApprovalAnswer, from?: MachineLabel): boolean {
+    const request = from && this.approvals.outstanding().find((pending) => pending.id === id)?.request;
+    if (!this.approvals.resolve(id, answer)) return false;
+    if (from && request) {
+      const denied = toApprovalDecision(answer).decision === 'deny';
+      this.recordMachineAction(`${denied ? 'Denied' : 'Allowed'} from ${from.machine}: ${request.subject}`, from);
+    }
+    return true;
+  }
+
+  /** A user's act that nothing else records, kept and announced with its machine (ADR-0084 M9). */
+  private recordMachineAction(text: string, from: MachineLabel): void {
+    if (!this.plan) return;
+    this.mutatePlan(() => {
+      this.conversation.recordMachineAction(text, from, new Date().toISOString());
+      return true;
+    }, () => this.broadcast({ type: 'machine_action', text, from }), 'after');
+  }
+
+  /**
+   * A plan edit that names its machine is recorded once it lands, and only
+   * then: one refused, or that changed nothing, leaves no line.
+   */
+  private labelledEdit<T extends PlanEditRevision>(options: T | undefined, done: () => string): T | undefined {
+    const from = options?.from;
+    if (!options || !from) return options;
+    return {
+      ...options,
+      landed: (revision: string) => {
+        options.landed?.(revision);
+        this.recordMachineAction(`${done()} from ${from.machine}.`, from);
+      },
+    };
+  }
+
+  /** How a line about one task names it: its number in the plan and its title. */
+  private editedTask(taskId: string): string {
+    const task = this.store.get(taskId);
+    if (!task) return 'Task';
+    return `Task ${taskRefOf(this.store.planTasks, taskId) ?? `#${task.order}`} "${task.title}"`;
   }
 
   /** Requests still waiting for an answer, replayed to a surface that connects mid-prompt. */
@@ -2076,6 +2144,18 @@ export class Session {
   }
 
   /** A new plan on a long-lived Session gets its own persisted identity (unless the host fixed one). */
+  /**
+   * A goal's files were uploaded to the session id the surface knew, which the
+   * goal may have just replaced with a fresh one: they go with it. The id left
+   * behind was never saved, so nothing else names its copies.
+   */
+  private carryGoalAttachments(uploadedTo: string, attachments: readonly Attachment[]): void {
+    if (uploadedTo === this.currentSessionId) return;
+    const from = { baseDir: this.stateRoot, sessionId: uploadedTo };
+    copyAttachments(from, { baseDir: this.stateRoot, sessionId: this.currentSessionId }, attachments);
+    if (!hasSavedSession(uploadedTo, this.stateRoot)) removeAttachments(from);
+  }
+
   private remintSessionId(): void {
     if (this.hostSessionId) return;
     this.currentSessionId = mintSessionId();
@@ -2352,14 +2432,76 @@ export class Session {
    * either: the user stopped the planner, not one turn of it. False when
    * there was neither.
    */
-  abortPlannerTurn(): boolean {
+  abortPlannerTurn(by?: PlanSender): boolean {
     // Before any turn it stops ends: its end must find the closing turn answered.
     this.supervision.plannerStopping();
     // The queue first, while the stopped turn still holds the conversation: its release must find nothing of the user's to open.
-    const queued = this.turns.stopQueued();
+    const queued = this.turns.stopQueued(by);
     const inFlight = this.conversation.stopTurn();
     const waiting = this.gate.endAll(() => new PlannerTurnStoppedError());
     return inFlight || queued || waiting;
+  }
+
+  /**
+   * One client's Stop (ADR-0084 M8): the planner stops, what that client had
+   * queued comes back for its composer, and other clients' messages stay queued.
+   */
+  stopPlanner(by?: PlanSender): { cancelled: boolean; returned: string[]; returnedAttachments?: Attachment[] } {
+    // Ahead of the stop, which drops the rest of this client's waiting messages without giving them back.
+    const back = by ? this.turns.removeOf(by) : [];
+    // Their files come back with their words, in the order sent, for the composer to send again.
+    const files = back.flatMap((b) => b.attachments ?? []);
+    return {
+      cancelled: this.abortPlannerTurn(by) || back.length > 0,
+      returned: back.map((b) => b.text),
+      ...(files.length > 0 ? { returnedAttachments: files } : {}),
+    };
+  }
+
+  /**
+   * A message typed behind a turn: queued where every client sees it, and sent
+   * with what else waits once the turn is over. It answers no one: the stream
+   * says what becomes of it. Its id, unless it waits behind an opening that has
+   * none to give yet.
+   */
+  queuePrompt(text: string, options?: GeneratePlanOptions): string | undefined {
+    this.userSurface.heard(options?.surface);
+    const input = this.userInput(text, options);
+    this.unattendedGoal = false;
+    const held = this.opening?.held;
+    if (held) {
+      held.push({ input, forced: false, queued: true, resolve: () => {}, reject: () => {} });
+      return undefined;
+    }
+    if (!this.plan) throw new Error('No planning conversation to continue');
+    return this.turns.queue(input);
+  }
+
+  /** Take a message out of the queue, whoever queued it; what it said with its files, or undefined once a turn has it. */
+  unqueuePrompt(id: string): HeldPrompt | undefined {
+    return this.turns.remove(id);
+  }
+
+  /** What waits in the queue every client is shown. */
+  queuedPrompts(): QueuedPlannerMessage[] {
+    return this.turns.waitingMessages();
+  }
+
+  /** Hear each change of {@link queuedPrompts}. */
+  onQueueChange(listener: () => void): { dispose(): void } {
+    this.queueListeners.add(listener);
+    return { dispose: () => { this.queueListeners.delete(listener); } };
+  }
+
+  private userInput(text: string, options: GeneratePlanOptions | undefined): PlanTurnInput {
+    // Checked here too, not only at the daemon's routes: a surface that holds the session itself passes none.
+    checkAttachmentCount(options?.attachments?.length ?? 0);
+    return {
+      source: 'user', ...this.resolveSkillInvocation(text), signal: options?.signal,
+      ...(options?.sender ? { sender: options.sender, typed: text } : {}),
+      ...(options?.from ? { from: options.from } : {}),
+      ...(options?.attachments?.length ? { attachments: [...options.attachments] } : {}),
+    };
   }
 
   /**
@@ -2453,6 +2595,7 @@ export class Session {
    * settlement — is {@link PlannerConversation}'s; the Session hosts it.
    */
   async startPlanning(goal: string, runners?: RunnerId[], options?: GeneratePlanOptions): Promise<LegacyPlanState> {
+    checkAttachmentCount(options?.attachments?.length ?? 0);
     this.userSurface.heard(options?.surface);
     // A new goal replaces whatever still waits to open: the latest intent wins.
     this.gate.endAll(() => new PlannerTurnDiscardedError());
@@ -2460,14 +2603,20 @@ export class Session {
     this.opening = pending;
     let opened: Promise<{ landed: LegacyPlanState; effects: TurnEffects }>;
     let draft: LegacyPlanState | null = null;
-    const sent = this.resolveSkillInvocation(goal);
+    const attachments = options?.attachments ?? [];
+    const sent = {
+      ...this.resolveSkillInvocation(goal), ...(options?.from ? { from: options.from } : {}),
+      ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
+    };
     try {
       // Wrapped: what this waits on is the opening's admission, not the opening.
       ({ opened } = await this.gate.admit('goal', options?.signal, () => {
         const chosenRunners = this.goalRunners(runners);
         this.plan = null;
         this.goal = goal;
+        const uploadedTo = this.currentSessionId;
         this.remintSessionId();
+        if (attachments.length > 0) this.carryGoalAttachments(uploadedTo, attachments);
         this.beginFreshPlanForTurn();
         this.unattendedGoal = options?.unattended === true;
 
@@ -2494,7 +2643,10 @@ export class Session {
     // The opening holds the conversation now, so what waited for it queues behind it, in order.
     const held = pending.held ?? [];
     pending.held = null;
-    for (const h of held) this.turns.follow(h.input, h.forced).then(h.resolve, h.reject);
+    for (const h of held) {
+      if (h.queued) this.turns.queue(h.input);
+      else this.turns.follow(h.input, h.forced).then(h.resolve, h.reject);
+    }
     try {
       const { landed, effects } = await opened;
       if (!options?.unattended) this.autorunSubmitted(effects);
@@ -2530,7 +2682,7 @@ export class Session {
     if (!goal) return;
     const failure = err instanceof PlannerTurnStoppedError ? undefined : (err instanceof Error ? err.message : String(err)) || 'The planner\'s first turn failed.';
     this.mutatePlan(() => {
-      this.conversation.recordUnansweredOpening({ text: goal.text, skills: goal.skills ?? [] }, goal.timestamp, failure);
+      this.conversation.recordUnansweredOpening({ text: goal.text, skills: goal.skills ?? [], ...(goal.from ? { from: goal.from } : {}) }, goal.timestamp, failure);
       return true;
     });
   }
@@ -2560,7 +2712,7 @@ export class Session {
    */
   async continueConversation(userMessage: string, options?: GeneratePlanOptions): Promise<LegacyPlanState> {
     this.userSurface.heard(options?.surface);
-    const input: PlanTurnInput = { source: 'user', ...this.resolveSkillInvocation(userMessage), signal: options?.signal };
+    const input = this.userInput(userMessage, options);
     this.unattendedGoal = false;
     const behind = this.behindOpening(input);
     if (behind) return behind;
@@ -2577,12 +2729,28 @@ export class Session {
    */
   async forceSendPrompt(text: string, options?: GeneratePlanOptions): Promise<LegacyPlanState> {
     this.userSurface.heard(options?.surface);
-    const input: PlanTurnInput = { source: 'user', ...this.resolveSkillInvocation(text), signal: options?.signal };
+    const own = options?.attachments ?? [];
+    // Before the queue is taken: a refused message leaves it as it was.
+    checkAttachmentCount(own.length);
     this.unattendedGoal = false;
+    // As much of the queue as the message's files leave room for; the rest waits behind it.
+    const taken = options?.takeQueued ? this.turns.takeAll(MAX_ATTACHMENTS_PER_MESSAGE - own.length) : undefined;
+    const said = text.trim() !== '' || own.length > 0;
+    // Everything queued, a line each in the order sent, then what this client typed (ADR-0017 Q2).
+    const whole = [...(taken?.texts ?? []), ...(text.trim() ? [text] : [])].join('\n');
+    const attachments = [...(taken?.attachments ?? []), ...own];
+    // Files with no words are a message too.
+    if (!whole.trim() && attachments.length === 0) {
+      if (!this.plan) throw new Error('No planning conversation to continue');
+      return this.plan;
+    }
+    const from = mergeLabels([...(taken?.from ?? []), ...(said ? [options?.from] : [])]);
+    const input = this.userInput(whole, { ...options, ...(from ? { from } : {}), attachments });
     // Before the opening opens there is no turn to stop: it goes first behind it.
-    if (this.opening?.held) return this.behindOpening(input, true)!;
-    if (!this.plan) throw new Error('No planning conversation to continue');
-    return this.turns.forceSend(input);
+    if (!this.opening?.held && !this.plan) throw new Error('No planning conversation to continue');
+    const sent = this.opening?.held ? this.behindOpening(input, true)! : this.turns.forceSend(input);
+    taken?.answer(sent);
+    return sent;
   }
 
   /**
@@ -2606,13 +2774,24 @@ export class Session {
    */
   rewindConversation(userMessageIndex: number): ConversationRewind {
     if (!this.plan) throw new ConversationEditError('No planning conversation to rewind');
-    const { dialogue, rewoundMessage } = this.conversation.cloneBefore(userMessageIndex);
-    return { ...this.saveFork(dialogue), rewoundMessage };
+    const { dialogue, rewoundMessage, rewoundAttachments } = this.conversation.cloneBefore(userMessageIndex);
+    // The rewound message's files go too: the fork is where it is sent again.
+    return { ...this.saveFork(dialogue, rewoundAttachments), rewoundMessage, ...(rewoundAttachments ? { rewoundAttachments } : {}) };
   }
 
-  private saveFork(dialogue: ForkedDialogue): ConversationFork {
+  private saveFork(dialogue: ForkedDialogue, alsoAttached: readonly Attachment[] = []): ConversationFork {
     const sessionId = mintSessionId();
     const plan = forkPlanState(this.plan!, this.store.planTasks, dialogue, new Date().toISOString());
+    // Before the save: a fork is listed only once the files its transcript and its tasks name are its own.
+    // A rewind keeps the tasks as they are, so a task may hold a file sent after the message it rewound to.
+    const attachments = [
+      ...dialogue.conversationHistory.flatMap((m) => m.attachments ?? []),
+      ...alsoAttached,
+      ...flattenTasks(plan.tasks).flatMap((t) => t.attachments ?? []),
+    ];
+    if (attachments.length > 0) {
+      copyAttachments({ baseDir: this.stateRoot, sessionId: this.currentSessionId }, { baseDir: this.stateRoot, sessionId }, attachments);
+    }
     this.save(plan, this.goal, this.stateRoot, sessionId);
     return { sessionId, goal: this.goal, workspace: this.workspace };
   }
@@ -2644,6 +2823,41 @@ export class Session {
       this.broadcast(this.usage.message());
     }
     return compaction;
+  }
+
+  /**
+   * Keep a file a person attached in this session's attachments, checked as
+   * the daemon's upload route checks it; a message then names what this answers.
+   */
+  attach(upload: AttachmentUpload): Attachment {
+    return storeAttachment(this.attachmentPlace, upload);
+  }
+
+  /** The files a message names (as a client sent them), as this session holds them; see `attachedFiles`. */
+  attachedFiles(refs: unknown): Attachment[] {
+    return attachedFiles(this.attachmentPlace, refs);
+  }
+
+  private get attachmentPlace(): AttachmentPlace {
+    return { baseDir: this.stateRoot, sessionId: this.currentSessionId };
+  }
+
+  /**
+   * Delete every file the session's messages were sent with. Each message
+   * keeps its words and says what it was sent with, `[image removed: <name>]`;
+   * the planner's live context, which may hold what it read, is left as it is.
+   * A task handed one keeps naming it, as after a trim: its runner is told the
+   * file was removed, never its path, and no other task can be handed it.
+   * Refused while a turn may be reading them.
+   */
+  removeAttachments(): LegacyPlanState {
+    if (!this.plan) throw new ConversationEditError('No planning conversation to remove attachments from');
+    if (this.conversation.isTurnInFlight) throw new ConversationBusyError('remove attachments');
+    this.plan.conversationHistory = attachmentsRemoved(this.plan.conversationHistory ?? []);
+    // Saved before the files go: a transcript never names one that is not there.
+    this.saves.after();
+    removeAttachments(this.attachmentPlace);
+    return this.plan;
   }
 
   rewindTargets(): RewindTarget[] {
@@ -2911,7 +3125,7 @@ export class Session {
       this.orchestrator.delegationChanged();
     }
     // The scheduler reads the setting as it decides; a gate already reached merges now, not at the next event.
-    if (changes.mergeAtGatesAutomatically) this.orchestrator.runSettingsChanged();
+    if (changes.mergeAtGatesAutomatically !== undefined) this.orchestrator.runSettingsChanged();
   }
 
   private idlePlan(): LegacyPlanState {
@@ -3294,7 +3508,7 @@ export class Session {
 
   /** Patch one task's fields, checked as the planner's task ops are; see {@link PlanEditor.updateTask}. */
   async updateTask(taskId: string, changes: Partial<Task>, options?: TaskEditOptions): Promise<LegacyPlanState | null> {
-    return this.editor.updateTask(taskId, changes, options);
+    return this.editor.updateTask(taskId, changes, this.labelledEdit(options, () => `${this.editedTask(taskId)} edited`));
   }
 
   /**
@@ -3307,11 +3521,11 @@ export class Session {
    * untouched and the edit is refused. A settled task of an idle plan, a failed
    * one a run ended on included, keeps the wider direct-edit contract.
    */
-  async cardEdit(taskId: string, edit: CardEdit): Promise<LegacyPlanState | null> {
+  async cardEdit(taskId: string, edit: CardEdit, revision: PlanEditRevision = {}): Promise<LegacyPlanState | null> {
     const target = flattenTasks(this.store.planTasks as Task[]).find((t) => t.id === taskId);
     const held = runHoldsEditors(this.isExecuting, this.activity);
     const requireUnstarted = target ? cardEditNeedsUnstarted(held, target) : held;
-    return this.editor.updateTask(taskId, cardEditPatch(edit), { requireUnstarted });
+    return this.editor.updateTask(taskId, cardEditPatch(edit), this.labelledEdit({ ...revision, requireUnstarted }, () => `${this.editedTask(taskId)} edited`));
   }
 
   /** Move one task onto a different runner, re-deriving what is scoped to it; see {@link PlanEditor.setTaskRunner}. */
@@ -3325,13 +3539,16 @@ export class Session {
   }
 
   /** Delete one task, cancelling its runner first if it runs; see {@link PlanEditor.removeTask}. */
-  async removeTask(taskId: string): Promise<LegacyPlanState | null> {
-    return this.editor.removeTask(taskId);
+  async removeTask(taskId: string, revision?: PlanEditRevision): Promise<LegacyPlanState | null> {
+    // Named before it goes.
+    const removed = this.editedTask(taskId);
+    return this.editor.removeTask(taskId, this.labelledEdit(revision, () => `${removed} removed`));
   }
 
   /** Add one task, deriving what the caller left unset; see {@link PlanEditor.addTask}. */
-  async addTask(draft: Partial<Task>): Promise<LegacyPlanState | null> {
-    return this.editor.addTask(draft);
+  async addTask(draft: Partial<Task>, revision?: PlanEditRevision): Promise<LegacyPlanState | null> {
+    const title = typeof draft.title === 'string' && draft.title ? ` "${draft.title}"` : '';
+    return this.editor.addTask(draft, this.labelledEdit(revision, () => `Task${title} added`));
   }
 
   loadPlan(plan: LegacyPlanState, goal: string, workspace: string, opts?: { sessionId?: string; persist?: boolean }): void {

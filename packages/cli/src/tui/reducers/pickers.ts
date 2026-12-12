@@ -1,9 +1,10 @@
+import { bytesWord, controlledFrom, pinnedFirst } from '@ordewell/core';
 import { CLI_PROVIDERS, getProviderMeta, plannerBackendEntries, plannerKeyNeeded, runnerForProvider, type PlannerUsability } from '@ordewell/core';
 import { signInWord } from '../../accountWords';
 import { plannerNamesOr } from '../../runnerNames';
 import { dependencyCandidates } from '@ordewell/core/plan-utils';
 import { plannerModelsFor, plannerRefusalOf } from '../../plannerModelSwitch';
-import { findTask, runnerSignInLine, titledRefFor, type ModelView, type PickerItem, type PickerState, type TuiState } from '../state';
+import { findTask, runnerSignInLine, titledRefFor, visibleItems, type ModelView, type PickerItem, type PickerState, type TuiState } from '../state';
 import { effortsForTask, modelsForRunner, modelsForTask, modesForTask } from '../taskAssignment';
 import { runnerRowChoice, runnersInChoiceOrder } from '../runnerChoice';
 
@@ -31,6 +32,23 @@ export function refillPicker(state: TuiState, kinds: PickerState['action']['kind
 
   const items = pickerItemsFor(state, overlay.picker.action);
   return { ...state, overlay: { kind: 'picker', picker: { ...overlay.picker, items, index: 0 } } };
+}
+
+/** The session pickers, whose rows move when a pin does. */
+export const SESSION_PICKERS: PickerState['action']['kind'][] = ['load-session', 'delete-session'];
+
+/**
+ * A session picker refilled with the list or the pins as they now stand: a
+ * pinned or unpinned row moves, here or on another surface, and the highlight
+ * moves with the row it was on rather than land on whatever took its place.
+ */
+export function refillSessionPicker(state: TuiState): TuiState {
+  const overlay = state.overlay;
+  if (overlay?.kind !== 'picker' || !SESSION_PICKERS.includes(overlay.picker.action.kind)) return state;
+  const on = visibleItems(overlay.picker)[overlay.picker.index]?.id;
+  const next = { ...overlay.picker, items: pickerItemsFor(state, overlay.picker.action) };
+  const index = on === undefined ? 0 : Math.max(0, visibleItems(next).findIndex((item) => item.id === on));
+  return { ...state, overlay: { kind: 'picker', picker: { ...next, index } } };
 }
 
 /**
@@ -151,6 +169,9 @@ const SESSION_STATUS_WORD: Readonly<Record<string, string>> = {
   completed: 'settled',
 };
 
+/** The last row of `/remote`'s list. A machine's id holds no space, so none is mistaken for it. */
+export const CONNECT_STEPS_ROW = 'connect steps';
+
 export function pickerItemsFor(state: TuiState, action: PickerState['action']): PickerItem[] {
   if (action.kind === 'rewind') {
     if (state.rewindTargets === null) return [];
@@ -160,11 +181,25 @@ export function pickerItemsFor(state: TuiState, action: PickerState['action']): 
     return [...state.rewindTargets].reverse().map((t) => ({ id: String(t.index), label: t.preview, detail: `message ${t.index}` }));
   }
   if (action.kind === 'load-session' || action.kind === 'delete-session') {
-    return state.sessions.map((s) => ({
-      id: s.id,
-      label: s.goal || s.id,
-      detail: `${s.taskCount} ${s.taskCount === 1 ? 'task' : 'tasks'} · ${SESSION_STATUS_WORD[s.status] ?? s.status}`,
-    }));
+    const pinned = new Set(state.sessionPins);
+    return pinnedFirst(state.sessions, state.sessionPins).map((s) => {
+      const controlled = controlledFrom(state.presence[s.id] ?? s.connected ?? []);
+      return {
+        id: s.id,
+        label: s.goal || s.id,
+        detail: `${pinned.has(s.id) ? 'pinned · ' : ''}${s.taskCount} ${s.taskCount === 1 ? 'task' : 'tasks'} · ${SESSION_STATUS_WORD[s.status] ?? s.status}${s.dataBytes !== undefined ? ` · ${bytesWord(s.dataBytes)}` : ''}${controlled ? ` · ${controlled}` : ''}`,
+      };
+    });
+  }
+  if (action.kind === 'connected') {
+    return [
+      ...(state.presence[state.sessionId ?? ''] ?? []).map((machine) => ({
+        id: machine.id,
+        label: machine.name,
+        detail: `since ${new Date(machine.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · enter disconnects`,
+      })),
+      { id: CONNECT_STEPS_ROW, label: 'How to connect', detail: 'the steps for another machine' },
+    ];
   }
   if (action.kind === 'set-allowlist') {
     return modelsForRunner(state.models, action.runner).map((m) => ({

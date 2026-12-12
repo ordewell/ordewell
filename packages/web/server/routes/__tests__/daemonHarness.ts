@@ -19,7 +19,7 @@ export const task = (id: string, order: number, over: Partial<Task> = {}): Task 
  * faked: what a surface sends over HTTP lands in the timeline exactly as a
  * button press does, and the route answers can be read against it.
  */
-export function daemonHarness() {
+export function daemonHarness(presence: Partial<Pick<OrchestratorPool, 'machine' | 'connectedTo'>> = {}) {
   const messages: SessionMessage[] = [];
   const runners: FakeRunnerSession[] = [];
   const runner = {
@@ -47,6 +47,7 @@ export function daemonHarness() {
     session: () => session,
     live: () => session,
     hasSession: () => true,
+    ...presence,
   } as unknown as OrchestratorPool;
   const app = new Hono()
     .route('/api/plans', plansRoute(pool))

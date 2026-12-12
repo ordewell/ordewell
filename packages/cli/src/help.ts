@@ -77,6 +77,7 @@ Try it first:
 Planning:
   ordewell                        Full-screen terminal UI (everything the VS Code extension does)
   ordewell tui                    Explicit TUI command for scripts and aliases
+  ordewell tui --ssh <host> [path]  The TUI on a folder of another machine, over your ssh (path: from your home there)
   ordewell plan --goal "text"     Plan a goal conversationally
   ordewell run                    Execute the last generated plan (streams status)
   ordewell stop                   Stop execution of the last session (or --server)
@@ -205,6 +206,7 @@ Report options:
 Sessions options:
   --workspace /path   Workspace to list sessions from (default: cwd)
   --json              Output the list as JSON
+  --discard-unmerged  delete: give up work the session's run holds that your branch lacks
 
 Skills options:
   --workspace /path   Workspace to read skills from (default: cwd)

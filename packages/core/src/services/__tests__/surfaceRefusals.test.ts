@@ -36,7 +36,7 @@ describe('a planner refused the user\'s merge', () => {
 
   it('is told, with automatic merging on, that the merge happens by itself', () => {
     const reason = refusal(seam('tui', true), PLANNER, 'merge_all');
-    expect(reason).toBe('Merging is the user\'s, and automatic merging is on: landed work merges by itself at its merge gate and at the end of the run. Do not ask the user to merge.');
+    expect(reason).toBe('Merging is the user\'s, and automatic merging is on: landed work merges by itself at the merge gate of an approved task and at the end of the run. A task added since the user ran the plan waits for them to start it, and its gate merges then. Do not ask the user to merge.');
   });
 });
 

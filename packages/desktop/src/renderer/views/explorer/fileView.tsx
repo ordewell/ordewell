@@ -22,6 +22,13 @@ export interface FileHeaderProps {
   actions?: ReactNode;
 }
 
+/** A file's size as the tabs write it: `2.0 KB`, `9.0 MB`. */
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 /** The scope a file is read from; a lock says nothing can be saved there. */
 export function ScopeBadge({ name, readOnly }: { name: string; readOnly?: boolean }): JSX.Element {
   return <Badge icon={readOnly ? Lock : undefined} title={readOnly ? `${name} (read-only)` : name}>{name}</Badge>;

@@ -2,6 +2,57 @@
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-12
+
+### Added
+
+- Paste or drop images and PDFs on the composer to send them with your message. An image is shrunk to fit 2000 px and 5 MB, and a message takes up to 10 files of 20 MB each. The planner sees the files and can hand them to the tasks that need them. Remove attachments deletes a session's files after asking.
+- Pin sessions from the session quick pick. Pins belong to the workspace, so a pin made in VS Code shows in the desktop app and the terminal app, and theirs show here.
+- The session quick pick shows how much disk each session uses. A session whose logs were removed after 60 days without being opened says so when you open it.
+- In a workspace of several repositories, a change task may list the repos it writes. With no list, it may write every repo, as before. With a list, work in a repo it did not list is refused when it lands, and the task waits on you with its work kept. The list is not yet a sandbox: the runner can still write to other repos while it runs, and only the landing refuses those writes.
+
+### Changed
+
+- A script task's output file keeps its first and last 1 MB. Output up to 2 MB is kept whole.
+
+## [0.16.4] - 2026-12-11
+
+### Fixed
+
+- With automatic merging on, Ordewell now merges at every gate, also while a run waits out a usage limit, when you start a single task, and after `run_script`. The inbox lists the gates and approvals that need you. A refused merge tries again by itself, and a conflict waits for you until your branch moves. A script that only waits no longer holds back merges.
+
+## [0.16.3] - 2026-12-11
+
+No changes to the extension. This release fixes remote control of Windows machines in the desktop app and the terminal app.
+
+## [0.16.2] - 2026-12-10
+
+### Fixed
+
+- When Ordewell cannot read the Git repositories, the note no longer ends in a doubled stop.
+
+## [0.16.1] - 2026-12-10
+
+### Added
+
+- During a run, you can skip a task that has not started yet. The question before Skip names every task that was waiting on it.
+
+## [0.16.0] - 2026-12-08
+
+Remote control over SSH, new in this release, is in the desktop app and the terminal app. The extension does not connect to another machine.
+
+### Fixed
+
+- The planner can still read a task's diff after its run merges. Where there is no diff to show, it is told why instead of getting an error.
+
+## [0.15.11] - 2026-12-07
+
+### Fixed
+
+- Cursor and Grok Build install links give the earlier installers, since the vendor's current pages install a new unified CLI that Ordewell has not been tested with. For Cursor: `curl https://cursor.com/install -fsS | bash`, or on Windows in PowerShell `irm 'https://cursor.com/install?win32=true' | iex`.
+- A Cursor planner, a read-only Cursor task and a Grok Build planner refuse to start where Ordewell recognizes the unified Grok Build CLI, and say what to install instead. Writable tasks are not checked, and neither is Cursor on Windows.
+- When automatic merging waits for an ops or script task running in your checkout, Ordewell says so and lists the merge gate under what needs you.
+
 ## [0.15.10] - 2026-12-06
 
 No changes to the extension. This release trims the terminal app's slash-command list and adds argument completion to its chat.

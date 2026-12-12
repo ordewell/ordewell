@@ -13,6 +13,7 @@ import type {
   ModelRequest,
   ModelToolCall,
   ModelUsage,
+  UserPart,
 } from '../types';
 
 // The anthropic-messages dialect, on the official @anthropic-ai/sdk SDK, with its
@@ -277,8 +278,12 @@ function wireMessages(request: ModelRequest, keepThinking: boolean, nudge: strin
 
 function wireMessage(message: ModelMessage, keepThinking: boolean): Wire {
   switch (message.role) {
-    case 'user':
-      return { role: 'user', content: [{ type: 'text', text: message.text.trim() === '' ? EMPTY_USER : message.text }] };
+    case 'user': {
+      const files = (message.parts ?? []).map(filePart);
+      const blank = message.text.trim() === '';
+      if (blank && files.length > 0) return { role: 'user', content: files };
+      return { role: 'user', content: [...files, { type: 'text', text: blank ? EMPTY_USER : message.text }] };
+    }
     case 'tool':
       return {
         role: 'user',
@@ -294,6 +299,12 @@ function wireMessage(message: ModelMessage, keepThinking: boolean): Wire {
       return { role: 'assistant', content: blocks.length > 0 ? blocks : [{ type: 'text', text: EMPTY_ASSISTANT }] };
     }
   }
+}
+
+function filePart(part: UserPart): WireBlock {
+  return part.type === 'image'
+    ? { type: 'image', source: { type: 'base64', media_type: part.mime, data: part.data } }
+    : { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: part.data } };
 }
 
 function toolUse(call: ModelToolCall): WireBlock {

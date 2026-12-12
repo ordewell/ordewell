@@ -1,8 +1,10 @@
 import { isDeepStrictEqual } from 'util';
 import * as path from 'path';
+import { mkdtemp, rm } from 'fs/promises';
+import { tmpdir } from 'os';
 import { autonomyLevelLabel, launchMode, offeredForFull, resolveDefaultMode, taggedReadOnlyMode, unavailableTaskModeMessage } from './ModeResolver';
 import { AgentRefusedStart, McpAttachError, McpAttachTimeout, RunnerStartupExit, SessionNotResumable } from './harness/ordewellBinding';
-import type { Parked, RunnerId, Task, TaskOutputSummary, TaskSkillSnapshot, TurnAuthority, Verdict } from '../models/Task';
+import { worksOutsideCheckout, type Parked, type RunnerId, type Task, type TaskOutputSummary, type TaskSkillSnapshot, type TurnAuthority, type Verdict } from '../models/Task';
 import type { INotification } from '../interfaces/INotification';
 import type { IRunner, IRunnerSession, QueuedTaskMessage, StructuredTurnEnd } from '../interfaces/IRunner';
 import type { TaskShell, TaskShellSite } from '../interfaces/IFileSystem';
@@ -22,8 +24,9 @@ import { acceptedConfigNotice, checkoutConfigNotice, configHoldReason, namedInBr
 import { taskRefOf } from './TaskRefs';
 import { classifyRunnerStop, classifyTurnFailure, PROVIDER_RETRY_DELAYS_MS, type TurnFailure, type TurnFailureKind } from './runnerExit';
 import type { ResearchTasks } from './ResearchTasks';
+import { declaredWrites } from './plannerModes';
 import {
-  composeAttemptPrompt, attemptWorkspace, checksConfig, checksTree, classifyAttempt, handoffKept, landsNothing, mergeExcludes, repairsChild, takesSkills, writesCommit,
+  composeAttemptPrompt, attemptWorkspace, checksConfig, checksTree, classifyAttempt, handoffKept, landsNothing, mergeExcludes, outsideCheckout, repairsChild, takesSkills, writesCommit,
   type AttemptKind, type Continuation, type TaskWork,
 } from './attemptKind';
 import { checkoutGuard, delegatedGuard, worktreeGuard, type InstallGuard } from './sharedInstall';
@@ -50,6 +53,8 @@ import { parkDecision, parkResume } from './Parking';
 import { sessionOwner } from './continuation';
 import { TaskControlError } from './TaskControlError';
 import { TaskWebReader } from './taskWebReads';
+import { fileOnDisk, turnFiles } from './harness/turnFiles';
+import { attachmentsDir, type AttachmentPlace } from '../utils/attachmentStore';
 import { attemptLeaves, endKeeps, endSays, keptLate, type AttemptEnding } from './attemptEnd';
 import type { IWebFetcher } from '../interfaces/IWebFetcher';
 import type { OrchestratorObserver, StartAdmission } from './TaskOrchestrator';
@@ -121,6 +126,8 @@ interface TaskAttempt extends EndedAttempt {
   session: IRunnerSession | null;
   /** Null until its lease opens. */
   cwd: string | null;
+  /** The scratch folder a script that works outside the checkout runs from (ADR-0020), removed as it ends; null for any other. */
+  scratch: string | null;
   worktree: boolean;
   integration: Promise<LandingOutcome> | null;
   /** The workspace's tracked state as the attempt started, when its tree is checked; what that check compares with. */
@@ -213,6 +220,18 @@ interface TaskAttempt extends EndedAttempt {
    * attempt lets that one go late by the same decision.
    */
   endKeeps: boolean;
+}
+
+/**
+ * Remove an attempt's scratch folder (ADR-0020), once: nothing in it is the
+ * task's result, which is its exit and output. A folder a process still holds
+ * on Windows is left to the system's temporary files.
+ */
+function dropScratch(attempt: TaskAttempt): void {
+  const dir = attempt.scratch;
+  if (!dir) return;
+  attempt.scratch = null;
+  void rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
 }
 
 /** What a checkpoint nobody answered at Act is rejected with: the runner reads it and goes on without that step. */
@@ -363,7 +382,7 @@ export interface AttemptsDeps {
   store: PlanStore;
   output: TaskOutputSource;
   /** The run an attempt works in. */
-  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'userCheckout' | 'landedConfigOf'>;
+  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'declaredWorktreesOf' | 'undeclaredWritesOf' | 'repoRoots' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'userCheckout' | 'landedConfigOf'>;
   /** What becomes of a workspace an attempt ended while opening, and how work kept elsewhere comes back to one. */
   leases: Pick<ExecutionBackend, 'letGo' | 'collect'>;
   /** This node's side of the tree's ledger; absent at the root, and on a flat run, which has none (ADR-0056 M5). */
@@ -402,6 +421,8 @@ export interface AttemptsDeps {
   lastLoggedAttempt: (taskId: string) => number;
   /** A read-only attempt's shell (ADR-0046); absent, its runner is given no `run_command`. */
   taskShell?: (site: TaskShellSite) => TaskShell | undefined;
+  /** Where the session keeps the files people sent, which a task's runner reads in place; absent, a task is told of none. */
+  attachmentPlace?: () => AttachmentPlace | undefined;
   /**
    * The session's web fetcher for one read-only attempt, by its task's title
    * (ADR-0046, `IWebFetcher.forTask`), asked once per attempt so each has its
@@ -635,7 +656,12 @@ export class Attempts {
     const continuation = claim.continuation ?? (resume?.resumeSessionId ? { message: resume.message, resumeSessionId: resume.resumeSessionId } : null);
     const parked = resume && !resume.resumeSessionId ? { from: sessionOwner(task) ?? store.resolveTaskRunner(task), message: resume.message } : null;
     const script = task.type === 'script';
-    const kind = classifyAttempt(work, { repair: this.deps.landing.nextRepair(task.id), continuation, carriedFrom: task.carriedFrom, parked });
+    // A retry going on from work that landed nowhere for the repos it did not declare is told so (ADR-0014): its record still names them until it opens.
+    const undeclared = task.carriedFrom ? this.deps.runs.undeclaredWritesOf(task.id) : undefined;
+    // A move to another runner carries that work over too, whether or not its repos now include those repos.
+    const declared = undeclared ? declaredWrites(task, this.deps.runs.repoRoots.map((repo) => repo.path)) : undefined;
+    const stillUndeclared = undeclared && declared ? undeclared.filter((repo) => !declared.includes(repo)) : undefined;
+    const kind = classifyAttempt(work, { repair: this.deps.landing.nextRepair(task.id), continuation, carriedFrom: task.carriedFrom, parked, undeclared, stillUndeclared });
     // A repair edits files, which a subplanner never does: it is a plain runner's (ADR-0055 D14).
     const delegated = task.type === 'delegated' && kind.kind !== 'repair';
     const runner = script ? SCRIPT_RUNNER : store.resolveTaskRunner(task);
@@ -674,6 +700,7 @@ export class Attempts {
       delegated,
       shell: null,
       web: null,
+      scratch: null,
       patch: null,
       reachedHandoff: null,
       receipt: null,
@@ -752,6 +779,7 @@ export class Attempts {
       this.deps.output.detach(taskId);
       attempt.shell?.end();
       attempt.web?.end();
+      dropScratch(attempt);
     }
     // A branch is not the whole result: this is what a Continue resumes (ADR-0059 L2).
     const result = attempt && session ? attempt.opened?.exportResult({ runner: attempt.runner, nativeSessionId }) : undefined;
@@ -972,7 +1000,7 @@ export class Attempts {
    * manifest tags read-only (ADR-0001), which is what lands nothing (ADR-0046).
    */
   private workOf(task: Task): TaskWork {
-    if (this.deps.store.isOps(task.id)) return 'ops';
+    if (this.deps.store.isOps(task.id)) return worksOutsideCheckout(task) ? 'outside' : 'ops';
     if (task.type === 'delegated') return task.readOnly ? 'delegatedReadOnly' : 'delegated';
     if (task.type === 'script') return task.readOnly ? 'readOnly' : 'change';
     const modes = this.deps.registry?.get(this.deps.store.resolveTaskRunner(task))?.manifest.modes;
@@ -1042,7 +1070,9 @@ export class Attempts {
         if (this.openings.get(task.id) === settled) this.openings.delete(task.id);
       }
       const { cwd, worktree, previousWork, writable } = attempt.opened.workspace;
-      attempt.cwd = cwd;
+      // A container already runs it in a copy of the checkout; on this host it is given a folder of its own.
+      if (outsideCheckout(kind) && !attempt.opened.placement) attempt.scratch = await mkdtemp(path.join(tmpdir(), 'ordewell-script-'));
+      attempt.cwd = attempt.scratch ?? cwd;
       attempt.worktree = worktree;
       if (kind.kind !== 'repair' && checksConfig(kind, attempt.script)) {
         const paths = await this.startConfig.check(runs, task.id, { epoch: runs.epoch, root: this.deps.workspaceRoot(), cwd, worktree });
@@ -1052,7 +1082,7 @@ export class Attempts {
       if (this.live.get(task.id) !== attempt) return await this.leaveEnded(task, attempt);
       this.verifier.starting(task.id);
       const session = attempt.script
-        ? await this.spawnScript(task, attempt, cwd, writable)
+        ? await this.spawnScript(task, attempt, cwd, writable, attempt.scratch ?? cwd)
         : attempt.delegated
           ? await this.spawnChildPlan(task, attempt, cwd, previousWork)
           : await this.spawnRunner(task, attempt, cwd, writable, previousWork);
@@ -1069,7 +1099,7 @@ export class Attempts {
       if (task.type !== 'delegated') this.noteNativeSession(task, attempt, session);
       store.clearCarriedFrom(task.id);
       if (kind.kind === 'carryOver' && previousWork?.outcome === 'fallback') {
-        this.host.tell('warn', `Task "${task.title}" starts fresh on ${runnerLabel(attempt.runner)}: the work its paused attempt on ${runnerLabel(kind.from)} left conflicts with the integration tip, so it was not carried over. It is kept on branch ${quotedList([...new Set(previousWork.preserved.map((kept) => kept.branch))])}.`);
+        this.host.tell('warn', `Task "${task.title}" starts fresh on ${runnerLabel(attempt.runner)}: the work its ${kind.undeclared ? 'earlier' : 'paused'} attempt on ${runnerLabel(kind.from)} left conflicts with the integration tip, so it was not carried over. It is kept on branch ${quotedList([...new Set(previousWork.preserved.map((kept) => kept.branch))])}.`);
       }
       if (takesSkills(kind)) store.setTaskAttemptSkills(task.id, [...attempt.skills]);
       this.watch(task, attempt, session);
@@ -1425,6 +1455,11 @@ export class Attempts {
       attempt.skills = resolveTaskSkills(task, this.deps.skillsAt(this.skillRoots(cwd)), worktree ? (name) => this.uncommittedSkillFolder(name) : undefined);
     }
     const board = await this.deps.board?.() ?? null;
+    const place = task.attachments?.length ? this.deps.attachmentPlace?.() : undefined;
+    // Remove attachments and a trim take the files and leave the task naming them.
+    const handed = place && task.attachments ? turnFiles(place, task.attachments) : [];
+    const files = handed.filter(fileOnDisk);
+    const removedFiles = handed.filter((file) => !files.includes(file));
     const composed = composeAttemptPrompt(kind, {
       task,
       plan: store.planTasks,
@@ -1437,6 +1472,8 @@ export class Attempts {
       ...(worktree && (kind.kind === 'change' || kind.kind === 'carryOver') ? this.landingBeside(task) : {}),
       ...(this.deps.actsForUser?.() ? { actsForUser: true } : {}),
       ...this.installGuard(task, cwd, worktree),
+      ...(files.length ? { files } : {}),
+      ...(removedFiles.length ? { removedFiles } : {}),
     });
     // The one push down a tree, and only to an attempt its plan's prompt starts: a continuing one was told at its start (ADR-0057 R10).
     const { prompt, parts } = withBoardPins(composed, board && takesSkills(kind) ? board.pins() : []);
@@ -1446,7 +1483,10 @@ export class Attempts {
       // Each repo worktree's `.git` must stay the repository's, so a sealed run
       // cannot plant one for the runner's own git to load (ADR-0046).
       const worktrees = writable ? runs.openWorktreesOf(task.id).map((r) => r.worktree) : [];
-      attempt.shell = this.deps.taskShell?.({ cwd, ...(writable ? { writable } : {}), ...(worktrees.length ? { worktrees } : {}) }) ?? null;
+      // And it writes only the repos its task declares (ADR-0014).
+      const writes = writable ? runs.declaredWorktreesOf(task) : undefined;
+      // Attachments are read in place, never copied into the worktree, and never writable (the sealed profile's `attachments`).
+      attempt.shell = this.deps.taskShell?.({ cwd, ...(writable ? { writable } : {}), ...(worktrees.length ? { worktrees } : {}), ...(writes ? { writes } : {}), ...(place ? { attachments: attachmentsDir(place) } : {}) }) ?? null;
       const fetcher = this.deps.taskWebFetcher?.(task.title);
       attempt.web = fetcher ? new TaskWebReader(fetcher) : null;
     }
@@ -1485,6 +1525,7 @@ export class Attempts {
       // A read-only attempt, the one given a shell, lands nothing to wait beside, and its token lists no `wait_for`.
       ...(shell ? {} : { waitFor: (args: WaitForArgs) => Promise.resolve(this.waitFor(task.id, attempt, args)) }),
       workspaceRoot: this.deps.workspaceRoot(),
+      ...(place ? { attachments: attachmentsDir(place) } : {}),
       onNotice: (message) => this.host.tell('warn', `Task "${task.title}": ${message}`),
       cancelled: attempt.spawning.signal,
       onAttaching: (spawn) => {
@@ -1579,12 +1620,13 @@ export class Attempts {
 
   /**
    * A script task's start (ADR-0035): its body as the plan holds it now, run
-   * by the script runner at the workspace root with the workspace's own
-   * variables, as a task's runner gets them (ADR-0016). There is no prompt,
-   * so no skills and no account of an earlier attempt: a retry runs the body
-   * again as written.
+   * by the script runner from `runIn` with the variables of `cwd`, the
+   * workspace its lease opened, as a task's runner gets them (ADR-0016):
+   * `runIn` is that workspace, or the scratch folder of a script that works
+   * outside the checkout (ADR-0020). There is no prompt, so no skills and no
+   * account of an earlier attempt: a retry runs the body again as written.
    */
-  private async spawnScript(task: Task, attempt: TaskAttempt, cwd: string, writable: string | undefined): Promise<IRunnerSession> {
+  private async spawnScript(task: Task, attempt: TaskAttempt, cwd: string, writable: string | undefined, runIn: string): Promise<IRunnerSession> {
     const body = scriptBodyOf(task);
     if (!body) throw new Error(`Task "${task.title}" has no script to run: give it "commands" or a "script".`);
     // The rules it landed under may be gone: read at the last point before it runs, whoever started it (ADR-0056 M9).
@@ -1598,7 +1640,7 @@ export class Attempts {
       taskId: task.id,
       runner: attempt.runner,
       prompt: '',
-      cwd,
+      cwd: runIn,
       order: task.order,
       title: task.title,
       env,
@@ -1616,7 +1658,8 @@ export class Attempts {
    */
   private sealedShell(task: Task, cwd: string, writable: string | undefined): TaskShell {
     const worktrees = writable ? this.deps.runs.openWorktreesOf(task.id).map((r) => r.worktree) : [];
-    const shell = this.deps.taskShell?.({ cwd, ...(writable ? { writable } : {}), ...(worktrees.length ? { worktrees } : {}) });
+    const writes = writable ? this.deps.runs.declaredWorktreesOf(task) : undefined;
+    const shell = this.deps.taskShell?.({ cwd, ...(writable ? { writable } : {}), ...(worktrees.length ? { worktrees } : {}), ...(writes ? { writes } : {}) });
     if (!shell?.hold) throw new Error(`Task "${task.title}" must run sealed, and this host has no sealed shell to run it in: make it a read-only AI task.`);
     return shell;
   }
@@ -1772,6 +1815,7 @@ export class Attempts {
     if (this.unspawned.get(task.id) === attempt) this.unspawned.delete(task.id);
     attempt.shell?.end();
     attempt.web?.end();
+    dropScratch(attempt);
     if (this.live.has(task.id) || this.host.completing(task.id) || store.get(task.id)?.status !== 'in_progress') return;
     this.host.ended(task.id, 'abandoned', attempt);
     this.host.emit('onTaskChanged');

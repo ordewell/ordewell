@@ -198,6 +198,23 @@ describe('a passed task whose landing git refused', () => {
     expect(entry.reason).not.toMatch(/conflict/i);
     expect(entry.options.find((o) => o.id === 'land')?.label).toBe('Land its work');
   });
+
+  it('names the repo it wrote and did not declare, which git never refused (ADR-0014)', () => {
+    const verdict = { outcome: 'pass' as const, reason: 'done', checks: [], decidedAt: '', undeclaredWrites: ['web'] };
+    const [entry] = listFor([task('t1', 1, { status: 'awaiting_user', awaitingReason: 'landing-failed', repos: ['api'], verdict })], { attempts: { t1: 1 } });
+
+    expect(entry.reason).toBe('It passed, but it wrote web, which is not among its repos, so none of its work landed. The work is kept: add it to its repos, then land it.');
+    expect(entry.reason).not.toMatch(/git/);
+  });
+
+  it('offers a retry, not a landing, for a written run snapshot, whose write is gone and may not be its own (ADR-0014)', () => {
+    const verdict = { outcome: 'pass' as const, reason: 'done', checks: [], decidedAt: '', lostSnapshotWrites: ['web'] };
+    const [entry] = listFor([task('t1', 1, { status: 'awaiting_user', awaitingReason: 'landing-failed', repos: ['api'], verdict })], { attempts: { t1: 1 } });
+
+    expect(entry.reason).toContain('It passed, but the run\'s read-only snapshot of web was written while it read it, by it or by another task that read it too, so none of its work landed. That write is gone: retry it');
+    expect(entry.reason).not.toMatch(/it wrote web|git refused|kept/);
+    expect(entry.options.map((o) => o.id)).not.toContain('land');
+  });
 });
 
 describe('what waits on a person, task by task', () => {
@@ -359,6 +376,18 @@ describe('what only a person can start', () => {
     const [only] = listFor(gated, { unmerged: ['t1'], run: { id: 'r1' } });
     expect(only.reason).toBe('Waits for Merge all: the work of #1 is not merged into your branch yet.');
     expect(only.options.find((o) => o.id === 'force-start')?.confirm).toBe('It waits for Merge all: the work of #1 is not merged into your branch yet, so it would act without it. Starting it now is kept on the task.');
+  });
+
+  it('says what an automatic merge that stopped for the user needs from them, and that it tries again by itself', () => {
+    const stop = { outcome: 'conflict' as const, repo: 'web', files: ['a.ts', 'b.ts'] };
+    const [only] = listFor(gated, { unmerged: ['t1'], run: { id: 'r1', mergeWait: { stop, byItself: false, blocked: [], nextLookAt: 0 } } });
+    expect(only.reason).toBe('Waits for Merge all: the work of #1 is not merged into your branch yet. Automatic merging stopped: merging into web conflicts in a.ts, b.ts: merge it with git and resolve the conflict, or change your branch so it no longer conflicts. Ordewell tries again by itself once your checked-out branch moves in web, or when you use Merge all.');
+  });
+
+  it('says what a stopped automatic merge waits out in the user\'s checkout', () => {
+    const blocked = [{ repo: '.', reason: 'uncommitted-changes' as const, files: ['x'] }];
+    const [only] = listFor(gated, { unmerged: ['t1'], run: { id: 'r1', mergeWait: { stop: { outcome: 'blocked', blocked }, byItself: true, blocked, nextLookAt: 0 } } });
+    expect(only.reason).toBe('Waits for Merge all: the work of #1 is not merged into your branch yet. It is held back because . has uncommitted changes to x; Ordewell looks again by itself and merges once that clears.');
   });
 
   it('names a Merge all by what it would merge, so work landing later is another wait', () => {

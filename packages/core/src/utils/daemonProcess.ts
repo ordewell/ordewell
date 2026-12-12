@@ -14,6 +14,9 @@ import { homedir } from 'os';
 import { join } from 'path';
 import { globalDataDir } from './globalDataDir';
 import { bearerHeaderValue, clearDaemonToken, readDaemonToken } from './daemonToken';
+import { ensurePrivateDir, writePrivateFile } from './privateFile';
+import { withFileLock } from './fileLock';
+import { processAlive } from './processTree';
 
 export const DEFAULT_DAEMON_PORT = 3742;
 
@@ -35,8 +38,13 @@ export const DEFAULT_DAEMON_PORT = 3742;
  * with no project marker, which no client asks it to initialize any more.
  * 5: `ordewell mcp`'s start_plan starts planning through `plans.start`, which
  * no contract-4 daemon serves (ADR-0083).
+ * 6: a message typed behind a planner turn goes to `plans.queueMessage`, which
+ * no contract-5 daemon serves (ADR-0084).
+ * 7: every surface's session pins and opens go to `sessions.pins`,
+ * `sessions.pin`, `sessions.unpin`, `sessions.migratePins` and
+ * `sessions.open`, which no contract-6 daemon serves.
  */
-export const DAEMON_CONTRACT = 5;
+export const DAEMON_CONTRACT = 7;
 
 // Paths are read at call time, not import time: a test (and a shell that
 // re-exports HOME) changes the home directory after this module loads.
@@ -60,6 +68,36 @@ export function legacyDaemonPidFilePath(port: number): string {
 
 function pidFileIn(dir: string, port: number): string {
   return port === DEFAULT_DAEMON_PORT ? join(dir, 'server.pid') : join(dir, `server-${port}.pid`);
+}
+
+function claimFile(port: number): string {
+  return join(globalDataDir(), `server-${port}.tui`);
+}
+
+/**
+ * A TUI that rejoins a daemon an earlier one left names itself here: it is
+ * not the daemon's parent, so this is how the daemon knows someone is at it,
+ * and how a third TUI knows not to take it too (ADR-0084). False, with the
+ * claim left as it is, while another live process holds it: of two TUIs that
+ * found the daemon together, one takes it.
+ */
+export function claimDaemon(port: number, pid: number): boolean {
+  const file = claimFile(port);
+  ensurePrivateDir(globalDataDir());
+  return withFileLock(file, () => {
+    const holder = readPidFile(file);
+    if (holder !== undefined && holder !== pid && processAlive(holder)) return false;
+    writePrivateFile(file, String(pid));
+    return true;
+  }, "claim the terminal UI's server");
+}
+
+export function daemonClaimedBy(port: number): number | undefined {
+  return readPidFile(claimFile(port));
+}
+
+export function releaseDaemonClaim(port: number): void {
+  removeQuietly(claimFile(port));
 }
 
 export function daemonLogPath(): string {
@@ -128,10 +166,17 @@ export function daemonHttpGet(
   return httpGetWithToken(port, path, timeoutMs, readDaemonToken(port));
 }
 
-function httpGetWithToken(port: number, path: string, timeoutMs: number, token: string | undefined): Promise<DaemonHttpResponse> {
+function httpGetWithToken(port: number, path: string, timeoutMs: number, token: string | undefined, hostPort?: number): Promise<DaemonHttpResponse> {
+  return httpRequestWithToken('GET', port, path, timeoutMs, token, hostPort);
+}
+
+function httpRequestWithToken(method: 'GET' | 'POST', port: number, path: string, timeoutMs: number, token: string | undefined, hostPort?: number): Promise<DaemonHttpResponse> {
   const headers: Record<string, string> = token ? { Authorization: bearerHeaderValue(token) } : {};
+  // Admission wants loopback at the daemon's own port: through a forward
+  // that is the remote port, not the one connected to (ADR-0084 M3).
+  if (hostPort !== undefined) headers.Host = `127.0.0.1:${hostPort}`;
   return new Promise((resolvePromise, reject) => {
-    const req = http.get({ host: '127.0.0.1', port, path, timeout: timeoutMs, headers }, (res) => {
+    const req = http.request({ method, host: '127.0.0.1', port, path, timeout: timeoutMs, headers }, (res) => {
       // Decoded once the body is whole: a multi-byte character split across two
       // chunks would otherwise turn into U+FFFD at the seam.
       const chunks: Buffer[] = [];
@@ -140,6 +185,7 @@ function httpGetWithToken(port: number, path: string, timeoutMs: number, token: 
     });
     req.on('error', reject);
     req.on('timeout', () => { req.destroy(); reject(new Error('timeout')); });
+    req.end();
   });
 }
 
@@ -164,6 +210,8 @@ export interface DaemonIdentity {
   contract?: number;
   /** Work is under way in a session it holds; absent from a daemon older than the field, which cannot say. */
   live?: boolean;
+  /** A run is live in a session it holds, a planner turn not counted; absent from a daemon older than the field. */
+  runLive?: boolean;
 }
 
 export type DaemonProbe =
@@ -204,12 +252,33 @@ export async function probeDaemon(port: number, timeoutMs: number = 2000): Promi
   } catch (err) {
     return isConnectionRefused(err) ? { kind: 'unreachable' } : { kind: 'unverifiable' };
   }
+  return judgeProbe(res, token);
+}
+
+function judgeProbe(res: DaemonHttpResponse, token: string | undefined): DaemonProbe {
   if (res.status === 401 && res.data.includes(DAEMON_REFUSAL_MARK)) {
     return { kind: 'unauthorized', tokenPresented: token !== undefined };
   }
   if (res.status !== 200) return { kind: 'unverifiable' };
   const identity = parseIdentity(res.data);
   return identity ? { kind: 'daemon', identity } : { kind: 'unverifiable' };
+}
+
+/**
+ * The same handshake with a daemon on another machine, through a forward
+ * from `localPort` to its loopback `remotePort` (ADR-0084): its token was
+ * read over ssh, since no file here holds it.
+ */
+export async function probeForwardedDaemon(localPort: number, remotePort: number, token: string, timeoutMs: number = 2000): Promise<DaemonProbe> {
+  let res: DaemonHttpResponse;
+  try {
+    res = await httpGetWithToken(localPort, '/api/server', timeoutMs, token, remotePort);
+  } catch (err) {
+    // A reset is ssh finding nothing on the far port: this end took the connection, and the forward dropped it.
+    const nothingThere = isConnectionRefused(err) || (err as NodeJS.ErrnoException).code === 'ECONNRESET';
+    return nothingThere ? { kind: 'unreachable' } : { kind: 'unverifiable' };
+  }
+  return judgeProbe(res, token);
 }
 
 function parseIdentity(body: string): DaemonIdentity | undefined {
@@ -220,14 +289,15 @@ function parseIdentity(body: string): DaemonIdentity | undefined {
     return undefined;
   }
   if (typeof parsed !== 'object' || parsed === null) return undefined;
-  const fields = parsed as Partial<Record<'pid' | 'version' | 'contract' | 'live', unknown>>;
-  const { pid, version, contract, live } = fields;
+  const fields = parsed as Partial<Record<'pid' | 'version' | 'contract' | 'live' | 'runLive', unknown>>;
+  const { pid, version, contract, live, runLive } = fields;
   if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) return undefined;
   return {
     pid,
     ...(typeof version === 'string' ? { version } : {}),
     ...(typeof contract === 'number' && Number.isInteger(contract) ? { contract } : {}),
     ...(typeof live === 'boolean' ? { live } : {}),
+    ...(typeof runLive === 'boolean' ? { runLive } : {}),
   };
 }
 
@@ -239,12 +309,22 @@ export type DaemonStopOutcome =
   | { kind: 'unverifiable'; filePid: number }
   /** Nothing was running; the stale PID file (and token) were removed. */
   | { kind: 'stale' }
-  | { kind: 'stopped'; pid: number; filePid: number };
+  | { kind: 'stopped'; pid: number; filePid: number }
+  /**
+   * The OS refused the signal (a daemon started elevated, as an ssh session
+   * of an administrator starts it on Windows, or another account's), and the
+   * daemon did not stop when asked either: it is left running, files and all.
+   */
+  | { kind: 'not-permitted'; pid: number; filePid: number };
+
+/** How long a stop waits for the daemon to exit before it leaves its token alone. */
+const STOP_EXIT_MS = 5_000;
 
 /**
  * Stop the daemon on `port` the way `ordewell stop --server` does: signal the
  * PID the daemon itself reports, and only when the PID file can be checked
- * against it, so a stale file never terminates an unrelated process.
+ * against it, so a stale file never terminates an unrelated process. A signal
+ * the OS refuses becomes a request to the daemon itself, with its token.
  */
 export async function stopDaemonAt(port: number = DEFAULT_DAEMON_PORT): Promise<DaemonStopOutcome> {
   let pidFile = daemonPidFilePath(port);
@@ -273,16 +353,51 @@ export async function stopDaemonAt(port: number = DEFAULT_DAEMON_PORT): Promise<
   }
 
   const pid = probe.identity.pid;
+  const token = readDaemonToken(port);
   try {
     process.kill(pid, 'SIGTERM');
   } catch (err) {
     const code = (err as Error & { code?: string }).code;
-    if (code !== 'ESRCH') throw err;
-    removeQuietly(pidFile);
-    return { kind: 'stale' };
+    if (code === 'ESRCH') {
+      removeQuietly(pidFile);
+      return { kind: 'stale' };
+    }
+    if (code !== 'EPERM') throw err;
+    if (!(await requestShutdown(port, token)) || !(await exited(port, pid))) return { kind: 'not-permitted', pid, filePid };
   }
   removeQuietly(pidFile);
+  // On Windows the signal is TerminateProcess, so the daemon's own shutdown
+  // never cleared its token. Only the one read before the stop goes: a daemon
+  // that has taken the port since minted its own.
+  if (token !== undefined && await exited(port, pid)) clearDaemonToken(port, token);
   return { kind: 'stopped', pid, filePid };
+}
+
+/**
+ * Ask the daemon to shut itself down. A connection cut before the answer is
+ * a daemon that went at once, which `exited` then confirms.
+ */
+async function requestShutdown(port: number, token: string | undefined): Promise<boolean> {
+  try {
+    const res = await httpRequestWithToken('POST', port, '/api/server/shutdown', 2000, token);
+    return res.status >= 200 && res.status < 300;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return code === 'ECONNRESET' || code === 'EPIPE';
+  }
+}
+
+/**
+ * Whether `pid` has gone, or at least let go of the port. The port counts
+ * because a caller the OS refused a signal may also be refused the look at
+ * the process (EPERM reads as alive) for as long as a handle keeps it open.
+ */
+async function exited(port: number, pid: number): Promise<boolean> {
+  for (const until = Date.now() + STOP_EXIT_MS; ;) {
+    if (!processAlive(pid) || (await probeDaemon(port, 500)).kind === 'unreachable') return true;
+    if (Date.now() > until) return false;
+    await new Promise((resolveTick) => setTimeout(resolveTick, 50));
+  }
 }
 
 function removeQuietly(file: string): void {
