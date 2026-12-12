@@ -16,9 +16,16 @@ export function bytesWord(bytes: number): string {
 
 const counted = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** "Freed 5.0 MB from 3 earlier runs.", or null when the sweep freed none. */
-export function freedWords(freed: { bytes: number; runs: number }): string | null {
-  return freed.runs > 0 ? `Freed ${bytesWord(freed.bytes)} from ${counted(freed.runs, 'earlier run', 'earlier runs')}.` : null;
+/**
+ * "Freed 5.0 MB from 3 earlier runs and 2 landed tasks' worktrees.", either
+ * part alone, or null when the sweep freed neither.
+ */
+export function freedWords(freed: { bytes: number; runs: number; worktrees?: number }): string | null {
+  const from = [
+    freed.runs > 0 ? counted(freed.runs, 'earlier run', 'earlier runs') : '',
+    (freed.worktrees ?? 0) > 0 ? counted(freed.worktrees ?? 0, 'landed task\'s worktree', 'landed tasks\' worktrees') : '',
+  ].filter(Boolean);
+  return from.length > 0 ? `Freed ${bytesWord(freed.bytes)} from ${from.join(' and ')}.` : null;
 }
 
 /** "Removed 3.0 MB of logs from 2 sessions unopened for 60 days.", or null when it trimmed none. */
@@ -29,7 +36,7 @@ export function trimmedWords(trimmed: { bytes: number; sessions: number } | unde
 }
 
 /** A surface's one line for `leftovers_swept`: what went and how much waits for the user; null when neither. */
-export function leftoversNotice(frame: { freed: { bytes: number; runs: number }; trimmed?: { bytes: number; sessions: number }; unmerged: number; unreadable: number }): string | null {
+export function leftoversNotice(frame: { freed: { bytes: number; runs: number; worktrees?: number }; trimmed?: { bytes: number; sessions: number }; unmerged: number; unreadable: number }): string | null {
   const waiting = [
     frame.unmerged > 0 ? `${counted(frame.unmerged, 'earlier run', 'earlier runs')} with unmerged work` : '',
     frame.unreadable > 0 ? `${counted(frame.unreadable, 'folder', 'folders')} git can no longer read` : '',

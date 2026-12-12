@@ -841,6 +841,20 @@ export interface IWorktreeIsolation {
   unreadableWorktrees(run: IsolationRun): Promise<string[]>;
 
   /**
+   * Free the disk a landed task's worktree still takes (ADR-0013): of the
+   * records of `taskIds`, tasks the caller found passed, each that landed
+   * (`merged`), is no child's code root and has a worktree left, in every
+   * repo with no uncommitted edit, no untracked file but ignored output, and
+   * its worktree's and task branch's tips on the integration branch. Only the
+   * worktree and git's link to it go: the task branch, its commits, the
+   * integration branch and the record stay, so a revert, a retry or a later
+   * discard finds them as a landing that removed its worktree leaves them.
+   * Where git cannot say, the worktree stays. The ids of the tasks whose
+   * worktree went.
+   */
+  removeLandedWorktrees(run: IsolationRun, taskIds: readonly string[]): Promise<string[]>;
+
+  /**
    * Whether the user's branch holds everything the run's integration branches
    * do, git asked of every repository now: HEAD on a branch, the integration
    * branch there, and its tip in HEAD and on the user's own branch, as a merge

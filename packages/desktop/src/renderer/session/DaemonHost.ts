@@ -61,7 +61,7 @@ export interface SessionSnapshotView {
    * there, null until it freed something. The Left over list reads again
    * each time it moves.
    */
-  leftovers: { revision: number; freed: { bytes: number; runs: number } | null };
+  leftovers: { revision: number; freed: { bytes: number; runs: number; worktrees?: number } | null };
 }
 
 /**
@@ -2066,7 +2066,7 @@ export class DaemonHost {
       if (isLeftoversSwept(workspaceFrame)) {
         const { freed } = workspaceFrame;
         const { revision, freed: before } = this.snapshot.leftovers;
-        this.update({ leftovers: { revision: revision + 1, freed: freed?.runs > 0 ? freed : before } });
+        this.update({ leftovers: { revision: revision + 1, freed: freed?.runs > 0 || (freed?.worktrees ?? 0) > 0 ? freed : before } });
         return;
       }
       // Widened first: narrowing a session frame to one it never is leaves nothing to read.

@@ -497,14 +497,16 @@ export interface SessionsChangedFrame {
  * what earlier runs left there has finished: the one the daemon starts when a
  * workspace's first socket opens, or a Merge, Discard or Remove the user asked
  * of one. `freed` is what the sweep removed on its own, nothing after an
- * action, and `trimmed` the logs of sessions unopened for 60 days it removed
+ * action: whole runs, and with `worktrees` the worktrees of landed tasks in
+ * runs it kept; `trimmed` the logs of sessions unopened for 60 days it removed
  * in the same pass; `unmerged` and `unreadable` count what waits for the
  * user, which `workspaces.leftovers` lists.
  */
 export interface LeftoversSweptFrame {
   type: 'leftovers_swept';
   workspace: string;
-  freed: { bytes: number; runs: number };
+  /** `worktrees` is absent when none went, and from a daemon older than it. */
+  freed: { bytes: number; runs: number; worktrees?: number };
   /** Absent from a daemon older than the trim. */
   trimmed?: { bytes: number; sessions: number };
   unmerged: number;

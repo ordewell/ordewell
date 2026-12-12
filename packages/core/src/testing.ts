@@ -487,7 +487,7 @@ export type FakeIsolationCall =
   | { op: 'handoff' | 'pruneOrphans' | 'reviewDiff' | 'mergeIntoCheckedOut' | 'mergeBlocks' | 'checkedOutHeads' | 'sweep' | 'findInHead' | 'snapshotTree' | 'changedSince' | 'userBranchHolds' }
   | { op: 'diffSince' | 'restoreSince'; paths: string[] }
   | { op: 'discard'; integration: IntegrationDisposal }
-  | { op: 'readLanded' | 'revert'; taskIds: readonly string[] };
+  | { op: 'readLanded' | 'revert' | 'removeLandedWorktrees'; taskIds: readonly string[] };
 
 /**
  * An in-memory {@link IWorktreeIsolation} for scheduling tests: no git, no
@@ -761,6 +761,10 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
   unreadable: string[] = [];
   async unreadableWorktrees(): Promise<string[]> {
     return this.unreadable;
+  }
+  async removeLandedWorktrees(_run: IsolationRun, taskIds: readonly string[]): Promise<string[]> {
+    this.log({ op: 'removeLandedWorktrees', taskIds });
+    return [];
   }
   async userBranchHolds(): Promise<boolean> {
     this.log({ op: 'userBranchHolds' });

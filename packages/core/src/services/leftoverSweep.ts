@@ -42,8 +42,12 @@ export interface Leftovers {
 }
 
 export interface LeftoverSweepResult extends Leftovers {
-  /** What the sweep removed: the bytes its runs' folders held, and how many runs went. */
-  freed: { bytes: number; runs: number };
+  /**
+   * What the sweep removed: the bytes its runs' folders held, and how many
+   * runs went; with `worktrees`, how many landed tasks' worktrees went from
+   * runs it kept, their bytes counted in too.
+   */
+  freed: { bytes: number; runs: number; worktrees?: number };
   /** The sessions unopened for 60 days whose raw logs it removed, and the bytes those held (`sessionTrim`). */
   trimmed: { bytes: number; sessions: number };
 }
@@ -120,7 +124,10 @@ export class LeftoverSweep {
       if (freed && 'bytes' in freed) {
         result.freed.runs += 1;
         result.freed.bytes += freed.bytes;
-      } else this.list(id, judged, result);
+      } else {
+        if (judged.kind === 'unmerged') await this.freeLanded(id, judged, result);
+        this.list(id, judged, result);
+      }
       if (judged.kind !== 'held' && trimDue(meta, pins.has(id), this.now())) await this.trim(id, result);
     }
     return result;
@@ -128,6 +135,25 @@ export class LeftoverSweep {
 
   private now(): Date {
     return this.deps.now?.() ?? new Date();
+  }
+
+  /**
+   * In a run it keeps for the user, the worktrees of tasks that passed and
+   * landed, as `removeLandedWorktrees` judges them: their folders go, and
+   * their branches and the run stay for the user's Merge or Discard. Asked
+   * again just before, as a free is: a session opened meanwhile is its holder's.
+   */
+  private async freeLanded(sessionId: string, judged: SavedRun, into: LeftoverSweepResult): Promise<void> {
+    const passed = flattenTasks(judged.plan.tasks).filter((t) => t.status === 'completed' && t.verdict?.outcome === 'pass');
+    const workspaces = passed.flatMap((t) => judged.run.tasks[t.id]?.workspace ?? []);
+    if (workspaces.length === 0) return;
+    const saved = readSession(sessionId, this.deps.workspace);
+    if (!saved || saved.plan.isolation?.run.id !== judged.run.id || this.deps.held(sessionId, saved.plan)) return;
+    const before = await bytesUnderAll(workspaces);
+    const removed = await this.deps.isolation.removeLandedWorktrees(judged.run, passed.map((t) => t.id)).catch((): string[] => []);
+    if (removed.length === 0) return;
+    into.freed.worktrees = (into.freed.worktrees ?? 0) + removed.length;
+    into.freed.bytes += Math.max(0, before - (await bytesUnderAll(workspaces)));
   }
 
   /** Asked again just before, as a free is: a session opened meanwhile is its holder's. */
@@ -265,6 +291,12 @@ function checksHolding(run: IsolationRun, plan: LegacyPlanState, deps: Pick<Left
   if (!tasks.some((t) => t.type === 'delegated')) return [];
   const runnerModes = Object.fromEntries(tasks.map((t) => [t.assignedRunner, deps.runnerModes?.(t.assignedRunner)]));
   return checksHoldingMerge(tasks, (id) => awaitsMerge(run.tasks[id]), { runnerModes }).map((check) => `${taskRefOf(plan.tasks, check.id) ?? `#${check.order}`} "${check.title}"`);
+}
+
+async function bytesUnderAll(paths: readonly string[]): Promise<number> {
+  let total = 0;
+  for (const p of paths) total += await bytesUnder(p);
+  return total;
 }
 
 /** Where the run keeps its worktrees: `.ordewell/worktrees/<run-id>`. */

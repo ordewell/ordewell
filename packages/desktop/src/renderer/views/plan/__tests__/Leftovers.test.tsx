@@ -111,4 +111,15 @@ describe('Left over', () => {
     expect(await screen.findByText('Freed 3.0 MB from 2 earlier runs.')).toBeInTheDocument();
     expect(await screen.findByText('Ship the parser')).toBeInTheDocument();
   });
+
+  it('says what the sweep freed of landed tasks\' worktrees in runs it kept, with no whole run freed', async () => {
+    const daemon = await open({ 'workspaces.leftovers': () => ok(LEFT) });
+    expect(await screen.findByText('Ship the parser')).toBeInTheDocument();
+
+    await act(async () => {
+      daemon.push('s1', { type: 'connected', sessionId: 's1' }, { type: 'leftovers_swept', workspace: '/work/acme', freed: { bytes: 2 * 1024 * 1024, runs: 0, worktrees: 1 }, unmerged: 1, unreadable: 1 });
+    });
+
+    expect(await screen.findByText('Freed 2.0 MB from 1 landed task\'s worktree.')).toBeInTheDocument();
+  });
 });

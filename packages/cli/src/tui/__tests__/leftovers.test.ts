@@ -25,6 +25,18 @@ describe('the daemon\'s word that it swept the workspace\'s leftovers', () => {
     }]);
   });
 
+  it('says what it freed of landed tasks\' worktrees in runs it kept, alone or beside whole runs', () => {
+    expect(heard({ freed: { bytes: 2 * 1024 * 1024, runs: 0, worktrees: 1 }, unmerged: 1, unreadable: 0 })).toEqual([{
+      type: 'notice',
+      level: 'info',
+      sessionId: 's1',
+      message: 'Freed 2.0 MB from 1 landed task\'s worktree. Left for you: 1 earlier run with unmerged work (the desktop\'s Left over list).',
+    }]);
+    expect(heard({ freed: { bytes: 7 * 1024 * 1024, runs: 3, worktrees: 2 }, unmerged: 0, unreadable: 0 })[0]).toMatchObject({
+      message: 'Freed 7.0 MB from 3 earlier runs and 2 landed tasks\' worktrees.',
+    });
+  });
+
   it('says nothing when it freed nothing and nothing waits', () => {
     expect(heard({ freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, unmerged: 0, unreadable: 0 })).toEqual([]);
   });

@@ -137,6 +137,23 @@ function isInside(parent: string, child: string): boolean {
 }
 
 /**
+ * Whether a group's task folder holds anything but its repos' worktrees, the
+ * folders on the way to them and links: a file a task wrote beside the
+ * repos, which no git status sees. True where the folder cannot be read.
+ */
+function holdsOutside(dir: string, worktrees: readonly string[]): boolean {
+  if (worktrees.some((w) => path.resolve(w) === path.resolve(dir))) return false;
+  let entries: fs.Dirent[];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return true; }
+  return entries.some((entry) => {
+    if (entry.isSymbolicLink()) return false;
+    const p = path.join(dir, entry.name);
+    if (!entry.isDirectory() || !worktrees.some((w) => path.resolve(w) === path.resolve(p) || isInside(p, w))) return true;
+    return holdsOutside(p, worktrees);
+  });
+}
+
+/**
  * Whether `p`, below `base`, is where its name says, with no link on the way
  * down from `base`: a path the record or a package.json names may run
  * through a link a task put in its worktree, or in place of one. A path that
@@ -1122,6 +1139,52 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       }
     }
     return found;
+  }
+
+  removeLandedWorktrees(run: IsolationRun, taskIds: readonly string[]): Promise<string[]> {
+    return this.inTurn(() => this.admin(stateRootOf(run), async () => {
+      const removed: string[] = [];
+      for (const taskId of taskIds) {
+        const record = run.tasks[taskId];
+        if (!record || !(await this.landedWorktreeOnly(run, record))) continue;
+        for (const repo of run.repos) {
+          const entry = record.repos[repo.path];
+          if (entry) await this.removeWorktreeDir(run, repo, entry.worktree, entry.linked);
+        }
+        await this.removeTaskWorkspace(run, record.workspace);
+        removed.push(taskId);
+      }
+      return removed;
+    }));
+  }
+
+  /**
+   * Whether a landed record's worktree is all that is left of it to free:
+   * one is there, and in every repo it holds no edit and no tip the
+   * integration branch lacks, nor does the task branch. No where git cannot say.
+   */
+  private async landedWorktreeOnly(run: IsolationRun, record: IsolationTaskRecord): Promise<boolean> {
+    if (record.status !== 'merged' || record.childSession || (record.continuationWork?.length ?? 0) > 0) return false;
+    // A record is a file anyone can edit: only ever a folder in the run's own.
+    if (!isInside(this.runRoot(run), record.workspace) || !fs.existsSync(record.workspace)) return false;
+    try {
+      for (const repo of run.repos) {
+        const entry = record.repos[repo.path];
+        if (!entry || !fs.existsSync(entry.worktree)) continue;
+        if (path.resolve(entry.worktree) !== path.resolve(record.workspace) && !isInside(record.workspace, entry.worktree)) return false;
+        // Asked outside a worktree, git would answer for the repository around it.
+        if (!hasGitEntry(entry.worktree)) return false;
+        if (await this.worktreeHasChanges(entry, await this.prefixOf(repo))) return false;
+        const head = await this.tryGit(entry.worktree, ['rev-parse', '--verify', 'HEAD']);
+        if (!head.ok || (await this.isAncestor(repo.root, head.stdout.trim(), repo.integrationBranch)) !== 'yes') return false;
+        const branch = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', `refs/heads/${record.branch}`]);
+        if (!branch.ok && branch.code !== 1) return false;
+        if (branch.ok && (await this.isAncestor(repo.root, branch.stdout.trim(), repo.integrationBranch)) !== 'yes') return false;
+      }
+      return !holdsOutside(record.workspace, Object.values(record.repos).map((e) => e.worktree));
+    } catch {
+      return false;
+    }
   }
 
   /** HEAD is on a branch and holds `tip`: as an ancestor, or as a merge of it that would change nothing. */

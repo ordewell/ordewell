@@ -465,10 +465,22 @@ everything below applies per repo of the group.
   Discard (unlanded work kept on a branch first). Merge is held as Merge all
   is (ADR-0055 D9): while a delegated task's landed work has a check that has
   neither passed nor been skipped, it answers `merge_past_check`, the checks
-  named, and merges only with the user's `pastChecks` yes. A worktree folder git can no longer read is
+  named, and merges only with the user's `pastChecks` yes. In a run it lists,
+  the sweep still frees the disk of each task whose verdict passed and whose
+  record landed, yet whose worktree is still there (a landing whose clean-up
+  failed): `removeLandedWorktrees` removes that worktree and git's link to it
+  only when, in every repo, it has no uncommitted edit and no untracked file
+  but ignored output, its tip and the task branch's are on the integration
+  branch, the task folder holds nothing beside the repos but links, and the
+  record is no child's code root with no work to recover. The task branch,
+  its commits, the integration branch and the record stay, so Merge, Discard,
+  Revert and Retry find the run as a landing that removed its worktree
+  leaves it: a revert reads the integration branch, and a retry's `prepare`
+  cuts a new worktree from its tip. A failed, stopped or skipped task's kept
+  worktree is never one of these. A worktree folder git can no longer read is
   listed apart, with Remove, and holds its run back: nothing removes it but
   the user. Each sweep and action tells the workspace's sockets
-  `leftovers_swept`, with the bytes and runs freed and what waits. The same
+  `leftovers_swept`, with the bytes, runs and landed worktrees freed and what waits. The same
   pass trims the raw logs of each session unopened for 60 days, unpinned and
   held by nobody ([ADR-0018](../runners/0018-structured-runner-transport.md)
   P1), counted in the frame's `trimmed`, and a sweep that trimmed any says
@@ -802,3 +814,4 @@ literal git command lines or private fields.
 - 2026-12-11 — a kept worktree no longer keeps a merged run back by its status: one that is clean, not live, and whose tip the user's branch holds, squash merges included, goes with the run.
 - 2026-12-12 — opening a workspace sweeps the runs of saved sessions nobody holds: merged ones go, folders and branches both; unmerged runs and unreadable folders are listed for the user to merge, discard or remove. A listed run's Merge asks first past a check that has not passed, and each open of a workspace sweeps it again.
 - 2026-12-12 — the same sweep trims the raw logs of sessions unopened for 60 days (ADR-0018 P1), counts them in `leftovers_swept`, and says `sessions_changed` once it trimmed any.
+- 2026-12-12 — in a run the sweep keeps for the user, a passed, landed task's worktree still left is removed once it is clean and its commits are on the integration branch; its branch, commits and record stay, and `leftovers_swept` counts it in `freed.worktrees`.
