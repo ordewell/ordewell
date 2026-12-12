@@ -19,6 +19,11 @@ const RENDERER_ROUTES = [
 
   'workspaces.list',
   'workspaces.isolationPreview',
+  // The Left over sidebar: what earlier runs left that waits for the user, and their Merge, Discard and Remove of it.
+  'workspaces.leftovers',
+  'workspaces.leftoverMerge',
+  'workspaces.leftoverDiscard',
+  'workspaces.leftoverRemove',
 
   'sessions.list',
   'sessions.get',

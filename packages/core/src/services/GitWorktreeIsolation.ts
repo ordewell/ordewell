@@ -1112,6 +1112,18 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     return false;
   }
 
+  async unreadableWorktrees(run: IsolationRun): Promise<string[]> {
+    const found: string[] = [];
+    for (const record of Object.values(run.tasks)) {
+      for (const entry of Object.values(record.repos)) {
+        if (!entry.worktree || !fs.existsSync(entry.worktree) || found.includes(entry.worktree)) continue;
+        // Asked outside a worktree, git would answer for the repository around it.
+        if (!hasGitEntry(entry.worktree) || !(await this.tryGit(entry.worktree, ['rev-parse', '--verify', '-q', 'HEAD'])).ok) found.push(entry.worktree);
+      }
+    }
+    return found;
+  }
+
   /** HEAD is on a branch and holds `tip`: as an ancestor, or as a merge of it that would change nothing. */
   private async mergedIntoHead(repo: IsolationRepo, tip: string): Promise<boolean> {
     if (!(await this.tryGit(repo.root, ['symbolic-ref', '-q', 'HEAD'])).ok) return false;

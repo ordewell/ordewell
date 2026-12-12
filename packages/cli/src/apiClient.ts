@@ -18,6 +18,7 @@ import type {
   SessionOpenedResponse,
   SessionPinsResponse,
   SessionsChangedFrame,
+  LeftoversSweptFrame,
   UnqueueMessageResponse,
   AccountsResponse,
   AddAccountRequest,
@@ -199,7 +200,7 @@ export type { SessionMeta };
  * broadcast carries its place in the session's stream, for a client holding
  * several sockets to tell one broadcast's copies from two broadcasts.
  */
-export type WsEvent = SessionFrame | RunSnapshotFrame | AccountLimitsFrame | ChildTreeFrame | AccountsChangedFrame | PlannerQueueFrame | SettingsChangedFrame | SessionsChangedFrame | PresenceFrame;
+export type WsEvent = SessionFrame | RunSnapshotFrame | AccountLimitsFrame | ChildTreeFrame | AccountsChangedFrame | PlannerQueueFrame | SettingsChangedFrame | SessionsChangedFrame | LeftoversSweptFrame | PresenceFrame;
 
 /**
  * How a held socket ended: its close code, and the error that led there when

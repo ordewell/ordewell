@@ -55,6 +55,9 @@ import type {
   IsolationDiffResponse,
   IsolationMergeResponse,
   IsolationPreviewResponse,
+  LeftoverDiscardResponse,
+  LeftoverMergeResponse,
+  LeftoversResponse,
   MergeGateResponse,
   MergePreflightResponse,
   MigratePinsRequest,
@@ -165,6 +168,11 @@ export const DAEMON_ROUTES = {
 
   'workspaces.list': row<WorkspacesResponse>()({ method: 'GET', path: '/api/workspaces' }),
   'workspaces.isolationPreview': row<IsolationPreviewResponse>()({ method: 'GET', path: '/api/workspaces/isolation-preview', query: WS }),
+  // What earlier runs left that waits for the user; the sweep that frees the rest says `leftovers_swept`, as each of these actions does.
+  'workspaces.leftovers': row<LeftoversResponse>()({ method: 'GET', path: '/api/workspaces/leftovers', query: WS }),
+  'workspaces.leftoverMerge': row<LeftoverMergeResponse>()({ method: 'POST', path: '/api/workspaces/leftovers/:sessionId/merge', query: WS }),
+  'workspaces.leftoverDiscard': row<LeftoverDiscardResponse>()({ method: 'POST', path: '/api/workspaces/leftovers/:sessionId/discard', query: WS }),
+  'workspaces.leftoverRemove': row<OkResponse, { path: string }>()({ method: 'POST', path: '/api/workspaces/leftovers/remove', query: WS }),
 
   'sessions.list': row<SessionListResponse>()({ method: 'GET', path: '/api/sessions', query: WS }),
   // The workspace's one pin list, every surface's: only these routes write it, and each change says `sessions_changed`.

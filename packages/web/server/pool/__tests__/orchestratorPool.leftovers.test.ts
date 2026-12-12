@@ -1,0 +1,76 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, mkdirSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import type { WebSocket } from 'ws';
+import { loadSession, saveSession, type IsolationRun, type LegacyPlanState } from '@ordewell/core';
+import { FakeWorktreeIsolation } from '@ordewell/core/testing';
+import { OrchestratorPool } from '../orchestratorPool';
+
+/*
+ * The first socket on a workspace starts one sweep of what earlier runs left
+ * there, after the daemon has answered it, and every socket on the workspace
+ * hears what it freed and what is left for the user.
+ */
+
+const roots: string[] = [];
+const pools: OrchestratorPool[] = [];
+afterEach(() => {
+  for (const pool of pools.splice(0)) pool.destroyAll();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+/** A workspace with two saved sessions, each with a settled run of its own. */
+function workspace(): string {
+  const root = mkdtempSync(join(tmpdir(), 'ordewell-leftovers-pool-'));
+  mkdirSync(join(root, '.git'));
+  roots.push(root);
+  for (const id of ['s1', 's2']) {
+    const run: IsolationRun = { id: `run-${id}`, session: id, workspaceRoot: root, repos: [], shared: [], sharedRepos: [], tasks: {} };
+    const plan: LegacyPlanState = { status: 'completed', tasks: [], runners: ['codex'], generatedAt: '', lastUpdated: '', isolation: { run, resolvers: {} } };
+    saveSession(plan, `Goal ${id}`, root, id);
+  }
+  return root;
+}
+
+function socket() {
+  const frames: Array<Record<string, unknown>> = [];
+  const ws = { OPEN: 1, readyState: 1, bufferedAmount: 0, send: (payload: string) => frames.push(JSON.parse(payload) as Record<string, unknown>) };
+  return { ws: ws as unknown as WebSocket, swept: () => frames.filter((f) => f.type === 'leftovers_swept') };
+}
+
+describe('the leftovers sweep at a workspace\'s first socket', () => {
+  it('frees each run nobody holds whose work the user\'s branch has, and says what went', async () => {
+    const root = workspace();
+    const isolation = new FakeWorktreeIsolation();
+    isolation.runUnmerged = false;
+    const pool = new OrchestratorPool({ accountLimitCollectors: () => [], leftovers: { isolation, delayMs: 0 } });
+    pools.push(pool);
+    const listening = socket();
+
+    pool.subscribe('s1', listening.ws, root);
+
+    await vi.waitFor(() => expect(listening.swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 2 }, unmerged: 0, unreadable: 0 }]));
+    expect(loadSession('s1', root)!.plan.isolation).toBeUndefined();
+    expect(loadSession('s2', root)!.plan.mergedRun).toBe('run-s2');
+  });
+
+  it('counts what waits for the user, and sweeps a workspace once however many sockets open on it', async () => {
+    const root = workspace();
+    const isolation = new FakeWorktreeIsolation();
+    isolation.runUnmerged = true;
+    const pool = new OrchestratorPool({ accountLimitCollectors: () => [], leftovers: { isolation, delayMs: 0 } });
+    pools.push(pool);
+    const first = socket();
+    const second = socket();
+
+    pool.subscribe('s1', first.ws, root);
+    await vi.waitFor(() => expect(first.swept()).toHaveLength(1));
+    pool.subscribe('s2', second.ws, root);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(first.swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 0 }, unmerged: 2, unreadable: 0 }]);
+    expect(second.swept()).toEqual([]);
+    expect(isolation.calls.filter((c) => c.op === 'discard')).toEqual([]);
+  });
+});

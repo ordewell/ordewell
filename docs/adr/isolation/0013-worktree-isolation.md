@@ -447,6 +447,22 @@ everything below applies per repo of the group.
   its integration branch at HEAD, and only its worktree says it may be live in
   another plan. A sweep that fails is a warning notice; the run starts
   regardless.
+- **Opening a workspace sweeps what earlier runs left.** The daemon's first
+  socket on a workspace starts one `LeftoverSweep`, in the background a few
+  seconds later, a saved session at a time. It looks only at the runs saved
+  sessions name as their own (`run.session`), and only where nobody holds the
+  session, here or by a live lease, and the session does not still answer for
+  its run: a landing never finished, a task in progress, a record left
+  `active`, a seated child or work to recover. A run the whole-run
+  `holdsUnmergedWork` clears (the kept-worktree rule above) goes as a delete
+  of its session would take it, worktree folders and branches both, and its
+  session forgets it with its header untouched, so the list keeps its order.
+  A run holding work the user's branch lacks is listed, with Merge (Merge all's
+  `mergeIntoCheckedOut`, then freed once nothing is left) and Discard (unlanded
+  work kept on a branch first). A worktree folder git can no longer read is
+  listed apart, with Remove, and holds its run back: nothing removes it but
+  the user. Each sweep and action tells the workspace's sockets
+  `leftovers_swept`, with the bytes and runs freed and what waits.
 - **Crash recovery.** `pruneOrphans` runs when a session is adopted, in every
   repo: it drops worktrees of tasks that were `active` when the process died,
   directories and branches under the run that no record owns, and stale
@@ -774,3 +790,4 @@ literal git command lines or private fields.
 - 2026-12-08 — a landed task's handoff keeps the merge commits that landed it, so its diff is read after the clear-up forgets the run record.
 - 2026-12-11 — a stopped automatic merge is looked at again below Act too, and one that stopped for the user is tried again once their checked-out HEAD moves (ADR-0029).
 - 2026-12-11 — a kept worktree no longer keeps a merged run back by its status: one that is clean, not live, and whose tip the user's branch holds, squash merges included, goes with the run.
+- 2026-12-12 — opening a workspace sweeps the runs of saved sessions nobody holds: merged ones go, folders and branches both; unmerged runs and unreadable folders are listed for the user to merge, discard or remove.

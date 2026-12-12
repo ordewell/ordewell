@@ -2680,6 +2680,7 @@ existing route that gains a field.
 |---|---|---|---|
 | GET | `/api/server` | `pid`, `port`, **`version`, `contract`** | changed — ADR-0063 H3 |
 | GET | `/api/workspaces`, `/api/workspaces/isolation-preview` | repositories, the branch each lands on, or why not isolated | |
+| GET, POST | `/api/workspaces/leftovers`, `/leftovers/:sessionId/merge`, `/leftovers/:sessionId/discard`, `/leftovers/remove` | the Left over sidebar: earlier runs holding unmerged work, folders git can no longer read (`path`); each action, and the sweep at a workspace's first socket, says `leftovers_swept` | new — ADR-0013 |
 | GET | `/api/sessions` | id, goal, updated, **`lastOpenedAt?`**, lease holder | changed — set only by `/:id/open` |
 | GET, POST | `/api/sessions/pins`, `/api/sessions/pins/migrate` | the workspace's pinned ids, one list every surface shares; a surface's own pins taken in once per computer (machine headers, required) and `source` | new — contract 7 |
 | PUT, DELETE | `/api/sessions/:id/pin` | pin, unpin: the only way a pin goes | new — contract 7 |

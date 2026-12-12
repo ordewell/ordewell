@@ -757,6 +757,11 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
     if (!record) return this.runUnmerged;
     return this.unmergedWork?.has(record.taskId) ?? true;
   }
+  /** Worktree folders `unreadableWorktrees` finds git cannot read. */
+  unreadable: string[] = [];
+  async unreadableWorktrees(): Promise<string[]> {
+    return this.unreadable;
+  }
   async userBranchHolds(): Promise<boolean> {
     this.log({ op: 'userBranchHolds' });
     return this.branchHolds;

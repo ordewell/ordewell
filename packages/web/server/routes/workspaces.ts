@@ -1,7 +1,18 @@
 import { Hono } from 'hono';
-import { assertWorkspaceExists, type IsolationPreviewResponse, type WorkspacesResponse } from '@ordewell/core';
+import type { Context } from 'hono';
+import {
+  assertWorkspaceExists,
+  LeftoverRefusal,
+  type IsolationPreviewResponse,
+  type LeftoverDiscardResponse,
+  type LeftoverMergeResponse,
+  type LeftoversResponse,
+  type LeftoverSweep,
+  type OkResponse,
+  type WorkspacesResponse,
+} from '@ordewell/core';
 import { OrchestratorPool, scanWorkspaces } from '../pool/orchestratorPool';
-import { failure } from './errors';
+import { failure, refuse } from './errors';
 
 export function workspacesRoute(pool: OrchestratorPool) {
   const router = new Hono();
@@ -18,6 +29,43 @@ export function workspacesRoute(pool: OrchestratorPool) {
       return failure(c, err, 'read isolation preview', { message: 'Could not read the repositories' });
     }
   });
+
+  // What earlier runs left that the sweep would not remove: read afresh, nothing removed.
+  router.get('/leftovers', async (c) => {
+    try {
+      const workspace = c.req.query('workspace') || process.cwd();
+      assertWorkspaceExists(workspace);
+      return c.json((await pool.leftovers(workspace).read()) satisfies LeftoversResponse);
+    } catch (err) {
+      return failure(c, err, 'read leftovers');
+    }
+  });
+
+  // The user's own Merge, Discard and Remove of what the list showed. Each is
+  // judged again as it is asked, so a session opened since refuses it, and
+  // each tells the workspace what is left once it is done.
+  const act = <T>(label: string, action: (sweep: LeftoverSweep, c: Context) => Promise<T>) => async (c: Context) => {
+    try {
+      const workspace = c.req.query('workspace') || process.cwd();
+      assertWorkspaceExists(workspace);
+      const sweep = pool.leftovers(workspace);
+      const answer = await action(sweep, c);
+      await pool.leftoversChanged(workspace).catch(() => undefined);
+      return c.json(answer);
+    } catch (err) {
+      if (err instanceof LeftoverRefusal) return refuse(c, 409, err.message);
+      return failure(c, err, label);
+    }
+  };
+  router.post('/leftovers/:sessionId/merge', act('merge leftover run', async (sweep, c) => (await sweep.merge(c.req.param('sessionId') ?? '')) satisfies LeftoverMergeResponse));
+  router.post('/leftovers/:sessionId/discard', act('discard leftover run', async (sweep, c) => (await sweep.discard(c.req.param('sessionId') ?? '')) satisfies LeftoverDiscardResponse));
+  router.post('/leftovers/remove', act('remove leftover folder', async (sweep, c) => {
+    const body: unknown = await c.req.json().catch(() => null);
+    const folder = body && typeof body === 'object' ? (body as { path?: unknown }).path : undefined;
+    if (typeof folder !== 'string' || folder === '') throw new LeftoverRefusal('Name the folder to remove as `path`.');
+    await sweep.removeFolder(folder);
+    return { ok: true } satisfies OkResponse;
+  }));
 
   router.get('/', (c) => {
     try {

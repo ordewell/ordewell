@@ -48,6 +48,7 @@ export function leasedIsolation(isolation: IWorktreeIsolation, held: () => Sessi
     pruneOrphans: guarded((run) => isolation.pruneOrphans(run)),
     holdsUnlandedWork: (run, record) => isolation.holdsUnlandedWork(run, record),
     holdsUnmergedWork: (run, record) => isolation.holdsUnmergedWork(run, record),
+    unreadableWorktrees: (run) => isolation.unreadableWorktrees(run),
     userBranchHolds: (run) => isolation.userBranchHolds(run),
     reviewDiff: (run) => isolation.reviewDiff(run),
     ...(taskDiff ? { taskDiff: (run, taskId, options) => taskDiff.call(isolation, run, taskId, options) } : {}),

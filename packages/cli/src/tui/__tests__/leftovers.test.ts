@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest';
+import type { WsEvent } from '../../apiClient';
+import { createInbound } from '../inbound';
+import type { Action } from '../reducer';
+
+/*
+ * The daemon's sweep of what earlier runs left: the TUI says what it freed and
+ * counts what waits for the user, whose Merge, Discard and Remove are the
+ * desktop's Left over list.
+ */
+
+function heard(frame: Record<string, unknown>): Action[] {
+  const actions: Action[] = [];
+  createInbound((action) => { actions.push(action); }, 's1').receive({ type: 'leftovers_swept', workspace: '/ws', ...frame } as unknown as WsEvent);
+  return actions;
+}
+
+describe('the daemon\'s word that it swept the workspace\'s leftovers', () => {
+  it('says what it freed and counts what waits for the user', () => {
+    expect(heard({ freed: { bytes: 5 * 1024 * 1024, runs: 3 }, unmerged: 2, unreadable: 1 })).toEqual([{
+      type: 'notice',
+      level: 'info',
+      sessionId: 's1',
+      message: 'Freed 5.0 MB from 3 earlier runs. Left for you: 2 earlier runs with unmerged work and 1 folder git can no longer read (the desktop\'s Left over list).',
+    }]);
+  });
+
+  it('says nothing when it freed nothing and nothing waits', () => {
+    expect(heard({ freed: { bytes: 0, runs: 0 }, unmerged: 0, unreadable: 0 })).toEqual([]);
+  });
+});

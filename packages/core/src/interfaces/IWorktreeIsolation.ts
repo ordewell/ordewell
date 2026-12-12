@@ -833,6 +833,14 @@ export interface IWorktreeIsolation {
   holdsUnmergedWork(run: IsolationRun, record?: IsolationTaskRecord): Promise<boolean>;
 
   /**
+   * The run's worktree folders that are there but that git can no longer
+   * read: no `.git` entry, or one naming no repository git can open. Each
+   * holds work as far as anything can tell, so nothing removes one but the
+   * user (ADR-0013).
+   */
+  unreadableWorktrees(run: IsolationRun): Promise<string[]>;
+
+  /**
    * Whether the user's branch holds everything the run's integration branches
    * do, git asked of every repository now: HEAD on a branch, the integration
    * branch there, and its tip in HEAD and on the user's own branch, as a merge

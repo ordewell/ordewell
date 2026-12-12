@@ -24,6 +24,7 @@ import type { TaskRevertPreview } from './services/taskRevert';
 import type { ContainerStatus } from './services/container/containerSetup';
 import type { ContainerProblem } from './services/container/containerPreflight';
 import type { TaskDiffResult } from './services/taskDiffRead';
+import type { UnmergedLeftover, UnreadableLeftover } from './services/leftoverSweep';
 export type { TaskDiffCause } from './services/taskDiffRead';
 
 /**
@@ -487,6 +488,39 @@ export interface SessionsChangedFrame {
   type: 'sessions_changed';
   workspace: string;
   change: 'pins' | 'opened';
+}
+
+/**
+ * Sent unstamped on every socket that hears the workspace once the sweep of
+ * what earlier runs left there has finished: the one the daemon starts when a
+ * workspace's first socket opens, or a Merge, Discard or Remove the user asked
+ * of one. `freed` is what the sweep removed on its own, nothing after an
+ * action; `unmerged` and `unreadable` count what waits for the user, which
+ * `workspaces.leftovers` lists.
+ */
+export interface LeftoversSweptFrame {
+  type: 'leftovers_swept';
+  workspace: string;
+  freed: { bytes: number; runs: number };
+  unmerged: number;
+  unreadable: number;
+}
+
+/** `workspaces.leftovers`: the runs nobody holds that keep work the user's branch lacks, and the folders git can no longer read. */
+export interface LeftoversResponse {
+  unmerged: UnmergedLeftover[];
+  unreadable: UnreadableLeftover[];
+}
+
+/** `workspaces.leftoverMerge`: Merge all's outcome for the run, and whether the run went once merged. */
+export interface LeftoverMergeResponse {
+  result: IsolationMergeResult;
+  freed: boolean;
+}
+
+/** `workspaces.leftoverDiscard`: the branches a task's work that never landed was kept on. */
+export interface LeftoverDiscardResponse {
+  preserved: string[];
 }
 
 /** The workspace's pinned session ids, the most recently pinned last (`sessions.pins`, `sessions.pin`, `sessions.unpin`). */

@@ -347,6 +347,25 @@ function sessionFiles(sessionsDir: string, sessionId: string, logger: ILogger): 
 }
 
 /**
+ * Drop run `runId` from a saved session nobody holds, its header as it was:
+ * a leftovers sweep freeing an old run is no change of the session's own, so
+ * the session keeps its place in the list. `merged` names the run as the
+ * plan's `mergedRun`, as a clear-up of a run the user merged does. False when
+ * the file no longer holds that run.
+ */
+export function forgetSavedRun(sessionId: string, runId: string, opts: { merged: boolean }, baseDir?: string): boolean {
+  const sessionsDir = getSessionsDir(baseDir);
+  if (!fs.existsSync(sessionsDir)) return false;
+  const found = findSessionFile(sessionsDir, sessionId, defaultLogger);
+  if (!found || runOf(found.session.plan)?.id !== runId) return false;
+  const plan = { ...found.session.plan };
+  delete plan.isolation;
+  if (opts.merged) plan.mergedRun = runId;
+  writeFileAtomic(path.join(sessionsDir, found.file), JSON.stringify({ ...found.session, plan }));
+  return true;
+}
+
+/**
  * Whether a session is saved under this id, read only from the files named as
  * a save names them now: a new conversation asks this before it takes an id,
  * and parsing every session, or every one under the older name all ids shared,

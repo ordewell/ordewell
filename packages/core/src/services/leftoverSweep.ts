@@ -1,0 +1,222 @@
+import { promises as fsp } from 'fs';
+import * as path from 'path';
+import type { IsolationMergeResult, IsolationRun, IWorktreeIsolation } from '../interfaces/IWorktreeIsolation';
+import type { LegacyPlanState } from '../models/Task';
+import { forgetSavedRun, listSessions, readSession } from '../utils/sessionStore';
+import { savedRunLooksLive } from './landingInterlock';
+import { stateRootOf, worktreesDirOf } from './stateRoot';
+
+/** A saved session's run that holds work the user's branch lacks: theirs to merge or discard. */
+export interface UnmergedLeftover {
+  sessionId: string;
+  goal: string;
+  runId: string;
+  /** The tasks whose records did not land, by title. */
+  tasks: string[];
+}
+
+/** A run's folder git can no longer read: removed only when the user says so. */
+export interface UnreadableLeftover {
+  sessionId: string;
+  runId: string;
+  path: string;
+}
+
+export interface Leftovers {
+  unmerged: UnmergedLeftover[];
+  unreadable: UnreadableLeftover[];
+}
+
+export interface LeftoverSweepResult extends Leftovers {
+  /** What the sweep removed: the bytes its runs' folders held, and how many runs went. */
+  freed: { bytes: number; runs: number };
+}
+
+export interface LeftoverSweepDeps {
+  workspace: string;
+  isolation: IWorktreeIsolation;
+  /**
+   * Whether a session is open, or held by a live host, here or elsewhere: its
+   * run is that session's to clear (ADR-0062 G7), never the sweep's.
+   */
+  held(sessionId: string, plan: LegacyPlanState): boolean;
+}
+
+/** A Merge, Discard or Remove the sweep would not do, worded for the user. */
+export class LeftoverRefusal extends Error {
+  override readonly name = 'LeftoverRefusal';
+}
+
+interface SavedRun { run: IsolationRun; goal: string; plan: LegacyPlanState; unreadable: string[] }
+type Actionable = SavedRun & { kind: 'safe' } | SavedRun & { kind: 'unmerged' };
+type Judged = { kind: 'none' } | { kind: 'held' } | Actionable | SavedRun & { kind: 'unreadable' };
+
+/**
+ * What earlier runs left in a workspace: the runs saved sessions still name
+ * whose sessions nobody holds. One whose every worktree and branch the
+ * user's branch holds (ADR-0013's rule for a kept worktree: no uncommitted
+ * edit, and each tip in HEAD or merging into it as no change) is removed,
+ * worktree folders and branches both, and its session forgets it. One holding
+ * work the user's branch lacks is listed for them to merge or discard, and a
+ * folder git can no longer read for them to remove: neither is ever removed
+ * here. A run a session still answers for is left alone: a live or held
+ * session's, one with an attempt left active or a child seated in it, or one
+ * whose landing never finished.
+ *
+ * One session at a time, each awaited, so a sweep shares git and the event
+ * loop with whatever else the daemon is doing.
+ */
+export class LeftoverSweep {
+  constructor(private readonly deps: LeftoverSweepDeps) {}
+
+  /** Remove what is safe to, and say what is left for the user. */
+  async run(): Promise<LeftoverSweepResult> {
+    const result: LeftoverSweepResult = { freed: { bytes: 0, runs: 0 }, unmerged: [], unreadable: [] };
+    for (const { id } of listSessions(this.deps.workspace)) {
+      const judged = await this.judge(id);
+      if (judged.kind === 'safe') {
+        const freed = await this.free(id, judged.run, { merged: true });
+        if ('bytes' in freed) {
+          result.freed.runs += 1;
+          result.freed.bytes += freed.bytes;
+          continue;
+        }
+      }
+      this.list(id, judged, result);
+    }
+    return result;
+  }
+
+  /**
+   * The user's Merge of a listed run: its integration branches into what
+   * they have checked out, as Merge all does, refused as it refuses. Once
+   * that leaves nothing of the run their branch lacks, the run is freed.
+   */
+  async merge(sessionId: string): Promise<{ result: IsolationMergeResult; freed: boolean }> {
+    const judged = await this.listed(sessionId);
+    const result = await this.deps.isolation.mergeIntoCheckedOut(judged.run);
+    if (result.outcome !== 'merged') return { result, freed: false };
+    const again = await this.judge(sessionId);
+    const freed = again.kind === 'safe' && 'bytes' in (await this.free(sessionId, again.run, { merged: true }));
+    return { result, freed };
+  }
+
+  /**
+   * The user's Discard of a listed run: its worktrees and branches go,
+   * integration branches too, and its session forgets it. A task's work that
+   * never landed is still kept on a branch first, which the answer names.
+   */
+  async discard(sessionId: string): Promise<{ preserved: string[] }> {
+    const judged = await this.listed(sessionId);
+    const freed = await this.free(sessionId, judged.run, { merged: false });
+    if ('refused' in freed) throw new LeftoverRefusal(freed.refused);
+    return { preserved: freed.preserved };
+  }
+
+  /** The user's Remove of a folder git can no longer read, and only of one listed as such now. */
+  async removeFolder(folder: string): Promise<void> {
+    const { unreadable } = await this.read();
+    const listed = unreadable.find((u) => path.resolve(u.path) === path.resolve(folder));
+    if (!listed) throw new LeftoverRefusal(`${folder} is not a folder git can no longer read in a run nobody holds, so it was left as it is.`);
+    await fsp.rm(listed.path, { recursive: true, force: true });
+  }
+
+  /** A run the user may act on now: its session's own, held by nobody, with no folder git cannot read. */
+  private async listed(sessionId: string): Promise<Actionable> {
+    const judged = await this.judge(sessionId);
+    if (judged.kind === 'held') throw new LeftoverRefusal('The session is open, or its run is live: act on its run from the session.');
+    if (judged.kind === 'none') throw new LeftoverRefusal(`No earlier run of session "${sessionId}" is left in this workspace.`);
+    if (judged.kind === 'unreadable') throw new LeftoverRefusal(`Git can no longer read ${judged.unreadable.join(', ')}: remove ${judged.unreadable.length === 1 ? 'that folder' : 'those folders'} first.`);
+    return judged;
+  }
+
+  /** What is left for the user, read with nothing removed. */
+  async read(): Promise<Leftovers> {
+    const left: Leftovers = { unmerged: [], unreadable: [] };
+    for (const { id } of listSessions(this.deps.workspace)) this.list(id, await this.judge(id), left);
+    return left;
+  }
+
+  private list(sessionId: string, judged: Judged, into: Leftovers): void {
+    if (judged.kind === 'none' || judged.kind === 'held') return;
+    const { run } = judged;
+    for (const folder of judged.unreadable) into.unreadable.push({ sessionId, runId: run.id, path: folder });
+    if (judged.kind !== 'unmerged') return;
+    const titles = new Map(judged.plan.tasks.map((t) => [t.id, t.title]));
+    const tasks = Object.values(run.tasks).filter((r) => r.status !== 'merged').map((r) => titles.get(r.taskId) ?? r.title);
+    into.unmerged.push({ sessionId, goal: judged.goal, runId: run.id, tasks });
+  }
+
+  private async judge(sessionId: string): Promise<Judged> {
+    const saved = readSession(sessionId, this.deps.workspace);
+    const run = saved?.plan.isolation?.run;
+    // A run another session made is that one's; a child's run is its root's to settle (ADR-0055 D11).
+    if (!saved || !run || run.session !== sessionId || run.stateRoot !== undefined) return { kind: 'none' };
+    if (this.deps.held(sessionId, saved.plan) || answeredFor(run, saved.plan)) return { kind: 'held' };
+    const base = { run, goal: saved.meta.goal, plan: saved.plan };
+    // Such a folder reads as holding work, so the run is never freed past it; it is listed as the folder, the one thing the user can act on first.
+    // Only ever one in the run's own folder: a record is a file anyone can edit, and Remove deletes what it names.
+    const own = runFolderOf(run);
+    const unreadable = (await this.deps.isolation.unreadableWorktrees(run).catch(() => [])).filter((p) => isBelow(own, p));
+    if (unreadable.length > 0) return { kind: 'unreadable', ...base, unreadable };
+    const unmerged = await this.deps.isolation.holdsUnmergedWork(run).catch(() => true);
+    return { kind: unmerged ? 'unmerged' : 'safe', ...base, unreadable };
+  }
+
+  /**
+   * Remove the run's worktrees and branches, then the saved record of it:
+   * the bytes freed and the branches unlanded work was kept on, or why not,
+   * when the session was taken meanwhile or git kept a worktree back.
+   */
+  private async free(sessionId: string, run: IsolationRun, opts: { merged: boolean }): Promise<{ bytes: number; preserved: string[] } | { refused: string }> {
+    // Asked again just before: a session opened since adopts the run as its own.
+    const saved = readSession(sessionId, this.deps.workspace);
+    if (!saved || saved.plan.isolation?.run.id !== run.id || this.deps.held(sessionId, saved.plan)) return { refused: 'The session was opened meanwhile: act on its run from the session.' };
+    const folder = runFolderOf(run);
+    const before = await sizeOf(folder);
+    const removal = await this.deps.isolation.discard(run, { integration: 'delete' });
+    const preserved = [...new Set(removal.preserved.map((p) => p.branch))];
+    // The record stays the one pointer to a worktree git would not let go.
+    if (removal.refused.length > 0) return { refused: `Git kept ${removal.refused.map(({ worktree, reason }) => `${worktree} (${reason})`).join(', ')}.` };
+    forgetSavedRun(sessionId, run.id, opts, this.deps.workspace);
+    return { bytes: Math.max(0, before - (await sizeOf(folder))), preserved };
+  }
+}
+
+/** A run its session still answers for, whatever git finds: a landing never finished, a held start, a seated child, work to recover. */
+function answeredFor(run: IsolationRun, plan: LegacyPlanState): boolean {
+  if (savedRunLooksLive(plan)) return true;
+  return Object.values(run.tasks).some((r) => r.status === 'active' || r.childSession !== undefined || (r.continuationWork?.length ?? 0) > 0);
+}
+
+/** Where the run keeps its worktrees: `.ordewell/worktrees/<run-id>`. */
+function runFolderOf(run: IsolationRun): string {
+  return path.join(worktreesDirOf(stateRootOf(run)), run.id);
+}
+
+/** Whether `p` is strictly inside `dir`, as the paths are written. */
+function isBelow(dir: string, p: string): boolean {
+  const rel = path.relative(path.resolve(dir), path.resolve(p));
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+/** The bytes under `p`, links counted as themselves: a task workspace links the real one's dependencies in. */
+async function sizeOf(p: string): Promise<number> {
+  let stat;
+  try {
+    stat = await fsp.lstat(p);
+  } catch {
+    return 0;
+  }
+  if (!stat.isDirectory()) return stat.size;
+  let entries: string[];
+  try {
+    entries = await fsp.readdir(p);
+  } catch {
+    return 0;
+  }
+  let total = 0;
+  for (const entry of entries) total += await sizeOf(path.join(p, entry));
+  return total;
+}
+

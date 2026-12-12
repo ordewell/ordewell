@@ -31,6 +31,10 @@ import {
   type PresenceFrame,
   type SettingsChangedFrame,
   type SessionsChangedFrame,
+  type LeftoversSweptFrame,
+  type LeftoverSweepResult,
+  type IWorktreeIsolation,
+  LeftoverSweep,
   type AccountsResponse,
   type AddAccountRequest,
   type RunnerAccount,
@@ -220,10 +224,19 @@ export interface OrchestratorPoolDeps {
    * one built from the daemon's config; tests inject a fake so no real git runs.
    */
   isolationPreview?: IIsolationPreview;
+  /**
+   * The git the leftovers sweep asks, and how long after a workspace's first
+   * socket it starts; the daemon's own config and {@link LEFTOVER_SWEEP_MS}
+   * unless a test injects a fake and no wait.
+   */
+  leftovers?: { isolation?: IWorktreeIsolation; delayMs?: number };
 }
 
 /** Long enough for a write and the file watch's report of it to be told once. */
 const SETTINGS_TELL_MS = 100;
+
+/** After a workspace opens, long enough for its first reads (the session, its list, the runners) to have been answered. */
+const LEFTOVER_SWEEP_MS = 5_000;
 
 export class OrchestratorPool {
   // A daemon serves several workspaces; login selection must never follow
@@ -270,6 +283,10 @@ export class OrchestratorPool {
   private settingsWatch: { dispose(): void } | null = null;
   /** Each workspace a socket names, its pins and opens heard from disk: VS Code writes them in its own process. */
   private readonly sessionListWatches = new Map<string, { dispose(): void }>();
+  /** The workspaces whose leftovers this daemon has swept, or set out to: once each per daemon's life. */
+  private readonly sweptWorkspaces = new Set<string>();
+  private readonly leftoverTimers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly leftoverDeps: { isolation?: IWorktreeIsolation; delayMs?: number };
   private settingsTelling: ReturnType<typeof setTimeout> | null = null;
   private plannerModelMemory = new PlannerModelMemory(this.settingsService);
   /**
@@ -319,6 +336,7 @@ export class OrchestratorPool {
     this.codexSandbox = deps.codexSandbox
       ?? new CodexSandboxAvailability(this.registry, { spawn: nodeSpawn, fetch: globalThis.fetch }, { cwd: process.cwd(), env: process.env });
     this.leaseHost = deps.leaseHost;
+    this.leftoverDeps = deps.leftovers ?? {};
     this.machine = deps.machine ?? thisMachine();
     // What worktreeIsolation and workspaceRepos mean here, which is the config
     // the sessions plan with: the daemon's own environment, not a guess from
@@ -410,6 +428,7 @@ export class OrchestratorPool {
     if (session?.queuedPrompts().length) this.tellQueue(sessionId, session, [ws]);
     this.watchSettings();
     if (workspace !== undefined) this.watchSessionList(workspace);
+    if (workspace !== undefined) this.sweepLeftoversOnce(workspace);
   }
 
   unsubscribe(sessionId: string, ws: WebSocket): void {
@@ -515,6 +534,57 @@ export class OrchestratorPool {
    */
   sessionsChanged(workspace: string, change: SessionsChangedFrame['change']): void {
     const payload = JSON.stringify({ type: 'sessions_changed', workspace, change } satisfies SessionsChangedFrame);
+    const sockets = new Set([...this.clients.values()].flatMap((set) => [...set]));
+    for (const ws of sockets) {
+      if (ws.readyState === ws.OPEN && this.hears(ws, workspace)) ws.send(payload);
+    }
+  }
+
+  /**
+   * What earlier runs left in `workspace`, as the user sees it: a run is
+   * never the sweep's while a session holds it, open here or leased by a
+   * live host elsewhere (ADR-0062 G7).
+   */
+  leftovers(workspace: string): LeftoverSweep {
+    const ws = workspaceKey(workspace);
+    return new LeftoverSweep({
+      workspace: ws,
+      isolation: this.leftoverDeps.isolation ?? createWorktreeIsolation({ config: new WebConfig() }),
+      held: (sessionId) => this.holds(sessionId, ws) || (this.leaseHost ?? processLeaseHost()).peek(sessionId, ws) !== null,
+    });
+  }
+
+  /**
+   * The workspace's first socket starts its one sweep, once the reads that
+   * opened it have been answered. It runs in the background, one session at
+   * a time, and is told to every socket on the workspace; a sweep that fails
+   * says nothing, and frees nothing more.
+   */
+  private sweepLeftoversOnce(workspace: string): void {
+    const ws = workspaceKey(workspace);
+    if (this.sweptWorkspaces.has(ws)) return;
+    this.sweptWorkspaces.add(ws);
+    const timer = setTimeout(() => {
+      this.leftoverTimers.delete(timer);
+      void this.leftovers(ws).run().then(
+        (result) => this.tellLeftovers(ws, result),
+        (err: unknown) => console.warn(`Could not sweep what earlier runs left in ${ws}: ${err instanceof Error ? err.message : String(err)}`),
+      );
+    }, this.leftoverDeps.delayMs ?? LEFTOVER_SWEEP_MS);
+    timer.unref?.();
+    this.leftoverTimers.add(timer);
+  }
+
+  /** What is left once the user merged, discarded or removed one, told as a sweep that freed nothing on its own. */
+  async leftoversChanged(workspace: string): Promise<void> {
+    const ws = workspaceKey(workspace);
+    this.tellLeftovers(ws, { freed: { bytes: 0, runs: 0 }, ...(await this.leftovers(ws).read()) });
+  }
+
+  /** Every socket that hears `workspace` reads its leftovers again: what went, and how many wait for the user. */
+  private tellLeftovers(workspace: string, result: LeftoverSweepResult): void {
+    const frame: LeftoversSweptFrame = { type: 'leftovers_swept', workspace, freed: result.freed, unmerged: result.unmerged.length, unreadable: result.unreadable.length };
+    const payload = JSON.stringify(frame);
     const sockets = new Set([...this.clients.values()].flatMap((set) => [...set]));
     for (const ws of sockets) {
       if (ws.readyState === ws.OPEN && this.hears(ws, workspace)) ws.send(payload);
@@ -1838,6 +1908,8 @@ export class OrchestratorPool {
     this.stopWatchingSettings();
     for (const watch of this.sessionListWatches.values()) watch.dispose();
     this.sessionListWatches.clear();
+    for (const timer of this.leftoverTimers) clearTimeout(timer);
+    this.leftoverTimers.clear();
     if (this.settingsTelling) clearTimeout(this.settingsTelling);
     this.settingsTelling = null;
   }
