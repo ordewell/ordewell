@@ -114,11 +114,23 @@ function settingSources(readOnly: boolean, minimal: boolean, handed: LaunchFiles
  * them, outside its working directory, where each read would otherwise wait
  * for an answer, and Act denies one that is no command. A Read rule and not
  * an additional directory, which a mode that accepts edits would also let it
- * write. `//` starts an absolute path in a rule; a read-only task's reads stay
- * with its envelope, which asks of every one.
+ * write. A read-only task's reads stay with its envelope, which asks of every
+ * one.
  */
 function attachmentSettings(folder: string): string {
-  return JSON.stringify({ permissions: { allow: [`Read(/${folder.split(path.sep).join('/')}/**)`] } });
+  return JSON.stringify({ permissions: { allow: [`Read(${absoluteRulePath(folder)}/**)`] } });
+}
+
+/**
+ * An absolute folder as a permission rule writes it: `//` starts an absolute
+ * path, where a single `/` is relative to the settings file's folder, and the
+ * path is in POSIX form, a Windows drive as `/c/...` (`C:\Users` is
+ * `//c/Users`).
+ */
+export function absoluteRulePath(folder: string, sep: string = path.sep): string {
+  const posix = folder.split(sep).join('/');
+  const drive = /^([A-Za-z]):(?=\/|$)/.exec(posix);
+  return drive ? `//${drive[1].toLowerCase()}${posix.slice(2)}` : `/${posix}`;
 }
 
 /**

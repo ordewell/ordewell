@@ -2,7 +2,7 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
-import { ClaudeCodeAdapter } from '../harness/ClaudeCodeAdapter';
+import { ClaudeCodeAdapter, absoluteRulePath } from '../harness/ClaudeCodeAdapter';
 import { compactionStartOf } from '../compactionStart';
 import type { AgentProcessDeps, TaskStartOptions } from '../harness/AgentAdapter';
 import { fakeSpawn, flagJson } from './harnessTestKit';
@@ -263,6 +263,13 @@ describe('a Claude task runner given the session\'s attachments folder', () => {
     const { args, launch } = await started(taskStart({ attachments: folder, ...(runnerConfig ? { runnerConfig } : {}) }));
     expect(flagJson(launch, '--settings')).toEqual({ permissions: { allow: [`Read(/${folder}/**)`] } });
     expect(args).not.toContain('--add-dir');
+  });
+
+  // A single `/` anchors a rule at the --settings file's folder; Claude Code writes a Windows path as /c/Users/...
+  it('writes the folder as an absolute rule path on Windows too', () => {
+    expect(absoluteRulePath(folder, path.posix.sep)).toBe(`/${folder}`);
+    expect(absoluteRulePath('C:\\Users\\a\\repo\\.ordewell\\sessions\\s1\\attachments', path.win32.sep)).toBe('//c/Users/a/repo/.ordewell/sessions/s1/attachments');
+    expect(absoluteRulePath('D:\\state', path.win32.sep)).toBe('//d/state');
   });
 
   it('adds nothing for a task with no files', async () => {

@@ -133,6 +133,16 @@ describe('read-only runner profiles (ADR-0046)', () => {
     expect(JSON.stringify(readOnlySessionRules(site))).not.toContain('/scratch/attempt-1');
   });
 
+  // A child plan's workspace is a task worktree, and the session's attachments live under the root state root, outside both.
+  it('names the session\'s attachments folder among OpenCode\'s external directories, for 1.x and 2.x alike', () => {
+    const site = { cwd: '/ws/.ordewell/worktrees/p/child/t', workspaceRoot: '/ws/.ordewell/worktrees/p/child', attachments: '/ws/.ordewell/sessions/s1/attachments' };
+    const config = JSON.parse(OPENCODE_ORDEWELL.configContent(undefined, null, 'readOnlyTask', {}, site)!) as { permission: { external_directory: unknown } };
+    expect(config.permission.external_directory).toEqual({ '*': 'deny', [`${site.cwd}/*`]: 'allow', [`${site.workspaceRoot}/*`]: 'allow', [`${site.attachments}/*`]: 'allow' });
+    expect(readOnlySessionRules(site)).toContainEqual({ action: 'external_directory', resource: `${site.attachments}/*`, effect: 'allow' });
+    // A task with no files names no folder.
+    expect(JSON.stringify(readOnlySessionRules({ cwd: site.cwd, workspaceRoot: site.workspaceRoot }))).not.toContain('attachments');
+  });
+
   it('hands a read-only attempt\'s runner the scratch its own shell names, asked at each read', async () => {
     const started: AgentStartOptions[] = [];
     let made: string | undefined;
