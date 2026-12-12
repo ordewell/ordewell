@@ -141,6 +141,7 @@ const bridge: OrdewellBridge = {
   },
   feedback: {
     claim: (summary) => ipcRenderer.invoke(CHANNELS.feedbackClaim, summary),
+    claimShareHint: (workspace) => ipcRenderer.invoke(CHANNELS.feedbackClaimShareHint, workspace),
   },
   notify: {
     show: (request: NotificationRequest) => ipcRenderer.invoke(CHANNELS.notifyShow, request),

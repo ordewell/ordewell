@@ -694,6 +694,9 @@ function applySessionCue(cue: SessionCue, deps: PlanManagerDeps): void {
     case 'passed':
       deps.firstRunFeedback?.(cue.summary);
       return;
+    // The hint to `ordewell report` is the terminal UI's and the desktop app's.
+    case 'merged':
+      return;
     default: {
       const exhaustive: never = cue;
       return exhaustive;

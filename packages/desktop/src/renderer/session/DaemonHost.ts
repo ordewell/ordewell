@@ -8,7 +8,7 @@ import type {
 } from '@ordewell/core';
 import {
   DaemonRefusal, DELEGATION_OFFERED, describeSignInOutcome, isProviderRunner, loginEndOf, loopRemovalRefusal, planEditChain, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
-  runnerEntryReadiness, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan,
+  runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan,
 } from '@ordewell/core/plan-utils';
 import { INITIAL_HOST_STATE, reduceHost, type ChatBridge, type HostState } from '@ordewell/ui';
 import {
@@ -1970,7 +1970,22 @@ export class DaemonHost {
       case 'passed':
         for (const listener of [...this.passedListeners]) listener(cue.summary);
         return;
+      case 'merged':
+        this.sayShareHint();
+        return;
     }
+  }
+
+  /**
+   * The one-time hint to `ordewell report`, once per workspace. A line of the
+   * conversation, so the command can be copied: the app has no shell to run it
+   * in and gets no button for it. Main holds the claim; a test's bridge, or an
+   * older preload, has no channel for it.
+   */
+  private sayShareHint(): void {
+    void window.ordewell.feedback?.claimShareHint?.(this.workspace).then((shown) => {
+      if (shown) this.view.conversation.note('system', SHARE_HINT);
+    }, () => {});
   }
 
   /** Whether the run says the plan is running while the plan shown says it is not, or the reverse. An older daemon's run says nothing, so it is read. */

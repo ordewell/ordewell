@@ -1,7 +1,7 @@
 import { spawn } from 'child_process';
 import { hostname, userInfo } from 'os';
 import { resolve } from 'path';
-import { assertWorkspaceExists, augmentedPath, claimDaemon, claimFirstRunFeedback, createSkillsService, EnvConfig, loginEndOf, mintSessionId, planDirectLaunch, SettingsService, systemSsh, withPath, workspaceEnvOf, type Ssh } from '@ordewell/core';
+import { assertWorkspaceExists, augmentedPath, claimDaemon, claimFirstRunFeedback, claimShareHint, createSkillsService, EnvConfig, loginEndOf, mintSessionId, planDirectLaunch, SettingsService, systemSsh, withPath, workspaceEnvOf, type Ssh } from '@ordewell/core';
 import { ensureDaemonOwned, findFreePort, resolvePort, stopDaemon, tuiDaemonOutlives } from '../daemon';
 import { daemonHasLiveRun, findLeftDaemon } from '../leftDaemon';
 import { ApiClient } from '../apiClient';
@@ -318,6 +318,7 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
         // A TUI has a person at its keyboard, or it would not have started;
         // piped output is still no place for the notice (ADR-0075).
         claimFirstRunFeedback: (summary) => claimFirstRunFeedback(summary, { interactive: process.stdin.isTTY === true && process.stdout.isTTY === true }),
+        claimShareHint: (workspace) => claimShareHint({ workspace, interactive: process.stdin.isTTY === true && process.stdout.isTTY === true }),
         openLink: (url) => openLink(url),
         ...(sessionList ? { followSessionList: () => sessionList.ensure() } : {}),
         ...(sessionListPoll ? { sessionListRead: () => sessionListPoll.ensure() } : {}),

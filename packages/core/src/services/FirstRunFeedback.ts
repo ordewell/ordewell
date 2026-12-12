@@ -22,10 +22,10 @@ const STATE_FILE = 'first-run-feedback.json';
  * CI services set `CI`, most to `true`, some to their own name; only a value
  * that says no keeps a run there interactive.
  */
-const inCi = (env: Record<string, string | undefined>): boolean => !/^(|0|false|no)$/i.test(env.CI?.trim() ?? '');
+export const inCi = (env: Record<string, string | undefined>): boolean => !/^(|0|false|no)$/i.test(env.CI?.trim() ?? '');
 
 /** Read as the version check reads `ORDEWELL_NO_VERSION_CHECK` (ADR-0048). */
-const truthy = (value: string | undefined): boolean => /^(1|true|yes)$/i.test(value?.trim() ?? '');
+export const truthy = (value: string | undefined): boolean => /^(1|true|yes)$/i.test(value?.trim() ?? '');
 
 export interface FirstRunFeedbackOptions {
   /**

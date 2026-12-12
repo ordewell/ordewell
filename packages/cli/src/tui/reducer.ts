@@ -356,7 +356,7 @@ function reduceAction(state: TuiState, action: Action): Step {
     case 'runMessage':
       if (stale(state, action.sessionId)) return step(state);
       // A landed merge moves the commit the welcome says runs fork from.
-      return step(runMessage(state, action.message), action.message.type === 'isolation_merge' && action.message.result.outcome === 'merged' ? [{ type: 'loadIsolationPreview' }] : []);
+      return step(runMessage(state, action.message), action.message.type === 'isolation_merge' && action.message.result.outcome === 'merged' ? [{ type: 'loadIsolationPreview' }, { type: 'shareHint' }] : []);
 
     case 'taskCheckpoint':
       if (stale(state, action.sessionId)) return step(state);

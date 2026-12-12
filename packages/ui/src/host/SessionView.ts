@@ -27,7 +27,9 @@ export type SessionCue =
    * The run's end stands with every task passed: a host that shows the
    * first-run feedback notice asks whether this machine still owes it (ADR-0075).
    */
-  | { type: 'passed'; summary: ExecutionSummary };
+  | { type: 'passed'; summary: ExecutionSummary }
+  /** A run's work was merged: a host that says the one-time hint to `ordewell report` asks whether this workspace still owes it. */
+  | { type: 'merged' };
 
 /** What a session holds now, for a view that joins it or rejoins it: the stream goes on from here. */
 export interface SessionSnapshot {
@@ -105,9 +107,10 @@ export class SessionView {
       // Drawn by the conversation or the run view above, or not by a chat at
       // all. Named so a new variant fails to compile until someone decides
       // what it means here.
+      case 'isolation_merge':
+        return msg.result.outcome === 'merged' ? { type: 'merged' } : null;
       case 'checkpoint':
       case 'isolation_handoff':
-      case 'isolation_merge':
       case 'run_closed':
       case 'planner_message':
       case 'plan_token':

@@ -78,6 +78,21 @@ a form that takes no focus and holds nothing up:
 - **VS Code** shows an information message with the two actions, from the same
   `passed` cue; VS Code's own close is the dismiss.
 
+## The hint after a merge
+
+Beside the notice, and on its own record: the first time a run's work is
+merged in a workspace, the terminal UI and the desktop app say one line, "Share
+this run: `ordewell report` writes a summary and an optional README badge."
+(`SHARE_HINT`). It asks for nothing: no star, review or follow. Core's
+`claimShareHint` makes the claim, a file per workspace in `globalDataDir()`
+(`share-hint-<hash of the workspace path>.json`, created exclusively, never in
+the workspace), and is off wherever this notice is: no person at the surface,
+`CI`, `ORDEWELL_NO_FEEDBACK_NOTICE`. The daemon says nothing of it, since
+`ordewell run` prints the daemon's notices: each surface asks at its own
+`isolation_merge` that landed, the terminal UI as a line held in place, the
+desktop app as a line of the conversation (copyable, with no button, setting or
+menu entry, since the app has no shell to run it in). VS Code says nothing.
+
 ## Testing decisions
 
 `claimFirstRunFeedback` is the seam: its tests inject the state directory, the
@@ -128,3 +143,4 @@ e2e environment sets `ORDEWELL_NO_FEEDBACK_NOTICE=1` beside
 
 - 2026-11-21 — accepted.
 - 2026-12-06 — the terminal notice names `ordewell report`.
+- 2026-12-12 — a merge's work says the one-time hint to `ordewell report`, in the terminal UI and the desktop app.

@@ -462,6 +462,8 @@ export interface OrdewellBridge {
   feedback: {
     /** Whether this window shows the notice for a run that ended so; true once per machine, ever. */
     claim(summary: ExecutionSummary): Promise<boolean>;
+    /** Whether this window says the one-time hint to `ordewell report` for `workspace` now, after a merge there; true once per workspace, ever. */
+    claimShareHint(workspace: string): Promise<boolean>;
   };
   /**
    * What the OS shows attention with: a desktop notification for a new wait or
@@ -554,6 +556,7 @@ export const CHANNELS = {
   updateRestart: 'ordewell:update.restart',
   updateDismissNotice: 'ordewell:update.dismissNotice',
   feedbackClaim: 'ordewell:feedback.claim',
+  feedbackClaimShareHint: 'ordewell:feedback.claimShareHint',
   notifyShow: 'ordewell:notify.show',
   notifySetBadge: 'ordewell:notify.setBadge',
   shellOpenInEditor: 'ordewell:shell.openInEditor',

@@ -15,7 +15,7 @@ export { DaemonRefusal, refusalOf } from './utils/daemonRefusal';
 export { isFileEditTool } from './services/harness/agentTools';
 export { truncateCheckpointSummary, CHECKPOINT_TRUNCATE_LENGTH, IDLE_ACTIVITY, everyTaskPassed } from './services/SessionMessage';
 // The first-run feedback notice's words and links (ADR-0075), which a renderer draws.
-export { FIRST_RUN_FEEDBACK, FEEDBACK_DISCUSSION_URL, REPOSITORY_URL, type FeedbackAction } from './services/feedbackNotice';
+export { FIRST_RUN_FEEDBACK, SHARE_HINT, FEEDBACK_DISCUSSION_URL, REPOSITORY_URL, type FeedbackAction } from './services/feedbackNotice';
 export { capConflictFiles } from './services/conflictFiles';
 // Which changed files agents load when they start (ADR-0028), so a list of changes marks them.
 export { isAgentSettingsPath } from './services/repositoryRunnerConfig';

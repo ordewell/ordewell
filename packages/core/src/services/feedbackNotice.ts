@@ -28,3 +28,10 @@ export const FIRST_RUN_FEEDBACK: {
     { label: 'Star on GitHub', url: REPOSITORY_URL },
   ],
 };
+
+/**
+ * The one line after a run's work is merged, once per workspace: where a run
+ * is shared from. It asks for nothing, and names the command for a surface
+ * that has a shell and no button for it (docs/sharing-a-run.md).
+ */
+export const SHARE_HINT = 'Share this run: `ordewell report` writes a summary and an optional README badge.';
