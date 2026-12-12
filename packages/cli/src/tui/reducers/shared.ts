@@ -162,6 +162,8 @@ export type Effect =
   | { type: 'answerChildCheckpoint'; rootId: string; childId: string; taskId: string; answer: 'approve' | 'reject'; question: string; reason?: string }
   /** A run's end stood with every task passed: show the first-run feedback notice if this machine still owes it (ADR-0075). */
   | { type: 'firstRunFeedback'; summary: ExecutionSummary }
+  /** A run's work was merged: say the hint to `ordewell report` if this workspace has not heard it. */
+  | { type: 'shareHint' }
   /** Opens a page in the browser: only ever because the person typed the command that names it. */
   | { type: 'openLink'; url: string }
   /** Asks the daemon whether a run is live before the TUI quits. */

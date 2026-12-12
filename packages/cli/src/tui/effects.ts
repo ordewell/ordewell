@@ -15,6 +15,7 @@ import type { SessionView } from './state';
 import { closeChildLink, openChildLink, sessionLink, shownSession } from './sessionLink';
 import { FIRST_RUN_FEEDBACK_LINE } from './firstRunFeedback';
 import { CLIPBOARD_IMAGE_NAME, droppedPaths, hostClipboardHelpers, keptFile, readClipboardImage, takeDroppedFile, takeFile, type ClipboardHelpers, type ComposerFile, type TakenFile } from './attachFiles';
+import { SHARE_HINT } from '@ordewell/core';
 
 /**
  * The slice of the daemon client the TUI needs. Derived from `ApiClient` rather
@@ -99,6 +100,8 @@ export interface EffectDeps {
    * if so (core's `claimFirstRunFeedback`, ADR-0075). Absent, it never shows.
    */
   claimFirstRunFeedback?(summary: ExecutionSummary): boolean;
+  /** Whether `workspace` still owes the hint to `ordewell report` after a merge, claiming it if so (core's `claimShareHint`). Absent, it never shows. */
+  claimShareHint?(workspace: string): boolean;
   /** Opens `url` in the person's browser, resolving to whether one could be started. Absent, none can. */
   openLink?(url: string): Promise<boolean>;
   /**
@@ -1146,6 +1149,11 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     // Held in place: a notice must not move the conversation someone is reading.
     case 'firstRunFeedback':
       if (deps.claimFirstRunFeedback?.(effect.summary)) dispatch({ type: 'notice', message: FIRST_RUN_FEEDBACK_LINE, holdPlace: true });
+      return;
+
+    // Held in place, like the feedback notice, and said once per workspace.
+    case 'shareHint':
+      if (deps.claimShareHint?.(deps.workspace)) dispatch({ type: 'notice', message: SHARE_HINT, holdPlace: true });
       return;
 
     case 'openLink':

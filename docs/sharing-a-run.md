@@ -10,6 +10,10 @@ ordewell report --run 1a2b3c4d          # a run by the short id `ordewell status
 ordewell report --output run-report.md  # write the Markdown to a file
 ```
 
+The terminal UI and the desktop app mention it once per workspace, after the
+first merge there; `ordewell run` and anything that prints JSON never do.
+`ORDEWELL_NO_FEEDBACK_NOTICE=1` turns that line off.
+
 ## What it holds
 
 - The goal.
