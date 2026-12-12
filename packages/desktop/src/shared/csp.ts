@@ -17,7 +17,13 @@ export const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
  * A file preview draws an image or a video from a `blob:` the page made of
  * bytes main already handed it (ADR-0064, Previews): a blob URL names memory
  * of this page, never the network or the disk, so `img-src` and `media-src`
- * take it and nothing else is opened.
+ * take it and nothing else is opened. That holds for a Markdown document's
+ * own HTML too: it is sanitized before it reaches the page, and its every
+ * image, local or remote, becomes a slot the preview fills only from a
+ * `blob:`, so this policy is not what keeps a file's HTML from the network.
+ * A remote image is fetched only once the user asks for a document's, and
+ * then by main (main/remoteImage), never by the page: this policy names no
+ * remote source for it.
  */
 export function productionCsp(): string {
   return [

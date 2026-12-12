@@ -140,6 +140,14 @@ export interface ActionResult {
   message?: string;
 }
 
+/**
+ * A remote image of a Markdown preview, fetched by main (main/remoteImage):
+ * its bytes and type, or why not, in a few words for the image's tooltip.
+ */
+export type RemoteImageResult =
+  | { ok: true; data: Uint8Array<ArrayBuffer>; type: string }
+  | { ok: false; reason: string };
+
 export type ClipboardReadResult =
   | { ok: true; text: string }
   | { ok: false; message: string };
@@ -511,6 +519,15 @@ export interface OrdewellBridge {
    * while the user is pressing a key or clicking in this window; any other
    * time, and on any failure, the result says why, worded for the user.
    */
+  /**
+   * A Markdown preview's remote image, once the user asked for the document's
+   * remote images: main fetches an https URL from a public address and hands
+   * back the bytes, which the page shows from a blob: URL (csp.ts). The page
+   * itself never reaches the network.
+   */
+  preview: {
+    remoteImage(url: string): Promise<RemoteImageResult>;
+  };
   clipboard: {
     readText(): Promise<ClipboardReadResult>;
     writeText(text: string): Promise<ActionResult>;
@@ -568,6 +585,7 @@ export const CHANNELS = {
   terminalClose: 'ordewell:terminal.close',
   terminalOpenLink: 'ordewell:terminal.openLink',
   terminalWord: 'ordewell:terminal.word',
+  previewRemoteImage: 'ordewell:preview.remoteImage',
   clipboardReadText: 'ordewell:clipboard.readText',
   clipboardWriteText: 'ordewell:clipboard.writeText',
 } as const;
