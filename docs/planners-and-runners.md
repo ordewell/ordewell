@@ -151,6 +151,34 @@ The planner gives each AI task a runner, a model, a thinking effort and a mode, 
 you can change any of them before the run. A model an API planner can use is not
 thereby one a runner offers: pick a task's model from its runner's choices.
 
+## Tasks in a workspace of several repositories
+
+A workspace that is one repository needs nothing here: a change task writes it, as
+it always has.
+
+In a workspace that is a folder of several git repositories, a change task may
+declare its repos, the repositories it is meant to change. The planner declares
+them by default, and leaves the list out only for a task that must write every
+repository. Either way, the task reads every repository at its usual path.
+
+- **No list.** The task may write every repository, as before tasks declared
+  any. Each repository it changed lands, and its landing refuses none of them.
+- **A list.** The task writes only the repositories it lists. Each of the others
+  is a read-only snapshot of where the run started, there to read. If the task's
+  work changes one of them, its landing refuses that work: none of it lands, and
+  the task waits on you.
+
+The wait names the repository, such as `it wrote web, which is not among its
+repos`. The task's work is kept. Ask the planner to add that repository to the
+task's repos, then land the kept work, or retry the task to go on from it. A
+retry before the repository is added starts afresh. A write made inside a
+snapshot itself, rather than in the task's own checkout, cannot be kept: the
+wait says that write is gone, and a retry starts afresh.
+
+A declared list is not yet a sandbox. A change task's runner can still write
+files in another repository of the workspace during its run, and only the
+landing refuses those writes.
+
 ## Several accounts for one agent
 
 You can keep more than one sign-in for Claude Code, Codex, Pi, Qwen Code or Kimi
