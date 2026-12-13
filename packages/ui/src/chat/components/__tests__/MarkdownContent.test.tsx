@@ -1,8 +1,9 @@
 import React from 'react';
-import { describe, it, expect } from 'vitest';
-import { render } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { render, fireEvent } from '@testing-library/react';
 import MarkdownContent from '../MarkdownContent';
 import { renderMarkdown } from '../ChatMessage';
+import { OpenLinkContext } from '../../openLink';
 
 /*
  * The patched DOM must end up exactly what assigning the HTML would have made,
@@ -51,5 +52,39 @@ describe('MarkdownContent', () => {
 
     expect(container.querySelector('script, img')).toBeNull();
     expect(container.textContent).toContain('<script>alert(1)</script>');
+  });
+
+  it('routes a click on a rendered link through OpenLinkContext instead of navigating (#444)', () => {
+    const openLink = vi.fn();
+    const { container } = render(
+      <OpenLinkContext.Provider value={openLink}>
+        <MarkdownContent html='<p>See <a href="https://example.test/docs">the docs</a>.</p>' />
+      </OpenLinkContext.Provider>,
+    );
+    const link = container.querySelector('a')!;
+    const event = fireEvent.click(link);
+
+    expect(openLink).toHaveBeenCalledWith('https://example.test/docs');
+    // preventDefault was called: fireEvent.click returns false when the event's default was prevented.
+    expect(event).toBe(false);
+  });
+
+  it('does nothing when the click is not on a link', () => {
+    const openLink = vi.fn();
+    const { container } = render(
+      <OpenLinkContext.Provider value={openLink}>
+        <MarkdownContent html="<p>plain text, no link</p>" />
+      </OpenLinkContext.Provider>,
+    );
+
+    fireEvent.click(container.querySelector('p')!);
+
+    expect(openLink).not.toHaveBeenCalled();
+  });
+
+  it('is a no-op with no provider, so a chat rendered without one never navigates', () => {
+    const { container } = render(<MarkdownContent html='<a href="https://example.test/">x</a>' />);
+
+    expect(() => fireEvent.click(container.querySelector('a')!)).not.toThrow();
   });
 });

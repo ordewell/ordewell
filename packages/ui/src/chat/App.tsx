@@ -18,6 +18,7 @@ import DecisionRecordPanel from './components/DecisionRecordPanel';
 import PlanApprovalCard from './components/PlanApprovalCard';
 import { SpeakerLabelsContext } from './speakerLabels';
 import { RemoveAttachmentsContext } from './removeAttachments';
+import { OpenLinkContext } from './openLink';
 import UsageLine from './components/UsageLine';
 import PendingMessages, { type PendingMessage } from './components/PendingMessages';
 import { PlanRevisionContext } from './planRevision';
@@ -1420,6 +1421,7 @@ export default function App({ layout = 'chat', selection, goal }: {
     {/* Hidden, not unmounted: the composer's draft and the scroll position are the root's own. */}
     <SpeakerLabelsContext.Provider value={layout === 'conversation'}>
     <RemoveAttachmentsContext.Provider value={removeAttachments}>
+    <OpenLinkContext.Provider value={handleOpenLink}>
     <ErrorSignInContext.Provider value={errorSignIn}>
     <div className={`chat-container chat-layout-${layout}`} tabIndex={-1} hidden={inChild} ref={chatContainerRef}>
       {!inChild && childNotice.message && <p role="status">{childNotice.message}</p>}
@@ -1791,6 +1793,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       />
     </div>
     </ErrorSignInContext.Provider>
+    </OpenLinkContext.Provider>
     </RemoveAttachmentsContext.Provider>
     </SpeakerLabelsContext.Provider>
     </OpenPatchContext.Provider>

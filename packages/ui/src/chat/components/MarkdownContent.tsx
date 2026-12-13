@@ -1,4 +1,5 @@
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { useContext, useLayoutEffect, useRef } from 'react';
+import { OpenLinkContext } from '../openLink';
 
 /*
  * Markdown HTML that updates in place. A streamed reply is re-rendered on every
@@ -57,6 +58,7 @@ function patchChildren(live: Node, next: Node): void {
 
 export default function MarkdownContent({ html, className }: { html: string; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  const openLink = useContext(OpenLinkContext);
   useLayoutEffect(() => {
     const host = ref.current;
     if (!host) return;
@@ -65,5 +67,14 @@ export default function MarkdownContent({ html, className }: { html: string; cla
     next.innerHTML = html;
     patchChildren(host, next.content);
   }, [html]);
-  return <div ref={ref} className={className} />;
+  // Desktop blocks in-page navigation, so a left click on a rendered link
+  // otherwise goes nowhere (#444); route it through the host's bridge instead.
+  // Right-click, selection and copy are untouched: only the anchor's own click fires this.
+  const onClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const link = (event.target as Element).closest('a[href]');
+    if (!link) return;
+    event.preventDefault();
+    openLink(link.getAttribute('href')!);
+  };
+  return <div ref={ref} className={className} onClick={onClick} />;
 }
