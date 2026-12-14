@@ -899,15 +899,17 @@ export class OrchestratorPool {
    * (`SessionRunActivity`): for one held here for this workspace, this daemon's
    * own word, by the test and the count the open session's header uses, so its
    * row reads the same open or not; for one another host holds, that host's
-   * lease's `runLive`. `heldBy`: that other host. Its lease is read without
+   * lease's `runLive`. `planner`: for one held here, that its planner has a turn
+   * or a compaction in flight. `heldBy`: that other host. Its lease is read without
    * taking it and only counted while the holder lives (ADR-0049). An id held
    * here for another workspace says nothing of this one's.
    */
-  listedActivity(sessionId: string, workspace: string): Pick<SessionListEntry, 'run' | 'heldBy'> {
+  listedActivity(sessionId: string, workspace: string): Pick<SessionListEntry, 'run' | 'planner' | 'heldBy'> {
     const session = this.heldHere(sessionId, workspace);
     if (session) {
-      if (!session.isExecuting && !session.activity.advancesOnItsOwn) return {};
-      return { run: { live: true, ...planProgressCount(session.runSnapshot().tasks) } };
+      const planner = session.plannerTurnId !== undefined || session.plannerCompaction() !== undefined ? { planner: { live: true as const } } : {};
+      if (!session.isExecuting && !session.activity.advancesOnItsOwn) return planner;
+      return { ...planner, run: { live: true, ...planProgressCount(session.runSnapshot().tasks) } };
     }
     let held: ReturnType<LeaseHost['peek']>;
     try {
