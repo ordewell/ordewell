@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { toolHeadline, type DisplayBlock, type MessageBlock, type ToolBlock } from '@ordewell/core';
-import { stripAnsi, style } from '../ansi';
+import { stripAnsi, style, width } from '../ansi';
 import { conversationLines } from '../blocks';
+import { inkOf } from './paint';
 
 const message = (role: MessageBlock['role'], text: string): MessageBlock =>
   ({ type: 'message', id: 'b1', role, text, streaming: false });
@@ -49,8 +50,12 @@ describe('a huge message is cut for the frame, with a note', () => {
 
 describe('model Markdown is sanitized before it is parsed (#83)', () => {  // Only the TUI's own colour may remain: any other escape would act on the terminal.
   const strayEscapes = (lines: string[]): string[] =>
-    // eslint-disable-next-line no-control-regex
-    lines.join('\n').replace(/\x1b\[[0-9;]*m/g, '').match(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g) ?? [];
+    lines
+      .join('\n')
+      // eslint-disable-next-line no-control-regex
+      .replace(/\x1b\[[0-9;]*m|\x1b\]8;;(?:https?:[^\x00-\x1f\x7f-\x9f]*)?\x1b\\/gi, '')
+      // eslint-disable-next-line no-control-regex
+      .match(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g) ?? [];
 
   it('drops control sequences in a paragraph, heading, table cell, code block and link', () => {
     const text = [
@@ -345,6 +350,32 @@ describe('a task\'s first message folds what Ordewell added around the brief', (
     for (const detail of [false, true]) {
       expect(conversationLines([empty], 40, detail)).toEqual(conversationLines([bare], 40, detail));
       expect(plain([bare], 40, detail)).toEqual([' '.repeat(40), `❯ Fix the lexer${' '.repeat(25)}`, ' '.repeat(40), '']);
+    }
+  });
+});
+
+describe('chat links use OSC 8 without breaking wrapping (#445)', () => {
+  it('linkifies http(s) URLs in user, system and planner chat messages', () => {
+    const userLine = conversationLines([message('user', 'Check https://example.com/u')], 60, false)
+      .find((line) => stripAnsi(line).includes('https://example.com/u'))!;
+    expect(inkOf(userLine, 'https://example.com/u').link).toBe('https://example.com/u');
+
+    const systemLine = conversationLines([message('system', 'Open https://example.com/s yourself.')], 60, false)
+      .find((line) => stripAnsi(line).includes('https://example.com/s'))!;
+    expect(inkOf(systemLine, 'https://example.com/s').link).toBe('https://example.com/s');
+
+    const wrappedPlanner = conversationLines(
+      [message('planner', 'See https://example.com/very-long-link-path-for-wrapping in docs')],
+      24,
+      false,
+    );
+    for (const line of wrappedPlanner) {
+      expect(width(line)).toBeLessThanOrEqual(24);
+    }
+    const urlRows = wrappedPlanner.filter((line) => line.includes('\x1b]8;;https://example.com/very-long-link-path-for-wrapping\x1b\\'));
+    expect(urlRows.length).toBeGreaterThan(1);
+    for (const line of urlRows) {
+      expect(line).toContain('\x1b]8;;\x1b\\');
     }
   });
 });

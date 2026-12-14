@@ -1,5 +1,5 @@
 import { markdownTokens, type MarkdownToken } from '@ordewell/core';
-import { pad, style, width, wrap } from './ansi';
+import { hyperlink, pad, style, width, wrap } from './ansi';
 
 /*
  * Terminal painting for the tokens of core's shared Markdown parser (#83): the
@@ -171,17 +171,22 @@ function inline(tokens: readonly MarkdownToken[], base: readonly Paint[], lineBr
       case 's_open':
         active.push(style.dim);
         break;
-      case 'link_open':
-        href = token.attrs?.find(([name]) => name === 'href')?.[1] ?? null;
+      case 'link_open': {
+        const target = token.attrs?.find(([name]) => name === 'href')?.[1] ?? null;
+        href = target;
         linkText = '';
-        if (href !== null) active.push(style.underline);
+        if (target !== null) {
+          active.push(style.underline, (text) => hyperlink(target, text));
+        }
         break;
+      }
       case 'link_close':
         if (href !== null) {
           active.pop();
+          active.pop();
           // A terminal cannot open what it does not print; a link whose text
           // already is the URL (an autolink) would only say it twice.
-          if (linkText !== href) out += paint(' ') + style.grey(`(${href})`);
+          if (linkText !== href) out += paint(' ') + style.grey(`(${hyperlink(href, href)})`);
         }
         href = null;
         break;

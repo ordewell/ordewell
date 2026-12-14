@@ -6,7 +6,7 @@ import {
   type FindingSeverity, type HandoffBlock, type HandoffFinding, type SubtreeItemView, type SubtreeReport,
   type SkillLoadBlock, type SubagentBlock, type SubagentStatus, type ThinkingDisplayBlock, type ToolBlock,
 } from '@ordewell/core';
-import { graphemes, pad, sanitize, style, truncate, width, wrap, wrapLines } from './ansi';
+import { graphemes, linkifyText, pad, sanitize, style, truncate, width, wrap, wrapLines } from './ansi';
 import { renderMarkdown } from './markdown';
 
 /*
@@ -114,7 +114,7 @@ function messageLines(block: MessageBlock, cols: number, detailAll = false): str
   const room = Math.max(1, cols - 2);
   const wrapped = block.role === 'planner' || block.role === 'agent' || block.role === 'supervisor'
     ? renderMarkdown(text, room)
-    : block.skills ? skillPaintedLines(text, block.skills, room) : wrap(text, room);
+    : block.skills ? skillPaintedLines(text, block.skills, room) : wrap(linkifyText(text), room);
   const rest: Paint = ROLE_CONTINUATION[block.role] ?? ((t) => t);
   const rows = wrapped.map((line, i) => (i === 0 ? ROLE_PREFIX[block.role](line) : rest(`  ${line}`)));
   if (shown.hiddenChars > 0) rows.push(textCutNote(shown.hiddenChars));
@@ -178,10 +178,10 @@ function skillPaintedLines(text: string, skills: readonly string[], room: number
       const from = Math.max(token.start - start, at);
       const to = Math.min(token.end - start, line.length);
       if (to <= from) continue;
-      painted += line.slice(at, from) + style.brand(line.slice(from, to));
+      painted += linkifyText(line.slice(at, from)) + style.brand(line.slice(from, to));
       at = to;
     }
-    return painted + line.slice(at);
+    return painted + linkifyText(line.slice(at));
   });
 }
 
