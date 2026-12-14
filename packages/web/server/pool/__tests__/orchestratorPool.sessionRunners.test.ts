@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { ModelResolver, OpenAiService, saveSession, type IConfig, type ConversationTurn, type LegacyPlanState } from '@ordewell/core';
+import { ModelResolver, OpenAiService, SettingsService, saveSession, type IConfig, type ConversationTurn, type LegacyPlanState } from '@ordewell/core';
 import { homeEnv, setEnv } from '@ordewell/core/testing';
 import { OrchestratorPool } from '../orchestratorPool';
 
@@ -149,6 +149,21 @@ describe('OrchestratorPool enabled runners per session', () => {
     expect(savedDefault()).toEqual(['claude-code', 'codex']);
     expect(listOf('session-a')).toEqual(['claude-code', 'codex', 'opencode']);
     expect(await offered('session-a')).toEqual(['claude-code', 'codex', 'opencode']);
+  });
+
+  // VS Code, or an older daemon, writes the file without pinning this daemon's sessions first.
+  it('with nothing saved a session keeps what it showed when another process writes the first default', async () => {
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+    expect(listOf('session-a')).toBeUndefined();
+
+    new SettingsService(join(dir, 'settings.json')).setEnabledRunners(['claude-code']);
+
+    expect(await offered('session-a')).toEqual(['claude-code', 'codex']);
+    expect(pool.runnerListOf('session-a', workspace)).toEqual(['claude-code', 'codex']);
+    expect(listOf('session-a')).toEqual(['claude-code', 'codex']);
+    // A session opened since starts with the default as saved.
+    await pool.startPlanning('session-b', 'Add a cache', ['claude-code'], workspace);
+    expect(listOf('session-b')).toEqual(['claude-code']);
   });
 
   it('a toggle naming no session, or one this daemon does not hold, changes the default alone', async () => {

@@ -377,9 +377,14 @@ export class VsCodeConfig extends BaseConfig {
    * or the installed agents.
    */
   get enabledRunners(): string[] {
-    const saved = new SettingsService().getEnabledRunners();
-    if (saved !== undefined) return saved;
+    return new SettingsService().getEnabledRunners() ?? this.unsavedEnabledRunners;
+  }
 
+  /**
+   * The default while none is saved: what a session holding no list showed
+   * until the first save, and keeps once one is made (ADR-0086).
+   */
+  get unsavedEnabledRunners(): string[] {
     // Migration from the per-runner toggles that predate `enabledRunners`: a
     // fixed set of three settings that were never extended, so they name their
     // runners by id on purpose and a runner added since has no toggle to read.

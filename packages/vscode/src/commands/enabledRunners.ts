@@ -48,17 +48,38 @@ export function seedSavedRunners(
   if (saved) plan.enabledRunners ??= saved;
 }
 
+/** What it takes to keep a session on the default it followed before one was saved. */
+export interface UnsavedDefaultDeps {
+  session: Pick<Session, 'enabledRunnerList' | 'chooseRunners' | 'planState'>;
+  config: Pick<VsCodeConfig, 'unsavedEnabledRunners'>;
+  settingsService: Pick<SettingsService, 'getEnabledRunners'>;
+}
+
+/**
+ * A default saved first by another window or surface must not change this
+ * window's session (ADR-0086): one already started that holds no list was
+ * following the default computed from what is installed, and keeps it, as the
+ * daemon pins its own (`pinUnlistedSessions`). The settings watcher calls this,
+ * and so does a message, which could beat the watcher to the file. A bare
+ * welcome has started nothing, and a session it starts takes the saved default.
+ */
+export function keepUnsavedDefault(deps: UnsavedDefaultDeps): void {
+  if (!deps.session.planState || deps.session.enabledRunnerList()) return;
+  if (deps.settingsService.getEnabledRunners() === undefined) return;
+  deps.session.chooseRunners(deps.config.unsavedEnabledRunners);
+}
+
 /**
  * The user sent a message in this window, which makes its session the one used
  * last (ADR-0086): a session holding no list takes the default saved, or goes
  * on following the computed one, and the default follows one that does. A settings file that refuses the write does not hold
  * the message up.
  */
-export function userSpokeHere(deps: DefaultRunnerDeps & {
-  session: Pick<Session, 'enabledRunnerList'>;
+export function userSpokeHere(deps: DefaultRunnerDeps & UnsavedDefaultDeps & {
   settingsService: Pick<SettingsService, 'updateEnabledRunners'>;
   log: (msg: string) => void;
 }): void {
+  keepUnsavedDefault(deps);
   const own = deps.session.enabledRunnerList();
   if (!own) return takeDefaultRunners(deps);
   // With nothing saved the default is the install probe's, which a message must not pin for every surface.
