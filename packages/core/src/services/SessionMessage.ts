@@ -719,6 +719,24 @@ export interface ChildPlanEntry {
   checkpoints?: string[];
 }
 
+/** A frame of the planner turn running now that a surface joining it is owed again: see {@link PlannerTurnReplay}. */
+export type PlannerTurnFrame = Extract<SessionMessage, {
+  type: 'planner_turn_started' | 'planner_skill_loaded' | 'planner_text_delta' | 'planner_thinking_delta' | 'plan_token'
+    | 'research_step' | 'research_step_done' | 'subagent_started' | 'subagent_finished' | 'planner_compaction' | 'planner_usage';
+}>;
+
+/**
+ * What the planner turn running now has shown that the saved transcript does
+ * not hold yet (ADR-0017 R1): its start, then its frames in the order they
+ * went out, runs of deltas folded into one frame. What a landing of the turn
+ * wrote to the transcript has left it, so a surface draws the transcript, then
+ * these, then the frames after the read's position, and has each once.
+ */
+export interface PlannerTurnReplay {
+  turnId: string;
+  frames: PlannerTurnFrame[];
+}
+
 /** A child plan as a surface opens it: a session's own load, as {@link ChildPlanEntry} places it. */
 export interface ChildPlanView {
   child: ChildPlanEntry;
@@ -728,6 +746,8 @@ export interface ChildPlanView {
   run: RunView;
   plannerTurnId?: string;
   plannerCompaction?: Extract<SessionMessage, { type: 'planner_compaction' }>;
+  /** What its open turn has shown so far, as {@link PlannerTurnReplay}: read with the child socket's position. */
+  plannerTurn?: PlannerTurnReplay;
 }
 
 /**

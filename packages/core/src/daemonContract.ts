@@ -8,7 +8,7 @@ import type { DiscoveredModel } from './models/Task';
 import type { PlannerNotReady } from './services/plannerReadiness';
 import type { SessionHeld } from './services/sessionLease';
 import type { PendingApproval } from './services/PendingApprovals';
-import type { AccountLimitsMessage, ChildMessageOutcome, ChildPlanEntry, ChildPlanView, QueuedPlannerMessage, RunView, SessionMessage, SessionNotice, SurfacePlan, SurfacePlanState } from './services/SessionMessage';
+import type { AccountLimitsMessage, ChildMessageOutcome, ChildPlanEntry, ChildPlanView, PlannerTurnReplay, QueuedPlannerMessage, RunView, SessionMessage, SessionNotice, SurfacePlan, SurfacePlanState } from './services/SessionMessage';
 import type { ConversationCompaction, RewindTarget } from './services/PlannerConversation';
 import type { PlannerModelRecall } from './services/PlannerModelMemory';
 import type { OrchestratorOption } from './services/ProviderRouting';
@@ -660,6 +660,8 @@ export interface SessionResponse {
   plannerTurnId?: string;
   /** The planner compaction running now, as {@link AdoptSessionResponse.plannerCompaction}. */
   plannerCompaction?: PlannerCompactionMessage;
+  /** What the planner turn running now has shown, as {@link AdoptSessionResponse.plannerTurn}. */
+  plannerTurn?: PlannerTurnReplay;
   /**
    * The last broadcast of the session's socket this read accounts for, taken
    * in the same turn as the read. Only a live session's: the saved file is no
@@ -686,6 +688,15 @@ export interface AdoptSessionResponse extends OkResponse {
    * can, and the id is the one its end will carry. Absent when none is.
    */
   plannerCompaction?: PlannerCompactionMessage;
+  /**
+   * What the planner turn running now has shown that `plan` does not hold yet
+   * (ADR-0017 R1): its start, then its frames in the order they went out,
+   * folded. Read in the tick `plan` and `position` are, so a surface draws
+   * the transcript, these, then the frames past `position`, and has each
+   * once. Absent when no turn runs, and from a daemon older than the field,
+   * where a surface opens the turn from `plannerTurnId` alone.
+   */
+  plannerTurn?: PlannerTurnReplay;
   /** What of the adopted session's socket this answer accounts for, as {@link SessionResponse.position}. */
   position?: StreamStamp;
   /** When the sweep removed its raw logs, as `SessionMeta.trimmedAt`: the surface says so where they were. */

@@ -123,8 +123,8 @@ export abstract class DaemonStream<L> {
   /**
    * Redraw from a load; returns what of the stream the load accounts for, when
    * it says. Every held frame at or below it is dropped, a running turn's
-   * streamed deltas included: a read shows the saved transcript only
-   * (ADR-0017 R1), and the turn's settled message restores them.
+   * included: the read carries what that turn has shown so far as its own
+   * record (ADR-0017 R1), which the redraw feeds after the transcript.
    */
   protected abstract loaded(state: L): StreamStamp | undefined;
 

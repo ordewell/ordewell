@@ -298,3 +298,46 @@ describe('loading a session while broadcasts land before the load is answered', 
     expect(sends(state, 'and a README')).toHaveLength(1);
   });
 });
+
+// ADR-0017 R1: the load hands over what the running turn has shown so far.
+describe('opening a session in the middle of a planner turn', () => {
+  const step = (toolCallId: string) => ({ id: `r-${toolCallId}`, tool: 'grep' as const, args: toolCallId, result: 'hit', success: true, outcome: 'success' as const, timestamp: '2026-12-14T10:00:01.000Z', toolCallId });
+  const FRAMES: SessionMessage[] = [
+    { type: 'planner_turn_started', turnId: 't1', prompt: 'find the parser', startedAt: '2026-12-14T10:00:00.000Z' },
+    { type: 'research_step', tool: 'grep', args: 'c1', toolCallId: 'c1', turnId: 't1' },
+    { type: 'research_step_done', step: step('c1'), turnId: 't1' },
+    { type: 'planner_text_delta', turnId: 't1', segmentId: 's1', text: 'Found it.' },
+    { type: 'research_step', tool: 'grep', args: 'c2', toolCallId: 'c2', turnId: 't1' },
+    { type: 'research_step_done', step: step('c2'), turnId: 't1' },
+  ];
+  const rows = (state: TuiState) => state.conversation.blocks.flatMap((b) => (
+    b.type === 'tool' ? [`${b.toolCallId}:${b.status}`] : b.type === 'message' && (b.role === 'user' || b.role === 'planner') ? [`${b.role}:${b.text}`] : []));
+
+  it('shows the turn\'s calls and text so far once, as a TUI that saw it start does, and what comes after', async () => {
+    const actions: Action[] = [];
+    let onEvent: ((event: unknown) => void) | undefined;
+    const api: Partial<OrdewellApi> = {
+      followSession: (_id, handler) => {
+        onEvent = handler as (event: unknown) => void;
+        return { ready: Promise.resolve(true), ended: new Promise(() => {}), close: () => {} };
+      },
+      adoptSession: vi.fn().mockImplementation(async () => {
+        // The socket holds frames the record already has: the position says so.
+        onEvent!({ ...FRAMES[4], stream: 'd1', seq: 5 });
+        return {
+          plan: { tasks: [], conversationHistory: [] }, goal: 'g', plannerTurnId: 't1',
+          plannerTurn: { turnId: 't1', frames: FRAMES.slice(0, 5) }, position: { stream: 'd1', seq: 5 },
+        };
+      }),
+    };
+    await runEffect({ type: 'loadSession', sessionId: 's2' }, deps(api, actions));
+    actions.push({ type: 'sessionMessage', sessionId: 's2', message: FRAMES[5]! });
+    const late = fold(initialState({ rows: 30, cols: 100 }), actions).state;
+
+    const watched = fold(initialState({ sessionId: 's2', rows: 30, cols: 100 }), FRAMES.map((message): Action => ({ type: 'sessionMessage', sessionId: 's2', message }))).state;
+    expect(rows(late)).toEqual(['user:find the parser', 'c1:ok', 'planner:Found it.', 'c2:ok']);
+    expect(rows(late)).toEqual(rows(watched));
+    expect(late.planner).toBe('joined');
+    expect(late.turnGate).toEqual({ open: 't1', stopped: null, openedAt: '2026-12-14T10:00:00.000Z' });
+  });
+});

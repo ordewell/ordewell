@@ -15,6 +15,27 @@ vi.mock('@ordewell/core', async (importOriginal) => ({
 
 const readSaved = vi.mocked(readSession);
 
+/**
+ * A live session whose stream moves on in the next microtask after anything
+ * reads it: a route that read the open turn and the position in different
+ * ticks would answer with the two out of step.
+ */
+function movingTurn() {
+  let seq = 12;
+  const moves = () => queueMicrotask(() => { seq += 1; });
+  return {
+    plannerTurnId: vi.fn().mockReturnValue('turn-7'),
+    plannerTurn: vi.fn(() => {
+      moves();
+      return { turnId: 'turn-7', frames: [{ type: 'planner_turn_started', turnId: 'turn-7' }, { type: 'planner_text_delta', turnId: 'turn-7', segmentId: 's1', text: `through ${seq}` }] };
+    }),
+    streamPosition: vi.fn(() => {
+      moves();
+      return { stream: 'daemon', seq };
+    }),
+  } as Partial<OrchestratorPool>;
+}
+
 function fakePool(overrides: Partial<OrchestratorPool> = {}): OrchestratorPool {
   return {
     adoptSavedSession: vi.fn().mockReturnValue({ tasks: [{ id: 't1' }], runners: ['opencode'] }),
@@ -24,6 +45,7 @@ function fakePool(overrides: Partial<OrchestratorPool> = {}): OrchestratorPool {
     runSnapshot: vi.fn().mockReturnValue(null),
     plannerTurnId: vi.fn().mockReturnValue(undefined),
     plannerCompaction: vi.fn().mockReturnValue(undefined),
+    plannerTurn: vi.fn().mockReturnValue(undefined),
     streamPosition: vi.fn().mockReturnValue({ stream: 'daemon', seq: 12 }),
     hasSession: vi.fn().mockReturnValue(false),
     holds: vi.fn().mockReturnValue(true),
@@ -120,6 +142,27 @@ describe('GET /api/sessions/:id', () => {
     const body = await res.json();
     expect(body).not.toHaveProperty('plannerTurnId');
     expect(body).not.toHaveProperty('plannerCompaction');
+    expect(body).not.toHaveProperty('plannerTurn');
+  });
+
+  // ADR-0017 R1: what the running turn has shown, read in the tick the position is.
+  it('carries what the running turn has shown, in step with the position it read', async () => {
+    const pool = fakePool({ getPlanState: vi.fn().mockReturnValue(savedPlan), ...movingTurn() });
+
+    const body = (await (await appWith(pool).request('/api/sessions/s1?workspace=/ws')).json()) as { plannerTurn?: { frames: { text?: string }[] }; position?: { seq: number } };
+
+    expect(body.plannerTurn?.frames.map((f) => f.text)).toEqual([undefined, `through ${body.position?.seq}`]);
+    expect(pool.plannerTurn).toHaveBeenCalledWith('s1');
+  });
+
+  it('reads no open turn of a session nobody holds', async () => {
+    readSaved.mockReturnValue(saved as never);
+    const pool = fakePool({ holds: vi.fn().mockReturnValue(false) });
+
+    const body = await (await appWith(pool).request('/api/sessions/s1?workspace=/ws')).json();
+
+    expect(body).not.toHaveProperty('plannerTurn');
+    expect(pool.plannerTurn).not.toHaveBeenCalled();
   });
 
   it('leaves the run view out for a session nobody holds', async () => {
@@ -241,7 +284,20 @@ describe('POST /api/sessions/:id/load', () => {
   it('leaves the turn out when no planner turn is running', async () => {
     const res = await app.request('/api/sessions/s1/load', { method: 'POST' });
 
-    expect(await res.json()).not.toHaveProperty('plannerTurnId');
+    const body = await res.json();
+    expect(body).not.toHaveProperty('plannerTurnId');
+    expect(body).not.toHaveProperty('plannerTurn');
+  });
+
+  it('carries what the adopted session\'s running turn has shown, in step with the position it read', async () => {
+    const running = fakePool(movingTurn());
+    const app2 = new Hono();
+    app2.route('/api/sessions', sessionsRoute(running));
+
+    const body = (await (await app2.request('/api/sessions/s1/load', { method: 'POST' })).json()) as { plannerTurn?: { turnId: string; frames: { text?: string }[] }; position?: { seq: number } };
+
+    expect(body.plannerTurn?.turnId).toBe('turn-7');
+    expect(body.plannerTurn?.frames.map((f) => f.text)).toEqual([undefined, `through ${body.position?.seq}`]);
   });
 
   it('returns the restored plan', async () => {

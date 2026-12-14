@@ -83,6 +83,7 @@ function seated(over: Partial<ChildSeatHost> = {}) {
     run: () => EMPTY_RUN,
     plannerTurnId: () => 'turn-1',
     plannerCompaction: () => undefined,
+    plannerTurn: () => undefined,
     working: () => turns.turnRunning,
     opened: () => state.plan !== null,
     turns: () => turns,
@@ -133,6 +134,13 @@ describe('ChildSeat', () => {
     expect(seat()).toMatchObject({ sessionId: 'child-session', taskId: 'd', title: 'Delegated' });
     expect(seat().checkpoints()).toEqual(['a']);
     expect(seat().view()).toMatchObject({ goal: 'the goal', plannerTurnId: 'turn-1', run: EMPTY_RUN, plan: { tasks: [{ id: 'a' }] } });
+  });
+
+  it('shows what its open turn has shown so far, for a surface that opens it in mid-turn', () => {
+    const replay = { turnId: 'turn-1', frames: [{ type: 'planner_turn_started' as const, turnId: 'turn-1' }] };
+    const { seat } = seated({ plannerTurn: () => replay });
+    expect(seat().view().plannerTurn).toEqual(replay);
+    expect(seated().seat().view()).not.toHaveProperty('plannerTurn');
   });
 
   it('shows no plan before one is saved', () => {
