@@ -1560,20 +1560,23 @@ describe('DaemonHost sign-in, keys and planner controls', () => {
     expect(daemon.calls('plans.converseStart')[0]?.[1]).toMatchObject({ goal: '/review-pr 42', surface: 'desktop' });
   });
 
-  it('saves a planner pick through the shared settings and re-detects', async () => {
+  // In a session the daemon holds: a new session's pick waits for its first message (ADR-0085).
+  it('saves a planner pick in the open session through the shared settings and re-detects', async () => {
     const daemon = fakeDaemon({
       'runners.list': ok({ runners: [], orchestratorModel: '' }),
       'models.list': MODELS,
       'settings.get': ok(SETTINGS),
       'settings.update': ok({ ...SETTINGS, aiProvider: 'claude-code' }),
+      'sessions.load': () => ok({ ok: true, plan: PLAN, goal: 'Ship the parser' }),
     });
     const host = hostWithOptions({});
     watch(host);
     await act(() => host.handle({ type: 'ready' }));
+    await opened(daemon, host);
 
     await act(() => host.handle({ type: 'setPlanner', provider: 'claude-code', requestId: 'r1' }));
 
-    expect(daemon.calls('settings.update')).toContainEqual([undefined, expect.objectContaining({ env: { AI_PROVIDER: 'claude-code' }, workspace: WORKSPACE })]);
+    expect(daemon.calls('settings.update')).toContainEqual([undefined, expect.objectContaining({ env: { AI_PROVIDER: 'claude-code' }, workspace: WORKSPACE, sessionId: 's1' })]);
     expect(daemon.calls('runners.list').length).toBeGreaterThanOrEqual(2);
   });
 
