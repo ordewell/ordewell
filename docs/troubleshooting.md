@@ -710,6 +710,28 @@ Each message names a different problem:
   free and the app did not own the one that went away. Runs in a daemon the app
   owned stop with it; a CLI daemon keeps them.
 
+## A setting in `~/.ordewell/.env` has no effect
+
+A line you added to `~/.ordewell/.env`, such as `ORDEWELL_NO_MODELS_DEV=1`,
+`ORDEWELL_APPROVAL_ALLOW` or `ORDEWELL_NOTIFY_COMMAND`, does nothing.
+
+### Cause
+
+The daemon loads the whole file once, when it starts, whether the CLI, the
+terminal UI or the desktop app started it
+([ADR-0087](adr/platform/0087-every-daemon-loads-the-whole-saved-env-file-at-start.md)).
+A daemon that was already running keeps what it loaded, and a variable set where
+it was launched, in your shell or in the environment the desktop app was started
+with, wins over the file. VS Code reads only provider keys from the file: set
+everything else in its `ordewell.*` settings.
+
+### Fix
+
+- Restart the daemon: `ordewell stop --server`, or quit the desktop app if it
+  started the daemon, and start again.
+- Unset the variable where Ordewell is launched (`env | grep ORDEWELL_` in your
+  shell) if it holds another value.
+
 ## The desktop app says the daemon is another version
 
 The card reads **The running daemon is another version**, with both contract

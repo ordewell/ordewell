@@ -652,7 +652,8 @@ background, and sends no data about you. It is cached in `models-dev.json` in
 Ordewell's data directory, and a snapshot bundled with Ordewell serves when it
 cannot be fetched. `ORDEWELL_NO_MODELS_DEV=1` turns the fetch off, and
 `ORDEWELL_MODELS_DEV_URL` points it at another address; set either in
-`~/.ordewell/.env` or where the daemon starts.
+`~/.ordewell/.env` or where the daemon starts. The desktop app's daemon reads
+that file too.
 
 **Modes.**
 
@@ -777,11 +778,16 @@ app and VS Code, include one to add a key with `/key-set`.
 ## Where keys live
 
 The terminal UI, the CLI and the desktop app save a key to `~/.ordewell/.env` and
-hand it to the running daemon, which also loads the keys saved there when it starts,
-and the planner `ordewell planner` or `/planner` saved there, so a new session in the
-desktop app starts with that pick too.
-A variable already exported in your shell takes precedence over that file, and is
-never written to it. A key typed after `ordewell key set` can stay in your shell
+hand it to the running daemon. The daemon loads the whole file when it starts,
+whichever of them started it: the keys, the planner `ordewell planner` or
+`/planner` saved there, so a new session in the desktop app starts with that pick
+too, and every other setting in it, such as `ORDEWELL_APPROVAL_ALLOW` or
+`ORDEWELL_NOTIFY_COMMAND`. It reads the file once, so restart the daemon after
+editing it (`ordewell stop --server`, or quit the desktop app).
+A variable already exported in your shell, or in the environment the desktop app
+was started with, takes precedence over that file, and is never written to it.
+The desktop app itself reads only `ORDEWELL_NO_VERSION_CHECK` and `DO_NOT_TRACK`
+from the file, for its version check. A key typed after `ordewell key set` can stay in your shell
 history, which `/key-set` avoids. `/key` still opens the same key entry.
 
 VS Code keeps keys in its secret storage, through `/key-set` or **Ordewell: Configure API
@@ -834,8 +840,9 @@ Ordewell can run a command of yours whenever something new waits on you, so a ru
 can reach you away from the screen: a desktop notification, a chat message, a
 webhook. Ordewell sends nothing itself. Set the command once, as a list with the
 program first, either in `~/.ordewell/.env` or your shell (restart the daemon with
-`ordewell stop --server` to pick up a change), or as `ordewell.notifyCommand` in
-VS Code's user settings.
+`ordewell stop --server`, or quit the desktop app, to pick up a change), or as
+`ordewell.notifyCommand` in VS Code's user settings. VS Code reads only provider keys
+from `~/.ordewell/.env`.
 
 On macOS, in `~/.ordewell/.env`:
 

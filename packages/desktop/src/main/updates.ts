@@ -1,4 +1,4 @@
-import { startVersionCheck, type PingFetch, type VersionCheck } from '@ordewell/core';
+import { globalEnvFile, loadEnvFileInto, startVersionCheck, type PingFetch, type VersionCheck } from '@ordewell/core';
 import type { UpdateCheckOutcome, UpdateState } from '../shared/bridge';
 import type { UpdateController } from './updater';
 
@@ -22,8 +22,26 @@ const SETTINGS_SWITCH = 'In this app: Settings → Check for new versions.';
  * why; the same reading here lets "Check for updates…" tell the person it is
  * off and where (ADR-0048).
  */
+const OFF_SWITCHES = ['ORDEWELL_NO_VERSION_CHECK', 'DO_NOT_TRACK'];
+
 const offByEnvironment = (env: Record<string, string | undefined>): boolean =>
-  ['ORDEWELL_NO_VERSION_CHECK', 'DO_NOT_TRACK'].some((name) => /^(1|true|yes)$/i.test(env[name]?.trim() ?? ''));
+  OFF_SWITCHES.some((name) => /^(1|true|yes)$/i.test(env[name]?.trim() ?? ''));
+
+/**
+ * The environment the version check reads: the app's own, with the two off
+ * switches `~/.ordewell/.env` holds filled in where the app was launched
+ * without them, read as the CLI reads the file. Only those two: the file's API
+ * keys stay out of this process, and the daemon loads them for itself.
+ */
+export function versionCheckEnv(env: Record<string, string | undefined> = process.env, file: string = globalEnvFile()): Record<string, string | undefined> {
+  const out = { ...env };
+  try {
+    loadEnvFileInto(out, file, (key) => OFF_SWITCHES.includes(key));
+  } catch (err) {
+    console.error(`[updates] could not read ${file}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return out;
+}
 
 /**
  * What the app knows about a newer version and how the person gets it, for

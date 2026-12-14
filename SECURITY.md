@@ -189,6 +189,10 @@ their own repositories. The parts most worth your attention:
   serve a request without a valid token, on the HTTP routes or the WebSocket
   upgrade, is in scope.
 - **Credential handling.** API keys are read from the environment and `.env`.
+  Every daemon, the desktop app's included, loads all of `~/.ordewell/.env`
+  when it starts, a variable it was launched with winning, so the allowlists,
+  the notify command and the native-shell opt-in set there apply in every
+  surface but VS Code, which reads only provider keys from it.
   Any path that writes a key to a log, an error message, a session file under
   `.ordewell/`, or a runner's argv is in scope.
 - **Built-in runner manifests and connectors.** Injection through launch,

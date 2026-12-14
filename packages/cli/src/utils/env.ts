@@ -1,4 +1,7 @@
-import { SettingsService, globalEnvFile, parseAutonomyFlag, readEnvFile, removesCredential, writeEnvFileVars } from '@ordewell/core';
+import { globalEnvFile, loadEnvFileInto, removesCredential, writeEnvFileVars } from '@ordewell/core';
+
+// Before loadEnvFile (ADR-0030); the daemon runs the same move at its start.
+export { moveAutonomyToSettings } from '@ordewell/core';
 
 /** `~/.ordewell/.env`, which the daemon saves a key to as well, read and written by core's one set of rules. */
 export function findEnvFile(): string {
@@ -20,9 +23,7 @@ let shellEnv: NodeJS.ProcessEnv | null = null;
  */
 export function loadEnvFile(): void {
   shellEnv = { ...process.env };
-  for (const [key, value] of Object.entries(readEnvFile(findEnvFile()))) {
-    if (process.env[key] === undefined) process.env[key] = value;
-  }
+  loadEnvFileInto(process.env, findEnvFile());
 }
 
 /**
@@ -65,28 +66,4 @@ export function saveEnvVar(key: string, value: string): void {
   }
   writeEnvVar(findEnvFile(), key, value);
   process.env[key] = value;
-}
-
-const AUTONOMY_KEY = 'ORDEWELL_AUTONOMOUS_MODE';
-
-/**
- * The autonomy level moved from `.env` to the settings file (ADR-0030). Run
- * before {@link loadEnvFile}: a line left there would load as an environment
- * override and hide every later `/settings` change. The settings file's own value wins;
- * an older install's line fills it once, and goes either way.
- */
-export function moveAutonomyToSettings(): void {
-  const filePath = findEnvFile();
-  const value = readEnvFile(filePath)[AUTONOMY_KEY];
-  if (value === undefined) return;
-  const settings = new SettingsService();
-  if (settings.getAll().autonomousMode === undefined) {
-    const level = parseAutonomyFlag(value);
-    if (level !== undefined) settings.setAutonomousMode(level);
-  }
-  try {
-    writeEnvFileVars(filePath, { [AUTONOMY_KEY]: undefined });
-  } catch (err) {
-    console.error(`Could not write to ${filePath}: ${(err as Error).message}`);
-  }
 }

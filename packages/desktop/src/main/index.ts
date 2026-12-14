@@ -51,7 +51,7 @@ import { MachineSetup } from './remote/MachineSetup';
 import { RemoteMachines } from './remote/RemoteMachines';
 import { remoteHolderSite } from './remote/remoteHolderSite';
 import { AUTO_UPDATE_ENABLED, UpdateController, autoUpdaterOf, type UpdaterPort } from './updater';
-import { UpdateService } from './updates';
+import { UpdateService, versionCheckEnv } from './updates';
 import { lockSession, lockWebContents, registerAppScheme, serveRenderer } from './security';
 import { isRemoteKey, WindowManager } from './windows';
 import { osSurfacesAllowed, quietTestApp, suppressOsSurfaces } from './testWindows';
@@ -235,7 +235,7 @@ async function main(): Promise<void> {
   });
   // Started once the first windows are up, so the version check's notice and
   // answer have a window to show them in (ADR-0048).
-  const updates = new UpdateService({ version: app.getVersion(), updater, versionCheck: prefs.get().versionCheck });
+  const updates = new UpdateService({ version: app.getVersion(), updater, versionCheck: prefs.get().versionCheck, env: versionCheckEnv() });
 
   // node-pty is a native addon: it loads on the first terminal, so a build
   // where it is missing still opens windows and only that terminal fails.

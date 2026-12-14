@@ -401,6 +401,7 @@ Windows, the per-workspace environment and what Ordewell sends from the machine.
 | [0075](platform/0075-the-first-run-that-passes-asks-for-feedback-once-per-machine.md) | The first run that passes asks for feedback, once per machine, and sends nothing | accepted | — | — |
 | [0078](platform/0078-a-windows-discovery-probe-runs-in-a-kill-on-close-job-its-supervisor-owns.md) | A Windows discovery probe runs in a kill-on-close job its supervisor owns | accepted | — | — |
 | [0080](platform/0080-a-posix-discovery-probe-group-is-held-by-its-supervisor-until-the-probe-ends.md) | A POSIX discovery probe's group is held by its supervisor until the probe ends | accepted | — | — |
+| [0087](platform/0087-every-daemon-loads-the-whole-saved-env-file-at-start.md) | Every daemon loads the whole `~/.ordewell/.env` at start | accepted | — | — |
 
 ### Retired numbers
 
