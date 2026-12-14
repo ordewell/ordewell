@@ -100,6 +100,8 @@ interface WorldOptions {
   hang?: 'settings' | 'runners' | 'models' | 'prefs' | 'accounts';
   /** A runner the daemon holds signed out in this workspace: switching it on there is refused, as ADR-0052 says. */
   signedOutIn?: { runner: string; workspace: string; error: string };
+  /** Sessions the daemon holds, each with its own planner choice over the default (ADR-0085). */
+  sessions?: Record<string, Partial<SettingsResponse>>;
 }
 
 function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOptions = {}): World {
@@ -113,8 +115,10 @@ function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOption
     if (!holding.has(route)) return answer;
     return new Promise<T>((resolve) => { waiting.push({ route, answer: () => resolve(answer) }); });
   };
+  const sessions = new Map(Object.entries(options.sessions ?? {}).map(([id, own]) => [id, own]));
+  const sessionOf = (id: unknown): Partial<SettingsResponse> | undefined => sessions.get(String(id ?? ''));
   const daemon = fakeDaemon({
-    'settings.get': () => options.hang === 'settings' ? never() : ok({ ...settings }),
+    'settings.get': (params) => options.hang === 'settings' ? never() : ok({ ...settings, ...sessionOf(params?.sessionId) }),
     'runners.list': () => options.hang === 'runners' ? never() : held('runners.list', ok(structuredClone(runners))),
     'models.list': () => options.hang === 'models' ? never() : held('models.list', ok({ ...MODELS, ...options.models })),
     'accounts.list': () => options.hang === 'accounts' ? never() : ok({ accounts: [], agents: [] }),
@@ -128,8 +132,21 @@ function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOption
       if (change.env?.ORDEWELL_MAX_PARALLEL) settings = { ...settings, maxParallel: Number(change.env.ORDEWELL_MAX_PARALLEL) };
       if (change.env?.AI_PROVIDER) settings = { ...settings, aiProvider: change.env.AI_PROVIDER as SettingsResponse['aiProvider'] };
       if (change.modelAllowlist) settings = { ...settings, modelAllowlist: { ...settings.modelAllowlist, ...change.modelAllowlist } as SettingsResponse['modelAllowlist'] };
-      return ok({ ...settings });
+      // A held session's planner write is that session's, and the default follows it.
+      const own = sessionOf((body as { sessionId?: string }).sessionId);
+      if (own && (change.env?.AI_PROVIDER || change.orchestratorModel !== undefined || change.plannerThinkingEffort !== undefined)) {
+        const was = { ...settings, ...own };
+        Object.assign(own, {
+          aiProvider: change.env?.AI_PROVIDER ?? was.aiProvider,
+          orchestratorModel: change.orchestratorModel ?? was.orchestratorModel,
+          plannerThinkingEffort: change.plannerThinkingEffort ?? was.plannerThinkingEffort,
+        });
+        settings = { ...settings, ...own };
+      }
+      return ok({ ...settings, ...own });
     },
+    'sessions.load': (params) => ok({ ok: true, plan: surfacePlan([]), goal: `Goal of ${String(params?.id)}` }),
+    'plans.converseStart': (params) => ok({ ok: true, sessionId: String(params?.sessionId), turnId: 'turn-1' }),
     'runners.setEnabled': (params, body) => {
       const out = options.signedOutIn;
       const { enabled } = body as { enabled: boolean };
@@ -384,10 +401,12 @@ describe('the Settings view', () => {
   it('has every runner asked for its models again only on Refresh', async () => {
     const { w } = await mount();
     await screen.findByRole('checkbox', { name: /Codex/ });
-    expect(w.daemon.calls('models.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE, partial: '1' });
+    // The open session named too, whose planner model the catalog answers with (ADR-0085).
+    const { sessionId } = daemonHost(WORKSPACE);
+    expect(w.daemon.calls('models.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE, partial: '1', sessionId });
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    await waitFor(() => expect(w.daemon.calls('models.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE, partial: '1', refresh: '1' }));
+    await waitFor(() => expect(w.daemon.calls('models.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE, partial: '1', refresh: '1', sessionId }));
   });
 
   it('shows the runners that answered while a slow one is still asked, then its models by itself', async () => {
@@ -635,6 +654,74 @@ describe('the Settings view', () => {
     const head = heading.closest('.settings-section-head') as HTMLElement;
     fireEvent.click(within(head).getByRole('button', { name: 'Set API key…' }));
     await waitFor(() => expect(key).toHaveBeenCalledWith());
+  });
+
+  describe('the open session\'s planner (ADR-0085)', () => {
+    const SESSIONS = () => ({
+      s1: { aiProvider: 'codex', orchestratorModel: 'o3', plannerThinkingEffort: '' } as Partial<SettingsResponse>,
+      s2: { aiProvider: 'claude-code', orchestratorModel: 'claude-opus', plannerThinkingEffort: '' } as Partial<SettingsResponse>,
+    });
+    const plannerShown = () => [
+      (screen.getByRole('combobox', { name: 'Planner' }) as HTMLSelectElement).value,
+      (screen.getByRole('combobox', { name: 'Planner model' }) as HTMLSelectElement).value,
+    ];
+    const plannerWrites = (w: World) => w.daemon.calls('settings.update')
+      .map(([, body]) => body as { sessionId?: string; env?: Record<string, string>; orchestratorModel?: string })
+      .filter((body) => body.env?.AI_PROVIDER !== undefined || body.orchestratorModel !== undefined);
+
+    it('shows the open session\'s planner, and again after a switch', async () => {
+      await mount('dark', { sessions: SESSIONS() });
+      const host = daemonHost(WORKSPACE);
+      await screen.findByRole('combobox', { name: 'Planner' });
+
+      await act(() => host.open('s1'));
+      await waitFor(() => expect(plannerShown()).toEqual(['codex', 'o3']));
+      await act(() => host.open('s2'));
+      await waitFor(() => expect(plannerShown()).toEqual(['claude-code', 'claude-opus']));
+      await act(() => host.open('s1'));
+      await waitFor(() => expect(plannerShown()).toEqual(['codex', 'o3']));
+    });
+
+    it('saves a pick to the open session alone', async () => {
+      const sessions = SESSIONS();
+      const { w } = await mount('dark', { sessions });
+      const host = daemonHost(WORKSPACE);
+      await screen.findByRole('combobox', { name: 'Planner' });
+      await act(() => host.open('s1'));
+      await waitFor(() => expect(plannerShown()).toEqual(['codex', 'o3']));
+
+      fireEvent.change(screen.getByRole('combobox', { name: 'Planner model' }), { target: { value: 'o4-mini' } });
+
+      await waitFor(() => expect(plannerShown()).toEqual(['codex', 'o4-mini']));
+      expect(plannerWrites(w).map((body) => body.sessionId)).toEqual(['s1']);
+      expect(sessions.s2).toEqual({ aiProvider: 'claude-code', orchestratorModel: 'claude-opus', plannerThinkingEffort: '' });
+    });
+
+    it('holds a new session\'s pick, shows it in the chat too, and starts the session with it', async () => {
+      const { w } = await mount();
+      const host = daemonHost(WORKSPACE);
+      const planner = await screen.findByRole('combobox', { name: 'Planner' });
+      expect(planner).toHaveValue('claude-code');
+
+      fireEvent.change(planner, { target: { value: 'codex' } });
+
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Planner' })).toHaveValue('codex'));
+      await waitFor(() => expect(host.getSnapshot().state.planner.provider).toBe('codex'));
+      expect(plannerWrites(w)).toEqual([]);
+      await act(() => host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true }));
+      expect(w.daemon.calls('plans.converseStart')[0]?.[1]).toMatchObject({ planner: { provider: 'codex' } });
+    });
+
+    it('shows a pick the chat holds for a new session', async () => {
+      const { w } = await mount();
+      const host = daemonHost(WORKSPACE);
+      await screen.findByRole('combobox', { name: 'Planner' });
+
+      await act(() => host.handle({ type: 'setPlanner', provider: 'codex', requestId: 'r1' }));
+
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Planner' })).toHaveValue('codex'));
+      expect(plannerWrites(w)).toEqual([]);
+    });
   });
 
   describe('a provider runner (ADR-0070)', () => {

@@ -228,7 +228,7 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     }
     // The catalog can outlive the settings read: each region settles on its own answer.
     // The daemon answers it without waiting for a slow runner, which is read for until it answers.
-    const readModels = (again: boolean) => within(callDaemon('models.list', modelsQuery(host.workspace, again)), SETTINGS_TIMEOUT_MS, 'its models');
+    const readModels = (again: boolean) => within(callDaemon('models.list', modelsQuery(host.workspace, again, sessionId)), SETTINGS_TIMEOUT_MS, 'its models');
     const showModels = (models: ModelsResponse): void => {
       setView((value) => ({ ...value, models, modelsLoading: Boolean(models.pendingRunners?.length), backends: backendsOf(value.runners, models, value.accounts) }));
       // The chat's pickers must not go on offering what the Refresh replaced.
@@ -296,14 +296,15 @@ export function useSettings(host: DaemonHost, sessionId: string): {
         within(callDaemon('settings.get', { workspace: host.workspace, ...sessionParam() }), SETTINGS_TIMEOUT_MS, 'its settings'),
         within(window.ordewell.prefs?.get() ?? Promise.resolve(EMPTY_PREFS), SETTINGS_TIMEOUT_MS, 'its preferences'),
       ]);
-      if (current()) setView((value) => ({ ...value, loading: false, error: undefined, settings, prefs }));
+      // A new session's pick, held until its first message, is what the chat shows too (ADR-0085).
+      if (current()) setView((value) => ({ ...value, loading: false, error: undefined, settings: host.plannerShown(settings, sessionId), prefs }));
     } catch (error) {
       if (current()) setView((value) => ({ ...value, loading: false, error: messageOf(error) }));
     }
     await runnersRead;
     if (current()) setView((value) => ({ ...value, busy: false }));
     await catalog;
-  }, [host.workspace, sessionParam]);
+  }, [host, sessionId, sessionParam]);
 
   const refresh = useCallback(() => read('load'), [read]);
   const rescan = useCallback(() => read('refresh'), [read]);
