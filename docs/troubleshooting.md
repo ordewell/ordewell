@@ -332,19 +332,22 @@ held, not that it still works.
 A task row reads **codex is switched off** or **Opus 4 is not in the allowlist**,
 and the planner mentions a `runners_changed` note.
 
-The runner is off in your enabled runners, or the model is off its runner's
-allowlist. The task is only flagged: it still runs as assigned, and Ordewell
+The runner is off in this session's enabled runners, or the model is off its
+runner's allowlist. Each session has its own runners: switching one in another
+session changes nothing here
+([ADR-0086](adr/routing/0086-each-session-holds-its-own-enabled-runner-list.md)). The task is only flagged: it still runs as assigned, and Ordewell
 moves nothing. Switch the runner back on (`/runners`, or **Ordewell: Toggle
 Runner**), add the model to the allowlist, or move the task to another runner
 or model yourself or ask the planner to
 ([ADR-0043](adr/routing/0043-a-change-of-scope-reaches-the-planner-and-flags-tasks.md)).
 
-### Runner toggles are now shared between VS Code and the terminal UI
+### Which runners a new session starts with
 
-The enabled runners are saved in Ordewell's settings file, so a toggle in VS
-Code is the list the terminal UI and the daemon plan with, and the reverse. A
-list found in VS Code's old `ordewell.enabledRunners` setting is copied there
-once, unless the file already holds a choice, and then cleared; an empty list
+Each session keeps its own enabled runners, saved with it. The list a new session
+starts with is saved in Ordewell's settings file, shared by VS Code, the terminal UI
+and the daemon, and follows the session you last switched a runner in or sent a
+message in. A list found in VS Code's old `ordewell.enabledRunners` setting is copied
+there once, unless the file already holds a choice, and then cleared; an empty list
 there is not copied. If a window shows an older list, refresh the runner list.
 
 ## The research agent is unavailable on OpenCode

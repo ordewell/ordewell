@@ -323,7 +323,8 @@ models discovery found for them, and the allowlist narrowing those. Built in
 planner's per-turn block (`queryCatalog`), its tools (`live`), a user's direct
 edit (`edit`, `runner`) and planning (`planning`) all read the same state —
 settings are read live at each call, never captured, so a runner enabled or an
-allowlist edited mid-session counts (#69). A child's reads the runners and models
+allowlist edited mid-session counts (#69). Its enabled runners are the
+*session runner list* where the session holds one, else the default (ADR-0086). A child's reads the runners and models
 of its **Mandate** too, so settings can narrow what it assigns and never widen it
 (ADR-0056 M3). The per-runner discovered models are
 **merged into, never replaced**: discovering one runner must not forget
@@ -2992,11 +2993,31 @@ still runs as assigned, since the scope shapes what is planned, not what is
 started. Completed and skipped tasks are never flagged. When the scope differs
 from what the planner was last told (`scopeChange`), its next turn carries a
 `<runners_changed>` block naming the change and the flagged tasks; a turn that
-failed or was stopped keeps the note owed. The **enabled runners** are one list
-in the settings file (`enabledRunners`), shared by the terminal UI, the daemon
-and VS Code, whose runner pills write it; VS Code's retired
-`ordewell.enabledRunners` is copied once and cleared.
+failed or was stopped keeps the note owed. The **enabled runners** are each
+session's own *session runner list*; the list in the settings file
+(`enabledRunners`), shared by the terminal UI, the daemon and VS Code, is the
+default a new session starts with. VS Code's retired `ordewell.enabledRunners`
+is copied once into that default and cleared.
 *Avoid:* "disabled task" for a flagged one — nothing about it is disabled.
+
+**Session runner list** (`Session.enabledRunnerList`, `Session.chooseRunners`,
+`sessionRunnerListOf`; ADR-0086) — the runners one session offers its planner
+and holds its plan to, saved with its plan as `enabledRunners` (not
+`plan.runners`, the first turn's set) and never sent to a surface, which reads
+it from `runners.list` with the session's id. It stands over the default at the
+*SessionCatalog*'s settings, and a child plan reads its root session's. The
+daemon seeds a new session with the **default runner list** (the settings
+file's `enabledRunners`), restores a saved session's own, carries it into a
+fork or a rewind, and changes it only through a toggle naming that session
+(`runners.setEnabled` with `sessionId`) or the list the creating request
+carries (`GoalRequest.enabledRunners`). The default follows a toggle in a
+session and a message the user sends in one whose list differs, never a turn
+the user did not send; a toggle naming no session changes the default alone.
+With nothing saved, a session holds no list and follows the default computed
+from what is installed, until the first write of the default pins it to what
+it showed. The model allowlist, Parallel tasks, Full/Guarded and accounts stay
+machine-wide. *Avoid:* "global runners", "the runner setting" for what a
+session offers.
 
 **PlanEditor** — the module behind Session's direct plan edits: `updateTask`,
 `setTaskDependencies`, `setTaskRunner`, `addTask`, `removeTask` and the

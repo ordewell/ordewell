@@ -155,9 +155,13 @@ holds the token.**
     and writes that name the session (`sessionIn`), since its planner choice is
     the holder's ([ADR-0085](../planner/0085-each-session-plans-with-its-own-planner-choice.md)); such a write's machine-wide part (keys,
     Parallel tasks and the rest but the planner pick and `run`) goes to the
-    app's own daemon as well. Everything else stays on the app's own
-    daemon: adopting a session (`sessions.load`), the session list, settings
-    and models that name no session, runners, and files and git, since a read
+    app's own daemon as well. The runner list and a runner toggle that name
+    the session (`runners.list`, `runners.setEnabled`) go there too, since its
+    enabled-runner list is the holder's ([ADR-0086](../routing/0086-each-session-holds-its-own-enabled-runner-list.md)); the default the holder
+    writes is the settings file this machine's daemons share. Everything else
+    stays on the app's own daemon: adopting a session (`sessions.load`), the
+    session list, settings, models and runners that name no session, accounts,
+    and files and git, since a read
     needs no lease (ADR-0064 R4). A user git action is confirmed there too. ADR-0062's
     landing interlock still applies, because it reads the holder's `runLive`
     from the lease.
@@ -672,3 +676,4 @@ allows script only from the app's own bundle, with no inline script.
 - 2026-12-09 — H3, H4: a value an older daemon ignores and answers as without needs no contract raise (a preview's `encoding=base64`); the renderer's policy lets an image or a video load from a `blob:` the page made.
 - 2026-12-14 — H8: settings and models reads and writes naming a joined session go to its holder, whose planner choice it is (ADR-0085).
 - 2026-12-14 — H8: a joined session's settings write sends its machine-wide part (keys, Parallel tasks) to the app's own daemon too.
+- 2026-12-14 — H8: the runner list and a runner toggle naming a joined session go to its holder, whose enabled-runner list it is (ADR-0086).

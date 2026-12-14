@@ -21,8 +21,8 @@ The maintainer decided (ordewell/ordewell#462): the planner choice belongs to
 the session; a new session starts with the choice of the session used last; a
 reopened session comes back with its own, after a daemon restart too; the
 parallel limit, Full/Guarded and the per-runner model allowlist stay
-machine-wide. The enabled-runner list is to become per session separately
-(#463).
+machine-wide. The enabled-runner list became per session separately (#463,
+[ADR-0086](../routing/0086-each-session-holds-its-own-enabled-runner-list.md)), on the same pattern.
 
 ## Decision
 
@@ -220,7 +220,8 @@ starts.
 
 ## Out of scope
 
-- The enabled-runner list per session (#463).
+- The enabled-runner list per session: [ADR-0086](../routing/0086-each-session-holds-its-own-enabled-runner-list.md) (#463), which follows
+  this pattern, with `enabledRunners` beside `planner` in the plan state.
 - Saving the default to `~/.ordewell/.env` from the daemon itself (#451).
 - `ordewell plan` forwarding an inherited `AI_PROVIDER`, which it sends with no
   session and so sets the default alone.
@@ -284,3 +285,4 @@ starts.
 - 2026-12-14 — review round 2: a joined session's settings write also sends
   its machine-wide part to the app's own daemon; a new session's first message
   waits for a pick made just before it, so it carries it.
+- 2026-12-14 — the enabled-runner list is per session too, on this pattern ([ADR-0086](../routing/0086-each-session-holds-its-own-enabled-runner-list.md), #463).
