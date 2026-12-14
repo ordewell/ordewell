@@ -118,9 +118,11 @@ own presentation; it never re-derives the conversation from raw messages.
   gained while the turn ran (the inputs a planner tool's change in mid-turn
   lands, that change's line, a compaction's checkpoint, a command's record, a
   skill the planner loaded) is drawn by the record's frames where it went out,
-  and a plan broadcast's transcript is kept as only what it added past that
-  point (`TranscriptWritten`, `transcript_written`, never broadcast), which a
-  surface folds into its conversation as it folded that broadcast. The
+  and a plan broadcast's transcript is kept as only the entries past that
+  point no earlier broadcast of the turn carried (`TranscriptWritten`,
+  `transcript_written`, never broadcast), so the record grows with what the
+  turn wrote, not with its square; a surface folds it into its conversation as
+  it folded that broadcast, and an entry folded again would draw nothing more. The
   reply's landing writes everything, in the tick it writes it, so the record
   keeps only the bare start, without `transcriptFrom`, until
   `planner_turn_ended`: a read then is a reload like any other. A daemon hands

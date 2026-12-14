@@ -721,7 +721,8 @@ export interface ChildPlanEntry {
 
 /**
  * What a plan broadcast while a planner turn ran added to the transcript past
- * {@link PlannerTurnReplay.transcriptFrom}, in a replay only: a surface folds
+ * {@link PlannerTurnReplay.transcriptFrom}, less the entries an earlier one of
+ * the turn carried, in a replay only: a surface folds
  * it into its conversation as it folded that broadcast's transcript, and
  * nothing else of the plan. Never broadcast.
  */
