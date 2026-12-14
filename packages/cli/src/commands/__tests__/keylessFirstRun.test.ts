@@ -356,10 +356,11 @@ describe('keyless first-run entry points at the process boundary', () => {
   for (const action of ['force-send', 'compact'] as const) {
     it(`${action} is refused by the real route before spawning when the selected vendor has no key`, async () => {
       savePlan('refusal');
-      await client.adoptSession('refusal', workspace);
+      // Selected before the session opens, which keeps what it opened with (ADR-0085).
       process.env.AI_PROVIDER = 'openai';
       process.env.ORCHESTRATOR_MODEL = 'gpt-4o';
       process.env.OPENROUTER_API_KEY = 'other-provider-key';
+      await client.adoptSession('refusal', workspace);
       const response = action === 'force-send' ? await route('refusal', 'converse/message/now', { message: 'Use Postgres' })
         : await route('refusal', 'conversation/compact');
 
@@ -477,10 +478,15 @@ describe('keyless first-run entry points at the process boundary', () => {
 
     await client.updateSettings({ env: { OPENROUTER_API_KEY: 'test-key', OPENROUTER_BASE_URL: vendorBase } });
     expect(await client.getSettings()).toMatchObject({ aiProvider: 'openrouter', orchestratorModel: 'openai/gpt-4o' });
-    await client.sendConversationMessage('picked', 'Use Postgres');
+    // The default has the vendor back; the session opened on the agent keeps it (ADR-0085).
+    await client.startConversation('returned', 'Use Postgres', ['claude-code'], workspace);
     expect(vendorRequests).toHaveLength(1);
     expect(JSON.parse(vendorRequests[0].body)).toMatchObject({ model: 'openai/gpt-4o' });
     expect(vendorRequests[0].body).toContain('Use Postgres');
+
+    await client.sendConversationMessage('picked', 'Keep the ledger append-only');
+    expect(prompts.at(-1)).toContain('Keep the ledger append-only');
+    expect(vendorRequests).toHaveLength(1);
   });
 
   it('a model picked for the detected agent is not sent to a vendor whose key is added later', async () => {

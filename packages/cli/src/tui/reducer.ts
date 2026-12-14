@@ -1,4 +1,4 @@
-import { NO_TURN, closeTurn, everyTaskPassed, fromTranscript, holdPrompt, runNotice, taskLogCommands, type ChildPlanView, type DecisionRecordEntry, type ExecutionRecord, type SerializedPlan } from '@ordewell/core';
+import { NO_TURN, closeTurn, everyTaskPassed, fromTranscript, holdPrompt, runNotice, taskLogCommands, type ChildPlanView, type DecisionRecordEntry, type ExecutionRecord, type SerializedPlan, type SettingsResponse } from '@ordewell/core';
 import { bodyMode, chatEditorRoomFor } from './geometry';
 import { SPINNER_CYCLE, chatScrollGrowth, chatScrollMax } from './layout';
 import { activeToken, argCompletions, argContext, composerCompletions, findCommand, listingContext, parseRunnerCommand, parseSlash, runnerCommandFor, type ParsedCommand } from './slash';
@@ -22,6 +22,7 @@ import { foldSavedFailure, reportTurnFailure } from './reducers/turnFailure';
 import { refillPicker, refillSessionPicker, reseedRunnerChoice, SESSION_PICKERS } from './reducers/pickers';
 import { openStepperAt, refreshStepper } from './reducers/stepper';
 import { plannerStepper } from './reducers/plannerStepper';
+import { namePlannerSession, pickAccepted, pickRefused, showPickedPlanner } from './reducers/plannerPick';
 import {
   handleMouseSelect, isMouseSelect, isScrollKey, isWheel, scrollChat, scrollDelta, scrollPointed, settlePanes, settlePlan, toggleDetail,
 } from './reducers/pointer';
@@ -32,6 +33,14 @@ import { dropNewestFile, filesBack, filesTaken, overCap, pasteFiles } from './re
 export { initialState } from './state';
 export { resolveTaskId } from './reducers/taskEdits';
 export type { Action, Effect, RunMessage, Step, TaskAction } from './reducers/shared';
+
+function withoutPlanner(settings: Partial<SettingsResponse>): Partial<SettingsResponse> {
+  const rest = { ...settings };
+  delete rest.aiProvider;
+  delete rest.orchestratorModel;
+  delete rest.plannerThinkingEffort;
+  return rest;
+}
 
 /** The cause a lost-reply line carries, when the effect knew one. */
 function because(reason: string | undefined): string {
@@ -79,7 +88,7 @@ function holdPlanInView(after: TuiState): TuiState {
 
 export function reduce(state: TuiState, action: Action): Step {
   if (belongsAbove(state, action)) return onParent(state, (parent) => reduce(parent, action));
-  return forgetTree(state, routeChild(state, action, heldInPlace(state, action, nextTip(state, namePlanEdited(state, reduceAction(state, action))))));
+  return forgetTree(state, namePlannerSession(routeChild(state, action, heldInPlace(state, action, nextTip(state, namePlanEdited(state, reduceAction(state, action)))))));
 }
 
 /**
@@ -139,7 +148,7 @@ function reduceAction(state: TuiState, action: Action): Step {
       // dispatches it): the turn's conversation, gate and stop are the ones
       // `submit` just set, and the run settings read at launch still stand.
       return step({
-        ...leaveSession(state, ['conversation', 'scroll', 'planner', 'turnGate', 'queuedPrompts', 'stopArmed', 'stopRequested', 'forceSendPending', 'runSettingsKnown']),
+        ...leaveSession(state, ['conversation', 'scroll', 'planner', 'turnGate', 'queuedPrompts', 'stopArmed', 'stopRequested', 'forceSendPending', 'runSettingsKnown', 'pickedPlanner']),
         sessionId: action.sessionId,
         openingSessionId: action.sessionId,
         goal: action.goal,
@@ -167,7 +176,7 @@ function reduceAction(state: TuiState, action: Action): Step {
       // typed stays on screen with the failure that follows it, which ends the
       // turn (`planner`) and is reported against the opening kept for it.
       return step({
-        ...leaveSession(queueToEditor(state), ['conversation', 'scroll', 'planner', 'openingSessionId', ...(action.unreached ? ['runSettingsKnown' as const] : [])]),
+        ...leaveSession(queueToEditor(state), ['conversation', 'scroll', 'planner', 'openingSessionId', 'pickedPlanner', ...(action.unreached ? ['runSettingsKnown' as const] : [])]),
         sessionId: null,
       });
 
@@ -447,8 +456,11 @@ function reduceAction(state: TuiState, action: Action): Step {
       const workspaceFresh = read === undefined || read >= state.settingsRead;
       const runFresh = forThisSession && (read === undefined || read >= state.runSettingsRead);
       if (!workspaceFresh && !runFresh) return step(state);
+      // The planner is a session's own (ADR-0085), so an answer for another
+      // says nothing of the one shown, unless none has been named yet.
+      const answer = forThisSession || !state.plannerKnown ? action.settings : withoutPlanner(action.settings);
       const next = workspaceFresh
-        ? applySettings(state, action.settings, runFresh)
+        ? showPickedPlanner(applySettings(state, answer, runFresh))
         : applySettings(state, { run: action.settings.run }, true);
       return step(refreshStepper({
         ...next,
@@ -456,6 +468,12 @@ function reduceAction(state: TuiState, action: Action): Step {
         runSettingsRead: read !== undefined && runFresh ? Math.max(state.runSettingsRead, read) : state.runSettingsRead,
       }));
     }
+
+    case 'plannerAccepted':
+      return step(showPickedPlanner(pickAccepted(state, action.pick, action.planner)));
+
+    case 'plannerRefused':
+      return step(pickRefused(state, action.pick));
 
     case 'modelsLoaded':
       return step(refreshStepper(
@@ -538,7 +556,8 @@ function reduceAction(state: TuiState, action: Action): Step {
         ...state,
         runners: action.runners,
         runnersKnown: true,
-        orchestratorModel: action.orchestratorModel ?? state.orchestratorModel,
+        // The runner list names the default's model: not a session's, nor a held pick's (ADR-0085).
+        orchestratorModel: state.sessionId || state.pickedPlanner ? state.orchestratorModel : action.orchestratorModel ?? state.orchestratorModel,
       }, ['set-task-runner']))));
 
     // The preview's reads can overlap: a launch refresh and a settings change

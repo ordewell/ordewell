@@ -430,5 +430,13 @@ describe('WebConfig', () => {
       expect(choose('claude-sonnet-5').planner).toMatchObject({ provider: 'claude-code', model: 'claude-sonnet-5' });
       expect(choose('sonnet').planner).toMatchObject({ provider: 'claude-code', model: 'sonnet' });
     });
+
+    it('runs a request\'s own model with none of the effort chosen for the session\'s', () => {
+      recordInstalledPlanner('claude-code');
+      const plannerChoice = () => ({ provider: 'claude-code' as const, model: 'sonnet', effort: 'high' });
+
+      expect(new WebConfig({ plannerChoice, modelOverride: 'haiku' }).planner).toMatchObject({ model: 'haiku', effort: '' });
+      expect(new WebConfig({ plannerChoice, modelOverride: 'sonnet' }).planner).toMatchObject({ model: 'sonnet', effort: 'high' });
+    });
   });
 });

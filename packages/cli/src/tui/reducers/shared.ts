@@ -1,10 +1,10 @@
 import type { ConnectedMachine } from '@ordewell/core';
 import type { AccountLimitSnapshot, AccountsResponse, AddAccountRequest } from '@ordewell/core';
-import type { AiProvider, ChildPlanEntry, ChildPlanView, ApprovalDecision, ApprovalRequestMessage, DaemonErrorCode, ExecutionSummary, IsolationPreview, PlannerUsage, ResearchLogEntry, RunView, SerializedConversationMessage, SerializedPendingTurn, SessionMessage, SettingsResponse, GlobalRunSettings, StreamStamp, TaskAction, TaskRevertPreview, TaskLogEvent, TaskStatus } from '@ordewell/core';
+import type { AiProvider, ChildPlanEntry, ChildPlanView, ApprovalDecision, ApprovalRequestMessage, DaemonErrorCode, ExecutionSummary, IsolationPreview, PlannerUsage, ResearchLogEntry, RunView, SerializedConversationMessage, SerializedPendingTurn, SessionMessage, SettingsResponse, SessionPlannerChoice, GlobalRunSettings, StreamStamp, TaskAction, TaskRevertPreview, TaskLogEvent, TaskStatus } from '@ordewell/core';
 import type { Key } from '../keys';
 import type { ComposerFile } from '../attachFiles';
 import type {
-  LandedTaskView, ModelView, ModeView, RewindTargetView, RunnerView, SessionView,
+  LandedTaskView, ModelView, ModeView, PickedPlanner, RewindTargetView, RunnerView, SessionView,
   SharedPrompt, TuiState,
 } from '../state';
 import { say } from '../transcript';
@@ -25,7 +25,8 @@ export type MergeYes = { pastChecks?: true; besideOps?: true };
 
 export type Effect =
   /** `sessionId` is only ever set on the retry after a revived daemon (`openingRevived`): the session the refused attempt minted, not revived for again. */
-  | { type: 'startConversation'; goal: string; sessionId?: string; files?: readonly ComposerFile[] }
+  /** `planner`: the pick made before there was a session, which this one starts with (ADR-0085). */
+  | { type: 'startConversation'; goal: string; sessionId?: string; files?: readonly ComposerFile[]; planner?: SessionPlannerChoice }
   /** `files` (here and on the turns below): the composer's, uploaded to the session as the message goes. */
   | { type: 'sendMessage'; sessionId: string; message: string; files?: readonly ComposerFile[] }
   /** Read the session back from the daemon after a planner turn's reply was lost, and settle the turn if the daemon is done with it. */
@@ -41,15 +42,16 @@ export type Effect =
   /** A paste that may be dropped files: each goes on the composer if all are there, else the text is typed. */
   | { type: 'attachDropped'; text: string }
   | { type: 'unqueuePrompt'; sessionId: string; id: string }
-  | { type: 'setPlanner'; provider: string; /** The shell's AI_PROVIDER overrides this choice; said once the daemon accepts it. */ overrideNotice?: string }
+  /** `sessionId`, on this and the settings writes below, is the open session's (ADR-0085); absent with none. */
+  | { type: 'setPlanner'; provider: string; /** The shell's AI_PROVIDER overrides this choice; said once the daemon accepts it. */ overrideNotice?: string; sessionId?: string }
   /** `/planner`'s three answers at once, so the daemon never holds a provider with the old backend's model. `noticeLevel` reddens the confirmation while that agent's own login is missing (ADR-0052). */
-  | { type: 'setPlannerChoice'; provider: string; modelId: string; effort: string; notice: string; noticeLevel?: 'error' }
+  | { type: 'setPlannerChoice'; provider: string; modelId: string; effort: string; notice: string; noticeLevel?: 'error'; sessionId?: string }
   /** `baseUrl` is Custom's endpoint, saved with the key, which may then be empty: no key, the one saved before cleared. */
-  | { type: 'setApiKey'; provider: string; key: string; baseUrl?: string }
+  | { type: 'setApiKey'; provider: string; key: string; baseUrl?: string; sessionId?: string }
   /** Where `web_search` sends queries, with the keyed backend's key and, for SearXNG, its URL; an empty key clears the one saved before (ADR-0027). */
-  | { type: 'setSearchBackend'; backend: 'brave'; key: string }
-  | { type: 'setSearchBackend'; backend: 'searxng'; url: string; key: string }
-  | { type: 'setAllowlist'; runner: string; modelIds: string[] }
+  | { type: 'setSearchBackend'; backend: 'brave'; key: string; sessionId?: string }
+  | { type: 'setSearchBackend'; backend: 'searxng'; url: string; key: string; sessionId?: string }
+  | { type: 'setAllowlist'; runner: string; modelIds: string[]; sessionId?: string }
   | { type: 'setRunnerEnabled'; runner: string; enabled: boolean }
   /** Hands the terminal to the login command a runner's manifest declared; `label` names it in the notice. */
   | { type: 'plannerLogin'; command: readonly string[]; label: string; runner: string }
@@ -272,6 +274,9 @@ export type Action =
   | { type: 'conversationResynced'; chat: ChatRestored; sessionId: string }
   /** `read` and `sessionId` say which read this answers, so a late one cannot paint another session's values (ADR-0030). */
   | { type: 'settingsLoaded'; settings: Partial<SettingsResponse>; read?: number; sessionId?: string }
+  /** What the daemon made of a pick sent with no session, or that it refused it. */
+  | { type: 'plannerAccepted'; pick: PickedPlanner; planner: PickedPlanner }
+  | { type: 'plannerRefused'; pick: PickedPlanner }
   | { type: 'modelsLoaded'; models: ModelView[]; orchestratorModels?: ModelView[]; providers?: AiProvider[]; providerErrors?: Record<string, string>; runnerErrors?: Record<string, string>; plannerErrors?: Record<string, string>; modesByRunner?: Record<string, ModeView[]> }
   /** `pins` absent: they could not be read (an older daemon), and the ones held stay. */
   | { type: 'sessionsLoaded'; sessions: SessionView[]; pins?: string[] }
