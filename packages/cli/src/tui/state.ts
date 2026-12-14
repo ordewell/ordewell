@@ -662,6 +662,13 @@ export interface TuiState {
    */
   runSettingsRead: number;
   /**
+   * The newest answer applied for the planner shown, which is the open
+   * session's own (ADR-0085). Apart from `settingsRead`: an answer for no
+   * session, which says only the default, must not outrank an older read
+   * of the session's own planner and drop it.
+   */
+  plannerRead: number;
+  /**
    * Whether the daemon has named who plans and listed the installed runners.
    * It answers both only once its probe for coding agents has, so until then
    * the welcome says it is detecting: a first frame of "not set" and "none
@@ -1004,6 +1011,7 @@ export const STATE_SCOPE = {
   runSettingsKnown: 'session',
   settingsRead: 'workspace',
   runSettingsRead: 'workspace',
+  plannerRead: 'workspace',
   plannerKnown: 'workspace',
   runnersKnown: 'workspace',
   plannerDetecting: 'workspace',
@@ -1124,6 +1132,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     runSettingsKnown: false,
     settingsRead: 0,
     runSettingsRead: 0,
+    plannerRead: 0,
     plannerKnown: false,
     runnersKnown: false,
     plannerDetecting: false,

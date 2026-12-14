@@ -2,7 +2,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { ModelResolver, OpenAiService, GeminiService, loadSession, resetInstalledPlanner, saveSession, surfacePlan, type IConfig, type ConversationTurn, type LegacyPlanState } from '@ordewell/core';
+import { ModelResolver, OpenAiService, GeminiService, loadSession, resetInstalledPlanner, saveSession, surfacePlan, type IConfig, type IRunner, type ConversationTurn, type LegacyPlanState, type RunnerSpawnOptions } from '@ordewell/core';
+import { FakeRunnerSession } from '@ordewell/core/testing';
+import type { WebSocket } from 'ws';
 import { Hono } from 'hono';
 import { OrchestratorPool } from '../orchestratorPool';
 import { plansRoute } from '../../routes/plans';
@@ -239,6 +241,122 @@ describe('OrchestratorPool planner choice per session', () => {
 
       expect(pool.getSettings('session-odd')).toMatchObject({ aiProvider: 'openrouter', orchestratorModel: 'openrouter/auto' });
     });
+  });
+
+  it('a forked session plans with the choice of the session it was forked from', async () => {
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+    await pool.writeSettings({ env: { AI_PROVIDER: 'google', ORCHESTRATOR_MODEL: 'gemini-2.5-pro' } }, 'session-a');
+    await pool.startPlanning('session-b', 'Add a cache', ['claude-code'], workspace);
+    await pool.writeSettings({ env: { AI_PROVIDER: 'openrouter', ORCHESTRATOR_MODEL: 'openrouter/auto' } }, 'session-b');
+
+    const fork = pool.forkConversation('session-a', workspace);
+
+    expect(pool.getSettings(fork.sessionId)).toMatchObject({ aiProvider: 'google', orchestratorModel: 'gemini-2.5-pro' });
+  });
+
+  it('a rewound session plans with the choice of the session it was rewound from', async () => {
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+    await pool.writeSettings({ env: { AI_PROVIDER: 'google', ORCHESTRATOR_MODEL: 'gemini-2.5-pro' } }, 'session-a');
+    await pool.continuePlanning('session-a', 'Use a token bucket', undefined);
+    await pool.startPlanning('session-b', 'Add a cache', ['claude-code'], workspace);
+    await pool.writeSettings({ env: { AI_PROVIDER: 'openrouter', ORCHESTRATOR_MODEL: 'openrouter/auto' } }, 'session-b');
+    const [target] = pool.session('session-a', undefined).rewindTargets().slice(-1);
+
+    const rewound = pool.rewindConversation('session-a', target!.index, workspace);
+
+    expect(pool.getSettings(rewound.sessionId)).toMatchObject({ aiProvider: 'google', orchestratorModel: 'gemini-2.5-pro' });
+  });
+
+  // What a runner of a session is spawned with names that session's planner
+  // (the vendor whose key a coding agent's key route hands, and its model),
+  // never the one another session's pick made the default.
+  it('a runner of session A is not handed the vendor and model a pick in session B named', async () => {
+    const spawned: RunnerSpawnOptions[] = [];
+    const runner: IRunner = {
+      spawn: vi.fn(async (opts: RunnerSpawnOptions) => {
+        spawned.push(opts);
+        return new FakeRunnerSession(`s${spawned.length}`, opts.taskId);
+      }),
+      stop: vi.fn(),
+      stopAll: vi.fn(),
+      activeCount: 0,
+    };
+    pool.destroyAll();
+    pool = new OrchestratorPool({ modelResolver: inertResolver(), runner });
+    process.env.OPENAI_API_KEY = 'sk-openai-test';
+    try {
+      const plan = {
+        status: 'approved',
+        runners: ['claude-code'],
+        generatedAt: '2026-12-01T10:00:00.000Z',
+        tasks: [{ id: 't1', order: 1, title: 'Add the limiter', type: 'ai', status: 'pending', description: 'd', dependencies: [], assignedRunner: 'claude-code', subtasks: [], prompt: 'do it' }],
+      } as unknown as LegacyPlanState;
+      saveSession(plan, 'Add a limiter', workspace, 'session-a');
+      pool.adoptSavedSession('session-a', workspace);
+      await pool.startPlanning('session-b', 'Add a cache', ['claude-code'], workspace);
+      await pool.writeSettings({ env: { AI_PROVIDER: 'openai', ORCHESTRATOR_MODEL: 'gpt-4o' } }, 'session-b');
+
+      await pool.session('session-a', undefined).execute({ command: 'run_task', task: 't1' }, { kind: 'user' });
+      await vi.waitFor(() => expect(spawned).toHaveLength(1));
+
+      // What a coding agent's key route reads to choose the vendor whose key it
+      // hands, and the model (ordewellProvider): the host's variables under the spawn's own.
+      const read = { ...process.env, ...spawned[0]!.env };
+      expect({ AI_PROVIDER: read.AI_PROVIDER, ORCHESTRATOR_MODEL: read.ORCHESTRATOR_MODEL }).toEqual({ AI_PROVIDER: 'openrouter', ORCHESTRATOR_MODEL: 'openrouter/auto' });
+    } finally {
+      delete process.env.OPENAI_API_KEY;
+    }
+  });
+
+  it('a session whose own choice cannot plan is not moved by a pick in another session', async () => {
+    saveSession({ status: 'draft', runners: ['claude-code'], generatedAt: '2026-12-01T10:00:00.000Z', lastUpdated: '2026-12-01T10:00:00.000Z', tasks: [], planner: { provider: 'google', model: 'gemini-2.5-pro' } } as LegacyPlanState, 'Add a limiter', workspace, 'session-k');
+    delete process.env.GEMINI_API_KEY;
+    pool.adoptSavedSession('session-k', workspace);
+    const notices: string[] = [];
+    const send = (raw: string) => {
+      const msg = JSON.parse(raw) as { type: string; message?: string };
+      if (msg.type === 'notice') notices.push(msg.message ?? '');
+    };
+    pool.subscribe('session-k', { OPEN: 1, readyState: 1, send } as unknown as WebSocket, workspace);
+    await pool.startPlanning('session-b', 'Add a cache', ['claude-code'], workspace);
+
+    await pool.writeSettings({ env: { ORCHESTRATOR_MODEL: 'openai/gpt-4o' } }, 'session-b');
+
+    expect(pool.getSettings('session-k')).toMatchObject({ aiProvider: 'openrouter', orchestratorModel: 'openrouter/auto' });
+    expect(notices.join('\n')).toMatch(/Gemini.*cannot plan/);
+    process.env.GEMINI_API_KEY = 'gemini-test';
+    expect(pool.getSettings('session-k')).toMatchObject({ aiProvider: 'google', orchestratorModel: 'gemini-2.5-pro' });
+    expect(notices.at(-1)).toMatch(/Gemini.*again/);
+  });
+
+  // While the installed-planner probe is out, a session waits for its seed;
+  // a message in another session must not move it meanwhile.
+  it('an unseeded session is not moved by a message in another session while the probe is out', async () => {
+    let answer: (value: { usable: false; reason: string }) => void = () => undefined;
+    const pending = new Promise<{ usable: false; reason: string }>((resolve) => { answer = resolve; });
+    pool.destroyAll();
+    pool = new OrchestratorPool({
+      modelResolver: inertResolver(),
+      runnerInstallation: { plannerUsability: vi.fn(() => pending), runnerUsability: vi.fn(async () => ({ usable: false as const, reason: 'x' })), filterInstalled: vi.fn(async () => []) },
+    });
+    try {
+      const detecting = pool.detectInstalledPlanner();
+      const saved = (planner?: unknown) => ({ status: 'draft', runners: ['claude-code'], generatedAt: '2026-12-01T10:00:00.000Z', lastUpdated: '2026-12-01T10:00:00.000Z', tasks: [], ...(planner ? { planner } : {}) }) as LegacyPlanState;
+      saveSession(saved({ provider: 'google', model: 'gemini-2.5-pro' }), 'Add a limiter', workspace, 'session-g');
+      saveSession(saved(), 'Add a cache', workspace, 'session-old');
+      pool.adoptSavedSession('session-g', workspace);
+      pool.adoptSavedSession('session-old', workspace);
+
+      pool.userSpokeIn('session-g', workspace);
+
+      expect(pool.getSettings('session-old')).toMatchObject({ aiProvider: 'openrouter' });
+      answer({ usable: false, reason: 'not installed' });
+      await detecting;
+      await vi.waitFor(() => expect(pool.getSettings()).toMatchObject({ aiProvider: 'google' }));
+      expect(pool.getSettings('session-old')).toMatchObject({ aiProvider: 'openrouter', orchestratorModel: 'openrouter/auto' });
+    } finally {
+      resetInstalledPlanner();
+    }
   });
 
   it('a pick made in no session changes the default and no open session', async () => {

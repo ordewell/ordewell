@@ -741,8 +741,8 @@ exactly those models, and `ORDEWELL_SMOKE_TIMEOUT_MS` sets the time per task.
 
 | What | Terminal UI | CLI | VS Code |
 | --- | --- | --- | --- |
-| Who plans | `/planner` | `ordewell planner [<provider>]` | The planner bar, or `/planner` |
-| The planner's model and effort | `/planner` (Harness › Model › Effort) | `ordewell model`, `ordewell planner-effort` | The planner bar, or `/planner` |
+| Who plans | `/planner` | `ordewell planner [<provider>]`, for new sessions only | The planner bar, or `/planner` |
+| The planner's model and effort | `/planner` (Harness › Model › Effort) | `ordewell model`, `ordewell planner-effort`, for new sessions only | The planner bar, or `/planner` |
 | Provider keys | `/key-set` | `ordewell key`, `ordewell key set <provider> <key>`, `ordewell key set openai_compatible <base-url> [<key>]` | `/key-set`, or **Ordewell: Configure API Key** |
 | Which runners are on | `/runners` | `ordewell runners [<id> on\|off]` | **Ordewell: Toggle Runner** |
 | Sign a runner in | `/login` | The runner's own CLI | `/login` |
@@ -757,8 +757,15 @@ open session, in this window or another, keeps its own. A new session starts wit
 planner of the session you used last, and a session you reopen plans with the one it had,
 after a restart too. If that planner can no longer plan (its key removed, its agent
 uninstalled, its model no longer offered), the session plans with the one a new session
-would start with until it can. The parallel limit, Full/Guarded and the model allowlist
-stay the same for every session. VS Code keeps one planner per window, in its settings.
+would start with at the moment it stopped, and says so in the session, until it can; it
+says so again when its own plans again. The parallel limit, Full/Guarded and the model
+allowlist stay the same for every session. VS Code keeps one planner per window, in its
+settings.
+
+`ordewell planner`, `ordewell model` and `ordewell planner-effort` name no session, so they
+set only what a new session starts with: no open session, in the terminal UI or the
+desktop app, changes. With no argument, `ordewell planner` shows that starting planner.
+To change an open session's planner, use `/planner` in it, or the planner picker.
 
 The desktop app's planner chat takes the same `/key-set`, `/login` and `/refresh`, and
 its Settings tab holds the planner, the runners and each runner's models. **Set API

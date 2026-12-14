@@ -89,6 +89,69 @@ describe('a planner picked with a session open', () => {
   });
 });
 
+describe('a planner pick\'s confirmation', () => {
+  /** What the conversation pane says, as text. */
+  const said = (h: ReturnType<typeof tui>): string => JSON.stringify(h.state.conversation.blocks);
+
+  it.each([
+    ['in a session', { sessionId: 'X' }],
+    ['before there is a session', {}],
+  ])('made %s is not said in a session loaded before the daemon answered', async (_where, initial) => {
+    let answer!: (value: SettingsResponse) => void;
+    const h = tui(
+      {
+        updateSettings: vi.fn(() => new Promise<SettingsResponse>((resolve) => { answer = resolve; })),
+        getSettings: vi.fn(async () => planner('claude-code', 'opus')),
+      },
+      initial,
+    );
+
+    h.type('/planner codex');
+    await vi.waitFor(() => expect(h.api.updateSettings).toHaveBeenCalled());
+    h.apply({ type: 'rejoin', sessionId: 'Y' });
+    await vi.waitFor(() => expect(h.api.getSettings).toHaveBeenCalledWith('Y'));
+    await vi.waitFor(() => expect(h.state.plannerProvider).toBe('claude-code'));
+    answer(planner('codex', 'gpt'));
+    await h.settle();
+
+    expect(h.state.sessionId).toBe('Y');
+    expect(said(h)).not.toMatch(/Codex/);
+  });
+
+  it('is said in the session it was made in', async () => {
+    const h = tui({ updateSettings: vi.fn(async () => planner('codex', 'gpt')) }, { sessionId: 'X' });
+
+    await send(h, '/planner codex');
+
+    expect(said(h)).toMatch(/Codex/);
+  });
+});
+
+describe('the planner of a session opened', () => {
+  it('is its own, though a read made with no session after it answers first', () => {
+    let state: TuiState = { ...initialState({ workspace: '/ws' }), sessionId: 'X' };
+    // The opened session's read is #1; a read made with no session, #2, answers first.
+    state = reduce(state, { type: 'settingsLoaded', settings: planner('claude-code', 'opus'), read: 2 }).state;
+    state = reduce(state, { type: 'settingsLoaded', settings: planner('codex', 'gpt'), read: 1, sessionId: 'X' }).state;
+
+    expect(state).toMatchObject({ plannerProvider: 'codex', orchestratorModel: 'gpt' });
+  });
+
+  it('is not the last session\'s when its own cannot be read, and says so', async () => {
+    const h = tui(
+      { getSettings: vi.fn(async () => { throw new Error('daemon busy'); }) },
+      { sessionId: 'A', plannerProvider: 'codex', orchestratorModel: 'gpt', plannerKnown: true },
+    );
+
+    h.apply({ type: 'rejoin', sessionId: 'B' });
+    await h.settle();
+
+    expect(h.state.sessionId).toBe('B');
+    expect(h.state).not.toMatchObject({ plannerProvider: 'codex', orchestratorModel: 'gpt' });
+    expect(JSON.stringify(h.state.conversation.blocks)).toMatch(/planner/i);
+  });
+});
+
 /** Types `text` at the welcome and waits for the turn it opens. */
 async function send(h: ReturnType<typeof tui>, text: string): Promise<void> {
   h.type(text);

@@ -117,7 +117,7 @@ export class AgentDetection {
    * dropped. `refresh` is the user asking: the daemon then asks every runner
    * for its models again rather than answering from what it holds.
    */
-  detect(options: { refresh?: boolean; quiet?: boolean } = {}): Promise<void> {
+  detect(options: { refresh?: boolean; quiet?: boolean; session?: boolean } = {}): Promise<void> {
     const detection = this.read(options);
     this.detecting = detection.catch(() => undefined);
     return detection;
@@ -130,10 +130,22 @@ export class AgentDetection {
    * is overtaken by one that shows its loading and failure as it would have.
    */
   sessionChanged(): Promise<void> {
-    return this.detect({ quiet: this.shownRun === 0 });
+    return this.detect({ quiet: this.shownRun === 0, session: true });
   }
 
-  private async read({ refresh = false, quiet = false }: { refresh?: boolean; quiet?: boolean }): Promise<void> {
+  /**
+   * Settles once the detection under way has read what it went for: after a
+   * switch, the new session's planner. A pick built on what the pickers show
+   * waits for it, so it never takes the session left's planner as its own.
+   */
+  async settled(): Promise<void> {
+    for (let waited: Promise<unknown> | null = null; waited !== this.detecting;) {
+      waited = this.detecting;
+      await waited;
+    }
+  }
+
+  private async read({ refresh = false, quiet = false, session = false }: { refresh?: boolean; quiet?: boolean; session?: boolean }): Promise<void> {
     const run = ++this.run;
     const sessionId = this.sessionId?.();
     // The settings and the catalog's planner model are the session's own: an answer read for one the window left is dropped.
@@ -266,9 +278,14 @@ export class AgentDetection {
         publish();
       });
 
-    const [found] = await Promise.allSettled([listed, catalog, chosen]);
+    const [found, , read] = await Promise.allSettled([listed, catalog, chosen]);
     if (this.shownRun === run) this.shownRun = 0;
     if (!current()) return;
+    // After a switch the pickers still show the session left's planner, so a
+    // read that failed is said, however quiet, rather than left to pass for this one's.
+    if (session && read.status === 'rejected') {
+      this.emit({ type: 'showError', error: `Could not read this session's planner, so the planner shown may be another session's: ${messageOf(read.reason)}` });
+    }
     if (found.status === 'rejected' && !quiet) {
       // The chat leaves "Loading…" on this, to show the failure.
       this.emit({ type: 'setConfiguredProviders', providers });

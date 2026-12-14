@@ -696,9 +696,11 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       const ready = noPlannerModel || !isCliProvider(effect.provider)
         ? `Planner set to ${meta.label}.`
         : `Planning with ${meta.label}: ${plannerKeyNeeded(effect.provider) ? `it plans on ${plannerKeyNeeded(effect.provider)} saved in Ordewell` : 'no API key needed'}.`;
+      // Said in the session it was made in, or on the screen with none: one loaded since plans with its own (ADR-0085).
       dispatch({
         type: 'notice',
         message: `${ready} ${noPlannerModel ?? plannerModelNotice(recall)}${effect.overrideNotice ? ` ${effect.overrideNotice}` : ''}`,
+        sessionId: effect.sessionId ?? null,
       });
       await loadModels(deps);
       return;
@@ -732,7 +734,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         orchestratorModel: effect.modelId,
         plannerThinkingEffort: effect.effort,
       }, effect.sessionId);
-      dispatch({ type: 'notice', message: effect.notice, ...(effect.noticeLevel ? { level: effect.noticeLevel } : {}) });
+      dispatch({ type: 'notice', message: effect.notice, ...(effect.noticeLevel ? { level: effect.noticeLevel } : {}), sessionId: effect.sessionId ?? null });
       return;
     }
 
@@ -1624,8 +1626,11 @@ async function loadSettings(deps: EffectDeps, sessionId?: string): Promise<void>
 async function reloadSettings(deps: EffectDeps, sessionId?: string): Promise<void> {
   try {
     await loadSettings(deps, sessionId);
-  } catch {
-    // The session itself is the operation that mattered; the panel keeps what it has.
+  } catch (err) {
+    // The session itself is the operation that mattered; the panel keeps what it has,
+    // but for the planner, which is the session's own (ADR-0085): what is shown may be
+    // the last session's, so it is let go, and the person told.
+    if (sessionId) deps.dispatch({ type: 'plannerUnread', sessionId, reason: err instanceof Error ? err.message : String(err) });
   }
 }
 

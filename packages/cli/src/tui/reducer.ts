@@ -34,6 +34,16 @@ export { initialState } from './state';
 export { resolveTaskId } from './reducers/taskEdits';
 export type { Action, Effect, RunMessage, Step, TaskAction } from './reducers/shared';
 
+/** Only the planner part of a settings answer: who plans, its model and effort, and a passed-over key. */
+function plannerOf(settings: Partial<SettingsResponse>): Partial<SettingsResponse> {
+  const part: Partial<SettingsResponse> = {};
+  if (settings.aiProvider !== undefined) part.aiProvider = settings.aiProvider;
+  if (settings.orchestratorModel !== undefined) part.orchestratorModel = settings.orchestratorModel;
+  if (settings.plannerThinkingEffort !== undefined) part.plannerThinkingEffort = settings.plannerThinkingEffort;
+  if (settings.unusedPlanningKey !== undefined) part.unusedPlanningKey = settings.unusedPlanningKey;
+  return part;
+}
+
 function withoutPlanner(settings: Partial<SettingsResponse>): Partial<SettingsResponse> {
   const rest = { ...settings };
   delete rest.aiProvider;
@@ -455,19 +465,34 @@ function reduceAction(state: TuiState, action: Action): Step {
         : action.sessionId === state.sessionId;
       const workspaceFresh = read === undefined || read >= state.settingsRead;
       const runFresh = forThisSession && (read === undefined || read >= state.runSettingsRead);
-      if (!workspaceFresh && !runFresh) return step(state);
       // The planner is a session's own (ADR-0085), so an answer for another
-      // says nothing of the one shown, unless none has been named yet.
-      const answer = forThisSession || !state.plannerKnown ? action.settings : withoutPlanner(action.settings);
-      const next = workspaceFresh
-        ? showPickedPlanner(applySettings(state, answer, runFresh))
-        : applySettings(state, { run: action.settings.run }, true);
+      // says nothing of the one shown, unless none has been named yet; and an
+      // answer for no session, newer or not, never drops this session's own.
+      const ownPlanner = forThisSession && (read === undefined || read >= state.plannerRead);
+      const plannerFresh = ownPlanner || !state.plannerKnown;
+      if (!workspaceFresh && !runFresh && !plannerFresh) return step(state);
+      const answer = {
+        ...(workspaceFresh ? withoutPlanner(action.settings) : {}),
+        ...(plannerFresh ? plannerOf(action.settings) : {}),
+        ...(runFresh ? { run: action.settings.run } : {}),
+      };
+      const applied = applySettings(state, answer, runFresh);
+      const next = workspaceFresh || plannerFresh ? showPickedPlanner(applied) : applied;
       return step(refreshStepper({
         ...next,
         settingsRead: read !== undefined && workspaceFresh ? Math.max(state.settingsRead, read) : state.settingsRead,
         runSettingsRead: read !== undefined && runFresh ? Math.max(state.runSettingsRead, read) : state.runSettingsRead,
+        plannerRead: read !== undefined && ownPlanner ? Math.max(state.plannerRead, read) : state.plannerRead,
       }));
     }
+
+    case 'plannerUnread':
+      if (stale(state, action.sessionId)) return step(state);
+      return step(say(
+        { ...state, plannerProvider: '', orchestratorModel: '', plannerEffort: '' },
+        'error',
+        `Could not read this session's planner (${action.reason}): it plans with its own, which /refresh reads again.`,
+      ));
 
     case 'plannerAccepted':
       return step(showPickedPlanner(pickAccepted(state, action.pick, action.planner)));

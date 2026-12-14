@@ -90,17 +90,19 @@ describe('the session\'s own run settings', () => {
 
     const written = reduce(onS1, {
       type: 'settingsLoaded', read: 4,
-      settings: { orchestratorModel: 'NEW', aiProvider: 'codex', run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act' } },
+      settings: { maxParallel: 8, orchestratorModel: 'NEW', aiProvider: 'codex', run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act' } },
     }).state;
-    expect(written).toMatchObject({ orchestratorModel: 'NEW', plannerProvider: 'codex' });
+    expect(written.maxParallel).toBe(8);
     expect(written.runSettings.supervisorLevel).toBe('off');
 
     const olderRead = reduce(written, {
       type: 'settingsLoaded', read: 3, sessionId: 's1',
-      settings: { orchestratorModel: 'old', aiProvider: 'claude-code', run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch' } },
+      settings: { maxParallel: 3, orchestratorModel: 'old', aiProvider: 'claude-code', run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch' } },
     }).state;
-    expect(olderRead).toMatchObject({ orchestratorModel: 'NEW', plannerProvider: 'codex' });
+    expect(olderRead.maxParallel).toBe(8);
     expect(olderRead.runSettings.supervisorLevel).toBe('watch');
+    // A write that names no session set the default alone (ADR-0085): the session's own planner, read for it, is the one shown.
+    expect(olderRead).toMatchObject({ orchestratorModel: 'old', plannerProvider: 'claude-code' });
   });
 });
 

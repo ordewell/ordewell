@@ -73,7 +73,7 @@ async function showModels(api: ApiClient): Promise<void> {
 
   const options = runner ? plannerModelsFor(catalog.models, runner) : catalog.orchestratorModels;
 
-  console.log(`\nPlanner model: ${current || '(backend default)'}`);
+  console.log(`\nPlanner model new sessions start with: ${current || '(backend default)'}`);
   console.log(`Planner backend: ${provider || '(default)'}${runner ? `: showing ${runner} models only` : ''}\n`);
 
   const refused = plannerRefusalOf(catalog.models, runner ?? undefined, current);

@@ -1,4 +1,4 @@
-import { flattenTasks, type ConversationMessage, type DecisionRecordEntry, type LegacyPlanState, type ResearchLogEntry, type Task, type TaskStatus } from '../models/Task';
+import { flattenTasks, type ConversationMessage, type DecisionRecordEntry, type LegacyPlanState, type ResearchLogEntry, type SessionPlannerChoice, type Task, type TaskStatus } from '../models/Task';
 
 /** The dialogue record a fork carries — what {@link PlannerConversation.clone} returns. */
 export interface ForkedDialogue {
@@ -35,7 +35,7 @@ function forkTask(task: Task): Task {
  * per-run execution records). A field added to the plan later stays behind
  * until someone decides here that it should travel.
  */
-export function forkPlanState(plan: LegacyPlanState, tasks: readonly Task[], dialogue: ForkedDialogue, now: string): LegacyPlanState {
+export function forkPlanState(plan: LegacyPlanState, tasks: readonly Task[], dialogue: ForkedDialogue, now: string, planner?: SessionPlannerChoice): LegacyPlanState {
   const carried = new Set(flattenTasks(tasks).map((t) => t.id));
   return {
     tasks: tasks.map(forkTask),
@@ -53,5 +53,9 @@ export function forkPlanState(plan: LegacyPlanState, tasks: readonly Task[], dia
     ...(plan.approvedTasks !== undefined ? { approvedTasks: plan.approvedTasks.filter((id) => carried.has(id)) } : {}),
     // Not left to the status, which a surface may have rewritten for display.
     ...(plan.approved !== undefined ? { approved: plan.approved } : {}),
+    // The conversation goes on with the planner it was had with, not with
+    // whatever another session's pick made the default (ADR-0085). The
+    // session's own, which the saved plan may not hold yet.
+    ...(planner ? { planner: { ...planner } } : {}),
   };
 }

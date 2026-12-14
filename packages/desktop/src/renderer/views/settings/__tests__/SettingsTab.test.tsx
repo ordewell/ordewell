@@ -76,7 +76,7 @@ afterEach(() => {
   resetDaemonHosts();
 });
 
-type Held = 'runners.list' | 'runners.setEnabled' | 'models.list';
+type Held = 'runners.list' | 'runners.setEnabled' | 'models.list' | 'settings.update';
 
 interface World {
   daemon: ReturnType<typeof fakeDaemon>;
@@ -143,7 +143,7 @@ function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOption
         });
         settings = { ...settings, ...own };
       }
-      return ok({ ...settings, ...own });
+      return held('settings.update', ok({ ...settings, ...own }));
     },
     'sessions.load': (params) => ok({ ok: true, plan: surfacePlan([]), goal: `Goal of ${String(params?.id)}` }),
     'plans.converseStart': (params) => ok({ ok: true, sessionId: String(params?.sessionId), turnId: 'turn-1' }),
@@ -695,6 +695,24 @@ describe('the Settings view', () => {
       await waitFor(() => expect(plannerShown()).toEqual(['codex', 'o4-mini']));
       expect(plannerWrites(w).map((body) => body.sessionId)).toEqual(['s1']);
       expect(sessions.s2).toEqual({ aiProvider: 'claude-code', orchestratorModel: 'claude-opus', plannerThinkingEffort: '' });
+    });
+
+    it('never paints a pick\'s answer on a session the window switched to while it was out', async () => {
+      const { w } = await mount('dark', { sessions: SESSIONS() });
+      const host = daemonHost(WORKSPACE);
+      await screen.findByRole('combobox', { name: 'Planner' });
+      await act(() => host.open('s1'));
+      await waitFor(() => expect(plannerShown()).toEqual(['codex', 'o3']));
+      w.hold('settings.update');
+
+      fireEvent.change(screen.getByRole('combobox', { name: 'Planner model' }), { target: { value: 'o4-mini' } });
+      await waitFor(() => expect(plannerWrites(w).map((body) => body.sessionId)).toEqual(['s1']));
+      await act(() => host.open('s2'));
+      await waitFor(() => expect(plannerShown()).toEqual(['claude-code', 'claude-opus']));
+      await w.release('settings.update');
+
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      expect(plannerShown()).toEqual(['claude-code', 'claude-opus']);
     });
 
     it('holds a new session\'s pick, shows it in the chat too, and starts the session with it', async () => {

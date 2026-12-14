@@ -53,4 +53,22 @@ describe('a session\'s own planner choice', () => {
 
     expect(session.plannerChoice()).toBeUndefined();
   });
+
+  it('goes with the conversation into a fork and a rewind, which plan with it rather than the default', () => {
+    const session = makeSession({ sessionId: 's1' });
+    session.loadPlan(plan({ conversationHistory: [
+      { role: 'user', content: 'build it', timestamp: '2026-12-01T10:00:01.000Z' },
+      { role: 'assistant', content: 'Planned.', timestamp: '2026-12-01T10:00:02.000Z' },
+      { role: 'user', content: 'add tests', timestamp: '2026-12-01T10:00:03.000Z' },
+      { role: 'assistant', content: 'Added.', timestamp: '2026-12-01T10:00:04.000Z' },
+    ] }), 'build it', testWorkspace, { sessionId: 's1' });
+    session.choosePlanner({ provider: 'google', model: 'gemini-2.5-pro', effort: 'low' });
+
+    const fork = session.forkConversation();
+    const forked = saves(session).mock.calls.find(([, , , id]) => id === fork.sessionId)?.[0];
+    expect(forked?.planner).toEqual({ provider: 'google', model: 'gemini-2.5-pro', effort: 'low' });
+
+    const rewound = session.rewindConversation(session.rewindTargets().at(-1)!.index);
+    expect(saves(session).mock.calls.find(([, , , id]) => id === rewound.sessionId)?.[0].planner).toEqual({ provider: 'google', model: 'gemini-2.5-pro', effort: 'low' });
+  });
 });

@@ -1695,6 +1695,9 @@ export class DaemonHost {
    * other is the daemon's to save, for that session alone.
    */
   private async savePlannerPick(sessionId: string, wasFresh: boolean, change: PlannerChange): Promise<void> {
+    // A new session's pick is built on what the pickers show, which is the
+    // session left's until this one's planner is read.
+    if (sessionId === this.sessionId && this.fresh) await this.agents.settled();
     if (sessionId === this.sessionId && this.fresh) {
       const { state } = this.snapshot;
       this.heldPlanner.pick({
@@ -2112,11 +2115,16 @@ export class DaemonHost {
     this.sticky.delete('planUpdated');
     this.sticky.delete('runView');
     this.sticky.delete('children');
+    const same = sessionId === this.sessionId;
     this.update({ sessionId, goal, opening: undefined, ...link, restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
     this.follow(sessionId);
     void this.readRunSettings(sessionId);
     // The pickers show this session's own planner (ADR-0085); before the chat is up its first detection reads it.
     if (this.catalogRead) void this.agents.sessionChanged();
+    // The same session taken over or continued here plans as it was saved, not
+    // as its holder answered: the Settings tab, which reads again only for
+    // another session, is told.
+    if (same) for (const listener of [...this.catalogListeners]) listener('settings');
   }
 
   /**
