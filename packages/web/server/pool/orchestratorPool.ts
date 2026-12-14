@@ -959,6 +959,13 @@ export class OrchestratorPool {
     return sessionRuntimeSettings(this.settingsService.getAll());
   }
 
+  /** The settings a session reads, its runners its own ({@link ownRunners}) where it holds a list. */
+  private settingsOf(session: Session | undefined): SessionRuntimeSettings {
+    const settings = this.runtimeSettings();
+    const own = session && this.ownRunners(session);
+    return own ? { ...settings, enabledRunners: own } : settings;
+  }
+
   private createSessionFor(sessionId: string, workspace: string, modelOverride?: string): Session {
     // Rejected here rather than left to the planner: a non-existent workspace
     // otherwise reaches the harness adapter's `spawn` as an ENOENT that reads
@@ -985,7 +992,7 @@ export class OrchestratorPool {
       // The planner gate asks a signed-out planner again with this workspace's own probe (ADR-0052).
       signIn: this.sessionSignIn(workspace),
       modelResolver: this.resolverFor(workspace),
-      settings: () => this.runtimeSettings(),
+      settings: () => this.settingsOf(held.session),
       sessionId,
       ...(this.leaseHost ? { leaseHost: this.leaseHost } : {}),
       // Its runners name its own planner, never the default another session's pick moved (ADR-0085).
@@ -1087,6 +1094,21 @@ export class OrchestratorPool {
     if (saved !== undefined && !session.enabledRunnerList()) session.chooseRunners(saved);
   }
 
+  /**
+   * A held session's own list. One holding none while a default is saved was
+   * opened before any was, following the default computed from what is
+   * installed; a first default another process wrote (VS Code, an older
+   * daemon), which {@link pinUnlistedSessions} never saw, leaves it on that
+   * list, pinned here the first time it is read (ADR-0086).
+   */
+  private ownRunners(session: Session): RunnerId[] | undefined {
+    const own = session.enabledRunnerList();
+    if (own || this.enabledRunnerOverride() === undefined || ![...this.sessions.values()].includes(session)) return own;
+    const shown = new WebConfig().enabledRunners;
+    session.chooseRunners(shown);
+    return shown;
+  }
+
   /** The default a new session starts with: the saved list, else the one computed live from what is installed. */
   private defaultRunners(): RunnerId[] {
     return new WebConfig({ enabledRunners: this.enabledRunnerOverride() }).enabledRunners;
@@ -1099,7 +1121,7 @@ export class OrchestratorPool {
    */
   runnerListOf(sessionId: string | undefined, workspace: string | undefined): RunnerId[] {
     const live = sessionId ? this.heldSession(sessionId, workspace) : undefined;
-    return live?.enabledRunnerList() ?? this.defaultRunners();
+    return (live && this.ownRunners(live)) ?? this.defaultRunners();
   }
 
   /**
@@ -1122,7 +1144,7 @@ export class OrchestratorPool {
   setRunnerEnabled(id: string, enabled: boolean, sessionId?: string, workspace?: string): void {
     const live = sessionId ? this.heldSession(sessionId, workspace) : undefined;
     if (live) {
-      live.chooseRunners(toggled(live.enabledRunnerList() ?? this.defaultRunners(), id, enabled));
+      live.chooseRunners(toggled(this.ownRunners(live) ?? this.defaultRunners(), id, enabled));
       this.followRunners(live);
     } else {
       this.pinUnlistedSessions();
@@ -1139,7 +1161,7 @@ export class OrchestratorPool {
    * differs; a session that holds no list follows the default already.
    */
   private followRunners(session: Session): void {
-    const list = session.enabledRunnerList();
+    const list = this.ownRunners(session);
     if (!list) return;
     // With none saved, the first write pins the open sessions to the default
     // computed live, which is a stale guess until the installed-planner probe

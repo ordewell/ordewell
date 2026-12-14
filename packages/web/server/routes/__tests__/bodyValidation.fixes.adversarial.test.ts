@@ -139,6 +139,6 @@ describe('the runner toggle', () => {
     });
 
     expect(res.status).toBe(200);
-    expect(pool.enableRunner).toHaveBeenCalledWith('claude-code', false, undefined);
+    expect(pool.enableRunner).toHaveBeenCalledWith('claude-code', false, undefined, undefined);
   });
 });

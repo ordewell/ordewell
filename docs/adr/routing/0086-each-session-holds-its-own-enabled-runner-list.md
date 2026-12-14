@@ -103,8 +103,11 @@ joins. Just before the default is first written, every session this daemon
 holds that has no list is pinned to the list it was showing, the live default
 (`pinUnlistedSessions`), so that write changes none of them. That write, and a
 pin, wait for the installed-agent probe, whose answer the live default is built
-on. Once a default is saved, every session the daemon opens is seeded and none
-is left to follow it.
+on. A first default another process wrote (VS Code, an older daemon) pins no
+session beforehand: a held session still holding no list once one is saved
+keeps the computed default the first time it is read (`ownRunners`), its
+planner's settings included. Once a default is saved, every session the daemon
+opens is seeded and none is left to follow it.
 
 ### The contract (daemon contract 9)
 
@@ -162,9 +165,11 @@ none paints another session's list.
   sent in it moves the default to its list, once one is saved. A new session,
   Clear and a saved session opened without a list take the saved default;
   with none saved, the session holds no list (dropping the one of the session
-  it replaces) and follows what is installed, read live. A first write of the
-  default made in VS Code pins that window's session alone: a session of
-  another window or of the daemon that holds no list follows the new default.
+  it replaces) and follows what is installed, read live. Once a default is
+  saved, by any window or surface, a session already started that holds no
+  list keeps what is installed as its list (`keepUnsavedDefault`): the
+  settings watcher pins it, and a message sent before the watcher hears the
+  file does too. A bare welcome has started no session, and follows the default.
 
 ## Testing decisions
 
@@ -183,9 +188,6 @@ runner mid-conversation toggle it in the session.
 
 - `accounts.list` answers `enabled` from the default; it takes no session.
 - `RunnersResponse.orchestratorModel` stays the default's planner model.
-- A default written first by another process (VS Code, an older daemon): the
-  sessions this daemon holds with no list follow it, since only this daemon's
-  own first write pins them.
 
 ## Considered options
 
@@ -218,3 +220,6 @@ runner mid-conversation toggle it in the session.
   session the daemon does not hold is refused rather than moving the default
   alone; VS Code leaves a session with no list while no default is saved, and
   `Session.chooseRunners(undefined)` drops a list.
+- 2026-12-15 — a first default written by another window or process no longer
+  moves a session holding no list: VS Code's settings watcher and the daemon's
+  reads pin it to the computed default it was showing.

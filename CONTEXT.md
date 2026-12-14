@@ -3016,7 +3016,8 @@ the user did not send; a toggle naming no session, or a new session's id,
 changes the default alone, and one naming a saved session the daemon does not
 hold is refused (`session_not_found`). With nothing saved, a session holds no
 list and follows the default computed from what is installed, until the first
-write of the default pins it to what it showed. A Desktop window holds a new
+write of the default, by any surface, pins it to what it showed; a VS Code
+window's bare welcome has started no session and follows the default. A Desktop window holds a new
 session's switches over the default until its first message starts it. The model allowlist, Parallel tasks, Full/Guarded and accounts stay
 machine-wide. *Avoid:* "global runners", "the runner setting" for what a
 session offers.

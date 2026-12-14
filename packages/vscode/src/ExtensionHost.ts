@@ -5,7 +5,7 @@ import {
   type IIsolationPreview, type PlannerBackendId, type GlobalRunSettings, type LegacyPlanState, type RunnerId, type Session, type SessionDeps,
 } from '@ordewell/core';
 import { registerCommands, type CommandDeps } from './commands/CommandRegistry';
-import { seedSavedRunners, setRunnerEnabled, windowRunners } from './commands/enabledRunners';
+import { keepUnsavedDefault, seedSavedRunners, setRunnerEnabled, windowRunners } from './commands/enabledRunners';
 import { handleSlashCommand, type SlashDeps } from './commands/SlashParser';
 import { confirmRisks } from './commands/runSettings';
 import { handleSessionMessage, handleStartPlanning, type PlanManagerDeps } from './plan/PlanManager';
@@ -686,9 +686,11 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
 
     // The settings file is shared with the TUI and the daemon: what another
     // surface saves (the run settings, and the default runners while this
-    // window's session holds no list of its own) is drawn here too.
+    // window's session holds no list of its own) is drawn here too. A default
+    // saved first elsewhere leaves a started session on the list it showed.
     shownRunners = JSON.stringify(enabledHere());
     const watchingSettings = services.settingsService.watch(() => {
+      keepUnsavedDefault({ session: requireSession(), config: services.config, settingsService: services.settingsService });
       sendRunSettings();
       // Discovery re-pushes it too, but only when the runners changed; an
       // allowlist saved alone would otherwise never reach the webview.

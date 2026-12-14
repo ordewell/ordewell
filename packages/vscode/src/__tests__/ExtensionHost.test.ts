@@ -164,6 +164,7 @@ function fakeConfig() {
     get rawOrchestratorModel() { return values.rawOrchestratorModel as string; },
     get plannerThinkingEffort() { return values.plannerThinkingEffort as string; },
     get enabledRunners() { return values.enabledRunners as string[]; },
+    get unsavedEnabledRunners() { return values.enabledRunners as string[]; },
     get autonomousMode() { return values.autonomousMode as boolean; },
     get openAiBaseUrl() { return values.openAiBaseUrl as string; },
     get openaiCompatibleBaseUrl() { return values.openaiCompatibleBaseUrl as string; },
@@ -1473,13 +1474,13 @@ describe("a runner pill click changes this window's list and the default", () =>
    * The host with three runners installed and all three saved on, over a temporary settings file.
    * `sharing` another host's file makes this a second window of the same machine.
    */
-  function pillHost(options: { discovery?: Promise<void>; sharing?: { settingsPath: string } } = {}) {
+  function pillHost(options: { discovery?: Promise<void>; sharing?: { settingsPath: string }; nothingSaved?: boolean } = {}) {
     let settingsPath = options.sharing?.settingsPath;
     if (!settingsPath) {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-pills-'));
       dirs.push(dir);
       settingsPath = path.join(dir, 'settings.json');
-      new SettingsService(settingsPath).setEnabledRunners(ALL);
+      if (!options.nothingSaved) new SettingsService(settingsPath).setEnabledRunners(ALL);
     }
     const file = new SettingsService(settingsPath);
     let session: Session | undefined;
@@ -1500,6 +1501,7 @@ describe("a runner pill click changes this window's list and the default", () =>
     // A failed request is reported to the user through the host's notifications.
     Object.assign(h.services.notifications, { error: vi.fn() });
     Object.defineProperty(h.config.config, 'enabledRunners', { get: () => file.getEnabledRunners() ?? defaultEnabledRunners() });
+    Object.defineProperty(h.config.config, 'unsavedEnabledRunners', { get: () => defaultEnabledRunners() });
     const posted = vi.spyOn(chat.provider, 'postMessage');
     let requestCount = 0;
     /** What the webview was last told about the runners: the ids it draws on. */
@@ -1828,6 +1830,30 @@ describe("a runner pill click changes this window's list and the default", () =>
       await vi.waitFor(() => expect(a.planner.service.startConversation).toHaveBeenCalled());
       a.send('one more', ALLOWED);
       await vi.waitFor(() => expect(a.saved()).toEqual(ALLOWED));
+    });
+
+    it('keeps a session the user spoke in on what it showed when another window saves the first default', async () => {
+      const a = pillHost({ nothingSaved: true });
+      const b = pillHost({ sharing: a });
+      await a.start();
+      await b.start();
+      expect(a.saved()).toBeUndefined();
+      const found = defaultEnabledRunners();
+      b.send('build it', ALL);
+      await vi.waitFor(() => expect(b.planner.service.startConversation).toHaveBeenCalled());
+      expect(b.session().enabledRunnerList()).toBeUndefined();
+      const shown = b.shown();
+      const planned = await b.planner.listRunners();
+      expect(shown).toContain('codex');
+
+      const bRead = watched(b);
+      a.setRunnerEnabled('codex', false);
+      await vi.waitFor(() => expect(a.saved()).toEqual(found.filter((r) => r !== 'codex')));
+      await bRead();
+
+      expect(b.session().enabledRunnerList()).toEqual(found);
+      expect(b.shown()).toEqual(shown);
+      expect(await b.planner.listRunners()).toEqual(planned);
     });
 
     const savedPlan = (enabledRunners?: string[]): LegacyPlanState => ({ ...planWithOneTask('old work'), ...(enabledRunners ? { enabledRunners } : {}) });
