@@ -192,8 +192,13 @@ carry the row's `sessionIn` mark: for a session a desktop window joined from
 another daemon, main sends them to the holder, which plans it (amending
 [ADR-0063](../surfaces/0063-the-desktop-app-is-an-electron-client-of-the-shared-daemon.md) H8, which kept settings and models on the app's own daemon). The holder
 is on the same machine as the app's own daemon, so the settings file and the
-catalogs it answers with are that machine's; a key saved in that window is
-saved by the holder. A call that names no session stays on the app's own daemon.
+catalogs it answers with are that machine's. A write is sent there whole, and
+its machine-wide part (keys, endpoints, web-search variables, Parallel tasks,
+the model allowlist, Full/Guarded: all but the planner pick, `run` and the
+`sessionId`) goes to the app's own daemon first, naming no session, since that
+daemon reads saved keys only when it starts and keeps Parallel tasks in its
+environment alone. A refusal there stops the write. A call that names no
+session stays on the app's own daemon.
 
 VS Code runs one session per window in its own process and keeps its choice in
 VS Code's settings (`vsCodePlannerChoice`); it seeds no session choice and its
@@ -276,3 +281,6 @@ starts.
   unusable choice pins its stand-in and says so; the default waits for the
   installed-planner probe behind open sessions' seeds; a joined desktop
   session's planner calls go to its holder (ADR-0063 H8 amended).
+- 2026-12-14 — review round 2: a joined session's settings write also sends
+  its machine-wide part to the app's own daemon; a new session's first message
+  waits for a pick made just before it, so it carries it.

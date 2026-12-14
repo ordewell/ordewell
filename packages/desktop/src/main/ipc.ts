@@ -4,7 +4,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell, typ
 import { parseSshTarget, REMOTE_DAEMON_PORT } from '@ordewell/core/daemon-client';
 import { CHANNELS, EVENTS, type AppInfo, type DaemonStatus, type RemoteConnectView, type RemoteHost, type RemoteImageResult, type ConfirmSpec, type NotificationClick, type NotificationRequest, type StreamDelivery, type StreamEvent, type TerminalDelivery } from '../shared/bridge';
 import { isAppPage } from '../shared/csp';
-import { buildRequest, childStreamPath, liveSessionOf, namingWorkspace, segmentError, sessionStreamPath, type BuildResult, type RouteId } from '../shared/routes';
+import { buildRequest, childStreamPath, liveSessionOf, machineSettingsOf, namingWorkspace, segmentError, sessionStreamPath, type BuildResult, type RouteId } from '../shared/routes';
 import type { DaemonManager } from './daemon/DaemonManager';
 import type { HolderConnections, HolderProxy, HolderSite } from './daemon/holders';
 import type { DaemonProxy } from './daemon/proxy';
@@ -152,8 +152,10 @@ export function registerIpc(deps: IpcDeps): void {
    * machine's.
    */
   function targetOf(event: IpcMainInvokeEvent, sessionId: string | undefined): HolderProxy {
-    const joined = holders.route(event.sender.id, sessionId);
-    if (joined) return joined;
+    return holders.route(event.sender.id, sessionId) ?? ownDaemonOf(event);
+  }
+
+  function ownDaemonOf(event: IpcMainInvokeEvent): HolderProxy {
     const host = hostOf(event);
     return host !== undefined ? deps.remotes.proxy(host) : proxy;
   }
@@ -254,12 +256,25 @@ export function registerIpc(deps: IpcDeps): void {
     return context?.kind === 'workspace' ? context.path : undefined;
   };
   handle(CHANNELS.daemonCall, async (event, routeId, params, body) => {
-    const built = buildRequest(routeId, namingWorkspace(routeId, params, windowWorkspace(event)), body);
+    const named = namingWorkspace(routeId, params, windowWorkspace(event));
+    const built = buildRequest(routeId, named, body);
     if (!built.ok) return { ok: false, error: built.error };
+    const joined = holders.route(event.sender.id, liveSessionOf(routeId, params, body));
+    const own = ownDaemonOf(event);
+    const target = joined ?? own;
+    // A settings write in a joined session: its machine-wide part (keys,
+    // Parallel tasks) is this daemon's too, first, so a refusal stops both.
+    const machine = joined === undefined ? undefined : machineSettingsOf(routeId, body);
+    const builtMachine = machine === undefined ? undefined : buildRequest(routeId, named, machine);
+    if (builtMachine && !builtMachine.ok) return { ok: false, error: builtMachine.error };
     const finish = deps.onDaemonRead?.(routeId as RouteId);
     let ok = false;
     try {
-      const result = await targetOf(event, liveSessionOf(routeId, params, body)).call(built.request);
+      if (builtMachine) {
+        const saved = await own.call(builtMachine.request);
+        if (!saved.ok) return saved;
+      }
+      const result = await target.call(built.request);
       ok = result.ok;
       return result;
     } finally {

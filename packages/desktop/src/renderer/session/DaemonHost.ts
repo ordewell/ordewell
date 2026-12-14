@@ -406,6 +406,8 @@ export class DaemonHost {
   private readonly latestPlannerPick = new Map<string, string>();
   /** A new session's planner pick, until its first message starts the session with it (ADR-0085). */
   private readonly heldPlanner = new HeldPlannerChoice();
+  /** Picks made in a new session that are still being held: its first message waits for them (ADR-0085). */
+  private heldPicks: Promise<unknown> = Promise.resolve();
   /** `/planner <id>` picks join the same queue under ids of the host's own, which no chat pick holds. */
   private slashPlannerPicks = 0;
   /** How the daemon tells this window's queued messages and Stop from another client's. */
@@ -1227,6 +1229,10 @@ export class DaemonHost {
         if (sessionId !== this.sessionId) return;
       }
       if (this.fresh) {
+        // A pick made before this message waits for the session's planner to
+        // be read before it is held: the message carries it all the same.
+        await this.heldPicks;
+        if (sessionId !== this.sessionId) return;
         // The chat sends the runners its pills have on, including a click still
         // being saved; the daemon's list is only the fallback (as VS Code does).
         const chosen = runners ?? this.snapshot.state.enabledRunnerIds;
@@ -1662,7 +1668,7 @@ export class DaemonHost {
     const wasFresh = this.fresh;
     this.latestPlannerPick.set(sessionId, requestId);
     const latest = () => this.latestPlannerPick.get(sessionId) === requestId;
-    const turn = this.plannerPicks.then(async () => {
+    const saved = this.plannerPicks.then(async () => {
       if (!latest()) return;
       try {
         await this.savePlannerPick(sessionId, wasFresh, { provider });
@@ -1671,6 +1677,10 @@ export class DaemonHost {
         // daemon holds, which an earlier, overtaken pick may have changed.
         this.showError(error);
       }
+    });
+    // Queued behind earlier picks, it is not held yet: the first message waits for it there too.
+    if (wasFresh) this.waitBeforeFirstMessage(saved);
+    const turn = saved.then(async () => {
       if (latest()) await this.refreshCatalog();
     });
     this.plannerPicks = turn.catch(() => undefined);
@@ -1694,10 +1704,20 @@ export class DaemonHost {
    * the window has left since, unsent, is gone and its pick with it. Any
    * other is the daemon's to save, for that session alone.
    */
-  private async savePlannerPick(sessionId: string, wasFresh: boolean, change: PlannerChange): Promise<void> {
+  private savePlannerPick(sessionId: string, wasFresh: boolean, change: PlannerChange): Promise<void> {
+    if (sessionId !== this.sessionId || !this.fresh) return this.writePlannerPick(sessionId, wasFresh, change);
     // A new session's pick is built on what the pickers show, which is the
     // session left's until this one's planner is read.
-    if (sessionId === this.sessionId && this.fresh) await this.agents.settled();
+    return this.waitBeforeFirstMessage(this.agents.settled().then(() => this.writePlannerPick(sessionId, wasFresh, change)));
+  }
+
+  /** A pick the new session's first message must carry, though it is not held yet. */
+  private waitBeforeFirstMessage<T>(pick: Promise<T>): Promise<T> {
+    this.heldPicks = Promise.all([this.heldPicks, pick.catch(() => undefined)]);
+    return pick;
+  }
+
+  private async writePlannerPick(sessionId: string, wasFresh: boolean, change: PlannerChange): Promise<void> {
     if (sessionId === this.sessionId && this.fresh) {
       const { state } = this.snapshot;
       this.heldPlanner.pick({

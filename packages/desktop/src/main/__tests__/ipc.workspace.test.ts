@@ -422,3 +422,69 @@ describe('a connect picker whose page is taken down', () => {
     expect(closed).toEqual([]);
   });
 });
+
+/**
+ * A joined session's planner is its holder's to save (ADR-0085), but keys,
+ * endpoints and Parallel tasks are the machine's: the app's own daemon, which
+ * reads ~/.ordewell/.env only when it starts, must hear them too.
+ */
+describe('a joined session\'s machine-wide settings writes', () => {
+  const local: string[] = [];
+  const held: string[] = [];
+  beforeEach(() => {
+    handlers.clear();
+    local.length = 0;
+    held.length = 0;
+    const proxyOf = (into: string[]) => ({
+      call: (request: { path: string; body?: unknown }) => {
+        into.push(`${request.path} ${typeof request.body === 'string' ? request.body : JSON.stringify(request.body ?? null)}`);
+        return Promise.resolve({ ok: true, status: 200, body: {} });
+      },
+      stream: () => () => undefined,
+    });
+    const holder = proxyOf(held);
+    const inert = (): unknown => new Proxy(() => inert(), { get: (_t, key) => (key === 'then' ? undefined : inert()) });
+    registerIpc({
+      appVersion: '0', contract: 1, devOrigin: undefined, daemon: inert(), recents: inert(), projects: inert(), prefs: inert(), updates: inert(), notifications: inert(), terminals: inert(),
+      windows: { contextOf: () => ({ kind: 'workspace', path: '/b' }), openWelcome: () => undefined, broadcast: () => undefined },
+      proxy: proxyOf(local),
+      holders: { route: (_s: number, sessionId: string | undefined) => (sessionId === 'joined' ? holder : undefined) },
+      remotes: inert(), sshHosts: () => [],
+    } as unknown as IpcDeps);
+  });
+  const event = { senderFrame: { parent: null, url: 'app://renderer/index.html' }, sender: { id: 1, on: () => undefined, isDestroyed: () => false, send: () => undefined } } as unknown as IpcMainInvokeEvent;
+  const invoke = (c: string, ...a: unknown[]) => handlers.get(c)!(event, ...a);
+
+  it('a key saved in a joined session reaches the app\'s own daemon', async () => {
+    await invoke(CHANNELS.daemonCall, 'settings.update', undefined, { env: { OPENAI_API_KEY: 'sk-test' }, workspace: '/b', sessionId: 'joined' });
+    expect(local.join('\n')).toMatch(/OPENAI_API_KEY/);
+    // The holder plans for the session, so it is given the key as well.
+    expect(held.join('\n')).toMatch(/OPENAI_API_KEY/);
+  });
+
+  it('Parallel tasks set in a joined session reaches the app\'s own daemon', async () => {
+    await invoke(CHANNELS.daemonCall, 'settings.update', undefined, { env: { ORDEWELL_MAX_PARALLEL: '8' }, workspace: '/b', sessionId: 'joined' });
+    expect(local.join('\n')).toMatch(/ORDEWELL_MAX_PARALLEL/);
+  });
+
+  it('keeps the planner pick and the run settings on the holder, for that session alone', async () => {
+    await invoke(CHANNELS.daemonCall, 'settings.update', undefined, {
+      env: { AI_PROVIDER: 'codex', ORDEWELL_MAX_PARALLEL: '8' }, orchestratorModel: 'o3', plannerThinkingEffort: 'high', run: { maxAttempts: 2 }, workspace: '/b', sessionId: 'joined',
+    });
+    expect(local).toHaveLength(1);
+    expect(JSON.parse(local[0]!.slice(local[0]!.indexOf(' ') + 1))).toEqual({ env: { ORDEWELL_MAX_PARALLEL: '8' }, workspace: '/b' });
+    expect(held.join('\n')).toMatch(/AI_PROVIDER.*codex/);
+  });
+
+  it('sends a planner-only pick in a joined session to the holder alone', async () => {
+    await invoke(CHANNELS.daemonCall, 'settings.update', undefined, { orchestratorModel: 'o3', plannerThinkingEffort: 'high', workspace: '/b', sessionId: 'joined' });
+    expect(local).toEqual([]);
+    expect(held).toHaveLength(1);
+  });
+
+  it('leaves a write in the app\'s own session as one call to its own daemon', async () => {
+    await invoke(CHANNELS.daemonCall, 'settings.update', undefined, { env: { OPENAI_API_KEY: 'sk-test' }, workspace: '/b', sessionId: 'mine' });
+    expect(local).toHaveLength(1);
+    expect(held).toEqual([]);
+  });
+});
