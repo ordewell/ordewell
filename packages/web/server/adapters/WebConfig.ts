@@ -71,7 +71,10 @@ export class WebConfig extends BaseConfig {
   private configuredPlanner(): ConfiguredPlanner {
     const choice = this._plannerChoice();
     if (choice && this.plannerChoiceUsable(choice)) {
-      return { setting: choice.provider, model: choice.model ?? '', effort: choice.effort ?? '', pickedFor: choice.provider };
+      const model = choice.model ?? '';
+      // The session's effort was chosen for its model, not for one only a request names.
+      const effort = this._modelOverride && this._modelOverride !== model ? '' : choice.effort ?? '';
+      return { setting: choice.provider, model, effort, pickedFor: choice.provider };
     }
     const model = process.env.ORCHESTRATOR_MODEL || '';
     const pick = this._pickedModel();

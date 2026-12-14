@@ -11,7 +11,8 @@ import { normalizeCatalog } from '../catalog';
 import { plannerSwitchRecall, uninstalledPlannerRefusal } from '../plannerModelSwitch';
 import type { Action, Effect } from './reducer';
 import { answerWords, type ChatRestored, type MergeYes } from './reducers/shared';
-import type { SessionView } from './state';
+import type { PickedPlanner, SessionView } from './state';
+import { pickOf, type PickEffect } from './reducers/plannerPick';
 import { closeChildLink, openChildLink, sessionLink, shownSession } from './sessionLink';
 import { FIRST_RUN_FEEDBACK_LINE } from './firstRunFeedback';
 import { CLIPBOARD_IMAGE_NAME, droppedPaths, hostClipboardHelpers, keptFile, readClipboardImage, takeDroppedFile, takeFile, type ClipboardHelpers, type ComposerFile, type TakenFile } from './attachFiles';
@@ -323,7 +324,12 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       const { sessionId } = effect;
       dispatch({ type: 'sessionStarted', sessionId, goal: effect.goal });
       try {
-        await converse(deps, sessionId, async () => api.startConversation(sessionId, effect.goal, undefined, workspace, ...await uploaded(deps, sessionId, effect.files)), true);
+        await converse(deps, sessionId, async () => {
+          const files = await uploaded(deps, sessionId, effect.files);
+          return effect.planner
+            ? api.startConversation(sessionId, effect.goal, undefined, workspace, files[0], effect.planner)
+            : api.startConversation(sessionId, effect.goal, undefined, workspace, ...files);
+        }, true);
       } catch (err) {
         // The daemon registers a session before the opening turn runs, so a
         // stopped one — by a force send, whose forced turn carries on — leaves
@@ -660,7 +666,10 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       if (isCliProvider(effect.provider)) {
         const installed = ((await api.getRunners()).runners ?? []).map((r) => r.id);
         const refusal = uninstalledPlannerRefusal(effect.provider, installed, TERMINAL_UI_COMMANDS.pickPlanner);
-        if (refusal) throw new Error(refusal);
+        if (refusal) {
+          dropPick(deps, effect);
+          throw new Error(refusal);
+        }
       }
       // Pushed to the live daemon and written to .env, like every other
       // provider setting. The daemon builds a fresh config per session, so the
@@ -669,10 +678,18 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       // become (remembered for it, that backend's catalog default, or
       // nothing) and this consumes whatever comes back.
       const env: Record<string, string> = { AI_PROVIDER: effect.provider };
-      const settings = await api.updateSettings({ env });
+      let settings: SettingsUpdateResponse;
+      try {
+        settings = await api.updateSettings({ env, ...named(effect) });
+      } catch (err) {
+        // A refused connection is replayed, pick and all; any other answer refused it.
+        if (!isConnectionRefused(err)) dropPick(deps, effect);
+        throw err;
+      }
       const recall = plannerSwitchRecall(settings);
       persistAfterDaemon(deps, { ...env, ORCHESTRATOR_MODEL: recall.model, ORDEWELL_PLANNER_EFFORT: recall.effort });
-      dispatchSettings(deps, { aiProvider: effect.provider, orchestratorModel: recall.model, plannerThinkingEffort: recall.effort });
+      keepPick(deps, effect, { provider: effect.provider, model: recall.model, effort: recall.effort });
+      dispatchSettings(deps, { aiProvider: effect.provider, orchestratorModel: recall.model, plannerThinkingEffort: recall.effort }, effect.sessionId);
       // A switch that landed on no model where the planner has none to choose says why, not that all is ready.
       const runner = runnerForProvider(effect.provider);
       const noPlannerModel = recall.source === 'none' && runner ? normalizeCatalog(await api.getModels()).plannerErrors[runner] : undefined;
@@ -695,24 +712,26 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       const env = { AI_PROVIDER: effect.provider, ORCHESTRATOR_MODEL: effect.modelId, ORDEWELL_PLANNER_EFFORT: effect.effort };
       let settings: SettingsUpdateResponse;
       try {
-        settings = await api.updateSettings({ env });
+        settings = await api.updateSettings({ env, ...named(effect) });
       } catch (err) {
         // The stepper showed the pick before this answer. A refused one, say a
         // runner blocked since its row was read (ADR-0052), is undone by the
         // daemon's own word, and the rows are read again so they show why.
         if (!isConnectionRefused(err)) {
+          dropPick(deps, effect);
           await loadRunners(deps).catch(() => undefined);
-          await reloadSettings(deps);
+          await reloadSettings(deps, effect.sessionId);
         }
         throw err;
       }
       persistAfterDaemon(deps, env);
+      keepPick(deps, effect, { provider: effect.provider, model: effect.modelId, effort: effect.effort });
       dispatchSettings(deps, {
         ...settings,
         aiProvider: effect.provider,
         orchestratorModel: effect.modelId,
         plannerThinkingEffort: effect.effort,
-      });
+      }, effect.sessionId);
       dispatch({ type: 'notice', message: effect.notice, ...(effect.noticeLevel ? { level: effect.noticeLevel } : {}) });
       return;
     }
@@ -728,8 +747,8 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         ? { [endpoint.name]: endpoint.url, [meta.apiKeyEnvVar]: effect.key }
         : effect.key ? { [meta.apiKeyEnvVar]: effect.key } : {};
       // The answer says who plans with the key saved, so the planner row is current at once.
-      const answer = await api.updateSettings({ env });
-      dispatchSettings(deps, answer);
+      const answer = await api.updateSettings({ env, ...named(effect) });
+      dispatchSettings(deps, answer, effect.sessionId);
       for (const [name, value] of Object.entries(env)) deps.setEnvVar(name, value);
       // Deliberately reports the provider, never the key — this line is on screen.
       const what = !endpoint ? 'key' : effect.key ? 'endpoint and key' : 'endpoint';
@@ -753,7 +772,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       const env: Record<string, string> = effect.backend === 'brave'
         ? { ORDEWELL_WEB_SEARCH: 'brave', ORDEWELL_WEB_SEARCH_KEY: effect.key }
         : { ORDEWELL_WEB_SEARCH: 'searxng', ORDEWELL_WEB_SEARCH_URL: effect.url, ORDEWELL_WEB_SEARCH_KEY: effect.key };
-      dispatchSettings(deps, await api.updateSettings({ env }));
+      dispatchSettings(deps, await api.updateSettings({ env, ...named(effect) }), effect.sessionId);
       for (const [name, value] of Object.entries(env)) deps.setEnvVar(name, value);
       // Names the variables, never the key: this line is on screen.
       const saved = Object.keys(env).filter((name) => env[name] !== '');
@@ -767,8 +786,8 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       // null deletes the runner's entry server-side; [] would sit in
       // settings.json as a lingering no-op restriction.
       const ids = effect.modelIds.length > 0 ? effect.modelIds : null;
-      const settings = await api.updateSettings({ modelAllowlist: { [effect.runner]: ids } });
-      dispatchSettings(deps, settings);
+      const settings = await api.updateSettings({ modelAllowlist: { [effect.runner]: ids }, ...named(effect) });
+      dispatchSettings(deps, settings, effect.sessionId);
       dispatch({
         type: 'notice',
         message: effect.modelIds.length
@@ -1165,6 +1184,19 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       });
       return;
   }
+}
+
+// ── Planner picks ────────────────────────────────────────────────────────────
+
+/** A settings write's session, as its body names it: absent with none, which changes the default alone (ADR-0085). */
+const named = ({ sessionId }: { sessionId?: string }): { sessionId?: string } => (sessionId ? { sessionId } : {});
+
+function keepPick(deps: EffectDeps, effect: PickEffect, planner: PickedPlanner): void {
+  if (!effect.sessionId) deps.dispatch({ type: 'plannerAccepted', pick: pickOf(effect), planner });
+}
+
+function dropPick(deps: EffectDeps, effect: PickEffect): void {
+  if (!effect.sessionId) deps.dispatch({ type: 'plannerRefused', pick: pickOf(effect) });
 }
 
 // ── Clipboard ────────────────────────────────────────────────────────────────
