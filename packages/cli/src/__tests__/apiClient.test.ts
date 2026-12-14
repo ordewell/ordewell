@@ -411,6 +411,27 @@ describe('ApiClient — endpoints the TUI drives', () => {
     expect(bodies.map((b) => b.surface)).toEqual(['cli', 'cli', 'cli', 'tui']);
   });
 
+  it('names the planner a new session starts with on the request that creates it, only when one was picked (ADR-0085)', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const server = await startCustomServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => { body += chunk; });
+      req.on('end', () => {
+        bodies.push(JSON.parse(body) as Record<string, unknown>);
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ plan: { tasks: [] } }));
+      });
+    });
+    servers.push(server);
+
+    const tui = new ApiClient(server.port, '/work/app', 'tui');
+    await tui.startConversation('session-1', 'build it', undefined, '/work/app', undefined, { provider: 'codex', model: 'gpt', effort: 'high' });
+    await tui.startConversation('session-2', 'build more', undefined, '/work/app');
+
+    expect(bodies[0].planner).toEqual({ provider: 'codex', model: 'gpt', effort: 'high' });
+    expect(bodies[1]).not.toHaveProperty('planner');
+  });
+
   it('reports a failed runner toggle', async () => {
     const server = await startCustomServer((_req, res) => {
       res.statusCode = 500;

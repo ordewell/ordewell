@@ -6,6 +6,7 @@ import { type ClientSurface, bearerHeaderValue, readDaemonToken, tokenSubprotoco
 import { routeRequest, sessionOf, socketPath, type CallParts, type QueryKeys, type RouteRequest } from './routeRequest';
 import type {
   Attachment,
+  SessionPlannerChoice,
   AttachmentUploadRequest,
   AccountChangeResponse,
   AccountLoginResponse,
@@ -443,10 +444,11 @@ export class ApiClient {
     runners?: string[],
     workspace?: string,
     attachments?: readonly Attachment[],
+    planner?: SessionPlannerChoice,
   ): Promise<PlanResponse['plan']> {
     return this.planOf('plans.converseStart', 'Planning failed', {
       params: { sessionId },
-      body: { goal, runners: runners || undefined, workspace, surface: this.surface, ...withFiles(attachments) },
+      body: { goal, runners: runners || undefined, workspace, surface: this.surface, ...withFiles(attachments), ...(planner ? { planner } : {}) },
     });
   }
 

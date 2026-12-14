@@ -151,10 +151,14 @@ holds the token.**
   - **Routed per session.** The route table marks which routes are a
     session's live ones: its read, the planner, the plan, approvals, task logs
     and child plans. For a session the window joined, main sends those, and its
-    `/ws/session` socket, to the holder. Everything else stays on the app's own
-    daemon: adopting a session (`sessions.load`), the session list, settings,
-    runners and models, and files and git, since a read needs no lease
-    (ADR-0064 R4). A user git action is confirmed there too. ADR-0062's
+    `/ws/session` socket, to the holder. So do the settings and models reads
+    and writes that name the session (`sessionIn`), since its planner choice is
+    the holder's ([ADR-0085](../planner/0085-each-session-plans-with-its-own-planner-choice.md)); such a write's machine-wide part (keys,
+    Parallel tasks and the rest but the planner pick and `run`) goes to the
+    app's own daemon as well. Everything else stays on the app's own
+    daemon: adopting a session (`sessions.load`), the session list, settings
+    and models that name no session, runners, and files and git, since a read
+    needs no lease (ADR-0064 R4). A user git action is confirmed there too. ADR-0062's
     landing interlock still applies, because it reads the holder's `runLive`
     from the lease.
   - **A connection per holder.** A connection to one holder serves every window
@@ -666,3 +670,5 @@ allows script only from the app's own bundle, with no inline script.
 - 2026-11-25 — H11: the `winget` job syncs the token's fork before submitting and stops with GitHub's reason if it cannot, titles a submission `New version` once upstream holds the package, and closes the account's older open submissions as superseded (`scripts/winget-submit.mjs`).
 - 2026-12-05 — H9: `autoInstallOnAppQuit` is set before the download, so Squirrel.Mac stages it and Restart to update installs; an install that fails or never quits brings the daemon back and shows the error.
 - 2026-12-09 — H3, H4: a value an older daemon ignores and answers as without needs no contract raise (a preview's `encoding=base64`); the renderer's policy lets an image or a video load from a `blob:` the page made.
+- 2026-12-14 — H8: settings and models reads and writes naming a joined session go to its holder, whose planner choice it is (ADR-0085).
+- 2026-12-14 — H8: a joined session's settings write sends its machine-wide part (keys, Parallel tasks) to the app's own daemon too.

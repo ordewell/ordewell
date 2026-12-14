@@ -741,8 +741,8 @@ exactly those models, and `ORDEWELL_SMOKE_TIMEOUT_MS` sets the time per task.
 
 | What | Terminal UI | CLI | VS Code |
 | --- | --- | --- | --- |
-| Who plans | `/planner` | `ordewell planner [<provider>]` | The planner bar, or `/planner` |
-| The planner's model and effort | `/planner` (Harness › Model › Effort) | `ordewell model`, `ordewell planner-effort` | The planner bar, or `/planner` |
+| Who plans | `/planner` | `ordewell planner [<provider>]`, for new sessions only | The planner bar, or `/planner` |
+| The planner's model and effort | `/planner` (Harness › Model › Effort) | `ordewell model`, `ordewell planner-effort`, for new sessions only | The planner bar, or `/planner` |
 | Provider keys | `/key-set` | `ordewell key`, `ordewell key set <provider> <key>`, `ordewell key set openai_compatible <base-url> [<key>]` | `/key-set`, or **Ordewell: Configure API Key** |
 | Which runners are on | `/runners` | `ordewell runners [<id> on\|off]` | **Ordewell: Toggle Runner** |
 | Sign a runner in | `/login` | The runner's own CLI | `/login` |
@@ -751,6 +751,21 @@ exactly those models, and `ORDEWELL_SMOKE_TIMEOUT_MS` sets the time per task.
 | Which of a runner's models tasks may be given | `/allowlist` | `ordewell allowlist set\|clear\|show` | `/allowlist`, or **Ordewell: Configure Model Allowlist** |
 | A newly installed runner | `/refresh` | `ordewell refresh` | `/refresh` |
 | A runner's models, discovered again | `/refresh` | `ordewell refresh` | `/refresh` |
+
+The planner, its model and its effort belong to the session you choose them in: another
+open session, in this window or another, keeps its own. A new session starts with the
+planner of the session you used last, and a session you reopen plans with the one it had,
+after a restart too. If that planner can no longer plan (its key removed, its agent
+uninstalled, its model no longer offered), the session plans with the one a new session
+would start with at the moment it stopped, and says so in the session, until it can; it
+says so again when its own plans again. The parallel limit, Full/Guarded and the model
+allowlist stay the same for every session. VS Code keeps one planner per window, in its
+settings.
+
+`ordewell planner`, `ordewell model` and `ordewell planner-effort` name no session, so they
+set only what a new session starts with: no open session, in the terminal UI or the
+desktop app, changes. With no argument, `ordewell planner` shows that starting planner.
+To change an open session's planner, use `/planner` in it, or the planner picker.
 
 The desktop app's planner chat takes the same `/key-set`, `/login` and `/refresh`, and
 its Settings tab holds the planner, the runners and each runner's models. **Set API
@@ -763,8 +778,8 @@ app and VS Code, include one to add a key with `/key-set`.
 
 The terminal UI, the CLI and the desktop app save a key to `~/.ordewell/.env` and
 hand it to the running daemon, which also loads the keys saved there when it starts,
-and the planner `ordewell planner` or `/planner` saved there, so the desktop app plans
-with that pick too.
+and the planner `ordewell planner` or `/planner` saved there, so a new session in the
+desktop app starts with that pick too.
 A variable already exported in your shell takes precedence over that file, and is
 never written to it. A key typed after `ordewell key set` can stay in your shell
 history, which `/key-set` avoids. `/key` still opens the same key entry.

@@ -66,7 +66,8 @@ describe('OrchestratorPool mid-session planner switch', () => {
 
     expect(OpenAiService.prototype.startConversation).toHaveBeenCalledTimes(1);
 
-    await pool.writeSettings({ env: { AI_PROVIDER: 'google', ORCHESTRATOR_MODEL: 'gemini-2.5-pro' } });
+    // Made in this session: the choice is the session's own (ADR-0085).
+    await pool.writeSettings({ env: { AI_PROVIDER: 'google', ORCHESTRATOR_MODEL: 'gemini-2.5-pro' } }, 'session-switch');
 
     await pool.continuePlanning('session-switch', 'Use a token bucket', undefined);
 
@@ -102,7 +103,7 @@ describe('OrchestratorPool mid-session planner switch', () => {
     await pool.startPlanning('session-with-plan', 'Add a limiter', ['claude-code'], workspace);
     expect(pool.getPlan('session-with-plan')?.tasks).toHaveLength(1);
 
-    await pool.writeSettings({ env: { AI_PROVIDER: 'google', ORCHESTRATOR_MODEL: 'gemini-2.5-pro' } });
+    await pool.writeSettings({ env: { AI_PROVIDER: 'google', ORCHESTRATOR_MODEL: 'gemini-2.5-pro' } }, 'session-with-plan');
 
     await pool.continuePlanning('session-with-plan', 'Use a token bucket', undefined);
 

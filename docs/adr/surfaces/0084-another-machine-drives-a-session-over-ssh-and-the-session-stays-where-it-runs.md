@@ -187,7 +187,7 @@ when a TUI and the desktop app share a session on one machine.
 | (b) Queued prompts | A *queued prompt* is held by each surface (`promptHold.ts`, kept by `ConversationViewHost` and by the TUI's `queuedPrompts`) and posted only to its own view. A message that reaches the daemon mid-turn waits in `PlanTurns` as a `pendingTurn`, saved but not announced. | The queue every client sees is announced in a frame, so a prompt held on one client is drawn on all. |
 | (c) Stop | Stop gives the stopping client's held prompts back to its input. Another client's held prompts survive, and that client sends them as a new turn once it sees the turn end (`DaemonHost`'s release, the TUI's `drainQueue`). In the daemon, `PlanTurns.stopQueued` drops every user message still waiting, whichever client sent it. The waiting supervisor wake-ups go too only when the turn is still waiting at the planner gate or for a slot. A paused planner's Stop (`dropPause`) drops the waiting user messages too. | A Stop on one client stops the turn and leaves another client's queued prompts and waiting messages queued. |
 | (d) Plan edits | The task and card-edit routes in `routes/plans.ts` carry no plan revision; `PlanEditor` applies the last write per field. It has guards, such as `requireUnstarted`, the refusal to retarget a live task and some refused removals, but none checks whether the client's plan is stale. | The plan carries a revision, a client sends the one it edited, and a stale edit is refused with the newer plan, through the `mutate` seam. |
-| (e) Settings | `PATCH /api/settings` and `updateRunSettings` emit no frame; only `accounts_changed` exists. Some clients write the settings file themselves (the TUI's and the CLI's `setAutonomousMode`), and one machine can run several daemons. The TUI watches the file (`SettingsService.watch`), which works on one machine only. The desktop re-reads on window focus. Some settings are not in that file. A `PATCH` puts an env change (the parallel limit, a provider key, the planner choice) in that daemon's `process.env`. Of these the daemon saves only provider keys, endpoints and web-search settings, to `~/.ordewell/.env`. | Each daemon sends its clients a settings frame after every settings write it takes, env changes included. It also sends one when the settings file changes under it (`SettingsService.watch`). An env-held setting lives in one daemon's process, so the watch does not carry it to another daemon on that machine (question 19). |
+| (e) Settings | `PATCH /api/settings` and `updateRunSettings` emit no frame; only `accounts_changed` exists. Some clients write the settings file themselves (the TUI's and the CLI's `setAutonomousMode`), and one machine can run several daemons. The TUI watches the file (`SettingsService.watch`), which works on one machine only. The desktop re-reads on window focus. Some settings are not in that file. A `PATCH` puts an env change (the parallel limit, a provider key, the default planner choice a new session starts from) in that daemon's `process.env`; a planner change named with a session the daemon holds is that session's, saved with its plan ([ADR-0085](../planner/0085-each-session-plans-with-its-own-planner-choice.md)). Of the env changes the daemon saves only provider keys, endpoints and web-search settings, to `~/.ordewell/.env`. | Each daemon sends its clients a settings frame after every settings write it takes, env changes included. It also sends one when the settings file changes under it (`SettingsService.watch`). An env-held setting lives in one daemon's process, so the watch does not carry it to another daemon on that machine (question 19). |
 
 No planner message, approval or plan edit records which client or machine it
 came from today: a `ConversationMessage` has a `role`, a `PendingPlanTurn` a
@@ -361,9 +361,11 @@ The decisions above left these open.
     Ordewell there when it is older, and `ordewell stop --server` when only the
     running daemon there is behind its installed Ordewell.
 19. **Env-held settings across daemons.** They do not reach another daemon. The
-    parallel limit, provider keys and the planner choice change in the daemon
-    that took the write, and its clients hear of it; another daemon on that
-    machine and that daemon's clients do not.
+    parallel limit, provider keys and the default planner choice change in the
+    daemon that took the write, and its clients hear of it; another daemon on
+    that machine and that daemon's clients do not. A session's own planner
+    choice is saved with its plan (ADR-0085), so whichever daemon opens the
+    session next plans with it.
 
 ## Out of scope
 
@@ -407,3 +409,6 @@ Later steps, each to get its own GitHub issue:
 - 2026-12-11 — the project menu's *Connect to a machine…* offers the setup
   helper too, in every window on this computer (M13), where 0.16.2 kept it to
   the Welcome window.
+- 2026-12-14 — the planner choice a settings write changes is the default a new
+  session starts from, or the session's own when the write names a session the
+  daemon holds (ADR-0085).

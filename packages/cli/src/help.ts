@@ -116,9 +116,10 @@ Per-task assignment (omit the value to list the options):
   ordewell task-ops <id> [on|off]      Make a task an ops task (runs in your checkout once its dependencies are merged) or a change task
 
 Planner, models and runners:
-  ordewell planner [<provider>]   Choose who plans: an API provider or a coding agent (no API key)
-  ordewell model [set <id>]       (headless) Show or set the planner model; /planner covers it in the TUI and VS Code
-  ordewell planner-effort [lvl]   (headless) Thinking effort for a coding-agent planner; /planner covers it
+  ordewell planner [<provider>]   Choose who plans in new sessions: an API provider or a coding agent (no API key);
+                                  an open session keeps its own, which /planner in it changes
+  ordewell model [set <id>]       (headless) Show or set the planner model new sessions start with; /planner covers it in the TUI and VS Code
+  ordewell planner-effort [lvl]   (headless) Thinking effort new sessions' coding-agent planner starts with; /planner covers it
   ordewell key [set <p> <key>]    Show which providers have a key, or store one;
                                   Custom takes its endpoint: set openai_compatible <base-url> [<key>]
   ordewell runners [<id> on|off]  Enable or disable runners (${runnerIdList()})

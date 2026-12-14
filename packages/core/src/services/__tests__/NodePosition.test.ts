@@ -601,11 +601,11 @@ describe('what a node may do and whom it answers to', () => {
 describe('childSessionDeps', () => {
   afterEach(() => resetRunnerAuth());
 
-  const childDeps = (signIn: SessionSignIn | undefined, host: { modelResolver?: ModelResolver } = {}) => {
+  const childDeps = (signIn: SessionSignIn | undefined, host: { modelResolver?: ModelResolver; spawnEnv?: SessionDeps['spawnEnv'] } = {}) => {
     const deps = {
       config: { aiProvider: 'claude-code' }, fsAdapter: { rootedAt: () => ({}) },
       registry: {}, modelResolver: host.modelResolver ?? {}, runner: {}, workspaceRoot: () => '/workspace',
-      settings: () => ({}), ...(signIn ? { signIn } : {}),
+      settings: () => ({}), ...(signIn ? { signIn } : {}), ...(host.spawnEnv ? { spawnEnv: host.spawnEnv } : {}),
     } as unknown as SessionDeps;
     const spec = {
       task: { title: 'delegated task', assignedRunner: 'claude-code' },
@@ -634,6 +634,12 @@ describe('childSessionDeps', () => {
     await verifyRunnerSignIn('claude-code', { installation: signIn!.installation });
 
     expect(recordedRunnerAuth('claude-code', child)?.state).toBe('signed-in');
+  });
+
+  // A child's processes are the root session's work: they name its planner (ADR-0085).
+  it('spawns the child\'s processes with the root session\'s planner variables', () => {
+    const spawnEnv = () => ({ AI_PROVIDER: 'openrouter' });
+    expect(childDeps(undefined, { spawnEnv }).spawnEnv).toBe(spawnEnv);
   });
 
   it('gives the child no probe when the host cannot scope one to its worktree', () => {

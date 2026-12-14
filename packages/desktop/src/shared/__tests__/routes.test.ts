@@ -185,7 +185,18 @@ describe('liveSessionOf', () => {
     expect(liveSessionOf('sessions.delete', { id: 's1', workspace: '/w' })).toBeUndefined();
     expect(liveSessionOf('files.tree', { workspace: '/w', sessionId: 's1', scope: 'checkout' })).toBeUndefined();
     expect(liveSessionOf('git.status', { workspace: '/w' })).toBeUndefined();
-    expect(liveSessionOf('settings.get', { workspace: '/w', sessionId: 's1' })).toBeUndefined();
+    expect(liveSessionOf('settings.get', { workspace: '/w' })).toBeUndefined();
+    expect(liveSessionOf('settings.update', undefined, { env: { OPENAI_API_KEY: 'k' } })).toBeUndefined();
+  });
+
+  // A session's planner choice is its live host's (ADR-0085): the picker of a
+  // joined session reads and sets the planner the holder plans it with.
+  it('names the session whose planner a settings or models call answers for', () => {
+    expect(liveSessionOf('settings.get', { workspace: '/w', sessionId: 's1' })).toBe('s1');
+    expect(liveSessionOf('models.list', { workspace: '/w', cached: '1', sessionId: 's1' })).toBe('s1');
+    expect(liveSessionOf('settings.update', undefined, { env: { AI_PROVIDER: 'codex' }, workspace: '/w', sessionId: 's1' })).toBe('s1');
+    // Only where the row says the id is: a param of the same name elsewhere names nothing.
+    expect(liveSessionOf('settings.update', { sessionId: 's1' }, { env: { AI_PROVIDER: 'codex' } })).toBeUndefined();
   });
 
   it('names none for a route it does not know or params that are not an object', () => {

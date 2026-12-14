@@ -275,7 +275,8 @@ export function newSession(state: TuiState): Step {
   // Prompts belong to the session that raised them; the old planner is gone
   // and its pending requests deny on their own timeout. The welcome it opens
   // onto names the commit runs fork from, which a merge may have moved.
-  return step(leaveSession(state), [...closeEffects, { type: 'loadIsolationPreview' }]);
+  // With no session to leave, a pick held for the next one stays held.
+  return step(leaveSession(state, state.sessionId ? [] : ['pickedPlanner']), [...closeEffects, { type: 'loadIsolationPreview' }]);
 }
 
 function setPlanner(state: TuiState, args: string[]): Step {

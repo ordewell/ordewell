@@ -105,7 +105,8 @@ async function showPlanners(api: ApiClient): Promise<void> {
     console.log(`  ${marker(id === current)} ${id.padEnd(14)} ${meta.label}${configured ? '' : `  (no ${meta.apiKeyEnvVar})`}`);
   }
 
-  console.log(`\n  * = current. Set with: ordewell planner <id>`);
+  // No session is named, so this is the default (ADR-0085): an open session plans with its own.
+  console.log(`\n  * = what a new session starts with; an open session keeps its own, which /planner in it changes. Set with: ordewell planner <id>`);
 }
 
 function marker(selected: boolean): string {
