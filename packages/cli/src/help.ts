@@ -123,6 +123,7 @@ Planner, models and runners:
   ordewell key [set <p> <key>]    Show which providers have a key, or store one;
                                   Custom takes its endpoint: set openai_compatible <base-url> [<key>]
   ordewell runners [<id> on|off]  Enable or disable runners (${runnerIdList()})
+                                  for new sessions; --session-id <id> shows and changes that session's own list
   ordewell allowlist set|clear|show       Limit which models a runner may use
   ordewell accounts [list|add|rename|remove|login]  Several sign-ins for one agent, each its own runner
                                   (add claude-code Work [--home ~/.claude-work]; login claude-code:work)

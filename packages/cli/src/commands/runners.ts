@@ -1,17 +1,31 @@
 import { HEADLESS_CLI_SIGN_IN, SettingsService, autonomyLevelLabel, codexSandboxNotice, describeRunnerSignIn, parseAutonomyLevel } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
-import { positionals } from '../utils';
+import { expandSessionId, flag, flagGiven, positionals, workspaceOf } from '../utils';
 import { connect, fail, fetchCatalog, headlessSignedOut } from './shared';
 
-const USAGE = 'Usage: ordewell runners [<runner-id> on|off]';
+const USAGE = 'Usage: ordewell runners [<runner-id> on|off] [--session-id <id>]';
 
 export async function handleRunners(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   const [runner, toggle] = positionals(subArgs);
+  const workspace = workspaceOf(subArgs);
+  const named = flag(subArgs, '--session-id');
+  // A flag given no id would otherwise read as absent, and change the default instead.
+  if (flagGiven(subArgs, '--session-id') && (!named || named.startsWith('--'))) fail(USAGE);
   const api = await connect(subArgs, injectedApi);
 
+  const sessionId = named ? expandSessionId(named, workspace) : undefined;
+  if (sessionId) {
+    // The daemon reads and changes the list of a session it holds, and answers for the default otherwise (ADR-0086).
+    try {
+      await api.adoptSession(sessionId, workspace);
+    } catch (err) {
+      fail(`Failed to load session: ${(err as Error).message}`);
+    }
+  }
+  const state = await api.getRunners(undefined, sessionId ? { sessionId } : undefined);
+
   if (!runner) {
-    const state = await api.getRunners();
-    console.log('\nRunners\n');
+    console.log(sessionId ? `\nRunners in ${sessionId}\n` : '\nRunners\n');
     for (const r of state.runners) {
       // A provider runner shares its name with the API planner (ADR-0070), so the row says it is the built-in runner.
       const kind = r.provider ? '  (built-in runner, on its API key)' : '';
@@ -23,11 +37,12 @@ export async function handleRunners(subArgs: string[], injectedApi?: ApiClient):
     // catalog that cannot be read leaves the list as it is.
     const notice = codexSandboxNotice((await fetchCatalog(api).catch(() => null))?.modesByRunner);
     if (notice) console.log(`\n  ${notice.line}\n  ${notice.docs}`);
-    console.log(`\n  ✓ = offered to the planner. ${USAGE}`);
+    console.log(sessionId
+      ? `\n  ✓ = offered to this session's planner. ${USAGE}`
+      : `\n  ✓ = what a new session starts with; an open session keeps its own, which --session-id <id> shows and changes.\n  ${USAGE}`);
     return;
   }
 
-  const state = await api.getRunners();
   const known = state.runners.find((r) => r.id === runner);
   if (!known) {
     fail(`Unknown runner: ${runner}`, `Enabled or not, this daemon knows: ${state.runners.map((r) => r.id).join(', ')}`);
@@ -36,8 +51,11 @@ export async function handleRunners(subArgs: string[], injectedApi?: ApiClient):
   const enabled = toggle === undefined ? !known.enabled : toggle === 'on' ? true : toggle === 'off' ? false : null;
   if (enabled === null) fail(USAGE);
 
-  await api.setRunnerEnabled(runner, enabled);
-  console.log(`${runner} ${enabled ? 'enabled' : 'disabled'}.`);
+  await api.setRunnerEnabled(runner, enabled, sessionId);
+  const done = `${runner} ${enabled ? 'enabled' : 'disabled'}`;
+  console.log(sessionId
+    ? `${done} in ${sessionId}, and for new sessions.`
+    : `${done} for new sessions. An open session keeps its own list: add --session-id <id> to change one.`);
 }
 
 const AUTO_USAGE = 'Usage: ordewell auto [full|guarded]';
@@ -78,7 +96,8 @@ export async function handleRefresh(subArgs: string[], injectedApi?: ApiClient):
   const [runners, catalog] = await Promise.all([api.getRunners(), fetchCatalog(api, { refresh: true })]);
 
   const enabled = runners.runners.filter((r) => r.enabled).map((r) => r.id);
-  console.log(`Runners: ${enabled.length} enabled${enabled.length ? ` (${enabled.join(', ')})` : ''} of ${runners.runners.length}.`);
+  // No session is named, so this is the default (ADR-0086).
+  console.log(`Runners: ${enabled.length} enabled for new sessions${enabled.length ? ` (${enabled.join(', ')})` : ''} of ${runners.runners.length}.`);
   console.log(`Models: ${catalog.models.length} executor, ${catalog.orchestratorModels.length} planner.`);
   console.log(`Providers with a working key: ${catalog.providers.length ? catalog.providers.join(', ') : 'none'}.`);
 

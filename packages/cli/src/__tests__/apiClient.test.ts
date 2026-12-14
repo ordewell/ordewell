@@ -443,6 +443,29 @@ describe('ApiClient — endpoints the TUI drives', () => {
     await expect(new ApiClient(server.port).setRunnerEnabled('opencode', true)).rejects.toThrow('nope');
   });
 
+  it('names the session whose runner list it reads, changes or opens with (ADR-0086)', async () => {
+    const seen: { url: string; body: string }[] = [];
+    const server = await startCustomServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        seen.push({ url: req.url ?? '', body });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, runners: [], orchestratorModel: '', plan: { tasks: [] } }));
+      });
+    });
+    servers.push(server);
+    const api = new ApiClient(server.port, '/ws');
+
+    await api.getRunners(undefined, { sessionId: 's1' });
+    await api.setRunnerEnabled('opencode', false, 's1');
+    await api.startConversation('s2', 'goal', undefined, '/ws', undefined, undefined, ['codex']);
+
+    expect(seen[0].url).toBe('/api/runners?workspace=%2Fws&sessionId=s1');
+    expect(JSON.parse(seen[1].body)).toEqual({ enabled: false, sessionId: 's1' });
+    expect(JSON.parse(seen[2].body).enabledRunners).toEqual(['codex']);
+  });
+
   it('reads a structured task’s saved log: its attempts, then one attempt’s events', async () => {
     const urls: string[] = [];
     const server = await startCustomServer((req, res) => {

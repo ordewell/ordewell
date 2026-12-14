@@ -19,8 +19,10 @@ async function fakeDaemon(state: {
   settings?: Record<string, unknown>;
   models?: unknown;
   runners?: unknown;
-} = {}): Promise<{ port: number; close: () => void; sent: Recorded[] }> {
+  refuseLoad?: boolean;
+} = {}): Promise<{ port: number; close: () => void; sent: Recorded[]; asked: string[] }> {
   const sent: Recorded[] = [];
+  const asked: string[] = [];
   const settings = {
     orchestratorModel: '',
     aiProvider: 'openrouter',
@@ -35,6 +37,12 @@ async function fakeDaemon(state: {
     req.on('end', () => {
       const body = raw ? JSON.parse(raw) : undefined;
       if (req.method !== 'GET') sent.push({ method: req.method!, url: req.url!, body });
+      asked.push(`${req.method} ${req.url}`);
+      if (state.refuseLoad && req.url?.includes('/load')) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Session not found' }));
+        return;
+      }
       const json = (data: unknown) => {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(data));
@@ -62,7 +70,7 @@ async function fakeDaemon(state: {
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address();
-  return { port: typeof addr === 'object' && addr ? addr.port : 0, close: () => server.close(), sent };
+  return { port: typeof addr === 'object' && addr ? addr.port : 0, close: () => server.close(), sent, asked };
 }
 
 async function capture(fn: () => Promise<void> | void) {
@@ -721,6 +729,61 @@ describe('ordewell runners', () => {
     const { handleRunners } = await import('../runners');
     await capture(() => handleRunners(['claude-code'], new ApiClient(d.port)));
     expect(d.sent.find((r) => r.method === 'PUT')!.body).toEqual({ enabled: false });
+    d.close();
+  });
+
+  it('without --session-id changes the default alone, and says so', async () => {
+    const d = await fakeDaemon({ runners });
+    const { handleRunners } = await import('../runners');
+    const { stdout } = await capture(() => handleRunners(['claude-code', 'off'], new ApiClient(d.port)));
+    expect(d.sent.map((r) => r.method)).toEqual(['PUT']);
+    expect(d.sent[0].body).toEqual({ enabled: false });
+    expect(stdout).toBe('claude-code disabled for new sessions. An open session keeps its own list: add --session-id <id> to change one.');
+    d.close();
+  });
+
+  it('with --session-id opens that session on the daemon and changes its list, the default following', async () => {
+    const d = await fakeDaemon({ runners });
+    const { handleRunners } = await import('../runners');
+    const { stdout } = await capture(() => handleRunners(['--session-id', 'session-1', 'claude-code', 'off'], new ApiClient(d.port)));
+    expect(d.sent.map((r) => `${r.method} ${r.url.split('?')[0]}`)).toEqual(['POST /api/sessions/session-1/load', 'PUT /api/runners/claude-code']);
+    expect(d.sent[1].body).toEqual({ enabled: false, sessionId: 'session-1' });
+    expect(d.asked.filter((r) => r.startsWith('GET /api/runners'))).toEqual([expect.stringContaining('sessionId=session-1')]);
+    expect(stdout).toBe('claude-code disabled in session-1, and for new sessions.');
+    d.close();
+  });
+
+  it('says whose list it prints', async () => {
+    const d = await fakeDaemon({ runners });
+    const { handleRunners } = await import('../runners');
+    const plain = await capture(() => handleRunners([], new ApiClient(d.port)));
+    expect(plain.stdout).toContain('✓ = what a new session starts with; an open session keeps its own, which --session-id <id> shows and changes.');
+    expect(d.sent).toEqual([]);
+
+    const named = await capture(() => handleRunners(['--session-id', 'session-1'], new ApiClient(d.port)));
+    expect(named.stdout).toContain('Runners in session-1');
+    expect(named.stdout).toContain("✓ = offered to this session's planner.");
+    expect(d.asked.filter((r) => r.startsWith('GET /api/runners')).at(-1)).toContain('sessionId=session-1');
+    d.close();
+  });
+
+  it('changes nothing for a session the daemon cannot open', async () => {
+    const d = await fakeDaemon({ runners, refuseLoad: true });
+    const { handleRunners } = await import('../runners');
+    const { stderr, exitCode } = await capture(() => handleRunners(['claude-code', 'off', '--session-id', 'session-9'], new ApiClient(d.port)));
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain('Failed to load session');
+    expect(d.sent.filter((r) => r.method === 'PUT')).toEqual([]);
+    d.close();
+  });
+
+  it('refuses --session-id with no id, rather than changing the default', async () => {
+    const d = await fakeDaemon({ runners });
+    const { handleRunners } = await import('../runners');
+    const { stderr, exitCode } = await capture(() => handleRunners(['claude-code', 'off', '--session-id'], new ApiClient(d.port)));
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain('Usage: ordewell runners');
+    expect(d.sent).toEqual([]);
     d.close();
   });
 
