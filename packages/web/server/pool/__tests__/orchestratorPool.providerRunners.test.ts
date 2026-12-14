@@ -26,7 +26,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'ordewell-provider-runners-'));
   restoreEnv = setEnv({
     ...Object.fromEntries(CREDENTIALS.map((name) => [name, undefined])),
-    AI_PROVIDER: undefined, ORCHESTRATOR_MODEL: undefined, ORDEWELL_ENABLED_RUNNERS: undefined, ORDEWELL_MAX_PARALLEL: undefined,
+    AI_PROVIDER: undefined, ORCHESTRATOR_MODEL: undefined, ORDEWELL_PLANNER_EFFORT: undefined, ORDEWELL_ENABLED_RUNNERS: undefined, ORDEWELL_MAX_PARALLEL: undefined,
     ORDEWELL_CLAUDE_CODE_ENABLED: undefined, ORDEWELL_CODEX_ENABLED: undefined, ORDEWELL_OPENCODE_ENABLED: undefined,
     ORDEWELL_SETTINGS_PATH: join(dir, 'settings.json'),
   });
@@ -112,13 +112,33 @@ describe('a provider key set through the daemon', () => {
     const saved = readFileSync(globalEnvFile(), 'utf8');
     expect(saved).toContain('OPENROUTER_API_KEY=sk-or-saved\n');
     expect(saved).toContain('OPENROUTER_BASE_URL=http://127.0.0.1:1/v1\n');
-    // Only credentials: anything else a write sets is this daemon's alone.
-    expect(saved).not.toContain('ORDEWELL_MAX_PARALLEL');
+    // Parallel tasks is saved beside them, so a daemon started again keeps it.
+    expect(saved).toContain('ORDEWELL_MAX_PARALLEL=2\n');
     if (process.platform !== 'win32') expect(statSync(globalEnvFile()).mode & 0o777).toBe(0o600);
 
     const restarted: NodeJS.ProcessEnv = {};
     loadSavedCredentials(restarted);
     expect(restarted).toMatchObject({ OPENROUTER_API_KEY: 'sk-or-saved', OPENROUTER_BASE_URL: 'http://127.0.0.1:1/v1' });
+  });
+
+  // Bug: the desktop's planner and Parallel tasks picks lived in the daemon's
+  // environment only, so every daemon restart went back to the defaults.
+  it('saves the planner and Parallel tasks it was given, replacing an older pick, and loads them on the next start', async () => {
+    writeFileSync(globalEnvFile(), 'AI_PROVIDER=codex\nORCHESTRATOR_MODEL=old\nORDEWELL_MAX_PARALLEL=9\n');
+    const p = pool();
+    await p.writeSettings({ env: { AI_PROVIDER: 'claude-code', ORCHESTRATOR_MODEL: 'opus', ORDEWELL_PLANNER_EFFORT: 'high', ORDEWELL_MAX_PARALLEL: '3' } });
+    p.destroyAll();
+
+    const restarted: NodeJS.ProcessEnv = {};
+    loadSavedPlannerChoice(restarted);
+    expect(restarted).toEqual({ AI_PROVIDER: 'claude-code', ORCHESTRATOR_MODEL: 'opus', ORDEWELL_PLANNER_EFFORT: 'high', ORDEWELL_MAX_PARALLEL: '3' });
+  });
+
+  it('does not save an inherited planner or Parallel tasks value', async () => {
+    const p = pool();
+    await p.writeSettings({ env: { AI_PROVIDER: 'claude-code', ORDEWELL_MAX_PARALLEL: '3' }, inherited: true });
+    p.destroyAll();
+    expect(() => readFileSync(globalEnvFile(), 'utf8')).toThrow();
   });
 
   it('saves the web-search backend and key the user set as it saves a provider key, and loads them on the next start (ADR-0027)', async () => {

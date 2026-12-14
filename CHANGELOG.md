@@ -8,6 +8,13 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- The desktop app now keeps the planner (runner, model and effort) and Parallel
+  tasks across a restart or an update. They are saved to `~/.ordewell/.env`, as
+  the CLI and the TUI already did, and a pick made in the app replaces an older
+  one saved from there. A variable set in the environment at launch still wins.
+
 ## [0.17.1] - 2026-12-12
 
 This release makes the desktop app's Markdown preview show a README the way

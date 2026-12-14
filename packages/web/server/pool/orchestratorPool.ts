@@ -138,7 +138,7 @@ import { HeldOutput, SLOW_SOCKET_BYTES } from './heldOutput';
 import { WebConfig, type PlannerPick } from '../adapters/WebConfig';
 import { daemonPlannerChoice, PLANNER_CHOICE_ENV } from '../adapters/daemonPlannerChoice';
 import { scanWorkspaces as scanWorkspacesImpl } from '../utils/workspaceScanner';
-import { isSavedCredential, saveCredentials } from '../utils/savedCredentials';
+import { isSavedCredential, saveChoices, saveCredentials } from '../utils/savedCredentials';
 import { PoolFileSystem } from '../adapters/PoolFileSystem';
 import { PoolAwareRunner } from '../adapters/PoolAwareRunner';
 import type { ClientSurface, GeneratePlanOptions, RunnerRegistry as CoreRunnerRegistry, IRunner, SessionSignIn } from '@ordewell/core';
@@ -1144,6 +1144,7 @@ export class OrchestratorPool {
       store: daemonPlannerChoice({
         config: () => this.plannerConfig(undefined, workspace),
         memory: this.plannerModelMemory,
+        persist: (env) => { saveChoices(env); },
         notePick: (model, provider) => { this.pickedModel = { model, provider, workspace: workspaceKey(workspace) }; },
       }),
       catalogs: this.resolverFor(workspace),
@@ -1195,7 +1196,13 @@ export class OrchestratorPool {
       // A key a surface set outlives this daemon. An inherited write is the
       // environment the client was started under, which may hold a key the
       // shell exported for its own life only: it is never written to disk.
-      if (saved && changes.inherited !== true) unsavedEnvKeys = saveCredentials(envChanges);
+      if (changes.inherited !== true) {
+        if (saved) unsavedEnvKeys = saveCredentials(envChanges);
+        // Parallel tasks too (ADR-0030); the planner's own pick is saved where it is applied.
+        if (envChanges.ORDEWELL_MAX_PARALLEL !== undefined) {
+          saveChoices({ ORDEWELL_MAX_PARALLEL: envChanges.ORDEWELL_MAX_PARALLEL });
+        }
+      }
       // The scheduler reads the limit on every tick, but a raised one would
       // only be seen at the next verdict; the runs waiting for a slot start now.
       if (envChanges.ORDEWELL_MAX_PARALLEL !== undefined) {
