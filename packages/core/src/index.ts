@@ -297,6 +297,9 @@ export type {
   RunActivity,
   ChildPlanEntry,
   ChildPlanView,
+  PlannerTurnFrame,
+  PlannerTurnReplay,
+  TranscriptWritten,
   ChildMessageOutcome,
   ChildTaskControl,
   ChildControlOutcome,
@@ -304,7 +307,7 @@ export type {
 export { EMPTY_RUN, reduceRun } from './services/runView';
 export { ChildDirectory, type ChildFrame, type ChildPlanHandle } from './services/ChildDirectory';
 export { IDLE_ACTIVITY } from './services/SessionMessage';
-export { serializeTask, serializeTaskStatus, serializePlan, surfacePlan, surfacePlanState, executionSummary, everyTaskPassed, truncateCheckpointSummary, CHECKPOINT_TRUNCATE_LENGTH, type ExecutionSummary } from './services/SessionMessage';
+export { beforeOpenTurn, serializeTask, serializeTaskStatus, serializePlan, surfacePlan, surfacePlanState, executionSummary, everyTaskPassed, truncateCheckpointSummary, CHECKPOINT_TRUNCATE_LENGTH, type ExecutionSummary } from './services/SessionMessage';
 export { blockingFailures, repeatingChecks, planBlocks, type BlockingSubject, type PlanBlocks } from './services/blocking';
 export { AFTER_ALL, AFTER_ALL_TEXT, afterAllReader, resolveAfterAll, waitsOnAll, type AfterAllSubject } from './services/AfterAll';
 export { notifyCommandOf } from './services/escalationNotifier';

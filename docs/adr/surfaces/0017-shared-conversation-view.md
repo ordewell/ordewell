@@ -103,6 +103,47 @@ own presentation; it never re-derives the conversation from raw messages.
   deliberately leaves out thinking and everything that streamed and never settled —
   no `transcriptAt` beyond what the transcript itself records, and no reliance
   on the in-flight view. What reload shows is what was saved, not what was seen.
+  The one exception is the planner turn still running, which a surface that
+  (re)joins draws as a surface attached from its start does: the same rows in
+  the same order, each once, then and through the rest of the turn. Core's
+  `OpenTurnRecord` hears every broadcast of the session and keeps what the
+  conversation has shown since the open turn started: its start, then its tool
+  calls and results, subagents, skill loads, compactions, reply text, plan
+  display and reasoning, and whoever's they are, planner messages, command
+  and machine actions and approval cards, in the order they went out, each run
+  of deltas folded into one frame, retracted text taken back, only the latest
+  usage line kept. It reads how many entries the transcript held as the turn
+  started (`transcriptFrom`). Until the turn's reply lands, a surface draws the
+  transcript only up to there (`beforeOpenTurn`): whatever the transcript
+  gained while the turn ran (the inputs a planner tool's change in mid-turn
+  lands, that change's line, a compaction's checkpoint, a command's record, a
+  skill the planner loaded) is drawn by the record's frames where it went out,
+  and a plan broadcast's transcript is kept as only the entries past that
+  point no earlier broadcast of the turn carried (`TranscriptWritten`,
+  `transcript_written`, never broadcast), so the record grows with what the
+  turn wrote, not with its square; a surface folds it into its conversation as
+  it folded that broadcast, and an entry folded again would draw nothing more. The
+  reply's landing writes everything, in the tick it writes it, so the record
+  keeps only the bare start, without `transcriptFrom`, until
+  `planner_turn_ended`: a read then is a reload like any other. A daemon hands
+  it on as `plannerTurn` (`PlannerTurnReplay`) on `SessionResponse`,
+  `AdoptSessionResponse` and a child plan's `ChildPlanView`, read in the tick
+  the transcript and the stream position are, so every frame is in exactly
+  one of the three. The surface draws the transcript as cut, feeds these
+  frames into its conversation alone (the run is the load's), then the held
+  frames past the position, and a frame at or below it is still dropped. The
+  approval cards a socket's greeting snapshot says still wait are put back
+  after them when the load covers that snapshot, as the TUI does, so a card
+  the turn waits on is drawn once. A surface reading a daemon without the
+  field opens the turn from `plannerTurnId` alone and draws the whole
+  transcript, as before, and a surface that ignores the field draws as it did.
+  Memory is bounded by the turn: reasoning past 256 KiB of text goes first,
+  oldest frame first (`REPLAY_REASONING_CAP`), and the one a turn still
+  streams into, alone past it, keeps its latest text led by `…`
+  (`REASONING_CUT`); tool rows and reply text are never dropped, and the
+  record is cleared when the turn ends. A run notice a surface words itself
+  from the run (a task started, the run finished) is no frame of the record,
+  as it is no entry of the transcript: a joining surface lacks it.
 - **Expansion is surface state, collapsed by default (X1).** A command row
   reads `Name(keyArg)` with a short preview, and a subagent is one line and its
   digest. The TUI keeps one detail toggle, ctrl+o, that shows every block's
@@ -335,3 +376,5 @@ the same word.)
 - 2026-11-13 — Q2: Merge all, its opening question and the questions it is held for (unpassed checks, beside a running ops task) are `ChatSessionHost`'s too, through ui's `MergeAll`; VS Code and the desktop app answer only the merge call. A hold repeated after its yes now throws the seam's words on both, where the desktop rethrew the daemon's refusal and VS Code fell through to its failed-outcome error.
 - 2026-11-24 — Q2: a message refused before any turn started (`planner_not_ready`) leaves the chat and goes back to the composer, with what was held behind it, in the TUI, the desktop app and VS Code. Seen live: a goal refused because the planner was signed out was gone from the composer, and the up arrow brought back `/planner`.
 - 2026-12-02 — Q2: one `ChatRouter` for the chat's messages in VS Code and the desktop app, over a `ChatHostPort`. The desktop app no longer refuses a button's slash command it does not answer; VS Code sends Try Again through `sendAgain` and no longer draws a typed built-in command as the user's.
+- 2026-12-14 — R1: a surface that (re)joins a session while a planner turn runs draws what the turn has shown so far, from the daemon's `plannerTurn` in the load, before the frames after it. Seen live (#467): leaving a session in mid-turn and coming back in the desktop app lost the turn's tool rows and commands until it was reopened, and its streamed reply until the turn settled.
+- 2026-12-14 — R1: until the running turn's reply lands, a joining surface draws the transcript only as it stood when the turn started, and what it gained meanwhile from the record where it went out, so a mid-turn change's line, a compaction, a command's record or a skill the planner loaded is no longer drawn above the turn, or twice; the record keeps the turn's approval cards, and the desktop app puts back the cards the socket's greeting says still wait. A reasoning block the cap cuts into is led by `…`. Found in review of #467.

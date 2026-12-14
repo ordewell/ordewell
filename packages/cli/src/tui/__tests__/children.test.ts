@@ -67,6 +67,45 @@ describe('opening a child plan', () => {
     expect(effects).toEqual([{ type: 'followChild', rootId: 'root', childId: 'c1' }]);
   });
 
+  // ADR-0017 R1: the child's read carries what its running turn has shown so far.
+  it('draws what the child\'s running turn has shown so far, its turn left open', () => {
+    const child = entry({ sessionId: 'c1' });
+    const opened = step(tree(atRoot(), child), key('enter'));
+    const plannerTurn = {
+      turnId: 'ct', frames: [
+        { type: 'planner_turn_started' as const, turnId: 'ct', prompt: 'split it', startedAt: '2026-12-14T10:00:00.000Z' },
+        { type: 'research_step' as const, tool: 'grep', args: 'parse', toolCallId: 'k1', turnId: 'ct' },
+        { type: 'planner_text_delta' as const, turnId: 'ct', segmentId: 's1', text: 'Splitting the parser.' },
+      ],
+    };
+
+    const state = step(opened, { type: 'childOpened', sessionId: 'c1', view: view(child, { plannerTurnId: 'ct', plannerTurn }) });
+
+    expect(state.conversation.blocks.flatMap((b) => (b.type === 'tool' ? [b.toolCallId] : b.type === 'message' ? [b.text] : []))).toEqual(['split it', 'k1', 'Splitting the parser.']);
+    expect(state.turnGate.open).toBe('ct');
+    expect(state.planner).toBe('joined');
+  });
+
+  it('draws the child\'s transcript only to where its running turn started, the rest where the turn showed it', () => {
+    const child = entry({ sessionId: 'c1' });
+    const opened = step(tree(atRoot(), child), key('enter'));
+    const before = { role: 'assistant' as const, content: 'Earlier.', timestamp: '2026-12-14T09:00:00.000Z' };
+    const updated = { role: 'assistant' as const, content: 'Tasks updated:\n- removed #2', timestamp: '2026-12-14T10:00:02.000Z' };
+    const plannerTurn = {
+      turnId: 'ct', transcriptFrom: 1, frames: [
+        { type: 'planner_turn_started' as const, turnId: 'ct', prompt: 'split it', startedAt: '2026-12-14T10:00:00.000Z' },
+        { type: 'research_step' as const, tool: 'grep', args: 'parse', toolCallId: 'k1', turnId: 'ct' },
+        { type: 'planner_message' as const, content: updated.content, timestamp: updated.timestamp, turnId: 'ct' },
+        { type: 'transcript_written' as const, entries: [{ role: 'user' as const, content: 'split it', timestamp: '2026-12-14T10:00:00.000Z' }, updated] },
+      ],
+    };
+    const plan = { tasks: [], conversationHistory: [before, { role: 'user' as const, content: 'split it', timestamp: '2026-12-14T10:00:00.000Z' }, updated] };
+
+    const state = step(opened, { type: 'childOpened', sessionId: 'c1', view: view(child, { plan: plan as never, plannerTurnId: 'ct', plannerTurn }) });
+
+    expect(state.conversation.blocks.flatMap((b) => (b.type === 'tool' ? [b.toolCallId] : b.type === 'message' ? [b.text] : []))).toEqual(['Earlier.', 'split it', 'k1', 'Tasks updated:\n- removed #2']);
+  });
+
   it('Esc goes back to the plan it came from, the cursor where it was, and closes the socket', () => {
     const state = tree(atRoot(), entry({ sessionId: 'c1' }));
     const opened = step(state, key('enter'));

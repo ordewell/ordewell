@@ -1,6 +1,6 @@
 import type { ConnectedMachine } from '@ordewell/core';
 import type { AccountLimitSnapshot, AccountsResponse, AddAccountRequest } from '@ordewell/core';
-import type { AiProvider, ChildPlanEntry, ChildPlanView, ApprovalDecision, ApprovalRequestMessage, DaemonErrorCode, ExecutionSummary, IsolationPreview, PlannerUsage, ResearchLogEntry, RunView, SerializedConversationMessage, SerializedPendingTurn, SessionMessage, SettingsResponse, SessionPlannerChoice, GlobalRunSettings, StreamStamp, TaskAction, TaskRevertPreview, TaskLogEvent, TaskStatus } from '@ordewell/core';
+import type { AiProvider, ChildPlanEntry, ChildPlanView, ApprovalDecision, ApprovalRequestMessage, DaemonErrorCode, ExecutionSummary, IsolationPreview, PlannerTurnReplay, PlannerUsage, ResearchLogEntry, RunView, SerializedConversationMessage, SerializedPendingTurn, SessionMessage, SettingsResponse, SessionPlannerChoice, GlobalRunSettings, StreamStamp, TaskAction, TaskRevertPreview, TaskLogEvent, TaskStatus } from '@ordewell/core';
 import type { Key } from '../keys';
 import type { ComposerFile } from '../attachFiles';
 import type {
@@ -206,7 +206,8 @@ export type Action =
    */
   | { type: 'turnReconciled'; plan: unknown; plannerTurnId?: string; plannerCompaction?: Extract<SessionMessage, { type: 'planner_compaction' }>; chat: ChatRestored; sessionId: string; reason?: string }
   /** A session was adopted while the daemon runs planner turn `turnId`, which no call here will settle. */
-  | { type: 'turnJoined'; turnId: string; sessionId: string }
+  /** `replay`: what the turn has shown so far, as the load read it (ADR-0017 R1); absent from an older daemon. */
+  | { type: 'turnJoined'; turnId: string; sessionId: string; replay?: PlannerTurnReplay }
   | { type: 'queueChanged'; sessionId: string; queue: readonly SharedPrompt[] }
   | { type: 'presenceChanged'; sessionId: string; machines: readonly ConnectedMachine[] }
   | { type: 'presenceCleared' }

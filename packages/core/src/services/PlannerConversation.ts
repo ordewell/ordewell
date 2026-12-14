@@ -415,6 +415,12 @@ export interface PlannerConversationHost {
   /** A turn was let go without ending: abandoned with its plan, or hung. */
   turnDropped?(): void;
   /**
+   * The turn `turnId` wrote to the transcript, in the tick that wrote it:
+   * `settled` when its reply landed, which writes all it did, else a planner
+   * tool's change in mid-turn, which writes its inputs only (ADR-0017 R1).
+   */
+  turnLanded?(turnId: string, settled: boolean): void;
+  /**
    * A turn ended on the planner's usage limit, which it reported as `said`:
    * what is sent again, and when. `answered`: a planner tool's change in the
    * turn already took its inputs, so none is sent again (ADR-0022 P2).
@@ -1700,6 +1706,7 @@ export class PlannerConversation {
     let said: Landed[] = [];
     const plan = this.host.mutate(() => {
       this.writeHeld(userTurn, researchLog, settles);
+      this.host.turnLanded?.(turnId, settles);
       said = outcome();
       for (const { content, kind, runs, signIn } of said) this.append('assistant', content, { timestamp: now, kind: kind ?? (supervisor ? 'supervisor' : undefined), runs, signIn });
       this.recordSkillWarnings(skillWarnings, now);
