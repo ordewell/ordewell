@@ -430,7 +430,8 @@ export function createSession(deps: SessionDeps): Session {
   // so both read it once it exists.
   let conversation: PlannerConversation | undefined;
   // Hears every broadcast as it goes out, so what a read takes of the open turn is in step with the stream (ADR-0017 R1).
-  const turnRecord = new OpenTurnRecord();
+  // The transcript is read as a turn starts: a joining surface draws it to there, and the turn's frames after it.
+  const turnRecord = new OpenTurnRecord(undefined, () => session.planState?.conversationHistory?.length ?? 0);
   const broadcast: SessionBroadcaster = (msg) => {
     turnRecord.observe(msg);
     deps.broadcast(msg);

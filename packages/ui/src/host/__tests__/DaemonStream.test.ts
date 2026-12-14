@@ -444,26 +444,40 @@ describe('DaemonSessionStream joining a running turn', () => {
     for (const id of ['c1', 'c2', 'c3']) expect(JSON.stringify(got.screen.blocks()).split(`"toolCallId":"${id}"`)).toHaveLength(2);
   });
 
-  it('draws once what a landing in mid-turn wrote, and the turn\'s rows the transcript does not hold yet', async () => {
-    const conversation: SavedConversation = {
-      conversationHistory: [
-        { role: 'user', content: 'read the parser', timestamp: at(0) },
-        { role: 'assistant', content: 'Tasks updated:\n- removed #2', timestamp: at(6) },
-      ],
-      researchLog: [],
+  it('draws what a landing in mid-turn wrote where it went out, as a surface that saw it does, then and after the turn lands', async () => {
+    const updated = { role: 'assistant' as const, content: 'Tasks updated:\n- removed #2', timestamp: at(6) };
+    // The landing wrote the turn's prompt and its own line; the transcript held nothing when the turn started.
+    const written = [{ role: 'user' as const, content: 'read the parser', timestamp: at(0) }, updated];
+    const landing: SessionMessage[] = [
+      { type: 'planner_message', content: updated.content, timestamp: updated.timestamp, turnId: RUN },
+      { type: 'plan_generated', plan: { conversationHistory: written, tasks: [] } as never, goal: 'g', runners: [] },
+    ];
+    const frames = [...TURN_FRAMES.slice(0, 5), ...landing, ...TURN_FRAMES.slice(5)];
+    const attach = ATTACH + landing.length;
+    const replay: PlannerTurnReplay = {
+      turnId: RUN,
+      transcriptFrom: 0,
+      frames: [...REPLAY.frames.slice(0, 4), landing[0] as PlannerTurnFrame, { type: 'transcript_written', entries: written }, ...REPLAY.frames.slice(4)],
     };
-    const replay: PlannerTurnReplay = { turnId: RUN, frames: [{ type: 'planner_turn_started', turnId: RUN, startedAt: at(0) }, ...REPLAY.frames.slice(1)] };
-    const got = await late({ conversation, plannerTurn: replay });
-    feedFrom(got, ATTACH);
+    const got = daemon(() => Promise.resolve({ conversation: { conversationHistory: written, researchLog: [] }, plannerTurnId: RUN, plannerTurn: replay, position: { stream: 'd1', seq: attach } }));
+    got.feed(stamped(frames[attach - 1]!, attach));
+    await settle();
     vi.runAllTimers();
+    const attached = (upTo: number) => {
+      const screen = webview();
+      const view = new SessionView(screen.post);
+      view.reload(EMPTY_SAVED);
+      for (const msg of frames.slice(0, upTo)) view.receive(msg);
+      vi.runAllTimers();
+      return screen.blocks();
+    };
 
-    const text = JSON.stringify(got.screen.blocks());
-    expect(text.split('read the parser')).toHaveLength(2);
-    expect(text.split('Tasks updated')).toHaveLength(2);
-    for (const id of ['c1', 'c2', 'c3']) expect(text.split(`"toolCallId":"${id}"`)).toHaveLength(2);
-    // The turn's own rows and reply in the order they came, each once.
-    const rows = got.screen.blocks().flatMap((b) => (b.type === 'tool' ? [b.toolCallId] : b.type === 'subagent' ? [b.subagentId] : b.type === 'message' && b.role === 'planner' ? [b.text] : []));
-    expect(rows).toEqual(['Tasks updated:\n- removed #2', 'c1', 'Found it.', 'sa', 'c3', 'All good.']);
+    expect(got.screen.blocks()).toEqual(attached(attach));
+    const rows = got.screen.blocks().flatMap((b) => (b.type === 'tool' ? [b.toolCallId] : b.type === 'message' ? [b.text] : []));
+    expect(rows).toEqual(['read the parser', 'c1', 'Tasks updated:\n- removed #2', 'Found it.', 'c3']);
+    frames.slice(attach).forEach((msg, i) => got.feed(stamped(msg, attach + i + 1)));
+    vi.runAllTimers();
+    expect(got.screen.blocks()).toEqual(attached(frames.length));
   });
 
   it('draws a compaction the turn runs once, though the socket greets with it too', async () => {

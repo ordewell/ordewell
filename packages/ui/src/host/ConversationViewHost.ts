@@ -1,4 +1,4 @@
-import type { ApprovalRequestMessage, Attachment, LegacyPlanState, SurfacePlan, SessionMessage } from '@ordewell/core';
+import type { ApprovalRequestMessage, Attachment, LegacyPlanState, SurfacePlan, SessionMessage, TranscriptWritten } from '@ordewell/core';
 // The browser-safe entry: a host that runs in a renderer (the desktop app) folds the same view.
 import {
   aheadOfDraft, EMPTY_CONVERSATION, EMPTY_HOLD, followTurn, fromTranscript, holdPrompt, NO_TURN, reconcileApprovals, stopTurn, TRIMMED_LOGS_NOTE, unsendAll, unsendFitting, unsendLatest, messagesThatFit,
@@ -64,7 +64,8 @@ export class ConversationViewHost {
     return this.view.blocks;
   }
 
-  receive(msg: SessionMessage): void {
+  /** `transcript_written`: a joined turn's replay only (see `replayTurn`). */
+  receive(msg: SessionMessage | TranscriptWritten): void {
     if (msg.type === 'planner_liveness') {
       this.post({ type: 'plannerLiveness' });
       return;

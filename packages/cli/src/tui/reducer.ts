@@ -1,4 +1,4 @@
-import { NO_TURN, closeTurn, everyTaskPassed, fromTranscript, holdPrompt, runNotice, taskLogCommands, type ChildPlanView, type DecisionRecordEntry, type PlannerTurnReplay, type ExecutionRecord, type SerializedPlan, type SettingsResponse } from '@ordewell/core';
+import { NO_TURN, beforeOpenTurn, closeTurn, everyTaskPassed, fromTranscript, holdPrompt, runNotice, taskLogCommands, type ChildPlanView, type DecisionRecordEntry, type PlannerTurnReplay, type ExecutionRecord, type SerializedPlan, type SettingsResponse } from '@ordewell/core';
 import { bodyMode, chatEditorRoomFor } from './geometry';
 import { SPINNER_CYCLE, chatScrollGrowth, chatScrollMax } from './layout';
 import { activeToken, argCompletions, argContext, composerCompletions, findCommand, listingContext, parseRunnerCommand, parseSlash, runnerCommandFor, type ParsedCommand } from './slash';
@@ -855,9 +855,10 @@ function plannerPauseOf(plan: unknown): TuiState['plannerPause'] {
 }
 
 /**
- * The turn the gate holds open, drawn as far as it has gone: what it has shown
- * that the transcript lacks, folded as each frame was when it streamed. A
- * record of another turn, or none (an older daemon), leaves the turn bare.
+ * The turn the gate holds open, drawn as far as it has gone: what the
+ * conversation has shown since it started, onto the transcript as
+ * `beforeOpenTurn` cut it, folded as each frame was when it streamed. A record
+ * of another turn, or none (an older daemon), leaves the turn bare.
  */
 function replayTurn(state: TuiState, replay: PlannerTurnReplay | undefined): TuiState {
   if (!replay || replay.turnId !== state.turnGate.open) return state;
@@ -868,13 +869,16 @@ function replayTurn(state: TuiState, replay: PlannerTurnReplay | undefined): Tui
 function childRead(state: TuiState, view: ChildPlanView): TuiState {
   const { plan } = view;
   const back = state.child?.lost;
+  const turn = view.plannerTurnId && view.plannerTurn?.turnId === view.plannerTurnId ? view.plannerTurn : undefined;
+  // Up to where the open turn's replay draws on from (ADR-0017 R1).
+  const drawn = plan ? beforeOpenTurn(plan, turn) : plan;
   const read: TuiState = {
     ...readLanded(state, view),
-    conversation: fromTranscript(plan?.conversationHistory, plan?.researchLog, plan?.plannerUsage, plan?.pendingTurns),
+    conversation: fromTranscript(drawn?.conversationHistory, drawn?.researchLog, drawn?.plannerUsage, drawn?.pendingTurns),
     planner: view.plannerTurnId ? 'joined' : 'idle',
     turnGate: view.plannerTurnId ? { open: view.plannerTurnId, stopped: null } : NO_TURN,
   };
-  const replayed = view.plannerTurnId ? replayTurn(read, view.plannerTurn) : read;
+  const replayed = replayTurn(read, turn);
   // Folded, not replaced: a read has no status-only fields, and the question a task waits on is one.
   const run = plan ? showPlan(replayed, plan) : withRun(replayed, view.run);
   const status = { ...run, status: runStatus(run, run.tasks) };
