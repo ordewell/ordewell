@@ -31,9 +31,12 @@ user chose that key's vendor: by naming a planner, or by saving a model for
 it.** With no surface setting naming a planner, `detectProvider` answers, in
 order:
 
-1. `AI_PROVIDER`, which is also how a `/planner` pick or `ordewell planner <id>`
-   persists (the daemon and the CLI read it from `~/.ordewell/.env`). VS Code's
-   `aiProvider` setting is read before routing, as before.
+1. `AI_PROVIDER`, the default a new session starts from, which a `/planner`
+   pick or `ordewell planner <id>` sets (the daemon and the CLI read it from
+   `~/.ordewell/.env`). A session the daemon holds plans with its own choice
+   instead, named as a setting is
+   ([ADR-0085](0085-each-session-plans-with-its-own-planner-choice.md)). VS
+   Code's `aiProvider` setting is read before routing, as before.
 2. A vendor whose key or endpoint is found and for which a model is saved: the
    configured planner model (`ORCHESTRATOR_MODEL`, VS Code's
    `orchestratorModel`) when it names that vendor (its catalog lists it, it
@@ -89,7 +92,8 @@ try again." (`describePlannerNotReady`).
 ## Key properties
 
 - **No change for a user who already plans with a vendor.** A persisted pick is
-  `AI_PROVIDER` or the VS Code setting, which come first; a saved model for the
+  a session's own choice, `AI_PROVIDER` (the default a new session starts from,
+  ADR-0085) or the VS Code setting, which come first; a saved model for the
   key's vendor keeps that vendor. Only a key with nothing chosen beside it,
   which could not plan before because it had no model, moves to the agent.
 - **A signed-out agent does not take planning from a key, nor from a signed-in
@@ -149,3 +153,4 @@ the desktop host's messages.
 
 - 2026-11-21 — accepted and implemented.
 - 2026-11-24 — detection's default skips an installed agent known to be signed out for one signed in or unchecked; the signed-out check reads that probe's verdicts, so a key takes over in production; the signed-out refusal names a signed-in agent and `/planner`.
+- 2026-12-14 — a `/planner` pick is the session's own and sets the default a new session starts from; `AI_PROVIDER` holds that default, no longer every session's planner (ADR-0085).

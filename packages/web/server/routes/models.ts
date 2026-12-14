@@ -16,6 +16,8 @@ export function modelsRoute(pool: OrchestratorPool) {
         cached: c.req.query('cached') === '1',
         ...(c.req.query('refresh') === '1' ? { refresh: true } : {}),
         ...(c.req.query('partial') === '1' ? { withinMs: PARTIAL_CATALOG_MS } : {}),
+        // An open session's own planner model, else the default's (ADR-0085).
+        ...(c.req.query('sessionId') ? { sessionId: c.req.query('sessionId') } : {}),
       });
       return c.json(result);
     } catch (err) {

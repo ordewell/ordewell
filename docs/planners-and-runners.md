@@ -752,6 +752,14 @@ exactly those models, and `ORDEWELL_SMOKE_TIMEOUT_MS` sets the time per task.
 | A newly installed runner | `/refresh` | `ordewell refresh` | `/refresh` |
 | A runner's models, discovered again | `/refresh` | `ordewell refresh` | `/refresh` |
 
+The planner, its model and its effort belong to the session you choose them in: another
+open session, in this window or another, keeps its own. A new session starts with the
+planner of the session you used last, and a session you reopen plans with the one it had,
+after a restart too. If that planner can no longer plan (its key removed, its agent
+uninstalled, its model no longer offered), the session plans with the one a new session
+would start with until it can. The parallel limit, Full/Guarded and the model allowlist
+stay the same for every session. VS Code keeps one planner per window, in its settings.
+
 The desktop app's planner chat takes the same `/key-set`, `/login` and `/refresh`, and
 its Settings tab holds the planner, the runners and each runner's models. **Set API
 key…** opens its key entry, with every provider to choose from, in Settings' Runners
@@ -763,8 +771,8 @@ app and VS Code, include one to add a key with `/key-set`.
 
 The terminal UI, the CLI and the desktop app save a key to `~/.ordewell/.env` and
 hand it to the running daemon, which also loads the keys saved there when it starts,
-and the planner `ordewell planner` or `/planner` saved there, so the desktop app plans
-with that pick too.
+and the planner `ordewell planner` or `/planner` saved there, so a new session in the
+desktop app starts with that pick too.
 A variable already exported in your shell takes precedence over that file, and is
 never written to it. A key typed after `ordewell key set` can stay in your shell
 history, which `/key-set` avoids. `/key` still opens the same key entry.

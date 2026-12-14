@@ -1,5 +1,5 @@
 import { type PlannerBackendId, BaseConfig, DEFAULT_RUNNERS, defaultEnabledRunners, isApiProvider, normalizeGeminiModel } from '@ordewell/core';
-import type { ConfiguredPlanner, ProviderModelLists, ResolvedPlanner } from '@ordewell/core';
+import type { ConfiguredPlanner, ProviderModelLists, ResolvedPlanner, SessionPlannerChoice } from '@ordewell/core';
 
 export interface PlannerPick {
   model: string;
@@ -19,6 +19,11 @@ interface WebConfigOpts {
   pickedModel?: () => PlannerPick | undefined;
   /** The model ids a coding agent's discovery last listed, read live; empty while it is cold. */
   agentCatalog?: (provider: PlannerBackendId) => readonly string[];
+  /**
+   * The session's own planner choice, read live (ADR-0085); absent, or one
+   * that can no longer plan, and the daemon's default answers instead.
+   */
+  plannerChoice?: () => SessionPlannerChoice | undefined;
 }
 
 export class WebConfig extends BaseConfig {
@@ -27,6 +32,7 @@ export class WebConfig extends BaseConfig {
   private _modelOverride: string | undefined;
   private _pickedModel: () => PlannerPick | undefined;
   private _agentCatalog: (provider: PlannerBackendId) => readonly string[];
+  private _plannerChoice: () => SessionPlannerChoice | undefined;
 
   constructor(opts?: WebConfigOpts) {
     super();
@@ -36,6 +42,7 @@ export class WebConfig extends BaseConfig {
     this._modelOverride = opts?.modelOverride;
     this._pickedModel = opts?.pickedModel ?? (() => undefined);
     this._agentCatalog = opts?.agentCatalog ?? (() => []);
+    this._plannerChoice = opts?.plannerChoice ?? (() => undefined);
   }
 
   protected agentCatalog(provider: PlannerBackendId): readonly string[] {
@@ -56,10 +63,16 @@ export class WebConfig extends BaseConfig {
   }
 
   /**
-   * What the daemon inherited at startup, or what a settings write has set
-   * since; the model counts as picked only while it is the one a write picked.
+   * The session's own choice, named as a setting is, so nothing the daemon's
+   * environment says routes it elsewhere; else the default: what the daemon
+   * inherited at startup, or what a settings write has set since, whose model
+   * counts as picked only while it is the one a write picked.
    */
   private configuredPlanner(): ConfiguredPlanner {
+    const choice = this._plannerChoice();
+    if (choice && this.plannerChoiceUsable(choice)) {
+      return { setting: choice.provider, model: choice.model ?? '', effort: choice.effort ?? '', pickedFor: choice.provider };
+    }
     const model = process.env.ORCHESTRATOR_MODEL || '';
     const pick = this._pickedModel();
     return { model, effort: process.env.ORDEWELL_PLANNER_EFFORT || '', pickedFor: pick?.model === model ? pick.provider : undefined };

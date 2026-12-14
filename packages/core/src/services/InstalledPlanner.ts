@@ -26,6 +26,8 @@ let installedAgents: RunnerId[] = [];
 let signedOutAgents = new Set<RunnerId>();
 /** The installed agents the latest probe's status commands said are signed in, in registry order. */
 let signedInAgents: RunnerId[] = [];
+/** Whether a probe has recorded its answer since the last reset: until one has, no agent is known missing. */
+let probed = false;
 let answered = true;
 /**
  * Callers of {@link installedPlannerDetected} parked until the state next
@@ -107,6 +109,7 @@ export function detectInstalledPlanner(installation: Pick<RunnerInstallation, 'p
       installedAgents = agents.map((agent) => agent.id);
       signedOutAgents = new Set(agents.filter((agent) => agent.signIn === 'signed-out').map((agent) => agent.id));
       signedInAgents = agents.filter((agent) => agent.signIn === 'signed-in').map((agent) => agent.id);
+      probed = true;
       answered = true;
       wakeWaiters();
     }
@@ -155,6 +158,15 @@ export function installedAgentSignedOut(agent: PlannerBackendId): boolean {
  * signed in; null when there is none. A refusal of a signed-out planner names
  * it, so the way on is a switch rather than a login.
  */
+/**
+ * Whether the latest probe answered without finding this agent usable: a
+ * session that chose it plans with the default instead (ADR-0085). False
+ * before any probe has answered, so a choice is never dropped on a guess.
+ */
+export function installedAgentMissing(agent: PlannerBackendId): boolean {
+  return probed && !(installedAgents as string[]).includes(agent);
+}
+
 export function signedInInstalledAgent(except: PlannerBackendId): RunnerId | null {
   return signedInAgents.find((agent) => agent !== except) ?? null;
 }
@@ -187,6 +199,7 @@ export function resetInstalledPlanner(): void {
   installedAgents = [];
   signedOutAgents = new Set();
   signedInAgents = [];
+  probed = false;
   answered = true;
   wakeWaiters();
 }
