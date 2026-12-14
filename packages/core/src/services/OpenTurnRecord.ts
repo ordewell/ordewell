@@ -26,7 +26,7 @@ export const REASONING_CUT = '…';
  * meanwhile, a mid-turn change's line, a compaction's checkpoint, a command's
  * record, the turn's own inputs, is drawn by the frames kept here where it went
  * out, as a surface attached all along drew it. A plan broadcast keeps only
- * what it added past that point ({@link TranscriptWritten}).
+ * the entries past that point no earlier one carried ({@link TranscriptWritten}).
  *
  * Folded as it goes: a run of deltas of one segment is one frame, retracted
  * text goes at once, and only the latest usage line is kept.
@@ -38,6 +38,8 @@ export class OpenTurnRecord {
     reasoning: number;
     /** Absent once the reply has landed, when the transcript holds everything but the start. */
     transcriptFrom?: number;
+    /** Every transcript entry a kept frame carries, as JSON, so each is carried once. */
+    written: Set<string>;
   } | null = null;
 
   /** `transcriptLength`: how many entries the session's transcript holds now, read as a turn starts. */
@@ -48,7 +50,7 @@ export class OpenTurnRecord {
 
   observe(msg: SessionMessage): void {
     if (msg.type === 'planner_turn_started') {
-      this.turn = { turnId: msg.turnId, frames: [msg], reasoning: 0, transcriptFrom: this.transcriptLength() };
+      this.turn = { turnId: msg.turnId, frames: [msg], reasoning: 0, transcriptFrom: this.transcriptLength(), written: new Set() };
       return;
     }
     const turn = this.turn;
@@ -126,7 +128,7 @@ export class OpenTurnRecord {
       ...(first.supervisor ? { supervisor: true } : {}),
       ...(first.queued ? { queued: true } : {}),
     };
-    this.turn = { turnId, frames: [start], reasoning: 0 };
+    this.turn = { turnId, frames: [start], reasoning: 0, written: new Set() };
   }
 
   /** The open turn as a surface joining now is owed it; undefined when none is open. */
@@ -138,15 +140,21 @@ export class OpenTurnRecord {
 
   /**
    * A plan broadcast's transcript past `transcriptFrom`, which a surface folds
-   * as it folded that broadcast. One that changes nothing since the last is
-   * left out: folding the same entries twice draws nothing more.
+   * as it folded that broadcast, less every entry an earlier one carried: each
+   * broadcast holds the whole transcript, so keeping it whole would grow the
+   * record with the square of the turn's writes. Folding an entry again draws
+   * nothing more (a surface draws only entries newer than it has seen, and
+   * takes a held input only once), so leaving it out draws the same. Entries
+   * are told apart by content, not index: a held input is spliced in mid-slice,
+   * and an entry rewritten in place is carried again.
    */
   private wrote(entries: TranscriptWrittenEntries, turnId: string | undefined): void {
-    if (entries.length === 0) return;
-    const frames = this.turn!.frames;
-    const last = frames[lastIndex(frames, (f) => f.type === 'transcript_written')];
-    if (last?.type === 'transcript_written' && JSON.stringify(last.entries) === JSON.stringify(entries)) return;
-    frames.push({ type: 'transcript_written', entries, ...(turnId ? { turnId } : {}) });
+    const { frames, written } = this.turn!;
+    const keyed = entries.map((entry) => [JSON.stringify(entry), entry] as const);
+    const fresh = keyed.filter(([key]) => !written.has(key));
+    if (fresh.length === 0) return;
+    for (const [key] of fresh) written.add(key);
+    frames.push({ type: 'transcript_written', entries: fresh.map(([, entry]) => entry), ...(turnId ? { turnId } : {}) });
   }
 
   /** A delta onto the frame before it when that one is the same run's, as a surface would have appended it. */
