@@ -379,3 +379,43 @@ describe('two windows and the planner (ADR-0085)', () => {
     expect(b.shown()).toEqual({ provider: 'claude-code', model: 'sonnet', effort: 'high' });
   });
 });
+
+describe('a fresh session pick and an early send', () => {
+  it('a pick made in a new session reaches its first message though that is sent before the session\'s planner is read', async () => {
+    const world = plannerDaemon();
+    const { host } = await window_();
+    await open(host, 's2');
+    const settings = world.hold('settings', '*');
+    const models = world.hold('models', '*');
+    act(() => host.newSession());
+    await flush();
+    const picking = host.handle({ type: 'setPlannerModel', modelId: 'sonnet', effort: 'high' });
+    await flush();
+    const sending = host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true });
+    await flush();
+    await settings();
+    await models();
+    await act(() => picking);
+    await act(() => sending);
+    expect(world.daemon.calls('plans.converseStart')[0]?.[1]).toMatchObject({ planner: { provider: 'claude-code', model: 'sonnet', effort: 'high' } });
+  });
+
+  it('a planner picked in a new session reaches its first message sent while the pick waits', async () => {
+    const world = plannerDaemon();
+    const { host } = await window_();
+    await open(host, 's2');
+    const settings = world.hold('settings', '*');
+    const models = world.hold('models', '*');
+    act(() => host.newSession());
+    await flush();
+    const picking = host.handle({ type: 'setPlanner', provider: 'codex', requestId: 'r1' });
+    await flush();
+    const sending = host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true });
+    await flush();
+    await settings();
+    await models();
+    await act(() => picking);
+    await act(() => sending);
+    expect(world.daemon.calls('plans.converseStart')[0]?.[1]).toMatchObject({ planner: { provider: 'codex' } });
+  });
+});
