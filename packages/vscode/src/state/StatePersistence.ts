@@ -9,6 +9,8 @@ export interface PersistenceDeps {
   setCurrentPlan: (plan: LegacyPlanState) => void;
   getCurrentGoal: () => string;
   setCurrentGoal: (goal: string) => void;
+  /** Give a saved plan with no runner list of its own the default, before the session adopts it (ADR-0086). */
+  seedRunners: (plan: LegacyPlanState, sessionId: string | undefined) => void;
   workspaceRoot: () => string;
   log: (msg: string) => void;
   /** Said to the user, not only to the output channel. */
@@ -78,6 +80,7 @@ export function restoreState(deps: PersistenceDeps): void {
     // it (an older state file) the Session's fresh id would fork a new one, so
     // the restore itself never persists.
     try {
+      deps.seedRunners(saved, restored?.sessionId);
       deps.session.loadPlan(saved, deps.getCurrentGoal(), deps.workspaceRoot(), { sessionId: restored?.sessionId, persist: false });
     } catch (err) {
       // Another host is running it (ADR-0049): this window shows nothing it

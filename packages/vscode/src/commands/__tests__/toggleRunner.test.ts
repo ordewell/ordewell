@@ -6,17 +6,29 @@ import { setRunnerEnabled, type EnableRunnerDeps } from '../enabledRunners';
 
 const registerCommand = vscode.commands.registerCommand as unknown as ReturnType<typeof vi.fn>;
 
+/** The window's session as far as its runner list goes: `held` is its own, undefined while it holds none. */
+function windowSession(held?: string[]) {
+  let list = held;
+  return {
+    enabledRunnerList: () => list && [...list],
+    chooseRunners: vi.fn((next: readonly string[]) => { list = [...next]; }),
+  };
+}
+
 /** The command, registered over a settings service that applies the change to a saved list the test holds. */
-function toggleOver(saved: string[] | undefined, defaults: string[]) {
+function toggleOver(saved: string[] | undefined, defaults: string[], held?: string[]) {
   registerCommand.mockClear();
+  const session = windowSession(held);
   const settingsService = {
     updateEnabledRunners: vi.fn((change: (saved: string[] | undefined) => string[]) => change(saved)),
   };
   const config = { enabledRunners: defaults, update: vi.fn() };
   const sendRunnerAndModels = vi.fn(async () => {});
-  registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, { settingsService, config, sendRunnerAndModels } as unknown as CommandDeps);
+  registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, {
+    settingsService, config, sendRunnerAndModels, session, runnerRegistry: new RunnerRegistry(),
+  } as unknown as CommandDeps);
   const toggle = registerCommand.mock.calls.find(([id]) => id === 'ordewell.toggleRunner')![1] as (runner?: string) => Promise<void>;
-  return { toggle, settingsService, config, sendRunnerAndModels };
+  return { toggle, settingsService, config, sendRunnerAndModels, session };
 }
 
 describe('ordewell.toggleRunner', () => {
@@ -53,6 +65,36 @@ describe('ordewell.toggleRunner', () => {
     expect(settingsService.updateEnabledRunners.mock.results[0]!.value).toEqual(['opencode']);
   });
 
+  // ADR-0086: the window's session holds its own list, and the file keeps the default.
+  it("toggles the window's own list, and leaves that as the default", async () => {
+    const { toggle, settingsService, session } = toggleOver(['claude-code', 'codex', 'opencode'], ['claude-code'], ['claude-code']);
+
+    await toggle('codex');
+
+    expect(session.enabledRunnerList()).toEqual(['claude-code', 'codex']);
+    expect(settingsService.updateEnabledRunners.mock.results[0]!.value).toEqual(['claude-code', 'codex']);
+  });
+
+  it('gives a window that held no list one of its own', async () => {
+    const { toggle, session } = toggleOver(['claude-code'], ['claude-code']);
+
+    await toggle('codex');
+
+    expect(session.enabledRunnerList()).toEqual(['claude-code', 'codex']);
+  });
+
+  // A list keeps the id of an account removed since, so it comes back with the account.
+  it('keeps the last runner that exists on, whatever removed accounts the list still names', async () => {
+    const showInformationMessage = vscode.window.showInformationMessage as unknown as ReturnType<typeof vi.fn>;
+    showInformationMessage.mockClear();
+    const { toggle, session } = toggleOver(['codex'], ['codex'], ['claude-code:gone', 'codex']);
+
+    await toggle('codex');
+
+    expect(session.enabledRunnerList()).toEqual(['claude-code:gone', 'codex']);
+    expect(showInformationMessage).toHaveBeenCalledWith('codex is the only enabled runner, so it stays on: enable another runner first.');
+  });
+
   // Bug: it offered every coding agent, installed or not, and missed a provider runner whose key only the workspace env held.
   it('offers exactly the runners the chat\'s pills offer: what the install check lists', async () => {
     registerCommand.mockClear();
@@ -64,6 +106,7 @@ describe('ordewell.toggleRunner', () => {
     const filterInstalled = vi.fn(async () => ['claude-code', 'codex', 'openrouter']);
     registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, {
       settingsService: { updateEnabledRunners: vi.fn() }, config, sendRunnerAndModels: vi.fn(), runnerRegistry, runnerInstallation: { filterInstalled },
+      session: windowSession(),
     } as unknown as CommandDeps);
     const toggle = registerCommand.mock.calls.find(([id]) => id === 'ordewell.toggleRunner')![1] as (runner?: string) => Promise<void>;
 
@@ -72,6 +115,23 @@ describe('ordewell.toggleRunner', () => {
     expect(filterInstalled).toHaveBeenCalledWith(runnerRegistry.list().map((entry) => entry.manifest.name));
     const labels = (showQuickPick.mock.calls[0]![0] as { label: string }[]).map((item) => item.label);
     expect(labels).toEqual(['Claude Code: ON', 'Codex: OFF', 'OpenRouter: ON']);
+  });
+
+  it("marks each runner as this window has it, not as the default does", async () => {
+    registerCommand.mockClear();
+    const showQuickPick = vscode.window.showQuickPick as unknown as ReturnType<typeof vi.fn>;
+    showQuickPick.mockReset();
+    showQuickPick.mockResolvedValue(undefined);
+    registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, {
+      config: { enabledRunners: ['claude-code', 'codex'] }, runnerRegistry: new RunnerRegistry(), session: windowSession(['codex']),
+      runnerInstallation: { filterInstalled: async () => ['claude-code', 'codex'] },
+    } as unknown as CommandDeps);
+    const toggle = registerCommand.mock.calls.find(([id]) => id === 'ordewell.toggleRunner')![1] as () => Promise<void>;
+
+    await toggle();
+
+    const labels = (showQuickPick.mock.calls[0]![0] as { label: string }[]).map((item) => item.label);
+    expect(labels).toEqual(['Claude Code: OFF', 'Codex: ON']);
   });
 
   it('waits for the installed-planner probe before pinning defaults', async () => {
@@ -97,6 +157,7 @@ function enableOver(saved: string[] | undefined, defaults: string[]) {
   };
   const sendRunnerAndModels = vi.fn(async () => {});
   const deps: EnableRunnerDeps = {
+    session: windowSession(),
     runnerRegistry: new RunnerRegistry(),
     settingsService,
     config: { enabledRunners: defaults },

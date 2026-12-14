@@ -58,13 +58,16 @@ function register() {
   registerCommand.mockClear();
   const chatProvider = { restoreChat: vi.fn(), showPlan: vi.fn(), adoptRun: vi.fn() };
   registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, {
-    session: { loadPlan: vi.fn(), runSnapshot: vi.fn() },
+    session: { loadPlan: vi.fn(), runSnapshot: vi.fn(), sessionId: 'window', enabledRunnerList: () => undefined },
     chatProvider,
     fsAdapter: { getWorkspaceRoot: () => workspace },
     setCurrentPlan: vi.fn(),
     setCurrentGoal: vi.fn(),
     persistState: vi.fn(),
     sendRunSettings: vi.fn(),
+    sendRunners: vi.fn(),
+    settingsService: { getEnabledRunners: () => undefined, updateEnabledRunners: vi.fn() },
+    config: { enabledRunners: [] },
     log: vi.fn(),
   } as unknown as CommandDeps);
   const command = (id: string) => registerCommand.mock.calls.find(([name]) => name === id)![1] as () => Promise<void>;

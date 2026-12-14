@@ -30,7 +30,7 @@ describe('loading a session from history', () => {
   it('keeps the loaded session\'s id in the restore state', async () => {
     const meta = saveSession(plan(), 'build me a parser', workspace);
     registerCommand.mockClear();
-    const session = { loadPlan: vi.fn(), runSnapshot: vi.fn() };
+    const session = { loadPlan: vi.fn(), runSnapshot: vi.fn(), sessionId: 'window', enabledRunnerList: () => undefined };
     const chatProvider = { restoreChat: vi.fn(), showPlan: vi.fn(), adoptRun: vi.fn() };
     registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, {
       session,
@@ -40,6 +40,9 @@ describe('loading a session from history', () => {
       setCurrentGoal: vi.fn(),
       persistState: vi.fn(),
       sendRunSettings: vi.fn(),
+      sendRunners: vi.fn(),
+      settingsService: { getEnabledRunners: () => undefined, updateEnabledRunners: vi.fn() },
+      config: { enabledRunners: [] },
       log: vi.fn(),
     } as unknown as CommandDeps);
     const loadById = registerCommand.mock.calls.find(([id]) => id === 'ordewell.loadSessionById')![1] as (id: string) => Promise<void>;
@@ -53,7 +56,7 @@ describe('loading a session from history', () => {
   it('answers that nothing opened, and leaves the window as it was, when the Session refuses the load', async () => {
     const meta = saveSession(plan(), 'build me a parser', workspace);
     registerCommand.mockClear();
-    const session = { loadPlan: vi.fn(() => { throw new Error('could not be saved'); }), runSnapshot: vi.fn() };
+    const session = { loadPlan: vi.fn(() => { throw new Error('could not be saved'); }), runSnapshot: vi.fn(), sessionId: 'window', enabledRunnerList: () => undefined };
     const chatProvider = { restoreChat: vi.fn(), showPlan: vi.fn(), adoptRun: vi.fn() };
     const setCurrentPlan = vi.fn();
     registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, {
@@ -64,6 +67,9 @@ describe('loading a session from history', () => {
       setCurrentGoal: vi.fn(),
       persistState: vi.fn(),
       sendRunSettings: vi.fn(),
+      sendRunners: vi.fn(),
+      settingsService: { getEnabledRunners: () => undefined, updateEnabledRunners: vi.fn() },
+      config: { enabledRunners: [] },
       log: vi.fn(),
     } as unknown as CommandDeps);
     const loadById = registerCommand.mock.calls.find(([id]) => id === 'ordewell.loadSessionById')![1] as (id: string) => Promise<boolean>;
@@ -77,7 +83,7 @@ describe('loading a session from history', () => {
   it('pushes this window\'s run settings once the loaded session is the one it shows', async () => {
     const meta = saveSession(plan(), 'build me a parser', workspace);
     registerCommand.mockClear();
-    const session = { loadPlan: vi.fn(), runSnapshot: vi.fn() };
+    const session = { loadPlan: vi.fn(), runSnapshot: vi.fn(), sessionId: 'window', enabledRunnerList: () => undefined };
     const chatProvider = { restoreChat: vi.fn(), showPlan: vi.fn(), adoptRun: vi.fn() };
     const sendRunSettings = vi.fn();
     registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, {
@@ -88,6 +94,9 @@ describe('loading a session from history', () => {
       setCurrentGoal: vi.fn(),
       persistState: vi.fn(),
       sendRunSettings,
+      sendRunners: vi.fn(),
+      settingsService: { getEnabledRunners: () => undefined, updateEnabledRunners: vi.fn() },
+      config: { enabledRunners: [] },
       log: vi.fn(),
     } as unknown as CommandDeps);
     const loadById = registerCommand.mock.calls.find(([id]) => id === 'ordewell.loadSessionById')![1] as (id: string) => Promise<void>;
@@ -115,7 +124,7 @@ describe('the session commands in a window with no folder', () => {
 
   function register() {
     registerCommand.mockClear();
-    const session = { loadPlan: vi.fn(), runSnapshot: vi.fn() };
+    const session = { loadPlan: vi.fn(), runSnapshot: vi.fn(), sessionId: 'window', enabledRunnerList: () => undefined };
     const saveCurrentSession = vi.fn(() => null);
     registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, {
       session,
@@ -127,6 +136,9 @@ describe('the session commands in a window with no folder', () => {
       persistState: vi.fn(),
       saveCurrentSession,
       sendRunSettings: vi.fn(),
+      sendRunners: vi.fn(),
+      settingsService: { getEnabledRunners: () => undefined, updateEnabledRunners: vi.fn() },
+      config: { enabledRunners: [] },
       log: vi.fn(),
     } as unknown as CommandDeps);
     const command = (id: string) => registerCommand.mock.calls.find(([name]) => name === id)![1] as (...args: unknown[]) => Promise<unknown>;

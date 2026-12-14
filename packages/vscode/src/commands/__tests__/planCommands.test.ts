@@ -25,6 +25,9 @@ function registered({ isExecuting = false, activity = IDLE_ACTIVITY, unsaved = n
     handleStartPlanning: vi.fn(async () => {}),
     saveCurrentSession: vi.fn(() => unsaved),
     sendRunSettings: vi.fn(() => calls.push('sendRunSettings')),
+    sendRunners: vi.fn(() => calls.push('sendRunners')),
+    settingsService: { getEnabledRunners: () => undefined, updateEnabledRunners: vi.fn() },
+    config: { enabledRunners: [] },
   };
   registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, deps as unknown as CommandDeps);
   const command = (name: string) => registerCommand.mock.calls.find(([id]) => id === name)![1] as () => Promise<void>;
@@ -90,7 +93,7 @@ describe('ordewell.clearPlan', () => {
 
     await h.command('ordewell.clearPlan')();
 
-    expect(h.calls).toEqual(['reset', 'sendRunSettings']);
+    expect(h.calls).toEqual(['reset', 'sendRunners', 'sendRunSettings']);
     expect(h.deps.chatProvider.run.reset).toHaveBeenCalled();
   });
 });

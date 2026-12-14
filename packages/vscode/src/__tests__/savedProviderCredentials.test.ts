@@ -79,7 +79,7 @@ async function host(secrets: Record<string, string> = {}) {
   const discovery = new ModelDiscovery({
     vscodeApi: { window: { showWarningMessage: vi.fn() } } as never,
     config, runnerRegistry: registry, runnerInstallation: installation, modelResolver,
-    chatProvider: chatProvider as never, modelAllowlist: () => ({}), secretStore: store,
+    chatProvider: chatProvider as never, enabledRunners: () => config.enabledRunners, modelAllowlist: () => ({}), secretStore: store,
     log: () => {}, refreshPlannerState: async () => {}, onApiKeySaved: async () => { modelResolver.invalidate(); },
   } satisfies ModelDiscoveryDeps);
   return { config, store, map, modelResolver, installation, planner, discovery, pushed, requests };
