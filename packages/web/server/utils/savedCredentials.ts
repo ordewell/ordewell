@@ -47,10 +47,12 @@ export function saveCredentials(env: Readonly<Record<string, string>>, file: str
 /**
  * Save the planner choice and Parallel tasks of an accepted settings write, so
  * a daemon started again (the app quit, an update, a crash) comes back with
- * them. An empty value clears the line, as it cleared the daemon's own. A file
- * that already holds them is not written, so a pick or a followed session that
- * lands where the default stood leaves it as it was. Answers the ones it could
- * not save, as `saveCredentials` does.
+ * them. An empty value clears the line, as it cleared the daemon's own. Only
+ * the ones the file holds another value for are written, and a file that
+ * already holds them all is not written, so a pick or a followed session that
+ * lands where the default stood leaves it as it was. An empty line and no line
+ * are the same value: the CLI and the TUI keep an empty one. Answers the ones
+ * it could not save, as `saveCredentials` does.
  */
 export function saveChoices(env: Readonly<Record<string, string>>, file: string = globalEnvFile()): string[] {
   const choices: Record<string, string | undefined> = Object.fromEntries(Object.entries(env)
@@ -59,8 +61,9 @@ export function saveChoices(env: Readonly<Record<string, string>>, file: string 
   if (Object.keys(choices).length === 0) return [];
   try {
     const saved = readEnvFile(file);
-    if (Object.entries(choices).every(([key, value]) => saved[key] === value)) return [];
-    writeEnvFileVars(file, choices);
+    const changed = Object.fromEntries(Object.entries(choices).filter(([key, value]) => (saved[key] || undefined) !== value));
+    if (Object.keys(changed).length === 0) return [];
+    writeEnvFileVars(file, changed);
     return [];
   } catch (err) {
     console.error(`[web] could not save the planner choice or Parallel tasks to ${file}: ${err instanceof Error ? err.message : String(err)}`);

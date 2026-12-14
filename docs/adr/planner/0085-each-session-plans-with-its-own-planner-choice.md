@@ -118,13 +118,18 @@ place, with one meaning: what a new session starts from. It moves when:
 A wake-up turn, a report turn or any other turn the user did not start runs
 inside the session and never reaches those routes, so it never moves the
 default. Each move of the default is saved to `~/.ordewell/.env` by the daemon
-that made it (`saveChoices`, written only when the file holds another value),
-and a daemon loads it at start (`loadSavedPlannerChoice`), so a new session
-after a restart or an update starts from the last default. A variable the
-daemon was launched with wins over the file; a write sent with `persist: false`
-(the shell's one-off `AI_PROVIDER` from `ordewell plan`) moves the default for
-this daemon's life only; a save that fails is named in the write's
-`unsavedEnvKeys`. A session's own choice stays in its plan, and the saved
+that made it (`saveChoices`, which writes only the keys the file holds another
+value for, an empty line and no line being the same value), and a daemon loads
+it at start (`loadSavedPlannerChoice`), so a new session after a restart or an
+update starts from the last default. A variable the daemon was launched with
+wins over the file; a write sent with `persist: false` (the shell's one-off
+`AI_PROVIDER` from `ordewell plan`) moves the default for this daemon's life
+only. A save that fails, whatever moved the default (a pick, a message, a new
+session naming its planner, a move that waited for the installed-planner
+probe), leaves its keys held in the pool, returned in `unsavedEnvKeys` on the
+next settings read or settings answer, and cleared once a later save of those
+keys succeeds; the desktop app says so once in the chat. A session's own
+choice stays in its plan, and the saved
 default never replaces it. Parallel tasks (`ORDEWELL_MAX_PARALLEL`) is saved
 and loaded the same way, and stays machine-wide.
 
@@ -293,3 +298,7 @@ starts.
 - 2026-12-14 — the daemon saves the default and Parallel tasks to
   `~/.ordewell/.env` as they change and loads them at start (#451), so a new
   session after a restart starts from the last default.
+- 2026-12-14 — #451 review round 1: a failed save of the default or Parallel
+  tasks is held and named on every settings read, so one made by a message or
+  a new session is reported too, and the desktop says it; an empty line in the
+  file is the same value as none.

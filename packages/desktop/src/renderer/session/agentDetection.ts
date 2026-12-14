@@ -63,6 +63,11 @@ export class AgentDetection {
   /** The open session's settings as last answered, the base a planner model held for a new session is read against. */
   private settings: SettingsResponse | null = null;
 
+  /** The open session's settings as the last read answered, null before one has. */
+  get lastSettings(): SettingsResponse | null {
+    return this.settings;
+  }
+
   constructor(
     private readonly workspace: string,
     private readonly emit: (msg: HostToWebview) => void,

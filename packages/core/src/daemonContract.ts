@@ -837,8 +837,12 @@ export interface SettingsUpdateResponse extends SettingsResponse {
   /**
    * Keys the daemon applied but could not save to `~/.ordewell/.env` (a
    * credential, the default planner choice, Parallel tasks):
-   * each holds for this daemon's life only, so a surface with no file of its
-   * own (the desktop app) says the next start will not have it.
+   * each holds for this daemon's life only. The default planner choice and
+   * Parallel tasks keys whose last save failed are held by the daemon and
+   * named here, and on a settings read too, until a save of that key
+   * succeeds. The desktop app, which has no file of its own, says in the chat
+   * that the next start will not have them: the entered key or endpoint, and
+   * once per failure the default planner or Parallel tasks.
    */
   unsavedEnvKeys?: string[];
 }

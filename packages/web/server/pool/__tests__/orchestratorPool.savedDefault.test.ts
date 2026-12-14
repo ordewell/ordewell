@@ -174,4 +174,53 @@ describe('the default planner choice saved by the daemon', () => {
     expect(answered.unsavedEnvKeys).toEqual(expect.arrayContaining(['AI_PROVIDER', 'ORCHESTRATOR_MODEL']));
     expect(process.env.AI_PROVIDER).toBe('google');
   });
+
+  // Bug: a default moved by a message has no write to answer, so its failed save was only logged.
+  it('reports a failed save of a default moved by a message on the next settings read, until a save succeeds', async () => {
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+    await pool.startPlanning('session-b', 'Add a cache', ['claude-code'], workspace);
+    await pool.writeSettings({ env: { AI_PROVIDER: 'google', ORCHESTRATOR_MODEL: 'gemini-2.5-pro' } }, 'session-a');
+    rmSync(globalEnvFile(), { force: true });
+    mkdirSync(globalEnvFile());
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await pool.continuePlanning('session-b', 'Use an LRU', undefined);
+
+    expect(pool.getSettings()).toMatchObject({ aiProvider: 'openrouter' });
+    expect(pool.getSettings().unsavedEnvKeys).toEqual(expect.arrayContaining(['AI_PROVIDER', 'ORCHESTRATOR_MODEL']));
+    // A write that saves nothing of its own still names what is not saved.
+    expect((await pool.writeSettings({ modelAllowlist: {} })).unsavedEnvKeys).toEqual(expect.arrayContaining(['AI_PROVIDER']));
+
+    rmSync(globalEnvFile(), { recursive: true, force: true });
+    await pool.continuePlanning('session-a', 'Use a token bucket', undefined);
+    expect(readEnvFile(globalEnvFile())).toMatchObject({ AI_PROVIDER: 'google', ORCHESTRATOR_MODEL: 'gemini-2.5-pro' });
+    expect(pool.getSettings()).not.toHaveProperty('unsavedEnvKeys');
+  });
+
+  it('reports a failed save of a default moved by a new session that names its planner', async () => {
+    rmSync(globalEnvFile(), { force: true });
+    mkdirSync(globalEnvFile());
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace, undefined, { planner: { provider: 'google', model: 'gemini-2.5-pro' } });
+
+    expect(pool.getSettings()).toMatchObject({ aiProvider: 'google', orchestratorModel: 'gemini-2.5-pro' });
+    expect(pool.getSettings().unsavedEnvKeys).toEqual(expect.arrayContaining(['AI_PROVIDER', 'ORCHESTRATOR_MODEL']));
+  });
+
+  // Bug: the CLI and the TUI keep an empty effort line, which the daemon read as another value and rewrote.
+  it('leaves a file holding an empty effort line as it is when a pick lands on the same default', async () => {
+    const held = 'AI_PROVIDER=google\nORCHESTRATOR_MODEL=gemini-2.5-pro\nORDEWELL_PLANNER_EFFORT=\n';
+    writeFileSync(globalEnvFile(), held);
+    restart();
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+    await pool.writeSettings({ env: { AI_PROVIDER: 'google', ORCHESTRATOR_MODEL: 'gemini-2.5-pro' } }, 'session-a');
+    expect(readFileSync(globalEnvFile(), 'utf8')).toBe(held);
+  });
+
+  it('writes only the choices that changed, keeping an empty line it would not change', () => {
+    writeFileSync(globalEnvFile(), 'AI_PROVIDER=google\nORCHESTRATOR_MODEL=gemini-2.5-pro\nORDEWELL_PLANNER_EFFORT=\n');
+    expect(saveChoices({ AI_PROVIDER: 'openrouter', ORCHESTRATOR_MODEL: 'gemini-2.5-pro', ORDEWELL_PLANNER_EFFORT: '' })).toEqual([]);
+    expect(readFileSync(globalEnvFile(), 'utf8')).toBe('AI_PROVIDER=openrouter\nORCHESTRATOR_MODEL=gemini-2.5-pro\nORDEWELL_PLANNER_EFFORT=\n');
+  });
 });
