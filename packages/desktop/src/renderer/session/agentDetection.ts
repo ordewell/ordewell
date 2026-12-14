@@ -3,6 +3,7 @@ import { DELEGATION_OFFERED, RUNNER_LABELS } from '@ordewell/core/plan-utils';
 import type { HostToWebview, RunnerMeta } from '@ordewell/ui/protocol';
 import { callDaemon, messageOf } from './daemon';
 import { CATALOG_POLL_MS, followPendingModels, modelsQuery } from './modelCatalog';
+import type { HeldPlannerChoice } from './plannerChoice';
 import { plannerBackendsFor, plannerRunnerFor } from './plannerBackends';
 
 /**
@@ -57,15 +58,28 @@ export class AgentDetection {
   private offStatus: (() => void) | null = null;
   /** The newest detection, settled once its reads are. */
   private detecting: Promise<unknown> = Promise.resolve();
+  /** The run of a detection that shows its loading and failure, while it is out: one that overtakes it must show them too. */
+  private shownRun = 0;
+  /** The open session's settings as last answered, the base a planner model held for a new session is read against. */
+  private settings: SettingsResponse | null = null;
 
   constructor(
     private readonly workspace: string,
     private readonly emit: (msg: HostToWebview) => void,
     private readonly timeoutMs = DETECTION_TIMEOUT_MS,
-    /** The session whose settings answer, so the Run block shows that session's values. */
+    /** The session whose settings answer, so the Run block and the planner pickers show that session's values (ADR-0085). */
     private readonly sessionId?: () => string,
     private readonly pollMs = CATALOG_POLL_MS,
+    /** The pick a new session holds before its first message, shown over the daemon's default; null once the session is the daemon's. */
+    private readonly held?: () => HeldPlannerChoice | null,
   ) {}
+
+  /** The planner model the pickers show: a held pick's over the catalog's, which answers for the daemon's default. */
+  private plannerModel(catalogModel: string): string {
+    const held = this.held?.();
+    if (!held?.current) return catalogModel;
+    return this.settings ? held.shownOn(this.settings).orchestratorModel : held.current.model ?? catalogModel;
+  }
 
   /** Draw a catalog the daemon answered, here or to another reader of this window's. */
   showCatalog(models: ModelsResponse): void {
@@ -73,7 +87,7 @@ export class AgentDetection {
     this.emit({ type: 'setModelsByRunner', modelsByRunner: models.modelsByRunner });
     this.emit({ type: 'setModesByRunner', modesByRunner: models.modesByRunner });
     this.emit({ type: 'setModelOptions', modelOptions: models.orchestratorModels ?? [] });
-    this.emit({ type: 'setModelConfig', modelConfig: { orchestrator: models.orchestratorModel } });
+    this.emit({ type: 'setModelConfig', modelConfig: { orchestrator: this.plannerModel(models.orchestratorModel) } });
     this.emit({
       type: 'setModelDiscoveryErrors',
       errors: models.providerErrors ?? {},
@@ -109,9 +123,22 @@ export class AgentDetection {
     return detection;
   }
 
+  /**
+   * The window moved to another session: its planner, model and effort are
+   * read for it, overtaking a read made for the last one, which must not
+   * paint this session with that one's choice. A first detection still out
+   * is overtaken by one that shows its loading and failure as it would have.
+   */
+  sessionChanged(): Promise<void> {
+    return this.detect({ quiet: this.shownRun === 0 });
+  }
+
   private async read({ refresh = false, quiet = false }: { refresh?: boolean; quiet?: boolean }): Promise<void> {
     const run = ++this.run;
-    const current = () => run === this.run;
+    const sessionId = this.sessionId?.();
+    // The settings and the catalog's planner model are the session's own: an answer read for one the window left is dropped.
+    const current = () => run === this.run && sessionId === this.sessionId?.();
+    if (!quiet) this.shownRun = run;
     this.offStatus?.();
     this.offStatus = null;
     if (!quiet) {
@@ -119,7 +146,6 @@ export class AgentDetection {
       this.emit({ type: 'modelDiscovery', state: 'loading' });
     }
     const workspace = { workspace: this.workspace };
-    const sessionId = this.sessionId?.();
     const settingsQuery = { workspace: this.workspace, ...(sessionId ? { sessionId } : {}) };
     let runners: RunnersResponse | null = null;
     let providers: ModelsResponse['providers'] = [];
@@ -129,7 +155,9 @@ export class AgentDetection {
       if (!runners || !current()) return;
       const backends = plannerBackendsFor(runners.runners, providers);
       if (!catalogSettled && !backends.some((b) => b.usable)) return;
-      const provider = settings?.aiProvider ?? '';
+      const held = this.held?.();
+      const shown = settings && held ? held.shownOn(settings) : settings;
+      const provider = shown?.aiProvider ?? held?.current?.provider ?? '';
       // A harness planner's models come from its own runner's catalog, so the
       // chat needs the runner, not only the provider id (ADR-0009).
       const runner = plannerRunnerFor(provider, backends);
@@ -139,10 +167,12 @@ export class AgentDetection {
         backends,
         provider,
         ...(runner ? { runner } : {}),
-        ...(settings?.plannerThinkingEffort ? { effort: settings.plannerThinkingEffort } : {}),
+        ...(shown?.plannerThinkingEffort ? { effort: shown.plannerThinkingEffort } : {}),
         // The daemon's word on a found key it does not plan with (ADR-0076), for the first screen.
-        ...(settings?.unusedPlanningKey ? { unusedPlanningKey: settings.unusedPlanningKey } : {}),
+        ...(shown?.unusedPlanningKey ? { unusedPlanningKey: shown.unusedPlanningKey } : {}),
       });
+      // The catalog answered with the default's model, which a held pick replaces.
+      if (shown && held?.current) this.emit({ type: 'setModelConfig', modelConfig: { orchestrator: shown.orchestratorModel } });
     };
 
     // `partial` so one slow agent's probe cannot hold the list past this window's bound.
@@ -181,7 +211,7 @@ export class AgentDetection {
       applyRunners(data);
       if (data.pendingRunners?.length) void followRunners(data).catch(runnersFailed);
     });
-    const readCatalog = (again: boolean) => within(callDaemon('models.list', modelsQuery(this.workspace, again)), this.timeoutMs, 'its models');
+    const readCatalog = (again: boolean) => within(callDaemon('models.list', modelsQuery(this.workspace, again, sessionId)), this.timeoutMs, 'its models');
     const applyCatalog = (models: ModelsResponse) => {
       // A daemon that answers without the field names no vendor, rather than breaking every later draw.
       providers = models.providers ?? [];
@@ -219,6 +249,7 @@ export class AgentDetection {
       .then((data) => {
         if (!current()) return;
         settings = data;
+        this.settings = data;
         this.emit({ type: 'setModelAllowlist', allowlist: data.modelAllowlist ?? {} });
         // The chat's Settings panel draws its Run block from this: the open
         // session answers with its own values, and a daemon that answers
@@ -236,6 +267,7 @@ export class AgentDetection {
       });
 
     const [found] = await Promise.allSettled([listed, catalog, chosen]);
+    if (this.shownRun === run) this.shownRun = 0;
     if (!current()) return;
     if (found.status === 'rejected' && !quiet) {
       // The chat leaves "Loading…" on this, to show the failure.

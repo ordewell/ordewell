@@ -9,10 +9,11 @@ const CATALOG_POLLS = 24;
 
 /**
  * The catalog read this window makes: `partial` so one slow runner cannot hold
- * it past the window's own bound, `refresh` only for the user's own Refresh.
+ * it past the window's own bound, `refresh` only for the user's own Refresh,
+ * and the open session, whose own planner model it answers with (ADR-0085).
  */
-export function modelsQuery(workspace: string, refresh = false): RouteParams {
-  return { workspace, partial: '1', ...(refresh ? { refresh: '1' } : {}) };
+export function modelsQuery(workspace: string, refresh = false, sessionId?: string): RouteParams {
+  return { workspace, partial: '1', ...(refresh ? { refresh: '1' } : {}), ...(sessionId ? { sessionId } : {}) };
 }
 
 /**
