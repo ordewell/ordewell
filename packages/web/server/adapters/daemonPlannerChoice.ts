@@ -15,6 +15,8 @@ export function daemonPlannerChoice(opts: {
   config: () => WebConfig;
   memory: PlannerModelMemory;
   notePick: (model: string, provider: PlannerBackendId) => void;
+  /** Keeps the variables a move of the default set beyond this daemon's life. */
+  persist: (env: Record<string, string>) => void;
 }): PlannerChoiceStore {
   return {
     current: () => opts.config().planner,
@@ -23,6 +25,14 @@ export function daemonPlannerChoice(opts: {
       if (provider !== undefined) process.env.AI_PROVIDER = provider;
       if (model !== undefined) process.env.ORCHESTRATOR_MODEL = model;
       if (effort !== undefined) process.env.ORDEWELL_PLANNER_EFFORT = effort;
+      // The daemon ends with the app: keep the default in the file the CLI
+      // keeps a pick in, where it also replaces an older one saved from there,
+      // so a daemon started again seeds new sessions from it.
+      opts.persist({
+        ...(provider !== undefined && { AI_PROVIDER: provider }),
+        ...(model !== undefined && { ORCHESTRATOR_MODEL: model }),
+        ...(effort !== undefined && { ORDEWELL_PLANNER_EFFORT: effort }),
+      });
     },
     notePick: opts.notePick,
     memory: opts.memory,

@@ -143,7 +143,7 @@ import { daemonPlannerChoice, PLANNER_CHOICE_ENV } from '../adapters/daemonPlann
 import { sessionPlannerChoice } from '../adapters/sessionPlannerChoice';
 import { PlannerFallback } from '../adapters/plannerFallback';
 import { scanWorkspaces as scanWorkspacesImpl } from '../utils/workspaceScanner';
-import { isSavedCredential, saveCredentials } from '../utils/savedCredentials';
+import { isSavedCredential, SAVED_CHOICE_ENV, saveChoices, saveCredentials } from '../utils/savedCredentials';
 import { PoolFileSystem } from '../adapters/PoolFileSystem';
 import { PoolAwareRunner } from '../adapters/PoolAwareRunner';
 import type { ClientSurface, GeneratePlanOptions, RunnerRegistry as CoreRunnerRegistry, IRunner, SessionSignIn } from '@ordewell/core';
@@ -325,6 +325,13 @@ export class OrchestratorPool {
    * waits for the installed-planner probe (ADR-0085); null when none waits.
    */
   private defaultMove: Promise<void> | null = null;
+  /**
+   * The default planner choice and Parallel tasks keys whose last save to
+   * `~/.ordewell/.env` failed, named on every settings read until a save of
+   * that key succeeds: a move by a message, or one made after its write
+   * answered, has no answer of its own to name it in.
+   */
+  private readonly unsavedChoices = new Set<string>();
   /**
    * Every planner change, in every workspace and session, lands after the
    * ones made before it: a session's change writes the default too, and a switch
@@ -1086,9 +1093,10 @@ export class OrchestratorPool {
    * What `sessionId`, or a client in `workspace`, plans with: an open
    * session's own planner, else the default a new session starts with
    * (ADR-0085). The planner's model is judged against that workspace's
-   * runner catalog (see {@link settingsWorkspace}).
+   * runner catalog (see {@link settingsWorkspace}). Names the default planner
+   * choice and Parallel tasks keys whose last save failed (`unsavedEnvKeys`).
    */
-  getSettings(sessionId?: string, workspace?: string): SettingsResponse {
+  getSettings(sessionId?: string, workspace?: string): SettingsResponse & Pick<SettingsUpdateResponse, 'unsavedEnvKeys'> {
     const live = sessionId ? this.live(sessionId, workspace) : undefined;
     const config = this.plannerConfig(undefined, this.settingsWorkspace(sessionId, workspace), undefined, live ? () => live : undefined);
     const userSettings = this.settingsService.getAll();
@@ -1115,6 +1123,7 @@ export class OrchestratorPool {
       // An open session shows what it was opened with; a closed or unknown id
       // falls back to the file, which is what a new session starts from (ADR-0030).
       run: live?.runSettings() ?? this.settingsService.getRunSettings(),
+      ...(this.unsavedChoices.size > 0 ? { unsavedEnvKeys: [...this.unsavedChoices] } : {}),
     };
   }
 
@@ -1209,8 +1218,9 @@ export class OrchestratorPool {
     if (!changesPlanner(change)) return this.saveSettings(changes, sessionId, requestWorkspace);
     const live = sessionId ? this.live(sessionId, requestWorkspace) : undefined;
     const workspace = this.settingsWorkspace(sessionId, requestWorkspace);
-    const selection = await this.plannerChanges.apply(change, live ? this.sessionPlannerHost(live, workspace) : this.plannerChangeHost(workspace));
-    if (live) this.followSession(live, workspace, { picked: true });
+    const persist = changes.persist !== false;
+    const selection = await this.plannerChanges.apply(change, live ? this.sessionPlannerHost(live, workspace) : this.plannerChangeHost(workspace, persist));
+    if (live) this.followSession(live, workspace, { picked: true, persist });
     return this.saveSettings(changes, sessionId, requestWorkspace, selection);
   }
 
@@ -1241,13 +1251,15 @@ export class OrchestratorPool {
    * While the installed-planner probe is out, the move waits for it, behind
    * the seeds of the sessions already open: a session still waiting for its
    * seed follows the default as it is, so moving it first would seed that
-   * session with this one's choice.
+   * session with this one's choice. A save that fails is held in
+   * {@link unsavedChoices}, so the settings read its `settings_changed` asks
+   * for names it.
    */
-  private followSession(session: Session, workspace: string | undefined, { picked }: { picked: boolean }): void {
+  private followSession(session: Session, workspace: string | undefined, { picked, persist = true }: { picked: boolean; persist?: boolean }): void {
     const move = () => {
       const { provider, model, effort } = this.sessionConfig(session, workspace).planner;
       if (!picked && samePlannerChoice(this.defaultPlannerChoice(workspace), { provider, model, effort })) return;
-      this.defaultStore(workspace, () => undefined).save({ provider, model, effort });
+      this.defaultStore(workspace, () => undefined, persist).save({ provider, model, effort });
       this.pickedModel = { model, provider, workspace: workspaceKey(workspace) };
       this.settingsChanged();
     };
@@ -1269,10 +1281,18 @@ export class OrchestratorPool {
   /**
    * The default's store (ADR-0085). Before it moves, every open session whose
    * own choice cannot plan pins the default as it stands, so the move does not
-   * reach the session through its stand-in.
+   * reach the session through its stand-in. Each move is saved to
+   * `~/.ordewell/.env`, so a daemon started again seeds new sessions from it,
+   * unless `persist` is false: a write sent with `persist: false`, a one-off
+   * in the client's shell.
    */
-  private defaultStore(workspace: string | undefined, notePick: (model: string, provider: PlannerBackendId) => void): PlannerChoiceStore {
-    const store = daemonPlannerChoice({ config: () => this.plannerConfig(undefined, workspace), memory: this.plannerModelMemory, notePick });
+  private defaultStore(workspace: string | undefined, notePick: (model: string, provider: PlannerBackendId) => void, persist = true): PlannerChoiceStore {
+    const store = daemonPlannerChoice({
+      config: () => this.plannerConfig(undefined, workspace),
+      memory: this.plannerModelMemory,
+      persist: (env) => { if (persist) this.saveChoices(env); },
+      notePick,
+    });
     return {
       ...store,
       save: (parts) => {
@@ -1286,15 +1306,28 @@ export class OrchestratorPool {
     };
   }
 
+  /**
+   * Save the default planner choice or Parallel tasks to `~/.ordewell/.env`,
+   * holding each key whose save failed in {@link unsavedChoices}, and letting
+   * go of each one saved, until a later save of it succeeds.
+   */
+  private saveChoices(env: Record<string, string>): void {
+    const failed = saveChoices(env);
+    for (const key of Object.keys(env).filter((name) => SAVED_CHOICE_ENV.includes(name))) {
+      if (failed.includes(key)) this.unsavedChoices.add(key);
+      else this.unsavedChoices.delete(key);
+    }
+  }
+
   /** Each open session's planner read once, which pins a stand-in for each whose own choice cannot plan now. */
   private pinFallbacks(): void {
     for (const [sessionId, session] of this.sessions) void this.sessionConfig(session, this.sessionWorkspaces.get(sessionId)).planner;
   }
 
   /** Where a planner change in `workspace` reads its state and catalogs, and saves its answer. */
-  private plannerChangeHost(workspace: string | undefined): PlannerChangeHost {
+  private plannerChangeHost(workspace: string | undefined, persist: boolean): PlannerChangeHost {
     return {
-      store: this.defaultStore(workspace, (model, provider) => { this.pickedModel = { model, provider, workspace: workspaceKey(workspace) }; }),
+      store: this.defaultStore(workspace, (model, provider) => { this.pickedModel = { model, provider, workspace: workspaceKey(workspace) }; }, persist),
       catalogs: this.resolverFor(workspace),
       refuseBlockedRunner: (runner, askedSince) => this.refuseBlockedRunner(runner, workspace, askedSince),
     };
@@ -1343,8 +1376,14 @@ export class OrchestratorPool {
       }
       // A key a surface set outlives this daemon. An inherited write is the
       // environment the client was started under, which may hold a key the
-      // shell exported for its own life only: it is never written to disk.
-      if (saved && changes.inherited !== true) unsavedEnvKeys = saveCredentials(envChanges);
+      // shell exported for its own life only: it is never written to disk, and
+      // neither is a write its client sent as a one-off (`persist: false`).
+      if (changes.inherited !== true && changes.persist !== false) {
+        if (saved) unsavedEnvKeys = saveCredentials(envChanges);
+        // Parallel tasks too (ADR-0030); the default planner choice is saved
+        // where the default moves (`defaultStore`).
+        if (envChanges.ORDEWELL_MAX_PARALLEL !== undefined) this.saveChoices({ ORDEWELL_MAX_PARALLEL: envChanges.ORDEWELL_MAX_PARALLEL });
+      }
       // The scheduler reads the limit on every tick, but a raised one would
       // only be seen at the next verdict; the runs waiting for a slot start now.
       if (envChanges.ORDEWELL_MAX_PARALLEL !== undefined) {
@@ -1393,6 +1432,8 @@ export class OrchestratorPool {
     const rejectedEnvKeys = admission?.rejected ?? [];
     const settings: SettingsUpdateResponse = this.getSettings(sessionId, workspace);
     if (rejectedEnvKeys.length > 0) settings.rejectedEnvKeys = rejectedEnvKeys;
+    // The read names the default planner choice and Parallel tasks keys not saved, this write's or an earlier move's.
+    unsavedEnvKeys = [...new Set([...unsavedEnvKeys, ...(settings.unsavedEnvKeys ?? [])])];
     if (unsavedEnvKeys.length > 0) settings.unsavedEnvKeys = unsavedEnvKeys;
     if (selection?.recall) settings.switchRecall = selection.recall;
     this.settingsChanged();

@@ -199,7 +199,9 @@ function printPlan(plan: PlanBody, sessionId: string, runners: string[], models:
  * was set on a client process that only speaks HTTP. Forwarding them is what
  * makes the documented form mean what it says.
  *
- * AI_PROVIDER names a planner, so it goes as a switch. The model and effort
+ * AI_PROVIDER names a planner, so it goes as a switch, for this daemon's
+ * life only (`persist: false`): a one-off in the shell must not replace the
+ * pick saved in `~/.ordewell/.env`. The model and effort
  * are only what this process inherited — the shell, or `.env` — so they go
  * marked as that: sent as a pick, a model left from an old OpenRouter setup
  * was saved as the detected agent's own and then spawned with it.
@@ -208,7 +210,7 @@ const INHERITED_PLANNER_ENV = ['ORCHESTRATOR_MODEL', 'ORDEWELL_PLANNER_EFFORT'] 
 
 async function forwardPlannerEnv(api: ApiClient): Promise<void> {
   const provider = process.env.AI_PROVIDER;
-  if (provider) await api.updateSettings({ env: { AI_PROVIDER: provider } });
+  if (provider) await api.updateSettings({ env: { AI_PROVIDER: provider }, persist: false });
   const env: Record<string, string> = {};
   for (const key of INHERITED_PLANNER_ENV) {
     const value = process.env[key];

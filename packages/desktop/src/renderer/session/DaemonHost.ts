@@ -21,7 +21,7 @@ import {
 } from '@ordewell/ui/protocol';
 import { runnerName } from '@ordewell/ui/design';
 import { confirm as askInWindow } from './ConfirmDialog';
-import { askForKey, keyEntryEnv, keyEntryRefusal, unsavedKeyWarning, vendorNowPlansNote, type KeyEntryAnswer, type KeyEntryRequest } from './KeyEntryDialog';
+import { askForKey, keyEntryEnv, keyEntryRefusal, unsavedChoiceWarning, unsavedKeyWarning, vendorNowPlansNote, type KeyEntryAnswer, type KeyEntryRequest } from './KeyEntryDialog';
 import { AgentDetection } from './agentDetection';
 import { HeldPlannerChoice, plannerBody, splitPlannerChange, type PlannerChange } from './plannerChoice';
 import { callDaemon, messageOf } from './daemon';
@@ -339,6 +339,8 @@ export class DaemonHost {
   /** An account change in Settings and its own socket frame often come together: one detection runs, one more queued. */
   private readonly accountsReread = new Coalesced(() => this.refreshCatalog('accounts'));
   private readonly settingsReread = new Coalesced(() => this.rereadSettings());
+  /** The unsaved default planner or Parallel tasks warning last said, so each read naming it again says nothing more. */
+  private unsavedChoicesSaid: string | undefined;
   private snapshot: SessionSnapshotView;
   private stream: SessionStream | null = null;
   private unsubscribe: (() => void) | null = null;
@@ -539,6 +541,21 @@ export class DaemonHost {
     // Told first: a view reading its own copy waits on no agent the chat's read waits for.
     for (const listener of [...this.catalogListeners]) listener('settings');
     await this.agents.reread();
+    // A default moved by a message, or by another window, is told only by this read.
+    this.noteUnsavedChoices(this.agents.lastSettings);
+  }
+
+  /**
+   * Tell the chat once when the daemon could not save the default planner or
+   * Parallel tasks (`unsavedEnvKeys`): the desktop app has no file of its own,
+   * so the next start would quietly go back to the saved ones. Said again only
+   * once it was saved and then failed anew, or the unsaved ones changed.
+   */
+  private noteUnsavedChoices(settings: unknown): void {
+    if (!settings) return;
+    const warning = unsavedChoiceWarning(settings);
+    if (warning && warning !== this.unsavedChoicesSaid) this.view.conversation.note('system', warning);
+    this.unsavedChoicesSaid = warning;
   }
 
   /**
@@ -1728,7 +1745,7 @@ export class DaemonHost {
       return;
     }
     if (wasFresh && sessionId !== this.sessionId) return;
-    await callDaemon('settings.update', undefined, { ...plannerBody(change), workspace: this.workspace, sessionId });
+    this.noteUnsavedChoices(await callDaemon('settings.update', undefined, { ...plannerBody(change), workspace: this.workspace, sessionId }));
   }
 
   /**
@@ -1797,6 +1814,7 @@ export class DaemonHost {
     if (change.maxParallel !== undefined) body.env = { ORDEWELL_MAX_PARALLEL: String(change.maxParallel) };
     const next = await callDaemon('settings.update', undefined, body);
     this.emitRunSettings(next);
+    this.noteUnsavedChoices(next);
   }
 
   /**
@@ -1824,10 +1842,12 @@ export class DaemonHost {
         ? await callDaemon('settings.update', undefined, { ...rest, workspace: this.workspace })
         : await callDaemon('settings.get', { workspace: this.workspace, sessionId });
       if (more) this.emitRunSettings(next);
+      this.noteUnsavedChoices(next);
       return this.plannerShown(next, sessionId);
     }
     const next = await callDaemon('settings.update', undefined, { ...body, workspace: this.workspace });
     this.emitRunSettings(next);
+    this.noteUnsavedChoices(next);
     return next;
   }
 

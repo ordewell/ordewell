@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { KeyEntryDialog, keyEntryEnv, keyEntryRefusal, unsavedKeyWarning } from '../KeyEntryDialog';
+import { KeyEntryDialog, keyEntryEnv, keyEntryRefusal, unsavedChoiceWarning, unsavedKeyWarning } from '../KeyEntryDialog';
 
 function mount(request: Parameters<typeof KeyEntryDialog>[0]['request'] = {}): ReturnType<typeof vi.fn> {
   const answer = vi.fn();
@@ -136,5 +136,20 @@ describe('a key the daemon took but could not save', () => {
     // The key in the same write may be one it only took away.
     expect(unsavedKeyWarning({ unsavedEnvKeys: ['OPENAI_COMPATIBLE_BASE_URL', 'OPENAI_COMPATIBLE_API_KEY'] }, 'openai_compatible'))
       .toBe('The Custom endpoint is in use, but it could not be saved to ~/.ordewell/.env: once Ordewell restarts, set it again.');
+  });
+});
+
+describe('a default planner or Parallel tasks the daemon could not save', () => {
+  it('is named, with what to do after a restart, only when the daemon says one of them was not saved', () => {
+    expect(unsavedChoiceWarning({ unsavedEnvKeys: ['AI_PROVIDER', 'ORCHESTRATOR_MODEL'] }))
+      .toBe('The default planner is in use, but could not be saved to ~/.ordewell/.env: once Ordewell restarts, set it again.');
+    expect(unsavedChoiceWarning({ unsavedEnvKeys: ['ORDEWELL_MAX_PARALLEL'] }))
+      .toBe('The Parallel tasks setting is in use, but could not be saved to ~/.ordewell/.env: once Ordewell restarts, set it again.');
+    expect(unsavedChoiceWarning({ unsavedEnvKeys: ['ORDEWELL_PLANNER_EFFORT', 'ORDEWELL_MAX_PARALLEL'] }))
+      .toBe('The default planner and the Parallel tasks setting are in use, but could not be saved to ~/.ordewell/.env: once Ordewell restarts, set them again.');
+    // A credential is the key entry's to name.
+    expect(unsavedChoiceWarning({ unsavedEnvKeys: ['GEMINI_API_KEY'] })).toBeUndefined();
+    expect(unsavedChoiceWarning({})).toBeUndefined();
+    expect(unsavedChoiceWarning(null)).toBeUndefined();
   });
 });

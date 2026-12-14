@@ -73,6 +73,25 @@ export function unsavedKeyWarning(saved: unknown, provider: AiProvider): string 
   return `The ${meta.label} ${what} is in use, but it could not be saved to ~/.ordewell/.env: once Ordewell restarts, set it again.`;
 }
 
+const PLANNER_CHOICE_KEYS = ['AI_PROVIDER', 'ORCHESTRATOR_MODEL', 'ORDEWELL_PLANNER_EFFORT'];
+
+/**
+ * What to tell the person when the daemon could not save the default planner
+ * choice or Parallel tasks (`unsavedEnvKeys`, on a write's answer or a
+ * settings read): it holds until that daemon ends, and the next start goes
+ * back to what the file holds. Undefined when nothing of them is unsaved.
+ */
+export function unsavedChoiceWarning(settings: unknown): string | undefined {
+  const unsaved = listed(settings, 'unsavedEnvKeys');
+  const what = [
+    ...(PLANNER_CHOICE_KEYS.some((key) => unsaved.includes(key)) ? ['default planner'] : []),
+    ...(unsaved.includes('ORDEWELL_MAX_PARALLEL') ? ['Parallel tasks setting'] : []),
+  ];
+  if (what.length === 0) return undefined;
+  const one = what.length === 1;
+  return `The ${what.join(' and the ')} ${one ? 'is' : 'are'} in use, but could not be saved to ~/.ordewell/.env: once Ordewell restarts, set ${one ? 'it' : 'them'} again.`;
+}
+
 /**
  * The next step when the saved key's vendor now plans with no model picked:
  * an API planner has no default model, so the first goal would be refused for

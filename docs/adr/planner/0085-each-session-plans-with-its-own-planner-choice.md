@@ -117,9 +117,21 @@ place, with one meaning: what a new session starts from. It moves when:
 
 A wake-up turn, a report turn or any other turn the user did not start runs
 inside the session and never reaches those routes, so it never moves the
-default. The daemon does not save the default across its own restarts; the
-clients that already write a pick to `~/.ordewell/.env` after the daemon took
-it (*Settings write order*) are what a new daemon starts from.
+default. Each move of the default is saved to `~/.ordewell/.env` by the daemon
+that made it (`saveChoices`, which writes only the keys the file holds another
+value for, an empty line and no line being the same value), and a daemon loads
+it at start (`loadSavedPlannerChoice`), so a new session after a restart or an
+update starts from the last default. A variable the daemon was launched with
+wins over the file; a write sent with `persist: false` (the shell's one-off
+`AI_PROVIDER` from `ordewell plan`) moves the default for this daemon's life
+only. A save that fails, whatever moved the default (a pick, a message, a new
+session naming its planner, a move that waited for the installed-planner
+probe), leaves its keys held in the pool, returned in `unsavedEnvKeys` on the
+next settings read or settings answer, and cleared once a later save of those
+keys succeeds; the desktop app says so once in the chat. A session's own
+choice stays in its plan, and the saved
+default never replaces it. Parallel tasks (`ORDEWELL_MAX_PARALLEL`) is saved
+and loaded the same way, and stays machine-wide.
 
 ### The contract (daemon contract 8)
 
@@ -221,9 +233,8 @@ starts.
 ## Out of scope
 
 - The enabled-runner list per session (#463).
-- Saving the default to `~/.ordewell/.env` from the daemon itself (#451).
 - `ordewell plan` forwarding an inherited `AI_PROVIDER`, which it sends with no
-  session and so sets the default alone.
+  session and so sets the default alone, unsaved.
 - VS Code, subplanners and child plans: a child's planner is its own
   ([ADR-0055](../supervision/0055-a-delegated-task-is-a-child-plan-behind-the-runner-seam.md)).
 - The Desktop pickers and the TUI and CLI sending the session's id, and the
@@ -284,3 +295,10 @@ starts.
 - 2026-12-14 — review round 2: a joined session's settings write also sends
   its machine-wide part to the app's own daemon; a new session's first message
   waits for a pick made just before it, so it carries it.
+- 2026-12-14 — the daemon saves the default and Parallel tasks to
+  `~/.ordewell/.env` as they change and loads them at start (#451), so a new
+  session after a restart starts from the last default.
+- 2026-12-14 — #451 review round 1: a failed save of the default or Parallel
+  tasks is held and named on every settings read, so one made by a message or
+  a new session is reported too, and the desktop says it; an empty line in the
+  file is the same value as none.
