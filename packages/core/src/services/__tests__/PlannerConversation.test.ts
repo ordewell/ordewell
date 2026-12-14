@@ -1005,6 +1005,33 @@ describe('PlannerConversation planner turn', () => {
     expect(planned()).toBe(1);
   });
 
+  it('tells its host of each landing as it writes the transcript: a tool\'s change in mid-turn, then the reply that settles the turn', async () => {
+    const { ai, calls } = heldBackend();
+    const { conversation, host, state, checks } = fakeHost(ai, threeTurnPlan());
+    checks.rules.mockReturnValue(passed({ summary: ['changed'] }));
+    const landings: { turnId: string; settled: boolean; written: string[]; ended: boolean }[] = [];
+    host.turnLanded = (turnId, settled) => landings.push({
+      turnId, settled,
+      written: state.plan!.conversationHistory!.map((m) => m.content),
+      ended: ended(host).length > 0,
+    });
+    const before = state.plan!.conversationHistory!.map((m) => m.content);
+
+    const first = conversation.reply('Drop task 2');
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    const turnId = conversation.currentTurnId!;
+    expect(await conversation.commitFromTool({ kind: 'task_ops', ops: [{ op: 'remove', taskId: '#2' }] }, turnId)).toMatchObject({ ok: true });
+    calls[0].finish({ kind: 'message', text: 'Removed task 2.', researchLog: [] });
+    await first;
+
+    // Each in the tick its entries were written, before what they say is broadcast and long before the turn's end.
+    expect(landings).toEqual([
+      { turnId, settled: false, written: [...before, 'Drop task 2'], ended: false },
+      { turnId, settled: true, written: expect.arrayContaining([...before, 'Drop task 2']), ended: false },
+    ]);
+    expect(state.plan!.conversationHistory!.at(-1)?.content).toBe('Removed task 2.');
+  });
+
   it('still tells the next turn a run update that came in after a tool committed in this one', async () => {
     const { ai, calls } = heldBackend();
     const { conversation, checks } = fakeHost(ai, threeTurnPlan());

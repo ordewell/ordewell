@@ -1,6 +1,7 @@
 import type { ChildFrame, ChildPlanView } from '@ordewell/core';
 import type { HostToWebview } from '../shared/protocol';
 import { ConversationViewHost } from './ConversationViewHost';
+import { replayTurn } from './DaemonStream';
 
 /** What moves a child's card: the frames after which its view is read again and sent. */
 const VIEW_CHANGES: ReadonlySet<ChildFrame['type']> = new Set<ChildFrame['type']>([
@@ -35,8 +36,9 @@ export class ChildView {
     if (view.plan) this.conversation.reload(view.plan);
     else this.conversation.resync();
     // A turn already running holds the child's prose; without its start the
-    // deltas after it would have no turn to land in.
-    if (view.plannerTurnId) this.conversation.receive({ type: 'planner_turn_started', turnId: view.plannerTurnId });
+    // deltas after it would have no turn to land in, and without what it has
+    // shown so far its earlier rows would wait for it to land (ADR-0017 R1).
+    replayTurn(this.conversation, view);
   }
 
   receive(frame: ChildFrame): void {

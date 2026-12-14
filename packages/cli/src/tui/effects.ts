@@ -922,7 +922,8 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
               if (run) dispatch({ type: 'runSnapshot', view: run, sessionId: effect.sessionId });
               // After the turn-settling `planUpdated`, which would otherwise read the
               // planner as free.
-              if (adopted.plannerTurnId) dispatch({ type: 'turnJoined', turnId: adopted.plannerTurnId, sessionId: effect.sessionId });
+              // With what it has shown so far, which the transcript lacks (ADR-0017 R1).
+              if (adopted.plannerTurnId) dispatch({ type: 'turnJoined', turnId: adopted.plannerTurnId, sessionId: effect.sessionId, ...(adopted.plannerTurn ? { replay: adopted.plannerTurn } : {}) });
               if (adopted.plannerCompaction) dispatch({ type: 'sessionMessage', message: adopted.plannerCompaction, sessionId: effect.sessionId });
             },
           };

@@ -9,7 +9,7 @@ import type { TaskCompleteArgs } from './mcp';
 import type { NodeFunding } from './NodeFunding';
 import { PlannerTurnDiscardedError, PlannerTurnStoppedError } from './PlannerConversation';
 import type { PlanTurnInput } from './PlanTurns';
-import { surfacePlan, type ChildControlOutcome, type ChildMessageOutcome, type ChildPlanView, type ChildTaskControl, type RunView, type SessionMessage, type SessionNotice } from './SessionMessage';
+import { surfacePlan, type ChildControlOutcome, type ChildMessageOutcome, type ChildPlanView, type ChildTaskControl, type PlannerTurnReplay, type RunView, type SessionMessage, type SessionNotice } from './SessionMessage';
 import type { SlotPool } from './SlotPool';
 import { taskRefOf } from './TaskRefs';
 
@@ -54,6 +54,8 @@ export interface ChildSeatHost {
   run(): RunView;
   plannerTurnId(): string | undefined;
   plannerCompaction(): Extract<SessionMessage, { type: 'planner_compaction' }> | undefined;
+  /** What its open planner turn has shown so far (ADR-0017 R1). */
+  plannerTurn(): PlannerTurnReplay | undefined;
   /** Its planner is in a turn, waiting for one, or a queued one is running. */
   working(): boolean;
   /** Its conversation is under way, or opening. */
@@ -159,12 +161,14 @@ export class ChildSeat implements NodeSeat {
     const plan = host.plan();
     const plannerTurnId = host.plannerTurnId();
     const plannerCompaction = host.plannerCompaction();
+    const plannerTurn = host.plannerTurn();
     return {
       goal: host.goal(),
       plan: plan ? surfacePlan({ ...plan, tasks: host.snapshot() }) : null,
       run: host.run(),
       ...(plannerTurnId ? { plannerTurnId } : {}),
       ...(plannerCompaction ? { plannerCompaction } : {}),
+      ...(plannerTurn ? { plannerTurn } : {}),
     };
   }
 

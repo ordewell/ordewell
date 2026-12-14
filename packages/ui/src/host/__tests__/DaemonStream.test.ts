@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   EMPTY_RUN, reduceRun,
-  type DaemonFrame, type RunSnapshotFrame, type RunView, type SerializedTask, type SessionFrame, type SessionMessage,
+  type DaemonFrame, type PlannerTurnFrame, type PlannerTurnReplay, type ResearchStep, type RunSnapshotFrame, type RunView, type SerializedTask, type SessionFrame, type SessionMessage,
 } from '@ordewell/core';
 import { DaemonSessionStream, type DaemonSessionState } from '../DaemonStream';
 import { SessionView, type SessionCue } from '../SessionView';
@@ -299,5 +299,183 @@ describe('DaemonSessionStream', () => {
     got.feed(stamped(RECORDED[8]!, 2));
     expect(got.cues).toEqual([]);
     expect(got.hooks.load).toHaveBeenCalledTimes(1);
+  });
+});
+
+/*
+ * A surface that attaches while a planner turn runs is handed what the turn
+ * has shown so far (ADR-0017 R1), and must draw exactly what a surface
+ * attached from the turn's start draws, through the same reducer.
+ */
+describe('DaemonSessionStream joining a running turn', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const RUN = 't-9';
+  const at = (s: number) => `2026-12-14T10:00:${String(s).padStart(2, '0')}.000Z`;
+  const step = (toolCallId: string, tool: ResearchStep['tool'], extra: Partial<ResearchStep> = {}): ResearchStep => ({
+    id: `r-${toolCallId}`, tool, args: `{"q":"${toolCallId}"}`, result: `out ${toolCallId}`, success: true, outcome: 'success', timestamp: at(5), toolCallId, ...extra,
+  });
+  /** The turn as its session broadcast it, frame by frame; it lands at `planner_message`. */
+  const TURN_FRAMES: SessionMessage[] = [
+    { type: 'planner_turn_started', turnId: RUN, prompt: 'read the parser', startedAt: at(0) },
+    { type: 'planner_thinking_delta', turnId: RUN, segmentId: 'k1', text: 'Where is ' },
+    { type: 'planner_thinking_delta', turnId: RUN, segmentId: 'k1', text: 'it?' },
+    { type: 'research_step', tool: 'grep', args: '{"q":"c1"}', toolCallId: 'c1', turnId: RUN },
+    { type: 'research_step_done', step: step('c1', 'grep'), turnId: RUN },
+    { type: 'planner_text_delta', turnId: RUN, segmentId: 's1', text: 'Found ' },
+    { type: 'planner_text_delta', turnId: RUN, segmentId: 's1', text: 'it.' },
+    { type: 'subagent_started', turnId: RUN, subagentId: 'sa', brief: 'read tests' },
+    { type: 'research_step', tool: 'read_file', args: '{"q":"c2"}', toolCallId: 'c2', subagentId: 'sa', turnId: RUN },
+    // Pending when the late surface attaches: its result comes after.
+    { type: 'research_step', tool: 'bash', args: '{"q":"c3"}', toolCallId: 'c3', turnId: RUN },
+    { type: 'research_step_done', step: step('c3', 'bash'), turnId: RUN },
+    { type: 'research_step_done', step: step('c2', 'read_file', { subagentId: 'sa' }), subagentId: 'sa', turnId: RUN },
+    { type: 'subagent_finished', turnId: RUN, subagentId: 'sa', outcome: 'done', digest: 'tests read' },
+    { type: 'planner_text_delta', turnId: RUN, segmentId: 's2', text: 'All good.' },
+    { type: 'planner_message', content: 'Found it.\n\nAll good.', timestamp: at(9), turnId: RUN, runs: [{ segmentId: 's1', text: 'Found it.' }, { segmentId: 's2', text: 'All good.' }] },
+    { type: 'planner_turn_ended', turnId: RUN, outcome: 'message' },
+  ];
+  /** Where the late surface attaches: after the pending bash call was announced. */
+  const ATTACH = 10;
+  /** What the daemon's record holds of the turn then, folded as it keeps it. */
+  const REPLAY: PlannerTurnReplay = {
+    turnId: RUN,
+    frames: [
+      TURN_FRAMES[0] as PlannerTurnFrame,
+      { type: 'planner_thinking_delta', turnId: RUN, segmentId: 'k1', text: 'Where is it?' },
+      TURN_FRAMES[3] as PlannerTurnFrame,
+      TURN_FRAMES[4] as PlannerTurnFrame,
+      { type: 'planner_text_delta', turnId: RUN, segmentId: 's1', text: 'Found it.' },
+      ...(TURN_FRAMES.slice(7, ATTACH) as PlannerTurnFrame[]),
+    ],
+  };
+
+  /** A surface on the socket from before the turn: it draws every frame as it comes. */
+  function fromTheStart(upTo: number) {
+    const screen = webview();
+    const view = new SessionView(screen.post);
+    view.reload(EMPTY_SAVED);
+    for (const msg of TURN_FRAMES.slice(0, upTo)) view.receive(msg);
+    vi.runAllTimers();
+    return screen.blocks();
+  }
+
+  /** A surface that joins at `ATTACH`: its socket holds the frames before the read, its load returns the record. */
+  async function late(state: Partial<DaemonSessionState> = {}) {
+    const got = daemon(() => Promise.resolve({ conversation: EMPTY_SAVED, plannerTurnId: RUN, plannerTurn: REPLAY, position: { stream: 'd1', seq: ATTACH }, ...state }));
+    // A frame already in the record, still on a lagging socket.
+    got.feed(stamped(TURN_FRAMES[ATTACH - 1]!, ATTACH));
+    await settle();
+    vi.runAllTimers();
+    return got;
+  }
+
+  const feedFrom = (got: ReturnType<typeof daemon>, from: number, to = TURN_FRAMES.length) =>
+    TURN_FRAMES.slice(from, to).forEach((msg, i) => got.feed(stamped(msg, from + i + 1)));
+
+  it('draws the turn so far exactly as a surface that saw it start, its pending call included', async () => {
+    const got = await late();
+
+    expect(got.screen.blocks()).toEqual(fromTheStart(ATTACH));
+    const text = JSON.stringify(got.screen.blocks());
+    expect(text.split('Found it.')).toHaveLength(2);
+    expect(text).toContain('Where is it?');
+  });
+
+  it('stays equal to it through the rest of the turn and after it lands', async () => {
+    const got = await late();
+
+    for (let n = ATTACH + 1; n <= TURN_FRAMES.length; n++) {
+      feedFrom(got, n - 1, n);
+      vi.runAllTimers();
+      expect(got.screen.blocks()).toEqual(fromTheStart(n));
+    }
+  });
+
+  it('draws the same when it reads again straight after, from a record that moved on', async () => {
+    let reads = 0;
+    const got = daemon(() => {
+      reads++;
+      // The second read: three more frames went out, and the record holds them.
+      return Promise.resolve(reads === 1
+        ? { conversation: EMPTY_SAVED, plannerTurnId: RUN, plannerTurn: REPLAY, position: { stream: 'd1', seq: ATTACH } }
+        : { conversation: EMPTY_SAVED, plannerTurnId: RUN, plannerTurn: { turnId: RUN, frames: [...REPLAY.frames, ...(TURN_FRAMES.slice(ATTACH, ATTACH + 3) as PlannerTurnFrame[])] }, position: { stream: 'd1', seq: ATTACH + 3 } });
+    });
+    got.feed(stamped(TURN_FRAMES[ATTACH - 1]!, ATTACH));
+    await settle();
+    // A gap: the frame at ATTACH + 1 never came, so it reads again.
+    got.feed(stamped(TURN_FRAMES[ATTACH + 2]!, ATTACH + 3));
+    await settle();
+    vi.runAllTimers();
+
+    expect(got.hooks.load).toHaveBeenCalledTimes(2);
+    expect(got.screen.blocks()).toEqual(fromTheStart(ATTACH + 3));
+    feedFrom(got, ATTACH + 3);
+    vi.runAllTimers();
+    expect(got.screen.blocks()).toEqual(fromTheStart(TURN_FRAMES.length));
+  });
+
+  it('opens the turn from its id alone with a daemon older than the record, as before', async () => {
+    const got = await late({ plannerTurn: undefined });
+
+    expect(got.screen.posts).toContainEqual(expect.objectContaining({ type: 'plannerTurn', active: true }));
+    expect(got.screen.blocks()).toEqual([]);
+  });
+
+  it('draws once what a read between the reply\'s landing and the turn\'s end holds', async () => {
+    const conversation: SavedConversation = {
+      conversationHistory: [
+        { role: 'user', content: 'read the parser', timestamp: at(0) },
+        { role: 'assistant', content: 'Found it.\n\nAll good.', timestamp: at(9), runs: [{ segmentId: 's1', text: 'Found it.' }, { segmentId: 's2', text: 'All good.' }] },
+      ],
+      researchLog: [step('c1', 'grep'), step('c3', 'bash'), step('c2', 'read_file', { subagentId: 'sa' }), { type: 'subagent', subagentId: 'sa', brief: 'read tests', outcome: 'done', digest: 'tests read', timestamp: at(4) } as never],
+    };
+    const landed = TURN_FRAMES.length - 1;
+    // The record keeps only the start once the reply landed: the transcript holds the rest.
+    const got = await late({ conversation, plannerTurn: { turnId: RUN, frames: [{ type: 'planner_turn_started', turnId: RUN, startedAt: at(0) }] }, position: { stream: 'd1', seq: landed } });
+    feedFrom(got, landed);
+    vi.runAllTimers();
+
+    const want = webview();
+    new SessionView(want.post).reload(conversation);
+    vi.runAllTimers();
+    expect(got.screen.blocks()).toEqual(want.blocks());
+    for (const id of ['c1', 'c2', 'c3']) expect(JSON.stringify(got.screen.blocks()).split(`"toolCallId":"${id}"`)).toHaveLength(2);
+  });
+
+  it('draws once what a landing in mid-turn wrote, and the turn\'s rows the transcript does not hold yet', async () => {
+    const conversation: SavedConversation = {
+      conversationHistory: [
+        { role: 'user', content: 'read the parser', timestamp: at(0) },
+        { role: 'assistant', content: 'Tasks updated:\n- removed #2', timestamp: at(6) },
+      ],
+      researchLog: [],
+    };
+    const replay: PlannerTurnReplay = { turnId: RUN, frames: [{ type: 'planner_turn_started', turnId: RUN, startedAt: at(0) }, ...REPLAY.frames.slice(1)] };
+    const got = await late({ conversation, plannerTurn: replay });
+    feedFrom(got, ATTACH);
+    vi.runAllTimers();
+
+    const text = JSON.stringify(got.screen.blocks());
+    expect(text.split('read the parser')).toHaveLength(2);
+    expect(text.split('Tasks updated')).toHaveLength(2);
+    for (const id of ['c1', 'c2', 'c3']) expect(text.split(`"toolCallId":"${id}"`)).toHaveLength(2);
+    // The turn's own rows and reply in the order they came, each once.
+    const rows = got.screen.blocks().flatMap((b) => (b.type === 'tool' ? [b.toolCallId] : b.type === 'subagent' ? [b.subagentId] : b.type === 'message' && b.role === 'planner' ? [b.text] : []));
+    expect(rows).toEqual(['Tasks updated:\n- removed #2', 'c1', 'Found it.', 'sa', 'c3', 'All good.']);
+  });
+
+  it('draws a compaction the turn runs once, though the socket greets with it too', async () => {
+    const compaction: Extract<SessionMessage, { type: 'planner_compaction' }> = {
+      type: 'planner_compaction', turnId: RUN, compaction: { id: 'k1', phase: 'started', origin: 'ordewell', trigger: 'auto', at: at(3) } as never,
+    };
+    const got = daemon(() => Promise.resolve({ conversation: EMPTY_SAVED, plannerTurnId: RUN, plannerTurn: { turnId: RUN, frames: [...REPLAY.frames, compaction] }, position: { stream: 'd1', seq: ATTACH } }));
+    // The socket's greeting: unstamped, as `stream.ts` sends it.
+    got.feed(snapshotAt(EMPTY_RUN, ATTACH), compaction);
+    await settle();
+    vi.runAllTimers();
+
+    expect(got.screen.blocks().filter((b) => b.type === 'compaction')).toHaveLength(1);
   });
 });

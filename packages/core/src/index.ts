@@ -297,6 +297,8 @@ export type {
   RunActivity,
   ChildPlanEntry,
   ChildPlanView,
+  PlannerTurnFrame,
+  PlannerTurnReplay,
   ChildMessageOutcome,
   ChildTaskControl,
   ChildControlOutcome,

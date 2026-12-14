@@ -1,5 +1,5 @@
 import type {
-  AccountLimitsFrame, ChildTreeFrame, RunSnapshotFrame, RunView, SessionMessage, SessionNotice, StreamStamp,
+  AccountLimitsFrame, ChildTreeFrame, PlannerTurnReplay, RunSnapshotFrame, RunView, SessionMessage, SessionNotice, StreamStamp,
 } from '@ordewell/core';
 import { DaemonStream } from '@ordewell/core/plan-utils';
 import type { HostToWebview } from '../shared/protocol';
@@ -14,6 +14,12 @@ export interface DaemonSessionState {
   run?: RunView;
   /** The planner turn running now, as `AdoptSessionResponse.plannerTurnId`: its prose lands in it. */
   plannerTurnId?: string;
+  /**
+   * What that turn has shown that `conversation` does not hold yet, as
+   * `AdoptSessionResponse.plannerTurn`: absent from a daemon older than it,
+   * where the turn is opened from its id alone.
+   */
+  plannerTurn?: PlannerTurnReplay;
   /** What of the socket the load accounts for, as `SessionResponse.position`; absent from a daemon older than it. */
   position?: StreamStamp;
 }
@@ -62,7 +68,22 @@ export class DaemonSessionStream extends DaemonStream<DaemonSessionState> {
   protected loaded(state: DaemonSessionState): StreamStamp | undefined {
     this.view.reload(state.conversation);
     if (state.run) this.view.adopt({ run: state.run });
-    if (state.plannerTurnId) this.view.receive({ type: 'planner_turn_started', turnId: state.plannerTurnId });
+    replayTurn(this.view, state);
     return state.position;
   }
+}
+
+/**
+ * Open the turn a load says is running, and draw what it has shown that the
+ * transcript lacks (ADR-0017 R1), its start first: read in the tick the load's
+ * position was, so the frames past that position follow on from it. Without a
+ * record (an older daemon) the turn is opened bare, and its earlier rows wait
+ * for it to land.
+ */
+export function replayTurn(view: { receive(msg: SessionMessage): unknown }, { plannerTurnId, plannerTurn }: Pick<DaemonSessionState, 'plannerTurnId' | 'plannerTurn'>): void {
+  if (plannerTurn && (plannerTurnId === undefined || plannerTurn.turnId === plannerTurnId)) {
+    for (const frame of plannerTurn.frames) view.receive(frame);
+    return;
+  }
+  if (plannerTurnId) view.receive({ type: 'planner_turn_started', turnId: plannerTurnId });
 }

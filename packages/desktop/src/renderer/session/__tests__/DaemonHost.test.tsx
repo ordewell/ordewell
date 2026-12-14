@@ -1675,6 +1675,33 @@ describe('DaemonHost joining a held session', () => {
     expect(await screen.findByText('Two tasks: parse the config, then wire the CLI.')).toBeInTheDocument();
   });
 
+  // ADR-0017 R1: the holder's read hands over what its running turn has shown so far.
+  it('draws what the holder\'s running turn has shown so far', async () => {
+    const turn = {
+      turnId: 'turn-7',
+      frames: [
+        { type: 'planner_turn_started', turnId: 'turn-7', startedAt: SINCE },
+        { type: 'research_step', tool: 'grep', args: 'sso', toolLabel: 'Search for the SSO config', toolCallId: 'c1', turnId: 'turn-7' },
+        { type: 'planner_text_delta', turnId: 'turn-7', segmentId: 's1', text: 'Looking at the login flow.' },
+      ],
+    };
+    const daemon = fakeDaemon({
+      'sessions.load': heldBy(TUI_HELD),
+      'sessions.get': ok({ meta: { id: 's1', goal: 'Add SSO login' }, plan: { status: 'approved', phase: 'planning', pendingTasks: PLAN.tasks }, conversation: TRANSCRIPT, plannerTurnId: 'turn-7', plannerTurn: turn, position: { stream: 'd9', seq: 4 } }),
+    });
+    daemon.joinWith({ ok: true, holder: HOLDER });
+    const host = hostWith();
+    render(<ChatSurface host={host} layout="conversation" />);
+
+    await act(() => host.open('s1'));
+    await act(async () => {
+      daemon.push('s1', { type: 'connected', sessionId: 's1' }, { type: 'run_snapshot', sessionId: 's1', view: { tasks: PLAN.tasks, runMerge: null, handoff: null, mergeResult: null }, stream: 'd9', seq: 4 });
+    });
+
+    expect(await screen.findByText('Looking at the login flow.')).toBeInTheDocument();
+    expect(screen.getAllByText('Looking at the login flow.')).toHaveLength(1);
+  });
+
   it('draws the saved conversation under a refused join', async () => {
     const daemon = fakeDaemon({ 'sessions.load': heldBy(TUI_HELD), 'sessions.get': saved() });
     daemon.joinWith({ ok: false, reason: 'mismatch', message: 'No.' });
@@ -1996,5 +2023,69 @@ describe('DaemonHost opening one session after another', () => {
     expect(host.getSnapshot().link).toBeNull();
     expect(daemon.leave).toHaveBeenCalledWith('s1');
     expect(daemon.subscribe.mock.calls.some(([id]) => id === 's1')).toBe(false);
+  });
+});
+
+// ADR-0017 R1: a switch closes the session's socket and empties the chat, so
+// coming back in mid-turn redraws it from the load, which hands over the turn so far.
+describe('DaemonHost switching away from a running planner turn and back', () => {
+  const TURN = 'turn-9';
+  const step = (toolCallId: string) => ({ id: `r-${toolCallId}`, tool: 'grep' as const, args: toolCallId, result: 'hit', success: true, outcome: 'success' as const, timestamp: '2026-12-14T10:00:01.000Z', toolCallId });
+  const FRAMES = [
+    { type: 'planner_turn_started', turnId: TURN, prompt: 'find the parser', startedAt: '2026-12-14T10:00:00.000Z' },
+    { type: 'research_step', tool: 'grep', args: 'c1', toolCallId: 'c1', turnId: TURN },
+    { type: 'research_step_done', step: step('c1'), turnId: TURN },
+    { type: 'planner_text_delta', turnId: TURN, segmentId: 's1', text: 'Found ' },
+    { type: 'planner_text_delta', turnId: TURN, segmentId: 's1', text: 'it.' },
+    { type: 'research_step', tool: 'grep', args: 'c2', toolCallId: 'c2', turnId: TURN },
+  ];
+  const stamped = (n: number) => ({ ...FRAMES[n - 1], stream: 'd1', seq: n });
+
+  it('shows the turn\'s calls and text so far again, each once, and the calls after it', async () => {
+    let running = false;
+    const daemon = fakeDaemon({
+      'sessions.load': (params) => ok({
+        ok: true, sessionId: params?.id, goal: 'Ship the parser', plan: PLAN,
+        ...(running && params?.id === 's1'
+          ? {
+            plannerTurnId: TURN,
+            // What the daemon's record holds after frame 5, the deltas folded.
+            plannerTurn: { turnId: TURN, frames: [FRAMES[0], FRAMES[1], FRAMES[2], { ...FRAMES[3], text: 'Found it.' }] },
+            position: { stream: 'd1', seq: 5 },
+          }
+          : {}),
+      }),
+    });
+    const host = hostWithOptions({});
+    const seen = watch(host);
+    await opened(daemon, host);
+    running = true;
+    await act(async () => { daemon.push('s1', stamped(1), stamped(2), stamped(3)); });
+
+    /** What the chat was last told it shows: its tool calls by id, and the planner's text. */
+    const drawn = () => {
+      const blocks = new Map<string, { type?: string; toolCallId?: string; role?: string; text?: string }>();
+      let order: readonly string[] = [];
+      for (const msg of seen) {
+        if (msg.type !== 'conversationPatch') continue;
+        if (msg.replaced) blocks.clear();
+        for (const block of msg.changed) blocks.set(block.id, block as never);
+        order = msg.order;
+      }
+      return order.map((id) => blocks.get(id)!).flatMap((b) => (b.type === 'tool' ? [b.toolCallId] : b.type === 'message' && b.role === 'planner' ? [b.text] : []));
+    };
+    await waitFor(() => expect(drawn()).toEqual(['c1']));
+
+    await act(() => host.open('s2'));
+    // Frames 4 and 5 go out while the window shows s2.
+    await waitFor(() => expect(drawn()).toEqual([]));
+
+    await act(() => host.open('s1'));
+    await act(async () => {
+      daemon.push('s1', { type: 'connected', sessionId: 's1' }, { type: 'run_snapshot', sessionId: 's1', view: { tasks: PLAN.tasks, runMerge: null, handoff: null, mergeResult: null }, stream: 'd1', seq: 5 });
+      daemon.push('s1', stamped(6));
+    });
+
+    await waitFor(() => expect(drawn()).toEqual(['c1', 'Found it.', 'c2']));
   });
 });
