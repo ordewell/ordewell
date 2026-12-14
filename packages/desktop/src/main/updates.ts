@@ -1,5 +1,6 @@
-import { globalEnvFile, loadEnvFileInto, startVersionCheck, type PingFetch, type VersionCheck } from '@ordewell/core';
+import { globalEnvFile, startVersionCheck, type PingFetch, type VersionCheck } from '@ordewell/core';
 import type { UpdateCheckOutcome, UpdateState } from '../shared/bridge';
+import { withSavedSwitches } from './savedSwitches';
 import type { UpdateController } from './updater';
 
 export interface UpdateServiceDeps {
@@ -34,13 +35,7 @@ const offByEnvironment = (env: Record<string, string | undefined>): boolean =>
  * keys stay out of this process, and the daemon loads them for itself.
  */
 export function versionCheckEnv(env: Record<string, string | undefined> = process.env, file: string = globalEnvFile()): Record<string, string | undefined> {
-  const out = { ...env };
-  try {
-    loadEnvFileInto(out, file, (key) => OFF_SWITCHES.includes(key));
-  } catch (err) {
-    console.error(`[updates] could not read ${file}: ${err instanceof Error ? err.message : String(err)}`);
-  }
-  return out;
+  return withSavedSwitches(OFF_SWITCHES, env, file);
 }
 
 /**

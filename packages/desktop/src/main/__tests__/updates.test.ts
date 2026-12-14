@@ -353,4 +353,29 @@ describe('versionCheckEnv: the switches saved in ~/.ordewell/.env', () => {
     updates.start();
     await expect(updates.check()).resolves.toEqual({ kind: 'available', latest: '1.4.0' });
   });
+
+  it('keeps a switch Windows was launched with in another case, over the file\'s and with none in the file', async () => {
+    remember({ lastCheckAt: at(NOW - 2 * DAY) });
+    const launched = windowsEnv({ Path: 'C:\\Windows', do_not_track: '1' });
+    expect(versionCheckEnv(launched, join(dir, 'missing.env')).DO_NOT_TRACK).toBe('1');
+    writeFileSync(envFile(), 'DO_NOT_TRACK=0\n');
+    const env = versionCheckEnv(launched, envFile());
+    expect(env.DO_NOT_TRACK).toBe('1');
+    const fetch = server('1.4.0');
+    const updates = service({ fetch, env });
+    updates.start();
+    await expect(updates.check()).resolves.toEqual({ kind: 'off', reason: 'environment' });
+    expect(fetch.urls).toEqual([]);
+  });
 });
+
+/** An environment that finds a name in any case, as Windows' `process.env` does. */
+function windowsEnv(vars: Record<string, string>): Record<string, string | undefined> {
+  return new Proxy({ ...vars }, {
+    get: (target, name) => {
+      if (typeof name !== 'string') return undefined;
+      const found = Object.keys(target).find((key) => key.toUpperCase() === name.toUpperCase());
+      return found === undefined ? undefined : target[found];
+    },
+  });
+}

@@ -25,6 +25,16 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   made in the app replaces an older one saved from there. A session you reopen
   still plans with its own planner. A variable set in the environment at launch
   still wins.
+- A daemon the desktop app starts now loads all of `~/.ordewell/.env`, as one
+  the CLI or the terminal app starts already did, so the settings saved there
+  (`ORDEWELL_NO_MODELS_DEV`, the approval and effect allowlists such as
+  `ORDEWELL_APPROVAL_ALLOW`, `ORDEWELL_NOTIFY_COMMAND`, the native-shell opt-in
+  and the rest) take effect in the app instead of being ignored. A variable set
+  in the environment at launch still wins, and nothing new is written to the
+  file. The app's version check reads `ORDEWELL_NO_VERSION_CHECK` and
+  `DO_NOT_TRACK` from the file, and its first-run feedback notice
+  `ORDEWELL_NO_FEEDBACK_NOTICE`; the file's API keys stay out of the app's own
+  process.
 
 ## [0.17.1] - 2026-12-12
 

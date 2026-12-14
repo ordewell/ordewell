@@ -51,6 +51,7 @@ import { MachineSetup } from './remote/MachineSetup';
 import { RemoteMachines } from './remote/RemoteMachines';
 import { remoteHolderSite } from './remote/remoteHolderSite';
 import { AUTO_UPDATE_ENABLED, UpdateController, autoUpdaterOf, type UpdaterPort } from './updater';
+import { feedbackNoticeEnv } from './firstRunFeedback';
 import { UpdateService, versionCheckEnv } from './updates';
 import { lockSession, lockWebContents, registerAppScheme, serveRenderer } from './security';
 import { isRemoteKey, WindowManager } from './windows';
@@ -351,6 +352,7 @@ async function main(): Promise<void> {
     projects,
     prefs,
     updates,
+    feedbackEnv: feedbackNoticeEnv(),
     restartToUpdate: () => restartToUpdate(),
     notifications,
     terminals: { channel: terminalChannel, host: terminalHost },

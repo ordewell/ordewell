@@ -43,9 +43,11 @@ over the file's.** It reads the file with core's one parser (`readEnvFile`,
   was launched with, and a `persist: false` write saves nothing.
 - **The desktop main process loads none of it.** Its version check reads
   `ORDEWELL_NO_VERSION_CHECK` and `DO_NOT_TRACK` from the file through the same
-  parser (`versionCheckEnv`), its own environment winning, and takes no other
-  line: the file's keys stay out of the Electron process, and the daemon loads
-  them for itself.
+  parser (`versionCheckEnv`), and the first-run feedback notice and the share
+  hint read `ORDEWELL_NO_FEEDBACK_NOTICE` (`feedbackNoticeEnv`, ADR-0075), its
+  own environment winning, a name Windows holds in another case included. It
+  takes no other line: the file's keys stay out of the Electron process, and
+  the daemon loads them for itself.
 - **VS Code is unchanged.** The extension host is shared with other
   extensions, so nothing is loaded into its environment; it reads the file's
   provider keys and endpoints alone, and its own settings for the rest.

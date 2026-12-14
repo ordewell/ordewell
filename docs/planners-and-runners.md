@@ -787,7 +787,8 @@ editing it (`ordewell stop --server`, or quit the desktop app).
 A variable already exported in your shell, or in the environment the desktop app
 was started with, takes precedence over that file, and is never written to it.
 The desktop app itself reads only `ORDEWELL_NO_VERSION_CHECK` and `DO_NOT_TRACK`
-from the file, for its version check. A key typed after `ordewell key set` can stay in your shell
+from the file, for its version check, and `ORDEWELL_NO_FEEDBACK_NOTICE`, for the
+first-run feedback notice. A key typed after `ordewell key set` can stay in your shell
 history, which `/key-set` avoids. `/key` still opens the same key entry.
 
 VS Code keeps keys in its secret storage, through `/key-set` or **Ordewell: Configure API
