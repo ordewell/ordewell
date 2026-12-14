@@ -1914,6 +1914,10 @@ export class OrchestratorPool {
   }
 
   async enableRunner(id: string, enabled: boolean, workspace: string | undefined, sessionId?: string): Promise<void> {
+    // A saved session this daemon does not hold (a restart since its surface
+    // opened it) is still that session's to change, not the default's: refused
+    // as a message to it is, so the surface opens it again (ADR-0086).
+    if (sessionId && workspace !== undefined && !this.heldSession(sessionId, workspace) && hasSavedSession(sessionId, workspace)) throw new SessionNotFoundError();
     // A toggle saves the enabled set it changes. With none saved yet it is
     // built on the detected default, which must have answered: built on the
     // stale one, it would save claude-code over the agents the probe finds,

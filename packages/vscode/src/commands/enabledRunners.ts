@@ -1,4 +1,4 @@
-import { installedPlannerAnswered, installedPlannerDetected, sameRunnerList, type LegacyPlanState, type RunnerId, type RunnerRegistry, type Session, type SettingsService } from '@ordewell/core';
+import { installedPlannerDetected, sameRunnerList, type LegacyPlanState, type RunnerId, type RunnerRegistry, type Session, type SettingsService } from '@ordewell/core';
 import type { VsCodeConfig } from '../adapters/VsCodeConfig';
 
 /** Where the list this window has on is read from. */
@@ -23,27 +23,18 @@ export interface DefaultRunnerDeps {
 }
 
 /**
- * The default as a session starting now takes it. With nothing saved it is
- * what the install probe finds: undefined until that has answered, and while
- * it finds nothing, so the session follows it rather than holding a guess.
+ * A session started afresh in this window takes the default saved as it is
+ * now, and keeps it (ADR-0086). With nothing saved it holds no list, the one
+ * of the session it replaces included, and follows the default computed from
+ * what is installed, so an agent installed later still joins it.
  */
-function defaultToTake({ config, settingsService }: Omit<DefaultRunnerDeps, 'session'>): RunnerId[] | undefined {
-  const saved = settingsService.getEnabledRunners();
-  if (saved !== undefined) return saved;
-  if (!installedPlannerAnswered()) return undefined;
-  const found = config.enabledRunners;
-  return found.length > 0 ? found : undefined;
-}
-
-/** A session started afresh in this window takes the default as it is now, and keeps it (ADR-0086). */
 export function takeDefaultRunners(deps: DefaultRunnerDeps): void {
-  const list = defaultToTake(deps);
-  if (list) deps.session.chooseRunners(list);
+  deps.session.chooseRunners(deps.settingsService.getEnabledRunners());
 }
 
 /**
  * A saved session about to be adopted: one saved without a list takes the
- * default (ADR-0086). The list goes on the plan, which the session reads it
+ * default saved, and with none saved follows the computed one (ADR-0086). The list goes on the plan, which the session reads it
  * from, so the load saves it as it saves everything else. The session already
  * open keeps the list it holds.
  */
@@ -53,14 +44,14 @@ export function seedSavedRunners(
   sessionId: string | undefined,
 ): void {
   if (sessionId === deps.session.sessionId && deps.session.enabledRunnerList()) return;
-  const list = defaultToTake(deps);
-  if (list) plan.enabledRunners ??= list;
+  const saved = deps.settingsService.getEnabledRunners();
+  if (saved) plan.enabledRunners ??= saved;
 }
 
 /**
  * The user sent a message in this window, which makes its session the one used
- * last (ADR-0086): a session holding no list takes the default, and the default
- * follows one that does. A settings file that refuses the write does not hold
+ * last (ADR-0086): a session holding no list takes the default saved, or goes
+ * on following the computed one, and the default follows one that does. A settings file that refuses the write does not hold
  * the message up.
  */
 export function userSpokeHere(deps: DefaultRunnerDeps & {

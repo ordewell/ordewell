@@ -3012,10 +3012,12 @@ fork or a rewind, and changes it only through a toggle naming that session
 (`runners.setEnabled` with `sessionId`) or the list the creating request
 carries (`GoalRequest.enabledRunners`). The default follows a toggle in a
 session and a message the user sends in one whose list differs, never a turn
-the user did not send; a toggle naming no session changes the default alone.
-With nothing saved, a session holds no list and follows the default computed
-from what is installed, until the first write of the default pins it to what
-it showed. The model allowlist, Parallel tasks, Full/Guarded and accounts stay
+the user did not send; a toggle naming no session, or a new session's id,
+changes the default alone, and one naming a saved session the daemon does not
+hold is refused (`session_not_found`). With nothing saved, a session holds no
+list and follows the default computed from what is installed, until the first
+write of the default pins it to what it showed. A Desktop window holds a new
+session's switches over the default until its first message starts it. The model allowlist, Parallel tasks, Full/Guarded and accounts stay
 machine-wide. *Avoid:* "global runners", "the runner setting" for what a
 session offers.
 

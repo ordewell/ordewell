@@ -744,7 +744,7 @@ exactly those models, and `ORDEWELL_SMOKE_TIMEOUT_MS` sets the time per task.
 | Who plans | `/planner` | `ordewell planner [<provider>]`, for new sessions only | The planner bar, or `/planner` |
 | The planner's model and effort | `/planner` (Harness › Model › Effort) | `ordewell model`, `ordewell planner-effort`, for new sessions only | The planner bar, or `/planner` |
 | Provider keys | `/key-set` | `ordewell key`, `ordewell key set <provider> <key>`, `ordewell key set openai_compatible <base-url> [<key>]` | `/key-set`, or **Ordewell: Configure API Key** |
-| Which runners are on | `/runners` | `ordewell runners [<id> on\|off]` | **Ordewell: Toggle Runner** |
+| Which runners are on | `/runners` | `ordewell runners [<id> on\|off]`, for new sessions only; with `--session-id <id>`, that session's own | **Ordewell: Toggle Runner** |
 | Sign a runner in | `/login` | The runner's own CLI | `/login` |
 | Several accounts for one agent | `/accounts` | `ordewell accounts [list\|add\|rename\|remove\|login]` | **Ordewell: Manage accounts…** |
 | A task's runner, model and effort | `R`, `o` and `e` on the task in the plan pane | `ordewell task-runner <id> [runner]`, `ordewell task-model <id> [model]`, `ordewell task-effort <id> [level]`; leave out the last value to list the choices | The task's card |
@@ -768,7 +768,8 @@ A new session starts with the runners of the session you used last (the last one
 switched a runner in or sent a message in), and a session you reopen keeps its own, after
 a restart too. Until you first switch a runner on or off, sessions follow what is
 installed, so an agent you install or a key you add later is turned on in them; the
-first switch keeps every open session as it was. A runner switched off in a session
+first switch keeps every open session of the desktop app and the terminal UI as it was
+(one made in VS Code keeps that window's session as it was). A runner switched off in a session
 stays on any task already given it, flagged, and that task still runs. Adding an account
 turns its runner on in the session you add it from and for new sessions; removing one
 takes it away everywhere. The model allowlist stays the same for every session.

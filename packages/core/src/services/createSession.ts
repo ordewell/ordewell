@@ -3833,10 +3833,14 @@ export class Session {
    * the next read on (ADR-0086): a turn in flight reads it at its next call,
    * and its next turn is told what changed (`<runners_changed>`). Saved with
    * the plan when there is one; otherwise the first save writes it.
+   * Undefined drops the list, so the session follows its host's default again:
+   * a host with no default saved yet starts a session that way.
    */
-  chooseRunners(list: readonly RunnerId[]): void {
+  chooseRunners(list: readonly RunnerId[] | undefined): void {
     if (this.closed) return;
-    this.runnerListValue = [...new Set(list)];
+    this.runnerListValue = list && [...new Set(list)];
+    // The save writes only a list it holds, so a dropped one leaves the plan here.
+    if (!list && this.plan) delete this.plan.enabledRunners;
     this.saves.after();
   }
 }
