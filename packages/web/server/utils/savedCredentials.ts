@@ -47,15 +47,19 @@ export function saveCredentials(env: Readonly<Record<string, string>>, file: str
 /**
  * Save the planner choice and Parallel tasks of an accepted settings write, so
  * a daemon started again (the app quit, an update, a crash) comes back with
- * them. An empty value clears the line, as it cleared the daemon's own. Answers
- * the ones it could not save, as `saveCredentials` does.
+ * them. An empty value clears the line, as it cleared the daemon's own. A file
+ * that already holds them is not written, so a pick or a followed session that
+ * lands where the default stood leaves it as it was. Answers the ones it could
+ * not save, as `saveCredentials` does.
  */
 export function saveChoices(env: Readonly<Record<string, string>>, file: string = globalEnvFile()): string[] {
-  const choices = Object.fromEntries(Object.entries(env)
+  const choices: Record<string, string | undefined> = Object.fromEntries(Object.entries(env)
     .filter(([key]) => SAVED_CHOICE_ENV.includes(key))
     .map(([key, value]) => [key, value === '' ? undefined : value]));
   if (Object.keys(choices).length === 0) return [];
   try {
+    const saved = readEnvFile(file);
+    if (Object.entries(choices).every(([key, value]) => saved[key] === value)) return [];
     writeEnvFileVars(file, choices);
     return [];
   } catch (err) {
@@ -83,11 +87,13 @@ export function loadSavedCredentials(env: NodeJS.ProcessEnv = process.env, file:
 }
 
 /**
- * Fill the planner choice and Parallel tasks `env` lacks from the file: the
- * desktop app, `ordewell planner` and the TUI's `/planner` save them there,
- * and the CLI loads them into a daemon it starts. A daemon the desktop app started would otherwise plan with the
- * detected default and ignore the user's pick, and wait on that detection
- * where a named planner need not. What `env` already holds wins.
+ * Fill the default planner choice and Parallel tasks `env` lacks from the
+ * file: the daemon saves the default there as it moves (ADR-0085), as
+ * `ordewell planner` and the TUI's `/planner` do, and the CLI loads them into a
+ * daemon it starts. A daemon the desktop app started would otherwise seed new
+ * sessions with the detected default and ignore the user's last pick, and wait
+ * on that detection where a named planner need not. A session's own choice is
+ * in its plan and is not read from here. What `env` already holds wins.
  */
 export function loadSavedPlannerChoice(env: NodeJS.ProcessEnv = process.env, file: string = globalEnvFile()): void {
   let saved: Record<string, string>;

@@ -19,10 +19,12 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - The desktop sidebar keeps the pulsing Planning circle on a session whose
   planner is still working after you switch to another session, instead of
   showing it as idle.
-- The desktop app now keeps the planner (runner, model and effort) and Parallel
-  tasks across a restart or an update. They are saved to `~/.ordewell/.env`, as
-  the CLI and the TUI already did, and a pick made in the app replaces an older
-  one saved from there. A variable set in the environment at launch still wins.
+- The desktop app now keeps the planner a new session starts with (runner,
+  model and effort) and Parallel tasks across a restart or an update. They are
+  saved to `~/.ordewell/.env`, as the CLI and the TUI already did, and a pick
+  made in the app replaces an older one saved from there. A session you reopen
+  still plans with its own planner. A variable set in the environment at launch
+  still wins.
 
 ## [0.17.1] - 2026-12-12
 
