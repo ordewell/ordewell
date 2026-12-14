@@ -719,6 +719,59 @@ export interface ChildPlanEntry {
   checkpoints?: string[];
 }
 
+/**
+ * What a plan broadcast while a planner turn ran added to the transcript past
+ * {@link PlannerTurnReplay.transcriptFrom}, less the entries an earlier one of
+ * the turn carried, in a replay only: a surface folds
+ * it into its conversation as it folded that broadcast's transcript, and
+ * nothing else of the plan. Never broadcast.
+ */
+export interface TranscriptWritten {
+  type: 'transcript_written';
+  entries: SerializedConversationMessage[];
+  /** The turn the broadcast named as committing its plan, as `plan_generated.turnId`. */
+  turnId?: string;
+}
+
+/** A frame of the planner turn running now that a surface joining it is owed again: see {@link PlannerTurnReplay}. */
+export type PlannerTurnFrame = TranscriptWritten | Extract<SessionMessage, {
+  type: 'planner_turn_started' | 'planner_skill_loaded' | 'planner_text_delta' | 'planner_thinking_delta' | 'plan_token'
+    | 'research_step' | 'research_step_done' | 'subagent_started' | 'subagent_finished' | 'planner_compaction' | 'planner_usage'
+    | 'planner_message' | 'execution_action' | 'machine_action' | 'approval_request' | 'approval_settled' | 'approval_decided';
+}>;
+
+/**
+ * What the conversation has shown since the planner turn running now started
+ * that a surface drawing the saved transcript up to `transcriptFrom` lacks
+ * (ADR-0017 R1): the turn's start, then every frame a surface draws in the
+ * order they went out, runs of deltas folded into one frame. Until the turn's
+ * reply lands, what the transcript gained while it ran (its held inputs, a
+ * mid-turn change's line, a compaction's checkpoint, a command's record) is
+ * drawn by these frames where it went out, not by the transcript, so a surface
+ * draws the transcript's first `transcriptFrom` entries, then these, then the
+ * frames after the read's position, and has each once, in order. Once the
+ * reply has landed the transcript holds all of it, `transcriptFrom` is absent,
+ * and only the bare start is left.
+ */
+export interface PlannerTurnReplay {
+  turnId: string;
+  frames: PlannerTurnFrame[];
+  /** How many of the transcript's entries stood when the turn started: absent once its reply has landed. */
+  transcriptFrom?: number;
+}
+
+/**
+ * The saved conversation a surface draws before it replays the open turn
+ * `turn`: the transcript as it stood when that turn started, while its reply
+ * has not landed (see {@link PlannerTurnReplay}). Unchanged without a replay.
+ */
+export function beforeOpenTurn<T extends { conversationHistory?: readonly unknown[] }>(saved: T, turn: PlannerTurnReplay | undefined): T {
+  const from = turn?.transcriptFrom;
+  const history = saved.conversationHistory;
+  if (from === undefined || !history || history.length <= from) return saved;
+  return { ...saved, conversationHistory: history.slice(0, from) };
+}
+
 /** A child plan as a surface opens it: a session's own load, as {@link ChildPlanEntry} places it. */
 export interface ChildPlanView {
   child: ChildPlanEntry;
@@ -728,6 +781,8 @@ export interface ChildPlanView {
   run: RunView;
   plannerTurnId?: string;
   plannerCompaction?: Extract<SessionMessage, { type: 'planner_compaction' }>;
+  /** What its open turn has shown so far, as {@link PlannerTurnReplay}: read with the child socket's position. */
+  plannerTurn?: PlannerTurnReplay;
 }
 
 /**

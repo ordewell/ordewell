@@ -948,6 +948,8 @@ export class OrchestratorPool {
   plannerTurnId(sessionId: string): string | undefined { return this.sessions.get(sessionId)?.plannerTurnId; }
   /** The planner compaction running in a session this process holds, as its start was announced; it has no turn to name. */
   plannerCompaction(sessionId: string): ReturnType<Session['plannerCompaction']> { return this.sessions.get(sessionId)?.plannerCompaction(); }
+  /** What the planner turn running in a session this process holds has shown so far (ADR-0017 R1); read it in the tick its position is. */
+  plannerTurn(sessionId: string): ReturnType<Session['plannerTurn']> { return this.sessions.get(sessionId)?.plannerTurn(); }
   plannerDetection(sessionId: string): ReturnType<Session['plannerDetection']> | undefined { return this.sessions.get(sessionId)?.plannerDetection(); }
   /** The planner's approval requests still waiting, as they were announced. */
   announcedApprovals(sessionId: string): ApprovalRequestMessage[] { return this.sessions.get(sessionId)?.announcedApprovals() ?? []; }

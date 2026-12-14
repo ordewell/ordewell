@@ -172,7 +172,12 @@ the read is out, and the read is made again on a gap or a restarted daemon. The
 read names its **stream position** (`SessionResponse.position`,
 `AdoptSessionResponse.position`, `ChildPlanResponse.position`), the last
 broadcast it accounts for, and every held frame at or below it is dropped, so
-nothing the read holds is drawn twice. A surface subclasses it with what it
+nothing the read holds is drawn twice. A read made while a planner turn runs
+also carries what the conversation has shown since the turn started
+(`plannerTurn`, from `Session.plannerTurn()`'s `OpenTurnRecord`, read in the
+same tick): until the turn's reply lands the surface draws the transcript only
+to where the turn started (`beforeOpenTurn`), then these frames, then the held
+frames past the position (ADR-0017 R1). A surface subclasses it with what it
 draws; when it follows the socket again after a drop is **ReconnectBackoff**
 (`utils/reconnectBackoff.ts`), the one wait every surface uses. ui's
 `DaemonSessionStream` is the desktop's, and `tui/inbound.ts`'s is the TUI's: it

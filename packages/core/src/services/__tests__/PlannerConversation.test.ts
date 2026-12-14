@@ -1,6 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createTask, type ConversationMessage, type LegacyPlanState, type ResearchProgress, type SkillLoad, type Task } from '../../models/Task';
-import type { SessionMessage } from '../SessionMessage';
+import { beforeOpenTurn, type SessionMessage } from '../SessionMessage';
+import { OpenTurnRecord } from '../OpenTurnRecord';
+import { fromTranscript } from '../../conversation/transcript';
+import { reduceConversation, type ConversationView } from '../../conversation/reduce';
 import type { ConversationRequest, ConversationTurn, IAiService, TurnRun } from '../AiService';
 import type { TaskOp } from '../TaskOps';
 import { type WakeBrief, ConversationBusyError, ConversationEditError, PlannerConversation, PlannerTurnDiscardedError, PlannerTurnFailedError, PlannerTurnStoppedError, PlannerUsageLimitError, type PlannerConversationHost, type PlannerConversationOptions } from '../PlannerConversation';
@@ -1003,6 +1006,33 @@ describe('PlannerConversation planner turn', () => {
     await next;
 
     expect(planned()).toBe(1);
+  });
+
+  it('tells its host of each landing as it writes the transcript: a tool\'s change in mid-turn, then the reply that settles the turn', async () => {
+    const { ai, calls } = heldBackend();
+    const { conversation, host, state, checks } = fakeHost(ai, threeTurnPlan());
+    checks.rules.mockReturnValue(passed({ summary: ['changed'] }));
+    const landings: { turnId: string; settled: boolean; written: string[]; ended: boolean }[] = [];
+    host.turnLanded = (turnId, settled) => landings.push({
+      turnId, settled,
+      written: state.plan!.conversationHistory!.map((m) => m.content),
+      ended: ended(host).length > 0,
+    });
+    const before = state.plan!.conversationHistory!.map((m) => m.content);
+
+    const first = conversation.reply('Drop task 2');
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    const turnId = conversation.currentTurnId!;
+    expect(await conversation.commitFromTool({ kind: 'task_ops', ops: [{ op: 'remove', taskId: '#2' }] }, turnId)).toMatchObject({ ok: true });
+    calls[0].finish({ kind: 'message', text: 'Removed task 2.', researchLog: [] });
+    await first;
+
+    // Each in the tick its entries were written, before what they say is broadcast and long before the turn's end.
+    expect(landings).toEqual([
+      { turnId, settled: false, written: [...before, 'Drop task 2'], ended: false },
+      { turnId, settled: true, written: expect.arrayContaining([...before, 'Drop task 2']), ended: false },
+    ]);
+    expect(state.plan!.conversationHistory!.at(-1)?.content).toBe('Removed task 2.');
   });
 
   it('still tells the next turn a run update that came in after a tool committed in this one', async () => {
@@ -2198,5 +2228,37 @@ describe('a planner turn that ended signed out', () => {
     expect(state.plan!.conversationHistory!.at(-1)).not.toHaveProperty('signIn');
     const said = vi.mocked(host.broadcast).mock.calls.map(([m]) => m).filter((m) => m.type === 'planner_message');
     expect(said).toEqual([expect.not.objectContaining({ signIn: expect.anything() })]);
+  });
+});
+
+describe('a surface that joins the turn after a tool committed in it (ADR-0017 R1)', () => {
+  it('draws a skill the planner loaded before the commit once, and every row where a surface attached all along has it', async () => {
+    const calls: { finish: (turn: ConversationTurn) => void }[] = [];
+    const ai = fakeAi({ continueConversation: vi.fn(() => new Promise<ConversationTurn>((resolve) => { calls.push({ finish: resolve }); })) });
+    const { conversation, host, state, checks } = fakeHost(ai, threeTurnPlan());
+    checks.rules.mockReturnValue(passed({ summary: ['changed'] }));
+    // As the session's: it reads the transcript as the turn starts, and hears every broadcast as it goes out.
+    const record = new OpenTurnRecord(undefined, () => state.plan?.conversationHistory?.length ?? 0);
+    const surface = (plan: LegacyPlanState) => fromTranscript(plan.conversationHistory as never, plan.researchLog, undefined, plan.pendingTurns as never);
+    let attached = surface(state.plan!);
+    const hear = (msg: SessionMessage) => { record.observe(msg); attached = reduceConversation(attached, msg); };
+    vi.mocked(host.broadcast).mockImplementation(hear);
+    vi.mocked(host.broadcastPlan).mockImplementation((turnId?: string) => hear({ type: 'plan_generated', plan: { conversationHistory: [...state.plan!.conversationHistory!] } as never, goal: 'g', runners: [], ...(turnId ? { turnId } : {}) }));
+    host.turnLanded = (turnId, settled) => record.landed(turnId, settled);
+
+    const first = conversation.reply('Drop task 2');
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    const turnId = conversation.currentTurnId!;
+    conversation.recordPlannerSkill({ invokedBy: 'planner', name: 'review-plan', source: 'global', path: '~/skills/review-plan/SKILL.md', content: 'BODY' });
+    expect(await conversation.commitFromTool({ kind: 'task_ops', ops: [{ op: 'remove', taskId: '#2' }] }, turnId)).toMatchObject({ ok: true });
+
+    const turn = record.current()!;
+    let joined = surface(beforeOpenTurn(state.plan!, turn));
+    for (const frame of turn.frames) joined = reduceConversation(joined, frame);
+    const rows = (view: ConversationView) => view.blocks.map((b) => (b.type === 'message' ? `${b.role}:${b.text}` : b.type === 'skill_load' ? `skill:${b.name}` : b.type));
+    expect(joined.blocks.filter((b) => b.type === 'skill_load')).toHaveLength(1);
+    expect(rows(joined)).toEqual(rows(attached));
+    calls[0].finish({ kind: 'message', text: 'Removed task 2.', researchLog: [] });
+    await first;
   });
 });

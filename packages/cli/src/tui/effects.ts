@@ -6,7 +6,7 @@ import {
 } from '@ordewell/core';
 import { describeConnectionRefused, isConnectionRefused } from '../daemon';
 import { RequestTimeoutError, UnreadableResponseError, deliveryOf, type ApiClient } from '../apiClient';
-import { DaemonRefusal, describeSignInOutcome, planEditChain, runnerEntryReadiness, TRIMMED_LOGS_NOTE, waitForSignIn, type LoginEnd, type SignInVerdict } from '@ordewell/core';
+import { beforeOpenTurn, DaemonRefusal, describeSignInOutcome, planEditChain, runnerEntryReadiness, TRIMMED_LOGS_NOTE, waitForSignIn, type LoginEnd, type SignInVerdict } from '@ordewell/core';
 import { normalizeCatalog } from '../catalog';
 import { plannerSwitchRecall, uninstalledPlannerRefusal } from '../plannerModelSwitch';
 import type { Action, Effect } from './reducer';
@@ -910,6 +910,8 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
           // restored plan executable — `getSession` alone only reads the file.
           const adopted = await api.adoptSession(effect.sessionId, workspace);
           const { plan, run } = adopted;
+          // What the turn running now has shown since it started, onto the transcript as it stood then (ADR-0017 R1).
+          const turn = adopted.plannerTurnId && adopted.plannerTurn?.turnId === adopted.plannerTurnId ? adopted.plannerTurn : undefined;
           return {
             ...(adopted.position ? { position: adopted.position } : {}),
             ...(run ? { run } : {}),
@@ -917,12 +919,12 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
               goal = adopted.goal;
               trimmed = adopted.trimmedAt !== undefined;
               dispatch({ type: 'sessionLoaded', sessionId: effect.sessionId, goal: adopted.goal });
-              dispatch(restoredChat(plan, effect.sessionId));
+              dispatch(restoredChat(plan ? beforeOpenTurn(plan, turn) : plan, effect.sessionId));
               dispatch({ type: 'planUpdated', plan, sessionId: effect.sessionId });
               if (run) dispatch({ type: 'runSnapshot', view: run, sessionId: effect.sessionId });
               // After the turn-settling `planUpdated`, which would otherwise read the
               // planner as free.
-              if (adopted.plannerTurnId) dispatch({ type: 'turnJoined', turnId: adopted.plannerTurnId, sessionId: effect.sessionId });
+              if (adopted.plannerTurnId) dispatch({ type: 'turnJoined', turnId: adopted.plannerTurnId, sessionId: effect.sessionId, ...(turn ? { replay: turn } : {}) });
               if (adopted.plannerCompaction) dispatch({ type: 'sessionMessage', message: adopted.plannerCompaction, sessionId: effect.sessionId });
             },
           };

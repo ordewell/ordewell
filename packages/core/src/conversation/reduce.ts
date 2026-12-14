@@ -1,6 +1,6 @@
 import type { ReplyRun, ResearchStep } from '../models/Task';
 import type { RunnerSignIn } from '../services/signInHint';
-import type { SerializedConversationMessage, SerializedPendingTurn, SessionMessage } from '../services/SessionMessage';
+import type { SerializedConversationMessage, SerializedPendingTurn, SessionMessage, TranscriptWritten } from '../services/SessionMessage';
 import { isMeasured } from '../models/Usage';
 import { isCheckpoint } from '../services/conversationSummary';
 import type { AttachedName, CompactionBlock, DisplayBlock, MessageBlock, MessageRole, PlanBlock, ToolBlock } from './blocks';
@@ -22,7 +22,8 @@ export interface LocalEntry {
   attachments?: readonly AttachedName[];
 }
 
-export type ConversationInput = SessionMessage | LocalEntry;
+/** A replayed turn's frame that is no broadcast: see {@link TranscriptWritten}. */
+export type ConversationInput = SessionMessage | LocalEntry | TranscriptWritten;
 
 export interface ConversationView extends BlockList {
   /**
@@ -375,8 +376,11 @@ function markCompaction(view: ConversationView, entry: SerializedConversationMes
   return announced ? { ...view, blocks: replaceAt(view.blocks, i, settled(announced.id)) } : append(view, settled);
 }
 
-function syncTranscript(view: ConversationView, { plan, turnId }: Message<'plan_generated'>): ConversationView {
-  const history = plan.conversationHistory ?? [];
+/**
+ * A transcript a plan broadcast carried, whole, or past where a surface that
+ * joined a turn drew it from (`transcript_written`): what is new in it is drawn.
+ */
+function syncTranscript(view: ConversationView, history: readonly SerializedConversationMessage[], turnId: string | undefined): ConversationView {
   // Only the newest marker can be the committing turn's; older ones a surface
   // is only now catching up on belong to turns long over.
   const committed = findLastIndex(history, (e) => e.kind === 'plan_generated');
@@ -448,7 +452,9 @@ export function reduceConversation(view: ConversationView, input: ConversationIn
     case 'plan_token':
       return streamPlan(view, input);
     case 'plan_generated':
-      return syncTranscript(view, input);
+      return syncTranscript(view, input.plan.conversationHistory ?? [], input.turnId);
+    case 'transcript_written':
+      return syncTranscript(view, input.entries, input.turnId);
     case 'planner_turn_ended':
       return endTurn(view, input);
     case 'approval_request':

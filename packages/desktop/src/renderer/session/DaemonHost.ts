@@ -2358,6 +2358,8 @@ export class DaemonHost {
         conversation: { ...saved.conversation, ...(saved.meta?.trimmedAt ? { trimmedAt: saved.meta.trimmedAt } : {}) },
         ...(saved.run ? { run: saved.run } : {}),
         ...(saved.plannerTurnId ? { plannerTurnId: saved.plannerTurnId } : {}),
+        // What the turn has shown so far: the chat was emptied when this window left the session (ADR-0017 R1).
+        ...(saved.plannerTurn ? { plannerTurn: saved.plannerTurn } : {}),
         ...(saved.position ? { position: saved.position } : {}),
       };
     }
@@ -2367,6 +2369,7 @@ export class DaemonHost {
       conversation: { ...adopted.plan, ...(adopted.trimmedAt ? { trimmedAt: adopted.trimmedAt } : {}) },
       ...(adopted.run ? { run: adopted.run } : {}),
       ...(adopted.plannerTurnId ? { plannerTurnId: adopted.plannerTurnId } : {}),
+      ...(adopted.plannerTurn ? { plannerTurn: adopted.plannerTurn } : {}),
       ...(adopted.position ? { position: adopted.position } : {}),
     };
   }

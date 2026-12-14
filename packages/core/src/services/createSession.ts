@@ -64,7 +64,8 @@ import { SkillsService } from './SkillsService';
 import { resolveSkillInvocation, type SkillInvocation } from './skillInvocation';
 import { plannedSkillLookup, type SkillCatalogLookup } from './taskSkills';
 import { claimTrailerDisclosure, TRAILER_DISCLOSURE } from './TrailerDisclosure';
-import { surfacePlan, type QueuedPlannerMessage, type RunActivity, type RunMergeView, type RunView, type SessionBroadcaster, type SessionMessage, type SessionNotice } from './SessionMessage';
+import { surfacePlan, type QueuedPlannerMessage, type RunActivity, type RunMergeView, type RunView, type SessionBroadcaster, type PlannerTurnReplay, type SessionMessage, type SessionNotice } from './SessionMessage';
+import { OpenTurnRecord } from './OpenTurnRecord';
 import { EMPTY_RUN, reduceRun } from './runView';
 import { SessionEventRelay } from './SessionEventRelay';
 import { SessionSaves, type RunControls } from './SessionSaves';
@@ -428,6 +429,13 @@ export function createSession(deps: SessionDeps): Session {
   // names the turn that raised it, and the backend waits for the turn on it,
   // so both read it once it exists.
   let conversation: PlannerConversation | undefined;
+  // Hears every broadcast as it goes out, so what a read takes of the open turn is in step with the stream (ADR-0017 R1).
+  // The transcript is read as a turn starts: a joining surface draws it to there, and the turn's frames after it.
+  const turnRecord = new OpenTurnRecord(undefined, () => session.planState?.conversationHistory?.length ?? 0);
+  const broadcast: SessionBroadcaster = (msg) => {
+    turnRecord.observe(msg);
+    deps.broadcast(msg);
+  };
   const busy = () => conversation?.isTurnInFlight ?? false;
   // Each source is read when a turn's input is built; the ledger, the web
   // reads and the conversation are all made below.
@@ -472,7 +480,7 @@ export function createSession(deps: SessionDeps): Session {
   };
   const childPlans = new ChildPlanRunner(childHost);
   const taskLogs: TaskLogRecorder = new TaskLogRecorder({
-    broadcast: deps.broadcast,
+    broadcast,
     // Read through the Session, whose id and workspace are the ones it saves
     // under and can change with a plan. Only read once a task spawns.
     location: () => session.taskLogLocation,
@@ -590,7 +598,7 @@ export function createSession(deps: SessionDeps): Session {
     log: (message) => console.warn(`[EscalationNotifier] ${message}`),
   });
   const events = new SessionEventRelay({
-    broadcast: deps.broadcast, onNotice: deps.onNotice, store, orchestrator, usage,
+    broadcast, onNotice: deps.onNotice, store, orchestrator, usage,
     ...(position.budget ? { spent: position.budget.turnSpent } : {}),
     awaitingApproval: (taskId) => runnerApprovals.waiting(taskId),
     checkpointQuestion: (taskId) => orchestrator.getCheckpointQuestion(taskId),
@@ -615,7 +623,7 @@ export function createSession(deps: SessionDeps): Session {
     // remembered/pre-approved/mode grant is invisible to every surface.
     onDecision: (req, granted, source) => {
       if (source === 'asked') return;
-      deps.broadcast({
+      broadcast({
         type: 'approval_decided',
         kind: req.kind,
         subject: req.subject,
@@ -675,7 +683,8 @@ export function createSession(deps: SessionDeps): Session {
     catalog,
     workspace: deps.workspaceRoot(),
     fsAdapter: deps.fsAdapter,
-    broadcast: deps.broadcast,
+    broadcast,
+    turnRecord,
     notifications: deps.notifications,
     onNotice: deps.onNotice,
     ...(deps.signIn ? { signIn: { ...deps.signIn, manifests: deps.registry } } : {}),
@@ -755,6 +764,8 @@ export interface SessionParts {
   /** The orchestrator's own: Session reads the run and acts on it there, Merge all aside. */
   runs: IsolationRunController;
   events: SessionEventRelay;
+  /** What the open planner turn has shown, which the Session's `broadcast` feeds. */
+  turnRecord: OpenTurnRecord;
   /** Told by the Session when a plan changes hands; what it sees comes from the relay. */
   escalationNotifier: Pick<EscalationNotifier, 'hush' | 'baseline' | 'announce'>;
   usage: PlannerUsageLedger;
@@ -802,6 +813,7 @@ export class Session {
   private readonly usage: PlannerUsageLedger;
   private readonly windows: SessionWindows;
   private readonly events: SessionEventRelay;
+  private readonly turnRecord: OpenTurnRecord;
   private readonly escalationNotifier: SessionParts['escalationNotifier'];
   private readonly planner: SessionPlanner;
   private readonly orchestrator: TaskOrchestrator;
@@ -993,6 +1005,7 @@ export class Session {
     this.orchestrator = parts.orchestrator;
     this.runs = parts.runs;
     this.events = parts.events;
+    this.turnRecord = parts.turnRecord;
     this.escalationNotifier = parts.escalationNotifier;
     this.usage = parts.usage;
     this.windows = parts.windows;
@@ -1038,6 +1051,7 @@ export class Session {
       mutate: (op, notify) => this.mutatePlan(op, notify),
       broadcast: (msg) => this.broadcast(msg),
       broadcastPlan: (turnId) => this.announcePlan(turnId),
+      turnLanded: (turnId, settled) => this.turnRecord.landed(turnId, settled),
       planChanges: this.planChanges,
       notice: (level, message) => this.notice(level, message),
       adoptTasks: (tasks, how) => this.adoptPlannerTasks(tasks, how),
@@ -1795,6 +1809,17 @@ export class Session {
     return this.events.currentCompaction();
   }
 
+  /**
+   * What the planner turn running now has shown that the transcript does not
+   * hold yet, for a surface that joins or reconnects meanwhile (ADR-0017 R1);
+   * undefined when none runs. Read in the tick the transcript and the stream's
+   * position are read, so each of its frames is in exactly one of the three.
+   */
+  plannerTurn(): PlannerTurnReplay | undefined {
+    const turn = this.turnRecord.current();
+    return turn && turn.turnId === this.plannerTurnId ? turn : undefined;
+  }
+
   /** Whether a planner turn waits on the installed-planner probe, for a surface that joins or reconnects meanwhile. */
   plannerDetection(): Extract<SessionMessage, { type: 'planner_detection' }> {
     return { type: 'planner_detection', waiting: this.gate.detecting };
@@ -1906,6 +1931,7 @@ export class Session {
         run: () => this.runSnapshot(),
         plannerTurnId: () => this.plannerTurnId,
         plannerCompaction: () => this.plannerCompaction(),
+        plannerTurn: () => this.plannerTurn(),
         working: () => this.isPlannerBusy || this.turns.turnRunning,
         opened: () => this.plan !== null || this.opening !== null,
         turns: () => this.turns,

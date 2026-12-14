@@ -198,6 +198,8 @@ export function sessionsRoute(pool: OrchestratorPool) {
       const run = live ? pool.runSnapshot(id) : null;
       const plannerTurnId = live ? pool.plannerTurnId(id) : undefined;
       const plannerCompaction = live ? pool.plannerCompaction(id) : undefined;
+      // What the running turn has shown that the transcript below lacks: read in this tick, as the position is (ADR-0017 R1).
+      const plannerTurn = live ? pool.plannerTurn(id) : undefined;
       // The phase-tagged plan keeps no transcript: a client that joins or only reads the session redraws its chat from this.
       const { conversationHistory, researchLog, plannerUsage, pendingTurns } = surfacePlan(livePlan ?? saved!.plan);
       return c.json({
@@ -207,6 +209,7 @@ export function sessionsRoute(pool: OrchestratorPool) {
         ...(run ? { run } : {}),
         ...(plannerTurnId ? { plannerTurnId } : {}),
         ...(plannerCompaction ? { plannerCompaction } : {}),
+        ...(plannerTurn ? { plannerTurn } : {}),
         // Taken in the same turn as the read, so a client drops exactly the held frames it already holds.
         ...(live ? { position: pool.streamPosition(id) } : {}),
       } satisfies SessionResponse);
@@ -228,6 +231,7 @@ export function sessionsRoute(pool: OrchestratorPool) {
       const run = pool.runSnapshot(id);
       const plannerTurnId = pool.plannerTurnId(id);
       const plannerCompaction = pool.plannerCompaction(id);
+      const plannerTurn = pool.plannerTurn(id);
       const trimmedAt = sessionTrimmedAt(id, ws);
       return c.json({
         ok: true,
@@ -237,6 +241,7 @@ export function sessionsRoute(pool: OrchestratorPool) {
         ...(run ? { run } : {}),
         ...(plannerTurnId ? { plannerTurnId } : {}),
         ...(plannerCompaction ? { plannerCompaction } : {}),
+        ...(plannerTurn ? { plannerTurn } : {}),
         position: pool.streamPosition(id),
       } satisfies AdoptSessionResponse);
     } catch (err: unknown) {
