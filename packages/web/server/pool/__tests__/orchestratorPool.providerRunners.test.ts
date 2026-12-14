@@ -141,6 +141,34 @@ describe('a provider key set through the daemon', () => {
     expect(() => readFileSync(globalEnvFile(), 'utf8')).toThrow();
   });
 
+  // Bug: `AI_PROVIDER=claude-code ordewell plan ...` is a one-off in the shell, but was saved as the user's pick.
+  it('does not save a planner switch sent with persist: false, and the file stays as it was', async () => {
+    const saved = 'AI_PROVIDER=codex\nORCHESTRATOR_MODEL=gpt-saved\n';
+    writeFileSync(globalEnvFile(), saved);
+    loadSavedPlannerChoice();
+    const p = pool();
+    await p.writeSettings({ env: { AI_PROVIDER: 'claude-code' }, persist: false });
+    await p.writeSettings({ env: { ORCHESTRATOR_MODEL: 'opus' }, inherited: true });
+    p.destroyAll();
+    expect(readFileSync(globalEnvFile(), 'utf8')).toBe(saved);
+  });
+
+  it('names Parallel tasks among the unsaved keys when its write fails', async () => {
+    mkdirSync(globalEnvFile());
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const p = pool();
+    const answered = await p.writeSettings({ env: { ORDEWELL_MAX_PARALLEL: '2' } });
+    p.destroyAll();
+    expect(answered.unsavedEnvKeys).toEqual(['ORDEWELL_MAX_PARALLEL']);
+  });
+
+  it('keeps a launch-time Parallel tasks over the saved one', () => {
+    writeFileSync(globalEnvFile(), 'ORDEWELL_MAX_PARALLEL=9\n');
+    const env: NodeJS.ProcessEnv = { ORDEWELL_MAX_PARALLEL: '2' };
+    loadSavedPlannerChoice(env);
+    expect(env.ORDEWELL_MAX_PARALLEL).toBe('2');
+  });
+
   it('saves the web-search backend and key the user set as it saves a provider key, and loads them on the next start (ADR-0027)', async () => {
     const restore = setEnv({ ORDEWELL_WEB_SEARCH: undefined, ORDEWELL_WEB_SEARCH_KEY: undefined, ORDEWELL_WEB_SEARCH_URL: undefined });
     try {
@@ -192,7 +220,7 @@ describe('a provider key set through the daemon', () => {
     const p = pool();
     const answered = await p.writeSettings({ env: { OPENROUTER_API_KEY: 'sk-or-unsaved', ORDEWELL_MAX_PARALLEL: '2' } });
     p.destroyAll();
-    expect(answered.unsavedEnvKeys).toEqual(['OPENROUTER_API_KEY']);
+    expect(answered.unsavedEnvKeys).toEqual(['OPENROUTER_API_KEY', 'ORDEWELL_MAX_PARALLEL']);
     expect(process.env.OPENROUTER_API_KEY).toBe('sk-or-unsaved');
     expect(errors).toHaveBeenCalledWith(expect.stringContaining('could not save the provider key'));
   });

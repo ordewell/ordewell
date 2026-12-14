@@ -1134,17 +1134,17 @@ export class OrchestratorPool {
     const change = plannerChangeOf(changes, admittedEnv(changes)?.accepted);
     if (!changesPlanner(change)) return this.saveSettings(changes, sessionId, requestWorkspace);
     const workspace = this.settingsWorkspace(sessionId, requestWorkspace);
-    const selection = await this.plannerChanges.apply(change, this.plannerChangeHost(workspace));
+    const selection = await this.plannerChanges.apply(change, this.plannerChangeHost(workspace, changes.persist !== false));
     return this.saveSettings(changes, sessionId, requestWorkspace, selection);
   }
 
   /** Where a planner change in `workspace` reads its state and catalogs, and saves its answer. */
-  private plannerChangeHost(workspace: string | undefined): PlannerChangeHost {
+  private plannerChangeHost(workspace: string | undefined, persist = true): PlannerChangeHost {
     return {
       store: daemonPlannerChoice({
         config: () => this.plannerConfig(undefined, workspace),
         memory: this.plannerModelMemory,
-        persist: (env) => { saveChoices(env); },
+        persist: (env) => { if (persist) saveChoices(env); },
         notePick: (model, provider) => { this.pickedModel = { model, provider, workspace: workspaceKey(workspace) }; },
       }),
       catalogs: this.resolverFor(workspace),
@@ -1200,7 +1200,7 @@ export class OrchestratorPool {
         if (saved) unsavedEnvKeys = saveCredentials(envChanges);
         // Parallel tasks too (ADR-0030); the planner's own pick is saved where it is applied.
         if (envChanges.ORDEWELL_MAX_PARALLEL !== undefined) {
-          saveChoices({ ORDEWELL_MAX_PARALLEL: envChanges.ORDEWELL_MAX_PARALLEL });
+          unsavedEnvKeys.push(...saveChoices({ ORDEWELL_MAX_PARALLEL: envChanges.ORDEWELL_MAX_PARALLEL }));
         }
       }
       // The scheduler reads the limit on every tick, but a raised one would
