@@ -266,10 +266,13 @@ describe('Check for updates…', () => {
     expect(await screen.findByRole('region', { name: 'Checking for new versions is off' })).toHaveTextContent('Settings → Check for new versions');
   });
 
-  it('names the environment variable that turned it off', async () => {
+  it('names the environment variable that turned it off, and both places it can be set', async () => {
     main(NONE, { kind: 'off', reason: 'environment' });
     await run(mount());
-    expect(await screen.findByRole('region', { name: 'Checking for new versions is off' })).toHaveTextContent('ORDEWELL_NO_VERSION_CHECK or DO_NOT_TRACK');
+    const shown = await screen.findByRole('region', { name: 'Checking for new versions is off' });
+    expect(shown).toHaveTextContent('ORDEWELL_NO_VERSION_CHECK or DO_NOT_TRACK');
+    // Main fills the switches in from ~/.ordewell/.env where the launch environment lacks them.
+    expect(shown).toHaveTextContent('the environment this app started in or in ~/.ordewell/.env');
   });
 
   it('says why when it fails', async () => {

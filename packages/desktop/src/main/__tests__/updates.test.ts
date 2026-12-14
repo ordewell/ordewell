@@ -5,7 +5,7 @@ import type { PingFetch } from '@ordewell/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UpdateState } from '../../shared/bridge';
 import { UpdateController, type UpdaterPort } from '../updater';
-import { UpdateService } from '../updates';
+import { UpdateService, versionCheckEnv } from '../updates';
 
 const NOW = Date.parse('2026-11-17T12:00:00.000Z');
 const HOUR = 60 * 60 * 1000;
@@ -325,3 +325,57 @@ describe('UpdateService: Check for updates…', () => {
     expect(updates.state()).toMatchObject({ latest: '1.5.0', updater: { phase: 'ready', version: '1.5.0' } });
   });
 });
+
+describe('versionCheckEnv: the switches saved in ~/.ordewell/.env', () => {
+  const envFile = (): string => join(dir, '.env');
+
+  it.each([
+    ['ORDEWELL_NO_VERSION_CHECK', '1'],
+    ['DO_NOT_TRACK', '"true"'],
+  ])('%s=%s in the file turns the check off, as the CLI reads it, and takes no API key from it', async (name, value) => {
+    remember({ lastCheckAt: at(NOW - 2 * DAY) });
+    writeFileSync(envFile(), `export ${name}=${value}\r\nOPENROUTER_API_KEY=sk-file\r\n`);
+    const fetch = server('1.4.0');
+    const env = versionCheckEnv({ PATH: '/bin' }, envFile());
+    expect(env).toEqual({ PATH: '/bin', [name]: value.replace(/"/g, '') });
+    const updates = service({ fetch, env });
+    updates.start();
+    await expect(updates.check()).resolves.toEqual({ kind: 'off', reason: 'environment' });
+    expect(fetch.urls).toEqual([]);
+  });
+
+  it('keeps the value the app was launched with over the file\'s, and fills the other switch from it', async () => {
+    remember({ lastCheckAt: at(NOW - 2 * DAY) });
+    writeFileSync(envFile(), 'ORDEWELL_NO_VERSION_CHECK=1\nDO_NOT_TRACK=0\n');
+    const env = versionCheckEnv({ ORDEWELL_NO_VERSION_CHECK: '0' }, envFile());
+    expect(env).toEqual({ ORDEWELL_NO_VERSION_CHECK: '0', DO_NOT_TRACK: '0' });
+    const updates = service({ fetch: server('1.4.0'), env });
+    updates.start();
+    await expect(updates.check()).resolves.toEqual({ kind: 'available', latest: '1.4.0' });
+  });
+
+  it('keeps a switch Windows was launched with in another case, over the file\'s and with none in the file', async () => {
+    remember({ lastCheckAt: at(NOW - 2 * DAY) });
+    const launched = windowsEnv({ Path: 'C:\\Windows', do_not_track: '1' });
+    expect(versionCheckEnv(launched, join(dir, 'missing.env')).DO_NOT_TRACK).toBe('1');
+    writeFileSync(envFile(), 'DO_NOT_TRACK=0\n');
+    const env = versionCheckEnv(launched, envFile());
+    expect(env.DO_NOT_TRACK).toBe('1');
+    const fetch = server('1.4.0');
+    const updates = service({ fetch, env });
+    updates.start();
+    await expect(updates.check()).resolves.toEqual({ kind: 'off', reason: 'environment' });
+    expect(fetch.urls).toEqual([]);
+  });
+});
+
+/** An environment that finds a name in any case, as Windows' `process.env` does. */
+function windowsEnv(vars: Record<string, string>): Record<string, string | undefined> {
+  return new Proxy({ ...vars }, {
+    get: (target, name) => {
+      if (typeof name !== 'string') return undefined;
+      const found = Object.keys(target).find((key) => key.toUpperCase() === name.toUpperCase());
+      return found === undefined ? undefined : target[found];
+    },
+  });
+}

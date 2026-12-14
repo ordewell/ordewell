@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { homeEnv, setEnv } from '../../testEnv';
-import { globalEnvFile, readEnvFile, writeEnvFileVars } from '../globalEnvFile';
+import { globalEnvFile, loadEnvFileInto, readEnvFile, writeEnvFileVars } from '../globalEnvFile';
 
 /*
  * `~/.ordewell/.env` holds every provider key a surface saved. The CLI, the
@@ -146,5 +146,34 @@ describe('writeEnvFileVars', () => {
     written('\uFEFF# keys\r\nexport A=1\r\n B = 2 \r\nA=3');
     writeEnvFileVars(file, { A: 'x', B: 'y', C: 'z' });
     expect(readEnvFile(file)).toEqual({ A: 'x', B: 'y', C: 'z' });
+  });
+});
+
+describe('loadEnvFileInto', () => {
+  it('fills each variable the environment lacks, parsed as readEnvFile parses it', () => {
+    written('# saved by ordewell\r\nexport QUOTED="sk-or-v1-abc"\r\nEMPTY=\r\nWITH_EQ=a=b\r\n');
+    const env: NodeJS.ProcessEnv = {};
+    loadEnvFileInto(env, file);
+    expect(env).toEqual({ QUOTED: 'sk-or-v1-abc', EMPTY: '', WITH_EQ: 'a=b' });
+  });
+
+  it('keeps a value the environment already holds, an empty one too, over the file', () => {
+    written('LAUNCHED=from-file\nLAUNCHED_EMPTY=from-file\nONLY_FILE=from-file\n');
+    const env: NodeJS.ProcessEnv = { LAUNCHED: 'from-launch', LAUNCHED_EMPTY: '' };
+    loadEnvFileInto(env, file);
+    expect(env).toEqual({ LAUNCHED: 'from-launch', LAUNCHED_EMPTY: '', ONLY_FILE: 'from-file' });
+  });
+
+  it('leaves out every variable `admit` refuses', () => {
+    written('OWNED=from-file\nOTHER=from-file\n');
+    const env: NodeJS.ProcessEnv = {};
+    loadEnvFileInto(env, file, (key) => key !== 'OWNED');
+    expect(env).toEqual({ OTHER: 'from-file' });
+  });
+
+  it('loads nothing from a file that is not there', () => {
+    const env: NodeJS.ProcessEnv = { KEPT: '1' };
+    loadEnvFileInto(env, join(dir, 'missing.env'));
+    expect(env).toEqual({ KEPT: '1' });
   });
 });

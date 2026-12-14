@@ -1,4 +1,4 @@
-import { PROVIDER_CREDENTIAL_ENV, WEB_SEARCH_SETTINGS_ENV, globalEnvFile, readEnvFile, removesCredential, writeEnvFileVars } from '@ordewell/core';
+import { PROVIDER_CREDENTIAL_ENV, WEB_SEARCH_SETTINGS_ENV, globalEnvFile, loadEnvFileInto, readEnvFile, removesCredential, writeEnvFileVars } from '@ordewell/core';
 import { PLANNER_CHOICE_ENV } from '../adapters/daemonPlannerChoice';
 
 /** What a settings write saves to the file: provider keys and endpoints, and the user's web-search backend and key (ADR-0027). */
@@ -108,5 +108,21 @@ export function loadSavedPlannerChoice(env: NodeJS.ProcessEnv = process.env, fil
   }
   for (const key of SAVED_CHOICE_ENV) {
     if (saved[key] !== undefined && env[key] === undefined) env[key] = saved[key];
+  }
+}
+
+/**
+ * Fill every other variable `env` lacks from the file, as the CLI loads the
+ * whole file for a daemon it starts: the models.dev switch, the approval and
+ * effect allowlists, the notify command and the rest. What `env` already
+ * holds wins. The keys {@link loadSavedCredentials} and
+ * {@link loadSavedPlannerChoice} own are theirs to load; nothing here is ever
+ * written back, since a settings write saves only those.
+ */
+export function loadSavedSettings(env: NodeJS.ProcessEnv = process.env, file: string = globalEnvFile()): void {
+  try {
+    loadEnvFileInto(env, file, (key) => !isSavedCredential(key) && !SAVED_CHOICE_ENV.includes(key));
+  } catch (err) {
+    console.error(`[web] could not read saved settings from ${file}: ${err instanceof Error ? err.message : String(err)}`);
   }
 }

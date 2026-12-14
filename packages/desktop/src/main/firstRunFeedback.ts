@@ -1,4 +1,15 @@
-import { claimFirstRunFeedback, claimShareHint, type ExecutionSummary, type FirstRunFeedbackOptions, type ShareHintOptions } from '@ordewell/core';
+import { claimFirstRunFeedback, claimShareHint, globalEnvFile, type ExecutionSummary, type FirstRunFeedbackOptions, type ShareHintOptions } from '@ordewell/core';
+import { withSavedSwitches } from './savedSwitches';
+
+/**
+ * The environment the notice and the share hint read: the app's own, with
+ * `ORDEWELL_NO_FEEDBACK_NOTICE` filled in from `~/.ordewell/.env` where the
+ * app was launched without it, as the version check reads its switches
+ * (ADR-0075, ADR-0087). `CI` is read from the launch alone.
+ */
+export function feedbackNoticeEnv(env: Record<string, string | undefined> = process.env, file: string = globalEnvFile()): Record<string, string | undefined> {
+  return withSavedSwitches(['ORDEWELL_NO_FEEDBACK_NOTICE'], env, file, ['CI']);
+}
 
 const COUNTS = ['total', 'completed', 'failed', 'blocked', 'skipped'] as const;
 

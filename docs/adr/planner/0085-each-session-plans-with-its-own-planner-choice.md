@@ -302,3 +302,4 @@ starts.
   tasks is held and named on every settings read, so one made by a message or
   a new session is reported too, and the desktop says it; an empty line in the
   file is the same value as none.
+- 2026-12-14 — the daemon loads the rest of `~/.ordewell/.env` after the saved keys and choice, leaving those to their own loaders ([ADR-0087](../platform/0087-every-daemon-loads-the-whole-saved-env-file-at-start.md)).
