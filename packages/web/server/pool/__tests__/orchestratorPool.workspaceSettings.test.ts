@@ -103,7 +103,9 @@ describe.skipIf(MANAGED_SETTINGS.some((dir) => fs.existsSync(dir)))('Orchestrato
     expect(ids(b.modelsByRunner['claude-code'])).not.toContain('gproxy/a-later');
   });
 
-  it('restores B\'s remembered Claude model on a switch made from B', async () => {
+  // A switch made in no session is the default's, which a new session starts
+  // with (ADR-0085): judged, as a session's is, by the workspace it was made in.
+  it('restores B\'s remembered Claude model on a switch of the default made from B', async () => {
     process.env.AI_PROVIDER = 'codex';
     new SettingsService().setPlannerModel('claude-code', { model: 'gproxy/b-only' });
 
@@ -114,7 +116,7 @@ describe.skipIf(MANAGED_SETTINGS.some((dir) => fs.existsSync(dir)))('Orchestrato
     expect(process.env.ORCHESTRATOR_MODEL).toBe('gproxy/b-only');
   });
 
-  it('does not restore B\'s model on a switch made from A, whose account does not serve it', async () => {
+  it('does not restore B\'s model on a switch of the default made from A, whose account does not serve it', async () => {
     process.env.AI_PROVIDER = 'codex';
     new SettingsService().setPlannerModel('claude-code', { model: 'gproxy/b-only' });
 
@@ -124,7 +126,7 @@ describe.skipIf(MANAGED_SETTINGS.some((dir) => fs.existsSync(dir)))('Orchestrato
     expect(fromA.switchRecall?.model).not.toBe('gproxy/b-only');
   });
 
-  it('reports the planner model each workspace plans with, in settings and the model catalog', async () => {
+  it('reports the planner model a new session in each workspace starts with, in settings and the model catalog', async () => {
     process.env.AI_PROVIDER = 'claude-code';
     process.env.ORCHESTRATOR_MODEL = 'gproxy/b-only';
 
@@ -137,9 +139,10 @@ describe.skipIf(MANAGED_SETTINGS.some((dir) => fs.existsSync(dir)))('Orchestrato
     expect((await pool.getProviderModels(workspaceA)).orchestratorModel).toBe('');
   });
 
-  // A pick made in B is B's: A's account does not serve it, so A plans with
-  // its own default rather than a model its planner cannot be spawned with.
-  it('keeps a model picked in B to B', async () => {
+  // A pick of the default made in B is B's: A's account does not serve it, so
+  // a new session in A plans with its own default rather than a model its
+  // planner cannot be spawned with.
+  it('keeps a model picked for the default in B to B', async () => {
     process.env.AI_PROVIDER = 'claude-code';
 
     expect((await pool.writeSettings({ env: { ORCHESTRATOR_MODEL: 'gproxy/b-only' } }, undefined, workspaceB)).orchestratorModel).toBe('gproxy/b-only');
@@ -200,5 +203,20 @@ describe.skipIf(MANAGED_SETTINGS.some((dir) => fs.existsSync(dir)))('Orchestrato
     // The id names B's session only for B: A's copy of it is not this one.
     expect(() => pool.getSettings('session-b', workspaceA)).toThrow(SessionOpenElsewhereError);
     expect(() => pool.updateRunSettings({ autorun: false }, 'session-b', workspaceA)).toThrow(SessionOpenElsewhereError);
+  });
+
+  // The session's planner is its own (ADR-0085), judged by its workspace's
+  // catalog; the default follows it there, and a session open in A keeps its own.
+  it('applies a pick made in an open session to that session, judged by its own workspace', async () => {
+    process.env.AI_PROVIDER = 'claude-code';
+    pool.adoptSavedSession(saveSession(savedPlan(), 'session-a', workspaceA, 'session-a').id, workspaceA);
+    pool.adoptSavedSession(saveSession(savedPlan(), 'session-b', workspaceB, 'session-b').id, workspaceB);
+
+    expect((await pool.writeSettings({ env: { ORCHESTRATOR_MODEL: 'gproxy/b-only' } }, 'session-b')).orchestratorModel).toBe('gproxy/b-only');
+
+    expect(pool.getSettings('session-b').orchestratorModel).toBe('gproxy/b-only');
+    expect(pool.getSettings('session-a').orchestratorModel).toBe('');
+    expect(pool.getSettings(undefined, workspaceB).orchestratorModel).toBe('gproxy/b-only');
+    expect(pool.getSettings(undefined, workspaceA).orchestratorModel).toBe('');
   });
 });

@@ -59,7 +59,7 @@ describe('run settings over /api/settings', () => {
   it('applies the change to the named session\'s run at once', async () => {
     let run = { ...RUN_SETTINGS_DEFAULTS };
     const applyRunSettings = vi.fn((changes: Partial<typeof RUN_SETTINGS_DEFAULTS>) => { run = { ...run, ...changes }; });
-    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { runSettings: () => run, applyRunSettings, destroy: vi.fn() });
+    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { runSettings: () => run, plannerChoice: () => undefined, applyRunSettings, destroy: vi.fn() });
 
     const res = await patch({ run: { mergeAtGatesAutomatically: true }, sessionId: 's1' });
 
@@ -70,7 +70,7 @@ describe('run settings over /api/settings', () => {
 
   it('answers a live session with its own values, and an unknown or missing id with the file’s', async () => {
     const run = { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act' as const, autorun: true };
-    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { runSettings: () => run, destroy: vi.fn() });
+    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { runSettings: () => run, plannerChoice: () => undefined, destroy: vi.fn() });
     new SettingsService().updateRunSettings({ supervisorLevel: 'off' });
 
     const live = await (await app.request('/api/settings?sessionId=s1')).json() as SettingsResponse;
@@ -84,7 +84,7 @@ describe('run settings over /api/settings', () => {
 
   it('answers the session\'s values even when the same write changes a global setting', async () => {
     const run = { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act' as const };
-    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { runSettings: () => run, destroy: vi.fn() });
+    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { runSettings: () => run, plannerChoice: () => undefined, destroy: vi.fn() });
 
     const res = await patch({ modelAllowlist: { opencode: ['a/b'] }, sessionId: 's1' });
 

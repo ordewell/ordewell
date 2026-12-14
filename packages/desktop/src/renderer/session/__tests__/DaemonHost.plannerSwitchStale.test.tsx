@@ -4,12 +4,14 @@ import { RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
 import type { HostToWebview } from '@ordewell/ui/protocol';
 import type { DaemonCallResult } from '../../../shared/bridge';
 import { DaemonHost } from '../DaemonHost';
-import { fakeDaemon, ok } from './fakeDaemon';
+import { fakeDaemon, ok, surfacePlan } from './fakeDaemon';
 
 /**
  * The host half of a planner switch: every daemon answer the switch waits on
  * is a deferred the test releases, so the order the chat receives its planner,
  * catalog and model messages, and the answer to its pick, is fixed by the test.
+ * The window has a session the daemon holds open, which a pick is saved to
+ * (ADR-0085); a new session's pick is held until its first message.
  */
 const WORKSPACE = '/work/acme';
 const SETTINGS = {
@@ -39,12 +41,14 @@ const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise
 let hosts: DaemonHost[] = [];
 afterEach(() => { for (const h of hosts) h.dispose(); hosts = []; });
 
-/** A host whose first detection answered: Claude Code plans with Sonnet. Then each route waits on `gates`. */
+/** A host on session s1 whose first detection answered: Claude Code plans with Sonnet. Then each route waits on `gates`. */
 async function settled() {
   let provider = 'claude-code';
   let orchestrator = 'sonnet';
   const gates: Record<string, Array<ReturnType<typeof deferred>>> = { update: [], runners: [], models: [], settings: [] };
   let gated = false;
+  /** The session each planner write named. */
+  const updates: Array<string | undefined> = [];
   const gate = (key: string, value: () => DaemonCallResult) => {
     if (!gated) return value();
     const d = deferred();
@@ -54,6 +58,7 @@ async function settled() {
   const daemon = fakeDaemon({
     'runners.list': () => gate('runners', () => RUNNERS),
     'models.list': () => gate('models', () => models(orchestrator)),
+    'sessions.load': () => ok({ ok: true, plan: surfacePlan([]), goal: 'Ship the parser' }),
     'settings.get': () => gate('settings', () => ok({ ...SETTINGS, aiProvider: provider, orchestratorModel: orchestrator })),
     'settings.update': (_p, body) => {
       const apply = () => {
@@ -61,6 +66,7 @@ async function settled() {
         if (env?.AI_PROVIDER) { provider = env.AI_PROVIDER; orchestrator = env.AI_PROVIDER === 'codex' ? 'gpt-5-codex' : 'sonnet'; }
         return ok({ ...SETTINGS, aiProvider: provider });
       };
+      updates.push((body as { sessionId?: string }).sessionId);
       if (!gated) return apply();
       const d = deferred();
       gates.update!.push(d);
@@ -72,6 +78,8 @@ async function settled() {
   const seen: HostToWebview[] = [];
   host.port('conversation').subscribe((m) => seen.push(m));
   await act(() => host.handle({ type: 'ready' }));
+  await act(() => host.open('s1'));
+  await flush();
   seen.length = 0;
   gated = true;
   const release = async (key: string, i = 0, error?: unknown) => {
@@ -81,7 +89,7 @@ async function settled() {
     await flush();
   };
   const ungate = () => { gated = false; };
-  return { daemon, host, seen, release, gates, ungate };
+  return { daemon, host, seen, release, gates, ungate, updates };
 }
 
 const kinds = (seen: HostToWebview[]) => seen.map((m) =>
@@ -150,8 +158,8 @@ describe('DaemonHost planner switch', () => {
     expect(order.filter((k) => k.startsWith('setPlannerBackends')).at(-1)).toBe('setPlannerBackends(codex)');
   });
 
-  it('saves the last of two rapid picks and answers both', async () => {
-    const { daemon, host, seen, gates, ungate } = await settled();
+  it('saves the last of two rapid picks to the open session and answers both', async () => {
+    const { daemon, host, seen, gates, ungate, updates } = await settled();
     const first = host.handle({ type: 'setPlanner', provider: 'codex', requestId: 'r1' });
     const second = host.handle({ type: 'setPlanner', provider: 'claude-code', requestId: 'r2' });
     await flush();
@@ -159,8 +167,8 @@ describe('DaemonHost planner switch', () => {
     await drain(gates, ungate);
     await act(() => Promise.allSettled([first, second]));
     const saved = await window.ordewell.daemon.call('settings.get', { workspace: WORKSPACE });
-    expect({ inFlight, saved: (saved.data as { aiProvider: string } | undefined)?.aiProvider })
-      .toEqual({ inFlight: 1, saved: 'claude-code' });
+    expect({ inFlight, saved: (saved.data as { aiProvider: string } | undefined)?.aiProvider, updates })
+      .toEqual({ inFlight: 1, saved: 'claude-code', updates: ['s1'] });
     const order = kinds(seen);
     expect(order.filter((k) => k.startsWith('plannerChoiceSaved')).sort()).toEqual(['plannerChoiceSaved(r1)', 'plannerChoiceSaved(r2)']);
     // The later pick's answer comes after the planner it saved.

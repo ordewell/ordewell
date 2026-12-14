@@ -4,6 +4,7 @@ import { readSavedPatch } from './taskDiffRead';
 import { afterAllReader } from './AfterAll';
 import { savedPatchOf } from '../models/Handoff';
 import { createAiService, type IAiService } from './AiService';
+import { resolveWorkspaceEnv, workspaceEnvOf } from './workspaceEnv';
 import type { PlannerContextDeps } from './plannerContextBudget';
 import { PlannerBackend } from './PlannerBackend';
 import type { TaskOp } from './TaskOps';
@@ -92,7 +93,8 @@ import { takeUserActions } from '../utils/userActionLog';
 import { mergeLabels, type MachineLabel } from '../models/Machine';
 import { checkAttachmentCount, MAX_ATTACHMENTS_PER_MESSAGE, type Attachment } from '../models/Attachment';
 import type { HeldPrompt } from '../conversation/promptHold';
-import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, wakeUpReply, type LegacyPlanState, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted, type PlanSender } from '../models/Task';
+import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, wakeUpReply, type LegacyPlanState, type SessionPlannerChoice, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted, type PlanSender } from '../models/Task';
+import { sessionPlannerChoiceOf } from './sessionPlannerChoice';
 import { AlreadyExecutingError, NoPlanError } from './SessionErrors';
 import { describeHeld, describeLost, SessionHeldError, type LeaseHost, type SessionHeld, type SessionLease } from './sessionLease';
 import { PlannerNotReadyError, plannerNotReadyFor } from './plannerReadiness';
@@ -372,6 +374,14 @@ export interface SessionDeps {
   delegationOffered?: boolean;
   /** What a test puts in a child's deps, in place of what a real child is built with. */
   childDeps?: (task: Task) => Partial<SessionDeps>;
+  /**
+   * Variables every process this session and its children spawn starts with,
+   * under the workspace's own (ADR-0016): a daemon's word for this session's
+   * planner (ADR-0085), which a coding agent's key route reads to choose the
+   * vendor whose key it hands, in place of the default its own environment
+   * holds. Read at each spawn. Absent, the host's environment alone stands.
+   */
+  spawnEnv?: () => Readonly<Record<string, string>>;
 }
 
 /** What the supervisor reads on a refusal its own wake-up turn at Act asked for. */
@@ -443,9 +453,10 @@ export function createSession(deps: SessionDeps): Session {
     autoCompaction: () => deps.settings().plannerAutoCompaction !== false,
     images: windows.images,
   };
+  const spawnEnv = deps.spawnEnv;
   const backend = new PlannerBackend(deps.aiService
     ? { pinned: deps.aiService, busy }
-    : { provider: () => deps.config.aiProvider, create: () => createAiService(deps.config, { workspaceRoot: deps.workspaceRoot, mcpServer, turnBudgets, openLease: (signal: AbortSignal): Promise<OpenLease> | undefined => session.openTurnLease(signal), ...plannerContext }), busy });
+    : { provider: () => deps.config.aiProvider, create: () => createAiService(deps.config, { workspaceRoot: deps.workspaceRoot, mcpServer, turnBudgets, openLease: (signal: AbortSignal): Promise<OpenLease> | undefined => session.openTurnLease(signal), ...plannerContext, ...(spawnEnv ? { workspaceEnv: async (cwd: string) => ({ ...spawnEnv(), ...(await workspaceEnvOf(cwd)) }) } : {}) }), busy });
   const aiService = () => backend.current();
   const store = new PlanStore();
   // A caller that swaps the log's store keeps the disk untouched, so no output file is made either.
@@ -520,6 +531,12 @@ export function createSession(deps: SessionDeps): Session {
     isolation: deps.isolation ?? position.isolation,
     registry: deps.registry,
     workspaceRoot: deps.workspaceRoot,
+    ...(spawnEnv ? {
+      workspaceEnv: async (cwd: string) => {
+        const resolved = await resolveWorkspaceEnv(cwd);
+        return { ...resolved, env: { ...spawnEnv(), ...resolved.env } };
+      },
+    } : {}),
     ...position.run(),
     ...(execution ? { execution } : {}),
     startRefused: (why) => session.startRefused(why),
@@ -829,6 +846,12 @@ export class Session {
    * opens. Another session's change writes the file but does not move this one.
    */
   private runSettingsValue: GlobalRunSettings;
+  /**
+   * This session's own planner choice (ADR-0085), which its host seeds as it
+   * opens and changes only through {@link choosePlanner}; undefined until
+   * then, while the host's default stands in. Saved with the plan.
+   */
+  private plannerValue: SessionPlannerChoice | undefined;
   private readonly save: SaveSession;
   /** One live host per session (ADR-0049): no save, and no run, without it. */
   private readonly lease: SessionLease;
@@ -2139,6 +2162,7 @@ export class Session {
     // What supervision remembers is read here, at the one save seam, so it is
     // written in the same save as the action that changed it (ADR-0029).
     plan.supervision = this.supervision.snapshot();
+    if (this.plannerValue) plan.planner = { ...this.plannerValue };
     plan.lastUpdated = new Date().toISOString();
     this.save(plan, this.goal, this.stateRoot, this.currentSessionId);
   }
@@ -2781,7 +2805,7 @@ export class Session {
 
   private saveFork(dialogue: ForkedDialogue, alsoAttached: readonly Attachment[] = []): ConversationFork {
     const sessionId = mintSessionId();
-    const plan = forkPlanState(this.plan!, this.store.planTasks, dialogue, new Date().toISOString());
+    const plan = forkPlanState(this.plan!, this.store.planTasks, dialogue, new Date().toISOString(), this.plannerValue);
     // Before the save: a fork is listed only once the files its transcript and its tasks name are its own.
     // A rewind keeps the tasks as they are, so a task may hold a file sent after the message it rewound to.
     const attachments = [
@@ -3611,6 +3635,13 @@ export class Session {
       this.usage.restore(plan.plannerUsage);
       this.windows.restore(plan.contextWindows);
     }
+    // A saved session plans with its own choice; one saved before it had one
+    // keeps what its host seeded it with, and another session's plan never
+    // takes this one's (ADR-0085).
+    if (adopting) {
+      const sameSession = (opts?.sessionId ?? this.currentSessionId) === this.currentSessionId;
+      this.plannerValue = sessionPlannerChoiceOf(plan.planner) ?? (sameSession ? this.plannerValue : undefined);
+    }
     // Adopting the saved session's id keeps subsequent persists writing to the
     // same file instead of forking the session under a fresh identity.
     if (opts?.sessionId) this.currentSessionId = opts.sessionId;
@@ -3725,6 +3756,25 @@ export class Session {
    */
   plannerSettingsChanged(): void {
     this.backend.settingsChanged();
+  }
+
+  /** This session's own planner choice (ADR-0085); undefined while its host's default stands in. */
+  plannerChoice(): SessionPlannerChoice | undefined {
+    return this.plannerValue ? { ...this.plannerValue } : undefined;
+  }
+
+  /**
+   * The planner this session plans with from its next turn on (ADR-0085): a
+   * turn in flight keeps the one it started with, as the backend lets a
+   * planner go only between turns. Saved with the plan when there is one;
+   * otherwise the first save writes it.
+   */
+  choosePlanner(choice: SessionPlannerChoice): void {
+    // A seed its host made once the installed-planner probe answered can land
+    // after the session went: a save then would claim its lease again.
+    if (this.closed) return;
+    this.plannerValue = { ...choice };
+    this.saves.after();
   }
 }
 

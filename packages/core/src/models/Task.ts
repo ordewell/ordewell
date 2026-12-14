@@ -1,6 +1,7 @@
 import { isTaskType, TASK_KINDS } from './TaskKind';
 import { v4 as uuidv4 } from 'uuid';
 import type { PlanIsolation } from '../interfaces/IWorktreeIsolation';
+import type { PlannerBackendId } from '../interfaces/IConfig';
 import type { AttemptUsage, PlannerUsage, ReportedModel, RunnerSessionCost, UsageRecord, UsageTotals } from './Usage';
 import type { ExecutionRecord, ScriptConsent, SupervisorLevel } from './Execution';
 import type { MachineLabel } from './Machine';
@@ -1179,10 +1180,23 @@ export interface PlannerNativeSession {
   cost?: RunnerSessionCost;
 }
 
+/**
+ * The root planner a session plans with (ADR-0085): its agent or vendor, and
+ * the model and effort it is spawned with. A blank or absent model is the
+ * planner's own default.
+ */
+export interface SessionPlannerChoice {
+  provider: PlannerBackendId;
+  model?: string;
+  effort?: string;
+}
+
 export interface LegacyPlanState {
   /** Research profiles the planner approved as they landed: lifting one withdraws its approval (ADR-0037 R4). */
   researchApprovals?: string[];
   runSettings?: RunSettings;
+  /** The session's own planner choice (ADR-0085); absent on a plan saved before it existed, which opens with the default. Never sent to a surface. */
+  planner?: SessionPlannerChoice;
   /** What supervision remembers across a daemon restart (ADR-0029); absent on plans saved before it existed. */
   supervision?: SupervisionSnapshot;
   tasks: Task[];

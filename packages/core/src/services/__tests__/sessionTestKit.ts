@@ -70,6 +70,7 @@ export function sealingFs(): Pick<IFileSystem, 'canSeal' | 'taskShell'> {
 
 export interface SessionOverrides {
   broadcast?: SessionDeps['broadcast'];
+  spawnEnv?: SessionDeps['spawnEnv'];
   signIn?: SessionDeps['signIn'];
   onNotice?: SessionDeps['onNotice'];
   config?: SessionDeps['config'];
@@ -238,6 +239,7 @@ export function makeSession(overrides: SessionOverrides = {}): Session {
     eventLog: overrides.eventLog,
     delegationOffered: overrides.delegationOffered,
     childDeps: overrides.childDeps,
+    spawnEnv: overrides.spawnEnv,
   });
   if (!overrides.saveSession && !overrides.placement) saveFakes.set(session, save);
   made.push(session);

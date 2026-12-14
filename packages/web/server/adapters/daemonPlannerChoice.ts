@@ -5,9 +5,10 @@ import type { WebConfig } from './WebConfig';
 export const PLANNER_CHOICE_ENV = ['AI_PROVIDER', 'ORCHESTRATOR_MODEL', 'ORDEWELL_PLANNER_EFFORT'] as const;
 
 /**
- * The daemon's planner choice: its own environment, which every config it
- * builds reads live and every runner it spawns inherits, and the shared
- * settings file's memory of each backend's pick.
+ * The daemon's default planner choice, which a new session starts from
+ * (ADR-0085): its own environment, which every config it builds reads live
+ * and every runner it spawns inherits, and the shared settings file's memory
+ * of each backend's pick. A session holds its own choice beside it.
  */
 export function daemonPlannerChoice(opts: {
   /** A config for the workspace the change is judged in, built afresh so a write is read back at once. */

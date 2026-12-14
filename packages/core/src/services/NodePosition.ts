@@ -706,6 +706,8 @@ export function childSessionDeps(deps: SessionDeps, { task, cwd, placement, auth
     ...(deps.execution ? { execution: deps.execution } : {}),
     ...(deps.delegationOffered !== undefined ? { delegationOffered: deps.delegationOffered } : {}),
     ...(deps.childDeps ? { childDeps: deps.childDeps } : {}),
+    // A child's processes are the root session's work, so they name its planner as the root's do (ADR-0085).
+    ...(deps.spawnEnv ? { spawnEnv: deps.spawnEnv } : {}),
     ...(signIn ? { signIn } : {}),
     config: subplannerConfig(deps.config, task),
     notifications: SILENT,
