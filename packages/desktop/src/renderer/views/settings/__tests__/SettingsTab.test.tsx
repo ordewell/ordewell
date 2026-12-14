@@ -102,6 +102,8 @@ interface WorldOptions {
   signedOutIn?: { runner: string; workspace: string; error: string };
   /** Sessions the daemon holds, each with its own planner choice over the default (ADR-0085). */
   sessions?: Record<string, Partial<SettingsResponse>>;
+  /** Sessions the daemon holds, each with its own runner list over the default (ADR-0086). */
+  runnerLists?: Record<string, string[]>;
 }
 
 function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOptions = {}): World {
@@ -117,9 +119,15 @@ function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOption
   };
   const sessions = new Map(Object.entries(options.sessions ?? {}).map(([id, own]) => [id, own]));
   const sessionOf = (id: unknown): Partial<SettingsResponse> | undefined => sessions.get(String(id ?? ''));
+  const runnerLists = new Map(Object.entries(options.runnerLists ?? {}));
   const daemon = fakeDaemon({
     'settings.get': (params) => options.hang === 'settings' ? never() : ok({ ...settings, ...sessionOf(params?.sessionId) }),
-    'runners.list': () => options.hang === 'runners' ? never() : held('runners.list', ok(structuredClone(runners))),
+    'runners.list': (params) => {
+      if (options.hang === 'runners') return never();
+      const own = runnerLists.get(String(params?.sessionId ?? ''));
+      const answer = own ? { ...runners, runners: runners.runners.map((runner) => ({ ...runner, enabled: own.includes(String(runner.id)) })) } : runners;
+      return held('runners.list', ok(structuredClone(answer)));
+    },
     'models.list': () => options.hang === 'models' ? never() : held('models.list', ok({ ...MODELS, ...options.models })),
     'accounts.list': () => options.hang === 'accounts' ? never() : ok({ accounts: [], agents: [] }),
     'settings.update': (_params, body) => {
@@ -149,13 +157,21 @@ function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOption
     'plans.converseStart': (params) => ok({ ok: true, sessionId: String(params?.sessionId), turnId: 'turn-1' }),
     'runners.setEnabled': (params, body) => {
       const out = options.signedOutIn;
-      const { enabled } = body as { enabled: boolean };
+      const { enabled, sessionId } = body as { enabled: boolean; sessionId?: string };
       if (out && params?.id === out.runner && params.workspace === out.workspace && enabled) {
         return held('runners.setEnabled', { ok: false, status: 409, error: out.error, data: { error: out.error } });
       }
       // Applied as it answers: a held write is one the daemon has not made yet.
+      // A held session's list changes, and the default follows it (ADR-0086).
       const apply = () => {
-        runners = { ...runners, runners: runners.runners.map((runner) => (runner.id === params?.id ? { ...runner, enabled } : runner)) };
+        const own = runnerLists.get(String(sessionId ?? ''));
+        if (own) {
+          const next = enabled ? [...new Set([...own, String(params?.id)])] : own.filter((id) => id !== params?.id);
+          runnerLists.set(String(sessionId), next);
+          runners = { ...runners, runners: runners.runners.map((runner) => ({ ...runner, enabled: next.includes(String(runner.id)) })) };
+        } else {
+          runners = { ...runners, runners: runners.runners.map((runner) => (runner.id === params?.id ? { ...runner, enabled } : runner)) };
+        }
         return ok({ ok: true });
       };
       const answer = held('runners.setEnabled', null);
@@ -389,13 +405,15 @@ describe('the Settings view', () => {
   it('asks the agents afresh only on Refresh', async () => {
     const { w } = await mount();
     await screen.findByRole('checkbox', { name: /Codex/ });
-    expect(w.daemon.calls('runners.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE, cached: '1' });
+    // The open session named too, whose own list says which are on (ADR-0086).
+    const { sessionId } = daemonHost(WORKSPACE);
+    expect(w.daemon.calls('runners.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE, sessionId, cached: '1' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    await waitFor(() => expect(w.daemon.calls('runners.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE }));
+    await waitFor(() => expect(w.daemon.calls('runners.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE, sessionId }));
 
     act(() => { window.dispatchEvent(new Event('focus')); });
-    await waitFor(() => expect(w.daemon.calls('runners.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE, cached: '1' }));
+    await waitFor(() => expect(w.daemon.calls('runners.list').at(-1)?.[0]).toEqual({ workspace: WORKSPACE, sessionId, cached: '1' }));
   });
 
   it('has every runner asked for its models again only on Refresh', async () => {
@@ -462,6 +480,8 @@ describe('the Settings view', () => {
 
   it('saves autonomy, a run rule, the parallel limit, and a runner through their routes', async () => {    const { w } = await mount();
     await screen.findByRole('heading', { name: 'Planner' });
+    // A session the daemon holds: a new session's list is held until its first message (ADR-0086).
+    await act(() => daemonHost(WORKSPACE).open('s1'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Full' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Full' })).toHaveAttribute('aria-pressed', 'true'));
@@ -476,7 +496,7 @@ describe('the Settings view', () => {
     await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ env: { ORDEWELL_MAX_PARALLEL: '4' } }));
 
     fireEvent.click(screen.getByRole('checkbox', { name: /Codex/ }));
-    await waitFor(() => expect(w.daemon.calls('runners.setEnabled')).toContainEqual([{ id: 'codex', workspace: WORKSPACE }, { enabled: true }]));
+    await waitFor(() => expect(w.daemon.calls('runners.setEnabled')).toContainEqual([{ id: 'codex', workspace: WORKSPACE }, { enabled: true, sessionId: 's1' }]));
   });
 
   it('asks before the supervisor may act or autorun turns on, as the chat\'s Run block does, and Cancel saves nothing', async () => {
@@ -518,6 +538,8 @@ describe('the Settings view', () => {
   it('switches a runner on for the window\'s workspace, so a runner signed out there is refused and goes back off', async () => {
     const error = 'Codex is signed out. Run codex login, then try again.';
     const { w } = await mount('dark', { signedOutIn: { runner: 'codex', workspace: WORKSPACE, error } });
+    await screen.findByRole('checkbox', { name: /Codex/ });
+    await act(() => daemonHost(WORKSPACE).open('s1'));
     const codex = await screen.findByRole('checkbox', { name: /Codex/ });
     w.hold('runners.setEnabled');
 
@@ -526,13 +548,16 @@ describe('the Settings view', () => {
     await w.release('runners.setEnabled');
 
     expect(await screen.findByText(error)).toBeInTheDocument();
-    expect(w.daemon.calls('runners.setEnabled')).toEqual([[{ id: 'codex', workspace: WORKSPACE }, { enabled: true }]]);
+    expect(w.daemon.calls('runners.setEnabled')).toEqual([[{ id: 'codex', workspace: WORKSPACE }, { enabled: true, sessionId: 's1' }]]);
     expect(codex).not.toBeChecked();
     expect(codex).toBeEnabled();
   });
 
   it('shows a toggle at once and saves it with one write, reading no runner list', async () => {
     const { w } = await mount();
+    await screen.findByRole('checkbox', { name: /Codex/ });
+    await act(() => daemonHost(WORKSPACE).open('s1'));
+    await waitFor(() => expect(screen.queryByText('Checking coding agents…')).toBeNull());
     const codex = await screen.findByRole('checkbox', { name: /Codex/ });
     const lists = w.daemon.calls('runners.list').length;
     w.hold('runners.setEnabled');
@@ -546,7 +571,7 @@ describe('the Settings view', () => {
 
     expect(codex).toBeChecked();
     expect(codex).toBeEnabled();
-    expect(w.daemon.calls('runners.setEnabled')).toEqual([[{ id: 'codex', workspace: WORKSPACE }, { enabled: true }]]);
+    expect(w.daemon.calls('runners.setEnabled')).toEqual([[{ id: 'codex', workspace: WORKSPACE }, { enabled: true, sessionId: 's1' }]]);
     expect(w.daemon.calls('runners.list')).toHaveLength(lists);
   });
 
@@ -569,6 +594,10 @@ describe('the Settings view', () => {
   // while the write is out: the row the user set stays as set.
   it('keeps a toggle while its write is out when a re-read asked for after it answers first', async () => {
     const { w } = await mount();
+    // A daemon write, as in a session the daemon holds: a new session's list is held until its first message (ADR-0086).
+    await screen.findByRole('checkbox', { name: /Codex/ });
+    await act(() => daemonHost(WORKSPACE).open('s1'));
+    await waitFor(() => expect(screen.queryByText('Checking coding agents…')).toBeNull());
     const codex = await screen.findByRole('checkbox', { name: /Codex/ });
     const lists = w.daemon.calls('runners.list').length;
     w.hold('runners.setEnabled');
@@ -586,6 +615,10 @@ describe('the Settings view', () => {
 
   it('keeps a toggle when a runner list asked for before it answers after it', async () => {
     const { w } = await mount();
+    // A daemon write, as in a session the daemon holds: a new session's list is held until its first message (ADR-0086).
+    await screen.findByRole('checkbox', { name: /Codex/ });
+    await act(() => daemonHost(WORKSPACE).open('s1'));
+    await waitFor(() => expect(screen.queryByText('Checking coding agents…')).toBeNull());
     const codex = await screen.findByRole('checkbox', { name: /Codex/ });
     const lists = w.daemon.calls('runners.list').length;
     w.hold('runners.list');
@@ -739,6 +772,104 @@ describe('the Settings view', () => {
 
       await waitFor(() => expect(screen.getByRole('combobox', { name: 'Planner' })).toHaveValue('codex'));
       expect(plannerWrites(w)).toEqual([]);
+    });
+  });
+
+  describe('the open session\'s runners (ADR-0086)', () => {
+    const LISTS = () => ({ s1: ['claude-code'], s2: ['claude-code', 'gemini-cli'] });
+    const gemini = () => screen.getByRole('checkbox', { name: /Gemini CLI/ }) as HTMLInputElement;
+    const settled = () => waitFor(() => expect(screen.queryByText('Checking coding agents…')).toBeNull());
+
+    it('says the runners are the open session\'s, and the models each may offer every session\'s', async () => {
+      await mount();
+      await screen.findByRole('checkbox', { name: /Gemini CLI/ });
+
+      expect(screen.queryByText(/Every surface shares them/)).toBeNull();
+      expect(screen.getByText(/The planner, the runners and the run rules are the open session's/)).toBeInTheDocument();
+      expect(screen.getByText(/Which runners this session's tasks may run on/)).toHaveTextContent(/The models each may offer apply to every session\./);
+    });
+
+    it('shows the open session\'s list, and again after a switch', async () => {
+      await mount('dark', { runnerLists: LISTS() });
+      const host = daemonHost(WORKSPACE);
+      await screen.findByRole('checkbox', { name: /Gemini CLI/ });
+
+      await act(() => host.open('s1'));
+      await waitFor(() => expect(gemini().checked).toBe(false));
+      await act(() => host.open('s2'));
+      await waitFor(() => expect(gemini().checked).toBe(true));
+      await act(() => host.open('s1'));
+      await waitFor(() => expect(gemini().checked).toBe(false));
+    });
+
+    it('saves a switch to the open session alone', async () => {
+      const { w } = await mount('dark', { runnerLists: LISTS() });
+      const host = daemonHost(WORKSPACE);
+      await screen.findByRole('checkbox', { name: /Gemini CLI/ });
+      await act(() => host.open('s1'));
+      await waitFor(() => expect(gemini().checked).toBe(false));
+
+      fireEvent.click(gemini());
+
+      await waitFor(() => expect(w.daemon.calls('runners.setEnabled')).toEqual([[{ id: 'gemini-cli', workspace: WORKSPACE }, { enabled: true, sessionId: 's1' }]]));
+      await waitFor(() => expect(gemini()).toBeEnabled());
+      expect(gemini().checked).toBe(true);
+      await act(() => host.open('s2'));
+      await act(() => host.open('s1'));
+      await waitFor(() => expect(gemini().checked).toBe(true));
+    });
+
+    it('never paints a switch\'s answer on a session the window switched to while it was out', async () => {
+      const { w } = await mount('dark', { runnerLists: LISTS() });
+      const host = daemonHost(WORKSPACE);
+      const claude = () => screen.getByRole('checkbox', { name: /Claude Code/ }) as HTMLInputElement;
+      await screen.findByRole('checkbox', { name: /Claude Code/ });
+      await act(() => host.open('s1'));
+      await waitFor(() => expect(gemini().checked).toBe(false));
+      w.hold('runners.setEnabled');
+
+      fireEvent.click(claude());
+      expect(claude().checked).toBe(false);
+      await waitFor(() => expect(w.daemon.calls('runners.setEnabled')).toHaveLength(1));
+      await act(() => host.open('s2'));
+      // s1's click, its write still out, is not s2's: s2's row is drawn as s2 holds it, and free to click.
+      await waitFor(() => expect(gemini().checked).toBe(true));
+      expect(claude().checked).toBe(true);
+      expect(claude()).toBeEnabled();
+      await w.release('runners.setEnabled');
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+      expect(claude().checked).toBe(true);
+      expect(claude()).toBeEnabled();
+    });
+
+    it('holds a new session\'s switch, shows it in the chat too, and starts the session with it', async () => {
+      const { w } = await mount();
+      const host = daemonHost(WORKSPACE);
+      await screen.findByRole('checkbox', { name: /Gemini CLI/ });
+      await settled();
+      expect(gemini().checked).toBe(true);
+
+      fireEvent.click(gemini());
+
+      await waitFor(() => expect(gemini().checked).toBe(false));
+      await waitFor(() => expect(gemini()).toBeEnabled());
+      await waitFor(() => expect(host.getSnapshot().state.enabledRunnerIds).toEqual(['claude-code']));
+      expect(w.daemon.calls('runners.setEnabled')).toEqual([]);
+      await act(() => host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true }));
+      expect(w.daemon.calls('plans.converseStart')[0]?.[1]).toMatchObject({ enabledRunners: ['claude-code'] });
+    });
+
+    it('shows a switch the chat\'s pills hold for a new session', async () => {
+      const { w } = await mount();
+      const host = daemonHost(WORKSPACE);
+      await screen.findByRole('checkbox', { name: /Gemini CLI/ });
+      await settled();
+
+      await act(() => host.handle({ type: 'setRunnerEnabled', runnerId: 'gemini-cli', enabled: false, requestId: 'r1' }));
+
+      await waitFor(() => expect(gemini().checked).toBe(false));
+      expect(w.daemon.calls('runners.setEnabled')).toEqual([]);
     });
   });
 

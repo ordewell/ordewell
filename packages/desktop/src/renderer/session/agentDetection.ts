@@ -4,6 +4,7 @@ import type { HostToWebview, RunnerMeta } from '@ordewell/ui/protocol';
 import { callDaemon, messageOf } from './daemon';
 import { CATALOG_POLL_MS, followPendingModels, modelsQuery } from './modelCatalog';
 import type { HeldPlannerChoice } from './plannerChoice';
+import type { HeldRunnerList } from './runnerChoice';
 import { plannerBackendsFor, plannerRunnerFor } from './plannerBackends';
 
 /**
@@ -62,6 +63,8 @@ export class AgentDetection {
   private shownRun = 0;
   /** The open session's settings as last answered, the base a planner model held for a new session is read against. */
   private settings: SettingsResponse | null = null;
+  /** The runner list last drawn, with the read it came from, so a list held for a new session can be drawn over it again. */
+  private runnersDrawn: { run: number; data: RunnersResponse } | null = null;
 
   constructor(
     private readonly workspace: string,
@@ -72,7 +75,25 @@ export class AgentDetection {
     private readonly pollMs = CATALOG_POLL_MS,
     /** The pick a new session holds before its first message, shown over the daemon's default; null once the session is the daemon's. */
     private readonly held?: () => HeldPlannerChoice | null,
+    /** The runner list a new session holds before its first message, shown over the daemon's default (ADR-0086). */
+    private readonly heldRunners?: () => HeldRunnerList | null,
   ) {}
+
+  /** The pills as the daemon listed them, with a new session's held list in place of the default. */
+  private runnerRows(data: RunnersResponse): RunnerMeta[] {
+    const rows = runnerMeta(data);
+    return this.heldRunners?.()?.shownOn(rows) ?? rows;
+  }
+
+  /**
+   * Draw the last list again, after a toggle held for a new session: no
+   * daemon frame says it changed. A list read for a session left since is
+   * not drawn; that session's own read does it.
+   */
+  showRunners(): void {
+    const drawn = this.runnersDrawn;
+    if (drawn && drawn.run === this.run) this.emit({ type: 'setRunners', runners: this.runnerRows(drawn.data) });
+  }
 
   /** The planner model the pickers show: a held pick's over the catalog's, which answers for the daemon's default. */
   private plannerModel(catalogModel: string): string {
@@ -157,7 +178,6 @@ export class AgentDetection {
       this.emit({ type: 'agentDetection', state: 'detecting' });
       this.emit({ type: 'modelDiscovery', state: 'loading' });
     }
-    const workspace = { workspace: this.workspace };
     const settingsQuery = { workspace: this.workspace, ...(sessionId ? { sessionId } : {}) };
     let runners: RunnersResponse | null = null;
     let providers: ModelsResponse['providers'] = [];
@@ -188,7 +208,8 @@ export class AgentDetection {
     };
 
     // `partial` so one slow agent's probe cannot hold the list past this window's bound.
-    const readRunners = (cached: boolean) => within(callDaemon('runners.list', { ...workspace, ...(cached ? { cached: '1' } : {}), partial: '1' }), this.timeoutMs, 'its coding agents')
+    // The enabled flags are the session's own list (ADR-0086), so the read names it as the settings read does.
+    const readRunners = (cached: boolean) => within(callDaemon('runners.list', { ...settingsQuery, ...(cached ? { cached: '1' } : {}), partial: '1' }), this.timeoutMs, 'its coding agents')
       .then((answer) => {
         if (!isRunners(answer)) throw new Error('the daemon answered without a runner list');
         return answer;
@@ -199,7 +220,8 @@ export class AgentDetection {
       // installed: the chat keeps detecting until one answers, or the last read.
       if (!last && data.runners.length === 0 && data.pendingRunners?.length) return;
       runners = data;
-      this.emit({ type: 'setRunners', runners: runnerMeta(data) });
+      this.runnersDrawn = { run, data };
+      this.emit({ type: 'setRunners', runners: this.runnerRows(data) });
       publish();
     };
     // Detached from the detection, which has its answer: the slow agents land on their own.
