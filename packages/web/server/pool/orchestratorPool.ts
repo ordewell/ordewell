@@ -133,6 +133,7 @@ import {
   runnerPlans,
   watchSessionList,
   samePlannerChoice,
+  sameRunnerList,
   type SessionPlannerChoice,
 } from '@ordewell/core';
 import { ChildStreams } from './childStreams';
@@ -242,6 +243,13 @@ const SETTINGS_TELL_MS = 100;
 
 /** After a workspace opens, long enough for its first reads (the session, its list, the runners) to have been answered. */
 const LEFTOVER_SWEEP_MS = 5_000;
+
+/** What the request that starts a session's first turn may carry for the new session (ADR-0085, ADR-0086). */
+export interface SessionStart {
+  planner?: SessionPlannerChoice;
+  /** Its runner list, as toggled before its first message. */
+  enabledRunners?: RunnerId[];
+}
 
 /**
  * How long a workspace no socket names stays swept: long enough that a window
@@ -986,6 +994,7 @@ export class OrchestratorPool {
     held.session = session;
     this.plannerFallbacks.set(session, new PlannerFallback((message) => this.broadcast(sessionId, workspace, { type: 'notice', level: 'info', message })));
     this.seedPlanner(session, workspace);
+    this.seedRunners(session);
     return session;
   }
 
@@ -1067,19 +1076,97 @@ export class OrchestratorPool {
   }
 
   /**
-   * Persisted, not held in memory: the daemon dies with the TUI, and a
-   * process-local override meant every reopen silently reinstated the
-   * environment's defaults over what the user had chosen.
+   * A new session starts with the default as saved (ADR-0086). With none
+   * saved it holds no list and follows the default as it is computed live,
+   * so an agent or key added later still joins it, until the first write of
+   * the default pins it ({@link pinUnlistedSessions}). A list restored from
+   * its saved plan, or carried by the request that creates it, replaces this.
    */
-  setRunnerEnabled(id: string, enabled: boolean): void {
-    // Worked out from the file as it is when written, not from an earlier read.
-    this.settingsService.updateEnabledRunners((saved) => {
-      const current = saved ?? new WebConfig().enabledRunners;
-      return enabled
-        ? (current.includes(id) ? current : [...current, id])
-        : current.filter((r) => r !== id);
-    });
+  private seedRunners(session: Session): void {
+    const saved = this.enabledRunnerOverride();
+    if (saved !== undefined && !session.enabledRunnerList()) session.chooseRunners(saved);
+  }
+
+  /** The default a new session starts with: the saved list, else the one computed live from what is installed. */
+  private defaultRunners(): RunnerId[] {
+    return new WebConfig({ enabledRunners: this.enabledRunnerOverride() }).enabledRunners;
+  }
+
+  /**
+   * The list a request naming `sessionId` is answered with (ADR-0086): that
+   * session's own when this daemon holds it, else the default. An id no
+   * manifest names is left in, as the settings file's is; a reader filters it.
+   */
+  runnerListOf(sessionId: string | undefined, workspace: string | undefined): RunnerId[] {
+    const live = sessionId ? this.heldSession(sessionId, workspace) : undefined;
+    return live?.enabledRunnerList() ?? this.defaultRunners();
+  }
+
+  /**
+   * The session open here under `sessionId` that a toggle or a list names, or
+   * none: one another workspace holds is not this caller's, and its list is
+   * left alone, as a session this daemon does not hold is.
+   */
+  private heldSession(sessionId: string, workspace: string | undefined): Session | undefined {
+    return workspace === undefined ? this.sessions.get(sessionId) : this.heldHere(sessionId, workspace);
+  }
+
+  /**
+   * Switch `id` on or off (ADR-0086). In a session this daemon holds, that
+   * session's list changes and the default follows it; with no session, or
+   * one this daemon does not hold, the default alone changes and no open
+   * session does. Persisted, not held in memory: the daemon dies with the
+   * TUI, and a process-local default meant every reopen reinstated the
+   * environment's over what the user had chosen.
+   */
+  setRunnerEnabled(id: string, enabled: boolean, sessionId?: string, workspace?: string): void {
+    const live = sessionId ? this.heldSession(sessionId, workspace) : undefined;
+    if (live) {
+      live.chooseRunners(toggled(live.enabledRunnerList() ?? this.defaultRunners(), id, enabled));
+      this.followRunners(live);
+    } else {
+      this.pinUnlistedSessions();
+      // Worked out from the file as it is when written, not from an earlier read.
+      this.settingsService.updateEnabledRunners((saved) => toggled(saved ?? new WebConfig().enabledRunners, id, enabled));
+    }
     this.settingsChanged();
+  }
+
+  /**
+   * The default follows the session the user last acted in (ADR-0086), as
+   * the planner default does (ADR-0085): a toggle there, and a message sent
+   * there while its list differs from the default. Written only when it
+   * differs; a session that holds no list follows the default already.
+   */
+  private followRunners(session: Session): void {
+    const list = session.enabledRunnerList();
+    if (!list) return;
+    // With none saved, the first write pins the open sessions to the default
+    // computed live, which is a stale guess until the installed-planner probe
+    // answers: the move waits for it, if the session is still held then.
+    if (this.enabledRunnerOverride() === undefined && !installedPlannerAnswered()) {
+      void installedPlannerDetected().then(() => {
+        if ([...this.sessions.values()].includes(session)) this.followRunners(session);
+      }, () => undefined);
+      return;
+    }
+    const saved = this.enabledRunnerOverride();
+    if (saved !== undefined && sameRunnerList(saved, list)) return;
+    this.pinUnlistedSessions();
+    this.settingsService.setEnabledRunners(list);
+    this.settingsChanged();
+  }
+
+  /**
+   * Before the default is first written, every open session that holds no
+   * list takes the one it was showing, the default computed live, so that
+   * write changes none of them (ADR-0086). Once a default is saved, every
+   * session is seeded with a list and none is left to pin.
+   */
+  private pinUnlistedSessions(): void {
+    if (this.enabledRunnerOverride() !== undefined) return;
+    const live = this.defaultRunners();
+    for (const session of this.sessions.values()) if (!session.enabledRunnerList()) session.chooseRunners(live);
   }
 
   /**
@@ -1231,6 +1318,7 @@ export class OrchestratorPool {
   userSpokeIn(sessionId: string, workspace: string | undefined): Session {
     const session = this.session(sessionId, workspace);
     this.followSession(session, this.sessionWorkspaces.get(sessionId), { picked: false });
+    this.followRunners(session);
     return session;
   }
 
@@ -1599,10 +1687,10 @@ export class OrchestratorPool {
    */
   async getRunnerList(
     workspace?: string,
-    { withinMs, ...options }: { recheck?: readonly string[]; cached?: boolean; withinMs?: number } = {},
+    { withinMs, sessionId, ...options }: { recheck?: readonly string[]; cached?: boolean; withinMs?: number; sessionId?: string } = {},
   ): Promise<RunnersResponse> {
     const started = Date.now();
-    const { runners, pending } = await this.listRunners(workspace, options, withinMs);
+    const { runners, pending } = await this.listRunners(workspace, options, withinMs, sessionId);
     const catalogs = this.discoverPlannerCatalogs(undefined, workspace);
     // A catalog still out leaves the planner model as the held catalog says; the next read has it.
     if (withinMs === undefined) await catalogs;
@@ -1618,6 +1706,7 @@ export class OrchestratorPool {
     workspace: string | undefined,
     { recheck = [], cached = false }: { recheck?: readonly string[]; cached?: boolean },
     withinMs?: number,
+    sessionId?: string,
   ): Promise<{ runners: RunnersResponse['runners']; pending: RunnerId[] }> {
     const installation = this.installationFor(workspace);
     const runners = this.registry.list();
@@ -1667,9 +1756,9 @@ export class OrchestratorPool {
 
     // Read once detection has answered: with no saved set, the default is the
     // detected agent. A bounded list read before it shows the saved set or
-    // the defaults, and the read that follows shows the detected one.
-    const config = new WebConfig({ enabledRunners: this.enabledRunnerOverride() });
-    const enabled = new Set(config.enabledRunners);
+    // the defaults, and the read that follows shows the detected one. A held
+    // session's own list, when the request names one (ADR-0086).
+    const enabled = new Set(this.runnerListOf(sessionId, workspace));
     const unlisted = this.resolverFor(workspace).getRunnerUnlisted();
     // An installed CLI that cannot be started — a Windows `.cmd` shim, or an
     // ACP agent below its minimum version — stays in the list as unavailable
@@ -1699,8 +1788,8 @@ export class OrchestratorPool {
     return { runners: listed, pending: runners.map((p) => p.manifest.name).filter((id) => !judged.has(id)) };
   }
 
-  async generatePlan(sessionId: string, goal: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string, planner?: SessionPlannerChoice): Promise<PlanState> {
-    const opening = this.openPlanningSession(sessionId, runners, workspace, modelOverride, planner);
+  async generatePlan(sessionId: string, goal: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string, start: SessionStart = {}): Promise<PlanState> {
+    const opening = this.openPlanningSession(sessionId, runners, workspace, modelOverride, start);
     const session = opening instanceof Promise ? await opening : opening;
     return migratePlanState(await this.firstTurn(sessionId, session, () => session.generatePlan(goal, runners)));
   }
@@ -1754,11 +1843,12 @@ export class OrchestratorPool {
    * until its login runs its readiness says it is signed out (ADR-0052), which
    * every picker already flags.
    */
-  async addAccount(request: AddAccountRequest, workspace?: string): Promise<AccountChangeResponse> {
+  async addAccount({ sessionId, ...request }: AddAccountRequest, workspace?: string): Promise<AccountChangeResponse> {
     const account = addRunnerAccount(request);
     // The id may be one removed before, whose catalog came from another folder.
     this.modelResolver.forgetRunnerModels(account.runnerId);
-    this.setRunnerEnabled(account.runnerId, true);
+    // On in the session it was added from, and the default follows (ADR-0086).
+    this.setRunnerEnabled(account.runnerId, true, sessionId, workspace);
     this.accountsChanged();
     return this.accountChange(account.runnerId, workspace);
   }
@@ -1770,7 +1860,11 @@ export class OrchestratorPool {
     return this.accountChange(runnerId, workspace);
   }
 
-  /** Forget an account and switch its runner off; its folder and the sign-in in it stay where they are. */
+  /**
+   * Forget an account and switch its runner off in the default; its folder
+   * and the sign-in in it stay where they are. A session's list may keep the
+   * id, which no manifest names now, so it is left out where the list is read.
+   */
   async removeAccount(runnerId: string, workspace?: string): Promise<AccountChangeResponse> {
     const removed = removeRunnerAccount(runnerId);
     this.modelResolver.forgetRunnerModels(runnerId);
@@ -1819,15 +1913,21 @@ export class OrchestratorPool {
     }
   }
 
-  async enableRunner(id: string, enabled: boolean, workspace: string | undefined): Promise<void> {
+  async enableRunner(id: string, enabled: boolean, workspace: string | undefined, sessionId?: string): Promise<void> {
     // A toggle saves the enabled set it changes. With none saved yet it is
     // built on the detected default, which must have answered: built on the
-    // stale one, it would save claude-code over the agents the probe finds.
-    // With a set saved, a detection still out has nothing to say to it.
+    // stale one, it would save claude-code over the agents the probe finds,
+    // and pin the open sessions to it. With a set saved, a detection still
+    // out has nothing to say to it.
     if (this.enabledRunnerOverride() === undefined) await installedPlannerDetected();
-    const on = new WebConfig({ enabledRunners: this.enabledRunnerOverride() }).enabledRunners.includes(id);
+    const on = this.runnerListOf(sessionId, workspace).includes(id);
     if (enabled && !on) await this.refuseBlockedRunner(id, workspace);
-    this.setRunnerEnabled(id, enabled);
+    this.setRunnerEnabled(id, enabled, sessionId, workspace);
+  }
+
+  /** The ids of `list` no manifest names, which a request starting a session is refused over (ADR-0086). */
+  unknownRunners(list: readonly string[]): string[] {
+    return list.filter((id) => this.registry.getManifest(id) === undefined);
   }
 
   /** The probe and the catalog that judge `workspace`'s account, for {@link recheckRunnerSignIn} and a pick's judgment. */
@@ -1861,12 +1961,20 @@ export class OrchestratorPool {
    * gate would ask it (ADR-0052), since the judgment below comes before that
    * gate; with nothing to ask the session is registered in this tick.
    */
-  private openPlanningSession(sessionId: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string, planner?: SessionPlannerChoice): Session | Promise<Session> {
+  private openPlanningSession(sessionId: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string, { planner, enabledRunners }: SessionStart = {}): Session | Promise<Session> {
     // The one it replaces must be this workspace's: another's is not this conversation to end.
     this.live(sessionId, workspace);
     const session = this.createSessionFor(sessionId, workspace, modelOverride);
-    if (planner) return this.startWithPlanner(session, workspace, planner).then(() => this.askThenSeat(sessionId, runners, workspace, session));
-    return this.askThenSeat(sessionId, runners, workspace, session);
+    // The list toggled before the first message (ADR-0086): the runners the
+    // seat below judges, and the default follows once the session is seated.
+    if (enabledRunners) session.chooseRunners(enabledRunners);
+    const seat = (): Session | Promise<Session> => {
+      const seated = this.askThenSeat(sessionId, runners, workspace, session);
+      if (!enabledRunners) return seated;
+      return seated instanceof Promise ? seated.then((held) => { this.followRunners(held); return held; }) : (this.followRunners(seated), seated);
+    };
+    if (planner) return this.startWithPlanner(session, workspace, planner).then(seat);
+    return seat();
   }
 
   /**
@@ -1921,11 +2029,11 @@ export class OrchestratorPool {
    * planner had enough context, otherwise the dialogue so far (last
    * assistant message lives in conversationHistory).
    */
-  async startPlanning(sessionId: string, goal: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string, options?: Pick<GeneratePlanOptions, 'surface' | 'unattended' | 'admitted' | 'from' | 'attachments'> & { planner?: SessionPlannerChoice }): Promise<LegacyPlanState> {
+  async startPlanning(sessionId: string, goal: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string, options?: Pick<GeneratePlanOptions, 'surface' | 'unattended' | 'admitted' | 'from' | 'attachments'> & SessionStart): Promise<LegacyPlanState> {
     // Another workspace's open under the id is refused as such first; one held here is this conversation's own, its goal sent again before the opening answered.
     if (!this.live(sessionId, workspace) && hasSavedSession(sessionId, workspace)) throw new SessionExistsError(sessionId);
-    const { planner, ...planning } = options ?? {};
-    const opening = this.openPlanningSession(sessionId, runners, workspace, modelOverride, planner);
+    const { planner, enabledRunners, ...planning } = options ?? {};
+    const opening = this.openPlanningSession(sessionId, runners, workspace, modelOverride, { ...(planner ? { planner } : {}), ...(enabledRunners ? { enabledRunners } : {}) });
     const session = opening instanceof Promise ? await opening : opening;
     return this.firstTurn(sessionId, session, () => session.startPlanning(goal, runners, planning));
   }
@@ -2311,3 +2419,9 @@ function byHandOf(account: RunnerAccount): { byHand?: string } {
   return 'byHand' in signIn ? { byHand: signIn.byHand } : {};
 }
 
+
+/** `list` with `id` switched on (appended, once) or off. */
+function toggled(list: readonly RunnerId[], id: RunnerId, enabled: boolean): RunnerId[] {
+  if (!enabled) return list.filter((runner) => runner !== id);
+  return list.includes(id) ? [...list] : [...list, id];
+}

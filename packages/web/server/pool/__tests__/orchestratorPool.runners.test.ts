@@ -74,7 +74,9 @@ describe('OrchestratorPool enabled runners', () => {
     expect(new OrchestratorPool().getRunnerState().enabledRunners).toEqual(['codex', 'opencode']);
   });
 
-  it('a session already open sees a runner enabled after it started', async () => {
+  // The list is the session's own (ADR-0086): a toggle made in it reaches it at
+  // once, and one that names no session changes only the default.
+  it('a session already open sees a runner enabled in it after it started, and not one enabled in no session', async () => {
     const workspace = path.join(dir, 'ws');
     fs.mkdirSync(path.join(workspace, '.git'), { recursive: true });
     const startSpy = vi.spyOn(Session.prototype, 'startPlanning').mockResolvedValue({} as LegacyPlanState);
@@ -83,8 +85,11 @@ describe('OrchestratorPool enabled runners', () => {
     try {
       await pool.startPlanning('s1', 'ship it', ['claude-code'], workspace);
 
-      pool.setRunnerEnabled('opencode', true);
+      pool.setRunnerEnabled('opencode', true, 's1');
+      expect((await pool.session('s1', undefined).liveCatalog()).runners).toEqual(['claude-code', 'opencode']);
 
+      pool.setRunnerEnabled('codex', true);
+      expect(new OrchestratorPool().getRunnerState().enabledRunners).toEqual(['claude-code', 'opencode', 'codex']);
       expect((await pool.session('s1', undefined).liveCatalog()).runners).toEqual(['claude-code', 'opencode']);
     } finally {
       startSpy.mockRestore();

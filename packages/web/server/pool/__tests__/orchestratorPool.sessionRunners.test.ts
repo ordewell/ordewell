@@ -1,0 +1,188 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { ModelResolver, OpenAiService, saveSession, type IConfig, type ConversationTurn, type LegacyPlanState } from '@ordewell/core';
+import { homeEnv, setEnv } from '@ordewell/core/testing';
+import { OrchestratorPool } from '../orchestratorPool';
+
+// The enabled-runner list belongs to the session (ADR-0086): a toggle in one
+// session never changes another, a new session starts with the list of the
+// session used last, and a reopened session comes back with its own.
+
+function inertResolver(): ModelResolver {
+  const registry = { getManifest: () => undefined } as unknown as ConstructorParameters<typeof ModelResolver>[0];
+  return new ModelResolver(registry, {} as IConfig);
+}
+
+const turn: ConversationTurn = { kind: 'message', text: 'hi', researchLog: [] };
+
+/** A daemon whose runners are all installed and ready, so switching one on asks no agent's CLI. */
+function daemon(): OrchestratorPool {
+  return new OrchestratorPool({
+    modelResolver: inertResolver(),
+    runnerInstallation: { filterInstalled: async (ids: string[]) => ids, plannerUsability: async () => ({ usable: true }), runnerUsability: async () => ({ usable: true }) },
+  });
+}
+const ENV = ['ORDEWELL_SETTINGS_PATH', 'ORDEWELL_ENABLED_RUNNERS', 'AI_PROVIDER', 'ORCHESTRATOR_MODEL', 'ORDEWELL_PLANNER_EFFORT', 'OPENROUTER_API_KEY'];
+
+describe('OrchestratorPool enabled runners per session', () => {
+  let dir: string;
+  let workspace: string;
+  let pool: OrchestratorPool;
+  let restoreHome: () => void;
+  const savedEnv: Record<string, string | undefined> = {};
+
+  beforeEach(() => {
+    vi.spyOn(OpenAiService.prototype, 'startConversation').mockResolvedValue(turn);
+    dir = mkdtempSync(join(tmpdir(), 'ordewell-pool-session-runners-'));
+    restoreHome = setEnv(homeEnv(join(dir, 'home')));
+    workspace = join(dir, 'ws');
+    mkdirSync(workspace);
+    mkdirSync(join(workspace, '.git'));
+    for (const key of ENV) savedEnv[key] = process.env[key];
+    process.env.ORDEWELL_SETTINGS_PATH = join(dir, 'settings.json');
+    // The live default with nothing saved: what a fresh install computes from what is installed.
+    process.env.ORDEWELL_ENABLED_RUNNERS = 'claude-code,codex';
+    process.env.OPENROUTER_API_KEY = 'sk-or-test';
+    process.env.AI_PROVIDER = 'openrouter';
+    process.env.ORCHESTRATOR_MODEL = 'openrouter/auto';
+    delete process.env.ORDEWELL_PLANNER_EFFORT;
+    pool = daemon();
+  });
+
+  afterEach(() => {
+    pool.destroyAll();
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    restoreHome();
+    rmSync(dir, { recursive: true, force: true });
+    vi.restoreAllMocks();
+  });
+
+  const offered = async (sessionId: string) => (await pool.session(sessionId, undefined).liveCatalog()).runners;
+  const savedDefault = (): unknown => (JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')) as { enabledRunners?: unknown }).enabledRunners;
+  const listOf = (sessionId: string) => pool.session(sessionId, undefined).enabledRunnerList();
+
+  it('a toggle in one session leaves another session\'s list as it was', async () => {
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+    await pool.startPlanning('session-b', 'Add a cache', ['claude-code'], workspace);
+
+    await pool.enableRunner('codex', false, workspace, 'session-a');
+
+    expect(await offered('session-a')).toEqual(['claude-code']);
+    expect(await offered('session-b')).toEqual(['claude-code', 'codex']);
+    expect(pool.runnerListOf('session-a', workspace)).toEqual(['claude-code']);
+    expect(pool.runnerListOf('session-b', workspace)).toEqual(['claude-code', 'codex']);
+  });
+
+  it('the default follows a toggle and a message the user sent, and not a turn the user did not send', async () => {
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+    await pool.startPlanning('session-b', 'Add a cache', ['claude-code'], workspace);
+
+    await pool.enableRunner('codex', false, workspace, 'session-a');
+    expect(savedDefault()).toEqual(['claude-code']);
+
+    await pool.continuePlanning('session-b', 'Use an LRU', undefined);
+    expect(savedDefault()).toEqual(['claude-code', 'codex']);
+
+    await pool.session('session-a', undefined).continueConversation('Run update: task #1 passed');
+    expect(savedDefault()).toEqual(['claude-code', 'codex']);
+
+    await pool.forceSendPrompt('session-a', 'Use a token bucket', undefined);
+    expect(savedDefault()).toEqual(['claude-code']);
+  });
+
+  it('a new session starts with the list of the session used last, and keeps it when that one changes again', async () => {
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+    await pool.enableRunner('codex', false, workspace, 'session-a');
+
+    await pool.startPlanning('session-c', 'Add a queue', undefined, workspace);
+    expect(listOf('session-c')).toEqual(['claude-code']);
+    expect(pool.session('session-c', undefined).planState?.runners).toEqual(['claude-code']);
+
+    await pool.enableRunner('codex', true, workspace, 'session-a');
+    expect(await offered('session-c')).toEqual(['claude-code']);
+  });
+
+  it('a session reopened by a restarted daemon comes back with its own list, not the default', async () => {
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+    await pool.startPlanning('session-b', 'Add a cache', ['claude-code'], workspace);
+    await pool.enableRunner('codex', false, workspace, 'session-a');
+    await pool.enableRunner('codex', true, workspace, 'session-b');
+    expect(savedDefault()).toEqual(['claude-code', 'codex']);
+
+    pool.destroyAll();
+    pool = daemon();
+    pool.adoptSavedSession('session-a', workspace);
+
+    expect(listOf('session-a')).toEqual(['claude-code']);
+    expect(await offered('session-a')).toEqual(['claude-code']);
+    expect(pool.runnerListOf(undefined, workspace)).toEqual(['claude-code', 'codex']);
+  });
+
+  it('a session saved before sessions held a list takes the default when it is opened', async () => {
+    const plan: LegacyPlanState = { status: 'draft', runners: ['claude-code'], generatedAt: '2026-12-01T10:00:00.000Z', lastUpdated: '2026-12-01T10:00:00.000Z', tasks: [] };
+    saveSession(plan, 'Old goal', workspace, 'session-old');
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+    await pool.enableRunner('codex', false, workspace, 'session-a');
+
+    pool.adoptSavedSession('session-old', workspace);
+
+    expect(listOf('session-old')).toEqual(['claude-code']);
+    await pool.enableRunner('codex', true, workspace, 'session-a');
+    expect(listOf('session-old')).toEqual(['claude-code']);
+  });
+
+  it('with nothing saved a session follows the live default, and is pinned to what it showed before the default is first written', async () => {
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+    expect(listOf('session-a')).toBeUndefined();
+
+    // An agent installed later joins the default, and a session that holds no list.
+    process.env.ORDEWELL_ENABLED_RUNNERS = 'claude-code,codex,opencode';
+    expect(await offered('session-a')).toEqual(['claude-code', 'codex', 'opencode']);
+
+    await pool.enableRunner('opencode', false, workspace);
+
+    expect(savedDefault()).toEqual(['claude-code', 'codex']);
+    expect(listOf('session-a')).toEqual(['claude-code', 'codex', 'opencode']);
+    expect(await offered('session-a')).toEqual(['claude-code', 'codex', 'opencode']);
+  });
+
+  it('a toggle naming no session, or one this daemon does not hold, changes the default alone', async () => {
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+    await pool.enableRunner('codex', false, workspace, 'session-a');
+
+    await pool.enableRunner('codex', true, workspace, 'session-elsewhere');
+
+    expect(savedDefault()).toEqual(['claude-code', 'codex']);
+    expect(listOf('session-a')).toEqual(['claude-code']);
+  });
+
+  it('a new session takes the list its creating request carries, and the default follows it', async () => {
+    await pool.startPlanning('session-a', 'Add a limiter', undefined, workspace, undefined, { enabledRunners: ['codex'] });
+
+    expect(listOf('session-a')).toEqual(['codex']);
+    expect(pool.session('session-a', undefined).planState?.runners).toEqual(['codex']);
+    expect(savedDefault()).toEqual(['codex']);
+  });
+
+  it('an account added from a session switches its runner on there and in the default, and a removal changes the default alone', async () => {
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+    await pool.startPlanning('session-b', 'Add a cache', ['claude-code'], workspace);
+    await pool.enableRunner('codex', false, workspace, 'session-b');
+
+    const { account } = await pool.addAccount({ runner: 'claude-code', label: 'Work', sessionId: 'session-a' }, workspace);
+
+    expect(listOf('session-a')).toEqual(['claude-code', 'codex', account.runnerId]);
+    expect(listOf('session-b')).toEqual(['claude-code']);
+    expect(savedDefault()).toEqual(['claude-code', 'codex', account.runnerId]);
+
+    await pool.removeAccount(account.runnerId, workspace);
+
+    expect(savedDefault()).toEqual(['claude-code', 'codex']);
+    expect(await offered('session-a')).toEqual(['claude-code', 'codex']);
+  });
+});

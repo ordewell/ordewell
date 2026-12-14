@@ -448,6 +448,7 @@ export {
   type PlannerChoiceStore,
 } from './services/PlannerChangeApplier';
 export { samePlannerChoice, sessionPlannerChoiceOf } from './services/sessionPlannerChoice';
+export { sameRunnerList, sessionRunnerListOf } from './services/sessionRunnerList';
 export { DEFAULT_MAX_PARALLEL, parseMaxParallel } from './utils/maxParallel';
 export { compareVersions, parseVersion } from './utils/version';
 

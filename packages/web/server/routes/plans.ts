@@ -50,6 +50,7 @@ import {
   liveRunnerGroups,
   parseCallerAncestry,
   sessionPlannerChoiceOf,
+  sessionRunnerListOf,
   type SessionPlannerChoice,
 } from '@ordewell/core';
 import { OrchestratorPool, scanWorkspaces } from '../pool/orchestratorPool';
@@ -82,6 +83,20 @@ function startingPlanner(raw: unknown): SessionPlannerChoice | undefined | null 
 }
 
 const UNKNOWN_PLANNER = 'planner must name a planner, as { provider, model?, effort? }';
+
+/**
+ * The runner list a request starting a session carries (ADR-0086): absent
+ * from an older client, whose session takes the default; a refusal's words
+ * for anything but a list of runner ids this daemon has a manifest for.
+ */
+function startingRunners(pool: OrchestratorPool, raw: unknown): { list?: string[] } | { refused: string } {
+  if (raw === undefined) return {};
+  const list = sessionRunnerListOf(raw);
+  if (!list) return { refused: 'enabledRunners must be a list of runner ids' };
+  const unknown = pool.unknownRunners(list);
+  if (unknown.length > 0) return { refused: `enabledRunners names no runner Ordewell knows: ${unknown.join(', ')}` };
+  return { list };
+}
 
 /** The client a request names itself as, which an older one does not. */
 function sender(client: unknown): PlanSender | undefined {
@@ -134,12 +149,14 @@ export function plansRoute(pool: OrchestratorPool) {
 
   router.post('/:sessionId/generate', async (c) => {
     try {
-      const { goal, runners, workspace, model, planner: namedPlanner } = await jsonObject<{
-        goal?: string; runners?: string[]; workspace?: string; model?: string; planner?: unknown;
+      const { goal, runners, workspace, model, planner: namedPlanner, enabledRunners } = await jsonObject<{
+        goal?: string; runners?: string[]; workspace?: string; model?: string; planner?: unknown; enabledRunners?: unknown;
       }>(c);
       if (!goal) return c.json({ error: 'goal is required' }, 400);
       const planner = startingPlanner(namedPlanner);
       if (planner === null) return refuse(c, 400, UNKNOWN_PLANNER);
+      const list = startingRunners(pool, enabledRunners);
+      if ('refused' in list) return refuse(c, 400, list.refused);
       const ws = workspace || c.req.query('workspace') || process.cwd();
       const queryRunners = c.req.query('runners');
       // No runners in the request means "whatever is enabled", not claude-code:
@@ -148,7 +165,9 @@ export function plansRoute(pool: OrchestratorPool) {
       // the session to read after its planner gate, since before the installed
       // agents are detected the enabled default is not known yet.
       const runnerList: string[] | undefined = Array.isArray(runners) ? runners : (runners ? [runners] : (queryRunners ? queryRunners.split(',').map(s => s.trim()).filter(Boolean) : undefined));
-      const plan = await pool.generatePlan(c.req.param('sessionId'), goal, runnerList, ws, model, planner);
+      const plan = await pool.generatePlan(c.req.param('sessionId'), goal, runnerList, ws, model, {
+        ...(planner ? { planner } : {}), ...(list.list ? { enabledRunners: list.list } : {}),
+      });
       const { models, modelsByRunner } = await pool.getProviderModels(ws);
       const notes = (pool.session(c.req.param('sessionId'), ws).planState?.conversationHistory ?? [])
         .filter((e) => e.kind === 'system')
@@ -478,12 +497,14 @@ export function plansRoute(pool: OrchestratorPool) {
   // planner committed the plan.
   router.post('/:sessionId/converse/start', async (c) => {
     try {
-      const { goal, runners, workspace, model, surface, attachments: refs, planner: namedPlanner } = await jsonObject<{
-        goal?: string; runners?: string[]; workspace?: string; model?: string; surface?: unknown; attachments?: unknown; planner?: unknown;
+      const { goal, runners, workspace, model, surface, attachments: refs, planner: namedPlanner, enabledRunners } = await jsonObject<{
+        goal?: string; runners?: string[]; workspace?: string; model?: string; surface?: unknown; attachments?: unknown; planner?: unknown; enabledRunners?: unknown;
       }>(c);
       if (!goal) return c.json({ error: 'goal is required' }, 400);
       const planner = startingPlanner(namedPlanner);
       if (planner === null) return refuse(c, 400, UNKNOWN_PLANNER);
+      const list = startingRunners(pool, enabledRunners);
+      if ('refused' in list) return refuse(c, 400, list.refused);
       const ws = workspace || c.req.query('workspace') || process.cwd();
       // The session may not be open yet: its files are where the upload route kept them.
       const attachments = attachedFiles({ baseDir: ws, sessionId: c.req.param('sessionId') }, refs);
@@ -492,7 +513,7 @@ export function plansRoute(pool: OrchestratorPool) {
       const from = callerMachine(c, pool);
       const plan = await pool.startPlanning(c.req.param('sessionId'), goal, runnerList, ws, model, {
         surface: clientSurface(surface), ...(from ? { from } : {}), ...(attachments.length > 0 ? { attachments } : {}),
-        ...(planner ? { planner } : {}),
+        ...(planner ? { planner } : {}), ...(list.list ? { enabledRunners: list.list } : {}),
       });
       return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
     } catch (err) {
