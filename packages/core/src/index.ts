@@ -28,6 +28,7 @@ export type {
   DiscoveredModel,
   LegacyPlanState,
   PlanState,
+  SessionPlannerChoice,
   PlanStatus,
   PlannerCompaction,
   PlannerCompactionOutcome,
@@ -443,6 +444,7 @@ export {
   type PlannerChangeHost,
   type PlannerChoiceStore,
 } from './services/PlannerChangeApplier';
+export { samePlannerChoice, sessionPlannerChoiceOf } from './services/sessionPlannerChoice';
 export { DEFAULT_MAX_PARALLEL, parseMaxParallel } from './utils/maxParallel';
 export { compareVersions, parseVersion } from './utils/version';
 

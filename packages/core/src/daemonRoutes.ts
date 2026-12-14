@@ -1,6 +1,6 @@
 import type { ApprovalDecision } from './interfaces/IApproval';
 import type { Attachment } from './models/Attachment';
-import type { Task } from './models/Task';
+import type { SessionPlannerChoice, Task } from './models/Task';
 import type { CardEdit } from './services/CardEdit';
 import type { ExecutionCommand } from './services/ExecutionCommands';
 import type { GlobalRunSettings } from './services/runSettingsDefaults';
@@ -146,8 +146,11 @@ const EDIT = ['workspace', 'revision'] as const;
 /** What the file and git reads take to pick the tree (ADR-0064 R2): the repo and the view scope. */
 const AT = ['workspace', 'repo', 'scope', 'sessionId', 'taskId'] as const;
 
-/** `surface`: the client the user typed in, so the planner names its controls (ADR-0030); an older client sends none. */
-interface GoalRequest { goal: string; runners?: string[]; workspace?: string; model?: string; surface?: ClientSurface; attachments?: Attachment[] }
+/**
+ * `surface`: the client the user typed in, so the planner names its controls (ADR-0030); an older client sends none.
+ * `planner`: the planner the new session starts with, a pick made in it (ADR-0085); absent, it starts with the default.
+ */
+interface GoalRequest { goal: string; runners?: string[]; workspace?: string; model?: string; surface?: ClientSurface; attachments?: Attachment[]; planner?: SessionPlannerChoice }
 /** The caller's process chain (ADR-0083 S4): a runner's is refused. */
 interface PlanStartRequest { goal: string; runners?: string[]; workspace?: string; ancestry?: { pid: number; pgid: number }[] }
 interface MessageRequest { message: string }
@@ -258,7 +261,8 @@ export const DAEMON_ROUTES = {
   // `cached=1` reads only what discovery holds, starting none. `refresh=1` is
   // the user's Refresh: every runner is asked again. `partial=1` answers within
   // a client's patience with what it has, naming the runners still being asked.
-  'models.list': row<ModelsResponse>()({ method: 'GET', path: '/api/models', query: [...WS, 'cached', 'refresh', 'partial'] }),
+  // `sessionId`: an open session's planner model, else the default's (ADR-0085).
+  'models.list': row<ModelsResponse>()({ method: 'GET', path: '/api/models', query: [...WS, 'cached', 'refresh', 'partial', 'sessionId'] }),
 
   // `recheck`: the runner whose sign-in its user asked to look at again (ADR-0052).
   // `cached=1` answers from what the probes hold, asking no CLI again.

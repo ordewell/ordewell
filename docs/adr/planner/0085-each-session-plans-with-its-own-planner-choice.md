@@ -1,0 +1,228 @@
+---
+status: accepted
+amends: ["0076", "0084"]
+---
+
+# 0085 — Each session plans with its own planner choice, and a new one starts from the session used last
+
+## Problem
+
+One daemon serves every session and window of a machine ([ADR-0063](../surfaces/0063-the-desktop-app-is-an-electron-client-of-the-shared-daemon.md)), and it
+held a single planner choice: the planner agent or vendor, its model and its
+thinking effort, kept in the daemon's environment (`AI_PROVIDER`,
+`ORCHESTRATOR_MODEL`, `ORDEWELL_PLANNER_EFFORT`) behind `daemonPlannerChoice`.
+Every session's config read it live. A pick made in session B changed what
+session A showed and what A planned with on its next turn, and a reopened
+session planned with whatever the daemon held at the time, not with what it
+was planned with before. Nothing saved with a session recorded its root
+planner (`plan.plannerSession` is a subplanner's native session, [ADR-0055](../supervision/0055-a-delegated-task-is-a-child-plan-behind-the-runner-seam.md)).
+
+The maintainer decided (ordewell/ordewell#462): the planner choice belongs to
+the session; a new session starts with the choice of the session used last; a
+reopened session comes back with its own, after a daemon restart too; the
+parallel limit, Full/Guarded and the per-runner model allowlist stay
+machine-wide. The enabled-runner list is to become per session separately
+(#463).
+
+## Decision
+
+**Each session holds its own planner choice, saved with its plan, and the
+daemon's one planner choice is only the default a new session starts from,
+which follows the session the user last acted in.** The pattern is [ADR-0030](../supervision/0030-global-run-settings.md)'s
+run settings: one saved value seeds a session, and the session then keeps its
+own copy.
+
+### What a session holds
+
+A session's choice is a `SessionPlannerChoice`, `{ provider, model?, effort? }`:
+the planner agent or vendor and the model and effort it is spawned with, whole,
+as the planner rule resolved them (`BaseConfig.resolvePlanner`, [ADR-0076](0076-an-installed-coding-agent-outranks-a-found-api-key.md)). A
+blank or absent model is the planner's own default.
+
+- **Saved with the plan.** `Session` holds it (`plannerChoice()`) and writes it
+  to the plan state saved to `plan.json`, as `planner`, at every save. It never
+  leaves the session: `SurfacePlan` and `surfacePlan` drop it, and a client
+  reads the session's planner from `settings.get`.
+- **Changed only through the session.** `Session.choosePlanner` sets it and
+  saves the plan when there is one; a session with no plan yet writes it at its
+  first save. A turn in flight keeps its planner: `PlannerBackend` lets a
+  backend go only between turns, and a model or effort change replays the
+  transcript on the next turn ([ADR-0009](0009-coding-agents-as-planners.md)), as for any planner change.
+- **Restored when a saved session is loaded.** Adopting a saved plan takes its
+  `planner`, read through `sessionPlannerChoiceOf`, which reads past one that
+  names no planner Ordewell knows. A plan saved without one, which is every
+  session saved before this decision, keeps what its host seeded it with, the
+  default. A plan of another session loaded into a long-lived `Session` (VS
+  Code's) never takes the choice of the one it replaces.
+- **Seeded by its host as it is created.** The daemon seeds a new session with
+  the default as it resolves then (`OrchestratorPool.seedPlanner`). While the
+  installed-planner probe is still out, the default can be the openrouter
+  fallback its answer replaces, so the seed waits for that answer, and until it
+  lands the session follows the default as it is. A seed never replaces a choice
+  the session already holds: a restored one or a pick.
+
+### Who plans for a session
+
+The session's config (`WebConfig`, built with a `plannerChoice` reader) names
+the session's provider as a setting is named, so nothing in the daemon's
+environment routes it elsewhere, and keeps its model and effort as picked
+(`pickedFor` is that provider). `settings.get`, `models.list` and the session's
+next turn all read that one config, so what a surface shows is what the next
+turn plans with.
+
+**A choice that can no longer plan does not strand the session.** While it
+cannot plan, the session plans with the default, and `settings.get` answers
+with that default. It cannot plan when (`BaseConfig.plannerChoiceUsable`):
+
+- it names no planner Ordewell knows;
+- it is a vendor whose key or endpoint is not set (`configuredProviders`);
+- it is a coding agent the latest installed-planner probe answered without
+  finding (`installedAgentMissing`); before any probe has answered, no agent is
+  missing;
+- it is a coding agent on a model its catalog does not list, while the catalog
+  is held and the model is not one of the agent's stable aliases.
+
+The rule is read on every resolution, not once at open: the saved choice stays
+in the plan and is what the session plans with again once it can (a key set
+again, an agent reinstalled). A vendor's model is never judged against a
+catalog: as for a pick ([ADR-0040](../routing/0040-a-slow-model-discovery-never-gates-the-planner-pick.md)), an explicit model is the user's word. A
+signed-out agent is still the choice: the planner gate asks for its sign-in
+([ADR-0052](../routing/0052-a-signed-out-coding-agent-is-flagged-and-signs-in-from-the-chat.md)).
+
+### The default
+
+The daemon's planner choice (`daemonPlannerChoice`, its environment, and the
+model a write picked, `pickedModel`, per workspace) keeps its shape and its
+place, with one meaning: what a new session starts from. It moves when:
+
+- a planner change is made in a session this daemon holds: the session's choice
+  is set, then the default is set to it (`OrchestratorPool.followSession`);
+- a planner change is made in no session (no `sessionId`, or one this daemon
+  does not hold): only the default is set, and no open session changes;
+- the user sends a message in a session whose planner differs from the default
+  (`OrchestratorPool.userSpokeIn`, on the message, Send now and queue routes):
+  the default is set to that session's.
+
+A wake-up turn, a report turn or any other turn the user did not start runs
+inside the session and never reaches those routes, so it never moves the
+default. The daemon does not save the default across its own restarts; the
+clients that already write a pick to `~/.ordewell/.env` after the daemon took
+it (*Settings write order*) are what a new daemon starts from.
+
+### The contract (daemon contract 8)
+
+1. **Saved with the session.** An optional `planner: { provider, model?, effort? }`
+   in the plan state, never in `SurfacePlan`. A session file without it opens
+   with the default.
+2. **The session owns its choice:** seeded when created, restored when a saved
+   session is loaded or adopted, changed only through the session, applied from
+   its next turn. A turn in flight keeps its planner.
+3. **The default** is the daemon's one value as before; it is only what a new
+   session starts from. It is set on every planner pick, and when the user sends
+   a message in a session planning with another choice. No turn the user did not
+   start changes it.
+4. **`settings.update`** (`PATCH /api/settings`) with the `sessionId` of a
+   session this daemon holds: a planner change in the body (`env.AI_PROVIDER`,
+   `orchestratorModel` or `env.ORCHESTRATOR_MODEL`, `plannerThinkingEffort` or
+   `env.ORDEWELL_PLANNER_EFFORT`, the same body as before) sets that session's
+   choice and the default, and no other session's. Without a `sessionId`, or
+   with one the daemon does not hold, it sets the default alone. Every key that
+   is not about the planner behaves as before.
+5. **`settings.get`** with a held `sessionId` answers with that session's
+   planner (`aiProvider`, `orchestratorModel`, `plannerThinkingEffort`); without
+   one, with the default. **`models.list`** takes an optional `sessionId` the
+   same way for `orchestratorModel`.
+6. **Creating a session.** The request that starts a session's first turn
+   (`GoalRequest`: `plans.converseStart`, `plans.generate`) takes an optional
+   `planner: { provider, model?, effort? }`. It is applied to the new session
+   through `PlannerChangeApplier`, as a pick made in it is: a provider with no
+   model recalls its remembered pick, a model the planner cannot start is
+   refused before the session takes anyone's place, and the default follows it.
+   A `planner` that names no planner Ordewell knows is refused with a 400.
+   Without one the session takes the default.
+7. **An unusable saved choice** plans with the default while it cannot plan, and
+   `settings.get` shows the planner the next turn will really use.
+8. **Frames.** A settings write is told to every connected client
+   (`settings_changed`) as before, so a client showing session A hears when A's
+   choice changes; each client reads its settings back with its own session's
+   id, so no client of another session shows A's choice.
+9. **Contract version.** `DAEMON_CONTRACT` is 8: a client relying on per-session
+   answers must not attach to a contract-7 daemon, which answers and changes one
+   planner for every session.
+
+### Hosts
+
+The daemon's planner change goes through `PlannerChangeApplier` as before, with
+one store per target: `sessionPlannerChoice` (the session, a whole choice, a
+part left out staying as the session plans now) for a session, and
+`daemonPlannerChoice` for the default. One applier serves both, so every
+planner write in the daemon lands after the ones made before it (ADR-0040).
+Each backend's remembered pick (`PlannerModelMemory`) stays one per machine.
+
+VS Code runs one session per window in its own process and keeps its choice in
+VS Code's settings (`vsCodePlannerChoice`); it seeds no session choice and its
+config never reads one. A plan it loads keeps a saved `planner` as it was.
+
+## Testing decisions
+
+The seam is the pool's public surface (`writeSettings`, `getSettings`,
+`getProviderModels`, `startPlanning`, `continuePlanning`, `forceSendPrompt`,
+`adoptSavedSession`) and the routes over it, with two held sessions in one
+pool, the vendor transports' `startConversation` spied as the record of who
+served a turn, as the mid-session planner switch tests do. A restart is a fresh
+`OrchestratorPool` adopting the saved session. `WebConfig` is tested directly
+for a session's choice against the environment's default and for each reason a
+choice cannot plan. `Session` is tested through `makeSession` for what is saved
+and restored. A turn the user did not send is a turn run on the session
+directly, not through the pool's message routes, which is where a wake-up turn
+starts.
+
+## Out of scope
+
+- The enabled-runner list per session (#463).
+- Saving the default to `~/.ordewell/.env` from the daemon itself (#451).
+- `ordewell plan` forwarding an inherited `AI_PROVIDER`, which it sends with no
+  session and so sets the default alone.
+- VS Code, subplanners and child plans: a child's planner is its own
+  ([ADR-0055](../supervision/0055-a-delegated-task-is-a-child-plan-behind-the-runner-seam.md)).
+- The Desktop pickers and the TUI and CLI sending the session's id, and the
+  planner a new session starts with: clients of this contract.
+
+## Considered options
+
+- **The design until 2026-12-14: one planner choice per daemon.** Rejected: a
+  pick in one session moved every other, and a reopened session planned with
+  whatever was last picked anywhere.
+- **Keep one value and stamp it on a session at each turn.** Rejected: a pick in
+  B still showed in A until A's next turn, and A's surfaces had no answer of
+  their own to show.
+- **A session with no choice follows the default live, and takes one only at a
+  pick.** Rejected: a pick in another session would move it, which the
+  maintainer ruled out; only the brief wait for the installed-planner probe
+  follows the default.
+- **Replace an unusable saved choice with the default at open.** Rejected: a key
+  removed for a minute or an agent being reinstalled would lose the session's
+  choice for good; read live, the choice comes back on its own.
+- **Judge a vendor's saved model against the vendor's catalog.** Rejected: a
+  vendor serves models its listing omits, and a pick of one is the user's word
+  ([ADR-0040](../routing/0040-a-slow-model-discovery-never-gates-the-planner-pick.md)); a missing key is what strands a vendor.
+- **Keep each session's choice in the daemon's memory only.** Rejected: a
+  daemon restart would lose it, which the maintainer ruled out.
+
+## Consequences
+
+- Two windows on one machine plan with different planners side by side.
+- A client that does not send its session's id changes only the default, which
+  no open session follows: the TUI, the CLI and the desktop app must send it to
+  change a session's planner.
+- The daemon's environment still holds the default, and every runner it spawns
+  inherits it: a coding agent's key route that reads `AI_PROVIDER` to choose a
+  vendor's key (`ordewellProvider`, [ADR-0060](../runners/0060-acp-runners-are-data-on-one-connector.md)) reads the default, not the
+  session's planner.
+- `unusedPlanningKey` reads whether the default names a planner, so a session
+  seeded from a detected agent still hears of a passed-over key.
+
+## History
+
+- 2026-12-14 — accepted and implemented in core and the daemon; the clients
+  follow.

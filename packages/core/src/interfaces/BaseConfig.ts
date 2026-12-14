@@ -10,7 +10,8 @@ import { DEFAULT_MAX_PARALLEL, parseMaxParallel } from '../utils/maxParallel';
 import { vendorApiKeyIn, vendorBaseUrlIn } from '../services/apiProviders';
 import { SettingsService } from '../services/SettingsService';
 import { parseNotifyCommand } from '../services/escalationNotifier';
-import { installedAgentSignedOut, recordedInstalledPlanner } from '../services/InstalledPlanner';
+import { installedAgentMissing, installedAgentSignedOut, recordedInstalledPlanner } from '../services/InstalledPlanner';
+import type { SessionPlannerChoice } from '../models/Task';
 import { recordedRunnerAuth } from '../services/runnerAuth';
 
 export function normalizeGeminiModel(id: string): string {
@@ -395,6 +396,25 @@ export abstract class BaseConfig implements IConfig {
     const own = pickedElsewhere || named ? rememberedOrDefault(provider) : detectedAgentChoice(provider, configured);
     // No effort was chosen for a model only this request names.
     return !override || override === own.model ? own : { model: override, effort: '', source: 'request' };
+  }
+
+  /**
+   * Whether a session's own planner choice can still plan (ADR-0085): a
+   * vendor whose key or endpoint is set, or a coding agent the latest probe
+   * did not find missing, on a model its catalog still lists. A cold catalog
+   * unlists nothing, nor is an alias the agent always takes ever unlisted; a
+   * vendor's model is the user's word, as a pick's is. A signed-out agent is
+   * still the choice: the planner gate asks for its sign-in.
+   */
+  protected plannerChoiceUsable(choice: SessionPlannerChoice): boolean {
+    const { provider } = choice;
+    if (!isPlannerBackend(provider)) return false;
+    if (isApiProvider(provider)) return configuredProviders(this).includes(provider);
+    if (installedAgentMissing(provider)) return false;
+    const model = choice.model ?? '';
+    if (!model || isStableAlias(provider, model)) return true;
+    const listed = this.agentCatalog(provider);
+    return listed.length === 0 || listed.includes(model);
   }
 
   /**

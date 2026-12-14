@@ -92,7 +92,8 @@ import { takeUserActions } from '../utils/userActionLog';
 import { mergeLabels, type MachineLabel } from '../models/Machine';
 import { checkAttachmentCount, MAX_ATTACHMENTS_PER_MESSAGE, type Attachment } from '../models/Attachment';
 import type { HeldPrompt } from '../conversation/promptHold';
-import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, wakeUpReply, type LegacyPlanState, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted, type PlanSender } from '../models/Task';
+import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, wakeUpReply, type LegacyPlanState, type SessionPlannerChoice, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted, type PlanSender } from '../models/Task';
+import { sessionPlannerChoiceOf } from './sessionPlannerChoice';
 import { AlreadyExecutingError, NoPlanError } from './SessionErrors';
 import { describeHeld, describeLost, SessionHeldError, type LeaseHost, type SessionHeld, type SessionLease } from './sessionLease';
 import { PlannerNotReadyError, plannerNotReadyFor } from './plannerReadiness';
@@ -829,6 +830,12 @@ export class Session {
    * opens. Another session's change writes the file but does not move this one.
    */
   private runSettingsValue: GlobalRunSettings;
+  /**
+   * This session's own planner choice (ADR-0085), which its host seeds as it
+   * opens and changes only through {@link choosePlanner}; undefined until
+   * then, while the host's default stands in. Saved with the plan.
+   */
+  private plannerValue: SessionPlannerChoice | undefined;
   private readonly save: SaveSession;
   /** One live host per session (ADR-0049): no save, and no run, without it. */
   private readonly lease: SessionLease;
@@ -2139,6 +2146,7 @@ export class Session {
     // What supervision remembers is read here, at the one save seam, so it is
     // written in the same save as the action that changed it (ADR-0029).
     plan.supervision = this.supervision.snapshot();
+    if (this.plannerValue) plan.planner = { ...this.plannerValue };
     plan.lastUpdated = new Date().toISOString();
     this.save(plan, this.goal, this.stateRoot, this.currentSessionId);
   }
@@ -3611,6 +3619,13 @@ export class Session {
       this.usage.restore(plan.plannerUsage);
       this.windows.restore(plan.contextWindows);
     }
+    // A saved session plans with its own choice; one saved before it had one
+    // keeps what its host seeded it with, and another session's plan never
+    // takes this one's (ADR-0085).
+    if (adopting) {
+      const sameSession = (opts?.sessionId ?? this.currentSessionId) === this.currentSessionId;
+      this.plannerValue = sessionPlannerChoiceOf(plan.planner) ?? (sameSession ? this.plannerValue : undefined);
+    }
     // Adopting the saved session's id keeps subsequent persists writing to the
     // same file instead of forking the session under a fresh identity.
     if (opts?.sessionId) this.currentSessionId = opts.sessionId;
@@ -3725,6 +3740,25 @@ export class Session {
    */
   plannerSettingsChanged(): void {
     this.backend.settingsChanged();
+  }
+
+  /** This session's own planner choice (ADR-0085); undefined while its host's default stands in. */
+  plannerChoice(): SessionPlannerChoice | undefined {
+    return this.plannerValue ? { ...this.plannerValue } : undefined;
+  }
+
+  /**
+   * The planner this session plans with from its next turn on (ADR-0085): a
+   * turn in flight keeps the one it started with, as the backend lets a
+   * planner go only between turns. Saved with the plan when there is one;
+   * otherwise the first save writes it.
+   */
+  choosePlanner(choice: SessionPlannerChoice): void {
+    // A seed its host made once the installed-planner probe answered can land
+    // after the session went: a save then would claim its lease again.
+    if (this.closed) return;
+    this.plannerValue = { ...choice };
+    this.saves.after();
   }
 }
 

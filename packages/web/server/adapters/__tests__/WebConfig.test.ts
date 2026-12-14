@@ -344,8 +344,10 @@ describe('WebConfig', () => {
       expect(config.aiProvider).toBe('google');
     });
 
-    // A session keeps one config while the settings route rewrites keys under
-    // it: the same instance must answer what a fresh one would.
+    // A config holding no session's choice reads the default, which the
+    // settings route rewrites under a long-lived one (a session's whose own
+    // choice can no longer plan, ADR-0085): the same instance must answer
+    // what a fresh one would.
     it('the same instance goes back to the agent when the last key is removed', () => {
       recordInstalledPlanner('claude-code');
       setEnv('OPENROUTER_API_KEY', 'sk-or-test');
@@ -383,6 +385,50 @@ describe('WebConfig', () => {
       } finally {
         resetRunnerAuth();
       }
+    });
+  });
+
+  describe('a session\'s own planner choice (ADR-0085)', () => {
+    afterEach(() => resetInstalledPlanner());
+
+    it('plans with it, whatever the default in the environment names', () => {
+      setEnv('AI_PROVIDER', 'openrouter');
+      setEnv('ORCHESTRATOR_MODEL', 'openrouter/auto');
+      setEnv('OPENROUTER_API_KEY', 'sk-or-test');
+      setEnv('GEMINI_API_KEY', 'sk-gem-test');
+      const config = new WebConfig({ plannerChoice: () => ({ provider: 'google', model: 'gemini-2.5-pro', effort: 'low' }) });
+
+      expect(config.planner).toMatchObject({ provider: 'google', model: 'gemini-2.5-pro', effort: 'low' });
+      expect(config.orchestratorModel).toBe('gemini-2.5-pro');
+      expect(new WebConfig().aiProvider).toBe('openrouter');
+    });
+
+    it('the same instance plans with the default while its vendor\'s key is gone, and with its own once it is back', () => {
+      recordInstalledPlanner('claude-code');
+      setEnv('OPENROUTER_API_KEY', 'sk-or-test');
+      const config = new WebConfig({ plannerChoice: () => ({ provider: 'openrouter', model: 'openai/gpt-4o' }) });
+      expect(config.planner).toMatchObject({ provider: 'openrouter', model: 'openai/gpt-4o' });
+
+      setEnv('OPENROUTER_API_KEY', '');
+      expect(config.aiProvider).toBe('claude-code');
+      expect(config.aiProvider).toBe(new WebConfig().aiProvider);
+
+      setEnv('OPENROUTER_API_KEY', 'sk-or-test');
+      expect(config.planner).toMatchObject({ provider: 'openrouter', model: 'openai/gpt-4o' });
+    });
+
+    it('plans with the default once its agent\'s catalog no longer lists the model, but not on a cold catalog or an alias', () => {
+      setEnv('AI_PROVIDER', 'openrouter');
+      setEnv('ORCHESTRATOR_MODEL', 'openrouter/auto');
+      setEnv('OPENROUTER_API_KEY', 'sk-or-test');
+      let listed: string[] = [];
+      const choose = (model: string) => new WebConfig({ agentCatalog: () => listed, plannerChoice: () => ({ provider: 'claude-code', model }) });
+
+      expect(choose('claude-retired-1').aiProvider).toBe('claude-code');
+      listed = ['claude-sonnet-5'];
+      expect(choose('claude-retired-1').planner).toMatchObject({ provider: 'openrouter', model: 'openrouter/auto' });
+      expect(choose('claude-sonnet-5').planner).toMatchObject({ provider: 'claude-code', model: 'claude-sonnet-5' });
+      expect(choose('sonnet').planner).toMatchObject({ provider: 'claude-code', model: 'sonnet' });
     });
   });
 });
