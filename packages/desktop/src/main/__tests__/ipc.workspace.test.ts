@@ -136,6 +136,15 @@ describe('a joined session\'s planner calls go to its holder', () => {
     expect(local).toEqual([]);
   });
 
+  // Its runner list is the holder's too (ADR-0086), and nothing of it is the machine's to copy here.
+  it('reads and switches the runners of the joined session at the holder', async () => {
+    await invoke(CHANNELS.daemonCall, 'runners.list', { workspace: '/b', cached: '1', partial: '1', sessionId: 'joined' });
+    await invoke(CHANNELS.daemonCall, 'runners.setEnabled', { id: 'codex', workspace: '/b' }, { enabled: false, sessionId: 'joined' });
+
+    expect(held).toEqual(['/api/runners?workspace=%2Fb&cached=1&partial=1&sessionId=joined', '/api/runners/codex?workspace=%2Fb']);
+    expect(local).toEqual([]);
+  });
+
   it('keeps a call naming no session, or one the window holds here, on the app\'s own daemon', async () => {
     await invoke(CHANNELS.daemonCall, 'settings.get', { workspace: '/b' });
     await invoke(CHANNELS.daemonCall, 'settings.get', { workspace: '/b', sessionId: 'own' });

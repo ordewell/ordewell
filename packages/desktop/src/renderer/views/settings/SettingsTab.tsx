@@ -238,7 +238,10 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
     <div className="settings-view">
       <header className="settings-head">
         <h2>Settings</h2>
-        <p>The planner, the runners and the run rules. Every surface shares them; the desktop's own preferences stay in this app.</p>
+        <p>
+          The planner, the runners and the run rules are the open session's, and a new session starts with the last one's.
+          Keys, accounts, Autonomy, Parallel tasks and the models each runner may offer are this computer's; the desktop's own preferences stay in this app.
+        </p>
       </header>
       {error && <p className="settings-error" role="alert"><CircleAlert size={16} aria-hidden="true" /><span>{error}</span></p>}
       {busy && <LoadingState className="settings-saving" inline label={modelsLoading ? 'Refreshing settings…' : 'Saving…'} />}
@@ -284,8 +287,8 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
           </span>
         </div>
         <p className="settings-hint">
-          Which runners a task may run on, and which models each may offer: the coding agents, and the built-in
-          runner on each provider whose API key is set.
+          Which runners this session's tasks may run on: the coding agents, and the built-in runner on each
+          provider whose API key is set. The models each may offer apply to every session.
         </p>
         {runnersError && (
           <p className="settings-error" role="alert">

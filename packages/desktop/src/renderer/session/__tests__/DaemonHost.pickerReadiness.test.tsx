@@ -128,13 +128,33 @@ describe("the desktop's pickers, from the daemon's readiness", () => {
       'runners.list': () => ok({ runners: [claude, cursor('unknown')], orchestratorModel: '' }),
       'models.list': MODELS,
       'settings.get': SETTINGS,
+      'sessions.load': ok({ ok: true, plan: surfacePlan([]), goal: 'Add SSO login' }),
     });
-    mount();
+    const host = mount();
+    // A session the daemon holds, whose own list the write changes (ADR-0086).
+    await act(() => host.open('s1'));
     await waitFor(() => expect(status(runnerItem('Cursor'))).toBe('Sign-in not checked'));
 
     await act(async () => { fireEvent.click(runnerItem('Cursor')!.querySelector('.runner-pill')!); });
 
     await waitFor(() => expect(daemon.calls('runners.setEnabled')).toHaveLength(1));
-    expect(daemon.calls('runners.setEnabled')[0]).toEqual([{ id: 'cursor-agent', workspace: WORKSPACE }, { enabled: true }]);
+    expect(daemon.calls('runners.setEnabled')[0]).toEqual([{ id: 'cursor-agent', workspace: WORKSPACE }, { enabled: true, sessionId: 's1' }]);
+  });
+
+  // A new session's toggle is held until its first message (ADR-0086): no write judges it, so the window asks again.
+  it("judges a runner switched on in a new session by its sign-in in this window's workspace, asked again", async () => {
+    const daemon = fakeDaemon({
+      'runners.list': () => ok({ runners: [claude, cursor('unknown')], orchestratorModel: '' }),
+      'models.list': MODELS,
+      'settings.get': SETTINGS,
+    });
+    const host = mount();
+    await waitFor(() => expect(status(runnerItem('Cursor'))).toBe('Sign-in not checked'));
+
+    await act(async () => { fireEvent.click(runnerItem('Cursor')!.querySelector('.runner-pill')!); });
+
+    await waitFor(() => expect(host.getSnapshot().state.enabledRunnerIds).toContain('cursor-agent'));
+    expect(daemon.calls('runners.list').map(([params]) => params)).toContainEqual({ workspace: WORKSPACE, sessionId: host.sessionId, recheck: 'cursor-agent' });
+    expect(daemon.calls('runners.setEnabled')).toEqual([]);
   });
 });

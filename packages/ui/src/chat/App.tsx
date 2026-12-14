@@ -448,10 +448,11 @@ export default function App({ layout = 'chat', selection, goal }: {
     bridge.post({ type: 'sendMessage', text, runners, typed: true, ...attachments });
   }, [runners, handleNewSession, showNewSessionConfirm, plannerBusy, inboxView.enabled, updateInboxView]);
 
-  // The pills are the saved choice every surface and planner turn reads
-  // (ADR-0043), so a click asks the host to save it. The request names the
-  // state wanted, which keeps a quick second click or a repeat from flipping
-  // it back; the pill shows the click until the host answers this request.
+  // The pills are the open session's saved list, which its planner turns read
+  // (ADR-0086), so a click asks the host to save it for that session. The
+  // request names the state wanted, which keeps a quick second click or a
+  // repeat from flipping it back; the pill shows the click until the host
+  // answers this request.
   const handleRunnerPill = useCallback((runnerId: RunnerId, enabled: boolean) => {
     nextChoiceRequest.current += 1;
     const requestId = `${choiceRequestPrefix.current}-${nextChoiceRequest.current}`;
@@ -1596,8 +1597,8 @@ export default function App({ layout = 'chat', selection, goal }: {
                 : last
                   ? `${r.displayName} is the only runner on: switch another on first`
                   : on
-                    ? `Stop assigning tasks to ${r.displayName}, on every surface`
-                    : `Click to enable ${r.displayName} as a runner on every surface`);
+                    ? `Stop assigning this session's tasks to ${r.displayName}`
+                    : `Click to enable ${r.displayName} as a runner in this session`);
               return (
                 <span className={`runner-pill-item${canLogIn ? ' has-login' : ''}`} key={r.id} data-runner={r.id}>
                   <span className={`runner-pill-group${on ? ' on' : ' disabled'}${r.id in pendingRunners ? ' pending' : ''}${signedOut ? ' signed-out' : ''}`}>

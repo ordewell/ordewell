@@ -240,8 +240,8 @@ export type WebviewToHost =
   /** The plan dock's dragged height in px, saved on release so every later session opens at it. */
   | { type: 'setPlanDockHeight'; height: number }
   /**
-   * A Runners pill clicked: save the runner on or off in the settings file every
-   * surface shares (ADR-0043), then re-send the runner list. It names the state
+   * A Runners pill clicked: save the runner on or off in the open session's
+   * list (ADR-0086), then re-send the runner list. It names the state
    * wanted, so a repeated or stale click can never flip a newer choice back;
    * `requestId` is what the host's `runnerChoiceSaved` answers.
    */
@@ -358,7 +358,7 @@ export type HostToWebview =
   | { type: 'setRunners'; runners: RunnerMeta[] }
   /**
    * The answer to one `setRunnerEnabled`, saved, refused or failed: `enabled`
-   * is what the shared list holds for that runner now. Only this settles a
+   * is what the session's list holds for that runner now. Only this settles a
    * pill click; a runner list names no request, so one that discovery began
    * before the save can neither settle the click nor undo it.
    */
