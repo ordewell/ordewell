@@ -424,8 +424,8 @@ export function useSettings(host: DaemonHost, sessionId: string): {
 
   const addAccount = useCallback((runner: string, label: string, home?: string): AccountChange => changeAccount(
     // The open session's own list switches the new account on, and the default follows (ADR-0086).
-    () => callDaemon('accounts.add', { workspace: host.workspace }, { runner, label, ...(home ? { home } : {}), ...sessionParam() }),
-  ), [changeAccount, host.workspace, sessionParam]);
+    () => host.addAccount(sessionId, { runner, label, ...(home ? { home } : {}) }),
+  ), [changeAccount, host, sessionId]);
 
   const renameAccount = useCallback((runnerId: string, label: string): AccountChange => changeAccount(
     () => callDaemon('accounts.rename', { id: runnerId, workspace: host.workspace }, { label }),

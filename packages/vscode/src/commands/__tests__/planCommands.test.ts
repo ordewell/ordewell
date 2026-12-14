@@ -15,7 +15,7 @@ function registered({ isExecuting = false, activity = IDLE_ACTIVITY, unsaved = n
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-plan-commands-'));
   const calls: string[] = [];
   const deps = {
-    session: { isExecuting, activity, reset: vi.fn(() => calls.push('reset')) },
+    session: { isExecuting, activity, reset: vi.fn(() => calls.push('reset')), chooseRunners: vi.fn() },
     chatProvider: { setState: vi.fn(), conversation: { reset: vi.fn() }, run: { reset: vi.fn() } },
     fsAdapter: { getWorkspaceRoot: () => workspace },
     getCurrentPlan: () => ({ ...createEmptyPlan(), tasks }),

@@ -155,6 +155,20 @@ export class AgentDetection {
   }
 
   /**
+   * The runners `sessionId`'s list has on, read whole: unlike the pills'
+   * partial read, a runner whose probe is still out is in it with its state.
+   * Null when the daemon does not answer in time.
+   */
+  async enabledRunners(sessionId: string): Promise<string[] | null> {
+    try {
+      const answer = await within(callDaemon('runners.list', { workspace: this.workspace, sessionId, cached: '1' }), this.timeoutMs, 'its coding agents');
+      return isRunners(answer) ? answer.runners.filter((row) => row.enabled !== false).map((row) => row.id) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Settles once the detection under way has read what it went for: after a
    * switch, the new session's planner. A pick built on what the pickers show
    * waits for it, so it never takes the session left's planner as its own.

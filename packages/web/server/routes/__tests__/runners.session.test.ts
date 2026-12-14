@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
@@ -70,7 +70,10 @@ function app() {
   return { json, enabled };
 }
 
-const savedDefault = (): unknown => (JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')) as { enabledRunners?: unknown }).enabledRunners;
+const savedDefault = (): unknown => {
+  const file = join(dir, 'settings.json');
+  return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { enabledRunners?: unknown }).enabledRunners : undefined;
+};
 
 describe('GET and PUT /api/runners with a session', () => {
   it('answers each held session with its own list, and the default without one', async () => {
@@ -96,6 +99,28 @@ describe('GET and PUT /api/runners with a session', () => {
 
     expect(savedDefault()).toEqual(['claude-code']);
     expect(await enabled('&sessionId=session-a')).toEqual(['claude-code', 'codex']);
+  });
+
+  // A daemon restarted under a surface holds none of its sessions: the toggle is the session's, so it is refused, not made the default's alone.
+  it('refuses a toggle naming a saved session this daemon does not hold, and leaves the default as it was', async () => {
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+    pool.destroyAll();
+    const before = savedDefault();
+    pool = new OrchestratorPool({
+      modelResolver: new ModelResolver({ getManifest: () => undefined } as unknown as ConstructorParameters<typeof ModelResolver>[0], {} as IConfig),
+      runnerInstallation: { filterInstalled: async (ids: string[]) => ids, plannerUsability: async () => ({ usable: true }), runnerUsability: async () => ({ usable: true }) },
+      codexSandbox: { ensure: async () => undefined, refresh: async () => undefined },
+    });
+    const { json } = app();
+
+    const res = await json('PUT', `/api/runners/codex?workspace=${encodeURIComponent(workspace)}`, { enabled: false, sessionId: 'session-a' });
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: 'session_not_found' });
+    expect(savedDefault()).toEqual(before);
+    // A session id never saved is a new session's, which the default stands for.
+    expect((await json('PUT', `/api/runners/codex?workspace=${encodeURIComponent(workspace)}`, { enabled: false, sessionId: 'session-new' })).status).toBe(200);
+    expect(savedDefault()).toEqual(['claude-code']);
   });
 
   it('refuses a sessionId that is not a string', async () => {

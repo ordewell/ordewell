@@ -183,7 +183,7 @@ function fakeSession() {
   const spies = {
     /** This window's own runner list (ADR-0086); none until it is chosen. */
     enabledRunnerList: vi.fn((): RunnerId[] | undefined => runnerList && [...runnerList]),
-    chooseRunners: vi.fn((list: readonly RunnerId[]) => { runnerList = [...list]; }),
+    chooseRunners: vi.fn((list: readonly RunnerId[] | undefined) => { runnerList = list && [...list]; }),
     sessionId: 's1',
     rootSessionId: 's1',
     children: { list: vi.fn(async () => []), find: vi.fn(async (_id: string): Promise<import('@ordewell/core').ChildPlanHandle | null> => null), onChange: vi.fn(() => () => {}) },

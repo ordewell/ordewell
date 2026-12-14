@@ -274,6 +274,113 @@ describe('a new session\'s runner list (ADR-0086)', () => {
     expect(world.sessions.get(host.sessionId)).toEqual(['claude-code', 'codex']);
   });
 
+  it('saves a first-turn toggle when the window moves away before the turn ends', async () => {
+    const world = runnersDaemon();
+    const { host } = await window_();
+    const start = world.daemon.answers['plans.converseStart'] as (p: RouteParams | undefined, b: unknown) => ReturnType<typeof ok>;
+    let admit!: () => void;
+    const admitted = new Promise<void>((r) => { admit = r; });
+    world.daemon.answers['plans.converseStart'] = async (p, b) => { await admitted; return start(p, b); };
+    const fresh = host.sessionId;
+
+    const sending = host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true });
+    await flush();
+    await act(() => toggle(host, 'opencode', false));
+    await flush();
+    await open(host, 's1');
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+
+    expect(world.sessions.get(fresh)).toEqual(['claude-code', 'codex']);
+    expect(world.sessions.get('s1')).toEqual(['claude-code', 'codex']);
+  });
+
+  it('saves a switch-on whose sign-in recheck answers after the first turn ended to the new session', async () => {
+    const world = runnersDaemon();
+    const { host, shown } = await window_();
+    await act(() => toggle(host, 'codex', false, 'r1'));
+    const begin = world.daemon.answers['plans.converseStart'] as (p: RouteParams | undefined, b: unknown) => ReturnType<typeof ok>;
+    let admit!: () => void;
+    const admitted = new Promise<void>((r) => { admit = r; });
+    world.daemon.answers['plans.converseStart'] = async (p, b) => { await admitted; return begin(p, b); };
+    const fresh = host.sessionId;
+
+    const sending = host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true });
+    await flush();
+    const release = world.hold('list', '*');
+    const clicking = toggle(host, 'codex', true, 'r2');
+    await flush();
+    admit();
+    await act(() => sending);
+    await flush();
+    await release();
+    await act(() => clicking);
+    await flush();
+
+    expect(world.daemon.calls('plans.converseStart')[0]?.[1]).toMatchObject({ enabledRunners: ['claude-code', 'opencode'] });
+    expect(world.sessions.get(fresh)).toEqual(['claude-code', 'opencode', 'codex']);
+    expect(shown()).toEqual(['claude-code', 'codex', 'opencode']);
+  });
+
+  it('saves a toggle made during a first turn that failed after the daemon kept the session, and only that toggle', async () => {
+    const world = runnersDaemon();
+    const { host } = await window_();
+    await act(() => toggle(host, 'codex', false, 'r1'));
+    let admit!: () => void;
+    const admitted = new Promise<void>((r) => { admit = r; });
+    world.daemon.answers['plans.converseStart'] = async () => { await admitted; return { ok: false, status: 500, error: 'planner crashed', data: { ok: false, error: 'planner crashed', code: 'internal' } }; };
+    world.daemon.answers['sessions.get'] = ok({ meta: { id: host.sessionId, goal: 'Add a parser' }, plan: { status: 'draft', phase: 'planning', pendingTasks: [] } });
+    const fresh = host.sessionId;
+
+    const sending = host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true });
+    await flush();
+    await act(() => toggle(host, 'opencode', false, 'r2'));
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+
+    expect(world.daemon.calls('plans.converseStart')[0]?.[1]).toMatchObject({ enabledRunners: ['claude-code', 'opencode'] });
+    expect(toggles(world)).toEqual([{ id: 'opencode', enabled: false, sessionId: fresh }]);
+  });
+
+  it('keeps a runner whose probe had not answered when a toggle was held', async () => {
+    const world = runnersDaemon();
+    const list = world.daemon.answers['runners.list'] as (p: RouteParams | undefined, b: unknown) => Promise<ReturnType<typeof ok>>;
+    let slow = true;
+    world.daemon.answers['runners.list'] = async (p, b) => {
+      const a = await list(p, b) as { ok: true; data: { runners: Array<{ id: string }> } };
+      if (!slow) return a as ReturnType<typeof ok>;
+      return { ...a, data: { ...a.data, runners: a.data.runners.filter((r) => r.id !== 'opencode'), pendingRunners: ['opencode'] } } as ReturnType<typeof ok>;
+    };
+    const { host } = await window_();
+
+    await act(() => toggle(host, 'codex', false));
+    slow = false;
+    await act(() => host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true }));
+
+    expect(world.daemon.calls('plans.converseStart')[0]?.[1]).toMatchObject({ enabledRunners: ['claude-code', 'opencode'] });
+  });
+
+  it('keeps the last of two quick clicks on one pill before the first message', async () => {
+    const world = runnersDaemon();
+    const { host, shown } = await window_();
+    await act(() => toggle(host, 'codex', false, 'r1'));
+    const release = world.hold('list', '*');
+
+    const on = toggle(host, 'codex', true, 'r2');
+    await flush();
+    const off = toggle(host, 'codex', false, 'r3');
+    await flush();
+    await release();
+    await act(() => Promise.all([on, off]));
+    await flush();
+
+    expect(shown()).toEqual(['claude-code', 'opencode']);
+    await act(() => host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true }));
+    expect(world.daemon.calls('plans.converseStart')[0]?.[1]).toMatchObject({ enabledRunners: ['claude-code', 'opencode'] });
+  });
+
   it('leaves the held list behind when the window moves on, and a newer new session starts from the default', async () => {
     const world = runnersDaemon();
     const { host, shown } = await window_();
@@ -331,5 +438,33 @@ describe('a window joined to a session another process holds (ADR-0086)', () => 
     expect(world.daemon.calls('runners.list').at(-1)?.[0]).toMatchObject({ sessionId: 's1' });
     expect(toggles(world)).toEqual([{ id: 'codex', enabled: false, sessionId: 's1' }]);
     expect(shown()).toEqual(['claude-code']);
+  });
+
+  // The app's own daemon adds the account, machine-wide, but cannot switch it on in a session it does not hold.
+  it('switches an account added there on in that session, at its holder', async () => {
+    const world = runnersDaemon();
+    world.daemon.answers['sessions.load'] = heldBy;
+    world.daemon.answers['sessions.get'] = ok({ meta: { id: 's1', goal: 'Add SSO login' }, plan: { status: 'approved', phase: 'planning', pendingTasks: [] } });
+    world.daemon.joinWith({ ok: true, holder: HOLDER });
+    world.daemon.answers['accounts.add'] = ok({ accounts: [], agents: [], account: { runner: 'codex', id: 'work', runnerId: 'codex:work', label: 'Work' } });
+    const { host } = await window_();
+    await open(host, 's1');
+
+    await act(() => host.addAccount('s1', { runner: 'codex', label: 'Work' }));
+
+    expect(world.daemon.calls('accounts.add')).toEqual([[{ workspace: WORKSPACE }, { runner: 'codex', label: 'Work', sessionId: 's1' }]]);
+    expect(toggles(world)).toEqual([{ id: 'codex:work', enabled: true, sessionId: 's1' }]);
+  });
+
+  it('leaves an account added in a session this daemon holds to the add itself', async () => {
+    const world = runnersDaemon();
+    world.daemon.answers['accounts.add'] = ok({ accounts: [], agents: [], account: { runner: 'codex', id: 'work', runnerId: 'codex:work', label: 'Work' } });
+    const { host } = await window_();
+    await open(host, 's1');
+
+    await act(() => host.addAccount('s1', { runner: 'codex', label: 'Work' }));
+
+    expect(world.daemon.calls('accounts.add')).toHaveLength(1);
+    expect(toggles(world)).toEqual([]);
   });
 });

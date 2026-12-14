@@ -132,6 +132,18 @@ describe('a session\'s own enabled-runner list', () => {
     expect((await session.liveCatalog()).runners).toEqual(['claude-code']);
   });
 
+  it('can be dropped, so the session follows the host default again and saves no list', async () => {
+    const session = onDefault();
+    session.loadPlan(plan({ enabledRunners: ['codex'] }), 'build it', testWorkspace, { sessionId: 's1' });
+    expect((await session.liveCatalog()).runners).toEqual(['codex']);
+
+    session.chooseRunners(undefined);
+
+    expect(session.enabledRunnerList()).toBeUndefined();
+    expect(lastSaved(session)).not.toHaveProperty('enabledRunners');
+    expect((await session.liveCatalog()).runners).toEqual(['claude-code', 'codex']);
+  });
+
   it('decides the runners a first turn plans for, and refuses a goal naming one it has off though the default has it on', async () => {
     const session = onDefault();
     session.chooseRunners(['claude-code']);

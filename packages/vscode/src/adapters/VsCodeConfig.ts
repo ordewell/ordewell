@@ -371,9 +371,10 @@ export class VsCodeConfig extends BaseConfig {
   }
 
   /**
-   * The list every surface shares (the settings file). Until the user has
-   * chosen, the answer is what the retired per-runner toggles said, or the
-   * installed agents.
+   * The default runner list a new session starts with (the settings file),
+   * which a session holding no list of its own follows (ADR-0086). Until the
+   * user has chosen, the answer is what the retired per-runner toggles said,
+   * or the installed agents.
    */
   get enabledRunners(): string[] {
     const saved = new SettingsService().getEnabledRunners();
@@ -503,12 +504,12 @@ export async function moveAutonomyFromVsCodeSetting(settings: SettingsService): 
 
 /**
  * The enabled runners moved from VS Code's `ordewell.enabledRunners` to the
- * settings file, so a toggle in one surface is the list every other one plans
- * with. A list set there is copied once, unless the file already has a choice,
- * and the old setting cleared. The workspace's value wins over the user's, as
- * it did when VS Code read it. An empty list is not copied: it was one window's
- * "none", and as the file's choice it would silence the runner catalog on
- * every surface of the machine.
+ * settings file, the default every surface starts a new session with
+ * (ADR-0086). A list set there is copied once, unless the file already has a
+ * choice, and the old setting cleared. The workspace's value wins over the
+ * user's, as it did when VS Code read it. An empty list is not copied: it was
+ * one window's "none", and as the file's choice it would silence the runner
+ * catalog of every new session on the machine.
  */
 export async function moveEnabledRunnersFromVsCodeSetting(settings: SettingsService): Promise<void> {
   const config = vscode.workspace.getConfiguration('ordewell');
