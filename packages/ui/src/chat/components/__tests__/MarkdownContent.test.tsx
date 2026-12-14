@@ -82,9 +82,14 @@ describe('MarkdownContent', () => {
     expect(openLink).not.toHaveBeenCalled();
   });
 
-  it('is a no-op with no provider, so a chat rendered without one never navigates', () => {
+  it('leaves a click alone with no provider, so a host that opens links itself is not doubled (#446)', () => {
     const { container } = render(<MarkdownContent html='<a href="https://example.test/">x</a>' />);
 
-    expect(() => fireEvent.click(container.querySelector('a')!)).not.toThrow();
+    const event = fireEvent.click(container.querySelector('a')!);
+
+    // Not prevented: a host with no provider (VS Code's webview shell, which
+    // already opens a clicked link itself) must see its own native handling
+    // run, not have this component's own open skipped silently alongside it.
+    expect(event).toBe(true);
   });
 });

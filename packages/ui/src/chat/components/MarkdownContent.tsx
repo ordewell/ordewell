@@ -69,8 +69,12 @@ export default function MarkdownContent({ html, className }: { html: string; cla
   }, [html]);
   // Desktop blocks in-page navigation, so a left click on a rendered link
   // otherwise goes nowhere (#444); route it through the host's bridge instead.
+  // VS Code's own webview shell already opens a clicked link itself, so it
+  // supplies no provider here (see openLink.ts) — without one, leave the
+  // click alone and let that native handling run, rather than opening it twice.
   // Right-click, selection and copy are untouched: only the anchor's own click fires this.
   const onClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!openLink) return;
     const link = (event.target as Element).closest('a[href]');
     if (!link) return;
     event.preventDefault();
