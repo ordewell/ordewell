@@ -31,7 +31,7 @@ describe('a planner message sent with attachments', () => {
     image = storeAttachment(where, { name: 'shot.png', mime: 'image/png', bytes: PNG });
     session = { attachedFiles: (refs) => attachedFiles(where, refs), queuePrompt: vi.fn(() => 'q1'), removeAttachments: vi.fn(() => PLAN) };
     pool = {
-      live: () => session, session: () => session, hasSession: () => true,
+      live: () => session, session: () => session, userSpokeIn: () => session, hasSession: () => true,
       continuePlanning: vi.fn(async () => PLAN),
       forceSendPrompt: vi.fn(async () => PLAN),
       startPlanning: vi.fn(async () => PLAN),

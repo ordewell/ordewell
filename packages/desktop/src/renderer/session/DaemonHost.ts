@@ -3,7 +3,7 @@ import type { ConnectedMachine, PresenceFrame } from '@ordewell/core';
 import { parseMachines } from '../sessions';
 import type {
   AdoptSessionResponse, AiProvider, AnswerEscalationRequest, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, ModelsResponse, PlanResponse, RunnerId, RunTask,
-  SessionHeld, SessionMessage, RunnerCommand, SessionResponse, SettingsResponse, SettingsUpdateResponse, StreamStamp, SurfacePlan,
+  SessionHeld, SessionMessage, SessionPlannerChoice, RunnerCommand, SessionResponse, SettingsResponse, SettingsUpdateResponse, StreamStamp, SurfacePlan,
   SurfacePlanState, Task, RunnerSignIn, PlanEditResponse, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame, LeftoversSweptFrame, Attachment,
 } from '@ordewell/core';
 import {
@@ -23,6 +23,7 @@ import { runnerName } from '@ordewell/ui/design';
 import { confirm as askInWindow } from './ConfirmDialog';
 import { askForKey, keyEntryEnv, keyEntryRefusal, unsavedKeyWarning, vendorNowPlansNote, type KeyEntryAnswer, type KeyEntryRequest } from './KeyEntryDialog';
 import { AgentDetection } from './agentDetection';
+import { HeldPlannerChoice, plannerBody, splitPlannerChange, type PlannerChange } from './plannerChoice';
 import { callDaemon, messageOf } from './daemon';
 import { takeOverRefusal } from './holder';
 import { openLoginTerminal, type OpenLoginTerminal } from './loginTerminal';
@@ -401,7 +402,12 @@ export class DaemonHost {
   private readonly catalogListeners = new Set<CatalogListener>();
   /** Planner picks, one after another, so the last one asked for is the one saved. */
   private plannerPicks: Promise<void> = Promise.resolve();
-  private latestPlannerPick = '';
+  /** The last pick asked for in each session: a pick overtakes only an earlier one of its own session. */
+  private readonly latestPlannerPick = new Map<string, string>();
+  /** A new session's planner pick, until its first message starts the session with it (ADR-0085). */
+  private readonly heldPlanner = new HeldPlannerChoice();
+  /** Picks made in a new session that are still being held: its first message waits for them (ADR-0085). */
+  private heldPicks: Promise<unknown> = Promise.resolve();
   /** `/planner <id>` picks join the same queue under ids of the host's own, which no chat pick holds. */
   private slashPlannerPicks = 0;
   /** How the daemon tells this window's queued messages and Stop from another client's. */
@@ -455,7 +461,7 @@ export class DaemonHost {
       mergeCall: () => this.mergeCall(this.sessionId),
     }, this.chatHostPort());
     this.chat = this.router.chat;
-    this.agents = new AgentDetection(workspace, (msg) => this.emit(msg), options.detectionTimeoutMs, () => this.sessionId);
+    this.agents = new AgentDetection(workspace, (msg) => this.emit(msg), options.detectionTimeoutMs, () => this.sessionId, undefined, () => (this.fresh ? this.heldPlanner : null));
     const sessionId = mintSessionId();
     this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null, sessionsRevision: 0, leftovers: { revision: 0, freed: null } };
     this.follow(sessionId);
@@ -505,6 +511,15 @@ export class DaemonHost {
    */
   accountsChanged(): void {
     this.accountsReread.request();
+  }
+
+  /**
+   * A settings answer for `sessionId` as the planner pickers show it: a new
+   * session's held pick in place of the daemon's default (ADR-0085), so the
+   * Settings tab and the chat show one choice.
+   */
+  plannerShown<T extends SettingsResponse>(settings: T, sessionId: string): T {
+    return sessionId === this.sessionId && this.fresh ? this.heldPlanner.shownOn(settings) : settings;
   }
 
   /** A catalog Settings read, after its Refresh: the chat's pickers draw it too, asking nothing again. */
@@ -1070,6 +1085,8 @@ export class DaemonHost {
     if (saved.conversation) this.view.reload(saved.conversation);
     this.showPlan(planOfSaved(saved.plan));
     if (saved.run) this.emit({ type: 'runView', view: saved.run });
+    this.heldPlanner.clear();
+    if (this.catalogRead) void this.agents.sessionChanged();
   }
 
   /** Every message a chat instance posts, through the router the extension host shares (ADR-0017 Q2). */
@@ -1212,20 +1229,27 @@ export class DaemonHost {
         if (sessionId !== this.sessionId) return;
       }
       if (this.fresh) {
+        // A pick made before this message waits for the session's planner to
+        // be read before it is held: the message carries it all the same.
+        await this.heldPicks;
+        if (sessionId !== this.sessionId) return;
         // The chat sends the runners its pills have on, including a click still
         // being saved; the daemon's list is only the fallback (as VS Code does).
         const chosen = runners ?? this.snapshot.state.enabledRunnerIds;
+        // Picked before the first message: the session starts with it, and no other session's choice moves (ADR-0085).
+        const planner = this.heldPlanner.current;
         this.firstMessage = text;
         try {
-          response = await callDaemon('plans.converseStart', { sessionId, workspace: this.workspace }, { goal: text, surface: 'desktop', ...(chosen.length ? { runners: [...chosen] } : {}), ...attachments });
+          response = await callDaemon('plans.converseStart', { sessionId, workspace: this.workspace }, { goal: text, surface: 'desktop', ...(chosen.length ? { runners: [...chosen] } : {}), ...(planner ? { planner } : {}), ...attachments });
         } catch (error) {
-          if (sessionId === this.sessionId) await this.firstTurnFailed(sessionId, text, error);
+          if (sessionId === this.sessionId) await this.firstTurnFailed(sessionId, text, error, planner);
           throw error;
         } finally {
           if (sessionId === this.sessionId) this.firstMessage = null;
         }
         if (sessionId !== this.sessionId) return;
         this.fresh = false;
+        this.releaseHeldPlanner(sessionId, planner);
         this.update({ goal: text });
       } else {
         const message = { message: text, surface: 'desktop' as const, client: this.clientId, ...attachments };
@@ -1253,7 +1277,7 @@ export class DaemonHost {
    * enabled, say) left the daemon none, which only it can say. A daemon that
    * cannot be asked (it died in the turn) is asked again before the next send.
    */
-  private async firstTurnFailed(sessionId: string, goal: string, error: unknown): Promise<void> {
+  private async firstTurnFailed(sessionId: string, goal: string, error: unknown, planner: SessionPlannerChoice | null): Promise<void> {
     if (error instanceof DaemonRefusal && error.code === 'planner_not_ready') return;
     // A saved session under this id that the daemon does not hold: it is continued, not planned anew.
     if (error instanceof DaemonRefusal && error.code === 'session_exists') {
@@ -1268,6 +1292,7 @@ export class DaemonHost {
     }
     if (sessionId !== this.sessionId) return;
     this.fresh = false;
+    this.releaseHeldPlanner(sessionId, planner);
     this.update({ goal });
   }
 
@@ -1290,6 +1315,7 @@ export class DaemonHost {
     if (sessionId !== this.sessionId) return;
     this.unconfirmed = null;
     this.fresh = false;
+    this.releaseHeldPlanner(sessionId, null);
     this.update({ goal: adopted.goal });
     this.showLoaded(adopted);
     // The stream read nothing while the session was fresh: joined again, it reads the transcript the session kept.
@@ -1637,17 +1663,24 @@ export class DaemonHost {
    * keeps the picker closed until then.
    */
   private async setPlanner(provider: string, requestId: string): Promise<void> {
-    this.latestPlannerPick = requestId;
-    const latest = () => this.latestPlannerPick === requestId;
-    const turn = this.plannerPicks.then(async () => {
+    // The session the pick was made in, which a write still queued behind another goes to (ADR-0085).
+    const sessionId = this.sessionId;
+    const wasFresh = this.fresh;
+    this.latestPlannerPick.set(sessionId, requestId);
+    const latest = () => this.latestPlannerPick.get(sessionId) === requestId;
+    const saved = this.plannerPicks.then(async () => {
       if (!latest()) return;
       try {
-        await callDaemon('settings.update', undefined, { env: { AI_PROVIDER: provider }, workspace: this.workspace, sessionId: this.sessionId });
+        await this.savePlannerPick(sessionId, wasFresh, { provider });
       } catch (error) {
         // Refused or failed: the detection below still sends the planner the
         // daemon holds, which an earlier, overtaken pick may have changed.
         this.showError(error);
       }
+    });
+    // Queued behind earlier picks, it is not held yet: the first message waits for it there too.
+    if (wasFresh) this.waitBeforeFirstMessage(saved);
+    const turn = saved.then(async () => {
       if (latest()) await this.refreshCatalog();
     });
     this.plannerPicks = turn.catch(() => undefined);
@@ -1660,14 +1693,58 @@ export class DaemonHost {
 
   /** The planner's own model and effort, a pair so neither outlives the other. */
   private async setPlannerModel(modelId: string, effort: string | undefined): Promise<void> {
-    await callDaemon('settings.update', undefined, {
-      orchestratorModel: modelId,
-      // An effort is a variant of this model; the default is the empty string, never the last model's.
-      plannerThinkingEffort: effort ?? '',
-      workspace: this.workspace,
-      sessionId: this.sessionId,
-    });
+    // An effort is a variant of this model; the default is the empty string, never the last model's.
+    await this.savePlannerPick(this.sessionId, this.fresh, { model: modelId, effort: effort ?? '' });
     await this.refreshCatalog();
+  }
+
+  /**
+   * A planner pick goes to the session it was made in (ADR-0085). A session
+   * the daemon does not hold yet keeps it here until its first message; one
+   * the window has left since, unsent, is gone and its pick with it. Any
+   * other is the daemon's to save, for that session alone.
+   */
+  private savePlannerPick(sessionId: string, wasFresh: boolean, change: PlannerChange): Promise<void> {
+    if (sessionId !== this.sessionId || !this.fresh) return this.writePlannerPick(sessionId, wasFresh, change);
+    // A new session's pick is built on what the pickers show, which is the
+    // session left's until this one's planner is read.
+    return this.waitBeforeFirstMessage(this.agents.settled().then(() => this.writePlannerPick(sessionId, wasFresh, change)));
+  }
+
+  /** A pick the new session's first message must carry, though it is not held yet. */
+  private waitBeforeFirstMessage<T>(pick: Promise<T>): Promise<T> {
+    this.heldPicks = Promise.all([this.heldPicks, pick.catch(() => undefined)]);
+    return pick;
+  }
+
+  private async writePlannerPick(sessionId: string, wasFresh: boolean, change: PlannerChange): Promise<void> {
+    if (sessionId === this.sessionId && this.fresh) {
+      const { state } = this.snapshot;
+      this.heldPlanner.pick({
+        aiProvider: state.planner.provider,
+        orchestratorModel: state.modelConfig?.orchestrator ?? '',
+        plannerThinkingEffort: state.planner.effort ?? '',
+      }, change);
+      return;
+    }
+    if (wasFresh && sessionId !== this.sessionId) return;
+    await callDaemon('settings.update', undefined, { ...plannerBody(change), workspace: this.workspace, sessionId });
+  }
+
+  /**
+   * The session now exists on the daemon, started with `sent`: a pick made
+   * while it was being created is saved to it, as a pick in it would be.
+   */
+  private releaseHeldPlanner(sessionId: string, sent: SessionPlannerChoice | null): void {
+    const later = this.heldPlanner.current;
+    this.heldPlanner.clear();
+    if (!later || later === sent) return;
+    void callDaemon('settings.update', undefined, {
+      // A planner alone still lets the daemon recall its model, as the held pick showed.
+      ...plannerBody({ provider: later.provider, ...(later.model !== undefined ? { model: later.model, effort: later.effort ?? '' } : {}) }),
+      workspace: this.workspace,
+      sessionId,
+    }).then(() => this.refreshCatalog(), (error: unknown) => this.showError(error));
   }
 
   /** A Runners pill: the saved set every surface shares (ADR-0043), answered with what the daemon holds now. */
@@ -1736,6 +1813,18 @@ export class DaemonHost {
       for (const request of runSettingRiskConfirmations(run as Partial<GlobalRunSettings>, 0, false)) {
         if (await this.ask(request) === null) return null;
       }
+    }
+    const sessionId = typeof body.sessionId === 'string' ? body.sessionId : undefined;
+    const { change, rest } = splitPlannerChange(body);
+    if (change && sessionId === this.sessionId && this.fresh) {
+      // The Settings tab's pick in a new session is held as the chat's is, never the daemon's default.
+      await this.savePlannerPick(sessionId, true, change);
+      const more = Object.keys(rest).some((key) => key !== 'workspace' && key !== 'sessionId');
+      const next: SettingsUpdateResponse = more
+        ? await callDaemon('settings.update', undefined, { ...rest, workspace: this.workspace })
+        : await callDaemon('settings.get', { workspace: this.workspace, sessionId });
+      if (more) this.emitRunSettings(next);
+      return this.plannerShown(next, sessionId);
     }
     const next = await callDaemon('settings.update', undefined, { ...body, workspace: this.workspace });
     this.emitRunSettings(next);
@@ -2037,6 +2126,8 @@ export class DaemonHost {
     for (const log of this.taskLogs.values()) log.setState(undefined);
     this.taskLogs.clear();
     this.fresh = fresh;
+    // A pick held for an unsent session goes nowhere once the window leaves it.
+    this.heldPlanner.clear();
     this.dock = null;
     this.emit({ type: 'restoreChat' });
     this.view.conversation.reset();
@@ -2044,9 +2135,16 @@ export class DaemonHost {
     this.sticky.delete('planUpdated');
     this.sticky.delete('runView');
     this.sticky.delete('children');
+    const same = sessionId === this.sessionId;
     this.update({ sessionId, goal, opening: undefined, ...link, restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
     this.follow(sessionId);
     void this.readRunSettings(sessionId);
+    // The pickers show this session's own planner (ADR-0085); before the chat is up its first detection reads it.
+    if (this.catalogRead) void this.agents.sessionChanged();
+    // The same session taken over or continued here plans as it was saved, not
+    // as its holder answered: the Settings tab, which reads again only for
+    // another session, is told.
+    if (same) for (const listener of [...this.catalogListeners]) listener('settings');
   }
 
   /**

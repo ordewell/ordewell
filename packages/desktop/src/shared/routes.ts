@@ -233,13 +233,44 @@ export function buildRequest(routeId: unknown, params: unknown, body?: unknown):
   };
 }
 
-/** The session a call belongs to when its live host must answer it, read from the route's own path param. */
-export function liveSessionOf(routeId: unknown, params: unknown): string | undefined {
-  if (!isRouteId(routeId) || typeof params !== 'object' || params === null) return undefined;
+/**
+ * The session a call belongs to when its live host must answer it: read from
+ * the route's own path param, or, for a row that names the session whose
+ * planner it answers for (ADR-0085), from its `sessionId` in the query or body.
+ */
+export function liveSessionOf(routeId: unknown, params: unknown, body?: unknown): string | undefined {
+  if (!isRouteId(routeId)) return undefined;
   const spec: RouteSpec = ROUTES[routeId];
-  if (!spec.live) return undefined;
-  const value: unknown = Reflect.get(params, spec.live);
+  const source = spec.live ? params : spec.sessionIn === 'query' ? params : spec.sessionIn === 'body' ? body : undefined;
+  if (typeof source !== 'object' || source === null) return undefined;
+  const value: unknown = Reflect.get(source, spec.live ?? 'sessionId');
   return typeof value === 'string' ? value : undefined;
+}
+
+/** What a `settings.update` body saves for the session it names (ADR-0085): its planner pick and its run settings. */
+const SESSION_FIELDS = ['sessionId', 'orchestratorModel', 'plannerThinkingEffort', 'run'];
+const SESSION_ENV = ['AI_PROVIDER', 'ORCHESTRATOR_MODEL', 'ORDEWELL_PLANNER_EFFORT'];
+
+/**
+ * The machine's part of a `settings.update` body, naming no session: keys,
+ * endpoints, Parallel tasks and the other settings every session on the
+ * machine shares. Undefined for another route, or a body with none. A write
+ * in a session another daemon holds goes there whole, and this part goes to
+ * the window's own daemon as well, which reads the saved keys only when it
+ * starts and keeps Parallel tasks in its environment alone.
+ */
+export function machineSettingsOf(routeId: unknown, body: unknown): Record<string, unknown> | undefined {
+  if (routeId !== 'settings.update' || typeof body !== 'object' || body === null || Array.isArray(body)) return undefined;
+  const rest: Record<string, unknown> = { ...(body as Record<string, unknown>) };
+  for (const key of SESSION_FIELDS) delete rest[key];
+  const env = rest.env;
+  if (typeof env === 'object' && env !== null && !Array.isArray(env)) {
+    const machine: Record<string, unknown> = { ...(env as Record<string, unknown>) };
+    for (const key of SESSION_ENV) delete machine[key];
+    if (Object.keys(machine).length > 0) rest.env = machine;
+    else delete rest.env;
+  }
+  return Object.keys(rest).some((key) => key !== 'workspace' && key !== 'inherited') ? rest : undefined;
 }
 
 /**
@@ -248,7 +279,7 @@ export function liveSessionOf(routeId: unknown, params: unknown): string | undef
  * project holds, which it can only tell from a call that says whose it means.
  */
 export function namingWorkspace(routeId: unknown, params: unknown, workspace: string | undefined): unknown {
-  if (workspace === undefined || liveSessionOf(routeId, params) === undefined) return params;
+  if (workspace === undefined || !isRouteId(routeId) || !ROUTES[routeId].live || liveSessionOf(routeId, params) === undefined) return params;
   const spec: RouteSpec = ROUTES[routeId as RouteId];
   if (!spec.query?.includes('workspace') || Reflect.get(params as object, 'workspace') !== undefined) return params;
   return { ...(params as object), workspace };

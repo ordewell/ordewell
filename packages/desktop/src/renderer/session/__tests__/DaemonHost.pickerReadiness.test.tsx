@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_SETTINGS_DEFAULTS, type RunnerReadiness } from '@ordewell/core';
 import { DaemonHost } from '../DaemonHost';
 import { ChatSurface } from '../useSession';
-import { fakeDaemon, ok } from './fakeDaemon';
+import { fakeDaemon, ok, surfacePlan } from './fakeDaemon';
 import type { RouteParams } from '../../../shared/routes';
 
 /*
@@ -87,12 +87,14 @@ describe("the desktop's pickers, from the daemon's readiness", () => {
     expect(daemon.calls('runners.setEnabled')).toHaveLength(0);
   });
 
+  // In a session the daemon holds, which judges the pick; a new session's is judged as its first message starts it (ADR-0085).
   it('offers Sign in for a pick a stale list allowed and the daemon refused', async () => {
     let signedOut = false;
     const daemon = fakeDaemon({
       'runners.list': () => ok({ runners: [claude, cursor(signedOut ? 'signed-out' : 'signed-in')], orchestratorModel: '' }),
       'models.list': MODELS,
       'settings.get': SETTINGS,
+      'sessions.load': () => ok({ ok: true, plan: surfacePlan([]), goal: 'Ship the parser' }),
       'settings.update': () => {
         signedOut = true;
         return {
@@ -102,7 +104,9 @@ describe("the desktop's pickers, from the daemon's readiness", () => {
       },
     });
     const openLogin = vi.fn(async () => ({ ended: new Promise<number>(() => undefined) }));
-    mount({ openLogin, sleep: () => new Promise(() => undefined) });
+    const host = mount({ openLogin, sleep: () => new Promise(() => undefined) });
+    await waitFor(() => expect(plannerItem('Cursor')).toBeDefined());
+    await act(() => host.open('s1'));
     await waitFor(() => expect(plannerItem('Cursor')).toBeDefined());
     expect(status(plannerItem('Cursor'))).toBeUndefined();
 

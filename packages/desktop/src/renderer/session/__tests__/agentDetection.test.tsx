@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import type { HostToWebview } from '@ordewell/ui/protocol';
+import { RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
 import { AgentDetection } from '../agentDetection';
+import { HeldPlannerChoice } from '../plannerChoice';
 import { fakeDaemon, ok } from './fakeDaemon';
 
 const model = (modelId: string) => ({ modelId, modelLabel: modelId, variants: [] });
@@ -116,5 +118,61 @@ describe('the desktop\'s agent detection', () => {
 
     const drawn = () => emitted.flatMap((msg) => (msg.type === 'setRunners' ? [msg.runners.map((runner) => runner.id)] : []));
     await expect.poll(() => drawn()).toEqual([['codex']]);
+  });
+
+  describe('the open session\'s planner (ADR-0085)', () => {
+    const settings = (aiProvider: string, orchestratorModel: string, plannerThinkingEffort = '') => ok({
+      aiProvider, orchestratorModel, plannerThinkingEffort, autonomousMode: false, maxParallel: 3, modelAllowlist: {},
+      plannerModels: { codex: { model: 'gpt-5-codex', effort: 'minimal' } }, run: { ...RUN_SETTINGS_DEFAULTS },
+    });
+    const runners = ok({ runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true }, { id: 'codex', name: 'Codex', enabled: true }] });
+    const shown = (emitted: HostToWebview[]) => ({
+      provider: emitted.flatMap((msg) => (msg.type === 'setPlannerBackends' ? [msg.provider] : [])).at(-1),
+      effort: emitted.flatMap((msg) => (msg.type === 'setPlannerBackends' ? [msg.effort ?? ''] : [])).at(-1),
+      model: emitted.flatMap((msg) => (msg.type === 'setModelConfig' ? [msg.modelConfig?.orchestrator] : [])).at(-1),
+    });
+
+    it('asks the catalog and the settings for the open session', async () => {
+      const daemon = fakeDaemon({ 'runners.list': runners, 'models.list': catalog({}), 'settings.get': settings('codex', 'gpt-5-codex') });
+
+      await new AgentDetection('/work', () => undefined, 5_000, () => 's1', 1).detect();
+
+      expect(daemon.calls('models.list').map(([params]) => params)).toEqual([{ workspace: '/work', partial: '1', sessionId: 's1' }]);
+      expect(daemon.calls('settings.get').map(([params]) => params)).toEqual([{ workspace: '/work', sessionId: 's1' }]);
+    });
+
+    it('drops what was read for a session the window has left, and reads the new one', async () => {
+      let open = 's1';
+      let late: (() => void) | undefined;
+      fakeDaemon({
+        'runners.list': runners,
+        'models.list': (params) => ok({ ...(catalog({}).data as object), orchestratorModel: params?.sessionId === 's1' ? 'sonnet' : 'gpt-5-codex' }),
+        'settings.get': (params) => (params?.sessionId === 's1'
+          ? new Promise((resolve) => { late = () => resolve(settings('claude-code', 'sonnet', 'high')); })
+          : settings('codex', 'gpt-5-codex', 'minimal')),
+      });
+      const emitted: HostToWebview[] = [];
+      const agents = new AgentDetection('/work', (msg) => { emitted.push(msg); }, 5_000, () => open, 1);
+
+      const first = agents.detect();
+      await expect.poll(() => late).toBeDefined();
+      open = 's2';
+      await agents.sessionChanged();
+      late!();
+      await first;
+
+      expect(shown(emitted)).toEqual({ provider: 'codex', effort: 'minimal', model: 'gpt-5-codex' });
+    });
+
+    it('shows a new session\'s held pick over the default, with the model the daemon recalls for it', async () => {
+      fakeDaemon({ 'runners.list': runners, 'models.list': ok({ ...(catalog({}).data as object), orchestratorModel: 'sonnet' }), 'settings.get': settings('claude-code', 'sonnet', 'high') });
+      const held = new HeldPlannerChoice();
+      held.pick({ aiProvider: 'claude-code', orchestratorModel: 'sonnet', plannerThinkingEffort: 'high' }, { provider: 'codex' });
+      const emitted: HostToWebview[] = [];
+
+      await new AgentDetection('/work', (msg) => { emitted.push(msg); }, 5_000, () => 'fresh', 1, () => held).detect();
+
+      expect(shown(emitted)).toEqual({ provider: 'codex', effort: 'minimal', model: 'gpt-5-codex' });
+    });
   });
 });

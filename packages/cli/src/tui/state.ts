@@ -11,6 +11,13 @@ import type { StepperState } from './reducers/stepper';
 
 export type RunStatus = 'idle' | 'starting' | 'executing';
 
+/** A planner as picked: a blank or absent model or effort is left for the daemon to resolve. */
+export interface PickedPlanner {
+  provider: string;
+  model?: string;
+  effort?: string;
+}
+
 /**
  * This surface's own planner call: a turn, a /compact, or none. Apart from
  * `status` because the two overlap — a prompt sent mid-run, a run autorun
@@ -624,6 +631,8 @@ export interface TuiState {
    * pre-select what switching to a backend would restore.
    */
   plannerModels: Record<string, { model: string; effort?: string }>;
+  /** A planner picked with no session yet, which the first message opens with (ADR-0085). */
+  pickedPlanner: (PickedPlanner & { before: PickedPlanner | null }) | null;
   /** How many AI tasks run at once, as the daemon reports it. */
   maxParallel: number;
   configuredProviders: AiProvider[];
@@ -652,6 +661,13 @@ export interface TuiState {
    * still outrank an older read without dropping the session's own (ADR-0030).
    */
   runSettingsRead: number;
+  /**
+   * The newest answer applied for the planner shown, which is the open
+   * session's own (ADR-0085). Apart from `settingsRead`: an answer for no
+   * session, which says only the default, must not outrank an older read
+   * of the session's own planner and drop it.
+   */
+  plannerRead: number;
   /**
    * Whether the daemon has named who plans and listed the installed runners.
    * It answers both only once its probe for coding agents has, so until then
@@ -982,6 +998,7 @@ export const STATE_SCOPE = {
   plannerEffort: 'workspace',
   unusedPlanningKey: 'workspace',
   plannerModels: 'workspace',
+  pickedPlanner: 'session',
   maxParallel: 'workspace',
   configuredProviders: 'workspace',
   customEndpoint: 'workspace',
@@ -994,6 +1011,7 @@ export const STATE_SCOPE = {
   runSettingsKnown: 'session',
   settingsRead: 'workspace',
   runSettingsRead: 'workspace',
+  plannerRead: 'workspace',
   plannerKnown: 'workspace',
   runnersKnown: 'workspace',
   plannerDetecting: 'workspace',
@@ -1104,6 +1122,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     plannerEffort: '',
     unusedPlanningKey: '',
     plannerModels: {},
+    pickedPlanner: null,
     maxParallel: DEFAULT_MAX_PARALLEL,
     configuredProviders: [],
     customEndpoint: '',
@@ -1113,6 +1132,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     runSettingsKnown: false,
     settingsRead: 0,
     runSettingsRead: 0,
+    plannerRead: 0,
     plannerKnown: false,
     runnersKnown: false,
     plannerDetecting: false,

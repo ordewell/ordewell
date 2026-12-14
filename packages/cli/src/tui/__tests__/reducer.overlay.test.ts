@@ -318,7 +318,7 @@ describe('prompt overlay', () => {
   it('submitting an api key stores it for that provider', () => {
     const state = prompt({ kind: 'api-key', provider: 'openrouter', envVar: 'OPENROUTER_API_KEY' }, 'sk-1');
     const { state: next, effects } = press(state, 'enter');
-    expect(effects).toEqual([{ type: 'setApiKey', provider: 'openrouter', key: 'sk-1' }]);
+    expect(effects).toEqual([{ type: 'setApiKey', provider: 'openrouter', key: 'sk-1', sessionId: 's1' }]);
     expect(next.overlay).toBeNull();
   });
 

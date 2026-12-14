@@ -43,8 +43,12 @@ export const DEFAULT_DAEMON_PORT = 3742;
  * 7: every surface's session pins and opens go to `sessions.pins`,
  * `sessions.pin`, `sessions.unpin`, `sessions.migratePins` and
  * `sessions.open`, which no contract-6 daemon serves.
+ * 8: each session holds its own planner choice (ADR-0085): `settings.get`,
+ * `settings.update` and `models.list` answer and change the planner of the
+ * session they name, where a contract-7 daemon answers and changes one
+ * planner for every session.
  */
-export const DAEMON_CONTRACT = 7;
+export const DAEMON_CONTRACT = 8;
 
 // Paths are read at call time, not import time: a test (and a shell that
 // re-exports HOME) changes the home directory after this module loads.

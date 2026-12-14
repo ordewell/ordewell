@@ -1196,7 +1196,7 @@ describe('planner choice', () => {
     const h = harness();
     await runEffect(choice, h.deps);
     expect(h.actions.filter((a) => a.type === 'notice')).toEqual([
-      { type: 'notice', message: 'Planner: Claude Code · Claude Opus 5.5 · High effort' },
+      { type: 'notice', message: 'Planner: Claude Code · Claude Opus 5.5 · High effort', sessionId: null },
     ]);
   });
 
@@ -1204,7 +1204,7 @@ describe('planner choice', () => {
     const h = harness();
     await runEffect({ ...choice, noticeLevel: 'error' }, h.deps);
     expect(h.actions.filter((a) => a.type === 'notice')).toEqual([
-      { type: 'notice', message: 'Planner: Claude Code · Claude Opus 5.5 · High effort', level: 'error' },
+      { type: 'notice', message: 'Planner: Claude Code · Claude Opus 5.5 · High effort', level: 'error', sessionId: null },
     ]);
   });
 });

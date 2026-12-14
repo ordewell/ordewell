@@ -206,6 +206,9 @@ export function useSettings(host: DaemonHost, sessionId: string): {
   const runnersListed = useRef(false);
 
   const sessionParam = useCallback((): RouteParams => (sessionId ? { sessionId } : {}), [sessionId]);
+  /** The session the tab shows now, which a write's answer must still be for to be drawn (ADR-0085). */
+  const shownSession = useRef(sessionId);
+  shownSession.current = sessionId;
 
   // `unseen` is a quiet read with no loading line either, which would move the rows under the pointer.
   const read = useCallback(async (mode: 'load' | 'refresh' | 'quiet' | 'unseen'): Promise<void> => {
@@ -217,7 +220,7 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     if (mode !== 'unseen') setView((current) => ({ ...current, modelsLoading: true, modelsError: undefined, runnersLoading: !runnersListed.current, runnersError: undefined }));
     // The catalog can outlive the settings read: each region settles on its own answer.
     // The daemon answers it without waiting for a slow runner, which is read for until it answers.
-    const readModels = (again: boolean) => within(callDaemon('models.list', modelsQuery(host.workspace, again)), SETTINGS_TIMEOUT_MS, 'its models');
+    const readModels = (again: boolean) => within(callDaemon('models.list', modelsQuery(host.workspace, again, sessionId)), SETTINGS_TIMEOUT_MS, 'its models');
     const showModels = (models: ModelsResponse): void => {
       setView((value) => ({ ...value, models, modelsLoading: Boolean(models.pendingRunners?.length), backends: backendsOf(value.runners, models, value.accounts) }));
       // The chat's pickers must not go on offering what the Refresh replaced.
@@ -285,14 +288,15 @@ export function useSettings(host: DaemonHost, sessionId: string): {
         within(callDaemon('settings.get', { workspace: host.workspace, ...sessionParam() }), SETTINGS_TIMEOUT_MS, 'its settings'),
         within(window.ordewell.prefs?.get() ?? Promise.resolve(EMPTY_PREFS), SETTINGS_TIMEOUT_MS, 'its preferences'),
       ]);
-      if (current()) setView((value) => ({ ...value, loading: false, error: undefined, settings, prefs }));
+      // A new session's pick, held until its first message, is what the chat shows too (ADR-0085).
+      if (current()) setView((value) => ({ ...value, loading: false, error: undefined, settings: host.plannerShown(settings, sessionId), prefs }));
     } catch (error) {
       if (current()) setView((value) => ({ ...value, loading: false, error: messageOf(error) }));
     }
     await runnersRead;
     if (current()) setView((value) => ({ ...value, busy: false }));
     await catalog;
-  }, [host.workspace, sessionParam]);
+  }, [host, sessionId, sessionParam]);
 
   const refresh = useCallback(() => read('load'), [read]);
   const rescan = useCallback(() => read('refresh'), [read]);
@@ -326,7 +330,9 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     setView((current) => ({ ...current, busy: true, error: undefined }));
     try {
       const next = await host.saveSettings({ ...body, ...sessionParam() });
-      if (next === null) {
+      // A planner is each session's own: an answer for the session the window
+      // has left since is not the one shown, whose own read draws it.
+      if (next === null || shownSession.current !== sessionId) {
         setView((current) => ({ ...current, busy: false }));
         return;
       }
@@ -337,7 +343,7 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     } catch (error) {
       setView((current) => ({ ...current, busy: false, error: messageOf(error) }));
     }
-  }, [host, host.workspace, sessionParam]);
+  }, [host, host.workspace, sessionId, sessionParam]);
 
   const updateRun = useCallback(async (change: Partial<GlobalRunSettings>): Promise<void> => {
     await update({ run: change });
