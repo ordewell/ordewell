@@ -1580,19 +1580,23 @@ describe('DaemonHost sign-in, keys and planner controls', () => {
     expect(daemon.calls('runners.list').length).toBeGreaterThanOrEqual(2);
   });
 
-  it('saves a runner pill and answers the click with the state the daemon holds', async () => {
+  it('saves a runner pill to the open session and answers the click with the state the daemon holds', async () => {
     const daemon = fakeDaemon({
       'runners.list': ok({ runners: [{ id: 'codex', name: 'Codex', enabled: true }], orchestratorModel: '' }),
       'models.list': MODELS,
       'settings.get': ok(SETTINGS),
+      'sessions.load': ok({ ok: true, plan: surfacePlan([]), goal: 'Add SSO login' }),
     });
     const host = hostWithOptions({});
     const seen = watch(host);
     await act(() => host.handle({ type: 'ready' }));
+    // A session the daemon holds: a new session's list is held until its first message (ADR-0086).
+    await act(() => host.open('s1'));
 
     await act(() => host.handle({ type: 'setRunnerEnabled', runnerId: 'codex', enabled: true, requestId: 'r1' }));
 
-    expect(daemon.calls('runners.setEnabled')).toEqual([[{ id: 'codex', workspace: WORKSPACE }, { enabled: true }]]);
+    expect(daemon.calls('runners.setEnabled')).toEqual([[{ id: 'codex', workspace: WORKSPACE }, { enabled: true, sessionId: 's1' }]]);
+    expect(daemon.calls('runners.list').at(-1)?.[0]).toMatchObject({ workspace: WORKSPACE, sessionId: 's1' });
     expect(seen).toContainEqual({ type: 'runnerChoiceSaved', requestId: 'r1', runnerId: 'codex', enabled: true });
   });
 

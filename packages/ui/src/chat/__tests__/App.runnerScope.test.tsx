@@ -7,7 +7,7 @@ import { api, post } from './webview';
 
 const NAMES: Record<string, string> = { 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
 
-/** The runner list as the host sends it: every installed runner, with the ones the saved list holds on. */
+/** The runner list as the host sends it: every installed runner, with the ones the open session's list holds on (ADR-0086). */
 const list = (...on: string[]): RunnerMeta[] =>
   Object.entries(NAMES).map(([id, displayName]) => ({ id, displayName, enabled: on.includes(id) }));
 
@@ -34,7 +34,7 @@ type RunnerRequest = { type: 'setRunnerEnabled'; runnerId: string; enabled: bool
 const runnerRequests = (): RunnerRequest[] =>
   api.post.mock.calls.map(([msg]) => msg as { type: string }).filter((m): m is RunnerRequest => m.type === 'setRunnerEnabled');
 
-/** The host's answer to one request: the state the shared list now holds for that runner, under the id the click carried. */
+/** The host's answer to one request: the state the session's list now holds for that runner, under the id the click carried. */
 const answer = (request: Pick<RunnerRequest, 'requestId' | 'runnerId'>, enabled: boolean): void =>
   post({ type: 'runnerChoiceSaved', requestId: request.requestId, runnerId: request.runnerId, enabled });
 
@@ -47,9 +47,9 @@ const runnersSentWith = (text: string): unknown => {
   return (api.post.mock.calls.map(([msg]) => msg as { type: string; runners?: unknown }).find((m) => m.type === 'sendMessage'))?.runners;
 };
 
-// The pills are the user's saved choice of runners (ADR-0043), not a selection
-// kept in the webview: a click asks the host to save it, and what the host
-// answers is what the pills show.
+// The pills are the open session's saved list of runners (ADR-0086), not a
+// selection kept in the webview: a click asks the host to save it, and what
+// the host answers is what the pills show.
 describe('the Runners block pills are the saved runner choice', () => {
   beforeEach(() => {
     render(<App />);
@@ -59,6 +59,14 @@ describe('the Runners block pills are the saved runner choice', () => {
     post({ type: 'setRunners', runners: list('claude-code', 'opencode') });
 
     expect(states()).toEqual({ 'Claude Code': 'on', Codex: 'disabled', OpenCode: 'on' });
+  });
+
+  // A toggle changes the open session's list alone, never another session's or surface's (ADR-0086).
+  it('says a click switches the runner for this session', () => {
+    post({ type: 'setRunners', runners: list('claude-code', 'opencode') });
+
+    expect(pill('OpenCode').title).toBe('Stop assigning this session\'s tasks to OpenCode');
+    expect(pill('Codex').title).toBe('Click to enable Codex as a runner in this session');
   });
 
   it('asks the host to save Codex off when it is clicked from all three on, under a request id', () => {

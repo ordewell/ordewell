@@ -8,7 +8,7 @@ import { registerFrameCommands } from '../../../frame/commands';
 import { Frame } from '../../../frame/Frame';
 import { FrameProvider, FrameStore } from '../../../frame/store';
 import { daemonHost, resetDaemonHosts } from '../../../session/DaemonHost';
-import { fakeDaemon, ok } from '../../../session/__tests__/fakeDaemon';
+import { fakeDaemon, ok, surfacePlan } from '../../../session/__tests__/fakeDaemon';
 import { register } from '../SettingsTab';
 
 vi.mock('../../../monaco', async () => (await import('../../../test/monacoMock')).fakeMonacoModule());
@@ -200,7 +200,8 @@ describe('runner accounts in Settings', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(w.daemon.calls('accounts.add')).toEqual([[{ workspace: WORKSPACE }, { runner: 'codex', label: 'Personal' }]]);
+    // Named with the open session, whose own list switches the new account on (ADR-0086).
+    expect(w.daemon.calls('accounts.add')).toEqual([[{ workspace: WORKSPACE }, { runner: 'codex', label: 'Personal', sessionId: daemonHost(WORKSPACE).sessionId }]]);
     const personal = within(await accountsOf('Codex')).getByRole('listitem', { name: 'Personal' });
     expect(personal).toHaveTextContent('Signed out');
     expect(personal).toHaveTextContent(`${HOME}/.ordewell/accounts/codex/personal`);
@@ -225,7 +226,7 @@ describe('runner accounts in Settings', () => {
     fireEvent.submit(dialog);
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(w.daemon.calls('accounts.add')).toEqual([[{ workspace: WORKSPACE }, { runner: 'claude-code', label: 'Work', home: '~/.claude-work' }]]);
+    expect(w.daemon.calls('accounts.add')).toEqual([[{ workspace: WORKSPACE }, { runner: 'claude-code', label: 'Work', home: '~/.claude-work', sessionId: daemonHost(WORKSPACE).sessionId }]]);
   });
 
   it("keeps the form open with the daemon's reason when an add is refused, on the folder in error, and Escape closes it", async () => {
@@ -454,11 +455,15 @@ describe('runner accounts in Settings', () => {
 
   it("switches an account's runner off and on as any runner's", async () => {
     const w = await mount({ accounts: [account('codex', 'work', 'Work')] });
+    // A session the daemon holds, whose own list the switch changes (ADR-0086).
+    w.daemon.answers['sessions.load'] = ok({ ok: true, plan: surfacePlan([]), goal: 'Add SSO login' });
+    await act(() => daemonHost(WORKSPACE).open('s1'));
+    await waitFor(() => expect(screen.queryByText('Checking coding agents…')).toBeNull());
     const work = within(await accountsOf('Codex')).getByRole('listitem', { name: 'Work' });
     const toggle = within(work).getByRole('checkbox', { name: /Work/ });
     expect(toggle).toBeChecked();
     fireEvent.click(toggle);
-    await waitFor(() => expect(w.daemon.calls('runners.setEnabled')).toEqual([[{ id: 'codex:work', workspace: WORKSPACE }, { enabled: false }]]));
+    await waitFor(() => expect(w.daemon.calls('runners.setEnabled')).toEqual([[{ id: 'codex:work', workspace: WORKSPACE }, { enabled: false, sessionId: 's1' }]]));
   });
 
   it('holds the page still while an account change is out: no Saving line, the account controls waiting', async () => {
