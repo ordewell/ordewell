@@ -378,4 +378,35 @@ describe('chat links use OSC 8 without breaking wrapping (#445)', () => {
       expect(line).toContain('\x1b]8;;\x1b\\');
     }
   });
+
+  it('keeps the full URL target on every wrapped row of a skill message', () => {
+    const fullUrl = `https://example.com/${'a'.repeat(70)}`;
+    const lines = conversationLines(
+      [{ type: 'message', id: 'b1', role: 'user', text: `/review ${fullUrl}`, streaming: false, skills: ['review'] }],
+      40,
+      false,
+    );
+    const pieces = lines
+      .map((line) => stripAnsi(line).trim())
+      .filter((plain) => plain.includes('https://example.com/') || /^a+$/.test(plain));
+    expect(pieces.length).toBeGreaterThan(1);
+    for (const line of lines) {
+      const text = stripAnsi(line).trim();
+      const match = /(?:https:\/\/example\.com\/a*|a{5,})/.exec(text);
+      if (match) expect(inkOf(line, match[0]).link).toBe(fullUrl);
+    }
+    expect(pieces.join('')).toContain(fullUrl);
+  });
+
+  it('strips raw OSC 8 escapes from planner, user and system messages', () => {
+    const stHostile = '\x1b]8;;https://evil.example\x1b\\spoofed\x1b]8;;\x1b\\';
+    const belHostile = '\x1b]8;;https://evil.example\x07spoofed\x1b]8;;\x07';
+    for (const role of ['planner', 'user', 'system'] as const) {
+      for (const payload of [stHostile, belHostile]) {
+        const rendered = conversationLines([message(role, payload)], 60, false);
+        expect(rendered.join('\n')).not.toContain('https://evil.example');
+        expect(rendered.map(stripAnsi).join('\n')).toContain('spoofed');
+      }
+    }
+  });
 });

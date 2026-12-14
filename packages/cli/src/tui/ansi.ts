@@ -37,6 +37,7 @@ export const PAINT_ESCAPE = /^\x1b\[[0-9;]*[mGK]$/;
 
 // eslint-disable-next-line no-control-regex
 const SAFE_HTTP_URL = /^https?:[^\x00-\x1f\x7f-\x9f]*$/i;
+const MAX_HYPERLINK_LENGTH = 2048;
 const OSC8_CLOSE = '\x1b]8;;\x1b\\';
 /** Safe OSC 8 hyperlink open/close sequences allowed out to the tty. */
 // eslint-disable-next-line no-control-regex
@@ -584,8 +585,14 @@ export const style = {
  * enabled and `url` is an http(s) address without control characters.
  */
 export function hyperlink(url: string, text: string): string {
-  if (!style.enabled || !text || !SAFE_HTTP_URL.test(url)) return text;
+  if (!style.enabled || !text || url.length > MAX_HYPERLINK_LENGTH || !SAFE_HTTP_URL.test(url)) return text;
   return `\x1b]8;;${url}\x1b\\${text}${OSC8_CLOSE}`;
+}
+
+export interface UrlRange {
+  start: number;
+  end: number;
+  url: string;
 }
 
 const HTTP_URL = /\bhttps?:\/\/[^\s<>]+/gi;
@@ -622,12 +629,28 @@ function splitUrlAndTrailing(raw: string): { url: string; trailing: string } {
   return { url, trailing };
 }
 
+/** Character offsets of bare http(s) URLs in `text`, excluding trailing punctuation. */
+export function urlRanges(text: string): UrlRange[] {
+  if (!style.enabled || (!text.includes('http') && !text.includes('HTTP'))) return [];
+  const ranges: UrlRange[] = [];
+  for (const match of text.matchAll(HTTP_URL)) {
+    const start = match.index ?? 0;
+    const { url } = splitUrlAndTrailing(match[0]);
+    if (!url || /^https?:\/\/$/i.test(url) || url.length > MAX_HYPERLINK_LENGTH || !SAFE_HTTP_URL.test(url)) continue;
+    ranges.push({ start, end: start + url.length, url });
+  }
+  return ranges;
+}
+
 /** Wrap bare http(s) URLs in plain text with OSC 8 hyperlinks, keeping trailing punctuation outside. */
 export function linkifyText(text: string): string {
-  if (!style.enabled || (!text.includes('http') && !text.includes('HTTP'))) return text;
-  return text.replace(HTTP_URL, (raw) => {
-    const { url, trailing } = splitUrlAndTrailing(raw);
-    if (!url || /^https?:\/\/$/i.test(url)) return raw;
-    return `${hyperlink(url, url)}${trailing}`;
-  });
+  const ranges = urlRanges(text);
+  if (ranges.length === 0) return text;
+  let out = '';
+  let at = 0;
+  for (const { start, end, url } of ranges) {
+    out += text.slice(at, start) + hyperlink(url, text.slice(start, end));
+    at = end;
+  }
+  return out + text.slice(at);
 }

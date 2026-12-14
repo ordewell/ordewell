@@ -6,7 +6,7 @@ import {
   type FindingSeverity, type HandoffBlock, type HandoffFinding, type SubtreeItemView, type SubtreeReport,
   type SkillLoadBlock, type SubagentBlock, type SubagentStatus, type ThinkingDisplayBlock, type ToolBlock,
 } from '@ordewell/core';
-import { graphemes, linkifyText, pad, sanitize, style, truncate, width, wrap, wrapLines } from './ansi';
+import { graphemes, hyperlink, linkifyText, pad, sanitize, style, truncate, urlRanges, width, wrap, wrapLines } from './ansi';
 import { renderMarkdown } from './markdown';
 
 /*
@@ -168,20 +168,30 @@ function onBand(rows: string[], cols: number): string[] {
   return style.enabled ? band.map((row) => style.band(pad(row, cols))) : band;
 }
 
-/** Wrapped, with each `/name` that loaded a skill painted as the composer paints one being typed. */
+/** Wrapped, with each `/name` that loaded a skill and each `http(s)` URL painted across wrapped slices. */
 function skillPaintedLines(text: string, skills: readonly string[], room: number): string[] {
-  const tokens = loadedSkillTokens(text, skills);
+  const skillSpans = loadedSkillTokens(text, skills).map((token) => ({
+    start: token.start,
+    end: token.end,
+    apply: style.brand,
+  }));
+  const linkSpans = urlRanges(text).map((range) => ({
+    start: range.start,
+    end: range.end,
+    apply: (slice: string) => hyperlink(range.url, slice),
+  }));
+  const spans = [...skillSpans, ...linkSpans].sort((a, b) => a.start - b.start);
   return wrapLines(text, room).map(({ line, start }) => {
     let painted = '';
     let at = 0;
-    for (const token of tokens) {
-      const from = Math.max(token.start - start, at);
-      const to = Math.min(token.end - start, line.length);
+    for (const span of spans) {
+      const from = Math.max(span.start - start, at);
+      const to = Math.min(span.end - start, line.length);
       if (to <= from) continue;
-      painted += linkifyText(line.slice(at, from)) + style.brand(line.slice(from, to));
+      painted += line.slice(at, from) + span.apply(line.slice(from, to));
       at = to;
     }
-    return painted + linkifyText(line.slice(at));
+    return painted + line.slice(at);
   });
 }
 

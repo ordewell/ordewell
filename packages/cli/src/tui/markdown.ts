@@ -129,6 +129,22 @@ function list(items: readonly MarkdownToken[], ctx: Context, marker: (item: Mark
 
 // ── Inline ───────────────────────────────────────────────────────────────────
 
+function linkLabelOf(tokens: readonly MarkdownToken[], openIndex: number): string {
+  let text = '';
+  for (let i = openIndex + 1; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token.type === 'link_close') break;
+    if (token.content) text += token.content;
+  }
+  return text;
+}
+
+/** Avoid linking visible URL text that points to a different target, even if `(href)` is later truncated. */
+function looksLikeDifferentUrl(label: string, href: string): boolean {
+  const trimmed = label.trim();
+  return /^https?:\/\//i.test(trimmed) && trimmed !== href;
+}
+
 /**
  * An inline run as one painted string. Each word is painted on its own: the
  * wrapper breaks rows at spaces, and a style opened before a break would not
@@ -142,12 +158,14 @@ function inline(tokens: readonly MarkdownToken[], base: readonly Paint[], lineBr
   let out = '';
   let href: string | null = null;
   let linkText = '';
+  let linkedLabel = false;
   const emit = (text: string): void => {
     out += paint(text);
     if (href !== null) linkText += text;
   };
 
-  for (const token of tokens) {
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
     switch (token.type) {
       case 'text':
       case 'image':
@@ -175,20 +193,26 @@ function inline(tokens: readonly MarkdownToken[], base: readonly Paint[], lineBr
         const target = token.attrs?.find(([name]) => name === 'href')?.[1] ?? null;
         href = target;
         linkText = '';
+        linkedLabel = false;
         if (target !== null) {
-          active.push(style.underline, (text) => hyperlink(target, text));
+          active.push(style.underline);
+          if (!looksLikeDifferentUrl(linkLabelOf(tokens, i), target)) {
+            active.push((text) => hyperlink(target, text));
+            linkedLabel = true;
+          }
         }
         break;
       }
       case 'link_close':
         if (href !== null) {
-          active.pop();
+          if (linkedLabel) active.pop();
           active.pop();
           // A terminal cannot open what it does not print; a link whose text
           // already is the URL (an autolink) would only say it twice.
           if (linkText !== href) out += paint(' ') + style.grey(`(${hyperlink(href, href)})`);
         }
         href = null;
+        linkedLabel = false;
         break;
       case 'strong_close':
       case 'em_close':

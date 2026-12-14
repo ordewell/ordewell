@@ -1940,4 +1940,18 @@ describe('OSC 8 links in rendered frames (#445)', () => {
       style.enabled = false;
     }
   });
+
+  it('strips raw OSC 8 escapes from planner text before rendering', () => {
+    style.enabled = true;
+    try {
+      const hostile = 'click \x1b]8;;https://evil.example\x1b\\here\x1b]8;;\x1b\\ or \x1b]8;;https://evil.example\x07there\x1b]8;;\x07';
+      const { conversation } = reduce(initialState({ rows: 24, cols: 100, tasks }), reply(hostile)).state;
+      const out = render(initialState({ rows: 24, cols: 100, tasks, conversation })).join('\n');
+      expect(out).not.toContain('https://evil.example');
+      expect(stripAnsi(out)).toContain('here');
+      expect(stripAnsi(out)).toContain('there');
+    } finally {
+      style.enabled = false;
+    }
+  });
 });

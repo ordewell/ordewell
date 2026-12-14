@@ -250,6 +250,12 @@ describe('OSC 8 hyperlinks', () => {
     expect(lines.map(stripAnsi).join('')).toBe(url);
   });
 
+  it('skips OSC 8 wrapping when the URL exceeds 2048 characters', () => {
+    const hugeUrl = `https://example.com/${'a'.repeat(2040)}`;
+    expect(hyperlink(hugeUrl, 'docs')).toBe('docs');
+    expect(linkifyText(`See ${hugeUrl} now`)).toBe(`See ${hugeUrl} now`);
+  });
+
   it('linkifies bare http(s) URLs in plain text without trailing punctuation', () => {
     const out = linkifyText('See (https://example.com/a_(b)).');
     expect(stripAnsi(out)).toBe('See (https://example.com/a_(b)).');

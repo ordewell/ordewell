@@ -284,6 +284,10 @@ describe('renderMarkdown — streaming and nesting', () => {
 
       const [nonHttp] = md('[x](javascript:alert(1)) [y](file:///etc/passwd)', 80);
       expect(nonHttp).not.toContain('\x1b]8;');
+
+      const [spoofed] = md('[https://good.example](https://evil.example)', 80);
+      expect(inkOf(spoofed, 'https://good.example').link).toBeNull();
+      expect(inkOf(spoofed, 'https://evil.example').link).toBe('https://evil.example');
     } finally {
       style.enabled = false;
     }
