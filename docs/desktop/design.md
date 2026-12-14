@@ -1615,10 +1615,12 @@ A VS Code holder
     window nothing), reads its run from the session list's `run` entry, not
     its saved status: *Running n/m* while its run is live in this
     daemon, and *Running* without counts while another host holds it, which
-    can trail that host by a heartbeat. The list is read again every 5 s while such a row is
+    can trail that host by a heartbeat. A live run reads as Running; with none,
+    a `planner` entry (a planner turn or compaction in flight in a session this
+    daemon holds) reads as *Planning*. The list is read again every 5 s while such a row is
     live and every 15 s otherwise, never while the window is hidden or the
-    daemon away. A read that fails keeps the rows, but drops the Running it can
-    no longer vouch for.
+    daemon away. A read that fails keeps the rows, but drops the Running or
+    Planning it can no longer vouch for.
 - **Actions.**
   - Click a row to switch session: the planner tab, the plan panel and the
     session's tabs swap.
@@ -1713,7 +1715,7 @@ Compact card) carries the word in its accessible name and its tooltip.
 | Word | Shape | Colour token | From core |
 |---|---|---|---|
 | Not started | ○ hollow circle | `--ow-status-idle` | `todo` |
-| Planning | ○ hollow circle, pulsing, never turning | `--ow-status-running` | not a task status: the open session's row in the Sessions sidebar while the planner works on it |
+| Planning | ○ hollow circle, pulsing, never turning | `--ow-status-running` | not a task status: a row in the Sessions sidebar while the planner works on it, read from the open session's own socket or from the list's `planner` entry |
 | Running | ◐ half-filled circle, turning | `--ow-status-running` | `running`; `quiet` adds "quiet for 4m" (core's *Stalled*) |
 | Needs you | ◆ the *Needs you* glyph | `--ow-status-attention` | `awaiting`, or any task with an escalation |
 | Passed | ✓ filled circle with check | `--ow-status-passed` | `done` with its verdict |

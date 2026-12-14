@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { DaemonCallResult } from '../../../shared/bridge';
 import { parseSessions, type SessionRow } from '../../sessions';
 
-/** How soon the list is read again while a row it speaks for has a run live: its row should settle soon after the run does. */
+/** How soon the list is read again while a row it speaks for has a run or its planner live: its row should settle soon after the run does. */
 export const LIVE_LIST_MS = 5_000;
 /** How soon otherwise: a run another window or host starts in a session not open here sends this one no frame to say so. */
 export const IDLE_LIST_MS = 15_000;
@@ -27,6 +27,7 @@ export function forgetSessionLists(): void {
 function withoutRun(row: SessionRow): SessionRow {
   const saved = { ...row };
   delete saved.run;
+  delete saved.planner;
   return saved;
 }
 
@@ -66,10 +67,10 @@ export function useSessionList(workspace: string, connected: boolean, ownId: str
       if (disposed) return;
       setListed((prev) => {
         if (Array.isArray(answer) || prev?.workspace !== workspace || !Array.isArray(prev.sessions)) return { workspace, sessions: answer };
-        // A read that failed keeps the rows it had, which are still saved as they say, but no run it can no longer vouch for.
+        // A read that failed keeps the rows it had, which are still saved as they say, but no run or planner activity it can no longer vouch for.
         return { workspace, sessions: prev.sessions.map(withoutRun) };
       });
-      otherLive = Array.isArray(answer) && answer.some((s) => s.run && s.id !== ownRef.current);
+      otherLive = Array.isArray(answer) && answer.some((s) => (s.run || s.planner) && s.id !== ownRef.current);
       if (again) { again = false; read(); } else schedule();
     };
     function read(): void {

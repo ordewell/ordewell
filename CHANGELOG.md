@@ -8,8 +8,17 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- In the terminal app, `http` and `https` links in chat messages are wrapped in
+  OSC 8 terminal hyperlinks so supported terminals open them on click without
+  changing wrapping or column alignment.
+
 ### Fixed
 
+- The desktop sidebar keeps the pulsing Planning circle on a session whose
+  planner is still working after you switch to another session, instead of
+  showing it as idle.
 - The desktop app now keeps the planner (runner, model and effort) and Parallel
   tasks across a restart or an update. They are saved to `~/.ordewell/.env`, as
   the CLI and the TUI already did, and a pick made in the app replaces an older

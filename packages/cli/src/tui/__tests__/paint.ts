@@ -18,6 +18,7 @@ export interface Ink {
   underline: boolean;
   strike: boolean;
   inverse: boolean;
+  link: string | null;
 }
 
 export interface PaintedCell {
@@ -39,6 +40,7 @@ const blank = (): Ink => ({
   underline: false,
   strike: false,
   inverse: false,
+  link: null,
 });
 
 const sameInk = (a: Ink, b: Ink): boolean =>
@@ -49,7 +51,8 @@ const sameInk = (a: Ink, b: Ink): boolean =>
   && a.italic === b.italic
   && a.underline === b.underline
   && a.strike === b.strike
-  && a.inverse === b.inverse;
+  && a.inverse === b.inverse
+  && a.link === b.link;
 
 const FOREGROUND: Record<number, string> = {
   30: 'black', 31: 'red', 32: 'green', 33: 'yellow', 34: 'blue', 35: 'magenta', 36: 'cyan', 37: 'white',
@@ -104,6 +107,8 @@ function applySgr(params: string, ink: Ink): void {
 const SGR = /^\x1b\[([0-9;]*)m/;
 // eslint-disable-next-line no-control-regex
 const CSI = /^\x1b\[[0-?]*[ -/]*[@-~]/;
+// eslint-disable-next-line no-control-regex
+const OSC8 = /^\x1b\]8;;([^\x00-\x1f\x7f-\x9f]*)\x1b\\/;
 
 /** Every visible character in `line`, with the style it is drawn in. */
 export function cells(line: string): PaintedCell[] {
@@ -113,6 +118,12 @@ export function cells(line: string): PaintedCell[] {
   while (i < line.length) {
     if (line[i] === '\x1b') {
       const rest = line.slice(i);
+      const osc8 = OSC8.exec(rest);
+      if (osc8) {
+        ink.link = osc8[1] || null;
+        i += osc8[0].length;
+        continue;
+      }
       const sgr = SGR.exec(rest);
       if (sgr) {
         applySgr(sgr[1], ink);

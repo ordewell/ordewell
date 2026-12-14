@@ -16,7 +16,7 @@ const CLI_VERSION = cliPackage.version;
 // eslint-disable-next-line no-control-regex
 const ANY_ESCAPE = /\x1b(?:\][\s\S]*?(?:\x07|\x1b\\|$)|\[[0-?]*[ -/]*[@-~]?|[ -/]*[0-~]?)/g;
 // eslint-disable-next-line no-control-regex
-const PAINT_ESCAPE = /^\x1b\[[0-9;]*[mGK]$/;
+const PAINT_ESCAPE = /^(?:\x1b\[[0-9;]*[mGK]|\x1b\]8;;(?:https?:[^\x00-\x1f\x7f-\x9f]*)?\x1b\\)$/i;
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHAR = /[\x00-\x1f\x7f-\x9f]/;
 
@@ -1912,5 +1912,46 @@ describe('queued prompts with the conversation', () => {
     expect(bubble).toBeGreaterThan(rows.findIndex((r) => r.startsWith('○ Bash(npm test)')));
     expect(rows[bodyRows(state) - 1]).toBe('Planner ctx 900');
     expect(bubble).toBeLessThan(bodyRows(state) - 1);
+  });
+});
+
+describe('OSC 8 links in rendered frames (#445)', () => {
+  it('keeps the pane divider aligned and selection highlights accurate when chat contains a link', () => {
+    style.enabled = true;
+    try {
+      const conversation = chatOf(['planner', 'Open [docs](https://example.com/guide) now']);
+      const baseState = initialState({ rows: 24, cols: 100, tasks, conversation });
+      const selected = {
+        ...baseState,
+        selection: { pane: 'chat' as const, anchor: { row: 1, col: 1 }, head: { row: 20, col: 40 } },
+      };
+      for (const out of [render(baseState), render(selected)]) {
+        const dividers = out
+          .filter((line) => stripAnsi(line).includes('│'))
+          .map((line) => width(line.slice(0, line.indexOf('│'))));
+        expect(new Set(dividers)).toEqual(new Set([53]));
+        for (const line of out) {
+          expect(width(line)).toBeLessThanOrEqual(100);
+          for (const escape of line.match(ANY_ESCAPE) ?? []) expect(escape).toMatch(PAINT_ESCAPE);
+        }
+      }
+      expect(render(baseState).join('\n')).toContain('\x1b]8;;https://example.com/guide\x1b\\');
+    } finally {
+      style.enabled = false;
+    }
+  });
+
+  it('strips raw OSC 8 escapes from planner text before rendering', () => {
+    style.enabled = true;
+    try {
+      const hostile = 'click \x1b]8;;https://evil.example\x1b\\here\x1b]8;;\x1b\\ or \x1b]8;;https://evil.example\x07there\x1b]8;;\x07';
+      const { conversation } = reduce(initialState({ rows: 24, cols: 100, tasks }), reply(hostile)).state;
+      const out = render(initialState({ rows: 24, cols: 100, tasks, conversation })).join('\n');
+      expect(out).not.toContain('https://evil.example');
+      expect(stripAnsi(out)).toContain('here');
+      expect(stripAnsi(out)).toContain('there');
+    } finally {
+      style.enabled = false;
+    }
   });
 });

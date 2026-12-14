@@ -771,17 +771,27 @@ export interface SessionRunActivity {
   total?: number;
 }
 
+/**
+ * A session's planner as the daemon finds it when it answers the list: a turn
+ * or a compaction in flight, which neither the saved `status` nor `run` says.
+ * Only a session this daemon holds carries it.
+ */
+export interface SessionPlannerActivity {
+  live: true;
+}
+
 /** Another live host that has a listed session open (ADR-0049): its lease's process and what kind of host it is. */
 export type SessionHolder = Pick<SessionHeld['holder'], 'pid' | 'host'>;
 
 /**
  * A listed session: its saved record, and `run` while it is at work. No `run` means none, or a daemon that predates it.
+ * `planner` is set while its planner is at work, apart from `run`, which means a live run.
  * `connected` is the other machines on it, told only to a caller on the machine doing the work.
  * `heldBy` is the live host that has it open, when that is not this daemon.
  * `dataBytes` is what its data dir holds on disk, its logs and its children's:
  * absent from a daemon older than it.
  */
-export type SessionListEntry = SessionMeta & { run?: SessionRunActivity; connected?: ConnectedMachine[]; heldBy?: SessionHolder; dataBytes?: number };
+export type SessionListEntry = SessionMeta & { run?: SessionRunActivity; planner?: SessionPlannerActivity; connected?: ConnectedMachine[]; heldBy?: SessionHolder; dataBytes?: number };
 
 export type SessionListResponse = SessionListEntry[];
 

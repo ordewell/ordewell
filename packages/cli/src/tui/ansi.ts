@@ -33,7 +33,15 @@ const HAS_CONTROL = /[\x00-\x1f\x7f-\x9f]/;
 
 /** The escapes a painted frame is allowed to carry — see `paintOnly`. */
 // eslint-disable-next-line no-control-regex
-const PAINT_ESCAPE = /^\x1b\[[0-9;]*[mGK]$/;
+export const PAINT_ESCAPE = /^\x1b\[[0-9;]*[mGK]$/;
+
+// eslint-disable-next-line no-control-regex
+const SAFE_HTTP_URL = /^https?:[^\x00-\x1f\x7f-\x9f]*$/i;
+const MAX_HYPERLINK_LENGTH = 2048;
+const OSC8_CLOSE = '\x1b]8;;\x1b\\';
+/** Safe OSC 8 hyperlink open/close sequences allowed out to the tty. */
+// eslint-disable-next-line no-control-regex
+export const OSC8_ESCAPE = /^\x1b\]8;;(?:https?:[^\x00-\x1f\x7f-\x9f]*)?\x1b\\$/i;
 
 export function stripAnsi(text: string): string {
   return text.replace(ESCAPE, '');
@@ -79,13 +87,25 @@ export function sanitize(text: string): string {
  */
 export function paintOnly(line: string): string {
   if (!HAS_CONTROL.test(line)) return line;
-  return line
+  let linkOpen = false;
+  const cleaned = line
     .split(ESCAPE_SPLIT)
-    .map((piece) =>
-      piece.startsWith('\x1b')
-        ? (PAINT_ESCAPE.test(piece) ? piece : '')
-        : piece.replace(CONTROL_IN_ROW, ''))
+    .map((piece) => {
+      if (!piece.startsWith('\x1b')) return piece.replace(CONTROL_IN_ROW, '');
+      if (PAINT_ESCAPE.test(piece)) return piece;
+      if (OSC8_ESCAPE.test(piece)) {
+        if (piece === OSC8_CLOSE) {
+          if (!linkOpen) return '';
+          linkOpen = false;
+          return piece;
+        }
+        linkOpen = true;
+        return piece;
+      }
+      return '';
+    })
     .join('');
+  return linkOpen ? `${cleaned}${OSC8_CLOSE}` : cleaned;
 }
 
 /**
@@ -203,11 +223,17 @@ export function truncate(text: string, max: number): string {
 
   let out = '';
   let used = 0;
-  // Whether the retained text ends inside a style. The cut closes it, so a
-  // caller appending to the row does not inherit the colour of what was cut.
+  // Whether the retained text ends inside a style or hyperlink. The cut closes
+  // both, so a caller appending to the row inherits neither.
   let painted = false;
+  let linked = false;
   for (const part of text.split(ESCAPE_SPLIT)) {
     if (part.startsWith('\x1b')) {
+      if (OSC8_ESCAPE.test(part)) {
+        out += part;
+        linked = part !== OSC8_CLOSE;
+        continue;
+      }
       const sgr = SGR.exec(part);
       if (!sgr) continue;
       out += part;
@@ -217,12 +243,12 @@ export function truncate(text: string, max: number): string {
     }
     for (const char of graphemes(part)) {
       const w = stringWidth(char);
-      if (used + w > max - 1) return `${out}…${painted ? '\x1b[0m' : ''}`;
+      if (used + w > max - 1) return `${out}…${linked ? OSC8_CLOSE : ''}${painted ? '\x1b[0m' : ''}`;
       out += char;
       used += w;
     }
   }
-  return `${out}…${painted ? '\x1b[0m' : ''}`;
+  return `${out}…${linked ? OSC8_CLOSE : ''}${painted ? '\x1b[0m' : ''}`;
 }
 
 export function pad(text: string, target: number): string {
@@ -255,13 +281,19 @@ function chopWord(piece: string, max: number): string[] {
   // like text, a chunk boundary could fall inside `\x1b[0m`, leaving a
   // truncated sequence on one row and its tail printed as text on the next.
   let active: string[] = [];
+  let activeLink: string | null = null;
   const startChunk = (ch: string, w: number): void => {
-    chunks.push(cur);
-    cur = active.join('') + ch;
+    chunks.push(activeLink ? `${cur}${OSC8_CLOSE}` : cur);
+    cur = `${active.join('')}${activeLink ?? ''}${ch}`;
     curWidth = w;
   };
   for (const part of piece.split(ESCAPE_SPLIT)) {
     if (part.startsWith('\x1b')) {
+      if (OSC8_ESCAPE.test(part)) {
+        activeLink = part === OSC8_CLOSE ? null : part;
+        cur += part;
+        continue;
+      }
       // eslint-disable-next-line no-control-regex
       const sgr = /^\x1b\[([0-9;]*)m$/.exec(part);
       if (sgr) {
@@ -547,3 +579,78 @@ export const style = {
    */
   bandGrey: colour('38;5;245'),
 };
+
+/**
+ * Wrap `text` in an OSC 8 hyperlink for `url` when colour/rich output is
+ * enabled and `url` is an http(s) address without control characters.
+ */
+export function hyperlink(url: string, text: string): string {
+  if (!style.enabled || !text || url.length > MAX_HYPERLINK_LENGTH || !SAFE_HTTP_URL.test(url)) return text;
+  return `\x1b]8;;${url}\x1b\\${text}${OSC8_CLOSE}`;
+}
+
+export interface UrlRange {
+  start: number;
+  end: number;
+  url: string;
+}
+
+const HTTP_URL = /\bhttps?:\/\/[^\s<>]+/gi;
+const TRAILING_PUNCT = /[.,;:!?'"`]+$/;
+const CLOSING_PAIR: Record<string, string> = { ')': '(', ']': '[', '}': '{' };
+
+function countChar(text: string, ch: string): number {
+  let count = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === ch) count += 1;
+  }
+  return count;
+}
+
+function splitUrlAndTrailing(raw: string): { url: string; trailing: string } {
+  let url = raw;
+  let trailing = '';
+  for (;;) {
+    const punct = TRAILING_PUNCT.exec(url);
+    if (punct) {
+      trailing = punct[0] + trailing;
+      url = url.slice(0, -punct[0].length);
+      continue;
+    }
+    const last = url[url.length - 1];
+    const open = last ? CLOSING_PAIR[last] : undefined;
+    if (open && countChar(url, last) > countChar(url, open)) {
+      trailing = last + trailing;
+      url = url.slice(0, -1);
+      continue;
+    }
+    break;
+  }
+  return { url, trailing };
+}
+
+/** Character offsets of bare http(s) URLs in `text`, excluding trailing punctuation. */
+export function urlRanges(text: string): UrlRange[] {
+  if (!style.enabled || (!text.includes('http') && !text.includes('HTTP'))) return [];
+  const ranges: UrlRange[] = [];
+  for (const match of text.matchAll(HTTP_URL)) {
+    const start = match.index ?? 0;
+    const { url } = splitUrlAndTrailing(match[0]);
+    if (!url || /^https?:\/\/$/i.test(url) || url.length > MAX_HYPERLINK_LENGTH || !SAFE_HTTP_URL.test(url)) continue;
+    ranges.push({ start, end: start + url.length, url });
+  }
+  return ranges;
+}
+
+/** Wrap bare http(s) URLs in plain text with OSC 8 hyperlinks, keeping trailing punctuation outside. */
+export function linkifyText(text: string): string {
+  const ranges = urlRanges(text);
+  if (ranges.length === 0) return text;
+  let out = '';
+  let at = 0;
+  for (const { start, end, url } of ranges) {
+    out += text.slice(at, start) + hyperlink(url, text.slice(start, end));
+    at = end;
+  }
+  return out + text.slice(at);
+}
