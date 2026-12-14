@@ -5,7 +5,8 @@ import type { VsCodeConfig } from '../../adapters/VsCodeConfig';
 import type { RunnerRegistry } from '@ordewell/core';
 import type { ChatViewProvider } from '../../providers/ChatViewProvider';
 
-function depsWith(enabledRunners: RunnerId[], planRunners: RunnerId[] = ['claude-code']): PlanManagerDeps {
+/** `enabledRunners` is the default; `held` the window's session's own list (ADR-0086), none unless given. */
+function depsWith(enabledRunners: RunnerId[], planRunners: RunnerId[] = ['claude-code'], held?: RunnerId[]): PlanManagerDeps {
   const plan: LegacyPlanState = {
     tasks: [],
     generatedAt: new Date().toISOString(),
@@ -15,6 +16,7 @@ function depsWith(enabledRunners: RunnerId[], planRunners: RunnerId[] = ['claude
   };
   return {
     config: { enabledRunners } as unknown as VsCodeConfig,
+    session: { enabledRunnerList: () => held },
     runnerRegistry: {
       get: (id: string) => id === 'claude-code' || id === 'opencode',
     } as unknown as RunnerRegistry,
@@ -24,6 +26,11 @@ function depsWith(enabledRunners: RunnerId[], planRunners: RunnerId[] = ['claude
 }
 
 describe('resolveRunnerSet', () => {
+  it("assigns from the window's own list once its session holds one, not from the default", () => {
+    const deps = depsWith(['claude-code'], [], ['opencode']);
+    expect(resolveRunnerSet(deps, ['claude-code'])).toEqual(['opencode']);
+  });
+
   it('uses pendingRunners when provided and valid', () => {
     const deps = depsWith(['claude-code', 'opencode']);
     expect(resolveRunnerSet(deps, ['claude-code'])).toEqual(['claude-code']);

@@ -173,7 +173,8 @@ describe('VS Code keyless first-run process boundary', () => {
       notifications: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), confirm: async () => undefined },
       getCurrentPlan: () => plan, setCurrentPlan: (value) => { plan = value; },
       getCurrentGoal: () => goal, setCurrentGoal: (value) => { goal = value; },
-      isGeneratingPlan: () => session.isPlannerBusy, persistState: () => {}, saveCurrentSession: () => null, sendRunSettings: () => {}, log: () => {},
+      isGeneratingPlan: () => session.isPlannerBusy, persistState: () => {}, saveCurrentSession: () => null, sendRunSettings: () => {}, sendRunners: () => {}, log: () => {},
+      settingsService: new SettingsService(),
     };
     return { deps, session, runner, messages, config };
   }

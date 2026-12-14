@@ -37,8 +37,10 @@ function type(...values: (string | undefined)[]): void {
   for (const value of values) showInputBox.mockImplementationOnce(async () => value);
 }
 
-function harness(options: { planner?: string; auth?: 'signed-in' | 'signed-out'; unusable?: string } = {}) {
+/** `held`: the window's session's own runner list (ADR-0086); it holds none otherwise. */
+function harness(options: { planner?: string; auth?: 'signed-in' | 'signed-out'; unusable?: string; held?: string[] } = {}) {
   registerCommand.mockClear();
+  let held = options.held;
   const settingsService = new SettingsService();
   settingsService.updateEnabledRunners(() => ['claude-code']);
   const deps = {
@@ -55,13 +57,17 @@ function harness(options: { planner?: string; auth?: 'signed-in' | 'signed-out';
         : { usable: true, auth: { state: options.auth ?? 'signed-out' } })),
     },
     modelResolver: { forgetRunnerModels: vi.fn() },
-    session: { plannerSettingsChanged: vi.fn() },
+    session: {
+      plannerSettingsChanged: vi.fn(),
+      enabledRunnerList: () => held && [...held],
+      chooseRunners: (list: readonly string[]) => { held = [...list]; },
+    },
     loginRunner: vi.fn(async () => {}),
     accountsChanged: vi.fn(),
   };
   registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, deps as unknown as CommandDeps);
   const command = registerCommand.mock.calls.find(([id]) => id === 'ordewell.manageAccounts')?.[1] as () => Promise<void>;
-  return { command, deps, enabled: () => settingsService.getEnabledRunners() };
+  return { command, deps, enabled: () => settingsService.getEnabledRunners(), held: () => held };
 }
 
 afterEach(() => {
@@ -94,6 +100,19 @@ describe('Ordewell: Manage accounts…, adding one', () => {
     expect(h.deps.modelResolver.forgetRunnerModels).toHaveBeenCalledWith('claude-code:work');
     expect(h.deps.accountsChanged).toHaveBeenCalledOnce();
     expect(showErrorMessage).not.toHaveBeenCalled();
+  });
+
+  // ADR-0086: adding one is a change the user makes in this window.
+  it("switches the account on in this window's own list, which becomes the default", async () => {
+    const h = harness({ held: ['codex'] });
+    pick('Add account');
+    pick('Claude Code');
+    type('Work', '');
+
+    await h.command();
+
+    expect(h.held()).toEqual(['codex', 'claude-code:work']);
+    expect(h.enabled()).toEqual(['codex', 'claude-code:work']);
   });
 
   it('offers only the agents that take accounts', async () => {
@@ -379,6 +398,35 @@ describe('Ordewell: Manage accounts…, an account held', () => {
     await h.command();
 
     expect(h.enabled()).toEqual([]);
+    expect(showInformationMessage.mock.calls[0][0]).toContain('No runner is enabled now: switch one on in the Runners list.');
+  });
+
+  // ADR-0086: a removal changes the default alone; a list keeps the id, left out wherever it is read.
+  it("takes the account out of the default and leaves this window's list as it was", async () => {
+    held();
+    const h = harness({ held: ['claude-code', 'claude-code:work'] });
+    h.deps.settingsService.updateEnabledRunners(() => ['claude-code', 'claude-code:work']);
+    pick('Claude Code · Work');
+    pick('Remove');
+    showWarningMessage.mockImplementationOnce(async () => 'Remove');
+
+    await h.command();
+
+    expect(h.enabled()).toEqual(['claude-code']);
+    expect(h.held()).toEqual(['claude-code', 'claude-code:work']);
+    expect(showInformationMessage.mock.calls[0][0]).not.toContain('No runner is enabled now');
+  });
+
+  it('says no runner is left when this window had only the account on', async () => {
+    held();
+    const h = harness({ held: ['claude-code:work'] });
+    pick('Claude Code · Work');
+    pick('Remove');
+    showWarningMessage.mockImplementationOnce(async () => 'Remove');
+
+    await h.command();
+
+    expect(h.enabled()).toEqual(['claude-code']);
     expect(showInformationMessage.mock.calls[0][0]).toContain('No runner is enabled now: switch one on in the Runners list.');
   });
 });

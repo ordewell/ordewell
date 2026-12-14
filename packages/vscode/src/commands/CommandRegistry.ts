@@ -18,7 +18,7 @@ import { SecretStore, type ApiProvider } from '../adapters/SecretStore';
 import { configureModelAllowlist } from './configureModelAllowlist';
 import { manageAccounts, type AccountsDeps } from './accounts';
 import { registerContainers, type ContainersDeps } from './containers';
-import { toggleRunner } from './enabledRunners';
+import { seedSavedRunners, takeDefaultRunners, toggleRunner, windowRunners } from './enabledRunners';
 import { pickSession, recordSessionOpen } from './sessionPicker';
 import { executeUserCommand, forceStartPastGate, handleNewSession, markTaskByHand, skipTaskByHand } from '../plan/PlanManager';
 
@@ -49,6 +49,8 @@ export interface CommandDeps {
   saveCurrentSession: () => string | null;
   /** Push this window's run settings after its session is loaded or replaced (ADR-0030). */
   sendRunSettings: () => void;
+  /** Draw the runners this window's session has on, after it was loaded or replaced (ADR-0086). */
+  sendRunners: () => void;
   /** Release the oldest prompt held while the planner was busy, once it no longer is. */
   sendNextHeldPrompt: () => void;
   log: (msg: string) => void;
@@ -116,6 +118,7 @@ function applyLoadedSession(
   deps: CommandDeps,
 ): boolean {
   try {
+    seedSavedRunners(deps, loaded.plan, loaded.meta.id);
     deps.session.loadPlan(loaded.plan, loaded.meta.goal, deps.fsAdapter.getWorkspaceRoot(), { sessionId: loaded.meta.id });
   } catch (err) {
     vscode.window.showErrorMessage(`Failed to load session: ${err instanceof Error ? err.message : String(err)}`);
@@ -131,8 +134,9 @@ function applyLoadedSession(
   // from the session, so isolation marks and a pending checkpoint come with it.
   deps.chatProvider.adoptRun(deps.session.runSnapshot());
   saveState(loaded.plan, deps.fsAdapter.getWorkspaceRoot(), loaded.meta.id);
-  // The Run block now speaks for the session just loaded, not the outgoing one.
+  // The Run block and the runner pills now speak for the session just loaded, not the outgoing one.
   deps.sendRunSettings();
+  deps.sendRunners();
   return true;
 }
 
@@ -171,7 +175,7 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
         const all = deps.runnerRegistry.list();
         const installed = new Set(await deps.runnerInstallation.filterInstalled(all.map(({ manifest }) => manifest.name)));
         const runners = all.filter(({ manifest }) => installed.has(manifest.name));
-        const enabled = deps.config.enabledRunners;
+        const enabled = windowRunners(deps);
         const items = runners.map((r) => ({
           label: `${r.manifest.displayName}: ${enabled.includes(r.manifest.name) ? 'ON' : 'OFF'}`,
           value: r.manifest.name,
@@ -184,6 +188,8 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
 
       const { enabled, keptLast } = await toggleRunner(
         {
+          session: deps.session,
+          runnerRegistry: deps.runnerRegistry,
           settingsService: deps.settingsService,
           config: deps.config,
           sendRunnerAndModels: deps.sendRunnerAndModels,
@@ -442,6 +448,8 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
         // Full core reset so the cleared plan can't resurface from the
         // Session's PlanStore or a still-live planner conversation.
         deps.session.reset();
+        takeDefaultRunners(deps);
+        deps.sendRunners();
         deps.setCurrentPlan(createEmptyPlan());
         deps.chatProvider.setState('empty');
         deps.chatProvider.conversation.reset();

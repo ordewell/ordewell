@@ -11,7 +11,7 @@ import { SecretStore } from '../../adapters/SecretStore';
 import { __setConfig, __resetConfig } from '../../test/vscode.mock';
 
 function config(aiProvider: PlannerBackendId, apiKey: string, planningModel: string, openaiCompatibleBaseUrl = ''): VsCodeConfig {
-  return { aiProvider, getProviderApiKey: () => apiKey, planningModel, orchestratorModel: '', openaiCompatibleBaseUrl } as unknown as VsCodeConfig;
+  return { aiProvider, getProviderApiKey: () => apiKey, planningModel, orchestratorModel: '', openaiCompatibleBaseUrl, enabledRunners: ['claude-code'] } as unknown as VsCodeConfig;
 }
 
 /**
@@ -157,6 +157,8 @@ describe('a turn refused because the planner is signed out', () => {
     });
     const session = {
       sessionId: 's1',
+      enabledRunnerList: () => undefined,
+      chooseRunners: vi.fn(),
       continueConversation: vi.fn(async () => { throw refusal(); }),
       forceSendPrompt: vi.fn(async () => { throw refusal(); }),
     };
@@ -172,6 +174,7 @@ describe('a turn refused because the planner is signed out', () => {
       isGeneratingPlan: () => false,
       persistState: vi.fn(),
       saveCurrentSession: vi.fn(),
+      settingsService: { getEnabledRunners: () => undefined, updateEnabledRunners: vi.fn() },
       log: vi.fn(),
     } as unknown as PlanManagerDeps;
     return { session, chatProvider, deps };

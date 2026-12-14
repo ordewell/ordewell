@@ -114,7 +114,7 @@ async function host(secrets: Record<string, string> = {}) {
   const discovery = new ModelDiscovery({
     vscodeApi: { window: { showWarningMessage: vi.fn() } } as never,
     config, runnerRegistry: registry, runnerInstallation: installation, modelResolver,
-    chatProvider: chatProvider as never, modelAllowlist: () => ({}), secretStore,
+    chatProvider: chatProvider as never, enabledRunners: () => config.enabledRunners, modelAllowlist: () => ({}), secretStore,
     log: () => {}, refreshPlannerState: async () => {}, onApiKeySaved: async () => { modelResolver.invalidate(); },
   } satisfies ModelDiscoveryDeps);
   const hook = (name: string) => registry.getManifest(name)!.modelDiscovery.acp!.credentials!;
