@@ -4,6 +4,7 @@ import { readSavedPatch } from './taskDiffRead';
 import { afterAllReader } from './AfterAll';
 import { savedPatchOf } from '../models/Handoff';
 import { createAiService, type IAiService } from './AiService';
+import { resolveWorkspaceEnv, workspaceEnvOf } from './workspaceEnv';
 import type { PlannerContextDeps } from './plannerContextBudget';
 import { PlannerBackend } from './PlannerBackend';
 import type { TaskOp } from './TaskOps';
@@ -373,6 +374,14 @@ export interface SessionDeps {
   delegationOffered?: boolean;
   /** What a test puts in a child's deps, in place of what a real child is built with. */
   childDeps?: (task: Task) => Partial<SessionDeps>;
+  /**
+   * Variables every process this session and its children spawn starts with,
+   * under the workspace's own (ADR-0016): a daemon's word for this session's
+   * planner (ADR-0085), which a coding agent's key route reads to choose the
+   * vendor whose key it hands, in place of the default its own environment
+   * holds. Read at each spawn. Absent, the host's environment alone stands.
+   */
+  spawnEnv?: () => Readonly<Record<string, string>>;
 }
 
 /** What the supervisor reads on a refusal its own wake-up turn at Act asked for. */
@@ -444,9 +453,10 @@ export function createSession(deps: SessionDeps): Session {
     autoCompaction: () => deps.settings().plannerAutoCompaction !== false,
     images: windows.images,
   };
+  const spawnEnv = deps.spawnEnv;
   const backend = new PlannerBackend(deps.aiService
     ? { pinned: deps.aiService, busy }
-    : { provider: () => deps.config.aiProvider, create: () => createAiService(deps.config, { workspaceRoot: deps.workspaceRoot, mcpServer, turnBudgets, openLease: (signal: AbortSignal): Promise<OpenLease> | undefined => session.openTurnLease(signal), ...plannerContext }), busy });
+    : { provider: () => deps.config.aiProvider, create: () => createAiService(deps.config, { workspaceRoot: deps.workspaceRoot, mcpServer, turnBudgets, openLease: (signal: AbortSignal): Promise<OpenLease> | undefined => session.openTurnLease(signal), ...plannerContext, ...(spawnEnv ? { workspaceEnv: async (cwd: string) => ({ ...spawnEnv(), ...(await workspaceEnvOf(cwd)) }) } : {}) }), busy });
   const aiService = () => backend.current();
   const store = new PlanStore();
   // A caller that swaps the log's store keeps the disk untouched, so no output file is made either.
@@ -521,6 +531,12 @@ export function createSession(deps: SessionDeps): Session {
     isolation: deps.isolation ?? position.isolation,
     registry: deps.registry,
     workspaceRoot: deps.workspaceRoot,
+    ...(spawnEnv ? {
+      workspaceEnv: async (cwd: string) => {
+        const resolved = await resolveWorkspaceEnv(cwd);
+        return { ...resolved, env: { ...spawnEnv(), ...resolved.env } };
+      },
+    } : {}),
     ...position.run(),
     ...(execution ? { execution } : {}),
     startRefused: (why) => session.startRefused(why),
@@ -2789,7 +2805,7 @@ export class Session {
 
   private saveFork(dialogue: ForkedDialogue, alsoAttached: readonly Attachment[] = []): ConversationFork {
     const sessionId = mintSessionId();
-    const plan = forkPlanState(this.plan!, this.store.planTasks, dialogue, new Date().toISOString());
+    const plan = forkPlanState(this.plan!, this.store.planTasks, dialogue, new Date().toISOString(), this.plannerValue);
     // Before the save: a fork is listed only once the files its transcript and its tasks name are its own.
     // A rewind keeps the tasks as they are, so a task may hold a file sent after the message it rewound to.
     const attachments = [

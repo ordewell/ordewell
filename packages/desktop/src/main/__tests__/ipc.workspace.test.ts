@@ -95,6 +95,58 @@ describe('a window\'s daemon calls name its workspace', () => {
 });
 
 /**
+ * A joined session's planner choice is its holder's (ADR-0085, ADR-0063 H8):
+ * the picker's reads and writes for it go to the daemon that plans it, and a
+ * call that names no session, or one the window did not join, stays here.
+ */
+describe('a joined session\'s planner calls go to its holder', () => {
+  const local: string[] = [];
+  const held: string[] = [];
+
+  beforeEach(() => {
+    handlers.clear();
+    local.length = 0;
+    held.length = 0;
+    const proxyOf = (into: string[]) => ({
+      call: (request: { path: string }) => { into.push(request.path); return Promise.resolve({ ok: true, status: 200, body: {} }); },
+      stream: () => () => undefined,
+    });
+    const holder = proxyOf(held);
+    const inert = (): unknown => new Proxy(() => inert(), { get: (_target, key) => (key === 'then' ? undefined : inert()) });
+    registerIpc({
+      appVersion: '0', contract: 1, devOrigin: undefined,
+      daemon: inert(), recents: inert(), projects: inert(), prefs: inert(), updates: inert(), notifications: inert(), terminals: inert(),
+      windows: { contextOf: () => ({ kind: 'workspace', path: '/b' }), openWelcome: () => undefined, broadcast: () => undefined },
+      proxy: proxyOf(local),
+      holders: { route: (_sender: number, sessionId: string | undefined) => (sessionId === 'joined' ? holder : undefined) },
+      remotes: inert(),
+      sshHosts: () => [],
+    } as unknown as IpcDeps);
+  });
+
+  const event = { senderFrame: { parent: null, url: 'app://renderer/index.html' }, sender: { id: 1, on: () => undefined, isDestroyed: () => false, send: () => undefined } } as unknown as IpcMainInvokeEvent;
+  const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)!(event, ...args);
+
+  it('reads and sets the planner of the joined session at the holder', async () => {
+    await invoke(CHANNELS.daemonCall, 'settings.get', { workspace: '/b', sessionId: 'joined' });
+    await invoke(CHANNELS.daemonCall, 'models.list', { workspace: '/b', cached: '1', sessionId: 'joined' });
+    await invoke(CHANNELS.daemonCall, 'settings.update', undefined, { env: { AI_PROVIDER: 'codex' }, workspace: '/b', sessionId: 'joined' });
+
+    expect(held).toEqual(['/api/settings?workspace=%2Fb&sessionId=joined', '/api/models?workspace=%2Fb&cached=1&sessionId=joined', '/api/settings']);
+    expect(local).toEqual([]);
+  });
+
+  it('keeps a call naming no session, or one the window holds here, on the app\'s own daemon', async () => {
+    await invoke(CHANNELS.daemonCall, 'settings.get', { workspace: '/b' });
+    await invoke(CHANNELS.daemonCall, 'settings.get', { workspace: '/b', sessionId: 'own' });
+    await invoke(CHANNELS.daemonCall, 'settings.update', undefined, { env: { AI_PROVIDER: 'codex' }, workspace: '/b' });
+
+    expect(held).toEqual([]);
+    expect(local).toHaveLength(3);
+  });
+});
+
+/**
  * A window on another machine (ADR-0084): every call and socket goes to that
  * machine's daemon, and nothing it asks for acts on this one (M10).
  */

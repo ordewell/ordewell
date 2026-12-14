@@ -1,5 +1,6 @@
 import { type PlannerBackendId, BaseConfig, DEFAULT_RUNNERS, defaultEnabledRunners, isApiProvider, normalizeGeminiModel } from '@ordewell/core';
 import type { ConfiguredPlanner, ProviderModelLists, ResolvedPlanner, SessionPlannerChoice } from '@ordewell/core';
+import type { PlannerFallback } from './plannerFallback';
 
 export interface PlannerPick {
   model: string;
@@ -24,6 +25,11 @@ interface WebConfigOpts {
    * that can no longer plan, and the daemon's default answers instead.
    */
   plannerChoice?: () => SessionPlannerChoice | undefined;
+  /**
+   * Where the session pins the default it plans with while its own choice
+   * cannot plan (ADR-0085); absent, the default as it is now stands in.
+   */
+  plannerFallback?: () => PlannerFallback | undefined;
 }
 
 export class WebConfig extends BaseConfig {
@@ -33,6 +39,7 @@ export class WebConfig extends BaseConfig {
   private _pickedModel: () => PlannerPick | undefined;
   private _agentCatalog: (provider: PlannerBackendId) => readonly string[];
   private _plannerChoice: () => SessionPlannerChoice | undefined;
+  private _plannerFallback: () => PlannerFallback | undefined;
 
   constructor(opts?: WebConfigOpts) {
     super();
@@ -43,6 +50,7 @@ export class WebConfig extends BaseConfig {
     this._pickedModel = opts?.pickedModel ?? (() => undefined);
     this._agentCatalog = opts?.agentCatalog ?? (() => []);
     this._plannerChoice = opts?.plannerChoice ?? (() => undefined);
+    this._plannerFallback = opts?.plannerFallback ?? (() => undefined);
   }
 
   protected agentCatalog(provider: PlannerBackendId): readonly string[] {
@@ -64,18 +72,39 @@ export class WebConfig extends BaseConfig {
 
   /**
    * The session's own choice, named as a setting is, so nothing the daemon's
-   * environment says routes it elsewhere; else the default: what the daemon
-   * inherited at startup, or what a settings write has set since, whose model
-   * counts as picked only while it is the one a write picked.
+   * environment says routes it elsewhere. While it cannot plan, the default
+   * its fallback pinned when it stopped planning, named the same way, so a
+   * pick in another session does not move it. Else the default: what the
+   * daemon inherited at startup, or what a settings write has set since,
+   * whose model counts as picked only while it is the one a write picked.
    */
   private configuredPlanner(): ConfiguredPlanner {
     const choice = this._plannerChoice();
-    if (choice && this.plannerChoiceUsable(choice)) {
-      const model = choice.model ?? '';
-      // The session's effort was chosen for its model, not for one only a request names.
-      const effort = this._modelOverride && this._modelOverride !== model ? '' : choice.effort ?? '';
-      return { setting: choice.provider, model, effort, pickedFor: choice.provider };
+    if (choice) {
+      if (this.plannerChoiceUsable(choice)) {
+        this._plannerFallback()?.ownBack(choice);
+        return this.named(choice);
+      }
+      const standIn = this._plannerFallback()?.standIn(choice, () => this.defaultChoice(), (other) => this.plannerChoiceUsable(other));
+      if (standIn) return this.named(standIn);
     }
+    return this.defaultPlanner();
+  }
+
+  private named(choice: SessionPlannerChoice): ConfiguredPlanner {
+    const model = choice.model ?? '';
+    // The session's effort was chosen for its model, not for one only a request names.
+    const effort = this._modelOverride && this._modelOverride !== model ? '' : choice.effort ?? '';
+    return { setting: choice.provider, model, effort, pickedFor: choice.provider };
+  }
+
+  /** The default as the next turn of a session without a choice would plan with it now. */
+  private defaultChoice(): SessionPlannerChoice {
+    const { provider, model, effort } = this.resolvePlanner(this.defaultPlanner(), this._providerModelLists());
+    return { provider, model, effort };
+  }
+
+  private defaultPlanner(): ConfiguredPlanner {
     const model = process.env.ORCHESTRATOR_MODEL || '';
     const pick = this._pickedModel();
     return { model, effort: process.env.ORDEWELL_PLANNER_EFFORT || '', pickedFor: pick?.model === model ? pick.provider : undefined };

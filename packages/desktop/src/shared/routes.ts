@@ -233,12 +233,17 @@ export function buildRequest(routeId: unknown, params: unknown, body?: unknown):
   };
 }
 
-/** The session a call belongs to when its live host must answer it, read from the route's own path param. */
-export function liveSessionOf(routeId: unknown, params: unknown): string | undefined {
-  if (!isRouteId(routeId) || typeof params !== 'object' || params === null) return undefined;
+/**
+ * The session a call belongs to when its live host must answer it: read from
+ * the route's own path param, or, for a row that names the session whose
+ * planner it answers for (ADR-0085), from its `sessionId` in the query or body.
+ */
+export function liveSessionOf(routeId: unknown, params: unknown, body?: unknown): string | undefined {
+  if (!isRouteId(routeId)) return undefined;
   const spec: RouteSpec = ROUTES[routeId];
-  if (!spec.live) return undefined;
-  const value: unknown = Reflect.get(params, spec.live);
+  const source = spec.live ? params : spec.sessionIn === 'query' ? params : spec.sessionIn === 'body' ? body : undefined;
+  if (typeof source !== 'object' || source === null) return undefined;
+  const value: unknown = Reflect.get(source, spec.live ?? 'sessionId');
   return typeof value === 'string' ? value : undefined;
 }
 
@@ -248,7 +253,7 @@ export function liveSessionOf(routeId: unknown, params: unknown): string | undef
  * project holds, which it can only tell from a call that says whose it means.
  */
 export function namingWorkspace(routeId: unknown, params: unknown, workspace: string | undefined): unknown {
-  if (workspace === undefined || liveSessionOf(routeId, params) === undefined) return params;
+  if (workspace === undefined || !isRouteId(routeId) || !ROUTES[routeId].live || liveSessionOf(routeId, params) === undefined) return params;
   const spec: RouteSpec = ROUTES[routeId as RouteId];
   if (!spec.query?.includes('workspace') || Reflect.get(params as object, 'workspace') !== undefined) return params;
   return { ...(params as object), workspace };

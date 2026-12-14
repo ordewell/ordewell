@@ -206,6 +206,9 @@ export function useSettings(host: DaemonHost, sessionId: string): {
   const runnersListed = useRef(false);
 
   const sessionParam = useCallback((): RouteParams => (sessionId ? { sessionId } : {}), [sessionId]);
+  /** The session the tab shows now, which a write's answer must still be for to be drawn (ADR-0085). */
+  const shownSession = useRef(sessionId);
+  shownSession.current = sessionId;
 
   // `unseen` is a quiet read with no loading line either, which would move the rows under the pointer.
   const read = useCallback(async (mode: 'load' | 'refresh' | 'quiet' | 'unseen'): Promise<void> => {
@@ -338,7 +341,9 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     setView((current) => ({ ...current, busy: true, error: undefined }));
     try {
       const next = await host.saveSettings({ ...body, ...sessionParam() });
-      if (next === null) {
+      // A planner is each session's own: an answer for the session the window
+      // has left since is not the one shown, whose own read draws it.
+      if (next === null || shownSession.current !== sessionId) {
         setView((current) => ({ ...current, busy: false }));
         return;
       }
@@ -349,7 +354,7 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     } catch (error) {
       setView((current) => ({ ...current, busy: false, error: messageOf(error) }));
     }
-  }, [host, host.workspace, sessionParam]);
+  }, [host, host.workspace, sessionId, sessionParam]);
 
   const updateRun = useCallback(async (change: Partial<GlobalRunSettings>): Promise<void> => {
     await update({ run: change });

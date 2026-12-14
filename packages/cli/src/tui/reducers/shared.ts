@@ -327,7 +327,10 @@ export type Action =
    * to the tail. The copy count is the one such notice.
    */
   /** `sessionId` names the session a notice is about, so one the user has left is not shown on another. */
-  | { type: 'notice'; message: string; level?: 'info' | 'warn' | 'error'; holdPlace?: boolean; sessionId?: string }
+  /** `sessionId`: the session it is about, dropped once another is shown; null for the screen with none. */
+  | { type: 'notice'; message: string; level?: 'info' | 'warn' | 'error'; holdPlace?: boolean; sessionId?: string | null }
+  /** The planner of `sessionId` could not be read as it opened (ADR-0085). */
+  | { type: 'plannerUnread'; sessionId: string; reason: string }
   /** The run's end stands (`run_concluded`): no turn of the supervisor's can continue it. */
   | { type: 'runConcluded'; summary: ExecutionSummary; sessionId: string }
   /** What `/update` would run, or why it runs nothing (`status` non-zero when that is a failure). */
@@ -396,7 +399,7 @@ export function clearNotice(state: TuiState): TuiState {
  * turn from a session that `/new` has since replaced must not touch the
  * fresh state, even though its promise/socket callback fires afterwards.
  */
-export const stale = (state: TuiState, sessionId: string | undefined): boolean =>
+export const stale = (state: TuiState, sessionId: string | null | undefined): boolean =>
   sessionId !== undefined && sessionId !== state.sessionId;
 
 /**

@@ -111,6 +111,7 @@ import {
   type PlannerBackendId,
   type PlannerModelCandidate,
   type PlannerChangeHost,
+  type PlannerChoiceStore,
   type PlannerSelectionChange,
   type PlannerSelectionResult,
   StructuredRunner,
@@ -140,6 +141,7 @@ import { HeldOutput, SLOW_SOCKET_BYTES } from './heldOutput';
 import { WebConfig, type PlannerPick } from '../adapters/WebConfig';
 import { daemonPlannerChoice, PLANNER_CHOICE_ENV } from '../adapters/daemonPlannerChoice';
 import { sessionPlannerChoice } from '../adapters/sessionPlannerChoice';
+import { PlannerFallback } from '../adapters/plannerFallback';
 import { scanWorkspaces as scanWorkspacesImpl } from '../utils/workspaceScanner';
 import { isSavedCredential, saveCredentials } from '../utils/savedCredentials';
 import { PoolFileSystem } from '../adapters/PoolFileSystem';
@@ -316,6 +318,13 @@ export class OrchestratorPool {
    * may name another account, whose catalog judges the model afresh.
    */
   private pickedModel: (PlannerPick & { workspace: string }) | undefined;
+  /** Each open session's stand-in while its own planner choice cannot plan (ADR-0085). */
+  private readonly plannerFallbacks = new WeakMap<Session, PlannerFallback>();
+  /**
+   * The default's move to the session the user last acted in, while it
+   * waits for the installed-planner probe (ADR-0085); null when none waits.
+   */
+  private defaultMove: Promise<void> | null = null;
   /**
    * Every planner change, in every workspace and session, lands after the
    * ones made before it: a session's change writes the default too, and a switch
@@ -949,7 +958,7 @@ export class OrchestratorPool {
     // The session's config reads the session's own planner choice (ADR-0085),
     // which the session holds once it exists.
     const held: { session?: Session } = {};
-    const config = this.plannerConfig(modelOverride, workspace, undefined, () => held.session?.plannerChoice());
+    const config = this.plannerConfig(modelOverride, workspace, undefined, () => held.session);
     const fsAdapter = new PoolFileSystem(workspace);
     const broadcast = (msg: SessionMessage) => this.broadcast(sessionId, workspace, msg);
     const runner = new PoolAwareRunner(sessionId, broadcast, this.runner);
@@ -969,10 +978,25 @@ export class OrchestratorPool {
       settings: () => this.runtimeSettings(),
       sessionId,
       ...(this.leaseHost ? { leaseHost: this.leaseHost } : {}),
+      // Its runners name its own planner, never the default another session's pick moved (ADR-0085).
+      spawnEnv: () => this.plannerSpawnEnv(held.session, workspace),
     });
     held.session = session;
+    this.plannerFallbacks.set(session, new PlannerFallback((message) => this.broadcast(sessionId, workspace, { type: 'notice', level: 'info', message })));
     this.seedPlanner(session, workspace);
     return session;
+  }
+
+  /**
+   * The planner variables a process `session` spawns starts with (ADR-0085):
+   * the planner its next turn plans with, under the names the default is
+   * kept under, so a coding agent's key route reads its vendor and model in
+   * place of the default the daemon's environment holds.
+   */
+  private plannerSpawnEnv(session: Session | undefined, workspace: string): Record<string, string> {
+    const { provider, model, effort } = (session ? this.sessionConfig(session, workspace) : this.plannerConfig(undefined, workspace)).planner;
+    const [providerName, modelName, effortName] = PLANNER_CHOICE_ENV;
+    return { [providerName]: provider, [modelName]: model, [effortName]: effort };
   }
 
   /**
@@ -998,7 +1022,7 @@ export class OrchestratorPool {
 
   /** `session`'s config as a read or a change judges it: its own choice, else the default. */
   private sessionConfig(session: Session, workspace: string | undefined): WebConfig {
-    return this.plannerConfig(undefined, workspace, undefined, () => session.plannerChoice());
+    return this.plannerConfig(undefined, workspace, undefined, () => session);
   }
 
   /**
@@ -1012,7 +1036,7 @@ export class OrchestratorPool {
     modelOverride?: string,
     workspace?: string,
     catalog: (provider: PlannerBackendId) => PlannerModelCandidate[] = (provider) => this.plannerCatalogFor(provider, workspace),
-    plannerChoice?: () => SessionPlannerChoice | undefined,
+    session?: () => Session | undefined,
   ): WebConfig {
     return new WebConfig({
       enabledRunners: this.enabledRunnerOverride(),
@@ -1020,7 +1044,13 @@ export class OrchestratorPool {
       providerModelLists: () => this.cachedProviderLists,
       pickedModel: () => (this.pickedModel?.workspace === workspaceKey(workspace) ? this.pickedModel : undefined),
       agentCatalog: (provider) => catalog(provider).map((model) => model.id),
-      ...(plannerChoice ? { plannerChoice } : {}),
+      ...(session ? {
+        plannerChoice: () => session()?.plannerChoice(),
+        plannerFallback: () => {
+          const held = session();
+          return held && this.plannerFallbacks.get(held);
+        },
+      } : {}),
     });
   }
 
@@ -1058,7 +1088,7 @@ export class OrchestratorPool {
    */
   getSettings(sessionId?: string, workspace?: string): SettingsResponse {
     const live = sessionId ? this.live(sessionId, workspace) : undefined;
-    const config = this.plannerConfig(undefined, this.settingsWorkspace(sessionId, workspace), undefined, live ? () => live.plannerChoice() : undefined);
+    const config = this.plannerConfig(undefined, this.settingsWorkspace(sessionId, workspace), undefined, live ? () => live : undefined);
     const userSettings = this.settingsService.getAll();
     const unusedPlanningKey = config.unusedPlanningKey();
     return {
@@ -1159,7 +1189,7 @@ export class OrchestratorPool {
     void this.plannerConfig(undefined, workspace, (provider) => {
       consulted.push(provider);
       return this.plannerCatalogFor(provider, workspace);
-    }, live ? () => live.plannerChoice() : undefined).planner;
+    }, live ? () => live : undefined).planner;
     await this.discoverUnheld(workspace, consulted);
   }
 
@@ -1206,27 +1236,63 @@ export class OrchestratorPool {
    * The default follows the session the user last acted in (ADR-0085): every
    * pick there, and a message sent there while it plans with another choice
    * than the default's. A turn the user did not start never calls this.
+   * While the installed-planner probe is out, the move waits for it, behind
+   * the seeds of the sessions already open: a session still waiting for its
+   * seed follows the default as it is, so moving it first would seed that
+   * session with this one's choice.
    */
   private followSession(session: Session, workspace: string | undefined, { picked }: { picked: boolean }): void {
-    const { provider, model, effort } = this.sessionConfig(session, workspace).planner;
-    if (!picked && samePlannerChoice(this.defaultPlannerChoice(workspace), { provider, model, effort })) return;
-    daemonPlannerChoice({
-      config: () => this.plannerConfig(undefined, workspace),
-      memory: this.plannerModelMemory,
-      notePick: () => undefined,
-    }).save({ provider, model, effort });
-    this.pickedModel = { model, provider, workspace: workspaceKey(workspace) };
-    this.settingsChanged();
+    const move = () => {
+      const { provider, model, effort } = this.sessionConfig(session, workspace).planner;
+      if (!picked && samePlannerChoice(this.defaultPlannerChoice(workspace), { provider, model, effort })) return;
+      this.defaultStore(workspace, () => undefined).save({ provider, model, effort });
+      this.pickedModel = { model, provider, workspace: workspaceKey(workspace) };
+      this.settingsChanged();
+    };
+    if (installedPlannerAnswered() && !this.defaultMove) {
+      move();
+      return;
+    }
+    // In order behind any move already waiting, so the last one made is the one that stands.
+    const waiting: Promise<void> = (this.defaultMove ?? Promise.resolve())
+      .then(() => installedPlannerDetected())
+      .then(move)
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.defaultMove === waiting) this.defaultMove = null;
+      });
+    this.defaultMove = waiting;
+  }
+
+  /**
+   * The default's store (ADR-0085). Before it moves, every open session whose
+   * own choice cannot plan pins the default as it stands, so the move does not
+   * reach the session through its stand-in.
+   */
+  private defaultStore(workspace: string | undefined, notePick: (model: string, provider: PlannerBackendId) => void): PlannerChoiceStore {
+    const store = daemonPlannerChoice({ config: () => this.plannerConfig(undefined, workspace), memory: this.plannerModelMemory, notePick });
+    return {
+      ...store,
+      save: (parts) => {
+        this.pinFallbacks();
+        store.save(parts);
+      },
+      notePick: (model, provider) => {
+        this.pinFallbacks();
+        store.notePick(model, provider);
+      },
+    };
+  }
+
+  /** Each open session's planner read once, which pins a stand-in for each whose own choice cannot plan now. */
+  private pinFallbacks(): void {
+    for (const [sessionId, session] of this.sessions) void this.sessionConfig(session, this.sessionWorkspaces.get(sessionId)).planner;
   }
 
   /** Where a planner change in `workspace` reads its state and catalogs, and saves its answer. */
   private plannerChangeHost(workspace: string | undefined): PlannerChangeHost {
     return {
-      store: daemonPlannerChoice({
-        config: () => this.plannerConfig(undefined, workspace),
-        memory: this.plannerModelMemory,
-        notePick: (model, provider) => { this.pickedModel = { model, provider, workspace: workspaceKey(workspace) }; },
-      }),
+      store: this.defaultStore(workspace, (model, provider) => { this.pickedModel = { model, provider, workspace: workspaceKey(workspace) }; }),
       catalogs: this.resolverFor(workspace),
       refuseBlockedRunner: (runner, askedSince) => this.refuseBlockedRunner(runner, workspace, askedSince),
     };

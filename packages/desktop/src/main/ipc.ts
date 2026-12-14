@@ -259,7 +259,7 @@ export function registerIpc(deps: IpcDeps): void {
     const finish = deps.onDaemonRead?.(routeId as RouteId);
     let ok = false;
     try {
-      const result = await targetOf(event, liveSessionOf(routeId, params)).call(built.request);
+      const result = await targetOf(event, liveSessionOf(routeId, params, body)).call(built.request);
       ok = result.ok;
       return result;
     } finally {

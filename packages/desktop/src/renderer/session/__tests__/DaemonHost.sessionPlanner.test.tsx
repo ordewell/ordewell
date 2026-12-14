@@ -51,7 +51,7 @@ function plannerDaemon() {
   });
   const waitFor = async (route: 'settings' | 'models' | 'update', sessionId: unknown): Promise<void> => {
     const gate = held[route];
-    if (gate && gate.sessionId === sessionId) await gate.gate.promise;
+    if (gate && (gate.sessionId === sessionId || gate.sessionId === '*')) await gate.gate.promise;
   };
   const daemon = fakeDaemon({
     'runners.list': RUNNERS,
@@ -92,7 +92,7 @@ function plannerDaemon() {
     daemon,
     sessions,
     get fallback(): Choice { return fallback; },
-    /** Hold `route`'s answers for `sessionId` until the returned release is called. */
+    /** Hold `route`'s answers for `sessionId` (`*`: any) until the returned release is called. */
     hold(route: 'settings' | 'models' | 'update', sessionId: string): () => Promise<void> {
       const gate = deferred();
       held[route] = { sessionId, gate };
@@ -292,6 +292,54 @@ describe('a new session\'s planner pick (ADR-0085)', () => {
 
     expect(world.daemon.calls('plans.converseStart')[0]?.[1]).not.toHaveProperty('planner');
     expect(world.sessions.get('s1')?.provider).toBe('claude-code');
+  });
+});
+
+describe('a switch and the planner it shows (ADR-0085)', () => {
+  it('builds a pick made before a new session\'s planner is read on that session\'s planner, not the last one\'s', async () => {
+    const world = plannerDaemon();
+    const { host } = await window_();
+    await open(host, 's2');
+    const settings = world.hold('settings', '*');
+    const models = world.hold('models', '*');
+
+    act(() => host.newSession());
+    await flush();
+    const picking = host.handle({ type: 'setPlannerModel', modelId: 'sonnet', effort: 'high' });
+    await flush();
+    await settings();
+    await models();
+    await act(() => picking);
+    await act(() => host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true }));
+
+    expect(world.daemon.calls('plans.converseStart')[0]?.[1]).toMatchObject({ planner: { provider: 'claude-code', model: 'sonnet', effort: 'high' } });
+  });
+
+  it('says so when the planner of the session switched to cannot be read', async () => {
+    const world = plannerDaemon();
+    const { host, seen } = await window_();
+    const answer = world.daemon.answers['settings.get'] as (params: RouteParams | undefined, body: unknown) => unknown;
+    world.daemon.answers['settings.get'] = (params, body) => (params?.sessionId === 's2'
+      ? { ok: false, status: 500, error: 'daemon busy', data: { error: 'daemon busy' } }
+      : answer(params, body)) as ReturnType<typeof ok>;
+    await open(host, 's1');
+
+    await open(host, 's2');
+
+    expect(seen.filter((m) => m.type === 'showError').map((m) => (m as { error: string }).error).join('\n')).toMatch(/planner/);
+  });
+
+  it('has the Settings tab read the session again once it is taken over here', async () => {
+    plannerDaemon();
+    const { host } = await window_();
+    await open(host, 's1');
+    const told: unknown[] = [];
+    host.onCatalogChange((why) => { told.push(why); });
+
+    await act(() => host.takeOver());
+    await flush();
+
+    expect(told).toContain('settings');
   });
 });
 
