@@ -1,4 +1,4 @@
-import type { ConnectedMachine, SessionHolder, SessionRunActivity } from '@ordewell/core';
+import type { ConnectedMachine, SessionHolder, SessionPlannerActivity, SessionRunActivity } from '@ordewell/core';
 
 export interface SessionRow {
   id: string;
@@ -8,6 +8,8 @@ export interface SessionRow {
   updatedAt: string;
   /** The daemon's word that the session's run is at work now; absent when it is not, or the daemon predates saying so. */
   run?: SessionRunActivity;
+  /** The daemon's word that the session's planner is at work now; absent when it is not, or the daemon predates saying so. */
+  planner?: SessionPlannerActivity;
   /** The other machines on it, as the daemon tells the machine doing the work (ADR-0084 M9). */
   connected?: ConnectedMachine[];
   /** The live host that has it open, when that is not the daemon listing it. */
@@ -54,6 +56,7 @@ export function parseSessions(data: unknown): SessionRow[] | undefined {
   for (const meta of data) {
     if (!isRecord(meta) || typeof meta.id !== 'string') return undefined;
     const run = parseRun(meta.run);
+    const planner = isRecord(meta.planner) && meta.planner.live === true ? { live: true as const } : undefined;
     const connected = parseMachines(meta.connected);
     const heldBy = parseHolder(meta.heldBy);
     rows.push({
@@ -63,6 +66,7 @@ export function parseSessions(data: unknown): SessionRow[] | undefined {
       taskCount: typeof meta.taskCount === 'number' ? meta.taskCount : 0,
       updatedAt: typeof meta.updatedAt === 'string' ? meta.updatedAt : typeof meta.createdAt === 'string' ? meta.createdAt : '',
       ...(run ? { run } : {}),
+      ...(planner ? { planner } : {}),
       ...(connected.length > 0 ? { connected } : {}),
       ...(heldBy ? { heldBy } : {}),
       ...(isCount(meta.dataBytes) ? { dataBytes: meta.dataBytes } : {}),

@@ -8,6 +8,12 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- The desktop sidebar keeps the pulsing Planning circle on a session whose
+  planner is still working after you switch to another session, instead of
+  showing it as idle.
+
 ## [0.17.1] - 2026-12-12
 
 This release makes the desktop app's Markdown preview show a README the way

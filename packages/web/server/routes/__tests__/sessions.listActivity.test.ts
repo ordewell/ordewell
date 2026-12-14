@@ -113,6 +113,36 @@ describe('GET /api/sessions: whether each session is at work now', () => {
     expect((await list())[a.id].status).toBe('approved');
   });
 
+  it("says a held session's planner is at work while a turn or a compaction is in flight, apart from its run", async () => {
+    const a = saveSession(savedPlan('draft'), 'Thinking it over', workspace, 'session-mmmm');
+    const b = saveSession(savedPlan('approved'), 'Idle', workspace, 'session-nnnn');
+    pool.adoptSavedSession(a.id, workspace);
+    pool.adoptSavedSession(b.id, workspace);
+    const session = pool.session(a.id, undefined);
+    const turn = vi.spyOn(session, 'plannerTurnId', 'get').mockReturnValue('turn-1');
+
+    const during = await list();
+    expect(during[a.id].planner).toEqual({ live: true });
+    expect(during[a.id].run).toBeUndefined();
+    expect(during[b.id].planner).toBeUndefined();
+
+    // A turn and a live run together: each is said, apart.
+    await pool.session(b.id, undefined).execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(runs).toHaveLength(1));
+    const bSession = pool.session(b.id, undefined);
+    const bTurn = vi.spyOn(bSession, 'plannerTurnId', 'get').mockReturnValue('turn-2');
+    expect((await list())[b.id]).toMatchObject({ planner: { live: true }, run: { live: true } });
+    bTurn.mockReturnValue(undefined);
+
+    turn.mockReturnValue(undefined);
+    expect((await list())[a.id].planner).toBeUndefined();
+
+    const compaction = vi.spyOn(session, 'plannerCompaction').mockReturnValue({ type: 'planner_compaction' } as ReturnType<typeof session.plannerCompaction>);
+    expect((await list())[a.id].planner).toEqual({ live: true });
+    compaction.mockReturnValue(undefined);
+    expect((await list())[a.id].planner).toBeUndefined();
+  });
+
   it("takes another host's run from its lease while that host lives, and not from a dead or stale one", async () => {
     const live = saveSession(savedPlan('approved'), 'Held by a VS Code window', workspace, 'session-cccc');
     const idle = saveSession(savedPlan('approved'), 'Open, nothing running', workspace, 'session-dddd');
