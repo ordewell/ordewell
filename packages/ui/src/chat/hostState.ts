@@ -51,7 +51,7 @@ export interface HostState {
   modelsByRunner: Partial<Record<string, DiscoveredModel[]>>;
   modelAllowlist: Record<string, string[]>;
   runnerList: RunnerInfo[];
-  /** The runners the settings file every surface shares holds on (ADR-0043), as the host last reported them. */
+  /** The runners the open session's list holds on (ADR-0086), as the host last reported them. */
   enabledRunnerIds: string[];
   /**
    * A Runners pill clicked, on or off, until the host's `runnerChoiceSaved`
