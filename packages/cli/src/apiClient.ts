@@ -445,10 +445,11 @@ export class ApiClient {
     workspace?: string,
     attachments?: readonly Attachment[],
     planner?: SessionPlannerChoice,
+    enabledRunners?: readonly string[],
   ): Promise<PlanResponse['plan']> {
     return this.planOf('plans.converseStart', 'Planning failed', {
       params: { sessionId },
-      body: { goal, runners: runners || undefined, workspace, surface: this.surface, ...withFiles(attachments), ...(planner ? { planner } : {}) },
+      body: { goal, runners: runners || undefined, workspace, surface: this.surface, ...withFiles(attachments), ...(planner ? { planner } : {}), ...(enabledRunners ? { enabledRunners: [...enabledRunners] } : {}) },
     });
   }
 
@@ -481,13 +482,14 @@ export class ApiClient {
     return this.call('skills.list', 'Failed to list skills', { query: { workspace: this.workspace } });
   }
 
-  getRunners(workspace?: string, options?: { recheck?: string; cached?: boolean }): Promise<RunnersResponse> {
+  getRunners(workspace?: string, options?: { recheck?: string; cached?: boolean; sessionId?: string }): Promise<RunnersResponse> {
     // The login verdict is asked about the account the planner will use, so a
     // daemon started elsewhere judges this workspace's `.envrc`, not its cwd's.
     // `recheck` is the user's recovery for one runner's sign-in (ADR-0052);
     // `cached` answers from what the daemon's probes hold, asking no agent again.
+    // `sessionId` asks for that held session's own enabled list, else the default's is answered (ADR-0086).
     return this.call('runners.list', 'Failed to fetch runners', {
-      query: { workspace: workspace ?? this.workspace, ...(options?.recheck ? { recheck: options.recheck } : {}), ...(options?.cached ? { cached: '1' } : {}) },
+      query: { workspace: workspace ?? this.workspace, ...(options?.recheck ? { recheck: options.recheck } : {}), ...(options?.cached ? { cached: '1' } : {}), ...(options?.sessionId ? { sessionId: options.sessionId } : {}) },
     });
   }
 
@@ -522,9 +524,10 @@ export class ApiClient {
     return this.call('accounts.login', `Failed to prepare the login for ${runnerId}`, { params: { id: runnerId }, query: { workspace: this.workspace } });
   }
 
-  setRunnerEnabled(runner: string, enabled: boolean): Promise<OkResponse> {
+  /** `sessionId` names a held session whose list changes, the default following it; without one the default alone does (ADR-0086). */
+  setRunnerEnabled(runner: string, enabled: boolean, sessionId?: string): Promise<OkResponse> {
     // Switching one on is judged against this workspace's sign-ins (ADR-0052), as the list is.
-    return this.call('runners.setEnabled', `Failed to ${enabled ? 'enable' : 'disable'} ${runner}`, { params: { id: runner }, query: { workspace: this.workspace }, body: { enabled } });
+    return this.call('runners.setEnabled', `Failed to ${enabled ? 'enable' : 'disable'} ${runner}`, { params: { id: runner }, query: { workspace: this.workspace }, body: { enabled, ...(sessionId ? { sessionId } : {}) } });
   }
 
   executePlan(sessionId: string): Promise<ExecuteResponse> {

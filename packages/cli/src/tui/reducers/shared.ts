@@ -26,7 +26,7 @@ export type MergeYes = { pastChecks?: true; besideOps?: true };
 export type Effect =
   /** `sessionId` is only ever set on the retry after a revived daemon (`openingRevived`): the session the refused attempt minted, not revived for again. */
   /** `planner`: the pick made before there was a session, which this one starts with (ADR-0085). */
-  | { type: 'startConversation'; goal: string; sessionId?: string; files?: readonly ComposerFile[]; planner?: SessionPlannerChoice }
+  | { type: 'startConversation'; goal: string; sessionId?: string; files?: readonly ComposerFile[]; planner?: SessionPlannerChoice; /** The list a toggle made before this session asks it to start with (ADR-0086). */ enabledRunners?: string[] }
   /** `files` (here and on the turns below): the composer's, uploaded to the session as the message goes. */
   | { type: 'sendMessage'; sessionId: string; message: string; files?: readonly ComposerFile[] }
   /** Read the session back from the daemon after a planner turn's reply was lost, and settle the turn if the daemon is done with it. */
@@ -52,28 +52,29 @@ export type Effect =
   | { type: 'setSearchBackend'; backend: 'brave'; key: string; sessionId?: string }
   | { type: 'setSearchBackend'; backend: 'searxng'; url: string; key: string; sessionId?: string }
   | { type: 'setAllowlist'; runner: string; modelIds: string[]; sessionId?: string }
-  | { type: 'setRunnerEnabled'; runner: string; enabled: boolean }
+  /** `sessionId`, on this and every effect that reads or changes the runner list, is the open session's (ADR-0086); absent with none. */
+  | { type: 'setRunnerEnabled'; runner: string; enabled: boolean; sessionId?: string }
   /** Hands the terminal to the login command a runner's manifest declared; `label` names it in the notice. */
-  | { type: 'plannerLogin'; command: readonly string[]; label: string; runner: string }
+  | { type: 'plannerLogin'; command: readonly string[]; label: string; runner: string; sessionId?: string }
   /** Works out how `/update` would update this copy; answered with `updatePlanned` (ADR-0048). */
   | { type: 'planUpdate' }
   /** Exits the TUI and runs the update on its terminal in its place. */
   | { type: 'selfUpdate' }
   /** The runner picker's whole confirmed set, so one visit reports one result. */
-  | { type: 'setRunners'; changes: { runner: string; enabled: boolean }[]; message: string }
+  | { type: 'setRunners'; changes: { runner: string; enabled: boolean }[]; message: string; sessionId?: string }
   | { type: 'setMouseCapture'; enabled: boolean }
   /** A finished selection, already clipped to its pane and stripped of paint. */
   | { type: 'copyText'; text: string }
   | { type: 'loadModels' }
   | { type: 'loadSessions' }
   | { type: 'loadAccounts' }
-  | { type: 'addAccount'; request: AddAccountRequest }
+  | { type: 'addAccount'; request: AddAccountRequest; sessionId?: string }
   /** `runner` is the account's runner id, which a rename leaves as it is. */
-  | { type: 'renameAccount'; runner: string; label: string }
-  | { type: 'removeAccount'; runner: string }
+  | { type: 'renameAccount'; runner: string; label: string; sessionId?: string }
+  | { type: 'removeAccount'; runner: string; sessionId?: string }
   | { type: 'disconnectMachine'; sessionId: string; machine: string; name: string }
   /** The agent's own login under an account's folder; the daemon names the command and the variable. */
-  | { type: 'accountLogin'; runner: string; label: string }
+  | { type: 'accountLogin'; runner: string; label: string; sessionId?: string }
   /** `rejoined`: it is the session of the daemon an earlier TUI left running. */
   | { type: 'loadSession'; sessionId: string; rejoined?: true }
   /** `discardUnmerged`: give up what the session's run holds that the user's branch lacks, which is otherwise refused. */
@@ -146,7 +147,7 @@ export type Effect =
   /** `recheck`: the runners whose sign-in the user asked to look at again, by an explicit /refresh (ADR-0052). */
   | { type: 'refresh'; announce?: boolean; sessionId?: string; recheck?: string[] }
   /** The runners alone, as the daemon has them saved. */
-  | { type: 'loadRunners' }
+  | { type: 'loadRunners'; sessionId?: string }
   /** The enabled runners and the allowlist, as they are saved now: what flags a task and ticks a picker. */
   | { type: 'loadScope'; sessionId?: string }
   /** A read-only look at this workspace's repositories, branches and isolation, for the welcome. */
@@ -288,7 +289,11 @@ export type Action =
   | { type: 'inputPrefilled'; text: string; sessionId?: string; files?: readonly ComposerFile[] }
   | { type: 'revertPreviewed'; sessionId: string; taskId: string; preview: TaskRevertPreview }
   | { type: 'rewindTargetsLoaded'; targets: RewindTargetView[]; sessionId?: string; pick?: number }
-  | { type: 'runnersLoaded'; runners: RunnerView[]; orchestratorModel?: string }
+  /** `sessionId` is whose list `enabled` is, null for the default: an answer about a session since left is dropped (ADR-0086). */
+  | { type: 'runnersLoaded'; runners: RunnerView[]; orchestratorModel?: string; sessionId?: string | null }
+  /** The daemon opened `sessionId` with the runners toggled before it, so they are held no longer. */
+  | { type: 'runnerPickTaken'; sessionId: string }
+  | { type: 'runnerPickRefused'; changes: { runner: string; enabled: boolean }[] }
   | { type: 'accountsLoaded'; accounts: AccountsResponse }
   /** An account was added, renamed or removed, by this surface or another. */
   | { type: 'accountsChanged' }

@@ -5,7 +5,7 @@ import { activeToken, argCompletions, argContext, composerCompletions, findComma
 import { applyKey, commit } from './editor';
 import { endRunningCompactions, hear, say, sayPrompt, wiped } from './transcript';
 import { announceMerge, askMergeHeld, blockedPicker, handoffArrived, showDiff } from './handoff';
-import { continuesTask, findTask, isTaskRunning, planPaneOpen, planRows, plannerInFlight, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, type RunStatus, type TaskView, type TuiState } from './state';
+import { continuesTask, findTask, isTaskRunning, planPaneOpen, planRows, plannerInFlight, rootFrame, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, type RunStatus, type TaskView, type TuiState } from './state';
 import type { Key } from './keys';
 import { handleOverlayKey } from './reducers/overlays';
 import { syncApprovals } from './reducers/approvals';
@@ -23,6 +23,7 @@ import { refillPicker, refillSessionPicker, reseedRunnerChoice, SESSION_PICKERS 
 import { openStepperAt, refreshStepper } from './reducers/stepper';
 import { plannerStepper } from './reducers/plannerStepper';
 import { namePlannerSession, pickAccepted, pickRefused, showPickedPlanner } from './reducers/plannerPick';
+import { nameRunnerSession, runnerPickRefused, withPickedRunners } from './reducers/runnerPick';
 import {
   handleMouseSelect, isMouseSelect, isScrollKey, isWheel, scrollChat, scrollDelta, scrollPointed, settlePanes, settlePlan, toggleDetail,
 } from './reducers/pointer';
@@ -98,7 +99,8 @@ function holdPlanInView(after: TuiState): TuiState {
 
 export function reduce(state: TuiState, action: Action): Step {
   if (belongsAbove(state, action)) return onParent(state, (parent) => reduce(parent, action));
-  return forgetTree(state, namePlannerSession(routeChild(state, action, heldInPlace(state, action, nextTip(state, namePlanEdited(state, reduceAction(state, action)))))));
+  const routed = routeChild(state, action, heldInPlace(state, action, nextTip(state, namePlanEdited(state, reduceAction(state, action)))));
+  return forgetTree(state, nameRunnerSession(namePlannerSession(routed)));
 }
 
 /**
@@ -158,7 +160,7 @@ function reduceAction(state: TuiState, action: Action): Step {
       // dispatches it): the turn's conversation, gate and stop are the ones
       // `submit` just set, and the run settings read at launch still stand.
       return step({
-        ...leaveSession(state, ['conversation', 'scroll', 'planner', 'turnGate', 'queuedPrompts', 'stopArmed', 'stopRequested', 'forceSendPending', 'runSettingsKnown', 'pickedPlanner']),
+        ...leaveSession(state, ['conversation', 'scroll', 'planner', 'turnGate', 'queuedPrompts', 'stopArmed', 'stopRequested', 'forceSendPending', 'runSettingsKnown', 'pickedPlanner', 'pickedRunners']),
         sessionId: action.sessionId,
         openingSessionId: action.sessionId,
         goal: action.goal,
@@ -186,7 +188,7 @@ function reduceAction(state: TuiState, action: Action): Step {
       // typed stays on screen with the failure that follows it, which ends the
       // turn (`planner`) and is reported against the opening kept for it.
       return step({
-        ...leaveSession(queueToEditor(state), ['conversation', 'scroll', 'planner', 'openingSessionId', 'pickedPlanner', ...(action.unreached ? ['runSettingsKnown' as const] : [])]),
+        ...leaveSession(queueToEditor(state), ['conversation', 'scroll', 'planner', 'openingSessionId', 'pickedPlanner', 'pickedRunners', ...(action.unreached ? ['runSettingsKnown' as const] : [])]),
         sessionId: null,
       });
 
@@ -573,17 +575,28 @@ function reduceAction(state: TuiState, action: Action): Step {
       return step(state, [{ type: 'loadRunners' }, { type: 'loadModels' }, ...(listing ? [{ type: 'loadAccounts' as const }] : [])]);
     }
 
-    case 'runnersLoaded':
+    case 'runnerPickTaken':
+      return stale(state, action.sessionId) ? step(state) : step({ ...state, pickedRunners: null });
+
+    case 'runnerPickRefused':
+      return step(runnerPickRefused(state, action.changes));
+
+    case 'runnersLoaded': {
+      // Its `enabled` is one session's list, or the default's: nothing else on screen takes it.
+      const shown = rootFrame(state).sessionId;
+      if (action.sessionId !== undefined && action.sessionId !== shown) return step(state);
       // Installed runners are `/planner`'s preflight signal, so a stepper
       // opened before discovery landed fills in rather than sitting there
       // claiming every agent is missing.
       return step(refreshStepper(reseedRunnerChoice(state, refillPicker({
         ...state,
-        runners: action.runners,
+        runners: shown ? action.runners : withPickedRunners(action.runners, state.pickedRunners),
         runnersKnown: true,
         // The runner list names the default's model: not a session's, nor a held pick's (ADR-0085).
         orchestratorModel: state.sessionId || state.pickedPlanner ? state.orchestratorModel : action.orchestratorModel ?? state.orchestratorModel,
-      }, ['set-task-runner']))));
+      // `/accounts` marks each one by these rows, so it is redrawn too.
+      }, ['set-task-runner', 'accounts']))));
+    }
 
     // The preview's reads can overlap: a launch refresh and a settings change
     // both ask, and the daemon may answer the first one last. Only an answer

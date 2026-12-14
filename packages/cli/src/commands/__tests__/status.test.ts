@@ -3,6 +3,7 @@ import http from 'http';
 import { readFileSync, mkdtempSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
+import { saveSession, type LegacyPlanState } from '@ordewell/core';
 import { ApiClient } from '../../apiClient';
 import { stripAnsi } from '../../tui/ansi';
 
@@ -589,5 +590,45 @@ describe('handleStatus on a loop (ADR-0045)', () => {
     const out = await status(loopSession([check({ status: 'completed', loopRound: 2, verdict: { outcome: 'pass', reason: 'clean', checks: [], reported: 'done' } }), fix({ status: 'skipped', skipReason: 'not needed: its check passed' })]));
 
     expect(out).toContain('      ↻ Passed in round 2 of 3');
+  });
+});
+
+/** Which runner a task is flagged against is the session's own list (ADR-0086), not the default. */
+describe('handleStatus and the session\'s runner list', () => {
+  const tasks = [{ id: 't1', order: 1, title: 'On codex', type: 'ai', status: 'pending', assignedRunner: 'codex', dependencies: [] }];
+  const listed = (codex: boolean) => ({ runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true }, { id: 'codex', name: 'Codex', enabled: codex }], orchestratorModel: '' });
+  const daemon = (enabledFor: (sessionId: string | null) => boolean) => startServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    const url = new URL(req.url ?? '', 'http://127.0.0.1');
+    if (url.pathname === '/api/runners') res.end(JSON.stringify(listed(enabledFor(url.searchParams.get('sessionId')))));
+    else if (url.pathname === '/api/settings' || url.pathname === '/api/models') res.end(JSON.stringify({}));
+    else res.end(JSON.stringify({ meta: SESSION.meta, plan: { pendingTasks: tasks } }));
+  });
+  const flagged = async (port: number, args: string[]) => {
+    const { handleStatus } = await import('../status');
+    const { stdout } = await capture(() => handleStatus(args, new ApiClient(port)));
+    return stripAnsi(stdout).includes('⚠ Codex is switched off');
+  };
+
+  it('asks the daemon for the list of the session it shows', async () => {
+    const srv = await daemon((sessionId) => sessionId !== 'session-1');
+
+    expect(await flagged(srv.port, ['--session-id', 'session-1'])).toBe(true);
+    srv.close();
+  });
+
+  it('reads the saved list of a session the daemon does not hold, which it would answer with the default', async () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'ordewell-status-ws-'));
+    try {
+      const at = new Date().toISOString();
+      const plan: LegacyPlanState = { tasks: [], generatedAt: at, lastUpdated: at, status: 'approved', runners: ['codex'], enabledRunners: ['claude-code'] };
+      const { id } = saveSession(plan, 'saved', workspace);
+      const srv = await daemon(() => true);
+
+      expect(await flagged(srv.port, ['--session-id', id, '--workspace', workspace])).toBe(true);
+      srv.close();
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
   });
 });

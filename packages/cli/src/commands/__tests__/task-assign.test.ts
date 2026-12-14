@@ -32,7 +32,7 @@ const CATALOG = {
   orchestratorModels: [],
 };
 
-async function fakeDaemon(plan: Record<string, unknown> = PLAN): Promise<{ port: number; close: () => void; sent: Recorded[] }> {
+async function fakeDaemon(plan: Record<string, unknown> = PLAN, { codexOffIn }: { codexOffIn?: string } = {}): Promise<{ port: number; close: () => void; sent: Recorded[] }> {
   const sent: Recorded[] = [];
   const server = http.createServer((req, res) => {
     let raw = '';
@@ -46,7 +46,8 @@ async function fakeDaemon(plan: Record<string, unknown> = PLAN): Promise<{ port:
       };
       if (req.url?.startsWith('/api/models')) return json(CATALOG);
       if (req.url?.startsWith('/api/runners')) {
-        return json({ runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true }, { id: 'codex', name: 'Codex', enabled: true }], headless: false, orchestratorModel: '' });
+        const named = new URL(req.url, 'http://127.0.0.1').searchParams.get('sessionId');
+        return json({ runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true }, { id: 'codex', name: 'Codex', enabled: !codexOffIn || named !== codexOffIn }], headless: false, orchestratorModel: '' });
       }
       if (req.url?.includes('/api/sessions/')) {
         return json({ meta: { id: 'session-1', goal: 'g', runners: [], taskCount: 3, status: 'planned', createdAt: '', updatedAt: '' }, plan });
@@ -99,6 +100,14 @@ describe('ordewell task-runner', () => {
     expect(stderr).toContain('Manual tasks');
     expect(exitCode).toBe(1);
     expect(updates(d.sent)).toEqual([]);
+    d.close();
+  });
+
+  it('marks the runners the session has off, not the default\'s', async () => {
+    const d = await fakeDaemon(PLAN, { codexOffIn: 'session-1' });
+    const { handleTaskRunner } = await import('../task-assign');
+    const { stdout } = await capture(() => handleTaskRunner([...SESSION, '2'], new ApiClient(d.port)));
+    expect(stdout).toContain('Codex  (not enabled for planning)');
     d.close();
   });
 

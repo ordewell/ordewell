@@ -42,7 +42,8 @@ export async function handleAccounts(subArgs: string[], injectedApi?: ApiClient,
     }
     // Only an agent Ordewell runs a login for has one to offer (ADR-0082).
     const login = accounts.some((account) => !account.byHand) ? ' Sign one in with `ordewell accounts login <runner:id>`.' : '';
-    console.log(`\n  ✓ = enabled.${login}`);
+    // The listing answers for the default, with no session named (ADR-0086).
+    console.log(`\n  ✓ = enabled for new sessions.${login}`);
     return;
   }
 

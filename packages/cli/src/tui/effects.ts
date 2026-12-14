@@ -13,6 +13,7 @@ import type { Action, Effect } from './reducer';
 import { answerWords, type ChatRestored, type MergeYes } from './reducers/shared';
 import type { PickedPlanner, SessionView } from './state';
 import { pickOf, type PickEffect } from './reducers/plannerPick';
+import { changesOf, type RunnerChange } from './reducers/runnerPick';
 import { closeChildLink, openChildLink, sessionLink, shownSession } from './sessionLink';
 import { FIRST_RUN_FEEDBACK_LINE } from './firstRunFeedback';
 import { CLIPBOARD_IMAGE_NAME, droppedPaths, hostClipboardHelpers, keptFile, readClipboardImage, takeDroppedFile, takeFile, type ClipboardHelpers, type ComposerFile, type TakenFile } from './attachFiles';
@@ -175,7 +176,7 @@ export async function runEffect(effect: Effect, deps: EffectDeps): Promise<void>
       // The welcome is not any session: its run settings are the file's again
       // (ADR-0030). Read after the failure is shown, so a daemon that never
       // answers cannot hold the welcome in planning.
-      if (opening) await reloadSettings(deps);
+      if (opening) await reloadSession(deps);
       return;
     }
 
@@ -326,6 +327,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       try {
         await converse(deps, sessionId, async () => {
           const files = await uploaded(deps, sessionId, effect.files);
+          if (effect.enabledRunners) return api.startConversation(sessionId, effect.goal, undefined, workspace, files[0], effect.planner, effect.enabledRunners);
           return effect.planner
             ? api.startConversation(sessionId, effect.goal, undefined, workspace, files[0], effect.planner)
             : api.startConversation(sessionId, effect.goal, undefined, workspace, ...files);
@@ -335,7 +337,8 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         // stopped one — by a force send, whose forced turn carries on — leaves
         // a session the next reply belongs to.
         if (err instanceof DaemonRefusal && err.code === 'planner_turn_stopped') {
-          await reloadSettings(deps, sessionId);
+          dispatch({ type: 'runnerPickTaken', sessionId });
+          await reloadSession(deps, sessionId);
           throw err;
         }
         // Refused, it reached no server: the session stays on screen for a
@@ -350,7 +353,8 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         // the session as it admitted the goal and keeps it, goal and failure,
         // for the next message to continue.
         if (await daemonKeeps(deps, sessionId, err)) {
-          await reloadSettings(deps, sessionId);
+          dispatch({ type: 'runnerPickTaken', sessionId });
+          await reloadSession(deps, sessionId);
           throw err;
         }
         // What reaches here is a refusal before any turn (the planner not
@@ -361,12 +365,13 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         sessionLink(deps, sessionId).close();
         dispatch({ type: 'sessionCleared', sessionId });
         // The welcome is not any session: its run settings are the file's again (ADR-0030).
-        await reloadSettings(deps);
+        await reloadSession(deps);
         throw err;
       }
       // Outside the block above: a settings read that fails must not take a
       // session that opened. The session holds its own run settings, seeded from
       // the file as it stood when the daemon opened it (ADR-0030).
+      dispatch({ type: 'runnerPickTaken', sessionId });
       await reloadSettings(deps, sessionId);
       return;
     }
@@ -721,7 +726,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         // daemon's own word, and the rows are read again so they show why.
         if (!isConnectionRefused(err)) {
           dropPick(deps, effect);
-          await loadRunners(deps).catch(() => undefined);
+          await loadRunners(deps, effect.sessionId).catch(() => undefined);
           await reloadSettings(deps, effect.sessionId);
         }
         throw err;
@@ -759,7 +764,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       dispatch({ type: 'notice', message: `${meta.label} ${what} saved to ${saved.join(' and ')}${cleared}.` });
       await loadModels(deps);
       // The key lists that provider's built-in runner (ADR-0070), so the runner list is asked for again.
-      await loadRunners(deps);
+      await loadRunners(deps, effect.sessionId);
       // A vendor that now plans has no default model, so the next goal would
       // be refused for want of one: go on to that pick, its catalog now in. A
       // coding agent that still plans needs none (ADR-0076).
@@ -800,10 +805,11 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     }
 
     case 'setRunnerEnabled':
-      await api.setRunnerEnabled(effect.runner, effect.enabled);
+      await toggleRunners(deps, changesOf(effect), effect.sessionId);
       // Only the saved set changed: no agent is asked again.
-      await loadRunners(deps, { cached: true });
-      dispatch({ type: 'notice', message: `${effect.runner} ${effect.enabled ? 'enabled' : 'disabled'}.` });
+      await loadRunners(deps, effect.sessionId, { cached: true });
+      // Said in the session it was made in: one loaded since keeps its own list (ADR-0086).
+      dispatch({ type: 'notice', message: `${effect.runner} ${effect.enabled ? 'enabled' : 'disabled'}.`, sessionId: effect.sessionId ?? null });
       return;
 
     case 'plannerLogin':
@@ -812,7 +818,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
 
     case 'accountLogin': {
       const login = await api.accountLogin(effect.runner);
-      await signIn(deps, { command: login.argv, env: login.env, runner: effect.runner, label: login.label });
+      await signIn(deps, { command: login.argv, env: login.env, runner: effect.runner, label: login.label, sessionId: effect.sessionId });
       return;
     }
 
@@ -821,15 +827,16 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
 
     case 'addAccount': {
-      const change = await api.addAccount(effect.request);
+      // Named, so the new runner is switched on in this session's list as well as the default's (ADR-0086).
+      const change = await api.addAccount(effect.sessionId ? { ...effect.request, sessionId: effect.sessionId } : effect.request);
       const { name, runnerId, home, auth } = change.account;
-      await accountsChanged(deps, change, `Added ${name} (${runnerId}), signing in under ${home}. ${auth?.state === 'signed-in' ? 'It is already signed in.' : `Sign it in with /login ${runnerId}.`}`);
+      await accountsChanged(deps, effect.sessionId, change, `Added ${name} (${runnerId}), signing in under ${home}. ${auth?.state === 'signed-in' ? 'It is already signed in.' : `Sign it in with /login ${runnerId}.`}`);
       return;
     }
 
     case 'renameAccount': {
       const change = await api.renameAccount(effect.runner, effect.label);
-      await accountsChanged(deps, change, `${change.account.runnerId} is now ${change.account.name}.`);
+      await accountsChanged(deps, effect.sessionId, change, `${change.account.runnerId} is now ${change.account.name}.`);
       return;
     }
 
@@ -840,18 +847,14 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
 
     case 'removeAccount': {
       const change = await api.removeAccount(effect.runner);
-      await accountsChanged(deps, change, `Removed ${change.account.name}. Its folder ${change.account.home} and the sign-in in it are left as they are.`);
+      await accountsChanged(deps, effect.sessionId, change, `Removed ${change.account.name}. Its folder ${change.account.home} and the sign-in in it are left as they are.`);
       return;
     }
 
     case 'setRunners': {
-      // One at a time: each request rewrites the same stored list, so firing
-      // them together would have the last write drop the others.
-      for (const change of effect.changes) {
-        await api.setRunnerEnabled(change.runner, change.enabled);
-      }
-      await loadRunners(deps, { cached: true });
-      dispatch({ type: 'notice', message: effect.message });
+      await toggleRunners(deps, effect.changes, effect.sessionId);
+      await loadRunners(deps, effect.sessionId, { cached: true });
+      dispatch({ type: 'notice', message: effect.message, sessionId: effect.sessionId ?? null });
       return;
     }
 
@@ -942,7 +945,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       if (!effect.rejoined) void Promise.resolve().then(() => api.recordSessionOpen(effect.sessionId, workspace)).catch(() => undefined);
       // The restored session has its own run settings, seeded when it opened;
       // the file's values belong to whatever session starts next (ADR-0030).
-      await reloadSettings(deps, effect.sessionId);
+      await reloadSession(deps, effect.sessionId);
       const name = goal || effect.sessionId;
       const said = effect.rejoined ? `Rejoined "${name}" on the daemon an earlier TUI left running.` : `Loaded "${name}".`;
       // Its task logs open empty: the session says why as it opens.
@@ -958,7 +961,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       dispatch({ type: 'sessionForked', sessionId: fork.sessionId, goal: fork.goal });
       dispatch(restoredChat(fork.plan, fork.sessionId));
       dispatch({ type: 'planUpdated', plan: fork.plan, sessionId: fork.sessionId });
-      await reloadSettings(deps, fork.sessionId);
+      await reloadSession(deps, fork.sessionId);
       dispatch({ type: 'notice', message: `Forked ${effect.sessionId} into ${fork.sessionId}: you are in the fork now. /sessions to go back.` });
       return;
     }
@@ -981,7 +984,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       dispatch({ type: 'sessionForked', sessionId: fork.sessionId, goal: fork.goal });
       dispatch(restoredChat(fork.plan, fork.sessionId));
       dispatch({ type: 'planUpdated', plan: fork.plan, sessionId: fork.sessionId });
-      await reloadSettings(deps, fork.sessionId);
+      await reloadSession(deps, fork.sessionId);
       // Its files were copied into the fork, which keeps them for the message to go again.
       dispatch({
         type: 'inputPrefilled', text: fork.rewoundMessage, sessionId: fork.sessionId,
@@ -1125,11 +1128,11 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         // ignore
       }
       // Back on the welcome, which shows the file's values, not the closed session's (ADR-0030).
-      await reloadSettings(deps);
+      await reloadSession(deps);
       return;
 
     case 'loadRunners':
-      await loadRunners(deps);
+      await loadRunners(deps, effect.sessionId);
       return;
 
     case 'loadScope':
@@ -1145,7 +1148,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       await Promise.all([loadRunnersThenSettings(deps, effect.sessionId, effect.recheck?.length ? { recheck: effect.recheck.join(',') } : undefined), loadModels(deps, effect.announce), loadIsolationPreview(deps)]);
       if (effect.announce) {
         // The runners' readiness was read while they were still being asked.
-        await loadRunners(deps, { cached: true });
+        await loadRunners(deps, effect.sessionId, { cached: true });
         dispatch({ type: 'notice', message: 'Refreshed runners, settings, models and repositories.' });
       }
       return;
@@ -1353,7 +1356,7 @@ async function converse(deps: EffectDeps, sessionId: string, call: () => Promise
   // in outside the TUI; the welcome line and picker still hold the old verdict.
   // A reload that fails is not the turn's failure.
   try {
-    await loadRunners(deps);
+    await loadRunners(deps, sessionId);
   } catch {
     // The turn's own outcome stands; the next refresh asks again.
   }
@@ -1407,7 +1410,7 @@ async function readBackSession(deps: EffectDeps, sessionId: string, how: { openi
     });
     // A daemon that had dropped the session re-adopted it from the file: its
     // run settings may be the file's now, not the copy this view held (ADR-0030).
-    await reloadSettings(deps, sessionId);
+    await reloadSession(deps, sessionId);
   } catch (err) {
     if (err instanceof DaemonRefusal && err.code === 'session_not_found' && how.opening) {
       sessionLink(deps, sessionId).close();
@@ -1501,9 +1504,9 @@ async function refreshPlan(deps: EffectDeps, sessionId: string): Promise<void> {
  * with, the runners it now offers, and what was done. The models come last,
  * since asking a new account's agent for them is the slow part.
  */
-async function accountsChanged(deps: EffectDeps, { accounts, agents }: AccountsResponse, message: string): Promise<void> {
+async function accountsChanged(deps: EffectDeps, sessionId: string | undefined, { accounts, agents }: AccountsResponse, message: string): Promise<void> {
   deps.dispatch({ type: 'accountsLoaded', accounts: { accounts, agents } });
-  await loadRunners(deps);
+  await loadRunners(deps, sessionId);
   deps.dispatch({ type: 'notice', message });
   await loadModels(deps);
 }
@@ -1543,7 +1546,7 @@ async function loadSessions(deps: EffectDeps): Promise<void> {
  */
 async function signIn(
   deps: EffectDeps,
-  { command, env, runner, label }: { command: readonly string[]; env?: Record<string, string>; runner: string; label: string },
+  { command, env, runner, label, sessionId }: { command: readonly string[]; env?: Record<string, string>; runner: string; label: string; sessionId?: string },
 ): Promise<void> {
   const { dispatch } = deps;
   let end: LoginEnd;
@@ -1562,7 +1565,7 @@ async function signIn(
   let unreachable = false;
   const row = async (options?: { recheck: string }) => {
     try {
-      return (await loadRunners(deps, options)).runners.find((r) => r.id === runner);
+      return (await loadRunners(deps, sessionId, options)).runners.find((r) => r.id === runner);
     } catch (err) {
       if (isConnectionRefused(err)) unreachable = true;
       throw err;
@@ -1593,10 +1596,11 @@ function recheckVerdict(row: RunnersResponse['runners'][number] | undefined): Si
   return { state: row.auth.state, ...(signIn ? { signIn } : {}) };
 }
 
-async function loadRunners(deps: EffectDeps, options?: { recheck?: string; cached?: boolean }): Promise<RunnersResponse> {
-  const state = await deps.api.getRunners(undefined, options);
+async function loadRunners(deps: EffectDeps, sessionId?: string, options?: { recheck?: string; cached?: boolean }): Promise<RunnersResponse> {
+  const state = await deps.api.getRunners(undefined, sessionId ? { ...options, sessionId } : options);
   deps.dispatch({
     type: 'runnersLoaded',
+    sessionId: sessionId ?? null,
     // The daemon's own rows, auth included: re-typing the bag here is how the
     // login verdict used to get dropped before any surface could flag it.
     runners: state.runners ?? [],
@@ -1611,7 +1615,7 @@ async function loadRunners(deps: EffectDeps, options?: { recheck?: string; cache
  * it, they would still name the planner from before an agent was installed.
  */
 async function loadRunnersThenSettings(deps: EffectDeps, sessionId?: string, options?: { recheck?: string }): Promise<void> {
-  await loadRunners(deps, options);
+  await loadRunners(deps, sessionId, options);
   await loadSettings(deps, sessionId);
 }
 
@@ -1619,6 +1623,41 @@ async function loadSettings(deps: EffectDeps, sessionId?: string): Promise<void>
   const read = nextSettingsRead(deps.api);
   const settings = await deps.api.getSettings(sessionId);
   dispatchSettings(deps, settings, sessionId, read);
+}
+
+/**
+ * One toggle at a time: each request rewrites the same stored list, so firing
+ * them together would have the last write drop the others. One the daemon
+ * refuses is let go of, with those after it, rather than held for the next
+ * session.
+ */
+async function toggleRunners(deps: EffectDeps, changes: readonly RunnerChange[], sessionId: string | undefined): Promise<void> {
+  for (const [index, { runner, enabled }] of changes.entries()) {
+    try {
+      await (sessionId ? deps.api.setRunnerEnabled(runner, enabled, sessionId) : deps.api.setRunnerEnabled(runner, enabled));
+    } catch (err) {
+      // A refused connection is replayed, toggle and all; any other answer refused it.
+      if (!isConnectionRefused(err)) {
+        deps.dispatch({ type: 'runnerPickRefused', changes: changes.slice(index) });
+        await loadRunners(deps, sessionId, { cached: true }).catch(() => undefined);
+      }
+      throw err;
+    }
+  }
+}
+
+/**
+ * What a session opened, or left, is read back with: its runner list (ADR-0086)
+ * and its settings. Only what the daemon holds changed, so no agent is asked.
+ */
+async function reloadSession(deps: EffectDeps, sessionId?: string): Promise<void> {
+  try {
+    await loadRunners(deps, sessionId, { cached: true });
+  } catch (err) {
+    // What the rows tick is then the last list read, which may be another session's: said, so it is not taken for this one's.
+    if (sessionId) deps.dispatch({ type: 'notice', level: 'error', message: `Could not read this session's runners: ${explain(err)} /refresh reads them again.`, sessionId });
+  }
+  await reloadSettings(deps, sessionId);
 }
 
 /**

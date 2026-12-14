@@ -7,6 +7,7 @@ import { allTasksOf } from '../utils/tasks';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type SessionMeta } from '../apiClient';
 import { taskHandoffLines } from './taskHandoff';
+import { sessionEnabledRunners } from './shared';
 
 export async function handleStatus(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   const sessionId = flag(subArgs, '--session-id');
@@ -24,7 +25,7 @@ export async function handleStatus(subArgs: string[], injectedApi?: ApiClient): 
       emitJson(session, outputPath);
       return;
     }
-    printOneSession(sessionId, session.meta, session.plan, await assignmentScope(api), session.run);
+    printOneSession(sessionId, session.meta, session.plan, await assignmentScope(api, sessionId, workspace), session.run);
   } else {
     const sessions = await api.getSessions(workspace);
     if (asJson) {
@@ -63,20 +64,21 @@ function emitJson(payload: unknown, outputPath?: string): void {
 }
 
 /**
- * The runners and models the user allows, read as the TUI reads them, so a
- * task outside them is flagged here as on every surface (ADR-0043). A daemon
+ * The session's runners (ADR-0086) and the models the user allows, read as the
+ * TUI reads them, so a task outside them is flagged here as on every surface
+ * (ADR-0043). A daemon
  * that cannot say leaves the rows unflagged rather than the status unprinted.
  * The models are those the daemon holds, as a session's own scope reads them:
  * asking it to discover would wait on every runner's CLI, a broken one for
  * tens of seconds, on the first status after a daemon starts.
  */
-async function assignmentScope(api: ApiClient): Promise<AssignmentScope | undefined> {
+async function assignmentScope(api: ApiClient, sessionId: string, workspace: string): Promise<AssignmentScope | undefined> {
   try {
-    const [runners, settings, models] = await Promise.all([api.getRunners(), api.getSettings(), api.getModels({ cached: true })]);
+    const [runners, settings, models] = await Promise.all([api.getRunners(workspace, { sessionId }), api.getSettings(), api.getModels({ cached: true })]);
     // With no runners listed, every task would read as on one switched off.
     if (!Array.isArray(runners.runners) || runners.runners.length === 0) return undefined;
     return {
-      enabledRunners: runners.runners.filter((r) => r.enabled).map((r) => r.id),
+      enabledRunners: sessionEnabledRunners(sessionId, workspace, runners),
       allowlist: settings.modelAllowlist ?? {},
       models: models.modelsByRunner ?? {},
     };
