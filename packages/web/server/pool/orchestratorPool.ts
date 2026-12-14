@@ -138,7 +138,7 @@ import { HeldOutput, SLOW_SOCKET_BYTES } from './heldOutput';
 import { WebConfig, type PlannerPick } from '../adapters/WebConfig';
 import { daemonPlannerChoice, PLANNER_CHOICE_ENV } from '../adapters/daemonPlannerChoice';
 import { scanWorkspaces as scanWorkspacesImpl } from '../utils/workspaceScanner';
-import { isSavedCredential, saveCredentials } from '../utils/savedCredentials';
+import { isSavedSetting, saveCredentials } from '../utils/savedCredentials';
 import { PoolFileSystem } from '../adapters/PoolFileSystem';
 import { PoolAwareRunner } from '../adapters/PoolAwareRunner';
 import type { ClientSurface, GeneratePlanOptions, RunnerRegistry as CoreRunnerRegistry, IRunner, SessionSignIn } from '@ordewell/core';
@@ -1190,7 +1190,7 @@ export class OrchestratorPool {
         // on one would wipe the very cache `plannerCatalogFor` reads
         // synchronously, right before the next call's switch needs it.
         if (PROVIDER_CREDENTIAL_ENV.has(key)) touched = true;
-        if (isSavedCredential(key)) saved = true;
+        if (isSavedSetting(key)) saved = true;
       }
       // A key a surface set outlives this daemon. An inherited write is the
       // environment the client was started under, which may hold a key the

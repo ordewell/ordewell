@@ -1,5 +1,6 @@
 import type { PlannerBackendId, PlannerChoiceStore, PlannerModelMemory } from '@ordewell/core';
 import type { WebConfig } from './WebConfig';
+import { savePlannerChoice } from '../utils/savedCredentials';
 
 /** The environment variables the daemon keeps the planner choice in. */
 export const PLANNER_CHOICE_ENV = ['AI_PROVIDER', 'ORCHESTRATOR_MODEL', 'ORDEWELL_PLANNER_EFFORT'] as const;
@@ -22,6 +23,7 @@ export function daemonPlannerChoice(opts: {
       if (provider !== undefined) process.env.AI_PROVIDER = provider;
       if (model !== undefined) process.env.ORCHESTRATOR_MODEL = model;
       if (effort !== undefined) process.env.ORDEWELL_PLANNER_EFFORT = effort;
+      savePlannerChoice({ provider, model, effort });
     },
     notePick: opts.notePick,
     memory: opts.memory,

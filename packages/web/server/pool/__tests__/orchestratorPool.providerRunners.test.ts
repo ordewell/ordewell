@@ -5,7 +5,7 @@ import { dirname, join } from 'path';
 import { PROVIDER_PRIORITY, RunnerInstallation, getProviderMeta, globalEnvFile, isProviderRunner, resetInstalledPlanner } from '@ordewell/core';
 import { setEnv } from '@ordewell/core/testing';
 import { OrchestratorPool } from '../orchestratorPool';
-import { loadSavedCredentials, loadSavedPlannerChoice, saveCredentials } from '../../utils/savedCredentials';
+import { loadSavedCredentials, loadSavedMaxParallel, loadSavedPlannerChoice, saveCredentials } from '../../utils/savedCredentials';
 
 /*
  * The built-in runner is one runner per provider (ADR-0070), listed only while
@@ -112,13 +112,17 @@ describe('a provider key set through the daemon', () => {
     const saved = readFileSync(globalEnvFile(), 'utf8');
     expect(saved).toContain('OPENROUTER_API_KEY=sk-or-saved\n');
     expect(saved).toContain('OPENROUTER_BASE_URL=http://127.0.0.1:1/v1\n');
-    // Only credentials: anything else a write sets is this daemon's alone.
-    expect(saved).not.toContain('ORDEWELL_MAX_PARALLEL');
+    expect(saved).toContain('ORDEWELL_MAX_PARALLEL=2\n');
     if (process.platform !== 'win32') expect(statSync(globalEnvFile()).mode & 0o777).toBe(0o600);
 
     const restarted: NodeJS.ProcessEnv = {};
     loadSavedCredentials(restarted);
-    expect(restarted).toMatchObject({ OPENROUTER_API_KEY: 'sk-or-saved', OPENROUTER_BASE_URL: 'http://127.0.0.1:1/v1' });
+    loadSavedMaxParallel(restarted);
+    expect(restarted).toMatchObject({ OPENROUTER_API_KEY: 'sk-or-saved', OPENROUTER_BASE_URL: 'http://127.0.0.1:1/v1', ORDEWELL_MAX_PARALLEL: '2' });
+
+    const launchedWithParallel: NodeJS.ProcessEnv = { ORDEWELL_MAX_PARALLEL: '9' };
+    loadSavedMaxParallel(launchedWithParallel);
+    expect(launchedWithParallel.ORDEWELL_MAX_PARALLEL).toBe('9');
   });
 
   it('saves the web-search backend and key the user set as it saves a provider key, and loads them on the next start (ADR-0027)', async () => {
@@ -172,14 +176,14 @@ describe('a provider key set through the daemon', () => {
     const p = pool();
     const answered = await p.writeSettings({ env: { OPENROUTER_API_KEY: 'sk-or-unsaved', ORDEWELL_MAX_PARALLEL: '2' } });
     p.destroyAll();
-    expect(answered.unsavedEnvKeys).toEqual(['OPENROUTER_API_KEY']);
+    expect(answered.unsavedEnvKeys).toEqual(['OPENROUTER_API_KEY', 'ORDEWELL_MAX_PARALLEL']);
     expect(process.env.OPENROUTER_API_KEY).toBe('sk-or-unsaved');
     expect(errors).toHaveBeenCalledWith(expect.stringContaining('could not save the provider key'));
   });
 
   it('is not saved from an inherited write: a key the client\'s shell exported stays that shell\'s', async () => {
     const p = pool();
-    await p.writeSettings({ env: { OPENROUTER_API_KEY: 'sk-or-shell' }, inherited: true });
+    await p.writeSettings({ env: { OPENROUTER_API_KEY: 'sk-or-shell', ORDEWELL_MAX_PARALLEL: '2', AI_PROVIDER: 'codex' }, inherited: true });
     p.destroyAll();
     expect(() => readFileSync(globalEnvFile(), 'utf8')).toThrow();
   });
