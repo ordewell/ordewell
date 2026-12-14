@@ -61,7 +61,10 @@ runners are saved in one place.**
 ### One store for the enabled runners
 
 - The enabled runners are saved in the settings file (`enabledRunners`), which
-  the terminal UI, the daemon and VS Code all read. VS Code's own
+  the terminal UI, the daemon and VS Code all read. It is the default a new
+  session starts with: each session holds its own list, saved with its plan,
+  and a toggle made in a session changes that session's list, the default
+  following it ([ADR-0086](0086-each-session-holds-its-own-enabled-runner-list.md)). What follows is how the default is written. VS Code's own
   `ordewell.enabledRunners` is retired: a list set there is copied once, unless
   the file already holds a choice, and the setting is cleared. VS Code's runner
   pills write this same list, as the terminal UI's toggles do. An empty list is
@@ -93,8 +96,9 @@ runners are saved in one place.**
   planner writes goes only on the runners enabled now (ADR-0003, V1): a task it
   adds, moves onto a runner switched off, or makes by splitting or merging is
   refused there, with the enabled runners named.
-- A runner toggled in VS Code is toggled in the terminal UI and the daemon, and
-  the reverse.
+- The default a runner is toggled in from VS Code is the default the terminal
+  UI and the daemon start a session with, and the reverse. Two surfaces showing
+  the same session show its one list (ADR-0086).
 
 ## Considered options
 
@@ -111,6 +115,8 @@ runners are saved in one place.**
   want the task where it is.
 - **Keep VS Code's setting and mirror it into the file.** Rejected: two writers
   with no owner; the one that wrote last would win.
+- **Every session reads the one list live.** The design until 2026-12-14.
+  Rejected: a toggle in one session changed every other session (ADR-0086).
 - **Write the file whole after reading it earlier.** The earlier behaviour; a
   second process's change was undone.
 
@@ -121,3 +127,4 @@ runners are saved in one place.**
 - 2026-10-17 — the settings lock is removed only by its holder; the planner's note does not call a task whose attempt ended running.
 - 2026-10-17 — a stale lock is removed only once two looks a poll apart agree it is the same one, never moved aside to be looked at; the wait is bounded and a removal that fails is raised.
 - 2026-10-26 — a planner change may put new work only on the runners enabled now, the tasks already in the plan staying as they are; VS Code's runner pills write the shared list.
+- 2026-12-14 — One store: the settings file's list is the default a new session starts with; each session holds its own ([ADR-0086](0086-each-session-holds-its-own-enabled-runner-list.md)).

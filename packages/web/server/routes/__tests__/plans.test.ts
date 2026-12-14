@@ -33,7 +33,7 @@ describe('POST /:sessionId/generate', () => {
     });
 
     expect(res.status).toBe(200);
-    expect(pool.generatePlan).toHaveBeenCalledWith('s1', 'test goal', ['opencode'], expect.any(String), 'openai/gpt-4o', undefined);
+    expect(pool.generatePlan).toHaveBeenCalledWith('s1', 'test goal', ['opencode'], expect.any(String), 'openai/gpt-4o', {});
   });
 
   it('omits model when not provided (backward compatible)', async () => {
@@ -44,7 +44,7 @@ describe('POST /:sessionId/generate', () => {
     });
 
     expect(res.status).toBe(200);
-    expect(pool.generatePlan).toHaveBeenCalledWith('s1', 'test goal', ['opencode'], expect.any(String), undefined, undefined);
+    expect(pool.generatePlan).toHaveBeenCalledWith('s1', 'test goal', ['opencode'], expect.any(String), undefined, {});
   });
 
   it('returns error when no requested runners match enabled ones', async () => {
@@ -97,7 +97,7 @@ describe('POST /:sessionId/generate', () => {
     });
 
     expect(res.status).toBe(200);
-    expect(pool.generatePlan).toHaveBeenCalledWith('s1', 'test goal', ['claude-code', 'opencode'], expect.any(String), undefined, undefined);
+    expect(pool.generatePlan).toHaveBeenCalledWith('s1', 'test goal', ['claude-code', 'opencode'], expect.any(String), undefined, {});
   });
 });
 

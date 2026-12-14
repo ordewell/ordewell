@@ -229,7 +229,12 @@ describe('a planner the server did not reach', () => {
     expect(claude.processes).toHaveLength(0);
   });
 });
-/** A planning session on a real harness planner, whose settings the test rewrites the way a settings write would. */
+/**
+ * A planning session on a real harness planner, whose settings the test
+ * rewrites the way a settings write would. `initial` is the host's default; a
+ * runner toggled mid-conversation is toggled in the session, whose own list
+ * stands over that default (ADR-0086), as a surface's toggle is.
+ */
 function plannerSession(claude: FakeSpawnResult, initial: Partial<SessionRuntimeSettings> = {}, { runner, registry, isolation, skills = [], skillsService, onNotice }: { runner?: IRunner; registry?: RunnerRegistry; isolation?: IWorktreeIsolation; skills?: SkillInfo[]; skillsService?: Pick<SkillsService, 'findSkill' | 'listSkills'>; onNotice?: (notice: SessionNotice) => void } = {}) {
   const server = newServer();
   let settings: SessionRuntimeSettings = { enabledRunners: ['claude-code'], ...initial };
@@ -253,7 +258,10 @@ function plannerSession(claude: FakeSpawnResult, initial: Partial<SessionRuntime
     session,
     ai,
     broadcast,
-    settings: (change: Partial<SessionRuntimeSettings>) => { settings = { ...settings, ...change }; },
+    settings: ({ enabledRunners, ...change }: Partial<SessionRuntimeSettings>) => {
+      settings = { ...settings, ...change };
+      if (enabledRunners) session.chooseRunners(enabledRunners);
+    },
   };
 }
 

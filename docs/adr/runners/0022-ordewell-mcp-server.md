@@ -235,7 +235,7 @@ planner tools are recorded here as an explicit entry against both:
   `PlanChangeCheck`, holds every planner change to its rules, a whole plan or a
   batch of task ops, as it commits — a tool call as it answers, an envelope as
   its reply settles — and a whole plan's JSON as it is submitted too, against
-  one live scope: the runners enabled now, for a plan and an edit alike
+  one live scope: the runners enabled now in the session, for a plan and an edit alike
   (ADR-0003, V1: a task an edit leaves on a runner switched off since stands,
   and nothing new goes there), their modes and those of the runners the plan's
   tasks are on, the assignment resolver (ADR-0003: a stray model id
@@ -302,7 +302,9 @@ planner tools are recorded here as an explicit entry against both:
 
 - **Live enabled runners (L1).** `enabledRunners` joins the live
   `SessionRuntimeSettings`, read like the allowlist (ADR-0003, C1). This fixes
-  #69 for both routes.
+  #69 for both routes. The list read is the session's own where it holds one,
+  over the host's default, and a child plan's is its root session's
+  ([ADR-0086](../routing/0086-each-session-holds-its-own-enabled-runner-list.md)).
 - **`submit_plan` validates against what is live at the call (L2).** A runner
   enabled a minute ago is valid; one switched off is rejected, by name. The
   runner set is derived from the submitted tasks and checked against live
@@ -403,7 +405,7 @@ planner tools are recorded here as an explicit entry against both:
   config flag or variable, how the approval policy treats MCP calls, and the
   tool-call timeout.
 - `SessionRuntimeSettings` gains `enabledRunners`, and both hosts supply it
-  live.
+  live as the default; a session's own list stands over it (ADR-0086).
 
 ## History
 
@@ -463,3 +465,4 @@ planner tools are recorded here as an explicit entry against both:
 - 2026-12-03 — S1: Grok Build, an ACP runner, uses the required server as a planner too, handed it in `session/new` and reached through its own `use_tool` as `ordewell__<tool>` (ADR-0060).
 - 2026-12-03 — S1: Kimi Code, an ACP runner, uses the required server as a planner too, handed it in `session/new` (ADR-0060).
 - 2026-12-04 — outside MCP clients get `ordewell mcp`, a stdio surface of the daemon with no token (ADR-0083); this server and its tokens stay for runners alone, and the stdio helper stays rejected for them.
+- 2026-12-14 — L1: the live enabled runners are the session's own list, over the host's default, and a child plan reads its root session's ([ADR-0086](../routing/0086-each-session-holds-its-own-enabled-runner-list.md)).

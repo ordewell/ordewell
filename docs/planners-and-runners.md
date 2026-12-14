@@ -636,8 +636,8 @@ provider runner whose key is in Ordewell's own environment is enabled beside the
 installed coding agents: the shell Ordewell started from, `~/.ordewell/.env`, and in
 VS Code its secret storage. A key only in a project's `.ordewell/env` or `.envrc`
 lists the runner in that project, and its tasks run on that key, but you turn the
-runner on yourself: the enabled list is one per machine, and those files differ by
-project. It runs tasks only: the planner of the same name is the API planner on the
+runner on yourself: the list a new session starts with is one per machine, and those
+files differ by project. It runs tasks only: the planner of the same name is the API planner on the
 same key.
 `ordewell runners` and `/runners` list it with the others.
 
@@ -761,6 +761,17 @@ would start with at the moment it stopped, and says so in the session, until it 
 says so again when its own plans again. The parallel limit, Full/Guarded and the model
 allowlist stay the same for every session. VS Code keeps one planner per window, in its
 settings.
+
+Which runners are on belongs to the session too. Switching a runner on or off in a
+session changes what that session's planner may assign, and nothing in another session.
+A new session starts with the runners of the session you used last (the last one you
+switched a runner in or sent a message in), and a session you reopen keeps its own, after
+a restart too. Until you first switch a runner on or off, sessions follow what is
+installed, so an agent you install or a key you add later is turned on in them; the
+first switch keeps every open session as it was. A runner switched off in a session
+stays on any task already given it, flagged, and that task still runs. Adding an account
+turns its runner on in the session you add it from and for new sessions; removing one
+takes it away everywhere. The model allowlist stays the same for every session.
 
 `ordewell planner`, `ordewell model` and `ordewell planner-effort` name no session, so they
 set only what a new session starts with: no open session, in the terminal UI or the
