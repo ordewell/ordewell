@@ -689,12 +689,13 @@ export interface AdoptSessionResponse extends OkResponse {
    */
   plannerCompaction?: PlannerCompactionMessage;
   /**
-   * What the planner turn running now has shown that `plan` does not hold yet
-   * (ADR-0017 R1): its start, then its frames in the order they went out,
-   * folded. Read in the tick `plan` and `position` are, so a surface draws
-   * the transcript, these, then the frames past `position`, and has each
-   * once. Absent when no turn runs, and from a daemon older than the field,
-   * where a surface opens the turn from `plannerTurnId` alone.
+   * What the conversation has shown since the planner turn running now
+   * started (ADR-0017 R1): its start, then its frames in the order they went
+   * out, folded. Read in the tick `plan` and `position` are, so a surface
+   * draws the transcript as `beforeOpenTurn` cuts it, these, then the frames
+   * past `position`, and has each once. Absent when no turn runs, and from a
+   * daemon older than the field, where a surface opens the turn from
+   * `plannerTurnId` alone.
    */
   plannerTurn?: PlannerTurnReplay;
   /** What of the adopted session's socket this answer accounts for, as {@link SessionResponse.position}. */

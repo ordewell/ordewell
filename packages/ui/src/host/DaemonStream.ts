@@ -1,7 +1,7 @@
 import type {
-  AccountLimitsFrame, ChildTreeFrame, PlannerTurnReplay, RunSnapshotFrame, RunView, SessionMessage, SessionNotice, StreamStamp,
+  AccountLimitsFrame, ChildTreeFrame, DaemonFrame, PlannerTurnFrame, PlannerTurnReplay, RunSnapshotFrame, RunView, SessionMessage, SessionNotice, StreamStamp,
 } from '@ordewell/core';
-import { DaemonStream } from '@ordewell/core/plan-utils';
+import { beforeOpenTurn, DaemonStream } from '@ordewell/core/plan-utils';
 import type { HostToWebview } from '../shared/protocol';
 import type { SavedConversation } from './ConversationViewHost';
 import type { SessionCue, SessionView } from './SessionView';
@@ -15,7 +15,7 @@ export interface DaemonSessionState {
   /** The planner turn running now, as `AdoptSessionResponse.plannerTurnId`: its prose lands in it. */
   plannerTurnId?: string;
   /**
-   * What that turn has shown that `conversation` does not hold yet, as
+   * What the conversation has shown since that turn started, as
    * `AdoptSessionResponse.plannerTurn`: absent from a daemon older than it,
    * where the turn is opened from its id alone.
    */
@@ -39,6 +39,9 @@ export interface DaemonSessionHooks {
  * in-process host draws: the same {@link SessionView}, fed frame by frame.
  */
 export class DaemonSessionStream extends DaemonStream<DaemonSessionState> {
+  /** The newest run snapshot not yet adopted: a load that covers it drops it. */
+  private greeting: RunSnapshotFrame | null = null;
+
   constructor(
     private readonly view: SessionView,
     private readonly post: (msg: HostToWebview) => void,
@@ -55,7 +58,14 @@ export class DaemonSessionStream extends DaemonStream<DaemonSessionState> {
     this.post({ type: 'accountLimits', limits: frame.limits });
   }
 
+  override receive(frame: DaemonFrame): void {
+    // The greeting's waiting approvals, which a load that covers it drops with it.
+    if (frame.type === 'run_snapshot') this.greeting = frame;
+    super.receive(frame);
+  }
+
   protected snapshot(frame: RunSnapshotFrame): void {
+    if (this.greeting === frame) this.greeting = null;
     this.view.adopt({ run: frame.view, ...(frame.approvals ? { approvals: frame.approvals } : {}) });
   }
 
@@ -66,24 +76,37 @@ export class DaemonSessionStream extends DaemonStream<DaemonSessionState> {
   }
 
   protected loaded(state: DaemonSessionState): StreamStamp | undefined {
-    this.view.reload(state.conversation);
+    const turn = joinedTurn(state);
+    this.view.reload(beforeOpenTurn(state.conversation, turn));
     if (state.run) this.view.adopt({ run: state.run });
-    replayTurn(this.view, state);
+    replayTurn(this.view.conversation, state.plannerTurnId, turn);
+    // A transcript keeps no approval card, and the snapshot that says which
+    // still wait is dropped when the load covers it: put them back after the
+    // turn's own cards, so none is drawn twice (as the TUI does).
+    const greeting = this.greeting;
+    this.greeting = null;
+    if (greeting?.approvals) this.view.conversation.waiting(greeting.approvals);
     return state.position;
   }
 }
 
+/** The replay a load carries of the turn it says is running, when it is that turn's. */
+export function joinedTurn({ plannerTurnId, plannerTurn }: Pick<DaemonSessionState, 'plannerTurnId' | 'plannerTurn'>): PlannerTurnReplay | undefined {
+  return plannerTurn && (plannerTurnId === undefined || plannerTurn.turnId === plannerTurnId) ? plannerTurn : undefined;
+}
+
 /**
- * Open the turn a load says is running, and draw what it has shown that the
- * transcript lacks (ADR-0017 R1), its start first: read in the tick the load's
- * position was, so the frames past that position follow on from it. Without a
- * record (an older daemon) the turn is opened bare, and its earlier rows wait
- * for it to land.
+ * Open the turn a load says is running, and draw what the conversation has
+ * shown since it started (ADR-0017 R1), its start first, onto the transcript
+ * drawn as `beforeOpenTurn` cut it: read in the tick the load's position was,
+ * so the frames past that position follow on from it. Without a record (an
+ * older daemon) the turn is opened bare, and its earlier rows wait for it to
+ * land. Into the conversation alone: the run is the load's own.
  */
-export function replayTurn(view: { receive(msg: SessionMessage): unknown }, { plannerTurnId, plannerTurn }: Pick<DaemonSessionState, 'plannerTurnId' | 'plannerTurn'>): void {
-  if (plannerTurn && (plannerTurnId === undefined || plannerTurn.turnId === plannerTurnId)) {
-    for (const frame of plannerTurn.frames) view.receive(frame);
+export function replayTurn(conversation: { receive(frame: PlannerTurnFrame): unknown }, plannerTurnId: string | undefined, turn: PlannerTurnReplay | undefined): void {
+  if (turn) {
+    for (const frame of turn.frames) conversation.receive(frame);
     return;
   }
-  if (plannerTurnId) view.receive({ type: 'planner_turn_started', turnId: plannerTurnId });
+  if (plannerTurnId) conversation.receive({ type: 'planner_turn_started', turnId: plannerTurnId });
 }

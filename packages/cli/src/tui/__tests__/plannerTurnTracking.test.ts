@@ -340,4 +340,26 @@ describe('opening a session in the middle of a planner turn', () => {
     expect(late.planner).toBe('joined');
     expect(late.turnGate).toEqual({ open: 't1', stopped: null, openedAt: '2026-12-14T10:00:00.000Z' });
   });
+
+  it('draws what a tool\'s change in mid-turn wrote where it went out, not above the turn, and each line once', async () => {
+    const updated = { type: 'planner_message' as const, content: 'Tasks updated:\n- removed #2', timestamp: '2026-12-14T10:00:02.000Z', turnId: 't1' };
+    const written = [{ role: 'user', content: 'find the parser', timestamp: '2026-12-14T10:00:00.000Z' }, { role: 'assistant', content: updated.content, timestamp: updated.timestamp }];
+    const frames: SessionMessage[] = [...FRAMES.slice(0, 3), updated, ...FRAMES.slice(3)];
+    const actions: Action[] = [];
+    const api: Partial<OrdewellApi> = {
+      followSession: () => ({ ready: Promise.resolve(true), ended: new Promise(() => {}), close: () => {} }),
+      adoptSession: vi.fn().mockResolvedValue({
+        plan: { tasks: [], conversationHistory: written }, goal: 'g', plannerTurnId: 't1',
+        plannerTurn: { turnId: 't1', transcriptFrom: 0, frames: [...frames.slice(0, 4), { type: 'transcript_written', entries: written }, ...frames.slice(4, 6)] },
+        position: { stream: 'd1', seq: 6 },
+      }),
+    };
+    await runEffect({ type: 'loadSession', sessionId: 's2' }, deps(api, actions));
+    actions.push({ type: 'sessionMessage', sessionId: 's2', message: frames[6]! });
+    const late = fold(initialState({ rows: 30, cols: 100 }), actions).state;
+
+    const watched = fold(initialState({ sessionId: 's2', rows: 30, cols: 100 }), frames.map((message): Action => ({ type: 'sessionMessage', sessionId: 's2', message }))).state;
+    expect(rows(late)).toEqual(['user:find the parser', 'c1:ok', 'planner:Tasks updated:\n- removed #2', 'planner:Found it.', 'c2:ok']);
+    expect(rows(late)).toEqual(rows(watched));
+  });
 });

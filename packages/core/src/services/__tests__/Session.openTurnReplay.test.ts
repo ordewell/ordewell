@@ -49,7 +49,10 @@ function open() {
     },
   });
   const at = '2026-12-14T09:00:00.000Z';
-  const plan: LegacyPlanState = { tasks: [], generatedAt: at, lastUpdated: at, status: 'draft', runners: ['claude-code'], conversationHistory: [] };
+  const plan: LegacyPlanState = { tasks: [], generatedAt: at, lastUpdated: at, status: 'draft', runners: ['claude-code'], conversationHistory: [
+    { role: 'user', content: 'the goal', timestamp: at },
+    { role: 'assistant', content: 'Which file?', timestamp: at },
+  ] };
   session.loadPlan(plan, 'the goal', workspace, { sessionId: 'session-replay' });
   return { session, messages, reads, release: () => release() };
 }
@@ -61,8 +64,10 @@ describe('the open planner turn, as a joining surface reads it', () => {
     await vi.waitFor(() => expect(messages.some((m) => m.type === 'planner_text_delta')).toBe(true));
     const turnId = session.plannerTurnId!;
 
+    // A joining surface draws the transcript as the turn found it, then these.
     expect(session.plannerTurn()).toEqual({
       turnId,
+      transcriptFrom: 2,
       frames: [
         expect.objectContaining({ type: 'planner_turn_started', turnId, prompt: 'read a.ts' }),
         { type: 'research_step', tool: 'read_file', args: '{"path":"a.ts"}', toolCallId: 'c1', turnId },
@@ -79,6 +84,7 @@ describe('the open planner turn, as a joining surface reads it', () => {
     expect(settled?.logged).toBeGreaterThan(0);
     expect(settled?.turn?.frames).toEqual([expect.objectContaining({ type: 'planner_turn_started', turnId })]);
     expect(settled?.turn?.frames[0]).not.toHaveProperty('prompt');
+    expect(settled?.turn).not.toHaveProperty('transcriptFrom');
     expect(reads.find((r) => r.type === 'planner_turn_ended')?.turn).toBeUndefined();
     expect(session.plannerTurn()).toBeUndefined();
   });
