@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { renderMarkdown } from '../markdown';
 import { stripAnsi, palette, style, width } from '../ansi';
+import { inkOf } from './paint';
 
 beforeAll(() => {
   // Deterministic frames: colour codes would only make the assertions noisy.
@@ -258,6 +259,35 @@ describe('renderMarkdown — streaming and nesting', () => {
       expect(stripAnsi(line)).toBe('Use npm now');
       // The code word keeps the heading's bold: nothing resets it early.
       expect(line.slice(0, line.indexOf('npm'))).toContain('\x1b[1m');
+    } finally {
+      style.enabled = false;
+    }
+  });
+
+  it('emits OSC 8 hyperlinks for http(s) links and bare URLs while keeping wrapping and widths unchanged', () => {
+    const plainWrapped = md('See [the docs](https://example.com/a/very/long/path/here) and https://example.org/x today', 24);
+    style.enabled = true;
+    try {
+      const richWrapped = md('See [the docs](https://example.com/a/very/long/path/here) and https://example.org/x today', 24);
+      expect(richWrapped.map(stripAnsi)).toEqual(plainWrapped);
+      for (const line of richWrapped) {
+        expect(width(line)).toBeLessThanOrEqual(24);
+      }
+
+      const [single] = md('See [the docs](https://example.com/a) and https://example.org/x', 80);
+      expect(inkOf(single, 'the').link).toBe('https://example.com/a');
+      expect(inkOf(single, 'docs').link).toBe('https://example.com/a');
+      expect(inkOf(single, 'https://example.com/a').link).toBe('https://example.com/a');
+      expect(inkOf(single, 'https://example.org/x').link).toBe('https://example.org/x');
+      expect(inkOf(single, 'See').link).toBeNull();
+      expect(inkOf(single, 'and').link).toBeNull();
+
+      const [nonHttp] = md('[x](javascript:alert(1)) [y](file:///etc/passwd)', 80);
+      expect(nonHttp).not.toContain('\x1b]8;');
+
+      const [spoofed] = md('[https://good.example](https://evil.example)', 80);
+      expect(inkOf(spoofed, 'https://good.example').link).toBeNull();
+      expect(inkOf(spoofed, 'https://evil.example').link).toBe('https://evil.example');
     } finally {
       style.enabled = false;
     }

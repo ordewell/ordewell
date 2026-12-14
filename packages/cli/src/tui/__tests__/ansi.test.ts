@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { palette, paintOnly, sanitize, stripAnsi, width, truncate, pad, style, wrap } from '../ansi';
+import { hyperlink, linkifyText, palette, paintOnly, sanitize, stripAnsi, width, truncate, pad, style, wrap } from '../ansi';
 
 describe('stripAnsi', () => {
   it('removes colour codes', () => {
@@ -208,5 +208,57 @@ describe('the band, mixed from the terminal background', () => {
   it('sinks a light background a step toward black, so its text stays dark-on-light', () => {
     expect(bandOpen({ r: 250, g: 250, b: 250 }, true)).toBe('\x1b[48;2;238;238;238m');
     expect(bandOpen({ r: 250, g: 250, b: 250 }, false)).toBe('\x1b[48;5;255m');
+  });
+});
+
+describe('OSC 8 hyperlinks', () => {
+  it('wraps only http(s) URLs in OSC 8 and counts them as zero width', () => {
+    const linked = hyperlink('https://example.com/path?a=1', 'docs');
+    expect(linked).toBe('\x1b]8;;https://example.com/path?a=1\x1b\\docs\x1b]8;;\x1b\\');
+    expect(stripAnsi(linked)).toBe('docs');
+    expect(width(linked)).toBe(4);
+    expect(hyperlink('javascript:alert(1)', 'x')).toBe('x');
+    expect(hyperlink('file:///etc/passwd', 'x')).toBe('x');
+    expect(hyperlink('https://example.com/\x07bad', 'x')).toBe('x');
+  });
+
+  it('keeps safe http(s) OSC 8 hyperlinks through paintOnly and drops unsafe ones', () => {
+    const safe = hyperlink('https://example.com', 'docs');
+    expect(paintOnly(safe)).toBe(safe);
+    expect(paintOnly('\x1b]8;;https://example.com\x1b\\unclosed')).toBe('\x1b]8;;https://example.com\x1b\\unclosed\x1b]8;;\x1b\\');
+    expect(paintOnly('\x1b]8;;javascript:alert(1)\x1b\\click\x1b]8;;\x1b\\')).toBe('click');
+    expect(paintOnly('\x1b]8;;file:///etc/passwd\x1b\\click\x1b]8;;\x1b\\')).toBe('click');
+  });
+
+  it('closes an open hyperlink when truncating mid-link', () => {
+    const linked = hyperlink('https://example.com/abcdefgh', 'abcdefgh');
+    const cut = truncate(linked, 5);
+    expect(stripAnsi(cut)).toBe('abcd…');
+    expect(width(cut)).toBe(5);
+    expect(cut).toBe('\x1b]8;;https://example.com/abcdefgh\x1b\\abcd\x1b]8;;\x1b\\…'.replace('\x1b]8;;\x1b\\…', '…\x1b]8;;\x1b\\'));
+  });
+
+  it('wraps an over-long hyperlink across lines with closed and reopened OSC 8', () => {
+    const url = 'https://example.com/abcdefghij';
+    const lines = wrap(hyperlink(url, url), 12);
+    expect(lines.length).toBeGreaterThan(1);
+    for (const line of lines) {
+      expect(width(line)).toBeLessThanOrEqual(12);
+      expect(line.startsWith(`\x1b]8;;${url}\x1b\\`)).toBe(true);
+      expect(line.endsWith('\x1b]8;;\x1b\\')).toBe(true);
+    }
+    expect(lines.map(stripAnsi).join('')).toBe(url);
+  });
+
+  it('skips OSC 8 wrapping when the URL exceeds 2048 characters', () => {
+    const hugeUrl = `https://example.com/${'a'.repeat(2040)}`;
+    expect(hyperlink(hugeUrl, 'docs')).toBe('docs');
+    expect(linkifyText(`See ${hugeUrl} now`)).toBe(`See ${hugeUrl} now`);
+  });
+
+  it('linkifies bare http(s) URLs in plain text without trailing punctuation', () => {
+    const out = linkifyText('See (https://example.com/a_(b)).');
+    expect(stripAnsi(out)).toBe('See (https://example.com/a_(b)).');
+    expect(out).toBe('See (\x1b]8;;https://example.com/a_(b)\x1b\\https://example.com/a_(b)\x1b]8;;\x1b\\).');
   });
 });

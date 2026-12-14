@@ -123,7 +123,7 @@ const INVERSE_OFF = '\x1b[27m';
 // them — the row is walked once rather than re-scanned per character. Wider
 // than SGR because a body row also carries the divider's anchor.
 // eslint-disable-next-line no-control-regex
-const ESCAPE_SPLIT = /(\x1b\[[0-9;]*[A-Za-z])/;
+const ESCAPE_SPLIT = /(\x1b\[[0-9;]*[A-Za-z]|\x1b\]8;;[^\x00-\x1f\x7f-\x9f]*\x1b\\)/;
 // eslint-disable-next-line no-control-regex
 const CURSOR_COLUMN = /^\x1b\[([0-9]*)G$/;
 

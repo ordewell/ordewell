@@ -8,6 +8,12 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- In the terminal app, `http` and `https` links in chat messages are wrapped in
+  OSC 8 terminal hyperlinks so supported terminals open them on click without
+  changing wrapping or column alignment.
+
 ### Fixed
 
 - The desktop sidebar keeps the pulsing Planning circle on a session whose
