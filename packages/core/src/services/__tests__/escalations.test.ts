@@ -390,6 +390,21 @@ describe('what only a person can start', () => {
     expect(only.reason).toBe('Waits for Merge all: the work of #1 is not merged into your branch yet. It is held back because . has uncommitted changes to x; Ordewell looks again by itself and merges once that clears.');
   });
 
+  it('carries what the user\'s checkout holds the merge back with, on the gate and on Merge all, so a surface can offer to clear it', () => {
+    const blocked = [{ repo: 'web', reason: 'uncommitted-changes' as const, files: ['a.ts'] }, { repo: 'api', reason: 'index-locked' as const, files: [] }];
+    const mergeWait = { stop: { outcome: 'blocked' as const, blocked }, byItself: true, blocked, nextLookAt: 0 };
+    const [gate] = listFor(gated, { unmerged: ['t1'], run: { id: 'r1', mergeWait } });
+    const [all] = listFor([task('t1', 1, { status: 'completed' })], { run: { open: false, merge, id: 'r1', mergeWait } });
+    expect(gate.heldBy).toEqual(blocked);
+    expect(all.heldBy).toEqual(blocked);
+  });
+
+  it('carries no blocks for a stop that waits for the user, nor while nothing holds the merge', () => {
+    const stop = { outcome: 'conflict' as const, repo: 'web', files: ['a.ts'] };
+    expect(listFor(gated, { unmerged: ['t1'], run: { id: 'r1', mergeWait: { stop, byItself: false, blocked: [], nextLookAt: 0 } } })[0]).not.toHaveProperty('heldBy');
+    expect(listFor(gated, { unmerged: ['t1'], run: { id: 'r1' } })[0]).not.toHaveProperty('heldBy');
+  });
+
   it('names a Merge all by what it would merge, so work landing later is another wait', () => {
     const done = [task('t1', 1, { status: 'completed' }), task('t2', 2, { status: 'completed' })];
     const idOf = (taskIds: string[], attempts: Record<string, number>, id = 'r1') =>

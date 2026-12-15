@@ -1,6 +1,6 @@
 import type { AccountLimitSnapshot, AttachedName, Attachment, AttachmentMime, GlobalRunSettings, IsolationPreview,
   AiProvider, RunnerAuth, RunnerCommand, RunnerReadiness, RunnerSignIn, DisplayBlock, DiscoveredModel, PromptHold, RunnerId, RunActivity, RunView, SurfacePlan,
-  TaskModelAssignment, ChildPlanEntry, ChildPlanView, CardEdit,
+  TaskModelAssignment, ChildPlanEntry, ChildPlanView, CardEdit, IsolationMergeBlock,
 } from '@ordewell/core';
 
 /*
@@ -329,7 +329,8 @@ export type HostToWebview =
    * names has usually left the list by the time it arrives.
    */
   | { type: 'escalationAnswered'; requestId: string; id: string; ok: true }
-  | { type: 'escalationAnswered'; requestId: string; id: string; ok: false; message: string }
+  /** `heldBy`: a Merge all it stopped was held by the user's checkout, so a surface that can clear that offers to. */
+  | { type: 'escalationAnswered'; requestId: string; id: string; ok: false; message: string; heldBy?: IsolationMergeBlock[] }
   | { type: 'taskOutput'; taskId: string; text: string }
   /** The queued prompts the host is holding for the next planner turn, oldest first. */
   | { type: 'heldPrompts'; prompts: PromptHold }

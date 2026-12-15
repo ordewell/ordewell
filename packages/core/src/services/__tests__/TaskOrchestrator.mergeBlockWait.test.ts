@@ -102,6 +102,25 @@ describe('an automatic merge at a gate, stopped by the user checkout', () => {
     orchestrator.stop();
   });
 
+  it('ends the wait when the user stashes and merges, so the gated task starts and nothing merges twice or says a stale block', async () => {
+    const changes: IsolationMergeResult = { outcome: 'blocked', blocked: [{ repo: 'app', reason: 'uncommitted-changes', files: ['a.ts'] }] };
+    const { isolation, sessions, orchestrator, notifications, ops } = await gatedRun(false, changes);
+    expect(orchestrator.autoMergeWait).toMatchObject({ byItself: true, blocked: [{ reason: 'uncommitted-changes', files: ['a.ts'] }] });
+
+    // Desktop's Stash and merge: the files are set aside, then the user's own Merge all.
+    isolation.mergeResult = { outcome: 'merged' };
+    await expect(orchestrator.mergeRun()).resolves.toEqual({ outcome: 'merged' });
+
+    await vi.waitFor(() => expect(sessions.map((s) => s.taskId)).toEqual(['c1', 'o2']));
+    expect(orchestrator.autoMergeWait).toBeNull();
+    const warned = vi.mocked(notifications.warn).mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(ops('mergeBlocks')).toBe(0);
+    expect(ops('mergeIntoCheckedOut')).toBe(2);
+    expect(vi.mocked(notifications.warn).mock.calls).toHaveLength(warned);
+    orchestrator.stop();
+  });
+
   it('stops looking when the user stops the run', async () => {
     const { orchestrator, ops } = await gatedRun(true);
 

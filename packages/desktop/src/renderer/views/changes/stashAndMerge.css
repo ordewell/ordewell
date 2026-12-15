@@ -1,0 +1,9 @@
+/* Stash and merge where the user's own changes hold a merge back (ADR-0062 G8): below the words, the width of the item. */
+.stash-merge { display: flex; flex-direction: column; gap: var(--ow-space-1); flex-basis: 100%; margin: var(--ow-space-1) 0; }
+.stash-merge-files { margin: 0; padding-left: var(--ow-space-3); color: var(--ow-fg-secondary); font: var(--ow-type-small); }
+.stash-merge-files code { overflow-wrap: anywhere; }
+.stash-merge .stash-merge-go { align-self: flex-start; min-height: var(--ow-hit); padding: 0 var(--ow-space-2); border: 1px solid var(--ow-accent); border-radius: var(--ow-radius-sm); background: var(--ow-accent-emphasis); color: var(--ow-accent-on); font: var(--ow-type-small); cursor: pointer; }
+.stash-merge .stash-merge-go:disabled { opacity: 0.6; cursor: default; }
+.stash-merge-reason { flex-basis: 100%; margin: var(--ow-space-1) 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
+/* A refusal's words and Dismiss share a row; the offer takes the next. */
+.needs-refusal:has(.stash-merge, .stash-merge-reason), .escalation-refusal:has(.stash-merge, .stash-merge-reason) { flex-wrap: wrap; }

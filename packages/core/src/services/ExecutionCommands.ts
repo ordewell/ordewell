@@ -1688,7 +1688,11 @@ export class ExecutionCommands {
         const result = await this.host.mergeAll(besideOps);
         // Only the user's surface draws the card; a model acts on the line.
         const payload: CommandPayload | undefined = users ? { kind: 'merge', result } : undefined;
-        if (result.outcome !== 'merged') throw new Stopped(`Merge all stopped: ${mergeStopped(result)}. ${this.voiceOf(actor).notMerged}`, payload);
+        if (result.outcome !== 'merged') {
+          const voice = this.voiceOf(actor);
+          const changes = result.outcome === 'blocked' && result.blocked.some((b) => b.reason === 'uncommitted-changes');
+          throw new Stopped(`Merge all stopped: ${mergeStopped(result)}. ${changes ? voice.changesInTheWay : voice.notMerged}`, payload);
+        }
         return {
           message: `Merged the run's landed work into ${users ? 'your' : 'the user\'s'} branch. Tasks waiting at a merge gate for it can start.`,
           ...(payload ? { payload } : {}),
@@ -1943,6 +1947,8 @@ interface Voice {
   startAgain: string;
   /** A Merge all that stopped, after why. */
   notMerged: string;
+  /** A Merge all the user's uncommitted changes stopped, after why. */
+  changesInTheWay: string;
   /** A start a dirty checkout held back. */
   blockedRun: string;
   /** What answers a task waiting at a checkpoint, which a message does not. */
@@ -1968,6 +1974,8 @@ function modelVoice(controls: SurfaceControls, mergesByThemselves: boolean): Voi
     goOnStopped: 'retry_task from "session" goes on in its saved session with the work it kept; from "fresh" starts it over from its prompt.',
     startAgain: 'Start again with run_plan or run_task.',
     notMerged: 'Nothing was merged; tell the user, who resolves it.',
+    // The user's files are theirs: a model that commits them to free a merge puts its words in their history.
+    changesInTheWay: `Nothing was merged: the user clears their changes (${controls.clearMergeBlock}). Never commit, stash or discard the user's changes yourself.`,
     blockedRun: 'Nothing started: the user\'s checkout has uncommitted changes, and the run waits for them to stash them or run without isolation. Tell them.',
     atCheckpoint: `the user answers it themselves (${controls.answerCheckpoint}). Tell them what the runner asks and what you would answer, with why.`,
   };
@@ -1995,6 +2003,7 @@ const USER_VOICE: Voice = {
   goOnStopped: 'Continue goes on in its saved session with the work it kept; Retry starts it over from its prompt.',
   startAgain: 'Run the plan or a task to start again.',
   notMerged: 'Nothing was merged.',
+  changesInTheWay: 'Nothing was merged.',
   blockedRun: 'Nothing started: your checkout has uncommitted changes. Stash them, or run without isolation.',
   atCheckpoint: 'approve or reject it instead.',
 };

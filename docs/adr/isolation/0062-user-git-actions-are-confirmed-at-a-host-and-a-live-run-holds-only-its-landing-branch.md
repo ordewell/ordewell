@@ -120,6 +120,13 @@ start below Act stays the existing escalation (G9). Editing is confined to the c
   `ordewell: before Merge all of <run>`, and offers to pop them after the
   merge. *Cancel* does nothing. ADR-0013's abort on a dirty overlap stays the
   backstop for anything that changes between the preflight and the merge.
+  Where a merge is held by the user's uncommitted changes (a merge gate the
+  automatic merge waits at, or a Merge all that stopped on them), the surface
+  offers the same Stash beside it. The click is the choice: the same preflight
+  is read again, and its Stash, merge and restore run as above. It is offered
+  only where the preflight would offer Stash and its stash takes every file in
+  the way, and not beside a running ops task; otherwise the reason is shown
+  in its place. Nothing is stashed without that click.
 - **A dirty start below Act is an escalation (G9).** With the supervisor at Act
   the run starts from committed HEAD and nothing waits
   ([ADR-0013](0013-worktree-isolation.md)). Otherwise a run that cannot start

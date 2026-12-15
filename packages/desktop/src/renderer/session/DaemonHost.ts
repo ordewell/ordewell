@@ -1200,7 +1200,8 @@ export class DaemonHost {
           await callDaemon('plans.answerEscalation', { sessionId: this.sessionId }, answer);
           this.emit({ type: 'escalationAnswered', requestId, id: msg.id, ok: true });
         } catch (error) {
-          this.emit({ type: 'escalationAnswered', requestId, id: msg.id, ok: false, message: messageOf(error) });
+          const stopped = error instanceof DaemonRefusal && error.payload?.kind === 'merge' && error.payload.result.outcome === 'blocked' ? error.payload.result.blocked : undefined;
+          this.emit({ type: 'escalationAnswered', requestId, id: msg.id, ok: false, message: messageOf(error), ...(stopped ? { heldBy: stopped } : {}) });
         }
       },
       editTask: (taskId, edit, revision) => {

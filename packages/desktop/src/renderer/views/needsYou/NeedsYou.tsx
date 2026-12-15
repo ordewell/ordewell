@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Escalation, EscalationOption } from '@ordewell/core';
+import type { Escalation, EscalationOption, IsolationMergeBlock } from '@ordewell/core';
 import type { HostToWebview } from '@ordewell/ui/protocol';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { PLANNER_TAB } from '../../frame/layout';
 import { useFrameState } from '../../frame/store';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { useSession } from '../../session/useSession';
+import { StashAndMerge } from '../changes/StashAndMerge';
+import { useStashMerging } from '../changes/mergeAll';
 import { all } from '../Stub';
 import { startAttention } from './attention';
 import { showEscalatedTask } from './escalationView';
@@ -76,6 +78,8 @@ interface Refusal {
   key: number;
   title: string;
   message: string;
+  /** A Merge all it stopped was held by the user's checkout. */
+  heldBy?: IsolationMergeBlock[];
 }
 
 /**
@@ -88,6 +92,9 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
   // The popover is drawn by the title bar, outside the body that goes inert while the daemon is away (W15), so it stops itself.
   const away = useFrameState().readOnly;
   const readOnly = heldElsewhere || away;
+  // A Merge all beside a running Stash and merge would merge what it is merging: it waits.
+  const merging = useStashMerging(host);
+  const waits = (option: EscalationOption): boolean => merging && option.id === 'merge-all';
   const escalations = state.run.escalations ?? [];
   const [draft, setDraft] = useState<Draft | null>(null);
   const [note, setNote] = useState('');
@@ -115,6 +122,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
         key: nextRefusal.current++,
         title: `${request.option.label}: ${itemTitle(request.escalation)}`,
         message: msg.message,
+        ...(msg.heldBy ? { heldBy: msg.heldBy } : {}),
       }]);
     };
     return bridge.subscribe(onMessage);
@@ -167,6 +175,10 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
         <div key={refusal.key} className="needs-refusal" role="alert">
           <span><strong>Not done — {refusal.title}.</strong> {refusal.message}</span>
           <button type="button" onClick={() => setRefusals((prev) => prev.filter((r) => r.key !== refusal.key))}>Dismiss</button>
+          {refusal.heldBy && (
+            <StashAndMerge api={api} host={host} heldBy={refusal.heldBy} listFiles
+              onDone={() => setRefusals((prev) => prev.filter((r) => r.key !== refusal.key))} />
+          )}
         </div>
       ))}
       <ul className="needs-items">
@@ -183,6 +195,9 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                 <span className="needs-kind" data-tone={kindTone(escalation.kind)}>{KIND_WORDS[escalation.kind]}</span>
                 {escalation.reason}
               </p>
+              {escalation.heldBy && busy === undefined && (
+                <StashAndMerge api={api} host={host} heldBy={escalation.heldBy} label={itemTitle(escalation)} />
+              )}
               {busy !== undefined ? (
                 <p className="needs-sending" role="status">Sending: {busy}…</p>
               ) : writing ? (
@@ -203,7 +218,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                     </label>
                   )}
                   <span className="needs-actions">
-                    <button type="submit" className="needs-primary" autoFocus={!writing.note} disabled={readOnly || (writing.note === 'required' && !note.trim())}>
+                    <button type="submit" className="needs-primary" autoFocus={!writing.note} disabled={readOnly || waits(writing) || (writing.note === 'required' && !note.trim())}>
                       {writing.confirm ? `Yes, ${writing.label}` : writing.label}
                     </button>
                     <button type="button" onClick={() => setDraft(null)}>Cancel</button>
@@ -212,7 +227,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
               ) : (
                 <span className="needs-actions">
                   {escalation.options.map((option) => (
-                    <button key={option.id} type="button" aria-label={`${option.label}: ${itemTitle(escalation)}`} disabled={readOnly} onClick={() => choose(escalation, option)}>
+                    <button key={option.id} type="button" aria-label={`${option.label}: ${itemTitle(escalation)}`} disabled={readOnly || waits(option)} onClick={() => choose(escalation, option)}>
                       {option.label}
                     </button>
                   ))}
