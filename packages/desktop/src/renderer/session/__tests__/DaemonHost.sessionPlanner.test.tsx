@@ -516,6 +516,35 @@ describe('a pick made during a new session\'s first turn and a window that moves
     expect(world.fallback.provider).toBe('claude-code');
   });
 
+  it('still saves the later pick when the daemon refuses the one queued before it, once the window left', async () => {
+    const world = plannerDaemon();
+    const { host } = await window_();
+    const fresh = host.sessionId;
+    // A signed-out Codex: the daemon refuses it as the planner, as it would in any session.
+    const update = world.daemon.answers['settings.update'] as (p: RouteParams | undefined, b: unknown) => Promise<ReturnType<typeof ok>>;
+    world.daemon.answers['settings.update'] = async (p, b) => ((b as { env?: Record<string, string> }).env?.AI_PROVIDER === 'codex'
+      ? { ok: false, status: 409, error: 'Codex is signed out.', data: { code: 'runner_blocked' } }
+      : update(p, b));
+    const { admit, sending } = await sentAndHeld(world, host);
+
+    const letModels = world.hold('models', fresh);
+    const first = host.handle({ type: 'setPlanner', provider: 'codex', requestId: 'r1' });
+    await flush();
+    const second = host.handle({ type: 'setPlanner', provider: 'gemini', requestId: 'r2' });
+    await flush();
+    await open(host, 's1');
+    await letModels();
+    await act(() => Promise.all([first, second]).then(() => undefined, () => undefined));
+    await flush();
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+
+    expect(planner(world).filter((body) => body.sessionId === fresh).map((body) => body.env)).toEqual([{ AI_PROVIDER: 'codex' }, { AI_PROVIDER: 'gemini' }]);
+    expect(world.sessions.get(fresh)?.provider).toBe('gemini');
+    expect(world.sessions.get('s1')?.provider).toBe('claude-code');
+  });
+
   it('saves the last of two picks when the second runs only after the first turn ended', async () => {
     const world = plannerDaemon();
     const { host } = await window_();

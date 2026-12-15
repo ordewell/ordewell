@@ -1829,9 +1829,17 @@ export class DaemonHost {
     ];
     if (changes.length === 0) return;
     const write = (async () => {
+      // Each pick is the daemon's to take or refuse on its own, as in a session
+      // it holds: a refused one never keeps a later one from being saved.
+      let refused: { error: unknown } | null = null;
       for (const change of changes) {
-        await callDaemon('settings.update', undefined, { ...plannerBody(change), workspace: this.workspace, sessionId });
+        try {
+          await callDaemon('settings.update', undefined, { ...plannerBody(change), workspace: this.workspace, sessionId });
+        } catch (error) {
+          refused ??= { error };
+        }
       }
+      if (refused) throw refused.error;
     })();
     this.releasingPlanner.set(sessionId, write);
     void write.then(
