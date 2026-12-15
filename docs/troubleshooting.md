@@ -277,6 +277,64 @@ Finish it (`git rebase --continue`) or abort it (`git rebase --abort`) in the
 repository named, check out the base branch, and merge again. A run that
 started on a detached HEAD names no branch and is not checked.
 
+## A merge waits on your uncommitted changes
+
+The desktop app shows **Waits for Merge all: … It is held back because
+`<repo>` has uncommitted changes to `<file>`**, or **Merge all stopped: … has
+changes that overlap what it would merge. Nothing was merged.**
+
+### Cause
+
+You have uncommitted edits to a file the run also changed. Git will not merge
+over them, and Ordewell never commits, stashes or discards them by itself. With
+merge automatically on, it looks again by itself and merges once they are gone.
+
+### Fix
+
+- **Desktop:** press **Stash and merge**. It is beside the merge gate in Needs
+  you and in the planner's list of what waits on you, on the stopped notice,
+  and in **Merge all…**. It sets aside only the overlapping files, in each
+  repository that has them, merges, then offers **Restore my changes**. If they
+  cannot be put back as they were, the stash is kept and named.
+- **Terminal UI, command line, VS Code:** commit or stash those files yourself
+  (`git stash push -- <file>`), merge, then `git stash pop`.
+
+Where Stash and merge would not clear it, the desktop app says why in its place:
+
+- An ops task is running in your checkout: stashing would take files out from
+  under it. Commit, or wait for it to finish.
+- Something else holds the merge too, such as a merge in progress or another
+  branch checked out.
+- A file in the way is not one the merge changes: an untracked file where the
+  merge writes a folder, or a staged change when the merge needs a merge
+  commit. Commit, move or unstage it yourself.
+
+The planner is told the same: it points you to the button or to git, and never
+commits, stashes or discards your changes itself.
+
+## Several sessions in one folder
+
+Sessions in one folder share its checkout, and each one merges into the branch
+checked out there. Sessions that only read, plan or chat are fine side by side.
+Two that both change files get in each other's way: one's uncommitted edits or
+merged work can hold back the other's merge.
+
+For work that should land on its own, give it its own folder: a fresh clone, or
+`git worktree add ../<name> -b <branch>`. Do not copy the folder: a copy brings
+`.ordewell` along, with the first folder's sessions in it.
+
+If your team keeps agent notes in git, for example under `.claude/`, notes
+written on two branches conflict when they merge. A line in `.gitattributes`
+makes git keep the lines of both sides instead:
+
+```gitattributes
+.claude/notes/** merge=union
+```
+
+This suits notes that are only ever added to. Git takes both sides' lines, in no
+set order, and reports no conflict, so a line both branches changed ends up
+twice. Never use it for code or for settings such as `.claude/settings.json`.
+
 ## A gateway model is not offered for Claude Code
 
 An edit is refused with **Runner "claude-code" does not offer model
@@ -565,8 +623,10 @@ never allowed through a runner's request: it belongs in a script task.
 
 - A real merge conflict, a partly landed merge or a git error in Merge all.
 - A repository that stays on another branch, or keeps uncommitted edits to files
-  the merge changes. Ordewell never stashes or switches branches: commit, stash
-  or switch yourself. Merge all names the files.
+  the merge changes. Ordewell never stashes or switches branches by itself. In
+  the desktop app one click on **Stash and merge** clears the edits; elsewhere,
+  commit, stash or switch yourself
+  ([A merge waits on your uncommitted changes](#a-merge-waits-on-your-uncommitted-changes)).
 - Outside Full, landed runner configuration that no task's brief names: look at
   it, then Merge all yourself, or revert the task that landed it.
 - A configuration file written in a shape Ordewell does not parse (`python -c`,

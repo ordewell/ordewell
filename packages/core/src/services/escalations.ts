@@ -15,6 +15,7 @@ import { redactAgentText } from '../utils/redactSecrets';
 import { andList, heldBehindRefusal, type ModeRefusal } from './modeRefusal';
 import { blockNotices, retriesWhen, stoppedForYou } from './mergeResultNotice';
 import type { MergeWaiting } from './MergeBlockWait';
+import type { IsolationMergeBlock } from '../interfaces/IWorktreeIsolation';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 
 /**
@@ -104,6 +105,13 @@ export interface Escalation {
    * card can list each one's changes (ADR-0062 G9).
    */
   repos?: string[];
+  /**
+   * For `merge-gate` and `merge-all`, what the user's checkout holds an
+   * automatic merge back with while Ordewell waits it out: a surface that can
+   * clear it on the user's click (Desktop's Stash and merge, ADR-0062 G8)
+   * offers to. Absent when nothing in the checkout holds it.
+   */
+  heldBy?: IsolationMergeBlock[];
   reason: string;
   options: EscalationOption[];
 }
@@ -231,7 +239,7 @@ function completeOption(row: TaskWithParent, run: EscalationRun): EscalationOpti
 }
 
 /** A wait of the task, before the id and task every escalation carries; `on` is what its id adds to tell it from a later one. */
-type Wait = Pick<Escalation, 'kind' | 'reason' | 'options' | 'resolver'> & { on?: string };
+type Wait = Pick<Escalation, 'kind' | 'reason' | 'options' | 'resolver' | 'heldBy'> & { on?: string };
 
 function askedOf(row: TaskWithParent, pending: PendingApproval, attempt: number): Escalation {
   const { task, ref } = row;
@@ -527,6 +535,7 @@ function unstarted(row: TaskWithParent, input: EscalationInput, rows: Rows): Wai
       kind: 'merge-gate',
       on: attemptsDigest(gate.unmerged, input, rows),
       reason: `Waits for Merge all: the work of ${refs.join(', ')} is not merged into your branch yet.${mergeWaitNote(input.run)}`,
+      ...heldBy(input.run),
       options: [
         mergeOption(input),
         ...(task.type === 'user' ? completeOption(row, input.run) : [{ id: 'force-start' as const, label: 'Force start', confirm: pastGateConfirmation(refs, 'It') }]),
@@ -567,6 +576,7 @@ function ofTask(row: TaskWithParent, input: EscalationInput, rows: Rows): Escala
     task: { id: task.id, ref, title: task.title },
     ...(attempt > 0 ? { attempt } : {}),
     ...(wait.resolver ? { resolver: wait.resolver } : {}),
+    ...(wait.heldBy ? { heldBy: wait.heldBy } : {}),
     reason: wait.reason,
     options: wait.options,
   }];
@@ -610,6 +620,7 @@ export function escalations(input: EscalationInput): Escalation[] {
     id: `merge-all:${run.id ?? ''}:${attemptsDigest(run.merge?.landed.map((t) => t.taskId) ?? [], input, rows)}`,
     kind: 'merge-all',
     reason: `The run's landed work waits for Merge all: ${run.merge?.landed.map((t) => rows.get(t.taskId)?.ref ?? t.taskId).join(', ')}.${mergeWaitNote(run)}`,
+    ...heldBy(run),
     options: [mergeOption(input)],
   }];
   // Below Act no one but the user answers the planner, so a run with nothing left to move ends on its reply (ADR-0029).
@@ -634,6 +645,12 @@ function mergeWaitNote(run: EscalationRun): string {
   if (!wait) return '';
   if (!wait.byItself) return ` Automatic merging stopped: ${stoppedForYou(wait.stop)}. ${retriesWhen(wait.stop)}.`;
   return wait.blocked.length > 0 ? ` It is held back because ${blockNotices(wait.blocked).join('; ')}; Ordewell looks again by itself and merges once that clears.` : '';
+}
+
+/** The blocks the user's checkout holds a merge back with, as an escalation's own field; nothing when none does. */
+function heldBy(run: EscalationRun): Pick<Escalation, 'heldBy'> {
+  const wait = run.mergeWait;
+  return wait?.byItself && wait.blocked.length > 0 ? { heldBy: [...wait.blocked] } : {};
 }
 
 /** What a chosen option comes to: a command at the seam, or a Session operation that has none. */

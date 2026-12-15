@@ -1,6 +1,7 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { Escalation, EscalationOption } from '@ordewell/core';
 import { taskLabel, type EscalationAnswers } from './escalationAnswers';
+import { MergeHeldContext } from '../mergeHeld';
 
 interface EscalationInboxProps {
   escalations: readonly Escalation[];
@@ -32,6 +33,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
   const barRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
   const { sending, refusals } = answers;
+  const mergeHeld = useContext(MergeHeldContext);
 
   // A draft belongs to an escalation that may end under it: nothing is left to answer then.
   useEffect(() => {
@@ -101,6 +103,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
             >
               Dismiss
             </button>
+            {refusal.heldBy && mergeHeld?.({ heldBy: refusal.heldBy, listFiles: true, onDone: () => answers.dismiss(refusal.key) })}
           </div>
         ))}
         <ul className="escalation-list">
@@ -124,6 +127,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                   )}
                 </div>
                 <div className="escalation-entry-reason">{escalation.reason}</div>
+                {escalation.heldBy && busy === undefined && mergeHeld?.({ heldBy: escalation.heldBy, label: who })}
                 {busy !== undefined ? (
                   <div className="escalation-entry-sending" role="status">Sending: {busy}&hellip;</div>
                 ) : writing ? (

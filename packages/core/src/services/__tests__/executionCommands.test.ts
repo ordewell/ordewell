@@ -1054,6 +1054,17 @@ describe('the command seam: merge_all', () => {
     expect(env.session.mergeGate('o2')).toEqual(['t1']);
   });
 
+  it('tells a supervisor at Act held back by the user\'s uncommitted changes how the user clears them, and never to touch them itself', async () => {
+    const env = await landed({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'uncommitted-changes', files: ['a.ts'] }] });
+
+    const result = await env.run({ command: 'merge_all' }, { kind: 'supervisor', level: 'act' });
+
+    expect(result).toMatchObject({ ok: false, outcome: 'refused' });
+    const message = result.ok ? '' : result.message;
+    expect(message).toMatch(/^Merge all stopped: the user's checkout has changes that overlap what it would merge\. Nothing was merged: the user clears their changes \(.*Stash and merge.*\)\. Never commit, stash or discard the user's changes yourself\.$/);
+    expect(env.session.mergeGate('o2')).toEqual(['t1']);
+  });
+
   it('says another git process held the index lock, not that the checkout has overlapping changes', async () => {
     const env = await landed({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'index-locked', files: [] }] });
 

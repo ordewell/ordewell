@@ -1,5 +1,6 @@
 import { AlertTriangle, Check, GitMerge } from 'lucide-react';
 import { AgentSettingsBadge, Badge, Icon } from '@ordewell/ui/design';
+import type { RunTask } from '@ordewell/core';
 import type { ConfirmationRequest } from '@ordewell/ui/host';
 import type { FrameApi } from '../../frame/api';
 import { confirmWith } from '../../session/ConfirmDialog';
@@ -13,6 +14,11 @@ import { parsePreflight, preflightModel, repoName, stashPlan, type PreflightChoi
  * registered, Commit first only shows the Changes activity.
  */
 export const FOCUS_COMMIT_COMMAND = 'checkout.focusCommit';
+
+/** The ops tasks running in the checkout, by name: beside one, Stash is not offered (ADR-0020). */
+export function opsRunning(tasks: readonly RunTask[]): string[] {
+  return tasks.filter((t) => t.ops && t.status === 'in_progress').map((t) => `#${t.order} "${t.title}"`);
+}
 
 export type Ask = (request: ConfirmationRequest<PreflightChoice>, body: JSX.Element) => Promise<PreflightChoice | null>;
 
@@ -105,8 +111,7 @@ export async function mergeAll(api: FrameApi, host: DaemonHost, ask: Ask = confi
     const response = parsePreflight(await callDaemon('plans.mergePreflight', { sessionId: host.sessionId, workspace: api.workspace }));
     if (!response) throw new Error('The daemon sent a preflight this app cannot read.');
     const { state } = host.getSnapshot();
-    const ops = state.run.tasks.filter((t) => t.ops && t.status === 'in_progress').map((t) => `#${t.order} "${t.title}"`);
-    model = preflightModel(response, state.run.handoff ?? state.run.runMerge, state.isExecuting, ops);
+    model = preflightModel(response, state.run.handoff ?? state.run.runMerge, state.isExecuting, opsRunning(state.run.tasks));
     stashMessage = response.stashMessage;
     plan = stashPlan(response);
   } catch (error) {
@@ -144,4 +149,21 @@ export async function mergeAll(api: FrameApi, host: DaemonHost, ask: Ask = confi
       return;
     }
   }
+}
+
+/**
+ * Stash and merge where a merge is held by the person's uncommitted changes
+ * (a merge gate, or the notice of a Merge all that stopped): Merge all itself,
+ * its preflight read again, the click standing for the Stash its dialog would
+ * ask for. Nothing is stashed unless they clicked (ADR-0078 D3). Once nothing
+ * is in the way it merges; where Stash is not offered now, it says why.
+ */
+export function stashAndMerge(api: FrameApi, host: DaemonHost): Promise<void> {
+  return mergeAll(api, host, async (request) => {
+    const offered = request.choices.map((c) => c.id);
+    if (offered.includes('stash')) return 'stash';
+    if (offered.includes('merge')) return 'merge';
+    api.showBanner({ id: 'changes.mergeAll', tone: 'warning', title: 'Stash and merge is not offered now', body: request.detail ?? request.message });
+    return null;
+  });
 }

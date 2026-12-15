@@ -6,7 +6,7 @@ import { FrameStore } from '../../../frame/store';
 import { DaemonHost, daemonHost, resetDaemonHosts } from '../../../session/DaemonHost';
 import { fakeDaemon, ok, surfacePlan } from '../../../session/__tests__/fakeDaemon';
 import { register } from '../ChangesSidebar';
-import { FOCUS_COMMIT_COMMAND, mergeAll } from '../mergeAll';
+import { FOCUS_COMMIT_COMMAND, mergeAll, stashAndMerge } from '../mergeAll';
 import type { PreflightChoice } from '../preflight';
 import { HANDOFF, runTask, runView, worktree } from './fixtures';
 
@@ -152,6 +152,46 @@ describe('Merge all', () => {
     expect(asked).toEqual([]);
     expect(banner(store, 'changes.mergeAll')?.title).toBe('Merge all could not check your checkout');
     expect(daemon.calls('plans.isolationMerge')).toEqual([]);
+  });
+});
+
+describe('Stash and merge, where a merge is held by the checkout', () => {
+  it('runs Merge all\'s preflight and its Stash without asking again, merges, then offers Restore my changes', async () => {
+    const { daemon, store, asked, host } = await setup(OVERLAP, null);
+    await act(() => stashAndMerge(store.api, host));
+    expect(asked).toEqual([]);
+    expect(daemon.calls('plans.mergePreflight')).toHaveLength(1);
+    expect(daemon.calls('git.stash')).toEqual([[{}, { workspace: WORKSPACE, repo: '.', paths: ['src/login.tsx'], message: 'ordewell: before merging r1' }]]);
+    expect(daemon.calls('plans.isolationMerge')).toEqual([[{ sessionId: 's1' }, {}]]);
+    const restore = banner(store, 'changes.restoreStash');
+    expect(restore?.title).toBe('The run merged. Your uncommitted changes are stashed.');
+    await act(async () => { await restore!.actions![0]!.run(); });
+    expect(daemon.calls('git.stashPop')).toEqual([[{}, { workspace: WORKSPACE, repo: '.', stash: SHA }]]);
+  });
+
+  it('sets aside the files in each repository the preflight names, as Merge all does', async () => {
+    const several: MergePreflightResponse = { ...CLEAN, repos: [{ repo: '.', branch: 'main', overlap: [], otherDirty: true }, { repo: 'web', branch: 'main', overlap: ['app.ts'], otherDirty: false }] };
+    const { daemon, store, host } = await setup(several, null);
+    await act(() => stashAndMerge(store.api, host));
+    expect(daemon.calls('git.stash')).toEqual([[{}, { workspace: WORKSPACE, repo: 'web', paths: ['app.ts'], message: 'ordewell: before merging r1' }]]);
+    expect(daemon.calls('plans.isolationMerge')).toHaveLength(1);
+  });
+
+  it('merges without a stash once nothing of the person\'s is in the way any more', async () => {
+    const { daemon, store, host } = await setup(CLEAN, null);
+    await act(() => stashAndMerge(store.api, host));
+    expect(daemon.calls('git.stash')).toEqual([]);
+    expect(daemon.calls('plans.isolationMerge')).toEqual([[{ sessionId: 's1' }, {}]]);
+    expect(banner(store, 'changes.restoreStash')).toBeUndefined();
+  });
+
+  it('moves nothing, and says why, when an ops task has started in the checkout since', async () => {
+    const deploy = runTask({ id: 't3', order: 3, title: 'Deploy', status: 'in_progress', ops: true });
+    const { daemon, store, host } = await setup(OVERLAP, null, {}, async () => null, [runTask({ id: 't1', order: 1, title: 'Add the login button', status: 'completed', isolation: worktree('integrated') }), deploy]);
+    await act(() => stashAndMerge(store.api, host));
+    expect(daemon.calls('git.stash')).toEqual([]);
+    expect(daemon.calls('plans.isolationMerge')).toEqual([]);
+    expect(banner(store, 'changes.mergeAll')?.body).toMatch(/ops task #3 "Deploy" is running/);
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { MergePreflightResponse } from '@ordewell/core';
-import { parsePreflight, preflightModel, repoName, stashPlan } from '../preflight';
+import type { IsolationMergeBlock, MergePreflightResponse } from '@ordewell/core';
+import { parsePreflight, preflightModel, repoName, stashOffer, stashPlan } from '../preflight';
 import { HANDOFF } from './fixtures';
 
 const CLEAN: MergePreflightResponse = { runId: 'r1', stashMessage: 'ordewell: before merging r1', repos: [{ repo: '.', branch: 'main', overlap: [], otherDirty: false }] };
@@ -64,5 +64,46 @@ describe('Merge all\'s preflight', () => {
 
   it('names the workspace root in words', () => {
     expect([repoName('.'), repoName('web')]).toEqual(['the workspace', 'web']);
+  });
+});
+
+describe('Stash and merge, for a merge the checkout holds back', () => {
+  const held = (repo: string, files: string[]): IsolationMergeBlock => ({ repo, reason: 'uncommitted-changes', files });
+
+  it('is not offered for any other block', () => {
+    expect(stashOffer([{ repo: '.', reason: 'index-locked', files: [] }], OVERLAP)).toBeNull();
+    expect(stashOffer([{ repo: '.', reason: 'wrong-branch', files: [], expected: 'main', actual: 'dev' }], OVERLAP)).toBeNull();
+    expect(stashOffer([], OVERLAP)).toBeNull();
+  });
+
+  it('is offered when the preflight sets aside every file in the way, with the files it sets aside in each repository', () => {
+    expect(stashOffer([held('.', ['src/a.ts'])], OVERLAP)).toEqual({ kind: 'stash', plan: [{ repo: '.', paths: ['src/a.ts', 'src/b.ts'] }] });
+  });
+
+  it('is offered for a block in one repository of several, setting aside only there', () => {
+    const several: MergePreflightResponse = { ...OVERLAP, repos: [{ repo: '.', branch: 'main', overlap: [], otherDirty: true }, { repo: 'web', branch: 'main', overlap: ['app.ts'], otherDirty: false }] };
+    expect(stashOffer([held('web', ['app.ts'])], several)).toEqual({ kind: 'stash', plan: [{ repo: 'web', paths: ['app.ts'] }] });
+  });
+
+  it('says why instead while an ops task runs in the checkout, as Merge all does', () => {
+    expect(stashOffer([held('.', ['src/a.ts'])], OVERLAP, ['#3 "Deploy"'])).toEqual({
+      kind: 'reason',
+      reason: 'Stash and merge is not offered while ops task #3 "Deploy" is running in your checkout: it would take your files out from under it. Commit your changes, or wait for it to finish.',
+    });
+  });
+
+  it('says why instead when something besides uncommitted changes holds the merge back', () => {
+    expect(stashOffer([held('.', ['src/a.ts']), { repo: 'web', reason: 'merge-in-progress', files: [] }], OVERLAP)).toEqual({
+      kind: 'reason',
+      reason: 'Stash and merge is not offered: more than your uncommitted changes holds this merge back.',
+    });
+  });
+
+  it('says why instead when a file in the way is not one the preflight sets aside', () => {
+    // An untracked file where the merge writes a folder, or a staged change when the merge needs a merge commit.
+    expect(stashOffer([held('.', ['src/a.ts', 'notes']), held('web', ['staged.ts'])], OVERLAP)).toEqual({
+      kind: 'reason',
+      reason: 'Stash and merge is not offered: notes, and staged.ts in web, are in the merge\'s way but are not files it changes. Commit, move or unstage them yourself.',
+    });
   });
 });

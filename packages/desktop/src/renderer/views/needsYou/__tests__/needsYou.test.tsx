@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Escalation } from '@ordewell/core';
+import type { Escalation, IsolationMergeBlock, MergePreflightResponse, RunView } from '@ordewell/core';
 import { registerFrameCommands } from '../../../frame/commands';
 import { Frame } from '../../../frame/Frame';
 import { FrameProvider, FrameStore } from '../../../frame/store';
@@ -10,6 +10,7 @@ import { registerViews } from '../../index';
 import { resetTaskViews } from '../../task/taskView';
 import { kindTone } from '../NeedsYou';
 import { fakeDaemon, ok, surfacePlan, surfaceTask } from '../../../session/__tests__/fakeDaemon';
+import { runTask } from '../../changes/__tests__/fixtures';
 
 // Monaco needs a browser; these views never open a file.
 vi.mock('../../../monaco', async () => (await import('../../../test/monacoMock')).fakeMonacoModule());
@@ -58,7 +59,7 @@ afterEach(() => {
   resetTaskViews();
 });
 
-async function mount(answers: Parameters<typeof fakeDaemon>[0] = {}): Promise<{ store: FrameStore; host: ReturnType<typeof daemonHost>; daemon: ReturnType<typeof fakeDaemon> }> {
+async function mount(answers: Parameters<typeof fakeDaemon>[0] = {}, view: RunView | typeof RUN = RUN): Promise<{ store: FrameStore; host: ReturnType<typeof daemonHost>; daemon: ReturnType<typeof fakeDaemon> }> {
   const daemon = fakeDaemon({
     'sessions.load': ok({ ok: true, plan: PLAN, goal: 'Add SSO login' }),
     ...answers,
@@ -69,7 +70,7 @@ async function mount(answers: Parameters<typeof fakeDaemon>[0] = {}): Promise<{ 
   render(<FrameProvider value={store}><Frame daemon={{ state: 'connected', port: 3700, owned: true, daemon: { version: '0.12.3', contract: 1 } }} /></FrameProvider>);
   await act(() => host.open('s1'));
   await act(async () => {
-    daemon.push('s1', { type: 'connected', sessionId: 's1' }, { type: 'run_snapshot', sessionId: 's1', view: RUN, stream: 'd1', seq: 0 });
+    daemon.push('s1', { type: 'connected', sessionId: 's1' }, { type: 'run_snapshot', sessionId: 's1', view, stream: 'd1', seq: 0 });
   });
   return { store, host, daemon };
 }
@@ -175,5 +176,108 @@ describe('the Needs you list', () => {
     expect(within(sidebar).getByRole('alert')).toHaveTextContent('That wait has moved on.');
     fireEvent.click(within(sidebar).getByRole('button', { name: 'Dismiss' }));
     expect(within(sidebar).queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('Stash and merge in Needs you', () => {
+  const SHA = '9c1e5b7d2a4f60318e5d7c9b1a2f3e4d5c6b7a80';
+  const CHANGES: IsolationMergeBlock[] = [{ repo: '.', reason: 'uncommitted-changes', files: ['src/login.tsx'] }];
+  const OVERLAP: MergePreflightResponse = { runId: 'r1', stashMessage: 'ordewell: before Merge all of r1', repos: [{ repo: '.', branch: 'main', overlap: ['src/login.tsx'], otherDirty: false }] };
+  const gate = (heldBy?: IsolationMergeBlock[]): Escalation => ({
+    id: 'merge-gate:t2:0:abc',
+    kind: 'merge-gate',
+    task: { id: 't2', ref: '#2', title: 'Add SAML callback route' },
+    ...(heldBy ? { heldBy } : {}),
+    reason: 'Waits for Merge all: the work of #1 is not merged into your branch yet. It is held back because . has uncommitted changes to src/login.tsx; Ordewell looks again by itself and merges once that clears.',
+    options: [{ id: 'merge-all', label: 'Merge all' }, { id: 'force-start', label: 'Force start', confirm: 'Start it anyway?' }],
+  });
+  const viewWith = (escalation: Escalation, tasks = PLAN.tasks.map((t) => runTask({ id: t.id, order: t.order, title: t.title }))): RunView => ({ ...RUN, tasks, escalations: [escalation] });
+  const daemonFor = (preflight: MergePreflightResponse = OVERLAP): Parameters<typeof fakeDaemon>[0] => ({
+    'plans.mergePreflight': ok(preflight),
+    'git.stash': (_params, body) => ok({ repo: { repo: '.', branch: 'main' }, stash: { sha: SHA, message: (body as { message: string }).message } }),
+    'git.stashPop': ok({ repo: { repo: '.', branch: 'main' } }),
+    'plans.isolationMerge': ok({ ok: true }),
+  });
+  const itemOf = (sidebar: HTMLElement) => within(sidebar).getByText('#2 Add SAML callback route').closest('li') as HTMLElement;
+
+  it('offers Stash and merge beside a gate held by uncommitted changes, and the click stashes, merges and offers Restore my changes', async () => {
+    const { store, daemon } = await mount(daemonFor(), viewWith(gate(CHANGES)));
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+
+    const button = await within(itemOf(sidebar)).findByRole('button', { name: 'Stash and merge: #2 Add SAML callback route' });
+    fireEvent.click(button);
+
+    await waitFor(() => expect(daemon.calls('plans.isolationMerge')).toHaveLength(1));
+    expect(daemon.calls('git.stash')).toEqual([[{}, { workspace: WORKSPACE, repo: '.', paths: ['src/login.tsx'], message: 'ordewell: before Merge all of r1' }]]);
+    await waitFor(() => expect(store.getSnapshot().banners.find((b) => b.id === 'changes.restoreStash')?.actions?.[0]?.label).toBe('Restore my changes'));
+    expect(daemon.calls('plans.answerEscalation')).toEqual([]);
+  });
+
+  it('offers the same in the planner conversation\'s inbox', async () => {
+    const { daemon } = await mount(daemonFor(), viewWith(gate(CHANGES)));
+    const inbox = await screen.findByRole('region', { name: 'Waiting on you' });
+    const bar = within(inbox).getByRole('button', { name: /waiting on you/ });
+    if (bar.getAttribute('aria-expanded') === 'false') fireEvent.click(bar);
+
+    fireEvent.click(await within(inbox).findByRole('button', { name: 'Stash and merge: #2 Add SAML callback route' }));
+
+    await waitFor(() => expect(daemon.calls('plans.isolationMerge')).toHaveLength(1));
+    expect(daemon.calls('git.stash')).toHaveLength(1);
+  });
+
+  it('offers nothing more for a gate no uncommitted change holds', async () => {
+    const { daemon } = await mount(daemonFor(), viewWith(gate([{ repo: '.', reason: 'index-locked', files: [] }])));
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    expect(within(itemOf(sidebar)).queryByRole('button', { name: /Stash and merge/ })).not.toBeInTheDocument();
+    expect(within(itemOf(sidebar)).queryByText(/Stash and merge is not offered/)).not.toBeInTheDocument();
+    expect(daemon.calls('plans.mergePreflight')).toEqual([]);
+  });
+
+  it('says why instead of the button while an ops task runs in the checkout', async () => {
+    const tasks = [runTask({ id: 't1', order: 1, title: 'Read the auth module' }), runTask({ id: 't3', order: 3, title: 'Deploy', status: 'in_progress', ops: true }), runTask({ id: 't2', order: 2, title: 'Add SAML callback route' })];
+    await mount(daemonFor(), viewWith(gate(CHANGES), tasks));
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    expect(await within(itemOf(sidebar)).findByText(/Stash and merge is not offered while ops task #3 "Deploy" is running in your checkout/)).toBeInTheDocument();
+    expect(within(itemOf(sidebar)).queryByRole('button', { name: /Stash and merge/ })).not.toBeInTheDocument();
+  });
+
+  it('says why instead of the button when the preflight would not set aside a file in the way', async () => {
+    const { daemon } = await mount(daemonFor({ ...OVERLAP, repos: [{ repo: '.', branch: 'main', overlap: [], otherDirty: true }] }), viewWith(gate([{ repo: '.', reason: 'uncommitted-changes', files: ['staged.ts'] }])));
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    expect(await within(itemOf(sidebar)).findByText('Stash and merge is not offered: staged.ts is in the merge\'s way but is not a file it changes. Commit, move or unstage it yourself.')).toBeInTheDocument();
+    expect(within(itemOf(sidebar)).queryByRole('button', { name: /Stash and merge/ })).not.toBeInTheDocument();
+    expect(daemon.calls('git.stash')).toEqual([]);
+  });
+
+  it('offers it on a Merge all that stopped for uncommitted changes, naming the files', async () => {
+    const error = 'Merge all stopped: the user\'s checkout has changes that overlap what it would merge. Nothing was merged.';
+    const { daemon } = await mount({
+      ...daemonFor(),
+      'plans.answerEscalation': { ok: false, status: 400, error, data: { error, code: 'refused', payload: { kind: 'merge', result: { outcome: 'blocked', blocked: CHANGES } } } },
+    }, viewWith(gate()));
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    expect(within(itemOf(sidebar)).queryByRole('button', { name: /Stash and merge/ })).not.toBeInTheDocument();
+
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Merge all: #2 Add SAML callback route' }));
+    const notice = await within(sidebar).findByRole('alert');
+    expect(notice).toHaveTextContent(error);
+    expect(within(notice).getByRole('list', { name: 'Your uncommitted files the merge also changes' })).toHaveTextContent('src/login.tsx');
+    fireEvent.click(await within(notice).findByRole('button', { name: 'Stash and merge' }));
+
+    await waitFor(() => expect(daemon.calls('plans.isolationMerge')).toHaveLength(1));
+    expect(daemon.calls('git.stash')).toHaveLength(1);
+    await waitFor(() => expect(within(sidebar).queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('offers no button on a refusal for anything else', async () => {
+    await mount({
+      ...daemonFor(),
+      'plans.answerEscalation': { ok: false, status: 400, error: 'Merge all stopped: x has a merge in progress.', data: { error: 'Merge all stopped: x has a merge in progress.', code: 'refused', payload: { kind: 'merge', result: { outcome: 'blocked', blocked: [{ repo: 'x', reason: 'merge-in-progress', files: [] }] } } } },
+    }, viewWith(gate()));
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Merge all: #2 Add SAML callback route' }));
+    const notice = await within(sidebar).findByRole('alert');
+    expect(within(notice).queryByRole('button', { name: 'Stash and merge' })).not.toBeInTheDocument();
+    expect(within(notice).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
   });
 });

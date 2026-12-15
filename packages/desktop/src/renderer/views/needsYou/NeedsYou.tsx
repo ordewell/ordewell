@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Escalation, EscalationOption } from '@ordewell/core';
+import type { Escalation, EscalationOption, IsolationMergeBlock } from '@ordewell/core';
 import type { HostToWebview } from '@ordewell/ui/protocol';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { PLANNER_TAB } from '../../frame/layout';
 import { useFrameState } from '../../frame/store';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { useSession } from '../../session/useSession';
+import { StashAndMerge } from '../changes/StashAndMerge';
 import { all } from '../Stub';
 import { startAttention } from './attention';
 import { showEscalatedTask } from './escalationView';
@@ -76,6 +77,8 @@ interface Refusal {
   key: number;
   title: string;
   message: string;
+  /** A Merge all it stopped was held by the user's checkout. */
+  heldBy?: IsolationMergeBlock[];
 }
 
 /**
@@ -115,6 +118,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
         key: nextRefusal.current++,
         title: `${request.option.label}: ${itemTitle(request.escalation)}`,
         message: msg.message,
+        ...(msg.heldBy ? { heldBy: msg.heldBy } : {}),
       }]);
     };
     return bridge.subscribe(onMessage);
@@ -167,6 +171,10 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
         <div key={refusal.key} className="needs-refusal" role="alert">
           <span><strong>Not done — {refusal.title}.</strong> {refusal.message}</span>
           <button type="button" onClick={() => setRefusals((prev) => prev.filter((r) => r.key !== refusal.key))}>Dismiss</button>
+          {refusal.heldBy && (
+            <StashAndMerge api={api} host={host} heldBy={refusal.heldBy} listFiles
+              onDone={() => setRefusals((prev) => prev.filter((r) => r.key !== refusal.key))} />
+          )}
         </div>
       ))}
       <ul className="needs-items">
@@ -183,6 +191,9 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                 <span className="needs-kind" data-tone={kindTone(escalation.kind)}>{KIND_WORDS[escalation.kind]}</span>
                 {escalation.reason}
               </p>
+              {escalation.heldBy && busy === undefined && (
+                <StashAndMerge api={api} host={host} heldBy={escalation.heldBy} label={itemTitle(escalation)} />
+              )}
               {busy !== undefined ? (
                 <p className="needs-sending" role="status">Sending: {busy}…</p>
               ) : writing ? (

@@ -47,6 +47,13 @@ describe('surfaceSettingsBlock', () => {
     expect(block).toContain('Compact your conversation: /compact');
   });
 
+  it('points the user to Stash and merge in Desktop to clear changes that hold a merge back, and to git elsewhere', () => {
+    const lineOf = (surface: 'tui' | 'cli' | 'vscode' | 'desktop') =>
+      surfaceSettingsBlock({ ...settings, surface }).split('\n').find((line) => line.includes('uncommitted changes that hold a merge back'));
+    expect(lineOf('desktop')).toMatch(/the Stash and merge button on the merge gate in Needs you, or in Merge all/);
+    for (const surface of ['tui', 'cli', 'vscode'] as const) expect(lineOf(surface), surface).toMatch(/commit or stash those files with git themselves/);
+  });
+
   it('says a stopped supervisor is stopped, why, and how the user turns it back on', () => {
     expect(surfaceSettingsBlock({ ...settings, supervisorLevel: 'act', supervisorStopped: 'its wake-up turn failed twice' }).split('\n'))
       .toContain('- Supervisor: Act, stopped for this run (its wake-up turn failed twice); the user turns it back on by choosing the level again in Settings');
