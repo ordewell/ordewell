@@ -166,7 +166,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
   },
   kimi: {
     id: 'kimi', label: 'Moonshot / Kimi', shortLabel: 'Kimi',
-    defaultBaseUrl: 'https://api.moonshot.cn/v1',
+    defaultBaseUrl: 'https://api.moonshot.ai/v1',
     apiKeyEnvVar: 'MOONSHOT_API_KEY',
     detectEnvVars: ['MOONSHOT_API_KEY'],
     secretStoreKey: 'kimiKey',
@@ -236,7 +236,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
   },
   minimax: {
     id: 'minimax', label: 'MiniMax', shortLabel: 'MiniMax',
-    defaultBaseUrl: 'https://api.minimax.chat/v1',
+    defaultBaseUrl: 'https://api.minimax.io/v1',
     apiKeyEnvVar: 'MINIMAX_API_KEY',
     detectEnvVars: ['MINIMAX_API_KEY'],
     secretStoreKey: 'minimaxKey',
@@ -286,7 +286,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
   },
   novita: {
     id: 'novita', label: 'Novita AI', shortLabel: 'Novita',
-    defaultBaseUrl: 'https://api.novita.ai/v3/openai',
+    defaultBaseUrl: 'https://api.novita.ai/openai/v1',
     apiKeyEnvVar: 'NOVITA_API_KEY',
     detectEnvVars: ['NOVITA_API_KEY'],
     secretStoreKey: 'novitaKey',
