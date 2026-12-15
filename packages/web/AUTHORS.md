@@ -61,6 +61,11 @@ record of who built what, rather than `git log`.
 - **Mehmet Ali Kaner** ([@mehmetalikaner](https://github.com/mehmetalikaner)) —
   kept the desktop app's planner and Parallel tasks across a restart (#451).
 
+- **SeongJu Kim** ([@remorser58](https://github.com/remorser58)) — prevented a
+  false **Run ended** notification when switching sessions (#473).
+- [@hal-imax](https://github.com/hal-imaxabdi) — fixed a usage-limit test that
+  depended on the time of day (#477).
+
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Acknowledgements

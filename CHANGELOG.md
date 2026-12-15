@@ -8,6 +8,31 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.17.3] - 2026-12-15
+
+### Added
+
+- Documented how sessions in one folder share a checkout and when to use
+  separate folders.
+
+### Fixed
+
+- In a workspace with several repositories, Ordewell no longer deletes a run's
+  branch in repositories that run did not change. Another session can start a
+  run without preventing the earlier run from merging, and **Merge all** no
+  longer stops with "Git could not check."
+- When uncommitted changes overlap a merge, the Desktop app offers **Stash and
+  merge**, then **Restore my changes**, both at the merge gate and in the
+  **Merge all** notice.
+- Desktop notifications now follow the selected session. Switching sessions
+  no longer sends a false **Run ended** notification or repeats waits already
+  on screen, and a held read-only session still notifies you about waits added
+  after it opens.
+- In the Git view, **Pop** and **Drop** now work by the stash's commit rather
+  than its changing position in the stash list.
+- A stopped merge in a workspace with one repository now names it as **your
+  checkout**, not `.`.
+
 ## [0.17.2] - 2026-12-15
 
 This release gives each session its own planner and runners, and makes the
