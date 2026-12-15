@@ -50,6 +50,20 @@ describe('Left over', () => {
     expect(screen.queryByRole('button', { name: 'Merge Ship the parser' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['.', 'Not merged: git stopped with a conflict in your checkout. Nothing of yours was changed.'],
+    ['api', 'Not merged: git stopped with a conflict in api. Nothing of yours was changed.'],
+  ])('names the repo a Merge stopped in, a workspace that is one repo as your checkout, never "." (%s)', async (repo, said) => {
+    await open({
+      'workspaces.leftovers': () => ok(LEFT),
+      'workspaces.leftoverMerge': () => ok({ result: { outcome: 'conflict', repo, files: ['src/a.ts'] }, freed: false }),
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Merge Ship the parser' }));
+
+    expect(await screen.findByText(said)).toBeInTheDocument();
+  });
+
   it('names landed work its branch lacks as what Merge brings in, never as nothing unmerged', async () => {
     await open({ 'workspaces.leftovers': () => ok({ unmerged: [{ ...LEFT.unmerged[0], tasks: [], landed: ['Parse the config'] }], unreadable: [] }) });
 
