@@ -470,6 +470,26 @@ describe('Session.updateTask — model and task-mode validity', () => {
     expect(state!.tasks.find((t) => t.id === 't1')!.assignedModel?.modelId).toBe('claude-haiku-4-5');
   });
 
+  it('accepts a model the allowlist excludes when the user picks it, clamping its effort to the model\'s variants', async () => {
+    const session = makeSession({
+      modelResolver: resolverFor(CLAUDE_CATALOG),
+      settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off' }, modelAllowlist: { 'claude-code': ['claude-haiku-4-5'] } }),
+    });
+    session.loadPlan(planWith(), 'goal', testWorkspace, { persist: false });
+    await session.addTask({ title: 'Docs', prompt: 'write docs' }); // seeds modelsCache
+
+    const state = await session.updateTask('t1', {
+      assignedModel: { modelId: 'claude-sonnet-4-5', modelLabel: 'Claude Sonnet 4.5', thinkingEffort: 'max' },
+    });
+
+    expect(state!.tasks.find((t) => t.id === 't1')!.assignedModel).toEqual({
+      modelId: 'claude-sonnet-4-5',
+      modelLabel: 'Claude Sonnet 4.5',
+      thinkingEffort: 'high',
+      availableVariants: ['low', 'high'],
+    });
+  });
+
   // Bug: a direct edit's effort was never checked, so a level the model lacks reached its spawn.
   it('holds the effort to what the model offers, at the nearest level, and says so', async () => {
     const onNotice = vi.fn();
