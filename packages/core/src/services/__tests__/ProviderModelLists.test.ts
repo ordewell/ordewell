@@ -44,23 +44,45 @@ describe('Cohere model catalog', () => {
     }) as unknown as typeof fetch;
   }
 
-  it('requests /models?page_size=1000 with the key as a bearer', async () => {
+  it('requests /models?page_size=1000&endpoint=chat with the key as a bearer', async () => {
     const seen: Seen[] = [];
     await ModelCatalog.fetchCohereModels('co-test', 'https://cohere.test/v1/', cohereFetch(seen));
-    expect(seen[0].url).toBe('https://cohere.test/v1/models?page_size=1000');
+    expect(seen[0].url).toBe('https://cohere.test/v1/models?page_size=1000&endpoint=chat');
     expect(seen.every((s) => s.headers.authorization === 'Bearer co-test')).toBe(true);
   });
 
-  it('loads two pages and maps name and context_length', async () => {
+  it('loads two pages and returns only chat models with their context_length', async () => {
     const seen: Seen[] = [];
-    const models = await ModelCatalog.fetchCohereModels('co-test', undefined, cohereFetch(seen));
+    const pages: Record<string, unknown> = {
+      '': {
+        models: [
+          { name: 'command-a-03-2025', endpoints: ['chat'], default_endpoints: ['chat'], context_length: 256000 },
+          { name: 'embed-english-v3.0', endpoints: ['embed'], context_length: 512 },
+          { name: 'rerank-v3.5', endpoints: ['rerank'], context_length: 4096 },
+        ],
+        next_page_token: 'page-2',
+      },
+      'page-2': {
+        models: [
+          { name: 'command-r-plus-08-2024', default_endpoints: ['chat'], context_length: 128000 },
+          { name: 'embed-multilingual-v3.0', default_endpoints: ['embed'], context_length: 512 },
+        ],
+        next_page_token: '',
+      },
+    };
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      const request = seenRequest(input, init);
+      seen.push(request);
+      const token = new URL(request.url).searchParams.get('page_token') ?? '';
+      return new Response(JSON.stringify(pages[token]), { status: 200 });
+    }) as unknown as typeof fetch;
+    const models = await ModelCatalog.fetchCohereModels('co-test', undefined, fetchImpl);
     expect(seen.map((s) => s.url)).toEqual([
-      'https://api.cohere.com/v1/models?page_size=1000',
-      'https://api.cohere.com/v1/models?page_size=1000&page_token=page-2',
+      'https://api.cohere.com/v1/models?page_size=1000&endpoint=chat',
+      'https://api.cohere.com/v1/models?page_size=1000&endpoint=chat&page_token=page-2',
     ]);
     expect(models.map((m) => [m.id, m.name, m.contextLength])).toEqual([
       ['command-a-03-2025', 'command-a-03-2025', 256000],
-      ['embed-english-v3.0', 'embed-english-v3.0', 512],
       ['command-r-plus-08-2024', 'command-r-plus-08-2024', 128000],
     ]);
     expect(models.every((m) => m.pricing.prompt === '?' && m.pricing.completion === '?')).toBe(true);
@@ -269,7 +291,7 @@ describe('MiniMax model catalog', () => {
 });
 
 describe('Novita model catalog', () => {
-  it('defaults to api.novita.ai/openai/v1 and maps title, description and context_size without prices', async () => {
+  it('defaults to api.novita.ai/openai/v1 and maps display_name, description and context_size without prices', async () => {
     expect(VENDORS.novita.defaultBaseUrl).toBe('https://api.novita.ai/openai/v1');
     const seen: Seen[] = [];
     const fake = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -278,7 +300,8 @@ describe('Novita model catalog', () => {
         data: [
           {
             id: 'zzz-novita-model',
-            title: 'Novita Model',
+            title: 'zzz-novita-model',
+            display_name: 'Novita Model',
             description: 'A chat model',
             context_size: 32768,
             input_token_price_per_m: 0.2,
