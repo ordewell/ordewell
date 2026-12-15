@@ -8,33 +8,62 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-15
+
+This release gives each session its own planner and runners, and makes the
+desktop app honour your `~/.ordewell/.env`.
+
 ### Added
 
 - In the terminal app, `http` and `https` links in chat messages are wrapped in
   OSC 8 terminal hyperlinks so supported terminals open them on click without
-  changing wrapping or column alignment.
+  changing wrapping or column alignment (#453; thanks @Advitiyyaaa).
+
+### Changed
+
+- Each session now keeps its own planner and its own enabled runners, and a new
+  session starts from the session you used last. A session you reopen keeps its
+  own, also after a restart. VS Code still keeps one planner per window (#462,
+  #463).
+  - Picking a planner, model or effort, or switching a runner on or off, no
+    longer changes your other sessions. If a session's planner can no longer
+    plan, the session says so and uses the one a new session would start with
+    until it can.
+  - `ordewell planner`, `ordewell model` and `ordewell planner-effort` now set
+    only what new sessions start with. So does `ordewell runners`, and its
+    `--session-id <id>` shows and changes one session's own list.
+- The daemon contract is now 9, so update every surface together. `ordewell`
+  restarts an idle daemon from a release with another contract, an older
+  `ordewell` meeting the new daemon included, and leaves one with work under way
+  running. The desktop app offers **Restart daemon**.
 
 ### Fixed
 
-- The desktop sidebar keeps the pulsing Planning circle on a session whose
-  planner is still working after you switch to another session, instead of
-  showing it as idle.
-- The desktop app now keeps the planner a new session starts with (runner,
-  model and effort) and Parallel tasks across a restart or an update. They are
-  saved to `~/.ordewell/.env`, as the CLI and the TUI already did, and a pick
-  made in the app replaces an older one saved from there. A session you reopen
-  still plans with its own planner. A variable set in the environment at launch
-  still wins.
-- A daemon the desktop app starts now loads all of `~/.ordewell/.env`, as one
-  the CLI or the terminal app starts already did, so the settings saved there
-  (`ORDEWELL_NO_MODELS_DEV`, the approval and effect allowlists such as
-  `ORDEWELL_APPROVAL_ALLOW`, `ORDEWELL_NOTIFY_COMMAND`, the native-shell opt-in
-  and the rest) take effect in the app instead of being ignored. A variable set
-  in the environment at launch still wins, and nothing new is written to the
-  file. The app's version check reads `ORDEWELL_NO_VERSION_CHECK` and
+- The desktop app now honours every setting in `~/.ordewell/.env`, approval,
+  notify and web-read settings included, as the CLI and the terminal app
+  already did. Before, a daemon the app started ignored settings such as
+  `ORDEWELL_APPROVAL_ALLOW`, `ORDEWELL_NOTIFY_COMMAND`,
+  `ORDEWELL_WEB_READ_BUDGET` or `ORDEWELL_NO_MODELS_DEV`. A variable set in the
+  environment at launch still wins, and loading the file writes nothing new to
+  it. The app's version check reads `ORDEWELL_NO_VERSION_CHECK` and
   `DO_NOT_TRACK` from the file, and its first-run feedback notice
   `ORDEWELL_NO_FEEDBACK_NOTICE`; the file's API keys stay out of the app's own
   process.
+- The desktop app now keeps the planner a new session starts with (runner,
+  model and effort) and Parallel tasks across a restart or an update. They are
+  saved to `~/.ordewell/.env`, as the CLI and the TUI already did, and a pick
+  made in the app replaces an older one saved from there (#448, #451; thanks
+  @mehmetalikaner).
+- Clicking a link in the desktop app's chat, in a child plan's chat or in a
+  task's log now opens it in your browser (#444, #446; thanks @sdeep-kaur).
+- Switching back to a session while its planner is replying now shows the turn's
+  tool calls, commands and reply so far, in the desktop app and the terminal app
+  (#467).
+- The desktop sidebar keeps the pulsing Planning circle on a session whose
+  planner is still working after you switch to another session, instead of
+  showing it as idle (#449, #450; thanks @xsalaices).
+- The desktop app's Settings no longer moves its rows when it reads the model
+  list again on its own, as it does when the window gets focus.
 
 ## [0.17.1] - 2026-12-12
 

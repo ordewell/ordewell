@@ -1959,6 +1959,21 @@ describe('DaemonHost with a session a VS Code window holds', () => {
     expect(await screen.findByText('A third task, for MFA.')).toBeInTheDocument();
   });
 
+  it('refuses a planner pick or a runner switch from the Settings tab while read-only, moving no default', async () => {
+    const daemon = fakeDaemon({ 'sessions.load': heldBy, 'sessions.get': savedWith(PLAN.tasks) });
+    const host = hostWith(undefined, undefined, 20);
+    await act(() => host.open('s1'));
+    expect(host.getSnapshot()).toMatchObject({ sessionId: 's1', readOnly: true });
+    const line = 'This session is open in another Ordewell host, so this view is read-only. Take it over to make changes here.';
+
+    await expect(host.saveSettings({ env: { AI_PROVIDER: 'codex' }, sessionId: 's1' })).rejects.toThrow(line);
+    await expect(host.saveSettings({ orchestratorModel: 'gpt-5-codex', sessionId: 's1' })).rejects.toThrow(line);
+    await expect(host.chooseRunner('s1', 'codex', false)).rejects.toThrow(line);
+
+    expect(daemon.calls('settings.update')).toEqual([]);
+    expect(daemon.calls('runners.setEnabled')).toEqual([]);
+  });
+
   it('stops watching once the window leaves the held session', async () => {
     const daemon = fakeDaemon({ 'sessions.load': heldBy, 'sessions.get': savedWith(PLAN.tasks) });
     const host = hostWith(undefined, undefined, 20);
