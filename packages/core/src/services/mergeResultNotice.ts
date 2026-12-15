@@ -4,15 +4,17 @@ import { capConflictFiles } from './conflictFiles';
 
 /** One repo that kept "Merge all" from touching anything, as part of one line. */
 export function blockNotice({ repo, reason, files, expected, actual, rebasing, branch }: IsolationMergeBlock): string {
+  // A workspace that is one repo has it at ".", which no user calls it.
+  const where = repo === SELF_REPO ? 'your checkout' : repo;
   switch (reason) {
-    case 'merge-in-progress': return `${repo} has a merge in progress`;
-    case 'conflict': return `${repo} would conflict in ${files.join(', ')}`;
-    case 'uncommitted-changes': return `${repo} has uncommitted changes to ${files.join(', ')}`;
-    case 'partial-landing': return `${repo} holds part of a task whose landing could not be rolled back`;
-    case 'wrong-branch': return `${repo === SELF_REPO ? 'your checkout' : repo} is ${actual ? `on ${actual}` : rebasing ? 'in the middle of a rebase' : 'on a detached HEAD'}; this run started on ${expected}`;
-    case 'index-locked': return `another git process held ${repo === SELF_REPO ? 'your checkout' : repo}'s index lock (.git/index.lock)`;
+    case 'merge-in-progress': return `${where} has a merge in progress`;
+    case 'conflict': return `${where} would conflict in ${files.join(', ')}`;
+    case 'uncommitted-changes': return `${where} has uncommitted changes to ${files.join(', ')}`;
+    case 'partial-landing': return `${where} holds part of a task whose landing could not be rolled back`;
+    case 'wrong-branch': return `${where} is ${actual ? `on ${actual}` : rebasing ? 'in the middle of a rebase' : 'on a detached HEAD'}; this run started on ${expected}`;
+    case 'index-locked': return `another git process held ${where}'s index lock (.git/index.lock)`;
     case 'integration-gone': return integrationGoneNotice(repo, branch);
-    case 'git-error': return `git could not check ${repo}`;
+    case 'git-error': return `git could not check ${where}`;
   }
 }
 

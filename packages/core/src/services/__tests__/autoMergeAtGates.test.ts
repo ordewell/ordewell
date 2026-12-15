@@ -648,7 +648,7 @@ describe('automatic gate merging with real git', () => {
     const before = [git(root, 'rev-parse', 'HEAD'), git(root, 'ls-files', '-s'), git(root, 'status', '--porcelain'), readFileSync(join(root, 'x'), 'utf8')];
     pass();
     // A conflict waits for the user; an uncommitted edit is waited out, the checkout looked at again by itself.
-    const said = reason === 'conflict' ? 'merge gate is waiting for you' : 'is held back: . has uncommitted changes to x';
+    const said = reason === 'conflict' ? 'merge gate is waiting for you' : 'is held back: your checkout has uncommitted changes to x';
     await vi.waitFor(() => expect(notices.some((n) => n.message.includes(said))).toBe(true), { timeout: 10000 });
     expect(session.mergeGate('o2')).toEqual(['c1']);
     expect(session.runMergeView()).toMatchObject({ waitingAtGate: true, paused: true });
@@ -696,7 +696,7 @@ describe('automatic gate merging with real git', () => {
   }
 
   it.each(['stashes', 'commits'] as const)('waits out an uncommitted edit the merge would overwrite, and merges once the user %s it', async (does) => {
-    const { root, notices, startsAfter } = await stoppedAtGate((r) => writeFileSync(join(r, 'x'), does === 'commits' ? 'runner\n' : 'user\n'), 'is held back: . has uncommitted changes to x');
+    const { root, notices, startsAfter } = await stoppedAtGate((r) => writeFileSync(join(r, 'x'), does === 'commits' ? 'runner\n' : 'user\n'), 'is held back: your checkout has uncommitted changes to x');
     expect(readFileSync(join(root, 'x'), 'utf8')).toBe(does === 'commits' ? 'runner\n' : 'user\n');
 
     if (does === 'stashes') git(root, 'stash', '-q');

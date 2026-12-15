@@ -280,7 +280,8 @@ started on a detached HEAD names no branch and is not checked.
 ## A merge waits on your uncommitted changes
 
 The desktop app shows **Waits for Merge all: … It is held back because
-`<repo>` has uncommitted changes to `<file>`**, or **Merge all stopped: … has
+your checkout has uncommitted changes to `<file>`** (in a group of
+repositories, the repository's path in place of "your checkout"), or **Merge all stopped: … has
 changes that overlap what it would merge. Nothing was merged.**
 
 ### Cause
