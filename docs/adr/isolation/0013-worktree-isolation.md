@@ -445,7 +445,8 @@ everything below applies per repo of the group.
   `ordewell/<run-id>/<name>` shape, or any branch of a run alive anywhere in the
   group. A run is one unit across the group: it is alive while it has a worktree
   registered in any repo, its folder `.ordewell/worktrees/<run-id>/` holds
-  anything, or an integration branch of it in any repo is one that repo's HEAD
+  anything but the snapshots its tasks read (which outlast every task), or an
+  integration branch of it in any repo is one that repo's HEAD
   does not contain (or git cannot say). A run with nothing landed in a repo has
   its integration branch there at HEAD, and since a task holds a worktree only in
   the repos it declares, only the rest of the group says it may be live in
@@ -460,8 +461,10 @@ everything below applies per repo of the group.
   recorded `baseRef`, never at HEAD, whose commits since are the user's, and
   Merge all, its gate and the automatic merge count that repo as having no
   work. Where the run did land work, the branch took it: each of them refuses,
-  naming the repo and the branch, and changes nothing. A run saved before its
-  ledger kept every landing cannot say it landed nothing, so it is refused too.
+  naming the repo and the branch, and changes nothing: no other repo's gone
+  branch is made again, and a retried task keeps its earlier attempt. A run
+  saved before its ledger kept every landing cannot say it landed nothing, so
+  it is refused too.
 - **Opening a workspace sweeps what earlier runs left.** The daemon's first
   socket on a workspace starts one `LeftoverSweep`, in the background a few
   seconds later, a saved session at a time. Once each open: a workspace no

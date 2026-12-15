@@ -1,7 +1,7 @@
 // Part of GitWorktreeIsolation: split by describe so CI's shards (vitest splits by file) balance. Helpers: gitWorktreeIsolationKit.ts
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { type GitExecFn } from '../GitWorktreeIsolation';
@@ -459,6 +459,26 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group', () => {
 
       for (const repo of GROUP) expect(branches(join(dir, repo))).toContain(`ordewell/${run.id}/integration`);
     });
+
+    it('sweeps an earlier run merged everywhere though its folder still holds the snapshots its tasks read', async () => {
+      const dir = group();
+      const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+      const earlier = await iso.startRun(dir);
+      const t = { ...task(1, 'Api only'), repos: ['api'] };
+      const { cwd } = await iso.prepare(t, earlier);
+      writeFileSync(join(cwd, 'api', 'route.ts'), 'route\n');
+      expect(await iso.integrate(t, earlier)).toBe('merged');
+      await iso.handoff(earlier);
+      const integration = `ordewell/${earlier.id}/integration`;
+      git(join(dir, 'api'), 'merge', '-q', '--no-edit', integration);
+      expect(readdirSync(join(dir, '.ordewell', 'worktrees', earlier.id))).toEqual(['snapshots']);
+      for (const repo of GROUP) expect(worktreePaths(join(dir, repo))).toEqual([join(dir, repo)]);
+      const current = await iso.startRun(dir);
+
+      await iso.sweep(current);
+
+      for (const repo of GROUP) expect(branches(join(dir, repo)), repo).toEqual([`ordewell/${current.id}/integration`]);
+    });
   });
 
   describe('a gone integration branch', () => {
@@ -554,6 +574,67 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group', () => {
 
       expect(GROUP.map((repo) => [branches(join(dir, repo)), worktreePaths(join(dir, repo))])).toEqual(before);
       expect(run.tasks['task-2']).toBeUndefined();
+    });
+
+    /** A handed-off run whose one task landed in web alone, with web's and infra's integration branches deleted from under it. */
+    async function goneBeforeTheLandedOne() {
+      const dir = group();
+      const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+      const run = await iso.startRun(dir);
+      const t = { ...task(1, 'Web only'), repos: ['web'] };
+      const { cwd } = await iso.prepare(t, run);
+      writeFileSync(join(cwd, 'web', 'page.html'), 'page\n');
+      expect(await iso.integrate(t, run)).toBe('merged');
+      await iso.handoff(run);
+      const integration = `ordewell/${run.id}/integration`;
+      for (const repo of ['infra', 'web']) git(join(dir, repo), 'branch', '-D', integration);
+      const state = () => GROUP.map((repo) => [repo, branches(join(dir, repo)).sort(), worktreePaths(join(dir, repo))]);
+      return { iso, run, state };
+    }
+
+    it('a task’s start that refuses a gone branch with landed work remakes no other repo’s gone branch first', async () => {
+      const { iso, run, state } = await goneBeforeTheLandedOne();
+      const before = state();
+
+      await expect(iso.prepare(task(2, 'Next'), run)).rejects.toThrow(/Nothing was changed/);
+
+      expect(state()).toEqual(before);
+    });
+
+    it('the review diff that refuses a gone branch with landed work remakes no other repo’s gone branch first', async () => {
+      const { iso, run, state } = await goneBeforeTheLandedOne();
+      const before = state();
+
+      await expect(iso.reviewDiff(run)).rejects.toThrow(/Nothing was changed/);
+
+      expect(state()).toEqual(before);
+    });
+
+    it('a retry refused for a gone branch with landed work keeps the earlier attempt’s record and worktree', async () => {
+      const { dir, iso, run, integration } = await landedInApi();
+      const t2 = { ...task(2, 'Infra only'), repos: ['infra'] };
+      await iso.prepare(t2, run);
+      const earlier = run.tasks['task-2'];
+      git(join(dir, 'api'), 'branch', '-D', integration);
+
+      await expect(iso.prepare(t2, run)).rejects.toThrow(/Nothing was changed/);
+
+      expect(run.tasks['task-2']).toEqual(earlier);
+      expect(existsSync(earlier.workspace)).toBe(true);
+      expect(worktreePaths(join(dir, 'infra'))).toContain(earlier.repos.infra.worktree);
+    });
+
+    it('a Continue refused for a gone branch with landed work keeps the earlier attempt’s record and worktree', async () => {
+      const { dir, iso, run, integration } = await landedInApi();
+      const t2 = { ...task(2, 'Infra only'), repos: ['infra'] };
+      await iso.prepare(t2, run);
+      const earlier = run.tasks['task-2'];
+      git(join(dir, 'api'), 'branch', '-D', integration);
+
+      await expect(iso.prepare(t2, run, 'restore')).rejects.toThrow(/Nothing was changed/);
+
+      expect(run.tasks['task-2']).toEqual(earlier);
+      expect(existsSync(earlier.workspace)).toBe(true);
     });
   });
 });

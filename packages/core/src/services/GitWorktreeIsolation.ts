@@ -795,6 +795,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     // The turn first, for any intent: a group's integration tips are only a consistent set between landings. A fresh task branched mid-landing
     // would hold a merge that is rolled back a moment later, and land it through its own.
     return this.inTurn(() => this.admin(stateRootOf(run), async () => {
+      // Before the earlier attempt goes or anything else changes: a gone branch the run landed work on refuses the task (ADR-0014).
+      const gone = await this.goneIntegrations(run);
       const previous = run.tasks[task.id];
       const replaced = previous ? await this.removeTask(run, previous, { dropRecord: true, intent }) : noRemoval();
       const [refused] = replaced.refused;
@@ -837,8 +839,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
         // A repo its kept work is restored into gets a worktree too, so the attempt can go on from that work or undo it.
         const declared = declaredWrites(task, run.repos.map((repo) => repo.path));
         const restored = new Set(intent === 'restore' ? preserved.map((kept) => kept.repo) : []);
-        // Every repo before the first worktree, so one that refuses leaves none made; a snapshot's task lands there too.
-        for (const repo of run.repos) await this.keepIntegration(run, repo);
+        // Every repo before the first worktree, so one git cannot remake leaves none made; a snapshot's task lands there too.
+        await this.remakeIntegrations(gone);
         for (const repo of run.repos) {
           const worktree = path.join(dir, repo.path);
           fs.mkdirSync(path.dirname(worktree), { recursive: true });
@@ -1547,17 +1549,29 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   /**
-   * The repo's integration branch, made again at the run's start where it is
-   * gone and the run landed nothing there (ADR-0014): what it held was the
-   * base, and the base is what it holds again, never HEAD, whose commits since
-   * are the user's. Where the run did land work, that work went with it, and
-   * this refuses rather than start over without it.
+   * The repos whose integration branch is gone, every one of them a repo the
+   * run landed nothing in (ADR-0014). Where the run did land work in one, that
+   * work went with its branch, and this refuses, before anything is changed in
+   * any repo, rather than start over without it.
    */
-  private async keepIntegration(run: IsolationRun, repo: IsolationRepo): Promise<void> {
-    if (!(await this.integrationGone(repo))) return;
-    if (mayHoldWorkIn(run, repo.path)) throw new Error(`${integrationGoneNotice(repo.path, repo.integrationBranch)}. Nothing was changed.`);
-    const made = await this.tryGit(repo.root, ['branch', repo.integrationBranch, repo.baseRef]);
-    if (!made.ok) throw new Error(`git could not make ${repo.integrationBranch} again${repo.path === SELF_REPO ? '' : ` in ${repo.path}`}: ${made.stderr.trim()}`);
+  private async goneIntegrations(run: IsolationRun): Promise<IsolationRepo[]> {
+    const gone: IsolationRepo[] = [];
+    for (const repo of run.repos) if (await this.integrationGone(repo)) gone.push(repo);
+    const lost = gone.find((repo) => mayHoldWorkIn(run, repo.path));
+    if (lost) throw new Error(`${integrationGoneNotice(lost.path, lost.integrationBranch)}. Nothing was changed.`);
+    return gone;
+  }
+
+  /**
+   * Each gone integration branch `goneIntegrations` found, made again at the
+   * run's start: what it held was the base, and the base is what it holds
+   * again, never HEAD, whose commits since are the user's.
+   */
+  private async remakeIntegrations(gone: readonly IsolationRepo[]): Promise<void> {
+    for (const repo of gone) {
+      const made = await this.tryGit(repo.root, ['branch', repo.integrationBranch, repo.baseRef]);
+      if (!made.ok) throw new Error(`git could not make ${repo.integrationBranch} again${repo.path === SELF_REPO ? '' : ` in ${repo.path}`}: ${made.stderr.trim()}`);
+    }
   }
 
   async snapshotTree(workspaceRoot: string, exclude: readonly string[]): Promise<TreeSnapshot | null> {
@@ -1672,8 +1686,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    */
   async reviewDiff(run: IsolationRun): Promise<string> {
     let diff = '';
-    // Every repo first: a refusal is all a review gets, never part of a diff.
-    for (const repo of run.repos) await this.keepIntegration(run, repo);
+    // Every repo first: a refusal is all a review gets, never part of a diff, and it remakes no other repo's branch.
+    await this.remakeIntegrations(await this.goneIntegrations(run));
     for (const repo of run.repos) {
       const prefixes = repo.path === SELF_REPO ? [] : [`--src-prefix=a/${repo.path}/`, `--dst-prefix=b/${repo.path}/`];
       const section = await this.git(repo.root, ['diff', ...prefixes, repo.baseRef, repo.integrationBranch]);
@@ -1982,7 +1996,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   /**
    * The runs alive anywhere in the group: a worktree of theirs registered in
    * any repo, their folder under the run worktrees directory holding anything
-   * (an empty one is what a clean-up that kept the branches leaves), or an
+   * but the snapshots its tasks read (an empty one is what a clean-up that
+   * kept the branches leaves, and snapshots outlast every task), or an
    * integration branch in any repo whose HEAD does not hold it, one git cannot
    * say of included.
    */
@@ -1992,7 +2007,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     for (const { repo, branches } of read) {
       for (const { branch, runId } of branches) {
         if (alive.has(runId) || runId === run.id) continue;
-        if (listDir(path.join(worktrees, runId)).length > 0) alive.add(runId);
+        if (listDir(path.join(worktrees, runId)).some((name) => !isSnapshotsEntry(name))) alive.add(runId);
         else if (branch === integrationBranchFor(runId) && (await this.isAncestor(repo.root, branch, 'HEAD')) !== 'yes') alive.add(runId);
       }
     }
