@@ -306,3 +306,65 @@ describe('Novita model catalog', () => {
     ]);
   });
 });
+
+describe('generic OpenAI-compatible model mapper', () => {
+  it('fails a 200 response with no data list instead of returning an empty catalog', async () => {
+    const bodies = ['{"models":[]}', '{}', '{"data":null}', '{"data":{"id":"x"}}', 'null', '"text"'];
+    for (const text of bodies) {
+      const answer = (async () => new Response(text, { status: 200 })) as unknown as typeof fetch;
+      await expect(ModelCatalog.fetchModels('k', 'https://compat.test/v1', answer))
+        .rejects.toThrow('Failed to fetch models: unexpected response (no data list)');
+    }
+    const malformed = (async () => new Response('not json', { status: 200 })) as unknown as typeof fetch;
+    await expect(ModelCatalog.fetchModels('k', 'https://compat.test/v1', malformed))
+      .rejects.toThrow(/Failed to fetch models/);
+  });
+
+  it('treats a bare top-level array as the model list and maps Mistral capabilities', async () => {
+    const empty = (async () => new Response('[]', { status: 200 })) as unknown as typeof fetch;
+    expect(await ModelCatalog.fetchModels('k', 'https://compat.test/v1', empty)).toEqual([]);
+
+    const fake = (async () => new Response(JSON.stringify([
+      { id: 'mistral-vision', name: 'Mistral Vision', capabilities: { vision: true, reasoning: true }, max_context_length: 32768 },
+      { id: 'mistral-plain', name: 'Mistral Plain', capabilities: { vision: false, reasoning: false } },
+      { id: 'mistral-bare', name: 'Mistral Bare' },
+    ]), { status: 200 })) as unknown as typeof fetch;
+    const models = await ModelCatalog.fetchModels('k', 'https://api.mistral.ai/v1', fake);
+    expect(models.map((m) => [m.id, m.inputs, m.reasoning])).toEqual([
+      ['mistral-vision', ['image'], true],
+      ['mistral-plain', undefined, false],
+      ['mistral-bare', undefined, undefined],
+    ]);
+  });
+
+  it('defaults a missing name to the id and reads top-level max token fields', async () => {
+    const fake = (async () => new Response(JSON.stringify({
+      data: [
+        { id: 'no-name' },
+        { id: 'empty-name', name: '' },
+        { id: 'groq-style', name: 'Groq', max_completion_tokens: 8192 },
+        { id: 'deepseek-style', name: 'DeepSeek', max_output_tokens: 65536 },
+        { id: 'zero-ignored', name: 'Zero', max_completion_tokens: 0, max_output_tokens: -5 },
+        { id: 'top-provider-wins', name: 'Top', top_provider: { max_completion_tokens: 4096 }, max_completion_tokens: 8192 },
+      ],
+    }), { status: 200 })) as unknown as typeof fetch;
+    const models = await ModelCatalog.fetchModels('k', 'https://compat.test/v1', fake);
+    expect(models.map((m) => [m.id, m.name])).toEqual([
+      ['no-name', 'no-name'],
+      ['empty-name', 'empty-name'],
+      ['groq-style', 'Groq'],
+      ['deepseek-style', 'DeepSeek'],
+      ['zero-ignored', 'Zero'],
+      ['top-provider-wins', 'Top'],
+    ]);
+    const maxOutput = Object.fromEntries(models.map((m) => [m.id, m.maxOutputTokens]));
+    expect(maxOutput).toEqual({
+      'no-name': undefined,
+      'empty-name': undefined,
+      'groq-style': 8192,
+      'deepseek-style': 65536,
+      'zero-ignored': undefined,
+      'top-provider-wins': 4096,
+    });
+  });
+});
