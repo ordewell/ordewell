@@ -479,4 +479,109 @@ describe('a pick made during a new session\'s first turn and a window that moves
     expect(world.sessions.get(fresh)?.provider).toBe('claude-code');
     expect(planner(world).filter((body) => body.sessionId === fresh)).toEqual([expect.objectContaining({ env: { AI_PROVIDER: 'claude-code' } })]);
   });
+
+  /** The first message sent from a new session, its start held until the returned admit is called. */
+  async function sentAndHeld(world: World, host: DaemonHost): Promise<{ admit: () => void; sending: Promise<void> }> {
+    const start = world.daemon.answers['plans.converseStart'] as (p: RouteParams | undefined, b: unknown) => ReturnType<typeof ok>;
+    let admit!: () => void;
+    const admitted = new Promise<void>((resolve) => { admit = resolve; });
+    world.daemon.answers['plans.converseStart'] = async (p, b) => { await admitted; return start(p, b); };
+    const sending = host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true });
+    await flush();
+    return { admit, sending };
+  }
+
+  it('saves the last of two picks when the window leaves while the second is still queued behind the first', async () => {
+    const world = plannerDaemon();
+    const { host } = await window_();
+    const fresh = host.sessionId;
+    const { admit, sending } = await sentAndHeld(world, host);
+
+    // The first pick's catalog read is slow, so the second waits behind it.
+    const letModels = world.hold('models', fresh);
+    const first = host.handle({ type: 'setPlanner', provider: 'codex', requestId: 'r1' });
+    await flush();
+    const second = host.handle({ type: 'setPlanner', provider: 'claude-code', requestId: 'r2' });
+    await flush();
+    await open(host, 's1');
+    await letModels();
+    await act(() => Promise.all([first, second]).then(() => undefined, () => undefined));
+    await flush();
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+
+    expect(world.sessions.get(fresh)?.provider).toBe('claude-code');
+    expect(world.sessions.get('s1')?.provider).toBe('claude-code');
+    expect(world.fallback.provider).toBe('claude-code');
+  });
+
+  it('saves the last of two picks when the second runs only after the first turn ended', async () => {
+    const world = plannerDaemon();
+    const { host } = await window_();
+    const fresh = host.sessionId;
+    const { admit, sending } = await sentAndHeld(world, host);
+
+    const letModels = world.hold('models', fresh);
+    const first = host.handle({ type: 'setPlanner', provider: 'codex', requestId: 'r1' });
+    await flush();
+    const second = host.handle({ type: 'setPlanner', provider: 'claude-code', requestId: 'r2' });
+    await flush();
+    await open(host, 's1');
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+    expect(world.sessions.get(fresh)?.provider).toBe('codex');
+    await letModels();
+    await act(() => Promise.all([first, second]).then(() => undefined, () => undefined));
+    await flush();
+
+    expect(world.sessions.get(fresh)?.provider).toBe('claude-code');
+    expect(world.sessions.get('s1')?.provider).toBe('claude-code');
+  });
+
+  it('saves a model picked during the first turn to that session on its own planner, though the window left before the pick could be taken', async () => {
+    const world = plannerDaemon();
+    const { host } = await window_();
+    await open(host, 's2');
+    // The new session's planner is still being read, so a pick made in it waits for that.
+    const settings = world.hold('settings', '*');
+    const models = world.hold('models', '*');
+    act(() => host.newSession());
+    await flush();
+    const fresh = host.sessionId;
+    const { admit, sending } = await sentAndHeld(world, host);
+    const picking = host.handle({ type: 'setPlannerModel', modelId: 'sonnet', effort: 'high' });
+    await flush();
+    await open(host, 's1');
+    await settings();
+    await models();
+    await act(() => picking.catch(() => undefined));
+    await flush();
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+
+    // Started with the default (Claude Code), never taken over s2's Codex, which the pickers still showed.
+    expect(world.sessions.get(fresh)).toEqual({ provider: 'claude-code', model: 'sonnet', effort: 'high' });
+    expect(world.sessions.get('s2')?.provider).toBe('codex');
+  });
+
+  it('drops a pick still waiting when the window leaves a new session whose first message was never sent', async () => {
+    const world = plannerDaemon();
+    const { host } = await window_();
+    const fresh = host.sessionId;
+    const letModels = world.hold('models', fresh);
+    const first = host.handle({ type: 'setPlanner', provider: 'codex', requestId: 'r1' });
+    await flush();
+    const second = host.handle({ type: 'setPlanner', provider: 'claude-code', requestId: 'r2' });
+    await flush();
+    await open(host, 's1');
+    await letModels();
+    await act(() => Promise.all([first, second]).then(() => undefined, () => undefined));
+    await flush();
+
+    expect(world.sessions.has(fresh)).toBe(false);
+    expect(planner(world)).toEqual([]);
+  });
 });

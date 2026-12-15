@@ -1733,12 +1733,13 @@ export class DaemonHost {
     // The session the pick was made in, which a write still queued behind another goes to (ADR-0085).
     const sessionId = this.sessionId;
     const wasFresh = this.fresh;
+    const held = this.heldFor(wasFresh);
     this.latestPlannerPick.set(sessionId, requestId);
     const latest = () => this.latestPlannerPick.get(sessionId) === requestId;
     const saved = this.plannerPicks.then(async () => {
       if (!latest()) return;
       try {
-        await this.savePlannerPick(sessionId, wasFresh, { provider });
+        await this.savePlannerPick(sessionId, held, { provider });
       } catch (error) {
         // Refused or failed: the detection below still sends the planner the
         // daemon holds, which an earlier, overtaken pick may have changed.
@@ -1761,21 +1762,28 @@ export class DaemonHost {
   /** The planner's own model and effort, a pair so neither outlives the other. */
   private async setPlannerModel(modelId: string, effort: string | undefined): Promise<void> {
     // An effort is a variant of this model; the default is the empty string, never the last model's.
-    await this.savePlannerPick(this.sessionId, this.fresh, { model: modelId, effort: effort ?? '' });
+    await this.savePlannerPick(this.sessionId, this.heldFor(this.fresh), { model: modelId, effort: effort ?? '' });
     await this.refreshCatalog();
+  }
+
+  /** The held choice of the new session a pick is made in, which the pick goes to wherever the window is by the time it is saved; null in a session the daemon holds. */
+  private heldFor(fresh: boolean): HeldPlannerChoice | null {
+    return fresh ? this.heldPlanner : null;
   }
 
   /**
    * A planner pick goes to the session it was made in (ADR-0085). A session
    * the daemon does not hold yet keeps it here until its first message; one
-   * the window has left since, unsent, is gone and its pick with it. Any
-   * other is the daemon's to save, for that session alone.
+   * the window has left since, unsent, is gone and its pick with it, and one
+   * left with its first message out is owed it once that turn has started
+   * the session. Any other is the daemon's to save, for that session alone.
+   * `held` is the new session's held choice the pick was made in, if any.
    */
-  private savePlannerPick(sessionId: string, wasFresh: boolean, change: PlannerChange): Promise<void> {
-    if (sessionId !== this.sessionId || !this.fresh) return this.writePlannerPick(sessionId, wasFresh, change);
+  private savePlannerPick(sessionId: string, held: HeldPlannerChoice | null, change: PlannerChange): Promise<void> {
+    if (sessionId !== this.sessionId || !this.fresh) return this.writePlannerPick(sessionId, held, change);
     // A new session's pick is built on what the pickers show, which is the
     // session left's until this one's planner is read.
-    return this.waitBeforeFirstMessage(this.agents.settled().then(() => this.writePlannerPick(sessionId, wasFresh, change)));
+    return this.waitBeforeFirstMessage(this.agents.settled().then(() => this.writePlannerPick(sessionId, held, change)));
   }
 
   /** A pick the new session's first message must carry, though it is not held yet. */
@@ -1784,7 +1792,7 @@ export class DaemonHost {
     return pick;
   }
 
-  private async writePlannerPick(sessionId: string, wasFresh: boolean, change: PlannerChange): Promise<void> {
+  private async writePlannerPick(sessionId: string, held: HeldPlannerChoice | null, change: PlannerChange): Promise<void> {
     if (sessionId === this.sessionId && this.fresh) {
       const { state } = this.snapshot;
       this.heldPlanner.pick({
@@ -1794,7 +1802,13 @@ export class DaemonHost {
       }, change);
       return;
     }
-    if (wasFresh && sessionId !== this.sessionId) return;
+    if (held && sessionId !== this.sessionId) {
+      // Made in a new session the window has left since: its first turn, still
+      // out, saves the pick to it once the session exists.
+      if (this.sentPlanners.get(sessionId) === held) return held.owe(change);
+      // Never sent, the session is gone and its pick with it; started, it is the daemon's (below).
+      if (!held.released) return;
+    }
     await this.supersedeHeldPlanner(sessionId);
     this.noteUnsavedChoices(await callDaemon('settings.update', undefined, { ...plannerBody(change), workspace: this.workspace, sessionId }));
   }
@@ -1805,16 +1819,20 @@ export class DaemonHost {
    * whether or not the window is still on it.
    */
   private releaseHeldPlanner(sessionId: string, held: HeldPlannerChoice, sent: SessionPlannerChoice | null): void {
-    const later = held.current;
-    held.clear();
+    const { choice: later, owed } = held.release();
     if (this.sentPlanners.get(sessionId) === held) this.sentPlanners.delete(sessionId);
-    if (!later || later === sent) return;
-    const write = callDaemon('settings.update', undefined, {
-      // A planner alone still lets the daemon recall its model, as the held pick showed.
-      ...plannerBody({ provider: later.provider, ...(later.model !== undefined ? { model: later.model, effort: later.effort ?? '' } : {}) }),
-      workspace: this.workspace,
-      sessionId,
-    });
+    // A planner alone still lets the daemon recall its model, as the held pick showed.
+    const changes = [
+      ...(later && later !== sent ? [{ provider: later.provider, ...(later.model !== undefined ? { model: later.model, effort: later.effort ?? '' } : {}) }] : []),
+      // Picked after the window left, in order: the daemon takes each on the session's planner.
+      ...owed,
+    ];
+    if (changes.length === 0) return;
+    const write = (async () => {
+      for (const change of changes) {
+        await callDaemon('settings.update', undefined, { ...plannerBody(change), workspace: this.workspace, sessionId });
+      }
+    })();
     this.releasingPlanner.set(sessionId, write);
     void write.then(
       () => (sessionId === this.sessionId ? this.refreshCatalog() : undefined),
@@ -2064,7 +2082,7 @@ export class DaemonHost {
     const { change, rest } = splitPlannerChange(body);
     if (change && sessionId === this.sessionId && this.fresh) {
       // The Settings tab's pick in a new session is held as the chat's is, never the daemon's default.
-      await this.savePlannerPick(sessionId, true, change);
+      await this.savePlannerPick(sessionId, this.heldPlanner, change);
       const more = Object.keys(rest).some((key) => key !== 'workspace' && key !== 'sessionId');
       const next: SettingsUpdateResponse = more
         ? await callDaemon('settings.update', undefined, { ...rest, workspace: this.workspace })

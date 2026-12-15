@@ -18,10 +18,39 @@ type PlannerShown = Pick<SettingsResponse, 'aiProvider' | 'orchestratorModel' | 
  */
 export class HeldPlannerChoice {
   private choice: SessionPlannerChoice | null = null;
+  /** Picks made in the session after the window left it, its first message out: owed to it, in order. */
+  private owed: PlannerChange[] = [];
+  private stage: 'holding' | 'released' = 'holding';
 
   /** What the first message sends as `planner`; null when nothing was picked and the session takes the default. */
   get current(): SessionPlannerChoice | null {
     return this.choice;
+  }
+
+  /** The session exists on the daemon now: a pick made in it is written there. */
+  get released(): boolean {
+    return this.stage === 'released';
+  }
+
+  /**
+   * A pick made in the session that reached here only after the window left
+   * it, its first message out. The pickers it was made in are gone, so it is
+   * not taken over what they showed: the session is sent it as it is, once
+   * it exists, for the daemon to judge on that session's planner.
+   */
+  owe(change: PlannerChange): void {
+    this.owed.push(change);
+  }
+
+  /**
+   * The daemon holds the session now: what was picked while it was being
+   * created is owed to it, the held choice first, and nothing is held any more.
+   */
+  release(): { choice: SessionPlannerChoice | null; owed: PlannerChange[] } {
+    const released = { choice: this.choice, owed: this.owed };
+    this.clear();
+    this.stage = 'released';
+    return released;
   }
 
   /**
@@ -46,6 +75,7 @@ export class HeldPlannerChoice {
 
   clear(): void {
     this.choice = null;
+    this.owed = [];
   }
 
   /**
