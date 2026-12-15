@@ -187,6 +187,9 @@ const READ_ONLY_ALLOWED: ReadonlySet<WebviewToHost['type']> = new Set<WebviewToH
   'ready', 'refreshModels', 'openLink', 'openTaskLog', 'openFile', 'getTaskCommands', 'newSession',
 ]);
 
+/** Why a read-only view changes nothing: the chat's pickers and the Settings tab's say the same. */
+const READ_ONLY_REFUSAL = 'This session is open in another Ordewell host, so this view is read-only. Take it over to make changes here.';
+
 function randomHex(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -1135,7 +1138,7 @@ export class DaemonHost {
   /** Every message a chat instance posts, through the router the extension host shares (ADR-0017 Q2). */
   async handle(msg: WebviewToHost): Promise<void> {
     if (this.snapshot.readOnly && !READ_ONLY_ALLOWED.has(msg.type)) {
-      this.showError(new Error('This session is open in another Ordewell host, so this view is read-only. Take it over to make changes here.'));
+      this.showError(new Error(READ_ONLY_REFUSAL));
       return;
     }
     await this.router.route(msg);
@@ -1895,6 +1898,7 @@ export class DaemonHost {
    * at its holder when another process holds it. A refusal throws.
    */
   async chooseRunner(sessionId: string, runnerId: string, enabled: boolean): Promise<boolean> {
+    this.refuseReadOnly(sessionId);
     if (sessionId === this.sessionId && this.fresh) {
       const held = this.heldRunners;
       // In the order clicked: a switch-on waits for its sign-in to be asked
@@ -1913,6 +1917,15 @@ export class DaemonHost {
     // by that workspace's sign-in and catalog (ADR-0052).
     await callDaemon('runners.setEnabled', { id: runnerId, workspace: this.workspace }, { enabled, sessionId });
     return enabled;
+  }
+
+  /**
+   * A planner or runner change for the open session while its view is
+   * read-only is refused, as the chat's pickers are: no daemon this window can
+   * write to holds the session, and the write would move the default alone.
+   */
+  private refuseReadOnly(sessionId: string | undefined): void {
+    if (this.snapshot.readOnly && (sessionId === undefined || sessionId === this.sessionId)) throw new Error(READ_ONLY_REFUSAL);
   }
 
   /**
@@ -2037,6 +2050,9 @@ export class DaemonHost {
    * was written.
    */
   async saveSettings(body: Record<string, unknown>): Promise<SettingsUpdateResponse | null> {
+    // The planner is the session's: a read-only view's pick has no session
+    // here to go to, and must never fall through to the default.
+    if (splitPlannerChange(body).change) this.refuseReadOnly(typeof body.sessionId === 'string' ? body.sessionId : undefined);
     const run = body.run;
     if (typeof run === 'object' && run !== null) {
       // Delegation is left out: the Subplanners row asks its own question before it writes.
