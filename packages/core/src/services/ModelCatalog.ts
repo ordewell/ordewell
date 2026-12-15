@@ -29,6 +29,8 @@ interface OpenRouterModel {
   id: string;
   name?: string;
   title?: string;
+  /** Novita's human-readable name; `title` merely repeats the id. */
+  display_name?: string;
   description?: string;
   pricing?: { prompt: string; completion: string };
   context_length?: number;
@@ -89,9 +91,9 @@ function statedWindow(m: OpenRouterModel): number {
   return 0;
 }
 
-/** The listing's own name: `name` first, then Novita's `title`, else the id. */
+/** The listing's own name: `display_name` first (Novita), then `name`, `title`, else the id. */
 function statedName(m: OpenRouterModel): string {
-  for (const value of [m.name, m.title]) {
+  for (const value of [m.display_name, m.name, m.title]) {
     if (typeof value === 'string' && value !== '') return value;
   }
   return m.id;
@@ -130,8 +132,22 @@ const ANTHROPIC_VERSION = '2023-06-01';
 const ANTHROPIC_MAX_PAGES = 10;
 
 interface CohereModelsPage {
-  models?: { name?: unknown; context_length?: unknown }[];
+  models?: {
+    name?: unknown;
+    context_length?: unknown;
+    endpoints?: unknown;
+    default_endpoints?: unknown;
+  }[];
   next_page_token?: unknown;
+}
+
+/** Cohere lists every model kind; only entries that name `chat` among their endpoints serve chat. */
+function cohereServesChat(m: { endpoints?: unknown; default_endpoints?: unknown }): boolean {
+  const endpoints = [
+    ...(Array.isArray(m.endpoints) ? m.endpoints : []),
+    ...(Array.isArray(m.default_endpoints) ? m.default_endpoints : []),
+  ];
+  return endpoints.includes('chat');
 }
 
 const COHERE_BASE_URL = 'https://api.cohere.com/v1';
@@ -370,7 +386,7 @@ export class ModelCatalog {
     const seenTokens = new Set<string>();
     let pageToken: string | undefined;
     for (let page = 0; page < COHERE_MAX_PAGES; page++) {
-      const query = `page_size=1000${pageToken ? `&page_token=${encodeURIComponent(pageToken)}` : ''}`;
+      const query = `page_size=1000&endpoint=chat${pageToken ? `&page_token=${encodeURIComponent(pageToken)}` : ''}`;
       const response = await doFetch(`${url}/models?${query}`, { headers });
       if (!response.ok) {
         throw new Error(`Failed to fetch models: ${response.status} ${response.statusText}`);
@@ -387,6 +403,7 @@ export class ModelCatalog {
       }
       for (const m of body.models ?? []) {
         if (typeof m?.name !== 'string' || m.name === '') continue;
+        if (!cohereServesChat(m)) continue;
         if (seenIds.has(m.name)) continue;
         seenIds.add(m.name);
         models.push({
