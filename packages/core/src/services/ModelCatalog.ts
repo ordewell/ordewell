@@ -27,15 +27,18 @@ export interface CatalogModel {
 
 interface OpenRouterModel {
   id: string;
-  name: string;
+  name?: string;
+  title?: string;
   description?: string;
   pricing?: { prompt: string; completion: string };
   context_length?: number;
   // Other OpenAI-compatible servers name the window their own way: Groq
-  // context_window, Mistral max_context_length, vLLM max_model_len.
+  // context_window, Mistral max_context_length, vLLM max_model_len, Novita
+  // context_size.
   context_window?: number;
   max_context_length?: number;
   max_model_len?: number;
+  context_size?: number;
   /** The provider OpenRouter routes to by default, and the reply cap it serves. */
   top_provider?: { max_completion_tokens?: number | null };
   supported_parameters?: string[];
@@ -75,10 +78,18 @@ export function listedInputs(value: unknown, rename: Readonly<Record<string, str
 
 /** The first positive window a listing entry states, or 0 for none. */
 function statedWindow(m: OpenRouterModel): number {
-  for (const value of [m.context_length, m.context_window, m.max_context_length, m.max_model_len]) {
+  for (const value of [m.context_length, m.context_window, m.max_context_length, m.max_model_len, m.context_size]) {
     if (typeof value === 'number' && Number.isFinite(value) && value > 0) return Math.floor(value);
   }
   return 0;
+}
+
+/** The listing's own name: `name` first, then Novita's `title`, else the id. */
+function statedName(m: OpenRouterModel): string {
+  for (const value of [m.name, m.title]) {
+    if (typeof value === 'string' && value !== '') return value;
+  }
+  return m.id;
 }
 
 interface AnthropicModelsPage {
@@ -218,7 +229,7 @@ export class ModelCatalog {
       const inputs = listedInputs(m.architecture?.input_modalities, OPENROUTER_INPUTS) ?? kimiInputs(m);
       return {
         id: m.id,
-        name: m.name,
+        name: statedName(m),
         description: m.description ?? '',
         pricing: {
           prompt: m.pricing?.prompt ?? '?',
