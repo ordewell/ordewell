@@ -811,6 +811,16 @@ describe('DaemonHost slash commands the composer offers', () => {
 
     expect(navigator.showSettings).toHaveBeenCalledTimes(2);
   });
+
+  it('tells the user in chat that /allowlist limits what the planner may assign when Settings is not openable', async () => {
+    fakeDaemon();
+    const host = hostWith();
+    const seen = watch(host);
+
+    await act(() => host.handle({ type: 'sendMessage', text: '/allowlist', typed: true }));
+
+    await vi.waitFor(() => expect(JSON.stringify(seen)).toContain('Pick the models the planner may assign to each coding agent in Settings, under its row.'));
+  });
 });
 
 // A signed-out agent stays listed and is flagged; its own way in is the chat's

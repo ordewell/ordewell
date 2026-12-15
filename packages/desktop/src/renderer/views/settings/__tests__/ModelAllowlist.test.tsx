@@ -117,6 +117,12 @@ describe('the picker', () => {
     expect(screen.getByText(/Untick every model to allow all of them/)).toBeInTheDocument();
   });
 
+  it('says the allowlist limits what the planner may assign, not the user\'s own pick', () => {
+    setup();
+    openPicker();
+    expect(screen.getByText(/Untick every model to allow all of them\. The planner may only assign ticked models; a planner pick off the allowlist is replaced by the first model ticked\./)).toBeInTheDocument();
+  });
+
   it('Allow all models clears the allowlist at once, dropping ticks not yet sent', async () => {
     const { onCommit } = setup({ ids: ['claude-opus-4-1', 'claude-haiku-4-5'] });
     openPicker();
