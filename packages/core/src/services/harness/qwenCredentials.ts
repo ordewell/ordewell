@@ -25,7 +25,7 @@ const QWEN_DEFAULT_MODEL: Partial<Record<AiProvider, { model: string; family: st
 function defaultModel(own: OrdewellProvider): string | undefined {
   const qwen = QWEN_DEFAULT_MODEL[own.vendor];
   if (!qwen) return undefined;
-  const served = ModelCatalog.held(own.baseUrl);
+  const served = ModelCatalog.held(own.baseUrl, own.vendor);
   if (!served || served.some((m) => m.id === qwen.model)) return qwen.model;
   // Qwen works by calling tools, so a model the catalog says takes none is no
   // fit; one whose catalog does not say is given the benefit of the doubt.

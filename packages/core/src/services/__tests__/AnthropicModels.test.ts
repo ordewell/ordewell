@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { fetchAllProviderModels } from '../ProviderRouting';
+import { fetchAllProviderModels, toOrchestratorOptions } from '../ProviderRouting';
 import { ModelCatalog } from '../ModelCatalog';
 
 const cacheHome = vi.hoisted(() => ({ dir: '' }));
@@ -191,19 +191,66 @@ describe('Anthropic model catalog', () => {
 
     expect((await ModelCatalog.fetchAnthropicModels('sk-ant-api03-test', configured)).map((m) => m.id)).toEqual(ids);
     expect(seen).toHaveLength(2);
-    expect(ModelCatalog.held(configured)?.map((m) => m.id)).toEqual(ids);
+    expect(ModelCatalog.held(configured, 'anthropic')?.map((m) => m.id)).toEqual(ids);
     expect((await ModelCatalog.fetchAnthropicModels('sk-ant-api03-test', configured)).map((m) => m.id)).toEqual(ids);
     expect(seen).toHaveLength(2);
 
-    ModelCatalog.clearCache(configured);
-    expect(ModelCatalog.held(configured)).toBeNull();
+    ModelCatalog.clearCache(configured, 'anthropic');
+    expect(ModelCatalog.held(configured, 'anthropic')).toBeNull();
+  });
+
+  it('does not alias a non-Anthropic base URL to its /v1 sibling when reading or clearing the cache', async () => {
+    const base = 'https://host.example/foo';
+    vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const id = url.endsWith('/foo/v1/models') ? 'from-foo-v1' : 'from-foo';
+      return new Response(JSON.stringify({ data: [{ id, name: id }] }), { status: 200 });
+    });
+    await ModelCatalog.fetchModels('', base);
+    await ModelCatalog.fetchModels('', `${base}/v1`);
+
+    expect(ModelCatalog.held(base)?.map((m) => m.id)).toEqual(['from-foo']);
+    expect(ModelCatalog.held(`${base}/v1`)?.map((m) => m.id)).toEqual(['from-foo-v1']);
+
+    ModelCatalog.clearCache(base);
+    expect(ModelCatalog.held(base)).toBeNull();
+    expect(ModelCatalog.held(`${base}/v1`)?.map((m) => m.id)).toEqual(['from-foo-v1']);
+  });
+
+  it('uses the model id when display_name is not a non-empty string', async () => {
+    const page = {
+      data: [
+        { id: 'claude-x', display_name: { bad: true } },
+        { id: 'claude-num', display_name: 42 },
+        { id: 'claude-bool', display_name: true },
+        { id: 'claude-empty', display_name: '' },
+        { id: 'claude-ok', display_name: 'Claude OK' },
+      ],
+      has_more: false,
+    };
+    const { models, errors } = await fetchAllProviderModels({
+      apiKeys: { anthropic: 'sk-ant-api03-test' },
+      baseUrls: { anthropic: BASE },
+      fetchImpl: (async () => new Response(JSON.stringify(page), { status: 200 })) as unknown as typeof fetch,
+    });
+    expect(errors).toEqual({});
+    expect(models.anthropic.map((m) => [m.id, m.name])).toEqual([
+      ['claude-x', 'claude-x'],
+      ['claude-num', 'claude-num'],
+      ['claude-bool', 'claude-bool'],
+      ['claude-empty', 'claude-empty'],
+      ['claude-ok', 'Claude OK'],
+    ]);
+    const options = toOrchestratorOptions(models, []);
+    expect(options.map((o) => o.label)).toEqual(models.anthropic.map((m) => m.name));
+    expect(options.every((o) => typeof o.label === 'string')).toBe(true);
   });
 
   it('does not cache a malformed 200 body', async () => {
     const configured = 'https://bad.test/anthropic';
     vi.stubGlobal('fetch', async () => new Response('{}', { status: 200 }));
     await expect(ModelCatalog.fetchAnthropicModels('k', configured)).rejects.toThrow(/Failed to fetch models/);
-    expect(ModelCatalog.held(configured)).toBeNull();
+    expect(ModelCatalog.held(configured, 'anthropic')).toBeNull();
   });
 
   it('caches a deduplicated catalog when a cursor repeats', async () => {
@@ -213,6 +260,6 @@ describe('Anthropic model catalog', () => {
     vi.stubGlobal('fetch', repeated);
     const configured = 'https://duplicate.test/anthropic';
     expect((await ModelCatalog.fetchAnthropicModels('k', configured)).map((m) => m.id)).toEqual(['a', 'b']);
-    expect(ModelCatalog.held(configured)?.map((m) => m.id)).toEqual(['a', 'b']);
+    expect(ModelCatalog.held(configured, 'anthropic')?.map((m) => m.id)).toEqual(['a', 'b']);
   });
 });
