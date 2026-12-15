@@ -748,7 +748,7 @@ exactly those models, and `ORDEWELL_SMOKE_TIMEOUT_MS` sets the time per task.
 | Sign a runner in | `/login` | The runner's own CLI | `/login` |
 | Several accounts for one agent | `/accounts` | `ordewell accounts [list\|add\|rename\|remove\|login]` | **Ordewell: Manage accounts…** |
 | A task's runner, model and effort | `R`, `o` and `e` on the task in the plan pane | `ordewell task-runner <id> [runner]`, `ordewell task-model <id> [model]`, `ordewell task-effort <id> [level]`; leave out the last value to list the choices | The task's card |
-| Which of a runner's models tasks may be given | `/allowlist` | `ordewell allowlist set\|clear\|show` | `/allowlist`, or **Ordewell: Configure Model Allowlist** |
+| Which of a runner's models the planner may give tasks | `/allowlist` | `ordewell allowlist set\|clear\|show` | `/allowlist`, or **Ordewell: Configure Model Allowlist** |
 | A newly installed runner | `/refresh` | `ordewell refresh` | `/refresh` |
 | A runner's models, discovered again | `/refresh` | `ordewell refresh` | `/refresh` |
 
