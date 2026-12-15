@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ModelCatalog } from '../ModelCatalog';
 import { fetchAllProviderModels } from '../ProviderRouting';
+import { VENDORS } from '../apiProviders';
 
 interface Seen {
   url: string;
@@ -180,5 +181,38 @@ describe('DeepInfra model catalog', () => {
     expect(errors).toEqual({});
     expect(seen[0].url).toBe('https://api.deepinfra.com/v1/models');
     expect(models.deepinfra.map((m) => m.id)).toEqual(['deepinfra-model']);
+  });
+});
+
+describe('SiliconFlow model catalog', () => {
+  it('adds sub_type=chat to the list request and leaves the default host unchanged', async () => {
+    expect(VENDORS.siliconflow.defaultBaseUrl).toBe('https://api.siliconflow.cn/v1');
+    const seen: Seen[] = [];
+    const fake = (async (input: string | URL | Request, init?: RequestInit) => {
+      seen.push(seenRequest(input, init));
+      return new Response(JSON.stringify({
+        data: [{ id: 'Qwen/Qwen2.5-7B-Instruct', name: 'Qwen 2.5', context_length: 32768 }],
+      }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const { models, errors } = await fetchAllProviderModels({
+      apiKeys: { siliconflow: 'sf-key' },
+      baseUrls: {},
+      fetchImpl: fake,
+    });
+    expect(errors).toEqual({});
+    expect(seen).toHaveLength(1);
+    expect(seen[0].url).toBe('https://api.siliconflow.cn/v1/models?sub_type=chat');
+    expect(seen[0].headers.authorization).toBe('Bearer sf-key');
+    expect(models.siliconflow.map((m) => m.id)).toEqual(['Qwen/Qwen2.5-7B-Instruct']);
+  });
+
+  it('honours a custom base URL', async () => {
+    const seen: Seen[] = [];
+    const fake = (async (input: string | URL | Request, init?: RequestInit) => {
+      seen.push(seenRequest(input, init));
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    await ModelCatalog.fetchSiliconFlowModels('sf-key', 'https://sf.test/v1/', fake);
+    expect(seen[0].url).toBe('https://sf.test/v1/models?sub_type=chat');
   });
 });

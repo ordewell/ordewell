@@ -169,6 +169,18 @@ export async function fetchAllProviderModels(
             opts.fetchImpl,
           ),
       ]);
+    } else if (provider === 'siliconflow') {
+      // Its list takes ?sub_type=chat so the picker sees chat models only.
+      if (!opts.apiKeys[provider]) continue;
+      entries.push([
+        provider,
+        async () =>
+          ModelCatalog.fetchSiliconFlowModels(
+            opts.apiKeys[provider],
+            opts.baseUrls[provider] || undefined,
+            opts.fetchImpl,
+          ),
+      ]);
     } else {
       const baseUrl = opts.baseUrls[provider];
       const apiKey = opts.apiKeys[provider];
