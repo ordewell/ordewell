@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ModelCatalog } from '../ModelCatalog';
 import { fetchAllProviderModels } from '../ProviderRouting';
 import { VENDORS } from '../apiProviders';
+import { modelInfoFromCatalog } from '../harness/ordewell/models';
 
 interface Seen {
   url: string;
@@ -327,6 +328,33 @@ describe('Novita model catalog', () => {
       { prompt: '?', completion: '?' },
       { prompt: '?', completion: '?' },
     ]);
+  });
+
+  it('treats nested pricing objects in the live listing as unstated so model discovery works', async () => {
+    const fake = (async () => new Response(JSON.stringify({
+      data: [
+        {
+          id: 'deepseek/deepseek-v4-pro',
+          title: 'deepseek/deepseek-v4-pro',
+          display_name: 'DeepSeek V4 Pro',
+          description: 'A chat model',
+          context_size: 128000,
+          pricing: {
+            prompt: { price_per_m: 16000, currency: 'USD' },
+            completion: { price_per_m: 32000, currency: 'USD' },
+          },
+        },
+      ],
+    }), { status: 200 })) as unknown as typeof fetch;
+    const { models, errors } = await fetchAllProviderModels({
+      apiKeys: { novita: 'no-key' },
+      baseUrls: { novita: VENDORS.novita.defaultBaseUrl },
+      fetchImpl: fake,
+    });
+    expect(errors).toEqual({});
+    expect(models.novita.map((m) => m.pricing)).toEqual([{ prompt: '?', completion: '?' }]);
+    const info = modelInfoFromCatalog('novita', models.novita[0]);
+    expect(info.known.pricing).toBe(false);
   });
 });
 
