@@ -8,6 +8,11 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- The terminal session picker now shows when a run is live and how many
+  tasks have finished when the daemon reports progress.
+
 ## [0.17.3] - 2026-12-15
 
 ### Added
