@@ -25,6 +25,7 @@ import { manualOverrideConfirmation, manualOverrideStopFirst, type OverrideDirec
 import { actionPhrase, type SurfaceControls, type UserAction } from './surfaceControls';
 import { actsForUser, asksToApprove, startsUnattended } from './delegation';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
+import { integrationGoneNotice } from './mergeResultNotice';
 import { COMMAND_GRANTS, SCRIPT_PAST_THE_RULES, allowsCommand, missingGrant, rootAuthority, type Grant, type Mandate, type NodeAuthority } from './Mandate';
 
 /** One call at the command seam, as every route words it (ADR-0029). Task references are resolved here. */
@@ -2259,6 +2260,7 @@ export function mergeStopped(result: IsolationMergeResult): string {
           case 'index-locked': return `another git process held the index lock (.git/index.lock) of ${where}`;
           case 'merge-in-progress': return `${where} has a merge in progress`;
           case 'partial-landing': return `${where} holds part of a task whose landing could not be rolled back`;
+          case 'integration-gone': return integrationGoneNotice(b.repo, b.branch);
           case 'git-error': return `git could not check ${where}`;
           default: return overlap;
         }

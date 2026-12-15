@@ -63,6 +63,18 @@ export function hasLandingIn(run: IsolationRun, repoPath: string): boolean {
   return Object.values(run.tasks).some((record) => record.repos[repoPath]?.landedTip !== undefined);
 }
 
+/**
+ * Whether the run may have put work on its integration branch in a repo: a
+ * landing, a carried tip, a revert's commit or a record that changed it. A run
+ * that did not keep every landing from its start can hold merges no record
+ * names, so nothing it says rules work out there.
+ */
+export function mayHoldWorkIn(run: IsolationRun, repoPath: string): boolean {
+  return !run.keepsEveryLanding || hasLandingIn(run, repoPath) || carriedTipsIn(run, repoPath).length > 0
+    || (run.revertCommits?.[repoPath]?.length ?? 0) > 0
+    || Object.values(run.tasks).some((record) => record.repos[repoPath]?.changed === true);
+}
+
 /** The repos the ledger holds a task's merges in. */
 export const landedReposOf = (run: IsolationRun, taskId: string): string[] => Object.keys(run.landings?.[taskId] ?? {});
 

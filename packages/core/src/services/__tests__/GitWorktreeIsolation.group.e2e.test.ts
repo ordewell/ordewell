@@ -1,7 +1,7 @@
 // Part of GitWorktreeIsolation: split by describe so CI's shards (vitest splits by file) balance. Helpers: gitWorktreeIsolationKit.ts
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { type GitExecFn } from '../GitWorktreeIsolation';
@@ -390,17 +390,26 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group', () => {
       for (const repo of GROUP) expect(worktreePaths(join(dir, repo))).toEqual([join(dir, repo)]);
     });
 
-    it('sweeps an earlier run out of only the repository that merged it by hand', async () => {
+    it('keeps an earlier run whole while a repository has not merged it, though another merged it by hand', async () => {
       const { dir, iso, integration } = await landedEverywhere();
       git(join(dir, 'web'), 'merge', '-q', '--no-edit', integration);
       const current = await iso.startRun(dir);
 
       await iso.sweep(current);
 
-      expect(branches(join(dir, 'web'))).toEqual([current.repos[2].integrationBranch]);
-      for (const repo of ['api', 'infra']) {
+      for (const repo of GROUP) {
         expect(branches(join(dir, repo)).sort()).toEqual([integration, `ordewell/${current.id}/integration`].sort());
       }
+    });
+
+    it('sweeps an earlier run out of every repository once each one merged it', async () => {
+      const { dir, iso, integration } = await landedEverywhere();
+      for (const repo of GROUP) git(join(dir, repo), 'merge', '-q', '--no-edit', integration);
+      const current = await iso.startRun(dir);
+
+      await iso.sweep(current);
+
+      for (const repo of GROUP) expect(branches(join(dir, repo))).toEqual([`ordewell/${current.id}/integration`]);
     });
 
     it('sweeps every repository it can, then names the one where git failed', async () => {
@@ -422,6 +431,210 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group', () => {
 
       expect(branches(failing)).toContain(`ordewell/${earlier.id}/integration`);
       for (const repo of ['infra', 'web']) expect(branches(join(dir, repo))).toEqual([`ordewell/${current.id}/integration`]);
+    });
+
+    it('keeps a live run’s integration branch in the repositories where it landed nothing', async () => {
+      const dir = group();
+      const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+      const run = await iso.startRun(dir);
+      const t = { ...task(1, 'Api only'), repos: ['api'] };
+      const { cwd } = await iso.prepare(t, run);
+      writeFileSync(join(cwd, 'api', 'route.ts'), 'route\n');
+      expect(await iso.integrate(t, run)).toBe('merged');
+      const other = await iso.startRun(dir);
+
+      await iso.sweep(other);
+
+      for (const repo of GROUP) expect(branches(join(dir, repo))).toContain(`ordewell/${run.id}/integration`);
+    });
+
+    it('keeps every branch of a run that landed nothing yet while a task of it works in one repository', async () => {
+      const dir = group();
+      const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+      const run = await iso.startRun(dir);
+      await iso.prepare({ ...task(1, 'Api only'), repos: ['api'] }, run);
+      const other = await iso.startRun(dir);
+
+      await iso.sweep(other);
+
+      for (const repo of GROUP) expect(branches(join(dir, repo))).toContain(`ordewell/${run.id}/integration`);
+    });
+
+    it('sweeps an earlier run merged everywhere though its folder still holds the snapshots its tasks read', async () => {
+      const dir = group();
+      const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+      const earlier = await iso.startRun(dir);
+      const t = { ...task(1, 'Api only'), repos: ['api'] };
+      const { cwd } = await iso.prepare(t, earlier);
+      writeFileSync(join(cwd, 'api', 'route.ts'), 'route\n');
+      expect(await iso.integrate(t, earlier)).toBe('merged');
+      await iso.handoff(earlier);
+      const integration = `ordewell/${earlier.id}/integration`;
+      git(join(dir, 'api'), 'merge', '-q', '--no-edit', integration);
+      expect(readdirSync(join(dir, '.ordewell', 'worktrees', earlier.id))).toEqual(['snapshots']);
+      for (const repo of GROUP) expect(worktreePaths(join(dir, repo))).toEqual([join(dir, repo)]);
+      const current = await iso.startRun(dir);
+
+      await iso.sweep(current);
+
+      for (const repo of GROUP) expect(branches(join(dir, repo)), repo).toEqual([`ordewell/${current.id}/integration`]);
+    });
+  });
+
+  describe('a gone integration branch', () => {
+    /** A run whose one task landed in api alone, with infra's integration branch deleted from under it. */
+    async function landedInApi() {
+      const dir = group();
+      const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+      const run = await iso.startRun(dir);
+      const t = { ...task(1, 'Api only'), repos: ['api'] };
+      const { cwd } = await iso.prepare(t, run);
+      writeFileSync(join(cwd, 'api', 'route.ts'), 'route\n');
+      expect(await iso.integrate(t, run)).toBe('merged');
+      // Handed off, so no integration worktree holds a branch git would refuse to delete.
+      await iso.handoff(run);
+      const integration = `ordewell/${run.id}/integration`;
+      git(join(dir, 'infra'), 'branch', '-D', integration);
+      return { dir, iso, run, integration };
+    }
+
+    const heads = (dir: string) => GROUP.map((repo) => git(join(dir, repo), 'rev-parse', 'HEAD'));
+
+    it('Merge all skips a repo whose branch is gone and that took nothing, merges the rest, and cleans up after', async () => {
+      const { dir, iso, run, integration } = await landedInApi();
+
+      expect(await iso.mergeBlocks!(run)).toEqual([]);
+      expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'merged' });
+
+      expect(readFileSync(join(dir, 'api', 'route.ts'), 'utf8')).toBe('route\n');
+      expect(branches(join(dir, 'infra'))).toEqual([]);
+      await iso.discard(run, { integration: 'delete-merged' });
+      for (const repo of GROUP) {
+        expect(branches(join(dir, repo)), repo).not.toContain(integration);
+        expect(worktreePaths(join(dir, repo))).toEqual([join(dir, repo)]);
+      }
+      expect(existsSync(join(dir, '.ordewell', 'worktrees', run.id))).toBe(false);
+    });
+
+    it('Merge all refuses a repo whose branch is gone with work the run landed there, naming both, and merges nothing', async () => {
+      const { dir, iso, run, integration } = await landedInApi();
+      git(join(dir, 'api'), 'branch', '-D', integration);
+      const before = heads(dir);
+      const refused = { outcome: 'blocked', blocked: [{ repo: 'api', reason: 'integration-gone', files: [], branch: integration }] };
+
+      expect(await iso.mergeBlocks!(run)).toEqual(refused.blocked);
+      expect(await iso.mergeIntoCheckedOut(run)).toEqual(refused);
+
+      expect(heads(dir)).toEqual(before);
+      expect(branches(join(dir, 'web'))).toEqual([integration]);
+      expect(branches(join(dir, 'api'))).toEqual([]);
+      expect(branches(join(dir, 'infra'))).toEqual([]);
+    });
+
+    /** A run that has landed nothing, whose infra branch is gone, with a commit of the user's on infra's branch since the run started. */
+    async function goneUnderUserCommit() {
+      const dir = group();
+      const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+      const run = await iso.startRun(dir);
+      const infra = join(dir, 'infra');
+      writeFileSync(join(infra, 'user.tf'), 'the user\'s own\n');
+      git(infra, 'add', 'user.tf');
+      git(infra, 'commit', '-q', '-m', 'user work after the start');
+      const integration = `ordewell/${run.id}/integration`;
+      git(infra, 'branch', '-D', integration);
+      return { dir, iso, run, infra, integration, baseRef: run.repos[1].baseRef };
+    }
+
+    it('a read-only task that declares no repos remakes a gone branch at the run’s start, not at HEAD', async () => {
+      const { iso, run, infra, integration, baseRef } = await goneUnderUserCommit();
+
+      const { cwd } = await iso.prepare(task(1, 'Read everything'), run, 'fresh', { readOnly: true });
+
+      expect(git(infra, 'rev-parse', integration)).toBe(baseRef);
+      expect(git(join(cwd, 'infra'), 'rev-parse', 'HEAD')).toBe(baseRef);
+      expect(existsSync(join(cwd, 'infra', 'user.tf'))).toBe(false);
+    });
+
+    it('the review diff remakes a gone branch at the run’s start and shows none of the user’s commits as the run’s', async () => {
+      const { iso, run, infra, integration, baseRef } = await goneUnderUserCommit();
+
+      expect(await iso.reviewDiff(run)).toBe('');
+
+      expect(git(infra, 'rev-parse', integration)).toBe(baseRef);
+    });
+
+    it('a task’s start and the review diff refuse a gone branch the run landed work on, changing nothing', async () => {
+      const { dir, iso, run, integration } = await landedInApi();
+      git(join(dir, 'api'), 'branch', '-D', integration);
+      const before = GROUP.map((repo) => [branches(join(dir, repo)), worktreePaths(join(dir, repo))]);
+      const refusal = `${integration} is gone from api, and it held work this run landed there`;
+
+      await expect(iso.prepare(task(2, 'Next'), run)).rejects.toThrow(refusal);
+      await expect(iso.reviewDiff(run)).rejects.toThrow(refusal);
+
+      expect(GROUP.map((repo) => [branches(join(dir, repo)), worktreePaths(join(dir, repo))])).toEqual(before);
+      expect(run.tasks['task-2']).toBeUndefined();
+    });
+
+    /** A handed-off run whose one task landed in web alone, with web's and infra's integration branches deleted from under it. */
+    async function goneBeforeTheLandedOne() {
+      const dir = group();
+      const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+      const run = await iso.startRun(dir);
+      const t = { ...task(1, 'Web only'), repos: ['web'] };
+      const { cwd } = await iso.prepare(t, run);
+      writeFileSync(join(cwd, 'web', 'page.html'), 'page\n');
+      expect(await iso.integrate(t, run)).toBe('merged');
+      await iso.handoff(run);
+      const integration = `ordewell/${run.id}/integration`;
+      for (const repo of ['infra', 'web']) git(join(dir, repo), 'branch', '-D', integration);
+      const state = () => GROUP.map((repo) => [repo, branches(join(dir, repo)).sort(), worktreePaths(join(dir, repo))]);
+      return { iso, run, state };
+    }
+
+    it('a task’s start that refuses a gone branch with landed work remakes no other repo’s gone branch first', async () => {
+      const { iso, run, state } = await goneBeforeTheLandedOne();
+      const before = state();
+
+      await expect(iso.prepare(task(2, 'Next'), run)).rejects.toThrow(/Nothing was changed/);
+
+      expect(state()).toEqual(before);
+    });
+
+    it('the review diff that refuses a gone branch with landed work remakes no other repo’s gone branch first', async () => {
+      const { iso, run, state } = await goneBeforeTheLandedOne();
+      const before = state();
+
+      await expect(iso.reviewDiff(run)).rejects.toThrow(/Nothing was changed/);
+
+      expect(state()).toEqual(before);
+    });
+
+    it('a retry refused for a gone branch with landed work keeps the earlier attempt’s record and worktree', async () => {
+      const { dir, iso, run, integration } = await landedInApi();
+      const t2 = { ...task(2, 'Infra only'), repos: ['infra'] };
+      await iso.prepare(t2, run);
+      const earlier = run.tasks['task-2'];
+      git(join(dir, 'api'), 'branch', '-D', integration);
+
+      await expect(iso.prepare(t2, run)).rejects.toThrow(/Nothing was changed/);
+
+      expect(run.tasks['task-2']).toEqual(earlier);
+      expect(existsSync(earlier.workspace)).toBe(true);
+      expect(worktreePaths(join(dir, 'infra'))).toContain(earlier.repos.infra.worktree);
+    });
+
+    it('a Continue refused for a gone branch with landed work keeps the earlier attempt’s record and worktree', async () => {
+      const { dir, iso, run, integration } = await landedInApi();
+      const t2 = { ...task(2, 'Infra only'), repos: ['infra'] };
+      await iso.prepare(t2, run);
+      const earlier = run.tasks['task-2'];
+      git(join(dir, 'api'), 'branch', '-D', integration);
+
+      await expect(iso.prepare(t2, run, 'restore')).rejects.toThrow(/Nothing was changed/);
+
+      expect(run.tasks['task-2']).toEqual(earlier);
+      expect(existsSync(earlier.workspace)).toBe(true);
     });
   });
 });

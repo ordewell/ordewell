@@ -3,7 +3,7 @@ import { SELF_REPO } from './repoPath';
 import { capConflictFiles } from './conflictFiles';
 
 /** One repo that kept "Merge all" from touching anything, as part of one line. */
-export function blockNotice({ repo, reason, files, expected, actual, rebasing }: IsolationMergeBlock): string {
+export function blockNotice({ repo, reason, files, expected, actual, rebasing, branch }: IsolationMergeBlock): string {
   switch (reason) {
     case 'merge-in-progress': return `${repo} has a merge in progress`;
     case 'conflict': return `${repo} would conflict in ${files.join(', ')}`;
@@ -11,8 +11,14 @@ export function blockNotice({ repo, reason, files, expected, actual, rebasing }:
     case 'partial-landing': return `${repo} holds part of a task whose landing could not be rolled back`;
     case 'wrong-branch': return `${repo === SELF_REPO ? 'your checkout' : repo} is ${actual ? `on ${actual}` : rebasing ? 'in the middle of a rebase' : 'on a detached HEAD'}; this run started on ${expected}`;
     case 'index-locked': return `another git process held ${repo === SELF_REPO ? 'your checkout' : repo}'s index lock (.git/index.lock)`;
+    case 'integration-gone': return integrationGoneNotice(repo, branch);
     case 'git-error': return `git could not check ${repo}`;
   }
+}
+
+/** A repo whose integration branch is gone though the run landed work there, as a clause; Merge all and a task's start both say it. */
+export function integrationGoneNotice(repo: string, branch = 'its integration branch'): string {
+  return `${branch} is gone from ${repo === SELF_REPO ? 'your repository' : repo}, and it held work this run landed there`;
 }
 
 /** Every repo's reason, in the order "Merge all" named them, so a surface can list them or join them. */

@@ -492,9 +492,11 @@ export interface IsolationView {
  * branch holds part of a task. `wrong-branch`: the repo is not on the branch
  * the run started on, and the merge would land on some other one.
  * `index-locked`: git refused the merge because another git process held the
- * repo's index lock, before it touched anything.
+ * repo's index lock, before it touched anything. `integration-gone`: the
+ * repo's integration branch is gone, and the run landed work there, which no
+ * merge can bring in without it.
  */
-export type IsolationMergeBlockReason = 'merge-in-progress' | 'conflict' | 'uncommitted-changes' | 'partial-landing' | 'wrong-branch' | 'index-locked' | 'git-error';
+export type IsolationMergeBlockReason = 'merge-in-progress' | 'conflict' | 'uncommitted-changes' | 'partial-landing' | 'wrong-branch' | 'index-locked' | 'integration-gone' | 'git-error';
 
 export interface IsolationMergeBlock {
   repo: string;
@@ -507,6 +509,8 @@ export interface IsolationMergeBlock {
   actual?: string;
   /** `wrong-branch` only: the repo is in the middle of a rebase, which is what detached its HEAD. */
   rebasing?: true;
+  /** `integration-gone` only: the integration branch that is gone. */
+  branch?: string;
 }
 
 /**

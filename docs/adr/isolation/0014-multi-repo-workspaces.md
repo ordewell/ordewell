@@ -244,11 +244,21 @@ through a host, is [ADR-0062](0062-user-git-actions-are-confirmed-at-a-host-and-
 and is not Ordewell acting on its own account.
 
 Whether an integration branch is deleted once merged is decided per repo,
-against that repo's checked-out HEAD (ADR-0013). A full Merge all merges every
-repo with work, so all of them go; a run the user merged by hand in one repo of
-three loses its branch in that one only, at the next run's sweep or when a new
-run replaces it. Nothing is deleted after a `blocked`, `conflict` or `failed`
-Merge all, even in the repos a part-way merge landed.
+against that repo's checked-out HEAD (ADR-0013), when the run itself is let go:
+a full Merge all merges every repo with work, so all of them go, and a
+discard of the merged keeps a branch in the repos whose HEAD lacks it. Another
+run's sweep is not that: it treats a run as one unit across the group, and
+deletes none of its branches in any repo while it is alive in any (ADR-0013).
+A run the user merged by hand in one repo of three keeps its branch there
+until the other two have merged it too, or until a new run replaces it. Before
+that, a task that declared one repo left the others' branches at HEAD with no
+worktree of the run beside them, and a second run's sweep took them; Merge all
+then called each of those repos one git could not check. A branch that is gone
+anyway counts as no work where the run landed none, and is made again at that
+repo's `baseRef` when a task starts or a review reads it; where the run landed
+work, all of these refuse and name the repo and the branch (ADR-0013). Nothing
+is deleted after a `blocked`, `conflict` or `failed` Merge all, even in the
+repos a part-way merge landed.
 
 "Review diff" is one patch over the workspace: each repo's section is headed by
 its path, and its file paths are prefixed with it; a repo that is the workspace
