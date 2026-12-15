@@ -1,8 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { fetchAllProviderModels } from '../ProviderRouting';
 import { ModelCatalog } from '../ModelCatalog';
 
+const cacheHome = vi.hoisted(() => ({ dir: '' }));
+vi.mock('../../utils/globalDataDir', () => ({ globalDataDir: () => cacheHome.dir }));
+
 const BASE = 'https://api.anthropic.com/v1';
+
+beforeEach(() => {
+  cacheHome.dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-anthropic-catalog-'));
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  fs.rmSync(cacheHome.dir, { recursive: true, force: true });
+});
 
 interface Seen { url: string; headers: Record<string, string> }
 
@@ -68,6 +82,23 @@ describe('Anthropic model catalog', () => {
     expect(seen[0].url).toBe('https://proxy.test/anthropic/v1/models?limit=1000');
   });
 
+  it('adds /v1 to a base URL given without it, as the Anthropic SDK does', async () => {
+    for (const configured of ['https://gateway.example/anthropic', 'https://gateway.example/anthropic/']) {
+      const seen: Seen[] = [];
+      const { models, errors } = await fetchAllProviderModels({
+        apiKeys: { anthropic: 'sk-ant-api03-test' },
+        baseUrls: { anthropic: configured },
+        fetchImpl: fakeAnthropic(seen),
+      });
+      expect(errors).toEqual({});
+      expect(models.anthropic.map((m) => m.id)).toEqual(['claude-sonnet-4-5', 'claude-nameless', 'claude-haiku-4-5']);
+      expect(seen.map((s) => s.url)).toEqual([
+        'https://gateway.example/anthropic/v1/models?limit=1000',
+        'https://gateway.example/anthropic/v1/models?limit=1000&after_id=claude-nameless',
+      ]);
+    }
+  });
+
   it('sends an OAuth token as a bearer, and no x-api-key', async () => {
     const seen: Seen[] = [];
     const models = await ModelCatalog.fetchAnthropicModels('sk-ant-oat01-token', BASE, (async (input: string | URL | Request, init?: RequestInit) => {
@@ -121,5 +152,67 @@ describe('Anthropic model catalog', () => {
     const { models, errors } = await fetchAllProviderModels({ apiKeys: { anthropic: 'k' }, baseUrls: { anthropic: BASE }, fetchImpl: down });
     expect(models.anthropic).toEqual([]);
     expect(errors.anthropic).toBe('fetch failed');
+  });
+
+  it('fails a malformed 200 body instead of treating it as an empty catalog', async () => {
+    const bodies = ['{}', '{"data":null}', '{"data":"not-an-array"}', '{"data":42}', '{"data":{"id":"x"}}', 'null', '[]'];
+    for (const text of bodies) {
+      const answer = (async () => new Response(text, { status: 200 })) as unknown as typeof fetch;
+      const { models, errors } = await fetchAllProviderModels({ apiKeys: { anthropic: 'k' }, baseUrls: { anthropic: BASE }, fetchImpl: answer });
+      expect(models.anthropic).toEqual([]);
+      expect(errors.anthropic).toMatch(/Failed to fetch models/);
+    }
+  });
+
+  it('keeps one entry per model id when a cursor repeats or pages overlap', async () => {
+    const repeated = (async () => new Response(JSON.stringify({
+      data: [entry('a'), entry('b')], has_more: true, last_id: 'b',
+    }), { status: 200 })) as unknown as typeof fetch;
+    const deduped = await ModelCatalog.fetchAnthropicModels('k', BASE, repeated);
+    expect(deduped.map((m) => m.id)).toEqual(['a', 'b']);
+
+    let call = 0;
+    const overlapping = (async () => {
+      call++;
+      const body = call === 1
+        ? { data: [entry('a'), entry('b')], has_more: true, last_id: 'b' }
+        : { data: [entry('b', 'B again'), entry('c'), entry('c', 'C again')], has_more: false, last_id: 'c' };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as unknown as typeof fetch;
+    const models = await ModelCatalog.fetchAnthropicModels('k', BASE, overlapping);
+    expect(models.map((m) => m.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('caches under the normalized base URL and clears it through the configured one', async () => {
+    const configured = 'https://gateway.example/anthropic';
+    const seen: Seen[] = [];
+    vi.stubGlobal('fetch', fakeAnthropic(seen));
+    const ids = ['claude-sonnet-4-5', 'claude-nameless', 'claude-haiku-4-5'];
+
+    expect((await ModelCatalog.fetchAnthropicModels('sk-ant-api03-test', configured)).map((m) => m.id)).toEqual(ids);
+    expect(seen).toHaveLength(2);
+    expect(ModelCatalog.held(configured)?.map((m) => m.id)).toEqual(ids);
+    expect((await ModelCatalog.fetchAnthropicModels('sk-ant-api03-test', configured)).map((m) => m.id)).toEqual(ids);
+    expect(seen).toHaveLength(2);
+
+    ModelCatalog.clearCache(configured);
+    expect(ModelCatalog.held(configured)).toBeNull();
+  });
+
+  it('does not cache a malformed 200 body', async () => {
+    const configured = 'https://bad.test/anthropic';
+    vi.stubGlobal('fetch', async () => new Response('{}', { status: 200 }));
+    await expect(ModelCatalog.fetchAnthropicModels('k', configured)).rejects.toThrow(/Failed to fetch models/);
+    expect(ModelCatalog.held(configured)).toBeNull();
+  });
+
+  it('caches a deduplicated catalog when a cursor repeats', async () => {
+    const repeated = (async () => new Response(JSON.stringify({
+      data: [entry('a'), entry('b')], has_more: true, last_id: 'b',
+    }), { status: 200 })) as unknown as typeof fetch;
+    vi.stubGlobal('fetch', repeated);
+    const configured = 'https://duplicate.test/anthropic';
+    expect((await ModelCatalog.fetchAnthropicModels('k', configured)).map((m) => m.id)).toEqual(['a', 'b']);
+    expect(ModelCatalog.held(configured)?.map((m) => m.id)).toEqual(['a', 'b']);
   });
 });
