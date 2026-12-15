@@ -286,7 +286,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
   },
   novita: {
     id: 'novita', label: 'Novita AI', shortLabel: 'Novita',
-    defaultBaseUrl: 'https://api.novita.ai/v3/openai',
+    defaultBaseUrl: 'https://api.novita.ai/openai/v1',
     apiKeyEnvVar: 'NOVITA_API_KEY',
     detectEnvVars: ['NOVITA_API_KEY'],
     secretStoreKey: 'novitaKey',

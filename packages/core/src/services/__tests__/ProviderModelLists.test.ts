@@ -267,3 +267,42 @@ describe('MiniMax model catalog', () => {
     expect(models.minimax.map((m) => m.id)).toEqual(['minimax-m1']);
   });
 });
+
+describe('Novita model catalog', () => {
+  it('defaults to api.novita.ai/openai/v1 and maps title, description and context_size without prices', async () => {
+    expect(VENDORS.novita.defaultBaseUrl).toBe('https://api.novita.ai/openai/v1');
+    const seen: Seen[] = [];
+    const fake = (async (input: string | URL | Request, init?: RequestInit) => {
+      seen.push(seenRequest(input, init));
+      return new Response(JSON.stringify({
+        data: [
+          {
+            id: 'zzz-novita-model',
+            title: 'Novita Model',
+            description: 'A chat model',
+            context_size: 32768,
+            input_token_price_per_m: 0.2,
+            output_token_price_per_m: 0.8,
+          },
+          { id: 'zzz-novita-untitled', context_size: 8192 },
+        ],
+      }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const { models, errors } = await fetchAllProviderModels({
+      apiKeys: { novita: 'no-key' },
+      baseUrls: { novita: VENDORS.novita.defaultBaseUrl },
+      fetchImpl: fake,
+    });
+    expect(errors).toEqual({});
+    expect(seen[0].url).toBe('https://api.novita.ai/openai/v1/models');
+    expect(seen[0].headers.authorization).toBe('Bearer no-key');
+    expect(models.novita.map((m) => [m.id, m.name, m.description, m.contextLength])).toEqual([
+      ['zzz-novita-model', 'Novita Model', 'A chat model', 32768],
+      ['zzz-novita-untitled', 'zzz-novita-untitled', '', 8192],
+    ]);
+    expect(models.novita.map((m) => m.pricing)).toEqual([
+      { prompt: '?', completion: '?' },
+      { prompt: '?', completion: '?' },
+    ]);
+  });
+});
