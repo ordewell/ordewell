@@ -168,8 +168,9 @@ none paints another session's list.
   it replaces) and follows what is installed, read live. Once a default is
   saved, by any window or surface, a session already started that holds no
   list keeps what is installed as its list (`keepUnsavedDefault`): the
-  settings watcher pins it, and a message sent before the watcher hears the
-  file does too. A bare welcome has started no session, and follows the default.
+  settings watcher pins it, and a message sent or a runner switched (the
+  pill, the palette, an account added) before the watcher hears the file does
+  too, so the switch builds on the list the session showed. A bare welcome has started no session, and follows the default.
 
 ## Testing decisions
 
@@ -222,4 +223,5 @@ runner mid-conversation toggle it in the session.
   `Session.chooseRunners(undefined)` drops a list.
 - 2026-12-15 — a first default written by another window or process no longer
   moves a session holding no list: VS Code's settings watcher and the daemon's
-  reads pin it to the computed default it was showing.
+  reads pin it to the computed default it was showing, and so does a switch
+  made in VS Code before its watcher hears the file.

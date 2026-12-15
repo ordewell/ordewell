@@ -7,8 +7,8 @@ import type { VsCodeConfig } from '../adapters/VsCodeConfig';
 import { dropRunner, setRunnerEnabled, windowRunners, type EnabledRunnerDeps } from './enabledRunners';
 
 export interface AccountsDeps extends Pick<EnabledRunnerDeps, 'settingsService'> {
-  config: Pick<VsCodeConfig, 'enabledRunners' | 'aiProvider'>;
-  session: Pick<Session, 'plannerSettingsChanged' | 'enabledRunnerList' | 'chooseRunners'>;
+  config: Pick<VsCodeConfig, 'enabledRunners' | 'unsavedEnabledRunners' | 'aiProvider'>;
+  session: Pick<Session, 'plannerSettingsChanged' | 'enabledRunnerList' | 'chooseRunners' | 'planState'>;
   runnerRegistry: Pick<RunnerRegistry, 'get' | 'getManifest'>;
   runnerInstallation: Pick<RunnerInstallation, 'refresh' | 'runnerUsability'>;
   /** The chat's own login flow: the agent's login in a terminal under the account's folder. */

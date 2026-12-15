@@ -10,6 +10,8 @@ const registerCommand = vscode.commands.registerCommand as unknown as ReturnType
 function windowSession(held?: string[]) {
   let list = held;
   return {
+    // Not started: a bare welcome, which nothing saved elsewhere pins (ADR-0086).
+    planState: null,
     enabledRunnerList: () => list && [...list],
     chooseRunners: vi.fn((next: readonly string[]) => { list = [...next]; }),
   };
@@ -153,6 +155,7 @@ describe('ordewell.toggleRunner', () => {
 /** The host's enable path over a settings service that applies the change to a list the test holds. */
 function enableOver(saved: string[] | undefined, defaults: string[]) {
   const settingsService = {
+    getEnabledRunners: () => saved,
     updateEnabledRunners: vi.fn((change: (saved: string[] | undefined) => string[]) => change(saved)),
   };
   const sendRunnerAndModels = vi.fn(async () => {});
@@ -160,7 +163,7 @@ function enableOver(saved: string[] | undefined, defaults: string[]) {
     session: windowSession(),
     runnerRegistry: new RunnerRegistry(),
     settingsService,
-    config: { enabledRunners: defaults },
+    config: { enabledRunners: defaults, unsavedEnabledRunners: defaults },
     sendRunnerAndModels,
   };
   return {
