@@ -1,7 +1,7 @@
 import { createInterface } from 'readline';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, deliveryOf } from '../apiClient';
-import { DaemonRefusal } from '@ordewell/core';
+import { DaemonRefusal, readSession, sessionRunnerListOf, type RunnersResponse } from '@ordewell/core';
 import { normalizeCatalog, type Catalog } from '../catalog';
 import { saveEnvVar } from '../utils/env';
 import { workspaceOf } from '../utils';
@@ -91,6 +91,18 @@ export async function persistEnv(api: ApiClient, env: Record<string, string>): P
   const settings = await api.updateSettings({ env });
   writeEnv(env);
   return settings;
+}
+
+/**
+ * A session's enabled runners (ADR-0086). Its saved list comes first: the daemon
+ * answers `runners.list` with the default for a session it does not hold, which
+ * would judge a saved session by another list, and asking it to open the session
+ * is more than a read may do. `listed`, its answer for the session, stands where
+ * none is saved.
+ */
+export function sessionEnabledRunners(sessionId: string, workspace: string, listed: Pick<RunnersResponse, 'runners'>): string[] {
+  return sessionRunnerListOf(readSession(sessionId, workspace)?.plan.enabledRunners)
+    ?? listed.runners.filter((r) => r.enabled).map((r) => r.id);
 }
 
 /**

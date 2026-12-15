@@ -16,6 +16,8 @@ export interface ModelDiscoveryDeps {
   codexSandbox?: Pick<CodexSandboxAvailability, 'refresh'>;
   modelResolver: ModelResolver;
   chatProvider: ChatViewProvider;
+  /** The runners on in this window as of now. */
+  enabledRunners: () => RunnerId[];
   /** The user's model allowlist as of now, sent with the runner list so task cards flag a model that is off it. */
   modelAllowlist: () => Record<string, string[]>;
   secretStore: SecretStore;
@@ -81,7 +83,7 @@ export class ModelDiscovery {
     // them before model discovery: a cold runner CLI can take tens of seconds,
     // and the picker must not sit empty behind a catalog it does not need.
     void d.refreshPlannerState().catch((err) => d.log(`Planner state refresh failed: ${err}`));
-    const enabled = d.config.enabledRunners;
+    const enabled = d.enabledRunners();
     // Resolve installed runners up front so a discovery that returns nothing for
     // an *installed* runner can be surfaced as a real failure (see below).
     const allRunners = d.runnerRegistry.list();
@@ -146,7 +148,7 @@ export class ModelDiscovery {
     // Read again rather than reusing `enabled`: a runner switched on or off
     // while the CLIs answered is saved already, and a list from before it would
     // undo the pill the user just clicked.
-    d.chatProvider.setEnabledRunnerIds(d.config.enabledRunners.filter((r) => installedIds.has(r)));
+    d.chatProvider.setEnabledRunnerIds(d.enabledRunners().filter((r) => installedIds.has(r)));
     d.chatProvider.setModelAllowlist(d.modelAllowlist());
 
     const modesByRunner: Record<string, { id: string; label: string; description: string; cliValue?: string; autonomous?: boolean; unavailable?: string }[]> = {};

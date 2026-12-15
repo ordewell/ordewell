@@ -4,7 +4,7 @@ import { assignedModelFor, effortsForTask, modelsForTask, modesForTask, runnerAc
 import { findTask, type TaskView } from '../tui/state';
 import type { ApiClient } from '../apiClient';
 import { positionals, workspaceOf } from '../utils';
-import { fail, fetchCatalog, headlessSignedOut, taskViews } from './shared';
+import { fail, fetchCatalog, headlessSignedOut, sessionEnabledRunners, taskViews } from './shared';
 import { withResolvedTask } from './task-control';
 
 /**
@@ -45,11 +45,13 @@ export async function handleTaskRunner(subArgs: string[], injectedApi?: ApiClien
   await withTask(subArgs, RUNNER_USAGE, injectedApi, async (api, sessionId, task, tasks, runner) => {
     if (task.type !== 'ai') fail(noExecutorRefusal(task.type, 'they have no runner.', 'it has no runner.'));
 
-    const state = await api.getRunners();
+    const state = await api.getRunners(undefined, { sessionId });
     if (!runner) {
+      // The task's session offers its own list, not the default (ADR-0086).
+      const enabled = sessionEnabledRunners(sessionId, workspaceOf(subArgs), state);
       console.log(`\nRunner · ${namedOf(tasks, task)}\n`);
       for (const r of state.runners) {
-        console.log(`  ${r.id === task.assignedRunner ? '*' : ' '} ${r.id.padEnd(14)} ${r.name}${r.enabled ? '' : '  (not enabled for planning)'}`);
+        console.log(`  ${r.id === task.assignedRunner ? '*' : ' '} ${r.id.padEnd(14)} ${r.name}${enabled.includes(r.id) ? '' : '  (not enabled for planning)'}`);
       }
       console.log(`\n  ${RUNNER_USAGE}`);
       return;

@@ -2692,16 +2692,17 @@ existing route that gains a field.
 | POST | `/api/sessions/:id/load`, `/:id/close`; DELETE `/:id` | adopt, close, delete | |
 | GET | `/api/sessions/:id/tasks/:taskId/log[/:attempt]` | a task's log | |
 | GET, POST | `/api/sessions/:id/children[/:childId]`, their task logs, `message`, task `message` and `checkpoint/approve` or `reject` | child plans | |
-| POST | `/api/plans/:sessionId/converse/start`, `converse/message`, `converse/message/now`, `converse/resend/cancel` | `message` | |
+| POST | `/api/plans/:sessionId/converse/start`, `converse/message`, `converse/message/now`, `converse/resend/cancel` | `message`; a start's `goal`, `planner?` and **`enabledRunners?`**, the new session's runner list, an unknown id refused with a 400 | changed — ADR-0085, ADR-0086 |
 | GET/POST | `/api/plans/:sessionId/conversation/rewind-targets`, `/rewind`, `/fork`, `/compact` | | |
-| POST | `/api/plans/:sessionId/generate`, `planning/stop`, `review/approve`, `execute`, `stop` | | |
+| POST | `/api/plans/:sessionId/generate`, `planning/stop`, `review/approve`, `execute`, `stop` | generate takes `planner?` and **`enabledRunners?`** as a start does | |
 | POST | `/api/plans/:sessionId/execute-command` | an `ExecutionCommand` (`run_task`, `retry_task`, `revert_task` with `confirmed` and `seen`, `message_task`, `merge_all`, …) | |
 | GET/POST | `/api/plans/:sessionId/escalations`, `escalations/answer` | `id`, `option`, `note?`, `confirmed?` | |
 | POST, PUT, DELETE | `/api/plans/:sessionId/tasks[/:taskId]` | task edits | |
 | GET | `/api/plans/:sessionId/tasks/:taskId/merge-gate`, `revert-preview` | | |
 | POST | `/api/plans/:sessionId/tasks/:taskId/commands`, `resolve-conflict` | | |
 | GET, POST | `/api/plans/:sessionId/isolation/diff`, `isolation/merge` | | |
-| GET | `/api/runners` | `id`, `name`, `enabled`, `auth?`, **`version?`** | changed — the Welcome runner cards (W1) |
+| GET | `/api/runners` | `id`, `name`, `enabled`, `auth?`, **`version?`**; **`sessionId?`** in the query: `enabled` is that session's own list, else the default a new session starts with | changed — the Welcome runner cards (W1); contract 9, ADR-0086 |
+| PUT | `/api/runners/:id` | `enabled`, **`sessionId?`**: a held session's list changes and the default follows; without one, the default alone. Both runner rows go to a joined session's holder (H8) | changed — contract 9, ADR-0086 |
 | GET | `/api/models`, `/api/settings`, `/api/settings/containers` | | |
 | GET, POST | `/api/approvals/:sessionId`, `/api/approvals/:sessionId/:approvalId` | pending approvals; the decision | |
 | WS | `/ws/session/:sessionId`, `/ws/session/:rootId/child/:childId` | `run_snapshot`, then stamped `SessionMessage`s; unstamped `sessions_changed` on every socket of the workspace after a pin, unpin or open | |

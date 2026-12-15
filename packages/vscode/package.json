@@ -305,8 +305,8 @@
           "items": {
             "type": "string"
           },
-          "description": "Retired: the enabled runners are saved in Ordewell's settings file, shared with the terminal UI. A value here is copied there once, then cleared.",
-          "deprecationMessage": "The enabled runners are now saved in Ordewell's settings file, shared with the terminal UI. Use Ordewell: Toggle Runner, or /runners in the terminal UI."
+          "description": "Retired: each session keeps its own enabled runners, and Ordewell's settings file, shared with the terminal UI and the desktop app, holds the list a new session starts with. A value here is copied to that file once, then cleared.",
+          "deprecationMessage": "Each session now keeps its own enabled runners. Use Ordewell: Toggle Runner, which also sets the list a new session starts with."
         },
         "ordewell.maxParallelSessions": {
           "type": "integer",

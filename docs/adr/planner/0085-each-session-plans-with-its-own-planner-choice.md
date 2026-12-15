@@ -21,8 +21,8 @@ The maintainer decided (ordewell/ordewell#462): the planner choice belongs to
 the session; a new session starts with the choice of the session used last; a
 reopened session comes back with its own, after a daemon restart too; the
 parallel limit, Full/Guarded and the per-runner model allowlist stay
-machine-wide. The enabled-runner list is to become per session separately
-(#463).
+machine-wide. The enabled-runner list became per session separately (#463,
+[ADR-0086](../routing/0086-each-session-holds-its-own-enabled-runner-list.md)), on the same pattern.
 
 ## Decision
 
@@ -232,7 +232,8 @@ starts.
 
 ## Out of scope
 
-- The enabled-runner list per session (#463).
+- The enabled-runner list per session: [ADR-0086](../routing/0086-each-session-holds-its-own-enabled-runner-list.md) (#463), which follows
+  this pattern, with `enabledRunners` beside `planner` in the plan state.
 - `ordewell plan` forwarding an inherited `AI_PROVIDER`, which it sends with no
   session and so sets the default alone, unsaved.
 - VS Code, subplanners and child plans: a child's planner is its own
@@ -303,3 +304,4 @@ starts.
   a new session is reported too, and the desktop says it; an empty line in the
   file is the same value as none.
 - 2026-12-14 — the daemon loads the rest of `~/.ordewell/.env` after the saved keys and choice, leaving those to their own loaders ([ADR-0087](../platform/0087-every-daemon-loads-the-whole-saved-env-file-at-start.md)).
+- 2026-12-14 — the enabled-runner list is per session too, on this pattern ([ADR-0086](../routing/0086-each-session-holds-its-own-enabled-runner-list.md), #463).

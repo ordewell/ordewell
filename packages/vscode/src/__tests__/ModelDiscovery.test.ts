@@ -166,7 +166,8 @@ function discoveryOver(empty: string[], errors: Record<string, string> = {}, unl
   const discovery = new ModelDiscovery(anything<ModelDiscoveryDeps>({
     vscodeApi: { window: { showWarningMessage } },
     codexSandbox: undefined,
-    config: anything({ enabledRunners: [], configuredProviders: [], orchestratorModel: '', rawOrchestratorModel: '', aiProvider: 'claude-code' }),
+    enabledRunners: () => [],
+    config: anything({ configuredProviders: [], orchestratorModel: '', rawOrchestratorModel: '', aiProvider: 'claude-code' }),
     runnerRegistry: registry,
     runnerInstallation: anything({
       plannerUsability: async () => ({ usable: false }),
@@ -243,7 +244,8 @@ describe('reading the runners again after a change', () => {
     const releases: (() => void)[] = [];
     const filterInstalled = vi.fn(() => new Promise<string[]>((resolve) => releases.push(() => resolve([]))));
     const discovery = new ModelDiscovery(anything<ModelDiscoveryDeps>({
-      config: { enabledRunners: [], configuredProviders: [], reloadSavedCredentials: () => false },
+      enabledRunners: () => [],
+      config: { configuredProviders: [], reloadSavedCredentials: () => false },
       runnerInstallation: { filterInstalled, refresh: () => {}, isInstalled: async () => false },
       runnerRegistry: { list: () => [] },
       modelResolver: { refreshRunnerModels: () => {}, modelsForRunners: async () => ({}), getRunnerUnlisted: () => ({}), pickerOptions: async () => [], refresh: async () => {}, getDiscoveryErrors: () => ({}), getRunnerDiscoveryErrors: () => ({}), getPlannerDiscoveryErrors: () => ({}), getCachedPickerOptions: () => [] },
@@ -278,7 +280,8 @@ describe('a catalog with one slow runner', () => {
     const discovery = new ModelDiscovery(anything<ModelDiscoveryDeps>({
       vscodeApi: { window: { showWarningMessage: vi.fn() } },
       codexSandbox: undefined,
-      config: anything({ enabledRunners: [], configuredProviders: [], orchestratorModel: '', rawOrchestratorModel: '', aiProvider: 'codex', reloadSavedCredentials: () => false }),
+      enabledRunners: () => [],
+      config: anything({ configuredProviders: [], orchestratorModel: '', rawOrchestratorModel: '', aiProvider: 'codex', reloadSavedCredentials: () => false }),
       runnerRegistry: new RunnerRegistry(),
       runnerInstallation: anything({
         plannerUsability: async () => ({ usable: false }),
@@ -334,7 +337,8 @@ describe('the discovery reasons of a slow runner', () => {
     const discovery = new ModelDiscovery(anything<ModelDiscoveryDeps>({
       vscodeApi: { window: { showWarningMessage: vi.fn() } },
       codexSandbox: undefined,
-      config: anything({ enabledRunners: [], configuredProviders: [], orchestratorModel: '', rawOrchestratorModel: '', aiProvider: 'kimi-code', reloadSavedCredentials: () => false }),
+      enabledRunners: () => [],
+      config: anything({ configuredProviders: [], orchestratorModel: '', rawOrchestratorModel: '', aiProvider: 'kimi-code', reloadSavedCredentials: () => false }),
       runnerRegistry: new RunnerRegistry(),
       runnerInstallation: anything({
         plannerUsability: async () => ({ usable: false }),

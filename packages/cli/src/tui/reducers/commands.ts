@@ -276,7 +276,7 @@ export function newSession(state: TuiState): Step {
   // and its pending requests deny on their own timeout. The welcome it opens
   // onto names the commit runs fork from, which a merge may have moved.
   // With no session to leave, a pick held for the next one stays held.
-  return step(leaveSession(state, state.sessionId ? [] : ['pickedPlanner']), [...closeEffects, { type: 'loadIsolationPreview' }]);
+  return step(leaveSession(state, state.sessionId ? [] : ['pickedPlanner', 'pickedRunners']), [...closeEffects, { type: 'loadIsolationPreview' }]);
 }
 
 function setPlanner(state: TuiState, args: string[]): Step {
@@ -475,7 +475,8 @@ function runners(state: TuiState, args: string[]): Step {
   return step({ ...state, overlay: {
     kind: 'picker',
     picker: picker('Runners', items, action, {
-      hint: 'Enabled runners are the ones the planner may assign work to.',
+      // The list is the open session's own; with none, what the next one starts with (ADR-0086).
+      hint: `Enabled runners are the ones ${state.sessionId ? "this session's" : "a new session's"} planner may assign work to.`,
       multi: true,
       chosen: state.runners.filter((r) => r.enabled).map((r) => r.id),
     }),

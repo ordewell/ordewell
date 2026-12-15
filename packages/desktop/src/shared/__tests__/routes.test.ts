@@ -199,6 +199,16 @@ describe('liveSessionOf', () => {
     expect(liveSessionOf('settings.update', { sessionId: 's1' }, { env: { AI_PROVIDER: 'codex' } })).toBeUndefined();
   });
 
+  // A session's runner list is its live host's (ADR-0086): the pills of a
+  // joined session read and switch the list the holder plans it with.
+  it('names the session whose runner list a runners call reads or switches', () => {
+    expect(liveSessionOf('runners.list', { workspace: '/w', cached: '1', partial: '1', sessionId: 's1' })).toBe('s1');
+    expect(liveSessionOf('runners.setEnabled', { id: 'codex', workspace: '/w' }, { enabled: false, sessionId: 's1' })).toBe('s1');
+    // A switch naming no session is the default's, on the window's own daemon.
+    expect(liveSessionOf('runners.list', { workspace: '/w' })).toBeUndefined();
+    expect(liveSessionOf('runners.setEnabled', { id: 'codex', workspace: '/w', sessionId: 's1' }, { enabled: false })).toBeUndefined();
+  });
+
   it('names none for a route it does not know or params that are not an object', () => {
     expect(liveSessionOf('nope', { sessionId: 's1' })).toBeUndefined();
     expect(liveSessionOf('plans.execute', 's1')).toBeUndefined();

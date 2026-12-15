@@ -204,6 +204,8 @@ export function useSettings(host: DaemonHost, sessionId: string): {
   const toggledAt = useRef(new Map<string, number>());
   /** Whether a runner list has answered: until one has, no row can say what is installed. */
   const runnersListed = useRef(false);
+  /** The session the switches' clicks were made in: another session's rows owe them nothing (ADR-0086). */
+  const toggledIn = useRef(sessionId);
 
   const sessionParam = useCallback((): RouteParams => (sessionId ? { sessionId } : {}), [sessionId]);
   /** The session the tab shows now, which a write's answer must still be for to be drawn (ADR-0085). */
@@ -214,6 +216,12 @@ export function useSettings(host: DaemonHost, sessionId: string): {
   const read = useCallback(async (mode: 'load' | 'refresh' | 'quiet' | 'unseen'): Promise<void> => {
     const sequence = ++readSequence.current;
     const current = (): boolean => sequence === readSequence.current;
+    if (toggledIn.current !== sessionId) {
+      // Each session holds its own list: a click made in the one left, or its write still out, is not this one's.
+      toggledIn.current = sessionId;
+      toggledAt.current.clear();
+      setView((current) => ({ ...current, savingRunners: [] }));
+    }
     const startedAt = toggleClock.current;
     if (mode === 'load') setView((current) => ({ ...current, loading: true, error: undefined }));
     if (mode === 'refresh') setView((current) => ({ ...current, busy: true, error: undefined }));
@@ -259,8 +267,9 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     // otherwise the daemon answers from what its probes hold, which expire by
     // themselves (a sign-in, a new install), so opening and focus stay quick.
     const fresh = mode === 'refresh';
+    // Read for the open session, whose own list says which are on (ADR-0086).
     const runnerList = within(
-      callDaemon('runners.list', { workspace: host.workspace, ...(fresh ? {} : { cached: '1' }) }),
+      callDaemon('runners.list', { workspace: host.workspace, ...sessionParam(), ...(fresh ? {} : { cached: '1' }) }),
       SETTINGS_TIMEOUT_MS,
       'its coding agents',
     );
@@ -273,7 +282,8 @@ export function useSettings(host: DaemonHost, sessionId: string): {
           // A switch made since this read began is newer than its answer, and
           // so is one whose write is still out: the daemon may not have made it
           // when it answered.
-          const list = (runners.runners ?? []).map((runner) => {
+          // A new session's list, held until its first message, is what the chat's pills show too.
+          const list = host.runnersShown(runners.runners ?? [], sessionId).map((runner) => {
             const shown = value.runners.find((row) => row.id === runner.id);
             const newer = (toggledAt.current.get(runner.id) ?? 0) > startedAt || value.savingRunners.includes(runner.id);
             return shown && newer ? { ...runner, enabled: shown.enabled } : runner;
@@ -361,9 +371,11 @@ export function useSettings(host: DaemonHost, sessionId: string): {
   }, [update]);
 
   /**
-   * Switch one runner: the row shows it at once and is held still while its
-   * write is out. The write's answer is all there is to wait for: a refusal
-   * puts the row back with the daemon's sentence, and no list is read again.
+   * Switch one runner in the open session's list (ADR-0086), as the chat's
+   * pills do: the row shows it at once and is held still while its write is
+   * out. The write's answer is all there is to wait for: a refusal puts the
+   * row back with the daemon's sentence. An answer for a session the window
+   * has left since is not drawn; that session's rows are not the ones shown.
    */
   const setRunner = useCallback(async (id: string, enabled: boolean): Promise<void> => {
     const tick = (): void => { toggledAt.current.set(id, ++toggleClock.current); };
@@ -372,14 +384,16 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     try {
       // The rows show this workspace's sign-in, so switching one on is judged
       // there too: a runner signed out here is a pick the daemon refuses (ADR-0052).
-      await callDaemon('runners.setEnabled', { id, workspace: host.workspace }, { enabled });
+      const saved = await host.chooseRunner(sessionId, id, enabled);
+      if (shownSession.current !== sessionId) return;
       tick();
-      setView((current) => withRunner(current, id, enabled, false));
+      setView((current) => withRunner(current, id, saved, false));
     } catch (error) {
+      if (shownSession.current !== sessionId) return;
       tick();
       setView((current) => ({ ...withRunner(current, id, !enabled, false), error: messageOf(error) }));
     }
-  }, [host.workspace]);
+  }, [host, sessionId]);
 
   /**
    * One account change (ADR-0082). Its answer is the whole list after it, drawn
@@ -409,8 +423,9 @@ export function useSettings(host: DaemonHost, sessionId: string): {
   }, [host]);
 
   const addAccount = useCallback((runner: string, label: string, home?: string): AccountChange => changeAccount(
-    () => callDaemon('accounts.add', { workspace: host.workspace }, { runner, label, ...(home ? { home } : {}) }),
-  ), [changeAccount, host.workspace]);
+    // The open session's own list switches the new account on, and the default follows (ADR-0086).
+    () => host.addAccount(sessionId, { runner, label, ...(home ? { home } : {}) }),
+  ), [changeAccount, host, sessionId]);
 
   const renameAccount = useCallback((runnerId: string, label: string): AccountChange => changeAccount(
     () => callDaemon('accounts.rename', { id: runnerId, workspace: host.workspace }, { label }),

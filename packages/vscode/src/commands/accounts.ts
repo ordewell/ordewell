@@ -4,11 +4,11 @@ import {
   type ModelResolver, type RunnerAccount, type RunnerInstallation, type RunnerRegistry, type Session,
 } from '@ordewell/core';
 import type { VsCodeConfig } from '../adapters/VsCodeConfig';
-import { dropRunner, setRunnerEnabled, type EnabledRunnerDeps } from './enabledRunners';
+import { dropRunner, setRunnerEnabled, windowRunners, type EnabledRunnerDeps } from './enabledRunners';
 
 export interface AccountsDeps extends Pick<EnabledRunnerDeps, 'settingsService'> {
-  config: Pick<VsCodeConfig, 'enabledRunners' | 'aiProvider'>;
-  session: Pick<Session, 'plannerSettingsChanged'>;
+  config: Pick<VsCodeConfig, 'enabledRunners' | 'unsavedEnabledRunners' | 'aiProvider'>;
+  session: Pick<Session, 'plannerSettingsChanged' | 'enabledRunnerList' | 'chooseRunners' | 'planState'>;
   runnerRegistry: Pick<RunnerRegistry, 'get' | 'getManifest'>;
   runnerInstallation: Pick<RunnerInstallation, 'refresh' | 'runnerUsability'>;
   /** The chat's own login flow: the agent's login in a terminal under the account's folder. */
@@ -21,6 +21,7 @@ export interface AccountsDeps extends Pick<EnabledRunnerDeps, 'settingsService'>
 /** What both ways of switching a runner need; `accountsChanged` does the re-discovery once, after. */
 function enabling(deps: AccountsDeps) {
   return {
+    session: deps.session,
     settingsService: deps.settingsService,
     config: deps.config,
     runnerRegistry: deps.runnerRegistry,
@@ -106,13 +107,14 @@ async function removeAccount(deps: AccountsDeps, account: RunnerAccount): Promis
   if (!(await vscode.window.showWarningMessage(`Remove ${name}?`, { modal: true, detail }, 'Remove'))) return;
 
   removeRunnerAccount(runnerId);
-  const enabled = await dropRunner(enabling(deps), runnerId);
+  await dropRunner(enabling(deps), runnerId);
   deps.modelResolver.forgetRunnerModels(runnerId);
   deps.runnerInstallation.refresh();
   // A planner left running on it would go on spending that account.
   if (plans) deps.session.plannerSettingsChanged();
   deps.accountsChanged();
-  const none = enabled.length === 0 ? ' No runner is enabled now: switch one on in the Runners list.' : '';
+  const left = windowRunners(deps).some((r) => deps.runnerRegistry.get(r));
+  const none = left ? '' : ' No runner is enabled now: switch one on in the Runners list.';
   void vscode.window.showInformationMessage(`Ordewell: removed ${name}. Its folder is still at ${home}.${none}`);
 }
 

@@ -4,11 +4,11 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { addRunnerAccount, renameRunnerAccount, runnerAccountsFile, openTaskLog, RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD,
-  createTask, defaultEnabledRunners, saveState, RunnerRegistry, recordedInstalledPlanner, resetInstalledPlanner,
+  createTask, defaultEnabledRunners, saveSession, saveState, RunnerRegistry, recordedInstalledPlanner, resetInstalledPlanner,
   RunnerInstallation as RealRunnerInstallation, recordRunnerAuth, recordedRunnerAuth, resetRunnerAuth, verifyRunnerSignIn,
   type AiProvider, type DiscoveredModel, type GlobalRunSettings, type IRunner, type LegacyPlanState, type PlannerUsability,
   type ModelResolver, type PlannerModelMemory, type RunnerInstallation,
-  type RunView, type Session, type SessionDeps, SettingsService, createSession, sessionRuntimeSettings,
+  type RunView, type RunnerId, type Session, type SessionDeps, SettingsService, createSession, sessionRuntimeSettings,
   type ConversationRequest, type ConversationTurn,
   PendingApprovals, approvalScopes, type ApprovalRequestMessage,
   AccountLimitMonitor, type AccountLimitCollector, type AccountLimitReading,
@@ -164,6 +164,7 @@ function fakeConfig() {
     get rawOrchestratorModel() { return values.rawOrchestratorModel as string; },
     get plannerThinkingEffort() { return values.plannerThinkingEffort as string; },
     get enabledRunners() { return values.enabledRunners as string[]; },
+    get unsavedEnabledRunners() { return values.enabledRunners as string[]; },
     get autonomousMode() { return values.autonomousMode as boolean; },
     get openAiBaseUrl() { return values.openAiBaseUrl as string; },
     get openaiCompatibleBaseUrl() { return values.openaiCompatibleBaseUrl as string; },
@@ -179,7 +180,11 @@ function fakeConfig() {
 
 function fakeSession() {
   let runSettingsValue: GlobalRunSettings = { ...RUN_SETTINGS_DEFAULTS };
+  let runnerList: RunnerId[] | undefined;
   const spies = {
+    /** This window's own runner list (ADR-0086); none until it is chosen. */
+    enabledRunnerList: vi.fn((): RunnerId[] | undefined => runnerList && [...runnerList]),
+    chooseRunners: vi.fn((list: readonly RunnerId[] | undefined) => { runnerList = list && [...list]; }),
     sessionId: 's1',
     rootSessionId: 's1',
     children: { list: vi.fn(async () => []), find: vi.fn(async (_id: string): Promise<import('@ordewell/core').ChildPlanHandle | null> => null), onChange: vi.fn(() => () => {}) },
@@ -280,6 +285,7 @@ function fakeSettings() {
     saved: () => { for (const listener of watchers) listener(); },
     watch: vi.fn((listener: () => void) => { watchers.push(listener); return { dispose: vi.fn() }; }),
     getAll: vi.fn(() => ({})),
+    getEnabledRunners: vi.fn((): string[] | undefined => undefined),
     getRunSettings: vi.fn(() => ({ ...run })),
     updateRunSettings: vi.fn((changes: Partial<typeof run>) => { run = { ...run, ...changes }; }),
     setAutonomousMode: vi.fn(),
@@ -1421,7 +1427,7 @@ describe('the host\'s one account-limit monitor', () => {
  * (ADR-0043). Driven from the webview's message through the real router, host,
  * settings file and Session; only the planner's model is a fake.
  */
-describe('a runner pill click persists to the one saved list', () => {
+describe("a runner pill click changes this window's list and the default", () => {
   const ALL = ['claude-code', 'codex', 'opencode'];
   const ALLOWED = ['claude-code', 'opencode'];
   const ctx = { signal: new AbortController().signal };
@@ -1464,12 +1470,20 @@ describe('a runner pill click persists to the one saved list', () => {
     saveSession: vi.fn(),
   });
 
-  /** The host with three runners installed and all three saved on, over a temporary settings file. */
-  function pillHost(options: { discovery?: Promise<void> } = {}) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-pills-'));
-    dirs.push(dir);
-    const file = new SettingsService(path.join(dir, 'settings.json'));
-    file.setEnabledRunners(ALL);
+  /**
+   * The host with three runners installed and all three saved on, over a temporary settings file.
+   * `sharing` another host's file makes this a second window of the same machine.
+   */
+  function pillHost(options: { discovery?: Promise<void>; sharing?: { settingsPath: string }; nothingSaved?: boolean } = {}) {
+    let settingsPath = options.sharing?.settingsPath;
+    if (!settingsPath) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-pills-'));
+      dirs.push(dir);
+      settingsPath = path.join(dir, 'settings.json');
+      if (!options.nothingSaved) new SettingsService(settingsPath).setEnabledRunners(ALL);
+    }
+    const file = new SettingsService(settingsPath);
+    let session: Session | undefined;
     const planner = plannerModel();
     const installation = fakeRunnerInstallation(ALL);
     if (options.discovery) {
@@ -1481,12 +1495,13 @@ describe('a runner pill click persists to the one saved list', () => {
       chatProvider: chat.provider,
       runnerInstallation: installation,
       modelResolver: fakeResolver({ 'claude-code': models, codex: models, opencode: models }),
-      sessionFactory: (deps) => sessionOver(deps, file, planner),
+      sessionFactory: (deps) => (session = sessionOver(deps, file, planner)),
     });
     hosts.push(h);
     // A failed request is reported to the user through the host's notifications.
     Object.assign(h.services.notifications, { error: vi.fn() });
     Object.defineProperty(h.config.config, 'enabledRunners', { get: () => file.getEnabledRunners() ?? defaultEnabledRunners() });
+    Object.defineProperty(h.config.config, 'unsavedEnabledRunners', { get: () => defaultEnabledRunners() });
     const posted = vi.spyOn(chat.provider, 'postMessage');
     let requestCount = 0;
     /** What the webview was last told about the runners: the ids it draws on. */
@@ -1494,11 +1509,19 @@ describe('a runner pill click persists to the one saved list', () => {
       const lists = posted.mock.calls.flatMap(([msg]) => (msg.type === 'setRunners' ? [msg.runners] : []));
       return lists.at(-1)?.filter((r) => r.enabled).map((r) => r.id);
     };
+    const registerCommand = vscode.commands.registerCommand as unknown as ReturnType<typeof vi.fn>;
+    let registeredFrom = 0;
     return {
       h, chat, file, planner, posted, shown,
+      session: () => session!,
+      /** Start this window, keeping which commands are its own. */
+      start: async () => { registeredFrom = registerCommand.mock.calls.length; await h.host.start(); },
+      /** Run a command this window registered. */
+      command: <T>(id: string, ...args: unknown[]): T =>
+        (registerCommand.mock.calls.slice(registeredFrom).find(([name]) => name === id)![1] as (...a: unknown[]) => T)(...args),
       /** What another process reading the same file would find. */
-      saved: () => new SettingsService(path.join(dir, 'settings.json')).getEnabledRunners(),
-      settingsPath: path.join(dir, 'settings.json'),
+      saved: () => new SettingsService(settingsPath).getEnabledRunners(),
+      settingsPath,
       /** The webview asks for `runnerId` on or off, under a request id of its own; returns the id. */
       setRunnerEnabled: (runnerId: string, enabled: boolean, requestId = `req-${++requestCount}`): string => {
         chat.send({ type: 'setRunnerEnabled', runnerId, enabled, requestId });
@@ -1551,7 +1574,7 @@ describe('a runner pill click persists to the one saved list', () => {
     expect(await p.planner.listModels('codex')).toMatchObject({ isError: true });
   });
 
-  it('is read by a second consumer of the same workspace\'s settings file, a Session of its own', async () => {
+  it('reaches a Session over the same settings file that holds no list of its own', async () => {
     const p = pillHost();
     await p.h.host.start();
     const second = plannerModel();
@@ -1711,6 +1734,184 @@ describe('a runner pill click persists to the one saved list', () => {
         { type: 'runnerChoiceSaved', requestId: opencode, runnerId: 'opencode', enabled: false },
       ]);
       expect(p.saved()).toEqual(['claude-code']);
+    });
+  });
+
+  // ADR-0086: a window's session holds its own list; the file keeps only the default.
+  describe('two windows over one settings file', () => {
+    /** Waits until this window's watcher has read the file as it stands after a save made since the call. */
+    function watched(p: ReturnType<typeof pillHost>): () => Promise<void> {
+      const read = vi.spyOn(p.chat.provider, 'setModelAllowlist');
+      let saves = 0;
+      // Saved again until heard: a watch just opened can miss a save (macOS).
+      return () => vi.waitFor(() => {
+        if (read.mock.calls.length === 0) new SettingsService(p.settingsPath).setModelAllowlist('codex', [`m${++saves}`]);
+        expect(read).toHaveBeenCalled();
+      }, { interval: 200 });
+    }
+
+    it('keeps a toggle in one window out of another, once each holds its own list', async () => {
+      const a = pillHost();
+      const b = pillHost({ sharing: a });
+      await a.start();
+      await b.start();
+
+      a.setRunnerEnabled('codex', false);
+      await vi.waitFor(() => expect(a.shown()).toEqual(ALLOWED));
+      // The second window holds no list yet, so it follows the file.
+      await watched(b)();
+      await vi.waitFor(() => expect(b.shown()).toEqual(ALLOWED));
+
+      const aRead = watched(a);
+      b.setRunnerEnabled('opencode', false);
+      await vi.waitFor(() => expect(b.shown()).toEqual(['claude-code']));
+      await aRead();
+
+      expect(a.shown()).toEqual(ALLOWED);
+      expect(a.session().enabledRunnerList()).toEqual(ALLOWED);
+      // The window used last is what the next one starts from.
+      expect(a.saved()).toEqual(['claude-code']);
+    });
+
+    it('starts a new session from the default at that moment, and holds it', async () => {
+      const a = pillHost();
+      const b = pillHost({ sharing: a });
+      await a.start();
+      await b.start();
+      a.setRunnerEnabled('codex', false);
+      await vi.waitFor(() => expect(a.shown()).toEqual(ALLOWED));
+      b.setRunnerEnabled('opencode', false);
+      await vi.waitFor(() => expect(b.saved()).toEqual(['claude-code']));
+
+      a.chat.send({ type: 'newSession' });
+
+      await vi.waitFor(() => expect(a.shown()).toEqual(['claude-code']));
+      const aRead = watched(a);
+      b.setRunnerEnabled('codex', true);
+      await aRead();
+      expect(a.shown()).toEqual(['claude-code']);
+      expect(a.session().enabledRunnerList()).toEqual(['claude-code']);
+    });
+
+    it('gives a new goal the default at that moment, which later saves leave alone', async () => {
+      const a = pillHost();
+      const b = pillHost({ sharing: a });
+      await a.start();
+      await b.start();
+
+      a.send('build it', ALL);
+      await vi.waitFor(() => expect(a.planner.service.startConversation).toHaveBeenCalled());
+      const aRead = watched(a);
+      b.setRunnerEnabled('codex', false);
+      await aRead();
+
+      expect(a.shown()).toEqual(ALL);
+      expect(await a.planner.listRunners()).toEqual(ALL);
+    });
+
+    it('moves the default to the window the user last sent a message in', async () => {
+      const a = pillHost();
+      const b = pillHost({ sharing: a });
+      await a.start();
+      await b.start();
+      a.setRunnerEnabled('codex', false);
+      await vi.waitFor(() => expect(a.saved()).toEqual(ALLOWED));
+      b.setRunnerEnabled('opencode', false);
+      await vi.waitFor(() => expect(b.saved()).toEqual(['claude-code']));
+
+      a.send('build it', ALLOWED);
+
+      await vi.waitFor(() => expect(a.saved()).toEqual(ALLOWED));
+      expect(b.session().enabledRunnerList()).toEqual(['claude-code']);
+
+      // A follow-up counts as well as a goal.
+      b.send('and this', ['claude-code']);
+      await vi.waitFor(() => expect(b.saved()).toEqual(['claude-code']));
+      await vi.waitFor(() => expect(a.planner.service.startConversation).toHaveBeenCalled());
+      a.send('one more', ALLOWED);
+      await vi.waitFor(() => expect(a.saved()).toEqual(ALLOWED));
+    });
+
+    it('keeps a session the user spoke in on what it showed when another window saves the first default', async () => {
+      const a = pillHost({ nothingSaved: true });
+      const b = pillHost({ sharing: a });
+      await a.start();
+      await b.start();
+      expect(a.saved()).toBeUndefined();
+      const found = defaultEnabledRunners();
+      b.send('build it', ALL);
+      await vi.waitFor(() => expect(b.planner.service.startConversation).toHaveBeenCalled());
+      expect(b.session().enabledRunnerList()).toBeUndefined();
+      const shown = b.shown();
+      const planned = await b.planner.listRunners();
+      expect(shown).toContain('codex');
+
+      const bRead = watched(b);
+      a.setRunnerEnabled('codex', false);
+      await vi.waitFor(() => expect(a.saved()).toEqual(found.filter((r) => r !== 'codex')));
+      await bRead();
+
+      expect(b.session().enabledRunnerList()).toEqual(found);
+      expect(b.shown()).toEqual(shown);
+      expect(await b.planner.listRunners()).toEqual(planned);
+    });
+
+    const savedPlan = (enabledRunners?: string[]): LegacyPlanState => ({ ...planWithOneTask('old work'), ...(enabledRunners ? { enabledRunners } : {}) });
+
+    it('shows and keeps the list of a session loaded from the picker', async () => {
+      const a = pillHost();
+      const b = pillHost({ sharing: a });
+      await a.start();
+      await b.start();
+      saveSession(savedPlan(['claude-code', 'opencode']), 'old work', a.h.workspace, 'old-session');
+
+      expect(await a.command<Promise<boolean>>('ordewell.loadSessionById', 'old-session')).toBe(true);
+
+      await vi.waitFor(() => expect(a.shown()).toEqual(ALLOWED));
+      expect(a.saved()).toEqual(ALL);
+      const aRead = watched(a);
+      b.setRunnerEnabled('claude-code', false);
+      await aRead();
+      expect(a.shown()).toEqual(ALLOWED);
+    });
+
+    it('gives a session saved without a list the default, not the list of the session it replaces', async () => {
+      const a = pillHost();
+      const b = pillHost({ sharing: a });
+      await a.start();
+      await b.start();
+      a.setRunnerEnabled('codex', false);
+      a.setRunnerEnabled('opencode', false);
+      await vi.waitFor(() => expect(a.saved()).toEqual(['claude-code']));
+      b.setRunnerEnabled('codex', true);
+      await vi.waitFor(() => expect(b.saved()).toEqual(['claude-code', 'codex']));
+      saveSession(savedPlan(), 'old work', a.h.workspace, 'old-session');
+
+      expect(await a.command<Promise<boolean>>('ordewell.loadSessionById', 'old-session')).toBe(true);
+
+      await vi.waitFor(() => expect(a.shown()).toEqual(['claude-code', 'codex']));
+      const aRead = watched(a);
+      b.setRunnerEnabled('opencode', true);
+      await aRead();
+      expect(a.shown()).toEqual(['claude-code', 'codex']);
+    });
+
+    it.each([
+      ['its own list', ['claude-code', 'opencode'], ['claude-code', 'opencode']],
+      ['the default, having none', undefined, ['claude-code', 'codex', 'opencode']],
+    ])('restores a window\'s session on %s, which a later save leaves alone', async (_, held, shown) => {
+      const a = pillHost();
+      const b = pillHost({ sharing: a });
+      saveState(savedPlan(held), a.h.workspace, 'old-session');
+
+      await a.start();
+      await b.start();
+
+      await vi.waitFor(() => expect(a.shown()).toEqual(shown));
+      const aRead = watched(a);
+      b.setRunnerEnabled('claude-code', false);
+      await aRead();
+      expect(a.shown()).toEqual(shown);
     });
   });
 });

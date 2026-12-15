@@ -365,3 +365,16 @@ describe('an account as a runner and planner', () => {
   });
 });
 
+
+describe('/accounts in a session (ADR-0086)', () => {
+  it('marks an account off by the session\'s list, not the default the listing answers with', () => {
+    const accounts = { accounts: [{ ...WORK, enabled: true }], agents: [{ runner: 'claude-code', label: 'Claude Code' }] };
+    let state: TuiState = initialState({ sessionId: 's1' });
+    state = reduce(state, { type: 'runnersLoaded', runners: [{ id: WORK.runnerId, name: WORK.name, enabled: false }] as TuiState['runners'], sessionId: 's1' }).state;
+    state = run('/accounts', state).state;
+
+    state = reduce(state, { type: 'accountsLoaded', accounts: accounts as unknown as AccountsResponse }).state;
+
+    expect(state.overlay).toMatchObject({ kind: 'picker', picker: { items: [expect.objectContaining({ detail: expect.stringContaining('off, see /runners') }), expect.anything()] } });
+  });
+});

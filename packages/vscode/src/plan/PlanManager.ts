@@ -1,9 +1,9 @@
 import * as vscode from 'vscode';
 import { latestTaskCommands } from '../shared/taskCommands';
 import {
-  Session, LegacyPlanState, Task, flattenTasks, RunnerId, DiscoveredModel, enabledRunners,
+  Session, LegacyPlanState, Task, flattenTasks, RunnerId, DiscoveredModel,
   saveState, clearState, ModelResolver, RunnerRegistry, plannerNotReadyFor, describePlannerNotReady, CHAT_COMMANDS,
-  createEmptyPlan, installedPlannerAnswered, isRunnerApproval, loopRemovalRefusal, PlannerNotReadyError, PlannerTurnDiscardedError, PlannerTurnStoppedError, type INotification, type IRunner,
+  createEmptyPlan, installedPlannerAnswered, isRunnerApproval, loopRemovalRefusal, PlannerNotReadyError, PlannerTurnDiscardedError, PlannerTurnStoppedError, type INotification, type IRunner, type SettingsService,
   type ExecutionCommand, type ExecutionSummary, type OverrideDirection,
   recordedRunnerAuth, RunnerSignedOutError, type Attachment,
 } from '@ordewell/core';
@@ -19,6 +19,7 @@ import { confirm } from './confirm';
 import { showPickRefusal } from '../runnerPick';
 import { markWalkthroughStep } from '../firstRun';
 import { handleIsolationBlocked } from './isolation';
+import { takeDefaultRunners, userSpokeHere, windowRunners } from '../commands/enabledRunners';
 import { taskFromDraft } from './taskEdit';
 
 export interface PlanManagerDeps {
@@ -27,6 +28,8 @@ export interface PlanManagerDeps {
   modelResolver: ModelResolver;
   runnerRegistry: RunnerRegistry;
   config: VsCodeConfig;
+  /** The default runner list, in the file every surface shares (ADR-0086). */
+  settingsService: Pick<SettingsService, 'getEnabledRunners' | 'updateEnabledRunners'>;
   fsAdapter: VsCodeFileSystem;
   runner: IRunner;
   /** Refuse moving a task onto a runner whose readiness blocks a new pick (ADR-0052); absent, every move is let through. */
@@ -43,6 +46,8 @@ export interface PlanManagerDeps {
   saveCurrentSession: () => string | null;
   /** Push this window's run settings after its session is restored, loaded or replaced (ADR-0030). */
   sendRunSettings: () => void;
+  /** Draw the runners this window's session has on, after it was loaded or replaced (ADR-0086). */
+  sendRunners: () => void;
   /** A run's end stood with every task passed: the first-run feedback notice, if the machine still owes it (ADR-0075). */
   firstRunFeedback?: (summary: ExecutionSummary) => void;
   log: (msg: string) => void;
@@ -53,7 +58,7 @@ export function findTask(plan: LegacyPlanState, id: string): Task | undefined {
 }
 
 export async function discoverModelsForPlan(deps: PlanManagerDeps): Promise<Partial<Record<RunnerId, DiscoveredModel[]>>> {
-  return deps.modelResolver.modelsForRunners(enabledRunners(deps.config));
+  return deps.modelResolver.modelsForRunners(windowRunners(deps));
 }
 
 export function resolveRunnerSet(
@@ -61,7 +66,7 @@ export function resolveRunnerSet(
   pendingRunners?: RunnerId[],
   currentPlanRunners?: RunnerId[],
 ): RunnerId[] | null {
-  const enabled = enabledRunners(deps.config).filter((r) => deps.runnerRegistry.get(r));
+  const enabled = windowRunners(deps).filter((r) => deps.runnerRegistry.get(r));
   if (enabled.length === 0) {
     deps.chatProvider.showError("No runner is enabled. Turn one on under Runners in the chat's Settings panel, or install a coding agent such as Claude Code or Codex and run /refresh.");
     return null;
@@ -211,6 +216,7 @@ export async function handleStartPlanning(
   attachments: readonly Attachment[] = [],
 ): Promise<void> {
   if (!admitWorkspaceFolder()) return;
+  userSpokeHere(deps);
   const runners = resolveRunnerSet(deps, pendingRunners, deps.getCurrentPlan().runners);
   if (!runners) {
     return;
@@ -236,6 +242,7 @@ export async function handleContinueConversation(
   attachments: readonly Attachment[] = [],
 ): Promise<void> {
   if (!admitWorkspaceFolder()) return;
+  userSpokeHere(deps);
   await inPlannerTurn(deps, async () => {
     const prior = JSON.stringify(deps.getCurrentPlan().tasks);
     adoptTurnPlan(prior, await deps.session.continueConversation(text, sentWith(attachments)), deps);
@@ -254,6 +261,7 @@ export async function handleSendMessageNow(
   attachments: readonly Attachment[] = [],
 ): Promise<TurnOutcome> {
   if (!admitWorkspaceFolder()) return NO_FOLDER_TURN;
+  userSpokeHere(deps);
   return inPlannerTurn(deps, async () => {
     const prior = JSON.stringify(deps.getCurrentPlan().tasks);
     adoptTurnPlan(prior, await deps.session.forceSendPrompt(text, sentWith(attachments)), deps);
@@ -541,10 +549,12 @@ export function handleStopPlanning(deps: PlanManagerDeps): void {
  * view and the saved state.
  */
 export function handleNewSession(deps: Pick<PlanManagerDeps,
-  'session' | 'chatProvider' | 'fsAdapter' | 'setCurrentPlan' | 'setCurrentGoal' | 'sendRunSettings' | 'log'>): void {
+  'session' | 'chatProvider' | 'fsAdapter' | 'config' | 'settingsService' | 'setCurrentPlan' | 'setCurrentGoal' | 'sendRunSettings' | 'sendRunners' | 'log'>): void {
   // Abandons the planner turn in flight, or one still waiting for the probe:
   // it settles as discarded, which is not reported into the new session.
   deps.session.reset();
+  takeDefaultRunners(deps);
+  deps.sendRunners();
   deps.setCurrentPlan(createEmptyPlan());
   deps.setCurrentGoal('');
   deps.chatProvider.setState('empty');

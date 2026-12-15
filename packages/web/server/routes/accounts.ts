@@ -25,11 +25,14 @@ export function accountsRoute(pool: OrchestratorPool) {
       const body = await jsonObject<Partial<Record<keyof AddAccountRequest, unknown>>>(c);
       if (typeof body.runner !== 'string' || typeof body.label !== 'string') return refuse(c, 400, 'An account takes { runner, label }, with id and home optional.');
       if ((body.id !== undefined && typeof body.id !== 'string') || (body.home !== undefined && typeof body.home !== 'string')) return refuse(c, 400, 'id and home are strings when given.');
+      if (body.sessionId !== undefined && typeof body.sessionId !== 'string') return refuse(c, 400, 'sessionId is a string when given.');
       const request: AddAccountRequest = {
         runner: body.runner,
         label: body.label,
         ...(body.id !== undefined ? { id: body.id as string } : {}),
         ...(body.home !== undefined ? { home: body.home as string } : {}),
+        // Its runner goes on in that session too, when this daemon holds it (ADR-0086).
+        ...(body.sessionId ? { sessionId: body.sessionId as string } : {}),
       };
       return c.json(await pool.addAccount(request, workspaceOf(c.req.query('workspace'))));
     } catch (err) {

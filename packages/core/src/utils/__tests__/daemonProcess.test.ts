@@ -406,8 +406,9 @@ describe('stopDaemonAt', () => {
 describe('the daemon contract', () => {
   // A 0.15.4 daemon answers contract 4 and serves no `plans.start`, which `ordewell mcp`'s start_plan needs:
   // an upgraded CLI must not attach to it (ADR-0063 H3). A contract-5 one serves no planner queue (ADR-0084), a contract-6 one no pins,
-  // and a contract-7 one holds one planner for every session (ADR-0085).
-  it('is past the daemons that lack plans.start, the planner queue, the shared pin list and the planner per session', () => {
-    expect(DAEMON_CONTRACT).toBe(8);
+  // a contract-7 one holds one planner for every session (ADR-0085), and a contract-8 one ignores the `sessionId`
+  // a runner toggle names and switches the runner for every session (ADR-0086).
+  it('is past the daemons that lack plans.start, the planner queue, the shared pin list, the planner per session and the runner list per session', () => {
+    expect(DAEMON_CONTRACT).toBe(9);
   });
 });
