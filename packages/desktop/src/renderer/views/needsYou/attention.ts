@@ -49,7 +49,10 @@ export function startAttention(api: FrameApi, host: DaemonHost): Unregister {
     api.setNeedsYouCount(escalations.length);
     void notify()?.setBadge(escalations.length);
 
-    if (snapshot.sessionId !== sessionId) {
+    // The session shown opened again in place (Check again, a rejoin) is reset to no plan and no run while its own are
+    // read again: a baseline, as another session is, and not its run ending.
+    const reset = snapshot.state.run === EMPTY_RUN && !snapshot.state.plan;
+    if (snapshot.sessionId !== sessionId || reset) {
       sessionId = snapshot.sessionId;
       baseline = true;
       live = isLive(snapshot.state);
