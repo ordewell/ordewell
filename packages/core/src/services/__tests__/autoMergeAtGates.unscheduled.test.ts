@@ -90,6 +90,14 @@ describe('a usage-limit hold', () => {
   // On another runner, yet the hold still starts no plan task before its reset.
   const elsewhere = createTask({ id: 'o3', order: 3, title: 'Deploy', prompt: 'deploy', ops: true, dependencies: ['c1'], assignedRunner: 'codex' });
 
+  // LIMIT's "resets 8:10pm (UTC)" is read against the clock; for the hour after
+  // 20:10 UTC it counts as already over and no hold is set. Pin the time.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T15:00:00Z'));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
   it('merges nothing for a gated plan task the hold keeps from starting, on another runner too: the reset merges for it', async () => {
     const h = harness();
     h.setting(true);
