@@ -1,5 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
+import type { AiProvider } from "../interfaces/IConfig";
 import { globalDataDir } from "../utils/globalDataDir";
 export interface CatalogModel {
   id: string;
@@ -111,14 +112,19 @@ function anthropicBaseUrl(baseUrl?: string): string {
 }
 
 /**
- * Cache keys a configured base URL may be stored under: the URL as given and,
- * when it does not end in `/v1`, the canonical form Anthropic requests under.
- * Keeps `held`/`clearCache` (and so ModelResolver.invalidate) in step with a
- * catalog fetched through the normalized URL.
+ * Cache keys a configured base URL may be stored under. Anthropic is the one
+ * provider whose fetch stores under the normalized `/v1` URL while the user may
+ * have configured the URL without it, so only Anthropic also aliases the URL as
+ * given; every other provider stores under the raw URL alone.
  */
-function storageKeys(baseUrl?: string): string[] {
+function storageKeys(baseUrl?: string, provider?: AiProvider): string[] {
+  if (provider === 'anthropic') {
+    const canonical = anthropicBaseUrl(baseUrl);
+    const given = baseUrl ? baseUrl.replace(/\/+$/, '') : canonical;
+    return given === canonical ? [storageKey(canonical)] : [storageKey(canonical), storageKey(given)];
+  }
   const url = (baseUrl || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
-  return url.endsWith('/v1') ? [storageKey(url)] : [storageKey(`${url}/v1`), storageKey(url)];
+  return [storageKey(url)];
 }
 
 function globalCacheDir(): string {
@@ -216,7 +222,7 @@ export class ModelCatalog {
         seenIds.add(m.id);
         models.push({
           id: m.id,
-          name: m.display_name || m.id,
+          name: typeof m.display_name === 'string' && m.display_name !== '' ? m.display_name : m.id,
           description: '',
           pricing: { prompt: '?', completion: '?' },
           contextLength: 0,
@@ -236,10 +242,10 @@ export class ModelCatalog {
    * Used by the resolver's `invalidate()` in production (no injected fetch);
    * best-effort — a missing file or unreadable dir is a no-op.
    */
-  static clearCache(baseUrl?: string): void {
+  static clearCache(baseUrl?: string, provider?: AiProvider): void {
     try {
       const cacheDir = globalCacheDir();
-      for (const key of storageKeys(baseUrl)) {
+      for (const key of storageKeys(baseUrl, provider)) {
         const cacheFile = path.join(cacheDir, `${key.replace(/[:/]/g, '_')}.json`);
         if (fs.existsSync(cacheFile)) fs.rmSync(cacheFile);
       }
@@ -252,8 +258,8 @@ export class ModelCatalog {
    * catalog lists what that account is served, which a cached list of any age
    * says as well as a fresh one: a changed key clears it (`clearCache`).
    */
-  static held(baseUrl?: string): CatalogModel[] | null {
-    for (const key of storageKeys(baseUrl)) {
+  static held(baseUrl?: string, provider?: AiProvider): CatalogModel[] | null {
+    for (const key of storageKeys(baseUrl, provider)) {
       const cached = this.readCache(key, Infinity);
       if (!cached) continue;
       try {

@@ -350,7 +350,7 @@ export class ModelResolver {
     if (!this.fetchImpl) {
       for (const provider of PROVIDER_PRIORITY) {
         const baseUrl = this.config.getProviderBaseUrl(provider);
-        if (baseUrl) ModelCatalog.clearCache(baseUrl);
+        if (baseUrl) ModelCatalog.clearCache(baseUrl, provider);
       }
       clearGeminiCache(this.config.geminiKey);
     }
