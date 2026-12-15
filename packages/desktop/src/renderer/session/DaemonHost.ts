@@ -222,6 +222,11 @@ function isNotFound(error: unknown): boolean {
   return error instanceof DaemonRefusal && error.code === 'session_not_found';
 }
 
+/** Whether a runner row's readiness refuses a new pick of it (ADR-0052). */
+function blocked(row: Parameters<typeof runnerEntryReadiness>[0]): boolean {
+  return runnerChoice(runnerEntryReadiness(row)).group === 'blocked';
+}
+
 /** Whether anything has happened in this plan: a run, or a task that left `pending`. */
 function hasRunHistory(plan: SurfacePlan): boolean {
   if (plan.status === 'running' || plan.status === 'completed') return true;
@@ -1868,16 +1873,21 @@ export class DaemonHost {
   /**
    * Switching on is a new pick, which the daemon refuses for a runner blocked
    * in this workspace (ADR-0052). A held toggle has no write to be refused
-   * at, so its sign-in is asked again here and judged by the same rule.
+   * at, so it is judged here by the same rule, as the daemon judges a pick:
+   * from what the probes hold, which no slow agent's probe holds up, and a
+   * runner that shows blocked or signed out has its sign-in asked again
+   * first, so a sign-in done since lets the switch through.
    */
   private async refuseBlockedRunner(sessionId: string, runnerId: string): Promise<void> {
-    const list = await callDaemon('runners.list', { workspace: this.workspace, sessionId, recheck: runnerId });
-    const row = list.runners.find((entry) => entry.id === runnerId);
-    if (!row) return;
-    const readiness = runnerEntryReadiness(row);
-    if (runnerChoice(readiness).group !== 'blocked') return;
+    const query = { workspace: this.workspace, sessionId, cached: '1' };
+    const rowOf = async (recheck: boolean) => (await callDaemon('runners.list', { ...query, ...(recheck ? { recheck: runnerId } : {}) }))
+      .runners.find((entry) => entry.id === runnerId);
+    let row = await rowOf(false);
+    if (!row || (!blocked(row) && row.auth?.state !== 'signed-out')) return;
+    row = await rowOf(true);
+    if (!row || !blocked(row)) return;
     const label = row.name || runnerName(runnerId);
-    throw new Error(runnerChoiceRefusal(label, readiness) ?? `${label} cannot be picked now.`);
+    throw new Error(runnerChoiceRefusal(label, runnerEntryReadiness(row)) ?? `${label} cannot be picked now.`);
   }
 
   /**

@@ -92,6 +92,24 @@ function runnersDaemon() {
 
 type World = ReturnType<typeof runnersDaemon>;
 
+/**
+ * Codex with a recorded sign-out, which every list shows until its sign-in is
+ * asked again (`recheck=codex`), which answers `afterRecheck` from then on.
+ */
+function codexSignedOut(world: World, { afterRecheck }: { afterRecheck: 'signed-in' | 'signed-out' }): World {
+  const list = world.daemon.answers['runners.list'] as (params: RouteParams | undefined, body: unknown) => Promise<ReturnType<typeof ok>>;
+  let state: 'signed-in' | 'signed-out' = 'signed-out';
+  world.daemon.answers['runners.list'] = async (params, body) => {
+    if (params?.recheck === 'codex') state = afterRecheck;
+    const answer = await list(params, body) as { ok: true; data: { runners: Array<Record<string, unknown>> } };
+    const runners = answer.data.runners.map((row) => (row.id !== 'codex' ? row : state === 'signed-in'
+      ? { ...row, auth: { state: 'signed-in' } }
+      : { ...row, auth: { state: 'signed-out', loginCommand: ['codex', 'login'], signIn: { runner: 'codex', label: 'Codex', login: ['codex', 'login'] } } }));
+    return ok({ ...answer.data, runners });
+  };
+  return world;
+}
+
 /** A window whose chat is up, and the runners its pills show on. */
 async function window_(): Promise<{ host: DaemonHost; seen: HostToWebview[]; shown(): string[] }> {
   const host = new DaemonHost(WORKSPACE, async () => null, {});
@@ -201,28 +219,61 @@ describe('a new session\'s runner list (ADR-0086)', () => {
     expect(world.sessions.get('s1')).toEqual(['claude-code', 'codex']);
   });
 
-  // No write judges a held toggle, so the window asks for the runner's sign-in again, as the daemon's write would (ADR-0052).
-  it('refuses switching on a runner signed out in this workspace, holding nothing', async () => {
-    const world = runnersDaemon();
-    const list = world.daemon.answers['runners.list'] as (params: RouteParams | undefined, body: unknown) => Promise<ReturnType<typeof ok>>;
-    world.daemon.answers['runners.list'] = async (params, body) => {
-      const answer = await list(params, body) as { ok: true; data: { runners: Array<Record<string, unknown>> } };
-      if (params?.recheck !== 'codex') return answer as ReturnType<typeof ok>;
-      const runners = answer.data.runners.map((row) => (row.id === 'codex'
-        ? { ...row, enabled: false, auth: { state: 'signed-out', loginCommand: ['codex', 'login'], signIn: { runner: 'codex', label: 'Codex', login: ['codex', 'login'] } } }
-        : row));
-      return ok({ ...answer.data, runners });
-    };
+  // No write judges a held toggle, so the window judges it as the daemon's write would (ADR-0052):
+  // from the list as the probes hold it, asking again only a runner that list shows signed out.
+  it('refuses switching on a runner signed out in this workspace, once its sign-in is asked again, holding nothing', async () => {
+    const world = codexSignedOut(runnersDaemon(), { afterRecheck: 'signed-out' });
     const { host, seen, shown } = await window_();
     await act(() => toggle(host, 'codex', false, 'r1'));
 
     await act(() => toggle(host, 'codex', true, 'r2'));
 
-    expect(world.daemon.calls('runners.list').map(([params]) => params)).toContainEqual({ workspace: WORKSPACE, sessionId: host.sessionId, recheck: 'codex' });
+    expect(world.daemon.calls('runners.list').map(([params]) => params)).toContainEqual({ workspace: WORKSPACE, sessionId: host.sessionId, recheck: 'codex', cached: '1' });
     expect(seen).toContainEqual({ type: 'runnerChoiceSaved', requestId: 'r2', runnerId: 'codex', enabled: false });
     expect(seen.filter((m) => m.type === 'showError').map((m) => (m as { error: string }).error).join('\n')).toMatch(/codex login/);
     expect(shown()).toEqual(['claude-code', 'opencode']);
     expect(toggles(world)).toEqual([]);
+  });
+
+  it('switches on a runner whose recorded sign-out a sign-in has ended since', async () => {
+    codexSignedOut(runnersDaemon(), { afterRecheck: 'signed-in' });
+    const { host, seen, shown } = await window_();
+    await act(() => toggle(host, 'codex', false, 'r1'));
+
+    await act(() => toggle(host, 'codex', true, 'r2'));
+
+    expect(seen).toContainEqual({ type: 'runnerChoiceSaved', requestId: 'r2', runnerId: 'codex', enabled: true });
+    expect(seen.filter((m) => m.type === 'showError')).toEqual([]);
+    expect(shown()).toEqual(['claude-code', 'codex', 'opencode']);
+  });
+
+  it('settles a switch-on without waiting for an agent\'s probe, asking no sign-in again for a runner signed in', async () => {
+    const world = runnersDaemon();
+    const list = world.daemon.answers['runners.list'] as (params: RouteParams | undefined, body: unknown) => Promise<ReturnType<typeof ok>>;
+    // A slow agent: a list that asks every probe afresh answers only once that agent does.
+    const probe = deferred();
+    let slow = false;
+    world.daemon.answers['runners.list'] = async (params, body) => {
+      if (slow && params?.cached !== '1') await probe.promise;
+      return list(params, body);
+    };
+    const { host, shown } = await window_();
+    await act(() => toggle(host, 'codex', false, 'r1'));
+    slow = true;
+
+    // The Settings tab's switch, which shows the row busy until this answers.
+    let answer: boolean | undefined;
+    const choosing = host.chooseRunner(host.sessionId, 'codex', true).then((on) => { answer = on; });
+    await act(() => Promise.race([choosing, new Promise((resolve) => setTimeout(resolve, 500))]));
+
+    try {
+      expect(answer).toBe(true);
+      expect(shown()).toEqual(['claude-code', 'codex', 'opencode']);
+      expect(world.daemon.calls('runners.list').filter(([params]) => params?.recheck !== undefined)).toEqual([]);
+    } finally {
+      probe.resolve();
+      await act(() => choosing);
+    }
   });
 
   it('sends no list when none was toggled, so the session takes the default', async () => {

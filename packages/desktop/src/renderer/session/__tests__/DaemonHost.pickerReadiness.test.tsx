@@ -141,8 +141,10 @@ describe("the desktop's pickers, from the daemon's readiness", () => {
     expect(daemon.calls('runners.setEnabled')[0]).toEqual([{ id: 'cursor-agent', workspace: WORKSPACE }, { enabled: true, sessionId: 's1' }]);
   });
 
-  // A new session's toggle is held until its first message (ADR-0086): no write judges it, so the window asks again.
-  it("judges a runner switched on in a new session by its sign-in in this window's workspace, asked again", async () => {
+  // A new session's toggle is held until its first message (ADR-0086): no write judges it, so the window
+  // judges it as the daemon would, from the list as the probes hold it. A sign-in not checked is no
+  // recorded sign-out, so it is not asked again.
+  it("judges a runner switched on in a new session by this window's workspace's list, asking again no sign-in not recorded as out", async () => {
     const daemon = fakeDaemon({
       'runners.list': () => ok({ runners: [claude, cursor('unknown')], orchestratorModel: '' }),
       'models.list': MODELS,
@@ -154,7 +156,9 @@ describe("the desktop's pickers, from the daemon's readiness", () => {
     await act(async () => { fireEvent.click(runnerItem('Cursor')!.querySelector('.runner-pill')!); });
 
     await waitFor(() => expect(host.getSnapshot().state.enabledRunnerIds).toContain('cursor-agent'));
-    expect(daemon.calls('runners.list').map(([params]) => params)).toContainEqual({ workspace: WORKSPACE, sessionId: host.sessionId, recheck: 'cursor-agent' });
+    const lists = daemon.calls('runners.list').map(([params]) => params);
+    expect(lists).toContainEqual({ workspace: WORKSPACE, sessionId: host.sessionId, cached: '1' });
+    expect(lists.filter((params) => params?.recheck !== undefined)).toEqual([]);
     expect(daemon.calls('runners.setEnabled')).toEqual([]);
   });
 });
