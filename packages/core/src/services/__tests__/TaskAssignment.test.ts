@@ -171,6 +171,19 @@ describe('resolveAssignment: a new task', () => {
 
     expect(landed(outcome)).toMatchObject({ assignedModel: { modelId: 'gpt-5-codex' }, taskMode: 'agent' });
   });
+
+  it('refills a part made from a task on the same runner off the allowlist, carrying its effort, and names it', () => {
+    const from = claudeTask();
+    const part = { ...claudeTask({ id: 'p2', title: 'Part two' }), taskMode: undefined };
+
+    const outcome = resolveAssignment({ writer: 'edit', task: part, from, readOnly: false, catalog: catalog({ perRunnerAllowlist: { 'claude-code': ['claude-haiku-4-5'] } }) });
+
+    expect(landed(outcome).assignedModel).toEqual({ modelId: 'claude-haiku-4-5', modelLabel: 'CLAUDE-HAIKU-4-5', availableVariants: [] });
+    expect(outcome.ok && outcome.adjustments.map((a) => [a.field, a.from, a.to])).toEqual([
+      ['assignedModel', 'claude-sonnet-4-5', 'claude-haiku-4-5'],
+      ['thinkingEffort', 'adaptive', null],
+    ]);
+  });
 });
 
 describe('resolveAssignment: a model the writer names', () => {
@@ -246,6 +259,30 @@ describe('resolveAssignment: a model the writer names', () => {
   it('has its effort held to what the model offers', () => {
     const outcome = edit('user', claudeTask(), { assignedModel: { modelId: 'claude-sonnet-4-5', modelLabel: 'Sonnet', thinkingEffort: 'max' } });
     expect(landed(outcome).assignedModel?.thinkingEffort).toBe('high');
+  });
+});
+
+describe('resolveAssignment: a model listed only by another runner when this runner\'s discovery is empty', () => {
+  const emptyOwn = {
+    modelsByRunner: { 'claude-code': [], codex: CODEX_MODELS },
+    perRunnerAllowlist: { 'claude-code': ['claude-haiku-4-5'] },
+  };
+
+  it('is refused for a planner edit and a user edit, as a model the runner does not offer', () => {
+    for (const writer of ['edit', 'user'] as const) {
+      expect(edit(writer, claudeTask(), { assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT' } }, emptyOwn))
+        .toEqual({ ok: false, field: 'assignedModel', error: 'Runner "claude-code" does not offer model "gpt-5-codex"' });
+      expect(edit(writer, claudeTask(), { assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT' } }, { modelsByRunner: { 'claude-code': [], codex: CODEX_MODELS } }))
+        .toEqual({ ok: false, field: 'assignedModel', error: 'Runner "claude-code" does not offer model "gpt-5-codex"' });
+    }
+  });
+
+  it('is still refilled for an added task, and a model no runner lists still stands', () => {
+    const added = resolveAssignment({ writer: 'userAdd', task: claudeTask({ assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT' } }), catalog: catalog(emptyOwn) });
+    expect(landed(added).assignedModel?.modelId).toBe('claude-haiku-4-5');
+    expect(added.ok && added.adjustments.map((a) => [a.field, a.from, a.to])).toEqual([['assignedModel', 'gpt-5-codex', 'claude-haiku-4-5']]);
+
+    expect(landed(edit('user', claudeTask(), { assignedModel: { modelId: 'claude-future', modelLabel: 'Future' } }, emptyOwn)).assignedModel?.modelId).toBe('claude-future');
   });
 });
 
