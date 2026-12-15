@@ -118,6 +118,7 @@ interface DeepInfraModel {
 }
 
 const DEEPINFRA_BASE_URL = 'https://api.deepinfra.com/v1/openai';
+const SILICONFLOW_BASE_URL = 'https://api.siliconflow.cn/v1';
 
 /** DeepInfra lists models beside its chat endpoint, not under it. */
 function deepinfraModelsUrl(baseUrl?: string): string {
@@ -173,13 +174,17 @@ function globalCacheDir(): string {
 }
 
 export class ModelCatalog {
-  static async fetchModels(apiKey: string, baseUrl?: string, fetchImpl?: typeof fetch): Promise<CatalogModel[]> {
-    const url = (baseUrl || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
+  private static async fetchOpenAiList(
+    apiKey: string,
+    listUrl: string,
+    cacheBaseUrl: string,
+    fetchImpl?: typeof fetch,
+  ): Promise<CatalogModel[]> {
     // An injected fetch means the resolver owns caching — bypass the file cache
     // so callers (and tests) get exactly what the seam returns.
     const useFileCache = !fetchImpl;
     if (useFileCache) {
-      const cached = this.readCache(storageKey(url));
+      const cached = this.readCache(storageKey(cacheBaseUrl));
       if (cached) {
         try {
           return JSON.parse(cached) as CatalogModel[];
@@ -191,7 +196,7 @@ export class ModelCatalog {
     // without a key. Only send Authorization when we actually have one.
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-    const response = await (fetchImpl ?? fetch)(`${url}/models`, { headers });
+    const response = await (fetchImpl ?? fetch)(listUrl, { headers });
 
     if (!response.ok) {
       throw new Error(`Failed to fetch models: ${response.status} ${response.statusText}`);
@@ -217,8 +222,19 @@ export class ModelCatalog {
       };
     });
 
-    if (useFileCache) this.writeCache(storageKey(url), models);
+    if (useFileCache) this.writeCache(storageKey(cacheBaseUrl), models);
     return models;
+  }
+
+  static async fetchModels(apiKey: string, baseUrl?: string, fetchImpl?: typeof fetch): Promise<CatalogModel[]> {
+    const url = (baseUrl || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
+    return this.fetchOpenAiList(apiKey, `${url}/models`, url, fetchImpl);
+  }
+
+  /** SiliconFlow's list takes `?sub_type=chat`; without it image and audio models clutter the picker. */
+  static async fetchSiliconFlowModels(apiKey: string, baseUrl?: string, fetchImpl?: typeof fetch): Promise<CatalogModel[]> {
+    const url = (baseUrl || SILICONFLOW_BASE_URL).replace(/\/+$/, '');
+    return this.fetchOpenAiList(apiKey, `${url}/models?sub_type=chat`, url, fetchImpl);
   }
 
   /**
