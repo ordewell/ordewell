@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ModelCatalog } from '../ModelCatalog';
+import { fetchAllProviderModels } from '../ProviderRouting';
 
 interface Seen {
   url: string;
@@ -86,5 +87,98 @@ describe('Cohere model catalog', () => {
     }) as unknown as typeof fetch;
     await ModelCatalog.fetchCohereModels('k', undefined, endless);
     expect(calls).toBe(10);
+  });
+});
+
+describe('DeepInfra model catalog', () => {
+  function deepInfraFetch(seen: Seen[], body: unknown): typeof fetch {
+    return (async (input: string | URL | Request, init?: RequestInit) => {
+      seen.push(seenRequest(input, init));
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as unknown as typeof fetch;
+  }
+
+  it('derives the list URL from the configured base and sends the bearer when present', async () => {
+    const cases: [string | undefined, string][] = [
+      [undefined, 'https://api.deepinfra.com/v1/models'],
+      ['https://api.deepinfra.com/v1/openai', 'https://api.deepinfra.com/v1/models'],
+      ['https://api.deepinfra.com/v1/openai/', 'https://api.deepinfra.com/v1/models'],
+      ['https://proxy.test/deepinfra', 'https://proxy.test/deepinfra/models'],
+    ];
+    for (const [base, expected] of cases) {
+      const seen: Seen[] = [];
+      await ModelCatalog.fetchDeepInfraModels('di-key', base, deepInfraFetch(seen, { data: [] }));
+      expect(seen[0].url).toBe(expected);
+      expect(seen[0].headers.authorization).toBe('Bearer di-key');
+    }
+
+    const seen: Seen[] = [];
+    await ModelCatalog.fetchDeepInfraModels('', 'https://api.deepinfra.com/v1/openai', deepInfraFetch(seen, { data: [] }));
+    expect('authorization' in seen[0].headers).toBe(false);
+  });
+
+  it('maps fields, falls back to max_tokens for the window, and converts per-million prices', async () => {
+    const seen: Seen[] = [];
+    const models = await ModelCatalog.fetchDeepInfraModels('di-key', undefined, deepInfraFetch(seen, {
+      data: [
+        {
+          id: 'meta-llama/Llama-3.3-70B-Instruct',
+          metadata: {
+            description: 'Llama 3.3 70B',
+            context_length: 131072,
+            max_tokens: 4096,
+            pricing: { input_tokens: 0.23, output_tokens: 0.4, cache_read_tokens: 0.1 },
+            tags: ['chat', 'recommended'],
+          },
+        },
+        {
+          id: 'fallback-window',
+          metadata: { description: 'Uses max_tokens', max_tokens: 2048, pricing: { input_tokens: 1.5, output_tokens: 3 }, tags: ['chat'] },
+        },
+        {
+          id: 'no-window-or-price',
+          metadata: { description: 'Plain', pricing: {}, tags: ['chat'] },
+        },
+      ],
+    }));
+    expect(models).toHaveLength(3);
+    expect(models.map((m) => [m.id, m.name, m.description, m.contextLength])).toEqual([
+      ['meta-llama/Llama-3.3-70B-Instruct', 'meta-llama/Llama-3.3-70B-Instruct', 'Llama 3.3 70B', 131072],
+      ['fallback-window', 'fallback-window', 'Uses max_tokens', 2048],
+      ['no-window-or-price', 'no-window-or-price', 'Plain', 0],
+    ]);
+    expect(Number(models[0].pricing.prompt) * 1_000_000).toBeCloseTo(0.23, 6);
+    expect(Number(models[0].pricing.completion) * 1_000_000).toBeCloseTo(0.4, 6);
+    expect(Number(models[1].pricing.prompt) * 1_000_000).toBeCloseTo(1.5, 6);
+    expect(Number(models[1].pricing.completion) * 1_000_000).toBeCloseTo(3, 6);
+    expect(models[2].pricing).toEqual({ prompt: '?', completion: '?' });
+  });
+
+  it('keeps only models whose metadata.tags is absent or includes chat', async () => {
+    const seen: Seen[] = [];
+    const models = await ModelCatalog.fetchDeepInfraModels('di-key', undefined, deepInfraFetch(seen, {
+      data: [
+        { id: 'image-model', metadata: { tags: ['image'] } },
+        { id: 'empty-tags', metadata: { tags: [] } },
+        { id: 'chat-tag', metadata: { tags: ['chat', 'text-generation'] } },
+        { id: 'no-tags', metadata: { description: 'no tags' } },
+        { id: 'no-metadata' },
+      ],
+    }));
+    expect(models.map((m) => m.id)).toEqual(['chat-tag', 'no-tags', 'no-metadata']);
+  });
+
+  it('is fetched by the provider fan-out using the default base URL', async () => {
+    const seen: Seen[] = [];
+    const { models, errors } = await fetchAllProviderModels({
+      apiKeys: { deepinfra: 'di-key' },
+      baseUrls: {},
+      fetchImpl: deepInfraFetch(seen, {
+        data: [{ id: 'deepinfra-model', metadata: { description: 'ok', context_length: 8192, tags: ['chat'] } }],
+      }),
+    });
+    expect(errors).toEqual({});
+    expect(seen[0].url).toBe('https://api.deepinfra.com/v1/models');
+    expect(models.deepinfra.map((m) => m.id)).toEqual(['deepinfra-model']);
   });
 });

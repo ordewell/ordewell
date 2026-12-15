@@ -157,6 +157,18 @@ export async function fetchAllProviderModels(
             opts.fetchImpl,
           ),
       ]);
+    } else if (provider === 'deepinfra') {
+      // Its list lives beside /openai, with metadata and per-million prices.
+      if (!opts.apiKeys[provider]) continue;
+      entries.push([
+        provider,
+        async () =>
+          ModelCatalog.fetchDeepInfraModels(
+            opts.apiKeys[provider],
+            opts.baseUrls[provider] || undefined,
+            opts.fetchImpl,
+          ),
+      ]);
     } else {
       const baseUrl = opts.baseUrls[provider];
       const apiKey = opts.apiKeys[provider];

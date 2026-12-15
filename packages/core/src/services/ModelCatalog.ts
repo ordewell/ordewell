@@ -104,6 +104,34 @@ const COHERE_BASE_URL = 'https://api.cohere.com/v1';
 /** With page_size=1000, ten pages is far more than the catalog holds. */
 const COHERE_MAX_PAGES = 10;
 
+interface DeepInfraMetadata {
+  description?: unknown;
+  context_length?: unknown;
+  max_tokens?: unknown;
+  pricing?: { input_tokens?: unknown; output_tokens?: unknown; cache_read_tokens?: unknown };
+  tags?: unknown;
+}
+
+interface DeepInfraModel {
+  id?: unknown;
+  metadata?: DeepInfraMetadata;
+}
+
+const DEEPINFRA_BASE_URL = 'https://api.deepinfra.com/v1/openai';
+
+/** DeepInfra lists models beside its chat endpoint, not under it. */
+function deepinfraModelsUrl(baseUrl?: string): string {
+  const base = (baseUrl || DEEPINFRA_BASE_URL).replace(/\/+$/, '');
+  return base.endsWith('/openai') ? `${base.slice(0, -'/openai'.length)}/models` : `${base}/models`;
+}
+
+/** Catalog prices are USD per token; DeepInfra's listing gives USD per million. */
+function perTokenPrice(value: unknown): string {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? String(value / 1_000_000)
+    : '?';
+}
+
 function positiveWindow(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined;
 }
@@ -310,6 +338,60 @@ export class ModelCatalog {
     }
 
     if (useFileCache) this.writeCache(storageKey(url), models);
+    return models;
+  }
+
+  /**
+   * DeepInfra's `GET /v1/models`: bearer optional, prices in USD per million,
+   * metadata.tags naming chat when the model serves chat (absent means unknown).
+   */
+  static async fetchDeepInfraModels(apiKey: string, baseUrl?: string, fetchImpl?: typeof fetch): Promise<CatalogModel[]> {
+    const base = (baseUrl || DEEPINFRA_BASE_URL).replace(/\/+$/, '');
+    const useFileCache = !fetchImpl;
+    if (useFileCache) {
+      const cached = this.readCache(storageKey(base));
+      if (cached) {
+        try {
+          return JSON.parse(cached) as CatalogModel[];
+        } catch { /* empty */ }
+      }
+    }
+
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const response = await (fetchImpl ?? fetch)(deepinfraModelsUrl(base), { headers });
+    if (!response.ok) {
+      throw new Error(`Failed to fetch models: ${response.status} ${response.statusText}`);
+    }
+    let raw: unknown;
+    try {
+      raw = await response.json();
+    } catch {
+      throw new Error('Failed to fetch models: invalid response body');
+    }
+    if (raw === null || typeof raw !== 'object' || !Array.isArray((raw as { data?: unknown }).data)) {
+      throw new Error('Failed to fetch models: unexpected response (no data list)');
+    }
+    const data = (raw as { data: DeepInfraModel[] }).data;
+    const models: CatalogModel[] = [];
+    for (const m of data) {
+      if (m === null || typeof m !== 'object' || typeof m.id !== 'string' || m.id === '') continue;
+      const metadata: DeepInfraMetadata = m.metadata && typeof m.metadata === 'object' ? m.metadata : {};
+      if (Array.isArray(metadata.tags) && !metadata.tags.includes('chat')) continue;
+      const pricing = metadata.pricing && typeof metadata.pricing === 'object' ? metadata.pricing : {};
+      models.push({
+        id: m.id,
+        name: m.id,
+        description: typeof metadata.description === 'string' ? metadata.description : '',
+        pricing: {
+          prompt: perTokenPrice(pricing.input_tokens),
+          completion: perTokenPrice(pricing.output_tokens),
+        },
+        contextLength: positiveWindow(metadata.context_length) ?? positiveWindow(metadata.max_tokens) ?? 0,
+      });
+    }
+
+    if (useFileCache) this.writeCache(storageKey(base), models);
     return models;
   }
 
