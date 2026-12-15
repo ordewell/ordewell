@@ -236,7 +236,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
   },
   minimax: {
     id: 'minimax', label: 'MiniMax', shortLabel: 'MiniMax',
-    defaultBaseUrl: 'https://api.minimax.chat/v1',
+    defaultBaseUrl: 'https://api.minimax.io/v1',
     apiKeyEnvVar: 'MINIMAX_API_KEY',
     detectEnvVars: ['MINIMAX_API_KEY'],
     secretStoreKey: 'minimaxKey',

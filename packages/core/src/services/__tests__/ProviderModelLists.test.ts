@@ -248,3 +248,22 @@ describe('Kimi model catalog', () => {
     ]);
   });
 });
+
+describe('MiniMax model catalog', () => {
+  it('defaults to api.minimax.io', async () => {
+    expect(VENDORS.minimax.defaultBaseUrl).toBe('https://api.minimax.io/v1');
+    const seen: Seen[] = [];
+    const fake = (async (input: string | URL | Request, init?: RequestInit) => {
+      seen.push(seenRequest(input, init));
+      return new Response(JSON.stringify({ data: [{ id: 'minimax-m1', name: 'MiniMax M1' }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const { models, errors } = await fetchAllProviderModels({
+      apiKeys: { minimax: 'mm-key' },
+      baseUrls: { minimax: VENDORS.minimax.defaultBaseUrl },
+      fetchImpl: fake,
+    });
+    expect(errors).toEqual({});
+    expect(seen[0].url).toBe('https://api.minimax.io/v1/models');
+    expect(models.minimax.map((m) => m.id)).toEqual(['minimax-m1']);
+  });
+});
