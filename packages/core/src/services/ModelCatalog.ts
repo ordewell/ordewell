@@ -32,7 +32,7 @@ interface OpenRouterModel {
   /** Novita's human-readable name; `title` merely repeats the id. */
   display_name?: string;
   description?: string;
-  pricing?: { prompt: string; completion: string };
+  pricing?: { prompt?: unknown; completion?: unknown };
   context_length?: number;
   // Other OpenAI-compatible servers name the window their own way: Groq
   // context_window, Mistral max_context_length, vLLM max_model_len, Novita
@@ -97,6 +97,11 @@ function statedName(m: OpenRouterModel): string {
     if (typeof value === 'string' && value !== '') return value;
   }
   return m.id;
+}
+
+/** A listing states prices as strings; nested objects (Novita's live shape) are not used. */
+function statedPrice(value: unknown): string {
+  return typeof value === 'string' ? value : '?';
 }
 
 function statedMaxOutput(m: OpenRouterModel): number | undefined {
@@ -277,8 +282,8 @@ export class ModelCatalog {
         name: statedName(m),
         description: m.description ?? '',
         pricing: {
-          prompt: m.pricing?.prompt ?? '?',
-          completion: m.pricing?.completion ?? '?',
+          prompt: statedPrice(m.pricing?.prompt),
+          completion: statedPrice(m.pricing?.completion),
         },
         contextLength: statedWindow(m),
         ...(maxOutput !== undefined ? { maxOutputTokens: maxOutput } : {}),
