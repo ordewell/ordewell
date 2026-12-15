@@ -310,9 +310,9 @@ ordewell.ai sees your IP address. The first time, a **privacy notice** says so
 before anything is sent, and the start that shows it sends nothing. To turn the
 check off, turn off **Check for new versions** in **Settings** (under **This
 app**), or set `ORDEWELL_NO_VERSION_CHECK=1`
-or `DO_NOT_TRACK=1` in the environment the app starts in, the same switches the
-other surfaces honor. Any one turns it off entirely: no notice, no request and
-no update line.
+or `DO_NOT_TRACK=1` in the environment the app starts in or in
+`~/.ordewell/.env`, the same switches the other surfaces honor. Any one turns it
+off entirely: no notice, no request and no update line.
 
 When a newer release exists, a **banner** says **Ordewell X is available. You
 have Y.** with **What's new** and **Later**, and the status bar keeps saying
