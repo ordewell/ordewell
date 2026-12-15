@@ -3,11 +3,31 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Escalation } from '@ordewell/core';
 import { IDLE_ACTIVITY } from '@ordewell/core/plan-utils';
 import { FrameStore } from '../../../frame/store';
-import { daemonHost, resetDaemonHosts } from '../../../session/DaemonHost';
+import { DaemonHost, daemonHost, resetDaemonHosts } from '../../../session/DaemonHost';
 import { fakeDaemon, ok, surfacePlan, surfaceTask } from '../../../session/__tests__/fakeDaemon';
 import { startAttention } from '../attention';
 
 const WORKSPACE = '/work/acme';
+const HELD_BY = {
+  ok: false,
+  status: 409,
+  error: 'Conflict',
+  data: {
+    ok: false,
+    error: 'held',
+    code: 'session_held',
+    sessionHeld: {
+      holder: {
+        hostId: 'v1',
+        pid: 1,
+        host: { kind: 'vscode' },
+        since: '2026-01-01T00:00:00.000Z',
+        heartbeatAt: '2026-01-01T00:00:00.000Z',
+        runnerGroups: [],
+      },
+    },
+  },
+} as const;
 const RUNNING_PLAN = surfacePlan([
   surfaceTask({ id: 't1', order: 1, title: 'Read the auth module', assignedRunner: 'claude-code' }),
 ], 'running');
@@ -180,5 +200,67 @@ describe('startAttention', () => {
       body: 'Add SSO login is no longer running.',
       sessionId: 's1',
     }));
+  });
+
+  it('notifies the first wait when a held read-only session starts running after being opened', async () => {
+    const saved: { run?: typeof WAITING_RUN } = {};
+    fakeDaemon({
+      'sessions.load': HELD_BY,
+      'sessions.get': () => ok({
+        meta: { id: 's1', goal: 'Add SSO login' },
+        plan: surfacePlan([], 'approved'),
+        ...(saved.run ? { run: saved.run } : {}),
+      }),
+    });
+    const notify = attachNotify();
+    const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
+    const host = new DaemonHost(WORKSPACE, async () => null, { watchMs: 20 });
+    offs.push(() => host.dispose());
+
+    await host.open('s1');
+    offs.push(startAttention(store.api, host));
+    notify.show.mockClear();
+
+    saved.run = WAITING_RUN;
+    await vi.waitFor(() => {
+      expect(notify.show).toHaveBeenCalledWith(expect.objectContaining({
+        id: EXISTING_WAIT.id,
+        sessionId: 's1',
+        taskId: 't1',
+      }));
+    });
+  });
+
+  it('stays quiet for waits already present when opening a held read-only session', async () => {
+    let run = WAITING_RUN;
+    fakeDaemon({
+      'sessions.load': HELD_BY,
+      'sessions.get': () => ok({
+        meta: { id: 's1', goal: 'Add SSO login' },
+        plan: { ...RUNNING_PLAN, pendingTasks: RUNNING_PLAN.tasks },
+        run,
+      }),
+    });
+    const notify = attachNotify();
+    const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
+    const host = new DaemonHost(WORKSPACE, async () => null, { watchMs: 20 });
+    offs.push(() => host.dispose());
+
+    offs.push(startAttention(store.api, host));
+    notify.show.mockClear();
+
+    await host.open('s1');
+    await tick();
+    expect(notify.show).not.toHaveBeenCalled();
+
+    run = { ...WAITING_RUN, escalations: [EXISTING_WAIT, NEW_WAIT] };
+    await vi.waitFor(() => {
+      expect(notify.show).toHaveBeenCalledTimes(1);
+      expect(notify.show).toHaveBeenCalledWith(expect.objectContaining({
+        id: NEW_WAIT.id,
+        sessionId: 's1',
+        taskId: 't1',
+      }));
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { attachedNames, DISCONNECTED_CLOSE_CODE } from '@ordewell/core/plan-utils';
+import { attachedNames, DISCONNECTED_CLOSE_CODE, EMPTY_RUN } from '@ordewell/core/plan-utils';
 import type { ConnectedMachine, PresenceFrame } from '@ordewell/core';
 import { parseMachines } from '../sessions';
 import type {
@@ -1112,7 +1112,7 @@ export class DaemonHost {
     for (const type of [...this.sticky.keys()]) if (!CATALOG.has(type)) this.sticky.delete(type);
     if (saved.conversation) this.view.reload(saved.conversation);
     this.showPlan(planOfSaved(saved.plan));
-    if (saved.run) this.emit({ type: 'runView', view: saved.run });
+    this.emit({ type: 'runView', view: saved.run ?? { ...EMPTY_RUN } });
     this.heldPlanner.clear();
     this.leaveHeldRunners();
     if (this.catalogRead) void this.agents.sessionChanged();
