@@ -303,15 +303,17 @@ function modelFor(write: AssignmentWrite, moved: boolean): ModelResult {
   const listedElsewhere = Object.entries(models).some(([other, list]) => other !== runner && list?.some((m) => m.modelId === id));
   if (same) {
     // Carried from a task on another runner, it was chosen for that one: it
-    // needs this one's listing, or nothing known against it. The allowlist
-    // never moves a model the writer left alone.
+    // needs this one's listing, or nothing known against it, and the allowlist
+    // does not move it. A part made from a task on the same runner is held to
+    // the allowlist, as before.
     const fits = !moved || !!listing(id) || (own.length === 0 && !listedElsewhere);
-    return { ok: true, assignment: fits ? settled(written) : refill(written.thinkingEffort) };
+    return { ok: true, assignment: fits && (moved || allows(id)) ? settled(written) : refill(written.thinkingEffort) };
   }
 
   if (writer === 'edit' || writer === 'user') {
-    // Allowlisted ids are kept even unlisted (ADR-0003, R1); an empty list is discovery that found nothing.
-    const offered = own.length === 0 || !!listing(id) || !!allowed?.includes(id);
+    // Allowlisted ids are kept even unlisted (ADR-0003, R1); an empty list is
+    // discovery that found nothing, so it disowns only what another runner lists.
+    const offered = !!listing(id) || !!allowed?.includes(id) || (own.length === 0 && !listedElsewhere);
     if (!offered) return { ok: false, error: `Runner "${runner}" does not offer model "${id}"` };
     // The allowlist binds what the planner writes, not the user's own pick (ADR-0003).
     if (writer === 'edit' && !allows(id)) return { ok: false, error: `Model "${id}" is excluded by the allowlist for runner "${runner}"` };
