@@ -1,4 +1,5 @@
 import type { Escalation } from '@ordewell/core';
+import { EMPTY_RUN } from '@ordewell/core/plan-utils';
 import type { HostState } from '@ordewell/ui';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { PLANNER_TAB } from '../../frame/layout';
@@ -58,7 +59,7 @@ export function startAttention(api: FrameApi, host: DaemonHost): Unregister {
     if (baseline) {
       // What already waits when a session opens is on screen: no notification for it.
       seen = ids;
-      baseline = false;
+      if (snapshot.state.run !== EMPTY_RUN) baseline = false;
     } else {
       for (const escalation of escalations) {
         if (seen.has(escalation.id)) continue;

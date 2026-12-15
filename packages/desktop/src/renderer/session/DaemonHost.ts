@@ -1,4 +1,4 @@
-import { attachedNames, DISCONNECTED_CLOSE_CODE } from '@ordewell/core/plan-utils';
+import { attachedNames, DISCONNECTED_CLOSE_CODE, EMPTY_RUN } from '@ordewell/core/plan-utils';
 import type { ConnectedMachine, PresenceFrame } from '@ordewell/core';
 import { parseMachines } from '../sessions';
 import type {
@@ -1115,10 +1115,6 @@ export class DaemonHost {
     this.taskLogs.clear();
     this.fresh = false;
     this.dock = null;
-    this.emit({ type: 'restoreChat' });
-    this.view.conversation.reset();
-    this.view.run.reset();
-    for (const type of [...this.sticky.keys()]) if (!CATALOG.has(type)) this.sticky.delete(type);
     this.update({
       disconnected: null,
       sessionId,
@@ -1127,9 +1123,13 @@ export class DaemonHost {
       readOnly: true,
       state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }),
     });
+    this.emit({ type: 'restoreChat' });
+    this.view.conversation.reset();
+    this.view.run.reset();
+    for (const type of [...this.sticky.keys()]) if (!CATALOG.has(type)) this.sticky.delete(type);
     if (saved.conversation) this.view.reload(saved.conversation);
     this.showPlan(planOfSaved(saved.plan));
-    if (saved.run) this.emit({ type: 'runView', view: saved.run });
+    this.emit({ type: 'runView', view: saved.run ?? { ...EMPTY_RUN } });
     this.leaveHeldPlanner();
     this.leaveHeldRunners();
     if (this.catalogRead) void this.agents.sessionChanged();
@@ -2406,14 +2406,14 @@ export class DaemonHost {
     this.leaveHeldPlanner();
     this.leaveHeldRunners();
     this.dock = null;
+    const same = sessionId === this.sessionId;
+    this.update({ sessionId, goal, opening: undefined, ...link, restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
     this.emit({ type: 'restoreChat' });
     this.view.conversation.reset();
     this.view.run.reset();
     this.sticky.delete('planUpdated');
     this.sticky.delete('runView');
     this.sticky.delete('children');
-    const same = sessionId === this.sessionId;
-    this.update({ sessionId, goal, opening: undefined, ...link, restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
     this.follow(sessionId);
     void this.readRunSettings(sessionId);
     // The pickers show this session's own planner (ADR-0085); before the chat is up its first detection reads it.
