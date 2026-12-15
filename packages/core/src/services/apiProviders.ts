@@ -166,7 +166,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
   },
   kimi: {
     id: 'kimi', label: 'Moonshot / Kimi', shortLabel: 'Kimi',
-    defaultBaseUrl: 'https://api.moonshot.cn/v1',
+    defaultBaseUrl: 'https://api.moonshot.ai/v1',
     apiKeyEnvVar: 'MOONSHOT_API_KEY',
     detectEnvVars: ['MOONSHOT_API_KEY'],
     secretStoreKey: 'kimiKey',
