@@ -95,6 +95,19 @@ const ANTHROPIC_VERSION = '2023-06-01';
 /** Pages of up to 1000 models: far more than the catalog holds, so only a runaway reaches it. */
 const ANTHROPIC_MAX_PAGES = 10;
 
+interface CohereModelsPage {
+  models?: { name?: unknown; context_length?: unknown }[];
+  next_page_token?: unknown;
+}
+
+const COHERE_BASE_URL = 'https://api.cohere.com/v1';
+/** With page_size=1000, ten pages is far more than the catalog holds. */
+const COHERE_MAX_PAGES = 10;
+
+function positiveWindow(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined;
+}
+
 const CACHE_KEY = 'model-catalog';
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
@@ -231,6 +244,69 @@ export class ModelCatalog {
       const next = body.last_id;
       if (body.has_more !== true || typeof next !== 'string' || next === '' || next === afterId) break;
       afterId = next;
+    }
+
+    if (useFileCache) this.writeCache(storageKey(url), models);
+    return models;
+  }
+
+  /**
+   * Cohere's `GET /v1/models`: a bearer key, `page_size` up to 1000, and a
+   * `next_page_token` cursor (20 a page by default).
+   */
+  static async fetchCohereModels(apiKey: string, baseUrl?: string, fetchImpl?: typeof fetch): Promise<CatalogModel[]> {
+    const url = (baseUrl || COHERE_BASE_URL).replace(/\/+$/, '');
+    const useFileCache = !fetchImpl;
+    if (useFileCache) {
+      const cached = this.readCache(storageKey(url));
+      if (cached) {
+        try {
+          return JSON.parse(cached) as CatalogModel[];
+        } catch { /* empty */ }
+      }
+    }
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    };
+    const doFetch = fetchImpl ?? fetch;
+    const models: CatalogModel[] = [];
+    const seenIds = new Set<string>();
+    const seenTokens = new Set<string>();
+    let pageToken: string | undefined;
+    for (let page = 0; page < COHERE_MAX_PAGES; page++) {
+      const query = `page_size=1000${pageToken ? `&page_token=${encodeURIComponent(pageToken)}` : ''}`;
+      const response = await doFetch(`${url}/models?${query}`, { headers });
+      if (!response.ok) {
+        throw new Error(`Failed to fetch models: ${response.status} ${response.statusText}`);
+      }
+      let body: CohereModelsPage;
+      try {
+        const raw = await response.json();
+        if (raw === null || typeof raw !== 'object' || !Array.isArray((raw as CohereModelsPage).models)) {
+          throw new Error('invalid');
+        }
+        body = raw as CohereModelsPage;
+      } catch {
+        throw new Error('Failed to fetch models: invalid response body');
+      }
+      for (const m of body.models ?? []) {
+        if (typeof m?.name !== 'string' || m.name === '') continue;
+        if (seenIds.has(m.name)) continue;
+        seenIds.add(m.name);
+        models.push({
+          id: m.name,
+          name: m.name,
+          description: '',
+          pricing: { prompt: '?', completion: '?' },
+          contextLength: positiveWindow(m.context_length) ?? 0,
+        });
+      }
+      const next = body.next_page_token;
+      if (typeof next !== 'string' || next === '' || seenTokens.has(next)) break;
+      seenTokens.add(next);
+      pageToken = next;
     }
 
     if (useFileCache) this.writeCache(storageKey(url), models);

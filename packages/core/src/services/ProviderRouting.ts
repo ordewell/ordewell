@@ -145,6 +145,18 @@ export async function fetchAllProviderModels(
             opts.fetchImpl,
           ),
       ]);
+    } else if (provider === 'cohere') {
+      // Its own bearer and paged body: ModelCatalog.fetchCohereModels.
+      if (!opts.apiKeys[provider]) continue;
+      entries.push([
+        provider,
+        async () =>
+          ModelCatalog.fetchCohereModels(
+            opts.apiKeys[provider],
+            opts.baseUrls[provider] || undefined,
+            opts.fetchImpl,
+          ),
+      ]);
     } else {
       const baseUrl = opts.baseUrls[provider];
       const apiKey = opts.apiKeys[provider];
