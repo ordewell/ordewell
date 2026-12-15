@@ -193,6 +193,46 @@ describe('Stash and merge, where a merge is held by the checkout', () => {
     expect(daemon.calls('plans.isolationMerge')).toEqual([]);
     expect(banner(store, 'changes.mergeAll')?.body).toMatch(/ops task #3 "Deploy" is running/);
   });
+
+  it('starts no second merge while one runs, from any button', async () => {
+    const merges: Array<() => void> = [];
+    const { daemon, store, host } = await setup(OVERLAP, null, {
+      'plans.isolationMerge': () => new Promise((resolve) => { merges.push(() => resolve(ok({ ok: true }))); }),
+    });
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    await act(async () => { first = stashAndMerge(store.api, host); });
+    await act(async () => { second = stashAndMerge(store.api, host); });
+    expect(daemon.calls('plans.mergePreflight')).toHaveLength(1);
+    expect(daemon.calls('git.stash')).toHaveLength(1);
+    expect(daemon.calls('plans.isolationMerge')).toHaveLength(1);
+    await act(async () => { for (const merged of merges) merged(); await Promise.all([first, second]); });
+    expect(daemon.calls('plans.isolationMerge')).toHaveLength(1);
+    expect(banner(store, 'changes.mergeAll')).toBeUndefined();
+  });
+
+  it('adds each Stash and merge\'s stash to the Restore my changes it offers, until the person restores them', async () => {
+    const shas = ['1'.repeat(40), '2'.repeat(40), '3'.repeat(40)];
+    let next = 0;
+    const { daemon, store, host } = await setup(OVERLAP, null, {
+      'git.stash': (_params, body) => ok({ repo: { repo: '.', branch: 'main' }, stash: { sha: shas[next++]!, message: (body as { message: string }).message } }),
+    });
+    await act(() => stashAndMerge(store.api, host));
+    await act(() => stashAndMerge(store.api, host));
+
+    const restore = store.getSnapshot().banners.filter((b) => b.id === 'changes.restoreStash');
+    expect(restore).toHaveLength(1);
+    expect(restore[0]!.body).toBe('Restore my changes gives back both stashes, the oldest first.');
+    await act(async () => { await restore[0]!.actions![0]!.run(); });
+    expect(daemon.calls('git.stashPop').map(([, body]) => (body as { stash: string }).stash)).toEqual([shas[0], shas[1]]);
+    expect(banner(store, 'changes.restoreStash')).toBeUndefined();
+
+    // Restored: the next offer gives back only its own.
+    await act(() => stashAndMerge(store.api, host));
+    expect(banner(store, 'changes.restoreStash')?.body).toBeUndefined();
+    await act(async () => { await banner(store, 'changes.restoreStash')!.actions![0]!.run(); });
+    expect(daemon.calls('git.stashPop').map(([, body]) => (body as { stash: string }).stash)).toEqual([shas[0], shas[1], shas[2]]);
+  });
 });
 
 describe('the session\'s Review & Merge all', () => {

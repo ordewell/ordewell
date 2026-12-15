@@ -280,4 +280,43 @@ describe('Stash and merge in Needs you', () => {
     expect(within(notice).queryByRole('button', { name: 'Stash and merge' })).not.toBeInTheDocument();
     expect(within(notice).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
   });
+
+  it('runs one at a time: while one merges, every Stash and merge and the gate\'s Merge all wait for it', async () => {
+    // As the daemon behaves: once stashed, the file is out of the way, and a second stash finds nothing to take.
+    let stashed = false;
+    const merges: Array<() => void> = [];
+    const { daemon } = await mount({
+      ...daemonFor(),
+      'plans.mergePreflight': () => ok(stashed ? { ...OVERLAP, repos: [{ repo: '.', branch: 'main', overlap: [], otherDirty: false }] } : OVERLAP),
+      'git.stash': (_params, body) => {
+        if (stashed) return { ok: false, status: 400, error: 'Nothing to stash.' };
+        stashed = true;
+        return ok({ repo: { repo: '.', branch: 'main' }, stash: { sha: SHA, message: (body as { message: string }).message } });
+      },
+      'plans.isolationMerge': () => new Promise((resolve) => { merges.push(() => resolve(ok({ ok: true }))); }),
+    }, viewWith(gate(CHANGES)));
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    const inbox = await screen.findByRole('region', { name: 'Waiting on you' });
+    const bar = within(inbox).getByRole('button', { name: /waiting on you/ });
+    if (bar.getAttribute('aria-expanded') === 'false') fireEvent.click(bar);
+    const name = 'Stash and merge: #2 Add SAML callback route';
+    const inboxButton = await within(inbox).findByRole('button', { name });
+
+    fireEvent.click(await within(itemOf(sidebar)).findByRole('button', { name }));
+    await waitFor(() => expect(daemon.calls('plans.isolationMerge')).toHaveLength(1));
+
+    expect(inboxButton).toBeDisabled();
+    expect(within(itemOf(sidebar)).getByRole('button', { name })).toBeDisabled();
+    expect(within(itemOf(sidebar)).getByRole('button', { name: 'Merge all: #2 Add SAML callback route' })).toBeDisabled();
+    expect(within(inbox).getByRole('button', { name: 'Merge all: #2 Add SAML callback route' })).toBeDisabled();
+    fireEvent.click(inboxButton);
+    await act(async () => { await Promise.resolve(); });
+    expect(daemon.calls('plans.isolationMerge')).toHaveLength(1);
+    expect(daemon.calls('git.stash')).toHaveLength(1);
+
+    await act(async () => { for (const merged of merges) merged(); });
+    await waitFor(() => expect(within(inbox).getByRole('button', { name })).toBeEnabled());
+    expect(within(itemOf(sidebar)).getByRole('button', { name: 'Merge all: #2 Add SAML callback route' })).toBeEnabled();
+    expect(daemon.calls('plans.isolationMerge')).toHaveLength(1);
+  });
 });

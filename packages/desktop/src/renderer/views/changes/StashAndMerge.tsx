@@ -6,7 +6,7 @@ import { useFrameState } from '../../frame/store';
 import { callDaemon, messageOf } from '../../session/daemon';
 import type { DaemonHost } from '../../session/DaemonHost';
 import { useSession } from '../../session/useSession';
-import { opsRunning, stashAndMerge } from './mergeAll';
+import { opsRunning, stashAndMerge, useStashMerging } from './mergeAll';
 import { parsePreflight, repoName, stashOffer } from './preflight';
 import './stashAndMerge.css';
 
@@ -23,7 +23,8 @@ export function StashAndMerge({ api, host, heldBy, label, listFiles = false, onD
   const changes = heldBy.some((b) => b.reason === 'uncommitted-changes');
   const key = JSON.stringify(heldBy);
   const [preflight, setPreflight] = useState<{ key: string; response?: MergePreflightResponse; error?: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  // One Stash and merge at a time, whichever of its buttons started it.
+  const busy = useStashMerging(host);
 
   useEffect(() => {
     if (!changes) return undefined;
@@ -44,11 +45,9 @@ export function StashAndMerge({ api, host, heldBy, label, listFiles = false, onD
   if (offer.kind === 'reason') return <p className="stash-merge-reason">{offer.reason}</p>;
 
   const run = async (): Promise<void> => {
-    setBusy(true);
     try {
       await stashAndMerge(api, host);
     } finally {
-      setBusy(false);
       onDone?.();
     }
   };

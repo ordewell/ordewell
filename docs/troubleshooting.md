@@ -294,10 +294,15 @@ merge automatically on, it looks again by itself and merges once they are gone.
 - **Desktop:** press **Stash and merge**. It is beside the merge gate in Needs
   you and in the planner's list of what waits on you, on the stopped notice,
   and in **Merge all…**. It sets aside only the overlapping files, in each
-  repository that has them, merges, then offers **Restore my changes**. If they
-  cannot be put back as they were, the stash is kept and named.
+  repository that has them, merges, then offers **Restore my changes**. A later
+  Stash and merge adds its stash to that offer, and Restore my changes gives
+  them all back, the oldest first. If they cannot be put back as they were, the
+  stash is kept and named. After a restart the offer is gone, but the stash is
+  not: the Git view lists it as `ordewell: before Merge all of <run>`, with
+  **Pop**.
 - **Terminal UI, command line, VS Code:** commit or stash those files yourself
-  (`git stash push -- <file>`), merge, then `git stash pop`.
+  (`git stash push --include-untracked -- <file>`, which also takes a new file
+  the run adds too), merge, then `git stash pop`.
 
 Where Stash and merge would not clear it, the desktop app says why in its place:
 

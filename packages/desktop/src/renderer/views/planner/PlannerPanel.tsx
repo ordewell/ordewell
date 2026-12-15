@@ -1,12 +1,13 @@
 import { useCallback, type FocusEvent } from 'react';
 import { MessageSquareText } from 'lucide-react';
-import { MergeHeldContext, type MergeHeld } from '@ordewell/ui';
+import { MergeHeldContext, MergeRunningContext, type MergeHeld } from '@ordewell/ui';
 import { LoadingState } from '@ordewell/ui/design';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { checkAgain, holderShort, joinedName, joinedShort } from '../../session/holder';
 import { ChatSurface, useSession } from '../../session/useSession';
 import { StashAndMerge } from '../changes/StashAndMerge';
+import { useStashMerging } from '../changes/mergeAll';
 import { PresenceBar } from '../presence/PresenceBar';
 
 /**
@@ -63,12 +64,15 @@ function HolderChip({ host, announce }: { host: DaemonHost; announce: (text: str
 function PlannerPanel({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.Element {
   // The chat's inbox lists the same merge gates as Needs you, and offers the same Stash and merge.
   const mergeHeld = useCallback((held: MergeHeld) => <StashAndMerge api={api} host={host} {...held} />, [api, host]);
+  const merging = useStashMerging(host);
   return (
     <div className="session-planner" data-autofocus tabIndex={-1} onFocus={toComposer}>
       <HolderChip host={host} announce={(text) => api.announce(text)} />
       <PresenceBar host={host} />
       <MergeHeldContext.Provider value={mergeHeld}>
-        <ChatSurface host={host} layout="conversation" />
+        <MergeRunningContext.Provider value={merging}>
+          <ChatSurface host={host} layout="conversation" />
+        </MergeRunningContext.Provider>
       </MergeHeldContext.Provider>
     </div>
   );

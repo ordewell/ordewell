@@ -19,3 +19,10 @@ export interface MergeHeld {
  * offers none (VS Code): the words alone say what holds it.
  */
 export const MergeHeldContext = createContext<((held: MergeHeld) => ReactNode) | null>(null);
+
+/**
+ * True while the host's own merge flow runs (Desktop's Stash and merge): an
+ * entry's Merge all waits for it, as a second merge of the same work would
+ * only be refused. False where the host has none.
+ */
+export const MergeRunningContext = createContext(false);

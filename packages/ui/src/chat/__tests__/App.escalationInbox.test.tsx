@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { Escalation, IsolationMergeBlock, RunView } from '@ordewell/core';
 import App from '../../test/ChatApp';
-import { MergeHeldContext, type MergeHeld } from '../mergeHeld';
+import { MergeHeldContext, MergeRunningContext, type MergeHeld } from '../mergeHeld';
 import { api, post } from './webview';
 
 /**
@@ -212,5 +212,19 @@ describe('a merge the user\'s checkout holds back, in the inbox', () => {
     expect(within(inbox()!).queryByRole('button', { name: /Clear it/ })).toBeNull();
     answerRefused(gate, true);
     expect(within(screen.getByRole('alert')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Dismiss']);
+  });
+
+  it('holds an entry\'s Merge all, and nothing else, while the host\'s own merge runs', () => {
+    const { rerender } = render(<MergeRunningContext.Provider value={true}><App /></MergeRunningContext.Provider>);
+    api.post.mockClear();
+    show({ ...gate, heldBy }, failed);
+    const mergeAll = screen.getByRole('button', { name: 'Merge all: #2 Redeploy' });
+    expect(mergeAll).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Retry: #1 Add rate limiting' })).toBeEnabled();
+    fireEvent.click(mergeAll);
+    expect(api.post.mock.calls.map(([m]) => m).filter((m) => m.type === 'answerEscalation')).toEqual([]);
+
+    rerender(<MergeRunningContext.Provider value={false}><App /></MergeRunningContext.Provider>);
+    expect(screen.getByRole('button', { name: 'Merge all: #2 Redeploy' })).toBeEnabled();
   });
 });

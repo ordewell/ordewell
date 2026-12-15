@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { AlertTriangle, Check, GitMerge } from 'lucide-react';
 import { AgentSettingsBadge, Badge, Icon } from '@ordewell/ui/design';
 import type { RunTask } from '@ordewell/core';
@@ -61,15 +62,27 @@ async function restore(api: FrameApi, stashes: Array<{ repo: string; sha: string
   return said;
 }
 
-function offerRestore(api: FrameApi, stashes: Array<{ repo: string; sha: string }>, merged: boolean): void {
+/**
+ * The stashes Restore my changes gives back, per window, oldest first. A later
+ * Stash and merge adds its own to them rather than taking the offer's place:
+ * the offer lasts until the person restores (or the window closes; the stash
+ * list in the Git view still has them).
+ */
+const unrestored = new WeakMap<FrameApi, Array<{ repo: string; sha: string }>>();
+
+function offerRestore(api: FrameApi, made: Array<{ repo: string; sha: string }>, merged: boolean): void {
+  const stashes = [...(unrestored.get(api) ?? []), ...made];
+  unrestored.set(api, stashes);
   const close = api.showBanner({
     id: 'changes.restoreStash',
     tone: merged ? 'info' : 'warning',
     title: merged ? 'The run merged. Your uncommitted changes are stashed.' : 'The run did not merge. Your uncommitted changes are stashed.',
+    ...(stashes.length > 1 ? { body: `Restore my changes gives back ${stashes.length === 2 ? 'both' : `all ${stashes.length}`} stashes, the oldest first.` } : {}),
     actions: [{
       label: 'Restore my changes',
       run: async () => {
         close();
+        if (unrestored.get(api) === stashes) unrestored.delete(api);
         const problems = await restore(api, stashes);
         if (problems.length === 0) { api.announce('Your changes are restored.'); return; }
         api.showBanner({ id: 'changes.restoreStash', tone: 'warning', title: 'Some changes could not be restored as they were', body: problems.join('\n') });
@@ -158,12 +171,47 @@ export async function mergeAll(api: FrameApi, host: DaemonHost, ask: Ask = confi
  * ask for. Nothing is stashed unless they clicked (ADR-0078 D3). Once nothing
  * is in the way it merges; where Stash is not offered now, it says why.
  */
-export function stashAndMerge(api: FrameApi, host: DaemonHost): Promise<void> {
-  return mergeAll(api, host, async (request) => {
-    const offered = request.choices.map((c) => c.id);
-    if (offered.includes('stash')) return 'stash';
-    if (offered.includes('merge')) return 'merge';
-    api.showBanner({ id: 'changes.mergeAll', tone: 'warning', title: 'Stash and merge is not offered now', body: request.detail ?? request.message });
-    return null;
-  });
+export async function stashAndMerge(api: FrameApi, host: DaemonHost): Promise<void> {
+  // One at a time per session: a second click would read the checkout the first has just cleared and merge again.
+  if (stashMerging(host)) return;
+  setStashMerging(host, true);
+  try {
+    await mergeAll(api, host, async (request) => {
+      const offered = request.choices.map((c) => c.id);
+      if (offered.includes('stash')) return 'stash';
+      if (offered.includes('merge')) return 'merge';
+      api.showBanner({ id: 'changes.mergeAll', tone: 'warning', title: 'Stash and merge is not offered now', body: request.detail ?? request.message });
+      return null;
+    });
+  } finally {
+    setStashMerging(host, false);
+  }
+}
+
+/** The sessions a Stash and merge runs in, and who redraws when one starts or ends. */
+const running = new Set<DaemonHost>();
+const listeners = new Set<() => void>();
+
+function stashMerging(host: DaemonHost): boolean {
+  return running.has(host);
+}
+
+function setStashMerging(host: DaemonHost, on: boolean): void {
+  if (on) running.add(host);
+  else running.delete(host);
+  for (const listener of [...listeners]) listener();
+}
+
+function subscribeStashMerging(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+/**
+ * True while a Stash and merge runs in the session: every Stash and merge
+ * button, and the Merge all of the items it would merge, wait for it, wherever
+ * they are drawn (Needs you, the planner's inbox, a refusal).
+ */
+export function useStashMerging(host: DaemonHost): boolean {
+  return useSyncExternalStore(subscribeStashMerging, () => stashMerging(host));
 }

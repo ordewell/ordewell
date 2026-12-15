@@ -7,6 +7,7 @@ import { useFrameState } from '../../frame/store';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { useSession } from '../../session/useSession';
 import { StashAndMerge } from '../changes/StashAndMerge';
+import { useStashMerging } from '../changes/mergeAll';
 import { all } from '../Stub';
 import { startAttention } from './attention';
 import { showEscalatedTask } from './escalationView';
@@ -91,6 +92,9 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
   // The popover is drawn by the title bar, outside the body that goes inert while the daemon is away (W15), so it stops itself.
   const away = useFrameState().readOnly;
   const readOnly = heldElsewhere || away;
+  // A Merge all beside a running Stash and merge would merge what it is merging: it waits.
+  const merging = useStashMerging(host);
+  const waits = (option: EscalationOption): boolean => merging && option.id === 'merge-all';
   const escalations = state.run.escalations ?? [];
   const [draft, setDraft] = useState<Draft | null>(null);
   const [note, setNote] = useState('');
@@ -214,7 +218,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                     </label>
                   )}
                   <span className="needs-actions">
-                    <button type="submit" className="needs-primary" autoFocus={!writing.note} disabled={readOnly || (writing.note === 'required' && !note.trim())}>
+                    <button type="submit" className="needs-primary" autoFocus={!writing.note} disabled={readOnly || waits(writing) || (writing.note === 'required' && !note.trim())}>
                       {writing.confirm ? `Yes, ${writing.label}` : writing.label}
                     </button>
                     <button type="button" onClick={() => setDraft(null)}>Cancel</button>
@@ -223,7 +227,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
               ) : (
                 <span className="needs-actions">
                   {escalation.options.map((option) => (
-                    <button key={option.id} type="button" aria-label={`${option.label}: ${itemTitle(escalation)}`} disabled={readOnly} onClick={() => choose(escalation, option)}>
+                    <button key={option.id} type="button" aria-label={`${option.label}: ${itemTitle(escalation)}`} disabled={readOnly || waits(option)} onClick={() => choose(escalation, option)}>
                       {option.label}
                     </button>
                   ))}
