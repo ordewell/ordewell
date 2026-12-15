@@ -1473,7 +1473,7 @@ export class DaemonHost {
         this.showSettings('Pick the planner, its model and its effort in Settings.');
         return;
       case '/allowlist':
-        this.showSettings('Pick the models each coding agent may use in Settings, under its row.');
+        this.showSettings('Pick the models the planner may assign to each coding agent in Settings, under its row.');
         return;
       case '/compact':
         await this.compact();

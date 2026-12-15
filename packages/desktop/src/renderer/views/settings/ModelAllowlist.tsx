@@ -57,7 +57,7 @@ const distinguishingLength = (id: string, peers: readonly Row[]): number => {
  * closes. An empty allowlist allows every model, so unticking the last one is
  * "All models" again, and `null` is how a write clears it. `models` is the
  * unfiltered catalog from `/api/models`; the allowlist only narrows what the
- * planner and the task pickers offer.
+ * planner may assign, never the user's own picks.
  */
 export function ModelAllowlist({ runnerName, models, ids, disabled, error, onCommit }: {
   runnerName: string;
@@ -278,7 +278,7 @@ export function ModelAllowlist({ runnerName, models, ids, disabled, error, onCom
             </div>
           )}
           <p id={hintId} className="settings-hint">
-            Untick every model to allow all of them. A pick the allowlist rules out is replaced by the first model ticked.
+            Untick every model to allow all of them. The planner may only assign ticked models; a planner pick off the allowlist is replaced by the first model ticked.
           </p>
         </div>
       )}
