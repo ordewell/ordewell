@@ -795,7 +795,8 @@ whichever of them started it: the keys, the planner `ordewell planner` or
 `/planner` saved there, so a new session in the desktop app starts with that pick
 too, and every other setting in it, such as `ORDEWELL_APPROVAL_ALLOW` or
 `ORDEWELL_NOTIFY_COMMAND`. It reads the file once, so restart the daemon after
-editing it (`ordewell stop --server`, or quit the desktop app).
+editing it (`ordewell stop --server`, or quit the desktop app if it started the
+daemon).
 A variable already exported in your shell, or in the environment the desktop app
 was started with, takes precedence over that file, and is never written to it.
 The desktop app itself reads only `ORDEWELL_NO_VERSION_CHECK` and `DO_NOT_TRACK`
@@ -853,7 +854,8 @@ Ordewell can run a command of yours whenever something new waits on you, so a ru
 can reach you away from the screen: a desktop notification, a chat message, a
 webhook. Ordewell sends nothing itself. Set the command once, as a list with the
 program first, either in `~/.ordewell/.env` or your shell (restart the daemon with
-`ordewell stop --server`, or quit the desktop app, to pick up a change), or as
+`ordewell stop --server`, or quit the desktop app if it started the daemon, to
+pick up a change), or as
 `ordewell.notifyCommand` in VS Code's user settings. VS Code reads only provider keys
 from `~/.ordewell/.env`.
 
