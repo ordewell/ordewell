@@ -576,6 +576,38 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group', () => {
       expect(run.tasks['task-2']).toBeUndefined();
     });
 
+    /** landedInApi's run merged by hand in api, then swept, every branch of it, by a second run's start. */
+    async function mergedByHandThenSwept() {
+      const { dir, iso, run, integration } = await landedInApi();
+      const landed = git(join(dir, 'api'), 'rev-parse', integration);
+      git(join(dir, 'api'), 'merge', '-q', '--no-edit', integration);
+      await iso.sweep(await iso.startRun(dir));
+      for (const repo of GROUP) expect(branches(join(dir, repo)), repo).not.toContain(integration);
+      return { dir, iso, run, integration, landed };
+    }
+
+    it('Merge all and its gate take a gone branch whose landed work HEAD holds as no work', async () => {
+      const { dir, iso, run } = await mergedByHandThenSwept();
+      const before = heads(dir);
+
+      expect(await iso.mergeBlocks!(run)).toEqual([]);
+      expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'merged' });
+
+      expect(heads(dir)).toEqual(before);
+    });
+
+    it('a task’s start remakes a gone branch whose landed work HEAD holds at the run’s last landing, so it stands on that work', async () => {
+      const { dir, iso, run, integration, landed } = await mergedByHandThenSwept();
+
+      await iso.prepare({ ...task(2, 'Web only'), repos: ['web'] }, run);
+      const { cwd } = await iso.prepare({ ...task(3, 'Api again'), repos: ['api'] }, run);
+
+      expect(git(join(dir, 'api'), 'rev-parse', integration)).toBe(landed);
+      expect(git(join(dir, 'web'), 'rev-parse', integration)).toBe(run.repos.find((repo) => repo.path === 'web')!.baseRef);
+      expect(readFileSync(join(cwd, 'api', 'route.ts'), 'utf8')).toBe('route\n');
+      expect(await iso.reviewDiff(run)).toContain('route.ts');
+    });
+
     /** A handed-off run whose one task landed in web alone, with web's and infra's integration branches deleted from under it. */
     async function goneBeforeTheLandedOne() {
       const dir = group();

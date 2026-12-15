@@ -188,7 +188,7 @@ describe('Stash and merge in Needs you', () => {
     kind: 'merge-gate',
     task: { id: 't2', ref: '#2', title: 'Add SAML callback route' },
     ...(heldBy ? { heldBy } : {}),
-    reason: 'Waits for Merge all: the work of #1 is not merged into your branch yet. It is held back because . has uncommitted changes to src/login.tsx; Ordewell looks again by itself and merges once that clears.',
+    reason: 'Waits for Merge all: the work of #1 is not merged into your branch yet. It is held back because your checkout has uncommitted changes to src/login.tsx; Ordewell looks again by itself and merges once that clears.',
     options: [{ id: 'merge-all', label: 'Merge all' }, { id: 'force-start', label: 'Force start', confirm: 'Start it anyway?' }],
   });
   const viewWith = (escalation: Escalation, tasks = PLAN.tasks.map((t) => runTask({ id: t.id, order: t.order, title: t.title }))): RunView => ({ ...RUN, tasks, escalations: [escalation] });

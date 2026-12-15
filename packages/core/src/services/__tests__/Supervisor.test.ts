@@ -13,7 +13,7 @@ describe('wakeUpDigest', () => {
       { kind: 'waiting_approval', taskId: 't3', at: 0, detail: 'Bash(npm publish)' },
       { kind: 'task_idle', taskId: 't4', at: 0, detail: 'no output since 2026-10-11T18:05:00.000Z' },
       { kind: 'landing_conflict', taskId: 't5', at: 0 },
-      { kind: 'auto_merge_stopped', taskId: 't6', at: 0, detail: 'it conflicts in .: a.ts' },
+      { kind: 'auto_merge_stopped', taskId: 't6', at: 0, detail: 'it conflicts in the user\'s checkout: a.ts' },
       { kind: 'usage_limit', taskId: 't7', taskIds: ['t7', 't8'], at: 0, runner: 'codex', resumeAt: null },
       { kind: 'run_finished', at: 0, detail: '5 of 8 tasks completed, 1 failed' },
     ];
@@ -25,7 +25,7 @@ describe('wakeUpDigest', () => {
       '- task #3 "Task t3" is waiting for approval: Bash(npm publish)',
       '- task #4 "Task t4" has gone quiet (no output since 2026-10-11T18:05:00.000Z)',
       '- task #5 "Task t5" finished, but its work conflicts and could not land',
-      '- automatic Merge all at the merge gate of task #6 "Task t6" stopped: it conflicts in .: a.ts; the gate waits for the user',
+      '- automatic Merge all at the merge gate of task #6 "Task t6" stopped: it conflicts in the user\'s checkout: a.ts; the gate waits for the user',
       '- codex\'s usage limit paused 2 tasks, which wait for a retry, as the reset time could not be read: #7 "Task t7" and #8 "Task t8"',
       '- the run finished: 5 of 8 tasks completed, 1 failed',
       'Since the last update:',
@@ -34,9 +34,9 @@ describe('wakeUpDigest', () => {
   });
 
   it('names an automatic Merge all at the run\'s end, which has no task, as the run\'s', () => {
-    const digest = wakeUpDigest({ attention: [{ kind: 'auto_merge_stopped', at: 0, detail: 'it conflicts in .: a.ts' }], sinceLast: [] }, describeTask);
+    const digest = wakeUpDigest({ attention: [{ kind: 'auto_merge_stopped', at: 0, detail: 'it conflicts in the user\'s checkout: a.ts' }], sinceLast: [] }, describeTask);
 
-    expect(digest.split('\n')[1]).toBe('- automatic Merge all at the end of the run stopped: it conflicts in .: a.ts; the run is handed over to the user to merge');
+    expect(digest.split('\n')[1]).toBe('- automatic Merge all at the end of the run stopped: it conflicts in the user\'s checkout: a.ts; the run is handed over to the user to merge');
   });
 
   it('names every task an automatic merge waits for, a wait that ends by itself', () => {

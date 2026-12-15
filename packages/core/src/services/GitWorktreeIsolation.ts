@@ -57,7 +57,7 @@ import { IsolationLocks } from './isolationLocks';
 import { IDENTITY_FIX, identityRefusal, lacksIdentity } from './gitIdentity';
 import { bootstrap, installDirs, isEnvFile, lexists, LINKED_ARTIFACTS, listDir, SetupCommandError } from './worktreeBootstrap';
 import { linkPath } from './worktreeLink';
-import { alsoLandedBy, carriedTipsIn, forgetReverted, freshLedger, isCarried, keepLandedOn, landedIn, landedTaskOf, landedTitleOf, landingsIn, landingsOf, mayHoldWorkIn, mergedIn, recordCarried, recordLanding, startedOlder } from './LandingLedger';
+import { alsoLandedBy, carriedTipsIn, forgetReverted, freshLedger, isCarried, keepLandedOn, landedIn, landedTaskOf, landedTitleOf, landingsIn, landingsOf, mayHoldWorkIn, mergedIn, recordCarried, recordedCommitsIn, recordLanding, startedOlder } from './LandingLedger';
 import { OLDER_RUN_REFUSAL } from './taskRevert';
 import { landingMessage, messageArgs, revertMessage, runMergeMessage, type LandingCommit, type LandingSubject } from './landingMessage';
 import { childDirs, groupPaths, hasGitEntry, workspaceRepoGroup } from './repoGroup';
@@ -1549,27 +1549,54 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   /**
-   * The repos whose integration branch is gone, every one of them a repo the
-   * run landed nothing in (ADR-0014). Where the run did land work in one, that
+   * The repos whose integration branch is gone, each with where it is made
+   * again (ADR-0014). Where the run landed work that HEAD does not hold, that
    * work went with its branch, and this refuses, before anything is changed in
    * any repo, rather than start over without it.
    */
-  private async goneIntegrations(run: IsolationRun): Promise<IsolationRepo[]> {
-    const gone: IsolationRepo[] = [];
-    for (const repo of run.repos) if (await this.integrationGone(repo)) gone.push(repo);
-    const lost = gone.find((repo) => mayHoldWorkIn(run, repo.path));
-    if (lost) throw new Error(`${integrationGoneNotice(lost.path, lost.integrationBranch)}. Nothing was changed.`);
+  private async goneIntegrations(run: IsolationRun): Promise<Array<{ repo: IsolationRepo; at: string }>> {
+    const gone: Array<{ repo: IsolationRepo; at: string }> = [];
+    for (const repo of run.repos) {
+      if (!(await this.integrationGone(repo))) continue;
+      const at = await this.goneBranchHeld(run, repo);
+      if (at === null) throw new Error(`${integrationGoneNotice(repo.path, repo.integrationBranch)}. Nothing was changed.`);
+      gone.push({ repo, at });
+    }
     return gone;
   }
 
   /**
-   * Each gone integration branch `goneIntegrations` found, made again at the
-   * run's start: what it held was the base, and the base is what it holds
-   * again, never HEAD, whose commits since are the user's.
+   * What a gone integration branch held, where nothing of it is lost: the run's
+   * start where the run landed nothing in the repo, or the newest commit the
+   * ledger names there where HEAD holds every one of them, as a hand merge and
+   * a sweep after it leave it. Null where it may have held work HEAD lacks.
    */
-  private async remakeIntegrations(gone: readonly IsolationRepo[]): Promise<void> {
-    for (const repo of gone) {
-      const made = await this.tryGit(repo.root, ['branch', repo.integrationBranch, repo.baseRef]);
+  private async goneBranchHeld(run: IsolationRun, repo: IsolationRepo): Promise<string | null> {
+    if (!mayHoldWorkIn(run, repo.path)) return repo.baseRef;
+    const commits = recordedCommitsIn(run, repo.path);
+    if (!commits || commits.length === 0) return null;
+    for (const commit of commits) if ((await this.isAncestor(repo.root, commit, 'HEAD')) !== 'yes') return null;
+    for (const newest of commits) {
+      let holdsAll = true;
+      for (const commit of commits) {
+        if (commit !== newest && (await this.isAncestor(repo.root, commit, newest)) !== 'yes') {
+          holdsAll = false;
+          break;
+        }
+      }
+      if (holdsAll) return newest;
+    }
+    return null;
+  }
+
+  /**
+   * Each gone integration branch `goneIntegrations` found, made again where
+   * it stood: at the run's start, or at the run's last commit the user has
+   * merged, never at HEAD, whose commits since are the user's.
+   */
+  private async remakeIntegrations(gone: ReadonlyArray<{ repo: IsolationRepo; at: string }>): Promise<void> {
+    for (const { repo, at } of gone) {
+      const made = await this.tryGit(repo.root, ['branch', repo.integrationBranch, at]);
       if (!made.ok) throw new Error(`git could not make ${repo.integrationBranch} again${repo.path === SELF_REPO ? '' : ` in ${repo.path}`}: ${made.stderr.trim()}`);
     }
   }
@@ -1767,8 +1794,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   /**
    * Repos whose integration branch holds commits their base does not; one git
    * cannot tell about is kept, so its merge says what is wrong. A branch that
-   * is gone holds no work where the run landed none, and is a refusal where it
-   * did (`gone`): that work has no branch left to merge from.
+   * is gone holds no work where the run landed none or HEAD holds all it
+   * landed, and is a refusal where it may not (`gone`): that work has no
+   * branch left to merge from.
    */
   private async reposWithWork(run: IsolationRun): Promise<{ repos: IsolationRepo[]; gone: IsolationMergeBlock[] }> {
     const repos: IsolationRepo[] = [];
@@ -1778,7 +1806,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       if (ahead.ok) {
         if (Number(ahead.stdout.trim()) > 0) repos.push(repo);
       } else if (!(await this.integrationGone(repo))) repos.push(repo);
-      else if (mayHoldWorkIn(run, repo.path)) gone.push({ repo: repo.path, reason: 'integration-gone', files: [], branch: repo.integrationBranch });
+      else if ((await this.goneBranchHeld(run, repo)) === null) gone.push({ repo: repo.path, reason: 'integration-gone', files: [], branch: repo.integrationBranch });
     }
     return { repos, gone };
   }

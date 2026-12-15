@@ -387,7 +387,7 @@ describe('what only a person can start', () => {
   it('says what a stopped automatic merge waits out in the user\'s checkout', () => {
     const blocked = [{ repo: '.', reason: 'uncommitted-changes' as const, files: ['x'] }];
     const [only] = listFor(gated, { unmerged: ['t1'], run: { id: 'r1', mergeWait: { stop: { outcome: 'blocked', blocked }, byItself: true, blocked, nextLookAt: 0 } } });
-    expect(only.reason).toBe('Waits for Merge all: the work of #1 is not merged into your branch yet. It is held back because . has uncommitted changes to x; Ordewell looks again by itself and merges once that clears.');
+    expect(only.reason).toBe('Waits for Merge all: the work of #1 is not merged into your branch yet. It is held back because your checkout has uncommitted changes to x; Ordewell looks again by itself and merges once that clears.');
   });
 
   it('carries what the user\'s checkout holds the merge back with, on the gate and on Merge all, so a surface can offer to clear it', () => {

@@ -2254,6 +2254,8 @@ const SCRIPT_ENDED: Record<ScriptResult, string> = {
   gated: 'waits at its merge gate.',
 };
 
+const stoppedIn = (repo: string): string => (repo === SELF_REPO ? 'the user\'s checkout' : repo);
+
 /** How a Merge all ended, in a clause: why it stopped, for a model or a run update to read. */
 export function mergeStopped(result: IsolationMergeResult): string {
   switch (result.outcome) {
@@ -2276,8 +2278,9 @@ export function mergeStopped(result: IsolationMergeResult): string {
       });
       return [...new Set(clauses)].join('; ') || overlap;
     }
-    case 'conflict': return `it conflicts in ${result.repo}${result.files?.length ? `: ${result.files.slice(0, 5).join(', ')}` : ''}`;
-    case 'failed': return `it failed in ${result.repo}`;
+    // A workspace that is one repo has it at ".", which no user calls it.
+    case 'conflict': return `it conflicts in ${stoppedIn(result.repo)}${result.files?.length ? `: ${result.files.slice(0, 5).join(', ')}` : ''}`;
+    case 'failed': return `it failed in ${stoppedIn(result.repo)}`;
   }
 }
 

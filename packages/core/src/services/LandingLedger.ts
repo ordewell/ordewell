@@ -75,6 +75,21 @@ export function mayHoldWorkIn(run: IsolationRun, repoPath: string): boolean {
     || Object.values(run.tasks).some((record) => record.repos[repoPath]?.changed === true);
 }
 
+/**
+ * Every commit the run put on its integration branch in a repo, by the ledger:
+ * its landings, a record's tip, the tips merges carried and its reverts'
+ * commits. Null where the ledger cannot say it names them all: a run that did
+ * not keep every landing from its start, or a landed record that changed the
+ * repo with no tip kept.
+ */
+export function recordedCommitsIn(run: IsolationRun, repoPath: string): string[] | null {
+  if (!run.keepsEveryLanding) return null;
+  const records = Object.values(run.tasks);
+  if (records.some((record) => record.status === 'merged' && record.repos[repoPath]?.changed === true && !record.repos[repoPath]?.landedTip)) return null;
+  const tips = records.flatMap((record) => record.repos[repoPath]?.landedTip ?? []);
+  return [...new Set([...integratedIn(run, repoPath), ...carriedTipsIn(run, repoPath).map(({ tip }) => tip), ...tips])];
+}
+
 /** The repos the ledger holds a task's merges in. */
 export const landedReposOf = (run: IsolationRun, taskId: string): string[] => Object.keys(run.landings?.[taskId] ?? {});
 

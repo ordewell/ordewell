@@ -255,8 +255,10 @@ that, a task that declared one repo left the others' branches at HEAD with no
 worktree of the run beside them, and a second run's sweep took them; Merge all
 then called each of those repos one git could not check. A branch that is gone
 anyway counts as no work where the run landed none, and is made again at that
-repo's `baseRef` when a task starts or a review reads it; where the run landed
-work, all of these refuse and name the repo and the branch (ADR-0013). Nothing
+repo's `baseRef` when a task starts or a review reads it, and so does one whose
+landed work HEAD already holds, made again at the run's newest commit there;
+where the run landed work HEAD lacks, all of these refuse and name the repo
+and the branch (ADR-0013). Nothing
 is deleted after a `blocked`, `conflict` or `failed` Merge all, even in the
 repos a part-way merge landed.
 

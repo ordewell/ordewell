@@ -4,7 +4,7 @@ import { createTask } from '../../models/Task';
 import {
   alsoLandedBy, carriedTipsIn, dependentsOf, forgetReverted, freshLedger, hasLandingIn, hasReverted, integratedIn, isCarried, keepLandedOn, landedIn,
   landedOnOf, landedReposOf, landedTaskOf, landedTitleOf, landedWork, landingsIn, landingsOf, marksRevertible, mayHaveLanded, mergedIn,
-  mayHoldWorkIn, recordCarried, recordLanding, recordlessRevertible, revertReach, startedOlder, unreadLanding,
+  mayHoldWorkIn, recordCarried, recordedCommitsIn, recordLanding, recordlessRevertible, revertReach, startedOlder, unreadLanding,
 } from '../LandingLedger';
 
 // The ledger's rules over plain runs: no git, no worktree, no fake isolation.
@@ -202,6 +202,24 @@ describe('mayHoldWorkIn', () => {
 
   it('answers yes for an older run, whose merges no record need name', () => {
     expect(mayHoldWorkIn(olderRun(), 'web')).toBe(true);
+  });
+});
+
+describe('recordedCommitsIn', () => {
+  it('names every landing, record tip, carried tip and revert commit in the repo, once each', () => {
+    const run = runOf({
+      landings: { t1: { web: ['a', 'b'], api: ['x'] } },
+      tasks: { t1: record('t1', 'merged', { web: { changed: true, landedTip: 'b' } }) },
+      carried: { t2: { web: ['c'] } },
+      revertCommits: { web: ['r'] },
+    });
+    expect(recordedCommitsIn(run, 'web')?.sort()).toEqual(['a', 'b', 'c', 'r']);
+    expect(recordedCommitsIn(run, 'infra')).toEqual([]);
+  });
+
+  it('cannot say for an older run, or a landed record that changed the repo with no tip kept', () => {
+    expect(recordedCommitsIn(olderRun({ landings: { t1: { web: ['a'] } } }), 'web')).toBeNull();
+    expect(recordedCommitsIn(runOf({ tasks: { t1: record('t1', 'merged', { web: { changed: true } }) } }), 'web')).toBeNull();
   });
 });
 

@@ -5,6 +5,7 @@ import { IDLE_ACTIVITY } from '@ordewell/core/plan-utils';
 import { FrameStore } from '../../../frame/store';
 import { DaemonHost, daemonHost, resetDaemonHosts } from '../../../session/DaemonHost';
 import { fakeDaemon, ok, surfacePlan, surfaceTask } from '../../../session/__tests__/fakeDaemon';
+import { checkAgain } from '../../../session/holder';
 import { startAttention } from '../attention';
 
 const WORKSPACE = '/work/acme';
@@ -200,6 +201,67 @@ describe('startAttention', () => {
       body: 'Add SSO login is no longer running.',
       sessionId: 's1',
     }));
+  });
+
+  it('does not notify Run ended when the session already shown is opened again while its run is live, and still notifies its end', async () => {
+    const daemon = fakeDaemon({
+      'sessions.load': ok({ ok: true, plan: surfacePlan(RUNNING_PLAN.tasks, 'approved'), goal: 'Add SSO login' }),
+    });
+    const notify = attachNotify();
+    const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
+    const host = daemonHost(WORKSPACE);
+
+    await host.open('s1');
+    daemon.push(
+      's1',
+      { type: 'connected', sessionId: 's1' },
+      { type: 'run_snapshot', sessionId: 's1', view: LIVE_RUN, stream: 'd1', seq: 0 },
+    );
+    await tick();
+
+    offs.push(startAttention(store.api, host));
+    notify.show.mockClear();
+
+    await host.open('s1');
+    daemon.push(
+      's1',
+      { type: 'connected', sessionId: 's1' },
+      { type: 'run_snapshot', sessionId: 's1', view: LIVE_RUN, stream: 'd2', seq: 0 },
+    );
+    await tick();
+    expect(notify.show).not.toHaveBeenCalled();
+
+    daemon.push(
+      's1',
+      { type: 'run_snapshot', sessionId: 's1', view: { ...LIVE_RUN, activity: IDLE_ACTIVITY }, stream: 'd2', seq: 1 },
+    );
+    await tick();
+    expect(notify.show).toHaveBeenCalledTimes(1);
+    expect(notify.show).toHaveBeenCalledWith(expect.objectContaining({ title: 'Run ended', sessionId: 's1' }));
+  });
+
+  it('does not notify Run ended when Check again reopens a held session whose run is live', async () => {
+    fakeDaemon({
+      'sessions.load': HELD_BY,
+      'sessions.get': () => ok({
+        meta: { id: 's1', goal: 'Add SSO login' },
+        plan: RUNNING_PLAN,
+        run: LIVE_RUN,
+      }),
+    });
+    const notify = attachNotify();
+    const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
+    const host = new DaemonHost(WORKSPACE, async () => null, { watchMs: 60_000 });
+    offs.push(() => host.dispose());
+
+    await host.open('s1');
+    await tick();
+    offs.push(startAttention(store.api, host));
+    notify.show.mockClear();
+
+    expect(await checkAgain(host, 's1')).toMatch(/^Checked again/);
+    await tick();
+    expect(notify.show).not.toHaveBeenCalled();
   });
 
   it('notifies the first wait when a held read-only session starts running after being opened', async () => {

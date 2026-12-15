@@ -654,7 +654,7 @@ describe('a merge result the pane did not ask for', () => {
   it('says why an automatic Merge all stopped, in the words of /merge', () => {
     const { state } = apply(withHandoff(), { type: 'runMessage', message: { type: 'isolation_merge', result: blocked, trigger: { kind: 'run_end' } }, sessionId: 's1' });
 
-    expect(lastMessage(state)).toMatchObject({ role: 'error', text: expect.stringContaining('Merged nothing, so every tree is as it was: . would conflict in a.ts') });
+    expect(lastMessage(state)).toMatchObject({ role: 'error', text: expect.stringContaining('Merged nothing, so every tree is as it was: your checkout would conflict in a.ts') });
   });
 
   it('adds no second line for an automatic Merge all that landed, which the transcript already says', () => {

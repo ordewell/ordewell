@@ -47,6 +47,15 @@ describe('blockNotice — one repo, one line', () => {
       .toBe(`api is on a detached HEAD; this run started on ${branch}`);
   });
 
+  it('calls a workspace that is one repo the user\'s checkout, never "."', () => {
+    expect(blockNotice({ repo: '.', reason: 'merge-in-progress', files: [] })).toBe('your checkout has a merge in progress');
+    expect(blockNotice({ repo: '.', reason: 'conflict', files: ['a.ts'] })).toBe('your checkout would conflict in a.ts');
+    expect(blockNotice({ repo: '.', reason: 'uncommitted-changes', files: ['x'] })).toBe('your checkout has uncommitted changes to x');
+    expect(blockNotice({ repo: '.', reason: 'partial-landing', files: [] })).toBe('your checkout holds part of a task whose landing could not be rolled back');
+    expect(blockNotice({ repo: '.', reason: 'git-error', files: [] })).toBe('git could not check your checkout');
+    expect(blockNotice({ repo: '.', reason: 'index-locked', files: [] })).toBe('another git process held your checkout\'s index lock (.git/index.lock)');
+  });
+
   it('names the repo and the branch that is gone with work the run landed there', () => {
     const branch = 'ordewell/r1/integration';
     expect(blockNotice({ repo: 'api', reason: 'integration-gone', files: [], branch }))
