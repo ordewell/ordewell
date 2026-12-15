@@ -97,9 +97,10 @@ export function userSpokeHere(deps: DefaultRunnerDeps & UnsavedDefaultDeps & {
  * the default in the settings file every surface shares, and the re-discovery
  * that tells this window what it now holds.
  */
-export interface EnabledRunnerDeps extends WindowRunnerDeps {
-  session: Pick<Session, 'enabledRunnerList' | 'chooseRunners'>;
-  settingsService: Pick<SettingsService, 'updateEnabledRunners'>;
+export interface EnabledRunnerDeps extends WindowRunnerDeps, UnsavedDefaultDeps {
+  config: Pick<VsCodeConfig, 'enabledRunners' | 'unsavedEnabledRunners'>;
+  session: Pick<Session, 'enabledRunnerList' | 'chooseRunners' | 'planState'>;
+  settingsService: Pick<SettingsService, 'updateEnabledRunners' | 'getEnabledRunners'>;
   sendRunnerAndModels: () => Promise<void>;
 }
 
@@ -120,6 +121,9 @@ async function chooseEnabled(
   // With no saved choice the defaults come from the install probe, so saving
   // before it answers would pin a list that predates the agents it found.
   await installedPlannerDetected();
+  // A default another surface saved first, which this window's watcher has not
+  // heard yet, must not become the base of this session's change.
+  keepUnsavedDefault(deps);
   const chosen = deps.settingsService.updateEnabledRunners(
     (saved) => change(deps.session.enabledRunnerList() ?? saved ?? deps.config.enabledRunners),
   );
