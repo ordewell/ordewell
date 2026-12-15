@@ -460,7 +460,12 @@ everything below applies per repo of the group.
   the base: a task's start and the review diff make it again at that repo's
   recorded `baseRef`, never at HEAD, whose commits since are the user's, and
   Merge all, its gate and the automatic merge count that repo as having no
-  work. Where the run did land work, the branch took it: each of them refuses,
+  work. Where the run landed work that HEAD holds, every commit the ledger
+  names there in HEAD (the user merged it by hand, and a sweep then took the
+  branch as merged), nothing is lost either: the branch is made again at the
+  newest of those commits, so the next task stands on that work, and Merge all
+  counts the repo as having no work. Where the run did land work HEAD lacks,
+  or may have, the branch took it: each of them refuses,
   naming the repo and the branch, and changes nothing: no other repo's gone
   branch is made again, and a retried task keeps its earlier attempt. A run
   saved before its ledger kept every landing cannot say it landed nothing, so
