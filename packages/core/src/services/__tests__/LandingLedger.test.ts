@@ -4,7 +4,7 @@ import { createTask } from '../../models/Task';
 import {
   alsoLandedBy, carriedTipsIn, dependentsOf, forgetReverted, freshLedger, hasLandingIn, hasReverted, integratedIn, isCarried, keepLandedOn, landedIn,
   landedOnOf, landedReposOf, landedTaskOf, landedTitleOf, landedWork, landingsIn, landingsOf, marksRevertible, mayHaveLanded, mergedIn,
-  recordCarried, recordLanding, recordlessRevertible, revertReach, startedOlder, unreadLanding,
+  mayHoldWorkIn, recordCarried, recordLanding, recordlessRevertible, revertReach, startedOlder, unreadLanding,
 } from '../LandingLedger';
 
 // The ledger's rules over plain runs: no git, no worktree, no fake isolation.
@@ -184,6 +184,24 @@ describe('mayHaveLanded', () => {
     expect(mayHaveLanded(olderRun({ tasks: { t1: { ...record('t1', 'kept'), readOnly: true } } }), tried)).toBe(false);
     expect(mayHaveLanded(olderRun(), createTask({ id: 't1', attempted: true, ops: true }))).toBe(false);
     expect(mayHaveLanded(olderRun(), createTask({ id: 't1', attempted: true, type: 'user' }))).toBe(false);
+  });
+});
+
+describe('mayHoldWorkIn', () => {
+  it('answers no for a repo a run that kept every landing put nothing in', () => {
+    expect(mayHoldWorkIn(runOf({ tasks: { t1: record('t1', 'merged', { api: { changed: true }, web: { changed: false } }) } }), 'web')).toBe(false);
+  });
+
+  it('answers yes for a landing, a record\'s tip, a carried tip, a revert commit or a changed record there', () => {
+    expect(mayHoldWorkIn(runOf({ landings: { t1: { web: ['a'] } } }), 'web')).toBe(true);
+    expect(mayHoldWorkIn(runOf({ tasks: { t1: record('t1', 'kept', { web: { landedTip: 'a' } }) } }), 'web')).toBe(true);
+    expect(mayHoldWorkIn(runOf({ carried: { t1: { web: ['c'] } } }), 'web')).toBe(true);
+    expect(mayHoldWorkIn(runOf({ revertCommits: { web: ['r'] } }), 'web')).toBe(true);
+    expect(mayHoldWorkIn(runOf({ tasks: { t1: record('t1', 'merged', { web: { changed: true } }) } }), 'web')).toBe(true);
+  });
+
+  it('answers yes for an older run, whose merges no record need name', () => {
+    expect(mayHoldWorkIn(olderRun(), 'web')).toBe(true);
   });
 });
 

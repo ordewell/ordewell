@@ -8,9 +8,9 @@
 // Part of childRunLifecycle.e2e: split by describe so CI's shards (vitest splits by file) balance. Helpers: childRunLifecycleKit.ts
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { dirname, join, resolve } from 'path';
 import { LeaseHost } from '../sessionLease';
 import { PendingApprovals } from '../PendingApprovals';
 import type { SlotPool } from '../SlotPool';
@@ -135,13 +135,18 @@ describe('a Continue (ADR-0055 D17)', () => {
     parent.stopExecution();
     await parent.stopSubtree();
     await vi.waitFor(() => expect(parent.planState?.isolation?.run.tasks.d.status).toBe('kept'));
-    // What a Continue opens on is gone for now, as a person's or a tool's branch surgery leaves it.
+    // What a Continue opens on cannot be read for now, as a person's or a tool's branch surgery leaves it. Broken, not
+    // gone: a branch gone where the run landed nothing is made again at its start, and the Continue would open.
     const integration = parent.planState?.isolation?.run.repos[0].integrationBranch ?? '';
     git(root, 'branch', '-m', integration, 'parked');
+    const broken = resolve(root, git(root, 'rev-parse', '--git-common-dir'), 'refs', 'heads', ...integration.split('/'));
+    mkdirSync(dirname(broken), { recursive: true });
+    writeFileSync(broken, 'not a commit\n');
 
     expect(await parent.execute({ command: 'retry_task', task: 'd', from: 'session', message: 'go on' }, { kind: 'user' })).toMatchObject({ ok: true });
     await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('failed'), { timeout: 20_000 });
     expect(childIdOf(parent, 'd')).toBe(child);
+    rmSync(broken);
     git(root, 'branch', '-m', 'parked', integration);
 
     expect(await parent.execute({ command: 'retry_task', task: 'd', from: 'session', message: 'go on' }, { kind: 'user' })).toMatchObject({ ok: true });
