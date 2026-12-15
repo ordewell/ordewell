@@ -164,7 +164,7 @@ describe('adversarial: a user-added task with a model off the allowlist (session
     };
   }
 
-  it('is replaced, its effort carried, and the user told', async () => {
+  it('is kept as chosen, its effort clamped to the model\'s variants, and the user told only of the effort', async () => {
     const onNotice = vi.fn();
     const session = makeSession({
       modelResolver: resolverFor(CLAUDE_CATALOG),
@@ -173,13 +173,34 @@ describe('adversarial: a user-added task with a model off the allowlist (session
     });
     session.loadPlan(planWith(), 'goal', testWorkspace, { persist: false });
 
-    await session.addTask({ title: 'Docs', prompt: 'write docs', assignedModel: { modelId: 'claude-sonnet-4-5', modelLabel: 'Sonnet', thinkingEffort: 'low' } });
+    await session.addTask({ title: 'Docs', prompt: 'write docs', assignedModel: { modelId: 'claude-sonnet-4-5', modelLabel: 'Sonnet', thinkingEffort: 'high' } });
+
+    const added = session.planTasks.at(-1)!;
+    expect(added.assignedModel).toMatchObject({ modelId: 'claude-sonnet-4-5', thinkingEffort: 'low', availableVariants: ['low'] });
+    expect(onNotice).toHaveBeenCalledWith(expect.objectContaining({ level: 'info', message: 'Task "Docs": effort high → low.' }));
+  });
+
+  it('replaces a model only another runner lists, its effort carried, and the user told', async () => {
+    const onNotice = vi.fn();
+    const catalog = { ...CLAUDE_CATALOG, codex: [{ modelId: 'gpt-5-codex', modelLabel: 'GPT-5 Codex', variants: [] }] };
+    const session = makeSession({
+      modelResolver: resolverFor(catalog),
+      onNotice,
+      settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off' }, modelAllowlist: { 'claude-code': ['claude-haiku-4-5'] } }),
+    });
+    session.loadPlan(planWith(), 'goal', testWorkspace, { persist: false });
+    // Discovery of a runner whose catalog lists a model Claude Code does not.
+    await session.setTaskRunner('t1', 'codex');
+    onNotice.mockClear();
+
+    // The model is listed only by another runner, so it provably cannot run on claude-code.
+    await session.addTask({ title: 'Docs', prompt: 'write docs', assignedRunner: 'claude-code', assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT-5 Codex' } });
 
     const added = session.planTasks.at(-1)!;
     expect(added.assignedModel).toMatchObject({ modelId: 'claude-haiku-4-5' });
     expect(onNotice).toHaveBeenCalledWith(expect.objectContaining({
       level: 'info',
-      message: expect.stringContaining('Task "Docs": model claude-sonnet-4-5 → claude-haiku-4-5'),
+      message: expect.stringContaining('Task "Docs": model gpt-5-codex → claude-haiku-4-5'),
     }));
   });
 

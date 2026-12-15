@@ -83,6 +83,21 @@ describe('resolveAssignment: a task moved to another runner', () => {
     expect(outcome.ok && outcome.adjustments).toEqual([]);
   });
 
+  it('keeps a moved model its new runner lists without the allowlist, for a user\'s move and a plan\'s', () => {
+    const shared = claudeTask({ assignedModel: { modelId: 'claude-sonnet-4-5', modelLabel: 'Sonnet', thinkingEffort: 'high', availableVariants: ['adaptive', 'low', 'high'] } });
+    const over: Partial<AssignmentCatalog> = {
+      modelsByRunner: { 'claude-code': CLAUDE_MODELS, codex: [...CODEX_MODELS, model('claude-sonnet-4-5', 'adaptive', 'low', 'high')] },
+      perRunnerAllowlist: { codex: ['gpt-5-codex'] },
+    };
+
+    const userMoved = edit('user', shared, { assignedRunner: 'codex' }, over);
+    expect(landed(userMoved).assignedModel).toEqual(shared.assignedModel);
+    expect(userMoved.ok && userMoved.adjustments).toEqual([]);
+
+    const planned = resolveAssignment({ writer: 'plan', task: { ...shared, assignedRunner: 'codex' }, before: shared, catalog: catalog(over) });
+    expect(landed(planned).assignedModel).toEqual(shared.assignedModel);
+  });
+
   it('keeps a mode the new runner also offers', () => {
     const modes = { 'claude-code': CLAUDE_MODES, codex: [...CODEX_MODES, { id: 'acceptEdits', label: 'Edit', description: '' }] };
     expect(landed(edit('user', claudeTask(), { assignedRunner: 'codex' }, { runnerModes: modes })).taskMode).toBe('acceptEdits');
@@ -156,6 +171,19 @@ describe('resolveAssignment: a new task', () => {
 
     expect(landed(outcome)).toMatchObject({ assignedModel: { modelId: 'gpt-5-codex' }, taskMode: 'agent' });
   });
+
+  it('refills a part made from a task on the same runner off the allowlist, carrying its effort, and names it', () => {
+    const from = claudeTask();
+    const part = { ...claudeTask({ id: 'p2', title: 'Part two' }), taskMode: undefined };
+
+    const outcome = resolveAssignment({ writer: 'edit', task: part, from, readOnly: false, catalog: catalog({ perRunnerAllowlist: { 'claude-code': ['claude-haiku-4-5'] } }) });
+
+    expect(landed(outcome).assignedModel).toEqual({ modelId: 'claude-haiku-4-5', modelLabel: 'CLAUDE-HAIKU-4-5', availableVariants: [] });
+    expect(outcome.ok && outcome.adjustments.map((a) => [a.field, a.from, a.to])).toEqual([
+      ['assignedModel', 'claude-sonnet-4-5', 'claude-haiku-4-5'],
+      ['thinkingEffort', 'adaptive', null],
+    ]);
+  });
 });
 
 describe('resolveAssignment: a model the writer names', () => {
@@ -163,18 +191,38 @@ describe('resolveAssignment: a model the writer names', () => {
   const sonnetToOpus = { assignedModel: { modelId: 'claude-sonnet-4-5', modelLabel: 'Sonnet', thinkingEffort: 'high' } };
   const haikuTask = () => claudeTask({ assignedModel: { modelId: 'claude-haiku-4-5', modelLabel: 'Haiku' } });
 
-  it('is refused off the allowlist for the planner\'s edit and the user\'s', () => {
-    for (const writer of ['edit', 'user'] as const) {
-      expect(edit(writer, haikuTask(), sonnetToOpus, allowlist)).toEqual({ ok: false, field: 'assignedModel', error: 'Model "claude-sonnet-4-5" is excluded by the allowlist for runner "claude-code"' });
-    }
+  it('is refused off the allowlist for the planner\'s edit', () => {
+    expect(edit('edit', haikuTask(), sonnetToOpus, allowlist)).toEqual({ ok: false, field: 'assignedModel', error: 'Model "claude-sonnet-4-5" is excluded by the allowlist for runner "claude-code"' });
   });
 
-  it('is replaced off the allowlist for a submitted plan and an added task, with its effort carried, and named', () => {
-    for (const writer of ['plan', 'userAdd'] as const) {
-      const outcome = resolveAssignment({ writer, task: claudeTask({ assignedModel: { modelId: 'claude-sonnet-4-5', modelLabel: 'Sonnet', thinkingEffort: 'high' } }), catalog: catalog(allowlist) });
-      expect(landed(outcome).assignedModel).toEqual({ modelId: 'claude-haiku-4-5', modelLabel: 'CLAUDE-HAIKU-4-5', availableVariants: [] });
-      expect(outcome.ok && outcome.adjustments.map((a) => [a.field, a.from, a.to])).toEqual([['assignedModel', 'claude-sonnet-4-5', 'claude-haiku-4-5'], ['thinkingEffort', 'high', null]]);
-    }
+  it('is accepted off the allowlist for the user\'s edit, with its effort held to the model\'s variants', () => {
+    const outcome = edit('user', haikuTask(), { assignedModel: { modelId: 'claude-sonnet-4-5', modelLabel: 'Sonnet', thinkingEffort: 'max' } }, allowlist);
+
+    expect(landed(outcome).assignedModel).toEqual({
+      modelId: 'claude-sonnet-4-5',
+      modelLabel: 'Sonnet',
+      thinkingEffort: 'high',
+      availableVariants: ['adaptive', 'low', 'high'],
+    });
+    expect(outcome.ok && outcome.adjustments).toEqual([{ taskId: 't1', title: 'Refactor PlanStore', field: 'thinkingEffort', from: 'max', to: 'high' }]);
+  });
+
+  it('is replaced off the allowlist for a submitted plan, with its effort carried, and named', () => {
+    const outcome = resolveAssignment({ writer: 'plan', task: claudeTask({ assignedModel: { modelId: 'claude-sonnet-4-5', modelLabel: 'Sonnet', thinkingEffort: 'high' } }), catalog: catalog(allowlist) });
+    expect(landed(outcome).assignedModel).toEqual({ modelId: 'claude-haiku-4-5', modelLabel: 'CLAUDE-HAIKU-4-5', availableVariants: [] });
+    expect(outcome.ok && outcome.adjustments.map((a) => [a.field, a.from, a.to])).toEqual([['assignedModel', 'claude-sonnet-4-5', 'claude-haiku-4-5'], ['thinkingEffort', 'high', null]]);
+  });
+
+  it('is kept as chosen off the allowlist for an added task, with its effort held to the model\'s variants', () => {
+    const outcome = resolveAssignment({ writer: 'userAdd', task: claudeTask({ assignedModel: { modelId: 'claude-sonnet-4-5', modelLabel: 'Sonnet', thinkingEffort: 'max' } }), catalog: catalog(allowlist) });
+
+    expect(landed(outcome).assignedModel).toEqual({
+      modelId: 'claude-sonnet-4-5',
+      modelLabel: 'Sonnet',
+      thinkingEffort: 'high',
+      availableVariants: ['adaptive', 'low', 'high'],
+    });
+    expect(outcome.ok && outcome.adjustments).toEqual([{ taskId: 't1', title: 'Refactor PlanStore', field: 'thinkingEffort', from: 'max', to: 'high' }]);
   });
 
   it('is written as it is for the runner\'s own /model, off the allowlist too', () => {
@@ -184,6 +232,7 @@ describe('resolveAssignment: a model the writer names', () => {
   it('is refused where the runner does not offer it, for the planner\'s edit and the user\'s', () => {
     for (const writer of ['edit', 'user'] as const) {
       expect(edit(writer, claudeTask(), { assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT' } })).toEqual({ ok: false, field: 'assignedModel', error: 'Runner "claude-code" does not offer model "gpt-5-codex"' });
+      expect(edit(writer, claudeTask(), { assignedModel: { modelId: 'claude-future', modelLabel: 'Future' } })).toEqual({ ok: false, field: 'assignedModel', error: 'Runner "claude-code" does not offer model "claude-future"' });
     }
   });
 
@@ -195,6 +244,13 @@ describe('resolveAssignment: a model the writer names', () => {
     expect(landed(unknown).assignedModel).toEqual({ modelId: 'claude-future', modelLabel: 'Future', thinkingEffort: 'weird' });
   });
 
+  it('is refilled where only another runner lists it, for an added task too, and named', () => {
+    const outcome = resolveAssignment({ writer: 'userAdd', task: claudeTask({ assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT', thinkingEffort: 'high' } }), catalog: catalog() });
+
+    expect(landed(outcome).assignedModel).toMatchObject({ modelId: 'claude-sonnet-4-5', thinkingEffort: 'high' });
+    expect(outcome.ok && outcome.adjustments.map((a) => [a.field, a.from, a.to])).toEqual([['assignedModel', 'gpt-5-codex', 'claude-sonnet-4-5']]);
+  });
+
   it('is accepted where it is allowlisted though discovery does not list it', () => {
     const future = { perRunnerAllowlist: { 'claude-code': ['claude-future'] } };
     expect(landed(edit('edit', claudeTask(), { assignedModel: { modelId: 'claude-future', modelLabel: 'Future' } }, future)).assignedModel?.modelId).toBe('claude-future');
@@ -203,6 +259,30 @@ describe('resolveAssignment: a model the writer names', () => {
   it('has its effort held to what the model offers', () => {
     const outcome = edit('user', claudeTask(), { assignedModel: { modelId: 'claude-sonnet-4-5', modelLabel: 'Sonnet', thinkingEffort: 'max' } });
     expect(landed(outcome).assignedModel?.thinkingEffort).toBe('high');
+  });
+});
+
+describe('resolveAssignment: a model listed only by another runner when this runner\'s discovery is empty', () => {
+  const emptyOwn = {
+    modelsByRunner: { 'claude-code': [], codex: CODEX_MODELS },
+    perRunnerAllowlist: { 'claude-code': ['claude-haiku-4-5'] },
+  };
+
+  it('is refused for a planner edit and a user edit, as a model the runner does not offer', () => {
+    for (const writer of ['edit', 'user'] as const) {
+      expect(edit(writer, claudeTask(), { assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT' } }, emptyOwn))
+        .toEqual({ ok: false, field: 'assignedModel', error: 'Runner "claude-code" does not offer model "gpt-5-codex"' });
+      expect(edit(writer, claudeTask(), { assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT' } }, { modelsByRunner: { 'claude-code': [], codex: CODEX_MODELS } }))
+        .toEqual({ ok: false, field: 'assignedModel', error: 'Runner "claude-code" does not offer model "gpt-5-codex"' });
+    }
+  });
+
+  it('is still refilled for an added task, and a model no runner lists still stands', () => {
+    const added = resolveAssignment({ writer: 'userAdd', task: claudeTask({ assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT' } }), catalog: catalog(emptyOwn) });
+    expect(landed(added).assignedModel?.modelId).toBe('claude-haiku-4-5');
+    expect(added.ok && added.adjustments.map((a) => [a.field, a.from, a.to])).toEqual([['assignedModel', 'gpt-5-codex', 'claude-haiku-4-5']]);
+
+    expect(landed(edit('user', claudeTask(), { assignedModel: { modelId: 'claude-future', modelLabel: 'Future' } }, emptyOwn)).assignedModel?.modelId).toBe('claude-future');
   });
 });
 
