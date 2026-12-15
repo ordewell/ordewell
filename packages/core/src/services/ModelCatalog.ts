@@ -69,6 +69,17 @@ function statedWindow(m: OpenRouterModel): number {
   return 0;
 }
 
+interface AnthropicModelsPage {
+  data?: { id?: string; display_name?: string }[];
+  has_more?: boolean;
+  last_id?: string | null;
+}
+
+const ANTHROPIC_BASE_URL = 'https://api.anthropic.com/v1';
+const ANTHROPIC_VERSION = '2023-06-01';
+/** Pages of up to 1000 models: far more than the catalog holds, so only a runaway reaches it. */
+const ANTHROPIC_MAX_PAGES = 10;
+
 const CACHE_KEY = 'model-catalog';
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
@@ -124,6 +135,60 @@ export class ModelCatalog {
         ...(inputs ? { inputs } : {}),
       };
     });
+
+    if (useFileCache) this.writeCache(storageKey(url), models);
+    return models;
+  }
+
+  /**
+   * Anthropic's `GET /v1/models`: it wants `anthropic-version` (a request
+   * without it is a 400 before the key is read), the key in `x-api-key` (an
+   * OAuth token, `sk-ant-oat…`, is a bearer instead; never both), and answers
+   * a page at a time, `has_more` with `last_id` to ask the next from.
+   */
+  static async fetchAnthropicModels(apiKey: string, baseUrl?: string, fetchImpl?: typeof fetch): Promise<CatalogModel[]> {
+    const url = (baseUrl || ANTHROPIC_BASE_URL).replace(/\/+$/, '');
+    const useFileCache = !fetchImpl;
+    if (useFileCache) {
+      const cached = this.readCache(storageKey(url));
+      if (cached) {
+        try {
+          return JSON.parse(cached) as CatalogModel[];
+        } catch { /* empty */ }
+      }
+    }
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'anthropic-version': ANTHROPIC_VERSION,
+    };
+    if (apiKey.startsWith('sk-ant-oat')) headers.Authorization = `Bearer ${apiKey}`;
+    else headers['x-api-key'] = apiKey;
+
+    const doFetch = fetchImpl ?? fetch;
+    const models: CatalogModel[] = [];
+    let afterId: string | undefined;
+    for (let page = 0; page < ANTHROPIC_MAX_PAGES; page++) {
+      const query = `limit=1000${afterId ? `&after_id=${encodeURIComponent(afterId)}` : ''}`;
+      const response = await doFetch(`${url}/models?${query}`, { headers });
+      if (!response.ok) {
+        throw new Error(`Failed to fetch models: ${response.status} ${response.statusText}`);
+      }
+      const body = (await response.json()) as AnthropicModelsPage;
+      for (const m of body.data ?? []) {
+        if (typeof m?.id !== 'string' || m.id === '') continue;
+        models.push({
+          id: m.id,
+          name: m.display_name || m.id,
+          description: '',
+          pricing: { prompt: '?', completion: '?' },
+          contextLength: 0,
+        });
+      }
+      const next = body.last_id;
+      if (body.has_more !== true || typeof next !== 'string' || next === '' || next === afterId) break;
+      afterId = next;
+    }
 
     if (useFileCache) this.writeCache(storageKey(url), models);
     return models;
