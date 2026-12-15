@@ -160,6 +160,9 @@ export interface RewindTargetView {
   timestamp: string;
 }
 
+/** Runner ids toggled, and whether each was switched on. */
+export type PickedRunners = Record<string, boolean>;
+
 /** The daemon's runner row, as `getRunners` hands it over — auth included, never restated. */
 export type RunnerView = RunnersResponse['runners'][number];
 
@@ -633,6 +636,8 @@ export interface TuiState {
   plannerModels: Record<string, { model: string; effort?: string }>;
   /** A planner picked with no session yet, which the first message opens with (ADR-0085). */
   pickedPlanner: (PickedPlanner & { before: PickedPlanner | null }) | null;
+  /** Runners toggled with no session yet, which the first message opens with (ADR-0086). */
+  pickedRunners: PickedRunners | null;
   /** How many AI tasks run at once, as the daemon reports it. */
   maxParallel: number;
   configuredProviders: AiProvider[];
@@ -999,6 +1004,7 @@ export const STATE_SCOPE = {
   unusedPlanningKey: 'workspace',
   plannerModels: 'workspace',
   pickedPlanner: 'session',
+  pickedRunners: 'session',
   maxParallel: 'workspace',
   configuredProviders: 'workspace',
   customEndpoint: 'workspace',
@@ -1123,6 +1129,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     unusedPlanningKey: '',
     plannerModels: {},
     pickedPlanner: null,
+    pickedRunners: null,
     maxParallel: DEFAULT_MAX_PARALLEL,
     configuredProviders: [],
     customEndpoint: '',

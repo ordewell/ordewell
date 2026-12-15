@@ -1197,6 +1197,13 @@ export interface LegacyPlanState {
   runSettings?: RunSettings;
   /** The session's own planner choice (ADR-0085); absent on a plan saved before it existed, which opens with the default. Never sent to a surface. */
   planner?: SessionPlannerChoice;
+  /**
+   * The session's own enabled-runner list (ADR-0086): what it offers its
+   * planner and checks the plan against. Absent on a plan saved before it
+   * existed, or by a session that never held one, which follows the host's
+   * default. Not {@link runners}, the first turn's set. Never sent to a surface.
+   */
+  enabledRunners?: RunnerId[];
   /** What supervision remembers across a daemon restart (ADR-0029); absent on plans saved before it existed. */
   supervision?: SupervisionSnapshot;
   tasks: Task[];

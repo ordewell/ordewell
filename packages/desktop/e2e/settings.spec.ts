@@ -4,12 +4,16 @@
  * switching a runner must not wait for that agent to answer again.
  */
 import { expect, test } from '@playwright/test';
+import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { appEnv, closeApp, freePort, launchApp, makeSandbox, openFolder, removeSandbox, runnersKnown, untilListening, type Sandbox } from './fixtures';
+import { appEnv, closeApp, freePort, launchApp, makeSandbox, openFolder, removeSandbox, runnersKnown, startMock, untilListening, type Sandbox } from './fixtures';
+import { savedSessions } from './firstRunHarness';
 
 /** How long the slow agent takes to answer anything: long enough that a wait on it shows, short of the 8 s probe bound. */
 const SLOW_SECONDS = 5;
+/** A goal bench/live's desktop-e2e persona plans. */
+const GOAL = 'Add greeting and farewell modules';
 
 /** OpenCode, installed in the sandbox's PATH, answering every command after {@link SLOW_SECONDS}. */
 function slowOpenCode(env: Record<string, string>): void {
@@ -36,8 +40,12 @@ test('Settings opens and switches a runner at once on a host with a slow agent',
   const sandbox = makeSandbox('ordewell-desktop-settings-');
   const daemonPort = await freePort();
   let app: Awaited<ReturnType<typeof launchApp>> | undefined;
+  let mock: ChildProcess | undefined;
   try {
-    const env = appEnv(sandbox, daemonPort, 0, { noProvider: true });
+    // A planner, so the session's first message can be sent.
+    const started = await startMock();
+    mock = started.process;
+    const env = appEnv(sandbox, daemonPort, started.port);
     slowOpenCode(env);
     // A saved choice, as any user who has switched a runner once has.
     fs.mkdirSync(path.join(sandbox.home, '.ordewell'), { recursive: true });
@@ -57,18 +65,35 @@ test('Settings opens and switches a runner at once on a host with a slow agent',
     await expect(openCode).not.toBeChecked();
     await expect(openCode).toBeEnabled();
 
-    // The switch shows as it is clicked, and its write is all it waits for.
+    // The session has had no message, so the switch is held in the window
+    // (ADR-0086): it shows as it is clicked and waits for no agent's probe.
     await openCode.click();
     await expect(openCode).toBeChecked({ timeout: 1_000 });
-    await expect.poll(() => enabledRunners(sandbox), { timeout: 5_000 }).toEqual(['claude-code', 'opencode']);
-    await expect(openCode).toBeEnabled({ timeout: 5_000 });
+    await expect(openCode).toBeEnabled({ timeout: SLOW_SECONDS * 1_000 });
+    expect(enabledRunners(sandbox)).toEqual(['claude-code']);
 
     await openCode.click();
     await expect(openCode).not.toBeChecked({ timeout: 1_000 });
-    await expect.poll(() => enabledRunners(sandbox), { timeout: 5_000 }).toEqual(['claude-code']);
+    await expect(openCode).toBeEnabled({ timeout: SLOW_SECONDS * 1_000 });
+
+    await openCode.click();
+    await expect(openCode).toBeChecked({ timeout: 1_000 });
+    await expect(openCode).toBeEnabled({ timeout: SLOW_SECONDS * 1_000 });
     await expect(settings.locator('.settings-error')).toHaveCount(0);
+    expect(enabledRunners(sandbox)).toEqual(['claude-code']);
+
+    // The first message starts the session with the held switch, and the default follows it.
+    const editor = page.getByRole('main', { name: 'Centre' });
+    await editor.getByRole('tab', { name: /Planner/ }).click();
+    const composer = editor.getByRole('textbox', { name: 'Message the planner' });
+    await composer.fill(GOAL);
+    await composer.press('Enter');
+    await expect.poll(() => savedSessions(sandbox.repo).map((text) => (JSON.parse(text) as { plan?: { enabledRunners?: unknown } }).plan?.enabledRunners), { timeout: 60_000 })
+      .toEqual([['claude-code', 'opencode']]);
+    await expect.poll(() => enabledRunners(sandbox), { timeout: 30_000 }).toEqual(['claude-code', 'opencode']);
   } finally {
     await closeApp(app);
+    mock?.kill();
     await untilListening(daemonPort, false);
     removeSandbox(sandbox);
   }

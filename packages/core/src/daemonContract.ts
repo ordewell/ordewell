@@ -356,6 +356,11 @@ export interface PrdResponse {
 export interface RunnerEntry {
   id: string;
   name: string;
+  /**
+   * Whether it is on in the list the request named (ADR-0086): the session's
+   * own for a `sessionId` the daemon holds, else the default a new session
+   * starts with.
+   */
   enabled: boolean;
   /**
    * False when the CLI is installed but Ordewell cannot start it — a Windows
@@ -450,6 +455,8 @@ export interface AddAccountRequest {
   id?: string;
   /** An existing folder, absolute or `~/`; absent creates `~/.ordewell/accounts/<runner>/<id>`. */
   home?: string;
+  /** The session it was added from: its runner goes on there too, when the daemon holds it, as well as in the default (ADR-0086). */
+  sessionId?: string;
 }
 
 /**

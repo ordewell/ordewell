@@ -80,6 +80,7 @@ describe('VS Code and a session another host holds', () => {
       setCurrentPlan: (p) => { current = p; },
       getCurrentGoal: () => 'build me a parser',
       setCurrentGoal: () => {},
+      seedRunners: () => {},
       workspaceRoot: () => workspace,
       log: () => {},
       warn,

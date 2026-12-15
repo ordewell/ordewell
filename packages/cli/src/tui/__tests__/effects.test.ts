@@ -1497,6 +1497,8 @@ describe('settings', () => {
       type: 'runnersLoaded',
       runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true, auth }],
       orchestratorModel: 'm/1',
+      // Read with no session named, so it is the default's list (ADR-0086).
+      sessionId: null,
     });
   });
 
@@ -1512,7 +1514,7 @@ describe('settings', () => {
     }, h.deps);
     expect(h.api.setRunnerEnabled.mock.calls).toEqual([['claude-code', false], ['opencode', true]]);
     expect(types(h.actions).filter((t) => t === 'runnersLoaded')).toHaveLength(1);
-    expect(h.actions).toContainEqual({ type: 'notice', message: 'Runners enabled: OpenCode.' });
+    expect(h.actions).toContainEqual({ type: 'notice', message: 'Runners enabled: OpenCode.', sessionId: null });
   });
 
   // A switch changes only the saved set: asking every agent again would hold
@@ -2228,6 +2230,7 @@ describe('conversation fork and rewind effects', () => {
       { type: 'sessionForked', sessionId: 'session-fork', goal: 'build me a parser' },
       { type: 'chatRestored', history, sessionId: 'session-fork' },
       { type: 'planUpdated', plan, sessionId: 'session-fork' },
+      expect.objectContaining({ type: 'runnersLoaded', sessionId: 'session-fork' }),
       { type: 'settingsLoaded', settings: {}, read: 1, sessionId: 'session-fork' },
       { type: 'notice', message: expect.stringMatching(/Forked session-1.*session-fork/) },
     ]);
@@ -2272,6 +2275,7 @@ describe('conversation fork and rewind effects', () => {
       { type: 'sessionForked', sessionId: 'session-fork', goal: 'build me a parser' },
       { type: 'chatRestored', history, sessionId: 'session-fork' },
       { type: 'planUpdated', plan, sessionId: 'session-fork' },
+      expect.objectContaining({ type: 'runnersLoaded', sessionId: 'session-fork' }),
       { type: 'settingsLoaded', settings: {}, read: 1, sessionId: 'session-fork' },
       { type: 'inputPrefilled', text: 'JSON only', sessionId: 'session-fork' },
       { type: 'notice', message: expect.stringMatching(/session-1.*session-fork.*from before that message.*original is kept.*\/sessions.*ready to edit and resend/) },
@@ -3299,5 +3303,37 @@ describe('the welcome repositories and branches', () => {
 
     expect(h.actions).toContainEqual({ type: 'isolationPreviewLoaded', preview: ready, read: 2 });
     expect(h.actions).toContainEqual({ type: 'isolationPreviewLoaded', preview: { status: 'no-repo', repos: [], shared: [] }, read: 1 });
+  });
+});
+
+describe('the session the runner list effects name (ADR-0086)', () => {
+  it('reads and toggles that session\'s list', async () => {
+    const h = harness();
+
+    await runEffect({ type: 'setRunnerEnabled', runner: 'opencode', enabled: false, sessionId: 's1' }, h.deps);
+
+    expect(h.api.setRunnerEnabled).toHaveBeenCalledWith('opencode', false, 's1');
+    expect(h.api.getRunners).toHaveBeenCalledWith(undefined, { cached: true, sessionId: 's1' });
+  });
+
+  it('adds an account in it, so the new runner is switched on there', async () => {
+    const account = { runnerId: 'claude-code:work', name: 'Claude Code (Work)', home: '/h', auth: { state: 'signed-in' } };
+    const h = harness({ addAccount: vi.fn().mockResolvedValue({ account, accounts: [], agents: [] }) });
+
+    await runEffect({ type: 'addAccount', request: { runner: 'claude-code', label: 'Work' }, sessionId: 's1' }, h.deps);
+
+    expect(h.api.addAccount).toHaveBeenCalledWith({ runner: 'claude-code', label: 'Work', sessionId: 's1' });
+    expect(h.api.getRunners).toHaveBeenCalledWith(undefined, { sessionId: 's1' });
+  });
+
+  it('says so when a session it opened cannot read its list', async () => {
+    const h = harness({
+      getRunners: vi.fn().mockRejectedValue(new Error('boom')),
+      forkConversation: vi.fn().mockResolvedValue({ sessionId: 'session-fork', goal: 'g', plan: { tasks: [], conversationHistory: [] } }),
+    });
+
+    await runEffect({ type: 'forkConversation', sessionId: 'session-1' }, h.deps);
+
+    expect(h.actions).toContainEqual({ type: 'notice', level: 'error', message: expect.stringContaining('Could not read this session\'s runners: boom'), sessionId: 'session-fork' });
   });
 });

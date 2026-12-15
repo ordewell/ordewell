@@ -5,7 +5,7 @@ import {
   type IIsolationPreview, type PlannerBackendId, type GlobalRunSettings, type LegacyPlanState, type RunnerId, type Session, type SessionDeps,
 } from '@ordewell/core';
 import { registerCommands, type CommandDeps } from './commands/CommandRegistry';
-import { setRunnerEnabled } from './commands/enabledRunners';
+import { keepUnsavedDefault, seedSavedRunners, setRunnerEnabled, windowRunners } from './commands/enabledRunners';
 import { handleSlashCommand, type SlashDeps } from './commands/SlashParser';
 import { confirmRisks } from './commands/runSettings';
 import { handleSessionMessage, handleStartPlanning, type PlanManagerDeps } from './plan/PlanManager';
@@ -132,6 +132,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
   };
 
   const rootId = (): string => requireSession().rootSessionId;
+  const enabledHere = (): RunnerId[] => windowRunners({ session: requireSession(), config: services.config });
   const childDirectory = (): Session['children'] => requireSession().children;
   const childTaskLogs = new ChildTaskLogs({
     extensionUri: services.context.extensionUri,
@@ -158,6 +159,9 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     setCurrentPlan,
     getCurrentGoal: () => state.goal,
     setCurrentGoal: (goal) => { state.goal = goal; },
+    seedRunners: (plan, sessionId) => seedSavedRunners(
+      { session: requireSession(), config: services.config, settingsService: services.settingsService }, plan, sessionId,
+    ),
     workspaceRoot: () => services.fsAdapter.getWorkspaceRoot(),
     log,
     warn: (msg) => { void vscodeApi.window.showWarningMessage(msg); },
@@ -178,6 +182,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     modelResolver: services.modelResolver,
     runnerRegistry: services.runnerRegistry,
     config: services.config,
+    settingsService: services.settingsService,
     fsAdapter: services.fsAdapter,
     runner: services.runner,
     refuseBlockedRunner: refuseRunner,
@@ -190,6 +195,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     persistState: persist,
     saveCurrentSession: saveSession,
     sendRunSettings,
+    sendRunners,
     ...(services.firstRunFeedback ? { firstRunFeedback: services.firstRunFeedback } : {}),
     log,
   };
@@ -269,6 +275,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     codexSandbox: services.codexSandbox,
     modelResolver: services.modelResolver,
     chatProvider: services.chatProvider,
+    enabledRunners: enabledHere,
     modelAllowlist: () => services.settingsService.getAll().modelAllowlist ?? {},
     secretStore: services.secretStore,
     log,
@@ -397,10 +404,11 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
       setRunnerEnabled: async (runnerId, enabled, requestId) => {
         try {
           // Switching on is a new pick (ADR-0052); one already on stays on, and off is never refused.
-          if (enabled && !services.config.enabledRunners.includes(runnerId)) await refuseRunner(runnerId);
+          if (enabled && !enabledHere().includes(runnerId)) await refuseRunner(runnerId);
           const saved = await setRunnerEnabled(
             {
               runnerRegistry: services.runnerRegistry,
+              session: requireSession(),
               settingsService: services.settingsService,
               config: services.config,
               // Not awaited: the pill waits on the answer sent below, and a cold
@@ -419,11 +427,11 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
           if (!showPickRefusal(err, services.chatProvider)) throw err;
         } finally {
           // The pill shows the click until this request is answered, so the
-          // answer goes out whatever happened: the runner as saved now, which
-          // after a refused or failed save puts the pill back.
-          const savedList = services.config.enabledRunners;
-          services.chatProvider.acknowledgeRunnerChoice(requestId, runnerId, savedList.includes(runnerId));
-          services.chatProvider.setEnabledRunnerIds(savedList);
+          // answer goes out whatever happened: the runner as this window holds
+          // it now, which after a refused or failed save puts the pill back.
+          const held = enabledHere();
+          services.chatProvider.acknowledgeRunnerChoice(requestId, runnerId, held.includes(runnerId));
+          services.chatProvider.setEnabledRunnerIds(held);
         }
       },
     },
@@ -462,6 +470,17 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
       applyPlannerChoice: (provider, modelId, effort) => planner.applyChoice(provider, modelId, effort),
       log,
     };
+  }
+
+  // The list discovery was last asked for: it spawns the runners' CLIs, so only a change asks again.
+  let shownRunners = '';
+  function sendRunners(): void {
+    const enabled = enabledHere();
+    services.chatProvider.setEnabledRunnerIds(enabled);
+    const runners = JSON.stringify(enabled);
+    if (runners === shownRunners) return;
+    shownRunners = runners;
+    discovery.refresh().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   /** What the Run block shows: the window's own session holds the copy, and the bare welcome shows the file (ADR-0030). */
@@ -666,18 +685,17 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     }));
 
     // The settings file is shared with the TUI and the daemon: what another
-    // surface saves (the enabled runners, the run settings) is drawn here too.
-    let shownRunners = JSON.stringify(services.config.enabledRunners);
+    // surface saves (the run settings, and the default runners while this
+    // window's session holds no list of its own) is drawn here too. A default
+    // saved first elsewhere leaves a started session on the list it showed.
+    shownRunners = JSON.stringify(enabledHere());
     const watchingSettings = services.settingsService.watch(() => {
+      keepUnsavedDefault({ session: requireSession(), config: services.config, settingsService: services.settingsService });
       sendRunSettings();
       // Discovery re-pushes it too, but only when the runners changed; an
       // allowlist saved alone would otherwise never reach the webview.
       services.chatProvider.setModelAllowlist(services.settingsService.getAll().modelAllowlist ?? {});
-      // Discovery spawns the runners' CLIs, so only a change to the list asks for it.
-      const runners = JSON.stringify(services.config.enabledRunners);
-      if (runners === shownRunners) return;
-      shownRunners = runners;
-      discovery.refresh().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
+      sendRunners();
     });
     services.context.subscriptions.push({ dispose: () => watchingSettings.dispose() });
 

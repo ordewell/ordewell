@@ -98,6 +98,8 @@ describe('a first goal waiting for the installed-agent probe', () => {
       persistState: vi.fn(),
       saveCurrentSession: vi.fn(),
       sendRunSettings,
+      sendRunners: vi.fn(),
+      settingsService: { getEnabledRunners: () => undefined, updateEnabledRunners: vi.fn() },
       log: () => {},
       extension: {
         ready: vi.fn(), refreshChildren: vi.fn(async () => {}), openChild: vi.fn(async () => {}), closeChild: vi.fn(), messageChild: vi.fn(async () => {}), answerChildCheckpoint: vi.fn(async () => {}), openChildTaskLog: vi.fn(async () => {}),

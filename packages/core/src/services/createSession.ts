@@ -96,6 +96,7 @@ import { checkAttachmentCount, MAX_ATTACHMENTS_PER_MESSAGE, type Attachment } fr
 import type { HeldPrompt } from '../conversation/promptHold';
 import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, wakeUpReply, type LegacyPlanState, type SessionPlannerChoice, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted, type PlanSender } from '../models/Task';
 import { sessionPlannerChoiceOf } from './sessionPlannerChoice';
+import { sessionRunnerListOf } from './sessionRunnerList';
 import { AlreadyExecutingError, NoPlanError } from './SessionErrors';
 import { describeHeld, describeLost, SessionHeldError, type LeaseHost, type SessionHeld, type SessionLease } from './sessionLease';
 import { PlannerNotReadyError, plannerNotReadyFor } from './plannerReadiness';
@@ -664,13 +665,22 @@ export function createSession(deps: SessionDeps): Session {
     ...(deps.web?.resolveHost ? { resolveHost: deps.web.resolveHost } : {}),
   });
 
+  // The session's own runner list stands over the host's default wherever
+  // what it may assign is read, and its child plans read it as their root's
+  // (ADR-0086). Read through a holder: the Session is built below.
+  const built: { session?: Session } = {};
+  const settings = (): SessionRuntimeSettings => {
+    const own = built.session?.enabledRunnerList();
+    const host = deps.settings();
+    return own ? { ...host, enabledRunners: own } : host;
+  };
   const catalog = new SessionCatalog({
     config: deps.config,
     autonomous: () => position.autonomous(deps.config.autonomousMode),
     held: () => position.heldLimits(),
     registry: deps.registry,
     modelResolver: deps.modelResolver,
-    settings: deps.settings,
+    settings,
     // Read through the Session, which holds the plan; the catalog is built first.
     planRunners: (): RunnerId[] => session.planState?.runners ?? [],
     // Read at each call, so an agent the runner list finds signed in again is offered again (ADR-0052).
@@ -689,7 +699,7 @@ export function createSession(deps: SessionDeps): Session {
     onNotice: deps.onNotice,
     ...(deps.signIn ? { signIn: { ...deps.signIn, manifests: deps.registry } } : {}),
     modelResolver: deps.modelResolver,
-    settings: deps.settings,
+    settings,
     hostSessionId: position.sessionId(deps.sessionId),
     backend,
     planner: deps.planner ?? new Planner(deps.config, aiService),
@@ -714,8 +724,9 @@ export function createSession(deps: SessionDeps): Session {
     runnerConfig: () => deps.settings().taskRunnerConfig,
     delegationOffered: deps.delegationOffered ?? DELEGATION_OFFERED,
     childPlans,
-    childSession: (spec) => createSession(childSessionDeps(execution ? { ...deps, execution } : deps, spec)),
+    childSession: (spec) => createSession(childSessionDeps({ ...deps, ...(execution ? { execution } : {}), settings }, spec)),
   });
+  built.session = session;
   return session;
 }
 
@@ -864,6 +875,12 @@ export class Session {
    * then, while the host's default stands in. Saved with the plan.
    */
   private plannerValue: SessionPlannerChoice | undefined;
+  /**
+   * This session's own enabled-runner list (ADR-0086), which its host seeds
+   * and changes only through {@link chooseRunners}; undefined while the host's
+   * default stands in. Saved with the plan.
+   */
+  private runnerListValue: RunnerId[] | undefined;
   private readonly save: SaveSession;
   /** One live host per session (ADR-0049): no save, and no run, without it. */
   private readonly lease: SessionLease;
@@ -2189,6 +2206,7 @@ export class Session {
     // written in the same save as the action that changed it (ADR-0029).
     plan.supervision = this.supervision.snapshot();
     if (this.plannerValue) plan.planner = { ...this.plannerValue };
+    if (this.runnerListValue) plan.enabledRunners = [...this.runnerListValue];
     plan.lastUpdated = new Date().toISOString();
     this.save(plan, this.goal, this.stateRoot, this.currentSessionId);
   }
@@ -2831,7 +2849,7 @@ export class Session {
 
   private saveFork(dialogue: ForkedDialogue, alsoAttached: readonly Attachment[] = []): ConversationFork {
     const sessionId = mintSessionId();
-    const plan = forkPlanState(this.plan!, this.store.planTasks, dialogue, new Date().toISOString(), this.plannerValue);
+    const plan = forkPlanState(this.plan!, this.store.planTasks, dialogue, new Date().toISOString(), { planner: this.plannerValue, enabledRunners: this.runnerListValue });
     // Before the save: a fork is listed only once the files its transcript and its tasks name are its own.
     // A rewind keeps the tasks as they are, so a task may hold a file sent after the message it rewound to.
     const attachments = [
@@ -3667,6 +3685,8 @@ export class Session {
     if (adopting) {
       const sameSession = (opts?.sessionId ?? this.currentSessionId) === this.currentSessionId;
       this.plannerValue = sessionPlannerChoiceOf(plan.planner) ?? (sameSession ? this.plannerValue : undefined);
+      // Its runners the same way (ADR-0086).
+      this.runnerListValue = sessionRunnerListOf(plan.enabledRunners) ?? (sameSession ? this.runnerListValue : undefined);
     }
     // Adopting the saved session's id keeps subsequent persists writing to the
     // same file instead of forking the session under a fresh identity.
@@ -3800,6 +3820,27 @@ export class Session {
     // after the session went: a save then would claim its lease again.
     if (this.closed) return;
     this.plannerValue = { ...choice };
+    this.saves.after();
+  }
+
+  /** This session's own enabled-runner list (ADR-0086); undefined while its host's default stands in. */
+  enabledRunnerList(): RunnerId[] | undefined {
+    return this.runnerListValue ? [...this.runnerListValue] : undefined;
+  }
+
+  /**
+   * The runners this session offers its planner and holds its plan to, from
+   * the next read on (ADR-0086): a turn in flight reads it at its next call,
+   * and its next turn is told what changed (`<runners_changed>`). Saved with
+   * the plan when there is one; otherwise the first save writes it.
+   * Undefined drops the list, so the session follows its host's default again:
+   * a host with no default saved yet starts a session that way.
+   */
+  chooseRunners(list: readonly RunnerId[] | undefined): void {
+    if (this.closed) return;
+    this.runnerListValue = list && [...new Set(list)];
+    // The save writes only a list it holds, so a dropped one leaves the plan here.
+    if (!list && this.plan) delete this.plan.enabledRunners;
     this.saves.after();
   }
 }

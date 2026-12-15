@@ -129,10 +129,10 @@ export interface RouteSpec {
   /**
    * Where a row that is not a session's own names the session it answers
    * for, as `sessionId`: in its query or its body. Such a row reads or
-   * changes that session's planner choice (ADR-0085), with the settings and
-   * catalogs the choice is judged by, which are its live host's: for a session
-   * a window joined, the desktop sends it to the holder's daemon, as it does a
-   * `live` row (ADR-0063 H8). Without the id, or naming a session the window
+   * changes that session's planner choice (ADR-0085) or its enabled-runner
+   * list (ADR-0086), with the settings and catalogs they are judged by,
+   * which are its live host's: for a session a window joined, the desktop
+   * sends it to the holder's daemon, as it does a `live` row (ADR-0063 H8). Without the id, or naming a session the window
    * did not join, it stays on the app's own daemon.
    */
   sessionIn?: 'query' | 'body';
@@ -160,7 +160,14 @@ const AT = ['workspace', 'repo', 'scope', 'sessionId', 'taskId'] as const;
  * `surface`: the client the user typed in, so the planner names its controls (ADR-0030); an older client sends none.
  * `planner`: the planner the new session starts with, a pick made in it (ADR-0085); absent, it starts with the default.
  */
-interface GoalRequest { goal: string; runners?: string[]; workspace?: string; model?: string; surface?: ClientSurface; attachments?: Attachment[]; planner?: SessionPlannerChoice }
+/**
+ * `planner`: the new session's planner (ADR-0085). `enabledRunners`: the new
+ * session's runner list, as toggled before its first message (ADR-0086); an
+ * id no manifest names is refused with a 400.
+ */
+interface GoalRequest { goal: string; runners?: string[]; workspace?: string; model?: string; surface?: ClientSurface; attachments?: Attachment[]; planner?: SessionPlannerChoice; enabledRunners?: string[] }
+/** `sessionId`: the held session whose own list changes, the default following; without one, or one not held, the default alone (ADR-0086). */
+interface RunnerToggleRequest { enabled: boolean; sessionId?: string }
 /** The caller's process chain (ADR-0083 S4): a runner's is refused. */
 interface PlanStartRequest { goal: string; runners?: string[]; workspace?: string; ancestry?: { pid: number; pgid: number }[] }
 interface MessageRequest { message: string }
@@ -276,9 +283,14 @@ export const DAEMON_ROUTES = {
 
   // `recheck`: the runner whose sign-in its user asked to look at again (ADR-0052).
   // `cached=1` answers from what the probes hold, asking no CLI again.
-  'runners.list': row<RunnersResponse>()({ method: 'GET', path: '/api/runners', query: ['workspace', 'recheck', 'cached', 'partial'] as const }),
+  // `enabled` is the named session's own list, else the default (ADR-0086).
+  'runners.list': row<RunnersResponse>()({ method: 'GET', path: '/api/runners', query: ['workspace', 'recheck', 'cached', 'partial', 'sessionId'] as const, sessionIn: 'query' }),
   'skills.list': row<SkillsResponse>()({ method: 'GET', path: '/api/skills', query: WS }),
-  'runners.setEnabled': row<OkResponse, { enabled: boolean }>()({ method: 'PUT', path: '/api/runners/:id', query: WS }),
+  'runners.setEnabled': row<OkResponse, RunnerToggleRequest>()({ method: 'PUT', path: '/api/runners/:id', query: WS, sessionIn: 'body' }),
+  // The judgment `runners.setEnabled` makes of a switch-on, with nothing written:
+  // `:id` alone is asked, so no other agent's probe holds it up. A 409
+  // `runner_not_ready` when it is blocked in `workspace` (ADR-0052, ADR-0086).
+  'runners.judgePick': row<OkResponse>()({ method: 'GET', path: '/api/runners/:id/pick', query: WS }),
 
   // Runner accounts (ADR-0082). `:id` is the account's runner id, `claude-code:work`; `workspace` is
   // the one whose sign-in verdicts the list reads and whose directory a login runs in.

@@ -63,6 +63,7 @@ function host(workspace: string, aiService?: IAiService) {
     setCurrentPlan: (p) => { current = p; },
     getCurrentGoal: () => goal,
     setCurrentGoal: (g) => { goal = g; },
+    seedRunners: () => {},
     workspaceRoot: () => workspace,
     log: () => {},
     warn: () => {},
@@ -81,6 +82,8 @@ function host(workspace: string, aiService?: IAiService) {
     persistState: () => persistState(persistence()),
     saveCurrentSession: vi.fn(),
     sendRunSettings: vi.fn(),
+    sendRunners: vi.fn(),
+    settingsService: { getEnabledRunners: () => undefined, updateEnabledRunners: vi.fn() },
     log: () => {},
   } as unknown as PlanManagerDeps;
 

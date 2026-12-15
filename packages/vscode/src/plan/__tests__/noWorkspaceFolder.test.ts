@@ -71,6 +71,8 @@ function harness(initialFolders: readonly string[] | undefined) {
     persistState: vi.fn(),
     saveCurrentSession: vi.fn(() => null),
     sendRunSettings: vi.fn(),
+    sendRunners: vi.fn(),
+    settingsService: { getEnabledRunners: () => undefined, updateEnabledRunners: vi.fn() },
     log: () => {},
     extension: {
       ready: vi.fn(), refreshChildren: vi.fn(async () => {}), openChild: vi.fn(async () => {}), closeChild: vi.fn(), messageChild: vi.fn(async () => {}), answerChildCheckpoint: vi.fn(async () => {}), openChildTaskLog: vi.fn(async () => {}),
@@ -175,7 +177,7 @@ describe.skipIf(skipOnWindows)('a VS Code window with no folder open (task #47)'
     const h = build(undefined);
     const loadPlan = vi.spyOn(h.session, 'loadPlan');
     const setCurrentPlan = vi.spyOn(h.deps, 'setCurrentPlan');
-    restoreState({ ...h.deps, workspaceRoot: () => fakeRoot, warn: vi.fn() });
+    restoreState({ ...h.deps, seedRunners: vi.fn(), workspaceRoot: () => fakeRoot, warn: vi.fn() });
     expect(loadPlan).not.toHaveBeenCalled();
     expect(setCurrentPlan).not.toHaveBeenCalled();
     expect(h.noFolderWarnings()).toEqual([]);

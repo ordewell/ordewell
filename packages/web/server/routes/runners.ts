@@ -29,10 +29,13 @@ export function runnersRoute(pool: OrchestratorPool) {
       const cached = c.req.query('cached') === '1';
       // `partial=1`: a surface that gives up on its read is answered within it, naming the runners still asked.
       const partial = c.req.query('partial') === '1';
+      // `sessionId`: `enabled` is that held session's own list, else the default (ADR-0086).
+      const sessionId = c.req.query('sessionId') || undefined;
       const list: RunnersResponse = await pool.getRunnerList(workspace, {
         ...(recheck?.length ? { recheck } : {}),
         ...(cached ? { cached } : {}),
         ...(partial ? { withinMs: PARTIAL_RUNNERS_MS } : {}),
+        ...(sessionId ? { sessionId } : {}),
       });
       return c.json(list);
     } catch (err) {
@@ -43,15 +46,29 @@ export function runnersRoute(pool: OrchestratorPool) {
   router.put('/:id', async (c) => {
     try {
       const id = c.req.param('id');
-      const { enabled } = await jsonObject<{ enabled?: unknown }>(c);
+      const { enabled, sessionId } = await jsonObject<{ enabled?: unknown; sessionId?: unknown }>(c);
       // A missing value is not `false`: before this, `{}` disabled the runner
       // while answering 200.
       if (typeof enabled !== 'boolean') return refuse(c, 400, 'enabled must be true or false');
+      if (sessionId !== undefined && typeof sessionId !== 'string') return refuse(c, 400, 'sessionId must be a string');
       // Switching on is a new pick, judged for the caller's workspace (ADR-0052).
-      await pool.enableRunner(id, enabled, c.req.query('workspace') || undefined);
+      // A held session's own list changes and the default follows; otherwise the default alone (ADR-0086).
+      await pool.enableRunner(id, enabled, c.req.query('workspace') || undefined, sessionId || undefined);
       return c.json({ ok: true } satisfies OkResponse);
     } catch (err) {
       return failure(c, err, 'runner toggle', { fallback: 400 });
+    }
+  });
+
+  // A switch-on a surface holds for a session the daemon does not hold yet
+  // (ADR-0086), judged as the toggle above judges one: that runner alone is
+  // asked, so another agent's slow probe never holds the answer up.
+  router.get('/:id/pick', async (c) => {
+    try {
+      await pool.refuseBlockedRunner(c.req.param('id'), c.req.query('workspace') || undefined);
+      return c.json({ ok: true } satisfies OkResponse);
+    } catch (err) {
+      return failure(c, err, 'judge a runner pick');
     }
   });
 

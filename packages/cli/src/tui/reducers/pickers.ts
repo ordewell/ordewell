@@ -340,7 +340,8 @@ function accountItems(state: TuiState): PickerItem[] {
     ...accounts.filter((account) => account.runner === agent.runner).map((account) => ({
       id: account.runnerId,
       label: account.name,
-      detail: [signInWord(account), ...(account.enabled ? [] : ['off, see /runners']), account.home].join(' · '),
+      // The listing answers for the default; the runner rows answer for the session on screen (ADR-0086).
+      detail: [signInWord(account), ...((state.runners.find((r) => r.id === account.runnerId)?.enabled ?? account.enabled) ? [] : ['off, see /runners']), account.home].join(' · '),
     })),
     { id: `${ADD_ACCOUNT}${agent.runner}`, label: `Add a ${agent.label} account` },
   ]);
