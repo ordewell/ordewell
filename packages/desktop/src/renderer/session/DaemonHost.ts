@@ -8,7 +8,7 @@ import type {
 } from '@ordewell/core';
 import {
   DaemonRefusal, DELEGATION_OFFERED, describeSignInOutcome, isProviderRunner, loginEndOf, loopRemovalRefusal, planEditChain, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
-  runnerChoice, runnerChoiceRefusal, runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan,
+  runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan,
 } from '@ordewell/core/plan-utils';
 import { INITIAL_HOST_STATE, reduceHost, type ChatBridge, type HostState } from '@ordewell/ui';
 import {
@@ -220,11 +220,6 @@ function heldOf(error: unknown): SessionHeld | null {
 /** The daemon's word that it holds no such session, as against no word from it at all. */
 function isNotFound(error: unknown): boolean {
   return error instanceof DaemonRefusal && error.code === 'session_not_found';
-}
-
-/** Whether a runner row's readiness refuses a new pick of it (ADR-0052). */
-function blocked(row: Parameters<typeof runnerEntryReadiness>[0]): boolean {
-  return runnerChoice(runnerEntryReadiness(row)).group === 'blocked';
 }
 
 /** Whether anything has happened in this plan: a run, or a task that left `pending`. */
@@ -1858,7 +1853,7 @@ export class DaemonHost {
       const switching = this.heldSwitches.catch(() => undefined)
         .then(() => this.agents.settled())
         .then(async () => {
-          if (enabled) await this.refuseBlockedRunner(sessionId, runnerId);
+          if (enabled) await this.refuseBlockedRunner(runnerId);
           return this.holdRunner(held, sessionId, runnerId, enabled);
         });
       this.heldSwitches = switching;
@@ -1873,21 +1868,13 @@ export class DaemonHost {
   /**
    * Switching on is a new pick, which the daemon refuses for a runner blocked
    * in this workspace (ADR-0052). A held toggle has no write to be refused
-   * at, so it is judged here by the same rule, as the daemon judges a pick:
-   * from what the probes hold, which no slow agent's probe holds up, and a
-   * runner that shows blocked or signed out has its sign-in asked again
-   * first, so a sign-in done since lets the switch through.
+   * at, so the daemon judges it on its own (`runners.judgePick`), as its write
+   * would: that runner alone is asked, so no other agent's probe holds the
+   * switch up, and a recorded sign-out is asked again first, so a sign-in
+   * done since lets it through. A refusal throws as the write's would.
    */
-  private async refuseBlockedRunner(sessionId: string, runnerId: string): Promise<void> {
-    const query = { workspace: this.workspace, sessionId, cached: '1' };
-    const rowOf = async (recheck: boolean) => (await callDaemon('runners.list', { ...query, ...(recheck ? { recheck: runnerId } : {}) }))
-      .runners.find((entry) => entry.id === runnerId);
-    let row = await rowOf(false);
-    if (!row || (!blocked(row) && row.auth?.state !== 'signed-out')) return;
-    row = await rowOf(true);
-    if (!row || !blocked(row)) return;
-    const label = row.name || runnerName(runnerId);
-    throw new Error(runnerChoiceRefusal(label, runnerEntryReadiness(row)) ?? `${label} cannot be picked now.`);
+  private async refuseBlockedRunner(runnerId: string): Promise<void> {
+    await callDaemon('runners.judgePick', { id: runnerId, workspace: this.workspace });
   }
 
   /**

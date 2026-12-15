@@ -141,10 +141,9 @@ describe("the desktop's pickers, from the daemon's readiness", () => {
     expect(daemon.calls('runners.setEnabled')[0]).toEqual([{ id: 'cursor-agent', workspace: WORKSPACE }, { enabled: true, sessionId: 's1' }]);
   });
 
-  // A new session's toggle is held until its first message (ADR-0086): no write judges it, so the window
-  // judges it as the daemon would, from the list as the probes hold it. A sign-in not checked is no
-  // recorded sign-out, so it is not asked again.
-  it("judges a runner switched on in a new session by this window's workspace's list, asking again no sign-in not recorded as out", async () => {
+  // A new session's toggle is held until its first message (ADR-0086): no write judges it, so the
+  // daemon judges that runner alone, as its write would, and no list is read again for it.
+  it("judges a runner switched on in a new session by the daemon, in this window's workspace, that runner alone", async () => {
     const daemon = fakeDaemon({
       'runners.list': () => ok({ runners: [claude, cursor('unknown')], orchestratorModel: '' }),
       'models.list': MODELS,
@@ -156,9 +155,29 @@ describe("the desktop's pickers, from the daemon's readiness", () => {
     await act(async () => { fireEvent.click(runnerItem('Cursor')!.querySelector('.runner-pill')!); });
 
     await waitFor(() => expect(host.getSnapshot().state.enabledRunnerIds).toContain('cursor-agent'));
-    const lists = daemon.calls('runners.list').map(([params]) => params);
-    expect(lists).toContainEqual({ workspace: WORKSPACE, sessionId: host.sessionId, cached: '1' });
-    expect(lists.filter((params) => params?.recheck !== undefined)).toEqual([]);
+    expect(daemon.calls('runners.judgePick').map(([params]) => params)).toEqual([{ id: 'cursor-agent', workspace: WORKSPACE }]);
+    expect(daemon.calls('runners.list').map(([params]) => params).filter((params) => rechecked(params) !== undefined)).toEqual([]);
     expect(daemon.calls('runners.setEnabled')).toEqual([]);
+  });
+
+  it('offers Sign in for a runner switched on in a new session that the daemon finds signed out', async () => {
+    fakeDaemon({
+      'runners.list': () => ok({ runners: [claude, cursor('unknown')], orchestratorModel: '' }),
+      'runners.judgePick': {
+        ok: false, status: 409, error: 'Conflict',
+        data: { error: 'Cursor is not signed in. Sign in with /login cursor-agent, or run cursor-agent login. Then pick it again.', code: 'runner_not_ready', runnerNotReady: { runner: 'cursor-agent', readiness: BLOCKED } },
+      },
+      'models.list': MODELS,
+      'settings.get': SETTINGS,
+    });
+    const openLogin = vi.fn(async () => ({ ended: new Promise<number>(() => undefined) }));
+    const host = mount({ openLogin, sleep: () => new Promise(() => undefined) });
+    await waitFor(() => expect(status(runnerItem('Cursor'))).toBe('Sign-in not checked'));
+
+    await act(async () => { fireEvent.click(runnerItem('Cursor')!.querySelector('.runner-pill')!); });
+
+    await waitFor(() => expect(bannerSignIn()).not.toBeNull());
+    expect(bannerSignIn()!.getAttribute('aria-label')).toBe('Sign in to Cursor');
+    expect(host.getSnapshot().state.enabledRunnerIds).not.toContain('cursor-agent');
   });
 });

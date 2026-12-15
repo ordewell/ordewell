@@ -60,5 +60,17 @@ export function runnersRoute(pool: OrchestratorPool) {
     }
   });
 
+  // A switch-on a surface holds for a session the daemon does not hold yet
+  // (ADR-0086), judged as the toggle above judges one: that runner alone is
+  // asked, so another agent's slow probe never holds the answer up.
+  router.get('/:id/pick', async (c) => {
+    try {
+      await pool.refuseBlockedRunner(c.req.param('id'), c.req.query('workspace') || undefined);
+      return c.json({ ok: true } satisfies OkResponse);
+    } catch (err) {
+      return failure(c, err, 'judge a runner pick');
+    }
+  });
+
   return router;
 }

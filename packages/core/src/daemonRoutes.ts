@@ -287,6 +287,10 @@ export const DAEMON_ROUTES = {
   'runners.list': row<RunnersResponse>()({ method: 'GET', path: '/api/runners', query: ['workspace', 'recheck', 'cached', 'partial', 'sessionId'] as const, sessionIn: 'query' }),
   'skills.list': row<SkillsResponse>()({ method: 'GET', path: '/api/skills', query: WS }),
   'runners.setEnabled': row<OkResponse, RunnerToggleRequest>()({ method: 'PUT', path: '/api/runners/:id', query: WS, sessionIn: 'body' }),
+  // The judgment `runners.setEnabled` makes of a switch-on, with nothing written:
+  // `:id` alone is asked, so no other agent's probe holds it up. A 409
+  // `runner_not_ready` when it is blocked in `workspace` (ADR-0052, ADR-0086).
+  'runners.judgePick': row<OkResponse>()({ method: 'GET', path: '/api/runners/:id/pick', query: WS }),
 
   // Runner accounts (ADR-0082). `:id` is the account's runner id, `claude-code:work`; `workspace` is
   // the one whose sign-in verdicts the list reads and whose directory a login runs in.

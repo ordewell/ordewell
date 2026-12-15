@@ -123,7 +123,12 @@ opens is seeded and none is left to follow it.
    its surface opened it) is a 404 `session_not_found`, as a message to it
    is, so the surface opens it again rather than move the default alone. A
    `sessionId` that is not a string is a 400.
-4. Both rows carry the `sessionIn` mark, so a desktop window joined to a
+   **`runners.judgePick`** (`GET /api/runners/:id/pick`) makes the judgment
+   of a switch-on that write makes, writing nothing: a 409
+   `runner_not_ready` when the runner is blocked in `workspace` (ADR-0052).
+   It asks that runner alone, so a switch the desktop holds for a new session
+   never waits on another agent's probe.
+4. `runners.list` and `runners.setEnabled` carry the `sessionIn` mark, so a desktop window joined to a
    session another daemon holds reaches the holder (ADR-0063 H8). The holder is
    on the same machine, so the default it writes is the settings file the app's
    own daemon reads.
