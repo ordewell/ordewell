@@ -41,20 +41,25 @@ interface OpenRouterModel {
   context_size?: number;
   /** The provider OpenRouter routes to by default, and the reply cap it serves. */
   top_provider?: { max_completion_tokens?: number | null };
+  /** Groq and DeepSeek state the reply cap top-level. */
+  max_completion_tokens?: number | null;
+  max_output_tokens?: number | null;
   supported_parameters?: string[];
   architecture?: { input_modalities?: unknown };
   /** Kimi's listing names what the model reads and whether it reasons. */
   supports_image_in?: boolean;
   supports_video_in?: boolean;
   supports_reasoning?: boolean;
+  /** Mistral's listing says whether the model reads images and reasons. */
+  capabilities?: { vision?: boolean; reasoning?: boolean };
 }
 
 // OpenRouter's `file` input is its PDF input: the one file type it reads.
 const OPENROUTER_INPUTS: Readonly<Record<string, string>> = { file: 'pdf' };
 
-function kimiInputs(m: OpenRouterModel): string[] | undefined {
+function flaggedInputs(m: OpenRouterModel): string[] | undefined {
   const out: string[] = [];
-  if (m.supports_image_in === true) out.push('image');
+  if (m.supports_image_in === true || m.capabilities?.vision === true) out.push('image');
   if (m.supports_video_in === true) out.push('video');
   return out.length > 0 ? out : undefined;
 }
@@ -90,6 +95,13 @@ function statedName(m: OpenRouterModel): string {
     if (typeof value === 'string' && value !== '') return value;
   }
   return m.id;
+}
+
+function statedMaxOutput(m: OpenRouterModel): number | undefined {
+  for (const value of [m.top_provider?.max_completion_tokens, m.max_completion_tokens, m.max_output_tokens]) {
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+  }
+  return undefined;
 }
 
 interface AnthropicModelsPage {
@@ -224,10 +236,27 @@ export class ModelCatalog {
       throw new Error(`Failed to fetch models: ${response.status} ${response.statusText}`);
     }
 
-    const data = (await response.json()) as { data?: OpenRouterModel[] };
-    const models: CatalogModel[] = (data.data ?? []).map((m) => {
-      const inputs = listedInputs(m.architecture?.input_modalities, OPENROUTER_INPUTS) ?? kimiInputs(m);
-      return {
+    let raw: unknown;
+    try {
+      raw = await response.json();
+    } catch {
+      throw new Error('Failed to fetch models: invalid response body');
+    }
+    let data: OpenRouterModel[];
+    if (Array.isArray(raw)) {
+      data = raw as OpenRouterModel[];
+    } else if (raw !== null && typeof raw === 'object' && Array.isArray((raw as { data?: unknown }).data)) {
+      data = (raw as { data: OpenRouterModel[] }).data;
+    } else {
+      throw new Error('Failed to fetch models: unexpected response (no data list)');
+    }
+    const models: CatalogModel[] = [];
+    for (const m of data) {
+      if (m === null || typeof m !== 'object' || typeof m.id !== 'string' || m.id === '') continue;
+      const inputs = listedInputs(m.architecture?.input_modalities, OPENROUTER_INPUTS) ?? flaggedInputs(m);
+      const maxOutput = statedMaxOutput(m);
+      const reasoning = typeof m.supports_reasoning === 'boolean' ? m.supports_reasoning : m.capabilities?.reasoning;
+      models.push({
         id: m.id,
         name: statedName(m),
         description: m.description ?? '',
@@ -236,14 +265,12 @@ export class ModelCatalog {
           completion: m.pricing?.completion ?? '?',
         },
         contextLength: statedWindow(m),
-        ...(typeof m.top_provider?.max_completion_tokens === 'number' && m.top_provider.max_completion_tokens > 0
-          ? { maxOutputTokens: m.top_provider.max_completion_tokens }
-          : {}),
+        ...(maxOutput !== undefined ? { maxOutputTokens: maxOutput } : {}),
         ...(Array.isArray(m.supported_parameters) ? { tools: m.supported_parameters.includes('tools') } : {}),
-        ...(typeof m.supports_reasoning === 'boolean' ? { reasoning: m.supports_reasoning } : {}),
+        ...(typeof reasoning === 'boolean' ? { reasoning } : {}),
         ...(inputs ? { inputs } : {}),
-      };
-    });
+      });
+    }
 
     if (useFileCache) this.writeCache(storageKey(cacheBaseUrl), models);
     return models;
