@@ -149,14 +149,13 @@ export class PlanEditor {
    * command (#106), as a direct edit of theirs: saved and announced as
    * `task_updated`, so every surface shows it, and what a later retry or
    * continue spawns on. It is the one model edit a live runner allows, since
-   * it says what that runner already runs, and the one that skips the
-   * allowlist: the user picked it in the runner. The runner's own label is
-   * used only for a model discovery does not list. Effort is the runner's
-   * when it reported one, else the plan's, carried to the new model by the
-   * one rule ({@link clampThinkingEffort}); none for a model discovery does
-   * not list. `live` is asked as the edit lands, after the edits queued ahead
-   * of it: by then the plan may be another one, whose task of the same id the
-   * switch says nothing of.
+   * it says what that runner already runs; the user picked it in the runner.
+   * The runner's own label is used only for a model discovery does not list.
+   * Effort is the runner's when it reported one, else the plan's, carried to
+   * the new model by the one rule ({@link clampThinkingEffort}); none for a
+   * model discovery does not list. `live` is asked as the edit lands, after
+   * the edits queued ahead of it: by then the plan may be another one, whose
+   * task of the same id the switch says nothing of.
    */
   followRunnerModel(taskId: string, model: RunnerModelRef, effort: string | undefined, live: () => boolean): Promise<LegacyPlanState | null> {
     return this.inTaskOrder(taskId, async () => {
@@ -384,9 +383,9 @@ export class PlanEditor {
 
   /**
    * Never silent (ADR-0001): what the user had that their edit replaced — a
-   * model the allowlist excludes, or one the new runner does not offer, and
-   * the effort that followed it. A model filled in where they named none
-   * replaced nothing of theirs.
+   * model only another runner lists (so it cannot run here), or one the new
+   * runner does not offer, and the effort that followed it. A model filled in
+   * where they named none replaced nothing of theirs.
    */
   private tellAdjusted(adjustments: readonly AssignmentAdjustment[]): void {
     const byTask = new Map<string, AssignmentAdjustment[]>();

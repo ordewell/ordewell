@@ -3050,15 +3050,21 @@ planner's tasks as they land (`resolveAssignments`, also what `submit_plan` and
 returns the task with each change it made to what was written, named
 (`AssignmentAdjustment`), or a refusal. The planner is told the adjustments in
 its tool answer; the user in a notice, for whatever of theirs was replaced.
-What differs is decided by the writer (`AssignmentWriter`): a model the writer
-names that its runner does not offer or the allowlist excludes is refused for a
-planner edit and a user's edit, replaced for a submitted plan and a user's added
-task, and written as it is for the runner's own `/model`. A model the writer
-left alone stays, off the allowlist too (ADR-0043). A model only another runner
+What differs is decided by the writer (`AssignmentWriter`). The allowlist binds
+only what the planner lists and writes, never the user's own pick: a model a
+planner names that the allowlist excludes is refused for a planner edit and
+replaced for a submitted plan; a model its runner does not offer is refused for
+a planner edit and a user's edit; the runner's own `/model` is written as it is.
+A model the user names that its runner lists is kept as chosen, off the
+allowlist too, for a user's direct edit and a user's added task. A model the
+writer left alone stays, off the allowlist too (ADR-0043), and a task moved to
+another runner keeps its model where its new runner lists it (or nothing is
+known against it), without the allowlist moving it. A model only another runner
 lists provably cannot run here, so it is treated as unassigned and refilled from
 the task's runner — the allowlist's first model the runner lists, else the
 allowlist's first, else the runner's first — which is also what a task moved to
-another runner gets unless its new runner lists the model it had. The effort
+another runner gets unless its new runner lists the model it had; a planner
+edit or a user's edit naming one for the wrong runner is refused. The effort
 follows the model by one rule (`clampThinkingEffort`): kept where the model
 offers it, else its nearest level, else none; the TUI's and VS Code's model
 pickers call the same rule. The mode is the user's pick where they made one, and
@@ -3153,8 +3159,9 @@ stands for nothing but this one set.
 **Hand-added task (`Session.addTask`, done by *PlanEditor*)** — async, and for the same reason
 `setTaskRunner` is: a task with no model or mode is not a lighter task but an
 unspawnable one, so its assignment is resolved from the runner's catalog as the
-user's added task (*Assignment resolver*): a model they named that the allowlist
-excludes is replaced, and they are told. It takes only the fields a direct edit
+user's added task (*Assignment resolver*): a model they named is kept as chosen,
+off the allowlist too; only one that provably cannot run on that runner (listed
+only by another) is replaced, and they are told. It takes only the fields a direct edit
 may set, so a draft cannot arrive completed or with a subtree. The runner defaults
 to `plan.runners[0]` and is admitted into the plan (`admitRunner`, shared with
 `setTaskRunner`) — `createTask`'s own `'claude-code'` fallback would otherwise
@@ -3475,7 +3482,7 @@ what gives the surfaces' icon/label switches their exhaustiveness checking.
 **Stepped picker** — the TUI overlay that walks several dependent choices in one panel (`/planner`, `/settings`): the steps are listed at the top, enter saves the step at once (`/planner` then advances; `/settings` stays on the step), ←/→ jump between steps (tab/shift-tab still work) without saving the highlighted row, and esc closes from any step, keeping what was saved. A later step's options are rebuilt when an earlier choice changes. Short lists number their rows (digit keys select), labels and details are aligned in columns, and the current value carries a `(current)` marker. Numeric settings are typed (↑/↓ move by one), not picked from a list. VS Code's `/planner` is a multi-step quick pick with a Back button; VS Code's `/settings` is the Run block of the webview Settings panel, where each setting is saved as it is set.
 *Avoid:* "wizard" for the TUI overlay.
 
-**ModelAllowlistResolver** — the deep module owning how the allowlist is read and shown: narrowing what `modelsByRunner` the planner sees in its prompt (`filterModelsForPrompt`, the nudge), the three-way reading of which allowlisted ids a runner may run (`effectiveAllowlist`), and the effort ladder (`clampThinkingEffort`): an effort kept where the model offers it, else snapped to the nearest rung, else undefined — the runner default — when no mapping exists or the model offers no levels. What a stray model meets is the *Assignment resolver*'s, by writer: replaced by the allowlist's model for a submitted plan and a user's added task, with its effort carried by the same ladder and the change named; refused for a planner edit and a user's direct edit; written as it is for the runner's own `/model`. A task's runner is never moved (an unknown runner is refused, see *Planned task*). Symmetric to `ModeResolver`. Reads its state from `SettingsService` (`UserSettings.modelAllowlist`, keyed by `RunnerId`, id-level not variant-level). The pickers list every discovered model, `loadPlan` is untouched, and the orchestrator never consults it. A set allowlist is a hard bound on what the planner sees: allowlisted ids not covered by discovery are synthesized into the prompt list rather than falling back to the full discovered list (which would leak non-allowlisted models to the planner).
+**ModelAllowlistResolver** — the deep module owning how the allowlist is read and shown: narrowing what `modelsByRunner` the planner sees in its prompt (`filterModelsForPrompt`, the nudge), the three-way reading of which allowlisted ids a runner may run (`effectiveAllowlist`), and the effort ladder (`clampThinkingEffort`): an effort kept where the model offers it, else snapped to the nearest rung, else undefined — the runner default — when no mapping exists or the model offers no levels. What a stray model meets is the *Assignment resolver*'s, by writer: the allowlist replaces it by the allowlist's model for a submitted plan, with its effort carried by the same ladder and the change named, and refuses it for a planner edit; a user's direct edit and added task keep the model they chose, off the allowlist too (only a model listed only by another runner is replaced for an added task, and named); the runner's own `/model` is written as it is. A task's runner is never moved (an unknown runner is refused, see *Planned task*). Symmetric to `ModeResolver`. Reads its state from `SettingsService` (`UserSettings.modelAllowlist`, keyed by `RunnerId`, id-level not variant-level). The pickers list every discovered model, `loadPlan` is untouched, and the orchestrator never consults it. A set allowlist is a hard bound on what the planner sees: allowlisted ids not covered by discovery are synthesized into the prompt list rather than falling back to the full discovered list (which would leak non-allowlisted models to the planner).
 *Avoid:* "model filter", "model restriction service" — and do not collapse into `ModelResolver`; the discovery/routing module stays unaware of the policy, the same way `ModeResolver` stays separate from `ModelResolver`.
 
 **Provider model lists** — the canonical `{ openrouter[], google[] }` id lists

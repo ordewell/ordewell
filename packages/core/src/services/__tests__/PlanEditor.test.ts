@@ -278,6 +278,19 @@ describe('PlanEditor.updateTask', () => {
     await expect(editor.updateTask('t1', { assignedModel: { modelId: 'gpt-9', modelLabel: 'GPT-9' } })).rejects.toThrow(/claude-code/);
   });
 
+  it('accepts a model the allowlist excludes for the user\'s edit, holding its effort to the model\'s variants', async () => {
+    const { editor, task } = setup({ allowlist: { 'claude-code': ['claude-haiku-4-5'] } });
+
+    await editor.updateTask('t1', { assignedModel: { modelId: 'claude-sonnet-4-5', modelLabel: 'Sonnet', thinkingEffort: 'max' } });
+
+    expect(task('t1')!.assignedModel).toEqual({
+      modelId: 'claude-sonnet-4-5',
+      modelLabel: 'Sonnet',
+      thinkingEffort: 'high',
+      availableVariants: ['low', 'high'],
+    });
+  });
+
   // A bare runner write would leave the task on a model, effort and mode its old runner scoped.
   it('moves a runner patched as a field the way the runner picker does, re-deriving what it scopes', async () => {
     const { editor, plan, task } = setup();
@@ -464,14 +477,29 @@ describe('PlanEditor.addTask', () => {
     expect(approve.mock.invocationCallOrder[0]).toBeLessThan(scheduler.tick.mock.invocationCallOrder.at(-1)!);
   });
 
-  // Bug: the model was swapped for the allowlist's with nothing said.
-  it('replaces a model the allowlist excludes, carrying its effort, and tells the user', async () => {
+  it('keeps the model the user chose off the allowlist, with its effort clamped to the model\'s variants', async () => {
     const { editor, store, notice } = setup({ allowlist: { 'claude-code': ['claude-haiku-4-5'] } });
 
     await editor.addTask({ title: 'Docs', prompt: 'write docs', assignedModel: { modelId: 'claude-sonnet-4-5', modelLabel: 'Sonnet', thinkingEffort: 'high' } });
 
+    expect(store.planTasks.at(-1)!.assignedModel).toEqual({
+      modelId: 'claude-sonnet-4-5',
+      modelLabel: 'Sonnet',
+      thinkingEffort: 'high',
+      availableVariants: ['low', 'high'],
+    });
+    expect(notice).not.toHaveBeenCalled();
+  });
+
+  it('replaces a model only another runner lists, carrying its effort, and tells the user', async () => {
+    const { editor, store, notice } = setup({ allowlist: { 'claude-code': ['claude-haiku-4-5'] } });
+    await editor.setTaskRunner('t1', 'codex'); // remembers codex's catalog, which lists gpt-5-codex
+    notice.mockClear();
+
+    await editor.addTask({ title: 'Docs', prompt: 'write docs', assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT-5 Codex', thinkingEffort: 'high' } });
+
     expect(store.planTasks.at(-1)!.assignedModel?.modelId).toBe('claude-haiku-4-5');
-    expect(notice).toHaveBeenCalledWith('info', 'Task "Docs": model claude-sonnet-4-5 → claude-haiku-4-5, effort high → none.');
+    expect(notice).toHaveBeenCalledWith('info', 'Task "Docs": model gpt-5-codex → claude-haiku-4-5, effort high → none.');
   });
 
   it('says nothing of a model it filled in where the user named none', async () => {
