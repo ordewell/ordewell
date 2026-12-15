@@ -40,10 +40,21 @@ interface OpenRouterModel {
   top_provider?: { max_completion_tokens?: number | null };
   supported_parameters?: string[];
   architecture?: { input_modalities?: unknown };
+  /** Kimi's listing names what the model reads and whether it reasons. */
+  supports_image_in?: boolean;
+  supports_video_in?: boolean;
+  supports_reasoning?: boolean;
 }
 
 // OpenRouter's `file` input is its PDF input: the one file type it reads.
 const OPENROUTER_INPUTS: Readonly<Record<string, string>> = { file: 'pdf' };
+
+function kimiInputs(m: OpenRouterModel): string[] | undefined {
+  const out: string[] = [];
+  if (m.supports_image_in === true) out.push('image');
+  if (m.supports_video_in === true) out.push('video');
+  return out.length > 0 ? out : undefined;
+}
 
 /**
  * What a model reads, as a source lists it, lowercase and once each; undefined
@@ -204,7 +215,7 @@ export class ModelCatalog {
 
     const data = (await response.json()) as { data?: OpenRouterModel[] };
     const models: CatalogModel[] = (data.data ?? []).map((m) => {
-      const inputs = listedInputs(m.architecture?.input_modalities, OPENROUTER_INPUTS);
+      const inputs = listedInputs(m.architecture?.input_modalities, OPENROUTER_INPUTS) ?? kimiInputs(m);
       return {
         id: m.id,
         name: m.name,
@@ -218,6 +229,7 @@ export class ModelCatalog {
           ? { maxOutputTokens: m.top_provider.max_completion_tokens }
           : {}),
         ...(Array.isArray(m.supported_parameters) ? { tools: m.supported_parameters.includes('tools') } : {}),
+        ...(typeof m.supports_reasoning === 'boolean' ? { reasoning: m.supports_reasoning } : {}),
         ...(inputs ? { inputs } : {}),
       };
     });

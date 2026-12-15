@@ -216,3 +216,35 @@ describe('SiliconFlow model catalog', () => {
     expect(seen[0].url).toBe('https://sf.test/v1/models?sub_type=chat');
   });
 });
+
+describe('Kimi model catalog', () => {
+  it('defaults to api.moonshot.ai and maps image, video and reasoning flags', async () => {
+    expect(VENDORS.kimi.defaultBaseUrl).toBe('https://api.moonshot.ai/v1');
+    const seen: Seen[] = [];
+    const fake = (async (input: string | URL | Request, init?: RequestInit) => {
+      seen.push(seenRequest(input, init));
+      return new Response(JSON.stringify({
+        data: [
+          { id: 'kimi-vision', supports_image_in: true, supports_video_in: false, supports_reasoning: true },
+          { id: 'kimi-video', supports_image_in: false, supports_video_in: true, supports_reasoning: false },
+          { id: 'kimi-text', supports_image_in: false, supports_video_in: false },
+          { id: 'kimi-plain' },
+        ],
+      }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const { models, errors } = await fetchAllProviderModels({
+      apiKeys: { kimi: 'mo-key' },
+      baseUrls: { kimi: VENDORS.kimi.defaultBaseUrl },
+      fetchImpl: fake,
+    });
+    expect(errors).toEqual({});
+    expect(seen[0].url).toBe('https://api.moonshot.ai/v1/models');
+    expect(seen[0].headers.authorization).toBe('Bearer mo-key');
+    expect(models.kimi.map((m) => [m.id, m.inputs, m.reasoning])).toEqual([
+      ['kimi-vision', ['image'], true],
+      ['kimi-video', ['video'], false],
+      ['kimi-text', undefined, undefined],
+      ['kimi-plain', undefined, undefined],
+    ]);
+  });
+});
