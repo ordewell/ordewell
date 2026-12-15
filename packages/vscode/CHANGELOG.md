@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-15
+
+### Changed
+
+- Runner toggles now belong to the window's session. Switching a runner on or off with **Ordewell: Toggle Runner** or a runner pill no longer changes what another window's session offers. A new session starts with the runners of the session you used last (the last one you switched a runner in or sent a message in), and a session you reopen keeps its own (#463).
+
 ## [0.17.1] - 2026-12-12
 
 No changes to the extension. This release changes the desktop app's Markdown preview and adds a hint to the terminal and desktop apps.

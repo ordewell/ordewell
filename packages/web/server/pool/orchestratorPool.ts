@@ -1912,7 +1912,10 @@ export class OrchestratorPool {
     const account = addRunnerAccount(request);
     // The id may be one removed before, whose catalog came from another folder.
     this.modelResolver.forgetRunnerModels(account.runnerId);
-    // On in the session it was added from, and the default follows (ADR-0086).
+    // On in the session it was added from, and the default follows (ADR-0086):
+    // with none saved, built on the detected default once it has answered, as
+    // a toggle is ({@link enableRunner}).
+    await this.detectedBeforeFirstDefault();
     this.setRunnerEnabled(account.runnerId, true, sessionId, workspace);
     this.accountsChanged();
     return this.accountChange(account.runnerId, workspace);
@@ -1933,6 +1936,7 @@ export class OrchestratorPool {
   async removeAccount(runnerId: string, workspace?: string): Promise<AccountChangeResponse> {
     const removed = removeRunnerAccount(runnerId);
     this.modelResolver.forgetRunnerModels(runnerId);
+    await this.detectedBeforeFirstDefault();
     this.setRunnerEnabled(runnerId, false);
     this.installationFor(workspace).refresh?.();
     this.accountsChanged();
@@ -1976,6 +1980,15 @@ export class OrchestratorPool {
       this.send(sessionId, undefined, payload);
       for (const ws of clients) if (ws.readyState === ws.OPEN) this.connectAccountLimits(sessionId, ws);
     }
+  }
+
+  /**
+   * With no enabled set saved, the first write of the default, and the pin
+   * of the open sessions before it, are built on the detected default, which
+   * must have answered first (ADR-0086). With a set saved, nothing waits.
+   */
+  private async detectedBeforeFirstDefault(): Promise<void> {
+    if (this.enabledRunnerOverride() === undefined) await installedPlannerDetected();
   }
 
   async enableRunner(id: string, enabled: boolean, workspace: string | undefined, sessionId?: string): Promise<void> {

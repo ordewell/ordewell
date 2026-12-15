@@ -520,3 +520,61 @@ describe('a window joined to a session another process holds (ADR-0086)', () => 
     expect(toggles(world)).toEqual([]);
   });
 });
+
+describe('a toggle held during a new session\'s first turn and a window that comes back to it (ADR-0086)', () => {
+  /** A daemon that holds the session as soon as its first message arrives, and answers when the turn's start is let through. */
+  function startedAtOnce(world: World): () => void {
+    let admit!: () => void;
+    const admitted = new Promise<void>((resolve) => { admit = resolve; });
+    world.daemon.answers['plans.converseStart'] = async (params, raw) => {
+      const sessionId = String(params?.sessionId);
+      const body = raw as { enabledRunners?: string[] };
+      world.sessions.set(sessionId, body.enabledRunners ? [...body.enabledRunners] : [...world.fallback]);
+      await admitted;
+      return ok({ ok: true, sessionId, turnId: 'turn-1', plan: surfacePlan([], 'draft') });
+    };
+    return admit;
+  }
+
+  it('keeps the newer toggle made on the session over the held one its first turn saves after', async () => {
+    const world = runnersDaemon();
+    const { host } = await window_();
+    const admit = startedAtOnce(world);
+    const fresh = host.sessionId;
+
+    const sending = host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true });
+    await flush();
+    await act(() => toggle(host, 'opencode', false, 'r1'));
+    await flush();
+    await open(host, 's1');
+    await open(host, fresh);
+    await act(() => toggle(host, 'opencode', true, 'r2'));
+    await flush();
+    expect(world.sessions.get(fresh)).toContain('opencode');
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+
+    expect(world.sessions.get(fresh)).toContain('opencode');
+    expect(toggles(world)).toEqual([{ id: 'opencode', enabled: true, sessionId: fresh }]);
+  });
+
+  it('shows a held toggle that failed to save in no session the window has moved to', async () => {
+    const world = runnersDaemon();
+    const { host, seen } = await window_();
+    const admit = startedAtOnce(world);
+
+    const sending = host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true });
+    await flush();
+    await act(() => toggle(host, 'opencode', false, 'r1'));
+    await flush();
+    await open(host, 's1');
+    world.daemon.answers['runners.setEnabled'] = { ok: false, status: 500, error: 'Internal Server Error', data: { ok: false, error: 'disk full' } };
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+
+    expect(world.daemon.calls('runners.setEnabled')).toHaveLength(1);
+    expect(seen.filter((m) => m.type === 'showError')).toEqual([]);
+  });
+});

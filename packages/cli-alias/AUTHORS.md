@@ -52,6 +52,14 @@ record of who built what, rather than `git log`.
   (#362) and wrote the planner skill walkthrough (#364).
 - [@Friessein](https://github.com/Friessein) — suggested driving Ordewell on
   another machine, which became remote control over SSH (#335).
+- **Xavier Salaices** ([@xsalaices](https://github.com/xsalaices)) — kept the
+  Planning circle on desktop sessions whose planner is still at work (#450).
+- **Advitiya Arya** ([@Advitiyyaaa](https://github.com/Advitiyyaaa)) — made
+  links in terminal chat messages clickable (#453).
+- **Sukhdeep Kaur** ([@sdeep-kaur](https://github.com/sdeep-kaur)) — made chat
+  links in the desktop app open in the browser (#446).
+- **Mehmet Ali Kaner** ([@mehmetalikaner](https://github.com/mehmetalikaner)) —
+  kept the desktop app's planner and Parallel tasks across a restart (#451).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 

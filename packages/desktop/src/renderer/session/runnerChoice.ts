@@ -50,6 +50,11 @@ export class HeldRunnerList {
     this.switches.set(runnerId, enabled);
   }
 
+  /** One runner switched on the session directly since: what is held for it is older, and is owed no longer. */
+  forget(runnerId: string): void {
+    this.switches.delete(runnerId);
+  }
+
   /** The default's enabled runners with every switch applied: what the first message starts the session with. */
   listOver(enabledByDefault: readonly string[]): string[] {
     const list = new Set(enabledByDefault);
