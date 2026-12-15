@@ -2501,10 +2501,16 @@ user asks. It outlives its run's worktrees (clean-up keeps it) and is deleted
 only when given up (discard), or once it is merged into the checked-out branch:
 right after a *Merge all* that merged everything, or at a later run's start,
 which sweeps each repo for other runs' `ordewell/<run-id>/…` branches that HEAD
-contains (`git merge-base --is-ancestor`), leaving any run that still has a
-worktree. The decision is per repo: in a group, one repo's may go while
+contains (`git merge-base --is-ancestor`). That sweep takes a run as one unit
+across the group: it deletes no branch of a run alive in any repo, by a
+worktree of it in any repo, its folder under `.ordewell/worktrees/` holding
+more than snapshots, or an integration branch of it some repo's HEAD lacks,
+and a repo git cannot list stops it deleting anything (ADR-0013, ADR-0014).
+A run's own discard decides per repo: in a group, one repo's may go while
 another's stays. One that holds work the user has not merged is never deleted
-unasked.
+unasked. One gone anyway is made again at the run's start where the run
+landed nothing in that repo, or at its newest landing there that HEAD holds;
+where it held work HEAD lacks, Merge all and a task's start refuse, naming it.
 *Avoid:* "result branch", "staging branch".
 
 **Take-in** — a running change task's merge of its run's integration branch into its
