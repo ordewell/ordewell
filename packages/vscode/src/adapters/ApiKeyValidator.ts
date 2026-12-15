@@ -28,6 +28,14 @@ async function refusalOf(res: Response): Promise<string | undefined> {
   }
 }
 
+const ANTHROPIC_VERSION = '2023-06-01';
+
+/** `GET /v1/models`: the SDK's base URL may or may not already end in `/v1`. */
+function anthropicBaseUrl(baseUrl: string): string {
+  const url = baseUrl.replace(/\/+$/, '');
+  return url.endsWith('/v1') ? url : `${url}/v1`;
+}
+
 /**
  * Check a key with the request discovery will make with it: the provider's
  * model list, at the endpoint the provider is configured with. A provider
@@ -55,6 +63,17 @@ export async function validateApiKey(
       });
       response = { ok: res.ok, status: res.status };
       if (!res.ok) response.body = await refusalOf(res);
+    } else if (provider === 'anthropic') {
+      const base = anthropicBaseUrl(opts.baseUrl || meta?.defaultBaseUrl || 'https://api.anthropic.com/v1');
+      // Its models endpoint wants anthropic-version and the key in x-api-key
+      // (an OAuth token, sk-ant-oat…, is a bearer instead; never both).
+      const headers: Record<string, string> = { 'anthropic-version': ANTHROPIC_VERSION };
+      if (key) {
+        if (key.startsWith('sk-ant-oat')) headers.Authorization = `Bearer ${key}`;
+        else headers['x-api-key'] = key;
+      }
+      const res = await doFetch(`${base}/models`, { headers });
+      response = { ok: res.ok, status: res.status };
     } else {
       const base = (opts.baseUrl || meta?.defaultBaseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
       // A local endpoint may take no key, and is asked without one.

@@ -70,9 +70,23 @@ function statedWindow(m: OpenRouterModel): number {
 }
 
 interface AnthropicModelsPage {
-  data?: { id?: string; display_name?: string }[];
+  data: { id?: string; display_name?: string }[];
   has_more?: boolean;
   last_id?: string | null;
+}
+
+/** One 200 page: `data` must be a list, or the response is a failed fetch, not an empty catalog. */
+async function anthropicModelsPage(response: Response): Promise<AnthropicModelsPage> {
+  let raw: unknown;
+  try {
+    raw = await response.json();
+  } catch {
+    throw new Error('Failed to fetch models: invalid response body');
+  }
+  if (raw === null || typeof raw !== 'object' || !Array.isArray((raw as AnthropicModelsPage).data)) {
+    throw new Error('Failed to fetch models: invalid response body');
+  }
+  return raw as AnthropicModelsPage;
 }
 
 const ANTHROPIC_BASE_URL = 'https://api.anthropic.com/v1';
@@ -85,6 +99,26 @@ const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
 function storageKey(baseUrl: string): string {
   return `${CACHE_KEY}:${baseUrl}`;
+}
+
+/**
+ * The Anthropic REST base: the SDK appends `/v1/messages`, so a configured
+ * URL may or may not already end in `/v1`; `/models` lives under `/v1` either way.
+ */
+function anthropicBaseUrl(baseUrl?: string): string {
+  const url = (baseUrl || ANTHROPIC_BASE_URL).replace(/\/+$/, '');
+  return url.endsWith('/v1') ? url : `${url}/v1`;
+}
+
+/**
+ * Cache keys a configured base URL may be stored under: the URL as given and,
+ * when it does not end in `/v1`, the canonical form Anthropic requests under.
+ * Keeps `held`/`clearCache` (and so ModelResolver.invalidate) in step with a
+ * catalog fetched through the normalized URL.
+ */
+function storageKeys(baseUrl?: string): string[] {
+  const url = (baseUrl || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
+  return url.endsWith('/v1') ? [storageKey(url)] : [storageKey(`${url}/v1`), storageKey(url)];
 }
 
 function globalCacheDir(): string {
@@ -147,7 +181,7 @@ export class ModelCatalog {
    * a page at a time, `has_more` with `last_id` to ask the next from.
    */
   static async fetchAnthropicModels(apiKey: string, baseUrl?: string, fetchImpl?: typeof fetch): Promise<CatalogModel[]> {
-    const url = (baseUrl || ANTHROPIC_BASE_URL).replace(/\/+$/, '');
+    const url = anthropicBaseUrl(baseUrl);
     const useFileCache = !fetchImpl;
     if (useFileCache) {
       const cached = this.readCache(storageKey(url));
@@ -167,6 +201,7 @@ export class ModelCatalog {
 
     const doFetch = fetchImpl ?? fetch;
     const models: CatalogModel[] = [];
+    const seenIds = new Set<string>();
     let afterId: string | undefined;
     for (let page = 0; page < ANTHROPIC_MAX_PAGES; page++) {
       const query = `limit=1000${afterId ? `&after_id=${encodeURIComponent(afterId)}` : ''}`;
@@ -174,9 +209,11 @@ export class ModelCatalog {
       if (!response.ok) {
         throw new Error(`Failed to fetch models: ${response.status} ${response.statusText}`);
       }
-      const body = (await response.json()) as AnthropicModelsPage;
-      for (const m of body.data ?? []) {
+      const body = await anthropicModelsPage(response);
+      for (const m of body.data) {
         if (typeof m?.id !== 'string' || m.id === '') continue;
+        if (seenIds.has(m.id)) continue;
+        seenIds.add(m.id);
         models.push({
           id: m.id,
           name: m.display_name || m.id,
@@ -201,11 +238,11 @@ export class ModelCatalog {
    */
   static clearCache(baseUrl?: string): void {
     try {
-      const url = (baseUrl || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
-      const key = storageKey(url);
       const cacheDir = globalCacheDir();
-      const cacheFile = path.join(cacheDir, `${key.replace(/[:/]/g, '_')}.json`);
-      if (fs.existsSync(cacheFile)) fs.rmSync(cacheFile);
+      for (const key of storageKeys(baseUrl)) {
+        const cacheFile = path.join(cacheDir, `${key.replace(/[:/]/g, '_')}.json`);
+        if (fs.existsSync(cacheFile)) fs.rmSync(cacheFile);
+      }
     } catch { /* empty */ }
   }
 
@@ -216,14 +253,14 @@ export class ModelCatalog {
    * says as well as a fresh one: a changed key clears it (`clearCache`).
    */
   static held(baseUrl?: string): CatalogModel[] | null {
-    const url = (baseUrl || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
-    const cached = this.readCache(storageKey(url), Infinity);
-    if (!cached) return null;
-    try {
-      return JSON.parse(cached) as CatalogModel[];
-    } catch {
-      return null;
+    for (const key of storageKeys(baseUrl)) {
+      const cached = this.readCache(key, Infinity);
+      if (!cached) continue;
+      try {
+        return JSON.parse(cached) as CatalogModel[];
+      } catch { /* try the next key */ }
     }
+    return null;
   }
 
   private static readCache(key: string, ttlMs: number = CACHE_TTL_MS): string | null {
