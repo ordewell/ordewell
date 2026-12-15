@@ -419,3 +419,64 @@ describe('a fresh session pick and an early send', () => {
     expect(world.daemon.calls('plans.converseStart')[0]?.[1]).toMatchObject({ planner: { provider: 'codex' } });
   });
 });
+
+describe('a pick made during a new session\'s first turn and a window that moves on (ADR-0085)', () => {
+  /** A daemon that holds the session as soon as its first message arrives, and answers when the turn's start is let through. */
+  function startedAtOnce(world: World): () => void {
+    let admit!: () => void;
+    const admitted = new Promise<void>((resolve) => { admit = resolve; });
+    world.daemon.answers['plans.converseStart'] = async (params) => {
+      const sessionId = String(params?.sessionId);
+      world.sessions.set(sessionId, { ...world.fallback });
+      await admitted;
+      return ok({ ok: true, sessionId, turnId: 'turn-1', plan: surfacePlan([], 'draft') });
+    };
+    return admit;
+  }
+
+  it('saves the pick to that session when the window has left it before the turn ends', async () => {
+    const world = plannerDaemon();
+    const { host } = await window_();
+    const start = world.daemon.answers['plans.converseStart'] as (p: RouteParams | undefined, b: unknown) => ReturnType<typeof ok>;
+    let admit!: () => void;
+    const admitted = new Promise<void>((resolve) => { admit = resolve; });
+    world.daemon.answers['plans.converseStart'] = async (p, b) => { await admitted; return start(p, b); };
+    const fresh = host.sessionId;
+
+    const sending = host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true });
+    await flush();
+    await act(() => host.handle({ type: 'setPlanner', provider: 'codex', requestId: 'r1' }));
+    await flush();
+    await open(host, 's1');
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+
+    expect(world.sessions.get(fresh)?.provider).toBe('codex');
+    expect(planner(world)).toEqual([expect.objectContaining({ sessionId: fresh, env: { AI_PROVIDER: 'codex' } })]);
+    expect(world.sessions.get('s1')?.provider).toBe('claude-code');
+  });
+
+  it('lets a pick made once the window came back to the session win over the one its first turn held', async () => {
+    const world = plannerDaemon();
+    const { host } = await window_();
+    const admit = startedAtOnce(world);
+    const fresh = host.sessionId;
+
+    const sending = host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true });
+    await flush();
+    await act(() => host.handle({ type: 'setPlanner', provider: 'codex', requestId: 'r1' }));
+    await flush();
+    await open(host, 's1');
+    await open(host, fresh);
+    await act(() => host.handle({ type: 'setPlanner', provider: 'claude-code', requestId: 'r2' }));
+    await flush();
+    expect(world.sessions.get(fresh)?.provider).toBe('claude-code');
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+
+    expect(world.sessions.get(fresh)?.provider).toBe('claude-code');
+    expect(planner(world).filter((body) => body.sessionId === fresh)).toEqual([expect.objectContaining({ env: { AI_PROVIDER: 'claude-code' } })]);
+  });
+});
