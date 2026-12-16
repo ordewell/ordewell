@@ -10,6 +10,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- In the terminal app, a link whose text shows a different web address than
+  the one it opens is no longer clickable on its text; the real address after
+  it still is. A web address with non-English letters is now clickable where
+  it is shown (#464).
 - The terminal session picker now shows when a run is live and how many
   tasks have finished when the daemon reports progress.
 - In VS Code, the session pickers (**Ordewell: Load Session** and `/sessions`)
