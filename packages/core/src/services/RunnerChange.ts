@@ -50,7 +50,11 @@ export function flaggedTasks(rows: readonly { ref: string; task: AssignedTask & 
     const issue = assignmentIssue(task, scope);
     if (!issue) return [];
     const text = assignmentIssueText(issue);
-    const was = before && assignmentIssue(task, before);
+    // A runner switched off hides its allowlist: a model off it now was off it
+    // then if it is off the told list with the runner read as on.
+    const was = before && assignmentIssue(task, issue.kind === 'model-off-list' && !before.enabledRunners.includes(task.assignedRunner)
+      ? { ...before, enabledRunners: [...before.enabledRunners, task.assignedRunner] }
+      : before);
     if (was && assignmentIssueText(was) === text) return [];
     return [{ ref, title: task.title, task, text, status: task.status, awaitingReason: task.awaitingReason, resumeAt: task.resumeAt }];
   });
