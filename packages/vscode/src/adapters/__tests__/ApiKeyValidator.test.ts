@@ -99,3 +99,40 @@ describe('validateApiKey — the configured endpoint', () => {
     expect(urls).toEqual([]);
   });
 });
+
+describe('validateApiKey — Anthropic', () => {
+  function anthropicFetch() {
+    const seen: { url: string; headers: Record<string, string> }[] = [];
+    const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
+      const headers = Object.fromEntries(
+        Object.entries((init?.headers ?? {}) as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]),
+      );
+      seen.push({ url: String(url), headers });
+      if (!headers['anthropic-version']) return new Response('{}', { status: 400, statusText: 'Bad Request' });
+      const keyed = headers['x-api-key'] === 'sk-ant-api03-test' && headers.authorization === undefined;
+      const bearer = headers.authorization === 'Bearer sk-ant-oat01-token' && headers['x-api-key'] === undefined;
+      if (!keyed && !bearer) return new Response('{}', { status: 401, statusText: 'Unauthorized' });
+      return new Response(JSON.stringify({ data: [], has_more: false }), { status: 200 });
+    }) as unknown as typeof fetch;
+    return { fetchImpl, seen };
+  }
+
+  it('validates with anthropic-version and x-api-key, adding /v1 when the base omits it', async () => {
+    const { fetchImpl, seen } = anthropicFetch();
+    expect(await validateApiKey('anthropic', 'sk-ant-api03-test', { baseUrl: 'https://gateway.example/anthropic', fetchImpl }))
+      .toEqual({ status: 'valid' });
+    expect(seen).toEqual([{
+      url: 'https://gateway.example/anthropic/v1/models',
+      headers: { 'anthropic-version': '2023-06-01', 'x-api-key': 'sk-ant-api03-test' },
+    }]);
+  });
+
+  it('sends an OAuth token as a bearer, and no x-api-key', async () => {
+    const { fetchImpl, seen } = anthropicFetch();
+    expect(await validateApiKey('anthropic', 'sk-ant-oat01-token', { fetchImpl })).toEqual({ status: 'valid' });
+    expect(seen).toEqual([{
+      url: 'https://api.anthropic.com/v1/models',
+      headers: { 'anthropic-version': '2023-06-01', authorization: 'Bearer sk-ant-oat01-token' },
+    }]);
+  });
+});
