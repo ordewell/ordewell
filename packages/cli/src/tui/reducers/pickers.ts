@@ -4,7 +4,7 @@ import { signInWord } from '../../accountWords';
 import { plannerNamesOr } from '../../runnerNames';
 import { dependencyCandidates } from '@ordewell/core/plan-utils';
 import { plannerModelsFor, plannerRefusalOf } from '../../plannerModelSwitch';
-import { findTask, runnerSignInLine, titledRefFor, visibleItems, type ModelView, type PickerItem, type PickerState, type TuiState } from '../state';
+import { findTask, runnerSignInLine, titledRefFor, visibleItems, type ModelView, type PickerItem, type PickerState, type SessionView, type TuiState } from '../state';
 import { effortsForTask, modelsForRunner, modelsForTask, modesForTask } from '../taskAssignment';
 import { runnerRowChoice, runnersInChoiceOrder } from '../runnerChoice';
 
@@ -169,6 +169,14 @@ const SESSION_STATUS_WORD: Readonly<Record<string, string>> = {
   completed: 'settled',
 };
 
+function sessionStatusWord({ run, status }: SessionView): string {
+  if (!run) return SESSION_STATUS_WORD[status] ?? status;
+  // A run on another host is visible through its lease, without task counts.
+  return typeof run.done === 'number' && typeof run.total === 'number'
+    ? `running ${run.done}/${run.total}`
+    : 'running';
+}
+
 /** The last row of `/remote`'s list. A machine's id holds no space, so none is mistaken for it. */
 export const CONNECT_STEPS_ROW = 'connect steps';
 
@@ -187,7 +195,7 @@ export function pickerItemsFor(state: TuiState, action: PickerState['action']): 
       return {
         id: s.id,
         label: s.goal || s.id,
-        detail: `${pinned.has(s.id) ? 'pinned · ' : ''}${s.taskCount} ${s.taskCount === 1 ? 'task' : 'tasks'} · ${SESSION_STATUS_WORD[s.status] ?? s.status}${s.dataBytes !== undefined ? ` · ${bytesWord(s.dataBytes)}` : ''}${controlled ? ` · ${controlled}` : ''}`,
+        detail: `${pinned.has(s.id) ? 'pinned · ' : ''}${s.taskCount} ${s.taskCount === 1 ? 'task' : 'tasks'} · ${sessionStatusWord(s)}${s.dataBytes !== undefined ? ` · ${bytesWord(s.dataBytes)}` : ''}${controlled ? ` · ${controlled}` : ''}`,
       };
     });
   }

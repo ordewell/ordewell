@@ -20,6 +20,7 @@ import { manageAccounts, type AccountsDeps } from './accounts';
 import { registerContainers, type ContainersDeps } from './containers';
 import { seedSavedRunners, takeDefaultRunners, toggleRunner, windowRunners } from './enabledRunners';
 import { pickSession, recordSessionOpen } from './sessionPicker';
+import { sessionStatusWord } from './sessionStatusWord';
 import { executeUserCommand, forceStartPastGate, handleNewSession, markTaskByHand, skipTaskByHand } from '../plan/PlanManager';
 
 export interface CommandDeps {
@@ -402,9 +403,9 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
       }
       const picked = await pickSession(workspace, sessions, {
         placeholder: (count) => `Load a previous session (${count} available)`,
-        describe: (s) => ({
+        describe: (s, liveIds) => ({
           description: `${new Date(s.createdAt).toLocaleDateString()}: ${s.taskCount} tasks: ${s.runners.join(', ')}`,
-          detail: `Status: ${s.status} | Updated: ${new Date(s.updatedAt).toLocaleString()}`,
+          detail: `Status: ${sessionStatusWord(s, liveIds)} | Updated: ${new Date(s.updatedAt).toLocaleString()}`,
         }),
         matchOnDescription: true,
         matchOnDetail: true,
