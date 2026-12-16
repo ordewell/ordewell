@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { bytesWord, listPins, listSessions, markSessionOpened, pinnedFirst, pinSession, sessionDataBytes, unpinSession, watchSessionList, type SessionMeta } from '@ordewell/core';
+import { liveRunSessionIds } from './sessionStatusWord';
 
 /**
  * The window's saved-session picker. The pins are the workspace's one list,
@@ -17,15 +18,15 @@ const UNPIN: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon('pinned'
 
 export interface SessionPickerOptions {
   placeholder: (count: number) => string;
-  /** The row's words beside the goal. */
-  describe: (meta: SessionMeta) => Pick<vscode.QuickPickItem, 'description' | 'detail'>;
+  /** The row's words beside the goal; `liveIds` are the sessions whose run is live. */
+  describe: (meta: SessionMeta, liveIds: ReadonlySet<string>) => Pick<vscode.QuickPickItem, 'description' | 'detail'>;
   /** Past this many the oldest unpinned sessions are left out; every pinned one is listed. */
   limit?: number;
   matchOnDescription?: boolean;
   matchOnDetail?: boolean;
 }
 
-function rows(workspace: string, sessions: readonly SessionMeta[], options: SessionPickerOptions, sizes: ReadonlyMap<string, number>): Row[] {
+function rows(workspace: string, sessions: readonly SessionMeta[], options: SessionPickerOptions, sizes: ReadonlyMap<string, number>, liveIds: ReadonlySet<string>): Row[] {
   const pins = listPins(workspace);
   const pinned = new Set(pins);
   const ordered = pinnedFirst(sessions, pins);
@@ -33,7 +34,7 @@ function rows(workspace: string, sessions: readonly SessionMeta[], options: Sess
     ? ordered
     : [...ordered.filter((s) => pinned.has(s.id)), ...ordered.filter((s) => !pinned.has(s.id)).slice(0, options.limit)];
   return shown.map((meta) => {
-    const described = options.describe(meta);
+    const described = options.describe(meta, liveIds);
     const size = sizes.get(meta.id);
     return {
       label: pinned.has(meta.id) ? `$(pinned) ${meta.goal}` : meta.goal,
@@ -57,13 +58,14 @@ export function pickSession(workspace: string, sessions: readonly SessionMeta[],
   pick.matchOnDescription = options.matchOnDescription ?? false;
   pick.matchOnDetail = options.matchOnDetail ?? false;
   let listed = sessions;
+  let liveIds = liveRunSessionIds(workspace);
   let sizes: ReadonlyMap<string, number> = new Map();
   let closed = false;
 
   // The highlight stays on the row it was on, wherever a pin moved it.
   const show = (): void => {
     const on = pick.activeItems[0]?.sessionId;
-    pick.items = rows(workspace, listed, options, sizes);
+    pick.items = rows(workspace, listed, options, sizes, liveIds);
     const again = pick.items.find((row) => row.sessionId === on);
     if (again) pick.activeItems = [again];
   };
@@ -82,6 +84,7 @@ export function pickSession(workspace: string, sessions: readonly SessionMeta[],
   // Read afresh, the list too: the change may be a session another surface just opened or saved.
   const watching = watchSessionList(workspace, () => {
     listed = listSessions(workspace);
+    liveIds = liveRunSessionIds(workspace);
     show();
     measure();
   });
