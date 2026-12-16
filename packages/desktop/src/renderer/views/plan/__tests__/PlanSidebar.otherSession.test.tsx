@@ -143,6 +143,28 @@ describe('Sessions: a run in a session that is not the open one', () => {
     expect(screen.getByRole('button', { name: /Add SSO login.*Started · / })).toBeInTheDocument();
   });
 
+  it('settles a Failed or Needs you row within one live read once its wait is answered elsewhere', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let waiting = true;
+    fakeDaemon({
+      // No run and no planner: only the wait says the row is not idle.
+      'sessions.list': () => ok([
+        { id: 's1', goal: 'Fix flaky CI', status: 'approved', taskCount: 2, updatedAt: '2026-11-03T09:00:00.000Z', ...(waiting ? { needsYou: { count: 1, failed: true } } : {}) },
+        { id: 's2', goal: 'Ship the parser', status: 'approved', taskCount: 1, updatedAt: '2026-11-03T08:00:00.000Z', ...(waiting ? { needsYou: { count: 1 } } : {}) },
+      ]),
+    });
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    render(<Sessions host={host} />);
+    expect(await screen.findByRole('button', { name: /Fix flaky CI.*Failed · / })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Ship the parser.*Needs you · / })).toBeInTheDocument();
+
+    waiting = false;
+    await act(async () => { await vi.advanceTimersByTimeAsync(LIVE_LIST_MS); });
+    expect(screen.getByRole('button', { name: /Fix flaky CI.*Started · / })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Ship the parser.*Started · / })).toBeInTheDocument();
+  });
+
   it("finds a run another host starts in a row that was idle, and reads no faster than the list's cadence", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let leased = false;

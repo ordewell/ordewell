@@ -802,7 +802,7 @@ export interface SessionPlannerActivity {
 /**
  * What waits on the user in a listed session (ADR-0053), which neither the
  * saved `status` nor `run` says: how many escalations it has, and `failed`
- * when one of them is a failure (`failed` or `blocked-run`). Only a session
+ * when one of them is a failure (`failed`, `out-of-rounds` or `blocked-run`). Only a session
  * this daemon holds carries it: another host's lease says nothing of its waits.
  */
 export interface SessionNeedsYou {

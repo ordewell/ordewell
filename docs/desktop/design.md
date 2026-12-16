@@ -1619,12 +1619,12 @@ A VS Code holder
     a `planner` entry (a planner turn or compaction in flight in a session this
     daemon holds) reads as *Planning*. A `needsYou` entry (the session's
     escalations, as W7 lists them, in a session this daemon holds) wins over
-    both: *Failed* when one of them is a failed task or a blocked run, which
-    the saved status cannot say, and *Needs you* for any other wait. Another
-    host's session has no `needsYou`: its lease carries only `runLive`.
-    The list is read again every 5 s while such a row is
-    live and every 15 s otherwise, never while the window is hidden or the
-    daemon away. A read that fails keeps the rows, but drops the Running,
+    both: *Failed* when one of them is a failed task (a loop check that ran
+    out of rounds among them) or a blocked run, which the saved status cannot
+    say, and *Needs you* for any other wait. Another host's session has no
+    `needsYou`: its lease carries only `runLive`. The list is read again
+    every 5 s while such a row is live or waits on the user, and every 15 s
+    otherwise, never while the window is hidden or the daemon away. A read that fails keeps the rows, but drops the Running,
     Planning, Failed or Needs you it can no longer vouch for.
 - **Actions.**
   - Click a row to switch session: the planner tab, the plan panel and the

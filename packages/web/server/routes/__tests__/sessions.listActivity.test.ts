@@ -167,6 +167,18 @@ describe('GET /api/sessions: whether each session is at work now', () => {
     expect((await list())[asks.id].needsYou).toBeUndefined();
   });
 
+  it('says Failed for a held session whose loop check ran out of rounds', async () => {
+    const check = {
+      ...task('check', 1, 'failed'), loop: { body: ['fix'], maxRounds: 2 }, loopRound: 2,
+      verdict: { outcome: 'fail', reason: 'The check failed.', checks: [], decidedAt: '2026-10-17T10:05:00.000Z', reported: 'failed' },
+    };
+    const looped = saveSession(savedPlan('approved', [check, { ...task('fix', 2, 'completed'), dependencies: ['check'] }]), 'Make CI green', workspace, 'session-ssss');
+    pool.adoptSavedSession(looped.id, workspace);
+    expect(pool.session(looped.id, undefined).escalations().map((w) => w.kind)).toEqual(['out-of-rounds']);
+
+    expect((await list())[looped.id].needsYou).toEqual({ count: 1, failed: true });
+  });
+
   it("takes another host's run from its lease while that host lives, and not from a dead or stale one", async () => {
     const live = saveSession(savedPlan('approved'), 'Held by a VS Code window', workspace, 'session-cccc');
     const idle = saveSession(savedPlan('approved'), 'Open, nothing running', workspace, 'session-dddd');
