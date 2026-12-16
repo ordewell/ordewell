@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.17.4] - 2026-12-16
+
+### Fixed
+
+- Anthropic API keys now load their model list, and model lists from Cohere,
+  DeepInfra, SiliconFlow, Kimi, MiniMax and Novita load correctly. Invalid
+  responses now show an error instead of an empty list. Kimi, MiniMax and Novita
+  use their current default servers: `api.moonshot.ai`, `api.minimax.io` and
+  `api.novita.ai/openai/v1`. Other regions still work with a custom base URL.
+- The model allowlist now limits only what the planner may list and pick. Tasks
+  you add keep the model you chose, including models outside the allowlist.
+
 ## [0.17.3] - 2026-12-15
 
 No changes to the extension. This release fixes merge handling in the desktop app.

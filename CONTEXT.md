@@ -2998,7 +2998,9 @@ off its runner's allowlist, carries an **assignment flag** (`assignmentFlag`:
 still runs as assigned, since the scope shapes what is planned, not what is
 started. Completed and skipped tasks are never flagged. When the scope differs
 from what the planner was last told (`scopeChange`), its next turn carries a
-`<runners_changed>` block naming the change and the flagged tasks; a turn that
+`<runners_changed>` block naming the change and the tasks it flagged (not one
+already flagged for the same reason, such as the user's own pick off the
+allowlist); a turn that
 failed or was stopped keeps the note owed. The **enabled runners** are each
 session's own *session runner list*; the list in the settings file
 (`enabledRunners`), shared by the terminal UI, the daemon and VS Code, is the
