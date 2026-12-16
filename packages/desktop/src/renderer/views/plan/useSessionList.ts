@@ -28,6 +28,7 @@ function withoutRun(row: SessionRow): SessionRow {
   const saved = { ...row };
   delete saved.run;
   delete saved.planner;
+  delete saved.needsYou;
   return saved;
 }
 
@@ -67,7 +68,7 @@ export function useSessionList(workspace: string, connected: boolean, ownId: str
       if (disposed) return;
       setListed((prev) => {
         if (Array.isArray(answer) || prev?.workspace !== workspace || !Array.isArray(prev.sessions)) return { workspace, sessions: answer };
-        // A read that failed keeps the rows it had, which are still saved as they say, but no run or planner activity it can no longer vouch for.
+        // A read that failed keeps the rows it had, which are still saved as they say, but no run, planner or wait it can no longer vouch for.
         return { workspace, sessions: prev.sessions.map(withoutRun) };
       });
       otherLive = Array.isArray(answer) && answer.some((s) => (s.run || s.planner) && s.id !== ownRef.current);

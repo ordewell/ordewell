@@ -931,12 +931,16 @@ export class OrchestratorPool {
    * taking it and only counted while the holder lives (ADR-0049). An id held
    * here for another workspace says nothing of this one's.
    */
-  listedActivity(sessionId: string, workspace: string): Pick<SessionListEntry, 'run' | 'planner' | 'heldBy'> {
+  listedActivity(sessionId: string, workspace: string): Pick<SessionListEntry, 'run' | 'planner' | 'needsYou' | 'heldBy'> {
     const session = this.heldHere(sessionId, workspace);
     if (session) {
       const planner = session.plannerTurnId !== undefined || session.plannerCompaction() !== undefined ? { planner: { live: true as const } } : {};
-      if (!session.isExecuting && !session.activity.advancesOnItsOwn) return planner;
-      return { ...planner, run: { live: true, ...planProgressCount(session.runSnapshot().tasks) } };
+      // What waits on the user, as the Needs you list derives it: a run that ended on a failure leaves its saved status Started.
+      const waits = session.escalations();
+      const failed = waits.some((wait) => wait.kind === 'failed' || wait.kind === 'blocked-run');
+      const needsYou = waits.length > 0 ? { needsYou: { count: waits.length, ...(failed ? { failed: true as const } : {}) } } : {};
+      if (!session.isExecuting && !session.activity.advancesOnItsOwn) return { ...planner, ...needsYou };
+      return { ...planner, ...needsYou, run: { live: true, ...planProgressCount(session.runSnapshot().tasks) } };
     }
     let held: ReturnType<LeaseHost['peek']>;
     try {

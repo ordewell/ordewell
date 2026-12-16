@@ -143,6 +143,30 @@ describe('GET /api/sessions: whether each session is at work now', () => {
     expect((await list())[a.id].planner).toBeUndefined();
   });
 
+  it('says what waits on the user in a held session, a failure apart, and nothing for one that waits on nobody', async () => {
+    const ended = saveSession(savedPlan('approved', [task('t1', 1, 'failed'), task('t2', 2, 'pending')]), 'Fix flaky CI', workspace, 'session-oooo');
+    const asks = saveSession(savedPlan('approved'), 'Ship the parser', workspace, 'session-pppp');
+    const idle = saveSession(savedPlan('approved'), 'Idle', workspace, 'session-qqqq');
+    const draft = saveSession(savedPlan('draft'), 'Still a draft', workspace, 'session-rrrr');
+    for (const s of [ended, asks, idle, draft]) pool.adoptSavedSession(s.id, workspace);
+    expect(pool.session(ended.id, undefined).escalations().map((w) => w.kind)).toContain('failed');
+    const waits = pool.session(asks.id, undefined).escalations.bind(pool.session(asks.id, undefined));
+    const approval = vi.spyOn(pool.session(asks.id, undefined), 'escalations').mockImplementation(() => [
+      ...waits(), { kind: 'approval' } as ReturnType<typeof waits>[number],
+    ]);
+
+    const rows = await list();
+    // Its saved status says approved, so without this the row reads Started.
+    expect(rows[ended.id].status).toBe('approved');
+    expect(rows[ended.id].needsYou).toMatchObject({ failed: true });
+    expect(rows[asks.id].needsYou).toEqual({ count: 1 });
+    expect(rows[idle.id].needsYou).toBeUndefined();
+    expect(rows[draft.id].needsYou).toBeUndefined();
+
+    approval.mockRestore();
+    expect((await list())[asks.id].needsYou).toBeUndefined();
+  });
+
   it("takes another host's run from its lease while that host lives, and not from a dead or stale one", async () => {
     const live = saveSession(savedPlan('approved'), 'Held by a VS Code window', workspace, 'session-cccc');
     const idle = saveSession(savedPlan('approved'), 'Open, nothing running', workspace, 'session-dddd');
