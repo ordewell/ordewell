@@ -10,6 +10,8 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- The terminal session picker now shows when a run is live and how many
+  tasks have finished when the daemon reports progress.
 - In VS Code, the session pickers (**Ordewell: Load Session** and `/sessions`)
   now show the same session status words as the terminal app and the desktop
   app: `started` instead of `approved`, `settled` for completed sessions, and

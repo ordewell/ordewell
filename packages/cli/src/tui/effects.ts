@@ -1529,6 +1529,7 @@ async function loadSessions(deps: EffectDeps): Promise<void> {
     taskCount: Number(s.taskCount ?? 0),
     status: String(s.status ?? ''),
     createdAt: String(s.createdAt ?? ''),
+    ...(s.run?.live ? { run: s.run } : {}),
     ...(s.connected ? { connected: s.connected } : {}),
     ...(typeof s.dataBytes === 'number' ? { dataBytes: s.dataBytes } : {}),
   }));
