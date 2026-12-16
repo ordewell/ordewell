@@ -401,9 +401,10 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.shellReveal, (event, target) => (hostOf(event) !== undefined
     ? { ok: false, message: REMOTE_REFUSALS.reveal }
     : files.reveal(workspaceOfCaller(event), target)));
+  // A link the person clicked opens as a terminal link does: any web page, http or https.
   handle(CHANNELS.shellOpenExternal, async (_event, url) => {
     const link = webLink(url);
-    if (!link || !link.startsWith('https:')) return { ok: false, message: 'Only https pages open from here.' };
+    if (!link) return { ok: false, message: 'Only web pages open from here.' };
     await shell.openExternal(link);
     return { ok: true };
   });
