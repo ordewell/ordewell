@@ -8,6 +8,20 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.17.4] - 2026-12-16
+
+### Fixed
+
+- Anthropic API keys now load their model list from Anthropic's API.
+- Model lists now load correctly from Cohere, DeepInfra, SiliconFlow, Kimi,
+  MiniMax and Novita. Invalid responses now show an error instead of an empty
+  list. Kimi, MiniMax and Novita use their current default servers:
+  `api.moonshot.ai`, `api.minimax.io` and `api.novita.ai/openai/v1`. Other
+  regions still work with a custom base URL. Model lists cached in 0.17.3 are
+  fetched again once.
+- The model allowlist now limits only what the planner may list and pick. You can set any model on a task yourself, and adding a task keeps the model you chose.
+- Switching a runner off and back on no longer asks the planner to change a task's model when that model is outside the allowlist.
+
 ## [0.17.3] - 2026-12-15
 
 ### Added
