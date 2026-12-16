@@ -292,4 +292,28 @@ describe('renderMarkdown — streaming and nesting', () => {
       style.enabled = false;
     }
   });
+
+  it('links no text that shows a different URL, and links non-ASCII URLs on the text a reader sees', () => {
+    style.enabled = true;
+    try {
+      const [later] = md('[Visit https://good.example](https://evil.example)', 80);
+      expect(inkOf(later, 'Visit').link).toBeNull();
+      expect(inkOf(later, 'https://good.example').link).toBeNull();
+      expect(inkOf(later, 'https://evil.example').link).toBe('https://evil.example');
+
+      const [path] = md('See https://example.com/ä today', 80);
+      expect(inkOf(path, 'https://example.com/ä').link).toBe('https://example.com/%C3%A4');
+      expect(stripAnsi(path)).toBe('See https://example.com/ä today');
+
+      const [host] = md('<https://münchen.example/a>', 80);
+      expect(inkOf(host, 'https://münchen.example/a').link).toBe('https://xn--mnchen-3ya.example/a');
+      expect(stripAnsi(host)).toBe('https://münchen.example/a');
+
+      const [named] = md('[docs](https://example.com)', 80);
+      expect(inkOf(named, 'docs').link).toBe('https://example.com');
+      expect(inkOf(named, 'https://example.com').link).toBe('https://example.com');
+    } finally {
+      style.enabled = false;
+    }
+  });
 });
