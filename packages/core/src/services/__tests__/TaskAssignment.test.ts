@@ -83,7 +83,7 @@ describe('resolveAssignment: a task moved to another runner', () => {
     expect(outcome.ok && outcome.adjustments).toEqual([]);
   });
 
-  it('keeps a moved model its new runner lists without the allowlist, for a user\'s move and a plan\'s', () => {
+  it('keeps a model the user moves to a runner that lists it, off the allowlist too', () => {
     const shared = claudeTask({ assignedModel: { modelId: 'claude-sonnet-4-5', modelLabel: 'Sonnet', thinkingEffort: 'high', availableVariants: ['adaptive', 'low', 'high'] } });
     const over: Partial<AssignmentCatalog> = {
       modelsByRunner: { 'claude-code': CLAUDE_MODELS, codex: [...CODEX_MODELS, model('claude-sonnet-4-5', 'adaptive', 'low', 'high')] },
@@ -93,9 +93,25 @@ describe('resolveAssignment: a task moved to another runner', () => {
     const userMoved = edit('user', shared, { assignedRunner: 'codex' }, over);
     expect(landed(userMoved).assignedModel).toEqual(shared.assignedModel);
     expect(userMoved.ok && userMoved.adjustments).toEqual([]);
+  });
 
-    const planned = resolveAssignment({ writer: 'plan', task: { ...shared, assignedRunner: 'codex' }, before: shared, catalog: catalog(over) });
-    expect(landed(planned).assignedModel).toEqual(shared.assignedModel);
+  it('holds a model the planner carries to another runner to that runner\'s allowlist: a plan, an edit, a split or merge part', () => {
+    // Runners that share model ids (accounts of one runner, provider/model ids) list the carried model on both.
+    const shared = claudeTask({ assignedModel: { modelId: 'claude-sonnet-4-5', modelLabel: 'Sonnet', thinkingEffort: 'high', availableVariants: ['adaptive', 'low', 'high'] } });
+    const over = catalog({
+      modelsByRunner: { 'claude-code': CLAUDE_MODELS, codex: [...CODEX_MODELS, model('claude-sonnet-4-5', 'adaptive', 'low', 'high')] },
+      perRunnerAllowlist: { codex: ['gpt-5-codex'] },
+    });
+    const onCodex = { ...shared, assignedRunner: 'codex' as const };
+
+    const planned = resolveAssignment({ writer: 'plan', task: onCodex, before: shared, catalog: over });
+    const edited = resolveAssignment({ writer: 'edit', task: onCodex, before: shared, catalog: over });
+    const part = resolveAssignment({ writer: 'edit', task: { ...onCodex, id: 'p2', title: 'Part two', taskMode: undefined }, from: shared, readOnly: false, catalog: over });
+
+    for (const outcome of [planned, edited, part]) {
+      expect(landed(outcome).assignedModel).toEqual({ modelId: 'gpt-5-codex', modelLabel: 'GPT-5-CODEX', thinkingEffort: 'high', availableVariants: ['low', 'high'] });
+      expect(outcome.ok && outcome.adjustments.map((a) => [a.field, a.from, a.to])).toContainEqual(['assignedModel', 'claude-sonnet-4-5', 'gpt-5-codex']);
+    }
   });
 
   it('keeps a mode the new runner also offers', () => {
