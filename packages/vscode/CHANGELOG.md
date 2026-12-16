@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The session pickers (**Ordewell: Load Session** and `/sessions`) now show the
+  same status words as the terminal app and the desktop app: `started` instead
+  of `approved`, `settled` for completed sessions, and `Running` when a
+  session's run is live (#458).
+
 ## [0.17.4] - 2026-12-16
 
 ### Fixed
