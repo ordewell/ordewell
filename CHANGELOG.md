@@ -10,6 +10,8 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- In the desktop app, clicking a notification from another session now opens
+  that session before showing its task or planner (#460).
 - The terminal session picker now shows when a run is live and how many
   tasks have finished when the daemon reports progress.
 - In VS Code, the session pickers (**Ordewell: Load Session** and `/sessions`)
