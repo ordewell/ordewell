@@ -1400,9 +1400,9 @@ export default function App({ layout = 'chat', selection, goal }: {
         answers a Cmd/Ctrl+C in a webview by refocusing the last-focused
         element before it copies whenever focus sits on <body>, and here that
         is the composer, whose focus wipes the selection. A drag in the
-        conversation or the footer now focuses one of these instead, so focus
-        never rests on <body>. The list is its own target so arrow keys and
-        Page Down still scroll it after a click. */}
+        conversation, a child plan or the footer now focuses one of these
+        instead, so focus never rests on <body>. The list is its own target so
+        arrow keys and Page Down still scroll it after a click. */}
     {childView && <ChildPlanPanel
       key={childView.child.sessionId}
       view={childView}

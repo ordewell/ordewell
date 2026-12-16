@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- In VS Code 1.143 and later, selecting text in a task log or a child plan and
+  pressing Cmd/Ctrl+C copies the selection instead of returning focus to the
+  composer (#456).
 - The session pickers (**Ordewell: Load Session** and `/sessions`) now show the
   same status words as the terminal app and the desktop app: `started` instead
   of `approved`, `settled` for completed sessions, and `Running` when a

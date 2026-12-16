@@ -154,7 +154,9 @@ export default function ChildPlanPanel({ view, tree, conversation, notice, compo
     </div>;
   };
 
-  return <div className="chat-container child-plan-view">
+  // A mouse selection in the panel must not fall to <body>, where VS Code
+  // 1.143 refocuses the last-focused composer before a copy (see App.tsx).
+  return <div className="chat-container child-plan-view" tabIndex={-1}>
     <nav aria-label="Subplanner navigation">
       <button type="button" onClick={onBack}>Back to parent</button>
       {rootQuestion && <button type="button" onClick={onRootQuestion}>A question awaits: {rootQuestion}</button>}
