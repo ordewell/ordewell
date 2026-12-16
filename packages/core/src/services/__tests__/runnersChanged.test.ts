@@ -235,6 +235,34 @@ describe('runners changed — the planner is told on its next turn', () => {
     expect(outgoing(1)).toContain('#1 "Write the thing" (Claude Code is switched off)');
   });
 
+  it('does not ask the planner to move the user\'s off-allowlist pick when its runner is switched back on', async () => {
+    const { session, settings, outgoing } = harness();
+    settings.modelAllowlist = { 'claude-code': ['claude-sonnet-4'] };
+    await adopted(session, planWith([aiTask({ assignedModel: { modelId: 'claude-opus-4', modelLabel: 'Opus 4' } })], ['claude-code', 'codex']));
+
+    settings.enabledRunners = ['codex'];
+    await session.continueConversation('off');
+    settings.enabledRunners = ['claude-code', 'codex'];
+    await session.continueConversation('back on');
+
+    expect(outgoing(2)).toContain('Runners switched on: claude-code.');
+    expect(outgoing(2)).not.toContain('Write the thing');
+    expect(outgoing(2)).not.toContain('Consider moving');
+  });
+
+  it('names a task whose runner comes back on with its model newly off the allowlist', async () => {
+    const { session, settings, outgoing } = harness();
+    await adopted(session, planWith([aiTask({ assignedModel: { modelId: 'claude-opus-4', modelLabel: 'Opus 4' } })], ['claude-code', 'codex']));
+
+    settings.enabledRunners = ['codex'];
+    await session.continueConversation('off');
+    settings.enabledRunners = ['claude-code', 'codex'];
+    settings.modelAllowlist = { 'claude-code': ['claude-sonnet-4'] };
+    await session.continueConversation('back on, narrowed');
+
+    expect(outgoing(2)).toContain('#1 "Write the thing" (Opus 4 is not in the allowlist)');
+  });
+
   it('says what an edit of the allowlist added and removed', async () => {
     const { session, settings, outgoing } = harness();
     settings.modelAllowlist = { 'claude-code': ['claude-sonnet-4', 'claude-opus-4'] };
