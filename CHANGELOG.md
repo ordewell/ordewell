@@ -10,6 +10,8 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- In the desktop app, a task tab's Details view now offers **Open patch** for
+  a handoff with a saved patch, as the task's chat and card do (#455).
 - The terminal session picker now shows when a run is live and how many
   tasks have finished when the daemon reports progress.
 - In VS Code, the session pickers (**Ordewell: Load Session** and `/sessions`)

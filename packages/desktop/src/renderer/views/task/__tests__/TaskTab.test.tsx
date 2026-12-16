@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
+import { RUN_SETTINGS_DEFAULTS, type HandoffPatch } from '@ordewell/core';
 import type { FrameApi } from '../../../frame/api';
 import type { Tab } from '../../../frame/layout';
 import { DaemonHost } from '../../../session/DaemonHost';
@@ -88,6 +88,25 @@ describe('TaskTab', () => {
     const header = (await screen.findByRole('heading', { name: '#2 Parse the config' })).closest('header') as HTMLElement;
     expect(within(header).getByLabelText('Depends on')).toHaveTextContent('after all other tasks');
     expect(within(screen.getByRole('region', { name: 'Depends on' })).getByText('after all other tasks')).toBeInTheDocument();
+  });
+
+  it('opens the patch a handoff saved, from the Details view, in a file tab', async () => {
+    const patch: HandoffPatch = {
+      kind: 'patch', path: '.ordewell/sessions/s1/tasks/t1/1.patch', attempt: 1,
+      base: 'a'.repeat(40), files: 2, added: 9, removed: 1, binary: 0, bytes: 900, sha256: 'f'.repeat(64),
+    };
+    const [t0, t1] = PLAN.tasks;
+    const host = await openedHost(surfacePlan([t0, { ...t1, handoff: { ...t1.handoff!, artifacts: [patch] } }]));
+    const api = frameApi();
+    render(<TaskTab tab={TAB} host={host} api={api} />);
+
+    const handoff = await screen.findByRole('region', { name: 'Handoff section' });
+    fireEvent.click(within(handoff).getByRole('button', { name: 'Open patch' }));
+
+    expect(api.openTab).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'file', id: '.ordewell/sessions/s1/tasks/t1/1.patch' }),
+      expect.anything(),
+    );
   });
 
   it('chats with the task\'s runner under a composer that names the task and the runner', async () => {
