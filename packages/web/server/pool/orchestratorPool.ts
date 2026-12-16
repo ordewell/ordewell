@@ -927,16 +927,21 @@ export class OrchestratorPool {
    * own word, by the test and the count the open session's header uses, so its
    * row reads the same open or not; for one another host holds, that host's
    * lease's `runLive`. `planner`: for one held here, that its planner has a turn
-   * or a compaction in flight. `heldBy`: that other host. Its lease is read without
+   * or a compaction in flight. `needsYou`: for one held here, what waits on the
+   * user in it, as its escalations say. `heldBy`: that other host. Its lease is read without
    * taking it and only counted while the holder lives (ADR-0049). An id held
    * here for another workspace says nothing of this one's.
    */
-  listedActivity(sessionId: string, workspace: string): Pick<SessionListEntry, 'run' | 'planner' | 'heldBy'> {
+  listedActivity(sessionId: string, workspace: string): Pick<SessionListEntry, 'run' | 'planner' | 'needsYou' | 'heldBy'> {
     const session = this.heldHere(sessionId, workspace);
     if (session) {
       const planner = session.plannerTurnId !== undefined || session.plannerCompaction() !== undefined ? { planner: { live: true as const } } : {};
-      if (!session.isExecuting && !session.activity.advancesOnItsOwn) return planner;
-      return { ...planner, run: { live: true, ...planProgressCount(session.runSnapshot().tasks) } };
+      // What waits on the user, as the Needs you list derives it: a run that ended on a failure leaves its saved status Started.
+      const waits = session.escalations();
+      const failed = waits.some((wait) => wait.kind === 'failed' || wait.kind === 'out-of-rounds' || wait.kind === 'blocked-run');
+      const needsYou = waits.length > 0 ? { needsYou: { count: waits.length, ...(failed ? { failed: true as const } : {}) } } : {};
+      if (!session.isExecuting && !session.activity.advancesOnItsOwn) return { ...planner, ...needsYou };
+      return { ...planner, ...needsYou, run: { live: true, ...planProgressCount(session.runSnapshot().tasks) } };
     }
     let held: ReturnType<LeaseHost['peek']>;
     try {

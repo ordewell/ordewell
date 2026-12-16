@@ -16,6 +16,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   now show the same session status words as the terminal app and the desktop
   app: `started` instead of `approved`, `settled` for completed sessions, and
   `Running` when a session's run is live (#458).
+- In the desktop Sessions sidebar, a session that is not open now reads
+  *Failed* when its run ended on a failed task, and *Needs you* when an
+  approval, question, checkpoint or usage-limit hold waits in it, instead of
+  Started or Running.
 
 ## [0.17.4] - 2026-12-16
 
