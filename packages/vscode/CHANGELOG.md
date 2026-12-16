@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- In VS Code 1.143 and later, selecting text in a task log or a child plan and
+  pressing Cmd/Ctrl+C copies the selection instead of returning focus to the
+  composer (#456).
+
 ## [0.17.4] - 2026-12-16
 
 ### Fixed
