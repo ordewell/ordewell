@@ -127,12 +127,13 @@ export class PlannerBriefing {
 
   /**
    * The same once-per-change rule as autorun, for API and harness planners
-   * alike. Tasks the change leaves outside the scope are named, not touched.
+   * alike. Tasks the change puts outside the scope are named, not touched.
    */
   private runnersChanged(now: AssignmentScope): string | null {
-    const change = this.toldScope && scopeChange(this.toldScope, now);
-    if (!change) return null;
-    const flagged = flaggedTasks(flattenTasksWithParents(this.source.tasks()), now);
+    const told = this.toldScope;
+    const change = told && scopeChange(told, now);
+    if (!told || !change) return null;
+    const flagged = flaggedTasks(flattenTasksWithParents(this.source.tasks()), now, told);
     return runnersChangedBlock(change, flagged, this.source.plannerTools());
   }
 }

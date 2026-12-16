@@ -194,6 +194,12 @@ function positiveWindow(value: unknown): number | undefined {
 
 const CACHE_KEY = 'model-catalog';
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+/**
+ * Raised whenever a reader changes what it makes of a listing, so a list an
+ * older one cached is fetched anew rather than served: 0.17.3, which wrote
+ * none, read Cohere's as empty and DeepInfra's and SiliconFlow's unfiltered.
+ */
+const CACHE_FORMAT = 2;
 
 function storageKey(baseUrl: string): string {
   return `${CACHE_KEY}:${baseUrl}`;
@@ -522,7 +528,7 @@ export class ModelCatalog {
       if (!fs.existsSync(cacheFile)) return null;
       const raw = fs.readFileSync(cacheFile, 'utf8');
       const data = JSON.parse(raw);
-      if (Date.now() - data.cachedAt > ttlMs) return null;
+      if (data.format !== CACHE_FORMAT || Date.now() - data.cachedAt > ttlMs) return null;
       return JSON.stringify(data.models);
     } catch {
       return null;
@@ -536,7 +542,7 @@ export class ModelCatalog {
       const cacheFile = path.join(cacheDir, `${key.replace(/[:/]/g, '_')}.json`);
       fs.writeFileSync(
         cacheFile,
-        JSON.stringify({ models, cachedAt: Date.now() }, null, 2)
+        JSON.stringify({ models, cachedAt: Date.now(), format: CACHE_FORMAT }, null, 2)
       );
     } catch { /* empty */ }
   }

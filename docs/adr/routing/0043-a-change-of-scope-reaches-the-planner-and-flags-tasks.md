@@ -35,7 +35,9 @@ runners are saved in one place.**
   found). On the next planner turn, if it reads differently (`scopeChange`), the
   context carries a `<runners_changed>` block: runners switched on and off, each
   allowlist's change, and the plan tasks the new scope no longer covers, with
-  what happens to each. A model discovered in between is not read as the user
+  what happens to each. A task already outside the told scope for the same
+  reason is not named: it holds a model the user picked off the allowlist
+  (ADR-0003), or one the planner was told of before. A model discovered in between is not read as the user
   changing the list.
 - The block suggests, it does not instruct: it points to `list_runners` and
   `list_models` (or `<available_models>`) and says the planner may move the
@@ -128,3 +130,4 @@ runners are saved in one place.**
 - 2026-10-17 — a stale lock is removed only once two looks a poll apart agree it is the same one, never moved aside to be looked at; the wait is bounded and a removal that fails is raised.
 - 2026-10-26 — a planner change may put new work only on the runners enabled now, the tasks already in the plan staying as they are; VS Code's runner pills write the shared list.
 - 2026-12-14 — One store: the settings file's list is the default a new session starts with; each session holds its own ([ADR-0086](0086-each-session-holds-its-own-enabled-runner-list.md)).
+- 2026-12-16 — the planner's note names only the tasks the change put outside the scope, so a user's pick off the allowlist is not offered to the planner to move.

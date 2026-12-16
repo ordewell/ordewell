@@ -190,7 +190,8 @@ function modeFor(write: AssignmentWrite, task: Task, moved: boolean): ModeResult
  *   the user chose or switched to (ADR-0043). A model the task carries from
  *   another runner — a move, or a part made from a task on another one — stays
  *   only where its new runner lists it, or nothing is known against it; the
- *   allowlist does not move it. A model the writer names is held to the runner
+ *   allowlist does not move it when the user moved it, and holds it when the
+ *   planner did (`plan`, `edit`). A model the writer names is held to the runner
  *   and the allowlist as its {@link AssignmentWriter} row says: the runner
  *   already runs it (`runner`); a user's pick the runner lists is kept
  *   (`user`, `userAdd`), off the allowlist too; the planner's is refused
@@ -303,11 +304,12 @@ function modelFor(write: AssignmentWrite, moved: boolean): ModelResult {
   const listedElsewhere = Object.entries(models).some(([other, list]) => other !== runner && list?.some((m) => m.modelId === id));
   if (same) {
     // Carried from a task on another runner, it was chosen for that one: it
-    // needs this one's listing, or nothing known against it, and the allowlist
-    // does not move it. A part made from a task on the same runner is held to
-    // the allowlist, as before.
+    // needs this one's listing, or nothing known against it. The user's move
+    // keeps it off the allowlist too; the planner's move, split or merge is
+    // held to the allowlist, as is a part made from a task on the same runner.
     const fits = !moved || !!listing(id) || (own.length === 0 && !listedElsewhere);
-    return { ok: true, assignment: fits && (moved || allows(id)) ? settled(written) : refill(written.thinkingEffort) };
+    const usersMove = moved && (writer === 'user' || writer === 'userAdd');
+    return { ok: true, assignment: fits && (usersMove || allows(id)) ? settled(written) : refill(written.thinkingEffort) };
   }
 
   if (writer === 'edit' || writer === 'user') {

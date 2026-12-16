@@ -37,11 +37,22 @@ export function scopeChange(told: AssignmentScope, now: AssignmentScope): ScopeC
   return switchedOn.length || switchedOff.length || allowlists.length ? { switchedOn, switchedOff, allowlists } : null;
 }
 
-/** The plan tasks the scope no longer covers. */
-export function flaggedTasks(rows: readonly { ref: string; task: AssignedTask & Pick<Task, 'title' | 'awaitingReason' | 'resumeAt'> }[], scope: AssignmentScope): (FlaggedTask & AssignmentStanding & { text: string })[] {
+/**
+ * The plan tasks the scope no longer covers. Given the scope the planner was
+ * last told, only those the change put outside it: a task already outside it
+ * for the same reason holds a model the user picked off the allowlist (ADR-0003)
+ * or one the planner was told of, and the planner is not asked to move it.
+ */
+export function flaggedTasks(rows: readonly { ref: string; task: AssignedTask & Pick<Task, 'title' | 'awaitingReason' | 'resumeAt'> }[], scope: AssignmentScope, told?: AssignmentScope): (FlaggedTask & AssignmentStanding & { text: string })[] {
+  // Read with what is known now, as scopeChange reads both.
+  const before = told && { ...told, models: scope.models };
   return rows.flatMap(({ ref, task }) => {
     const issue = assignmentIssue(task, scope);
-    return issue ? [{ ref, title: task.title, task, text: assignmentIssueText(issue), status: task.status, awaitingReason: task.awaitingReason, resumeAt: task.resumeAt }] : [];
+    if (!issue) return [];
+    const text = assignmentIssueText(issue);
+    const was = before && assignmentIssue(task, before);
+    if (was && assignmentIssueText(was) === text) return [];
+    return [{ ref, title: task.title, task, text, status: task.status, awaitingReason: task.awaitingReason, resumeAt: task.resumeAt }];
   });
 }
 
