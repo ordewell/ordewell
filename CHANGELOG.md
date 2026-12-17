@@ -10,6 +10,8 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- In the desktop app, a task tab's Details view now offers **Open patch** for
+  a handoff with a saved patch, as the task's chat and card do (#455).
 - In the desktop app, `http://` links in the planner chat, a task chat and
   file previews now open in your browser, as `https://` links do (#465).
 - In the desktop app, clicking a notification from another session now opens
