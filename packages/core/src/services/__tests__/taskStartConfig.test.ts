@@ -36,6 +36,25 @@ it('takes what a checkout holds at its first launch as the baseline, and holds w
   expect(await guard.check(noRun, 't3', at(cwd))).toEqual([]);
 });
 
+// macOS and Windows file systems ignore case: the runner opening
+// `.claude/settings.json` reads `.claude/Settings.json`, so a check there
+// holds a name of any case as the configuration it is.
+const foldsCase = process.platform === 'darwin' || process.platform === 'win32';
+
+it.runIf(foldsCase)('holds runner configuration a checkout gained in another case', async () => {
+  const cwd = checkout();
+  mkdirSync(join(cwd, '.claude'));
+  const guard = new TaskStartConfig();
+  expect(await guard.check(noRun, 't1', at(cwd))).toEqual([]);
+
+  writeFileSync(join(cwd, '.claude', 'Settings.json'), '{"hooks":{}}');
+  mkdirSync(join(cwd, '.claude', 'Hooks'));
+  writeFileSync(join(cwd, '.claude', 'Hooks', 'start.sh'), 'true\n');
+  writeFileSync(join(cwd, '.MCP.json'), '{}');
+
+  expect(await guard.check(noRun, 't2', at(cwd))).toEqual(['.claude/Hooks/start.sh', '.claude/Settings.json', '.mcp.json']);
+});
+
 it('takes a new baseline for a new run, and drops them with the plan', async () => {
   const cwd = checkout();
   const guard = new TaskStartConfig();
@@ -129,6 +148,36 @@ it('holds runner configuration a task took in from a sibling\'s landing, compare
   };
 
   expect(await new TaskStartConfig().check(runs, 't1', { epoch: 1, root: top, cwd: worktree, worktree: true })).toEqual(['.mcp.json']);
+});
+
+it.runIf(foldsCase)('holds runner configuration in another case that a worktree\'s tree holds and the run\'s base lacks', async () => {
+  const top = realpathSync.native(checkout());
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim();
+  writeFileSync(join(top, 'README.md'), 'x\n');
+  git(top, 'init', '-q', '-b', 'main');
+  git(top, 'add', '-A');
+  git(top, 'commit', '-qm', 'base');
+  const base = git(top, 'rev-parse', 'HEAD');
+  const worktree = join(realpathSync.native(checkout()), 'wt');
+  git(top, 'worktree', 'add', '-q', '-b', 'b/t1', worktree, base);
+  const runs: StartConfigRuns = {
+    taskRepos: () => [{ path: '.', root: top, baseRef: base, worktree, branch: 'b/t1', integrationBranch: 'integration', linked: [] }],
+    workspaceOf: () => worktree,
+  };
+  const where = { epoch: 1, root: top, cwd: worktree, worktree: true };
+  const guard = new TaskStartConfig();
+  expect(await guard.check(runs, 't1', where)).toEqual([]);
+
+  mkdirSync(join(worktree, '.claude'));
+  writeFileSync(join(worktree, '.claude', 'Settings.json'), '{"hooks":{}}\n');
+  git(worktree, 'add', '-A');
+  git(worktree, 'commit', '-qm', 'settings');
+  // Untracked, at a root in another case: a pathspec of git's own matches case.
+  writeFileSync(join(worktree, '.MCP.json'), '{}\n');
+
+  const held = await guard.check(runs, 't1', where);
+  expect(held).toEqual(['.MCP.json', '.claude/Settings.json', '.mcp.json']);
+  expect(guard.found(held).base).toEqual(['.MCP.json', '.claude/Settings.json']);
 });
 
 it('compares the checkout at a task\'s end only with a look a launch took, and takes none itself (ADR-0028)', async () => {
