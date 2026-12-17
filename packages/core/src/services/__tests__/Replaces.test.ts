@@ -108,6 +108,27 @@ describe('the replaces link in task ops', () => {
     expect(res.tasks.find((t) => t.title === 'Land PR again')?.replaces).toEqual(['b']);
   });
 
+  it('refuses a replacement readiness would hold behind a skipped task that waits on a reverted target', () => {
+    // #2 is pending and held after a revert; #3 waits on it and was skipped; the redo waits on #3,
+    // yet readiness walks through the skip to #2, so it could not start while the link hides #2.
+    const plan = failedPlan('pending').map((t) => (t.id === 'b' ? { ...t, reverted: true as const } : t.id === 'c' ? { ...t, status: 'skipped' as TaskStatus } : t));
+    const res = applyTaskOps(plan, [
+      { op: 'add', task: { title: 'Land PR again', prompt: 'land', dependencies: ['#3'], replaces: ['#2'] } },
+    ], RUNNERS);
+    expect(res.ok).toBe(false);
+    expect(res.errors[0]).toMatch(/op 1 \(add\).*waits on that task/);
+  });
+
+  it('lets a replacement wait on a completed task that waited on the task it redoes', () => {
+    // #3 passed and landed, so readiness holds the redo for nothing behind it.
+    const plan = failedPlan('pending').map((t) => (t.id === 'b' ? { ...t, reverted: true as const } : t.id === 'c' ? { ...t, status: 'completed' as TaskStatus } : t));
+    const res = applyTaskOps(plan, [
+      { op: 'add', task: { title: 'Land PR again', prompt: 'land', dependencies: ['#3'], replaces: ['#2'] } },
+    ], RUNNERS);
+    expect(res.errors).toEqual([]);
+    expect(res.tasks.find((t) => t.title === 'Land PR again')?.replaces).toEqual(['b']);
+  });
+
   it('refuses "replaces" on an update: only a task being added or re-armed redoes another', () => {
     const plan = failedPlan();
     const res = applyTaskOps(plan, [{ op: 'update', taskId: '#3', changes: { replaces: ['#2'] } }], RUNNERS);

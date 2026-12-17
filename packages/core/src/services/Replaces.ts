@@ -1,5 +1,6 @@
 import { flattenTasks, type Task } from '../models/Task';
-import { blockingFailures, heldDependencies } from './blocking';
+import { blockingFailures } from './blocking';
+import { unmetDependencies } from './readiness';
 import { resolveTaskRef } from './TaskRefs';
 import { AFTER_ALL } from './AfterAll';
 
@@ -54,24 +55,41 @@ function reaches(byId: ReadonlyMap<string, Task>, from: readonly string[], id: s
 }
 
 /**
- * Whether `task` waits, through any chain of dependencies (its ancestors'
- * included, a skipped task's excepted: it releases what waits on it), on `id`: a replacement that does could never start, since the
- * task it redoes is failed and its failure would be out of Needs you for the
- * very link that is blocked.
+ * Whether `task` waits, through any chain of dependencies, on `id`: a
+ * replacement that does could never start, since the task it redoes is failed
+ * and its failure would be out of Needs you for the very link that is blocked.
+ * Judged by readiness's own walk ({@link unmetDependencies}), so the link is
+ * refused exactly when the start rule would hold the replacement: a completed
+ * task releases what it waited on, a skipped one is walked through to what it
+ * waited on, and a task that is itself still waiting is followed to what it
+ * waits for.
  */
-function waitsOn(held: ReturnType<typeof heldDependencies>, byId: ReadonlyMap<string, Task>, task: Task, id: string): boolean {
+function waitsOn(store: Parameters<typeof unmetDependencies>[1], task: Task, id: string): boolean {
   const seen = new Set<string>();
-  const queue = held(task).map((d) => d.id);
+  const queue = unmetDependencies(task, store, NO_RUNS);
   while (queue.length) {
     const next = queue.shift()!;
     if (next === id) return true;
     if (seen.has(next)) continue;
     seen.add(next);
-    const dep = byId.get(next);
-    // A skipped task releases its dependents (readiness walks through it): nothing behind it is waited on.
-    if (dep && dep.status !== 'skipped') queue.push(...held(dep).map((d) => d.id));
+    const dep = store.get(next);
+    if (dep) queue.push(...unmetDependencies(dep, store, NO_RUNS));
   }
   return false;
+}
+
+/** A plan judged in itself runs no isolated task: a completed task is landed. */
+const NO_RUNS = { openTaskState: () => undefined };
+
+/** The reading of a plan readiness's dependency walk needs, over its flattened tasks. */
+function planStore(tasks: readonly Task[]) {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  return {
+    allTasks: tasks,
+    get: (id: string) => byId.get(id),
+    isCompleted: (id: string) => byId.get(id)?.status === 'completed',
+    isSkipped: (id: string) => byId.get(id)?.status === 'skipped',
+  };
 }
 
 /**
@@ -85,7 +103,7 @@ export function replacesRefusals(before: readonly Task[], after: readonly Task[]
   const was = new Map(flattenTasks(before).map((t) => [t.id, t]));
   const byId = new Map(flattenTasks(after).map((t) => [t.id, t]));
   const refusals: { taskId: string; message: string }[] = [];
-  const held = heldDependencies(after);
+  const store = planStore([...byId.values()]);
   for (const task of byId.values()) {
     const links = task.replaces ?? [];
     if (links.length === 0 || String(links) === String(was.get(task.id)?.replaces ?? [])) continue;
@@ -97,7 +115,7 @@ export function replacesRefusals(before: readonly Task[], after: readonly Task[]
       if (id === task.id) { refusals.push({ taskId: task.id, message: message('a task cannot redo itself') }); break; }
       const why = unreplaceable(target, after);
       if (why) { refusals.push({ taskId: task.id, message: message(`it is ${why}`) }); break; }
-      if (waitsOn(held, byId, task, id)) { refusals.push({ taskId: task.id, message: message('it waits on that task, so it could not start until the task it redoes passes') }); break; }
+      if (waitsOn(store, task, id)) { refusals.push({ taskId: task.id, message: message('it waits on that task, so it could not start until the task it redoes passes') }); break; }
       if (reaches(byId, target.replaces ?? [], task.id)) { refusals.push({ taskId: task.id, message: message('it already redoes this task, and the links would form a cycle') }); break; }
     }
   }
