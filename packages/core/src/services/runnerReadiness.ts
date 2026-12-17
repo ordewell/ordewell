@@ -90,11 +90,18 @@ export interface RunnerPickCheck extends RunnerSignInCheck {
    * (ADR-0086), rather than probe the runner afresh: only a sign-out recorded
    * before `askedSince` is asked again, for this runner alone. A slow agent's
    * probe would hold the switch as long as the agent takes. Whether the CLI
-   * is still there is asked afresh, since only `--version` is, and a runner
-   * removed since its last probe must be refused here.
+   * is still there is asked afresh, but only for {@link HELD_INSTALL_GRACE_MS}:
+   * a runner removed since its last probe fails at once and is refused here,
+   * while one whose `--version` is slow is there, and is judged from the held
+   * verdict once the grace passes.
    */
   held?: boolean;
+  /** {@link HELD_INSTALL_GRACE_MS}, for a host or test that wants another. */
+  installGraceMs?: number;
 }
+
+/** How long a held switch-on waits for the install probe: a missing CLI answers in well under it, a slow agent does not. */
+export const HELD_INSTALL_GRACE_MS = 1000;
 
 /**
  * Refuse a new pick of `runner` — a planner switched to it, it switched on, a
@@ -129,11 +136,24 @@ function freshUsability(runner: string, check: RunnerPickCheck): Promise<RunnerU
  * another would be, and an agent whose check starts it on each of its models
  * (Copilot) takes long enough that two in a row outlast a client's wait (#13 F1).
  */
-function heldUsability(runner: string, check: RunnerPickCheck): Promise<RunnerUsability> {
+async function heldUsability(runner: string, check: RunnerPickCheck): Promise<RunnerUsability> {
   const evidence = recordedRunnerEvidence(runner, check.workspace);
   const current = check.askedSince !== undefined && evidence !== undefined && evidence.asOf >= check.askedSince;
   if (evidence?.auth.state === 'signed-out' && !current) return freshUsability(runner, check);
   // The login verdict is held, the install one is not: a cached positive would admit a runner removed since.
   check.installation.refresh(runner, { installOnly: true });
-  return check.installation.runnerUsability(runner);
+  // A CLI that is gone fails its spawn at once. One still answering after the
+  // grace is started and only slow, so it is judged as held: its own probe
+  // goes on and records its answer for the next look.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const slow = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), check.installGraceMs ?? HELD_INSTALL_GRACE_MS);
+  });
+  try {
+    const asked = check.installation.runnerUsability(runner);
+    asked.catch(() => undefined);
+    return (await Promise.race([asked, slow])) ?? { usable: true, ...(evidence ? { auth: evidence.auth } : {}) };
+  } finally {
+    clearTimeout(timer);
+  }
 }

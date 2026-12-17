@@ -179,6 +179,19 @@ describe('refuseBlockedPick, a planner choice is rechecked for one runner', () =
     await expect(refuseBlockedPick('cursor-agent', 'Cursor', check)).rejects.toThrow();
   });
 
+  // A slow agent's `--version` takes seconds (Settings' acceptance test stubs one at five): its switch-on must not wait it out.
+  it('judges a held switch from the held verdict when the install probe is slow, rather than wait it out', async () => {
+    let release: () => void = () => undefined;
+    const probe: ExecImpl = vi.fn(() => new Promise<{ stdout: string }>((resolve) => { release = () => resolve({ stdout: '2026.10.22' }); }));
+    const installation = new RunnerInstallation(registry(CURSOR_AGENT_MANIFEST), probe, Date.now, { launch: { platform: 'linux' }, workspace: () => WS });
+    const check = { installation, unlisted: () => ({}), manifests: { getManifest: () => CURSOR_AGENT_MANIFEST }, workspace: WS, held: true, installGraceMs: 20 };
+
+    await refuseBlockedPick('cursor-agent', 'Cursor', check);
+
+    expect(probe).toHaveBeenCalledOnce();
+    release();
+  });
+
   it("asks a held switch's recorded sign-out again, for that runner alone", async () => {
     refuse();
     const refresh = vi.fn();
