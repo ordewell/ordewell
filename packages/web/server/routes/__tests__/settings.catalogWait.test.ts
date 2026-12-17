@@ -53,6 +53,7 @@ describe('/api/settings while a runner is slow to list its models', () => {
   let dir: string;
   let app: Hono;
   let pool: OrchestratorPool;
+  let resolver: ModelResolver;
   let listings: string[];
   let open: () => void;
   let fail: (err: Error) => void;
@@ -77,7 +78,8 @@ describe('/api/settings while a runner is slow to list its models', () => {
     // Every agent installed with its sign-in unread, which never refuses a
     // pick (ADR-0052): what these cases judge is the catalog, not this host's logins.
     vi.spyOn(RunnerInstallation.prototype, 'runnerUsability').mockResolvedValue({ usable: true, auth: { state: 'unknown' } });
-    pool = new OrchestratorPool({ modelResolver: new ModelResolver(registry, config, { execImpl: exec }) });
+    resolver = new ModelResolver(registry, config, { execImpl: exec });
+    pool = new OrchestratorPool({ modelResolver: resolver });
     app = new Hono().route('/api/settings', settingsRoute(pool));
   });
 
@@ -159,30 +161,36 @@ describe('/api/settings while a runner is slow to list its models', () => {
     expect(listings).toEqual(['claude-code']);
   });
 
-  it('restores the remembered model on a switch made before the catalog was listed', async () => {
+  it('switches before discovery without waiting, then recalls once the catalog is warm', async () => {
     process.env.AI_PROVIDER = 'claude-code';
     new SettingsService().setPlannerModel('opencode', { model: 'opencode/model-y' });
 
-    const answer = patch({ env: { AI_PROVIDER: 'opencode' } });
-    expect(await settled(answer)).toBe(PENDING);
+    const answer = await settled(patch({ env: { AI_PROVIDER: 'opencode' } }));
+    expect(answer).toMatchObject({ status: 200, body: { aiProvider: 'opencode', orchestratorModel: '', switchRecall: { model: '', source: 'none' } } });
+    expect(listings).toEqual([]);
 
+    const discovery = resolver.plannerCatalog('opencode');
+    expect(await settled(discovery)).toBe(PENDING);
     open();
-    expect((await answer).body).toMatchObject({ orchestratorModel: 'opencode/model-y', switchRecall: { model: 'opencode/model-y', source: 'remembered' } });
+    await discovery;
+    expect(listings).toEqual(['opencode']);
+
+    await patch({ env: { AI_PROVIDER: 'claude-code' } });
+    const recalled = await patch({ env: { AI_PROVIDER: 'opencode' } });
+    expect(recalled.body).toMatchObject({ orchestratorModel: 'opencode/model-y', switchRecall: { model: 'opencode/model-y', source: 'remembered' } });
     expect(process.env.ORCHESTRATOR_MODEL).toBe('opencode/model-y');
   });
 
-  it('lands a pick made while a switch waits after that switch, and holds back nothing else', async () => {
+  it('does not hold back independent writes or an explicit pick on a cold catalog', async () => {
     process.env.AI_PROVIDER = 'claude-code';
     new SettingsService().setPlannerModel('opencode', { model: 'opencode/model-y' });
 
     const switched = patch({ env: { AI_PROVIDER: 'opencode' } });
     const picked = patch({ env: { AI_PROVIDER: 'claude-code', ORCHESTRATOR_MODEL: 'claude-a', ORDEWELL_PLANNER_EFFORT: '' } });
     expect(await settled(patch({ run: { autorun: true } }))).toMatchObject({ status: 200 });
-    expect(await settled(picked)).toBe(PENDING);
-
-    open();
-    expect((await switched).body).toMatchObject({ aiProvider: 'opencode', orchestratorModel: 'opencode/model-y' });
-    expect((await picked).body).toMatchObject({ aiProvider: 'claude-code', orchestratorModel: 'claude-a' });
+    expect(await settled(switched)).toMatchObject({ status: 200, body: { aiProvider: 'opencode', orchestratorModel: '', switchRecall: { source: 'none' } } });
+    expect(await settled(picked)).toMatchObject({ status: 200, body: { aiProvider: 'claude-code', orchestratorModel: 'claude-a' } });
+    expect(listings).toEqual([]);
     expect(process.env.AI_PROVIDER).toBe('claude-code');
     expect(process.env.ORCHESTRATOR_MODEL).toBe('claude-a');
   });
