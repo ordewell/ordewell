@@ -24,6 +24,7 @@ import { claudeLocalServers } from './claudeRepoConfig';
 import { readOnlyTaskPolicy, readOnlyTask } from './plannerPermissions';
 import { isCredentialVariable } from './credentialEnv';
 import { claudeCompactWindowOf } from '../taskCompactWindow';
+import { commandLineValue } from '../runnerArgValue';
 import { SubagentTracker, subagentBrief } from './subagentTracker';
 import { TurnOutcome } from './turnOutcome';
 import { fileBase64, placeFiles, type TurnFile } from './turnFiles';
@@ -778,12 +779,12 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
       '--append-system-prompt-file', handed.write(SYSTEM_PROMPT_FILE, opts.systemPrompt),
     ];
     if (opts.mcp) args.push(...this.ordewellServerArgs(handed, opts.mcp, 'planner', minimal ? undefined : this.plannerServers(opts, { ...process.env, ...workspace })));
-    if (opts.model) args.push('--model', opts.model);
+    if (opts.model) args.push('--model', commandLineValue('model', opts.model));
     // `adaptive` is a thinking *type*, not an effort rung: `--effort adaptive`
     // is warned about and ignored, and adaptive is the default for every model
     // that offers it. Passing nothing is the same run without the warning on
     // stderr.
-    if (opts.effort && opts.effort !== 'adaptive') args.push('--effort', opts.effort);
+    if (opts.effort && opts.effort !== 'adaptive') args.push('--effort', commandLineValue('thinking effort', opts.effort));
     if (opts.resumeSessionId) {
       args.push('--resume', opts.resumeSessionId);
       this.countFrom(opts.resumeSessionId, opts.resumeCost);
@@ -885,7 +886,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
       ...(minimal && readOnly ? MINIMAL_READ_ONLY_ARGS : []),
       ...(opts.flags.effort ? claudeThinkingArgs(opts.flags.effort) : []),
     ];
-    if (opts.model) args.push('--model', opts.model);
+    if (opts.model) args.push('--model', commandLineValue('model', opts.model));
     if (opts.resumeSessionId) {
       args.push('--resume', opts.resumeSessionId);
       this.countFrom(opts.resumeSessionId, opts.resumeCost);

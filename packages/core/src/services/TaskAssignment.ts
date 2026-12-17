@@ -1,6 +1,7 @@
 import type { DiscoveredModel, RunnerId, Task, TaskModeSource, TaskModelAssignment } from '../models/Task';
 import { clampThinkingEffort, effectiveAllowlist } from './ModelAllowlistResolver';
 import { plannedMode, readOnlyMode, readOnlyRunners, taggedReadOnlyMode, unavailableModeReason, type RunnerModeInfo } from './ModeResolver';
+import { runnerValuesRefusal } from './runnerArgValue';
 
 /**
  * Who writes a task's assignment. It decides what a model the writer names
@@ -199,7 +200,9 @@ function modeFor(write: AssignmentWrite, task: Task, moved: boolean): ModeResult
  *   another runner lists (it provably cannot run here) is refused for `edit`
  *   and `user`, and replaced for `plan` and `userAdd`. A model listed by no
  *   runner is not one any runner disowns, so it stands, and the runner
- *   validates last.
+ *   validates last. Every writer but `runner` is refused a model id or effort
+ *   that starts with `-` or holds a control character, which a runner's
+ *   command line could read as an option of its own ({@link runnerValuesRefusal}).
  * - **Filling a model.** A missing, carried-off or replaced model is refilled
  *   from the runner: the allowlist's first model the runner lists, else the
  *   allowlist's first, else the runner's own first, else none, which the
@@ -296,6 +299,9 @@ function modelFor(write: AssignmentWrite, moved: boolean): ModelResult {
 
   if (!written) return { ok: true, assignment: writer === 'runner' ? undefined : refill(undefined) };
   if (writer === 'runner') return { ok: true, assignment: settled(written) };
+  // Ahead of any listing: an id no runner lists stands below, and it reaches the runner's command line.
+  const unsafe = runnerValuesRefusal(written.modelId, written.thinkingEffort);
+  if (unsafe) return { ok: false, error: unsafe };
 
   const id = written.modelId;
   const same = prior?.assignedModel?.modelId === id;

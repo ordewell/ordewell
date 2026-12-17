@@ -26,6 +26,7 @@ import {
 } from './acpSchema';
 import { compactionBetween, endTurn, newTurn, outlivesItsCall, parentCall, reduceUpdate, subagentStillWorking, type AcpContextReading, type AcpTurn } from './acpEvents';
 import { taskCompactAtOf } from '../taskCompactWindow';
+import { commandLineValue } from '../runnerArgValue';
 import { acpOrdewellBinding } from './acpOrdewell';
 import { currentValue, findOption, optionValues, type OptionRole } from './acpOptions';
 import type { AcpAskedCall, AcpExtensionHandler, AcpProfile, AcpUntestedBuild } from './acpProfiles';
@@ -319,7 +320,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
       ...this.profile.args,
       ...(this.restricted && restricted ? restricted.args : []),
       ...(started.kind === 'task' && !this.restricted && mode?.kind === 'args' ? mode.args(started.flags) : []),
-      ...(started.model && this.profile.modelArgs ? this.profile.modelArgs(started.model) : []),
+      ...(started.model && this.profile.modelArgs ? this.profile.modelArgs(commandLineValue('model', started.model)) : []),
       ...(grant ? keyRoute?.telemetryOff.args ?? [] : []),
     ];
     const modeEnv = started.kind === 'task' && !this.restricted && mode?.kind === 'env' ? mode.env(started.flags) : {};
