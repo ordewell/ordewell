@@ -118,6 +118,23 @@ describe('instant planner and runner picks', () => {
     await act(() => picking);
   });
 
+  // Bug: the pick waited for the sweep a Refresh had under way, up to the detection's 20 s.
+  it('answers the pick while a Refresh of every agent is still waiting on the catalog', async () => {
+    const { host, seen, gateModels, releaseModels } = await settled();
+    gateModels();
+
+    const refreshing = host.handle({ type: 'refreshModels', rediscover: true });
+    await flush();
+    const picking = host.handle({ type: 'setPlanner', provider: 'codex', requestId: 'r1' });
+    await flush();
+
+    expect(seen.some((m) => m.type === 'plannerChoiceSaved' && m.requestId === 'r1')).toBe(true);
+    expect(seen.filter((m) => m.type === 'setPlannerBackends').at(-1)).toMatchObject({ provider: 'codex' });
+
+    await releaseModels();
+    await act(async () => { await Promise.all([refreshing, picking]); });
+  });
+
   it('reads the catalog quietly after a planner model pick and after a runner switch', async () => {
     const { daemon, host, seen } = await settled();
 

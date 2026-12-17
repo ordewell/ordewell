@@ -168,6 +168,80 @@ describe('the desktop\'s agent detection', () => {
 
       expect(vendors(emitted).at(-1)).toEqual(['anthropic']);
     });
+
+    // Bug: a settings change from another client can be a removed key; the last catalog's vendor was drawn as usable until the new answer.
+    it('never draws a vendor as usable on the last catalog after a change that may have moved a key', async () => {
+      const emitted: HostToWebview[] = [];
+      let release: (() => void) | undefined;
+      let held = false;
+      fakeDaemon({
+        'runners.list': claude,
+        'models.list': () => (held ? new Promise((resolve) => { release = () => resolve(ok({ ...(catalog({}).data as object), providers: [] })); }) : withVendors),
+      });
+      const agents = detection(emitted);
+      await agents.detect();
+      emitted.length = 0;
+      held = true;
+
+      const reading = agents.reread({ keys: true });
+      await expect.poll(() => release).toBeDefined();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(vendors(emitted).flat()).toEqual([]);
+      release!();
+      await reading;
+
+      expect(vendors(emitted).every((ids) => ids.length === 0)).toBe(true);
+      expect(emitted.some((msg) => msg.type === 'setPlannerBackends')).toBe(true);
+    });
+
+    it('draws the vendors the catalog names after such a change, and none when the catalog cannot be read', async () => {
+      const emitted: HostToWebview[] = [];
+      let answer: () => unknown = () => withVendors;
+      fakeDaemon({ 'runners.list': claude, 'models.list': () => answer() as never });
+      const agents = detection(emitted);
+      await agents.detect();
+      emitted.length = 0;
+
+      await agents.reread({ keys: true });
+      expect(vendors(emitted).at(-1)).toEqual(['anthropic', 'openrouter']);
+
+      emitted.length = 0;
+      answer = () => Promise.reject(new Error('models.list failed'));
+      await agents.reread({ keys: true });
+      expect(vendors(emitted).at(-1)).toEqual([]);
+      // The failure is not remembered as a catalog: a later pick draws none either, rather than the stale vendors.
+      emitted.length = 0;
+      await agents.reread({ overtake: true });
+      expect(vendors(emitted).every((ids) => ids.length === 0)).toBe(true);
+    });
+
+    // Bug: a pick read behind the sweep a Refresh had under way, until its catalog came.
+    it('lets a pick read overtake a full read still waiting on the catalog, drawing from what the daemon holds', async () => {
+      const emitted: HostToWebview[] = [];
+      let releaseSweep: (() => void) | undefined;
+      let calls = 0;
+      const daemon = fakeDaemon({
+        'runners.list': claude,
+        'models.list': () => (calls++ === 0 ? new Promise((resolve) => { releaseSweep = () => resolve(withVendors); }) : withVendors),
+      });
+      const agents = detection(emitted);
+      const sweeping = agents.detect({ refresh: true });
+      await expect.poll(() => releaseSweep).toBeDefined();
+      daemon.call.mockClear();
+      emitted.length = 0;
+
+      let drawn = false;
+      const read = agents.reread({ overtake: true, plannerDrawn: () => { drawn = true; } });
+      // Well within the sweep's own bound: it is not waited out.
+      await Promise.race([read, new Promise((_, reject) => setTimeout(() => reject(new Error('the pick read waited for the sweep')), 500))]);
+
+      expect(drawn).toBe(true);
+      // The sweep's loading stays shown by the read that overtook it, which asks the daemon only for what it holds.
+      expect(daemon.calls('runners.list').map(([params]) => params)).toEqual([{ workspace: '/work', cached: '1', partial: '1' }]);
+      expect(vendors(emitted).at(-1)).toEqual(['anthropic', 'openrouter']);
+      releaseSweep!();
+      await sweeping;
+    });
   });
 
   describe('the open session\'s planner (ADR-0085)', () => {

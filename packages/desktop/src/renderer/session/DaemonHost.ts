@@ -577,7 +577,7 @@ export class DaemonHost {
   private async rereadCatalog({ planner = false }: { planner?: boolean } = {}): Promise<void> {
     let drawn!: () => void;
     const plannerDrawn = new Promise<void>((resolve) => { drawn = resolve; });
-    const read = this.agents.reread({ plannerDrawn: drawn });
+    const read = this.agents.reread({ plannerDrawn: drawn, overtake: planner });
     const told = read.then(async () => {
       await this.sendSkills();
       for (const listener of [...this.catalogListeners]) listener();
@@ -590,7 +590,8 @@ export class DaemonHost {
   private async rereadSettings(): Promise<void> {
     // Told first: a view reading its own copy waits on no agent the chat's read waits for.
     for (const listener of [...this.catalogListeners]) listener('settings');
-    await this.agents.reread();
+    // A key or an account may have moved: no vendor is drawn as usable on the strength of the last catalog.
+    await this.agents.reread({ keys: true });
     // A default moved by a message, or by another window, is told only by this read.
     this.noteUnsavedChoices(this.agents.lastSettings);
   }

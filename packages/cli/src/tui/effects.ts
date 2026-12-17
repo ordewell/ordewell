@@ -666,18 +666,11 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     case 'setPlanner': {
       const meta = getProviderMeta(effect.provider);
       if (!meta) throw new Error(`Unknown planner: ${effect.provider}`);
-      // Asked of the daemon rather than read from state: a list not loaded yet
-      // would claim every agent is missing. What its probes hold answers first,
-      // so a pick costs no sweep of every agent; only a verdict of "not
-      // installed" is asked again, afresh, so one installed since is offered.
+      // Asked afresh rather than read from state: a list not loaded yet would
+      // claim every agent is missing.
       if (isCliProvider(effect.provider)) {
-        const installedIn = async (options?: { cached: true }) => ((await api.getRunners(undefined, options)).runners ?? []).map((r) => r.id);
-        let installed = await installedIn({ cached: true });
-        let refusal = uninstalledPlannerRefusal(effect.provider, installed, TERMINAL_UI_COMMANDS.pickPlanner);
-        if (refusal) {
-          installed = await installedIn();
-          refusal = uninstalledPlannerRefusal(effect.provider, installed, TERMINAL_UI_COMMANDS.pickPlanner);
-        }
+        const installed = ((await api.getRunners()).runners ?? []).map((r) => r.id);
+        const refusal = uninstalledPlannerRefusal(effect.provider, installed, TERMINAL_UI_COMMANDS.pickPlanner);
         if (refusal) {
           dropPick(deps, effect);
           throw new Error(refusal);

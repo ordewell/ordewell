@@ -1028,28 +1028,19 @@ describe('planner switch', () => {
     expect(h.api.updateSettings).not.toHaveBeenCalled();
   });
 
-  // Bug: every pick of a coding agent had the daemon probe every agent again before the switch, seconds on a slow machine.
-  it('checks the agent is installed from what the daemon holds, without having every agent probed again', async () => {
-    const h = harness({ updateSettings: vi.fn().mockResolvedValue({ orchestratorModel: 'sonnet', switchRecall: { model: 'sonnet', effort: '', source: 'remembered' } }) });
-
-    await runEffect({ type: 'setPlanner', provider: 'claude-code' }, h.deps);
-
-    expect(h.api.getRunners.mock.calls).toEqual([[undefined, { cached: true }]]);
-    expect(h.api.updateSettings).toHaveBeenCalled();
-  });
-
-  it('asks every agent again before refusing one the held answer does not name, so one installed since is offered', async () => {
-    const stale = { runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true }], orchestratorModel: '' };
-    const fresh = { runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true }, { id: 'codex', name: 'Codex', enabled: true }], orchestratorModel: '' };
+  // The daemon refuses only a blocked sign-in, never an agent not installed, so this check is the only one: it reads a fresh probe, never what the daemon held.
+  it('judges the agent against a fresh probe, so one uninstalled since the daemon last looked is refused', async () => {
+    const held = { runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true }, { id: 'codex', name: 'Codex', enabled: true }], orchestratorModel: '' };
+    const fresh = { runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true }], orchestratorModel: '' };
     const h = harness({
-      getRunners: vi.fn().mockResolvedValueOnce(stale).mockResolvedValueOnce(fresh),
-      updateSettings: vi.fn().mockResolvedValue({ orchestratorModel: 'gpt-5-codex', switchRecall: { model: 'gpt-5-codex', effort: '', source: 'remembered' } }),
+      getRunners: vi.fn().mockImplementation(async (_workspace?: string, options?: { cached?: boolean }) => (options?.cached ? held : fresh)),
     });
 
     await runEffect({ type: 'setPlanner', provider: 'codex' }, h.deps);
 
-    expect(h.api.getRunners.mock.calls).toEqual([[undefined, { cached: true }], [undefined, undefined]]);
-    expect(h.api.updateSettings).toHaveBeenCalled();
+    expect(h.actions).toContainEqual(expect.objectContaining({ type: 'failed', message: expect.stringContaining('Codex is not installed') }));
+    expect(h.api.getRunners.mock.calls.every(([, options]) => !options?.cached)).toBe(true);
+    expect(h.api.updateSettings).not.toHaveBeenCalled();
   });
 
   it('shows the restored model in state without a further refresh', async () => {

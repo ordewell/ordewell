@@ -141,14 +141,23 @@ export class AgentDetection {
    * this window's own save among them: nothing goes back to loading, so a
    * picker that is open stays so, and a read that fails leaves what is shown.
    * A detection under way is waited out rather than overtaken, since its
-   * caller answers once what it read is drawn.
+   * caller answers once what it read is drawn; `overtake` is a pick, which
+   * must not wait out a sweep it has no part in: it draws from what the daemon
+   * holds, and a sweep it overtakes still shows its loading and failure.
+   * `keys` is a read after a change that may have added or removed a key or
+   * an account: the vendors last known are not drawn over it, and the
+   * planners wait for the catalog's word on who plans with a key.
    */
-  async reread(options: { plannerDrawn?: () => void } = {}): Promise<void> {
+  async reread({ overtake = false, keys = false, plannerDrawn }: { plannerDrawn?: () => void; overtake?: boolean; keys?: boolean } = {}): Promise<void> {
+    if (overtake) {
+      await this.detect({ quiet: this.shownRun === 0, cached: true, keys, ...(plannerDrawn ? { plannerDrawn } : {}) });
+      return;
+    }
     for (let waited: Promise<unknown> | null = null; waited !== this.detecting;) {
       waited = this.detecting;
       await waited;
     }
-    await this.detect({ quiet: true, ...options });
+    await this.detect({ quiet: true, keys, ...(plannerDrawn ? { plannerDrawn } : {}) });
   }
 
   /**
@@ -156,7 +165,7 @@ export class AgentDetection {
    * dropped. `refresh` is the user asking: the daemon then asks every runner
    * for its models again rather than answering from what it holds.
    */
-  detect(options: { refresh?: boolean; quiet?: boolean; session?: boolean; plannerDrawn?: () => void } = {}): Promise<void> {
+  detect(options: { refresh?: boolean; quiet?: boolean; cached?: boolean; keys?: boolean; session?: boolean; plannerDrawn?: () => void } = {}): Promise<void> {
     const detection = this.read(options);
     this.detecting = detection.catch(() => undefined);
     return detection;
@@ -198,7 +207,7 @@ export class AgentDetection {
     }
   }
 
-  private async read({ refresh = false, quiet = false, session = false, plannerDrawn }: { refresh?: boolean; quiet?: boolean; session?: boolean; plannerDrawn?: () => void }): Promise<void> {
+  private async read({ refresh = false, quiet = false, cached = quiet, keys = false, session = false, plannerDrawn }: { refresh?: boolean; quiet?: boolean; cached?: boolean; keys?: boolean; session?: boolean; plannerDrawn?: () => void }): Promise<void> {
     const run = ++this.run;
     const sessionId = this.sessionId?.();
     // The settings and the catalog's planner model are the session's own: an answer read for one the window left is dropped.
@@ -213,7 +222,8 @@ export class AgentDetection {
     const settingsQuery = { workspace: this.workspace, ...(sessionId ? { sessionId } : {}) };
     let runners: RunnersResponse | null = null;
     // The vendors last known stay in the list until the catalog answers: a read never draws the planners with none.
-    let providers: ModelsResponse['providers'] = this.knownProviders ?? [];
+    // After a change that may have moved a key, they are not known: one removed would be drawn as usable.
+    let providers: ModelsResponse['providers'] = keys ? [] : this.knownProviders ?? [];
     let settings: SettingsResponse | null = null;
     let catalogSettled = false;
     // A session whose planner was read before keeps it drawn until this read's own answer, rather than draw the list with no planner chosen.
@@ -223,7 +233,7 @@ export class AgentDetection {
       if (!runners || !current()) return;
       if (!settings && awaitingSettings && !settingsSettled) return;
       const backends = plannerBackendsFor(runners.runners, providers);
-      if (!catalogSettled && !backends.some((b) => b.usable)) return;
+      if (!catalogSettled && (keys || !backends.some((b) => b.usable))) return;
       const held = this.held?.();
       const shown = settings && held ? held.shownOn(settings) : settings;
       const provider = shown?.aiProvider ?? held?.current?.provider ?? '';
@@ -282,17 +292,24 @@ export class AgentDetection {
       this.emit({ type: 'agentDetection', state: 'failed', error: messageOf(error) });
     };
     // A settings change probes no agent anew: the daemon's list as it stands says which are switched on.
-    const listed = readRunners(quiet).then((data) => {
+    const listed = readRunners(cached).then((data) => {
       applyRunners(data);
       if (data.pendingRunners?.length) void followRunners(data).catch(runnersFailed);
     });
     const readCatalog = (again: boolean) => within(callDaemon('models.list', modelsQuery(this.workspace, again, sessionId)), this.timeoutMs, 'its models');
+    let catalogAnswered = false;
     const applyCatalog = (models: ModelsResponse) => {
+      catalogAnswered = true;
       this.showCatalog(models);
       providers = this.knownProviders ?? [];
     };
     const catalogFailed = (error: unknown) => {
       if (current() && !quiet) this.emit({ type: 'modelDiscovery', state: 'failed', error: messageOf(error) });
+      // A catalog that could not say who has a key leaves none drawn as usable, here or on the next read.
+      if (keys && !catalogAnswered && current()) {
+        this.knownProviders = null;
+        providers = [];
+      }
     };
     // Detached from the detection, which has its answer: the slow runners land on their own.
     const followCatalog = async (first: ModelsResponse) => {
