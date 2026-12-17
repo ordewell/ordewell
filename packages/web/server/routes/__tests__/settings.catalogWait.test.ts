@@ -161,24 +161,29 @@ describe('/api/settings while a runner is slow to list its models', () => {
     expect(listings).toEqual(['claude-code']);
   });
 
-  it('switches before discovery without waiting, then recalls once the catalog is warm', async () => {
+  it('restores the remembered model on a switch made before the catalog was listed, without waiting for it', async () => {
     process.env.AI_PROVIDER = 'claude-code';
     new SettingsService().setPlannerModel('opencode', { model: 'opencode/model-y' });
 
     const answer = await settled(patch({ env: { AI_PROVIDER: 'opencode' } }));
-    expect(answer).toMatchObject({ status: 200, body: { aiProvider: 'opencode', orchestratorModel: '', switchRecall: { model: '', source: 'none' } } });
-    expect(listings).toEqual([]);
 
-    const discovery = resolver.plannerCatalog('opencode');
-    expect(await settled(discovery)).toBe(PENDING);
-    open();
-    await discovery;
-    expect(listings).toEqual(['opencode']);
-
-    await patch({ env: { AI_PROVIDER: 'claude-code' } });
-    const recalled = await patch({ env: { AI_PROVIDER: 'opencode' } });
-    expect(recalled.body).toMatchObject({ orchestratorModel: 'opencode/model-y', switchRecall: { model: 'opencode/model-y', source: 'remembered' } });
+    expect(answer).toMatchObject({ status: 200, body: { aiProvider: 'opencode', orchestratorModel: 'opencode/model-y', switchRecall: { model: 'opencode/model-y', source: 'remembered' } } });
     expect(process.env.ORCHESTRATOR_MODEL).toBe('opencode/model-y');
+    expect(listings).toEqual([]);
+  });
+
+  // An agent's remembered model in the slug shape could be a vendor's: only
+  // the agent's own catalog can say it is not, so that switch alone waits.
+  it('waits on a switch for the catalog only where it places the remembered model', async () => {
+    process.env.AI_PROVIDER = 'opencode';
+    new SettingsService().setPlannerModel('claude-code', { model: 'gproxy/listed' });
+
+    const answer = patch({ env: { AI_PROVIDER: 'claude-code' } });
+    expect(await settled(answer)).toBe(PENDING);
+
+    open();
+    expect((await answer).body).toMatchObject({ aiProvider: 'claude-code', orchestratorModel: 'gproxy/listed', switchRecall: { model: 'gproxy/listed', source: 'remembered' } });
+    expect(listings).toEqual(['claude-code']);
   });
 
   it('does not hold back independent writes or an explicit pick on a cold catalog', async () => {
@@ -188,23 +193,24 @@ describe('/api/settings while a runner is slow to list its models', () => {
     const switched = patch({ env: { AI_PROVIDER: 'opencode' } });
     const picked = patch({ env: { AI_PROVIDER: 'claude-code', ORCHESTRATOR_MODEL: 'claude-a', ORDEWELL_PLANNER_EFFORT: '' } });
     expect(await settled(patch({ run: { autorun: true } }))).toMatchObject({ status: 200 });
-    expect(await settled(switched)).toMatchObject({ status: 200, body: { aiProvider: 'opencode', orchestratorModel: '', switchRecall: { source: 'none' } } });
+    expect(await settled(switched)).toMatchObject({ status: 200, body: { aiProvider: 'opencode', orchestratorModel: 'opencode/model-y', switchRecall: { source: 'remembered' } } });
     expect(await settled(picked)).toMatchObject({ status: 200, body: { aiProvider: 'claude-code', orchestratorModel: 'claude-a' } });
     expect(listings).toEqual([]);
     expect(process.env.AI_PROVIDER).toBe('claude-code');
     expect(process.env.ORCHESTRATOR_MODEL).toBe('claude-a');
   });
 
-  it('still switches when the catalog cannot be listed, with no model to restore', async () => {
-    process.env.AI_PROVIDER = 'claude-code';
-    new SettingsService().setPlannerModel('opencode', { model: 'opencode/model-y' });
+  it('still switches when the catalog it waits for cannot be listed, with no model to restore', async () => {
+    process.env.AI_PROVIDER = 'opencode';
+    new SettingsService().setPlannerModel('claude-code', { model: 'gproxy/listed' });
 
-    const answer = patch({ env: { AI_PROVIDER: 'opencode' } });
-    fail(new Error('opencode: service did not start'));
+    const answer = patch({ env: { AI_PROVIDER: 'claude-code' } });
+    fail(new Error('claude: service did not start'));
 
-    expect(await answer).toMatchObject({ status: 200, body: { aiProvider: 'opencode', orchestratorModel: '', switchRecall: { source: 'none' } } });
+    expect(await answer).toMatchObject({ status: 200, body: { aiProvider: 'claude-code', orchestratorModel: '', switchRecall: { source: 'none' } } });
     // The next switch does not wait on the CLI again: the failure is remembered briefly.
-    const again = await settled(patch({ env: { AI_PROVIDER: 'opencode', ORCHESTRATOR_MODEL: '' } }));
+    await patch({ env: { AI_PROVIDER: 'opencode', ORCHESTRATOR_MODEL: '' } });
+    const again = await settled(patch({ env: { AI_PROVIDER: 'claude-code' } }));
     expect(again).not.toBe(PENDING);
   });
 });

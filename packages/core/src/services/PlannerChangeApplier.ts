@@ -1,5 +1,5 @@
 import type { PlannerBackendId } from '../interfaces/IConfig';
-import { isAgentPick } from '../interfaces/BaseConfig';
+import { isAgentPick, isVendorModelFor } from '../interfaces/BaseConfig';
 import { isPlannerBackend, runnerForProvider } from './ProviderRegistry';
 import type { PlannerModelCandidate, PlannerModelMemory } from './PlannerModelMemory';
 import { plannerKeyNeeded } from './plannerBackends';
@@ -72,11 +72,14 @@ async function applyChange(change: PlannerSelectionChange, host: PlannerChangeHo
   // The catalog's discovery asks the agent whether it is signed in too: its
   // answer is what the check below reads, not a reason to ask again (#13 F1).
   const askedSince = runnerAuthClock();
-  // A provider pick never starts a catalog sweep: its model can be restored
-  // from memory or from the already-cached catalog, while the fresh runner
-  // readiness check below is the only probe it waits for. Explicit sign-in
-  // model and effort picks still ask the catalog whose answer decides them.
-  const discovered = judging && change.provider === undefined ? await catalogs.plannerCatalog(judging) : undefined;
+  // A provider pick never starts an agent's catalog sweep: its model can be
+  // restored from memory or from the already-cached catalog, while the fresh
+  // runner readiness check below is the only probe it waits for. Explicit
+  // sign-in model and effort picks still ask the catalog whose answer decides
+  // them, and so does a switch whose model only its catalog can decide.
+  const discovered = judging && (change.provider === undefined || switchNeedsCatalog(judging, store.memory, catalogs))
+    ? await catalogs.plannerCatalog(judging)
+    : undefined;
   // A switch to a coding agent is a new pick; staying on the planner in
   // effect, whatever has become of it since, is not (ADR-0052).
   const incoming = change.provider !== undefined && change.provider !== before.provider ? runnerForProvider(change.provider) : undefined;
@@ -87,7 +90,7 @@ async function applyChange(change: PlannerSelectionChange, host: PlannerChangeHo
   const current = store.current();
   const { memory } = store;
   const provider = change.provider ?? current.provider;
-  const catalog = discovered && provider === judging ? discovered : catalogs.cachedPlannerCatalog(provider);
+  const catalog = discovered && provider === judging ? discovered : switchCatalog(change, current.provider, memory, catalogs.cachedPlannerCatalog(provider));
   refuseUnstartableModel(provider, change.model?.trim(), catalog);
   const result = selectPlanner(current, change, memory, catalog);
   const { next, remember } = result;
@@ -121,6 +124,39 @@ async function applyChange(change: PlannerSelectionChange, host: PlannerChangeHo
     memory.remember(provider !== current.provider ? provider : store.current().provider, model, effort);
   }
   return result;
+}
+
+/**
+ * The catalog a switch with no model of its own restores its pick from,
+ * without a sweep: the incoming planner's catalog already held, or, while that
+ * is cold, the pick it remembers, taken on trust. A cold catalog cannot say the
+ * account stopped serving that model, and routing judges it again once the
+ * catalog is listed, as it does any saved model.
+ */
+function switchCatalog(change: PlannerSelectionChange, current: PlannerBackendId, memory: PlannerModelMemory, held: PlannerModelCandidate[]): PlannerModelCandidate[] {
+  const provider = change.provider ?? current;
+  if (held.length > 0 || provider === current || change.model?.trim()) return held;
+  const remembered = memory.getPlannerModel(provider);
+  if (!remembered) return held;
+  const effort = remembered.effort?.trim();
+  return [{ id: remembered.model, variants: effort ? [{ id: effort }] : [] }];
+}
+
+/**
+ * Whether a switch to `provider` with no model of its own waits for that
+ * provider's catalog, as it does only where the catalog decides the answer
+ * (ADR-0040) and is not held. An API vendor with nothing remembered cannot plan
+ * at all on a blank model, unlike an agent, which plans with its own default,
+ * so it waits for its one model list (a request, no agent started). An agent's
+ * remembered model shaped like a vendor's slug is told from one only by the
+ * agent's own catalog: trusted cold, it would read back as no model at all.
+ * Any other remembered pick is restored on trust ({@link switchCatalog}).
+ */
+function switchNeedsCatalog(provider: PlannerBackendId, memory: PlannerModelMemory, catalogs: PlannerCatalogSource): boolean {
+  if (catalogs.cachedPlannerCatalog(provider).length > 0) return false;
+  const remembered = memory.getPlannerModel(provider);
+  if (!runnerForProvider(provider)) return !remembered;
+  return remembered !== undefined && isVendorModelFor(provider, remembered.model);
 }
 
 /** A picker never offers such a model, so one is only ever named by hand or by an API client. */

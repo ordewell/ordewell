@@ -64,9 +64,12 @@ describe('settings route with persisted planner memory', () => {
 
   it('keeps the planner and Parallel tasks across a daemon restart, as the CLI does', async () => {
     await patch({ orchestratorModel: 'chosen-model', plannerThinkingEffort: 'high' });
+    // Codex's earlier pick, which the switch restores without listing its
+    // models: a cold switch with nothing remembered leaves Codex its own default.
+    new SettingsService().setPlannerModel('codex', { model: 'gpt-5-codex' });
     const picked = await patch({ env: { AI_PROVIDER: 'codex', ORDEWELL_MAX_PARALLEL: '3' } });
     expect(process.env.AI_PROVIDER).toBe('codex');
-    expect(picked.orchestratorModel).not.toBe('');
+    expect(picked.orchestratorModel).toBe('gpt-5-codex');
     pool.destroyAll();
     for (const key of keys.slice(1)) delete process.env[key];
     // What daemon.ts does at startup, before the first request.

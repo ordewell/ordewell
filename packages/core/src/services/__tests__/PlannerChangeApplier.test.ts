@@ -93,6 +93,40 @@ describe('PlannerChangeApplier', () => {
     expect(store.saves).toEqual([{ provider: 'codex', model: '', effort: '' }]);
   });
 
+  it('restores the remembered model and effort on a switch while the incoming catalog is cold, without sweeping it', async () => {
+    const store = new InMemoryPlannerChoiceStore({ provider: 'claude-code', model: 'claude-a', effort: '' });
+    store.memory.remember('codex', 'gpt-5-codex', 'high');
+    const { source, discovered } = catalogs({}, { codex: [{ id: 'gpt-5-mini' }] });
+
+    const result = await new PlannerChangeApplier().apply({ provider: 'codex' }, { store, catalogs: source });
+
+    expect(discovered).toEqual([]);
+    expect(store.saves).toEqual([{ provider: 'codex', model: 'gpt-5-codex', effort: 'high' }]);
+    expect(result.recall).toEqual({ model: 'gpt-5-codex', effort: 'high', source: 'remembered' });
+  });
+
+  it("waits for an agent's catalog on a cold switch whose remembered model only that catalog can tell from a vendor's slug", async () => {
+    const store = new InMemoryPlannerChoiceStore({ provider: 'codex', model: 'gpt-5-codex', effort: '' });
+    store.memory.remember('claude-code', 'gproxy/b-only');
+    const { source, discovered } = catalogs({}, { 'claude-code': [{ id: 'sonnet' }, { id: 'gproxy/b-only' }] });
+
+    const result = await new PlannerChangeApplier().apply({ provider: 'claude-code' }, { store, catalogs: source });
+
+    expect(discovered).toEqual(['claude-code']);
+    expect(result.recall).toEqual({ model: 'gproxy/b-only', effort: '', source: 'remembered' });
+  });
+
+  it('waits for an API vendor\'s model list on a switch with nothing remembered, since it has no default of its own', async () => {
+    const store = new InMemoryPlannerChoiceStore({ provider: 'claude-code', model: 'sonnet', effort: '' });
+    const { source, discovered } = catalogs({}, { openrouter: [{ id: 'openai/gpt-4o' }] });
+
+    const result = await new PlannerChangeApplier().apply({ provider: 'openrouter' }, { store, catalogs: source });
+
+    expect(discovered).toEqual(['openrouter']);
+    expect(store.saves).toEqual([{ provider: 'openrouter', model: 'openai/gpt-4o', effort: '' }]);
+    expect(result.recall).toEqual({ model: 'openai/gpt-4o', effort: '', source: 'catalog-default' });
+  });
+
   it('waits for no catalog when the change names its model', async () => {
     const store = new InMemoryPlannerChoiceStore({ provider: 'claude-code', model: 'claude-a', effort: '' });
     const { source, discovered } = catalogs({}, { codex: [{ id: 'gpt-5-codex', variants: [] }] });
