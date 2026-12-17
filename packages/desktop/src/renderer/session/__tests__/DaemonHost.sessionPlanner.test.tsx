@@ -394,9 +394,9 @@ describe('a fresh session pick and an early send', () => {
     const sending = host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true });
     await flush();
     await settings();
-    await models();
     await act(() => picking);
     await act(() => sending);
+    await models();
     expect(world.daemon.calls('plans.converseStart')[0]?.[1]).toMatchObject({ planner: { provider: 'claude-code', model: 'sonnet', effort: 'high' } });
   });
 
@@ -413,9 +413,9 @@ describe('a fresh session pick and an early send', () => {
     const sending = host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true });
     await flush();
     await settings();
-    await models();
     await act(() => picking);
     await act(() => sending);
+    await models();
     expect(world.daemon.calls('plans.converseStart')[0]?.[1]).toMatchObject({ planner: { provider: 'codex' } });
   });
 });

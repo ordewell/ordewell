@@ -56,6 +56,7 @@ describe('SettingsService.watch filesystem events', () => {
     vi.advanceTimersByTime(1);
 
     expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith(['enabledRunners']);
     expect(service.getEnabledRunners()).toEqual(['codex']);
   });
 

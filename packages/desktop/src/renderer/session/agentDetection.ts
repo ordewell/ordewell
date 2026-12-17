@@ -1,5 +1,5 @@
 import type { ModelsResponse, RunnersResponse, SettingsResponse } from '@ordewell/core';
-import { DELEGATION_OFFERED, RUNNER_LABELS } from '@ordewell/core/plan-utils';
+import { DELEGATION_OFFERED, RUNNER_LABELS, VENDORS } from '@ordewell/core/plan-utils';
 import type { HostToWebview, RunnerMeta } from '@ordewell/ui/protocol';
 import { callDaemon, messageOf } from './daemon';
 import { CATALOG_POLL_MS, followPendingModels, modelsQuery } from './modelCatalog';
@@ -13,14 +13,6 @@ import { plannerBackendsFor, plannerRunnerFor } from './plannerBackends';
  * rather than drawing "Detecting coding agents…" for good.
  */
 export const DETECTION_TIMEOUT_MS = 20_000;
-
-/**
- * How long a read after a change that may have moved a key waits for the
- * catalog before drawing the vendors as none. A catalog that answers within it
- * (the usual case) draws no flicker for a change that touched no key; one that
- * is slower must not leave a removed key's vendors usable for its whole bound.
- */
-export const KEYS_GRACE_MS = 300;
 
 function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -41,6 +33,15 @@ function runnerMeta(data: RunnersResponse): RunnerMeta[] {
     enabled: entry.enabled !== false,
     ...(entry.readiness ? { readiness: entry.readiness } : {}),
   }));
+}
+
+/** API planners whose credentials or endpoint a changed environment key can affect. */
+function providersForChangedKeys(keys: readonly string[]): Set<string> {
+  const changed = new Set(keys);
+  return new Set(Object.values(VENDORS)
+    .filter((vendor) => [vendor.apiKeyEnvVar, ...vendor.detectEnvVars, vendor.baseUrlEnvVar]
+      .some((key) => key !== undefined && changed.has(key)))
+    .map((vendor) => vendor.id));
 }
 
 /**
@@ -67,6 +68,8 @@ export class AgentDetection {
   private offStatus: (() => void) | null = null;
   /** The newest detection, settled once its reads are. */
   private detecting: Promise<unknown> = Promise.resolve();
+  /** Current-runner/settings reads, without waiting for models.list. */
+  private plannerDrawing: Promise<unknown> = Promise.resolve();
   /** The run of a detection that shows its loading and failure, while it is out: one that overtakes it must show them too. */
   private shownRun = 0;
   /** The open session's settings as last answered, the base a planner model held for a new session is read against. */
@@ -89,6 +92,9 @@ export class AgentDetection {
    * answers: a read that overtakes it, a pick's among them, inherits the
    * change rather than draw the vendors last known as usable again.
    */
+  /** Providers affected by a key change stay drawn only as unavailable until a current catalog answers. */
+  private blockedProviders = new Set<string>();
+  /** A key-change hold also publishes its filtered provider list when no runner is usable. */
   private keysMoved = false;
 
   /** The open session's settings as the last read answered, null before one has. */
@@ -107,7 +113,6 @@ export class AgentDetection {
     private readonly held?: () => HeldPlannerChoice | null,
     /** The runner list a new session holds before its first message, shown over the daemon's default (ADR-0086). */
     private readonly heldRunners?: () => HeldRunnerList | null,
-    private readonly keysGraceMs = KEYS_GRACE_MS,
   ) {}
 
   /** The pills as the daemon listed them, with a new session's held list in place of the default. */
@@ -159,22 +164,25 @@ export class AgentDetection {
    * caller answers once what it read is drawn; `overtake` is a pick, which
    * must not wait out a sweep it has no part in: it draws from what the daemon
    * holds, and a sweep it overtakes still shows its loading and failure.
-   * `keys` is a read after a change that may have added or removed a key or
-   * an account: the vendors last known are not drawn over it, and the
-   * planners are drawn without any vendor if the catalog has not named them
-   * within {@link KEYS_GRACE_MS}, rather than left on the last catalog's.
+   * `keys` is a read after a credential or endpoint change: it supersedes an
+   * in-flight read, while only affected providers are withheld until its catalog answers.
    */
-  async reread({ overtake = false, keys = false, plannerDrawn }: { plannerDrawn?: () => void; overtake?: boolean; keys?: boolean } = {}): Promise<void> {
-    if (keys) this.keysMoved = true;
+  async reread({ overtake = false, keys = false, changedKeys, plannerDrawn }: { plannerDrawn?: () => void; overtake?: boolean; keys?: boolean; changedKeys?: readonly string[] } = {}): Promise<void> {
+    if (keys) {
+      this.keysMoved = true;
+      const affected = changedKeys === undefined ? this.knownProviders ?? [] : [...providersForChangedKeys(changedKeys)];
+      for (const provider of affected) this.blockedProviders.add(provider);
+      overtake = true;
+    }
     if (overtake) {
-      await this.detect({ quiet: this.shownRun === 0, cached: true, keys, ...(plannerDrawn ? { plannerDrawn } : {}) });
+      await this.detect({ quiet: this.shownRun === 0, cached: true, ...(plannerDrawn ? { plannerDrawn } : {}) });
       return;
     }
     for (let waited: Promise<unknown> | null = null; waited !== this.detecting;) {
       waited = this.detecting;
       await waited;
     }
-    await this.detect({ quiet: true, keys, ...(plannerDrawn ? { plannerDrawn } : {}) });
+    await this.detect({ quiet: true, ...(plannerDrawn ? { plannerDrawn } : {}) });
   }
 
   /**
@@ -182,7 +190,7 @@ export class AgentDetection {
    * dropped. `refresh` is the user asking: the daemon then asks every runner
    * for its models again rather than answering from what it holds.
    */
-  detect(options: { refresh?: boolean; quiet?: boolean; cached?: boolean; keys?: boolean; session?: boolean; plannerDrawn?: () => void } = {}): Promise<void> {
+  detect(options: { refresh?: boolean; quiet?: boolean; cached?: boolean; session?: boolean; plannerDrawn?: () => void } = {}): Promise<void> {
     const detection = this.read(options);
     this.detecting = detection.catch(() => undefined);
     return detection;
@@ -224,9 +232,17 @@ export class AgentDetection {
     }
   }
 
-  private async read({ refresh = false, quiet = false, cached = quiet, keys: keysAsked = false, session = false, plannerDrawn }: { refresh?: boolean; quiet?: boolean; cached?: boolean; keys?: boolean; session?: boolean; plannerDrawn?: () => void }): Promise<void> {
+  /** Wait for the planner choice inputs, not a potentially slow model catalog. */
+  async plannerSettled(): Promise<void> {
+    for (let waited: Promise<unknown> | null = null; waited !== this.plannerDrawing;) {
+      waited = this.plannerDrawing;
+      await waited;
+    }
+  }
+
+  private async read({ refresh = false, quiet = false, cached = quiet, session = false, plannerDrawn }: { refresh?: boolean; quiet?: boolean; cached?: boolean; session?: boolean; plannerDrawn?: () => void }): Promise<void> {
     const run = ++this.run;
-    const keys = keysAsked || this.keysMoved;
+    const keyChangePending = this.keysMoved;
     const sessionId = this.sessionId?.();
     // The settings and the catalog's planner model are the session's own: an answer read for one the window left is dropped.
     const current = () => run === this.run && sessionId === this.sessionId?.();
@@ -239,21 +255,26 @@ export class AgentDetection {
     }
     const settingsQuery = { workspace: this.workspace, ...(sessionId ? { sessionId } : {}) };
     let runners: RunnersResponse | null = null;
-    // The vendors last known stay in the list until the catalog answers: a read never draws the planners with none.
-    // After a change that may have moved a key, they are not known: one removed would be drawn as usable.
-    let providers: ModelsResponse['providers'] = keys ? [] : this.knownProviders ?? [];
+    // Keep unaffected vendors drawn. A changed provider is withheld until the
+    // current generation answers, so a removed key can never look usable.
+    let providers: ModelsResponse['providers'] = (this.knownProviders ?? []).filter((provider) => !this.blockedProviders.has(provider));
     let settings: SettingsResponse | null = null;
     let catalogSettled = false;
-    // A read after a key change holds its draw for the catalog; past the grace it draws the vendors as none.
-    let graceOver = false;
+
     // A session whose planner was read before keeps it drawn until this read's own answer, rather than draw the list with no planner chosen.
     const awaitingSettings = this.settings !== null && this.settingsFor === sessionId;
     let settingsSettled = false;
+    let plannerDrawnNotified = false;
+    const markPlannerDrawn = () => {
+      if (plannerDrawnNotified) return;
+      plannerDrawnNotified = true;
+      plannerDrawn?.();
+    };
     const publish = () => {
       if (!runners || !current()) return;
       if (!settings && awaitingSettings && !settingsSettled) return;
       const backends = plannerBackendsFor(runners.runners, providers);
-      if (!catalogSettled && (keys ? !graceOver : !backends.some((b) => b.usable))) return;
+      if (!catalogSettled && !keyChangePending && !backends.some((b) => b.usable)) return;
       const held = this.held?.();
       const shown = settings && held ? held.shownOn(settings) : settings;
       const provider = shown?.aiProvider ?? held?.current?.provider ?? '';
@@ -275,7 +296,7 @@ export class AgentDetection {
         this.emit({ type: 'setModelConfig', modelConfig: { orchestrator: shown.orchestratorModel } });
       }
       this.drawnProvider = provider;
-      if (settings || settingsSettled) plannerDrawn?.();
+      if (settings || settingsSettled) markPlannerDrawn();
     };
 
     // `partial` so one slow agent's probe cannot hold the list past this window's bound.
@@ -316,22 +337,17 @@ export class AgentDetection {
       applyRunners(data);
       if (data.pendingRunners?.length) void followRunners(data).catch(runnersFailed);
     });
-    const grace = keys ? setTimeout(() => { graceOver = true; publish(); }, this.keysGraceMs) : undefined;
     const readCatalog = (again: boolean) => within(callDaemon('models.list', modelsQuery(this.workspace, again, sessionId)), this.timeoutMs, 'its models');
-    let catalogAnswered = false;
     const applyCatalog = (models: ModelsResponse) => {
-      catalogAnswered = true;
       this.keysMoved = false;
+      this.blockedProviders.clear();
       this.showCatalog(models);
       providers = this.knownProviders ?? [];
     };
     const catalogFailed = (error: unknown) => {
       if (current() && !quiet) this.emit({ type: 'modelDiscovery', state: 'failed', error: messageOf(error) });
-      // A catalog that could not say who has a key leaves none drawn as usable, here or on the next read.
-      if (keys && !catalogAnswered && current()) {
-        this.knownProviders = null;
-        providers = [];
-      }
+      // On a failed key-change read, keep unaffected providers and keep affected
+      // ones withheld; a later current catalog is the only thing that clears the hold.
     };
     // Detached from the detection, which has its answer: the slow runners land on their own.
     const followCatalog = async (first: ModelsResponse) => {
@@ -357,7 +373,7 @@ export class AgentDetection {
         if (refresh || models.pendingRunners?.length) void followCatalog(models).catch(catalogFailed);
       })
       .catch(catalogFailed)
-      .finally(() => { clearTimeout(grace); catalogSettled = true; publish(); });
+      .finally(() => { catalogSettled = true; publish(); });
     const chosen = within(callDaemon('settings.get', settingsQuery), this.timeoutMs, 'its settings')
       .then((data) => {
         if (!current()) return;
@@ -386,10 +402,11 @@ export class AgentDetection {
         throw error;
       });
 
+    this.plannerDrawing = Promise.allSettled([listed, chosen]).then(markPlannerDrawn);
     const [found, , read] = await Promise.allSettled([listed, catalog, chosen]);
     if (this.shownRun === run) this.shownRun = 0;
-    // Whoever waits for the planner is answered by a read that drew none, too.
-    plannerDrawn?.();
+    // A failed runners/settings read still answers the planner wait, without the catalog.
+    markPlannerDrawn();
     if (!current()) return;
     // After a switch the pickers still show the session left's planner, so a
     // read that failed is said, however quiet, rather than left to pass for this one's.

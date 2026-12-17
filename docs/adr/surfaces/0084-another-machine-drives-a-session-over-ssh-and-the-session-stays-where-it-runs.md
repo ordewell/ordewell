@@ -365,7 +365,10 @@ The decisions above left these open.
     daemon that took the write, and its clients hear of it; another daemon on
     that machine and that daemon's clients do not. A session's own planner
     choice is saved with its plan (ADR-0085), so whichever daemon opens the
-    session next plans with it.
+    session next plans with it. The `settings_changed` frame carries an optional
+    list of changed setting and environment key names, without values, so clients
+    can distinguish planner/default saves from credential or endpoint changes;
+    older daemons omit it and clients retain their full-refresh behaviour.
 
 ## Out of scope
 

@@ -3,7 +3,6 @@ import { builtinManifestOf } from './RunnerAccounts';
 import type { RunnerInstallation, RunnerUsability } from './RunnerInstallation';
 import type { ModelResolver } from './ModelResolver';
 import type { UnlistedReason } from './ModelDiscovery';
-import { recordedRunnerEvidence } from './runnerAuth';
 import type { SignInWaitPort } from './signInWait';
 import { runnerChoice, runnerChoiceRefusal, runnerEntryReadiness, runnerReadiness, RunnerNotReadyError } from './runnerChoice';
 
@@ -95,18 +94,15 @@ export interface RunnerPickCheck extends RunnerSignInCheck {
  * lets the pick through. A choice already made is never the caller's to pass.
  */
 export async function refuseBlockedPick(runner: string, label: string, check: RunnerPickCheck): Promise<void> {
-  const evidence = recordedRunnerEvidence(runner, check.workspace);
-  // Asked again only when recorded before the pick: a check the pick itself
-  // just ran is as current as another would be, and an agent whose check
-  // starts it on each of its models (Copilot) takes long enough that two in
-  // a row outlast a client's wait (#13 F1).
-  const current = check.askedSince !== undefined && evidence !== undefined && evidence.asOf >= check.askedSince;
-  const usability = evidence?.auth.state === 'signed-out' && !current
-    ? await verifyRunnerSignIn(runner, check)
-    : await check.installation.runnerUsability(runner);
+  // A planner pick is a fresh check of this runner, not a fresh sweep of every
+  // runner. Refreshing only this id also prevents a cached positive install or
+  // auth result from admitting a runner the user has just removed or signed out.
+  check.installation.refresh(runner);
+  const usability = await askAgain(runner, check);
   // A verdict with only a login command still names its way in, so the
-  // refusal can offer that agent's Sign in.
+  // refusal can offer that agent's Sign in. Unusable is a refusal too: a stale
+  // picker must not save a planner that the one-runner probe found missing.
   const readiness = runnerEntryReadiness({ id: runner, name: label, ...(usability.auth ? { auth: usability.auth } : {}), readiness: runnerReadiness(usability, check.unlisted()[runner]) });
-  if (runnerChoice(readiness).group !== 'blocked') return;
+  if (!runnerChoice(readiness).blocksNewChoice) return;
   throw new RunnerNotReadyError(runner, readiness, runnerChoiceRefusal(label, readiness) ?? `${label} cannot be picked now.`);
 }

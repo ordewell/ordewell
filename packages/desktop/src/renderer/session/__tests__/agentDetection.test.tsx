@@ -13,7 +13,7 @@ const catalog = (modelsByRunner: Record<string, unknown[]>, pendingRunners?: str
 });
 
 function detection(emitted: HostToWebview[]): AgentDetection {
-  return new AgentDetection('/work', (msg) => { emitted.push(msg); }, 5_000, undefined, 1, undefined, undefined, 30);
+  return new AgentDetection('/work', (msg) => { emitted.push(msg); }, 5_000, undefined, 1);
 }
 
 const states = (emitted: HostToWebview[]) => emitted.flatMap((msg) => (msg.type === 'modelDiscovery' ? [msg.state] : []));
@@ -167,6 +167,39 @@ describe('the desktop\'s agent detection', () => {
       await agents.reread();
 
       expect(vendors(emitted).at(-1)).toEqual(['anthropic']);
+    });
+
+    it('a key-change generation supersedes an in-flight catalog and withholds only the changed provider', async () => {
+      const emitted: HostToWebview[] = [];
+      let releaseStale: (() => void) | undefined;
+      let releaseCurrent: (() => void) | undefined;
+      let calls = 0;
+      fakeDaemon({
+        'runners.list': claude,
+        'models.list': () => {
+          calls += 1;
+          if (calls === 1) return withVendors;
+          if (calls === 2) return new Promise((resolve) => { releaseStale = () => resolve(withVendors); });
+          return new Promise((resolve) => { releaseCurrent = () => resolve(ok({ ...(catalog({}).data as object), providers: ['openrouter'] })); });
+        },
+      });
+      const agents = detection(emitted);
+      await agents.detect();
+      emitted.length = 0;
+
+      const stale = agents.detect();
+      await expect.poll(() => releaseStale).toBeDefined();
+      const current = agents.reread({ keys: true, changedKeys: ['ANTHROPIC_API_KEY'] });
+      await expect.poll(() => releaseCurrent).toBeDefined();
+      await expect.poll(() => vendors(emitted).length).toBeGreaterThan(0);
+      expect(vendors(emitted).at(-1)).toEqual(['openrouter']);
+
+      releaseStale!();
+      await stale;
+      expect(vendors(emitted).at(-1)).toEqual(['openrouter']);
+      releaseCurrent!();
+      await current;
+      expect(vendors(emitted).at(-1)).toEqual(['openrouter']);
     });
 
     // Bug: a settings change from another client can be a removed key; the last catalog's vendor was drawn as usable until the new answer.

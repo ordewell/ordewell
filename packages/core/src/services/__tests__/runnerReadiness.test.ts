@@ -3,7 +3,7 @@ import { RunnerInstallation } from '../RunnerInstallation';
 import { ModelResolver } from '../ModelResolver';
 import type { AcpClientImpl, ExecImpl } from '../ModelDiscovery';
 import type { AcpModelsAnswer } from '../harness/acpModels';
-import { recheckRunnerSignIn, runnerReadiness, runnerSignInChecks, verifyRunnerSignIn } from '../runnerReadiness';
+import { recheckRunnerSignIn, refuseBlockedPick, runnerReadiness, runnerSignInChecks, verifyRunnerSignIn } from '../runnerReadiness';
 import { waitForSignIn } from '../signInWait';
 import { plannerNotReadyFor } from '../plannerReadiness';
 import { recordedRunnerAuth, recordRunnerAuth, resetRunnerAuth, signedOutFromFailure, type RunnerAuthExec } from '../runnerAuth';
@@ -125,6 +125,24 @@ describe('runnerSignInChecks, a sign-in wait\'s checks in process', () => {
 
     expect(outcome).toMatchObject({ kind: 'still-signed-out', signIn: { runner: 'cursor-agent', login: ['cursor-agent', 'login'] } });
     expect(gate()).toBe('signed_out');
+  });
+});
+
+describe('refuseBlockedPick, a planner choice is rechecked for one runner', () => {
+  it('refreshes and refuses a cached-positive runner that the fresh check finds missing', async () => {
+    const refresh = vi.fn();
+    const check = {
+      installation: { refresh, runnerUsability: vi.fn(async () => ({ usable: false, reason: 'cursor-agent is not installed.' })) },
+      unlisted: () => ({}),
+      manifests: { getManifest: () => CURSOR_AGENT_MANIFEST },
+    };
+
+    await expect(refuseBlockedPick('cursor-agent', 'Cursor', check)).rejects.toThrow('cursor-agent is not installed.');
+
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledWith('cursor-agent');
+    expect(check.installation.runnerUsability).toHaveBeenCalledOnce();
+    expect(check.installation.runnerUsability).toHaveBeenCalledWith('cursor-agent');
   });
 });
 

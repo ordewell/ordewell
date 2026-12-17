@@ -83,14 +83,14 @@ describe('PlannerChangeApplier', () => {
     expect(result).toEqual({ next: { provider: 'claude-code', model: 'claude-a', effort: '' } });
   });
 
-  it('waits for the incoming catalog on a switch with no model of its own', async () => {
+  it('does not sweep the incoming catalog on a switch with no model of its own', async () => {
     const store = new InMemoryPlannerChoiceStore({ provider: 'claude-code', model: 'claude-a', effort: '' });
     const { source, discovered } = catalogs({}, { codex: [{ id: 'gpt-5-codex' }] });
 
     await new PlannerChangeApplier().apply({ provider: 'codex' }, { store, catalogs: source });
 
-    expect(discovered).toEqual(['codex']);
-    expect(store.saves).toEqual([{ provider: 'codex', model: 'gpt-5-codex', effort: '' }]);
+    expect(discovered).toEqual([]);
+    expect(store.saves).toEqual([{ provider: 'codex', model: '', effort: '' }]);
   });
 
   it('waits for no catalog when the change names its model', async () => {

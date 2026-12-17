@@ -1025,6 +1025,7 @@ describe('planner switch', () => {
 
     expect(h.actions).toContainEqual(expect.objectContaining({ type: 'failed', message: expect.stringContaining('Codex is not installed') }));
     expect(h.actions).toContainEqual(expect.objectContaining({ type: 'failed', message: expect.stringContaining('claude-code') }));
+    expect(h.api.getRunners).toHaveBeenCalledWith(undefined, { cached: true });
     expect(h.api.updateSettings).not.toHaveBeenCalled();
   });
 

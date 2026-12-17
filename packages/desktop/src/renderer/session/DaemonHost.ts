@@ -253,6 +253,11 @@ function isSettingsChanged(frame: { type: string }): frame is SettingsChangedFra
   return frame.type === 'settings_changed';
 }
 
+/** Only credential and endpoint changes invalidate the provider catalog. */
+function isProviderCatalogKey(key: string): boolean {
+  return Object.values(VENDORS).some((vendor) => [vendor.apiKeyEnvVar, ...vendor.detectEnvVars, vendor.baseUrlEnvVar].includes(key));
+}
+
 function isSessionsChanged(frame: { type: string }): frame is SessionsChangedFrame {
   return frame.type === 'sessions_changed';
 }
@@ -342,7 +347,12 @@ export class DaemonHost {
   private readonly reread = new Coalesced(() => this.readPlan());
   /** An account change in Settings and its own socket frame often come together: one detection runs, one more queued. */
   private readonly accountsReread = new Coalesced(() => this.refreshCatalog('accounts'));
-  private readonly settingsReread = new Coalesced(() => this.rereadSettings());
+  private pendingSettingsKeys: Set<string> | null = new Set();
+  private readonly settingsReread = new Coalesced(() => {
+    const changedKeys = this.pendingSettingsKeys === null ? undefined : [...this.pendingSettingsKeys];
+    this.pendingSettingsKeys = new Set();
+    return this.rereadSettings(changedKeys);
+  });
   /** The unsaved default planner or Parallel tasks warning last said, so each read naming it again says nothing more. */
   private unsavedChoicesSaid: string | undefined;
   private snapshot: SessionSnapshotView;
@@ -587,13 +597,21 @@ export class DaemonHost {
   }
 
   /** Another client's save, or this window's own coming back: what is drawn from the settings is read again. */
-  private async rereadSettings(): Promise<void> {
+  private async rereadSettings(changedKeys?: readonly string[]): Promise<void> {
     // Told first: a view reading its own copy waits on no agent the chat's read waits for.
     for (const listener of [...this.catalogListeners]) listener('settings');
-    // A key or an account may have moved: no vendor is drawn as usable on the strength of the last catalog.
-    await this.agents.reread({ keys: true });
+    // A legacy daemon omits changedKeys, preserving its old full-invalidation behaviour.
+    const keys = changedKeys === undefined || changedKeys.some(isProviderCatalogKey);
+    await this.agents.reread({ keys, changedKeys });
     // A default moved by a message, or by another window, is told only by this read.
     this.noteUnsavedChoices(this.agents.lastSettings);
+  }
+
+  /** Coalesce keys from settings_changed frames; an absent list means legacy unknown. */
+  private requestSettingsReread(frame: SettingsChangedFrame): void {
+    if (!Array.isArray(frame.changedKeys)) this.pendingSettingsKeys = null;
+    else if (this.pendingSettingsKeys !== null) for (const key of frame.changedKeys) this.pendingSettingsKeys.add(key);
+    this.settingsReread.request();
   }
 
   /**
@@ -1787,7 +1805,7 @@ export class DaemonHost {
   private async setPlannerModel(modelId: string, effort: string | undefined): Promise<void> {
     // An effort is a variant of this model; the default is the empty string, never the last model's.
     await this.savePlannerPick(this.sessionId, this.heldFor(this.fresh), { model: modelId, effort: effort ?? '' });
-    await this.rereadCatalog();
+    await this.rereadCatalog({ planner: true });
   }
 
   /** The held choice of the new session a pick is made in, which the pick goes to wherever the window is by the time it is saved; null in a session the daemon holds. */
@@ -1807,7 +1825,7 @@ export class DaemonHost {
     if (sessionId !== this.sessionId || !this.fresh) return this.writePlannerPick(sessionId, held, change);
     // A new session's pick is built on what the pickers show, which is the
     // session left's until this one's planner is read.
-    return this.waitBeforeFirstMessage(this.agents.settled().then(() => this.writePlannerPick(sessionId, held, change)));
+    return this.waitBeforeFirstMessage(this.agents.plannerSettled().then(() => this.writePlannerPick(sessionId, held, change)));
   }
 
   /** A pick the new session's first message must carry, though it is not held yet. */
@@ -2503,7 +2521,7 @@ export class DaemonHost {
       this.rejoinBackoff.reset();
       // Unstamped and about the machine, not this session: no transcript or run is drawn from it.
       if (isAccountsChanged(event.frame)) { this.accountsChanged(); return; }
-      if (isSettingsChanged(event.frame)) { this.settingsReread.request(); return; }
+      if (isSettingsChanged(event.frame)) { this.requestSettingsReread(event.frame); return; }
       // The workspace's list or pins, changed on some surface: the Sessions list reads them again.
       if (isSessionsChanged(event.frame)) { this.update({ sessionsRevision: this.snapshot.sessionsRevision + 1 }); return; }
       // What earlier runs left, swept or acted on from any surface: the Left over list reads it again.

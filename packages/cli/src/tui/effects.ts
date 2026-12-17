@@ -672,7 +672,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       // let a pick of an uninstalled agent through. The cost is a probe per
       // CLI pick, taken over a planner that cannot run.
       if (isCliProvider(effect.provider)) {
-        const installed = ((await api.getRunners()).runners ?? []).map((r) => r.id);
+        const installed = ((await api.getRunners(undefined, { cached: true })).runners ?? []).map((r) => r.id);
         const refusal = uninstalledPlannerRefusal(effect.provider, installed, TERMINAL_UI_COMMANDS.pickPlanner);
         if (refusal) {
           dropPick(deps, effect);

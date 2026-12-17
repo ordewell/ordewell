@@ -293,9 +293,13 @@ export class SettingsService {
    * directory is watched, not the file: a write that swaps the file in leaves
    * a watch on the old one pointing at nothing.
    */
-  watch(listener: () => void): { dispose(): void } {
+  watch(listener: (changedKeys: string[]) => void): { dispose(): void } {
     const dir = path.dirname(this.filePath);
     const name = path.basename(this.filePath);
+    const snapshot = (settings: UserSettings): Map<string, string | undefined> => new Map(
+      Object.entries(settings).map(([key, value]) => [key, JSON.stringify(value)]),
+    );
+    let previous = snapshot(this.getAll());
     let seen = this.fileStamp();
     let timer: NodeJS.Timeout | undefined;
     let dead = false;
@@ -312,7 +316,11 @@ export class SettingsService {
           const stamp = this.fileStamp();
           if (stamp === seen) return;
           seen = stamp;
-          listener();
+          const current = snapshot(this.current());
+          const changedKeys = [...new Set([...previous.keys(), ...current.keys()])]
+            .filter((key) => previous.get(key) !== current.get(key));
+          previous = current;
+          listener(changedKeys);
         }, 50);
       });
     } catch {

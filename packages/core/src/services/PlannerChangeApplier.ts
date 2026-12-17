@@ -72,7 +72,11 @@ async function applyChange(change: PlannerSelectionChange, host: PlannerChangeHo
   // The catalog's discovery asks the agent whether it is signed in too: its
   // answer is what the check below reads, not a reason to ask again (#13 F1).
   const askedSince = runnerAuthClock();
-  const discovered = judging ? await catalogs.plannerCatalog(judging) : undefined;
+  // A provider pick never starts a catalog sweep: its model can be restored
+  // from memory or from the already-cached catalog, while the fresh runner
+  // readiness check below is the only probe it waits for. Explicit sign-in
+  // model and effort picks still ask the catalog whose answer decides them.
+  const discovered = judging && change.provider === undefined ? await catalogs.plannerCatalog(judging) : undefined;
   // A switch to a coding agent is a new pick; staying on the planner in
   // effect, whatever has become of it since, is not (ADR-0052).
   const incoming = change.provider !== undefined && change.provider !== before.provider ? runnerForProvider(change.provider) : undefined;
