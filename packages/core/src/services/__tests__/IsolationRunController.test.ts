@@ -707,6 +707,19 @@ describe('IsolationRunController', () => {
       expect(listener.closed).toHaveBeenCalledTimes(1);
     });
 
+    // Bug: only a busy refusal kept the run; any other refused worktree was forgotten too, dropping the record that points to it.
+    it('keeps the run recorded when discard leaves a worktree for any other reason too', async () => {
+      const { runs, isolation, listener, notifications } = await closedRun('kept');
+      const t2 = { taskId: 't2', order: 2, title: 'Task t2' };
+      isolation.removal = { preserved: [], refused: [{ task: t2, worktree: '/fake-worktrees/run1/2-t2', reason: 'it is not a git worktree any more' }] };
+
+      await runs.discard();
+
+      expect(runs.planIsolation).not.toBeNull();
+      expect(listener.closed).not.toHaveBeenCalled();
+      expect(vi.mocked(notifications.warn).mock.calls.some((c) => String(c[0]).includes('discard it again'))).toBe(true);
+    });
+
     it('says how to remove a worktree it left, by a command that empties no folder of the user\'s', () => {
       const t2 = { taskId: 't2', order: 2, title: 'Task t2' };
       expect(refusedNotice('/w/2-t2', 'it is not a git worktree any more', t2, 'linux')).toBe('Left the worktree of task "Task t2" in place at /w/2-t2: it holds work Ordewell could not keep (it is not a git worktree any more). Save what you need from it, then remove it with `git worktree remove --force /w/2-t2`.');

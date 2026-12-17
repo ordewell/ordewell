@@ -199,6 +199,45 @@ describe('PlanStore.resetForRun', () => {
     expect(store.get('redo')!.replaces).toEqual(['old']);
   });
 
+  // Bug: adopting a planner's edit read as Execute, so the link to a pending task a failure blocks was dropped the moment the edit landed.
+  it('resetForRun({ edited }) keeps a planner\'s link to a pending task a failure blocks', () => {
+    store.load([
+      createTask({ id: 'f', title: 'F', status: 'failed' }),
+      createTask({ id: 'b', title: 'B', status: 'pending', dependencies: ['f'] }),
+      { ...createTask({ id: 'r', title: 'R', status: 'pending' }), replaces: ['b'] },
+    ], ['claude-code']);
+
+    store.resetForRun({ edited: true });
+
+    expect(store.get('f')!.status).toBe('failed');
+    expect(store.get('r')!.replaces).toEqual(['b']);
+  });
+
+  it('resetForRun keeps the link to a reverted task a failure blocks, which stays held', () => {
+    store.load([
+      createTask({ id: 'f', title: 'F', status: 'failed' }),
+      { ...createTask({ id: 'b', title: 'B', status: 'pending', dependencies: ['f'] }), reverted: true },
+      { ...createTask({ id: 'r', title: 'R', status: 'pending' }), replaces: ['b'] },
+    ], ['claude-code']);
+
+    store.resetForRun();
+
+    expect(store.get('b')!.reverted).toBe(true);
+    expect(store.get('r')!.replaces).toEqual(['b']);
+  });
+
+  // Bug: only a reverted pending task lost the links naming it as it started; a failed, waiting or blocked one ran beside its replacement.
+  it.each(['failed', 'awaiting_user', 'pending'] as const)('markAttemptStarted takes a %s task out of the links naming it', (status) => {
+    store.load([
+      createTask({ id: 'old', title: 'Old', status }),
+      { ...createTask({ id: 'redo', title: 'Redo', status: 'pending' }), replaces: ['old', 'other'] },
+    ], ['claude-code']);
+
+    store.markAttemptStarted('old');
+
+    expect(store.get('redo')!.replaces).toEqual(['other']);
+  });
+
   it('leaves user tasks untouched', () => {
     store.load([
       createTask({ id: 'a', title: 'A', type: 'user', status: 'pending' }),

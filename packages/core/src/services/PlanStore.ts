@@ -262,7 +262,8 @@ export class PlanStore {
       if (preserveCompleted && betweenRounds(t)) continue;
       // A failed check runs again as a retry would run it: its rounds start over (ADR-0045 L7).
       if (!preserveCompleted || t.status === 'failed') delete t.loopRound;
-      this.ready(t, blocked.has(t.id));
+      // Only a run that readies the task to run is the user's word that it does: an adopted edit, or a revert's hold the load puts back, leaves the planner's link.
+      this.ready(t, blocked.has(t.id) && !opts.edited && !t.reverted);
     }
     this.notifyMutate();
   }
@@ -342,11 +343,9 @@ export class PlanStore {
 
   /** Its attempt starts: the number now tells its waits from the last attempt's, so they count from nothing (ADR-0053). */
   markAttemptStarted(id: string): void {
-    // A task a revert held that is force-started runs again beside its replacement, so nothing redoes it any longer (ADR-0053, ADR-0054).
-    const held = this._taskMap.get(id);
-    const forced = held?.reverted === true && (held.status === 'pending' || held.status === 'approved');
     this.setStatus(id, 'in_progress');
-    if (forced) this.unlinkReplaced(id);
+    // A task a replacement redoes that starts anyway (force-started, retried by its blocker passing, resumed) runs again beside it, so nothing redoes it any longer (ADR-0053, ADR-0054).
+    this.unlinkReplaced(id);
     const task = this.edit(id);
     if (task) delete task.waitsEnded;
   }
