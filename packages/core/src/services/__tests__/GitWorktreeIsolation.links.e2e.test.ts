@@ -247,4 +247,34 @@ describe.skipIf(!hasGit)('removing a worktree never walks a link', () => {
     expect(existsSync(two.cwd)).toBe(true);
     expect(branches(root)).toEqual(branchesBefore);
   });
+
+  it('stops an unowned cleanup at the repo whose work cannot be kept, running no git in the next repo of that workspace', async () => {
+    const dir = group();
+    let api = '';
+    const cwds: string[] = [];
+    // Real git, except that api's rescue commit fails; every directory git runs in is recorded.
+    const exec: GitExecFn = async (file, args, opts) => {
+      cwds.push(opts.cwd ?? '');
+      if (args.includes('--no-verify') && (opts.cwd ?? '').startsWith(api)) throw Object.assign(new Error('fatal: unable to auto-detect email address'), { stderr: 'fatal: unable to auto-detect email address', code: 128 });
+      const { stdout, stderr } = await execFileAsync(file, args, { cwd: opts.cwd, env: opts.env });
+      return { stdout: String(stdout), stderr: String(stderr) };
+    };
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }), execFileImpl: exec });
+    const run = await iso.startRun(dir);
+    const one = await iso.prepare({ ...task(1, 'First'), repos: ['api', 'web'] }, run);
+    api = join(one.cwd, 'api');
+    const web = join(one.cwd, 'web');
+    writeFileSync(join(api, 'unsaved.txt'), 'not committed\n');
+    writeFileSync(join(web, 'unsaved.txt'), 'not committed\n');
+    // Its record is lost: the workspace is now unowned.
+    run.tasks = {};
+    cwds.length = 0;
+
+    const removal = await iso.pruneOrphans(run);
+
+    expect(removal.refused.map((r) => r.worktree)).toEqual([api]);
+    expect(cwds.filter((cwd) => cwd === web || cwd.startsWith(web + sep))).toEqual([]);
+    expect(existsSync(api)).toBe(true);
+    expect(readFileSync(join(web, 'unsaved.txt'), 'utf8')).toBe('not committed\n');
+  });
 });

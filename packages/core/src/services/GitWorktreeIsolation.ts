@@ -3044,9 +3044,13 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
           // A link here leads to the run's snapshot of a repo the task did not declare, which holds none of its work.
           if (isLink(worktree)) continue;
           const linked = leftoverLinks(path.join(worktree, await this.prefixOf(repo)));
-          if (!(await keep(repo, { worktree, linked, branch: null, name: entry, title: entry }, worktree))) kept = false;
+          // Failing closed at once: git runs in no later repo's worktree of this workspace, nor in any later workspace.
+          if (!(await keep(repo, { worktree, linked, branch: null, name: entry, title: entry }, worktree))) {
+            kept = false;
+            break;
+          }
         }
-        // Failing closed: work that could not be kept ends the cleanup, so no later workspace or branch goes either.
+        // Work that could not be kept ends the cleanup, so no later workspace or branch goes either.
         if (!kept) return removal;
         let stuck: string | null = null;
         for (const repo of run.repos) stuck ??= await this.removeWorktreeDir(run, repo, path.join(dir, repo.path), []);
