@@ -98,6 +98,14 @@ export interface RunnerPickCheck extends RunnerSignInCheck {
   held?: boolean;
   /** {@link HELD_INSTALL_GRACE_MS}, for a host or test that wants another. */
   installGraceMs?: number;
+  /**
+   * A held pick admitted once the grace passed, judged afterwards: called with
+   * the refusal the answer would have been, when that answer, arriving late,
+   * says the runner cannot be picked (signed out, install failed). The pick
+   * stays instant; the caller undoes it. Never called for a refusal that is
+   * thrown, nor for an answer that is usable.
+   */
+  onLateRefusal?: (refusal: RunnerNotReadyError) => void;
 }
 
 /** How long a held switch-on waits for the install probe: a missing CLI answers in well under it, a slow agent does not. */
@@ -111,13 +119,16 @@ export const HELD_INSTALL_GRACE_MS = 1000;
  * lets the pick through. A choice already made is never the caller's to pass.
  */
 export async function refuseBlockedPick(runner: string, label: string, check: RunnerPickCheck): Promise<void> {
-  const usability = check.held ? await heldUsability(runner, check) : await freshUsability(runner, check);
+  const refusalOf = (usability: RunnerUsability): RunnerNotReadyError | undefined => {
+    const readiness = runnerEntryReadiness({ id: runner, name: label, ...(usability.auth ? { auth: usability.auth } : {}), readiness: runnerReadiness(usability, check.unlisted()[runner]) });
+    return runnerChoice(readiness).blocksNewChoice ? new RunnerNotReadyError(runner, readiness, runnerChoiceRefusal(label, readiness) ?? `${label} cannot be picked now.`) : undefined;
+  };
+  const usability = check.held ? await heldUsability(runner, check, refusalOf) : await freshUsability(runner, check);
   // A verdict with only a login command still names its way in, so the
   // refusal can offer that agent's Sign in. Unusable is a refusal too: a stale
   // picker must not save a planner that the one-runner probe found missing.
-  const readiness = runnerEntryReadiness({ id: runner, name: label, ...(usability.auth ? { auth: usability.auth } : {}), readiness: runnerReadiness(usability, check.unlisted()[runner]) });
-  if (!runnerChoice(readiness).blocksNewChoice) return;
-  throw new RunnerNotReadyError(runner, readiness, runnerChoiceRefusal(label, readiness) ?? `${label} cannot be picked now.`);
+  const refusal = refusalOf(usability);
+  if (refusal) throw refusal;
 }
 
 /**
@@ -136,7 +147,7 @@ function freshUsability(runner: string, check: RunnerPickCheck): Promise<RunnerU
  * another would be, and an agent whose check starts it on each of its models
  * (Copilot) takes long enough that two in a row outlast a client's wait (#13 F1).
  */
-async function heldUsability(runner: string, check: RunnerPickCheck): Promise<RunnerUsability> {
+async function heldUsability(runner: string, check: RunnerPickCheck, refusalOf: (usability: RunnerUsability) => RunnerNotReadyError | undefined): Promise<RunnerUsability> {
   const evidence = recordedRunnerEvidence(runner, check.workspace);
   const current = check.askedSince !== undefined && evidence !== undefined && evidence.asOf >= check.askedSince;
   if (evidence?.auth.state === 'signed-out' && !current) return freshUsability(runner, check);
@@ -144,7 +155,8 @@ async function heldUsability(runner: string, check: RunnerPickCheck): Promise<Ru
   check.installation.refresh(runner, { installOnly: true });
   // A CLI that is gone fails its spawn at once. One still answering after the
   // grace is started and only slow, so it is judged as held: its own probe
-  // goes on and records its answer for the next look.
+  // goes on and records its answer for the next look, and a negative one is
+  // handed to onLateRefusal so the pick it admitted can be undone.
   let timer: ReturnType<typeof setTimeout> | undefined;
   const slow = new Promise<undefined>((resolve) => {
     timer = setTimeout(() => resolve(undefined), check.installGraceMs ?? HELD_INSTALL_GRACE_MS);
@@ -152,7 +164,13 @@ async function heldUsability(runner: string, check: RunnerPickCheck): Promise<Ru
   try {
     const asked = check.installation.runnerUsability(runner);
     asked.catch(() => undefined);
-    return (await Promise.race([asked, slow])) ?? { usable: true, ...(evidence ? { auth: evidence.auth } : {}) };
+    const answer = await Promise.race([asked, slow]);
+    if (answer !== undefined) return answer;
+    void asked.then((late) => {
+      const refusal = refusalOf(late);
+      if (refusal) check.onLateRefusal?.(refusal);
+    }, () => undefined);
+    return { usable: true, ...(evidence ? { auth: evidence.auth } : {}) };
   } finally {
     clearTimeout(timer);
   }

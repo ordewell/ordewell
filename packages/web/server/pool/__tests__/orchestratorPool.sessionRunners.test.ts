@@ -254,4 +254,97 @@ describe('OrchestratorPool enabled runners per session', () => {
       expect(listOf('session-a')).toEqual(['claude-code', 'codex']);
     });
   });
+
+  // A switch-on is instant: a probe still out after a second is judged from the
+  // held verdict, and an answer that comes late and says no undoes the pick.
+  describe('a runner switched on while its probe is slow, judged when it answers', () => {
+    type Usability = { usable: boolean; reason?: string; auth?: { state: 'signed-in' | 'signed-out' | 'unknown' } };
+    const LATE_MS = 1600;
+    const answersAfter = (ms: number, usability: Usability) => new Promise<Usability>((resolve) => setTimeout(() => resolve(usability), ms));
+
+    /** A daemon whose codex probe answers as `codexProbe` says, one call at a time; and a socket on session-a that records what it hears. */
+    async function watched(codexProbe: (call: number) => Promise<Usability>) {
+      let calls = 0;
+      pool.destroyAll();
+      pool = new OrchestratorPool({
+        modelResolver: inertResolver(),
+        runnerInstallation: {
+          filterInstalled: async (ids: string[]) => ids,
+          plannerUsability: async () => ({ usable: true }),
+          runnerUsability: (id: string) => (id === 'codex' ? codexProbe(++calls) : Promise.resolve({ usable: true, auth: { state: 'signed-in' as const } })),
+        },
+      });
+      await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+      await pool.enableRunner('codex', false, workspace, 'session-a');
+      const frames: Array<{ type: string; message?: string; changedKeys?: string[] }> = [];
+      pool.subscribe('session-a', { OPEN: 1, readyState: 1, send: (payload: string) => frames.push(JSON.parse(payload)) } as unknown as import('ws').WebSocket, workspace);
+      return {
+        frames,
+        notices: () => frames.filter((frame) => frame.type === 'notice').map((frame) => frame.message ?? ''),
+        settingsChanges: () => frames.filter((frame) => frame.type === 'settings_changed' && frame.changedKeys?.includes('enabledRunners')),
+      };
+    }
+
+    it('undoes the pick, persists it and tells the clients, when a signed-out status comes after the grace', async () => {
+      const heard = await watched(() => answersAfter(LATE_MS, { usable: true, auth: { state: 'signed-out' } }));
+
+      await pool.enableRunner('codex', true, workspace, 'session-a');
+      expect(pool.runnerListOf('session-a', workspace)).toEqual(['claude-code', 'codex']);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const before = heard.settingsChanges().length;
+      expect(before).toBeGreaterThan(0);
+
+      await vi.waitFor(() => expect(pool.runnerListOf('session-a', workspace)).toEqual(['claude-code']), { timeout: 3000 });
+      expect(heard.notices().join('\n')).toMatch(/Codex was switched back off\. .*not signed in|Codex was switched back off\..*sign/i);
+      expect(savedDefault()).toEqual(['claude-code']);
+      await vi.waitFor(() => expect(heard.settingsChanges().length).toBeGreaterThan(before), { timeout: 3000 });
+    });
+
+    it('undoes the pick the same way when the install probe fails after the grace', async () => {
+      const heard = await watched(() => answersAfter(LATE_MS, { usable: false, reason: 'codex is not installed or is not on PATH.' }));
+
+      await pool.enableRunner('codex', true, workspace, 'session-a');
+      expect(pool.runnerListOf('session-a', workspace)).toEqual(['claude-code', 'codex']);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const before = heard.settingsChanges().length;
+
+      await vi.waitFor(() => expect(pool.runnerListOf('session-a', workspace)).toEqual(['claude-code']), { timeout: 3000 });
+      expect(heard.notices().join('\n')).toContain('Codex was switched back off. codex is not installed or is not on PATH.');
+      expect(savedDefault()).toEqual(['claude-code']);
+      await vi.waitFor(() => expect(heard.settingsChanges().length).toBeGreaterThan(before), { timeout: 3000 });
+    });
+
+    it('ignores a late answer for a pick the user has since replaced', async () => {
+      const heard = await watched((call) => (call === 1 ? answersAfter(LATE_MS, { usable: true, auth: { state: 'signed-out' } }) : Promise.resolve({ usable: true, auth: { state: 'signed-in' } })));
+
+      await pool.enableRunner('codex', true, workspace, 'session-a');
+      await pool.enableRunner('codex', false, workspace, 'session-a');
+      await pool.enableRunner('codex', true, workspace, 'session-a');
+      await new Promise((resolve) => setTimeout(resolve, LATE_MS));
+
+      expect(pool.runnerListOf('session-a', workspace)).toEqual(['claude-code', 'codex']);
+      expect(heard.notices()).toEqual([]);
+    });
+
+    it('leaves a runner switched off since alone when the late answer comes', async () => {
+      const heard = await watched(() => answersAfter(LATE_MS, { usable: true, auth: { state: 'signed-out' } }));
+
+      await pool.enableRunner('codex', true, workspace, 'session-a');
+      await pool.enableRunner('codex', false, workspace, 'session-a');
+      await new Promise((resolve) => setTimeout(resolve, LATE_MS));
+
+      expect(pool.runnerListOf('session-a', workspace)).toEqual(['claude-code']);
+      expect(heard.notices()).toEqual([]);
+    });
+
+    it('still refuses a negative known at once, and never switches the runner on', async () => {
+      const heard = await watched(async () => ({ usable: false, reason: 'codex is not installed or is not on PATH.' }));
+
+      await expect(pool.enableRunner('codex', true, workspace, 'session-a')).rejects.toThrow('not installed');
+      await new Promise((resolve) => setTimeout(resolve, LATE_MS));
+
+      expect(pool.runnerListOf('session-a', workspace)).toEqual(['claude-code']);
+      expect(heard.notices()).toEqual([]);
+    });
+  });
 });

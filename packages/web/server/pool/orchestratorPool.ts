@@ -105,6 +105,7 @@ import {
   forgetSignedOutRunnerAuth,
   recheckRunnerSignIn,
   refuseBlockedPick,
+  RunnerNotReadyError,
   runnerReadiness,
   unlistedRunnerMessage,
   type RunnerRecheck,
@@ -1880,7 +1881,7 @@ export class OrchestratorPool {
    * slow agent's probe never holds the switch, and a runner removed since it
    * was probed is refused at its start.
    */
-  async refuseBlockedRunner(runner: string, workspace: string | undefined, { askedSince, held = false }: { askedSince?: number; held?: boolean } = {}): Promise<void> {
+  async refuseBlockedRunner(runner: string, workspace: string | undefined, { askedSince, held = false, onLateRefusal }: { askedSince?: number; held?: boolean; onLateRefusal?: (refusal: RunnerNotReadyError) => void } = {}): Promise<void> {
     const manifest = this.registry.getManifest(runner);
     if (!manifest) return;
     const resolver = this.resolverFor(workspace);
@@ -1889,6 +1890,7 @@ export class OrchestratorPool {
       ...(workspace !== undefined ? { workspace } : {}),
       ...(askedSince !== undefined ? { askedSince } : {}),
       ...(held ? { held } : {}),
+      ...(onLateRefusal ? { onLateRefusal } : {}),
       unlisted: () => resolver.getRunnerUnlisted(),
     });
   }
@@ -2016,8 +2018,41 @@ export class OrchestratorPool {
     // out has nothing to say to it.
     if (this.enabledRunnerOverride() === undefined) await installedPlannerDetected();
     const on = this.runnerListOf(sessionId, workspace).includes(id);
-    if (enabled && !on) await this.refuseBlockedRunner(id, workspace, { held: true });
+    // Every toggle of this runner supersedes the one before it, so a check
+    // still out for an earlier switch-on changes nothing once it answers.
+    const key = `${workspace ?? ''}\0${sessionId ?? ''}\0${id}`;
+    const pick = ++this.pickSeq;
+    this.runnerPicks.set(key, pick);
+    const session = sessionId ? this.heldSession(sessionId, workspace) : undefined;
+    if (enabled && !on) {
+      await this.refuseBlockedRunner(id, workspace, {
+        held: true,
+        onLateRefusal: (refusal) => this.undoLateRunnerPick(key, pick, id, workspace, sessionId, session, refusal),
+      });
+    }
+    // The refusal above awaited: a toggle made meanwhile is the newer pick.
+    if (this.runnerPicks.get(key) !== pick) return;
     this.setRunnerEnabled(id, enabled, sessionId, workspace);
+  }
+
+  private pickSeq = 0;
+  /** The latest toggle of each runner (by workspace, session and id), for {@link undoLateRunnerPick}. */
+  private readonly runnerPicks = new Map<string, number>();
+
+  /**
+   * A switch-on admitted on the held verdict once the grace passed is judged
+   * when its probe answers (ADR-0086): an answer that says the runner cannot
+   * be picked switches it back off, tells every client the list changed, and
+   * says why. A pick since replaced, or a session no longer held, changes nothing.
+   */
+  private undoLateRunnerPick(key: string, pick: number, id: string, workspace: string | undefined, sessionId: string | undefined, session: Session | undefined, refusal: RunnerNotReadyError): void {
+    if (this.runnerPicks.get(key) !== pick) return;
+    if (session && (!sessionId || this.heldSession(sessionId, workspace) !== session)) return;
+    if (!this.runnerListOf(sessionId, workspace).includes(id)) return;
+    this.setRunnerEnabled(id, false, sessionId, workspace);
+    const label = this.registry.getManifest(id)?.displayName ?? id;
+    const notice: SessionNotice = { type: 'notice', level: 'warn', message: `${label} was switched back off. ${refusal.message}` };
+    for (const target of sessionId ? [sessionId] : [...this.clients.keys()]) this.emit(target, workspace, notice);
   }
 
   /** The ids of `list` no manifest names, which a request starting a session is refused over (ADR-0086). */
