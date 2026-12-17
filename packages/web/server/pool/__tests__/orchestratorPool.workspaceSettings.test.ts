@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { Hono } from 'hono';
-import { ModelResolver, SettingsService, saveSession, type LegacyPlanState, type SettingsResponse, type SettingsUpdateResponse } from '@ordewell/core';
+import { ModelResolver, RunnerInstallation, SettingsService, saveSession, type LegacyPlanState, type SettingsResponse, type SettingsUpdateResponse } from '@ordewell/core';
 import { OrchestratorPool, SessionOpenElsewhereError } from '../orchestratorPool';
 import { settingsRoute } from '../../routes/settings';
 
@@ -68,6 +68,10 @@ describe.skipIf(MANAGED_SETTINGS.some((dir) => fs.existsSync(dir)))('Orchestrato
     });
     vi.spyOn(ModelResolver.prototype, 'refresh').mockResolvedValue({});
     vi.spyOn(ModelResolver.prototype, 'pickerOptions').mockResolvedValue([]);
+    // Claude Code installed with its sign-in unread, which never refuses a
+    // pick (ADR-0052): what these cases judge is each workspace's catalog, not
+    // whether this host has the agent.
+    vi.spyOn(RunnerInstallation.prototype, 'runnerUsability').mockResolvedValue({ usable: true, auth: { state: 'unknown' } });
     pool = newPool();
     // As the TUI does on opening, each workspace asks for its catalog.
     const [a, b] = await Promise.all([pool.getProviderModels(workspaceA), pool.getProviderModels(workspaceB)]);
