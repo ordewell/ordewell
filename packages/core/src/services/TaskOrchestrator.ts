@@ -28,7 +28,7 @@ import type {
 import { createWorktreeIsolation } from './GitWorktreeIsolation';
 import { SELF_REPO } from './isolationRecord';
 import { taskRefOf } from './TaskRefs';
-import { replacedReason } from './Replaces';
+import { replacedReason, strandedLinks } from './Replaces';
 import { andList, refusedAlike, refusedAlikeHold, refusedAlikeNotice, type ModeRefusal } from './modeRefusal';
 import { lostWaits, owedPark, parkPastUnrun, waitsOnTask } from './Parking';
 import { IsolationRunController, isRefused, type IsolationDecision, type IsolationStart } from './IsolationRunController';
@@ -1816,6 +1816,27 @@ export class TaskOrchestrator {
     return ended.size > 0;
   }
 
+  /**
+   * The replaces link's safety net (ADR-0053): a replacement not running whose
+   * wait, directly or through the waits of what it waits for, includes a task
+   * it redoes could never start, while the link keeps that task out of Needs
+   * you. The link goes and the task waits on the user again, as it did before.
+   * Linking refuses the same graph by the same rule; this holds for what that
+   * did not see, such as a wait that changed after the link was made.
+   */
+  private dropStrandedLinks(): boolean {
+    if (!this.store.allTasks.some((t) => t.replaces?.length)) return false;
+    const stranded = strandedLinks(this.store.allTasks, this.planStartWaits());
+    for (const [taskId, ids] of stranded) {
+      const task = this.store.get(taskId);
+      if (!task) continue;
+      this.store.dropReplaces(taskId, ids);
+      this.tell('warn', `Task "${task.title}" no longer replaces ${this.namedTasks(ids)}: it waits for ${ids.length === 1 ? 'that task' : 'them'}, so it could not start before ${ids.length === 1 ? 'it' : 'they'} passed. ${ids.length === 1 ? 'That task waits' : 'Those tasks wait'} on you again.`);
+    }
+    if (stranded.size > 0) this.emit('onTaskChanged');
+    return stranded.size > 0;
+  }
+
   /** Parked and not started since, with no attempt: what a Stop holds and its next start continues (ADR-0074). */
   parkedNow(task: Readonly<Task>): boolean {
     return (task.status === 'pending' || task.status === 'approved') && !this.attempts.has(task.id) && owedPark(task) !== null;
@@ -3275,6 +3296,7 @@ export class TaskOrchestrator {
     const admission = this.admittedNow();
     this.recoverOrphans();
     this.endLostWaits();
+    this.dropStrandedLinks();
     // A merge taken back out closes its gate again, before anything reads it.
     if (this.runs.readsMerged) await this.runs.refreshInHead();
     // Every way a dependency finishes ticks — a verdict, Mark complete, a skip,

@@ -1,6 +1,7 @@
-import { flattenTasks, type Task } from '../models/Task';
+import { flattenTasks, runsAsOps, type Task } from '../models/Task';
 import { blockingFailures } from './blocking';
-import { unmetDependencies } from './readiness';
+import { planStartWaits, type StartWait } from './readiness';
+import { betweenRounds } from '../models/Loop';
 import { resolveTaskRef } from './TaskRefs';
 import { AFTER_ALL } from './AfterAll';
 
@@ -54,42 +55,85 @@ function reaches(byId: ReadonlyMap<string, Task>, from: readonly string[], id: s
   return false;
 }
 
-/**
- * Whether `task` waits, through any chain of dependencies, on `id`: a
- * replacement that does could never start, since the task it redoes is failed
- * and its failure would be out of Needs you for the very link that is blocked.
- * Judged by readiness's own walk ({@link unmetDependencies}), so the link is
- * refused exactly when the start rule would hold the replacement: a completed
- * task releases what it waited on, a skipped one is walked through to what it
- * waited on, and a task that is itself still waiting is followed to what it
- * waits for.
- */
-function waitsOn(store: Parameters<typeof unmetDependencies>[1], task: Task, id: string): boolean {
-  const seen = new Set<string>();
-  const queue = unmetDependencies(task, store, NO_RUNS);
-  while (queue.length) {
-    const next = queue.shift()!;
-    if (next === id) return true;
-    if (seen.has(next)) continue;
-    seen.add(next);
-    const dep = store.get(next);
-    if (dep) queue.push(...unmetDependencies(dep, store, NO_RUNS));
+/** The tasks a start wait holds its task back for: what the scheduler waits on in the plan itself, not on the user or the machine. */
+function waitedOn(wait: StartWait): readonly string[] {
+  switch (wait.kind) {
+    case 'dependencies':
+    case 'queued':
+    case 'repeating': return wait.waiting;
+    case 'loop-check': return [wait.check];
+    case 'blocked': return wait.failed;
+    default: return [];
   }
-  return false;
 }
 
-/** A plan judged in itself runs no isolated task: a completed task is landed. */
-const NO_RUNS = { openTaskState: () => undefined };
+/**
+ * Every task `taskId` waits for, directly or through the waits of those: the
+ * scheduler's own reading ({@link StartWait}), so a dependency met through a
+ * skipped or completed task, a loop's check waiting on its body, a body
+ * waiting on its check and a task held by a failure are each followed exactly
+ * as the start rule holds them. A replacement that waits for a task it redoes
+ * could never start before that task passes, and the link hides the task from
+ * Needs you meanwhile.
+ */
+export function transitiveWaits(taskId: string, waits: ReadonlyMap<string, readonly StartWait[]>): Set<string> {
+  const reached = new Set<string>();
+  const queue = [taskId];
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    for (const wait of waits.get(next) ?? []) {
+      for (const id of waitedOn(wait)) {
+        if (reached.has(id)) continue;
+        reached.add(id);
+        queue.push(id);
+      }
+    }
+  }
+  return reached;
+}
 
-/** The reading of a plan readiness's dependency walk needs, over its flattened tasks. */
-function planStore(tasks: readonly Task[]) {
+/**
+ * A plan judged in itself: nothing held, approved or running, and a completed
+ * task landed. The start rule's reading of its own dependencies, loops and
+ * failures is all it is asked for.
+ */
+function planWaits(tasks: readonly Task[]): Map<string, StartWait[]> {
   const byId = new Map(tasks.map((t) => [t.id, t]));
-  return {
-    allTasks: tasks,
-    get: (id: string) => byId.get(id),
-    isCompleted: (id: string) => byId.get(id)?.status === 'completed',
-    isSkipped: (id: string) => byId.get(id)?.status === 'skipped',
-  };
+  return planStartWaits({
+    store: {
+      allTasks: tasks,
+      get: (id) => byId.get(id),
+      isCompleted: (id) => byId.get(id)?.status === 'completed',
+      isSkipped: (id) => byId.get(id)?.status === 'skipped',
+      isOps: (id) => { const t = byId.get(id); return !!t && runsAsOps(t); },
+      resolveTaskRunner: (t) => t.assignedRunner,
+    },
+    onHold: new Set<string>(),
+    approved: () => true,
+    runs: { openTaskState: () => undefined, awaitsMerge: () => false },
+    merging: false,
+    startsHeld: false,
+    completing: new Set<string>(),
+    queued: new Set<string>(),
+  });
+}
+
+/**
+ * The links a replacement not running holds on tasks it waits for, which hide
+ * a task the replacement cannot start before: by task, the ids to let go of.
+ * `waits` is the plan's start rule as the scheduler reads it. Not running: a
+ * task not started, or a loop's check between rounds, whose link a failure
+ * keeps.
+ */
+export function strandedLinks(tasks: readonly Task[], waits: ReadonlyMap<string, readonly StartWait[]>): Map<string, string[]> {
+  const stranded = new Map<string, string[]>();
+  for (const task of tasks) {
+    if (!task.replaces?.length) continue;
+    if (task.status !== 'pending' && task.status !== 'approved' && !betweenRounds(task)) continue;
+    const waited = transitiveWaits(task.id, waits);
+    const ids = task.replaces.filter((id) => waited.has(id));
+    if (ids.length > 0) stranded.set(task.id, ids);
+  }
+  return stranded;
 }
 
 /**
@@ -103,7 +147,7 @@ export function replacesRefusals(before: readonly Task[], after: readonly Task[]
   const was = new Map(flattenTasks(before).map((t) => [t.id, t]));
   const byId = new Map(flattenTasks(after).map((t) => [t.id, t]));
   const refusals: { taskId: string; message: string }[] = [];
-  const store = planStore([...byId.values()]);
+  let waits: Map<string, StartWait[]> | undefined;
   for (const task of byId.values()) {
     const links = task.replaces ?? [];
     if (links.length === 0 || String(links) === String(was.get(task.id)?.replaces ?? [])) continue;
@@ -115,7 +159,7 @@ export function replacesRefusals(before: readonly Task[], after: readonly Task[]
       if (id === task.id) { refusals.push({ taskId: task.id, message: message('a task cannot redo itself') }); break; }
       const why = unreplaceable(target, after);
       if (why) { refusals.push({ taskId: task.id, message: message(`it is ${why}`) }); break; }
-      if (waitsOn(store, task, id)) { refusals.push({ taskId: task.id, message: message('it waits on that task, so it could not start until the task it redoes passes') }); break; }
+      if (transitiveWaits(task.id, (waits ??= planWaits([...byId.values()]))).has(id)) { refusals.push({ taskId: task.id, message: message('it waits on that task, so it could not start until the task it redoes passes') }); break; }
       if (reaches(byId, target.replaces ?? [], task.id)) { refusals.push({ taskId: task.id, message: message('it already redoes this task, and the links would form a cycle') }); break; }
     }
   }

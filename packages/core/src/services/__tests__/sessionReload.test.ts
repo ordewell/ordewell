@@ -361,8 +361,8 @@ describe('an edit of a reloaded plan outside a run', () => {
 
 describe('the replaces link through a reload', () => {
   it('keeps the link, and with it the replaced task out of Needs you, until its replacement passes', async () => {
-    // r redoes a, and waits behind x, which a blocks: nothing runs r before the host goes.
-    const before = await running([task('a', 1), task('r', 2, { dependencies: ['x'], replaces: ['a'] }), task('x', 3, { dependencies: ['a'] })], 1);
+    // r redoes a, and waits behind x, a task the user does by hand: nothing runs r before the host goes.
+    const before = await running([task('a', 1), task('r', 2, { dependencies: ['x'], replaces: ['a'] }), task('x', 3, { type: 'user' })], 1);
     await before.report('a', 'failed');
     expect(before.session.escalations().filter((e) => e.task?.id === 'a')).toEqual([]);
 

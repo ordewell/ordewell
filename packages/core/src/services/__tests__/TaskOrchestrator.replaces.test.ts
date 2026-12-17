@@ -81,8 +81,8 @@ describe('the replaces link: a passing replacement closes the task it redoes', (
   });
 
   it('drops the link when the replacement is skipped', async () => {
-    // r waits behind x, which waits behind the failed a: it has not started when it is skipped.
-    const h = setup([task('a', 1), { ...task('r', 2, ['x']), replaces: ['a'] }, task('x', 3, ['a'])]);
+    // r waits behind x, a task the user does by hand: it has not started when it is skipped.
+    const h = setup([task('a', 1), { ...task('r', 2, ['x']), replaces: ['a'] }, { ...task('x', 3), type: 'user' }]);
     await h.orchestrator.approveReview();
     await h.fail('a');
 
@@ -93,12 +93,40 @@ describe('the replaces link: a passing replacement closes the task it redoes', (
   });
 
   it('a retry of the replaced task removes the link', async () => {
-    const h = setup([task('a', 1), { ...task('r', 2, ['x']), replaces: ['a'] }, task('x', 3, ['a'])]);
+    const h = setup([task('a', 1), { ...task('r', 2, ['x']), replaces: ['a'] }, { ...task('x', 3), type: 'user' }]);
     await h.orchestrator.approveReview();
     await h.fail('a');
 
     await h.orchestrator.retryTask('a');
 
     expect(h.orchestrator.storeInstance.get('r')?.replaces).toBeUndefined();
+  });
+});
+
+describe('the replaces link: a replacement that cannot start lets go of the task it hides', () => {
+  const failed = (t: Task): Task => ({ ...t, status: 'failed' });
+
+  it('drops the link of a pending replacement waiting, through another task, on the task it redoes, and says why', async () => {
+    // r waits on x, which waits on the failed a that r replaces: r could never start while the link hides a.
+    const h = setup([failed(task('a', 1)), { ...task('r', 2, ['x']), replaces: ['a'] }, task('x', 3, ['a'])]);
+    await h.orchestrator.approveReview();
+
+    await vi.waitFor(() => expect(h.orchestrator.storeInstance.get('r')?.replaces).toBeUndefined());
+    expect(h.status('a')).toBe('failed');
+    expect(h.notifications.warn).toHaveBeenCalledWith(expect.stringContaining('Task "Task r" no longer replaces'));
+  });
+
+  it('drops only the stranded link of a replacement that redoes two tasks', async () => {
+    const h = setup([failed(task('a', 1)), failed(task('c', 2)), { ...task('r', 3, ['x']), replaces: ['a', 'c'] }, task('x', 4, ['a'])]);
+    await h.orchestrator.approveReview();
+
+    await vi.waitFor(() => expect(h.orchestrator.storeInstance.get('r')?.replaces).toEqual(['c']));
+  });
+
+  it('keeps the link of a replacement nothing it waits on reaches the old task', async () => {
+    const h = setup([failed(task('a', 1)), { ...task('r', 2, ['x']), replaces: ['a'] }, { ...task('x', 3), type: 'user' }]);
+    await h.orchestrator.approveReview();
+
+    expect(h.orchestrator.storeInstance.get('r')?.replaces).toEqual(['a']);
   });
 });

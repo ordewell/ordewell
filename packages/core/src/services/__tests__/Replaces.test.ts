@@ -119,6 +119,22 @@ describe('the replaces link in task ops', () => {
     expect(res.errors[0]).toMatch(/op 1 \(add\).*waits on that task/);
   });
 
+  it('refuses a replacement behind a loop check that waits on the replaced body task', () => {
+    // #2 is pending and held after a revert, and is the body of #3's loop, which it depends on; #3 failed a
+    // round and waits for #2 to land. The redo waits on #3, so it could not start until #2 passes, yet the
+    // link would hide #2.
+    const plan = failedPlan('pending').map((t) => (t.id === 'b'
+      ? { ...t, reverted: true as const, dependencies: ['c'] }
+      : t.id === 'c'
+        ? { ...t, status: 'failed' as TaskStatus, dependencies: [], loop: { body: ['b'], maxRounds: 3 }, loopRound: 1, verdict: { outcome: 'fail' as const, reported: 'failed' as const, reason: 'wanting', checks: [], decidedAt: 'now' } }
+        : t));
+    const res = applyTaskOps(plan, [
+      { op: 'add', task: { title: 'Land PR again', prompt: 'land', dependencies: ['#3'], replaces: ['#2'] } },
+    ], RUNNERS);
+    expect(res.ok).toBe(false);
+    expect(res.errors[0]).toMatch(/op 1 \(add\).*waits on that task/);
+  });
+
   it('lets a replacement wait on a completed task that waited on the task it redoes', () => {
     // #3 passed and landed, so readiness holds the redo for nothing behind it.
     const plan = failedPlan('pending').map((t) => (t.id === 'b' ? { ...t, reverted: true as const } : t.id === 'c' ? { ...t, status: 'completed' as TaskStatus } : t));

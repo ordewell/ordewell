@@ -402,11 +402,18 @@ export class PlanStore {
     }
   }
 
-  /** Its replacement failed or was skipped: the tasks it would have redone wait on the user again, as they did before (ADR-0053). */
-  dropReplaces(id: string): void {
+  /**
+   * Its replacement failed or was skipped: the tasks it would have redone wait
+   * on the user again, as they did before (ADR-0053). `only` lets go of those
+   * links alone.
+   */
+  dropReplaces(id: string, only?: readonly string[]): void {
     const task = this._taskMap.get(id);
     if (!task?.replaces) return;
-    delete this.edit(id)!.replaces;
+    const left = only ? task.replaces.filter((r) => !only.includes(r)) : [];
+    const edited = this.edit(id)!;
+    if (left.length > 0) edited.replaces = left;
+    else delete edited.replaces;
   }
 
   /**
