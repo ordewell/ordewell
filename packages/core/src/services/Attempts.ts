@@ -1741,8 +1741,23 @@ export class Attempts {
     if (resolved.trackedEnvFile) {
       warn(`tracked:${resolved.trackedEnvFile}`, `Ignored ${resolved.trackedEnvFile}: git tracks it, and a committed file must not choose the environment agents run in. Untrack it to use it.`);
     }
-    if (resolved.refused.length > 0) {
-      warn(`refused:${resolved.refused.join(',')}`, `Ignored ${resolved.refused.join(', ')} from the workspace environment: Ordewell never passes these to agents.`);
+    if (resolved.unverifiedEnvFile) {
+      const { file, reason } = resolved.unverifiedEnvFile;
+      warn(`unverified:${file}`, `Ignored ${file}: git could not say whether it tracks it (${reason}), and a file of unknown origin must not choose the environment agents run in. Run \`git status\` in ${path.dirname(path.dirname(file))} to see why.`);
+    }
+    // Each key once per file that set it, whichever task's start meets it first.
+    const fresh = new Map<string, string[]>();
+    for (const { key, source, why } of resolved.refused) {
+      if (this.envWarnings.has(`refused:${source}:${key}`)) continue;
+      this.envWarnings.add(`refused:${source}:${key}`);
+      const group = `${why}\0${source}`;
+      fresh.set(group, [...(fresh.get(group) ?? []), key]);
+    }
+    for (const [group, keys] of fresh) {
+      const [why, source] = group.split('\0');
+      this.deps.notifications.warn(why === 'outside-repo'
+        ? `Ignored ${keys.join(', ')} from ${source}: outside a git repository, a workspace env file may not move where agents read their configuration, their home, their endpoint or their proxy. Choose the account with a named runner account (\`ordewell accounts\`) or set it in an .envrc you allow with direnv.`
+        : `Ignored ${keys.join(', ')} from ${source}: Ordewell never passes these to agents.`);
     }
     return resolved.env;
   }

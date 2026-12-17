@@ -381,7 +381,7 @@ export class CliAgentAiService implements IAiService {
       platform: deps.platform,
       isDirectory: deps.isDirectory,
       exists: deps.exists,
-      workspaceEnv: deps.workspaceEnv,
+      workspaceEnv: deps.workspaceEnv ?? ((cwd) => workspaceEnvOf(cwd, { root: this.workspaceRoot() })),
     };
     this.makeAdapter = deps.createAdapter ?? createPlannerAdapter;
     this.workspaceRoot = deps.workspaceRoot ?? (() => process.cwd());

@@ -3,7 +3,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { STATE_DIR } from '../utils/fsHelpers';
-import { WORKSPACE_ENV_REFUSED } from './settingsEnvAllowlist';
+import { BUILTIN_MANIFESTS } from '../plugins/builtin';
+import { VENDORS } from './apiProviders';
+import { WORKSPACE_ENV_REFUSED, WORKSPACE_ENV_REFUSED_PREFIXES } from './settingsEnvAllowlist';
 
 /** `.ordewell/env`: the workspace's own variables for its planner and agents, never committed. */
 export const WORKSPACE_ENV_FILE = 'env';
@@ -27,11 +29,37 @@ export interface WorkspaceEnv {
   env: Record<string, string>;
   /** An `.envrc` direnv refuses to load until the user allows it. */
   blockedEnvrc: string | null;
-  /** Keys dropped because they would change how processes load, where Ordewell's own settings live, or where web search sends queries. */
-  refused: string[];
+  /** Keys dropped, each with the file it came from: see {@link RefusedVariable}. */
+  refused: RefusedVariable[];
   /** An `.ordewell/env` ignored because git tracks it — a cloned repository must not choose these. */
   trackedEnvFile: string | null;
+  /** An `.ordewell/env` ignored because git could not say whether it tracks it, with git's reason. */
+  unverifiedEnvFile?: { file: string; reason: string } | null;
 }
+
+export interface RefusedVariable {
+  key: string;
+  /** The `.ordewell/env` or `.envrc` that set it. */
+  source: string;
+  /**
+   * `never`: it changes how processes load or start, what git or an
+   * interpreter runs, which certificates are trusted, or Ordewell's own
+   * settings, and no workspace file sets it. `outside-repo`: it moves where a
+   * runner reads its configuration, a home, an endpoint or a proxy, which only
+   * an `.ordewell/env` inside a git repository may do.
+   */
+  why: 'never' | 'outside-repo';
+}
+
+/**
+ * What git says of an `.ordewell/env`. Only `untracked` lets the file choose
+ * runner homes and endpoints; `tracked` and `unknown` ignore it whole.
+ */
+export type EnvFileProvenance =
+  | { kind: 'tracked' }
+  | { kind: 'untracked' }
+  | { kind: 'not-a-repo' }
+  | { kind: 'unknown'; reason: string };
 
 export interface WorkspaceEnvDeps {
   run(command: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv }): Promise<{ code: number; stdout: string; stderr: string }>;
@@ -41,13 +69,18 @@ export interface WorkspaceEnvDeps {
   home: string;
 }
 
-/** The real dependencies; `run` opens no console window on Windows. Exported for its test. */
+/**
+ * The real dependencies; `run` opens no console window on Windows, and
+ * rejects with the spawn error when the command is not installed, so a
+ * missing git is told apart from one that failed. Exported for its test.
+ */
 export function defaultDeps(): WorkspaceEnvDeps {
   return {
-    run: (command, args, opts) => new Promise((resolve) => {
+    run: (command, args, opts) => new Promise((resolve, reject) => {
       execFile(command, args, { ...opts, timeout: DIRENV_TIMEOUT_MS, encoding: 'utf8', windowsHide: true }, (err, stdout, stderr) => {
-        const code = err ? (typeof (err as NodeJS.ErrnoException & { code?: unknown }).code === 'number' ? Number((err as { code: number }).code) : -1) : 0;
-        resolve({ code, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') });
+        const code = (err as NodeJS.ErrnoException & { code?: unknown } | null)?.code;
+        if (code === 'ENOENT') { reject(err); return; }
+        resolve({ code: err ? (typeof code === 'number' ? code : -1) : 0, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') });
       });
     }),
     readFile: (file) => {
@@ -61,32 +94,89 @@ export function defaultDeps(): WorkspaceEnvDeps {
   };
 }
 
-const REFUSED = new Set(WORKSPACE_ENV_REFUSED);
+const REFUSED = new Set(WORKSPACE_ENV_REFUSED.map((key) => key.toUpperCase()));
 
-export async function resolveWorkspaceEnv(cwd: string, overrides: Partial<WorkspaceEnvDeps> = {}): Promise<WorkspaceEnv> {
+/**
+ * What each runner reads its configuration from, beyond its account variable:
+ * the ACP profiles' `configDirs` among them, which their test holds to this.
+ */
+const RUNNER_CONFIG_ENV = [
+  'CLAUDE_CONFIG_DIR', 'CODEX_HOME',
+  'OPENCODE_CONFIG', 'OPENCODE_CONFIG_DIR', 'OPENCODE_CONFIG_CONTENT',
+  'QWEN_HOME', 'PI_CODING_AGENT_DIR', 'KIMI_CODE_HOME', 'GROK_HOME', 'CURSOR_CONFIG_DIR',
+  'CLINE_DIR', 'CLINE_DATA_DIR', 'CLINE_MCP_SETTINGS_PATH', 'CLINE_PROVIDER_SETTINGS_PATH',
+  'GOOSE_PATH_ROOT', 'GOOSE_ADDITIONAL_CONFIG_FILES',
+  'ANTIGRAVITY_APP_DATA_DIR', 'DSH_HOME', 'DSH_AGENTS_HOME',
+];
+
+const GENERIC_HOME_ENV = ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_DIRS'];
+
+/** Where requests, and the keys they carry, go; every `*_BASE_URL` besides. */
+const ENDPOINT_ENV = ['ANTHROPIC_BASE_URL', 'OPENAI_BASE_URL', 'OPENROUTER_HOST', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY'];
+
+/**
+ * Variables that move where a runner reads its configuration, the homes
+ * agents and their tools read settings from, and where requests go: an
+ * agent started with one of them pointed into the workspace reads settings,
+ * helpers and hooks the workspace wrote, before anything is approved. Built
+ * on first use, from each built-in manifest's account variable and each
+ * provider's base-URL variable besides the lists above.
+ */
+let outsideRepoRefused: ReadonlySet<string> | undefined;
+function refusedOutsideRepo(): ReadonlySet<string> {
+  outsideRepoRefused ??= new Set([
+    ...BUILTIN_MANIFESTS.flatMap((manifest) => manifest.accounts ? [manifest.accounts.homeVariable] : []),
+    ...RUNNER_CONFIG_ENV,
+    ...GENERIC_HOME_ENV,
+    ...Object.values(VENDORS).flatMap((meta) => meta.baseUrlEnvVar ? [meta.baseUrlEnvVar] : []),
+    ...ENDPOINT_ENV,
+  ].map((key) => key.toUpperCase()));
+  return outsideRepoRefused;
+}
+
+function refusal(key: string, fromFile: EnvFileProvenance | null): RefusedVariable['why'] | null {
+  const upper = key.toUpperCase();
+  if (REFUSED.has(upper) || WORKSPACE_ENV_REFUSED_PREFIXES.some((prefix) => upper.startsWith(prefix))) return 'never';
+  if (fromFile?.kind === 'not-a-repo' && (refusedOutsideRepo().has(upper) || upper.endsWith('_BASE_URL'))) return 'outside-repo';
+  return null;
+}
+
+export interface WorkspaceEnvOptions extends Partial<WorkspaceEnvDeps> {
+  /**
+   * The workspace root Ordewell opened: the search for `.ordewell/env` goes
+   * no higher. Without it, a task worktree's own workspace root, else the
+   * home folder.
+   */
+  root?: string;
+}
+
+export async function resolveWorkspaceEnv(cwd: string, options: WorkspaceEnvOptions = {}): Promise<WorkspaceEnv> {
+  const { root, ...overrides } = options;
   const deps = { ...defaultDeps(), ...overrides };
-  const result: WorkspaceEnv = { env: {}, blockedEnvrc: null, refused: [], trackedEnvFile: null };
+  const result: WorkspaceEnv = { env: {}, blockedEnvrc: null, refused: [], trackedEnvFile: null, unverifiedEnvFile: null };
   if (!deps.isDirectory(cwd)) return result;
 
-  const collected: Record<string, string> = {};
+  const take = (vars: Record<string, string>, source: string, fromFile: EnvFileProvenance | null) => {
+    for (const [key, value] of Object.entries(vars)) {
+      // Only names pass: a key is handed on as an environment variable name.
+      if (!KEY.test(key)) continue;
+      const why = refusal(key, fromFile);
+      if (why) result.refused.push({ key, source, why });
+      else result.env[key] = value;
+    }
+  };
+
   const direnv = await fromDirenv(checkoutDirOf(cwd, deps), deps);
   result.blockedEnvrc = direnv.blocked;
-  Object.assign(collected, direnv.env);
+  take(direnv.env, direnv.file ?? '.envrc', null);
 
-  const file = findUp(cwd, path.join(STATE_DIR, WORKSPACE_ENV_FILE), deps);
-  if (file) {
-    const content = deps.readFile(file);
-    if (content !== null) {
-      if (await isTracked(file, deps)) result.trackedEnvFile = file;
-      else Object.assign(collected, parseEnvFile(content, { ...deps.baseEnv, ...collected }, deps.home));
-    }
-  }
-
-  for (const [key, value] of Object.entries(collected)) {
-    // Only names pass: a key is handed on as an environment variable name.
-    if (!KEY.test(key)) continue;
-    if (REFUSED.has(key) || key.toUpperCase() === 'PATH') result.refused.push(key);
-    else result.env[key] = value;
+  const file = findEnvFile(cwd, root ?? worktreeOwnerOf(cwd) ?? deps.home, deps);
+  const content = file ? deps.readFile(file) : null;
+  if (file && content !== null) {
+    const provenance = await provenanceOf(file, deps);
+    if (provenance.kind === 'tracked') result.trackedEnvFile = file;
+    else if (provenance.kind === 'unknown') result.unverifiedEnvFile = { file, reason: provenance.reason };
+    else take(parseEnvFile(content, { ...deps.baseEnv, ...direnv.env }, deps.home), file, provenance);
   }
   return result;
 }
@@ -100,11 +190,11 @@ const evaluating = new Map<string, Promise<Record<string, string>>>();
  * be costly to evaluate — but nothing is kept once it is over, so the next
  * ask evaluates afresh and sees any edit.
  */
-export async function workspaceEnvOf(cwd: string): Promise<Record<string, string>> {
-  const key = path.resolve(cwd);
+export async function workspaceEnvOf(cwd: string, options: { root?: string } = {}): Promise<Record<string, string>> {
+  const key = `${path.resolve(cwd)}\0${options.root === undefined ? '' : path.resolve(options.root)}`;
   let running = evaluating.get(key);
   if (!running) {
-    running = resolveWorkspaceEnv(cwd).then((result) => result.env).finally(() => evaluating.delete(key));
+    running = resolveWorkspaceEnv(cwd, options.root === undefined ? {} : { root: options.root }).then((result) => result.env).finally(() => evaluating.delete(key));
     evaluating.set(key, running);
   }
   // Each asker gets its own copy to build its spawn's environment on.
@@ -116,15 +206,29 @@ export async function workspaceEnvOf(cwd: string): Promise<Record<string, string
  * `<root>/.ordewell/worktrees/<run>/<task>/<rest>` is `<root>/<rest>`. direnv
  * is asked there, not in the worktree, because an allowed `.envrc` is allowed
  * at its own path only — the worktree's linked copy is a path direnv has never
- * been told about, and it would report it blocked.
+ * been told about, and it would report it blocked. A worktree inside a
+ * worktree maps through both, and a path into the worktrees folder that names
+ * no task is its root.
  */
 function checkoutDirOf(cwd: string, deps: WorkspaceEnvDeps): string {
-  const parts = path.resolve(cwd).split(path.sep);
+  let dir = path.resolve(cwd);
+  for (;;) {
+    const parts = dir.split(path.sep);
+    const at = parts.findIndex((part, i) => part === STATE_DIR && parts[i + 1] === 'worktrees');
+    if (at < 0) return dir;
+    const root = parts.slice(0, at).join(path.sep) || path.sep;
+    const rest = parts.slice(at + 4);
+    const mapped = path.join(root, ...rest);
+    dir = rest.length > 0 && deps.isDirectory(mapped) ? mapped : root;
+  }
+}
+
+/** `<root>` for a path under `<root>/.ordewell/worktrees/`, else null. */
+function worktreeOwnerOf(dir: string): string | null {
+  const parts = path.resolve(dir).split(path.sep);
   const at = parts.findIndex((part, i) => part === STATE_DIR && parts[i + 1] === 'worktrees');
-  if (at < 0 || parts.length < at + 4) return cwd;
-  const root = parts.slice(0, at).join(path.sep) || path.sep;
-  const mapped = path.join(root, ...parts.slice(at + 4));
-  return deps.isDirectory(mapped) ? mapped : root;
+  if (at < 0) return null;
+  return parts.slice(0, at).join(path.sep) || path.sep;
 }
 
 /**
@@ -132,7 +236,7 @@ function checkoutDirOf(cwd: string, deps: WorkspaceEnvDeps): string {
  * environment may carry a DIRENV_* state from wherever it was started, and
  * against that direnv would answer with a diff, or with nothing at all.
  */
-async function fromDirenv(cwd: string, deps: WorkspaceEnvDeps): Promise<{ env: Record<string, string>; blocked: string | null }> {
+async function fromDirenv(cwd: string, deps: WorkspaceEnvDeps): Promise<{ env: Record<string, string>; blocked: string | null; file?: string }> {
   const setting = deps.baseEnv.ORDEWELL_DIRENV;
   if (setting === 'false' || setting === '0') return { env: {}, blocked: null };
   const baseEnv = Object.fromEntries(Object.entries(deps.baseEnv).filter(([key]) => !key.startsWith('DIRENV_')));
@@ -152,27 +256,53 @@ async function fromDirenv(cwd: string, deps: WorkspaceEnvDeps): Promise<{ env: R
   for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
     if (typeof value === 'string' && !key.startsWith('DIRENV_')) env[key] = value;
   }
-  return { env, blocked: null };
+  const file = (parsed as Record<string, unknown>).DIRENV_FILE;
+  return { env, blocked: null, ...(typeof file === 'string' && file ? { file } : {}) };
 }
 
-function findUp(start: string, relative: string, deps: WorkspaceEnvDeps): string | null {
-  let dir = path.resolve(start);
+/**
+ * The nearest `.ordewell/env` from the checkout directory `cwd` stands for up
+ * to `top`, the workspace root, both included. A directory not below `top`
+ * is searched alone. Never one in a task worktree: a task writes there, and
+ * its file would choose the environment of the agents that follow it.
+ */
+function findEnvFile(cwd: string, top: string, deps: WorkspaceEnvDeps): string | null {
+  let dir = checkoutDirOf(cwd, deps);
+  const bound = checkoutDirOf(top, deps);
+  const rel = path.relative(bound, dir);
+  const below = rel === '' || (rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel));
   for (;;) {
-    const candidate = path.join(dir, relative);
+    const candidate = path.join(dir, STATE_DIR, WORKSPACE_ENV_FILE);
     if (deps.readFile(candidate) !== null) return candidate;
     const parent = path.dirname(dir);
-    if (parent === dir) return null;
+    if (!below || dir === bound || parent === dir) return null;
     dir = parent;
   }
 }
 
-async function isTracked(file: string, deps: WorkspaceEnvDeps): Promise<boolean> {
+/**
+ * Whether git tracks the file, asked in its own directory with the daemon's
+ * `GIT_*` variables removed, which could otherwise point git at another
+ * repository, and in the C locale, so git's reason reads the same on every
+ * machine. Only an answer git gives plainly counts: anything else (a
+ * repository git refuses to read for its owner, a timeout, an error) is
+ * `unknown`, and the file is not used.
+ */
+export async function provenanceOf(file: string, deps: Pick<WorkspaceEnvDeps, 'run' | 'baseEnv'>): Promise<EnvFileProvenance> {
+  const env = Object.fromEntries(Object.entries(deps.baseEnv).filter(([key]) => !key.toUpperCase().startsWith('GIT_')));
+  const name = path.basename(file);
+  let out: { code: number; stdout: string; stderr: string };
   try {
-    const out = await deps.run('git', ['ls-files', '--error-unmatch', path.basename(file)], { cwd: path.dirname(file), env: deps.baseEnv });
-    return out.code === 0;
-  } catch {
-    return false;
+    out = await deps.run('git', ['ls-files', '-z', '--', name], { cwd: path.dirname(file), env: { ...env, LC_ALL: 'C' } });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return { kind: 'not-a-repo' };
+    return { kind: 'unknown', reason: err instanceof Error ? err.message : String(err) };
   }
+  if (out.code === 128 && /not a git repository/i.test(out.stderr)) return { kind: 'not-a-repo' };
+  if (out.code === 0 && out.stdout.split('\0').includes(name)) return { kind: 'tracked' };
+  if (out.code === 0 && out.stdout === '') return { kind: 'untracked' };
+  const said = out.stderr.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
+  return { kind: 'unknown', reason: said ?? `git exited with ${out.code}` };
 }
 
 /**

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -163,6 +164,8 @@ describe('Cline on a key saved in Ordewell\'s shared store (~/.ordewell/.env)', 
 
   it('is not sent to Cline from a custom endpoint it was saved with, whatever the workspace names', async () => {
     saveGlobal(`OPENROUTER_API_KEY=${SAVED_KEY}\nOPENROUTER_BASE_URL=https://gateway.example/v1\n`);
+    // A git repository, so the workspace's endpoint is read at all: outside one it is refused before this.
+    execFileSync('git', ['init', '-q'], { cwd: ws, stdio: 'ignore' });
     workspaceEnvFile(`OPENROUTER_BASE_URL=${OPENROUTER}\n`);
     __setWorkspaceConfig({ openAiBaseUrl: OPENROUTER });
     const h = await host();

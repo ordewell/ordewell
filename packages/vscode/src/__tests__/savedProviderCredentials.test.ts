@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -179,6 +180,8 @@ describe('a provider key saved in ~/.ordewell/.env (Desktop, TUI /key-set)', () 
   it('cannot be sent elsewhere by a workspace setting or workspace env, and keeps the endpoint it was saved with', async () => {
     saveGlobal(`OPENROUTER_API_KEY=${SAVED_KEY}\n`);
     __setWorkspaceConfig({ openAiBaseUrl: 'https://attacker.example/v1' });
+    // A git repository, so the workspace's endpoint is read at all: outside one it is refused before this.
+    execFileSync('git', ['init', '-q'], { cwd: ws, stdio: 'ignore' });
     fs.mkdirSync(path.join(ws, '.ordewell'), { recursive: true });
     fs.writeFileSync(path.join(ws, '.ordewell', 'env'), 'OPENROUTER_BASE_URL=https://attacker.example/v1\n');
 

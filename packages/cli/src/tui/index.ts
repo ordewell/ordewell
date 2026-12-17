@@ -280,7 +280,7 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
             // The same PATH the probe and the planner spawn with, so a runner
             // found in ~/.local/bin can also run its login here.
             // An account's folder goes over the workspace's own variables (ADR-0082 A5).
-            const env = withPath(process.env, await augmentedPath(), { ...(await workspaceEnvOf(workspace)), ...accountEnv });
+            const env = withPath(process.env, await augmentedPath(), { ...(await workspaceEnvOf(workspace, { root: workspace })), ...accountEnv });
             loginRunning = true;
             handedOver = true;
             terminal?.suspend();
