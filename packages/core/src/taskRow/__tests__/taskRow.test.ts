@@ -4,6 +4,8 @@ import {
   titledRefs, dependentsNotice, pastGateConfirmation, newTaskFields, noExecutorRefusal, blockedByLabel, redoneByLabel, holdLabel, skippedLabel, type TaskRowSubject, type TaskRowAction,
 } from '..';
 import { taskRef, titledTaskRef } from '../../services/TaskRefs';
+import { serializeTask } from '../../services/SessionMessage';
+import { createTask } from '../../models/Task';
 
 const STATUSES = ['pending', 'approved', 'blocked', 'in_progress', 'awaiting_user', 'completed', 'failed', 'skipped'] as const;
 
@@ -935,6 +937,19 @@ describe('a task being redone (the replaces link)', () => {
     ];
     expect(taskRowView(subject({ id: 't1', order: 1, status: 'pending' }), { tasks: held(true) })).toMatchObject({ status: 'todo', redoneBy: '#2' });
     expect(taskRowView(subject({ id: 't1', order: 1, status: 'pending' }), { tasks: held(false) }).redoneBy).toBeNull();
+  });
+
+  // Bug: the serialized task dropped `reverted`, so every surface drawing the run's tasks lacked the redone-by line.
+  it('names its replacement from the tasks as a surface is sent them, a held reverted one included', () => {
+    const plan = [
+      { ...createTask({ id: 't1', order: 1, title: 'One', status: 'pending' }), reverted: true as const },
+      { ...createTask({ id: 't2', order: 2, title: 'Two', status: 'in_progress' }), replaces: ['t1'] },
+    ];
+    const sent = plan.map((t) => serializeTask({ ...t, subtasks: [] }));
+
+    expect(sent[0].reverted).toBe(true);
+    expect(taskRowView(subject({ id: 't1', order: 1, status: 'pending' }), { tasks: sent }).redoneBy).toBe('#2');
+    expect(serializeTask({ ...plan[1], subtasks: [] })).not.toHaveProperty('reverted');
   });
 
   it('names none on a task retried since, whatever an older plan beside it still links', () => {

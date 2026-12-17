@@ -1,4 +1,5 @@
 import { withoutLink } from './Replaces';
+import { blockingFailures } from './blocking';
 import {
   Task, TaskSnapshot, TaskStatus, RunnerId, RetryNote, AwaitingReason, OpsReverted, DEFAULT_RUNNERS, flattenTasks,
   addTaskToPlan, removeTaskFromPlan, updateTaskInPlan,
@@ -249,6 +250,8 @@ export class PlanStore {
   resetForRun(opts: { preserveCompleted?: boolean; edited?: boolean; keepFailed?: ReadonlySet<string> } = {}): void {
     const preserveCompleted = opts.preserveCompleted ?? true;
     this.releaseMadeManual();
+    // What a failure blocks, read before the run readies the failure itself: a blocked task readied here is the user's word that it runs.
+    const blocked = blockingFailures(this._planTasks);
     for (const t of this._allTasks) {
       // No run readies a manual task.
       if (t.type === 'user') continue;
@@ -259,7 +262,7 @@ export class PlanStore {
       if (preserveCompleted && betweenRounds(t)) continue;
       // A failed check runs again as a retry would run it: its rounds start over (ADR-0045 L7).
       if (!preserveCompleted || t.status === 'failed') delete t.loopRound;
-      this.ready(t);
+      this.ready(t, blocked.has(t.id));
     }
     this.notifyMutate();
   }
@@ -295,7 +298,7 @@ export class PlanStore {
    * (ADR-0074), and a retry's note, which is that attempt's
    * (ADR-0029) while it has not run: a task that failed with it has had it.
    */
-  private ready(t: Task): void {
+  private ready(t: Task, wasBlocked = false): void {
     this._revision++;
     const fields = t as unknown as Record<string, unknown>;
     const ran = t.status !== 'pending' && t.status !== 'approved';
@@ -303,7 +306,8 @@ export class PlanStore {
     const rearmed = t.status === 'failed' || t.status === 'awaiting_user';
     for (const field of ATTEMPT_FIELDS) if (!READY_KEEPS.includes(field) || (field === 'retryNote' && ran)) delete fields[field];
     t.status = 'approved';
-    if (rearmed) this.unlinkReplaced(t.id);
+    // A task a failure blocked is replaceable too (ADR-0034): readied, it runs once the failure passes, beside its replacement.
+    if (rearmed || wasBlocked) this.unlinkReplaced(t.id);
   }
 
   /** A delegated task's checks; its scheduler, which knows what makes a task read-only, says which those are. */
@@ -338,7 +342,11 @@ export class PlanStore {
 
   /** Its attempt starts: the number now tells its waits from the last attempt's, so they count from nothing (ADR-0053). */
   markAttemptStarted(id: string): void {
+    // A task a revert held that is force-started runs again beside its replacement, so nothing redoes it any longer (ADR-0053, ADR-0054).
+    const held = this._taskMap.get(id);
+    const forced = held?.reverted === true && (held.status === 'pending' || held.status === 'approved');
     this.setStatus(id, 'in_progress');
+    if (forced) this.unlinkReplaced(id);
     const task = this.edit(id);
     if (task) delete task.waitsEnded;
   }

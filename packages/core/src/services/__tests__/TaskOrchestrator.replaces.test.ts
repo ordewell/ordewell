@@ -123,4 +123,28 @@ describe('the replaces link: a passing replacement closes the task it redoes', (
 
     expect(h.orchestrator.storeInstance.get('r')?.replaces).toBeUndefined();
   });
+
+  // Bug: only a failed or waiting task lost its link when readied; a pending one blocked by a failure, or held by a revert, ran beside its replacement.
+  it('takes a blocked pending task out of the link when its blocker passes and it starts beside its replacement', async () => {
+    const h = setup([{ ...task('f', 1), status: 'failed' }, task('b', 2, ['f']), { ...task('r', 3), replaces: ['b'] }]);
+    await h.orchestrator.beginRun('user');
+    await vi.waitFor(() => expect(h.spawned()).toEqual(expect.arrayContaining(['f', 'r'])));
+
+    h.latest('f').reportComplete({ status: 'done', summary: 'f report' });
+
+    await vi.waitFor(() => expect(h.spawned()).toContain('b'));
+    expect(h.orchestrator.storeInstance.get('r')?.replaces).toBeUndefined();
+  });
+
+  it('takes a reverted pending task out of the link when the user force-starts it beside its replacement', async () => {
+    const h = setup([{ ...task('b', 1), reverted: true }, { ...task('r', 2), replaces: ['b'] }]);
+    await h.orchestrator.approveReview();
+    await vi.waitFor(() => expect(h.spawned()).toContain('r'));
+    expect(h.orchestrator.storeInstance.get('r')?.replaces).toEqual(['b']);
+
+    await h.orchestrator.forceStartTask('b');
+
+    await vi.waitFor(() => expect(h.spawned()).toContain('b'));
+    expect(h.orchestrator.storeInstance.get('r')?.replaces).toBeUndefined();
+  });
 });

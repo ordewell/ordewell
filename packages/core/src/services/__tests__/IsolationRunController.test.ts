@@ -683,6 +683,30 @@ describe('IsolationRunController', () => {
       expect(warned).toContain(refusedNotice('/fake-worktrees/run1/2-t2', 'it is not a git worktree any more', t2));
     });
 
+    // Bug: a discard that Windows refused for a held worktree still forgot the run, dropping the record that was the only pointer to it.
+    it('keeps the run recorded when discard leaves a worktree Windows holds open, so a second discard can finish it', async () => {
+      const { runs, isolation, listener, notifications } = await closedRun('kept');
+      const t2 = { taskId: 't2', order: 2, title: 'Task t2' };
+      isolation.removal = {
+        preserved: [{ task: t2, repo: '.', branch: 'ordewell-preserved/run1/2-t2', commit: 'abcdef1234567890' }],
+        refused: [{ task: t2, worktree: '/fake-worktrees/run1/2-t2', reason: 'a process still holds it open, so it could not be deleted now', busy: true }],
+      };
+
+      await runs.discard();
+
+      expect(runs.planIsolation).not.toBeNull();
+      expect(listener.closed).not.toHaveBeenCalled();
+      const warned = vi.mocked(notifications.warn).mock.calls.map((c) => String(c[0]));
+      expect(warned.some((w) => w.includes('discard it again') && w.includes('ordewell-preserved/run1/2-t2'))).toBe(true);
+
+      isolation.removal = { preserved: [], refused: [] };
+      await runs.discard();
+
+      expect(ops(isolation).filter((op) => op === 'discard')).toHaveLength(2);
+      expect(runs.planIsolation).toBeNull();
+      expect(listener.closed).toHaveBeenCalledTimes(1);
+    });
+
     it('says how to remove a worktree it left, by a command that empties no folder of the user\'s', () => {
       const t2 = { taskId: 't2', order: 2, title: 'Task t2' };
       expect(refusedNotice('/w/2-t2', 'it is not a git worktree any more', t2, 'linux')).toBe('Left the worktree of task "Task t2" in place at /w/2-t2: it holds work Ordewell could not keep (it is not a git worktree any more). Save what you need from it, then remove it with `git worktree remove --force /w/2-t2`.');

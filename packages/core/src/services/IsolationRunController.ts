@@ -1292,7 +1292,15 @@ export class IsolationRunController {
   async discard(): Promise<void> {
     const run = this.requireRun();
     this.refuseWhileLive(run);
-    this.report(await this.isolation.discard(run, { integration: 'delete' }));
+    const removal = await this.isolation.discard(run, { integration: 'delete' });
+    this.report(removal);
+    // The record is the only pointer to a worktree Windows holds open: the run stays recorded, and a second discard finishes it once nothing holds it.
+    if (removal.refused.some((r) => r.busy)) {
+      const kept = removal.preserved.map((p) => p.branch);
+      this.tell('warn', `The run stays recorded, since a worktree could not be deleted now: discard it again once nothing is using it.${kept.length > 0 ? ` Its work is kept on ${kept.length === 1 ? 'branch' : 'branches'} ${kept.join(', ')}.` : ''}`);
+      this.listener.changed();
+      return;
+    }
     this.forget();
   }
 
