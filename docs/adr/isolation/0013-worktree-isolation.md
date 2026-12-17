@@ -310,7 +310,12 @@ everything below applies per repo of the group.
   `worktreeLink.ts` (ADR-0010). The mirrored directory is recorded like a link
   and excluded from the task's commit; removal unlinks every link inside it
   before anything deletes the worktree, and finds the workspace packages'
-  directories again from `package.json` when a crash left no record. A package
+  directories again from `package.json` when a crash left no record. Removal
+  fails closed: it unlinks (never `fs.rm`, which may walk a junction), and if
+  any link is left, or would not unlink, `git worktree remove` and the
+  directory removal do not run. The worktree stays, its record with it, and
+  the refusal names the path, since Git for Windows empties what a junction
+  leads to. A package
   manager's record of the install at its top level (`.package-lock.json`,
   `.modules.yaml`, `.yarn-integrity`, `.yarn-state.yml`) is not linked: an
   install in the worktree rewrites it, and through a link it would rewrite the
