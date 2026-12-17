@@ -868,7 +868,7 @@ export class ModelDiscovery {
   private async discoverAcpRoutes(manifest: RunnerManifest, acp: AcpDiscovery, env: RunnerEnv): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp: AcpOutcome; planner?: PlannerUnlisted }> {
     const command = runnerCommand(manifest);
     const ask = async (args: readonly string[], extra: Readonly<Record<string, string>>): Promise<AcpModelsAnswer> =>
-      (command ? this.acpClient(command, [...acp.args, ...args], { env: { ...env, ...acp.env }, grant: extra, signal: this.abort.signal, ...signedOutWords(manifest) }) : null);
+      (command ? this.acpClient(command, [...acp.args, ...args], { env: { ...env, ...acp.env, ...extra }, signal: this.abort.signal, ...signedOutWords(manifest) }) : null);
     const [own, key] = await Promise.all([
       acp.ownRoute === false ? null : this.askOwnRoute(manifest, acp, env),
       acp.keyRoute!({ env, ...(this.fetchImpl ? { fetch: this.fetchImpl } : {}), ask }).then(
