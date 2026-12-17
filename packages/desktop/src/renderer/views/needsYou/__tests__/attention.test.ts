@@ -6,6 +6,7 @@ import { FrameStore } from '../../../frame/store';
 import { DaemonHost, daemonHost, resetDaemonHosts } from '../../../session/DaemonHost';
 import { fakeDaemon, ok, surfacePlan, surfaceTask } from '../../../session/__tests__/fakeDaemon';
 import { checkAgain } from '../../../session/holder';
+import { PLANNER_TAB } from '../../../frame/layout';
 import { startAttention } from '../attention';
 
 const WORKSPACE = '/work/acme';
@@ -323,6 +324,72 @@ describe('startAttention', () => {
         sessionId: 's1',
         taskId: 't1',
       }));
+    });
+  });
+
+  type SessionsLoad = (params: { id?: string } | undefined) => ReturnType<typeof ok> | typeof SERVER_ERROR;
+  const SERVER_ERROR = { ok: false, status: 500, error: 'Internal Server Error' } as const;
+
+  describe('a click on a notification', () => {
+    async function shownInAnotherSession(load: SessionsLoad) {
+      fakeDaemon({ 'sessions.load': load });
+      const notify = attachNotify();
+      const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
+      const host = daemonHost(WORKSPACE);
+      await host.open('s2');
+      offs.push(startAttention(store.api, host));
+      const [[click]] = notify.onClick.mock.calls as unknown as [[(click: { sessionId?: string; taskId?: string }) => void]];
+      const open = vi.spyOn(host, 'open');
+      const reveal = vi.spyOn(host, 'revealTask');
+      const openTab = vi.spyOn(store.api, 'openTab');
+      return { host, click, open, reveal, openTab };
+    }
+    const loads = (params: { id?: string } | undefined) => ok({
+      ok: true,
+      plan: params?.id === 's1' ? RUNNING_PLAN : surfacePlan([], 'approved'),
+      goal: params?.id === 's1' ? 'Add SSO login' : 'Other session',
+    });
+
+    it('opens the session it came from, then shows its task', async () => {
+      const { host, click, open, reveal, openTab } = await shownInAnotherSession(loads);
+
+      click({ sessionId: 's1', taskId: 't1' });
+
+      await vi.waitFor(() => expect(reveal).toHaveBeenCalledWith('t1'));
+      expect(open).toHaveBeenCalledWith('s1');
+      expect(host.sessionId).toBe('s1');
+      expect(openTab).not.toHaveBeenCalled();
+    });
+
+    it('opens the session it came from, then its planner, for a run that ended', async () => {
+      const { host, click, open, openTab } = await shownInAnotherSession(loads);
+
+      click({ sessionId: 's1' });
+
+      await vi.waitFor(() => expect(openTab).toHaveBeenCalledWith(PLANNER_TAB));
+      expect(open).toHaveBeenCalledWith('s1');
+      expect(host.sessionId).toBe('s1');
+    });
+
+    it('stays in the session shown when it came from that session', async () => {
+      const { click, open, reveal } = await shownInAnotherSession(loads);
+
+      click({ sessionId: 's2', taskId: 't1' });
+
+      expect(reveal).toHaveBeenCalledWith('t1');
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it('shows no task when its session cannot be opened', async () => {
+      const { host, click, open, reveal } = await shownInAnotherSession((params) =>
+        params?.id === 's1' ? SERVER_ERROR : loads(params));
+
+      click({ sessionId: 's1', taskId: 't1' });
+
+      await vi.waitFor(() => expect(open).toHaveBeenCalledWith('s1'));
+      await tick();
+      expect(host.sessionId).toBe('s2');
+      expect(reveal).not.toHaveBeenCalled();
     });
   });
 });
