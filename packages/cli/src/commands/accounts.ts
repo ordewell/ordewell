@@ -1,5 +1,5 @@
 import { spawn } from 'child_process';
-import { augmentedPath, loginEndOf, planDirectLaunch, withPath, workspaceEnvOf } from '@ordewell/core';
+import { augmentedPath, loginEndOf, planDirectLaunch, probeEnv, workspaceEnvOf } from '@ordewell/core';
 import { signInWord } from '../accountWords';
 import type { ApiClient } from '../apiClient';
 import { flag, positionals, workspaceOf } from '../utils';
@@ -78,8 +78,9 @@ export async function handleAccounts(subArgs: string[], injectedApi?: ApiClient,
 
   const login = await api.accountLogin(runnerId);
   const cwd = workspaceOf(subArgs);
-  // The same PATH and workspace variables the daemon's probes and spawns use, then the account's folder over them.
-  const env = withPath(process.env, await augmentedPath(), { ...(await workspaceEnvOf(cwd)), ...login.env });
+  // The same PATH and workspace variables the daemon's probes and spawns use, then the account's folder over them,
+  // and no more of this process than a probe gets: a key Ordewell saved would sign the agent in to another account.
+  const env = probeEnv(await augmentedPath(), { ...process.env, ...(await workspaceEnvOf(cwd)), ...login.env });
   const plan = await planDirectLaunch(login.argv[0], login.argv.slice(1));
   const ended = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
     const child = (deps.spawn ?? spawn)(plan.file, plan.args, { stdio: 'inherit', cwd, env, ...(plan.verbatim ? { windowsVerbatimArguments: true } : {}) });

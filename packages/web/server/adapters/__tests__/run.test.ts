@@ -2,6 +2,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
+import { globalEnvFile, writeEnvFileVars } from '@ordewell/core';
+import { setEnv } from '@ordewell/core/testing';
 import { run, MAX_OUTPUT_BYTES } from '../run';
 
 /**
@@ -187,5 +189,24 @@ describe.skipIf(process.platform === 'win32')('run — a sealed run (ADR-0036 S1
     const r = await run('/bin/sh', ['-c', 'sleep 5 & echo done'], { timeout: 10_000, sealed: true });
     expect(r).toMatchObject({ code: 0, stdout: 'done\n' });
     expect(Date.now() - started).toBeLessThan(3_000);
+  });
+});
+
+describe('run — a provider key Ordewell saved', () => {
+  // Synthetic values, never real keys.
+  const SAVED = 'sk-ant-saved-synthetic';
+  const printKeys = ['-e', 'console.log(`a=${process.env.ANTHROPIC_API_KEY ?? ""} o=${process.env.OPENAI_API_KEY ?? ""}`)'];
+
+  beforeAll(() => { writeEnvFileVars(globalEnvFile(), { ANTHROPIC_API_KEY: SAVED, OPENAI_API_KEY: 'sk-openai-saved-synthetic' }); });
+  afterAll(() => { writeEnvFileVars(globalEnvFile(), { ANTHROPIC_API_KEY: undefined, OPENAI_API_KEY: undefined }); });
+
+  it('reaches no command a research tool runs, from the host or the env it is handed; a key exported in the shell does', async () => {
+    const restore = setEnv({ ANTHROPIC_API_KEY: SAVED, OPENAI_API_KEY: 'sk-openai-exported-synthetic' });
+    try {
+      expect((await run('node', printKeys, { timeout: TIMEOUT })).stdout.trim()).toBe('a= o=sk-openai-exported-synthetic');
+      expect((await run('node', printKeys, { timeout: TIMEOUT, env: { ...process.env } })).stdout.trim()).toBe('a= o=sk-openai-exported-synthetic');
+    } finally {
+      restore();
+    }
   });
 });
