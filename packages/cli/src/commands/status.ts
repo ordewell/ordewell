@@ -2,7 +2,7 @@ import { assignmentFlagText } from '../tui/blocks';
 import { writeFileSync } from 'fs';
 import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
 import { iconFor } from '../utils/output';
-import { blockedByLabel, handoffBaseLine, holdLabel, isolationViewOfPlan, loopRowParts, planBlocks, repairWaitLabel, scriptTaskText, skippedLabel, flattenTasks, taskOrderLabel, taskRowView, tasksTotalText, usageText, waitsForApproval, walkPlan, type ApprovalRecord, type AssignmentScope, type BlockingSubject, type RunView, type Task } from '@ordewell/core';
+import { blockedByLabel, handoffBaseLine, holdLabel, redoneByLabel, isolationViewOfPlan, loopRowParts, planBlocks, repairWaitLabel, scriptTaskText, skippedLabel, flattenTasks, taskOrderLabel, taskRowView, tasksTotalText, usageText, waitsForApproval, walkPlan, type ApprovalRecord, type AssignmentScope, type BlockingSubject, type RunView, type Task } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type SessionMeta } from '../apiClient';
@@ -145,6 +145,7 @@ function printOneSession(
     if (repairs.has(t.id)) console.log(`      ${repairs.get(t.id)}`);
     if (row.assignmentFlag) console.log(`      ⚠ ${assignmentFlagText(row)}`);
     if (row.blockedBy) console.log(`      ${blockedByLabel(row.blockedBy)}`);
+    if (row.redoneBy) console.log(`      ${redoneByLabel(row.redoneBy)}`);
     if (row.loop) console.log(`      ↻ ${loopRowParts(row.loop).join(' · ')}`);
     if (row.status === 'skipped') console.log(`      ${skippedLabel(row.skipReason)}`);
     const usage = row.usage && usageText(row.usage);
@@ -164,6 +165,7 @@ function printOneSession(
       if (repairs.has(sub.id)) console.log(`        ${repairs.get(sub.id)}`);
       if (subRow.assignmentFlag) console.log(`        ⚠ ${assignmentFlagText(subRow)}`);
       if (subRow.blockedBy) console.log(`        ${blockedByLabel(subRow.blockedBy)}`);
+      if (subRow.redoneBy) console.log(`        ${redoneByLabel(subRow.redoneBy)}`);
       if (subRow.status === 'skipped') console.log(`        ${skippedLabel(subRow.skipReason)}`);
       const subUsage = subRow.usage && usageText(subRow.usage);
       if (subUsage) console.log(`        ${subUsage}`);

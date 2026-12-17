@@ -1,4 +1,4 @@
-export { isTaskRunning, taskStatusKind, STALLED_LABEL, awaitingLabel, approvalLabel, receiptLabel, attachingLabel, runningLongLabel, resumeLabel, resumeTime, blockedByLabel, holdLabel, repairWaitLabel, skippedLabel, NOT_STARTED, WAITS_FOR_APPROVAL_LABEL } from './status';
+export { isTaskRunning, taskStatusKind, STALLED_LABEL, awaitingLabel, approvalLabel, receiptLabel, attachingLabel, runningLongLabel, resumeLabel, resumeTime, blockedByLabel, redoneByLabel, holdLabel, repairWaitLabel, skippedLabel, NOT_STARTED, WAITS_FOR_APPROVAL_LABEL } from './status';
 export type { TaskStatusKind } from './status';
 export { countsAsDone, planProgressCount } from './progress';
 export { cardEditable, cardEditNeedsUnstarted, editableWhileRunning, runHoldsEditors } from './editability';

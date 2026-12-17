@@ -28,6 +28,7 @@ import type {
 import { createWorktreeIsolation } from './GitWorktreeIsolation';
 import { SELF_REPO } from './isolationRecord';
 import { taskRefOf } from './TaskRefs';
+import { replacedReason } from './Replaces';
 import { andList, refusedAlike, refusedAlikeHold, refusedAlikeNotice, type ModeRefusal } from './modeRefusal';
 import { lostWaits, owedPark, parkPastUnrun, waitsOnTask } from './Parking';
 import { IsolationRunController, isRefused, type IsolationDecision, type IsolationStart } from './IsolationRunController';
@@ -42,7 +43,7 @@ import { TaskControlError } from './TaskControlError';
 import { landed, planStartWaits, selectReadyTasks, startWaits, waitOf, type ForcedStart, type Readiness, type StartRuleInput, type StartWait, type StartWaitKind } from './readiness';
 import type { ResearchTasks } from './ResearchTasks';
 import { blockingFailures, planBlocks } from './blocking';
-import { loopRoundOf, outOfRounds } from '../models/Loop';
+import { betweenRounds, loopRoundOf, outOfRounds } from '../models/Loop';
 import { LOOP_CHECK_MARKED_COMPLETE, LOOP_CHECK_SKIPPED, LOOP_PASSED } from '../models/SkipOrigin';
 import { LEFT_UNDONE, LoopRounds } from './LoopRounds';
 import { consentsToConfig, decidesIsolation, handoffKept, mergeExcludes, type Continuation } from './attemptKind';
@@ -1888,6 +1889,7 @@ export class TaskOrchestrator {
   }
 
   private async afterVerdict(taskId: string): Promise<void> {
+    this.followReplaces(taskId);
     // The runner a task made manual kept its wait for is gone, so it is the manual task it now is (ADR-0053).
     this.store.releaseMadeManual((id) => this.attempts.has(id));
     // A paused task a direct edit made manual goes with it, and it may be the last wait on a reset.
@@ -2039,6 +2041,40 @@ export class TaskOrchestrator {
     this.store.markSkipped(id, 'resolver', RESOLVER_NOT_NEEDED);
     this.starts.skipped(id);
     this.tell('info', `Task "${resolver.title}" was skipped: the conflict it was added for is gone.`);
+  }
+
+  /**
+   * The replaces link (ADR-0053): a replacement that passed closes each task
+   * it redoes as a skip would, none of that task's work landing and its
+   * dependents going ahead without it; one that failed or was skipped lets go
+   * of them, and each waits on the user again as it did before. A loop's
+   * check between rounds has not failed yet, so it keeps its link.
+   */
+  private followReplaces(taskId: string): void {
+    const task = this.store.get(taskId);
+    if (!task?.replaces?.length) return;
+    if ((task.status === 'failed' && !betweenRounds(task)) || task.status === 'skipped') {
+      this.store.dropReplaces(taskId);
+      return;
+    }
+    if (task.status !== 'completed') return;
+    const reason = replacedReason(taskRefOf(this.store.planTasks, taskId) ?? task.title);
+    for (const id of task.replaces) this.closeReplaced(id, reason);
+  }
+
+  private closeReplaced(id: string, reason: string): void {
+    const old = this.store.get(id);
+    if (!old || old.status === 'completed' || old.status === 'skipped' || old.status === 'in_progress' || this.completing.has(id)) return;
+    this.limitPauses.cancel(id);
+    this.turnRetries.cancel(id);
+    const { released } = this.ender.end(id, 'skipped');
+    this.store.markSkipped(id, 'replaced', reason);
+    this.runs.takeResolver(id);
+    this.retireResolvers(id);
+    this.loops.close(old, LOOP_CHECK_SKIPPED);
+    this.starts.skipped(id);
+    this.notifications.info(`Task "${old.title}" skipped: ${reason}. None of its work lands, and the tasks that depend on it go ahead without it.`);
+    this.unawaited(released, `Could not let go of task "${old.title}"`);
   }
 
   /** A planner's remove reaches no {@link releaseTask}: what it took out of the plan since `before` ends its conflicts here. */
@@ -2392,6 +2428,7 @@ export class TaskOrchestrator {
       this.store.markCompleted(taskId);
       this.retireResolvers(taskId);
       this.loops.close(task, LOOP_CHECK_MARKED_COMPLETE);
+      this.followReplaces(taskId);
     } else this.settleUnlanded(task, landing, admission);
     this.logAndArchive(task, verdict);
     if (completesTask(landing)) {
@@ -2568,6 +2605,7 @@ export class TaskOrchestrator {
       this.turnRetries.cancel(taskId);
       const { released } = this.ender.end(taskId, 'skipped');
       this.store.markSkipped(taskId, origin === 'supervisor' ? 'supervisor' : 'user', reason?.trim() || undefined);
+      this.followReplaces(taskId);
       // Skipped itself, a resolver leaves its conflict free for another worker.
       this.runs.takeResolver(taskId);
       this.retireResolvers(taskId);

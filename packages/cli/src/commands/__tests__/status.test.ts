@@ -245,6 +245,26 @@ describe('handleStatus --output', () => {
     });
   });
 
+  it('names the task redoing a failed one while that is still to pass (the replaces link)', async () => {
+    const session = {
+      meta: { ...SESSION.meta, status: 'approved' },
+      plan: {
+        pendingTasks: [
+          { id: 't1', order: 1, title: 'One', status: 'failed', dependencies: [] },
+          { id: 't2', order: 2, title: 'Two again', status: 'in_progress', dependencies: [], replaces: ['t1'] },
+        ],
+      },
+    };
+    const srv = await startServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(session));
+    });
+    const { handleStatus } = await import('../status');
+    const { stdout } = await capture(() => handleStatus(['--session-id', 'session-1'], new ApiClient(srv.port)));
+
+    expect(stripAnsi(stdout).match(/Being redone by #2/g)).toHaveLength(1);
+  });
+
   it('counts and names the tasks a failure blocks (ADR-0034)', async () => {
     const session = {
       meta: { ...SESSION.meta, status: 'approved' },

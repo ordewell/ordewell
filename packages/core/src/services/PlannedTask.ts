@@ -367,6 +367,8 @@ export function plannedTask(spec: unknown, catalog: IntakeCatalog, at: Placement
     ...body.fields,
     ...(script && (raw.outsideCheckout === true || (raw.outsideCheckout === undefined && base.outsideCheckout === true)) ? { outsideCheckout: true } : {}),
     ...('loop' in loop && loop.loop ? { loop: loop.loop } : {}),
+    // As written, like a loop's body: an edit resolves the refs against the plan, a whole plan against its tasks (`resolveReplaces`).
+    ...(Array.isArray(raw.replaces) && raw.replaces.length > 0 ? { replaces: raw.replaces.map(String) } : {}),
     ...(delegated ? delegatedFields(raw, base) : {}),
     ...(sealedScript ? { readOnly: true as const } : {}),
   };

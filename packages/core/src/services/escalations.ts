@@ -16,6 +16,7 @@ import { andList, heldBehindRefusal, type ModeRefusal } from './modeRefusal';
 import { blockNotices, retriesWhen, stoppedForYou } from './mergeResultNotice';
 import type { MergeWaiting } from './MergeBlockWait';
 import type { IsolationMergeBlock } from '../interfaces/IWorktreeIsolation';
+import { hiddenTargets } from './Replaces';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 
 /**
@@ -561,10 +562,11 @@ function waitOfTask(row: TaskWithParent, input: EscalationInput, rows: Rows): Wa
   }
 }
 
-function ofTask(row: TaskWithParent, input: EscalationInput, rows: Rows): Escalation[] {
+function ofTask(row: TaskWithParent, input: EscalationInput, rows: Rows, redone: ReadonlySet<string>): Escalation[] {
   const { task, ref } = row;
   const requests = input.approvals.filter(({ request }) => isRunnerApproval(request) && request.taskId === task.id);
-  const wait = waitOfTask(row, input, rows);
+  // The planner linked a task to redo it, and that task is running or ready to start: its wait is that task's to end. A live runner's request still asks.
+  const wait = redone.has(task.id) ? null : waitOfTask(row, input, rows);
   // After a reload the attempt comes off the task's log directory, so a task nothing waits on does not ask.
   if (!wait && requests.length === 0) return [];
   const attempt = input.attempt(task);
@@ -604,7 +606,8 @@ function attemptsDigest(taskIds: readonly string[], input: EscalationInput, rows
  */
 export function escalations(input: EscalationInput): Escalation[] {
   const rows: Rows = new Map(flattenTasksWithParents(input.tasks).map((row) => [row.task.id, row]));
-  const tasks = [...rows.values()].flatMap((row) => ofTask(row, input, rows));
+  const redone = hiddenTargets([...rows.values()].map((row) => row.task), input.waits);
+  const tasks = [...rows.values()].flatMap((row) => ofTask(row, input, rows, redone));
   const { run } = input;
   const named = run.blocked?.repos.filter((repo) => repo !== '.') ?? [];
   const blocked: Escalation[] = run.blocked === null ? [] : [{

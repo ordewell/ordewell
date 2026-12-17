@@ -138,6 +138,7 @@ would be after, Retry and Force start included.
 | A loop's check between rounds whose loop goes on | Something will run it again: a scheduler, the one a usage-limit reset gives back, or its carried loop ([ADR-0045](0045-a-check-repeats-with-its-fix-until-it-passes.md) L3, L5). After a Stop or a reload nothing will, so it is listed as `failed`, and its row says so. |
 | A loop's check stopped by a body task that failed or is blocked | Retrying that task lets the loop go on, so the task is listed and the check would be the same wait twice. A check stopped by a skipped body task alone is listed as `failed`: nothing else speaks for it. |
 | A blocked task | Its cause is listed, once ([ADR-0034](0034-a-failed-task-blocks-only-its-dependents.md)). |
+| A task being redone | The planner linked a task to redo it, which is still to pass: see [A task being redone](#a-task-being-redone). |
 | `dependencies`, `queued` | Work still at work, which ends by itself, or a cause listed in its place. |
 | `loop-check` | A body task runs only if its check fails. |
 | `usage-limit`, `merging`, `completing`, `resolver` | Each clears by itself, or its cause is listed. |
@@ -153,6 +154,39 @@ would be after, Retry and Force start included.
 A supervisor at Act does not take anything off the list. Whether it will act
 is a model's choice, and the user may still answer first; the seam refuses
 whichever answer comes second.
+
+## A task being redone
+
+When the planner adds or re-arms a task to redo a failed one, it says so in
+the same edit: `replaces` names the tasks it redoes, by id, `#order` or
+handle, on a task an `add`, `merge` or `split` makes, in a `rearm`'s changes,
+and on a task of a whole plan. Ordewell never guesses the link.
+
+- **What may be named.** A task that failed, waits on the user, or has not
+  started and cannot: blocked by a failure ([ADR-0034](0034-a-failed-task-blocks-only-its-dependents.md))
+  or held after a revert ([ADR-0054](../isolation/0054-a-landed-task-reverts-on-the-integration-branch-before-merge-all.md)).
+  The change is refused, saying why, for a task that is running, not started
+  and free to start, passed or skipped, for the task itself, and for a link
+  that would make a cycle. An `update` cannot set it: only a task that runs
+  afresh redoes another.
+- **While the replacement is running, or ready to start right now** (not
+  started, with no start wait at all by the scheduler's own reading) the task
+  it redoes is left out of the list, a live runner's request apart. In every
+  other state of a replacement still to pass (waiting on anything, waiting on
+  the user, between a loop's rounds, on hold) the task stays listed as it is,
+  and its row says "Being redone by #X" either way. One rule, not a graph
+  analysis: nothing has to prove that a replacement can start for the link to
+  be safe, because a task that cannot start never hides what it redoes.
+- **When the replacement passes**, each task it redoes ends skipped, origin
+  `replaced`, reason "Replaced by #X": a skip in every other way, so none of
+  its work lands and its dependents go ahead without it, told why.
+- **When the replacement fails or is skipped**, the link is dropped and each
+  task it would have redone is listed again, unchanged. A retry or re-arm of
+  a replaced task takes it out of every link.
+- **It is saved with the plan** (`Task.replaces`), so it holds through a
+  restart; a plan without it reads as before, and a client that does not read
+  it shows the plan as before. Every other failure is listed as before: a
+  failed task nothing redoes stays in the list, with or without dependents.
 
 ## What an id names
 
@@ -553,3 +587,4 @@ reader takes it (`workspaceEnv.test.ts`, `VsCodeConfig.test.ts`).
 - 2026-12-07: a merge gate is listed while a running ops task holds its automatic merge.
 - 2026-12-09 — `by-hand` keeps Mark complete as its only option while the task's row offers Skip too ([ADR-0029](0029-the-supervisor.md)).
 - 2026-12-11 — with Ordewell merging at gates by itself, a gate is hidden only where that merge comes: a task added since the plan was approved and waiting at its gate is listed as `unapproved`, and Start approves it ([ADR-0029](0029-the-supervisor.md), "Merge at gates automatically"). Seen: such a task was listed nowhere, and Start was refused at its gate.
+- 2026-12-17 — a task the planner links to redo a failed one (`replaces`) takes that task out of the list only while it is running or ready to start right now, and closes it as replaced once it passes; waiting in any other way it leaves the task listed, its row saying it is being redone; a failure or skip of the replacement lists it again (#507).

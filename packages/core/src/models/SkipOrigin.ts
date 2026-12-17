@@ -8,8 +8,9 @@
  * - `user`, `supervisor`: a person, or a supervisor at Act, skipped it. A loop
  *   whose body holds one has stopped, and stays so.
  * - `resolver`: its conflict ended some other way (ADR-0015).
+ * - `replaced`: a task the planner linked to redo it passed (ADR-0053).
  */
-export type SkipOrigin = 'loop' | 'user' | 'supervisor' | 'resolver';
+export type SkipOrigin = 'loop' | 'user' | 'supervisor' | 'resolver' | 'replaced';
 
 /** Why a loop's body that did not run ends skipped once its loop is over (ADR-0045 L6). */
 export const LOOP_PASSED = 'not needed: its check passed';

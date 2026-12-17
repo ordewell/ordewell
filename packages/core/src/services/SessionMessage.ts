@@ -165,6 +165,13 @@ export type SerializedTask = {
   loopRound?: number;
   /** What a delegated task's child plan must achieve (ADR-0055 D1); absent on any other task. */
   goal?: string;
+  /**
+   * The ids of the tasks it redoes (ADR-0053): while it is running or ready to start,
+   * each is out of Needs you; while it is still to pass its row says it is
+   * being redone. Absent when it
+   * redoes none; a client that does not read it shows the plan as before.
+   */
+  replaces?: string[];
 };
 
 /** Skill loads go out as notices: their bodies are for the planner, and stay in the session. */
@@ -568,6 +575,7 @@ export function serializeTask(t: SurfaceTask): SerializedTask {
     ...(t.commands ? { commands: t.commands.map((argv) => [...argv]) } : {}),
     ...(t.script !== undefined ? { script: t.script } : {}),
     ...(t.timeoutMs !== undefined ? { timeoutMs: t.timeoutMs } : {}),
+    ...(t.replaces?.length ? { replaces: [...t.replaces] } : {}),
     ...(t.outsideCheckout === true ? { outsideCheckout: true as const } : {}),
     ...(t.loop ? { loop: { body: [...t.loop.body], maxRounds: t.loop.maxRounds } } : {}),
     ...(t.loop && t.loopRound !== undefined ? { loopRound: t.loopRound } : {}),

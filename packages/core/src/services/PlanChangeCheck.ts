@@ -3,6 +3,7 @@ import { flattenTasks, isSettledTask, keepExecutionState, renumberTasks, type Ru
 import { carryPlannedModes, type RunnerModeInfo } from './ModeResolver';
 import { validatePlanTasks, type PlanTasksResult } from './PlanValidator';
 import { checkPlanInvariants, newBreaches, type IntakeCatalog, type PlanTaskError } from './PlannedTask';
+import { replacesRefusals, resolveReplaces } from './Replaces';
 import { applyTaskOps, opRefusalText, type ApplyTaskOpsResult, type OpRef, type TaskOp } from './TaskOps';
 import * as PlanGraph from './PlanGraph';
 import { resolveAssignments, type AssignmentAdjustment, type AssignmentCatalog } from './TaskAssignment';
@@ -247,7 +248,7 @@ export class PlanChangeCheck {
     const resolved = resolveAssignments(written, before, catalog);
     if (phase !== 'land') return { ...base, kind: 'plan', tasks: written, adjustments: resolved.adjustments };
     const modes = { runnerModes: catalog.runnerModes ?? {}, ...(catalog.autonomousDefault !== undefined ? { autonomousDefault: catalog.autonomousDefault } : {}) };
-    return { ...base, kind: 'plan', tasks: keepExecutionState(before, carryPlannedModes(before, resolved.tasks, modes)), adjustments: resolved.adjustments };
+    return { ...base, kind: 'plan', tasks: keepExecutionState(before, resolveReplaces(carryPlannedModes(before, resolved.tasks, modes), before)), adjustments: resolved.adjustments };
   }
 
   private rules<P extends CheckPhase>(change: PlannerChange<P>, phase: P, skills: SkillCheck, read: PlanTasksResult | undefined, normal: Normalized, canSeal?: boolean, lookup?: SkillLookup): CheckedChange {
@@ -263,6 +264,8 @@ export class PlanChangeCheck {
       // A landing plan waited out the rest of its reply, so the runners it was accepted against may be gone (ADR-0003 V1).
       const sealing = canSeal === false ? { canSeal } : {};
       const broken = phase === 'land' || canSeal === false ? rewriteBreaches(before, tasks, runners, catalog.runnerModes, { ...sealing, ...this.repoRules() }) : [];
+      // Which tasks a link may name is read off the execution state, which only the landing plan holds.
+      if (phase === 'land') broken.push(...replacesRefusals(before, tasks).map((r) => ({ ...r, field: 'replaces' })));
       skillErrors.push(...unprovided(tasks));
       if (broken.length > 0 || skillErrors.length > 0) return this.refused(change, [...broken, ...skillErrors]);
       const warnings = [...(read?.ok ? read.warnings ?? [] : []), ...skills.warnings, ...unsealedReadOnly(normal, canSeal)];

@@ -238,6 +238,19 @@ describe('a task card, pinned before its rules move to core', () => {
     expect(badge()?.textContent).toBe('Blocked by #2.1');
   });
 
+  it('badges a failed task its replacement redoes as being redone by it, until that fails (the replaces link)', () => {
+    const failed = makeTask({ id: 't1', order: 1, title: 'Land', status: 'failed' });
+    const redo = (status: Task['status']) => makeTask({ id: 't2', order: 2, title: 'Land again', status, replaces: ['t1'] });
+
+    const { unmount } = render(<TaskCard task={failed} models={[]} siblings={[failed, redo('in_progress')]} />);
+    expect(badge()?.textContent).toBe('Being redone by #2');
+    expect(badge()?.className).toContain('status-failed');
+    unmount();
+
+    render(<TaskCard task={failed} models={[]} siblings={[failed, redo('failed')]} />);
+    expect(badge()?.textContent).toBe('Failed');
+  });
+
   it('badges a task added after the plan was run as waiting for the user, with an Approve button that force starts it (ADR-0035)', () => {
     const started: string[] = [];
     render(<TaskCard task={makeTask()} models={[]} isExecuting run={{ waitsForApproval: true }} onForceStart={(id) => started.push(id)} />);
