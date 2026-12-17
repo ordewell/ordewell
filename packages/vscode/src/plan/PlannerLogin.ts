@@ -162,7 +162,7 @@ export async function loginPlanner(deps: PlannerLoginDeps, runnerId?: string): P
       // (ADR-0016), so the login must see the same one a spawn would, on the
       // PATH its file was found on: an agent run by `env node` finds that too.
       // A runner account's folder goes over that, as on its spawns (ADR-0082).
-      env: withPath({}, launch.PATH, withAccountEnv(manifest, await (deps.env ?? workspaceEnvOf)(root))) as Record<string, string>,
+      env: withPath({}, launch.PATH, withAccountEnv(manifest, await (deps.env ? deps.env(root) : workspaceEnvOf(root, { root })))) as Record<string, string>,
       platform,
       ...(deps.launch?.comSpec ? { comSpec: deps.launch.comSpec } : {}),
       ...(deps.loginTempRoot ? { tempRoot: deps.loginTempRoot } : {}),

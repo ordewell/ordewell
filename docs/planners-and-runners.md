@@ -188,7 +188,10 @@ Code, such as a work and a personal account. Each account is a runner of its own
 `claude-code:work` shown as "Claude Code · Work", that a task can be given and,
 since each of these agents plans, that you can pick as the planner. The plain `claude-code` stays your default sign-in,
 the one in `~/.claude`, or the one your workspace's `.envrc` or `.ordewell/env`
-chooses.
+chooses. An `.ordewell/env` chooses it only inside a git repository that does not
+track the file; in a folder that is not a git repository, such as the folder that
+holds a group of repositories, add a named account or set the variable in an `.envrc`
+you have allowed with direnv ([below](#what-a-workspaces-environment-may-set)).
 
 ```bash
 ordewell accounts add claude-code Work                       # signs in under ~/.ordewell/accounts/claude-code/work
@@ -826,6 +829,57 @@ with the endpoint saved beside it, for a provider it offers at that address; Qwe
 Gemini CLI and Kimi Code there read the environment only. Claude Code and Codex can
 also sign in with `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`, so such a key saved for
 the Anthropic or OpenAI planner can change which account they use.
+
+## What a workspace's environment may set
+
+The planner and every agent run with the variables your workspace sets for itself, on
+top of Ordewell's own: what direnv exports for an `.envrc` you have allowed, then the
+nearest `.ordewell/env`
+([ADR-0016](adr/platform/0016-per-workspace-environment.md)). Ordewell looks for that
+file from the task's folder up to the workspace you opened, never higher, and never
+inside a task worktree under `.ordewell/worktrees/`, which a task can write to. It
+asks git about the file first:
+
+- **Tracked by git**: ignored, with a warning. A file you clone must not choose how
+  agents run.
+- **Untracked, inside a git repository**: used, within the limits below.
+- **Not in a git repository**, such as a folder you unpacked or the folder that holds
+  a group of repositories: used, but it may not move where an agent reads its
+  configuration, its home, its endpoint or its proxy.
+- **Git gives no plain answer**, for example a repository owned by another user, which
+  git refuses to read, or an error: ignored, with a warning that says what git said.
+
+Some variables come from no workspace, `.envrc` or `.ordewell/env`, inside a
+repository or not, and each one ignored is named once per file:
+
+- how a process starts and what it loads: `NODE_OPTIONS`, `LD_PRELOAD`,
+  `DYLD_INSERT_LIBRARIES`, `PATH`, `BASH_ENV`, `ENV`, `ZDOTDIR`, `PYTHONPATH`,
+  `PYTHONHOME`, `PYTHONSTARTUP`, `PERL5OPT`, `PERL5LIB`, `RUBYOPT`, `RUBYLIB`,
+  `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS` and every `npm_config_*`;
+- what git runs and works on: every `GIT_CONFIG*`, `GIT_EXEC_PATH`, `GIT_SSH`,
+  `GIT_SSH_COMMAND`, `GIT_ASKPASS`, `SSH_ASKPASS`, `GIT_DIR` and `GIT_WORK_TREE`,
+  among others;
+- which servers are trusted: `NODE_TLS_REJECT_UNAUTHORIZED`, `NODE_EXTRA_CA_CERTS`,
+  `SSL_CERT_FILE` and `SSL_CERT_DIR`;
+- `ORDEWELL_WORKTREE_SETUP`, Ordewell's approval settings, its notify command and
+  its web-search settings, which are yours alone.
+
+An `.ordewell/env` outside a git repository also may not set:
+
+- where an agent reads its configuration: each agent's account variable in the table
+  above, and `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR`, `OPENCODE_CONFIG_CONTENT`,
+  `CLINE_DIR`, `CLINE_DATA_DIR`, `CLINE_MCP_SETTINGS_PATH`,
+  `CLINE_PROVIDER_SETTINGS_PATH`, `GOOSE_PATH_ROOT`, `GOOSE_ADDITIONAL_CONFIG_FILES`,
+  `ANTIGRAVITY_APP_DATA_DIR`, `CURSOR_CONFIG_DIR`, `GROK_HOME`, `DSH_HOME` and
+  `DSH_AGENTS_HOME`;
+- a home: `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `XDG_CONFIG_HOME`,
+  `XDG_DATA_HOME` and `XDG_CONFIG_DIRS`;
+- where requests go: every `*_BASE_URL`, `OPENROUTER_HOST`, `HTTP_PROXY`,
+  `HTTPS_PROXY` and `ALL_PROXY`.
+
+For one of those there, add a [named account](#several-accounts-for-one-agent) or set
+it in an `.envrc` you have allowed with direnv. Names are compared without regard to
+case, so `Node_Options` counts as `NODE_OPTIONS`, as it does on Windows.
 
 ## Where web searches go
 

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -41,7 +42,8 @@ describe.skipIf(MANAGED_SETTINGS.some((dir) => fs.existsSync(dir)))('Orchestrato
     const dir = path.join(root, name);
     const account = path.join(root, `${name}-claude`);
     fs.mkdirSync(path.join(dir, '.ordewell'), { recursive: true });
-    fs.mkdirSync(path.join(dir, '.git'));
+    // A git repository: outside one, an env file may not choose the runner's home.
+    execFileSync('git', ['init', '-q'], { cwd: dir, stdio: 'ignore' });
     fs.mkdirSync(account);
     fs.writeFileSync(path.join(account, 'settings.json'), JSON.stringify({ modelPicker: { options: [{ model: gatewayModel }] } }));
     fs.writeFileSync(path.join(dir, '.ordewell', 'env'), `CLAUDE_CONFIG_DIR=${account}\nANTHROPIC_API_KEY=synthetic-${name}\n`);

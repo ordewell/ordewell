@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
+import { execFileSync } from 'child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -304,6 +305,8 @@ describe('the Codex account-limit collector', () => {
   it('reads the account the workspace\'s own environment chooses, as the planner and its tasks run under', async () => {
     const workspace = join(dir, 'workspace');
     mkdirSync(join(workspace, '.ordewell'), { recursive: true });
+    // A git repository: outside one, an env file may not choose the runner's home.
+    execFileSync('git', ['init', '-q'], { cwd: workspace, stdio: 'ignore' });
     writeFileSync(join(workspace, '.ordewell', 'env'), 'CODEX_HOME=/accounts/work-codex\n');
     const c = codexAccountLimitCollector({
       command: process.execPath,
@@ -320,6 +323,8 @@ describe('the Codex account-limit collector', () => {
   it("reads a runner account's own login over the workspace's, filed under the account's runner (ADR-0082)", async () => {
     const workspace = join(dir, 'workspace');
     mkdirSync(join(workspace, '.ordewell'), { recursive: true });
+    // A git repository: outside one, an env file may not choose the runner's home.
+    execFileSync('git', ['init', '-q'], { cwd: workspace, stdio: 'ignore' });
     writeFileSync(join(workspace, '.ordewell', 'env'), 'CODEX_HOME=/accounts/team-codex\n');
     const c = codexAccountLimitCollector({
       command: process.execPath,
