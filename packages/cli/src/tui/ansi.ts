@@ -629,17 +629,25 @@ function splitUrlAndTrailing(raw: string): { url: string; trailing: string } {
   return { url, trailing };
 }
 
-/** Character offsets of bare http(s) URLs in `text`, excluding trailing punctuation. */
-export function urlRanges(text: string): UrlRange[] {
-  if (!style.enabled || (!text.includes('http') && !text.includes('HTTP'))) return [];
+/**
+ * Character offsets of bare http(s) URLs in `text`, excluding trailing
+ * punctuation, regardless of output style or hyperlink safety limits.
+ */
+export function httpUrlRanges(text: string): UrlRange[] {
   const ranges: UrlRange[] = [];
   for (const match of text.matchAll(HTTP_URL)) {
     const start = match.index ?? 0;
     const { url } = splitUrlAndTrailing(match[0]);
-    if (!url || /^https?:\/\/$/i.test(url) || url.length > MAX_HYPERLINK_LENGTH || !SAFE_HTTP_URL.test(url)) continue;
+    if (!url || /^https?:\/\/$/i.test(url)) continue;
     ranges.push({ start, end: start + url.length, url });
   }
   return ranges;
+}
+
+/** Character offsets of bare http(s) URLs in `text`, excluding trailing punctuation. */
+export function urlRanges(text: string): UrlRange[] {
+  if (!style.enabled || (!text.includes('http') && !text.includes('HTTP'))) return [];
+  return httpUrlRanges(text).filter(({ url }) => url.length <= MAX_HYPERLINK_LENGTH && SAFE_HTTP_URL.test(url));
 }
 
 /** Wrap bare http(s) URLs in plain text with OSC 8 hyperlinks, keeping trailing punctuation outside. */
