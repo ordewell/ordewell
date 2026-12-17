@@ -1,5 +1,4 @@
 import * as vscode from 'vscode';
-import * as path from 'path';
 import {
   AccountLimitMonitor, DELEGATION_OFFERED, SettingsService, listRunnerAccounts, runnerAccountsFile, assignedRunnerOf, createSession, createSkillsService, detectInstalledPlanner, createEmptyPlan, flattenTasks, parseMaxParallel, sessionRuntimeSettings, sessionTrimmedAt, taskRefOf,
   type IIsolationPreview, type PlannerBackendId, type GlobalRunSettings, type LegacyPlanState, type RunnerId, type Session, type SessionDeps,
@@ -27,6 +26,7 @@ import type { VsCodeFileSystem } from './adapters/VsCodeFileSystem';
 import type { VsCodeNotification } from './adapters/VsCodeNotification';
 import type { CodexSandboxAvailability, ExecutionSummary, IRunner, RunnerInstallation, RunnerRegistry, ModelResolver, PlannerModelMemory } from '@ordewell/core';
 import { plannerSettingProblem } from './plannerSetting';
+import { workspaceFileTarget } from './workspaceFile';
 
 // A VS Code layout preference, not a run setting: it lives in globalState rather
 // than SettingsService, whose file the CLI and web surfaces also read.
@@ -97,14 +97,12 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
   /**
    * A workspace-relative file Ordewell kept, such as a handoff's saved patch
    * (ADR-0050), opened in an editor tab. The path comes from a webview, so it
-   * is refused unless it stays inside the workspace; a saved patch is under
-   * `.ordewell/`, never outside it.
+   * is refused unless it stays inside the workspace, followed through any
+   * link; a saved patch is under `.ordewell/`, never outside it.
    */
   const openWorkspaceFile = async (file: string): Promise<void> => {
-    const root = services.fsAdapter.getWorkspaceRoot();
-    const absolute = path.resolve(root, file);
-    const relative = path.relative(root, absolute);
-    if (!file || path.isAbsolute(file) || file.split(/[\\/]/).includes('..') || relative.startsWith('..') || path.isAbsolute(relative)) {
+    const absolute = workspaceFileTarget(services.fsAdapter.getWorkspaceRoot(), file);
+    if (!absolute) {
       void vscodeApi.window.showErrorMessage(`Ordewell: cannot open ${JSON.stringify(file)}: it is not a workspace path.`);
       return;
     }
