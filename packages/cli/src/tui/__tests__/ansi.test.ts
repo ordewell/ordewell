@@ -267,6 +267,9 @@ describe('OSC 8 hyperlinks', () => {
     expect(hyperlink('https://user@example.com/path', 'docs')).toBe('docs');
     expect(hyperlink('HTTP://user:pass@example.com', 'docs')).toBe('docs');
     expect(linkifyText('See https://user:pass@example.com/path now')).toBe('See https://user:pass@example.com/path now');
+    // A backslash before @ is still userinfo to URL parsers and HTTP clients.
+    expect(hyperlink('https://user:pass\\@example.com/path', 'docs')).toBe('docs');
+    expect(linkifyText('See https://user:pass\\@example.com/path now')).toBe('See https://user:pass\\@example.com/path now');
     // An @ after the host is part of the path, not credentials.
     expect(hyperlink('https://example.com/@user', 'docs')).toBe('\x1b]8;;https://example.com/@user\x1b\\docs\x1b]8;;\x1b\\');
     expect(hyperlink('https://example.com/a?to=me@example.org', 'docs')).toBe(

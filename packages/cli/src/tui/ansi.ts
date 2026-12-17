@@ -40,9 +40,11 @@ const SAFE_HTTP_URL = /^https?:[^\x00-\x1f\x7f-\x9f]*$/i;
 /**
  * A `user:pass@` or `user@` before the host: a terminal may preview or copy a
  * link's target, showing the credential, and a click sends it to the site. The
- * host part ends at the first `/`, `\`, `?` or `#`, as URL parsers read it.
+ * authority ends at the first `/`, `?` or `#`; a `\` before `@` is still read
+ * as part of the userinfo by URL parsers and HTTP clients, so it does not end
+ * the scan.
  */
-const URL_USERINFO = /^https?:[/\\]*[^/\\?#]*@/i;
+const URL_USERINFO = /^https?:[/\\]*[^/?#]*@/i;
 const MAX_HYPERLINK_LENGTH = 2048;
 
 function linkable(url: string): boolean {
