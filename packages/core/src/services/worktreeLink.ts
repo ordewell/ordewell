@@ -35,6 +35,22 @@ export function linkPath(
   }
 }
 
+/**
+ * Remove the link at `target`, never what it leads to. A directory junction or
+ * symlink goes with unlink, or with rmdir where the platform reports a link to
+ * a directory as one; `fs.rm` is not used, which may treat the link as the
+ * directory it stands for.
+ */
+export function unlinkLink(target: string): void {
+  try {
+    fs.unlinkSync(target);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== 'EPERM' && code !== 'EISDIR') throw err;
+    fs.rmdirSync(target);
+  }
+}
+
 export interface MirrorOptions {
   platform: NodeJS.Platform;
   /** The checkout `source` lives in, and the one `target` stands in for it. */
