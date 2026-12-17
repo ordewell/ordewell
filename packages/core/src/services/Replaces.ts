@@ -1,5 +1,5 @@
 import { flattenTasks, type Task } from '../models/Task';
-import { blockingFailures } from './blocking';
+import { blockingFailures, heldDependencies } from './blocking';
 import { resolveTaskRef } from './TaskRefs';
 import { AFTER_ALL } from './AfterAll';
 
@@ -54,6 +54,26 @@ function reaches(byId: ReadonlyMap<string, Task>, from: readonly string[], id: s
 }
 
 /**
+ * Whether `task` waits, through any chain of dependencies (its ancestors'
+ * included), on `id`: a replacement that does could never start, since the
+ * task it redoes is failed and its failure would be out of Needs you for the
+ * very link that is blocked.
+ */
+function waitsOn(held: ReturnType<typeof heldDependencies>, byId: ReadonlyMap<string, Task>, task: Task, id: string): boolean {
+  const seen = new Set<string>();
+  const queue = held(task).map((d) => d.id);
+  while (queue.length) {
+    const next = queue.shift()!;
+    if (next === id) return true;
+    if (seen.has(next)) continue;
+    seen.add(next);
+    const dep = byId.get(next);
+    if (dep) queue.push(...held(dep).map((d) => d.id));
+  }
+  return false;
+}
+
+/**
  * What the links a change writes break, one message per task, each naming it:
  * only a link that is new or changed since `before` is judged, so a plan whose
  * replaced task has since moved on keeps the link it holds. Judged on `after`,
@@ -64,6 +84,7 @@ export function replacesRefusals(before: readonly Task[], after: readonly Task[]
   const was = new Map(flattenTasks(before).map((t) => [t.id, t]));
   const byId = new Map(flattenTasks(after).map((t) => [t.id, t]));
   const refusals: { taskId: string; message: string }[] = [];
+  const held = heldDependencies(after);
   for (const task of byId.values()) {
     const links = task.replaces ?? [];
     if (links.length === 0 || String(links) === String(was.get(task.id)?.replaces ?? [])) continue;
@@ -75,6 +96,7 @@ export function replacesRefusals(before: readonly Task[], after: readonly Task[]
       if (id === task.id) { refusals.push({ taskId: task.id, message: message('a task cannot redo itself') }); break; }
       const why = unreplaceable(target, after);
       if (why) { refusals.push({ taskId: task.id, message: message(`it is ${why}`) }); break; }
+      if (waitsOn(held, byId, task, id)) { refusals.push({ taskId: task.id, message: message('it waits on that task, so it could not start until the task it redoes passes') }); break; }
       if (reaches(byId, target.replaces ?? [], task.id)) { refusals.push({ taskId: task.id, message: message('it already redoes this task, and the links would form a cycle') }); break; }
     }
   }

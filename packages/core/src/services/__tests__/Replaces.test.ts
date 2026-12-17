@@ -75,6 +75,29 @@ describe('the replaces link in task ops', () => {
     expect(refusals[0].message).toMatch(/cycle/);
   });
 
+  it('refuses a replacement that waits, directly or through others, on the task it redoes', () => {
+    const direct = applyTaskOps(failedPlan(), [
+      { op: 'add', task: { title: 'Land PR again', prompt: 'land', dependencies: ['#2'], replaces: ['#2'] } },
+    ], RUNNERS);
+    expect(direct.ok).toBe(false);
+    expect(direct.errors[0]).toMatch(/op 1 \(add\).*waits on that task/);
+
+    // #3 waits on the failed #2, so a redo that waits on #3 waits on #2 too.
+    const indirect = applyTaskOps(failedPlan(), [
+      { op: 'add', task: { title: 'Land PR again', prompt: 'land', dependencies: ['#3'], replaces: ['#2'] } },
+    ], RUNNERS);
+    expect(indirect.ok).toBe(false);
+    expect(indirect.errors[0]).toMatch(/waits on that task/);
+
+    const rearm = applyTaskOps(
+      [...failedPlan(), createTask({ id: 'd', order: 4, title: 'Redo', prompt: 'redo', dependencies: ['b'], assignedRunner: 'claude-code', status: 'failed' })],
+      [{ op: 'rearm', taskId: '#4', changes: { replaces: ['#2'] } }],
+      RUNNERS,
+    );
+    expect(rearm.ok).toBe(false);
+    expect(rearm.errors[0]).toMatch(/op 1 \(rearm\).*waits on that task/);
+  });
+
   it('refuses "replaces" on an update: only a task being added or re-armed redoes another', () => {
     const plan = failedPlan();
     const res = applyTaskOps(plan, [{ op: 'update', taskId: '#3', changes: { replaces: ['#2'] } }], RUNNERS);
