@@ -573,10 +573,12 @@ describe('RunnerInstallation verdict freshness', () => {
 
   it('a per-runner refresh supersedes its in-flight install result without affecting another runner', async () => {
     let releaseOld!: (answer: { stdout: string }) => void;
-    const exec: ExecImpl = vi.fn(async () => {
-      if (exec.mock.calls.length === 1) return new Promise<{ stdout: string }>((resolve) => { releaseOld = resolve; });
+    let calls = 0;
+    const exec: ExecImpl = async () => {
+      calls += 1;
+      if (calls === 1) return new Promise<{ stdout: string }>((resolve) => { releaseOld = resolve; });
       throw new Error('command not found');
-    });
+    };
     const inst = new RunnerInstallation(registryWith(OPENCODE_MANIFEST), exec);
 
     const stale = inst.isInstalled('opencode');
@@ -585,7 +587,7 @@ describe('RunnerInstallation verdict freshness', () => {
     releaseOld({ stdout: '1.0.0' });
     expect(await stale).toBe(true);
     expect(await inst.isInstalled('opencode')).toBe(false);
-    expect(exec).toHaveBeenCalledTimes(2);
+    expect(calls).toBe(2);
   });
 
   it('refresh() re-checks an installed verdict, so an upgrade or a removed binary is seen', async () => {
