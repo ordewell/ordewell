@@ -906,6 +906,23 @@ describe('a task being redone (the replaces link)', () => {
     expect(taskRowView(subject({ id: 't1', order: 1, status: 'failed' }), { tasks: tree(status) }).redoneBy).toBeNull();
   });
 
+  describe('a replacement that is a loop check between rounds', () => {
+    const loopTree = (round: number, reported = 'failed') => [
+      { id: 't1', order: 1, title: 'One', status: 'failed', dependencies: [] },
+      { id: 't2', order: 2, title: 'Fix', status: 'in_progress', dependencies: [] },
+      { id: 't3', order: 3, title: 'Check', status: 'failed', dependencies: [], replaces: ['t1'], loop: { body: ['t2'], maxRounds: 3 }, loopRound: round, verdict: { outcome: 'fail', reported } },
+    ];
+
+    it('still names it, its link kept while its body fixes what it found', () => {
+      expect(taskRowView(subject({ id: 't1', order: 1, status: 'failed' }), { tasks: loopTree(1) }).redoneBy).toBe('#3');
+    });
+
+    it('names none once the check is out of rounds, or could not run: its link is gone', () => {
+      expect(taskRowView(subject({ id: 't1', order: 1, status: 'failed' }), { tasks: loopTree(3) }).redoneBy).toBeNull();
+      expect(taskRowView(subject({ id: 't1', order: 1, status: 'failed' }), { tasks: loopTree(1, 'blocked') }).redoneBy).toBeNull();
+    });
+  });
+
   it('words it with the replacement\'s reference', () => {
     expect(redoneByLabel('#2')).toBe('Being redone by #2');
   });

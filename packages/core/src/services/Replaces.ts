@@ -3,6 +3,7 @@ import { blockingFailures } from './blocking';
 import type { StartWait } from './readiness';
 import { resolveTaskRef } from './TaskRefs';
 import { AFTER_ALL } from './AfterAll';
+import { betweenRounds, type TaskLoop } from '../models/Loop';
 
 /**
  * The replaces link (ADR-0053, "A task being redone"): a task the planner adds
@@ -105,13 +106,23 @@ interface Linking {
   id: string;
   status?: string;
   replaces?: readonly string[];
+  /** Read so a loop's check between rounds, failed yet keeping its link, still counts as redoing (ADR-0045 L3). */
+  loop?: TaskLoop;
+  loopRound?: number;
+  verdict?: { outcome: string; reported?: string } | null;
 }
 
-/** Each task's live replacement, by the id of the task it redoes: what a row says it is being redone by. */
+/**
+ * Each task's live replacement, by the id of the task it redoes: what a row
+ * says it is being redone by. Every state in which the link is kept counts,
+ * a loop's check between rounds included: it is `failed` in store, but has
+ * not failed yet, so followReplaces keeps its link. What hides the task is
+ * {@link hidesTarget}, which this does not widen.
+ */
 export function replacements<T extends Linking>(tasks: Iterable<T>): Map<string, T> {
   const by = new Map<string, T>();
   for (const task of tasks) {
-    if (!STILL_TO_PASS.has(task.status ?? '')) continue;
+    if (!STILL_TO_PASS.has(task.status ?? '') && !(task.status !== undefined && betweenRounds({ ...task, status: task.status }))) continue;
     for (const id of task.replaces ?? []) if (!by.has(id)) by.set(id, task);
   }
   return by;

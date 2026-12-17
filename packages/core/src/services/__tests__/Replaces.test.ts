@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { applyTaskOps, taskOpsProtocol } from '../TaskOps';
 import { taskOpSchema, taskSpecSchema } from '../TaskSpec';
-import { hiddenTargets, hidesTarget, replacesRefusals } from '../Replaces';
+import { hiddenTargets, hidesTarget, replacements, replacesRefusals } from '../Replaces';
 import type { StartWait } from '../readiness';
 import { PlanChangeCheck, type PlanChangeScope } from '../PlanChangeCheck';
 import { validatePlanTasks } from '../PlanValidator';
@@ -189,5 +189,29 @@ describe('when a replacement hides the task it redoes (hidesTarget)', () => {
     ];
     const waits = new Map([['r2', wait]]);
     expect([...hiddenTargets(tasks, waits)].sort()).toEqual(['a', 'b', 'd']);
+  });
+});
+
+describe('who is redoing a task (replacements)', () => {
+  const loop = { body: ['fix'], maxRounds: 3 };
+  const verdict = { outcome: 'fail', reported: 'failed' };
+
+  it.each(['pending', 'approved', 'in_progress', 'awaiting_user'])('lists a replacement %s', (status) => {
+    expect(replacements([{ id: 'r', status, replaces: ['a'] }]).get('a')?.id).toBe('r');
+  });
+
+  it.each(['failed', 'skipped', 'completed'])('lists none %s', (status) => {
+    expect(replacements([{ id: 'r', status, replaces: ['a'] }]).size).toBe(0);
+  });
+
+  it('lists a loop check between rounds, failed with its link kept, yet leaves the task showing', () => {
+    const check = { id: 'r', status: 'failed', replaces: ['a'], loop, loopRound: 1, verdict };
+    expect(replacements([check]).get('a')?.id).toBe('r');
+    expect([...hiddenTargets([check], new Map())]).toEqual([]);
+  });
+
+  it('lists none for a check out of rounds, or one that could not run', () => {
+    expect(replacements([{ id: 'r', status: 'failed', replaces: ['a'], loop, loopRound: 3, verdict }]).size).toBe(0);
+    expect(replacements([{ id: 'r', status: 'failed', replaces: ['a'], loop, loopRound: 1, verdict: { outcome: 'fail', reported: 'blocked' } }]).size).toBe(0);
   });
 });
