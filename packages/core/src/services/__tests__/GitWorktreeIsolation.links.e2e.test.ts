@@ -3,9 +3,10 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { dirname, join } from 'path';
+import { dirname, join, sep } from 'path';
 import { fakeConfig, removeDir } from '../../testing';
-import { hasGit, create, task, roots, repo, worktreePaths, group, realpath, branches, git, lexists } from './gitWorktreeIsolationKit';
+import type { GitExecFn } from '../GitWorktreeIsolation';
+import { hasGit, create, task, roots, repo, worktreePaths, group, realpath, branches, git, lexists, execFileAsync } from './gitWorktreeIsolationKit';
 
 afterEach(async () => {
   while (roots.length) await removeDir(roots.pop()!);
@@ -192,5 +193,58 @@ describe.skipIf(!hasGit)('removing a worktree never walks a link', () => {
     expect(existsSync(cwd)).toBe(true);
     expect(run.tasks['task-1']).toBeDefined();
     expect(branches(join(dir, 'api'))).toContain(`ordewell/${run.id}/integration`);
+  });
+  // Preserving runs git in the recorded worktree: a path a task made a link to another worktree must not be dereferenced for it.
+  it.skipIf(process.platform === 'win32')('keeps nothing through a recorded worktree a task replaced with a link to another worktree', async () => {
+    const root = repo();
+    const cwds: string[] = [];
+    const exec: GitExecFn = async (file, args, opts) => {
+      cwds.push(opts.cwd ?? '');
+      const { stdout, stderr } = await execFileAsync(file, args, { cwd: opts.cwd, env: opts.env });
+      return { stdout: String(stdout), stderr: String(stderr) };
+    };
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }), execFileImpl: exec });
+    const run = await iso.startRun(root);
+    const one = await iso.prepare(task(1, 'Replaced'), run);
+    const two = await iso.prepare(task(2, 'Other'), run);
+    writeFileSync(join(two.cwd, 'other-work.txt'), 'not committed\n');
+    const tipBefore = git(two.cwd, 'rev-parse', 'HEAD');
+    git(root, 'worktree', 'remove', '--force', one.cwd);
+    symlinkSync(two.cwd, one.cwd, 'dir');
+    cwds.length = 0;
+
+    const removal = await iso.release(run, 'task-1', { keep: false });
+
+    expect(cwds.filter((cwd) => cwd === one.cwd || cwd.startsWith(one.cwd + sep))).toEqual([]);
+    expect(removal.preserved).toEqual([]);
+    expect(removal.refused.length).toBeGreaterThan(0);
+    expect(git(two.cwd, 'rev-parse', 'HEAD')).toBe(tipBefore);
+    expect(readFileSync(join(two.cwd, 'other-work.txt'), 'utf8')).toBe('not committed\n');
+    expect(run.tasks['task-1']).toBeDefined();
+  });
+
+  it('stops an unowned cleanup when keeping a workspace\'s work fails, before later workspaces and the branch sweep', async () => {
+    const root = repo();
+    // Real git, except that a rescue commit fails, as it does for a repository with no identity set.
+    const rescueFails: GitExecFn = async (file, args, opts) => {
+      if (args.includes('--no-verify')) throw Object.assign(new Error('fatal: unable to auto-detect email address'), { stderr: 'fatal: unable to auto-detect email address', code: 128 });
+      const { stdout, stderr } = await execFileAsync(file, args, { cwd: opts.cwd, env: opts.env });
+      return { stdout: String(stdout), stderr: String(stderr) };
+    };
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }), execFileImpl: rescueFails });
+    const run = await iso.startRun(root);
+    const one = await iso.prepare(task(1, 'First'), run);
+    const two = await iso.prepare(task(2, 'Second'), run);
+    writeFileSync(join(one.cwd, 'unsaved.txt'), 'not committed\n');
+    const branchesBefore = branches(root);
+    // Their records are lost: both workspaces are now unowned.
+    run.tasks = {};
+
+    const removal = await iso.pruneOrphans(run);
+
+    expect(removal.refused.map((r) => r.worktree)).toEqual([one.cwd]);
+    expect(existsSync(one.cwd)).toBe(true);
+    expect(existsSync(two.cwd)).toBe(true);
+    expect(branches(root)).toEqual(branchesBefore);
   });
 });

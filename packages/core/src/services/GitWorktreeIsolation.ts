@@ -2863,7 +2863,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * then removes nothing.
    */
   private async preserve(run: IsolationRun, repo: IsolationRepo, target: RemovalTarget, intent: PrepareIntent = 'fresh', keptIn: string[] = []): Promise<Omit<PreservedWork, 'task'> | null> {
-    const tip = await this.tipToKeep(repo, target);
+    const tip = await this.tipToKeep(run, repo, target);
     if (tip === null) return null;
     // A restore starts from integration, even if the user's HEAD already contains this tip.
     for (const into of [...(intent === 'restore' ? [repo.integrationBranch] : [repo.integrationBranch, 'HEAD']), ...keptIn]) {
@@ -2874,8 +2874,10 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     return { repo: repo.path, branch: await this.preservedBranch(run, repo, target.name, tip), commit: tip };
   }
 
-  private async tipToKeep(repo: IsolationRepo, target: RemovalTarget): Promise<string | null> {
+  private async tipToKeep(run: IsolationRun, repo: IsolationRepo, target: RemovalTarget): Promise<string | null> {
     const { worktree } = target;
+    // Before git runs there: a task can put a link where its worktree was, and status, add and commit would then act on whatever it leads to.
+    if (worktree && (isLink(worktree) || this.strayRefusal(run, worktree))) throw new Error('its worktree path is a link, or leads out of the run');
     if (worktree && fs.existsSync(worktree)) {
       // Asked outside a worktree, git would answer for the repository around it.
       if (!hasGitEntry(worktree)) throw new Error('it is not a git worktree any more');
@@ -3044,7 +3046,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
           const linked = leftoverLinks(path.join(worktree, await this.prefixOf(repo)));
           if (!(await keep(repo, { worktree, linked, branch: null, name: entry, title: entry }, worktree))) kept = false;
         }
-        if (!kept) continue;
+        // Failing closed: work that could not be kept ends the cleanup, so no later workspace or branch goes either.
+        if (!kept) return removal;
         let stuck: string | null = null;
         for (const repo of run.repos) stuck ??= await this.removeWorktreeDir(run, repo, path.join(dir, repo.path), []);
         stuck ??= await this.removeTaskWorkspace(run, dir);
@@ -3062,7 +3065,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       for (const branch of listed.stdout.split('\n').map((b) => b.trim()).filter(Boolean)) {
         if (ownedBranches.has(branch)) continue;
         const name = branch.slice(branch.lastIndexOf('/') + 1);
-        if (await keep(repo, { linked: [], branch, name, title: name }, branch)) await this.tryGit(repo.root, ['branch', '-D', branch]);
+        if (!(await keep(repo, { linked: [], branch, name, title: name }, branch))) return removal;
+        await this.tryGit(repo.root, ['branch', '-D', branch]);
       }
     }
     return removal;
