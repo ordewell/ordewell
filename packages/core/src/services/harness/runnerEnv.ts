@@ -1,6 +1,8 @@
 import { withPath } from '../../utils/shellPath';
 import { OPENCODE_CONFIG_VARIABLE, withoutParentOrdewell } from './openCodeOrdewell';
 import { WEB_SEARCH_CREDENTIAL_ENV } from '../webSearchEnv';
+import { PROVIDER_KEY_VARIABLES } from '../apiProviders';
+import { globalEnvFile, readEnvFile } from '../../utils/globalEnvFile';
 
 /**
  * What a coding agent's shell tool sets for the commands it runs, naming the
@@ -124,15 +126,54 @@ const isMcpToken = (key: string) => key.toUpperCase().startsWith(MCP_TOKEN_VARIA
 const isOpenCodeConfig = (key: string) => key.toUpperCase() === OPENCODE_CONFIG_VARIABLE;
 const isRunnerMarker = (key: string) => key.toUpperCase() === RUNNER_MARKER_VARIABLE;
 
+const PROVIDER_KEYS = new Set(PROVIDER_KEY_VARIABLES.map((name) => name.toUpperCase()));
+
+/**
+ * The provider keys Ordewell saved itself, by name, as `~/.ordewell/.env`
+ * holds them now. That file is where every surface saves one (`/key-set`, a
+ * settings write) and what the CLI and the daemon load into their own
+ * environment, so a variable holding the same value is the saved key, and one
+ * holding another was exported by the user. Read afresh for each child, so a
+ * key saved, replaced or removed since is judged as it stands; a file that
+ * cannot be read names none, as it loaded none.
+ */
+function savedProviderKeys(): ReadonlyMap<string, string> {
+  let saved: Record<string, string>;
+  try {
+    saved = readEnvFile(globalEnvFile());
+  } catch {
+    return new Map();
+  }
+  const keys = new Map<string, string>();
+  for (const [name, value] of Object.entries(saved)) {
+    if (PROVIDER_KEYS.has(name.toUpperCase()) && value.trim()) keys.set(name.toUpperCase(), value.trim());
+  }
+  return keys;
+}
+
+/**
+ * Whether `name=value` is a provider key Ordewell saved for its own API
+ * planner and built-in runner (#511). A coding agent handed it would sign in
+ * with it over the account the user chose for that agent (Claude Code prefers
+ * `ANTHROPIC_API_KEY` to its subscription, Codex `OPENAI_API_KEY`), so no
+ * child inherits one; an adapter that hands an agent a key on purpose does it
+ * in its launch variables (ADR-0060, R9), which this never judges.
+ */
+function savedKeyRule(): (key: string, value: string) => boolean {
+  const saved = savedProviderKeys();
+  if (saved.size === 0) return () => false;
+  return (key, value) => saved.get(key.toUpperCase()) === value.trim();
+}
+
 /**
  * `source` minus what `drop` names, and with an OpenCode configuration
  * stripped of any parent Ordewell's server: the same credential as a token,
  * carried in a variable every harness hands on to what it runs.
  */
-function inherited(source: Record<string, string | undefined>, drop: (key: string) => boolean): Record<string, string> {
+function inherited(source: Record<string, string | undefined>, drop: (key: string, value: string) => boolean): Record<string, string> {
   const kept: Record<string, string> = {};
   for (const [key, value] of Object.entries(source)) {
-    if (value === undefined || drop(key)) continue;
+    if (value === undefined || drop(key, value)) continue;
     kept[key] = isOpenCodeConfig(key) ? withoutParentOrdewell(value) : value;
   }
   return kept;
@@ -144,7 +185,9 @@ function inherited(source: Record<string, string | undefined>, drop: (key: strin
  * (ADR-0016), which still win if they set a host-only one on purpose but never
  * supply a token or the web-search key or URL; then the adapter's `launch` variables, the only source of one;
  * then {@link RUNNER_MARKER_VARIABLE}, which nothing else sets.
- * Neither inherited source keeps a parent Ordewell's OpenCode server entry.
+ * Neither inherited source keeps a parent Ordewell's OpenCode server entry, nor
+ * a provider key Ordewell saved ({@link savedKeyRule}): `launch` is how an
+ * adapter hands one on purpose.
  * `drop` removes what a launch must not carry from either inherited source,
  * such as the credentials a native-shell planner must not hold (ADR-0036 N2.2).
  * `platform` is the one the runner starts on, which decides whether two
@@ -157,17 +200,31 @@ export function runnerEnv(
   drop?: (name: string) => boolean,
   platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
-  const host = inherited(process.env, (key) => isHostOnly(key) || isMcpToken(key) || isRunnerMarker(key) || drop?.(key) === true);
-  const workspaceKept = inherited(workspace, (key) => isMcpToken(key) || isSearchCredential(key) || isRunnerMarker(key) || drop?.(key) === true);
+  const isSavedKey = savedKeyRule();
+  const host = inherited(process.env, (key, value) => isHostOnly(key) || isMcpToken(key) || isRunnerMarker(key) || isSavedKey(key, value) || drop?.(key) === true);
+  const workspaceKept = inherited(workspace, (key, value) => isMcpToken(key) || isSearchCredential(key) || isRunnerMarker(key) || isSavedKey(key, value) || drop?.(key) === true);
   const launchKept = Object.fromEntries(Object.entries(launch).filter(([key]) => !isRunnerMarker(key)));
   return withPath(host, resolvedPath, { ...workspaceKept, ...launchKept, [RUNNER_MARKER_VARIABLE]: String(process.pid) }, platform);
 }
 
 /**
- * The environment an agent is probed under for its model list: `env`, the
- * host's already merged with the workspace's and the account's, minus what no
- * spawn of the same binary inherits ({@link runnerEnv}).
+ * The environment an agent is probed under for its model list, or signed in
+ * under by hand: `env`, the host's already merged with the workspace's and
+ * the account's, minus what no spawn of the same binary inherits
+ * ({@link runnerEnv}).
  */
 export function probeEnv(resolvedPath: string, env: Record<string, string | undefined> = process.env): NodeJS.ProcessEnv {
-  return withPath(inherited(env, (key) => isHostOnly(key) || isMcpToken(key)), resolvedPath);
+  const isSavedKey = savedKeyRule();
+  return withPath(inherited(env, (key, value) => isHostOnly(key) || isMcpToken(key) || isSavedKey(key, value)), resolvedPath);
+}
+
+/**
+ * `env` minus the provider keys Ordewell saved ({@link savedKeyRule}), the
+ * rest as it is: for a command a planner's research tool runs, which starts
+ * with the host's environment, so a coding agent it runs would sign in with
+ * the saved key as one Ordewell started would.
+ */
+export function withoutSavedProviderKeys(env: Record<string, string | undefined> = process.env): NodeJS.ProcessEnv {
+  const isSavedKey = savedKeyRule();
+  return Object.fromEntries(Object.entries(env).filter(([key, value]) => value !== undefined && !isSavedKey(key, value)));
 }

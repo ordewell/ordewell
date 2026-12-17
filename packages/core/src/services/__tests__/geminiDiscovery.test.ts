@@ -11,6 +11,7 @@ import { GEMINI_CLI_PROFILE } from '../harness/geminiProfile';
 import type { DiscoveredModel } from '../../models/Task';
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import { fakeSecret } from './fakeSecret';
+import { globalEnvFile, writeEnvFileVars } from '../../utils/globalEnvFile';
 
 /**
  * Model discovery for gemini-cli against its recordings: `discovery.jsonl`
@@ -102,6 +103,16 @@ describe('gemini-cli model discovery', () => {
     const models = await discoveryOfGemini(geminiSigningInFromEnv(), { GEMINI_API_KEY: KEY }).discover('gemini-cli');
 
     expect(models.map((m) => m.modelId)).toContain('gemini-3.8-flash');
+  });
+
+  it('still hands Gemini the key when Ordewell saved it, which no child inherits (#511)', async () => {
+    writeEnvFileVars(globalEnvFile(), { GEMINI_API_KEY: KEY });
+    try {
+      const models = await discoveryOfGemini(geminiSigningInFromEnv(), { GEMINI_API_KEY: KEY }).discover('gemini-cli');
+      expect(models.map((m) => m.modelId)).toContain('gemini-3.8-flash');
+    } finally {
+      writeEnvFileVars(globalEnvFile(), { GEMINI_API_KEY: undefined });
+    }
   });
 
   it('says a Gemini that lists nothing is signed out, until a key signs it in', async () => {
