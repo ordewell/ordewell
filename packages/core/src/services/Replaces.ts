@@ -55,7 +55,7 @@ function reaches(byId: ReadonlyMap<string, Task>, from: readonly string[], id: s
 
 /**
  * Whether `task` waits, through any chain of dependencies (its ancestors'
- * included), on `id`: a replacement that does could never start, since the
+ * included, a skipped task's excepted: it releases what waits on it), on `id`: a replacement that does could never start, since the
  * task it redoes is failed and its failure would be out of Needs you for the
  * very link that is blocked.
  */
@@ -68,7 +68,8 @@ function waitsOn(held: ReturnType<typeof heldDependencies>, byId: ReadonlyMap<st
     if (seen.has(next)) continue;
     seen.add(next);
     const dep = byId.get(next);
-    if (dep) queue.push(...held(dep).map((d) => d.id));
+    // A skipped task releases its dependents (readiness walks through it): nothing behind it is waited on.
+    if (dep && dep.status !== 'skipped') queue.push(...held(dep).map((d) => d.id));
   }
   return false;
 }

@@ -98,6 +98,16 @@ describe('the replaces link in task ops', () => {
     expect(rearm.errors[0]).toMatch(/op 1 \(rearm\).*waits on that task/);
   });
 
+  it('lets a replacement wait on a skipped task: a skip releases its dependents, whatever it waited on', () => {
+    // #3 waits on the failed #2 and was skipped; the redo waits on #3 and so is released.
+    const plan = failedPlan().map((t) => (t.id === 'c' ? { ...t, status: 'skipped' as TaskStatus } : t));
+    const res = applyTaskOps(plan, [
+      { op: 'add', task: { title: 'Land PR again', prompt: 'land', dependencies: ['#3'], replaces: ['#2'] } },
+    ], RUNNERS);
+    expect(res.errors).toEqual([]);
+    expect(res.tasks.find((t) => t.title === 'Land PR again')?.replaces).toEqual(['b']);
+  });
+
   it('refuses "replaces" on an update: only a task being added or re-armed redoes another', () => {
     const plan = failedPlan();
     const res = applyTaskOps(plan, [{ op: 'update', taskId: '#3', changes: { replaces: ['#2'] } }], RUNNERS);
