@@ -10,6 +10,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- Saving a setting no longer drops settings that only a newer Ordewell build
+  knows, or values this build cannot read: they stay in
+  `~/.ordewell/settings.json` as they were. The retired `tdd`, `verification`
+  and `runnerTransport` settings are still removed (#454).
 - In the desktop app, a task tab's Details view now offers **Open patch** for
   a handoff with a saved patch, as the task's chat and card do (#455).
 - In the desktop app, `http://` links in the planner chat, a task chat and

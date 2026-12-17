@@ -563,6 +563,28 @@ describe('SettingsService', () => {
     });
   });
 
+  describe('settings a newer build wrote (#454)', () => {
+    it('keeps a key it does not know when it saves another', () => {
+      fs.writeFileSync(tempFile, JSON.stringify({ enabledRunners: ['codex'], aSettingFromANewerBuild: true }));
+
+      new SettingsService(tempFile).setEnabledRunners(['opencode']);
+
+      expect(JSON.parse(fs.readFileSync(tempFile, 'utf-8'))).toEqual({ enabledRunners: ['opencode'], aSettingFromANewerBuild: true });
+    });
+
+    it('keeps a value it cannot read until it saves one of its own for that key', () => {
+      fs.writeFileSync(tempFile, JSON.stringify({ autonomousMode: 'a-newer-level', enabledRunners: ['codex'] }));
+      const s2 = new SettingsService(tempFile);
+      expect(s2.getAll()).toEqual({ enabledRunners: ['codex'] });
+
+      s2.setEnabledRunners(['opencode']);
+      expect(JSON.parse(fs.readFileSync(tempFile, 'utf-8'))).toEqual({ autonomousMode: 'a-newer-level', enabledRunners: ['opencode'] });
+
+      s2.setAutonomousMode(false);
+      expect(JSON.parse(fs.readFileSync(tempFile, 'utf-8'))).toEqual({ autonomousMode: false, enabledRunners: ['opencode'] });
+    });
+  });
+
   describe('a file it cannot read', () => {
     it('warns once and keeps a hand-edited file it cannot parse as a backup, rather than resetting it', () => {
       const corrupt = '{\n  "autonomousMode": false,\n  "modelAllowlist": { "codex": ["gpt-5"] },\n}\n';
