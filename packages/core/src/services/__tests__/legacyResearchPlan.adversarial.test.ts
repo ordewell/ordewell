@@ -4,6 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { createTask, type LegacyPlanState, type PendingPlanTurn, type Task } from '../../models/Task';
 import { loadSession, saveSession } from '../../utils/sessionStore';
+import { sealJson } from '../../utils/sessionSeal';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import { FakeRunnerSession, makeSession } from './sessionTestKit';
 import type { IRunner } from '../../interfaces/IRunner';
@@ -62,13 +63,14 @@ describe('adversarial: a pre-removal research plan reloads and saves clean', () 
 
   it('ignores the retired keys on load, runs a task and writes the plan back without them', async () => {
     mkdirSync(sessionsDir(workspace), { recursive: true });
-    writeFileSync(join(sessionsDir(workspace), 'legacy.json'), JSON.stringify({
+    // Sealed as this machine's Ordewell wrote it: an older build's file, not one from elsewhere.
+    writeFileSync(join(sessionsDir(workspace), 'legacy.json'), sealJson(JSON.stringify({
       meta: {
         id: 'legacy-research', goal: 'build it', runners: ['claude-code'], taskCount: 1,
         status: 'approved', createdAt: '2026-10-01T00:00:00Z', updatedAt: '2026-10-01T00:00:00Z',
       },
       plan: preRemovalPlan(),
-    }));
+    })));
 
     const loaded = loadSession('legacy-research', workspace);
     expect(loaded).not.toBeNull();

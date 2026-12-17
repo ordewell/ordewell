@@ -12,6 +12,7 @@ import { mintSessionId } from './sessionId';
 import { lastOpenedTimes } from './sessionOpened';
 import { getSessionsDir, idSegment } from './sessionDir';
 import { sessionTrimmedAt } from './sessionTrim';
+import { distrustPlan, isSealed, sealJson, withoutSeal } from './sessionSeal';
 
 export { idSegment };
 
@@ -221,7 +222,7 @@ export function saveSession(plan: LegacyPlanState, goal: string, baseDir?: strin
   const filename = sessionFilename(meta);
   const filePath = path.join(sessionsDir, filename);
 
-  writeFileAtomic(filePath, JSON.stringify(session));
+  writeFileAtomic(filePath, sealJson(JSON.stringify(session)));
   dropOtherFiles(sessionsDir, meta, filename);
 
   return meta;
@@ -232,7 +233,7 @@ export function saveChildSession(plan: LegacyPlanState, goal: string, place: Chi
   ensureStateDirIgnoredOnce(place.baseDir);
   const { meta, researchLog, session } = sessionData(plan, goal, place.sessionId);
   saveResearchLog(researchLog, researchLogPath(place.sessionId, place.baseDir, place.rootSessionId));
-  writeFileAtomic(childSessionPath(place), JSON.stringify(session));
+  writeFileAtomic(childSessionPath(place), sealJson(JSON.stringify(session)));
   return meta;
 }
 
@@ -329,20 +330,28 @@ function moveAside(sessionsDir: string, file: string, reason: string, logger: IL
   return null;
 }
 
+/** A session's file as read: `sealed` when Ordewell wrote it on this machine (see `sessionSeal`). */
+interface SessionFile {
+  file: string;
+  session: SessionData;
+  sealed: boolean;
+}
+
 /**
  * A session is read from the file named for it when there is one; a renamed
  * file is still found by what it holds. Of several files holding the id, as
  * older versions could leave, the one saved last is the session; the rest are
  * what a save would have removed.
  */
-function sessionFiles(sessionsDir: string, sessionId: string, logger: ILogger): { file: string; session: SessionData }[] {
+function sessionFiles(sessionsDir: string, sessionId: string, logger: ILogger): SessionFile[] {
   const files = fs.readdirSync(sessionsDir).filter((f) => f.endsWith('.json'));
   const endings = filenameEndings(sessionId);
   const named = files.filter((f) => endings.some((ending) => f.endsWith(ending)));
-  const holding = (candidates: string[]): { file: string; session: SessionData }[] => candidates.flatMap((file) => {
+  const holding = (candidates: string[]): SessionFile[] => candidates.flatMap((file) => {
     try {
-      const session = JSON.parse(fs.readFileSync(path.join(sessionsDir, file), 'utf-8')) as SessionData;
-      return session.meta.id === sessionId ? [{ file, session }] : [];
+      const text = fs.readFileSync(path.join(sessionsDir, file), 'utf-8');
+      const session = withoutSeal(JSON.parse(text) as SessionData);
+      return session.meta.id === sessionId ? [{ file, session, sealed: isSealed(text) }] : [];
     } catch (err: unknown) {
       logger.warn('sessionStore', `failed to read session file ${file}; skipping`, err);
       return [];
@@ -368,7 +377,9 @@ export function forgetSavedRun(sessionId: string, runId: string, opts: { merged:
   const plan = { ...found.session.plan };
   delete plan.isolation;
   if (opts.merged) plan.mergedRun = runId;
-  writeFileAtomic(path.join(sessionsDir, found.file), JSON.stringify({ ...found.session, plan }));
+  // Sealed only if it was: a sweep's rewrite must not vouch for a file this machine did not write.
+  const json = JSON.stringify({ ...found.session, plan });
+  writeFileAtomic(path.join(sessionsDir, found.file), found.sealed ? sealJson(json) : json);
   return true;
 }
 
@@ -406,7 +417,7 @@ export function hasSavedSession(sessionId: string, baseDir?: string): boolean {
   });
 }
 
-function findSessionFile(sessionsDir: string, sessionId: string, logger: ILogger): { file: string; session: SessionData } | null {
+function findSessionFile(sessionsDir: string, sessionId: string, logger: ILogger): SessionFile | null {
   return sessionFiles(sessionsDir, sessionId, logger)[0] ?? null;
 }
 
@@ -463,9 +474,22 @@ export function settleFromTaskLogs(plan: LegacyPlanState, logs: TaskLogLocation)
   });
 }
 
-/** What every load does to a saved session before anyone reads it. */
-function settledOnLoad(session: SessionData, researchLog: string, logs: TaskLogLocation, logger: ILogger, savedBy: string | undefined): { meta: SessionMeta; plan: LegacyPlanState } {
+/** Sessions already said to be unsealed: a sweep reads every session, every time, and a file it never saves stays unsealed. */
+const warnedUnsealed = new Set<string>();
+
+/**
+ * What every load does to a saved session before anyone reads it. A file this
+ * machine did not write is read for its tasks only (see `distrustPlan`).
+ */
+function settledOnLoad(session: SessionData, researchLog: string, logs: TaskLogLocation, logger: ILogger, savedBy: string | undefined, sealed: boolean): { meta: SessionMeta; plan: LegacyPlanState } {
   const plan = session.plan as LegacyPlanState;
+  if (!sealed) {
+    distrustPlan(plan, (what) => {
+      if (warnedUnsealed.has(session.meta.id)) return;
+      warnedUnsealed.add(session.meta.id);
+      logger.warn('sessionStore', `session ${session.meta.id} was not saved by Ordewell on this machine; ${what}`);
+    });
+  }
   restoreResearchLog(plan, session.meta.id, researchLog, logger);
   settleFromTaskLogs(plan, logs);
   failInterruptedTasks(plan.tasks, new Date().toISOString());
@@ -480,14 +504,17 @@ function settledOnLoad(session: SessionData, researchLog: string, logs: TaskLogL
 /** A child is read only through its root, and only when asked for (ADR-0055 D17). */
 export function loadChildSession(place: ChildSessionPlace, logger: ILogger = defaultLogger): { meta: SessionMeta; plan: LegacyPlanState } | null {
   let parsed: unknown;
+  let sealed: boolean;
   try {
-    parsed = JSON.parse(fs.readFileSync(childSessionPath(place), 'utf-8'));
+    const text = fs.readFileSync(childSessionPath(place), 'utf-8');
+    parsed = withoutSeal(JSON.parse(text) as object);
+    sealed = isSealed(text);
   } catch (err: unknown) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') logger.warn('sessionStore', `failed to read child session ${place.sessionId}`, err);
     return null;
   }
   const session = parsed as SessionData;
-  return isSessionMeta(session?.meta) ? settledOnLoad(session, researchLogPath(place.sessionId, place.baseDir, place.rootSessionId), place, logger, session.meta.id) : null;
+  return isSessionMeta(session?.meta) ? settledOnLoad(session, researchLogPath(place.sessionId, place.baseDir, place.rootSessionId), place, logger, session.meta.id, sealed) : null;
 }
 
 export function loadSession(sessionId: string, baseDir?: string, logger: ILogger = defaultLogger): { meta: SessionMeta; plan: LegacyPlanState } | null {
@@ -516,7 +543,7 @@ function loaded(sessionId: string, baseDir: string | undefined, logger: ILogger,
         return null;
       }
       const savedBy = naming ? ownerOnLoad(found.session.plan, sessionId, sessionsDir, found.file) : undefined;
-      const settled = settledOnLoad(found.session, researchLogPath(sessionId, baseDir), { baseDir: baseDir ?? process.cwd(), sessionId }, logger, savedBy);
+      const settled = settledOnLoad(found.session, researchLogPath(sessionId, baseDir), { baseDir: baseDir ?? process.cwd(), sessionId }, logger, savedBy, found.sealed);
       return { ...settled, meta: withTrimmedAt(settled.meta, baseDir) };
     }
   } catch (err: unknown) {
