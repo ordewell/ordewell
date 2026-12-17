@@ -1175,3 +1175,127 @@ describe.skipIf(!hasGit)('WorktreeIsolation never deletes work that has not land
     expect(git(root, 'show', `ordewell-preserved/${run.id}/1-record-lost:unsaved.txt`)).toBe('the runner wrote this');
   });
 });
+describe.skipIf(!hasGit)('WorktreeIsolation when Windows holds a worktree directory', () => {
+  function lockedIsolation(opts: { platform?: NodeJS.Platform; errorCode?: string } = {}) {
+    let locked = false;
+    const warnings: string[] = [];
+    const rmCalls: { dir: string; rmOpts: Parameters<NonNullable<WorktreeIsolationDeps['rmImpl']>>[1] }[] = [];
+    const errorCode = opts.errorCode ?? 'EBUSY';
+    const execFileImpl: GitExecFn = async (file, args, execOpts) => {
+      if (locked && args[0] === 'worktree' && args[1] === 'remove') {
+        throw Object.assign(new Error(`unlink failed: ${errorCode}`), { stderr: `unlink failed: ${errorCode}`, code: 1 });
+      }
+      const { stdout, stderr } = await execFileAsync(file, args, { cwd: execOpts.cwd, env: execOpts.env });
+      return { stdout: String(stdout), stderr: String(stderr) };
+    };
+    const rmImpl: NonNullable<WorktreeIsolationDeps['rmImpl']> = async (dir, rmOpts) => {
+      rmCalls.push({ dir, rmOpts });
+      if (locked) {
+        throw Object.assign(new Error(`${errorCode}: resource busy or locked, rmdir '${dir}'`), { code: errorCode });
+      }
+      rmSync(dir, rmOpts);
+    };
+    const iso = create({
+      config: fakeConfig({ worktreeIsolation: true }),
+      platform: opts.platform ?? 'win32',
+      execFileImpl,
+      rmImpl,
+      warn: (message) => warnings.push(message),
+    });
+    return {
+      iso,
+      warnings,
+      rmCalls,
+      lock: () => { locked = true; },
+      unlock: () => { locked = false; },
+    };
+  }
+
+  it.each(['EBUSY', 'EPERM', 'ENOTEMPTY'])('retries %s on Windows and leaves a still-held worktree for later cleanup with a clear message', async (errorCode) => {
+    const root = repo();
+    const { iso, warnings, rmCalls, lock, unlock } = lockedIsolation({ errorCode });
+    const run = await iso.startRun(root);
+    const { cwd } = await iso.prepare(task(1, 'Locked'), run);
+    writeFileSync(join(cwd, 'edit.txt'), 'kept work\n');
+
+    lock();
+    const removal = await iso.release(run, 'task-1', { keep: false });
+
+    expect(removal.refused).toEqual([]);
+    expect(removal.preserved).toEqual([expect.objectContaining({ branch: `ordewell-preserved/${run.id}/1-locked` })]);
+    expect(rmCalls).toEqual([{ dir: cwd, rmOpts: { recursive: true, force: true, maxRetries: 10, retryDelay: 100 } }]);
+    expect(existsSync(cwd)).toBe(true);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(cwd);
+    expect(warnings[0]).toContain('later cleanup');
+
+    unlock();
+    const pruned = await iso.pruneOrphans(run);
+    expect(pruned.refused).toEqual([]);
+    expect(existsSync(cwd)).toBe(false);
+    expect(worktreePaths(root)).toEqual([root]);
+  });
+
+  it('never follows links while removing, even when EBUSY leaves the worktree for later cleanup', async () => {
+    const root = repo();
+    const outside = realpath(mkdtempSync(join(tmpdir(), 'ordewell-wt-outside-')));
+    roots.push(outside);
+    mkdirSync(join(outside, 'nested'), { recursive: true });
+    writeFileSync(join(outside, 'nested', 'theirs.txt'), 'keep\n');
+    const { iso, warnings, lock, unlock } = lockedIsolation({ errorCode: 'EBUSY' });
+    const run = await iso.startRun(root);
+    const { cwd } = await iso.prepare(task(1, 'Locked Links'), run, 'fresh', { readOnly: true });
+    symlinkSync(outside, join(cwd, 'linked-outside'), process.platform === 'win32' ? 'junction' : 'dir');
+
+    lock();
+    await iso.release(run, 'task-1', { keep: false });
+
+    expect(warnings).toHaveLength(1);
+    expect(lexists(join(cwd, 'linked-outside'))).toBe(false);
+    expect(existsSync(join(outside, 'nested', 'theirs.txt'))).toBe(true);
+
+    unlock();
+    await iso.pruneOrphans(run);
+    expect(existsSync(cwd)).toBe(false);
+    expect(existsSync(join(outside, 'nested', 'theirs.txt'))).toBe(true);
+  });
+
+  it('does not fail landing or removal sweeps when Windows holds a merged worktree, and cleans it up once unlocked', async () => {
+    const root = repo();
+    const { iso, warnings, lock, unlock } = lockedIsolation({ errorCode: 'EBUSY' });
+    const run = await iso.startRun(root);
+    const t = task(1, 'Landed');
+    const { cwd } = await iso.prepare(t, run);
+    writeFileSync(join(cwd, 'landed.txt'), 'landed\n');
+
+    lock();
+    expect(await iso.integrate(t, run)).toBe('merged');
+    expect(existsSync(cwd)).toBe(true);
+    expect(warnings).toHaveLength(1);
+
+    expect(await iso.removeLandedWorktrees(run, [t.id])).toEqual([]);
+    expect(existsSync(cwd)).toBe(true);
+
+    unlock();
+    expect(await iso.removeLandedWorktrees(run, [t.id])).toEqual([t.id]);
+    expect(existsSync(cwd)).toBe(false);
+  });
+
+  it('still throws non-busy errors on Windows and busy errors on non-Windows platforms', async () => {
+    const root = repo();
+    const winAccess = lockedIsolation({ platform: 'win32', errorCode: 'EACCES' });
+    const runWin = await winAccess.iso.startRun(root);
+    await winAccess.iso.prepare(task(1, 'NonBusy'), runWin);
+    winAccess.lock();
+    await expect(winAccess.iso.release(runWin, 'task-1', { keep: false })).rejects.toThrow(/EACCES/);
+    expect(winAccess.warnings).toEqual([]);
+
+    const linuxBusy = lockedIsolation({ platform: 'linux', errorCode: 'EBUSY' });
+    const runLinux = await linuxBusy.iso.startRun(root);
+    await linuxBusy.iso.prepare(task(2, 'LinuxBusy'), runLinux);
+    linuxBusy.lock();
+    await expect(linuxBusy.iso.release(runLinux, 'task-2', { keep: false })).rejects.toThrow(/EBUSY/);
+    expect(linuxBusy.rmCalls[0]?.rmOpts).toEqual({ recursive: true, force: true });
+    expect(linuxBusy.warnings).toEqual([]);
+  });
+});

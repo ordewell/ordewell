@@ -71,6 +71,10 @@ export interface WorktreeIsolationDeps {
   config: Pick<IConfig, 'worktreeIsolation' | 'worktreeSetupCommand' | 'workspaceRepos' | 'worktreeLinks'>;
   /** Test seam: every git invocation goes through this. */
   execFileImpl?: GitExecFn;
+  /** Test seam: every recursive directory removal goes through this. */
+  rmImpl?: (dir: string, opts: fs.RmOptions) => Promise<void>;
+  /** Called when a non-fatal cleanup warning occurs (for example, a Windows-locked worktree left for later cleanup). */
+  warn?: (message: string) => void;
   /** Every git call of this isolation runs with hooks off: what it lands came from a container (ADR-0059 L6). */
   noHooks?: boolean;
   resolvePath?: () => Promise<string>;
@@ -78,6 +82,14 @@ export interface WorktreeIsolationDeps {
   mintRunId?: () => string;
   /** Whether the commits Ordewell writes end with the Planned-with trailer; read as each is written, so a change reaches the next landing. */
   plannedWith?: () => boolean;
+}
+
+const WINDOWS_BUSY_ERRORS = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY']);
+
+function isWindowsBusyError(err: unknown, platform: NodeJS.Platform): boolean {
+  if (platform !== 'win32' || !(err instanceof Error)) return false;
+  const code = (err as NodeJS.ErrnoException).code;
+  return code !== undefined && WINDOWS_BUSY_ERRORS.has(code);
 }
 
 const INTEGRATION_DIR = 'integration';
@@ -447,6 +459,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   private readonly resolvePath: () => Promise<string>;
   private readonly platform: NodeJS.Platform;
   private readonly mintRunId: () => string;
+  private readonly rmImpl?: (dir: string, opts: fs.RmOptions) => Promise<void>;
+  private readonly warn: (message: string) => void;
 
   private readonly gitInvoker: GitInvoker;
   private readonly locks = new IsolationLocks();
@@ -459,6 +473,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     this.gitInvoker = { exec: deps.noHooks ? withoutHooks(exec) : exec, resolvePath: this.resolvePath };
     this.platform = deps.platform ?? process.platform;
     this.mintRunId = deps.mintRunId ?? (() => randomBytes(4).toString('hex'));
+    this.rmImpl = deps.rmImpl;
+    this.warn = deps.warn ?? ((message) => console.warn(message));
   }
 
   taskDiff(run: IsolationRun, taskId: string, options: TaskDiffRead): Promise<TaskDiffResult> {
@@ -983,11 +999,12 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
         return removal;
       }
     }
+    let allRemoved = true;
     for (const { repo, worktree, target } of found) {
-      if (target.worktree) await this.removeWorktreeDir(run, repo, worktree, target.linked);
+      if (target.worktree && !(await this.removeWorktreeDir(run, repo, worktree, target.linked))) allRemoved = false;
     }
     for (const repo of run.repos) await this.tryGit(repo.root, ['branch', '-D', names.branch]);
-    await this.removeTaskWorkspace(run, names.dir);
+    if (allRemoved) await this.removeTaskWorkspace(run, names.dir);
     return removal;
   }
 
@@ -1309,12 +1326,13 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       for (const taskId of taskIds) {
         const record = run.tasks[taskId];
         if (!record || !(await this.landedWorktreeOnly(run, record))) continue;
+        let allRemoved = true;
         for (const repo of run.repos) {
           const entry = record.repos[repo.path];
-          if (entry) await this.removeWorktreeDir(run, repo, entry.worktree, entry.linked);
+          if (entry && !(await this.removeWorktreeDir(run, repo, entry.worktree, entry.linked))) allRemoved = false;
         }
-        await this.removeTaskWorkspace(run, record.workspace);
-        removed.push(taskId);
+        if (allRemoved && !(await this.removeTaskWorkspace(run, record.workspace))) allRemoved = false;
+        if (allRemoved) removed.push(taskId);
       }
       return removed;
     }));
@@ -1953,7 +1971,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       // The run is over and no task of it runs (the caller refuses a live one), so nothing reads its snapshots any more.
       // Cleared and retried as a task workspace is; one that still will not go holds no work (a checkout of a commit the
       // repo has), so it is left rather than cutting the rest of the discard short.
-      await removeSnapshots(this.runRoot(run), (dir) => clearImmutableFlags(this.platform, dir), (dir) => this.removeDir(dir)).catch(() => undefined);
+      await removeSnapshots(this.runRoot(run), (dir) => clearImmutableFlags(this.platform, dir), async (dir) => { await this.removeDir(dir); }).catch(() => undefined);
       delete run.snapshotDigests;
       delete run.tipSnapshotDigests;
       if (opts.integration !== 'keep') {
@@ -2806,12 +2824,14 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
         return removal;
       }
     }
+    let allRemoved = true;
     for (const repo of run.repos) {
       const entry = record.repos[repo.path];
-      if (entry) await this.removeWorktreeDir(run, repo, entry.worktree, entry.linked);
+      if (entry && !(await this.removeWorktreeDir(run, repo, entry.worktree, entry.linked))) allRemoved = false;
       await this.tryGit(repo.root, ['branch', '-D', record.branch]);
     }
-    await this.removeTaskWorkspace(run, record.workspace);
+    if (allRemoved) await this.removeTaskWorkspace(run, record.workspace);
+    else if (isInside(this.runRoot(run), record.workspace) && fs.existsSync(record.workspace)) this.unlinkLinksUnder(record.workspace);
     if (opts.dropRecord) delete run.tasks[record.taskId];
     return removal;
   }
@@ -2874,21 +2894,35 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * links and the directories that held deeper repos. Links are unlinked
    * first, so removing the rest can never walk into the real workspace.
    */
-  private async removeTaskWorkspace(run: IsolationRun, dir: string): Promise<void> {
-    if (!isInside(this.runRoot(run), dir) || !fs.existsSync(dir)) return;
+  private async removeTaskWorkspace(run: IsolationRun, dir: string): Promise<boolean> {
+    if (!isInside(this.runRoot(run), dir) || !fs.existsSync(dir)) return true;
     this.unlinkLinksUnder(dir);
     clearImmutableFlags(this.platform, dir);
-    await this.removeDir(dir);
+    return this.removeDir(dir);
   }
 
   /**
    * Windows removes no directory a process works in, and a runner stopped
    * there a moment ago may still be going: taskkill ends it from another
-   * process. So there the removal waits for it, a while, before it gives up.
+   * process. So there the removal waits for it, a while, before it gives up;
+   * a directory still held after retries is left for a later cleanup rather
+   * than failing the task.
    */
-  private async removeDir(dir: string): Promise<void> {
-    if (this.platform === 'win32') await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    else fs.rmSync(dir, { recursive: true, force: true });
+  private async removeDir(dir: string): Promise<boolean> {
+    try {
+      if (this.platform === 'win32') {
+        await (this.rmImpl ?? fs.promises.rm)(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      } else if (this.rmImpl) {
+        await this.rmImpl(dir, { recursive: true, force: true });
+      } else {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+      return true;
+    } catch (err) {
+      if (!isWindowsBusyError(err, this.platform)) throw err;
+      this.warn(`Could not remove worktree directory ${dir} (${firstLine(err instanceof Error ? err.message : String(err))}), so it is left for a later cleanup.`);
+      return false;
+    }
   }
 
   private unlinkLinksUnder(dir: string): void {
@@ -2941,8 +2975,12 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
           if (!(await keep(repo, { worktree, linked, branch: null, name: entry, title: entry }, worktree))) kept = false;
         }
         if (!kept) continue;
-        for (const repo of run.repos) await this.removeWorktreeDir(run, repo, path.join(dir, repo.path), []);
-        await this.removeTaskWorkspace(run, dir);
+        let allRemoved = true;
+        for (const repo of run.repos) {
+          if (!(await this.removeWorktreeDir(run, repo, path.join(dir, repo.path), []))) allRemoved = false;
+        }
+        if (allRemoved) await this.removeTaskWorkspace(run, dir);
+        else if (isInside(this.runRoot(run), dir) && fs.existsSync(dir)) this.unlinkLinksUnder(dir);
       }
     }
     const taskBranches = Object.values(run.tasks).map((r) => r.branch);
@@ -2958,12 +2996,12 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     return removal;
   }
 
-  private async removeWorktreeDir(run: IsolationRun, repo: IsolationRepo, dir: string, linked: string[]): Promise<void> {
+  private async removeWorktreeDir(run: IsolationRun, repo: IsolationRepo, dir: string, linked: string[]): Promise<boolean> {
     // A link is no worktree: the way to the run's snapshot of a repo the task did not declare, which goes only with the run.
     if (isLink(dir)) {
       this.unlinkIfLink(dir);
       await this.tryGit(repo.root, ['worktree', 'prune']);
-      return;
+      return true;
     }
     // Links first, so no removal path can ever walk through one into the main
     // worktree's node_modules. A mirrored install is a real directory of links;
@@ -2992,13 +3030,15 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     // leads to. The walk enters no link, so it reaches nothing of the user's.
     if (this.platform === 'win32' && resolvesAsNamed(this.runRoot(run), dir)) this.unlinkLinksUnder(dir);
     await this.tryGit(repo.root, ['worktree', 'remove', '--force', dir]);
+    let removed = true;
     if (fs.existsSync(dir) && isInside(this.runRoot(run), dir)) {
       clearImmutableFlags(this.platform, dir);
-      await this.removeDir(dir);
+      removed = await this.removeDir(dir);
     }
     await this.tryGit(repo.root, ['worktree', 'prune']);
     // A deeper repo's worktree leaves the directories above it behind.
     for (let parent = path.dirname(dir); isInside(this.runRoot(run), parent); parent = path.dirname(parent)) this.removeIfEmpty(parent);
+    return removed;
   }
 
   private unlinkIfLink(target: string): void {

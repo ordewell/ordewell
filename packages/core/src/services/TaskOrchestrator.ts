@@ -595,7 +595,15 @@ export class TaskOrchestrator {
   static compose(options: TaskOrchestratorOptions): TaskOrchestrator {
     const store = options.store ?? new PlanStore();
     const output = options.output ?? new BufferedTaskOutputSource();
-    const git = options.isolation ?? createWorktreeIsolation({ config: options.config, ...(options.plannedWith ? { plannedWith: options.plannedWith } : {}), ...(options.execution ? { noHooks: true } : {}) });
+    const git = options.isolation ?? createWorktreeIsolation({
+      config: options.config,
+      ...(options.plannedWith ? { plannedWith: options.plannedWith } : {}),
+      ...(options.execution ? { noHooks: true } : {}),
+      warn: (message) => {
+        options.notifications.warn(message);
+        orchestrator.emit('onIsolationNotice', { level: 'warn', message });
+      },
+    });
     const leased = options.sessionHeld ? leasedIsolation(git, options.sessionHeld) : undefined;
     const isolation = leased ?? git;
     const workspaceRoot = options.workspaceRoot ?? (() => process.cwd());
