@@ -989,9 +989,11 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     }
     for (const { repo, worktree, target } of found) {
       const left = target.worktree ? await this.removeWorktreeDir(run, repo, worktree, target.linked) : null;
-      if (left) removal.refused.push({ worktree, reason: left });
+      if (left) {
+        removal.refused.push({ worktree, reason: left });
+        return removal;
+      }
     }
-    if (removal.refused.length > 0) return removal;
     for (const repo of run.repos) await this.tryGit(repo.root, ['branch', '-D', names.branch]);
     const left = await this.removeTaskWorkspace(run, names.dir);
     if (left) removal.refused.push({ worktree: names.dir, reason: left });
@@ -2818,11 +2820,14 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     for (const repo of run.repos) {
       const entry = record.repos[repo.path];
       const left = entry ? await this.removeWorktreeDir(run, repo, entry.worktree, entry.linked) : null;
-      if (left && entry) removal.refused.push({ task, worktree: entry.worktree, reason: left });
+      if (left && entry) {
+        // Nothing of the repos after it is touched: a refusal stops the removal where it is.
+        removal.refused.push({ task, worktree: entry.worktree, reason: left });
+        return removal;
+      }
       // The branch holds what the worktree may still hold, so it goes with the worktree.
       else await this.tryGit(repo.root, ['branch', '-D', record.branch]);
     }
-    if (removal.refused.length > 0) return removal;
     const left = await this.removeTaskWorkspace(run, record.workspace);
     if (left) {
       removal.refused.push({ task, worktree: record.workspace, reason: left });
@@ -2893,6 +2898,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    */
   private async removeTaskWorkspace(run: IsolationRun, dir: string): Promise<string | null> {
     if (!isInside(this.runRoot(run), dir) || !fs.existsSync(dir)) return null;
+    // Before anything walks it: a link on the way to `dir` leads the walk, and the removal, out of the run.
+    const stray = this.strayRefusal(run, dir);
+    if (stray) return stray;
     const stuck: string[] = [];
     this.unlinkLinksUnder(dir, stuck);
     const refusal = this.linkRefusal(run, dir, stuck);
@@ -2906,19 +2914,35 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * Why `dir` must not be removed: a link in it is still there, or cannot be
    * told from a folder. Git for Windows and `rm` walk a junction into what it
    * leads to and empty it, so a removal never goes on past one. Null when
-   * none is left or `dir` is gone. Only Windows walks the tree for links:
-   * elsewhere git never follows one, so the ones that would not unlink are
-   * all there is to report.
+   * none is left or `dir` is gone. A `dir` that does not lead where its name
+   * says is refused on every platform. Only Windows walks the tree for links:
+   * elsewhere git never follows one inside a worktree, so the ones that would
+   * not unlink are all there is to report.
    */
   private linkRefusal(run: IsolationRun, dir: string, stuck: string[]): string | null {
     const left = new Set(stuck);
-    if (this.platform === 'win32' && fs.existsSync(dir)) {
-      if (!resolvesAsNamed(this.runRoot(run), dir)) left.add(dir);
-      else for (const link of this.linksUnder(dir)) left.add(link);
-    }
+    if (this.strayRefusal(run, dir)) left.add(dir);
+    else if (this.platform === 'win32' && fs.existsSync(dir)) for (const link of this.linksUnder(dir)) left.add(link);
     if (left.size === 0) return null;
     const shown = [...left].slice(0, 3).join(', ');
     return `a link in the way was not removed, and removing the worktree would follow it into what it leads to (${shown}${left.size > 3 ? `, and ${left.size - 3} more` : ''})`;
+  }
+
+  /**
+   * Why `dir` must not be walked or removed: a link on the way to it, from the
+   * run's directories, leads elsewhere. A task can move the folder above its
+   * worktree and put a link in its place, so the name stays inside the run and
+   * the removal would delete what the user keeps beyond it. A link at `dir`
+   * itself is judged by the folder it stands in, since only the link goes.
+   * Null when `dir` is gone or leads where its name says.
+   */
+  private strayRefusal(run: IsolationRun, dir: string): string | null {
+    let at = dir;
+    try {
+      if (fs.lstatSync(dir).isSymbolicLink()) at = path.dirname(dir);
+    } catch { return null; }
+    if (resolvesAsNamed(this.runRoot(run), at)) return null;
+    return `${dir} does not lead where its name says, a link on the way to it leaves the run's directories, and removing it would follow that link`;
   }
 
   /** Every link under `dir`, entering none; a folder the walk cannot read is reported as if it were one. */
@@ -3025,6 +3049,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * the worktree is gone).
    */
   private async removeWorktreeDir(run: IsolationRun, repo: IsolationRepo, dir: string, linked: string[]): Promise<string | null> {
+    // Before any unlinking or walking, on every platform: a link above `dir` leads them out of the run.
+    const stray = this.strayRefusal(run, dir);
+    if (stray) return stray;
     // A link is no worktree: the way to the run's snapshot of a repo the task did not declare, which goes only with the run.
     if (isLink(dir)) {
       const unlinked: string[] = [];

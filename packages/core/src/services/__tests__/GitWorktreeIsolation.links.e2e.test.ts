@@ -1,10 +1,11 @@
 // Part of GitWorktreeIsolation: split by describe so CI's shards (vitest splits by file) balance. Helpers: gitWorktreeIsolationKit.ts
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { join } from 'path';
 import { fakeConfig, removeDir } from '../../testing';
-import { hasGit, create, task, roots, repo, worktreePaths } from './gitWorktreeIsolationKit';
+import { hasGit, create, task, roots, repo, worktreePaths, group, realpath, branches } from './gitWorktreeIsolationKit';
 
 afterEach(async () => {
   while (roots.length) await removeDir(roots.pop()!);
@@ -73,5 +74,50 @@ describe.skipIf(!hasGit)('removing a worktree never walks a link', () => {
     expect(removal.refused).toEqual([]);
     expect(existsSync(cwd)).toBe(false);
     expect(readFileSync(join(root, 'node_modules', 'left-pad', 'index.js'), 'utf8')).toBe('module.exports = 1;\n');
+  });
+
+  // A task owns its worktrees and can move the folder above them: the path stays lexically inside the run, and leads elsewhere.
+  it.skipIf(process.platform === 'win32')('removes nothing through a task workspace a task replaced with a link out of the run', async () => {
+    const dir = group();
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(dir);
+    const { cwd } = await iso.prepare({ ...task(1, 'Moved parent'), repos: ['api', 'web'] }, run);
+    const outside = realpath(mkdtempSync(join(tmpdir(), 'ordewell-outside-')));
+    roots.push(outside);
+    // A real worktree copy out there, so git itself would work in it, holding a file git ignores.
+    cpSync(cwd, join(outside, 'ws'), { recursive: true, verbatimSymlinks: true });
+    writeFileSync(join(outside, 'ws', 'api', '.env'), 'USER_DATA=1\n');
+    renameSync(cwd, cwd + '.moved');
+    symlinkSync(join(outside, 'ws'), cwd, 'dir');
+
+    const removal = await iso.release(run, 'task-1', { keep: false });
+
+    expect(removal.refused.length).toBeGreaterThan(0);
+    expect(readFileSync(join(outside, 'ws', 'api', '.env'), 'utf8')).toBe('USER_DATA=1\n');
+    expect(existsSync(join(outside, 'ws', 'web'))).toBe(true);
+    expect(run.tasks['task-1']).toBeDefined();
+  });
+
+  it('stops at the first repo that refuses, and removes nothing of the ones after it', async () => {
+    const dir = group();
+    const left: string[] = [];
+    let api = '';
+    const iso = create({
+      config: fakeConfig({ worktreeIsolation: true }), platform: 'win32',
+      unlink: (target: string) => { if (target.startsWith(join(api, 'api'))) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); left.push(target); },
+    });
+    const run = await iso.startRun(dir);
+    const { cwd } = await iso.prepare({ ...task(1, 'Two repos'), repos: ['api', 'web'] }, run);
+    api = cwd;
+    mkdirSync(join(cwd, 'api', 'src'));
+    symlinkSync(join(dir, 'api', 'README.md'), join(cwd, 'api', 'src', 'stuck'), 'file');
+
+    const removal = await iso.release(run, 'task-1', { keep: false });
+
+    expect(removal.refused).toHaveLength(1);
+    expect(removal.refused[0].worktree).toBe(join(cwd, 'api'));
+    expect(existsSync(join(cwd, 'web'))).toBe(true);
+    expect(branches(join(dir, 'web'))).toContain(run.tasks['task-1'].branch);
+    expect(run.tasks['task-1']).toBeDefined();
   });
 });
