@@ -105,6 +105,17 @@ describe('PlannerChangeApplier', () => {
     expect(result.recall).toEqual({ model: 'gpt-5-codex', effort: 'high', source: 'remembered' });
   });
 
+  it('restores a remembered pick made with no effort, on a cold switch, with none', async () => {
+    const store = new InMemoryPlannerChoiceStore({ provider: 'claude-code', model: 'claude-a', effort: 'high' });
+    store.memory.remember('codex', 'gpt-5-codex');
+    const { source, discovered } = catalogs({});
+
+    await new PlannerChangeApplier().apply({ provider: 'codex' }, { store, catalogs: source });
+
+    expect(discovered).toEqual([]);
+    expect(store.saves).toEqual([{ provider: 'codex', model: 'gpt-5-codex', effort: '' }]);
+  });
+
   it("waits for an agent's catalog on a cold switch whose remembered model only that catalog can tell from a vendor's slug", async () => {
     const store = new InMemoryPlannerChoiceStore({ provider: 'codex', model: 'gpt-5-codex', effort: '' });
     store.memory.remember('claude-code', 'gproxy/b-only');
