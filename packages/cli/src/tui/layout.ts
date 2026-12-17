@@ -2090,17 +2090,19 @@ export function approvalLayout(state: TuiState, request: ApprovalRequestView, sc
   const inner = Math.max(1, cols - 2);
   const wrapped = (lines: string[]): string[] => lines.flatMap((line) => wrap(line, inner));
   const queued = state.pendingApprovals.length;
-  const head = wrapped([APPROVAL_HEADLINE[request.kind], '', `  ${style.yellow(request.subject)}`, '']);
+  // The request's text is the model's: an erase left in it could draw a
+  // harmless command over the one a yes runs, however it reached the state.
+  const head = wrapped([APPROVAL_HEADLINE[request.kind], '', `  ${style.yellow(sanitize(request.subject))}`, '']);
   const foot = wrapped([
     ...(request.body ? [''] : []),
     // Disambiguates the `external_path` case: an auto-tier command like
     // `cat` touching an outside path reads identically to a plain
     // `read_file` without it.
-    ...(request.detail ? [style.grey(request.detail), ''] : []),
+    ...(request.detail ? [style.grey(sanitize(request.detail)), ''] : []),
     // The grant is wider than the request, so name it rather than letting
     // the user discover it when the next call silently does not prompt. A
     // start is asked every time (ADR-0029), so it grants nothing more.
-    ...(request.kind === 'task_start' ? [] : [style.grey(`Approving also allows ${request.scope} for the rest of this session.`)]),
+    ...(request.kind === 'task_start' ? [] : [style.grey(`Approving also allows ${sanitize(request.scope)} for the rest of this session.`)]),
     ...(queued > 0 ? [style.grey(`${queued} more waiting.`)] : []),
     '',
     // ESC is not "deny" while a turn is in flight — it kills the turn and

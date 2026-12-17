@@ -1,4 +1,5 @@
 import { reconcileApprovals, type ApprovalRequestMessage } from '@ordewell/core';
+import { sanitize } from '../ansi';
 import type { Key } from '../keys';
 import type { ApprovalRequestView, TuiState } from '../state';
 import { approvalScrollMax, bodyRows } from '../layout';
@@ -10,12 +11,28 @@ import { clamp, step, type Step } from './shared';
  * one at a time keeps the modal honest about what is actually waiting. The open
  * modal is itself the head of the queue, hence the id check against both.
  */
-export function enqueueApproval(state: TuiState, request: ApprovalRequestView): TuiState {
+export function enqueueApproval(state: TuiState, raw: ApprovalRequestView): TuiState {
+  const request = readable(raw);
   const open = state.overlay?.kind === 'approval' ? state.overlay.request : null;
   if (open?.id === request.id) return state;
   if (state.pendingApprovals.some((p) => p.id === request.id)) return state;
   if (open) return { ...state, pendingApprovals: [...state.pendingApprovals, request] };
   return { ...state, overlay: { kind: 'approval', request } };
+}
+
+/**
+ * A request's text as the card may show it. The planner's model chose it, and
+ * a cursor move or an erase in it would draw a harmless command over the one a
+ * yes runs, so nothing a terminal acts on is kept from the moment it arrives.
+ */
+function readable(request: ApprovalRequestView): ApprovalRequestView {
+  return {
+    ...request,
+    subject: sanitize(request.subject),
+    scope: sanitize(request.scope),
+    ...(request.detail ? { detail: sanitize(request.detail) } : {}),
+    ...(request.body ? { body: sanitize(request.body) } : {}),
+  };
 }
 
 /** Retire a request answered elsewhere (another surface, or the planner's timeout). */
