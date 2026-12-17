@@ -12,12 +12,24 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 - In the desktop app, a task tab's Details view now offers **Open patch** for
   a handoff with a saved patch, as the task's chat and card do (#455).
+- In the desktop app, `http://` links in the planner chat, a task chat and
+  file previews now open in your browser, as `https://` links do (#465).
+- In the desktop app, clicking a notification from another session now opens
+  that session before showing its task or planner (#460).
+- In the terminal app, a link whose text shows a different web address than
+  the one it opens is no longer clickable on its text; the real address after
+  it still is. A web address with non-English letters is now clickable where
+  it is shown (#464).
 - The terminal session picker now shows when a run is live and how many
   tasks have finished when the daemon reports progress.
 - In VS Code, the session pickers (**Ordewell: Load Session** and `/sessions`)
   now show the same session status words as the terminal app and the desktop
   app: `started` instead of `approved`, `settled` for completed sessions, and
   `Running` when a session's run is live (#458).
+- In the desktop Sessions sidebar, a session that is not open now reads
+  *Failed* when its run ended on a failed task, and *Needs you* when an
+  approval, question, checkpoint or usage-limit hold waits in it, instead of
+  Started or Running.
 
 ## [0.17.4] - 2026-12-16
 

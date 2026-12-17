@@ -124,6 +124,27 @@ describe('parseSessions', () => {
     expect(rows?.find((row) => row.id === 'old-daemon')).not.toHaveProperty('run');
   });
 
+  it("keeps the daemon's word that something waits, and whether it is a failure, only with a whole count", () => {
+    const at = { status: 'approved', taskCount: 2, updatedAt: '2026-11-03T00:00:00Z' };
+    const rows = parseSessions([
+      { id: 'failed', ...at, needsYou: { count: 2, failed: true } },
+      { id: 'waits', ...at, needsYou: { count: 1 } },
+      { id: 'odd-failed', ...at, needsYou: { count: 1, failed: 'yes' } },
+      { id: 'none', ...at, needsYou: { count: 0 } },
+      { id: 'odd-count', ...at, needsYou: { count: '1' } },
+      { id: 'old-daemon', ...at },
+    ]);
+    expect(Object.fromEntries((rows ?? []).map((row) => [row.id, row.needsYou]))).toEqual({
+      failed: { count: 2, failed: true },
+      waits: { count: 1 },
+      'odd-failed': { count: 1 },
+      none: undefined,
+      'odd-count': undefined,
+      'old-daemon': undefined,
+    });
+    expect(rows?.find((row) => row.id === 'old-daemon')).not.toHaveProperty('needsYou');
+  });
+
   it('answers undefined for anything but a session list', () => {
     expect(parseSessions({ sessions: [] })).toBeUndefined();
     expect(parseSessions([{ goal: 'no id' }])).toBeUndefined();
