@@ -335,4 +335,24 @@ describe('renderMarkdown — streaming and nesting', () => {
       style.enabled = false;
     }
   });
+
+  it('links no URL that carries a username or password, and still links ordinary ones', () => {
+    style.enabled = true;
+    try {
+      for (const source of [
+        '[docs](https://user:pass@example.com/path)',
+        '[docs](https://user@example.com/path)',
+        'See https://user:pass@example.com/path today',
+      ]) {
+        const [line] = md(source, 80);
+        expect(line, source).not.toContain('\x1b]8;');
+      }
+
+      const [plain] = md('[docs](https://example.com/path) and https://example.org/x', 80);
+      expect(inkOf(plain, 'docs').link).toBe('https://example.com/path');
+      expect(inkOf(plain, 'https://example.org/x').link).toBe('https://example.org/x');
+    } finally {
+      style.enabled = false;
+    }
+  });
 });
