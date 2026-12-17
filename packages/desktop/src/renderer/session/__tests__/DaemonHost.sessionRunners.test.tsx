@@ -277,6 +277,33 @@ describe('a new session\'s runner list (ADR-0086)', () => {
     }
   });
 
+  // The held switch waits for the runners and settings a new session's list is
+  // built on, never for the model catalog a sweep under way is still reading.
+  it('settles a switch-on in a new session while a Refresh still waits on the model catalog', async () => {
+    const world = runnersDaemon();
+    const models = world.daemon.answers['models.list'];
+    const catalog = deferred();
+    const { host, shown } = await window_();
+    world.daemon.answers['models.list'] = async (params, body) => {
+      await catalog.promise;
+      return typeof models === 'function' ? models(params, body) : models;
+    };
+    const refreshing = host.handle({ type: 'refreshModels', rediscover: true });
+    await flush();
+
+    let answer: boolean | undefined;
+    const choosing = host.chooseRunner(host.sessionId, 'codex', false).then((on) => { answer = on; });
+    await act(() => Promise.race([choosing, new Promise((resolve) => setTimeout(resolve, 500))]));
+
+    try {
+      expect(answer).toBe(false);
+      expect(shown()).toEqual(['claude-code', 'opencode']);
+    } finally {
+      catalog.resolve();
+      await act(async () => { await Promise.all([refreshing, choosing]); });
+    }
+  });
+
   it('sends no list when none was toggled, so the session takes the default', async () => {
     const world = runnersDaemon();
     const { host } = await window_();

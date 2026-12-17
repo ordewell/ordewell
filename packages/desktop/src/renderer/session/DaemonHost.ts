@@ -1970,9 +1970,11 @@ export class DaemonHost {
     if (sessionId === this.sessionId && this.fresh) {
       const held = this.heldRunners;
       // In the order clicked: a switch-on waits for its sign-in to be asked
-      // again, which a switch-off clicked after it must not overtake.
+      // again, which a switch-off clicked after it must not overtake. It is
+      // built on the runners and settings read for this session, never on the
+      // model catalog a detection under way may still be reading.
       const switching = this.heldSwitches.catch(() => undefined)
-        .then(() => this.agents.settled())
+        .then(() => this.agents.plannerSettled())
         .then(async () => {
           if (enabled) await this.refuseBlockedRunner(runnerId);
           return this.holdRunner(held, sessionId, runnerId, enabled);
