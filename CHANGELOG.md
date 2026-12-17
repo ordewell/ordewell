@@ -10,6 +10,8 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- In the desktop app, `http://` links in the planner chat, a task chat and
+  file previews now open in your browser, as `https://` links do (#465).
 - In the desktop app, clicking a notification from another session now opens
   that session before showing its task or planner (#460).
 - In the terminal app, a link whose text shows a different web address than

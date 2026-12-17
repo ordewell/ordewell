@@ -226,10 +226,10 @@ describe('the PDF viewer', () => {
   });
 
   it('says so when the shell will not open a link', async () => {
-    (window as unknown as { ordewell: unknown }).ordewell = { shell: { openExternal: async () => ({ ok: false, message: 'Only https pages open from here.' }) } };
+    (window as unknown as { ordewell: unknown }).ordewell = { shell: { openExternal: async () => ({ ok: false, message: 'Only web pages open from here.' }) } };
     mount(() => fakeDocument([LETTER], { 1: [{ url: 'http://example.com/', left: 0, top: 0, width: 50, height: 50 }] }));
     fireEvent.click(await screen.findByRole('link', { name: 'Open http://example.com/' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Only https pages open from here.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only web pages open from here.');
   });
 
   it('reads the file again when the window comes back, and shows it anew only if it changed', async () => {
