@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { IsolationRun } from '../interfaces/IWorktreeIsolation';
 import { STATE_DIR } from '../utils/fsHelpers';
+import { isRunId } from './isolationRecord';
 
 /*
  * The state root, apart from the code root (ADR-0055 D11). Not in
@@ -18,8 +19,51 @@ export function worktreesDirOf(stateRoot: string): string {
   return path.join(stateRoot, STATE_DIR, 'worktrees');
 }
 
+/**
+ * The folder a run keeps its worktrees in under the live state root, checked:
+ * `runId` must be a plain name that leaves that root's worktrees folder by
+ * nothing. Throws otherwise, since every path of the run is built from it.
+ */
+export function runRootFor(stateRoot: string, runId: string): string {
+  const dir = worktreesDirOf(stateRoot);
+  const root = path.join(dir, runId);
+  if (!isRunId(runId) || path.dirname(root) !== dir) throw new Error(`Refused a run id that is not a plain name: ${JSON.stringify(runId)}.`);
+  return root;
+}
+
 function resolved(p: string): string {
   try { return fs.realpathSync.native(p); } catch { return path.resolve(p); }
+}
+
+/** The file system's name for `p`, or for the nearest folder above it that exists with the rest of `p` on it. */
+function realOrNearest(p: string): string {
+  const rest: string[] = [];
+  for (let at = path.resolve(p); ; at = path.dirname(at)) {
+    try { return path.join(fs.realpathSync.native(at), ...rest); } catch { /* not there: try the folder above */ }
+    if (path.dirname(at) === at) return path.resolve(p);
+    rest.unshift(path.basename(at));
+  }
+}
+
+function strictlyInside(parent: string, child: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/**
+ * Whether the entry at `target` sits strictly inside the worktrees folder of
+ * `stateRoot`, as the file system resolves both, and that folder inside the
+ * state root itself, so neither `.ordewell` nor `.ordewell/worktrees` can be
+ * a link out. The entry is judged where it stands, not where a link there
+ * leads: a removal takes the link, never what it leads to. The last check
+ * before anything is removed; false when in doubt.
+ */
+export function removableUnder(stateRoot: string, target: string): boolean {
+  if (!path.isAbsolute(stateRoot) || !path.isAbsolute(target)) return false;
+  const dir = realOrNearest(worktreesDirOf(stateRoot));
+  if (!strictlyInside(realOrNearest(stateRoot), dir)) return false;
+  const at = path.resolve(target);
+  return strictlyInside(dir, path.join(realOrNearest(path.dirname(at)), path.basename(at)));
 }
 
 /**

@@ -35,6 +35,7 @@ import type {
   UncommittedOverlap,
 } from '../interfaces/IWorktreeIsolation';
 import { discardChildRun } from './childRuns';
+import { refusedRunLine, savedRunFault } from './savedRunCheck';
 import { describeMergeResult, repairedLanded } from './mergeResultNotice';
 import type { ChildSessionPlace } from '../utils/sessionStore';
 import { quotedList } from '../utils/quotedList';
@@ -627,8 +628,12 @@ export class IsolationRunController {
     // no other session's file holds it (`ownerOfSavedRun`); one that still names
     // none came from no session's file or from one of several, so nothing shows
     // it is this one's, and it is left alone too.
-    const foreign = !!state && !!own && state.run.session !== own;
-    if (foreign) this.tell('info', state.run.session === undefined ? UNNAMED_RUN : FOREIGN_RUN);
+    // One that names this session but whose paths are not this workspace's own run folder is left alone too: it is no run this session made.
+    const another = !!state && !!own && state.run.session !== own;
+    const fault = state && !another ? savedRunFault(state.run, { workspaceRoot: this.workspaceRoot(), ...(this.stateRoot !== undefined ? { stateRoot: this.stateRoot } : {}) }) : null;
+    const foreign = another || fault !== null;
+    if (another) this.tell('info', state.run.session === undefined ? UNNAMED_RUN : FOREIGN_RUN);
+    else if (state && fault !== null) this.tell('warn', refusedRunLine(state.run.id, fault));
     this.run = foreign ? null : state?.run ?? null;
     this.resolvers = foreign ? {} : { ...(state?.resolvers ?? {}) };
     this.merged = this.run ? null : mergedRun ?? null;

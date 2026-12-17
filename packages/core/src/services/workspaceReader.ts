@@ -22,6 +22,7 @@ import { repoRootOf, SELF_REPO } from './isolationRecord';
 import { integratedIn, landingsIn } from './LandingLedger';
 import { hasGitEntry, workspaceRepoGroup } from './repoGroup';
 import { NEVER_SCANNED } from './worktreeBootstrap';
+import { savedRunFault } from './savedRunCheck';
 import { stateRootOf } from './stateRoot';
 import {
   allowedPath, diffWithoutRecord, readLandedDiff, readOnlyGitArgs, readSavedPatch, readTaskDiff, taskForkPoint,
@@ -316,7 +317,11 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
   function savedRun(workspace: string, sessionId: string): { plan: LegacyPlanState; run: IsolationRun | undefined } {
     const loaded = readSession(sessionId, workspace);
     if (!loaded) gone(`No session "${sessionId}" is saved in this workspace.`);
-    return { plan: loaded.plan, run: loaded.plan.isolation?.run };
+    const run = loaded.plan.isolation?.run;
+    // Every path read below is anchored to the record's roots, so they are held to this workspace's first.
+    const fault = run ? savedRunFault(run, { workspaceRoot: workspace }) : null;
+    if (fault) gone(`The run session "${sessionId}" saved is not one of this workspace's: ${fault}.`);
+    return { plan: loaded.plan, run };
   }
 
   function runOf(target: ReadTarget, repo: string): { run: IsolationRun; repo: IsolationRun['repos'][number] } {

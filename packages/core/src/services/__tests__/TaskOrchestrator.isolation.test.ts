@@ -1636,7 +1636,7 @@ describe('TaskOrchestrator with worktree isolation', () => {
       expect(orchestrator.runs.taskIsolation('t1')).toMatchObject({ state: 'integrated' });
     });
 
-    it('gives up the integration branch of a run it cannot continue only where the user has merged it', async () => {
+    it('leaves alone a run whose record names another workspace, and starts its own', async () => {
       const { orchestrator, isolation, spawnedCwd } = setup({ workspace: '/repo' });
       const run = {
         id: 'old', workspaceRoot: '/elsewhere/repo', shared: [], sharedRepos: [],
@@ -1649,7 +1649,9 @@ describe('TaskOrchestrator with worktree isolation', () => {
       await orchestrator.approveReview();
 
       expect(spawnedCwd('t2')).toBe('/fake-worktrees/run1/2-t2');
-      expect(isolation.calls.filter((c) => c.op === 'discard')).toEqual([{ op: 'discard', integration: 'delete-merged' }]);
+      // Its paths are another workspace's: nothing there is pruned or discarded from here.
+      expect(isolation.calls.map((c) => c.op)).not.toContain('pruneOrphans');
+      expect(isolation.calls.filter((c) => c.op === 'discard')).toEqual([]);
     });
 
     it('tells the user when pruning found unlanded work in an active worktree', async () => {

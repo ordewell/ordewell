@@ -127,6 +127,8 @@ import {
   createIsolationPreview,
   createWorktreeIsolation,
   discardChildRuns,
+  refusedRunLine,
+  savedRunFault,
   type IIsolationPreview,
   type IsolationPreview,
   inProcessProvider,
@@ -2418,6 +2420,12 @@ function ownRun(sessionId: string, workspace: string): { run: IsolationRun; plan
   const saved = loadSession(sessionId, workspace);
   const run = saved?.plan.isolation?.run;
   if (!saved || !run || run.session !== sessionId) return null;
+  // A record whose paths are not this workspace's own run folder is no run of the session's: the delete leaves it as it is.
+  const fault = savedRunFault(run, { workspaceRoot: workspace });
+  if (fault) {
+    console.warn(refusedRunLine(run.id, fault));
+    return null;
+  }
   return { run, plan: saved.plan };
 }
 

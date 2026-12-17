@@ -4,6 +4,7 @@ import * as path from 'path';
 import type { IsolationRun } from '../interfaces/IWorktreeIsolation';
 import { git, isAncestor, tryGit, type GitInvoker } from './gitExec';
 import { integratedIn } from './LandingLedger';
+import { runRecordFault } from './savedRunCheck';
 import { stateRootOf } from './stateRoot';
 import { realPathOf } from '../utils/realPath';
 import type { HandoffChange, HandoffLanding, HandoffPatch } from '../models/Handoff';
@@ -434,6 +435,9 @@ export async function readTaskDiff(invoker: GitInvoker, run: IsolationRun, taskI
   // included: git run there could load a repository the task planted. Ordewell
   // runs no git in such a worktree (ADR-0046); the task's report is its result.
   if (record.readOnly) return taskDiffUnavailable('read-only', TASK_DIFF_READ_ONLY);
+  // What is read below is anchored to the record's roots: a record whose paths are not where Ordewell puts them is read nowhere.
+  const fault = runRecordFault(run);
+  if (fault) return taskDiffUnavailable('error', `Task diff is not available: the run's record is not one this workspace made (${fault}).`);
   if (options.path !== undefined && !allowedPath(options.path)) {
     return taskDiffUnavailable('error', REFUSED_PATH);
   }

@@ -411,7 +411,7 @@ describe('DELETE /api/sessions/:id', () => {
 
   it('discards a child\'s run first, and keeps the session when git could not let it go', async () => {
     const meta = saveSession(savedPlan as never, 'g', ws, 's1');
-    saveChildSession({ ...savedPlan, isolation: { run: { id: 'child-run', workspaceRoot: path.join(ws, 'gone'), stateRoot: ws, repos: [], shared: [], sharedRepos: [], tasks: {} }, resolvers: {} } } as never, 'sub', { baseDir: ws, rootSessionId: meta.id, sessionId: 'child' });
+    saveChildSession({ ...savedPlan, isolation: { run: { id: 'child-run', workspaceRoot: path.join(ws, '.ordewell', 'worktrees', 'parentrun', '1-gone'), stateRoot: ws, repos: [], shared: [], sharedRepos: [], tasks: {} }, resolvers: {} } } as never, 'sub', { baseDir: ws, rootSessionId: meta.id, sessionId: 'child' });
     vi.mocked(createWorktreeIsolation).mockReturnValueOnce({
       discard: vi.fn().mockResolvedValue({ preserved: [], refused: [{ worktree: '/w/child', reason: 'git said no' }] }),
     } as never);
