@@ -281,12 +281,12 @@ describe('a new session\'s runner list (ADR-0086)', () => {
   // built on, never for the model catalog a sweep under way is still reading.
   it('settles a switch-on in a new session while a Refresh still waits on the model catalog', async () => {
     const world = runnersDaemon();
-    const models = world.daemon.answers['models.list'];
+    const models = world.daemon.answers['models.list'] as ReturnType<typeof ok>;
     const catalog = deferred();
     const { host, shown } = await window_();
-    world.daemon.answers['models.list'] = async (params, body) => {
+    world.daemon.answers['models.list'] = async () => {
       await catalog.promise;
-      return typeof models === 'function' ? models(params, body) : models;
+      return models;
     };
     const refreshing = host.handle({ type: 'refreshModels', rediscover: true });
     await flush();
