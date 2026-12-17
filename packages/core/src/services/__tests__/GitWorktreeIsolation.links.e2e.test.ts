@@ -3,9 +3,9 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { fakeConfig, removeDir } from '../../testing';
-import { hasGit, create, task, roots, repo, worktreePaths, group, realpath, branches } from './gitWorktreeIsolationKit';
+import { hasGit, create, task, roots, repo, worktreePaths, group, realpath, branches, git, lexists } from './gitWorktreeIsolationKit';
 
 afterEach(async () => {
   while (roots.length) await removeDir(roots.pop()!);
@@ -119,5 +119,78 @@ describe.skipIf(!hasGit)('removing a worktree never walks a link', () => {
     expect(existsSync(join(cwd, 'web'))).toBe(true);
     expect(branches(join(dir, 'web'))).toContain(run.tasks['task-1'].branch);
     expect(run.tasks['task-1']).toBeDefined();
+  });
+
+  // The workspace itself can be the link: only the link goes, and nothing a walk could reach beyond it.
+  it.skipIf(process.platform === 'win32')('unlinks an unowned workspace that is a link, and walks nothing through it', async () => {
+    const dir = group();
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(dir);
+    const { cwd } = await iso.prepare({ ...task(1, 'Owned'), repos: ['api'] }, run);
+    const outside = realpath(mkdtempSync(join(tmpdir(), 'ordewell-outside-')));
+    roots.push(outside);
+    mkdirSync(join(outside, 'deep'));
+    writeFileSync(join(outside, 'keep.txt'), 'USER_DATA\n');
+    symlinkSync(join(outside, 'keep.txt'), join(outside, 'deep', 'nested'), 'file');
+    symlinkSync(outside, join(dirname(cwd), '9-stray'), 'dir');
+
+    const removal = await iso.discard(run, { integration: 'keep' });
+
+    expect(removal.refused).toHaveLength(0);
+    expect(lexists(join(dirname(cwd), '9-stray'))).toBe(false);
+    expect(lexists(join(outside, 'deep', 'nested'))).toBe(true);
+    expect(readFileSync(join(outside, 'keep.txt'), 'utf8')).toBe('USER_DATA\n');
+  });
+
+  it('stops an unowned cleanup at the first refusal, before later workspaces and the branch sweep', async () => {
+    const dir = group();
+    let first = '';
+    const iso = create({
+      config: fakeConfig({ worktreeIsolation: true }), platform: 'win32',
+      unlink: (target: string) => { if (target.startsWith(first)) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); },
+    });
+    const run = await iso.startRun(dir);
+    const one = await iso.prepare({ ...task(1, 'First'), repos: ['api'] }, run);
+    const two = await iso.prepare({ ...task(2, 'Second'), repos: ['api'] }, run);
+    first = join(one.cwd, 'api');
+    mkdirSync(join(first, 'src'));
+    symlinkSync(join(dir, 'api', 'README.md'), join(first, 'src', 'stuck'), 'file');
+    const branchesBefore = branches(join(dir, 'api'));
+    // Their records are lost: both workspaces are now unowned.
+    run.tasks = {};
+
+    const removal = await iso.discard(run, { integration: 'keep' });
+
+    expect(removal.refused).toHaveLength(1);
+    expect(removal.refused[0].worktree).toBe(one.cwd);
+    expect(existsSync(two.cwd)).toBe(true);
+    expect(branches(join(dir, 'api'))).toEqual(branchesBefore);
+  });
+
+  it('stops at the first integration worktree that refuses, in discard, prune and handoff', async () => {
+    const dir = group();
+    let api = '';
+    const iso = create({
+      config: fakeConfig({ worktreeIsolation: true }), platform: 'win32',
+      unlink: (target: string) => { if (target.startsWith(api)) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); },
+    });
+    const run = await iso.startRun(dir);
+    const { cwd } = await iso.prepare({ ...task(1, 'Owned'), repos: ['api', 'web'] }, run);
+    const integration = join(dirname(cwd), 'integration');
+    api = join(integration, 'api');
+    for (const name of ['api', 'web']) git(join(dir, name), 'worktree', 'add', '-q', join(integration, name), `ordewell/${run.id}/integration`);
+    mkdirSync(join(api, 'src'));
+    symlinkSync(join(dir, 'api', 'README.md'), join(api, 'src', 'stuck'), 'file');
+
+    await expect(iso.handoff(run)).rejects.toThrow(/left in place/);
+    const pruned = await iso.pruneOrphans(run);
+    expect(pruned.refused.map((r) => r.worktree)).toEqual([api]);
+    const removal = await iso.discard(run, { integration: 'delete' });
+
+    expect(removal.refused.map((r) => r.worktree)).toEqual([api]);
+    expect(existsSync(join(integration, 'web'))).toBe(true);
+    expect(existsSync(cwd)).toBe(true);
+    expect(run.tasks['task-1']).toBeDefined();
+    expect(branches(join(dir, 'api'))).toContain(`ordewell/${run.id}/integration`);
   });
 });
