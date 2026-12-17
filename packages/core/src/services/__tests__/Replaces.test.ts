@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { applyTaskOps, taskOpsProtocol } from '../TaskOps';
 import { taskOpSchema, taskSpecSchema } from '../TaskSpec';
 import { hiddenTargets, hidesTarget, replacesRefusals } from '../Replaces';
+import type { StartWait } from '../readiness';
 import { PlanChangeCheck, type PlanChangeScope } from '../PlanChangeCheck';
 import { validatePlanTasks } from '../PlanValidator';
 import { createTask, type Task, type TaskStatus } from '../../models/Task';
@@ -162,7 +163,7 @@ describe('the replaces link as the planner is taught it', () => {
 });
 
 describe('when a replacement hides the task it redoes (hidesTarget)', () => {
-  const wait = [{ kind: 'dependencies', waiting: ['x'] }] as const;
+  const wait: StartWait[] = [{ kind: 'dependencies', waiting: ['x'] }];
 
   it.each([
     ['in_progress', undefined, true],
@@ -186,7 +187,7 @@ describe('when a replacement hides the task it redoes (hidesTarget)', () => {
       { id: 'r3', status: 'in_progress', replaces: ['d'] },
       { id: 'r4', status: 'awaiting_user', replaces: ['e'] },
     ];
-    const waits = new Map([['r2', [...wait]]]);
+    const waits = new Map([['r2', wait]]);
     expect([...hiddenTargets(tasks, waits)].sort()).toEqual(['a', 'b', 'd']);
   });
 });
