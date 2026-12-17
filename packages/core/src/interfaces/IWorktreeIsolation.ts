@@ -396,6 +396,12 @@ export interface IsolationRun {
    * and then commit. Absent on a run that took none.
    */
   tipSnapshotDigests?: Record<string, Record<string, string>>;
+  /**
+   * Task workspace paths whose directory removal hit a transient Windows busy
+   * error after its links were cleared; later sweeps remove them without a
+   * git-worktree check even if a partial delete already removed `.git`.
+   */
+  deferredRemovals?: string[];
 }
 
 /**

@@ -1176,7 +1176,7 @@ describe.skipIf(!hasGit)('WorktreeIsolation never deletes work that has not land
   });
 });
 describe.skipIf(!hasGit)('WorktreeIsolation when Windows holds a worktree directory', () => {
-  function lockedIsolation(opts: { platform?: NodeJS.Platform; errorCode?: string } = {}) {
+  function lockedIsolation(opts: { platform?: NodeJS.Platform; errorCode?: string; partialDeleteGit?: boolean } = {}) {
     let locked = false;
     const warnings: string[] = [];
     const rmCalls: { dir: string; rmOpts: Parameters<NonNullable<WorktreeIsolationDeps['rmImpl']>>[1] }[] = [];
@@ -1191,6 +1191,7 @@ describe.skipIf(!hasGit)('WorktreeIsolation when Windows holds a worktree direct
     const rmImpl: NonNullable<WorktreeIsolationDeps['rmImpl']> = async (dir, rmOpts) => {
       rmCalls.push({ dir, rmOpts });
       if (locked) {
+        if (opts.partialDeleteGit) rmSync(join(dir, '.git'), { recursive: true, force: true });
         throw Object.assign(new Error(`${errorCode}: resource busy or locked, rmdir '${dir}'`), { code: errorCode });
       }
       rmSync(dir, rmOpts);
@@ -1297,5 +1298,31 @@ describe.skipIf(!hasGit)('WorktreeIsolation when Windows holds a worktree direct
     await expect(linuxBusy.iso.release(runLinux, 'task-2', { keep: false })).rejects.toThrow(/EBUSY/);
     expect(linuxBusy.rmCalls[0]?.rmOpts).toEqual({ recursive: true, force: true });
     expect(linuxBusy.warnings).toEqual([]);
+  });
+
+  it('finishes removing a deferred directory in pruneOrphans after a partial rm deletes .git before EBUSY', async () => {
+    const root = repo();
+    const { iso, warnings, lock, unlock } = lockedIsolation({ errorCode: 'EBUSY', partialDeleteGit: true });
+    const run = await iso.startRun(root);
+    const { cwd } = await iso.prepare(task(1, 'PartialDelete'), run);
+    const taskBranch = run.tasks['task-1'].branch;
+    writeFileSync(join(cwd, 'edit.txt'), 'kept work\n');
+
+    lock();
+    const released = await iso.release(run, 'task-1', { keep: false });
+    expect(released.refused).toEqual([]);
+    expect(released.preserved).toHaveLength(1);
+    expect(run.tasks['task-1']).toBeUndefined();
+    expect(existsSync(cwd)).toBe(true);
+    expect(existsSync(join(cwd, '.git'))).toBe(false);
+    expect(warnings).toHaveLength(1);
+    expect(run.deferredRemovals).toEqual([cwd]);
+
+    unlock();
+    const pruned = await iso.pruneOrphans(run);
+    expect(pruned.refused).toEqual([]);
+    expect(existsSync(cwd)).toBe(false);
+    expect(run.deferredRemovals).toBeUndefined();
+    expect(branches(root)).not.toContain(taskBranch);
   });
 });
