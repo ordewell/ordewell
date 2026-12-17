@@ -3,6 +3,7 @@ import { builtinManifestOf } from './RunnerAccounts';
 import type { RunnerInstallation, RunnerUsability } from './RunnerInstallation';
 import type { ModelResolver } from './ModelResolver';
 import type { UnlistedReason } from './ModelDiscovery';
+import { recordedRunnerEvidence } from './runnerAuth';
 import type { SignInWaitPort } from './signInWait';
 import { runnerChoice, runnerChoiceRefusal, runnerEntryReadiness, runnerReadiness, RunnerNotReadyError } from './runnerChoice';
 
@@ -84,6 +85,14 @@ export interface RunnerPickCheck extends RunnerSignInCheck {
   unlisted: () => Readonly<Record<string, UnlistedReason>>;
   /** A {@link runnerAuthClock} reading: a sign-out asked at or after it is the pick's own evidence, not asked again. */
   askedSince?: number;
+  /**
+   * Judge from the verdict this host holds, as a runner switched on is judged
+   * (ADR-0086), rather than probe the runner afresh: only a sign-out recorded
+   * before `askedSince` is asked again, for this runner alone. A slow agent's
+   * probe would hold the switch as long as the agent takes, and a runner
+   * removed since its last probe is refused at its start.
+   */
+  held?: boolean;
 }
 
 /**
@@ -94,15 +103,33 @@ export interface RunnerPickCheck extends RunnerSignInCheck {
  * lets the pick through. A choice already made is never the caller's to pass.
  */
 export async function refuseBlockedPick(runner: string, label: string, check: RunnerPickCheck): Promise<void> {
-  // A planner pick is a fresh check of this runner, not a fresh sweep of every
-  // runner. Refreshing only this id also prevents a cached positive install or
-  // auth result from admitting a runner the user has just removed or signed out.
-  check.installation.refresh(runner);
-  const usability = await askAgain(runner, check);
+  const usability = check.held ? await heldUsability(runner, check) : await freshUsability(runner, check);
   // A verdict with only a login command still names its way in, so the
   // refusal can offer that agent's Sign in. Unusable is a refusal too: a stale
   // picker must not save a planner that the one-runner probe found missing.
   const readiness = runnerEntryReadiness({ id: runner, name: label, ...(usability.auth ? { auth: usability.auth } : {}), readiness: runnerReadiness(usability, check.unlisted()[runner]) });
   if (!runnerChoice(readiness).blocksNewChoice) return;
   throw new RunnerNotReadyError(runner, readiness, runnerChoiceRefusal(label, readiness) ?? `${label} cannot be picked now.`);
+}
+
+/**
+ * A planner pick is a fresh check of this runner, not a fresh sweep of every
+ * runner. Refreshing only this id also prevents a cached positive install or
+ * auth result from admitting a runner the user has just removed or signed out.
+ */
+function freshUsability(runner: string, check: RunnerPickCheck): Promise<RunnerUsability> {
+  check.installation.refresh(runner);
+  return askAgain(runner, check);
+}
+
+/**
+ * {@link RunnerPickCheck.held}: the verdict held, unless it is a sign-out
+ * recorded before the pick. One the pick itself just asked is as current as
+ * another would be, and an agent whose check starts it on each of its models
+ * (Copilot) takes long enough that two in a row outlast a client's wait (#13 F1).
+ */
+function heldUsability(runner: string, check: RunnerPickCheck): Promise<RunnerUsability> {
+  const evidence = recordedRunnerEvidence(runner, check.workspace);
+  const current = check.askedSince !== undefined && evidence !== undefined && evidence.asOf >= check.askedSince;
+  return evidence?.auth.state === 'signed-out' && !current ? freshUsability(runner, check) : check.installation.runnerUsability(runner);
 }

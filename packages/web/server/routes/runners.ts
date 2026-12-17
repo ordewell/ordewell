@@ -65,7 +65,7 @@ export function runnersRoute(pool: OrchestratorPool) {
   // asked, so another agent's slow probe never holds the answer up.
   router.get('/:id/pick', async (c) => {
     try {
-      await pool.refuseBlockedRunner(c.req.param('id'), c.req.query('workspace') || undefined);
+      await pool.refuseBlockedRunner(c.req.param('id'), c.req.query('workspace') || undefined, { held: true });
       return c.json({ ok: true } satisfies OkResponse);
     } catch (err) {
       return failure(c, err, 'judge a runner pick');

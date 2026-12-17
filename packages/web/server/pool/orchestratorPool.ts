@@ -1350,7 +1350,7 @@ export class OrchestratorPool {
     return {
       store: sessionPlannerChoice({ session, config: () => this.sessionConfig(session, workspace), memory: this.plannerModelMemory }),
       catalogs: this.resolverFor(workspace),
-      refuseBlockedRunner: (runner, askedSince) => this.refuseBlockedRunner(runner, workspace, askedSince),
+      refuseBlockedRunner: (runner, askedSince) => this.refuseBlockedRunner(runner, workspace, { askedSince }),
     };
   }
 
@@ -1451,7 +1451,7 @@ export class OrchestratorPool {
     return {
       store: this.defaultStore(workspace, (model, provider) => { this.pickedModel = { model, provider, workspace: workspaceKey(workspace) }; }, persist),
       catalogs: this.resolverFor(workspace),
-      refuseBlockedRunner: (runner, askedSince) => this.refuseBlockedRunner(runner, workspace, askedSince),
+      refuseBlockedRunner: (runner, askedSince) => this.refuseBlockedRunner(runner, workspace, { askedSince }),
     };
   }
 
@@ -1875,10 +1875,12 @@ export class OrchestratorPool {
    * (ADR-0052). The picker's list may be stale, so it is judged here, as the
    * send gate judges a planner: a recorded sign-out is asked again first, so a
    * sign-in done since lets the pick through. A choice already made is never
-   * the caller's to pass here, and an unusable runner is refused at its start,
-   * as before.
+   * the caller's to pass here. A planner pick probes `runner` afresh; a runner
+   * switched on or a task moved (`held`) is judged from the verdict held, so a
+   * slow agent's probe never holds the switch, and a runner removed since it
+   * was probed is refused at its start.
    */
-  async refuseBlockedRunner(runner: string, workspace: string | undefined, askedSince?: number): Promise<void> {
+  async refuseBlockedRunner(runner: string, workspace: string | undefined, { askedSince, held = false }: { askedSince?: number; held?: boolean } = {}): Promise<void> {
     const manifest = this.registry.getManifest(runner);
     if (!manifest) return;
     const resolver = this.resolverFor(workspace);
@@ -1886,6 +1888,7 @@ export class OrchestratorPool {
       ...this.signInCheck(workspace),
       ...(workspace !== undefined ? { workspace } : {}),
       ...(askedSince !== undefined ? { askedSince } : {}),
+      ...(held ? { held } : {}),
       unlisted: () => resolver.getRunnerUnlisted(),
     });
   }
@@ -1895,7 +1898,7 @@ export class OrchestratorPool {
     const session = this.session(sessionId, workspace);
     const task = flattenTasks(session.planTasks).find((t) => t.id === taskId);
     if (!task || task.assignedRunner === runner) return;
-    await this.refuseBlockedRunner(runner, session.workspaceRoot);
+    await this.refuseBlockedRunner(runner, session.workspaceRoot, { held: true });
   }
 
   /**
@@ -2013,7 +2016,7 @@ export class OrchestratorPool {
     // out has nothing to say to it.
     if (this.enabledRunnerOverride() === undefined) await installedPlannerDetected();
     const on = this.runnerListOf(sessionId, workspace).includes(id);
-    if (enabled && !on) await this.refuseBlockedRunner(id, workspace);
+    if (enabled && !on) await this.refuseBlockedRunner(id, workspace, { held: true });
     this.setRunnerEnabled(id, enabled, sessionId, workspace);
   }
 

@@ -144,6 +144,41 @@ describe('refuseBlockedPick, a planner choice is rechecked for one runner', () =
     expect(check.installation.runnerUsability).toHaveBeenCalledOnce();
     expect(check.installation.runnerUsability).toHaveBeenCalledWith('cursor-agent');
   });
+
+  // A runner switched on is judged as it is clicked (ADR-0086): a slow
+  // agent's probe would hold the switch for as long as the agent takes.
+  it('judges a runner switch from the verdict held, probing nothing afresh', async () => {
+    const refresh = vi.fn();
+    const check = {
+      installation: { refresh, runnerUsability: vi.fn(async () => ({ usable: true, auth: { state: 'signed-in' as const } })) },
+      unlisted: () => ({}),
+      manifests: { getManifest: () => CURSOR_AGENT_MANIFEST },
+      workspace: WS,
+      held: true,
+    };
+
+    await refuseBlockedPick('cursor-agent', 'Cursor', check);
+
+    expect(refresh).not.toHaveBeenCalled();
+    expect(check.installation.runnerUsability).toHaveBeenCalledWith('cursor-agent');
+  });
+
+  it("asks a held switch's recorded sign-out again, for that runner alone", async () => {
+    refuse();
+    const refresh = vi.fn();
+    const check = {
+      installation: { refresh, runnerUsability: vi.fn(async () => ({ usable: true, auth: { state: 'signed-in' as const } })) },
+      unlisted: () => ({}),
+      manifests: { getManifest: () => CURSOR_AGENT_MANIFEST },
+      workspace: WS,
+      held: true,
+    };
+
+    await refuseBlockedPick('cursor-agent', 'Cursor', check);
+
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledWith('cursor-agent');
+  });
 });
 
 describe('runnerReadiness, the typed state a picker or catalog reads', () => {
