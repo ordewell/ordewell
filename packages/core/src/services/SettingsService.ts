@@ -236,9 +236,10 @@ export class SettingsService {
   /**
    * What the last read found and did not lift into the cache: a key this build
    * does not know, or a value it cannot use. A newer build may have written
-   * either, so a save keeps them as they were (#454).
+   * either, so a save keeps them as they were (#454). Pairs, not an object, so
+   * a key such as `__proto__` is held as data.
    */
-  private kept: Record<string, unknown> = {};
+  private kept: Array<[string, unknown]> = [];
 
   constructor(filePath: string = getSettingsPath()) {
     this.filePath = filePath;
@@ -482,7 +483,7 @@ export class SettingsService {
     // them once before reading so the first read already sees the moved file.
     migrateOldConfigDir();
     this.unreadable = false;
-    this.kept = {};
+    this.kept = [];
     let text: string;
     try {
       text = fs.readFileSync(this.filePath, 'utf-8');
@@ -558,8 +559,10 @@ export class SettingsService {
     // Whatever was not lifted is kept for the next write, except the settings
     // this project retired: the `tdd` (now a task skill) and `verification`
     // toggles and the `runnerTransport` setting of older files.
+    // Own keys only: `in` would also match `constructor` and the other names
+    // every object inherits.
     for (const [key, value] of Object.entries(raw)) {
-      if (!(key in settings) && !RETIRED_SETTINGS.has(key)) this.kept[key] = value;
+      if (!Object.hasOwn(settings, key) && !RETIRED_SETTINGS.has(key)) this.kept.push([key, value]);
     }
     return settings;
   }
@@ -616,7 +619,7 @@ export class SettingsService {
     const staging = `${this.filePath}.${process.pid}.tmp`;
     // A key this build has set since the read is its own; any other the read
     // kept goes back as it was.
-    const kept = Object.entries(this.kept).filter(([key]) => !(key in (this.cache ?? {})));
+    const kept = this.kept.filter(([key]) => !Object.hasOwn(this.cache ?? {}, key));
     fs.writeFileSync(staging, JSON.stringify({ ...this.cache, ...Object.fromEntries(kept) }, null, 2));
     // Stamped before the swap, which keeps all three: a save by another process
     // right after ours is then a different stamp, not mistaken for our own.
