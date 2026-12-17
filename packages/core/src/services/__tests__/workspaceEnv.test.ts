@@ -22,7 +22,7 @@ function deps(over: {
       if (over.direnv === 'missing') throw new Error('spawn direnv ENOENT');
       return { code: 0, stdout: '', stderr: '', ...over.direnv };
     }
-    const tracked = (over.tracked ?? []).includes(join(opts.cwd, args[2]));
+    const tracked = (over.tracked ?? []).includes(join(opts.cwd, args[args.length - 1]));
     return { code: tracked ? 0 : 1, stdout: '', stderr: '' };
   });
   return {

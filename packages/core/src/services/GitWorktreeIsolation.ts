@@ -52,7 +52,7 @@ import { sanitizeSlug } from '../utils/prdStore';
 import { absorbRemoval, handoffOf, integrationBranchFor, noRemoval, PrepareFailedError, repoRootOf, SELF_REPO } from './isolationRecord';
 import { isTaskWorkspaceOf, refuseUsersCheckout, stateRootOf, worktreesDirOf } from './stateRoot';
 import { integrationGoneNotice } from './mergeResultNotice';
-import { cleanEnv, defaultExecFile, git, inEnglish, isAncestor, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
+import { asPlumbing, cleanEnv, defaultExecFile, filtersOff, git, inEnglish, isAncestor, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
 import { IsolationLocks } from './isolationLocks';
 import { IDENTITY_FIX, identityRefusal, lacksIdentity } from './gitIdentity';
 import { bootstrap, installDirs, isEnvFile, lexists, LINKED_ARTIFACTS, listDir, SetupCommandError } from './worktreeBootstrap';
@@ -475,7 +475,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
 
   constructor(private readonly deps: WorktreeIsolationDeps) {
     this.resolvePath = deps.resolvePath ?? (() => augmentedPath());
-    const exec = inEnglish(deps.execFileImpl ?? defaultExecFile);
+    // A folder may come with its own `.git`, whose config names commands: none of them runs for Ordewell's bookkeeping.
+    const exec = asPlumbing(inEnglish(deps.execFileImpl ?? defaultExecFile));
     this.gitInvoker = { exec: deps.noHooks ? withoutHooks(exec) : exec, resolvePath: this.resolvePath };
     this.platform = deps.platform ?? process.platform;
     this.unlink = deps.unlink ?? unlinkLink;
@@ -611,14 +612,38 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
 
   /** Whether tracked files differ from HEAD; null when git cannot tell. Untracked and ignored files never count: the bootstrap step accounts for them. */
   private async trackedChanges(root: string, opts: { readOnly?: boolean } = {}): Promise<boolean | null> {
-    const status = await this.tryGit(root, [...(opts.readOnly ? READ_ONLY : []), 'status', '--porcelain', '--untracked-files=no']);
-    return status.ok ? status.stdout.trim() !== '' : null;
+    const status = await this.status(root, [...(opts.readOnly ? READ_ONLY : []), 'status', '--porcelain', '--untracked-files=no']);
+    return status?.ok ? status.stdout.trim() !== '' : null;
   }
 
   /** The tracked files with uncommitted changes, a rename's two paths each counted; null where git cannot say. */
   private async uncommittedPaths(root: string): Promise<string[] | null> {
-    const status = await this.tryGit(root, [...READ_ONLY, 'status', '--porcelain', '-z', '--untracked-files=no']);
-    return status.ok ? statusPaths(status.stdout) : null;
+    const status = await this.status(root, [...READ_ONLY, 'status', '--porcelain', '-z', '--untracked-files=no']);
+    return status?.ok ? statusPaths(status.stdout) : null;
+  }
+
+  /**
+   * A `status` Ordewell takes for itself, of the user's checkout (which may be
+   * a folder that came with its own `.git`, looked at before anyone agreed to
+   * run anything there) or of a task's worktree: the filters the repository's
+   * own config names are emptied, and its submodules' files, compared under
+   * their own config, are not looked into. Null where git cannot say which filters.
+   */
+  private async status(root: string, args: string[]): Promise<GitResult | null> {
+    const filters = await filtersOff(this.gitInvoker, root, 'repository').catch(() => null);
+    if (filters === null) return null;
+    return this.tryGit(root, [...filters, ...args, '--ignore-submodules=dirty']);
+  }
+
+  /**
+   * The global options of a checkout Ordewell makes in its own worktrees: the
+   * filters the repository's own config names are emptied, so a worktree, a
+   * read-only task's too, holds the files as committed and nothing the folder
+   * brought runs outside the task's sandbox. The user's own filters, such as
+   * Git LFS's, still apply.
+   */
+  private checkout(cwd: string): Promise<string[]> {
+    return filtersOff(this.gitInvoker, cwd, 'repository');
   }
 
   /**
@@ -877,7 +902,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
           }
           const tip = (await this.git(repo.root, ['rev-parse', repo.integrationBranch])).trim();
           // -B stays for a branch with no work to lose: clearLeftovers kept and removed what a crashed attempt left, so nothing is reset here that was not kept.
-          await this.git(repo.root, ['worktree', 'add', '-q', '-B', branch, worktree, tip]);
+          await this.git(repo.root, [...await this.checkout(repo.root), 'worktree', 'add', '-q', '-B', branch, worktree, tip]);
           record.repos[repo.path] = { worktree, linked: [], baseRef: tip };
         }
 
@@ -910,7 +935,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
             // not fit this repo must not stop the run, so the repo gets the
             // default links instead, from a checkout wiped of whatever the
             // command left half-done.
-            await this.git(entry.worktree, ['reset', '-q', '--hard']);
+            await this.git(entry.worktree, [...await this.checkout(entry.worktree), 'reset', '-q', '--hard']);
             await this.git(entry.worktree, ['clean', '-ffdxq']);
             boot = await bootstrap(source, inRepo, options);
             setupFailed.push({ repo: repo.path, detail: err.detail });
@@ -1445,8 +1470,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   private async worktreeHasChanges(entry: IsolationTaskRepo, prefix: string): Promise<boolean> {
     if (!fs.existsSync(entry.worktree)) return false;
     // Asked for explicitly: the user's `status.showUntrackedFiles=no` would otherwise hide new files, and a worktree of nothing else would be deleted unkept.
-    const status = await this.tryGit(entry.worktree, ['status', '--porcelain', '-z', '--untracked-files=normal']);
-    if (!status.ok) return true;
+    // A read-only task's worktree is looked at too, before it goes: no filter of the repository's own config runs for that.
+    const status = await this.status(entry.worktree, ['status', '--porcelain', '-z', '--untracked-files=normal']);
+    if (!status?.ok) return true;
     const linked = new Set(entry.linked);
     return statusPaths(status.stdout).some((p) => {
       const rel = (prefix && p.startsWith(prefix) ? p.slice(prefix.length) : p).replace(/\/+$/, '');
@@ -2839,7 +2865,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       await this.tryGit(repo.root, ['worktree', 'prune']);
       ensureStateDirIgnored(stateRootOf(run));
       fs.mkdirSync(path.dirname(dir), { recursive: true });
-      await this.git(repo.root, ['worktree', 'add', '-q', dir, repo.integrationBranch]);
+      await this.git(repo.root, [...await this.checkout(repo.root), 'worktree', 'add', '-q', dir, repo.integrationBranch]);
       return dir;
     });
   }

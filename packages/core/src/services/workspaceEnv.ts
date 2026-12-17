@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { STATE_DIR } from '../utils/fsHelpers';
+import { NO_HOOKS, NO_REPO_COMMANDS } from './gitExec';
 import { WORKSPACE_ENV_REFUSED } from './settingsEnvAllowlist';
 
 /** `.ordewell/env`: the workspace's own variables for its planner and agents, never committed. */
@@ -168,7 +169,8 @@ function findUp(start: string, relative: string, deps: WorkspaceEnvDeps): string
 
 async function isTracked(file: string, deps: WorkspaceEnvDeps): Promise<boolean> {
   try {
-    const out = await deps.run('git', ['ls-files', '--error-unmatch', path.basename(file)], { cwd: path.dirname(file), env: deps.baseEnv });
+    // The folder's own config may name an fsmonitor command, which `ls-files` would run.
+    const out = await deps.run('git', [...NO_HOOKS, ...NO_REPO_COMMANDS, 'ls-files', '--error-unmatch', path.basename(file)], { cwd: path.dirname(file), env: deps.baseEnv });
     return out.code === 0;
   } catch {
     return false;

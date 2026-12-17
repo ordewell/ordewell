@@ -2,7 +2,7 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { IsolationRun } from '../interfaces/IWorktreeIsolation';
-import { git, isAncestor, tryGit, type GitInvoker } from './gitExec';
+import { filtersOff, git, isAncestor, NO_REPO_COMMANDS, submodulesUnread, tryGit, type GitInvoker } from './gitExec';
 import { integratedIn } from './LandingLedger';
 import { stateRootOf } from './stateRoot';
 import { realPathOf } from '../utils/realPath';
@@ -92,16 +92,14 @@ interface Span {
 
 /**
  * The global options a read of a repository's files runs git with: no pager, no
- * fsmonitor, and every configured filter emptied, since a worktree comparison
- * may run clean filters even with textconv disabled. The caller still passes
- * `--no-ext-diff` and `--no-textconv` to a diff.
+ * fsmonitor, no submodule recursion, and every configured filter emptied, since
+ * a worktree comparison may run clean filters even with textconv disabled. The
+ * caller still passes `--no-ext-diff` and `--no-textconv` to a diff, and reads
+ * through {@link submodulesUnread}, as a submodule's own config names filters
+ * no option here can empty.
  */
 export async function readOnlyGitArgs(invoker: GitInvoker, cwd: string): Promise<string[]> {
-  const common = ['--no-pager', '-c', 'core.fsmonitor=false'];
-  const filters = await tryGit(invoker, cwd, [...common, 'config', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|smudge|process|required)$']);
-  if (!filters.ok && filters.code !== 1) throw new Error('Could not inspect git filter configuration.');
-  for (const key of filters.stdout.trim().split('\n').filter(Boolean)) common.push('-c', `${key}=${key.endsWith('.required') ? 'false' : ''}`);
-  return common;
+  return ['--no-pager', ...NO_REPO_COMMANDS, ...await filtersOff(invoker, cwd, 'all')];
 }
 
 export function allowedPath(file: string): boolean {
@@ -337,7 +335,7 @@ async function answered(files: DiffFile[], options: TaskDiffRead, read?: SideRea
 /** A read of git that takes no lock a person's own git command would then wait on. */
 const lockFree = (invoker: GitInvoker): GitInvoker => ({
   ...invoker,
-  exec: (file, args, opts) => invoker.exec(file, args, { ...opts, env: { ...opts.env, GIT_OPTIONAL_LOCKS: '0' } }),
+  exec: submodulesUnread((file, args, opts) => invoker.exec(file, args, { ...opts, env: { ...opts.env, GIT_OPTIONAL_LOCKS: '0' } })),
 });
 
 /**
