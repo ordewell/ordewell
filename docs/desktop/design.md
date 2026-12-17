@@ -1606,7 +1606,7 @@ A VS Code holder
     - the goal, with an ellipsis;
     - the session's status as a shape plus a word (*Planning*, *Draft*,
       *Started* for a plan that was run and is not running now,
-      *Running n/m*, *Settled*, *Failed*), and its relative time;
+      *Running n/m*, *Settled*, *Failed*, *Needs you*), and its relative time;
     - a ⇄ when the session is joined, or a ⊡ when it is held read-only, with
       the holder in the tooltip.
 
@@ -1617,10 +1617,15 @@ A VS Code holder
     daemon, and *Running* without counts while another host holds it, which
     can trail that host by a heartbeat. A live run reads as Running; with none,
     a `planner` entry (a planner turn or compaction in flight in a session this
-    daemon holds) reads as *Planning*. The list is read again every 5 s while such a row is
-    live and every 15 s otherwise, never while the window is hidden or the
-    daemon away. A read that fails keeps the rows, but drops the Running or
-    Planning it can no longer vouch for.
+    daemon holds) reads as *Planning*. A `needsYou` entry (the session's
+    escalations, as W7 lists them, in a session this daemon holds) wins over
+    both: *Failed* when one of them is a failed task (a loop check that ran
+    out of rounds among them) or a blocked run, which the saved status cannot
+    say, and *Needs you* for any other wait. Another host's session has no
+    `needsYou`: its lease carries only `runLive`. The list is read again
+    every 5 s while such a row is live or waits on the user, and every 15 s
+    otherwise, never while the window is hidden or the daemon away. A read that fails keeps the rows, but drops the Running,
+    Planning, Failed or Needs you it can no longer vouch for.
 - **Actions.**
   - Click a row to switch session: the planner tab, the plan panel and the
     session's tabs swap.
