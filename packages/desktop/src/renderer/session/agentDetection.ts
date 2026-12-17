@@ -14,6 +14,14 @@ import { plannerBackendsFor, plannerRunnerFor } from './plannerBackends';
  */
 export const DETECTION_TIMEOUT_MS = 20_000;
 
+/**
+ * How long a read after a change that may have moved a key waits for the
+ * catalog before drawing the vendors as none. A catalog that answers within it
+ * (the usual case) draws no flicker for a change that touched no key; one that
+ * is slower must not leave a removed key's vendors usable for its whole bound.
+ */
+export const KEYS_GRACE_MS = 300;
+
 function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
@@ -76,6 +84,12 @@ export class AgentDetection {
   private settingsFor: string | undefined | null = null;
   /** The planner the pickers last drew, which a pick that moved it also moves the model for. */
   private drawnProvider: string | null = null;
+  /**
+   * Set by a read after a change that may have moved a key, until a catalog
+   * answers: a read that overtakes it, a pick's among them, inherits the
+   * change rather than draw the vendors last known as usable again.
+   */
+  private keysMoved = false;
 
   /** The open session's settings as the last read answered, null before one has. */
   get lastSettings(): SettingsResponse | null {
@@ -93,6 +107,7 @@ export class AgentDetection {
     private readonly held?: () => HeldPlannerChoice | null,
     /** The runner list a new session holds before its first message, shown over the daemon's default (ADR-0086). */
     private readonly heldRunners?: () => HeldRunnerList | null,
+    private readonly keysGraceMs = KEYS_GRACE_MS,
   ) {}
 
   /** The pills as the daemon listed them, with a new session's held list in place of the default. */
@@ -146,9 +161,11 @@ export class AgentDetection {
    * holds, and a sweep it overtakes still shows its loading and failure.
    * `keys` is a read after a change that may have added or removed a key or
    * an account: the vendors last known are not drawn over it, and the
-   * planners wait for the catalog's word on who plans with a key.
+   * planners are drawn without any vendor if the catalog has not named them
+   * within {@link KEYS_GRACE_MS}, rather than left on the last catalog's.
    */
   async reread({ overtake = false, keys = false, plannerDrawn }: { plannerDrawn?: () => void; overtake?: boolean; keys?: boolean } = {}): Promise<void> {
+    if (keys) this.keysMoved = true;
     if (overtake) {
       await this.detect({ quiet: this.shownRun === 0, cached: true, keys, ...(plannerDrawn ? { plannerDrawn } : {}) });
       return;
@@ -207,8 +224,9 @@ export class AgentDetection {
     }
   }
 
-  private async read({ refresh = false, quiet = false, cached = quiet, keys = false, session = false, plannerDrawn }: { refresh?: boolean; quiet?: boolean; cached?: boolean; keys?: boolean; session?: boolean; plannerDrawn?: () => void }): Promise<void> {
+  private async read({ refresh = false, quiet = false, cached = quiet, keys: keysAsked = false, session = false, plannerDrawn }: { refresh?: boolean; quiet?: boolean; cached?: boolean; keys?: boolean; session?: boolean; plannerDrawn?: () => void }): Promise<void> {
     const run = ++this.run;
+    const keys = keysAsked || this.keysMoved;
     const sessionId = this.sessionId?.();
     // The settings and the catalog's planner model are the session's own: an answer read for one the window left is dropped.
     const current = () => run === this.run && sessionId === this.sessionId?.();
@@ -226,6 +244,8 @@ export class AgentDetection {
     let providers: ModelsResponse['providers'] = keys ? [] : this.knownProviders ?? [];
     let settings: SettingsResponse | null = null;
     let catalogSettled = false;
+    // A read after a key change holds its draw for the catalog; past the grace it draws the vendors as none.
+    let graceOver = false;
     // A session whose planner was read before keeps it drawn until this read's own answer, rather than draw the list with no planner chosen.
     const awaitingSettings = this.settings !== null && this.settingsFor === sessionId;
     let settingsSettled = false;
@@ -233,7 +253,7 @@ export class AgentDetection {
       if (!runners || !current()) return;
       if (!settings && awaitingSettings && !settingsSettled) return;
       const backends = plannerBackendsFor(runners.runners, providers);
-      if (!catalogSettled && (keys || !backends.some((b) => b.usable))) return;
+      if (!catalogSettled && (keys ? !graceOver : !backends.some((b) => b.usable))) return;
       const held = this.held?.();
       const shown = settings && held ? held.shownOn(settings) : settings;
       const provider = shown?.aiProvider ?? held?.current?.provider ?? '';
@@ -296,10 +316,12 @@ export class AgentDetection {
       applyRunners(data);
       if (data.pendingRunners?.length) void followRunners(data).catch(runnersFailed);
     });
+    const grace = keys ? setTimeout(() => { graceOver = true; publish(); }, this.keysGraceMs) : undefined;
     const readCatalog = (again: boolean) => within(callDaemon('models.list', modelsQuery(this.workspace, again, sessionId)), this.timeoutMs, 'its models');
     let catalogAnswered = false;
     const applyCatalog = (models: ModelsResponse) => {
       catalogAnswered = true;
+      this.keysMoved = false;
       this.showCatalog(models);
       providers = this.knownProviders ?? [];
     };
@@ -335,7 +357,7 @@ export class AgentDetection {
         if (refresh || models.pendingRunners?.length) void followCatalog(models).catch(catalogFailed);
       })
       .catch(catalogFailed)
-      .finally(() => { catalogSettled = true; publish(); });
+      .finally(() => { clearTimeout(grace); catalogSettled = true; publish(); });
     const chosen = within(callDaemon('settings.get', settingsQuery), this.timeoutMs, 'its settings')
       .then((data) => {
         if (!current()) return;

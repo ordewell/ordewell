@@ -667,7 +667,10 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       const meta = getProviderMeta(effect.provider);
       if (!meta) throw new Error(`Unknown planner: ${effect.provider}`);
       // Asked afresh rather than read from state: a list not loaded yet would
-      // claim every agent is missing.
+      // claim every agent is missing. Never `cached`: the daemon refuses only a
+      // blocked sign-in, not an agent that is gone, so a held "installed" would
+      // let a pick of an uninstalled agent through. The cost is a probe per
+      // CLI pick, taken over a planner that cannot run.
       if (isCliProvider(effect.provider)) {
         const installed = ((await api.getRunners()).runners ?? []).map((r) => r.id);
         const refusal = uninstalledPlannerRefusal(effect.provider, installed, TERMINAL_UI_COMMANDS.pickPlanner);

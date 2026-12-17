@@ -13,7 +13,7 @@ const catalog = (modelsByRunner: Record<string, unknown[]>, pendingRunners?: str
 });
 
 function detection(emitted: HostToWebview[]): AgentDetection {
-  return new AgentDetection('/work', (msg) => { emitted.push(msg); }, 5_000, undefined, 1);
+  return new AgentDetection('/work', (msg) => { emitted.push(msg); }, 5_000, undefined, 1, undefined, undefined, 30);
 }
 
 const states = (emitted: HostToWebview[]) => emitted.flatMap((msg) => (msg.type === 'modelDiscovery' ? [msg.state] : []));
@@ -192,6 +192,71 @@ describe('the desktop\'s agent detection', () => {
 
       expect(vendors(emitted).every((ids) => ids.length === 0)).toBe(true);
       expect(emitted.some((msg) => msg.type === 'setPlannerBackends')).toBe(true);
+    });
+
+    // Bug: the quiet read held its draw until models.list answered, so the renderer kept the removed key's vendors usable meanwhile.
+    it('draws the vendors as gone at once after a change that may have removed a key, while the catalog is pending', async () => {
+      const emitted: HostToWebview[] = [];
+      let release: (() => void) | undefined;
+      let held = false;
+      fakeDaemon({
+        'runners.list': claude,
+        'models.list': () => (held ? new Promise((resolve) => { release = () => resolve(ok({ ...(catalog({}).data as object), providers: [] })); }) : withVendors),
+      });
+      const agents = detection(emitted);
+      await agents.detect();
+      emitted.length = 0;
+      held = true;
+
+      const reading = agents.reread({ keys: true });
+      await expect.poll(() => release).toBeDefined();
+      await expect.poll(() => vendors(emitted).length).toBeGreaterThan(0);
+      expect(vendors(emitted).at(-1)).toEqual([]);
+      expect(emitted.filter((msg) => msg.type === 'setConfiguredProviders').at(-1)).toMatchObject({ providers: [] });
+      release!();
+      await reading;
+    });
+
+    it('clears the vendors even when no agent can plan without a key', async () => {
+      const emitted: HostToWebview[] = [];
+      let release: (() => void) | undefined;
+      let held = false;
+      fakeDaemon({
+        'runners.list': ok({ runners: [] }),
+        'models.list': () => (held ? new Promise((resolve) => { release = () => resolve(ok({ ...(catalog({}).data as object), providers: [] })); }) : withVendors),
+      });
+      const agents = detection(emitted);
+      await agents.detect();
+      emitted.length = 0;
+      held = true;
+
+      const reading = agents.reread({ keys: true });
+      await expect.poll(() => release).toBeDefined();
+      await expect.poll(() => emitted.some((msg) => msg.type === 'setConfiguredProviders')).toBe(true);
+      expect(emitted.filter((msg) => msg.type === 'setConfiguredProviders').at(-1)).toMatchObject({ providers: [] });
+      release!();
+      await reading;
+    });
+
+    // Bug: a pick's read overtook the keys read and, with no keys flag, kept the last catalog's vendors when models.list failed.
+    it('keeps a key change pending across a pick read that overtakes it, when the catalog cannot be read', async () => {
+      const emitted: HostToWebview[] = [];
+      let fail = false;
+      fakeDaemon({
+        'runners.list': claude,
+        'models.list': () => (fail ? Promise.reject(new Error('models.list failed')) : withVendors),
+      });
+      const agents = detection(emitted);
+      await agents.detect();
+      emitted.length = 0;
+      fail = true;
+
+      const keyed = agents.reread({ keys: true });
+      const pick = agents.reread({ overtake: true });
+      await Promise.allSettled([keyed, pick]);
+
+      expect(vendors(emitted).length).toBeGreaterThan(0);
+      expect(vendors(emitted).every((ids) => ids.length === 0)).toBe(true);
     });
 
     it('draws the vendors the catalog names after such a change, and none when the catalog cannot be read', async () => {
