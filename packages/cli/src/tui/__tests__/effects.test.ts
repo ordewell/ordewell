@@ -1029,19 +1029,20 @@ describe('planner switch', () => {
     expect(h.api.updateSettings).not.toHaveBeenCalled();
   });
 
-  // The daemon refuses only a blocked sign-in, never an agent not installed, so this check is the only one: it reads a fresh probe, never what the daemon held.
-  it('judges the agent against a fresh probe, so one uninstalled since the daemon last looked is refused', async () => {
-    const held = { runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true }, { id: 'codex', name: 'Codex', enabled: true }], orchestratorModel: '' };
-    const fresh = { runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true }], orchestratorModel: '' };
+  // The TUI reads cached runners; the daemon makes the fresh install/auth decision for a pick.
+  it('uses the cached runner list and delegates fresh pick validation to the daemon', async () => {
     const h = harness({
-      getRunners: vi.fn().mockImplementation(async (_workspace?: string, options?: { cached?: boolean }) => (options?.cached ? held : fresh)),
+      getRunners: vi.fn().mockResolvedValue({
+        runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true }, { id: 'codex', name: 'Codex', enabled: true }],
+        orchestratorModel: '',
+      }),
     });
 
     await runEffect({ type: 'setPlanner', provider: 'codex' }, h.deps);
 
-    expect(h.actions).toContainEqual(expect.objectContaining({ type: 'failed', message: expect.stringContaining('Codex is not installed') }));
-    expect(h.api.getRunners.mock.calls.every(([, options]) => !options?.cached)).toBe(true);
-    expect(h.api.updateSettings).not.toHaveBeenCalled();
+    expect(h.api.getRunners.mock.calls).toEqual([[undefined, { cached: true }]]);
+    expect(h.api.updateSettings).toHaveBeenCalled();
+    expect(h.actions).not.toContainEqual(expect.objectContaining({ type: 'failed', message: expect.stringContaining('Codex is not installed') }));
   });
 
   it('shows the restored model in state without a further refresh', async () => {

@@ -167,9 +167,11 @@ describe('two windows on one session', () => {
       'models.list': () => hold ? new Promise((resolve) => { release = () => resolve(ok(catalog)); }) : ok(catalog),
       'settings.get': () => ok({ aiProvider: 'anthropic', modelAllowlist: {} }),
     });
-    await settle();
     const providers: string[][] = [];
     a.port('conversation').subscribe((msg) => { if (msg.type === 'setConfiguredProviders') providers.push(msg.providers); });
+    await act(() => a.handle({ type: 'ready' }));
+    await settle();
+    expect(providers.at(-1)).toEqual(['anthropic']);
     const reads = daemon.calls('models.list').length;
     hold = true;
 

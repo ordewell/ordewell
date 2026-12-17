@@ -274,7 +274,11 @@ export class AgentDetection {
       if (!runners || !current()) return;
       if (!settings && awaitingSettings && !settingsSettled) return;
       const backends = plannerBackendsFor(runners.runners, providers);
-      if (!catalogSettled && !keyChangePending && !backends.some((b) => b.usable)) return;
+      if (!catalogSettled && !keyChangePending && !backends.some((b) => b.usable)) {
+        // A quiet settings reread must not clear its known vendors before the catalog answers.
+        if (quiet) this.emit({ type: 'setConfiguredProviders', providers });
+        return;
+      }
       const held = this.held?.();
       const shown = settings && held ? held.shownOn(settings) : settings;
       const provider = shown?.aiProvider ?? held?.current?.provider ?? '';
