@@ -331,7 +331,7 @@ function harness(overrides: {
     notifications: notifications as unknown as VsCodeNotification,
     runner: { stopAll: vi.fn() } as unknown as IRunner,
     settingsService: overrides.settingsService ?? settings as unknown as SettingsService,
-    plannerModelMemory: { remember: vi.fn(), recall: vi.fn(() => ({ model: '', effort: '', source: 'default' })) } as unknown as PlannerModelMemory,
+    plannerModelMemory: { remember: vi.fn(), getPlannerModel: vi.fn(() => undefined), recall: vi.fn(() => ({ model: '', effort: '', source: 'default' })) } as unknown as PlannerModelMemory,
     modelResolver: resolver as unknown as ModelResolver,
     chatProvider: overrides.chatProvider ?? chat.provider as unknown as ChatViewProvider,
     sessionFactory: (deps) => { sessionDeps.current = deps; return overrides.sessionFactory?.(deps) ?? session.session; },
