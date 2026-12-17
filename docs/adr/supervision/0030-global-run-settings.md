@@ -93,6 +93,10 @@ There is no per-plan value and no per-workspace override.
   and at launch for a mode the level chose.
 - **No new environment variables.** A script or CI run that needs its own
   values points `ORDEWELL_SETTINGS_PATH` at its own file.
+- **A save keeps what this build cannot read.** A key it does not know, or a
+  value it cannot parse, goes back to the file as it was, so an older build
+  sharing `~/.ordewell` does not undo a newer one. A key this build sets is its
+  own. Only the retired `tdd`, `verification` and `runnerTransport` are dropped.
 
 | setting | values | default |
 |---|---|---|
@@ -636,3 +640,4 @@ the daemon reads it from there at generation.
 - 2026-12-03 — the level is the run's one value: a reopened plan that has run shows and starts at its run's level, not the file's, and a level set between runs is the record's at once. A 0.14 wake-up rate guard had left a run at Watch while Settings read Act.
 - 2026-12-03 — every value the run's record holds is the run's, as the level is: a reopened plan shows its record's automatic merging, retries and wake-up reads, and a change between runs is the record's at once. A wake-up rate pause shows in Settings and the planner's settings line, with Resume now. Settings had shown the session's copy of those three, and nothing of a pause announced only in chat.
 - 2026-12-14 — a daemon the desktop app starts moves an `ORDEWELL_AUTONOMOUS_MODE` line out of `~/.ordewell/.env` too, with the CLI's own code, before it loads the file ([ADR-0087](../platform/0087-every-daemon-loads-the-whole-saved-env-file-at-start.md)).
+- 2026-12-17 — a save keeps keys and values this build cannot read; only retired settings are dropped ([#454](https://github.com/ordewell/ordewell/issues/454)).

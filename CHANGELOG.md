@@ -10,6 +10,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- Saving a setting no longer drops settings that only a newer Ordewell build
+  knows, or values this build cannot read: they stay in
+  `~/.ordewell/settings.json` as they were. The retired `tdd`, `verification`
+  and `runnerTransport` settings are still removed (#454).
 - In the terminal app, a web address with a username or password in it
   (`https://user:pass@host`) is shown as plain text instead of a clickable
   link, so a terminal no longer previews, copies or opens the credential (#497).
