@@ -65,6 +65,11 @@ record of who built what, rather than `git log`.
   false **Run ended** notification when switching sessions (#473).
 - [@hal-imax](https://github.com/hal-imaxabdi) — fixed a usage-limit test that
   depended on the time of day (#477).
+- **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)) — showed live
+  progress in the terminal session pickers (#487), made terminal links point
+  only to the address they show (#493), opened a notification's own session
+  when clicked (#494), opened `http://` links in the desktop chats and previews
+  (#495) and offered **Open patch** in the task tab's Details view (#496).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 

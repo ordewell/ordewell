@@ -316,4 +316,23 @@ describe('renderMarkdown — streaming and nesting', () => {
       style.enabled = false;
     }
   });
+
+  it('links no text that shows a different URL in another scheme case or past the hyperlink length cap', () => {
+    style.enabled = true;
+    try {
+      const [mixedCase] = md('[Https://good.example](https://evil.example)', 80);
+      expect(inkOf(mixedCase, 'Https://good.example').link).toBeNull();
+      expect(inkOf(mixedCase, 'https://evil.example').link).toBe('https://evil.example');
+
+      const [sameMixedCase] = md('[Https://good.example](https://good.example)', 80);
+      expect(inkOf(sameMixedCase, 'Https://good.example').link).toBe('https://good.example');
+
+      const longGood = `https://good.example/${'a'.repeat(2100)}`;
+      const [long] = md(`[${longGood}](https://evil.example)`, 4000);
+      expect(inkOf(long, longGood).link).toBeNull();
+      expect(inkOf(long, 'https://evil.example').link).toBe('https://evil.example');
+    } finally {
+      style.enabled = false;
+    }
+  });
 });

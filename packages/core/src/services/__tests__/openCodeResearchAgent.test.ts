@@ -23,6 +23,11 @@ import {
 const FAKE = resolve(__dirname, '../../../../../bench/pipeline/fake-opencode/fake-opencode-v2.mjs');
 const cue = (spec: unknown) => `Research this. <fake-opencode>${JSON.stringify(spec)}</fake-opencode>`;
 
+/** The test host's OpenCode settings, which a fake started without an isolated launch must not inherit. */
+function hostFreeEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:FAKE_)?OPENCODE_/i.test(key)));
+}
+
 function fakeFs(): { fs: IFileSystem; touched: string[] } {
   const touched: string[] = [];
   const ok = (name: string) => async (...args: unknown[]) => {
@@ -503,7 +508,7 @@ async function framesOf(session: Record<string, unknown>): Promise<Frame[]> {
 describe('the fake OpenCode 2.x serve and its title call', () => {
   let titleChild: ChildProcess;
   beforeAll(async () => {
-    titleChild = nodeSpawn(process.execPath, [FAKE], { stdio: ['pipe', 'pipe', 'ignore'] });
+    titleChild = nodeSpawn(process.execPath, [FAKE], { stdio: ['pipe', 'pipe', 'ignore'], env: hostFreeEnv() });
     titleBase = await new Promise<string>((done, fail) => {
       titleChild.once('error', fail);
       titleChild.stdout!.on('data', (chunk: Buffer) => {
