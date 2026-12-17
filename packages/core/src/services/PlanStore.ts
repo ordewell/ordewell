@@ -1,3 +1,4 @@
+import { withoutLink } from './Replaces';
 import {
   Task, TaskSnapshot, TaskStatus, RunnerId, RetryNote, AwaitingReason, OpsReverted, DEFAULT_RUNNERS, flattenTasks,
   addTaskToPlan, removeTaskFromPlan, updateTaskInPlan,
@@ -386,7 +387,26 @@ export class PlanStore {
     if (!task) return;
     this.setStatus(id, 'pending');
     writeInto(task, freshAttempt({ sameRound: opts.sameRound }));
+    this.unlinkReplaced(id);
     if (!opts.sameRound) this.takeBackChecks(id);
+  }
+
+  /** A retry of a replaced task is the word that it runs again, so nothing redoes it any longer (ADR-0053). */
+  private unlinkReplaced(id: string): void {
+    for (const linked of this._allTasks) {
+      if (!linked.replaces?.includes(id)) continue;
+      const task = this.edit(linked.id)!;
+      const left = withoutLink(task.replaces, id);
+      if (left) task.replaces = left;
+      else delete task.replaces;
+    }
+  }
+
+  /** Its replacement failed or was skipped: the tasks it would have redone wait on the user again, as they did before (ADR-0053). */
+  dropReplaces(id: string): void {
+    const task = this._taskMap.get(id);
+    if (!task?.replaces) return;
+    delete this.edit(id)!.replaces;
   }
 
   /**

@@ -63,6 +63,11 @@ export function blockedByLabel(refs: readonly string[]): string {
   return `Blocked by ${refs.join(', ')}`;
 }
 
+/** "Being redone by #4": the task the planner linked to redo this one, while that is still to pass (ADR-0053). */
+export function redoneByLabel(ref: string): string {
+  return `Being redone by ${ref}`;
+}
+
 /** "On hold: could not connect to Ordewell's tools; start it again": why a task is out of the scheduler. */
 export function holdLabel(reason: string): string {
   return `On hold: ${reason}`;

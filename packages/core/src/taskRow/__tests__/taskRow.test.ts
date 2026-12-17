@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   taskRowView, taskStatusKind, isTaskRunning, awaitingLabel, approvalLabel, resumeLabel, resumeTime, taskRowActions, markAction, taskActionCommand, overrideNeedsConfirmation, confirmedOverride, manualOverrideConfirmation, manualOverrideStopFirst, opsEditable, revertEffect, revertListLine, revertTaskRef,
-  titledRefs, dependentsNotice, pastGateConfirmation, newTaskFields, noExecutorRefusal, blockedByLabel, holdLabel, skippedLabel, type TaskRowSubject, type TaskRowAction,
+  titledRefs, dependentsNotice, pastGateConfirmation, newTaskFields, noExecutorRefusal, blockedByLabel, redoneByLabel, holdLabel, skippedLabel, type TaskRowSubject, type TaskRowAction,
 } from '..';
 import { taskRef, titledTaskRef } from '../../services/TaskRefs';
 
@@ -889,5 +889,28 @@ describe('why a failed task failed, on its row', () => {
     expect(taskRowView(subject({ status: 'completed', verdict: { outcome: 'pass', reason: 'Verified.' } })).failure).toBeNull();
     expect(taskRowView(subject({ status: 'failed' })).failure).toBeNull();
     expect(taskRowView(failed('  ')).failure).toBeNull();
+  });
+});
+
+describe('a task being redone (the replaces link)', () => {
+  const tree = (status: string) => [
+    { id: 't1', order: 1, title: 'One', status: 'failed', dependencies: [] },
+    { id: 't2', order: 2, title: 'Two', status, dependencies: [], replaces: ['t1'] },
+  ];
+
+  it.each(['pending', 'in_progress', 'awaiting_user'])('names its replacement while that is %s', (status) => {
+    expect(taskRowView(subject({ id: 't1', order: 1, status: 'failed' }), { tasks: tree(status) })).toMatchObject({ status: 'failed', redoneBy: '#2' });
+  });
+
+  it.each(['failed', 'skipped', 'completed'])('names none once the replacement is %s', (status) => {
+    expect(taskRowView(subject({ id: 't1', order: 1, status: 'failed' }), { tasks: tree(status) }).redoneBy).toBeNull();
+  });
+
+  it('words it with the replacement\'s reference', () => {
+    expect(redoneByLabel('#2')).toBe('Being redone by #2');
+  });
+
+  it('names none on a task retried since, whatever an older plan beside it still links', () => {
+    expect(taskRowView(subject({ id: 't1', order: 1, status: 'in_progress' }), { tasks: tree('pending') }).redoneBy).toBeNull();
   });
 });

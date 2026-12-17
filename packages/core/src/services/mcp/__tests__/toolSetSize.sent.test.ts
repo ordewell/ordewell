@@ -24,7 +24,8 @@ describe('the tool list a runner is actually sent', () => {
     // A script task's `outsideCheckout` mark in `submit_plan`'s fields and `run_script`'s input (ADR-0020), 324 bytes (303 to 324 in the lists below), every planner ceiling raised by exactly that: a sleep and a poll script held two merge gates for over a day.
     // A change task's `repos` in `submit_plan`'s fields (ADR-0014, v0.17.0), 178 bytes, every planner ceiling raised by exactly that: in a repo group a list narrows what a change task writes, and the field is how the planner declares one.
     // A task's `attachments` in `submit_plan`'s fields (v0.17.0), 259 bytes, every planner ceiling raised by exactly that: without it no file the user sent reached a task's runner.
-    ['PLANNER_TOOLS', PLANNER_TOOLS, 25_657],
+    // A task's `replaces` in `submit_plan`'s fields and `edit_plan`'s ops (ADR-0053, #507), 195 bytes, every planner ceiling raised by exactly that: a failed task a replacement had redone stayed in Needs you for the rest of the run.
+    ['PLANNER_TOOLS', PLANNER_TOOLS, 25_852],
     // `checkpoint` says when to ask, since its description is all some runners read as they choose: a call stops the task and what waits on it.
     // `task_complete` says, where it is filled in, that `blocked` is an outside obstacle and not work left, and where a summary over its limit goes: runners stopped on a large brief, and overran the limit up to five times a run.
     // `wait_for` (ADR-0074), 1,042 bytes and the ceiling raised by exactly that: a task parks on a sibling's work instead of sleeping and polling inside its attempt, which held a slot for over an hour in a recorded run.
@@ -35,10 +36,10 @@ describe('the tool list a runner is actually sent', () => {
     ['a task on a board', taskToolSet({ board: true }), 10_742],
     ['a read-only task on a board', taskToolSet({ readOnly: true, board: true }), 12_398],
     // Delegation's cost, past the flat list (ADR-0057 R11): what `submit_plan` adds to take a delegated task, `read`, `post`, and a raise on `answer_checkpoint` (ADR-0056 M5).
-    ['a delegating planner', plannerToolSet({ delegates: true }), 29_176],
+    ['a delegating planner', plannerToolSet({ delegates: true }), 29_371],
     // A subplanner's `task_complete` and `checkpoint`, with `promote` and `open`, and that its question parks it (ADR-0056 M8), and its board's `read` and `post`.
-    ['a subplanner', plannerToolSet({ subplanner: true }), 34_132],
-    ['a subplanner that may delegate', plannerToolSet({ delegates: true, subplanner: true }), 35_520],
+    ['a subplanner', plannerToolSet({ subplanner: true }), 34_327],
+    ['a subplanner that may delegate', plannerToolSet({ delegates: true, subplanner: true }), 35_715],
   ])('keeps %s under its ceiling, counting annotations', (_name, tools, ceiling) => {
     expect(sentSize(tools)).toBeLessThanOrEqual(ceiling);
   });

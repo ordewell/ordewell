@@ -17,6 +17,7 @@ import { loopRemovalRefusal, loopReshapeRefusal, loopSpec } from '../models/Loop
 import { freshAttempt } from '../models/TaskExecution';
 import { askedReadOnly, isReadOnly, prepareTaskEdit, UPDATABLE_FIELDS, type PlannerTaskSpec } from './TaskEdit';
 import { opShapeRefusal } from './TaskSpec';
+import { linkedTo, replacesRefusals, withoutLink } from './Replaces';
 
 export { UPDATABLE_FIELDS, type PlannerTaskSpec } from './TaskEdit';
 
@@ -48,12 +49,12 @@ export function taskOpsProtocol(executionNote = '', tools = false): string[] {
     tools ? '- To modify specific tasks, call edit_plan, never a JSON reply. Its argument is:' : '- To modify specific tasks, reply with ONLY this JSON object:',
     tools ? '  {"ops": [' : '  {"taskOps": [',
     `    {"op":"update","taskId":"<id or #order>","changes":{${updateChanges}}},`,
-    '    {"op":"add","task":{"title","description","prompt","dependencies":["<id or #order>"],"assignedRunner"?,"assignedModel"?,"readOnly"?,"research"?,"ops"?},"handle"?:"<name>"},',
+    '    {"op":"add","task":{"title","description","prompt","dependencies":["<id or #order>"],"assignedRunner"?,"assignedModel"?,"readOnly"?,"research"?,"ops"?,"replaces"?:["<id or #order>"]},"handle"?:"<name>"},',
     '    {"op":"remove","taskId":"<id or #order>"},',
     '    {"op":"reorder","taskIds":["<id or #order>", "... every task exactly once"]},   // only to re-prioritise INDEPENDENT tasks',
     '    {"op":"merge","taskIds":["<id or #order>", "..."],"merged":{"title","description","prompt"?,"assignedRunner"?,"assignedModel"?,...},"handle"?:"<name>"},',
     '    {"op":"split","taskId":"<id or #order>","parts":[{"title","description","prompt"?,"assignedRunner"?,"assignedModel"?,...}, ...],"handle"?:"<name>"},',
-    `    {"op":"rearm","taskId":"<id or #order>","changes"?:{${updateChanges}}}`,
+    `    {"op":"rearm","taskId":"<id or #order>","changes"?:{${updateChanges},"replaces"?:["<id or #order>"]}}`,
     '  ]}',
     tools ? '- For sweeping changes, you may instead call submit_plan with the full plan.' : '- For sweeping changes, you may instead emit a full {"tasks":[...]} plan JSON.',
     'Every "<id or #order>" ref in a batch resolves against the plan shown above, before any op in the batch runs — an earlier remove/merge/split never shifts what a later "#N" means. "#N" is top-level task N; a subtask is named by its dotted label ("#2.1"), as the plan lists it.',
@@ -69,6 +70,7 @@ export function taskOpsProtocol(executionNote = '', tools = false): string[] {
     'A script task ("type":"script", top-level only) is run by Ordewell with no model: "commands" is a list of argument vectors run in order with no shell, stopping at the first that fails (e.g. [["git","push","origin","main"]]), or "script" is one script for the shell; "timeoutMs" is its time limit (ten minutes when left out). Give it exactly one of "commands" or "script", and never ' + taughtForbiddenFields('script').map((f) => `"${f}"`).join(', ') + '. Writing one body replaces the other. Changing its body or time limit takes it out of what the user approved, so it waits for their approval again.',
     '"skills" in "changes" REPLACES the task\'s whole skill list. To add one, send the names the plan block shows in its skills:[...] plus the new one; to drop one, send the rest; [] removes them all. Name only a task skill the session lists, or one a task it depends on creates at .ordewell/skills/<name>/SKILL.md and names in its prompt.',
     '"rearm" puts a failed OR completed task back to pending — verdict and output summary are cleared, any dependents it had blocked are released, and it may carry field changes (e.g. a corrected "prompt") applied in the same op. A running task cannot be re-armed. Never rearm a task just to relabel it — only when it should actually run again.',
+    'Whenever a task you add (by "add", "merge" or "split") or re-arm redoes a failed, blocked, on-hold or waiting task, set "replaces" on it to that task: the old one leaves the user\'s attention while the new one is to pass, and closes as replaced once it passes. Retrying the old task drops the link.',
   ];
 }
 
@@ -187,6 +189,8 @@ function droppedSubtasksNote(tasks: readonly Task[]): string {
   if (!titles.length) return '';
   return `; dropped ${titles.length === 1 ? 'subtask' : 'subtasks'} ${titles.join(', ')} (only the subtasks the spec states are kept)`;
 }
+
+const REPLACES_ON_UPDATE = '"replaces" is set only on a task an "add", "merge" or "split" makes, or in a "rearm"\'s changes: a task that redoes a failed one runs afresh';
 
 /** Which op of a batch a refusal is about: its number among the ops the call wrote, from 1. */
 export interface OpRef {
@@ -314,6 +318,15 @@ export function applyTaskOps(
     return { ids, bad };
   };
 
+  /** A `replaces` list's refs as ids, read as a dependency's are; which tasks it may name is judged on the plan the batch leaves. */
+  const resolveReplaced = (refs: readonly string[] | undefined, opIndex: number): { replaces?: string[] } | { error: string } => {
+    if (!refs?.length) return {};
+    if (refs.includes(AFTER_ALL)) return { error: `"replaces" names "${AFTER_ALL}": name each task it redoes` };
+    const { ids, bad } = resolveDeps(refs, opIndex);
+    if (bad.length) return { error: `unknown tasks in "replaces": ${bad.join(', ')}` };
+    return { replaces: [...new Set(ids)] };
+  };
+
   const intake: IntakeCatalog = { runners, runnerModes: catalog?.runnerModes, autonomousDefault: catalog?.autonomousDefault, models: catalog, ...intakeRules };
 
   /**
@@ -339,10 +352,13 @@ export function applyTaskOps(
         if (typeof done === 'string') return done;
         subtasks.push(done);
       }
-      if (!t.loop) return { ...t, dependencies: ids, subtasks };
+      const replaced = resolveReplaced(t.replaces, opIndex);
+      if ('error' in replaced) return `${replaced.error}${parentTitle !== undefined ? ` of ${taskWhere(t.title, parentTitle)}` : ''}`;
+      const resolved: Task = { ...t, dependencies: ids, subtasks, ...replaced };
+      if (!t.loop) return resolved;
       const body = resolveDeps(t.loop.body, opIndex);
       if (body.bad.length) return `unknown tasks in the loop's "body"${parentTitle !== undefined ? ` of ${taskWhere(t.title, parentTitle)}` : ''}: ${body.bad.join(', ')}`;
-      return { ...t, dependencies: ids, subtasks, loop: { ...t.loop, body: body.ids } };
+      return { ...resolved, loop: { ...t.loop, body: body.ids } };
     };
     const done = walk(planned.task);
     return typeof done === 'string' ? { error: done } : { task: done };
@@ -410,12 +426,18 @@ export function applyTaskOps(
   const breaches = (list: readonly Task[]) => newBreaches(currentTasks, list, runners, catalog?.runnerModes, intakeRules.repos);
   const brokenBy = new Map<string, OpRef>();
   let lastLabel = opLabel(0);
+  // Which op wrote each task's `replaces`, for the refusal of a link judged on the batch's end.
+  const linkedBy = new Map<string, OpRef>();
+  const linksWritten = (task: Task, label: OpRef) => {
+    for (const t of flattenTasks([task])) if (t.replaces?.length) linkedBy.set(t.id, label);
+  };
 
   for (const [i, op] of ops.entries()) {
     const label = opLabel(i);
     const newId = uuidv4;
     switch (op.op) {
       case 'update': {
+        if (op.changes && typeof op.changes === 'object' && 'replaces' in op.changes) { errors.push({ op: label, message: REPLACES_ON_UPDATE }); break; }
         const prep = prepareEdit(op, i);
         if ('error' in prep) { errors.push({ op: label, message: prep.error }); break; }
         const { target, changes, fields, cleared } = prep;
@@ -440,6 +462,7 @@ export function applyTaskOps(
         const resolved = resolveTree(planned, i);
         if ('error' in resolved) { errors.push({ op: label, message: `${resolved.error}` }); break; }
         tasks = addTaskToPlan(tasks, resolved.task);
+        linksWritten(resolved.task, label);
         if (op.handle) handleId.set(op.handle, resolved.task.id);
         summary.push(`Added "${spec.title}"`);
         break;
@@ -532,6 +555,7 @@ export function applyTaskOps(
         const mergedTask: Task = { ...built.task, dependencies: [...new Set([...ids, ...stated])] };
         const mergedId = mergedTask.id;
         tasks = PlanGraph.replace(tasks, idSet, [mergedTask], mergedId);
+        linksWritten(mergedTask, label);
         builtFrom.set(mergedId, sourcesOf([...idSet]));
         if (op.handle) handleId.set(op.handle, mergedId);
         summary.push(`Merged ${toMerge.length} tasks into "${spec.title}"${droppedSubtasksNote(toMerge)}`);
@@ -602,6 +626,7 @@ export function applyTaskOps(
         if (buildError) break;
         const tailId = newTasks[newTasks.length - 1].id;
         tasks = PlanGraph.replace(tasks, [target.id], newTasks, tailId);
+        for (const part of newTasks) linksWritten(part, label);
         for (const part of newTasks) builtFrom.set(part.id, sourcesOf([target.id]));
         if (op.handle) handleId.set(op.handle, tailId);
         summary.push(`Split "${target.title}" into ${newTasks.length} tasks${droppedSubtasksNote([target])}`);
@@ -614,8 +639,14 @@ export function applyTaskOps(
         const prep = prepareEdit(op, i, true);
         if ('error' in prep) { errors.push({ op: label, message: prep.error }); break; }
         const { target, changes, fields, cleared } = prep;
+        const asked = op.changes && typeof op.changes === 'object' && 'replaces' in op.changes;
+        const replaced = asked ? resolveReplaced(Array.isArray(op.changes?.replaces) ? op.changes.replaces.map(String) : undefined, i) : {};
+        if ('error' in replaced) { errors.push({ op: label, message: `"${target.title}" has ${replaced.error}` }); break; }
+        // A retry of a replaced task is the planner's word that it runs again, so nothing redoes it any longer.
+        for (const linked of linkedTo(tasks, target.id)) tasks = updateTaskInPlan(tasks, linked.id, { replaces: withoutLink(linked.replaces, target.id) });
         // A fresh attempt as a retry makes one, its rounds started over (ADR-0045 L7), but for a revert's mark (see `freshAttempt`).
-        tasks = updateTaskInPlan(tasks, target.id, { ...changes, ...freshAttempt({ rearm: true }) });
+        tasks = updateTaskInPlan(tasks, target.id, { ...changes, ...freshAttempt({ rearm: true }), ...(asked ? { replaces: replaced.replaces } : {}) });
+        if (asked) { fields.push('replaces'); linkedBy.set(target.id, label); }
         const clearedNote = cleared.length ? `; cleared ${cleared.join(', ')}` : '';
         const changedNote = fields.length ? ` (${fields.join(', ')})` : '';
         summary.push(`Re-armed "${target.title}"${changedNote}${clearedNote}`);
@@ -635,6 +666,9 @@ export function applyTaskOps(
 
   if (!errors.length) {
     for (const { error, key } of breaches(tasks)) errors.push({ op: brokenBy.get(key) ?? lastLabel, message: error.message });
+  }
+  if (!errors.length) {
+    for (const { taskId, message } of replacesRefusals(currentTasks, tasks)) errors.push({ op: linkedBy.get(taskId) ?? lastLabel, message });
   }
 
   // Display order is maintained, not demanded: whatever the batch produced,

@@ -358,3 +358,18 @@ describe('an edit of a reloaded plan outside a run', () => {
     env.session.destroy();
   });
 });
+
+describe('the replaces link through a reload', () => {
+  it('keeps the link, and with it the replaced task out of Needs you, until its replacement passes', async () => {
+    // r redoes a, and waits behind x, which a blocks: nothing runs r before the host goes.
+    const before = await running([task('a', 1), task('r', 2, { dependencies: ['x'], replaces: ['a'] }), task('x', 3, { dependencies: ['a'] })], 1);
+    await before.report('a', 'failed');
+    expect(before.session.escalations().filter((e) => e.task?.id === 'a')).toEqual([]);
+
+    const after = reopened(before);
+
+    expect(taskOf(after.session, 'r')?.replaces).toEqual(['a']);
+    expect(taskOf(after.session, 'x')).not.toHaveProperty('replaces');
+    expect(after.session.escalations().filter((e) => e.task?.id === 'a')).toEqual([]);
+  });
+});

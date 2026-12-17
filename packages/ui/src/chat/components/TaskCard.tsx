@@ -16,7 +16,7 @@ import { checkLabel, verdictSummary } from '../checkLabel';
 import { useFollowOutput } from '../followOutput';
 import { usePlanFilterActive } from '../planFilter';
 import { PlanRevisionContext } from '../planRevision';
-import { blockedByLabel, dependencyCandidates, capConflictFiles, cardEditable, handoffFindingsText, holdLabel, pausedOnLimit, scriptTaskText, skippedLabel, taskRefOf, taskRowView } from '@ordewell/core/plan-utils';
+import { blockedByLabel, redoneByLabel, dependencyCandidates, capConflictFiles, cardEditable, handoffFindingsText, holdLabel, pausedOnLimit, scriptTaskText, skippedLabel, taskRefOf, taskRowView } from '@ordewell/core/plan-utils';
 import type { Task, DiscoveredModel, TaskModelAssignment, RunTask, TaskRowAction, TaskRowView, TaskStatusKind, AssignmentScope } from '@ordewell/core';
 
 export interface RunnerMode {
@@ -163,10 +163,11 @@ const STATUS_BADGE: Record<TaskStatusKind, { label: string; cls: string }> = {
   awaiting: { label: 'Awaiting User', cls: 'status-blocked' },
 };
 
-/** The status badge: what an awaiting task waits on, a report received, a runner still connecting Ordewell's tools, a task running long, why it is held, the failure a blocked one waits on, or why one was skipped, outranks the generic word. */
-export function statusBadge(row: Pick<TaskRowView, 'status' | 'awaiting' | 'receipt' | 'attaching' | 'runningLong' | 'blockedBy' | 'skipReason' | 'holdReason'>): { label: string; cls: string } {
+/** The status badge: the task redoing it, what an awaiting task waits on, a report received, a runner still connecting Ordewell's tools, a task running long, why it is held, the failure a blocked one waits on, or why one was skipped, outranks the generic word. */
+export function statusBadge(row: Pick<TaskRowView, 'status' | 'awaiting' | 'receipt' | 'attaching' | 'runningLong' | 'blockedBy' | 'skipReason' | 'holdReason'> & Partial<Pick<TaskRowView, 'redoneBy'>>): { label: string; cls: string } {
   const badge = STATUS_BADGE[row.status];
   if (row.status === 'skipped') return { ...badge, label: skippedLabel(row.skipReason) };
+  if (row.redoneBy) return { ...badge, label: redoneByLabel(row.redoneBy) };
   if (row.awaiting) return { ...badge, label: row.awaiting };
   if (row.receipt) return { ...badge, label: row.receipt };
   if (row.attaching) return { ...badge, label: row.attaching };

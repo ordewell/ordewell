@@ -121,6 +121,12 @@ describe('a plan row, pinned before its rules move to core', () => {
     ]);
   });
 
+  it('draws a failed task its replacement redoes as being redone by it, while that is still to pass (the replaces link)', () => {
+    const redo = (status: string) => task({ id: 't2', order: 2, title: 'Fix the parser again', status, replaces: ['t1'] });
+    expect(frame([task({ status: 'failed' }), redo('in_progress')])).toContain('↷ being redone by #2: it closes as replaced once that passes');
+    expect(frame([task({ status: 'failed' }), redo('failed')])).not.toContain('being redone');
+  });
+
   it('draws a task a failure blocks as blocked by the failed task, through its dependencies (ADR-0034)', () => {
     const out = frame([
       task({ status: 'failed' }),

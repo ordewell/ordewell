@@ -88,6 +88,11 @@ const TASK_FIELDS: Record<string, TaskField> = {
       maxRounds: z.number().optional().describe('The most times this check runs, 1 to 10; 3 when left out.'),
     }).describe('Makes this task a loop\'s check: while it fails with rounds left, Ordewell runs the body with its report, then runs it again.'),
   },
+  // ADR-0053: which tasks may be named is `replacesRefusals`'s to judge, on the plan the change leaves.
+  replaces: {
+    schema: z.array(ref).describe('Failed, blocked or waiting tasks this new or re-armed task redoes; each closes once it passes.'),
+    must: REFS,
+  },
   // ADR-0055 D1, judged by `delegationErrors` once the task lands.
   goal: { schema: z.string().describe('A delegated task\'s goal: what its child plan must achieve, in place of a prompt.'), delegatedOnly: true },
   budget: {

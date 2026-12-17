@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { TaskRowView } from '@ordewell/core';
-import { STALLED_LABEL, blockedByLabel, elapsedSince, holdLabel, skippedLabel, type TaskStatusKind } from '@ordewell/core/plan-utils';
+import { STALLED_LABEL, blockedByLabel, elapsedSince, holdLabel, redoneByLabel, skippedLabel, type TaskStatusKind } from '@ordewell/core/plan-utils';
 import { strokeFor, NeedsYouGlyph, type IconSize } from './glyphs';
 
 /**
@@ -135,6 +135,7 @@ export function StatusIndicator({ status, size = 16, label, showLabel = false, c
 /** The qualifier a status word carries, in the order a row's badge picks one. */
 function qualifierOf(row: TaskRowView): string | null {
   if (row.status === 'skipped') return row.skipReason ? skippedLabel(row.skipReason) : null;
+  if (row.redoneBy) return redoneByLabel(row.redoneBy);
   return row.awaiting ?? row.approvals ?? row.receipt ?? row.attaching ?? row.runningLong
     ?? (row.holdReason ? holdLabel(row.holdReason) : null)
     ?? (row.blockedBy ? blockedByLabel(row.blockedBy) : null);

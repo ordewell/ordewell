@@ -125,3 +125,12 @@ describe('a change to any field a view carries reaches it', () => {
     }
   });
 });
+
+describe('a run snapshot carries the replaces link into the plan pane', () => {
+  it('keeps a task\'s link to the task it redoes', () => {
+    const tasks = [runTask('t1', 1, { status: 'failed' }), runTask('t2', 2, { status: 'pending', replaces: ['t1'] } as Partial<RunTask>)];
+    const state = snapshot(start(), tasks);
+    expect(state.tasks.find((t) => t.id === 't2')?.replaces).toEqual(['t1']);
+    expect(state.tasks.find((t) => t.id === 't1')).not.toHaveProperty('replaces');
+  });
+});

@@ -482,6 +482,14 @@ export interface Task {
    */
   skipOrigin?: SkipOrigin;
   /**
+   * The ids of the tasks this one redoes, as the planner linked them when it
+   * added or re-armed it (ADR-0053): while it is still to pass, each is out
+   * of Needs you, and once it passes each ends skipped as replaced by it.
+   * Dropped when it fails or is skipped; a retry of a replaced task takes it
+   * out of the list. Absent means none.
+   */
+  replaces?: string[];
+  /**
    * The user reverted its landed work (ADR-0054): saved with the plan, so the
    * hold that keeps it from running again outlives this process. Set only
    * while it waits as the revert left it: its next start clears it.
@@ -1445,6 +1453,7 @@ export function createTask(overrides: Partial<Task> = {}): Task {
     ...(overrides.readOnly ? { readOnly: true as const } : {}),
     ...(overrides.loop ? { loop: { body: [...overrides.loop.body], maxRounds: overrides.loop.maxRounds } } : {}),
     ...(overrides.loopRound !== undefined ? { loopRound: overrides.loopRound } : {}),
+    ...(overrides.replaces?.length ? { replaces: [...overrides.replaces] } : {}),
     ...(overrides.research !== undefined ? { research: overrides.research } : {}),
   };
 }
@@ -1737,6 +1746,8 @@ export function keepExecutionState(current: readonly Task[], rewrite: Task[]): T
         status: prior?.status ?? 'pending',
         // Where a task that has run ran is fixed, like its runner session (ADR-0020).
         ...(prior?.status === 'failed' ? { ops: prior.ops } : {}),
+        // A link the rewrite does not state is kept: restating a plan is no word that the work is no longer redone (ADR-0053).
+        ...(t.replaces === undefined && prior?.replaces ? { replaces: prior.replaces } : {}),
         subtasks: overlay(t.subtasks ?? [], prior?.subtasks ?? []),
       };
     });

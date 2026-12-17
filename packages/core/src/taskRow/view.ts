@@ -10,6 +10,7 @@ import { capConflictFiles } from '../services/conflictFiles';
 import { planBlocks, type BlockingSubject, type PlanBlocks } from '../services/blocking';
 import { AFTER_ALL, AFTER_ALL_TEXT, afterAllReader, type AfterAllQuery } from '../services/AfterAll';
 import type { SkipOrigin } from '../models/SkipOrigin';
+import { replacements } from '../services/Replaces';
 import { checksOfBodies, loopRoundOf, type LoopSubject } from '../models/Loop';
 import { assignedRunnerOf, assignmentConsequence, assignmentIssue, assignmentIssueText, type AssignmentScope } from '../services/AssignmentScope';
 import { approvalLabel, attachingLabel, awaitingLabel, isTaskRunning, NOT_STARTED, receiptLabel, repairWaitLabel, resumeLabel, runningLongLabel, taskStatusKind, WAITS_FOR_APPROVAL_LABEL, type TaskStatusKind } from './status';
@@ -113,6 +114,8 @@ interface PlanRefTask {
   verdict?: { outcome: string; reported?: string } | null;
   /** Read on a loop's body, whose skip by a person stops the loop (ADR-0045 L7). */
   skipOrigin?: SkipOrigin;
+  /** The tasks it redoes (ADR-0053), read so their rows say so while it is still to pass. */
+  replaces?: readonly string[];
 }
 
 export interface TaskRowContext {
@@ -236,6 +239,8 @@ export interface TaskRowView {
   mergeGate: string[] | null;
   /** The failed tasks, by reference, a task not started waits on through its dependencies (ADR-0034); null when none. */
   blockedBy: string[] | null;
+  /** The task, by reference, the planner linked to redo this one, while it is still to pass (ADR-0053): it is out of Needs you meanwhile. Null when none. */
+  redoneBy: string | null;
   /** Why a skipped task was skipped, as whoever skipped it put it; null for any other, or one skipped without a reason. */
   skipReason: string | null;
   /** Why a failed task failed: its verdict's first sentence, which says it for the user; null for any other, or one failed with no reason. */
@@ -300,16 +305,20 @@ interface PlanReading {
   checks: ReadonlyMap<string, PlanRefTask>;
   /** What a task's dependencies stand for, "*" read (ADR-0077). */
   depsOf: (task: AfterAllQuery) => readonly string[];
+  /** Each task's live replacement, by the id of the task it redoes (ADR-0053). */
+  redoers: ReadonlyMap<string, PlanRefTask>;
 }
 
 function readPlan(tasks: readonly PlanRefTask[]): PlanReading {
+  const everyId = new Map([...walkPlan(tasks)].map(({ task }) => [task.id, task]));
   return {
     blocks: planBlocks(asBlocking(tasks)),
     refs: taskRefsOf(tasks),
     byId: new Map(tasks.map((t) => [t.id, t])),
-    everyId: new Map([...walkPlan(tasks)].map(({ task }) => [task.id, task])),
+    everyId,
     checks: checksOfBodies(tasks),
     depsOf: afterAllReader(tasks),
+    redoers: replacements(everyId.values()),
   };
 }
 
@@ -333,6 +342,17 @@ function readingOf(task: TaskRowSubject, tasks: readonly PlanRefTask[] | undefin
 /** A subtask, at any depth, that has not completed or been skipped: a skip of its parent leaves it to run (ADR-0034). */
 function hasOpenSubtasks(subtasks: readonly SubtaskStatus[] | undefined): boolean {
   return (subtasks ?? []).some((sub) => (sub.status !== 'completed' && sub.status !== 'skipped') || hasOpenSubtasks(sub.subtasks));
+}
+
+/**
+ * The task redoing this one, by reference, while it is still to pass
+ * (ADR-0053): read only on a task that waits on the user or cannot start, so
+ * a link an older plan beside a retried task still holds says nothing.
+ */
+function redoneBy(task: TaskRowSubject, reading: PlanReading | null, blocked: boolean): string | null {
+  if (!reading || !(task.status === 'failed' || task.status === 'awaiting_user' || blocked)) return null;
+  const redoer = reading.redoers.get(task.id);
+  return redoer ? refsOf([redoer.id], reading)[0] : null;
 }
 
 /** What blocks a task not started, read off the plan tree; empty without one that carries statuses. */
@@ -458,6 +478,7 @@ export function taskRowView(task: TaskRowSubject, context: TaskRowContext = {}):
       : null,
     mergeGate: task.mergeGate?.length ? refsOf(task.mergeGate, reading) : null,
     blockedBy: blocked.length > 0 ? refsOf(blocked, reading) : null,
+    redoneBy: redoneBy(task, reading, blocked.length > 0),
     skipReason: task.status === 'skipped' ? task.skipReason ?? null : null,
     failure: task.status === 'failed' ? firstSentence(task.verdict?.reason) : null,
     opsChangedFiles: task.status === 'awaiting_user' && task.awaitingReason === 'files-changed',

@@ -79,6 +79,8 @@ export const TASK_FIELDS = {
   scope: 'plan',
   readOnly: 'plan',
   loop: 'plan',
+  // The planner's word on a task it adds or re-arms (ADR-0053); a rewrite that leaves it unstated keeps it (`keepExecutionState`).
+  replaces: 'plan',
   loopRound: 'attempt',
   reportTo: 'execution',
 } as const satisfies Record<keyof Task, TaskFieldKind>;

@@ -144,6 +144,25 @@ describe('a loop\'s check between rounds that nothing will run (ADR-0045 L5)', (
   });
 });
 
+describe('a task being redone by its replacement (the replaces link)', () => {
+  const failed = () => task('old', 1, { status: 'failed', verdict: failedVerdict('failed') });
+
+  it.each(['approved', 'pending', 'in_progress', 'awaiting_user'] as const)('leaves out a failed task whose replacement is %s', (status) => {
+    const list = listFor([failed(), task('redo', 2, { status, replaces: ['old'] })], { live: status === 'in_progress' ? ['redo'] : [] });
+    expect(list.filter((e) => e.task?.id === 'old')).toEqual([]);
+  });
+
+  it.each(['failed', 'skipped'] as const)('lists it again, unchanged, once the replacement is %s', (status) => {
+    const alone = listFor([failed()]);
+    const list = listFor([failed(), task('redo', 2, { status, replaces: ['old'] })]);
+    expect(list.filter((e) => e.task?.id === 'old')).toEqual(alone);
+  });
+
+  it('keeps a failed task with nothing after it and no replacement listed', () => {
+    expect(listFor([failed()]).map((e) => e.kind)).toEqual(['failed']);
+  });
+});
+
 describe('a task added after the plan was run (ADR-0035)', () => {
   // One verb: a plan is run, never approved, so its reason names the run.
   it('says it was added since the plan ran, and names no approve', () => {
