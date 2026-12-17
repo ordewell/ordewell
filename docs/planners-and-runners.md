@@ -806,7 +806,8 @@ history, which `/key-set` avoids. `/key` still opens the same key entry.
 
 VS Code keeps keys in its secret storage, through `/key-set` or **Ordewell: Configure API
 Key**. Without one there, it reads its API key settings, such as
-`ordewell.openAiApiKey`, then exported variables, and last the keys the other surfaces
+`ordewell.openAiApiKey` (read from your user settings only, like every provider endpoint and
+key setting), then exported variables, and last the keys the other surfaces
 saved to `~/.ordewell/.env`. It reads that file when the window starts and again on each
 model refresh, so a key saved, replaced or removed there shows the next time the model
 list refreshes. A key from that file goes only to the endpoint saved with it, or to the

@@ -81,7 +81,7 @@ export class VsCodeConfig extends BaseConfig {
   }
 
   private ownCustomEndpoint(): string {
-    return this.config.get<string>('openaiCompatibleBaseUrl', '') || super.openaiCompatibleBaseUrl;
+    return this.userString('openaiCompatibleBaseUrl') || super.openaiCompatibleBaseUrl;
   }
 
   protected agentCatalog(provider: PlannerBackendId): readonly string[] {
@@ -93,7 +93,7 @@ export class VsCodeConfig extends BaseConfig {
   get openrouterKey(): string {
     return (
       this.secretStore?.get('openrouterKey') ||
-      this.config.get<string>('openAiApiKey', '') ||
+      this.userString('openAiApiKey') ||
       process.env.OPENROUTER_API_KEY ||
       process.env.OPENAI_API_KEY ||
       this.savedApiKey('openrouter') ||
@@ -104,15 +104,15 @@ export class VsCodeConfig extends BaseConfig {
   get geminiKey(): string {
     return (
       this.secretStore?.get('geminiKey') ||
-      this.config.get<string>('apiKey', '') ||
+      this.userString('apiKey') ||
       process.env.GEMINI_API_KEY ||
       this.savedApiKey('google') ||
       ''
     );
   }
 
-  get openAiBaseUrl() { return this.savedBaseUrl('openrouter') || this.config.get<string>('openAiBaseUrl', '') || super.openAiBaseUrl; }
-  get openAiApiKey() { return this.secretStore?.get('openrouterKey') || this.config.get<string>('openAiApiKey', '') || super.openAiApiKey || this.savedApiKey('openrouter'); }
+  get openAiBaseUrl() { return this.savedBaseUrl('openrouter') || this.userString('openAiBaseUrl') || super.openAiBaseUrl; }
+  get openAiApiKey() { return this.secretStore?.get('openrouterKey') || this.userString('openAiApiKey') || super.openAiApiKey || this.savedApiKey('openrouter'); }
   get openaiCompatibleBaseUrl() { return this.ownCustomEndpoint() || this.savedBaseUrl('openai_compatible'); }
   get openaiCompatibleApiKey() { return this.getProviderApiKey('openai_compatible'); }
 
@@ -125,10 +125,19 @@ export class VsCodeConfig extends BaseConfig {
     return this.secretStore?.get(meta.secretStoreKey as SecretKey);
   }
 
-  /** VS Code setting lookup by provider's config key. */
-  private configForKey(key: string | undefined): string {
-    if (!key) return '';
-    return this.config.get<string>(key, '');
+  /**
+   * What the user's own settings hold for `key`, declared or not, and never a
+   * folder's `.vscode/settings.json`, which VS Code lets set any setting that
+   * has no restricting scope. Read for every endpoint and key: a key held here
+   * goes to the endpoint read beside it, so a folder must choose neither.
+   */
+  private userValue(key: string): unknown {
+    return this.config.inspect<unknown>(key)?.globalValue;
+  }
+
+  private userString(key: string | undefined): string {
+    const value = key ? this.userValue(key) : undefined;
+    return typeof value === 'string' ? value : '';
   }
 
   getProviderBaseUrl(provider: AiProvider): string {
@@ -136,7 +145,7 @@ export class VsCodeConfig extends BaseConfig {
     if (saved) return saved;
     const meta = getProviderMeta(provider);
     if (meta?.vscodeBaseUrlKey) {
-      const v = this.config.get<string>(meta.vscodeBaseUrlKey, '');
+      const v = this.userString(meta.vscodeBaseUrlKey);
       if (v) return v;
     }
     return super.getProviderBaseUrl(provider);
@@ -156,7 +165,7 @@ export class VsCodeConfig extends BaseConfig {
       if (v) return v;
     }
     if (meta?.vscodeApiKeyKey) {
-      const v = this.config.get<string>(meta.vscodeApiKeyKey, '');
+      const v = this.userString(meta.vscodeApiKeyKey);
       if (v) return v;
     }
     return super.getProviderApiKey(provider);
@@ -164,56 +173,56 @@ export class VsCodeConfig extends BaseConfig {
 
   // --- New preset config getters ---
 
-  get openaiBaseUrl() { return this.savedBaseUrl('openai') || this.config.get<string>('openaiBaseUrl', '') || super.openaiBaseUrl; }
-  get openaiApiKey() { return this.secretStore?.get('openaiKey') || this.config.get<string>('openaiApiKey', '') || super.openaiApiKey || this.savedApiKey('openai'); }
+  get openaiBaseUrl() { return this.savedBaseUrl('openai') || this.userString('openaiBaseUrl') || super.openaiBaseUrl; }
+  get openaiApiKey() { return this.secretStore?.get('openaiKey') || this.userString('openaiApiKey') || super.openaiApiKey || this.savedApiKey('openai'); }
 
-  get xaiBaseUrl() { return this.savedBaseUrl('xai') || this.config.get<string>('xaiBaseUrl', '') || super.xaiBaseUrl; }
-  get xaiApiKey() { return this.secretStore?.get('xaiKey') || this.config.get<string>('xaiApiKey', '') || super.xaiApiKey || this.savedApiKey('xai'); }
+  get xaiBaseUrl() { return this.savedBaseUrl('xai') || this.userString('xaiBaseUrl') || super.xaiBaseUrl; }
+  get xaiApiKey() { return this.secretStore?.get('xaiKey') || this.userString('xaiApiKey') || super.xaiApiKey || this.savedApiKey('xai'); }
 
-  get groqBaseUrl() { return this.savedBaseUrl('groq') || this.config.get<string>('groqBaseUrl', '') || super.groqBaseUrl; }
-  get groqApiKey() { return this.secretStore?.get('groqKey') || this.config.get<string>('groqApiKey', '') || super.groqApiKey || this.savedApiKey('groq'); }
+  get groqBaseUrl() { return this.savedBaseUrl('groq') || this.userString('groqBaseUrl') || super.groqBaseUrl; }
+  get groqApiKey() { return this.secretStore?.get('groqKey') || this.userString('groqApiKey') || super.groqApiKey || this.savedApiKey('groq'); }
 
-  get deepseekBaseUrl() { return this.savedBaseUrl('deepseek') || this.config.get<string>('deepseekBaseUrl', '') || super.deepseekBaseUrl; }
-  get deepseekApiKey() { return this.secretStore?.get('deepseekKey') || this.config.get<string>('deepseekApiKey', '') || super.deepseekApiKey || this.savedApiKey('deepseek'); }
+  get deepseekBaseUrl() { return this.savedBaseUrl('deepseek') || this.userString('deepseekBaseUrl') || super.deepseekBaseUrl; }
+  get deepseekApiKey() { return this.secretStore?.get('deepseekKey') || this.userString('deepseekApiKey') || super.deepseekApiKey || this.savedApiKey('deepseek'); }
 
-  get togetherBaseUrl() { return this.savedBaseUrl('together') || this.config.get<string>('togetherBaseUrl', '') || super.togetherBaseUrl; }
-  get togetherApiKey() { return this.secretStore?.get('togetherKey') || this.config.get<string>('togetherApiKey', '') || super.togetherApiKey || this.savedApiKey('together'); }
-  get mistralBaseUrl() { return this.savedBaseUrl('mistral') || this.config.get<string>('mistralBaseUrl', '') || super.mistralBaseUrl; }
-  get mistralApiKey() { return this.secretStore?.get('mistralKey') || this.config.get<string>('mistralApiKey', '') || super.mistralApiKey || this.savedApiKey('mistral'); }
-  get anthropicBaseUrl() { return this.savedBaseUrl('anthropic') || this.config.get<string>('anthropicBaseUrl', '') || super.anthropicBaseUrl; }
-  get anthropicApiKey() { return this.secretStore?.get('anthropicKey') || this.config.get<string>('anthropicApiKey', '') || super.anthropicApiKey || this.savedApiKey('anthropic'); }
-  get fireworksBaseUrl() { return this.savedBaseUrl('fireworks') || this.config.get<string>('fireworksBaseUrl', '') || super.fireworksBaseUrl; }
-  get fireworksApiKey() { return this.secretStore?.get('fireworksKey') || this.config.get<string>('fireworksApiKey', '') || super.fireworksApiKey || this.savedApiKey('fireworks'); }
-  get perplexityBaseUrl() { return this.savedBaseUrl('perplexity') || this.config.get<string>('perplexityBaseUrl', '') || super.perplexityBaseUrl; }
-  get perplexityApiKey() { return this.secretStore?.get('perplexityKey') || this.config.get<string>('perplexityApiKey', '') || super.perplexityApiKey || this.savedApiKey('perplexity'); }
-  get zhipuBaseUrl() { return this.savedBaseUrl('zhipu') || this.config.get<string>('zhipuBaseUrl', '') || super.zhipuBaseUrl; }
-  get zhipuApiKey() { return this.secretStore?.get('zhipuKey') || this.config.get<string>('zhipuApiKey', '') || super.zhipuApiKey || this.savedApiKey('zhipu'); }
-  get kimiBaseUrl() { return this.savedBaseUrl('kimi') || this.config.get<string>('kimiBaseUrl', '') || super.kimiBaseUrl; }
-  get kimiApiKey() { return this.secretStore?.get('kimiKey') || this.config.get<string>('kimiApiKey', '') || super.kimiApiKey || this.savedApiKey('kimi'); }
-  get cerebrasBaseUrl() { return this.savedBaseUrl('cerebras') || this.config.get<string>('cerebrasBaseUrl', '') || super.cerebrasBaseUrl; }
-  get cerebrasApiKey() { return this.secretStore?.get('cerebrasKey') || this.config.get<string>('cerebrasApiKey', '') || super.cerebrasApiKey || this.savedApiKey('cerebras'); }
-  get deepinfraBaseUrl() { return this.savedBaseUrl('deepinfra') || this.config.get<string>('deepinfraBaseUrl', '') || super.deepinfraBaseUrl; }
-  get deepinfraApiKey() { return this.secretStore?.get('deepinfraKey') || this.config.get<string>('deepinfraApiKey', '') || super.deepinfraApiKey || this.savedApiKey('deepinfra'); }
-  get doubaoBaseUrl() { return this.savedBaseUrl('doubao') || this.config.get<string>('doubaoBaseUrl', '') || super.doubaoBaseUrl; }
-  get doubaoApiKey() { return this.secretStore?.get('doubaoKey') || this.config.get<string>('doubaoApiKey', '') || super.doubaoApiKey || this.savedApiKey('doubao'); }
-  get qwenBaseUrl() { return this.savedBaseUrl('qwen') || this.config.get<string>('qwenBaseUrl', '') || super.qwenBaseUrl; }
-  get qwenApiKey() { return this.secretStore?.get('qwenKey') || this.config.get<string>('qwenApiKey', '') || super.qwenApiKey || this.savedApiKey('qwen'); }
-  get hunyuanBaseUrl() { return this.savedBaseUrl('hunyuan') || this.config.get<string>('hunyuanBaseUrl', '') || super.hunyuanBaseUrl; }
-  get hunyuanApiKey() { return this.secretStore?.get('hunyuanKey') || this.config.get<string>('hunyuanApiKey', '') || super.hunyuanApiKey || this.savedApiKey('hunyuan'); }
-  get baichuanBaseUrl() { return this.savedBaseUrl('baichuan') || this.config.get<string>('baichuanBaseUrl', '') || super.baichuanBaseUrl; }
-  get baichuanApiKey() { return this.secretStore?.get('baichuanKey') || this.config.get<string>('baichuanApiKey', '') || super.baichuanApiKey || this.savedApiKey('baichuan'); }
-  get minimaxBaseUrl() { return this.savedBaseUrl('minimax') || this.config.get<string>('minimaxBaseUrl', '') || super.minimaxBaseUrl; }
-  get minimaxApiKey() { return this.secretStore?.get('minimaxKey') || this.config.get<string>('minimaxApiKey', '') || super.minimaxApiKey || this.savedApiKey('minimax'); }
-  get yiBaseUrl() { return this.savedBaseUrl('yi') || this.config.get<string>('yiBaseUrl', '') || super.yiBaseUrl; }
-  get yiApiKey() { return this.secretStore?.get('yiKey') || this.config.get<string>('yiApiKey', '') || super.yiApiKey || this.savedApiKey('yi'); }
-  get stepfunBaseUrl() { return this.savedBaseUrl('stepfun') || this.config.get<string>('stepfunBaseUrl', '') || super.stepfunBaseUrl; }
-  get stepfunApiKey() { return this.secretStore?.get('stepfunKey') || this.config.get<string>('stepfunApiKey', '') || super.stepfunApiKey || this.savedApiKey('stepfun'); }
-  get siliconflowBaseUrl() { return this.savedBaseUrl('siliconflow') || this.config.get<string>('siliconflowBaseUrl', '') || super.siliconflowBaseUrl; }
-  get siliconflowApiKey() { return this.secretStore?.get('siliconflowKey') || this.config.get<string>('siliconflowApiKey', '') || super.siliconflowApiKey || this.savedApiKey('siliconflow'); }
-  get cohereBaseUrl() { return this.savedBaseUrl('cohere') || this.config.get<string>('cohereBaseUrl', '') || super.cohereBaseUrl; }
-  get cohereApiKey() { return this.secretStore?.get('cohereKey') || this.config.get<string>('cohereApiKey', '') || super.cohereApiKey || this.savedApiKey('cohere'); }
-  get novitaBaseUrl() { return this.savedBaseUrl('novita') || this.config.get<string>('novitaBaseUrl', '') || super.novitaBaseUrl; }
-  get novitaApiKey() { return this.secretStore?.get('novitaKey') || this.config.get<string>('novitaApiKey', '') || super.novitaApiKey || this.savedApiKey('novita'); }
+  get togetherBaseUrl() { return this.savedBaseUrl('together') || this.userString('togetherBaseUrl') || super.togetherBaseUrl; }
+  get togetherApiKey() { return this.secretStore?.get('togetherKey') || this.userString('togetherApiKey') || super.togetherApiKey || this.savedApiKey('together'); }
+  get mistralBaseUrl() { return this.savedBaseUrl('mistral') || this.userString('mistralBaseUrl') || super.mistralBaseUrl; }
+  get mistralApiKey() { return this.secretStore?.get('mistralKey') || this.userString('mistralApiKey') || super.mistralApiKey || this.savedApiKey('mistral'); }
+  get anthropicBaseUrl() { return this.savedBaseUrl('anthropic') || this.userString('anthropicBaseUrl') || super.anthropicBaseUrl; }
+  get anthropicApiKey() { return this.secretStore?.get('anthropicKey') || this.userString('anthropicApiKey') || super.anthropicApiKey || this.savedApiKey('anthropic'); }
+  get fireworksBaseUrl() { return this.savedBaseUrl('fireworks') || this.userString('fireworksBaseUrl') || super.fireworksBaseUrl; }
+  get fireworksApiKey() { return this.secretStore?.get('fireworksKey') || this.userString('fireworksApiKey') || super.fireworksApiKey || this.savedApiKey('fireworks'); }
+  get perplexityBaseUrl() { return this.savedBaseUrl('perplexity') || this.userString('perplexityBaseUrl') || super.perplexityBaseUrl; }
+  get perplexityApiKey() { return this.secretStore?.get('perplexityKey') || this.userString('perplexityApiKey') || super.perplexityApiKey || this.savedApiKey('perplexity'); }
+  get zhipuBaseUrl() { return this.savedBaseUrl('zhipu') || this.userString('zhipuBaseUrl') || super.zhipuBaseUrl; }
+  get zhipuApiKey() { return this.secretStore?.get('zhipuKey') || this.userString('zhipuApiKey') || super.zhipuApiKey || this.savedApiKey('zhipu'); }
+  get kimiBaseUrl() { return this.savedBaseUrl('kimi') || this.userString('kimiBaseUrl') || super.kimiBaseUrl; }
+  get kimiApiKey() { return this.secretStore?.get('kimiKey') || this.userString('kimiApiKey') || super.kimiApiKey || this.savedApiKey('kimi'); }
+  get cerebrasBaseUrl() { return this.savedBaseUrl('cerebras') || this.userString('cerebrasBaseUrl') || super.cerebrasBaseUrl; }
+  get cerebrasApiKey() { return this.secretStore?.get('cerebrasKey') || this.userString('cerebrasApiKey') || super.cerebrasApiKey || this.savedApiKey('cerebras'); }
+  get deepinfraBaseUrl() { return this.savedBaseUrl('deepinfra') || this.userString('deepinfraBaseUrl') || super.deepinfraBaseUrl; }
+  get deepinfraApiKey() { return this.secretStore?.get('deepinfraKey') || this.userString('deepinfraApiKey') || super.deepinfraApiKey || this.savedApiKey('deepinfra'); }
+  get doubaoBaseUrl() { return this.savedBaseUrl('doubao') || this.userString('doubaoBaseUrl') || super.doubaoBaseUrl; }
+  get doubaoApiKey() { return this.secretStore?.get('doubaoKey') || this.userString('doubaoApiKey') || super.doubaoApiKey || this.savedApiKey('doubao'); }
+  get qwenBaseUrl() { return this.savedBaseUrl('qwen') || this.userString('qwenBaseUrl') || super.qwenBaseUrl; }
+  get qwenApiKey() { return this.secretStore?.get('qwenKey') || this.userString('qwenApiKey') || super.qwenApiKey || this.savedApiKey('qwen'); }
+  get hunyuanBaseUrl() { return this.savedBaseUrl('hunyuan') || this.userString('hunyuanBaseUrl') || super.hunyuanBaseUrl; }
+  get hunyuanApiKey() { return this.secretStore?.get('hunyuanKey') || this.userString('hunyuanApiKey') || super.hunyuanApiKey || this.savedApiKey('hunyuan'); }
+  get baichuanBaseUrl() { return this.savedBaseUrl('baichuan') || this.userString('baichuanBaseUrl') || super.baichuanBaseUrl; }
+  get baichuanApiKey() { return this.secretStore?.get('baichuanKey') || this.userString('baichuanApiKey') || super.baichuanApiKey || this.savedApiKey('baichuan'); }
+  get minimaxBaseUrl() { return this.savedBaseUrl('minimax') || this.userString('minimaxBaseUrl') || super.minimaxBaseUrl; }
+  get minimaxApiKey() { return this.secretStore?.get('minimaxKey') || this.userString('minimaxApiKey') || super.minimaxApiKey || this.savedApiKey('minimax'); }
+  get yiBaseUrl() { return this.savedBaseUrl('yi') || this.userString('yiBaseUrl') || super.yiBaseUrl; }
+  get yiApiKey() { return this.secretStore?.get('yiKey') || this.userString('yiApiKey') || super.yiApiKey || this.savedApiKey('yi'); }
+  get stepfunBaseUrl() { return this.savedBaseUrl('stepfun') || this.userString('stepfunBaseUrl') || super.stepfunBaseUrl; }
+  get stepfunApiKey() { return this.secretStore?.get('stepfunKey') || this.userString('stepfunApiKey') || super.stepfunApiKey || this.savedApiKey('stepfun'); }
+  get siliconflowBaseUrl() { return this.savedBaseUrl('siliconflow') || this.userString('siliconflowBaseUrl') || super.siliconflowBaseUrl; }
+  get siliconflowApiKey() { return this.secretStore?.get('siliconflowKey') || this.userString('siliconflowApiKey') || super.siliconflowApiKey || this.savedApiKey('siliconflow'); }
+  get cohereBaseUrl() { return this.savedBaseUrl('cohere') || this.userString('cohereBaseUrl') || super.cohereBaseUrl; }
+  get cohereApiKey() { return this.secretStore?.get('cohereKey') || this.userString('cohereApiKey') || super.cohereApiKey || this.savedApiKey('cohere'); }
+  get novitaBaseUrl() { return this.savedBaseUrl('novita') || this.userString('novitaBaseUrl') || super.novitaBaseUrl; }
+  get novitaApiKey() { return this.secretStore?.get('novitaKey') || this.userString('novitaApiKey') || super.novitaApiKey || this.savedApiKey('novita'); }
 
   /**
    * Providers with a non-empty key (or, for openai_compatible, a base URL)
@@ -239,8 +248,7 @@ export class VsCodeConfig extends BaseConfig {
    * workspace's base URL cannot send it elsewhere.
    */
   heldProviderEnv(runnerEnv: Readonly<Record<string, string | undefined>> = process.env): Record<string, string> {
-    const config = this.config;
-    const setting = (key: string | undefined) => (key ? config.get<string>(key, '').trim() : '');
+    const setting = (key: string | undefined) => this.userString(key).trim();
     const env: Record<string, string> = {};
     for (const provider of PROVIDER_PRIORITY) {
       const meta = getProviderMeta(provider);
@@ -389,11 +397,10 @@ export class VsCodeConfig extends BaseConfig {
     // fixed set of three settings that were never extended, so they name their
     // runners by id on purpose and a runner added since has no toggle to read.
     // Only a value the user set is a choice: `get` also answers the manifest's
-    // defaults, which would enable all three on a host that has one installed.
-    const userSet = <T>(key: string): T | undefined => {
-      const inspected = this.config.inspect<T>(key);
-      return inspected?.globalValue ?? inspected?.workspaceValue;
-    };
+    // defaults, which would enable all three on a host that has one installed,
+    // and a folder's value is not the user's: the first toggle saves this list
+    // to the settings file every window shares.
+    const userSet = <T>(key: string): T | undefined => this.userValue(key) as T | undefined;
     const legacyCc = userSet<boolean>('claudeCode.enabled');
     const legacyCodex = userSet<boolean>('codex.enabled');
     const legacyOc = userSet<boolean>('opencode.enabled');
@@ -440,11 +447,14 @@ export class VsCodeConfig extends BaseConfig {
     if (process.env.ORDEWELL_PLANNER_NATIVE_SHELL !== undefined) return super.plannerNativeShell;
     return this.config.get<boolean>('plannerNativeShell', false);
   }
+  /** The user's value alone, as for `notifyCommand`: a folder's settings file must not turn isolation off. */
   get worktreeIsolation() {
     if (process.env.ORDEWELL_WORKTREE_ISOLATION !== undefined) return super.worktreeIsolation;
-    return this.config.get<boolean>('worktreeIsolation', true);
+    const own = this.userValue('worktreeIsolation');
+    return typeof own === 'boolean' ? own : true;
   }
-  get worktreeSetupCommand() { return this.config.get<string>('worktreeSetupCommand', '').trim() || super.worktreeSetupCommand; }
+  /** The user's value alone: it runs as a shell command in every new worktree (ADR-0053). */
+  get worktreeSetupCommand() { return this.userString('worktreeSetupCommand').trim() || super.worktreeSetupCommand; }
   get workspaceRepos() { return this.stringList('workspaceRepos') ?? super.workspaceRepos; }
   get worktreeLinks() { return this.stringList('worktreeLinks') ?? super.worktreeLinks; }
   get conflictRepairAttempts() {
@@ -496,7 +506,9 @@ export function lendHeldCredentials(config: VsCodeConfig): () => void {
 export async function moveAutonomyFromVsCodeSetting(settings: SettingsService): Promise<void> {
   const config = vscode.workspace.getConfiguration('ordewell');
   const seen = config.inspect<boolean>('autonomousMode');
-  const value = seen?.globalValue ?? seen?.workspaceValue;
+  // The user's value alone: the level is shared by every window and every
+  // folder, so one folder's settings file does not choose it.
+  const value = seen?.globalValue;
   if (typeof value !== 'boolean') return;
   if (settings.getAll().autonomousMode === undefined) settings.setAutonomousMode(value);
   try {
@@ -510,19 +522,18 @@ export async function moveAutonomyFromVsCodeSetting(settings: SettingsService): 
 /**
  * The enabled runners moved from VS Code's `ordewell.enabledRunners` to the
  * settings file, the default every surface starts a new session with
- * (ADR-0086). A list set there is copied once, unless the file already has a
- * choice, and the old setting cleared. The workspace's value wins over the
- * user's, as it did when VS Code read it. An empty list is not copied: it was
- * one window's "none", and as the file's choice it would silence the runner
- * catalog of every new session on the machine.
+ * (ADR-0086). The user's list is copied once, unless the file already has a
+ * choice, and the old setting cleared; a folder's own value is never copied,
+ * since the file is the user's and every folder shares it. An empty list is not
+ * copied: it was one window's "none", and as the file's choice it would silence
+ * the runner catalog of every new session on the machine.
  */
 export async function moveEnabledRunnersFromVsCodeSetting(settings: SettingsService): Promise<void> {
   const config = vscode.workspace.getConfiguration('ordewell');
   const seen = config.inspect<string[]>('enabledRunners');
-  const set = [seen?.workspaceValue, seen?.globalValue].filter((v): v is string[] => Array.isArray(v));
-  if (set.length === 0) return;
-  const choice = set.find((v) => v.length > 0);
-  if (choice) settings.setEnabledRunnersIfUnset(choice.map(String));
+  const own = seen?.globalValue;
+  if (!Array.isArray(own)) return;
+  if (own.length > 0) settings.setEnabledRunnersIfUnset(own.map(String));
   try {
     if (seen?.globalValue !== undefined) await config.update('enabledRunners', undefined, true);
     if (seen?.workspaceValue !== undefined) await config.update('enabledRunners', undefined, false);
