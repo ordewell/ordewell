@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { blockNotice, blockNotices, describeMergeResult, mergeOutcome, repairedLanded, repairedNotice } from '../mergeResultNotice';
+import { blockNotice, blockNotices, describeMergeResult, mergeOutcome, repairedLanded, repairedNotice, stoppedForYou } from '../mergeResultNotice';
 import type { IsolationLandedTask } from '../../interfaces/IWorktreeIsolation';
 
 const repairedTask = (order: number, files?: string[]): IsolationLandedTask => ({
@@ -45,6 +45,23 @@ describe('blockNotice — one repo, one line', () => {
       .toBe('api is in the middle of a rebase; this run started on main');
     expect(blockNotice({ repo: 'api', reason: 'wrong-branch', files: [], expected: branch, actual: undefined }))
       .toBe(`api is on a detached HEAD; this run started on ${branch}`);
+  });
+
+  it('calls a workspace that is one repo the user\'s checkout, never "."', () => {
+    expect(blockNotice({ repo: '.', reason: 'merge-in-progress', files: [] })).toBe('your checkout has a merge in progress');
+    expect(blockNotice({ repo: '.', reason: 'conflict', files: ['a.ts'] })).toBe('your checkout would conflict in a.ts');
+    expect(blockNotice({ repo: '.', reason: 'uncommitted-changes', files: ['x'] })).toBe('your checkout has uncommitted changes to x');
+    expect(blockNotice({ repo: '.', reason: 'partial-landing', files: [] })).toBe('your checkout holds part of a task whose landing could not be rolled back');
+    expect(blockNotice({ repo: '.', reason: 'git-error', files: [] })).toBe('git could not check your checkout');
+    expect(blockNotice({ repo: '.', reason: 'index-locked', files: [] })).toBe('another git process held your checkout\'s index lock (.git/index.lock)');
+  });
+
+  it('names the repo and the branch that is gone with work the run landed there', () => {
+    const branch = 'ordewell/r1/integration';
+    expect(blockNotice({ repo: 'api', reason: 'integration-gone', files: [], branch }))
+      .toBe('ordewell/r1/integration is gone from api, and it held work this run landed there');
+    expect(stoppedForYou({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'integration-gone', files: [], branch }] }))
+      .toBe('ordewell/r1/integration is gone from your repository, and it held work this run landed there: put that right with git');
   });
 
   it('keeps every blocked repo in the order Merge all named them', () => {

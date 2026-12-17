@@ -39,6 +39,7 @@ export const USER_ACTIONS = [
   'takeBackQueued',
   'cancelResume',
   'compact',
+  'clearMergeBlock',
 ] as const;
 
 export type UserAction = (typeof USER_ACTIONS)[number];
@@ -60,6 +61,7 @@ const ACTION_LABEL: Readonly<Record<UserAction, string>> = {
   takeBackQueued: 'Take back a queued message',
   cancelResume: 'Cancel a scheduled resume',
   compact: 'Compact your conversation',
+  clearMergeBlock: 'Clear your uncommitted changes that hold a merge back',
 };
 
 /** The action as a phrase that follows "may", for a refusal that names it. */
@@ -93,6 +95,7 @@ const TUI: SurfaceControls = {
   takeBackQueued: 'ctrl-r on the queued message in the task\'s view (/open <id>)',
   cancelResume: 'the c key on the task in the plan',
   compact: '/compact',
+  clearMergeBlock: 'no key: they commit or stash those files with git themselves, then /merge',
 };
 
 // The command line has no command for these four: only the terminal UI's keys
@@ -111,6 +114,7 @@ const CLI: SurfaceControls = {
   takeBackQueued: 'no command; ctrl-r on the queued message in the terminal UI (ordewell tui), in the task\'s view (/open <id>)',
   cancelResume: 'no command; the c key on the task in the terminal UI\'s plan (ordewell tui)',
   compact: 'ordewell compact',
+  clearMergeBlock: 'no command: they commit or stash those files with git themselves, then ordewell merge',
 };
 
 // Queued messages go as one, so the stack has one Send all now, not one per row
@@ -134,6 +138,7 @@ const VSCODE: SurfaceControls = {
   revertTask: 'the task card\'s Revert button',
   interrupt: 'the Interrupt button in the task\'s log, or Esc twice',
   cancelResume: 'the task card\'s Don\'t Resume button',
+  clearMergeBlock: 'no button: they commit or stash those files with git themselves, then merge',
 };
 
 const DESKTOP: SurfaceControls = {
@@ -147,6 +152,8 @@ const DESKTOP: SurfaceControls = {
   revertTask: 'the task tab\'s Revert… button',
   interrupt: 'the Interrupt button in the task tab, or Esc twice',
   cancelResume: 'the task tab\'s Don\'t resume button',
+  // One click sets aside only the files in the way, merges, then offers Restore my changes (ADR-0062 G8).
+  clearMergeBlock: 'the Stash and merge button on the merge gate in Needs you, or in Merge all… in the Changes sidebar',
 };
 
 /** A host that does not say what it is gets every surface's name for the action, so the user finds theirs. */

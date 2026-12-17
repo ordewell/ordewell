@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import type { AttemptUsage, SurfaceTask, TaskType } from '@ordewell/core';
 import { AFTER_ALL, AFTER_ALL_TEXT, taskRowView, titledRefs, titledTaskRefOf, usageText, walkPlan } from '@ordewell/core/plan-utils';
-import { checkLabel, TaskHandoff, TaskLogApp, TaskLogBridgeContext, verdictSummary } from '@ordewell/ui';
+import { checkLabel, OpenLinkContext, OpenPatchContext, TaskHandoff, TaskLogApp, TaskLogBridgeContext, verdictSummary } from '@ordewell/ui';
 import {
   Button, IconButton, RunnerBadge, RunnerGlyph, StatusIndicator, Tabs, statusLineOf, statusOf, useRunnerName,
 } from '@ordewell/ui/design';
@@ -16,6 +16,18 @@ import { TaskChanges } from '../changes/ChangesSidebar';
 import { NodeMenu, type MenuAnchor } from '../graph/NodeMenu';
 import { taskTabActions, type TaskTabAction } from './taskActions';
 import { requestTaskView, useTaskViewRequest, type TaskView } from './taskView';
+
+// A task chat's own bridge (TaskLogToHost) carries no openLink message (#444):
+// it is this view's own route to the host, not the planner chat's, and has no
+// call for one elsewhere. The window API it already exposes is enough here.
+function openTaskLogLink(url: string): void {
+  void window.ordewell.shell.openExternal(url);
+}
+
+/** A workspace file in a preview tab, as the navigator opens one. */
+function openFileTab(api: FrameApi, path: string): void {
+  api.openTab({ kind: 'file', id: path, title: path.split('/').pop() ?? path, scope: { kind: 'checkout' } }, { preview: true });
+}
 
 /** The name of a task's or an attempt's runner; empty for one that ran none. */
 function useAssignedRunnerName(): (id: string | undefined) => string {
@@ -222,11 +234,18 @@ export function TaskTab({ tab, host, api }: { tab: Tab; host: DaemonHost; api: F
           onClose={() => { setMenuAt(null); more.current?.focus(); }} />
       )}
       <div id={panelId} role="tabpanel" className="session-task-view" aria-label={VIEWS.find((v) => v.id === view)?.label}>
-        {view === 'details' && <Details task={task} tasks={tasks} onOpenChat={() => setView('chat')} />}
+        {view === 'details' && (
+          // The handoff here opens its patch as the chat's handoff does.
+          <OpenPatchContext.Provider value={(path) => openFileTab(api, path)}>
+            <Details task={task} tasks={tasks} onOpenChat={() => setView('chat')} />
+          </OpenPatchContext.Provider>
+        )}
         {view === 'chat' && (
           <div className="session-task-chat">
             <TaskLogBridgeContext.Provider value={host.taskLog(tab.id)}>
-              <TaskLogApp composerLabel={`Message #${placed.label}${runner ? ` · ${runner}` : ''}`} onShowCheckpoint={() => host.revealTask(tab.id, { checkpoint: true })} />
+              <OpenLinkContext.Provider value={openTaskLogLink}>
+                <TaskLogApp composerLabel={`Message #${placed.label}${runner ? ` · ${runner}` : ''}`} onShowCheckpoint={() => host.revealTask(tab.id, { checkpoint: true })} />
+              </OpenLinkContext.Provider>
             </TaskLogBridgeContext.Provider>
           </div>
         )}
@@ -251,7 +270,7 @@ export function register(api: FrameApi): Unregister {
       api.openTab({ kind: 'task', id: taskId, title, scope: { kind: 'task', sessionId: host.sessionId, taskId } }, options);
     },
     openFile: (path) => {
-      api.openTab({ kind: 'file', id: path, title: path.split('/').pop() ?? path, scope: { kind: 'checkout' } }, { preview: true });
+      openFileTab(api, path);
     },
     showPlan: () => api.showPlan(),
     showSessions: () => api.showActivity('sessions'),

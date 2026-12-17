@@ -2,6 +2,49 @@
 
 ## [Unreleased]
 
+## [0.17.6] - 2026-12-17
+
+### Fixed
+
+- Saving a setting no longer drops settings that only a newer Ordewell build
+  knows, or values this build cannot read: they stay in
+  `~/.ordewell/settings.json` as they were. The retired `tdd`, `verification`
+  and `runnerTransport` settings are still removed (#454).
+
+## [0.17.5] - 2026-12-17
+
+### Fixed
+
+- In VS Code 1.143 and later, selecting text in a task log or a child plan and
+  pressing Cmd/Ctrl+C copies the selection instead of returning focus to the
+  composer (#456).
+- The session pickers (**Ordewell: Load Session** and `/sessions`) now show the
+  same status words as the terminal app and the desktop app: `started` instead
+  of `approved`, `settled` for completed sessions, and `Running` when a
+  session's run is live (#458).
+
+## [0.17.4] - 2026-12-16
+
+### Fixed
+
+- Anthropic API keys now load their model list, and model lists from Cohere,
+  DeepInfra, SiliconFlow, Kimi, MiniMax and Novita load correctly. Invalid
+  responses now show an error instead of an empty list. Kimi, MiniMax and Novita
+  use their current default servers: `api.moonshot.ai`, `api.minimax.io` and
+  `api.novita.ai/openai/v1`. Other regions still work with a custom base URL.
+- The model allowlist now limits only what the planner may list and pick. Tasks
+  you add keep the model you chose, including models outside the allowlist.
+
+## [0.17.3] - 2026-12-15
+
+No changes to the extension. This release fixes merge handling in the desktop app.
+
+## [0.17.2] - 2026-12-15
+
+### Changed
+
+- Runner toggles now belong to the window's session. Switching a runner on or off with **Ordewell: Toggle Runner** or a runner pill no longer changes what another window's session offers. A new session starts with the runners of the session you used last (the last one you switched a runner in or sent a message in), and a session you reopen keeps its own (#463).
+
 ## [0.17.1] - 2026-12-12
 
 No changes to the extension. This release changes the desktop app's Markdown preview and adds a hint to the terminal and desktop apps.

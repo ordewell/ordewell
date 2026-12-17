@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join, win32 } from 'path';
@@ -503,6 +503,10 @@ function openCodeConfig(env: NodeJS.ProcessEnv): { lsp?: unknown; plugin?: unkno
 }
 
 describe('OpenCode planner launch (ADR-0028)', () => {
+  // A host running inside OpenCode carries its own configuration; a planner keeps what the user set, not the test host's.
+  beforeEach(() => { vi.stubEnv('OPENCODE_CONFIG_CONTENT', undefined); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
   it('starts the planner\'s server without the project\'s config and without language servers', async () => {
     const root = repo(OPENCODE_REPO_CONFIG);
     const { svc, spawned } = openCodeService(root);

@@ -481,6 +481,20 @@ describe.skipIf(!hasGit)('WorktreeIsolation end-of-run handoff', () => {
       ].sort());
       expect(worktreePaths(root)).toContain(running.cwd);
     });
+
+    it('in a lone repository still sweeps a run that landed nothing and has no worktree, and keeps one that has', async () => {
+      const root = repo();
+      const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+      const idle = await iso.startRun(root);
+      await iso.discard(idle, { integration: 'keep' });
+      const live = await iso.startRun(root);
+      await iso.prepare(task(1, 'Still running'), live);
+      const current = await iso.startRun(root);
+
+      await iso.sweep(current);
+
+      expect(branches(root, 'ordewell/*/integration').sort()).toEqual([live.repos[0].integrationBranch, current.repos[0].integrationBranch].sort());
+    });
   });
 
   it('discard removes worktrees and task branches but can keep the integration branch', async () => {

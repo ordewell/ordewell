@@ -52,3 +52,35 @@ describe('an approval the turn waits on when a window joins', () => {
     expect(blocks.map((b) => (b.type === 'approval' ? `${b.type}:${b.status}` : b.type))).toEqual(['approval:pending']);
   });
 });
+
+describe('an approval asked between the greeting and the load', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  /** The greeting says nothing waits at seq 2; `after` arrive behind it while the load, at `position`, is out. */
+  async function rejoin(load: DaemonSessionState, after: DaemonFrame[]) {
+    const screen = webview();
+    let answer!: (state: DaemonSessionState) => void;
+    const stream = new DaemonSessionStream(new SessionView(screen.post), screen.post, { load: () => new Promise((resolve) => { answer = resolve; }), cue: () => {}, notice: () => {}, failed: () => {} });
+    const greeting: RunSnapshotFrame = { type: 'run_snapshot', sessionId: 'root', view: EMPTY_RUN, approvals: [], stream: 'd1', seq: 2 };
+    for (const f of [{ type: 'connected', sessionId: 'root' }, greeting, ...after] as DaemonFrame[]) stream.receive(f);
+    answer(load);
+    await settle();
+    vi.runAllTimers();
+    return screen.blocks().flatMap((b) => (b.type === 'approval' ? [b.status] : []));
+  }
+  const turn = (upTo: DaemonFrame[]): DaemonSessionState => ({ conversation: { conversationHistory: [], researchLog: [] }, plannerTurnId: RUN, plannerTurn: { turnId: RUN, frames: upTo as never }, position: { stream: 'd1', seq: 3 } });
+
+  it('keeps the card the load replays, as the load read it waiting', async () => {
+    expect(await rejoin(turn([frames[0]!, request]), [{ ...request, stream: 'd1', seq: 3 } as DaemonFrame])).toEqual(['pending']);
+  });
+
+  it('draws no card for one settled before the load read', async () => {
+    const settled = { type: 'approval_settled', id: 'ap1', granted: true, stream: 'd1', seq: 3 } as DaemonFrame;
+    expect(await rejoin({ ...turn([frames[0]!]), position: { stream: 'd1', seq: 3 } }, [settled])).toEqual([]);
+  });
+
+  it('leaves one asked past the load to its own frame', async () => {
+    expect(await rejoin({ ...turn([frames[0]!]), position: { stream: 'd1', seq: 2 } }, [{ ...request, stream: 'd1', seq: 3 } as DaemonFrame])).toEqual(['pending']);
+  });
+});

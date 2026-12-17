@@ -1,4 +1,4 @@
-import type { ConnectedMachine, SessionHolder, SessionRunActivity } from '@ordewell/core';
+import type { ConnectedMachine, SessionHolder, SessionNeedsYou, SessionPlannerActivity, SessionRunActivity } from '@ordewell/core';
 
 export interface SessionRow {
   id: string;
@@ -8,6 +8,10 @@ export interface SessionRow {
   updatedAt: string;
   /** The daemon's word that the session's run is at work now; absent when it is not, or the daemon predates saying so. */
   run?: SessionRunActivity;
+  /** The daemon's word that the session's planner is at work now; absent when it is not, or the daemon predates saying so. */
+  planner?: SessionPlannerActivity;
+  /** The daemon's word that something in the session waits on the user; absent when nothing does, or the daemon predates saying so. */
+  needsYou?: SessionNeedsYou;
   /** The other machines on it, as the daemon tells the machine doing the work (ADR-0084 M9). */
   connected?: ConnectedMachine[];
   /** The live host that has it open, when that is not the daemon listing it. */
@@ -26,6 +30,12 @@ const isCount = (value: unknown): value is number => typeof value === 'number' &
 function parseRun(value: unknown): SessionRunActivity | undefined {
   if (!isRecord(value) || value.live !== true) return undefined;
   return isCount(value.done) && isCount(value.total) ? { live: true, done: value.done, total: value.total } : { live: true };
+}
+
+/** A listed wait: its count, at least one, and whether one of them is a failure. */
+function parseNeedsYou(value: unknown): SessionNeedsYou | undefined {
+  if (!isRecord(value) || !isCount(value.count) || value.count === 0) return undefined;
+  return value.failed === true ? { count: value.count, failed: true } : { count: value.count };
 }
 
 /** A listed holder: its pid, and what kind of host where it says; a kind this window cannot read is left out. */
@@ -54,6 +64,8 @@ export function parseSessions(data: unknown): SessionRow[] | undefined {
   for (const meta of data) {
     if (!isRecord(meta) || typeof meta.id !== 'string') return undefined;
     const run = parseRun(meta.run);
+    const planner = isRecord(meta.planner) && meta.planner.live === true ? { live: true as const } : undefined;
+    const needsYou = parseNeedsYou(meta.needsYou);
     const connected = parseMachines(meta.connected);
     const heldBy = parseHolder(meta.heldBy);
     rows.push({
@@ -63,6 +75,8 @@ export function parseSessions(data: unknown): SessionRow[] | undefined {
       taskCount: typeof meta.taskCount === 'number' ? meta.taskCount : 0,
       updatedAt: typeof meta.updatedAt === 'string' ? meta.updatedAt : typeof meta.createdAt === 'string' ? meta.createdAt : '',
       ...(run ? { run } : {}),
+      ...(planner ? { planner } : {}),
+      ...(needsYou ? { needsYou } : {}),
       ...(connected.length > 0 ? { connected } : {}),
       ...(heldBy ? { heldBy } : {}),
       ...(isCount(meta.dataBytes) ? { dataBytes: meta.dataBytes } : {}),

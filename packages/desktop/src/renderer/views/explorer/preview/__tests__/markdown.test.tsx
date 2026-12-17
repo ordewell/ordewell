@@ -127,10 +127,10 @@ describe('links', () => {
   });
 
   it('says why a link did not open, in main\'s words, so the click is not silently dead', async () => {
-    openExternal.mockResolvedValueOnce({ ok: false, message: 'Only https pages open from here.' });
+    openExternal.mockResolvedValueOnce({ ok: false, message: 'Only web pages open from here.' });
     draw('See [the site](http://example.com).\n');
     fireEvent.click(link('the site'));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Only https pages open from here.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only web pages open from here.');
     // A link that opens clears it.
     fireEvent.click(link('the site'));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());

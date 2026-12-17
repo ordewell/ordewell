@@ -59,6 +59,18 @@ export function readEnvFile(file: string): Record<string, string> {
 }
 
 /**
+ * Fill each variable `env` lacks from the file, so a value the process was
+ * launched with, an empty one too, wins over the saved one. `admit` leaves out
+ * a variable another loader owns. The CLI loads its own environment through
+ * this, and the daemon its own, so both read the same lines the same way.
+ */
+export function loadEnvFileInto(env: NodeJS.ProcessEnv, file: string, admit: (key: string) => boolean = () => true): void {
+  for (const [key, value] of Object.entries(readEnvFile(file))) {
+    if (env[key] === undefined && admit(key)) env[key] = value;
+  }
+}
+
+/**
  * Write each variable into the file, owner-only (it holds keys): over the
  * first line that sets it, any later one taken out so no stale copy outlives
  * the write, and appended where none does. An undefined value takes every

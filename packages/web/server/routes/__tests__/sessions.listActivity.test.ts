@@ -113,6 +113,72 @@ describe('GET /api/sessions: whether each session is at work now', () => {
     expect((await list())[a.id].status).toBe('approved');
   });
 
+  it("says a held session's planner is at work while a turn or a compaction is in flight, apart from its run", async () => {
+    const a = saveSession(savedPlan('draft'), 'Thinking it over', workspace, 'session-mmmm');
+    const b = saveSession(savedPlan('approved'), 'Idle', workspace, 'session-nnnn');
+    pool.adoptSavedSession(a.id, workspace);
+    pool.adoptSavedSession(b.id, workspace);
+    const session = pool.session(a.id, undefined);
+    const turn = vi.spyOn(session, 'plannerTurnId', 'get').mockReturnValue('turn-1');
+
+    const during = await list();
+    expect(during[a.id].planner).toEqual({ live: true });
+    expect(during[a.id].run).toBeUndefined();
+    expect(during[b.id].planner).toBeUndefined();
+
+    // A turn and a live run together: each is said, apart.
+    await pool.session(b.id, undefined).execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(runs).toHaveLength(1));
+    const bSession = pool.session(b.id, undefined);
+    const bTurn = vi.spyOn(bSession, 'plannerTurnId', 'get').mockReturnValue('turn-2');
+    expect((await list())[b.id]).toMatchObject({ planner: { live: true }, run: { live: true } });
+    bTurn.mockReturnValue(undefined);
+
+    turn.mockReturnValue(undefined);
+    expect((await list())[a.id].planner).toBeUndefined();
+
+    const compaction = vi.spyOn(session, 'plannerCompaction').mockReturnValue({ type: 'planner_compaction' } as ReturnType<typeof session.plannerCompaction>);
+    expect((await list())[a.id].planner).toEqual({ live: true });
+    compaction.mockReturnValue(undefined);
+    expect((await list())[a.id].planner).toBeUndefined();
+  });
+
+  it('says what waits on the user in a held session, a failure apart, and nothing for one that waits on nobody', async () => {
+    const ended = saveSession(savedPlan('approved', [task('t1', 1, 'failed'), task('t2', 2, 'pending')]), 'Fix flaky CI', workspace, 'session-oooo');
+    const asks = saveSession(savedPlan('approved'), 'Ship the parser', workspace, 'session-pppp');
+    const idle = saveSession(savedPlan('approved'), 'Idle', workspace, 'session-qqqq');
+    const draft = saveSession(savedPlan('draft'), 'Still a draft', workspace, 'session-rrrr');
+    for (const s of [ended, asks, idle, draft]) pool.adoptSavedSession(s.id, workspace);
+    expect(pool.session(ended.id, undefined).escalations().map((w) => w.kind)).toContain('failed');
+    const waits = pool.session(asks.id, undefined).escalations.bind(pool.session(asks.id, undefined));
+    const approval = vi.spyOn(pool.session(asks.id, undefined), 'escalations').mockImplementation(() => [
+      ...waits(), { kind: 'approval' } as ReturnType<typeof waits>[number],
+    ]);
+
+    const rows = await list();
+    // Its saved status says approved, so without this the row reads Started.
+    expect(rows[ended.id].status).toBe('approved');
+    expect(rows[ended.id].needsYou).toMatchObject({ failed: true });
+    expect(rows[asks.id].needsYou).toEqual({ count: 1 });
+    expect(rows[idle.id].needsYou).toBeUndefined();
+    expect(rows[draft.id].needsYou).toBeUndefined();
+
+    approval.mockRestore();
+    expect((await list())[asks.id].needsYou).toBeUndefined();
+  });
+
+  it('says Failed for a held session whose loop check ran out of rounds', async () => {
+    const check = {
+      ...task('check', 1, 'failed'), loop: { body: ['fix'], maxRounds: 2 }, loopRound: 2,
+      verdict: { outcome: 'fail', reason: 'The check failed.', checks: [], decidedAt: '2026-10-17T10:05:00.000Z', reported: 'failed' },
+    };
+    const looped = saveSession(savedPlan('approved', [check, { ...task('fix', 2, 'completed'), dependencies: ['check'] }]), 'Make CI green', workspace, 'session-ssss');
+    pool.adoptSavedSession(looped.id, workspace);
+    expect(pool.session(looped.id, undefined).escalations().map((w) => w.kind)).toEqual(['out-of-rounds']);
+
+    expect((await list())[looped.id].needsYou).toEqual({ count: 1, failed: true });
+  });
+
   it("takes another host's run from its lease while that host lives, and not from a dead or stale one", async () => {
     const live = saveSession(savedPlan('approved'), 'Held by a VS Code window', workspace, 'session-cccc');
     const idle = saveSession(savedPlan('approved'), 'Open, nothing running', workspace, 'session-dddd');

@@ -187,6 +187,29 @@ describe('two windows on one session', () => {
     await waitFor(() => expect(daemon.calls('models.list')).toHaveLength(reads + 2));
   });
 
+  // Bug: a default the daemon moved and could not save was named in no answer the desktop read, and the next start lost it.
+  it('says once that the default planner could not be saved, when a read after a change names it', async () => {
+    let unsaved: string[] = [];
+    const { daemon, a } = await twoWindows({
+      'runners.list': () => ok({ runners: [] }),
+      'models.list': () => ok({ models: [], modelsByRunner: {}, modesByRunner: {}, providers: [] }),
+      'settings.get': () => ok({ aiProvider: 'openrouter', modelAllowlist: {}, ...(unsaved.length > 0 ? { unsavedEnvKeys: unsaved } : {}) }),
+    });
+    await settle();
+    const seen: unknown[] = [];
+    a.port('conversation').subscribe((msg) => { seen.push(msg); });
+    const said = () => JSON.stringify(seen).split('The default planner is in use, but could not be saved').length - 1;
+
+    unsaved = ['AI_PROVIDER', 'ORCHESTRATOR_MODEL'];
+    await act(async () => { daemon.push('s1', { type: 'settings_changed' }); });
+    await waitFor(() => expect(said()).toBe(1));
+    const reads = daemon.calls('settings.get').length;
+    await act(async () => { daemon.push('s1', { type: 'settings_changed' }); });
+    await waitFor(() => expect(daemon.calls('settings.get').length).toBeGreaterThanOrEqual(reads + 2));
+    await settle();
+    expect(said()).toBe(1);
+  });
+
   it('reads its settings again when the daemon says they changed', async () => {
     const { daemon } = await twoWindows();
     await settle();

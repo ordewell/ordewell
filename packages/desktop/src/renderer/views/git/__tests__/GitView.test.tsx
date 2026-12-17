@@ -1217,13 +1217,14 @@ describe('the confirms', () => {
     });
   });
 
-  it('confirms a stash pop and a drop by the stash’s name', async () => {
+  it('confirms a stash pop and a drop by the stash’s name, and sends its commit', async () => {
     const daemon = await mount();
     fireEvent.click(screen.getByRole('button', { name: 'Pop stash@{0}' }));
     expect(within(await dialog()).getByText('Pop stash@{0}?')).toBeInTheDocument();
     answer('Pop stash@{0}');
     await waitFor(() => expect(daemon.calls('git.stashPop')).toHaveLength(1));
-    expect(daemon.calls('git.stashPop')[0]![1]).toEqual({ workspace: WORKSPACE, repo: '.', stash: 'stash@{0}' });
+    // The daemon names a stash by its commit, never by its place in the stack (GitStashRefRequest).
+    expect(daemon.calls('git.stashPop')[0]![1]).toEqual({ workspace: WORKSPACE, repo: '.', stash: sha('e') });
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Drop stash@{0}' }));
@@ -1231,6 +1232,12 @@ describe('the confirms', () => {
     answer('Cancel');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(daemon.calls('git.stashDrop')).toEqual([]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Drop stash@{0}' }));
+    await dialog();
+    answer('Drop stash@{0}');
+    await waitFor(() => expect(daemon.calls('git.stashDrop')).toHaveLength(1));
+    expect(daemon.calls('git.stashDrop')[0]![1]).toEqual({ workspace: WORKSPACE, repo: '.', stash: sha('e') });
   });
 
   it('shows git’s own refusal in a banner, in git’s words', async () => {

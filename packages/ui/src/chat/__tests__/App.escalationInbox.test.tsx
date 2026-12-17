@@ -1,8 +1,9 @@
 import React from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import type { Escalation, RunView } from '@ordewell/core';
+import type { Escalation, IsolationMergeBlock, RunView } from '@ordewell/core';
 import App from '../../test/ChatApp';
+import { MergeHeldContext, MergeRunningContext, type MergeHeld } from '../mergeHeld';
 import { api, post } from './webview';
 
 /**
@@ -179,5 +180,51 @@ describe('the escalation inbox', () => {
     expect(pending.nextElementSibling!.classList.contains('chat-input')).toBe(true);
     // The inbox is earlier in the column, so the queue and composer keep their bottom edge.
     expect(inbox()!.compareDocumentPosition(pending) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('a merge the user\'s checkout holds back, in the inbox', () => {
+  const heldBy: IsolationMergeBlock[] = [{ repo: '.', reason: 'uncommitted-changes', files: ['a.ts'] }];
+  const offer = ({ label, listFiles }: MergeHeld) => <button type="button">{`Clear it${label ? ` for ${label}` : ''}${listFiles ? ', naming the files' : ''}`}</button>;
+  const answerRefused = (escalation: Escalation, withHeld: boolean) => {
+    fireEvent.click(screen.getByRole('button', { name: `Merge all: ${escalation.task!.ref} ${escalation.task!.title}` }));
+    const sent = api.post.mock.calls.map(([m]) => m).find((m) => m.type === 'answerEscalation');
+    post({ type: 'escalationAnswered', requestId: sent.requestId, id: sent.id, ok: false, message: 'Merge all stopped.', ...(withHeld ? { heldBy } : {}) });
+  };
+
+  it('draws the host\'s offer under a held entry and under a Merge all it refused, for those alone', () => {
+    render(<MergeHeldContext.Provider value={offer}><App /></MergeHeldContext.Provider>);
+    api.post.mockClear();
+    show({ ...gate, heldBy }, failed);
+
+    const [held, other] = within(inbox()!).getAllByRole('listitem');
+    expect(within(held!).getByRole('button', { name: 'Clear it for #2 Redeploy' })).toBeTruthy();
+    expect(within(other!).queryByRole('button', { name: /Clear it/ })).toBeNull();
+
+    answerRefused(gate, true);
+    expect(within(screen.getByRole('alert')).getByRole('button', { name: 'Clear it, naming the files' })).toBeTruthy();
+  });
+
+  it('draws nothing more where the host offers none, as in VS Code', () => {
+    render(<App />);
+    api.post.mockClear();
+    show({ ...gate, heldBy });
+    expect(within(inbox()!).queryByRole('button', { name: /Clear it/ })).toBeNull();
+    answerRefused(gate, true);
+    expect(within(screen.getByRole('alert')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Dismiss']);
+  });
+
+  it('holds an entry\'s Merge all, and nothing else, while the host\'s own merge runs', () => {
+    const { rerender } = render(<MergeRunningContext.Provider value={true}><App /></MergeRunningContext.Provider>);
+    api.post.mockClear();
+    show({ ...gate, heldBy }, failed);
+    const mergeAll = screen.getByRole('button', { name: 'Merge all: #2 Redeploy' });
+    expect(mergeAll).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Retry: #1 Add rate limiting' })).toBeEnabled();
+    fireEvent.click(mergeAll);
+    expect(api.post.mock.calls.map(([m]) => m).filter((m) => m.type === 'answerEscalation')).toEqual([]);
+
+    rerender(<MergeRunningContext.Provider value={false}><App /></MergeRunningContext.Provider>);
+    expect(screen.getByRole('button', { name: 'Merge all: #2 Redeploy' })).toBeEnabled();
   });
 });

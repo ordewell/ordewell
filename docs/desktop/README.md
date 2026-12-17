@@ -310,9 +310,9 @@ ordewell.ai sees your IP address. The first time, a **privacy notice** says so
 before anything is sent, and the start that shows it sends nothing. To turn the
 check off, turn off **Check for new versions** in **Settings** (under **This
 app**), or set `ORDEWELL_NO_VERSION_CHECK=1`
-or `DO_NOT_TRACK=1` in the environment the app starts in, the same switches the
-other surfaces honor. Any one turns it off entirely: no notice, no request and
-no update line.
+or `DO_NOT_TRACK=1` in the environment the app starts in or in
+`~/.ordewell/.env`, the same switches the other surfaces honor. Any one turns it
+off entirely: no notice, no request and no update line.
 
 When a newer release exists, a **banner** says **Ordewell X is available. You
 have Y.** with **What's new** and **Later**, and the status bar keeps saying
@@ -660,11 +660,16 @@ run's, and the app only reads them.
   effects.
 - **Merge all asks first.** Before merging, the preflight names each
   repository's branch and the uncommitted files of yours that the merge also
-  changes. With an overlap you can **Commit them…** (the commit box opens with
-  those files staged), **Stash them** (only the overlapping paths, restored
-  afterwards by a button on the banner), or **Cancel**. A repository that has
-  moved off the branch the run started on is named there, before anything
-  merges.
+  changes. With an overlap you can **Commit first** (the commit box opens with
+  those files staged), **Stash and merge** (only the overlapping paths, restored
+  afterwards by **Restore my changes** on the banner), or **Cancel**. A
+  repository that has moved off the branch the run started on is named there,
+  before anything merges.
+- **A merge your edits hold back offers the same.** When a merge gate waits
+  because of your uncommitted edits, or a Merge all stopped on them, **Stash and
+  merge** sits beside it in Needs you, with no second question. Where it would
+  not clear the block, the reason is shown instead
+  ([A merge waits on your uncommitted changes](../troubleshooting.md#a-merge-waits-on-your-uncommitted-changes)).
 
 A terminal is your own shell and sits outside all of this, exactly like one you
 open yourself: what you type there is not recorded in a run's timeline.

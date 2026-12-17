@@ -145,6 +145,50 @@ describe('the daemon refuses a new pick of a runner that cannot run (ADR-0052)',
     expect((await list(send)).runners.find((r) => r.id === 'cursor-agent')?.enabled).toBe(false);
   });
 
+  // A switch-on the desktop holds for a session the daemon does not hold yet (ADR-0086) is judged
+  // by `runners.judgePick`, as the toggle above judges one, writing nothing.
+  const judgePick = (send: ReturnType<typeof daemon>['send'], runner: string) =>
+    send('GET', `/api/runners/${runner}/pick?workspace=${encodeURIComponent(ws)}`);
+
+  it('judges a held switch-on as the toggle does, writing nothing: a sign-out is refused with its way in', async () => {
+    const { send } = daemon({ 'cursor-agent': ['signed-out'], copilot: [] });
+    refuseCursor();
+
+    const res = await judgePick(send, 'cursor-agent');
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as ErrorBody;
+    expect(body).toMatchObject({ code: 'runner_not_ready', runnerNotReady: { runner: 'cursor-agent', readiness: { kind: 'blocked', why: 'signed-out' } } });
+    expect(body.error).toBe('Cursor is not signed in. Sign in with /login cursor-agent, or run cursor-agent login. Then pick it again.');
+    expect((await list(send)).runners.find((r) => r.id === 'cursor-agent')?.enabled).toBe(false);
+  });
+
+  it('lets a held switch-on through once a sign-in is done since the recorded sign-out, still writing nothing', async () => {
+    const { send } = daemon({ 'cursor-agent': [[{ modelId: 'auto', modelLabel: 'Auto', variants: [] }]], copilot: [] });
+    refuseCursor();
+
+    expect((await judgePick(send, 'cursor-agent')).status).toBe(200);
+    expect((await list(send)).runners.find((r) => r.id === 'cursor-agent')?.enabled).toBe(false);
+  });
+
+  // #463: a runner list, cached or not, waits on every agent's usability, and a sign-in status
+  // past its 30 s cache is asked again, so a held switch read from it waited on the slowest agent.
+  it("judges a held switch-on by that runner alone: another agent's slow probe never holds it up", async () => {
+    const { send } = daemon({ 'cursor-agent': [], copilot: [] });
+    const usability = RunnerInstallation.prototype.runnerUsability;
+    const asked: string[] = [];
+    vi.spyOn(RunnerInstallation.prototype, 'runnerUsability').mockImplementation(function (this: RunnerInstallation, ...args: Parameters<RunnerInstallation['runnerUsability']>) {
+      asked.push(args[0]);
+      // Copilot's sign-in status, asked again, answers never.
+      return args[0] === 'copilot-cli' ? new Promise(() => undefined) : usability.apply(this, args);
+    });
+
+    const answer = await Promise.race([judgePick(send, 'cursor-agent'), new Promise<'timed out'>((resolve) => setTimeout(() => resolve('timed out'), 2_000))]);
+
+    expect(answer).not.toBe('timed out');
+    expect((answer as Response).status).toBe(200);
+    expect(asked).not.toContain('copilot-cli');
+  });
+
   // #13 F1: Copilot 1.0.121 on a GitHub token with no Copilot access refused every model it lists, and a
   // switch to it ran its discovery for the catalog, then again for the sign-in check: 39-41 s, past the
   // desktop's 30 s. One discovery says both, and none opens a session Copilot keeps for nothing.

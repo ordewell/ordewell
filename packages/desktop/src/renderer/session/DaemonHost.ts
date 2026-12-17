@@ -1,4 +1,4 @@
-import { attachedNames, DISCONNECTED_CLOSE_CODE } from '@ordewell/core/plan-utils';
+import { attachedNames, DISCONNECTED_CLOSE_CODE, EMPTY_RUN } from '@ordewell/core/plan-utils';
 import type { ConnectedMachine, PresenceFrame } from '@ordewell/core';
 import { parseMachines } from '../sessions';
 import type {
@@ -8,7 +8,7 @@ import type {
 } from '@ordewell/core';
 import {
   DaemonRefusal, DELEGATION_OFFERED, describeSignInOutcome, isProviderRunner, loginEndOf, loopRemovalRefusal, planEditChain, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
-  runnerChoice, runnerChoiceRefusal, runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan,
+  runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan,
 } from '@ordewell/core/plan-utils';
 import { INITIAL_HOST_STATE, reduceHost, type ChatBridge, type HostState } from '@ordewell/ui';
 import {
@@ -21,7 +21,7 @@ import {
 } from '@ordewell/ui/protocol';
 import { runnerName } from '@ordewell/ui/design';
 import { confirm as askInWindow } from './ConfirmDialog';
-import { askForKey, keyEntryEnv, keyEntryRefusal, unsavedKeyWarning, vendorNowPlansNote, type KeyEntryAnswer, type KeyEntryRequest } from './KeyEntryDialog';
+import { askForKey, keyEntryEnv, keyEntryRefusal, unsavedChoiceWarning, unsavedKeyWarning, vendorNowPlansNote, type KeyEntryAnswer, type KeyEntryRequest } from './KeyEntryDialog';
 import { AgentDetection } from './agentDetection';
 import { HeldPlannerChoice, plannerBody, splitPlannerChange, type PlannerChange } from './plannerChoice';
 import { HeldRunnerList } from './runnerChoice';
@@ -187,6 +187,9 @@ const READ_ONLY_ALLOWED: ReadonlySet<WebviewToHost['type']> = new Set<WebviewToH
   'ready', 'refreshModels', 'openLink', 'openTaskLog', 'openFile', 'getTaskCommands', 'newSession',
 ]);
 
+/** Why a read-only view changes nothing: the chat's pickers and the Settings tab's say the same. */
+const READ_ONLY_REFUSAL = 'This session is open in another Ordewell host, so this view is read-only. Take it over to make changes here.';
+
 function randomHex(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -340,6 +343,8 @@ export class DaemonHost {
   /** An account change in Settings and its own socket frame often come together: one detection runs, one more queued. */
   private readonly accountsReread = new Coalesced(() => this.refreshCatalog('accounts'));
   private readonly settingsReread = new Coalesced(() => this.rereadSettings());
+  /** The unsaved default planner or Parallel tasks warning last said, so each read naming it again says nothing more. */
+  private unsavedChoicesSaid: string | undefined;
   private snapshot: SessionSnapshotView;
   private stream: SessionStream | null = null;
   private unsubscribe: (() => void) | null = null;
@@ -405,8 +410,22 @@ export class DaemonHost {
   private plannerPicks: Promise<void> = Promise.resolve();
   /** The last pick asked for in each session: a pick overtakes only an earlier one of its own session. */
   private readonly latestPlannerPick = new Map<string, string>();
-  /** A new session's planner pick, until its first message starts the session with it (ADR-0085). */
-  private readonly heldPlanner = new HeldPlannerChoice();
+  /**
+   * A new session's planner pick, until its first message starts the session
+   * with it (ADR-0085). Each new session gets its own, as its runner list
+   * does: a first turn still in flight when the window moves on keeps it.
+   */
+  private heldPlanner = new HeldPlannerChoice();
+  /**
+   * The held pick and runner list of each new session whose first message is
+   * out, until that turn has saved to the session what was held after it. A
+   * write made to the session directly meanwhile, the window having come back
+   * to it, is newer: it supersedes what is still owed for the same choice.
+   */
+  private readonly sentPlanners = new Map<string, HeldPlannerChoice>();
+  private readonly sentRunners = new Map<string, HeldRunnerList>();
+  /** The held pick a first turn is saving to its session, which a later pick's write must not be overtaken by. */
+  private readonly releasingPlanner = new Map<string, Promise<unknown>>();
   /**
    * A new session's runner list, until its first message starts the session
    * with it (ADR-0086). Each new session gets its own: a first turn still in
@@ -550,6 +569,21 @@ export class DaemonHost {
     // Told first: a view reading its own copy waits on no agent the chat's read waits for.
     for (const listener of [...this.catalogListeners]) listener('settings');
     await this.agents.reread();
+    // A default moved by a message, or by another window, is told only by this read.
+    this.noteUnsavedChoices(this.agents.lastSettings);
+  }
+
+  /**
+   * Tell the chat once when the daemon could not save the default planner or
+   * Parallel tasks (`unsavedEnvKeys`): the desktop app has no file of its own,
+   * so the next start would quietly go back to the saved ones. Said again only
+   * once it was saved and then failed anew, or the unsaved ones changed.
+   */
+  private noteUnsavedChoices(settings: unknown): void {
+    if (!settings) return;
+    const warning = unsavedChoiceWarning(settings);
+    if (warning && warning !== this.unsavedChoicesSaid) this.view.conversation.note('system', warning);
+    this.unsavedChoicesSaid = warning;
   }
 
   /**
@@ -1081,10 +1115,6 @@ export class DaemonHost {
     this.taskLogs.clear();
     this.fresh = false;
     this.dock = null;
-    this.emit({ type: 'restoreChat' });
-    this.view.conversation.reset();
-    this.view.run.reset();
-    for (const type of [...this.sticky.keys()]) if (!CATALOG.has(type)) this.sticky.delete(type);
     this.update({
       disconnected: null,
       sessionId,
@@ -1093,10 +1123,14 @@ export class DaemonHost {
       readOnly: true,
       state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }),
     });
+    this.emit({ type: 'restoreChat' });
+    this.view.conversation.reset();
+    this.view.run.reset();
+    for (const type of [...this.sticky.keys()]) if (!CATALOG.has(type)) this.sticky.delete(type);
     if (saved.conversation) this.view.reload(saved.conversation);
     this.showPlan(planOfSaved(saved.plan));
-    if (saved.run) this.emit({ type: 'runView', view: saved.run });
-    this.heldPlanner.clear();
+    this.emit({ type: 'runView', view: saved.run ?? { ...EMPTY_RUN } });
+    this.leaveHeldPlanner();
     this.leaveHeldRunners();
     if (this.catalogRead) void this.agents.sessionChanged();
   }
@@ -1104,7 +1138,7 @@ export class DaemonHost {
   /** Every message a chat instance posts, through the router the extension host shares (ADR-0017 Q2). */
   async handle(msg: WebviewToHost): Promise<void> {
     if (this.snapshot.readOnly && !READ_ONLY_ALLOWED.has(msg.type)) {
-      this.showError(new Error('This session is open in another Ordewell host, so this view is read-only. Take it over to make changes here.'));
+      this.showError(new Error(READ_ONLY_REFUSAL));
       return;
     }
     await this.router.route(msg);
@@ -1166,7 +1200,8 @@ export class DaemonHost {
           await callDaemon('plans.answerEscalation', { sessionId: this.sessionId }, answer);
           this.emit({ type: 'escalationAnswered', requestId, id: msg.id, ok: true });
         } catch (error) {
-          this.emit({ type: 'escalationAnswered', requestId, id: msg.id, ok: false, message: messageOf(error) });
+          const stopped = error instanceof DaemonRefusal && error.payload?.kind === 'merge' && error.payload.result.outcome === 'blocked' ? error.payload.result.blocked : undefined;
+          this.emit({ type: 'escalationAnswered', requestId, id: msg.id, ok: false, message: messageOf(error), ...(stopped ? { heldBy: stopped } : {}) });
         }
       },
       editTask: (taskId, edit, revision) => {
@@ -1249,12 +1284,15 @@ export class DaemonHost {
         // being saved; the daemon's list is only the fallback (as VS Code does).
         const chosen = runners ?? this.snapshot.state.enabledRunnerIds;
         // Picked before the first message: the session starts with it, and no other session's choice moves (ADR-0085).
-        const planner = this.heldPlanner.current;
+        const heldPlanner = this.heldPlanner;
+        const planner = heldPlanner.current;
         // So is its runner list: toggled before this message, it is this session's alone (ADR-0086).
         const heldRunners = this.heldRunners;
         const enabledRunners = heldRunners.switched ? await this.heldRunnerList(sessionId, heldRunners) : null;
         if (sessionId !== this.sessionId) return;
         heldRunners.send();
+        this.sentPlanners.set(sessionId, heldPlanner);
+        this.sentRunners.set(sessionId, heldRunners);
         this.firstMessage = text;
         try {
           response = await callDaemon('plans.converseStart', { sessionId, workspace: this.workspace }, {
@@ -1262,18 +1300,19 @@ export class DaemonHost {
             ...(enabledRunners ? { enabledRunners: [...enabledRunners] } : {}), ...attachments,
           });
         } catch (error) {
-          if (sessionId === this.sessionId) await this.firstTurnFailed(sessionId, text, error, planner, heldRunners);
+          if (sessionId === this.sessionId) await this.firstTurnFailed(sessionId, text, error, heldPlanner, planner, heldRunners);
           // Left meanwhile, a session the daemon may not hold cannot be written to.
           else heldRunners.drop();
+          this.unsent(sessionId, heldPlanner, heldRunners);
           throw error;
         } finally {
           if (sessionId === this.sessionId) this.firstMessage = null;
         }
         // The session is the daemon's now, whether or not this window is still on it.
         this.releaseHeldRunners(sessionId, heldRunners);
+        this.releaseHeldPlanner(sessionId, heldPlanner, planner);
         if (sessionId !== this.sessionId) return;
         this.fresh = false;
-        this.releaseHeldPlanner(sessionId, planner);
         this.update({ goal: text });
       } else {
         const message = { message: text, surface: 'desktop' as const, client: this.clientId, ...attachments };
@@ -1301,7 +1340,7 @@ export class DaemonHost {
    * enabled, say) left the daemon none, which only it can say. A daemon that
    * cannot be asked (it died in the turn) is asked again before the next send.
    */
-  private async firstTurnFailed(sessionId: string, goal: string, error: unknown, planner: SessionPlannerChoice | null, heldRunners: HeldRunnerList): Promise<void> {
+  private async firstTurnFailed(sessionId: string, goal: string, error: unknown, heldPlanner: HeldPlannerChoice, planner: SessionPlannerChoice | null, heldRunners: HeldRunnerList): Promise<void> {
     // Until a session is known to have come of it, the runner list stays held: the next send carries it all.
     if (error instanceof DaemonRefusal && error.code === 'planner_not_ready') return heldRunners.unsend();
     // A saved session under this id that the daemon does not hold: it is continued, not planned anew.
@@ -1315,11 +1354,12 @@ export class DaemonHost {
       if (sessionId === this.sessionId && !isNotFound(lookup)) this.unconfirmed = sessionId;
       return heldRunners.unsend();
     }
-    // Started with the list it was sent with: what was switched since is owed to it, the window still on it or not.
+    // Started with the list and planner it was sent with: what was switched or
+    // picked since is owed to it, the window still on it or not.
     this.releaseHeldRunners(sessionId, heldRunners);
+    this.releaseHeldPlanner(sessionId, heldPlanner, planner);
     if (sessionId !== this.sessionId) return;
     this.fresh = false;
-    this.releaseHeldPlanner(sessionId, planner);
     this.update({ goal });
   }
 
@@ -1342,7 +1382,7 @@ export class DaemonHost {
     if (sessionId !== this.sessionId) return;
     this.unconfirmed = null;
     this.fresh = false;
-    this.releaseHeldPlanner(sessionId, null);
+    this.releaseHeldPlanner(sessionId, this.heldPlanner, null);
     this.releaseHeldRunners(sessionId, this.heldRunners);
     this.update({ goal: adopted.goal });
     this.showLoaded(adopted);
@@ -1694,12 +1734,13 @@ export class DaemonHost {
     // The session the pick was made in, which a write still queued behind another goes to (ADR-0085).
     const sessionId = this.sessionId;
     const wasFresh = this.fresh;
+    const held = this.heldFor(wasFresh);
     this.latestPlannerPick.set(sessionId, requestId);
     const latest = () => this.latestPlannerPick.get(sessionId) === requestId;
     const saved = this.plannerPicks.then(async () => {
       if (!latest()) return;
       try {
-        await this.savePlannerPick(sessionId, wasFresh, { provider });
+        await this.savePlannerPick(sessionId, held, { provider });
       } catch (error) {
         // Refused or failed: the detection below still sends the planner the
         // daemon holds, which an earlier, overtaken pick may have changed.
@@ -1722,21 +1763,28 @@ export class DaemonHost {
   /** The planner's own model and effort, a pair so neither outlives the other. */
   private async setPlannerModel(modelId: string, effort: string | undefined): Promise<void> {
     // An effort is a variant of this model; the default is the empty string, never the last model's.
-    await this.savePlannerPick(this.sessionId, this.fresh, { model: modelId, effort: effort ?? '' });
+    await this.savePlannerPick(this.sessionId, this.heldFor(this.fresh), { model: modelId, effort: effort ?? '' });
     await this.refreshCatalog();
+  }
+
+  /** The held choice of the new session a pick is made in, which the pick goes to wherever the window is by the time it is saved; null in a session the daemon holds. */
+  private heldFor(fresh: boolean): HeldPlannerChoice | null {
+    return fresh ? this.heldPlanner : null;
   }
 
   /**
    * A planner pick goes to the session it was made in (ADR-0085). A session
    * the daemon does not hold yet keeps it here until its first message; one
-   * the window has left since, unsent, is gone and its pick with it. Any
-   * other is the daemon's to save, for that session alone.
+   * the window has left since, unsent, is gone and its pick with it, and one
+   * left with its first message out is owed it once that turn has started
+   * the session. Any other is the daemon's to save, for that session alone.
+   * `held` is the new session's held choice the pick was made in, if any.
    */
-  private savePlannerPick(sessionId: string, wasFresh: boolean, change: PlannerChange): Promise<void> {
-    if (sessionId !== this.sessionId || !this.fresh) return this.writePlannerPick(sessionId, wasFresh, change);
+  private savePlannerPick(sessionId: string, held: HeldPlannerChoice | null, change: PlannerChange): Promise<void> {
+    if (sessionId !== this.sessionId || !this.fresh) return this.writePlannerPick(sessionId, held, change);
     // A new session's pick is built on what the pickers show, which is the
     // session left's until this one's planner is read.
-    return this.waitBeforeFirstMessage(this.agents.settled().then(() => this.writePlannerPick(sessionId, wasFresh, change)));
+    return this.waitBeforeFirstMessage(this.agents.settled().then(() => this.writePlannerPick(sessionId, held, change)));
   }
 
   /** A pick the new session's first message must carry, though it is not held yet. */
@@ -1745,7 +1793,7 @@ export class DaemonHost {
     return pick;
   }
 
-  private async writePlannerPick(sessionId: string, wasFresh: boolean, change: PlannerChange): Promise<void> {
+  private async writePlannerPick(sessionId: string, held: HeldPlannerChoice | null, change: PlannerChange): Promise<void> {
     if (sessionId === this.sessionId && this.fresh) {
       const { state } = this.snapshot;
       this.heldPlanner.pick({
@@ -1755,24 +1803,72 @@ export class DaemonHost {
       }, change);
       return;
     }
-    if (wasFresh && sessionId !== this.sessionId) return;
-    await callDaemon('settings.update', undefined, { ...plannerBody(change), workspace: this.workspace, sessionId });
+    if (held && sessionId !== this.sessionId) {
+      // Made in a new session the window has left since: its first turn, still
+      // out, saves the pick to it once the session exists.
+      if (this.sentPlanners.get(sessionId) === held) return held.owe(change);
+      // Never sent, the session is gone and its pick with it; started, it is the daemon's (below).
+      if (!held.released) return;
+    }
+    await this.supersedeHeldPlanner(sessionId);
+    this.noteUnsavedChoices(await callDaemon('settings.update', undefined, { ...plannerBody(change), workspace: this.workspace, sessionId }));
   }
 
   /**
    * The session now exists on the daemon, started with `sent`: a pick made
-   * while it was being created is saved to it, as a pick in it would be.
+   * while it was being created is saved to it, as a pick in it would be,
+   * whether or not the window is still on it.
    */
-  private releaseHeldPlanner(sessionId: string, sent: SessionPlannerChoice | null): void {
-    const later = this.heldPlanner.current;
-    this.heldPlanner.clear();
-    if (!later || later === sent) return;
-    void callDaemon('settings.update', undefined, {
-      // A planner alone still lets the daemon recall its model, as the held pick showed.
-      ...plannerBody({ provider: later.provider, ...(later.model !== undefined ? { model: later.model, effort: later.effort ?? '' } : {}) }),
-      workspace: this.workspace,
-      sessionId,
-    }).then(() => this.refreshCatalog(), (error: unknown) => this.showError(error));
+  private releaseHeldPlanner(sessionId: string, held: HeldPlannerChoice, sent: SessionPlannerChoice | null): void {
+    const { choice: later, owed } = held.release();
+    if (this.sentPlanners.get(sessionId) === held) this.sentPlanners.delete(sessionId);
+    // A planner alone still lets the daemon recall its model, as the held pick showed.
+    const changes = [
+      ...(later && later !== sent ? [{ provider: later.provider, ...(later.model !== undefined ? { model: later.model, effort: later.effort ?? '' } : {}) }] : []),
+      // Picked after the window left, in order: the daemon takes each on the session's planner.
+      ...owed,
+    ];
+    if (changes.length === 0) return;
+    const write = (async () => {
+      // Each pick is the daemon's to take or refuse on its own, as in a session
+      // it holds: a refused one never keeps a later one from being saved.
+      let refused: { error: unknown } | null = null;
+      for (const change of changes) {
+        try {
+          await callDaemon('settings.update', undefined, { ...plannerBody(change), workspace: this.workspace, sessionId });
+        } catch (error) {
+          refused ??= { error };
+        }
+      }
+      if (refused) throw refused.error;
+    })();
+    this.releasingPlanner.set(sessionId, write);
+    void write.then(
+      () => (sessionId === this.sessionId ? this.refreshCatalog() : undefined),
+      (error: unknown) => { if (sessionId === this.sessionId) this.showError(error); },
+    ).finally(() => {
+      if (this.releasingPlanner.get(sessionId) === write) this.releasingPlanner.delete(sessionId);
+    });
+  }
+
+  /**
+   * A pick written to `sessionId` directly is newer than one its first turn
+   * still owes it: that one is not saved, and one being saved lands first.
+   */
+  private async supersedeHeldPlanner(sessionId: string): Promise<void> {
+    this.sentPlanners.get(sessionId)?.clear();
+    await this.releasingPlanner.get(sessionId)?.catch(() => undefined);
+  }
+
+  /** The window leaves a new session: a pick its sent first message owes goes on with that turn, one never sent goes with the window. */
+  private leaveHeldPlanner(): void {
+    this.heldPlanner = new HeldPlannerChoice();
+  }
+
+  /** A first message that started no session this window can write to: nothing is owed to it from its turn. */
+  private unsent(sessionId: string, heldPlanner: HeldPlannerChoice, heldRunners: HeldRunnerList): void {
+    if (this.sentPlanners.get(sessionId) === heldPlanner) this.sentPlanners.delete(sessionId);
+    if (!heldRunners.released && this.sentRunners.get(sessionId) === heldRunners) this.sentRunners.delete(sessionId);
   }
 
   /**
@@ -1829,6 +1925,7 @@ export class DaemonHost {
    * at its holder when another process holds it. A refusal throws.
    */
   async chooseRunner(sessionId: string, runnerId: string, enabled: boolean): Promise<boolean> {
+    this.refuseReadOnly(sessionId);
     if (sessionId === this.sessionId && this.fresh) {
       const held = this.heldRunners;
       // In the order clicked: a switch-on waits for its sign-in to be asked
@@ -1836,12 +1933,13 @@ export class DaemonHost {
       const switching = this.heldSwitches.catch(() => undefined)
         .then(() => this.agents.settled())
         .then(async () => {
-          if (enabled) await this.refuseBlockedRunner(sessionId, runnerId);
+          if (enabled) await this.refuseBlockedRunner(runnerId);
           return this.holdRunner(held, sessionId, runnerId, enabled);
         });
       this.heldSwitches = switching;
       return this.waitBeforeFirstMessage(switching);
     }
+    await this.supersedeHeldRunner(sessionId, runnerId);
     // This window's workspace: switching on is a new pick the daemon judges
     // by that workspace's sign-in and catalog (ADR-0052).
     await callDaemon('runners.setEnabled', { id: runnerId, workspace: this.workspace }, { enabled, sessionId });
@@ -1849,18 +1947,36 @@ export class DaemonHost {
   }
 
   /**
+   * A planner or runner change for the open session while its view is
+   * read-only is refused, as the chat's pickers are: no daemon this window can
+   * write to holds the session, and the write would move the default alone.
+   */
+  private refuseReadOnly(sessionId: string | undefined): void {
+    if (this.snapshot.readOnly && (sessionId === undefined || sessionId === this.sessionId)) throw new Error(READ_ONLY_REFUSAL);
+  }
+
+  /**
+   * A switch written to `sessionId` directly is newer than one its first
+   * turn still owes it for the same runner: that one is not saved, and the
+   * owed writes being saved land first.
+   */
+  private async supersedeHeldRunner(sessionId: string, runnerId: string): Promise<void> {
+    const sent = this.sentRunners.get(sessionId);
+    if (!sent) return;
+    sent.forget(runnerId);
+    await this.releasing.get(sent)?.catch(() => undefined);
+  }
+
+  /**
    * Switching on is a new pick, which the daemon refuses for a runner blocked
    * in this workspace (ADR-0052). A held toggle has no write to be refused
-   * at, so its sign-in is asked again here and judged by the same rule.
+   * at, so the daemon judges it on its own (`runners.judgePick`), as its write
+   * would: that runner alone is asked, so no other agent's probe holds the
+   * switch up, and a recorded sign-out is asked again first, so a sign-in
+   * done since lets it through. A refusal throws as the write's would.
    */
-  private async refuseBlockedRunner(sessionId: string, runnerId: string): Promise<void> {
-    const list = await callDaemon('runners.list', { workspace: this.workspace, sessionId, recheck: runnerId });
-    const row = list.runners.find((entry) => entry.id === runnerId);
-    if (!row) return;
-    const readiness = runnerEntryReadiness(row);
-    if (runnerChoice(readiness).group !== 'blocked') return;
-    const label = row.name || runnerName(runnerId);
-    throw new Error(runnerChoiceRefusal(label, readiness) ?? `${label} cannot be picked now.`);
+  private async refuseBlockedRunner(runnerId: string): Promise<void> {
+    await callDaemon('runners.judgePick', { id: runnerId, workspace: this.workspace });
   }
 
   /**
@@ -1910,14 +2026,19 @@ export class DaemonHost {
    */
   private releaseHeldRunners(sessionId: string, held: HeldRunnerList): void {
     const changes = held.release();
-    if (changes.length === 0) return;
+    const done = () => { if (this.sentRunners.get(sessionId) === held) this.sentRunners.delete(sessionId); };
+    if (changes.length === 0) return done();
     const writes = (async () => {
       for (const { id, enabled } of changes) {
         await callDaemon('runners.setEnabled', { id, workspace: this.workspace }, { enabled, sessionId });
       }
     })();
     this.releasing.set(held, writes);
-    void writes.then(() => (sessionId === this.sessionId ? this.refreshCatalog() : undefined), (error: unknown) => this.showError(error));
+    void writes.then(
+      () => (sessionId === this.sessionId ? this.refreshCatalog() : undefined),
+      // A session the window has left meanwhile is not the one its error would be shown in.
+      (error: unknown) => { if (sessionId === this.sessionId) this.showError(error); },
+    ).finally(done);
   }
 
   /**
@@ -1945,6 +2066,7 @@ export class DaemonHost {
     if (change.maxParallel !== undefined) body.env = { ORDEWELL_MAX_PARALLEL: String(change.maxParallel) };
     const next = await callDaemon('settings.update', undefined, body);
     this.emitRunSettings(next);
+    this.noteUnsavedChoices(next);
   }
 
   /**
@@ -1955,6 +2077,9 @@ export class DaemonHost {
    * was written.
    */
   async saveSettings(body: Record<string, unknown>): Promise<SettingsUpdateResponse | null> {
+    // The planner is the session's: a read-only view's pick has no session
+    // here to go to, and must never fall through to the default.
+    if (splitPlannerChange(body).change) this.refuseReadOnly(typeof body.sessionId === 'string' ? body.sessionId : undefined);
     const run = body.run;
     if (typeof run === 'object' && run !== null) {
       // Delegation is left out: the Subplanners row asks its own question before it writes.
@@ -1966,16 +2091,19 @@ export class DaemonHost {
     const { change, rest } = splitPlannerChange(body);
     if (change && sessionId === this.sessionId && this.fresh) {
       // The Settings tab's pick in a new session is held as the chat's is, never the daemon's default.
-      await this.savePlannerPick(sessionId, true, change);
+      await this.savePlannerPick(sessionId, this.heldPlanner, change);
       const more = Object.keys(rest).some((key) => key !== 'workspace' && key !== 'sessionId');
       const next: SettingsUpdateResponse = more
         ? await callDaemon('settings.update', undefined, { ...rest, workspace: this.workspace })
         : await callDaemon('settings.get', { workspace: this.workspace, sessionId });
       if (more) this.emitRunSettings(next);
+      this.noteUnsavedChoices(next);
       return this.plannerShown(next, sessionId);
     }
+    if (change && sessionId) await this.supersedeHeldPlanner(sessionId);
     const next = await callDaemon('settings.update', undefined, { ...body, workspace: this.workspace });
     this.emitRunSettings(next);
+    this.noteUnsavedChoices(next);
     return next;
   }
 
@@ -2274,18 +2402,19 @@ export class DaemonHost {
     for (const log of this.taskLogs.values()) log.setState(undefined);
     this.taskLogs.clear();
     this.fresh = fresh;
-    // A pick or a runner list held for an unsent session goes nowhere once the window leaves it.
-    this.heldPlanner.clear();
+    // A pick or a runner list held for an unsent session goes nowhere once the
+    // window leaves it; one whose first message is out goes on with its turn.
+    this.leaveHeldPlanner();
     this.leaveHeldRunners();
     this.dock = null;
+    const same = sessionId === this.sessionId;
+    this.update({ sessionId, goal, opening: undefined, ...link, restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
     this.emit({ type: 'restoreChat' });
     this.view.conversation.reset();
     this.view.run.reset();
     this.sticky.delete('planUpdated');
     this.sticky.delete('runView');
     this.sticky.delete('children');
-    const same = sessionId === this.sessionId;
-    this.update({ sessionId, goal, opening: undefined, ...link, restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
     this.follow(sessionId);
     void this.readRunSettings(sessionId);
     // The pickers show this session's own planner (ADR-0085); before the chat is up its first detection reads it.

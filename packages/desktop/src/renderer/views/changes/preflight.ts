@@ -1,5 +1,5 @@
 import { checkoutRule, handoffBranchName, mergeTarget } from '@ordewell/core/plan-utils';
-import type { IsolationHandoff, MergePreflightResponse } from '@ordewell/core';
+import type { IsolationHandoff, IsolationMergeBlock, MergePreflightResponse } from '@ordewell/core';
 import { mergeAllConfirmation, type ConfirmationRequest } from '@ordewell/ui/host';
 
 /*
@@ -93,4 +93,38 @@ export function preflightModel(response: MergePreflightResponse, handoff: Handof
 /** The repositories a Stash choice sets files aside in, each with the files it sets aside. */
 export function stashPlan(response: MergePreflightResponse): Array<{ repo: string; paths: string[] }> {
   return response.repos.filter((r) => r.overlap.length > 0).map((r) => ({ repo: r.repo, paths: r.overlap }));
+}
+
+/** Stash and merge where a merge is held, or why it is not offered there. */
+export type StashOffer =
+  | { kind: 'stash'; plan: Array<{ repo: string; paths: string[] }> }
+  | { kind: 'reason'; reason: string };
+
+/**
+ * Whether Merge all's own Stash clears what holds a merge back (the gate and
+ * the stopped notice, ADR-0062 G8): offered only where the preflight would
+ * offer it and its stash takes every file in the way. The preflight sets
+ * aside only files the merge changes, so an untracked file where the merge
+ * writes a folder, or a staged change a merge commit is refused over, is left
+ * to the person, and said. Null when no uncommitted change holds it.
+ */
+export function stashOffer(heldBy: readonly IsolationMergeBlock[], response: MergePreflightResponse, opsRunning: readonly string[] = []): StashOffer | null {
+  const changes = heldBy.filter((b) => b.reason === 'uncommitted-changes');
+  if (changes.length === 0) return null;
+  const reason = (text: string): StashOffer => ({ kind: 'reason', reason: `Stash and merge is not offered${text}` });
+  if (changes.length < heldBy.length) return reason(': more than your uncommitted changes holds this merge back.');
+  if (opsRunning.length > 0) {
+    const one = opsRunning.length === 1;
+    return reason(` while ops task ${opsRunning.join(', ')} ${one ? 'is' : 'are'} running in your checkout: it would take your files out from under ${one ? 'it' : 'them'}. Commit your changes, or wait for ${one ? 'it' : 'them'} to finish.`);
+  }
+  const left = changes.flatMap((b) => {
+    const set = new Set(response.repos.find((r) => r.repo === b.repo)?.overlap ?? []);
+    return b.files.filter((file) => !set.has(file)).map((file) => (b.repo === '.' ? file : `${file} in ${b.repo}`));
+  });
+  const plan = stashPlan(response);
+  if (left.length > 0 || plan.length === 0) {
+    const named = left.length === 0 ? 'your uncommitted files' : left.length === 1 ? left[0] : `${left.slice(0, -1).join(', ')}, and ${left[left.length - 1]},`;
+    return reason(`: ${named} ${left.length === 1 ? 'is' : 'are'} in the merge's way but ${left.length === 1 ? 'is not a file' : 'are not files'} it changes. Commit, move or unstage ${left.length === 1 ? 'it' : 'them'} yourself.`);
+  }
+  return { kind: 'stash', plan };
 }

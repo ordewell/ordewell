@@ -18,6 +18,7 @@
   <a href="https://www.npmjs.com/package/@ordewell/cli"><img src="https://img.shields.io/npm/v/@ordewell/cli" alt="npm"></a>
   <a href="https://github.com/ordewell/ordewell/actions/workflows/ci.yml"><img src="https://github.com/ordewell/ordewell/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/ordewell/ordewell/stargazers"><img src="https://img.shields.io/github/stars/ordewell/ordewell?style=flat" alt="GitHub stars"></a>
+  <a href="https://glama.ai/mcp/servers/ordewell/ordewell"><img src="https://glama.ai/mcp/servers/ordewell/ordewell/badges/score.svg" alt="Ordewell MCP server on Glama"></a>
 </p>
 
 <p align="center">
@@ -57,7 +58,7 @@ No coding agent yet? `npx ordewell demo` plays a full Ordewell run in your termi
 
 Use it in the [desktop app](#download-the-desktop-app), the
 [terminal](#install-the-terminal-app), [VS Code](#vs-code) or the command line.
-All of them drive the same plans, runners and settings. This README describes 0.17.1; see the
+All of them drive the same plans, runners and settings. This README describes 0.17.6; see the
 [published releases](https://github.com/ordewell/ordewell/releases) for the
 versions you can install and their release notes.
 

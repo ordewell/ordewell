@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Escalation, EscalationOption } from '@ordewell/core';
+import type { Escalation, EscalationOption, IsolationMergeBlock } from '@ordewell/core';
 import type { EscalationAnswer, HostToWebview } from '../../shared/protocol';
 import { useChatBridge } from '../../bridge';
 
@@ -8,6 +8,8 @@ export interface Refusal {
   key: number;
   title: string;
   message: string;
+  /** A Merge all it stopped was held by the user's checkout. */
+  heldBy?: IsolationMergeBlock[];
 }
 
 export const taskLabel = (e: Escalation): string => (e.task ? `${e.task.ref} ${e.task.title}` : 'This run');
@@ -51,6 +53,7 @@ export function useEscalationAnswers(send: (answer: EscalationAnswer) => void): 
         key: nextRefusal.current++,
         title: `${request.option.label}: ${taskLabel(request.escalation)}`,
         message: msg.message,
+        ...(msg.heldBy ? { heldBy: msg.heldBy } : {}),
       }]);
     };
     return bridge.subscribe(onMessage);

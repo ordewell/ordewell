@@ -9,6 +9,7 @@ import { configureModelAllowlist } from './configureModelAllowlist';
 import { isBuiltinSlashCommand, resolveSlashAlias, slashHelp } from '@ordewell/ui/protocol';
 import { runPlannerWizard, type PlannerWizardDeps } from './plannerWizard';
 import { pickSession, recordSessionOpen } from './sessionPicker';
+import { sessionStatusWord } from './sessionStatusWord';
 
 // A '/' text whose first word the table does not name is a discovered skill
 // (or unknown) invocation: the caller routes it to handleSendMessage, so the
@@ -150,9 +151,9 @@ export async function handleSlashCommand(text: string, deps: SlashDeps): Promise
     }
     const picked = await pickSession(workspace, sessions, {
       placeholder: () => 'Select a session to load',
-      describe: (s) => ({
+      describe: (s, liveIds) => ({
         description: `${s.taskCount} tasks · ${new Date(s.createdAt).toLocaleDateString()}`,
-        detail: `Status: ${s.status} · Runners: ${s.runners.join(', ')}`,
+        detail: `Status: ${sessionStatusWord(s, liveIds)} · Runners: ${s.runners.join(', ')}`,
       }),
       limit: 20,
     });

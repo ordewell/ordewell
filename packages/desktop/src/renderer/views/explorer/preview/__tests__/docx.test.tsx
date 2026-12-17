@@ -139,7 +139,7 @@ describe('the Word viewer', () => {
   });
 
   it('says why a web link did not open, in main\'s words', async () => {
-    openExternal.mockResolvedValueOnce({ ok: false, message: 'Only https pages open from here.' });
+    openExternal.mockResolvedValueOnce({ ok: false, message: 'Only web pages open from here.' });
     const view = draw(docx({
       body: link('rIdWeb', 'Plain web'),
       relationships: [{ id: 'rIdWeb', type: 'hyperlink', target: 'http://example.com', external: true }],
@@ -147,7 +147,7 @@ describe('the Word viewer', () => {
     const root = await drawn(view, 'Plain web');
     fireEvent.click([...root.querySelectorAll('a')].find((a) => a.textContent === 'Plain web') as HTMLAnchorElement);
     expect(openExternal).toHaveBeenCalledWith('http://example.com/');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Only https pages open from here.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only web pages open from here.');
   });
 
   it('shows a corrupt file as the error state, without drawing anything', async () => {

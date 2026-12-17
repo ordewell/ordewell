@@ -419,3 +419,198 @@ describe('a fresh session pick and an early send', () => {
     expect(world.daemon.calls('plans.converseStart')[0]?.[1]).toMatchObject({ planner: { provider: 'codex' } });
   });
 });
+
+describe('a pick made during a new session\'s first turn and a window that moves on (ADR-0085)', () => {
+  /** A daemon that holds the session as soon as its first message arrives, and answers when the turn's start is let through. */
+  function startedAtOnce(world: World): () => void {
+    let admit!: () => void;
+    const admitted = new Promise<void>((resolve) => { admit = resolve; });
+    world.daemon.answers['plans.converseStart'] = async (params) => {
+      const sessionId = String(params?.sessionId);
+      world.sessions.set(sessionId, { ...world.fallback });
+      await admitted;
+      return ok({ ok: true, sessionId, turnId: 'turn-1', plan: surfacePlan([], 'draft') });
+    };
+    return admit;
+  }
+
+  it('saves the pick to that session when the window has left it before the turn ends', async () => {
+    const world = plannerDaemon();
+    const { host } = await window_();
+    const start = world.daemon.answers['plans.converseStart'] as (p: RouteParams | undefined, b: unknown) => ReturnType<typeof ok>;
+    let admit!: () => void;
+    const admitted = new Promise<void>((resolve) => { admit = resolve; });
+    world.daemon.answers['plans.converseStart'] = async (p, b) => { await admitted; return start(p, b); };
+    const fresh = host.sessionId;
+
+    const sending = host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true });
+    await flush();
+    await act(() => host.handle({ type: 'setPlanner', provider: 'codex', requestId: 'r1' }));
+    await flush();
+    await open(host, 's1');
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+
+    expect(world.sessions.get(fresh)?.provider).toBe('codex');
+    expect(planner(world)).toEqual([expect.objectContaining({ sessionId: fresh, env: { AI_PROVIDER: 'codex' } })]);
+    expect(world.sessions.get('s1')?.provider).toBe('claude-code');
+  });
+
+  it('lets a pick made once the window came back to the session win over the one its first turn held', async () => {
+    const world = plannerDaemon();
+    const { host } = await window_();
+    const admit = startedAtOnce(world);
+    const fresh = host.sessionId;
+
+    const sending = host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true });
+    await flush();
+    await act(() => host.handle({ type: 'setPlanner', provider: 'codex', requestId: 'r1' }));
+    await flush();
+    await open(host, 's1');
+    await open(host, fresh);
+    await act(() => host.handle({ type: 'setPlanner', provider: 'claude-code', requestId: 'r2' }));
+    await flush();
+    expect(world.sessions.get(fresh)?.provider).toBe('claude-code');
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+
+    expect(world.sessions.get(fresh)?.provider).toBe('claude-code');
+    expect(planner(world).filter((body) => body.sessionId === fresh)).toEqual([expect.objectContaining({ env: { AI_PROVIDER: 'claude-code' } })]);
+  });
+
+  /** The first message sent from a new session, its start held until the returned admit is called. */
+  async function sentAndHeld(world: World, host: DaemonHost): Promise<{ admit: () => void; sending: Promise<void> }> {
+    const start = world.daemon.answers['plans.converseStart'] as (p: RouteParams | undefined, b: unknown) => ReturnType<typeof ok>;
+    let admit!: () => void;
+    const admitted = new Promise<void>((resolve) => { admit = resolve; });
+    world.daemon.answers['plans.converseStart'] = async (p, b) => { await admitted; return start(p, b); };
+    const sending = host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true });
+    await flush();
+    return { admit, sending };
+  }
+
+  it('saves the last of two picks when the window leaves while the second is still queued behind the first', async () => {
+    const world = plannerDaemon();
+    const { host } = await window_();
+    const fresh = host.sessionId;
+    const { admit, sending } = await sentAndHeld(world, host);
+
+    // The first pick's catalog read is slow, so the second waits behind it.
+    const letModels = world.hold('models', fresh);
+    const first = host.handle({ type: 'setPlanner', provider: 'codex', requestId: 'r1' });
+    await flush();
+    const second = host.handle({ type: 'setPlanner', provider: 'claude-code', requestId: 'r2' });
+    await flush();
+    await open(host, 's1');
+    await letModels();
+    await act(() => Promise.all([first, second]).then(() => undefined, () => undefined));
+    await flush();
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+
+    expect(world.sessions.get(fresh)?.provider).toBe('claude-code');
+    expect(world.sessions.get('s1')?.provider).toBe('claude-code');
+    expect(world.fallback.provider).toBe('claude-code');
+  });
+
+  it('still saves the later pick when the daemon refuses the one queued before it, once the window left', async () => {
+    const world = plannerDaemon();
+    const { host } = await window_();
+    const fresh = host.sessionId;
+    // A signed-out Codex: the daemon refuses it as the planner, as it would in any session.
+    const update = world.daemon.answers['settings.update'] as (p: RouteParams | undefined, b: unknown) => Promise<ReturnType<typeof ok>>;
+    world.daemon.answers['settings.update'] = async (p, b) => ((b as { env?: Record<string, string> }).env?.AI_PROVIDER === 'codex'
+      ? { ok: false, status: 409, error: 'Codex is signed out.', data: { code: 'runner_blocked' } }
+      : update(p, b));
+    const { admit, sending } = await sentAndHeld(world, host);
+
+    const letModels = world.hold('models', fresh);
+    const first = host.handle({ type: 'setPlanner', provider: 'codex', requestId: 'r1' });
+    await flush();
+    const second = host.handle({ type: 'setPlanner', provider: 'gemini', requestId: 'r2' });
+    await flush();
+    await open(host, 's1');
+    await letModels();
+    await act(() => Promise.all([first, second]).then(() => undefined, () => undefined));
+    await flush();
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+
+    expect(planner(world).filter((body) => body.sessionId === fresh).map((body) => body.env)).toEqual([{ AI_PROVIDER: 'codex' }, { AI_PROVIDER: 'gemini' }]);
+    expect(world.sessions.get(fresh)?.provider).toBe('gemini');
+    expect(world.sessions.get('s1')?.provider).toBe('claude-code');
+  });
+
+  it('saves the last of two picks when the second runs only after the first turn ended', async () => {
+    const world = plannerDaemon();
+    const { host } = await window_();
+    const fresh = host.sessionId;
+    const { admit, sending } = await sentAndHeld(world, host);
+
+    const letModels = world.hold('models', fresh);
+    const first = host.handle({ type: 'setPlanner', provider: 'codex', requestId: 'r1' });
+    await flush();
+    const second = host.handle({ type: 'setPlanner', provider: 'claude-code', requestId: 'r2' });
+    await flush();
+    await open(host, 's1');
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+    expect(world.sessions.get(fresh)?.provider).toBe('codex');
+    await letModels();
+    await act(() => Promise.all([first, second]).then(() => undefined, () => undefined));
+    await flush();
+
+    expect(world.sessions.get(fresh)?.provider).toBe('claude-code');
+    expect(world.sessions.get('s1')?.provider).toBe('claude-code');
+  });
+
+  it('saves a model picked during the first turn to that session on its own planner, though the window left before the pick could be taken', async () => {
+    const world = plannerDaemon();
+    const { host } = await window_();
+    await open(host, 's2');
+    // The new session's planner is still being read, so a pick made in it waits for that.
+    const settings = world.hold('settings', '*');
+    const models = world.hold('models', '*');
+    act(() => host.newSession());
+    await flush();
+    const fresh = host.sessionId;
+    const { admit, sending } = await sentAndHeld(world, host);
+    const picking = host.handle({ type: 'setPlannerModel', modelId: 'sonnet', effort: 'high' });
+    await flush();
+    await open(host, 's1');
+    await settings();
+    await models();
+    await act(() => picking.catch(() => undefined));
+    await flush();
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+
+    // Started with the default (Claude Code), never taken over s2's Codex, which the pickers still showed.
+    expect(world.sessions.get(fresh)).toEqual({ provider: 'claude-code', model: 'sonnet', effort: 'high' });
+    expect(world.sessions.get('s2')?.provider).toBe('codex');
+  });
+
+  it('drops a pick still waiting when the window leaves a new session whose first message was never sent', async () => {
+    const world = plannerDaemon();
+    const { host } = await window_();
+    const fresh = host.sessionId;
+    const letModels = world.hold('models', fresh);
+    const first = host.handle({ type: 'setPlanner', provider: 'codex', requestId: 'r1' });
+    await flush();
+    const second = host.handle({ type: 'setPlanner', provider: 'claude-code', requestId: 'r2' });
+    await flush();
+    await open(host, 's1');
+    await letModels();
+    await act(() => Promise.all([first, second]).then(() => undefined, () => undefined));
+    await flush();
+
+    expect(world.sessions.has(fresh)).toBe(false);
+    expect(planner(world)).toEqual([]);
+  });
+});

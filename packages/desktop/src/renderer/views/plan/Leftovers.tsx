@@ -39,7 +39,8 @@ function lacksWords(row: UnmergedLeftover): string {
 function mergeWords(result: IsolationMergeResult, freed: boolean): string {
   if (result.outcome === 'merged') return freed ? 'Merged into your branch, and the run was cleared up.' : 'Merged into your branch. Work that never landed is still listed.';
   if (result.outcome === 'blocked') return 'Not merged: your checkout would not take it as it is. Commit or stash your edits, then Merge again.';
-  return `Not merged: git stopped with a ${result.outcome} in ${result.repo}${result.error ? ` (${result.error})` : ''}. Nothing of yours was changed.`;
+  // A workspace that is one repo has it at ".", which no user calls it.
+  return `Not merged: git stopped with a ${result.outcome} in ${result.repo === '.' ? 'your checkout' : result.repo}${result.error ? ` (${result.error})` : ''}. Nothing of yours was changed.`;
 }
 
 /**

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { renderMarkdown } from '../markdown';
 import { stripAnsi, palette, style, width } from '../ansi';
+import { inkOf } from './paint';
 
 beforeAll(() => {
   // Deterministic frames: colour codes would only make the assertions noisy.
@@ -258,6 +259,98 @@ describe('renderMarkdown — streaming and nesting', () => {
       expect(stripAnsi(line)).toBe('Use npm now');
       // The code word keeps the heading's bold: nothing resets it early.
       expect(line.slice(0, line.indexOf('npm'))).toContain('\x1b[1m');
+    } finally {
+      style.enabled = false;
+    }
+  });
+
+  it('emits OSC 8 hyperlinks for http(s) links and bare URLs while keeping wrapping and widths unchanged', () => {
+    const plainWrapped = md('See [the docs](https://example.com/a/very/long/path/here) and https://example.org/x today', 24);
+    style.enabled = true;
+    try {
+      const richWrapped = md('See [the docs](https://example.com/a/very/long/path/here) and https://example.org/x today', 24);
+      expect(richWrapped.map(stripAnsi)).toEqual(plainWrapped);
+      for (const line of richWrapped) {
+        expect(width(line)).toBeLessThanOrEqual(24);
+      }
+
+      const [single] = md('See [the docs](https://example.com/a) and https://example.org/x', 80);
+      expect(inkOf(single, 'the').link).toBe('https://example.com/a');
+      expect(inkOf(single, 'docs').link).toBe('https://example.com/a');
+      expect(inkOf(single, 'https://example.com/a').link).toBe('https://example.com/a');
+      expect(inkOf(single, 'https://example.org/x').link).toBe('https://example.org/x');
+      expect(inkOf(single, 'See').link).toBeNull();
+      expect(inkOf(single, 'and').link).toBeNull();
+
+      const [nonHttp] = md('[x](javascript:alert(1)) [y](file:///etc/passwd)', 80);
+      expect(nonHttp).not.toContain('\x1b]8;');
+
+      const [spoofed] = md('[https://good.example](https://evil.example)', 80);
+      expect(inkOf(spoofed, 'https://good.example').link).toBeNull();
+      expect(inkOf(spoofed, 'https://evil.example').link).toBe('https://evil.example');
+    } finally {
+      style.enabled = false;
+    }
+  });
+
+  it('links no text that shows a different URL, and links non-ASCII URLs on the text a reader sees', () => {
+    style.enabled = true;
+    try {
+      const [later] = md('[Visit https://good.example](https://evil.example)', 80);
+      expect(inkOf(later, 'Visit').link).toBeNull();
+      expect(inkOf(later, 'https://good.example').link).toBeNull();
+      expect(inkOf(later, 'https://evil.example').link).toBe('https://evil.example');
+
+      const [path] = md('See https://example.com/ä today', 80);
+      expect(inkOf(path, 'https://example.com/ä').link).toBe('https://example.com/%C3%A4');
+      expect(stripAnsi(path)).toBe('See https://example.com/ä today');
+
+      const [host] = md('<https://münchen.example/a>', 80);
+      expect(inkOf(host, 'https://münchen.example/a').link).toBe('https://xn--mnchen-3ya.example/a');
+      expect(stripAnsi(host)).toBe('https://münchen.example/a');
+
+      const [named] = md('[docs](https://example.com)', 80);
+      expect(inkOf(named, 'docs').link).toBe('https://example.com');
+      expect(inkOf(named, 'https://example.com').link).toBe('https://example.com');
+    } finally {
+      style.enabled = false;
+    }
+  });
+
+  it('links no text that shows a different URL in another scheme case or past the hyperlink length cap', () => {
+    style.enabled = true;
+    try {
+      const [mixedCase] = md('[Https://good.example](https://evil.example)', 80);
+      expect(inkOf(mixedCase, 'Https://good.example').link).toBeNull();
+      expect(inkOf(mixedCase, 'https://evil.example').link).toBe('https://evil.example');
+
+      const [sameMixedCase] = md('[Https://good.example](https://good.example)', 80);
+      expect(inkOf(sameMixedCase, 'Https://good.example').link).toBe('https://good.example');
+
+      const longGood = `https://good.example/${'a'.repeat(2100)}`;
+      const [long] = md(`[${longGood}](https://evil.example)`, 4000);
+      expect(inkOf(long, longGood).link).toBeNull();
+      expect(inkOf(long, 'https://evil.example').link).toBe('https://evil.example');
+    } finally {
+      style.enabled = false;
+    }
+  });
+
+  it('links no URL that carries a username or password, and still links ordinary ones', () => {
+    style.enabled = true;
+    try {
+      for (const source of [
+        '[docs](https://user:pass@example.com/path)',
+        '[docs](https://user@example.com/path)',
+        'See https://user:pass@example.com/path today',
+      ]) {
+        const [line] = md(source, 80);
+        expect(line, source).not.toContain('\x1b]8;');
+      }
+
+      const [plain] = md('[docs](https://example.com/path) and https://example.org/x', 80);
+      expect(inkOf(plain, 'docs').link).toBe('https://example.com/path');
+      expect(inkOf(plain, 'https://example.org/x').link).toBe('https://example.org/x');
     } finally {
       style.enabled = false;
     }

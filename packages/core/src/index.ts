@@ -269,7 +269,8 @@ export {
 } from './services/SkillsService';
 export { globalDataDir, migrateOldConfigDir } from './utils/globalDataDir';
 export { writePrivateFile, ensurePrivateDir } from './utils/privateFile';
-export { globalEnvFile, readEnvFile, writeEnvFileVars } from './utils/globalEnvFile';
+export { globalEnvFile, loadEnvFileInto, readEnvFile, writeEnvFileVars } from './utils/globalEnvFile';
+export { moveAutonomyToSettings } from './services/moveAutonomyToSettings';
 // What a surface draws of a plan's decision record: the entries no later one supersedes (ADR-0067).
 export { live as standingRecord } from './services/decisionRecord';
 export { installMethod, isSea, seaRuntimeDir, seaVersion, upgradeCommand } from './utils/seaRuntime';

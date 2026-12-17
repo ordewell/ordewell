@@ -25,6 +25,7 @@ import { manualOverrideConfirmation, manualOverrideStopFirst, type OverrideDirec
 import { actionPhrase, type SurfaceControls, type UserAction } from './surfaceControls';
 import { actsForUser, asksToApprove, startsUnattended } from './delegation';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
+import { integrationGoneNotice } from './mergeResultNotice';
 import { COMMAND_GRANTS, SCRIPT_PAST_THE_RULES, allowsCommand, missingGrant, rootAuthority, type Grant, type Mandate, type NodeAuthority } from './Mandate';
 
 /** One call at the command seam, as every route words it (ADR-0029). Task references are resolved here. */
@@ -1687,7 +1688,11 @@ export class ExecutionCommands {
         const result = await this.host.mergeAll(besideOps);
         // Only the user's surface draws the card; a model acts on the line.
         const payload: CommandPayload | undefined = users ? { kind: 'merge', result } : undefined;
-        if (result.outcome !== 'merged') throw new Stopped(`Merge all stopped: ${mergeStopped(result)}. ${this.voiceOf(actor).notMerged}`, payload);
+        if (result.outcome !== 'merged') {
+          const voice = this.voiceOf(actor);
+          const changes = result.outcome === 'blocked' && result.blocked.some((b) => b.reason === 'uncommitted-changes');
+          throw new Stopped(`Merge all stopped: ${mergeStopped(result)}. ${changes ? voice.changesInTheWay : voice.notMerged}`, payload);
+        }
         return {
           message: `Merged the run's landed work into ${users ? 'your' : 'the user\'s'} branch. Tasks waiting at a merge gate for it can start.`,
           ...(payload ? { payload } : {}),
@@ -1942,6 +1947,8 @@ interface Voice {
   startAgain: string;
   /** A Merge all that stopped, after why. */
   notMerged: string;
+  /** A Merge all the user's uncommitted changes stopped, after why. */
+  changesInTheWay: string;
   /** A start a dirty checkout held back. */
   blockedRun: string;
   /** What answers a task waiting at a checkpoint, which a message does not. */
@@ -1967,6 +1974,8 @@ function modelVoice(controls: SurfaceControls, mergesByThemselves: boolean): Voi
     goOnStopped: 'retry_task from "session" goes on in its saved session with the work it kept; from "fresh" starts it over from its prompt.',
     startAgain: 'Start again with run_plan or run_task.',
     notMerged: 'Nothing was merged; tell the user, who resolves it.',
+    // The user's files are theirs: a model that commits them to free a merge puts its words in their history.
+    changesInTheWay: `Nothing was merged: the user clears their changes (${controls.clearMergeBlock}). Never commit, stash or discard the user's changes yourself.`,
     blockedRun: 'Nothing started: the user\'s checkout has uncommitted changes, and the run waits for them to stash them or run without isolation. Tell them.',
     atCheckpoint: `the user answers it themselves (${controls.answerCheckpoint}). Tell them what the runner asks and what you would answer, with why.`,
   };
@@ -1994,6 +2003,7 @@ const USER_VOICE: Voice = {
   goOnStopped: 'Continue goes on in its saved session with the work it kept; Retry starts it over from its prompt.',
   startAgain: 'Run the plan or a task to start again.',
   notMerged: 'Nothing was merged.',
+  changesInTheWay: 'Nothing was merged.',
   blockedRun: 'Nothing started: your checkout has uncommitted changes. Stash them, or run without isolation.',
   atCheckpoint: 'approve or reject it instead.',
 };
@@ -2244,6 +2254,8 @@ const SCRIPT_ENDED: Record<ScriptResult, string> = {
   gated: 'waits at its merge gate.',
 };
 
+const stoppedIn = (repo: string): string => (repo === SELF_REPO ? 'the user\'s checkout' : repo);
+
 /** How a Merge all ended, in a clause: why it stopped, for a model or a run update to read. */
 export function mergeStopped(result: IsolationMergeResult): string {
   switch (result.outcome) {
@@ -2259,14 +2271,16 @@ export function mergeStopped(result: IsolationMergeResult): string {
           case 'index-locked': return `another git process held the index lock (.git/index.lock) of ${where}`;
           case 'merge-in-progress': return `${where} has a merge in progress`;
           case 'partial-landing': return `${where} holds part of a task whose landing could not be rolled back`;
+          case 'integration-gone': return integrationGoneNotice(b.repo, b.branch);
           case 'git-error': return `git could not check ${where}`;
           default: return overlap;
         }
       });
       return [...new Set(clauses)].join('; ') || overlap;
     }
-    case 'conflict': return `it conflicts in ${result.repo}${result.files?.length ? `: ${result.files.slice(0, 5).join(', ')}` : ''}`;
-    case 'failed': return `it failed in ${result.repo}`;
+    // A workspace that is one repo has it at ".", which no user calls it.
+    case 'conflict': return `it conflicts in ${stoppedIn(result.repo)}${result.files?.length ? `: ${result.files.slice(0, 5).join(', ')}` : ''}`;
+    case 'failed': return `it failed in ${stoppedIn(result.repo)}`;
   }
 }
 

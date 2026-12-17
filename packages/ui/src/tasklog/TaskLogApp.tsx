@@ -284,7 +284,14 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
 
   return (
     <OpenPatchContext.Provider value={(path) => bridge.post({ type: 'openFile', path })}>
-    <div className="task-log-container">
+    {/* Focus targets for a mouse selection, never tab stops. VS Code 1.143+
+        answers a Cmd/Ctrl+C in a webview by refocusing the last-focused
+        element before it copies whenever focus sits on <body>, and here that
+        is the composer, whose focus wipes the selection. A drag in the header,
+        footer or log body now focuses one of these instead, so focus never
+        rests on <body>. The body is its own target so arrow keys and Page Down
+        still scroll it after a click. */}
+    <div className="task-log-container" tabIndex={-1}>
       {status && (
         <div className="task-log-header">
           {status.runner && <span className="task-log-runner">{nameOf(status.runner, { listed: status.runnerListedName })}</span>}
@@ -331,7 +338,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
       )}
 
       {/* Keyed by attempt so a switched-to attempt opens at its newest output, with nothing of another attempt's open. */}
-      <div className="task-log-body" key={status?.attempt} ref={followRef}>
+      <div className="task-log-body" tabIndex={-1} key={status?.attempt} ref={followRef}>
         {loading && <LoadingState label="Loading task log…" />}
         {!loading && !loaded && <div className="task-log-empty">The task log could not be loaded.</div>}
         {blocks.length === 0 && loaded && !loading

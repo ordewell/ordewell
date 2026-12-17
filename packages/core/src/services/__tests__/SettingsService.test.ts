@@ -563,6 +563,72 @@ describe('SettingsService', () => {
     });
   });
 
+  describe('settings a newer build wrote (#454)', () => {
+    it('keeps a key it does not know when it saves another', () => {
+      fs.writeFileSync(tempFile, JSON.stringify({ enabledRunners: ['codex'], aSettingFromANewerBuild: true }));
+
+      new SettingsService(tempFile).setEnabledRunners(['opencode']);
+
+      expect(JSON.parse(fs.readFileSync(tempFile, 'utf-8'))).toEqual({ enabledRunners: ['opencode'], aSettingFromANewerBuild: true });
+    });
+
+    it('keeps a value it cannot read until it saves one of its own for that key', () => {
+      fs.writeFileSync(tempFile, JSON.stringify({ autonomousMode: 'a-newer-level', enabledRunners: ['codex'] }));
+      const s2 = new SettingsService(tempFile);
+      expect(s2.getAll()).toEqual({ enabledRunners: ['codex'] });
+
+      s2.setEnabledRunners(['opencode']);
+      expect(JSON.parse(fs.readFileSync(tempFile, 'utf-8'))).toEqual({ autonomousMode: 'a-newer-level', enabledRunners: ['opencode'] });
+
+      s2.setAutonomousMode(false);
+      expect(JSON.parse(fs.readFileSync(tempFile, 'utf-8'))).toEqual({ autonomousMode: false, enabledRunners: ['opencode'] });
+    });
+
+    it('keeps nested fields it cannot read inside known object settings when saving another', () => {
+      const saved = {
+        enabledRunners: ['codex'],
+        plannerReadLimit: { calls: 4, kb: 'many' },
+        ordewellStreamTimeouts: { firstEventSeconds: 'newer-build' },
+        ordewellContextWindows: { 'openrouter:acme/m': 200_000, 'openrouter:future/m': 'later' },
+        modelAllowlist: { codex: ['m'], future: 'x' },
+        plannerModels: { codex: { model: 'm', effort: 'high', future: 'later' } },
+      };
+      fs.writeFileSync(tempFile, JSON.stringify(saved));
+      const s2 = new SettingsService(tempFile);
+      expect(s2.getAll().plannerReadLimit).toEqual({ calls: 4 });
+
+      s2.setEnabledRunners(['opencode']);
+
+      expect(JSON.parse(fs.readFileSync(tempFile, 'utf-8'))).toEqual({ ...saved, enabledRunners: ['opencode'] });
+    });
+
+    it('replaces a partly parsed value when this build saves one of its own for that key', () => {
+      fs.writeFileSync(tempFile, JSON.stringify({ modelAllowlist: { codex: ['m'], future: 'x' } }));
+      const s2 = new SettingsService(tempFile);
+
+      s2.setModelAllowlist('codex', ['other']);
+
+      expect(JSON.parse(fs.readFileSync(tempFile, 'utf-8'))).toEqual({ modelAllowlist: { codex: ['other'] } });
+    });
+
+    it('keeps keys named like what every object inherits', () => {
+      // Raw JSON, since an object literal would set the prototype, not a `__proto__` key.
+      fs.writeFileSync(
+        tempFile,
+        '{"enabledRunners":["codex"],"constructor":{"fromNewBuild":true},"toString":1,"__proto__":{"polluted":true}}',
+      );
+
+      new SettingsService(tempFile).setEnabledRunners(['opencode']);
+
+      const saved = JSON.parse(fs.readFileSync(tempFile, 'utf-8'));
+      expect(Object.hasOwn(saved, 'constructor') && saved.constructor).toEqual({ fromNewBuild: true });
+      expect(Object.hasOwn(saved, 'toString') && saved.toString).toBe(1);
+      expect(Object.hasOwn(saved, '__proto__') && saved.__proto__).toEqual({ polluted: true });
+      expect(saved.enabledRunners).toEqual(['opencode']);
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    });
+  });
+
   describe('a file it cannot read', () => {
     it('warns once and keeps a hand-edited file it cannot parse as a backup, rather than resetting it', () => {
       const corrupt = '{\n  "autonomousMode": false,\n  "modelAllowlist": { "codex": ["gpt-5"] },\n}\n';

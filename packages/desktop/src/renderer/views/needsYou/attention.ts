@@ -1,5 +1,7 @@
 import type { Escalation } from '@ordewell/core';
+import { EMPTY_RUN } from '@ordewell/core/plan-utils';
 import type { HostState } from '@ordewell/ui';
+import type { NotificationClick } from '../../../shared/bridge';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { PLANNER_TAB } from '../../frame/layout';
 import type { DaemonHost } from '../../session/DaemonHost';
@@ -48,7 +50,10 @@ export function startAttention(api: FrameApi, host: DaemonHost): Unregister {
     api.setNeedsYouCount(escalations.length);
     void notify()?.setBadge(escalations.length);
 
-    if (snapshot.sessionId !== sessionId) {
+    // The session shown opened again in place (Check again, a rejoin) is reset to no plan and no run while its own are
+    // read again: a baseline, as another session is, and not its run ending.
+    const reset = snapshot.state.run === EMPTY_RUN && !snapshot.state.plan;
+    if (snapshot.sessionId !== sessionId || reset) {
       sessionId = snapshot.sessionId;
       baseline = true;
       live = isLive(snapshot.state);
@@ -58,7 +63,7 @@ export function startAttention(api: FrameApi, host: DaemonHost): Unregister {
     if (baseline) {
       // What already waits when a session opens is on screen: no notification for it.
       seen = ids;
-      baseline = false;
+      if (snapshot.state.run !== EMPTY_RUN) baseline = false;
     } else {
       for (const escalation of escalations) {
         if (seen.has(escalation.id)) continue;
@@ -87,14 +92,21 @@ export function startAttention(api: FrameApi, host: DaemonHost): Unregister {
   };
 
   const offHost = host.subscribe(update);
-  const offClick = notify()?.onClick((click) => {
+  const showClicked = async (click: NotificationClick): Promise<void> => {
+    if (click.sessionId && click.sessionId !== host.sessionId) {
+      await host.open(click.sessionId);
+      // A refused or superseded open leaves another session shown: its tasks and planner are not the ones clicked.
+      if (host.sessionId !== click.sessionId) return;
+    }
     if (click.taskId) {
+      // Right after an open the run may not be read yet: with no kind, the task's card is shown.
       const escalation = (host.getSnapshot().state.run.escalations ?? []).find((item) => item.task?.id === click.taskId);
       showEscalatedTask(host, click.taskId, escalation?.kind);
     } else {
       api.openTab(PLANNER_TAB);
     }
-  });
+  };
+  const offClick = notify()?.onClick((click) => { void showClicked(click); });
   update();
 
   return () => {

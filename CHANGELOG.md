@@ -8,6 +8,143 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.17.6] - 2026-12-17
+
+### Fixed
+
+- Saving a setting no longer drops settings that only a newer Ordewell build
+  knows, or values this build cannot read: they stay in
+  `~/.ordewell/settings.json` as they were. The retired `tdd`, `verification`
+  and `runnerTransport` settings are still removed (#454).
+- In the terminal app, a web address with a username or password in it
+  (`https://user:pass@host`) is shown as plain text instead of a clickable
+  link, so a terminal no longer previews, copies or opens the credential (#497).
+
+## [0.17.5] - 2026-12-17
+
+### Fixed
+
+- In the desktop app, a task tab's Details view now offers **Open patch** for
+  a handoff with a saved patch, as the task's chat and card do (#455).
+- In the desktop app, `http://` links in the planner chat, a task chat and
+  file previews now open in your browser, as `https://` links do (#465).
+- In the desktop app, clicking a notification from another session now opens
+  that session before showing its task or planner (#460).
+- In VS Code 1.143 and later, selecting text in a task log or a child plan and
+  pressing Cmd/Ctrl+C copies the selection instead of returning focus to the
+  composer (#456).
+- In the terminal app, a link whose text shows a different web address than
+  the one it opens is no longer clickable on its text, in any letter case and
+  however long the address; the real address after it still is. A web address
+  with non-English letters is now clickable where it is shown (#464).
+- The terminal session picker now shows when a run is live and how many
+  tasks have finished when the daemon reports progress.
+- In VS Code, the session pickers (**Ordewell: Load Session** and `/sessions`)
+  now show the same session status words as the terminal app and the desktop
+  app: `started` instead of `approved`, `settled` for completed sessions, and
+  `Running` when a session's run is live (#458).
+- In the desktop Sessions sidebar, a session that is not open now reads
+  *Failed* when its run ended on a failed task or a loop that ran out of
+  rounds, and *Needs you* when an approval, question, checkpoint or usage-limit
+  hold waits in it, instead of Started or Running. A waiting row updates while
+  it waits.
+
+## [0.17.4] - 2026-12-16
+
+### Fixed
+
+- Anthropic API keys now load their model list from Anthropic's API.
+- Model lists now load correctly from Cohere, DeepInfra, SiliconFlow, Kimi,
+  MiniMax and Novita. Invalid responses now show an error instead of an empty
+  list. Kimi, MiniMax and Novita use their current default servers:
+  `api.moonshot.ai`, `api.minimax.io` and `api.novita.ai/openai/v1`. Other
+  regions still work with a custom base URL. Model lists cached in 0.17.3 are
+  fetched again once.
+- The model allowlist now limits only what the planner may list and pick. You can set any model on a task yourself, and adding a task keeps the model you chose.
+- Switching a runner off and back on no longer asks the planner to change a task's model when that model is outside the allowlist.
+
+## [0.17.3] - 2026-12-15
+
+### Added
+
+- Documented how sessions in one folder share a checkout and when to use
+  separate folders.
+
+### Fixed
+
+- In a workspace with several repositories, Ordewell no longer deletes a run's
+  branch in repositories that run did not change. Another session can start a
+  run without preventing the earlier run from merging, and **Merge all** no
+  longer stops with "Git could not check."
+- When uncommitted changes overlap a merge, the Desktop app offers **Stash and
+  merge**, then **Restore my changes**, both at the merge gate and in the
+  **Merge all** notice.
+- Desktop notifications now follow the selected session. Switching sessions
+  no longer sends a false **Run ended** notification or repeats waits already
+  on screen, and a held read-only session still notifies you about waits added
+  after it opens.
+- In the Git view, **Pop** and **Drop** now work by the stash's commit rather
+  than its changing position in the stash list.
+- A stopped merge in a workspace with one repository now names it as **your
+  checkout**, not `.`.
+
+## [0.17.2] - 2026-12-15
+
+This release gives each session its own planner and runners, and makes the
+desktop app honour your `~/.ordewell/.env`.
+
+### Added
+
+- In the terminal app, `http` and `https` links in chat messages are wrapped in
+  OSC 8 terminal hyperlinks so supported terminals open them on click without
+  changing wrapping or column alignment (#453; thanks @Advitiyyaaa).
+
+### Changed
+
+- Each session now keeps its own planner and its own enabled runners, and a new
+  session starts from the session you used last. A session you reopen keeps its
+  own, also after a restart. VS Code still keeps one planner per window (#462,
+  #463).
+  - Picking a planner, model or effort, or switching a runner on or off, no
+    longer changes your other sessions. If a session's planner can no longer
+    plan, the session says so and uses the one a new session would start with
+    until it can.
+  - `ordewell planner`, `ordewell model` and `ordewell planner-effort` now set
+    only what new sessions start with. So does `ordewell runners`, and its
+    `--session-id <id>` shows and changes one session's own list.
+- The daemon contract is now 9, so update every surface together. `ordewell`
+  restarts an idle daemon from a release with another contract, an older
+  `ordewell` meeting the new daemon included, and leaves one with work under way
+  running. The desktop app offers **Restart daemon**.
+
+### Fixed
+
+- The desktop app now honours every setting in `~/.ordewell/.env`, approval,
+  notify and web-read settings included, as the CLI and the terminal app
+  already did. Before, a daemon the app started ignored settings such as
+  `ORDEWELL_APPROVAL_ALLOW`, `ORDEWELL_NOTIFY_COMMAND`,
+  `ORDEWELL_WEB_READ_BUDGET` or `ORDEWELL_NO_MODELS_DEV`. A variable set in the
+  environment at launch still wins, and loading the file writes nothing new to
+  it. The app's version check reads `ORDEWELL_NO_VERSION_CHECK` and
+  `DO_NOT_TRACK` from the file, and its first-run feedback notice
+  `ORDEWELL_NO_FEEDBACK_NOTICE`; the file's API keys stay out of the app's own
+  process.
+- The desktop app now keeps the planner a new session starts with (runner,
+  model and effort) and Parallel tasks across a restart or an update. They are
+  saved to `~/.ordewell/.env`, as the CLI and the TUI already did, and a pick
+  made in the app replaces an older one saved from there (#448, #451; thanks
+  @mehmetalikaner).
+- Clicking a link in the desktop app's chat, in a child plan's chat or in a
+  task's log now opens it in your browser (#444, #446; thanks @sdeep-kaur).
+- Switching back to a session while its planner is replying now shows the turn's
+  tool calls, commands and reply so far, in the desktop app and the terminal app
+  (#467).
+- The desktop sidebar keeps the pulsing Planning circle on a session whose
+  planner is still working after you switch to another session, instead of
+  showing it as idle (#449, #450; thanks @xsalaices).
+- The desktop app's Settings no longer moves its rows when it reads the model
+  list again on its own, as it does when the window gets focus.
+
 ## [0.17.1] - 2026-12-12
 
 This release makes the desktop app's Markdown preview show a README the way

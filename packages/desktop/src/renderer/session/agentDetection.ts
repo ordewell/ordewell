@@ -66,6 +66,11 @@ export class AgentDetection {
   /** The runner list last drawn, with the read it came from, so a list held for a new session can be drawn over it again. */
   private runnersDrawn: { run: number; data: RunnersResponse } | null = null;
 
+  /** The open session's settings as the last read answered, null before one has. */
+  get lastSettings(): SettingsResponse | null {
+    return this.settings;
+  }
+
   constructor(
     private readonly workspace: string,
     private readonly emit: (msg: HostToWebview) => void,

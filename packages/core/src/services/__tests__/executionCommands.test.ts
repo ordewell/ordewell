@@ -1024,7 +1024,7 @@ describe('the command seam: merge_all', () => {
     const env = await landed({ outcome: 'conflict', repo: '.', files: ['src/a.ts'] });
 
     expect(await env.run({ command: 'merge_all' }, { kind: 'supervisor', level: 'act' })).toEqual({
-      ok: false, outcome: 'refused', message: 'Merge all stopped: it conflicts in .: src/a.ts. Nothing was merged; tell the user, who resolves it.',
+      ok: false, outcome: 'refused', message: 'Merge all stopped: it conflicts in the user\'s checkout: src/a.ts. Nothing was merged; tell the user, who resolves it.',
     });
     expect(env.session.mergeGate('o2')).toEqual(['t1']);
   });
@@ -1054,6 +1054,17 @@ describe('the command seam: merge_all', () => {
     expect(env.session.mergeGate('o2')).toEqual(['t1']);
   });
 
+  it('tells a supervisor at Act held back by the user\'s uncommitted changes how the user clears them, and never to touch them itself', async () => {
+    const env = await landed({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'uncommitted-changes', files: ['a.ts'] }] });
+
+    const result = await env.run({ command: 'merge_all' }, { kind: 'supervisor', level: 'act' });
+
+    expect(result).toMatchObject({ ok: false, outcome: 'refused' });
+    const message = result.ok ? '' : result.message;
+    expect(message).toMatch(/^Merge all stopped: the user's checkout has changes that overlap what it would merge\. Nothing was merged: the user clears their changes \(.*Stash and merge.*\)\. Never commit, stash or discard the user's changes yourself\.$/);
+    expect(env.session.mergeGate('o2')).toEqual(['t1']);
+  });
+
   it('says another git process held the index lock, not that the checkout has overlapping changes', async () => {
     const env = await landed({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'index-locked', files: [] }] });
 
@@ -1075,6 +1086,15 @@ describe('the command seam: merge_all', () => {
       blocked: [{ repo: '.', reason: 'uncommitted-changes', files: ['a.ts'] }, { repo: 'api', reason: 'index-locked', files: [] }],
     }, 'the user\'s checkout has changes that overlap what it would merge; another git process held the index lock (.git/index.lock) of api'],
   ])('words a Merge all held back by %s by its reason', (_why, result, clause) => {
+    expect(mergeStopped(result)).toBe(clause);
+  });
+
+  it.each<[string, Parameters<typeof mergeStopped>[0], string]>([
+    ['a conflict in a workspace that is one repo', { outcome: 'conflict', repo: '.', files: ['src/a.ts'] }, 'it conflicts in the user\'s checkout: src/a.ts'],
+    ['a failure in a workspace that is one repo', { outcome: 'failed', repo: '.', error: 'boom' }, 'it failed in the user\'s checkout'],
+    ['a conflict in a repo of a group', { outcome: 'conflict', repo: 'api', files: ['src/a.ts'] }, 'it conflicts in api: src/a.ts'],
+    ['a failure in a repo of a group', { outcome: 'failed', repo: 'api', error: 'boom' }, 'it failed in api'],
+  ])('names where a Merge all stopped on %s, never "."', (_why, result, clause) => {
     expect(mergeStopped(result)).toBe(clause);
   });
 

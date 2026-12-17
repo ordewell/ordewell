@@ -179,9 +179,15 @@ body {
 .child-question { border: 0; padding: 0; margin: 0; min-width: 0; }
 .child-questions { display: flex; flex-direction: column; gap: 4px; }
 
-/* Mouse focus targets only (App.tsx); a ring around the whole view would be noise. */
+/* Mouse focus targets only (App.tsx, ChildPlanPanel.tsx); a ring around the whole view would be noise. */
 .chat-container:focus,
 .message-list:focus {
+  outline: none;
+}
+
+/* Mouse focus targets only (TaskLogApp.tsx); a ring around the log would be noise. */
+.task-log-container:focus,
+.task-log-body:focus {
   outline: none;
 }
 

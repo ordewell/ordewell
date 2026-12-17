@@ -1,6 +1,7 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { Escalation, EscalationOption } from '@ordewell/core';
 import { taskLabel, type EscalationAnswers } from './escalationAnswers';
+import { MergeHeldContext, MergeRunningContext } from '../mergeHeld';
 
 interface EscalationInboxProps {
   escalations: readonly Escalation[];
@@ -32,6 +33,10 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
   const barRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
   const { sending, refusals } = answers;
+  const mergeHeld = useContext(MergeHeldContext);
+  // While the host's own merge runs (Desktop's Stash and merge), a Merge all here would merge it again: it waits.
+  const merging = useContext(MergeRunningContext);
+  const waits = (option: EscalationOption): boolean => merging && option.id === 'merge-all';
 
   // A draft belongs to an escalation that may end under it: nothing is left to answer then.
   useEffect(() => {
@@ -101,6 +106,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
             >
               Dismiss
             </button>
+            {refusal.heldBy && mergeHeld?.({ heldBy: refusal.heldBy, listFiles: true, onDone: () => answers.dismiss(refusal.key) })}
           </div>
         ))}
         <ul className="escalation-list">
@@ -124,6 +130,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                   )}
                 </div>
                 <div className="escalation-entry-reason">{escalation.reason}</div>
+                {escalation.heldBy && busy === undefined && mergeHeld?.({ heldBy: escalation.heldBy, label: who })}
                 {busy !== undefined ? (
                   <div className="escalation-entry-sending" role="status">Sending: {busy}&hellip;</div>
                 ) : writing ? (
@@ -149,7 +156,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                       </label>
                     )}
                     <span className="escalation-entry-actions">
-                      <button type="submit" className="task-action-btn run" autoFocus={!writing.note} disabled={writing.note === 'required' && !note.trim()}>
+                      <button type="submit" className="task-action-btn run" autoFocus={!writing.note} disabled={waits(writing) || (writing.note === 'required' && !note.trim())}>
                         {writing.confirm ? `Yes, ${writing.label}` : writing.label}
                       </button>
                       <button type="button" className="task-log-open-btn" onClick={() => setDrafting(null)}>Cancel</button>
@@ -163,6 +170,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                         type="button"
                         className="task-log-open-btn"
                         aria-label={`${option.label}: ${who}`}
+                        disabled={waits(option)}
                         onClick={() => choose(escalation, option)}
                       >
                         {option.label}

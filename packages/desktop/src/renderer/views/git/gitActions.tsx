@@ -218,7 +218,7 @@ export async function popStash(ctx: GitContext, stash: StashInfo): Promise<void>
     target: { branch, branchNote: `applied on top of ${branch}` },
   });
   if (!ok) return;
-  await perform(ctx, { route: 'git.stashPop', stash: stash.ref }, `pop ${stash.ref}`, `Popped ${stash.ref}.`);
+  await perform(ctx, { route: 'git.stashPop', stash: stash.sha }, `pop ${stash.ref}`, `Popped ${stash.ref}.`);
 }
 
 export async function dropStash(ctx: GitContext, stash: StashInfo): Promise<void> {
@@ -231,7 +231,7 @@ export async function dropStash(ctx: GitContext, stash: StashInfo): Promise<void
     target: { branch, branchNote: 'not changed' },
   });
   if (!ok) return;
-  await perform(ctx, { route: 'git.stashDrop', stash: stash.ref }, `drop ${stash.ref}`, `Dropped ${stash.ref}.`);
+  await perform(ctx, { route: 'git.stashDrop', stash: stash.sha }, `drop ${stash.ref}`, `Dropped ${stash.ref}.`);
 }
 
 /** The remote and branch a pull or push of the current branch means: its upstream's, else the first remote's under the branch's own name. */

@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { ModelResolver, OpenAiService, SettingsService, saveSession, type IConfig, type ConversationTurn, type LegacyPlanState } from '@ordewell/core';
+import {
+  addRunnerAccount, detectInstalledPlanner, ModelResolver, OpenAiService, resetInstalledPlanner, SettingsService, saveSession, type IConfig, type ConversationTurn, type LegacyPlanState,
+} from '@ordewell/core';
 import { homeEnv, setEnv } from '@ordewell/core/testing';
 import { OrchestratorPool } from '../orchestratorPool';
 
@@ -199,5 +201,57 @@ describe('OrchestratorPool enabled runners per session', () => {
 
     expect(savedDefault()).toEqual(['claude-code', 'codex']);
     expect(await offered('session-a')).toEqual(['claude-code', 'codex']);
+  });
+
+  describe('with nothing saved and the installed-agent probe still out', () => {
+    /** A startup probe that answers when the returned function is called. */
+    function probeOut(): () => Promise<void> {
+      let answer!: () => void;
+      const answered = new Promise<void>((resolve) => { answer = resolve; });
+      const probing = detectInstalledPlanner({ plannerUsability: async () => { await answered; return { usable: false, reason: 'not installed' }; } } as never);
+      return async () => { answer(); await probing; };
+    }
+    const defaultOnFile = (): unknown => (existsSync(join(dir, 'settings.json')) ? savedDefault() : undefined);
+    const settled = <T>(promise: Promise<T>) => {
+      const state = { done: false };
+      void promise.then(() => { state.done = true; }, () => { state.done = true; });
+      return state;
+    };
+    afterEach(() => { resetInstalledPlanner(); });
+
+    it('an account added from no session writes the first default, and pins open sessions, only once the probe answers', async () => {
+      await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+      const answer = probeOut();
+
+      const adding = pool.addAccount({ runner: 'claude-code', label: 'Work' }, workspace);
+      const state = settled(adding);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(state.done).toBe(false);
+      expect(defaultOnFile()).toBeUndefined();
+      expect(listOf('session-a')).toBeUndefined();
+
+      await answer();
+      const { account } = await adding;
+      expect(savedDefault()).toEqual(['claude-code', 'codex', account.runnerId]);
+      expect(listOf('session-a')).toEqual(['claude-code', 'codex']);
+    });
+
+    it('an account removed writes the first default only once the probe answers', async () => {
+      await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+      const account = addRunnerAccount({ runner: 'claude-code', label: 'Work' });
+      const answer = probeOut();
+
+      const removing = pool.removeAccount(account.runnerId, workspace);
+      const state = settled(removing);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(state.done).toBe(false);
+      expect(defaultOnFile()).toBeUndefined();
+      expect(listOf('session-a')).toBeUndefined();
+
+      await answer();
+      await removing;
+      expect(savedDefault()).toEqual(['claude-code', 'codex']);
+      expect(listOf('session-a')).toEqual(['claude-code', 'codex']);
+    });
   });
 });

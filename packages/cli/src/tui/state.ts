@@ -1,4 +1,4 @@
-import type { ConnectedMachine } from '@ordewell/core';
+import type { ConnectedMachine, SessionRunActivity } from '@ordewell/core';
 import { taskPlacement } from '@ordewell/core/plan-utils';
 import { DEFAULT_DAEMON_PORT, DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
 import type { PlannerPulse } from './plannerPulse';
@@ -187,6 +187,7 @@ export interface SessionView {
   taskCount: number;
   status: string;
   createdAt: string;
+  run?: SessionRunActivity;
   /** The other machines on it as the list said, on the machine doing the work (ADR-0084 M9). */
   connected?: readonly ConnectedMachine[];
   /** What its data dir holds on disk, as the daemon measured it; absent from a daemon older than that. */

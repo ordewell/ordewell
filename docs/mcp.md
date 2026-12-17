@@ -166,3 +166,10 @@ Add this to `~/.config/devin/mcp_config.json`
 ```
 
 [MCP in Devin Desktop](https://docs.devin.ai/desktop/cascade/mcp)
+
+## Glama listing
+
+Ordewell's MCP server is listed on
+[Glama](https://glama.ai/mcp/servers/ordewell/ordewell). There you can browse
+its tools, check its quality score and try it in the
+[MCP Inspector](https://glama.ai/mcp/inspector).

@@ -42,6 +42,8 @@ export interface IpcDeps {
   projects: ProjectOpener;
   prefs: PrefsStore;
   updates: UpdateService;
+  /** What the first-run feedback notice and the share hint read: `feedbackNoticeEnv()` at launch. */
+  feedbackEnv: Record<string, string | undefined>;
   /** [Restart to update]: asks about live work, then quits into the downloaded update (index.ts). */
   restartToUpdate: () => Promise<boolean>;
   notifications: AttentionNotifier;
@@ -328,8 +330,8 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.updateRestart, () => deps.restartToUpdate());
   handle(CHANNELS.updateDismissNotice, () => { deps.updates.dismissNotice(); });
   // A hidden test run has no one to show it to (ADR-0075).
-  handle(CHANNELS.feedbackClaim, (_event, summary) => claimForWindow(summary, { interactive: !windowsHidden() }));
-  handle(CHANNELS.feedbackClaimShareHint, (_event, workspace) => claimShareHintForWindow(workspace, { interactive: !windowsHidden() }));
+  handle(CHANNELS.feedbackClaim, (_event, summary) => claimForWindow(summary, { interactive: !windowsHidden(), env: deps.feedbackEnv }));
+  handle(CHANNELS.feedbackClaimShareHint, (_event, workspace) => claimShareHintForWindow(workspace, { interactive: !windowsHidden(), env: deps.feedbackEnv }));
 
   handle(CHANNELS.notifyShow, (event, raw) => {
     const request = notificationRequest(raw);
@@ -399,9 +401,10 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.shellReveal, (event, target) => (hostOf(event) !== undefined
     ? { ok: false, message: REMOTE_REFUSALS.reveal }
     : files.reveal(workspaceOfCaller(event), target)));
+  // A link the person clicked opens as a terminal link does: any web page, http or https.
   handle(CHANNELS.shellOpenExternal, async (_event, url) => {
     const link = webLink(url);
-    if (!link || !link.startsWith('https:')) return { ok: false, message: 'Only https pages open from here.' };
+    if (!link) return { ok: false, message: 'Only web pages open from here.' };
     await shell.openExternal(link);
     return { ok: true };
   });

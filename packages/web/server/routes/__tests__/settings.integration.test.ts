@@ -3,15 +3,16 @@ import { Hono } from 'hono';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { RunnerInstallation, SettingsService, type SettingsUpdateResponse } from '@ordewell/core';
+import { RunnerInstallation, SettingsService, globalEnvFile, type SettingsUpdateResponse } from '@ordewell/core';
 import { OrchestratorPool } from '../../pool/orchestratorPool';
 import { settingsRoute } from '../settings';
+import { loadSavedPlannerChoice } from '../../utils/savedCredentials';
 
 describe('settings route with persisted planner memory', () => {
   let dir: string;
   let pool: OrchestratorPool;
   let app: Hono;
-  const keys = ['ORDEWELL_SETTINGS_PATH', 'AI_PROVIDER', 'ORCHESTRATOR_MODEL', 'ORDEWELL_PLANNER_EFFORT'];
+  const keys = ['ORDEWELL_SETTINGS_PATH', 'AI_PROVIDER', 'ORCHESTRATOR_MODEL', 'ORDEWELL_PLANNER_EFFORT', 'ORDEWELL_MAX_PARALLEL'];
   const saved: Record<string, string | undefined> = {};
 
   beforeEach(() => {
@@ -21,6 +22,7 @@ describe('settings route with persisted planner memory', () => {
       delete process.env[key];
     }
     process.env.ORDEWELL_SETTINGS_PATH = path.join(dir, 'settings.json');
+    fs.rmSync(globalEnvFile(), { force: true });
     process.env.AI_PROVIDER = 'claude-code';
     // Every agent installed with its sign-in unread, which never refuses a
     // pick (ADR-0052): what these cases judge is the catalog, not this host's logins.
@@ -60,18 +62,23 @@ describe('settings route with persisted planner memory', () => {
     expect(new SettingsService().getPlannerModel('codex')).toEqual({ model: 'new-model', effort: 'high' });
   });
 
-  it('persists model memory but leaves active environment persistence to the client', async () => {
+  it('keeps the planner and Parallel tasks across a daemon restart, as the CLI does', async () => {
     await patch({ orchestratorModel: 'chosen-model', plannerThinkingEffort: 'high' });
-    await patch({ env: { AI_PROVIDER: 'codex' } });
+    const picked = await patch({ env: { AI_PROVIDER: 'codex', ORDEWELL_MAX_PARALLEL: '3' } });
     expect(process.env.AI_PROVIDER).toBe('codex');
+    expect(picked.orchestratorModel).not.toBe('');
     pool.destroyAll();
     for (const key of keys.slice(1)) delete process.env[key];
+    // What daemon.ts does at startup, before the first request.
+    loadSavedPlannerChoice();
     pool = new OrchestratorPool();
     const restarted = new Hono().route('/api/settings', settingsRoute(pool));
     const response = await restarted.request('/api/settings');
     const result = await response.json() as SettingsUpdateResponse;
-    expect(result.orchestratorModel).toBe('');
-    expect(result.aiProvider).not.toBe('codex');
+    expect(result.aiProvider).toBe('codex');
+    expect(result.orchestratorModel).toBe(picked.orchestratorModel);
+    expect(result.plannerThinkingEffort).toBe(picked.plannerThinkingEffort);
+    expect(process.env.ORDEWELL_MAX_PARALLEL).toBe('3');
     expect(result.plannerModels?.['claude-code']).toEqual({ model: 'chosen-model', effort: 'high' });
     expect(new SettingsService().getAll()).not.toHaveProperty('env');
   });

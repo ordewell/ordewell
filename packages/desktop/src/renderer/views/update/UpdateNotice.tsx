@@ -149,7 +149,7 @@ export function register(api: FrameApi): Unregister {
           title: 'Checking for new versions is off',
           body: found.reason === 'setting'
             ? `Turn it on in ${SWITCH}.`
-            : 'ORDEWELL_NO_VERSION_CHECK or DO_NOT_TRACK is set in the environment this app started in.',
+            : 'ORDEWELL_NO_VERSION_CHECK or DO_NOT_TRACK is set in the environment this app started in or in ~/.ordewell/.env.',
         });
         return;
       case 'failed':

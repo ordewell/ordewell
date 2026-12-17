@@ -50,7 +50,9 @@ export const DEFAULT_DAEMON_PORT = 3742;
  * 9: each session holds its own enabled-runner list (ADR-0086):
  * `runners.list` answers and `runners.setEnabled` changes the list of the
  * session they name, where a contract-8 daemon ignores the `sessionId` and
- * switches a runner for every session.
+ * switches a runner for every session. A switch-on held for a session the
+ * daemon does not hold yet is judged by `runners.judgePick`, which no
+ * contract-8 daemon serves.
  */
 export const DAEMON_CONTRACT = 9;
 

@@ -1,6 +1,7 @@
 import { act } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
+import { RUN_SETTINGS_DEFAULTS, type RunnerReadiness } from '@ordewell/core';
+import { runnerChoiceRefusal } from '@ordewell/core/plan-utils';
 import type { HostToWebview } from '@ordewell/ui/protocol';
 import type { RouteParams } from '../../../shared/routes';
 import { DaemonHost } from '../DaemonHost';
@@ -91,6 +92,21 @@ function runnersDaemon() {
 }
 
 type World = ReturnType<typeof runnersDaemon>;
+
+/**
+ * Codex with a recorded sign-out. The daemon's judgment of a pick
+ * (`runners.judgePick`) asks its sign-in again, which answers `afterRecheck`:
+ * signed in lets it through, signed out is the write's own 409.
+ */
+function codexSignedOut(world: World, { afterRecheck }: { afterRecheck: 'signed-in' | 'signed-out' }): World {
+  const signIn = { runner: 'codex', label: 'Codex', login: ['codex', 'login'] };
+  const readiness: RunnerReadiness = { kind: 'blocked', why: 'signed-out', signIn };
+  world.daemon.answers['runners.judgePick'] = (params) => (params?.id !== 'codex' || afterRecheck === 'signed-in' ? ok({ ok: true }) : {
+    ok: false, status: 409, error: 'Conflict',
+    data: { ok: false, error: runnerChoiceRefusal('Codex', readiness), code: 'runner_not_ready', runnerNotReady: { runner: 'codex', readiness } },
+  });
+  return world;
+}
 
 /** A window whose chat is up, and the runners its pills show on. */
 async function window_(): Promise<{ host: DaemonHost; seen: HostToWebview[]; shown(): string[] }> {
@@ -201,28 +217,64 @@ describe('a new session\'s runner list (ADR-0086)', () => {
     expect(world.sessions.get('s1')).toEqual(['claude-code', 'codex']);
   });
 
-  // No write judges a held toggle, so the window asks for the runner's sign-in again, as the daemon's write would (ADR-0052).
-  it('refuses switching on a runner signed out in this workspace, holding nothing', async () => {
-    const world = runnersDaemon();
-    const list = world.daemon.answers['runners.list'] as (params: RouteParams | undefined, body: unknown) => Promise<ReturnType<typeof ok>>;
-    world.daemon.answers['runners.list'] = async (params, body) => {
-      const answer = await list(params, body) as { ok: true; data: { runners: Array<Record<string, unknown>> } };
-      if (params?.recheck !== 'codex') return answer as ReturnType<typeof ok>;
-      const runners = answer.data.runners.map((row) => (row.id === 'codex'
-        ? { ...row, enabled: false, auth: { state: 'signed-out', loginCommand: ['codex', 'login'], signIn: { runner: 'codex', label: 'Codex', login: ['codex', 'login'] } } }
-        : row));
-      return ok({ ...answer.data, runners });
-    };
+  // No write judges a held toggle, so the daemon judges it on its own, as its write would (ADR-0052).
+  it('refuses switching on a runner signed out in this workspace, as the daemon judges it, holding nothing', async () => {
+    const world = codexSignedOut(runnersDaemon(), { afterRecheck: 'signed-out' });
     const { host, seen, shown } = await window_();
     await act(() => toggle(host, 'codex', false, 'r1'));
 
     await act(() => toggle(host, 'codex', true, 'r2'));
 
-    expect(world.daemon.calls('runners.list').map(([params]) => params)).toContainEqual({ workspace: WORKSPACE, sessionId: host.sessionId, recheck: 'codex' });
+    expect(world.daemon.calls('runners.judgePick').map(([params]) => params)).toEqual([{ id: 'codex', workspace: WORKSPACE }]);
     expect(seen).toContainEqual({ type: 'runnerChoiceSaved', requestId: 'r2', runnerId: 'codex', enabled: false });
     expect(seen.filter((m) => m.type === 'showError').map((m) => (m as { error: string }).error).join('\n')).toMatch(/codex login/);
     expect(shown()).toEqual(['claude-code', 'opencode']);
     expect(toggles(world)).toEqual([]);
+  });
+
+  it('switches on a runner whose recorded sign-out a sign-in has ended since', async () => {
+    codexSignedOut(runnersDaemon(), { afterRecheck: 'signed-in' });
+    const { host, seen, shown } = await window_();
+    await act(() => toggle(host, 'codex', false, 'r1'));
+
+    await act(() => toggle(host, 'codex', true, 'r2'));
+
+    expect(seen).toContainEqual({ type: 'runnerChoiceSaved', requestId: 'r2', runnerId: 'codex', enabled: true });
+    expect(seen.filter((m) => m.type === 'showError')).toEqual([]);
+    expect(shown()).toEqual(['claude-code', 'codex', 'opencode']);
+  });
+
+  // #463: a list, cached or not, waits on every agent's usability, and a sign-in
+  // status past its 30 s cache is asked again; the switched runner alone is judged.
+  it("settles a switch-on without waiting for any agent's probe, reading no runner list for it", async () => {
+    const world = runnersDaemon();
+    const list = world.daemon.answers['runners.list'] as (params: RouteParams | undefined, body: unknown) => Promise<ReturnType<typeof ok>>;
+    // A slow agent: from here every list, cached or not, answers only once that agent's probe does.
+    const probe = deferred();
+    let slow = false;
+    world.daemon.answers['runners.list'] = async (params, body) => {
+      if (slow) await probe.promise;
+      return list(params, body);
+    };
+    const { host, shown } = await window_();
+    await act(() => toggle(host, 'codex', false, 'r1'));
+    slow = true;
+    const listsBefore = world.daemon.calls('runners.list').length;
+
+    // The Settings tab's switch, which shows the row busy until this answers.
+    let answer: boolean | undefined;
+    const choosing = host.chooseRunner(host.sessionId, 'codex', true).then((on) => { answer = on; });
+    await act(() => Promise.race([choosing, new Promise((resolve) => setTimeout(resolve, 500))]));
+
+    try {
+      expect(answer).toBe(true);
+      expect(shown()).toEqual(['claude-code', 'codex', 'opencode']);
+      expect(world.daemon.calls('runners.judgePick').map(([params]) => params)).toEqual([{ id: 'codex', workspace: WORKSPACE }]);
+      expect(world.daemon.calls('runners.list').slice(listsBefore)).toEqual([]);
+    } finally {
+      probe.resolve();
+      await act(() => choosing);
+    }
   });
 
   it('sends no list when none was toggled, so the session takes the default', async () => {
@@ -466,5 +518,63 @@ describe('a window joined to a session another process holds (ADR-0086)', () => 
 
     expect(world.daemon.calls('accounts.add')).toHaveLength(1);
     expect(toggles(world)).toEqual([]);
+  });
+});
+
+describe('a toggle held during a new session\'s first turn and a window that comes back to it (ADR-0086)', () => {
+  /** A daemon that holds the session as soon as its first message arrives, and answers when the turn's start is let through. */
+  function startedAtOnce(world: World): () => void {
+    let admit!: () => void;
+    const admitted = new Promise<void>((resolve) => { admit = resolve; });
+    world.daemon.answers['plans.converseStart'] = async (params, raw) => {
+      const sessionId = String(params?.sessionId);
+      const body = raw as { enabledRunners?: string[] };
+      world.sessions.set(sessionId, body.enabledRunners ? [...body.enabledRunners] : [...world.fallback]);
+      await admitted;
+      return ok({ ok: true, sessionId, turnId: 'turn-1', plan: surfacePlan([], 'draft') });
+    };
+    return admit;
+  }
+
+  it('keeps the newer toggle made on the session over the held one its first turn saves after', async () => {
+    const world = runnersDaemon();
+    const { host } = await window_();
+    const admit = startedAtOnce(world);
+    const fresh = host.sessionId;
+
+    const sending = host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true });
+    await flush();
+    await act(() => toggle(host, 'opencode', false, 'r1'));
+    await flush();
+    await open(host, 's1');
+    await open(host, fresh);
+    await act(() => toggle(host, 'opencode', true, 'r2'));
+    await flush();
+    expect(world.sessions.get(fresh)).toContain('opencode');
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+
+    expect(world.sessions.get(fresh)).toContain('opencode');
+    expect(toggles(world)).toEqual([{ id: 'opencode', enabled: true, sessionId: fresh }]);
+  });
+
+  it('shows a held toggle that failed to save in no session the window has moved to', async () => {
+    const world = runnersDaemon();
+    const { host, seen } = await window_();
+    const admit = startedAtOnce(world);
+
+    const sending = host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true });
+    await flush();
+    await act(() => toggle(host, 'opencode', false, 'r1'));
+    await flush();
+    await open(host, 's1');
+    world.daemon.answers['runners.setEnabled'] = { ok: false, status: 500, error: 'Internal Server Error', data: { ok: false, error: 'disk full' } };
+    admit();
+    await act(() => sending.catch(() => undefined));
+    await flush();
+
+    expect(world.daemon.calls('runners.setEnabled')).toHaveLength(1);
+    expect(seen.filter((m) => m.type === 'showError')).toEqual([]);
   });
 });

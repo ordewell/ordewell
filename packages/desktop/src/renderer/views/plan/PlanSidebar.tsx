@@ -65,6 +65,21 @@ function listedRun(session: SessionRow): { status: StatusId; word: string } | un
   return { status: 'running', word: done !== undefined && total !== undefined ? `Running ${done}/${total}` : 'Running' };
 }
 
+/**
+ * A row in which the daemon says something waits on the user: Failed when a
+ * task or the run ended on a failure, which its saved status cannot say, and
+ * Needs you for any other wait. A wait wins over Running and Planning.
+ */
+function listedNeedsYou(session: SessionRow): { status: StatusId; word: string } | undefined {
+  if (!session.needsYou) return undefined;
+  return session.needsYou.failed ? { status: 'failed', word: 'Failed' } : { status: 'needs-you', word: 'Needs you' };
+}
+
+/** A row whose planner the daemon says is at work, when no run is live: what the current row reads from its own socket. */
+function listedPlanner(session: SessionRow): { status: StatusId; word: string } | undefined {
+  return session.planner ? { status: 'planning', word: 'Planning' } : undefined;
+}
+
 /** The workspace's sessions, newest first: a click opens one, taking its lease. */
 /**
  * What the list says while it has nothing to show and the daemon cannot be
@@ -131,7 +146,7 @@ export function Sessions({ host, remote = false, pins: pinsKey = host.workspace 
   return (
     <ul ref={list} className="sessions" aria-disabled={connected ? undefined : 'true'}>
       {pinnedFirst(sessions, pins).map((session, index) => {
-        const { status, word } = (session.id === ownId ? live : listedRun(session)) || listedStatus(session);
+        const { status, word } = (session.id === ownId ? live : listedNeedsYou(session) || listedRun(session) || listedPlanner(session)) || listedStatus(session);
         const when = session.updatedAt ? relativeTime(session.updatedAt) : '';
         // The socket's word is newer than the list's, which is read on a timer.
         const controlled = controlledFrom(presence[session.id] ?? session.connected ?? []);

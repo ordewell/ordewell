@@ -34,6 +34,7 @@ function pool(live: boolean): OrchestratorPool {
     runSnapshot: vi.fn().mockReturnValue(null),
     plannerTurnId: vi.fn().mockReturnValue(undefined),
     plannerCompaction: vi.fn().mockReturnValue(undefined),
+    plannerTurn: vi.fn().mockReturnValue(undefined),
     streamPosition: vi.fn().mockReturnValue({ stream: 'daemon', seq: 12 }),
   } as unknown as OrchestratorPool;
 }

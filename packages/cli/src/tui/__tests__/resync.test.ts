@@ -186,7 +186,8 @@ describe('the planner\'s approval requests on a TUI that was not listening', () 
     expect(starts()).toHaveLength(1);
   });
 
-  it('drops a request answered while this TUI was reconnecting, card and question both', async () => {
+  // ADR-0017 R1: the turn still runs, so the card comes back answered, as on a TUI that stayed.
+  it('asks no more a request answered while this TUI was reconnecting, and shows its card answered', async () => {
     daemon.save(approvedPlan(), 's');
     const a = daemon.tui();
     const b = daemon.tui();
@@ -201,7 +202,8 @@ describe('the planner\'s approval requests on a TUI that was not listening', () 
     await b.run({ type: 'loadSession', sessionId: 's' });
 
     expect(asking(b)).toBeNull();
-    expect(cards(b)).toEqual([]);
+    expect(cards(b)).toEqual([['task_start', 'granted']]);
+    await b.run({ type: 'respondApproval', sessionId: 's', approvalId: id, granted: false });
     expect(starts()).toHaveLength(1);
   });
 });

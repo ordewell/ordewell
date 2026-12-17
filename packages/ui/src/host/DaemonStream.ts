@@ -1,5 +1,5 @@
 import type {
-  AccountLimitsFrame, ChildTreeFrame, DaemonFrame, PlannerTurnFrame, PlannerTurnReplay, RunSnapshotFrame, RunView, SessionMessage, SessionNotice, StreamStamp,
+  AccountLimitsFrame, ApprovalRequestMessage, ChildTreeFrame, DaemonFrame, PlannerTurnFrame, PlannerTurnReplay, RunSnapshotFrame, RunView, SessionMessage, SessionNotice, StreamStamp,
 } from '@ordewell/core';
 import { beforeOpenTurn, DaemonStream } from '@ordewell/core/plan-utils';
 import type { HostToWebview } from '../shared/protocol';
@@ -41,6 +41,8 @@ export interface DaemonSessionHooks {
 export class DaemonSessionStream extends DaemonStream<DaemonSessionState> {
   /** The newest run snapshot not yet adopted: a load that covers it drops it. */
   private greeting: RunSnapshotFrame | null = null;
+  /** The approvals asked and settled on the socket since that greeting: a load that covers them read them too. */
+  private sinceGreeting: ApprovalFrame[] = [];
 
   constructor(
     private readonly view: SessionView,
@@ -60,12 +62,20 @@ export class DaemonSessionStream extends DaemonStream<DaemonSessionState> {
 
   override receive(frame: DaemonFrame): void {
     // The greeting's waiting approvals, which a load that covers it drops with it.
-    if (frame.type === 'run_snapshot') this.greeting = frame;
+    if (frame.type === 'run_snapshot') {
+      this.greeting = frame;
+      this.sinceGreeting = [];
+    } else if (this.greeting && (frame.type === 'approval_request' || frame.type === 'approval_settled')) {
+      this.sinceGreeting.push(frame);
+    }
     super.receive(frame);
   }
 
   protected snapshot(frame: RunSnapshotFrame): void {
-    if (this.greeting === frame) this.greeting = null;
+    if (this.greeting === frame) {
+      this.greeting = null;
+      this.sinceGreeting = [];
+    }
     this.view.adopt({ run: frame.view, ...(frame.approvals ? { approvals: frame.approvals } : {}) });
   }
 
@@ -82,12 +92,35 @@ export class DaemonSessionStream extends DaemonStream<DaemonSessionState> {
     replayTurn(this.view.conversation, state.plannerTurnId, turn);
     // A transcript keeps no approval card, and the snapshot that says which
     // still wait is dropped when the load covers it: put them back after the
-    // turn's own cards, so none is drawn twice (as the TUI does).
+    // turn's own cards, so none is drawn twice (as the TUI does). What waits
+    // is what the load read: the greeting's list, moved on by the approvals
+    // asked and settled after it that the load covers, whose frames it drops.
     const greeting = this.greeting;
+    const since = this.sinceGreeting;
     this.greeting = null;
-    if (greeting?.approvals) this.view.conversation.waiting(greeting.approvals);
+    this.sinceGreeting = [];
+    if (greeting?.approvals) this.view.conversation.waiting(waitingAt(greeting, since, state.position));
     return state.position;
   }
+}
+
+type ApprovalFrame = Extract<DaemonFrame, { type: 'approval_request' | 'approval_settled' }>;
+
+/**
+ * The approvals waiting at `position`: the greeting's, with each request and
+ * settlement numbered after it and at or below `position` applied. One past
+ * `position` is delivered after the load, and draws or settles its own card.
+ */
+function waitingAt(greeting: RunSnapshotFrame, since: readonly ApprovalFrame[], position: StreamStamp | undefined): ApprovalRequestMessage[] {
+  const waiting = new Map((greeting.approvals ?? []).map((request) => [request.id, request] as const));
+  if (!position || greeting.stream !== position.stream || greeting.seq === undefined) return [...waiting.values()];
+  const after = greeting.seq;
+  for (const frame of since) {
+    if (frame.stream !== position.stream || frame.seq === undefined || frame.seq <= after || frame.seq > position.seq) continue;
+    if (frame.type === 'approval_request') waiting.set(frame.id, frame);
+    else waiting.delete(frame.id);
+  }
+  return [...waiting.values()];
 }
 
 /** The replay a load carries of the turn it says is running, when it is that turn's. */

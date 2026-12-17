@@ -16,6 +16,7 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 import { appEnv, closeApp, freePort, git as gitIn, launchApp, makeSandbox, openFolder, removeSandbox, runnerListed, startMock, untilListening, type Sandbox } from './fixtures';
 
 const GOAL = 'Add greeting and farewell modules';
@@ -200,6 +201,24 @@ test('a goal goes from the welcome window to a merge on the checkout\'s branch',
     await expect(gitSide.getByRole('list', { name: /^History of ordewell\/.+\/integration$/ })).toBeVisible({ timeout: 30_000 });
     await expect(editorTabs).toHaveCount(opened);
     expect(git('rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('main');
+  });
+
+  await test.step('Needs you: a Merge all your uncommitted file stops names it and offers Stash and merge', async () => {
+    // Yours, untracked, where the run writes: git refuses the merge, and nothing of yours moves.
+    const mine = path.join(sandbox?.repo ?? '', 'src', 'farewell.ts');
+    fs.mkdirSync(path.dirname(mine), { recursive: true });
+    fs.writeFileSync(mine, 'export const mine = 1;\n');
+    await win.getByRole('button', { name: /^Needs you, [12]$/ }).click();
+    const popover = win.getByRole('dialog', { name: 'Needs you' });
+    await popover.getByRole('button', { name: /^Merge all: / }).click();
+    const notice = popover.getByRole('alert');
+    await expect(notice).toContainText('Merge all stopped', { timeout: 60_000 });
+    await expect(notice.getByRole('list', { name: 'Your uncommitted files the merge also changes' })).toContainText('src/farewell.ts');
+    await expect(notice.getByRole('button', { name: 'Stash and merge' })).toBeEnabled();
+    expect(fs.readFileSync(mine, 'utf8')).toBe('export const mine = 1;\n');
+    await notice.getByRole('button', { name: 'Dismiss' }).click();
+    await win.keyboard.press('Escape');
+    fs.rmSync(mine);
   });
 
   await test.step('Review & Merge all, through the preflight', async () => {

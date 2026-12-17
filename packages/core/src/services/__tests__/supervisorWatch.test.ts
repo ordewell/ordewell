@@ -209,7 +209,7 @@ describe('the supervisor at Watch: what wakes it', () => {
     await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
 
     await until(() => env.planner.calls.length === 1);
-    expect(env.planner.calls[0].message).toMatch(/- automatic Merge all at the merge gate of task #2 "Deploy" stopped: it conflicts in \.: src\/a\.ts; the gate waits for the user/);
+    expect(env.planner.calls[0].message).toMatch(/- automatic Merge all at the merge gate of task #2 "Deploy" stopped: it conflicts in the user's checkout: src\/a\.ts; the gate waits for the user/);
   });
 
   it('wakes when a running ops task holds the automatic merge at a gate', async () => {

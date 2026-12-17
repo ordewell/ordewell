@@ -76,7 +76,7 @@ afterEach(() => {
   resetDaemonHosts();
 });
 
-type Held = 'runners.list' | 'runners.setEnabled' | 'models.list' | 'settings.update';
+type Held = 'runners.list' | 'runners.setEnabled' | 'settings.update' | 'models.list';
 
 interface World {
   daemon: ReturnType<typeof fakeDaemon>;

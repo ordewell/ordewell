@@ -5,8 +5,8 @@ import { exitWhenIdle } from './idleExit';
 import { createServer } from 'http';
 import { mkdirSync, unlinkSync, writeFileSync } from 'fs';
 import { dirname } from 'path';
-import { clearDaemonToken, daemonClaimedBy, mintDaemonToken, processAlive, processLeaseHost, releaseDaemonClaim, StructuredRunner, type LeaseHostKind } from '@ordewell/core';
-import { loadSavedCredentials, loadSavedPlannerChoice } from './utils/savedCredentials';
+import { clearDaemonToken, daemonClaimedBy, globalEnvFile, mintDaemonToken, moveAutonomyToSettings, processAlive, processLeaseHost, releaseDaemonClaim, StructuredRunner, type LeaseHostKind } from '@ordewell/core';
+import { loadSavedCredentials, loadSavedPlannerChoice, loadSavedSettings } from './utils/savedCredentials';
 
 /**
  * What another host's refusal names this one as, and the surface its planner
@@ -22,6 +22,29 @@ export function daemonHostKind(args: readonly string[], port: number): LeaseHost
     ...(ownerPid ? { ownerPid } : {}),
     ...(args.includes('--desktop-app') ? { app: 'desktop' as const } : {}),
   };
+}
+
+/**
+ * What the daemon reads from `~/.ordewell/.env`, loaded into its own
+ * environment before anything reads a setting. A daemon the desktop app forks
+ * inherited the app's environment, which never loaded the file: the CLI loads
+ * it for a daemon it starts (ADR-0087).
+ */
+export function loadDaemonEnv(): void {
+  // First, as the CLI runs it: a level left in the file would load as an
+  // environment override and hide every later Settings change.
+  try {
+    moveAutonomyToSettings();
+  } catch (err) {
+    console.error(`[web] could not move the autonomy level out of ${globalEnvFile()}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  // Saved keys, and the planner the user saved: without it the desktop's
+  // daemon plans with the detected default, and every settings read waits on
+  // that detection as if none were named.
+  loadSavedCredentials();
+  loadSavedPlannerChoice();
+  // Then every other line, past the keys those two own.
+  loadSavedSettings();
 }
 
 /**
@@ -56,13 +79,8 @@ export function runDaemon(args: string[]): void {
 
   processLeaseHost().describe(daemonHostKind(args, port));
 
-  // Before anything reads a key: a daemon the desktop app started inherited
-  // none of the keys saved since, which the CLI would have loaded for it.
-  loadSavedCredentials();
-  // And the planner the user saved, which the CLI loads for a daemon it
-  // starts: without it, the desktop's daemon plans with the detected default
-  // and every settings read waits on that detection as if none were named.
-  loadSavedPlannerChoice();
+  // Before anything reads a setting.
+  loadDaemonEnv();
 
   // Tasks run on the structured transport (ADR-0018) as plain child processes,
   // so one runner serves every plan whatever the host has.

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, type Mock, type Mocked } from 'vitest';
 import { runEffect, type EffectDeps, type OrdewellApi } from '../effects';
 import { initialState, reduce, type Action } from '../reducer';
+import { pickerItemsFor } from '../reducers/pickers';
 import type { Effect } from '../reducer';
 import { fromTranscript, RUN_SETTINGS_DEFAULTS, type IsolationPreview, type SessionMessage } from '@ordewell/core';
 import { type SessionSocket, type SocketEnd } from '../../apiClient';
@@ -1642,6 +1643,25 @@ describe('catalogs and sessions', () => {
     await runEffect({ type: 'loadSessions' }, h.deps);
     expect(h.api.getSessions).toHaveBeenCalledWith('/ws');
     expect(types(h.actions)).toContain('sessionsLoaded');
+  });
+
+  it('shows live progress ahead of the saved status in both session pickers', async () => {
+    const saved = { goal: 'Parse JSON', taskCount: 5, status: 'approved', createdAt: '' };
+    const h = harness({ getSessions: vi.fn().mockResolvedValue([
+      { ...saved, id: 'active', run: { live: true, done: 2, total: 5 } },
+      { ...saved, id: 'starting', run: { live: true, done: 0, total: 5 } },
+      { ...saved, id: 'remote', run: { live: true } },
+      { ...saved, id: 'partial', run: { live: true, total: 5 } },
+      { ...saved, id: 'past' },
+    ]) });
+    await runEffect({ type: 'loadSessions' }, h.deps);
+    const loaded = h.actions.find((a) => a.type === 'sessionsLoaded');
+    const { state } = reduce(initialState(), loaded!);
+    for (const kind of ['load-session', 'delete-session'] as const) {
+      expect(pickerItemsFor(state, { kind }).map((item) => item.detail)).toEqual([
+        '5 tasks · running 2/5', '5 tasks · running 0/5', '5 tasks · running', '5 tasks · running', '5 tasks · started',
+      ]);
+    }
   });
 
   // Reading the file back is not enough: without adoption the daemon has no

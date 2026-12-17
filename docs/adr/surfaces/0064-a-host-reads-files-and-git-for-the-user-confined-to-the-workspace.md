@@ -153,8 +153,8 @@ Markdown opens on its source, delimited text on its grid and SVG on its image,
 and each toggles between the two with Mod+Shift+V, as VS Code's Markdown
 preview does, the keyboard moving with the view. A line asked for, as a search
 result asks, opens the source, where the line is. A web link in a document
-opens in the browser through main, https only, and the preview says why one
-does not. A PDF page's canvas holds at most 2^25 pixels, as pdf.js's own
+opens in the browser through main, http or https as a terminal link does, and
+the preview says why one does not. A PDF page's canvas holds at most 2^25 pixels, as pdf.js's own
 viewer caps it, and is drawn less sharp past that. The chord is the frame's
 only where neither the terminal (its paste) nor a text field (Chromium's
 plain-text paste) has the keyboard, and Monaco binds it itself. The renderer's
@@ -262,3 +262,4 @@ opens its preview, at the heading its fragment names.
 - 2026-12-10 — R7: a bytes answer carries its `hash`, and `unlessHash` answers `unchanged`; Previews: SVG keeps its source behind the toggle, a line request opens the source, focus follows the toggle, a delimited file that is not UTF-8 is read as bytes, a web link that does not open says why, and a PDF canvas is capped.
 - 2026-12-12 — Previews: a Markdown document draws its raw HTML through a sanitizer and GitHub's allowlist, its pictures by the app's theme, and GitHub's task lists, footnotes, alerts and autolinks; remote images stay unloaded.
 - 2026-12-12 — Previews: a document's remote images load once the user asks, fetched by main from public https addresses only and handed to the page as bytes.
+- 2026-12-17 — Previews: a web link opens over http as well as https, as a chat or terminal link does (#465).

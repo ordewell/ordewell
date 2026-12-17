@@ -189,6 +189,10 @@ their own repositories. The parts most worth your attention:
   serve a request without a valid token, on the HTTP routes or the WebSocket
   upgrade, is in scope.
 - **Credential handling.** API keys are read from the environment and `.env`.
+  Every daemon, the desktop app's included, loads all of `~/.ordewell/.env`
+  when it starts, a variable it was launched with winning, so the allowlists,
+  the notify command and the native-shell opt-in set there apply in every
+  surface but VS Code, which reads only provider keys from it.
   Any path that writes a key to a log, an error message, a session file under
   `.ordewell/`, or a runner's argv is in scope.
 - **Built-in runner manifests and connectors.** Injection through launch,
@@ -307,7 +311,7 @@ Planned, not yet built:
 ## What a task's agent can reach
 
 This section is about Ordewell's own parts: its daemon, its CLI and the tokens
-they use. It describes 0.17.1.
+they use. It describes 0.17.6.
 
 **In Full and in Guarded, a task's agent runs as you.** A change or ops task's
 runner starts with your environment, `HOME` and `PATH` included, so its agent
