@@ -147,9 +147,37 @@ describe('a loop\'s check between rounds that nothing will run (ADR-0045 L5)', (
 describe('a task being redone by its replacement (the replaces link)', () => {
   const failed = () => task('old', 1, { status: 'failed', verdict: failedVerdict('failed') });
 
-  it.each(['approved', 'pending', 'in_progress', 'awaiting_user'] as const)('leaves out a failed task whose replacement is %s', (status) => {
-    const list = listFor([failed(), task('redo', 2, { status, replaces: ['old'] })], { live: status === 'in_progress' ? ['redo'] : [] });
-    expect(list.filter((e) => e.task?.id === 'old')).toEqual([]);
+  const oldOf = (list: Escalation[]) => list.filter((e) => e.task?.id === 'old');
+
+  it.each(['approved', 'pending'] as const)('leaves out a failed task whose replacement is %s and ready to start', (status) => {
+    expect(oldOf(listFor([failed(), task('redo', 2, { status, replaces: ['old'] })]))).toEqual([]);
+  });
+
+  it('leaves out a failed task whose replacement is running', () => {
+    expect(oldOf(listFor([failed(), task('redo', 2, { status: 'in_progress', replaces: ['old'] })], { live: ['redo'] }))).toEqual([]);
+  });
+
+  it('keeps a failed task listed, unchanged, while its replacement waits on the user mid-attempt', () => {
+    const alone = listFor([failed()]);
+    expect(oldOf(listFor([failed(), task('redo', 2, { status: 'awaiting_user', replaces: ['old'] })]))).toEqual(alone);
+  });
+
+  it.each([
+    ['a user task it depends on', [failed(), task('redo', 2, { dependencies: ['x'], replaces: ['old'] }), task('x', 3, { type: 'user' })], {}],
+    ['a task that waits on the task it redoes', [failed(), task('redo', 2, { dependencies: ['x'], replaces: ['old'] }), task('x', 3, { dependencies: ['old'] })], {}],
+    ['the task it redoes', [failed(), task('redo', 2, { dependencies: ['old'], replaces: ['old'] })], {}],
+    ['a hold', [failed(), task('redo', 2, { replaces: ['old'] })], { onHold: { redo: 'could not connect' } }],
+    ['a conflict resolver', [failed(), task('redo', 2, { replaces: ['old'] })], { resolvers: { redo: 'fix' } }],
+    ['a held start', [failed(), task('redo', 2, { replaces: ['old'] })], { startsHeld: true }],
+  ] as [string, Task[], Setup][])('keeps a failed task listed while its replacement waits behind %s', (_why, tasks, setup) => {
+    expect(oldOf(listFor(tasks, setup)).map((e) => e.kind)).toEqual(['failed']);
+  });
+
+  it('lists the task again the moment the replacement stops being ready, and drops it again when it is', () => {
+    const redo = (over: Partial<Task>) => [failed(), task('redo', 2, { replaces: ['old'], ...over })];
+    expect(oldOf(listFor(redo({})))).toEqual([]);
+    expect(oldOf(listFor(redo({ dependencies: ['x'] }).concat(task('x', 3, { type: 'user' }))))).toHaveLength(1);
+    expect(oldOf(listFor(redo({}), { startsHeld: true }))).toHaveLength(1);
   });
 
   it.each(['failed', 'skipped'] as const)('lists it again, unchanged, once the replacement is %s', (status) => {

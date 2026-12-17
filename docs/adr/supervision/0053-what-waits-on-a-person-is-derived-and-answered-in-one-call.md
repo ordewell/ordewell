@@ -169,9 +169,14 @@ and on a task of a whole plan. Ordewell never guesses the link.
   and free to start, passed or skipped, for the task itself, and for a link
   that would make a cycle. An `update` cannot set it: only a task that runs
   afresh redoes another.
-- **While the replacement is still to pass** (not started, running, or
-  waiting on the user mid-attempt) the task it redoes is left out of the list,
-  a live runner's request apart, and its row says "Being redone by #X".
+- **While the replacement is running, or ready to start right now** (not
+  started, with no start wait at all by the scheduler's own reading) the task
+  it redoes is left out of the list, a live runner's request apart. In every
+  other state of a replacement still to pass (waiting on anything, waiting on
+  the user, between a loop's rounds, on hold) the task stays listed as it is,
+  and its row says "Being redone by #X" either way. One rule, not a graph
+  analysis: nothing has to prove that a replacement can start for the link to
+  be safe, because a task that cannot start never hides what it redoes.
 - **When the replacement passes**, each task it redoes ends skipped, origin
   `replaced`, reason "Replaced by #X": a skip in every other way, so none of
   its work lands and its dependents go ahead without it, told why.
@@ -582,4 +587,4 @@ reader takes it (`workspaceEnv.test.ts`, `VsCodeConfig.test.ts`).
 - 2026-12-07: a merge gate is listed while a running ops task holds its automatic merge.
 - 2026-12-09 — `by-hand` keeps Mark complete as its only option while the task's row offers Skip too ([ADR-0029](0029-the-supervisor.md)).
 - 2026-12-11 — with Ordewell merging at gates by itself, a gate is hidden only where that merge comes: a task added since the plan was approved and waiting at its gate is listed as `unapproved`, and Start approves it ([ADR-0029](0029-the-supervisor.md), "Merge at gates automatically"). Seen: such a task was listed nowhere, and Start was refused at its gate.
-- 2026-12-17 — a task the planner links to redo a failed one (`replaces`) takes that task out of the list while it is still to pass, and closes it as replaced once it passes; a failure or skip of the replacement lists it again (#507).
+- 2026-12-17 — a task the planner links to redo a failed one (`replaces`) takes that task out of the list only while it is running or ready to start right now, and closes it as replaced once it passes; waiting in any other way it leaves the task listed, its row saying it is being redone; a failure or skip of the replacement lists it again (#507).

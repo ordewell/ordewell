@@ -483,8 +483,9 @@ export interface Task {
   skipOrigin?: SkipOrigin;
   /**
    * The ids of the tasks this one redoes, as the planner linked them when it
-   * added or re-armed it (ADR-0053): while it is still to pass, each is out
-   * of Needs you, and once it passes each ends skipped as replaced by it.
+   * added or re-armed it (ADR-0053): while it is running or ready to start, each is
+   * out of Needs you (and its row says it is being redone while it is still
+   * to pass), and once it passes each ends skipped as replaced by it.
    * Dropped when it fails or is skipped; a retry of a replaced task takes it
    * out of the list. Absent means none.
    */

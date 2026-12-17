@@ -166,8 +166,9 @@ export type SerializedTask = {
   /** What a delegated task's child plan must achieve (ADR-0055 D1); absent on any other task. */
   goal?: string;
   /**
-   * The ids of the tasks it redoes (ADR-0053): while it is still to pass, each
-   * is out of Needs you and its row says it is being redone. Absent when it
+   * The ids of the tasks it redoes (ADR-0053): while it is running or ready to start,
+   * each is out of Needs you; while it is still to pass its row says it is
+   * being redone. Absent when it
    * redoes none; a client that does not read it shows the plan as before.
    */
   replaces?: string[];

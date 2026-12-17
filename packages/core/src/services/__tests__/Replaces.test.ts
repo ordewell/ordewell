@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { applyTaskOps, taskOpsProtocol } from '../TaskOps';
 import { taskOpSchema, taskSpecSchema } from '../TaskSpec';
-import { replacesRefusals } from '../Replaces';
+import { hiddenTargets, hidesTarget, replacesRefusals } from '../Replaces';
 import { PlanChangeCheck, type PlanChangeScope } from '../PlanChangeCheck';
 import { validatePlanTasks } from '../PlanValidator';
 import { createTask, type Task, type TaskStatus } from '../../models/Task';
@@ -75,74 +75,18 @@ describe('the replaces link in task ops', () => {
     expect(refusals[0].message).toMatch(/cycle/);
   });
 
-  it('refuses a replacement that waits, directly or through others, on the task it redoes', () => {
+  it('lets a replacement wait on the task it redoes, directly or through others: it just hides nothing while it waits', () => {
+    // No graph analysis guards the link: a replacement that cannot start never takes its task out of Needs you.
     const direct = applyTaskOps(failedPlan(), [
       { op: 'add', task: { title: 'Land PR again', prompt: 'land', dependencies: ['#2'], replaces: ['#2'] } },
     ], RUNNERS);
-    expect(direct.ok).toBe(false);
-    expect(direct.errors[0]).toMatch(/op 1 \(add\).*waits on that task/);
+    expect(direct.errors).toEqual([]);
+    expect(direct.tasks.find((t) => t.title === 'Land PR again')?.replaces).toEqual(['b']);
 
-    // #3 waits on the failed #2, so a redo that waits on #3 waits on #2 too.
     const indirect = applyTaskOps(failedPlan(), [
       { op: 'add', task: { title: 'Land PR again', prompt: 'land', dependencies: ['#3'], replaces: ['#2'] } },
     ], RUNNERS);
-    expect(indirect.ok).toBe(false);
-    expect(indirect.errors[0]).toMatch(/waits on that task/);
-
-    const rearm = applyTaskOps(
-      [...failedPlan(), createTask({ id: 'd', order: 4, title: 'Redo', prompt: 'redo', dependencies: ['b'], assignedRunner: 'claude-code', status: 'failed' })],
-      [{ op: 'rearm', taskId: '#4', changes: { replaces: ['#2'] } }],
-      RUNNERS,
-    );
-    expect(rearm.ok).toBe(false);
-    expect(rearm.errors[0]).toMatch(/op 1 \(rearm\).*waits on that task/);
-  });
-
-  it('lets a replacement wait on a skipped task: a skip releases its dependents, whatever it waited on', () => {
-    // #3 waits on the failed #2 and was skipped; the redo waits on #3 and so is released.
-    const plan = failedPlan().map((t) => (t.id === 'c' ? { ...t, status: 'skipped' as TaskStatus } : t));
-    const res = applyTaskOps(plan, [
-      { op: 'add', task: { title: 'Land PR again', prompt: 'land', dependencies: ['#3'], replaces: ['#2'] } },
-    ], RUNNERS);
-    expect(res.errors).toEqual([]);
-    expect(res.tasks.find((t) => t.title === 'Land PR again')?.replaces).toEqual(['b']);
-  });
-
-  it('refuses a replacement readiness would hold behind a skipped task that waits on a reverted target', () => {
-    // #2 is pending and held after a revert; #3 waits on it and was skipped; the redo waits on #3,
-    // yet readiness walks through the skip to #2, so it could not start while the link hides #2.
-    const plan = failedPlan('pending').map((t) => (t.id === 'b' ? { ...t, reverted: true as const } : t.id === 'c' ? { ...t, status: 'skipped' as TaskStatus } : t));
-    const res = applyTaskOps(plan, [
-      { op: 'add', task: { title: 'Land PR again', prompt: 'land', dependencies: ['#3'], replaces: ['#2'] } },
-    ], RUNNERS);
-    expect(res.ok).toBe(false);
-    expect(res.errors[0]).toMatch(/op 1 \(add\).*waits on that task/);
-  });
-
-  it('refuses a replacement behind a loop check that waits on the replaced body task', () => {
-    // #2 is pending and held after a revert, and is the body of #3's loop, which it depends on; #3 failed a
-    // round and waits for #2 to land. The redo waits on #3, so it could not start until #2 passes, yet the
-    // link would hide #2.
-    const plan = failedPlan('pending').map((t) => (t.id === 'b'
-      ? { ...t, reverted: true as const, dependencies: ['c'] }
-      : t.id === 'c'
-        ? { ...t, status: 'failed' as TaskStatus, dependencies: [], loop: { body: ['b'], maxRounds: 3 }, loopRound: 1, verdict: { outcome: 'fail' as const, reported: 'failed' as const, reason: 'wanting', checks: [], decidedAt: 'now' } }
-        : t));
-    const res = applyTaskOps(plan, [
-      { op: 'add', task: { title: 'Land PR again', prompt: 'land', dependencies: ['#3'], replaces: ['#2'] } },
-    ], RUNNERS);
-    expect(res.ok).toBe(false);
-    expect(res.errors[0]).toMatch(/op 1 \(add\).*waits on that task/);
-  });
-
-  it('lets a replacement wait on a completed task that waited on the task it redoes', () => {
-    // #3 passed and landed, so readiness holds the redo for nothing behind it.
-    const plan = failedPlan('pending').map((t) => (t.id === 'b' ? { ...t, reverted: true as const } : t.id === 'c' ? { ...t, status: 'completed' as TaskStatus } : t));
-    const res = applyTaskOps(plan, [
-      { op: 'add', task: { title: 'Land PR again', prompt: 'land', dependencies: ['#3'], replaces: ['#2'] } },
-    ], RUNNERS);
-    expect(res.errors).toEqual([]);
-    expect(res.tasks.find((t) => t.title === 'Land PR again')?.replaces).toEqual(['b']);
+    expect(indirect.errors).toEqual([]);
   });
 
   it('refuses "replaces" on an update: only a task being added or re-armed redoes another', () => {
@@ -214,5 +158,35 @@ describe('the replaces link as the planner is taught it', () => {
     expect(taskOpSchema().safeParse({ op: 'rearm', taskId: '#4', changes: { replaces: ['#2'] } }).success).toBe(true);
     expect(taskOpSchema().safeParse({ op: 'add', task: { title: 'Redo', replaces: '#2' } }).success).toBe(false);
     expect(taskSpecSchema().safeParse({ title: 'Redo', replaces: ['#2'] }).success).toBe(true);
+  });
+});
+
+describe('when a replacement hides the task it redoes (hidesTarget)', () => {
+  const wait = [{ kind: 'dependencies', waiting: ['x'] }] as const;
+
+  it.each([
+    ['in_progress', undefined, true],
+    ['in_progress', wait, true],
+    ['pending', [], true],
+    ['approved', undefined, true],
+    ['pending', wait, false],
+    ['approved', wait, false],
+    ['awaiting_user', [], false],
+    ['failed', [], false],
+    ['skipped', [], false],
+    ['completed', [], false],
+  ] as const)('a replacement %s with waits %j hides: %s', (status, waits, hides) => {
+    expect(hidesTarget({ id: 'r', status }, waits)).toBe(hides);
+  });
+
+  it('reads each replacement against its own waits, and hides every task it redoes', () => {
+    const tasks = [
+      { id: 'r1', status: 'pending', replaces: ['a', 'b'] },
+      { id: 'r2', status: 'pending', replaces: ['c'] },
+      { id: 'r3', status: 'in_progress', replaces: ['d'] },
+      { id: 'r4', status: 'awaiting_user', replaces: ['e'] },
+    ];
+    const waits = new Map([['r2', [...wait]]]);
+    expect([...hiddenTargets(tasks, waits)].sort()).toEqual(['a', 'b', 'd']);
   });
 });
