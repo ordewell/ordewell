@@ -1,5 +1,5 @@
 import { markdownTokens, type MarkdownToken } from '@ordewell/core';
-import { hyperlink, pad, style, urlRanges, width, wrap } from './ansi';
+import { httpUrlRanges, hyperlink, pad, style, width, wrap } from './ansi';
 
 /*
  * Terminal painting for the tokens of core's shared Markdown parser (#83): the
@@ -154,7 +154,7 @@ function sameUrl(a: string, b: string): boolean {
 
 /** Avoid linking visible URL text that points to a different target, even if `(href)` is later truncated. */
 function looksLikeDifferentUrl(label: string, href: string): boolean {
-  return urlRanges(label).some(({ url }) => !sameUrl(url, href));
+  return httpUrlRanges(label).some(({ url }) => !sameUrl(url, href));
 }
 
 /**

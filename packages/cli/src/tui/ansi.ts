@@ -37,7 +37,18 @@ export const PAINT_ESCAPE = /^\x1b\[[0-9;]*[mGK]$/;
 
 // eslint-disable-next-line no-control-regex
 const SAFE_HTTP_URL = /^https?:[^\x00-\x1f\x7f-\x9f]*$/i;
+/**
+ * A `user:pass@` or `user@` before the host: a terminal may preview or copy a
+ * link's target, showing the credential, and a click sends it to the site. The
+ * host part ends at the first `/`, `\`, `?` or `#`, as URL parsers read it.
+ */
+const URL_USERINFO = /^https?:[/\\]*[^/\\?#]*@/i;
 const MAX_HYPERLINK_LENGTH = 2048;
+
+function linkable(url: string): boolean {
+  return url.length <= MAX_HYPERLINK_LENGTH && SAFE_HTTP_URL.test(url) && !URL_USERINFO.test(url);
+}
+
 const OSC8_CLOSE = '\x1b]8;;\x1b\\';
 /** Safe OSC 8 hyperlink open/close sequences allowed out to the tty. */
 // eslint-disable-next-line no-control-regex
@@ -582,10 +593,10 @@ export const style = {
 
 /**
  * Wrap `text` in an OSC 8 hyperlink for `url` when colour/rich output is
- * enabled and `url` is an http(s) address without control characters.
+ * enabled and `url` is an http(s) address without control characters or credentials.
  */
 export function hyperlink(url: string, text: string): string {
-  if (!style.enabled || !text || url.length > MAX_HYPERLINK_LENGTH || !SAFE_HTTP_URL.test(url)) return text;
+  if (!style.enabled || !text || !linkable(url)) return text;
   return `\x1b]8;;${url}\x1b\\${text}${OSC8_CLOSE}`;
 }
 
@@ -629,17 +640,25 @@ function splitUrlAndTrailing(raw: string): { url: string; trailing: string } {
   return { url, trailing };
 }
 
-/** Character offsets of bare http(s) URLs in `text`, excluding trailing punctuation. */
-export function urlRanges(text: string): UrlRange[] {
-  if (!style.enabled || (!text.includes('http') && !text.includes('HTTP'))) return [];
+/**
+ * Character offsets of bare http(s) URLs in `text`, excluding trailing
+ * punctuation, regardless of output style or hyperlink safety limits.
+ */
+export function httpUrlRanges(text: string): UrlRange[] {
   const ranges: UrlRange[] = [];
   for (const match of text.matchAll(HTTP_URL)) {
     const start = match.index ?? 0;
     const { url } = splitUrlAndTrailing(match[0]);
-    if (!url || /^https?:\/\/$/i.test(url) || url.length > MAX_HYPERLINK_LENGTH || !SAFE_HTTP_URL.test(url)) continue;
+    if (!url || /^https?:\/\/$/i.test(url)) continue;
     ranges.push({ start, end: start + url.length, url });
   }
   return ranges;
+}
+
+/** Character offsets of bare http(s) URLs in `text`, excluding trailing punctuation. */
+export function urlRanges(text: string): UrlRange[] {
+  if (!style.enabled || (!text.includes('http') && !text.includes('HTTP'))) return [];
+  return httpUrlRanges(text).filter(({ url }) => linkable(url));
 }
 
 /** Wrap bare http(s) URLs in plain text with OSC 8 hyperlinks, keeping trailing punctuation outside. */

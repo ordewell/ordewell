@@ -14,16 +14,27 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   knows, or values this build cannot read: they stay in
   `~/.ordewell/settings.json` as they were. The retired `tdd`, `verification`
   and `runnerTransport` settings are still removed (#454).
+- In the terminal app, a web address with a username or password in it
+  (`https://user:pass@host`) is shown as plain text instead of a clickable
+  link, so a terminal no longer previews, copies or opens the credential (#497).
+
+## [0.17.5] - 2026-12-17
+
+### Fixed
+
 - In the desktop app, a task tab's Details view now offers **Open patch** for
   a handoff with a saved patch, as the task's chat and card do (#455).
 - In the desktop app, `http://` links in the planner chat, a task chat and
   file previews now open in your browser, as `https://` links do (#465).
 - In the desktop app, clicking a notification from another session now opens
   that session before showing its task or planner (#460).
+- In VS Code 1.143 and later, selecting text in a task log or a child plan and
+  pressing Cmd/Ctrl+C copies the selection instead of returning focus to the
+  composer (#456).
 - In the terminal app, a link whose text shows a different web address than
-  the one it opens is no longer clickable on its text; the real address after
-  it still is. A web address with non-English letters is now clickable where
-  it is shown (#464).
+  the one it opens is no longer clickable on its text, in any letter case and
+  however long the address; the real address after it still is. A web address
+  with non-English letters is now clickable where it is shown (#464).
 - The terminal session picker now shows when a run is live and how many
   tasks have finished when the daemon reports progress.
 - In VS Code, the session pickers (**Ordewell: Load Session** and `/sessions`)
@@ -31,9 +42,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   app: `started` instead of `approved`, `settled` for completed sessions, and
   `Running` when a session's run is live (#458).
 - In the desktop Sessions sidebar, a session that is not open now reads
-  *Failed* when its run ended on a failed task, and *Needs you* when an
-  approval, question, checkpoint or usage-limit hold waits in it, instead of
-  Started or Running.
+  *Failed* when its run ended on a failed task or a loop that ran out of
+  rounds, and *Needs you* when an approval, question, checkpoint or usage-limit
+  hold waits in it, instead of Started or Running. A waiting row updates while
+  it waits.
 
 ## [0.17.4] - 2026-12-16
 

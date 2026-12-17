@@ -261,4 +261,16 @@ describe('OSC 8 hyperlinks', () => {
     expect(stripAnsi(out)).toBe('See (https://example.com/a_(b)).');
     expect(out).toBe('See (\x1b]8;;https://example.com/a_(b)\x1b\\https://example.com/a_(b)\x1b]8;;\x1b\\).');
   });
+
+  it('does not link a URL that carries a username or password', () => {
+    expect(hyperlink('https://user:pass@example.com/path', 'docs')).toBe('docs');
+    expect(hyperlink('https://user@example.com/path', 'docs')).toBe('docs');
+    expect(hyperlink('HTTP://user:pass@example.com', 'docs')).toBe('docs');
+    expect(linkifyText('See https://user:pass@example.com/path now')).toBe('See https://user:pass@example.com/path now');
+    // An @ after the host is part of the path, not credentials.
+    expect(hyperlink('https://example.com/@user', 'docs')).toBe('\x1b]8;;https://example.com/@user\x1b\\docs\x1b]8;;\x1b\\');
+    expect(hyperlink('https://example.com/a?to=me@example.org', 'docs')).toBe(
+      '\x1b]8;;https://example.com/a?to=me@example.org\x1b\\docs\x1b]8;;\x1b\\',
+    );
+  });
 });

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.17.5] - 2026-12-17
+
 ### Fixed
 
 - In VS Code 1.143 and later, selecting text in a task log or a child plan and
