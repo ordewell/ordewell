@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkS
 import { spawnSync } from 'child_process';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { linkPath, mirrorDir } from '../worktreeLink';
+import { linkPath, mirrorDir, unlinkLink } from '../worktreeLink';
 import { removeDir } from '../../testing';
 
 const dirs: string[] = [];
@@ -227,5 +227,24 @@ describe('mirrorDir', () => {
 
     expect(realpathSync(join(task, 'node_modules', 'a'))).toBe(join(task, 'packages', 'a'));
     expect(readFileSync(join(task, 'packages', 'a', 'index.js'), 'utf8')).toBe('module.exports = \'task\';\n');
+  });
+});
+
+describe('unlinkLink', () => {
+  it('removes a directory link and leaves what it leads to', () => {
+    const { dir, out } = scratch();
+    const link = join(out, 'state');
+    linkPath(dir, link, process.platform);
+
+    unlinkLink(link);
+
+    expect(lexists(link)).toBe(false);
+    expect(readFileSync(join(dir, 'inner.txt'), 'utf8')).toBe('inner\n');
+  });
+
+  it('refuses a real directory instead of emptying it', () => {
+    const { dir } = scratch();
+    expect(() => unlinkLink(dir)).toThrow();
+    expect(readFileSync(join(dir, 'inner.txt'), 'utf8')).toBe('inner\n');
   });
 });
