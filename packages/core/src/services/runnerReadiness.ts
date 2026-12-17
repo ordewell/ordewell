@@ -89,8 +89,9 @@ export interface RunnerPickCheck extends RunnerSignInCheck {
    * Judge from the verdict this host holds, as a runner switched on is judged
    * (ADR-0086), rather than probe the runner afresh: only a sign-out recorded
    * before `askedSince` is asked again, for this runner alone. A slow agent's
-   * probe would hold the switch as long as the agent takes, and a runner
-   * removed since its last probe is refused at its start.
+   * probe would hold the switch as long as the agent takes. Whether the CLI
+   * is still there is asked afresh, since only `--version` is, and a runner
+   * removed since its last probe must be refused here.
    */
   held?: boolean;
 }
@@ -123,13 +124,16 @@ function freshUsability(runner: string, check: RunnerPickCheck): Promise<RunnerU
 }
 
 /**
- * {@link RunnerPickCheck.held}: the verdict held, unless it is a sign-out
- * recorded before the pick. One the pick itself just asked is as current as
+ * {@link RunnerPickCheck.held}: the login verdict held, with the install one
+ * asked again, unless it is a sign-out recorded before the pick. One the pick itself just asked is as current as
  * another would be, and an agent whose check starts it on each of its models
  * (Copilot) takes long enough that two in a row outlast a client's wait (#13 F1).
  */
 function heldUsability(runner: string, check: RunnerPickCheck): Promise<RunnerUsability> {
   const evidence = recordedRunnerEvidence(runner, check.workspace);
   const current = check.askedSince !== undefined && evidence !== undefined && evidence.asOf >= check.askedSince;
-  return evidence?.auth.state === 'signed-out' && !current ? freshUsability(runner, check) : check.installation.runnerUsability(runner);
+  if (evidence?.auth.state === 'signed-out' && !current) return freshUsability(runner, check);
+  // The login verdict is held, the install one is not: a cached positive would admit a runner removed since.
+  check.installation.refresh(runner, { installOnly: true });
+  return check.installation.runnerUsability(runner);
 }

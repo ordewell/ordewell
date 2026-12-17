@@ -243,7 +243,17 @@ export class RunnerInstallation {
    * version decides whether an ACP agent is new enough, so a present binary
    * can go stale too, and so can the PATH the probes search.
    */
-  refresh(runner?: string): void {
+  refresh(runner?: string, scope?: { installOnly: true }): void {
+    // A runner's install verdict alone: its login verdict is kept, so a runner
+    // switched on is judged from that held verdict while a CLI removed since its
+    // last probe is still refused (ADR-0086). The generation moves so a probe
+    // already out, which may predate the removal, records nothing.
+    if (runner && scope?.installOnly) {
+      this.generations.set(runner, (this.generations.get(runner) ?? 0) + 1);
+      this.cache.delete(runner);
+      this.inflight.delete(runner);
+      return;
+    }
     const listed = typeof this.registry.list === 'function' ? this.registry.list().map(({ manifest }) => manifest.name) : [];
     const authRunners = [...this.authCache.keys(), ...this.authInflight.keys()].map((key) => key.slice(key.lastIndexOf('\u0000') + 1));
     const runners = runner ? [runner] : [...new Set([...listed, ...this.cache.keys(), ...this.inflight.keys(), ...this.generations.keys(), ...authRunners])];

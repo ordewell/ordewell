@@ -147,7 +147,7 @@ describe('refuseBlockedPick, a planner choice is rechecked for one runner', () =
 
   // A runner switched on is judged as it is clicked (ADR-0086): a slow
   // agent's probe would hold the switch for as long as the agent takes.
-  it('judges a runner switch from the verdict held, probing nothing afresh', async () => {
+  it('judges a runner switch from the login verdict held, asking only the install afresh', async () => {
     const refresh = vi.fn();
     const check = {
       installation: { refresh, runnerUsability: vi.fn(async () => ({ usable: true, auth: { state: 'signed-in' as const } })) },
@@ -159,8 +159,24 @@ describe('refuseBlockedPick, a planner choice is rechecked for one runner', () =
 
     await refuseBlockedPick('cursor-agent', 'Cursor', check);
 
-    expect(refresh).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledWith('cursor-agent', { installOnly: true });
     expect(check.installation.runnerUsability).toHaveBeenCalledWith('cursor-agent');
+  });
+
+  it('refuses a held switch to a runner removed since its last probe', async () => {
+    let present = true;
+    const probe: ExecImpl = vi.fn(async () => {
+      if (!present) throw Object.assign(new Error('not found'), { code: 127 });
+      return { stdout: '2026.10.22' };
+    });
+    const installation = new RunnerInstallation(registry(CURSOR_AGENT_MANIFEST), probe, Date.now, { launch: { platform: 'linux' }, workspace: () => WS });
+    const check = { installation, unlisted: () => ({}), manifests: { getManifest: () => CURSOR_AGENT_MANIFEST }, workspace: WS, held: true };
+    await installation.isInstalled('cursor-agent');
+
+    present = false;
+
+    await expect(refuseBlockedPick('cursor-agent', 'Cursor', check)).rejects.toThrow();
   });
 
   it("asks a held switch's recorded sign-out again, for that runner alone", async () => {
