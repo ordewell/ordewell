@@ -74,12 +74,13 @@ export const defaultAppServerClient: AppServerClientImpl = (command, args, optio
 export type AcpClientImpl = (
   command: string,
   args: string[],
-  options?: { timeout?: number; env?: RunnerEnv; signal?: AbortSignal; signedOut?: RegExp; signInCheck?: AcpSignInCheck }
+  options?: { timeout?: number; env?: RunnerEnv; grant?: Readonly<Record<string, string>>; signal?: AbortSignal; signedOut?: RegExp; signInCheck?: AcpSignInCheck }
 ) => Promise<AcpModelsAnswer>;
 
 export const defaultAcpClient: AcpClientImpl = (command, args, options) =>
   discoverAcpModels(command, args, {
     timeout: options?.timeout, env: options?.env, signal: options?.signal,
+    ...(options?.grant ? { grant: options.grant } : {}),
     ...(options?.signedOut ? { signedOut: options.signedOut } : {}),
     ...(options?.signInCheck ? { signInCheck: options.signInCheck } : {}),
   });
@@ -116,24 +117,27 @@ type AcpOutcome =
 
 /**
  * The environment an ACP agent is asked under: the runner's, then what its
- * profile starts it with, then the key its credential hook reads for this one
- * start (ADR-0060, R9). A refusal when the hook finds no key, so nothing is
- * spawned, carrying the hook's own words only when it refused in the shared
- * type: any other throw could quote what it read.
+ * profile starts it with; and apart, as a task's start hands it, the key its
+ * credential hook reads for this one start (ADR-0060, R9), which is often the
+ * very key no child inherits (#511). A refusal when the hook finds no key, so
+ * nothing is spawned, carrying the hook's own words only when it refused in
+ * the shared type: any other throw could quote what it read.
  */
 type AcpDiscovery = NonNullable<RunnerManifest['modelDiscovery']['acp']>;
 
-async function acpStartEnv(acp: AcpDiscovery, env: RunnerEnv): Promise<{ env: RunnerEnv } | { refused: string | null }> {
+async function acpStartEnv(acp: AcpDiscovery, env: RunnerEnv): Promise<{ env: RunnerEnv; grant?: Readonly<Record<string, string>> } | { refused: string | null }> {
   const started = { ...env, ...acp.env };
   if (!acp.credentials) return { env: started };
   try {
     // The hook reads the variables the agent would have without the profile's, as at a task's start.
     const credential = await acp.credentials({ env });
-    return { env: { ...started, ...credential } };
+    return credential ? { env: started, grant: credential } : { env: started };
   } catch (err) {
     return { refused: err instanceof RunnerCredentialRefusal ? err.message : null };
   }
 }
+
+const grantOf = (started: { grant?: Readonly<Record<string, string>> }) => (started.grant ? { grant: started.grant } : {});
 
 /** The words the agent refuses a session with while signed out, where its manifest names its own (goose with no provider). */
 function signedOutWords(manifest: RunnerManifest): { signedOut?: RegExp } {
@@ -793,7 +797,7 @@ export class ModelDiscovery {
     const started = await acpStartEnv(acp, env);
     const command = runnerCommand(manifest);
     const check = acp.signInCheck ? { signInCheck: acp.signInCheck } : {};
-    const asked = 'env' in started && command ? await this.acpClient(command, acp.args, { env: started.env, signal: this.abort.signal, ...signedOutWords(manifest), ...check }) : null;
+    const asked = 'env' in started && command ? await this.acpClient(command, acp.args, { env: started.env, ...grantOf(started), signal: this.abort.signal, ...signedOutWords(manifest), ...check }) : null;
     const placeholders = acp.placeholders ?? [];
     const answer = Array.isArray(asked) ? asked.filter((model) => !placeholders.includes(model.modelId)) : asked;
     const outcome: AcpOutcome = 'refused' in started ? { kind: 'no-credential', refused: started.refused }
@@ -846,7 +850,7 @@ export class ModelDiscovery {
       const batch = ids.slice(at, at + MODEL_START_ROUNDS[Math.min(round, MODEL_START_ROUNDS.length - 1)]);
       at += batch.length;
       const answers = await Promise.all(batch.map((id) =>
-        this.acpClient(command, [...acp.args, ...start.args(id)], { env: started.env, signal: this.abort.signal, signedOut })));
+        this.acpClient(command, [...acp.args, ...start.args(id)], { env: started.env, ...grantOf(started), signal: this.abort.signal, signedOut })));
       const opened = answers.find((answer): answer is DiscoveredModel[] => Array.isArray(answer));
       if (opened) return opened;
       if (answers.some((answer) => answer !== 'signed-out')) unanswered = true;
@@ -864,7 +868,7 @@ export class ModelDiscovery {
   private async discoverAcpRoutes(manifest: RunnerManifest, acp: AcpDiscovery, env: RunnerEnv): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp: AcpOutcome; planner?: PlannerUnlisted }> {
     const command = runnerCommand(manifest);
     const ask = async (args: readonly string[], extra: Readonly<Record<string, string>>): Promise<AcpModelsAnswer> =>
-      (command ? this.acpClient(command, [...acp.args, ...args], { env: { ...env, ...acp.env, ...extra }, signal: this.abort.signal, ...signedOutWords(manifest) }) : null);
+      (command ? this.acpClient(command, [...acp.args, ...args], { env: { ...env, ...acp.env }, grant: extra, signal: this.abort.signal, ...signedOutWords(manifest) }) : null);
     const [own, key] = await Promise.all([
       acp.ownRoute === false ? null : this.askOwnRoute(manifest, acp, env),
       acp.keyRoute!({ env, ...(this.fetchImpl ? { fetch: this.fetchImpl } : {}), ask }).then(
