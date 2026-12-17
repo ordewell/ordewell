@@ -165,7 +165,7 @@ describe('instant planner and runner picks', () => {
     const { host, seen, gateModels, releaseModels, daemon } = await settled();
     gateModels();
 
-    daemon.push('s1', { type: 'settings_changed' });
+    daemon.push('s1', { type: 'settings_changed', changedKeys: ['maxParallel'] });
     await flush();
 
     for (const msg of seen.filter((m) => m.type === 'setPlannerBackends')) expect(vendorIds(msg)).toEqual(['anthropic', 'openrouter']);

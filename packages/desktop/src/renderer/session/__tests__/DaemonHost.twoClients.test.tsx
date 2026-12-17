@@ -184,7 +184,7 @@ describe('two windows on one session', () => {
   });
 
   // A planner pick answers once what it saved is drawn, which a read started meanwhile must not take from it.
-  it('does not overtake a detection under way with the read a change asks for', async () => {
+  it('answers a planner pick before its pending catalog read after an unrelated settings change', async () => {
     let release = (): void => undefined;
     let hold = false;
     const models = () => ok({ models: [], modelsByRunner: {}, modesByRunner: {}, providers: [] });
@@ -202,11 +202,11 @@ describe('two windows on one session', () => {
     const reads = daemon.calls('models.list').length;
     hold = false;
 
-    await act(async () => { daemon.push('s1', { type: 'settings_changed' }); });
+    await act(async () => { daemon.push('s1', { type: 'settings_changed', changedKeys: ['maxParallel'] }); });
     await settle();
 
-    expect(saved).toBe(false);
-    // Only the window with no detection of its own under way has read again.
+    expect(saved).toBe(true);
+    // The unrelated settings frame does not invalidate the catalog; only the window with no detection of its own under way has read again.
     expect(daemon.calls('models.list')).toHaveLength(reads + 1);
     await act(async () => { release(); await pick; });
     await waitFor(() => expect(daemon.calls('models.list')).toHaveLength(reads + 2));

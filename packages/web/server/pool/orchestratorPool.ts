@@ -2037,7 +2037,7 @@ export class OrchestratorPool {
     const installation = this.installationFor(workspace);
     return {
       installation: {
-        refresh: () => installation.refresh?.(),
+        refresh: (runner) => installation.refresh?.(runner),
         recheck: (runner) => (installation.recheck ? installation.recheck(runner) : installation.runnerUsability(runner)),
         runnerUsability: (runner) => installation.runnerUsability(runner),
       },
