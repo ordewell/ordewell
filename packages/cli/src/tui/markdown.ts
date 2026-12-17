@@ -1,5 +1,5 @@
 import { markdownTokens, type MarkdownToken } from '@ordewell/core';
-import { hyperlink, pad, style, width, wrap } from './ansi';
+import { hyperlink, pad, style, urlRanges, width, wrap } from './ansi';
 
 /*
  * Terminal painting for the tokens of core's shared Markdown parser (#83): the
@@ -139,10 +139,22 @@ function linkLabelOf(tokens: readonly MarkdownToken[], openIndex: number): strin
   return text;
 }
 
+/**
+ * markdown-it percent-encodes an href and punycodes its host, so the URL a
+ * reader sees can differ in spelling from the one it opens.
+ */
+function sameUrl(a: string, b: string): boolean {
+  if (a === b) return true;
+  try {
+    return new URL(a).href === new URL(b).href;
+  } catch {
+    return false;
+  }
+}
+
 /** Avoid linking visible URL text that points to a different target, even if `(href)` is later truncated. */
 function looksLikeDifferentUrl(label: string, href: string): boolean {
-  const trimmed = label.trim();
-  return /^https?:\/\//i.test(trimmed) && trimmed !== href;
+  return urlRanges(label).some(({ url }) => !sameUrl(url, href));
 }
 
 /**
@@ -209,7 +221,7 @@ function inline(tokens: readonly MarkdownToken[], base: readonly Paint[], lineBr
           active.pop();
           // A terminal cannot open what it does not print; a link whose text
           // already is the URL (an autolink) would only say it twice.
-          if (linkText !== href) out += paint(' ') + style.grey(`(${hyperlink(href, href)})`);
+          if (!sameUrl(linkText, href)) out += paint(' ') + style.grey(`(${hyperlink(href, href)})`);
         }
         href = null;
         linkedLabel = false;
