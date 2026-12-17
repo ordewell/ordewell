@@ -8,6 +8,12 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- In the terminal app, a web address with a username or password in it
+  (`https://user:pass@host`) is shown as plain text instead of a clickable
+  link, so a terminal no longer previews, copies or opens the credential (#497).
+
 ## [0.17.5] - 2026-12-17
 
 ### Fixed
