@@ -234,12 +234,14 @@ export class SettingsService {
   /** A read failed for a reason other than a missing file; saving would overwrite bytes we never saw. */
   private unreadable = false;
   /**
-   * What the last read found and did not lift into the cache: a key this build
-   * does not know, or a value it cannot use. A newer build may have written
-   * either, so a save keeps them as they were (#454). Pairs, not an object, so
-   * a key such as `__proto__` is held as data.
+   * What the last read found and did not lift whole into the cache: a key this
+   * build does not know, a value it cannot use, or a known object setting
+   * whose value it could only partly parse. A newer build may have written any
+   * of them, so a save keeps them as they were unless this build sets that key
+   * itself (#454). Entries, not an object keyed by name, so a key such as
+   * `__proto__` is held as data.
    */
-  private kept: Array<[string, unknown]> = [];
+  private kept: Array<{ key: string; value: unknown; lifted?: string }> = [];
 
   constructor(filePath: string = getSettingsPath()) {
     this.filePath = filePath;
@@ -558,11 +560,20 @@ export class SettingsService {
     }
     // Whatever was not lifted is kept for the next write, except the settings
     // this project retired: the `tdd` (now a task skill) and `verification`
-    // toggles and the `runnerTransport` setting of older files.
+    // toggles and the `runnerTransport` setting of older files. A known
+    // object setting the read could only partly parse keeps its raw value too,
+    // with the normalized value it lifted, so save leaves the fields it could
+    // not read in place unless this build sets that key itself.
     // Own keys only: `in` would also match `constructor` and the other names
     // every object inherits.
     for (const [key, value] of Object.entries(raw)) {
-      if (!Object.hasOwn(settings, key) && !RETIRED_SETTINGS.has(key)) this.kept.push([key, value]);
+      if (RETIRED_SETTINGS.has(key)) continue;
+      if (!Object.hasOwn(settings, key)) {
+        this.kept.push({ key, value });
+        continue;
+      }
+      const lifted = JSON.stringify((settings as Record<string, unknown>)[key]);
+      if (lifted !== JSON.stringify(value)) this.kept.push({ key, value, lifted });
     }
     return settings;
   }
@@ -618,9 +629,18 @@ export class SettingsService {
     // moment sees the old file or the new one, never an empty one.
     const staging = `${this.filePath}.${process.pid}.tmp`;
     // A key this build has set since the read is its own; any other the read
-    // kept goes back as it was.
-    const kept = this.kept.filter(([key]) => !Object.hasOwn(this.cache ?? {}, key));
-    fs.writeFileSync(staging, JSON.stringify({ ...this.cache, ...Object.fromEntries(kept) }, null, 2));
+    // kept goes back as it was. That includes a known object setting it could
+    // only partly parse, whose lifted value goes back over the raw one only
+    // while this build has not changed it.
+    const cache = this.cache as Record<string, unknown> | null;
+    const kept = this.kept.filter(({ key, lifted }) => {
+      if (!Object.hasOwn(cache ?? {}, key)) return lifted === undefined;
+      return lifted !== undefined && JSON.stringify(cache?.[key]) === lifted;
+    });
+    fs.writeFileSync(
+      staging,
+      JSON.stringify({ ...this.cache, ...Object.fromEntries(kept.map(({ key, value }) => [key, value])) }, null, 2),
+    );
     // Stamped before the swap, which keeps all three: a save by another process
     // right after ours is then a different stamp, not mistaken for our own.
     const stamp = this.fileStamp(staging);

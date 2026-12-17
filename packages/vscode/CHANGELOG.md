@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.17.6] - 2026-12-17
+
+### Fixed
+
+- Saving a setting no longer drops settings that only a newer Ordewell build
+  knows, or values this build cannot read: they stay in
+  `~/.ordewell/settings.json` as they were. The retired `tdd`, `verification`
+  and `runnerTransport` settings are still removed (#454).
+
 ## [0.17.5] - 2026-12-17
 
 ### Fixed
