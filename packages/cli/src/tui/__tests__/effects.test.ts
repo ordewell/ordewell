@@ -1028,6 +1028,30 @@ describe('planner switch', () => {
     expect(h.api.updateSettings).not.toHaveBeenCalled();
   });
 
+  // Bug: every pick of a coding agent had the daemon probe every agent again before the switch, seconds on a slow machine.
+  it('checks the agent is installed from what the daemon holds, without having every agent probed again', async () => {
+    const h = harness({ updateSettings: vi.fn().mockResolvedValue({ orchestratorModel: 'sonnet', switchRecall: { model: 'sonnet', effort: '', source: 'remembered' } }) });
+
+    await runEffect({ type: 'setPlanner', provider: 'claude-code' }, h.deps);
+
+    expect(h.api.getRunners.mock.calls).toEqual([[undefined, { cached: true }]]);
+    expect(h.api.updateSettings).toHaveBeenCalled();
+  });
+
+  it('asks every agent again before refusing one the held answer does not name, so one installed since is offered', async () => {
+    const stale = { runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true }], orchestratorModel: '' };
+    const fresh = { runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true }, { id: 'codex', name: 'Codex', enabled: true }], orchestratorModel: '' };
+    const h = harness({
+      getRunners: vi.fn().mockResolvedValueOnce(stale).mockResolvedValueOnce(fresh),
+      updateSettings: vi.fn().mockResolvedValue({ orchestratorModel: 'gpt-5-codex', switchRecall: { model: 'gpt-5-codex', effort: '', source: 'remembered' } }),
+    });
+
+    await runEffect({ type: 'setPlanner', provider: 'codex' }, h.deps);
+
+    expect(h.api.getRunners.mock.calls).toEqual([[undefined, { cached: true }], [undefined, undefined]]);
+    expect(h.api.updateSettings).toHaveBeenCalled();
+  });
+
   it('shows the restored model in state without a further refresh', async () => {
     const h = harness({
       updateSettings: vi.fn().mockResolvedValue({

@@ -65,6 +65,17 @@ export class AgentDetection {
   private settings: SettingsResponse | null = null;
   /** The runner list last drawn, with the read it came from, so a list held for a new session can be drawn over it again. */
   private runnersDrawn: { run: number; data: RunnersResponse } | null = null;
+  /**
+   * The vendors the catalog last named, drawn again over every later read until
+   * its answer replaces them: a planner pick or a settings change asks the
+   * runner list first, and a planner list built before the catalog answers
+   * would leave the API-key planners out of the pill bar for that while.
+   */
+  private knownProviders: ModelsResponse['providers'] | null = null;
+  /** The session `settings` was read for, so a read of the same session may wait for its own answer rather than draw the planner without it. */
+  private settingsFor: string | undefined | null = null;
+  /** The planner the pickers last drew, which a pick that moved it also moves the model for. */
+  private drawnProvider: string | null = null;
 
   /** The open session's settings as the last read answered, null before one has. */
   get lastSettings(): SettingsResponse | null {
@@ -109,6 +120,8 @@ export class AgentDetection {
 
   /** Draw a catalog the daemon answered, here or to another reader of this window's. */
   showCatalog(models: ModelsResponse): void {
+    // A daemon that answers without the field names no vendor, rather than breaking every later draw.
+    this.knownProviders = models.providers ?? [];
     this.emit({ type: 'setModels', models: models.models });
     this.emit({ type: 'setModelsByRunner', modelsByRunner: models.modelsByRunner });
     this.emit({ type: 'setModesByRunner', modesByRunner: models.modesByRunner });
@@ -130,12 +143,12 @@ export class AgentDetection {
    * A detection under way is waited out rather than overtaken, since its
    * caller answers once what it read is drawn.
    */
-  async reread(): Promise<void> {
+  async reread(options: { plannerDrawn?: () => void } = {}): Promise<void> {
     for (let waited: Promise<unknown> | null = null; waited !== this.detecting;) {
       waited = this.detecting;
       await waited;
     }
-    await this.detect({ quiet: true });
+    await this.detect({ quiet: true, ...options });
   }
 
   /**
@@ -143,7 +156,7 @@ export class AgentDetection {
    * dropped. `refresh` is the user asking: the daemon then asks every runner
    * for its models again rather than answering from what it holds.
    */
-  detect(options: { refresh?: boolean; quiet?: boolean; session?: boolean } = {}): Promise<void> {
+  detect(options: { refresh?: boolean; quiet?: boolean; session?: boolean; plannerDrawn?: () => void } = {}): Promise<void> {
     const detection = this.read(options);
     this.detecting = detection.catch(() => undefined);
     return detection;
@@ -185,7 +198,7 @@ export class AgentDetection {
     }
   }
 
-  private async read({ refresh = false, quiet = false, session = false }: { refresh?: boolean; quiet?: boolean; session?: boolean }): Promise<void> {
+  private async read({ refresh = false, quiet = false, session = false, plannerDrawn }: { refresh?: boolean; quiet?: boolean; session?: boolean; plannerDrawn?: () => void }): Promise<void> {
     const run = ++this.run;
     const sessionId = this.sessionId?.();
     // The settings and the catalog's planner model are the session's own: an answer read for one the window left is dropped.
@@ -199,11 +212,16 @@ export class AgentDetection {
     }
     const settingsQuery = { workspace: this.workspace, ...(sessionId ? { sessionId } : {}) };
     let runners: RunnersResponse | null = null;
-    let providers: ModelsResponse['providers'] = [];
+    // The vendors last known stay in the list until the catalog answers: a read never draws the planners with none.
+    let providers: ModelsResponse['providers'] = this.knownProviders ?? [];
     let settings: SettingsResponse | null = null;
     let catalogSettled = false;
+    // A session whose planner was read before keeps it drawn until this read's own answer, rather than draw the list with no planner chosen.
+    const awaitingSettings = this.settings !== null && this.settingsFor === sessionId;
+    let settingsSettled = false;
     const publish = () => {
       if (!runners || !current()) return;
+      if (!settings && awaitingSettings && !settingsSettled) return;
       const backends = plannerBackendsFor(runners.runners, providers);
       if (!catalogSettled && !backends.some((b) => b.usable)) return;
       const held = this.held?.();
@@ -222,8 +240,12 @@ export class AgentDetection {
         // The daemon's word on a found key it does not plan with (ADR-0076), for the first screen.
         ...(shown?.unusedPlanningKey ? { unusedPlanningKey: shown.unusedPlanningKey } : {}),
       });
-      // The catalog answered with the default's model, which a held pick replaces.
-      if (shown && held?.current) this.emit({ type: 'setModelConfig', modelConfig: { orchestrator: shown.orchestratorModel } });
+      // The catalog answered with the default's model, which a held pick replaces; so does a pick that moved the planner, until the catalog says it.
+      if (shown && (held?.current || (this.drawnProvider !== null && this.drawnProvider !== provider))) {
+        this.emit({ type: 'setModelConfig', modelConfig: { orchestrator: shown.orchestratorModel } });
+      }
+      this.drawnProvider = provider;
+      if (settings || settingsSettled) plannerDrawn?.();
     };
 
     // `partial` so one slow agent's probe cannot hold the list past this window's bound.
@@ -266,9 +288,8 @@ export class AgentDetection {
     });
     const readCatalog = (again: boolean) => within(callDaemon('models.list', modelsQuery(this.workspace, again, sessionId)), this.timeoutMs, 'its models');
     const applyCatalog = (models: ModelsResponse) => {
-      // A daemon that answers without the field names no vendor, rather than breaking every later draw.
-      providers = models.providers ?? [];
       this.showCatalog(models);
+      providers = this.knownProviders ?? [];
     };
     const catalogFailed = (error: unknown) => {
       if (current() && !quiet) this.emit({ type: 'modelDiscovery', state: 'failed', error: messageOf(error) });
@@ -303,6 +324,7 @@ export class AgentDetection {
         if (!current()) return;
         settings = data;
         this.settings = data;
+        this.settingsFor = sessionId;
         this.emit({ type: 'setModelAllowlist', allowlist: data.modelAllowlist ?? {} });
         // The chat's Settings panel draws its Run block from this: the open
         // session answers with its own values, and a daemon that answers
@@ -317,10 +339,18 @@ export class AgentDetection {
           });
         }
         publish();
+      })
+      .catch((error: unknown) => {
+        // The planner it held back is drawn without it, as a first read draws it.
+        settingsSettled = true;
+        publish();
+        throw error;
       });
 
     const [found, , read] = await Promise.allSettled([listed, catalog, chosen]);
     if (this.shownRun === run) this.shownRun = 0;
+    // Whoever waits for the planner is answered by a read that drew none, too.
+    plannerDrawn?.();
     if (!current()) return;
     // After a switch the pickers still show the session left's planner, so a
     // read that failed is said, however quiet, rather than left to pass for this one's.

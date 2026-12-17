@@ -120,6 +120,56 @@ describe('the desktop\'s agent detection', () => {
     await expect.poll(() => drawn()).toEqual([['codex']]);
   });
 
+  describe('the vendors a read draws before the catalog answers', () => {
+    const claude = ok({ runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true }] });
+    const withVendors = ok({ ...(catalog({}).data as object), providers: ['anthropic', 'openrouter'] });
+    const vendors = (emitted: HostToWebview[]) => emitted.flatMap((msg) => (
+      msg.type === 'setPlannerBackends' ? [msg.backends.filter((b) => b.kind === 'vendor' && b.usable).map((b) => b.id).sort()] : []
+    ));
+
+    for (const [name, again] of [
+      ['a quiet read', (agents: AgentDetection) => agents.reread()],
+      ['a full read', (agents: AgentDetection) => agents.detect()],
+    ] as const) {
+      // Bug: the runner list answered before the catalog, and was drawn with no vendor, so the API-key planners left the pill bar.
+      it(`keeps the last known vendors in ${name} that has not heard from the catalog yet`, async () => {
+        const emitted: HostToWebview[] = [];
+        let release: (() => void) | undefined;
+        let held = false;
+        fakeDaemon({
+          'runners.list': claude,
+          'models.list': () => (held ? new Promise((resolve) => { release = () => resolve(withVendors); }) : withVendors),
+        });
+        const agents = detection(emitted);
+        await agents.detect();
+        emitted.length = 0;
+        held = true;
+
+        const reading = again(agents);
+        await expect.poll(() => vendors(emitted).length).toBeGreaterThan(0);
+        expect(vendors(emitted).every((ids) => ids.join() === 'anthropic,openrouter')).toBe(true);
+        expect(emitted.filter((msg) => msg.type === 'setConfiguredProviders' && msg.providers.length === 0)).toEqual([]);
+
+        await expect.poll(() => release).toBeDefined();
+        release!();
+        await reading;
+      });
+    }
+
+    it('lets the catalog take a vendor away once it says so', async () => {
+      const emitted: HostToWebview[] = [];
+      let answer = withVendors;
+      fakeDaemon({ 'runners.list': claude, 'models.list': () => answer });
+      const agents = detection(emitted);
+      await agents.detect();
+      answer = ok({ ...(catalog({}).data as object), providers: ['anthropic'] });
+
+      await agents.reread();
+
+      expect(vendors(emitted).at(-1)).toEqual(['anthropic']);
+    });
+  });
+
   describe('the open session\'s planner (ADR-0085)', () => {
     const settings = (aiProvider: string, orchestratorModel: string, plannerThinkingEffort = '') => ok({
       aiProvider, orchestratorModel, plannerThinkingEffort, autonomousMode: false, maxParallel: 3, modelAllowlist: {},

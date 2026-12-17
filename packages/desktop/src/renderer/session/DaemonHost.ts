@@ -557,11 +557,33 @@ export class DaemonHost {
     this.agents.showCatalog(models);
   }
 
-  /** Detect the agents again and tell every catalog reader, after a save that changed them. */
+  /**
+   * Detect the agents anew, every probe asked again, and tell every catalog
+   * reader: for what changes the agents themselves (a saved key, an account, a
+   * finished login), where the answer is worth the wait.
+   */
   private async refreshCatalog(why?: 'accounts'): Promise<void> {
     await this.agents.detect();
     await this.sendSkills();
     for (const listener of [...this.catalogListeners]) listener(why);
+  }
+
+  /**
+   * Read what the daemon holds again after a pick or switch, which changes no
+   * agent: the pickers keep what they show while it answers, and nothing is
+   * probed anew. Settles once the planner is drawn, when `planner` is set,
+   * leaving the catalog to finish behind it.
+   */
+  private async rereadCatalog({ planner = false }: { planner?: boolean } = {}): Promise<void> {
+    let drawn!: () => void;
+    const plannerDrawn = new Promise<void>((resolve) => { drawn = resolve; });
+    const read = this.agents.reread({ plannerDrawn: drawn });
+    const told = read.then(async () => {
+      await this.sendSkills();
+      for (const listener of [...this.catalogListeners]) listener();
+    });
+    // Behind the planner, a failure has no caller to tell.
+    await (planner ? Promise.race([plannerDrawn, told.catch(() => undefined)]) : told);
   }
 
   /** Another client's save, or this window's own coming back: what is drawn from the settings is read again. */
@@ -1750,7 +1772,7 @@ export class DaemonHost {
     // Queued behind earlier picks, it is not held yet: the first message waits for it there too.
     if (wasFresh) this.waitBeforeFirstMessage(saved);
     const turn = saved.then(async () => {
-      if (latest()) await this.refreshCatalog();
+      if (latest()) await this.rereadCatalog({ planner: true });
     });
     this.plannerPicks = turn.catch(() => undefined);
     try {
@@ -1764,7 +1786,7 @@ export class DaemonHost {
   private async setPlannerModel(modelId: string, effort: string | undefined): Promise<void> {
     // An effort is a variant of this model; the default is the empty string, never the last model's.
     await this.savePlannerPick(this.sessionId, this.heldFor(this.fresh), { model: modelId, effort: effort ?? '' });
-    await this.refreshCatalog();
+    await this.rereadCatalog();
   }
 
   /** The held choice of the new session a pick is made in, which the pick goes to wherever the window is by the time it is saved; null in a session the daemon holds. */
@@ -1844,7 +1866,7 @@ export class DaemonHost {
     })();
     this.releasingPlanner.set(sessionId, write);
     void write.then(
-      () => (sessionId === this.sessionId ? this.refreshCatalog() : undefined),
+      () => (sessionId === this.sessionId ? this.rereadCatalog() : undefined),
       (error: unknown) => { if (sessionId === this.sessionId) this.showError(error); },
     ).finally(() => {
       if (this.releasingPlanner.get(sessionId) === write) this.releasingPlanner.delete(sessionId);
@@ -1899,7 +1921,7 @@ export class DaemonHost {
       const shown = sessionId === this.sessionId ? saved : this.snapshot.state.enabledRunnerIds.includes(runnerId);
       this.emit({ type: 'runnerChoiceSaved', requestId, runnerId: runnerId as RunnerId, enabled: shown });
     }
-    if (sessionId === this.sessionId) await this.refreshCatalog();
+    if (sessionId === this.sessionId) await this.rereadCatalog();
   }
 
   /**
@@ -2035,7 +2057,7 @@ export class DaemonHost {
     })();
     this.releasing.set(held, writes);
     void writes.then(
-      () => (sessionId === this.sessionId ? this.refreshCatalog() : undefined),
+      () => (sessionId === this.sessionId ? this.rereadCatalog() : undefined),
       // A session the window has left meanwhile is not the one its error would be shown in.
       (error: unknown) => { if (sessionId === this.sessionId) this.showError(error); },
     ).finally(done);
