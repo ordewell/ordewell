@@ -299,8 +299,11 @@ export class PlanStore {
     this._revision++;
     const fields = t as unknown as Record<string, unknown>;
     const ran = t.status !== 'pending' && t.status !== 'approved';
+    // A failed or waiting task readied runs again, which is the word a retry gives: nothing redoes it any longer (ADR-0053).
+    const rearmed = t.status === 'failed' || t.status === 'awaiting_user';
     for (const field of ATTEMPT_FIELDS) if (!READY_KEEPS.includes(field) || (field === 'retryNote' && ran)) delete fields[field];
     t.status = 'approved';
+    if (rearmed) this.unlinkReplaced(t.id);
   }
 
   /** A delegated task's checks; its scheduler, which knows what makes a task read-only, says which those are. */

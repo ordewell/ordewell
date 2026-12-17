@@ -171,6 +171,34 @@ describe('PlanStore.resetForRun', () => {
     expect(store.get('b')!.status).toBe('approved');
   });
 
+  // Bug: Execute's fresh chance readied a replaced task but left its replaces link, so old and replacement both ran (ADR-0053).
+  it.each<[string, (s: PlanStore) => void]>([
+    ['resetForRun', (s) => s.resetForRun()],
+    ['readyFailed', (s) => s.readyFailed(() => false)],
+  ])('%s takes a failed or waiting task it readies out of every replaces link', (_name, ready) => {
+    store.load([
+      createTask({ id: 'old', title: 'Old', status: 'failed' }),
+      createTask({ id: 'waits', title: 'Waits', status: 'failed' }),
+      { ...createTask({ id: 'redo', title: 'Redo', status: 'pending' }), replaces: ['old', 'waits'] },
+    ], ['claude-code']);
+
+    ready(store);
+
+    expect(store.get('old')!.status).toBe('approved');
+    expect(store.get('redo')!.replaces).toBeUndefined();
+  });
+
+  it('resetForRun keeps the link to a held task it does not re-run: a pending one after a revert', () => {
+    store.load([
+      { ...createTask({ id: 'old', title: 'Old', status: 'pending' }), reverted: true },
+      { ...createTask({ id: 'redo', title: 'Redo', status: 'pending' }), replaces: ['old'] },
+    ], ['claude-code']);
+
+    store.resetForRun();
+
+    expect(store.get('redo')!.replaces).toEqual(['old']);
+  });
+
   it('leaves user tasks untouched', () => {
     store.load([
       createTask({ id: 'a', title: 'A', type: 'user', status: 'pending' }),

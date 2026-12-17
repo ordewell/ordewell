@@ -264,10 +264,12 @@ function preservedNotice(kept: PreservedWork[]): string {
  * worktree holds and empties the folders of the checkout they lead to, where
  * `rmdir /s` removes a junction itself.
  */
-export function refusedNotice(worktree: string, reason: string, task?: IsolationTaskRef, platform: NodeJS.Platform = process.platform): string {
+export function refusedNotice(worktree: string, reason: string, task?: IsolationTaskRef, platform: NodeJS.Platform = process.platform, busy = false): string {
   const remove = platform === 'win32'
     ? `remove it with \`rmdir /s /q "${worktree}"\` in a Command Prompt, then \`git worktree prune\``
     : `remove it with \`git worktree remove --force ${worktree}\``;
+  // Nothing in it is at risk: its work was kept on a branch before removal was tried.
+  if (busy) return `Left ${task ? `the worktree of task "${task.title}"` : 'a leftover worktree'} in place at ${worktree}: ${reason}. Close what is using it, then ${remove}.`;
   return `Left ${task ? `the worktree of task "${task.title}"` : 'a leftover worktree'} in place at ${worktree}: it holds work Ordewell could not keep (${reason}). `
     + `Save what you need from it, then ${remove}.`;
 }
@@ -1398,7 +1400,7 @@ export class IsolationRunController {
       if (kept[0].task) this.keptWork.set(kept[0].task.taskId, kept);
       this.tell('warn', preservedNotice(kept));
     }
-    for (const { worktree, reason, task } of removal.refused) this.tell('warn', refusedNotice(worktree, reason, task));
+    for (const { worktree, reason, task, busy } of removal.refused) this.tell('warn', refusedNotice(worktree, reason, task, process.platform, busy === true));
   }
 
   /** The branches the links' resolvers would merge have gone: the links go, and the scheduler is told of the tasks left. */

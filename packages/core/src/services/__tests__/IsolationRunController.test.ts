@@ -690,6 +690,11 @@ describe('IsolationRunController', () => {
       expect(refusedNotice('C:\\w\\2-t2', 'it is not a git worktree any more', t2, 'win32')).toBe('Left the worktree of task "Task t2" in place at C:\\w\\2-t2: it holds work Ordewell could not keep (it is not a git worktree any more). Save what you need from it, then remove it with `rmdir /s /q "C:\\w\\2-t2"` in a Command Prompt, then `git worktree prune`.');
     });
 
+    it('says a worktree Windows held open holds no work at risk, and what to do about it', () => {
+      const t2 = { taskId: 't2', order: 2, title: 'Task t2' };
+      expect(refusedNotice('C:\\w\\2-t2', 'a process still holds it open, so it could not be deleted now', t2, 'win32', true)).toBe('Left the worktree of task "Task t2" in place at C:\\w\\2-t2: a process still holds it open, so it could not be deleted now. Close what is using it, then remove it with `rmdir /s /q "C:\\w\\2-t2"` in a Command Prompt, then `git worktree prune`.');
+    });
+
     it('clears an adopted run up only while no run has opened on it and none of its tasks is live', async () => {
       async function savedRun() {
         const { runs } = setup();

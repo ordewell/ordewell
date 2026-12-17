@@ -927,6 +927,16 @@ describe('a task being redone (the replaces link)', () => {
     expect(redoneByLabel('#2')).toBe('Being redone by #2');
   });
 
+  // Bug: a pending task held after a revert is replaceable, but its row never said it was being redone.
+  it('names its replacement on a pending task held after a revert, and none once it is no longer held', () => {
+    const held = (reverted: boolean) => [
+      { id: 't1', order: 1, title: 'One', status: 'pending', reverted, dependencies: [] },
+      { id: 't2', order: 2, title: 'Two', status: 'in_progress', dependencies: [], replaces: ['t1'] },
+    ];
+    expect(taskRowView(subject({ id: 't1', order: 1, status: 'pending' }), { tasks: held(true) })).toMatchObject({ status: 'todo', redoneBy: '#2' });
+    expect(taskRowView(subject({ id: 't1', order: 1, status: 'pending' }), { tasks: held(false) }).redoneBy).toBeNull();
+  });
+
   it('names none on a task retried since, whatever an older plan beside it still links', () => {
     expect(taskRowView(subject({ id: 't1', order: 1, status: 'in_progress' }), { tasks: tree('pending') }).redoneBy).toBeNull();
   });

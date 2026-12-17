@@ -92,6 +92,28 @@ describe('the replaces link: a passing replacement closes the task it redoes', (
     expect(h.orchestrator.storeInstance.get('r')?.replaces).toBeUndefined();
   });
 
+  // Bug: a replacement whose passing landing waited on the user was completed by landKeptWork, which never closed the task it redoes.
+  it('closes the replaced task when its replacement lands its kept work after git refused the landing', async () => {
+    const h = setup(plan());
+    await h.orchestrator.approveReview();
+    await h.fail('a');
+    h.isolation.outcomes.set('r', 'failed');
+
+    await vi.waitFor(() => expect(h.spawned()).toContain('r'));
+    h.latest('r').reportComplete({ status: 'done', summary: 'r report' });
+    await vi.waitFor(() => expect(h.orchestrator.storeInstance.get('r')?.awaitingReason).toBe('landing-failed'));
+    expect(h.status('a')).toBe('failed');
+
+    h.isolation.outcomes.delete('r');
+    await h.orchestrator.landKeptWork('r');
+
+    expect(h.status('r')).toBe('completed');
+    const a = h.orchestrator.storeInstance.get('a')!;
+    expect(a.status).toBe('skipped');
+    expect(a.skipOrigin).toBe('replaced');
+    expect(a.skipReason).toBe('Replaced by #3');
+  });
+
   it('a retry of the replaced task removes the link', async () => {
     const h = setup([task('a', 1), { ...task('r', 2, ['x']), replaces: ['a'] }, { ...task('x', 3), type: 'user' }]);
     await h.orchestrator.approveReview();

@@ -689,6 +689,11 @@ export interface RefusedRemoval {
   worktree: string;
   /** What stopped git keeping it, in words a surface can repeat. */
   reason: string;
+  /**
+   * Set when nothing of its work is at risk: Windows held it open, so removing
+   * it failed. It was kept on a branch first; only the directory is left.
+   */
+  busy?: true;
 }
 
 /**

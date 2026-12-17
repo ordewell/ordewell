@@ -1325,4 +1325,72 @@ describe.skipIf(!hasGit)('WorktreeIsolation when Windows holds a worktree direct
     expect(run.deferredRemovals).toBeUndefined();
     expect(branches(root)).not.toContain(taskBranch);
   });
+
+  // Bug: a merged record whose partial delete took .git was refused forever by pruneOrphans: preserving it needed a worktree git no longer knew.
+  it('prunes a merged record whose deferred worktree lost its .git to a partial delete, once unlocked', async () => {
+    const root = repo();
+    const { iso, lock, unlock } = lockedIsolation({ errorCode: 'EBUSY', partialDeleteGit: true });
+    const run = await iso.startRun(root);
+    const t = task(1, 'Merged Partial');
+    const { cwd } = await iso.prepare(t, run);
+    writeFileSync(join(cwd, 'landed.txt'), 'landed\n');
+
+    lock();
+    expect(await iso.integrate(t, run)).toBe('merged');
+    expect(existsSync(join(cwd, '.git'))).toBe(false);
+    expect(run.deferredRemovals).toEqual([cwd]);
+
+    unlock();
+    const pruned = await iso.pruneOrphans(run);
+    expect(pruned.refused).toEqual([]);
+    expect(existsSync(cwd)).toBe(false);
+    expect(run.deferredRemovals).toBeUndefined();
+  });
+
+  // Bug: discard reported success for a worktree Windows held, then dropped the record that was the one pointer to finish it.
+  it('discard refuses a task worktree Windows holds and keeps its record, and a second discard finishes it once unlocked', async () => {
+    const root = repo();
+    const { iso, lock, unlock } = lockedIsolation({ errorCode: 'EBUSY' });
+    const run = await iso.startRun(root);
+    const { cwd } = await iso.prepare(task(1, 'Held On Discard'), run);
+    writeFileSync(join(cwd, 'edit.txt'), 'kept work\n');
+
+    lock();
+    const first = await iso.discard(run, { integration: 'delete' });
+    expect(first.refused).toEqual([expect.objectContaining({ worktree: cwd, task: expect.objectContaining({ taskId: 'task-1' }), busy: true })]);
+    expect(existsSync(cwd)).toBe(true);
+    expect(Object.keys(run.tasks)).toEqual(['task-1']);
+
+    unlock();
+    const second = await iso.discard(run, { integration: 'delete' });
+    expect(second.refused).toEqual([]);
+    expect(existsSync(cwd)).toBe(false);
+    expect(run.tasks).toEqual({});
+    expect(worktreePaths(root)).toEqual([root]);
+  });
+
+  it('discard refuses an integration worktree Windows holds, and deletes nothing past it', async () => {
+    const root = repo();
+    const { iso, lock, unlock } = lockedIsolation({ errorCode: 'EBUSY' });
+    const run = await iso.startRun(root);
+    const t = task(1, 'Landed Then Discarded');
+    const { cwd } = await iso.prepare(t, run);
+    writeFileSync(join(cwd, 'landed.txt'), 'landed\n');
+    expect(await iso.integrate(t, run)).toBe('merged');
+    const integrationBranch = run.repos[0].integrationBranch;
+    const integrationDir = worktreePaths(root).find((dir) => dir !== root)!;
+
+    lock();
+    const first = await iso.discard(run, { integration: 'delete' });
+    expect(first.refused).toEqual([expect.objectContaining({ worktree: integrationDir, busy: true })]);
+    expect(existsSync(integrationDir)).toBe(true);
+    expect(branches(root)).toContain(integrationBranch);
+    expect(Object.keys(run.tasks)).toEqual(['task-1']);
+
+    unlock();
+    const second = await iso.discard(run, { integration: 'delete' });
+    expect(second.refused).toEqual([]);
+    expect(existsSync(integrationDir)).toBe(false);
+    expect(branches(root)).not.toContain(integrationBranch);
+  });
 });
