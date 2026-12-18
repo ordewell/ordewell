@@ -38,7 +38,8 @@ export default function NewTaskCard({
   const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
   const [runner, setRunner] = useState<string>('');
-  const [model, setModel] = useState<TaskModelAssignment | undefined>();
+  // The model the user picked, with the runner it was picked for.
+  const [model, setModel] = useState<{ runner: string; assignment: TaskModelAssignment } | undefined>();
   const [mode, setMode] = useState<string>('');
   const [dependencies, setDependencies] = useState<string[]>([]);
 
@@ -56,13 +57,15 @@ export default function NewTaskCard({
 
   // A model or mode picked for one runner may not exist on another, so the
   // shown model falls back to that runner's first entry — the same choice the
-  // host would derive if we sent nothing. The mode falls back to sending
-  // nothing: the host's default follows the autonomous toggle, which this view
-  // cannot see, and `modes[0]` is not it (Codex lists its sandboxed mode first).
+  // host would derive if we sent nothing. A model picked for this runner is
+  // kept, an id typed by hand too: the runner validates last (ADR-0043). The
+  // mode falls back to sending nothing: the host's default follows the
+  // autonomous toggle, which this view cannot see, and `modes[0]` is not it
+  // (Codex lists its sandboxed mode first).
   const effectiveModel = useMemo(() => {
-    if (model && runnerModels.some((m) => m.modelId === model.modelId)) return model;
+    if (model && (model.runner === effectiveRunner || runnerModels.some((m) => m.modelId === model.assignment.modelId))) return model.assignment;
     return runnerModels[0] ? assignmentFor(runnerModels[0]) : undefined;
-  }, [model, runnerModels]);
+  }, [model, effectiveRunner, runnerModels]);
   const effectiveMode = modes.some((m) => m.id === mode) ? mode : '';
 
   const candidates = useMemo(() => dependencyCandidates(tasks), [tasks]);
@@ -120,7 +123,7 @@ export default function NewTaskCard({
       {(runnerModels.length > 0 || effectiveRunner) && (
         <ModelSelector models={runnerModels} runner={effectiveRunner || undefined} currentModel={effectiveModel}
           configuredProviders={configuredProviders} modelApiMapping={modelApiMapping}
-          onChange={setModel} />
+          onChange={(assignment) => setModel({ runner: effectiveRunner, assignment })} />
       )}
 
       {modes.length > 0 && (

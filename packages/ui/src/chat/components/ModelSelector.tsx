@@ -16,7 +16,10 @@ interface ModelSelectorProps {
   /** Called when the dropdown opens, so a stale/degraded catalog can self-heal
    *  the way the TUI's model picker already does (it re-fetches on every open). */
   onOpen?: () => void;
-  /** The runner these are for: an empty list says why that runner has none. */
+  /**
+   * The runner these are for: an empty list says why that runner has none,
+   * and a model id the user types is offered as that runner's (ADR-0043).
+   */
   runner?: string;
   /**
    * Why no model can be picked right now, shown in place of one: the models
@@ -130,7 +133,7 @@ export function providerLabel(key: string, reported?: string): string {
 
 export default function ModelSelector({
   models,
-  currentModel,
+  currentModel: assignedModel,
   onChange,
   configuredProviders = [],
   modelApiMapping = {},
@@ -140,6 +143,35 @@ export default function ModelSelector({
   unavailable: unavailableReason,
   unassigned,
 }: ModelSelectorProps) {
+  const [search, setSearch] = useState('');
+  const [open, setOpen] = useState(false);
+  // Snapshot of the model set taken when the dropdown opens, for the runner it was opened on.
+  const [frozen, setFrozen] = useState<{
+    runner: string | undefined;
+    models: DiscoveredModel[];
+    mapping: Record<string, ApiProvider[]>;
+  } | null>(null);
+
+  // A runner change starts the picker over: the list opened on the old runner
+  // is dropped, and the assignment it carried is not this runner's selection
+  // until the host settles one — a new assignment, or one this runner lists.
+  // What it carried is the assignment shown before the runner changed: one
+  // that lands with the new runner in the same update is the host's own.
+  const [shown, setShown] = useState({ runner, assignedModel });
+  const [carried, setCarried] = useState<TaskModelAssignment | undefined>(undefined);
+  if (runner !== shown.runner || assignedModel !== shown.assignedModel) {
+    setShown({ runner, assignedModel });
+    if (runner !== shown.runner) {
+      setCarried(shown.assignedModel);
+      setOpen(false);
+      setFrozen(null);
+      setSearch('');
+    }
+  }
+  const currentModel = assignedModel !== undefined && assignedModel === carried && !models.some((m) => m.modelId === assignedModel.modelId)
+    ? undefined
+    : assignedModel;
+
   const discovery = useContext(ModelDiscoveryContext);
   const loading = discovery?.state === 'loading' && models.length === 0 && unavailableReason === undefined;
   const failed = discovery?.state === 'failed' && models.length === 0 && unavailableReason === undefined;
@@ -148,20 +180,14 @@ export default function ModelSelector({
   const emptyNote = models.length === 0 && unavailable === undefined && runner
     ? notes[runner] ?? 'No models listed for this agent.'
     : undefined;
-  const [search, setSearch] = useState('');
-  const [open, setOpen] = useState(false);
   const [selectedProvider, setSelectedProvider] = useState<ApiProvider | null>(
     configuredProviders[0] ?? null,
   );
   const [dropdownPos, setDropdownPos] = useState({ top: 0, left: 0, width: 0 });
 
-  // Snapshot of the model set taken when the dropdown opens.
-  const [frozen, setFrozen] = useState<{
-    models: DiscoveredModel[];
-    mapping: Record<string, ApiProvider[]>;
-  } | null>(null);
-  const viewModels = frozen?.models ?? models;
-  const viewMapping = frozen?.mapping ?? modelApiMapping;
+  const snapshot = frozen !== null && frozen.runner === runner ? frozen : null;
+  const viewModels = snapshot?.models ?? models;
+  const viewMapping = snapshot?.mapping ?? modelApiMapping;
 
   const triggerRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -217,7 +243,7 @@ export default function ModelSelector({
         setDropdownPos({ top: rect.bottom + 2, left: rect.left, width: rect.width });
       }
       // An empty list is not worth freezing: what the open fetches should show.
-      setFrozen(models.length > 0 ? { models, mapping: modelApiMapping } : null);
+      setFrozen(models.length > 0 ? { runner, models, mapping: modelApiMapping } : null);
       onOpen?.();
     } else {
       setFrozen(null);
@@ -278,6 +304,16 @@ export default function ModelSelector({
       thinkingEffort: clampThinkingEffort(currentModel?.thinkingEffort, model.variants),
       availableVariants: model.variants.map((v) => v.id),
     });
+    setSearch('');
+    closeDropdown();
+  };
+
+  // An id the user types is offered as this runner's model, listed or not: the
+  // user's own pick is never refused, and the runner validates last (ADR-0043).
+  const typedId = search.trim();
+  const offerTyped = runner !== undefined && typedId !== '' && !viewModels.some((m) => m.modelId === typedId);
+  const handleTyped = () => {
+    onChange({ modelId: typedId, modelLabel: typedId });
     setSearch('');
     closeDropdown();
   };
@@ -348,7 +384,10 @@ export default function ModelSelector({
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
+                    if (e.key === 'Enter' && offerTyped) {
+                      e.preventDefault();
+                      handleTyped();
+                    } else if (e.key === 'Escape') {
                       e.preventDefault();
                       setSearch('');
                       closeDropdown();
@@ -357,6 +396,12 @@ export default function ModelSelector({
                 />
               </div>
               <div className="model-picker-list">
+                {offerTyped && (
+                  <button type="button" className="model-picker-item model-picker-typed" onClick={handleTyped}
+                    aria-label={`Use model "${typedId}"`} title={`Run this task on "${typedId}": the runner checks it when the task starts`}>
+                    <span className="model-picker-item-label">Use “{typedId}”</span>
+                  </button>
+                )}
                 {groups.map((group) => (
                   <div
                     key={group.header}
@@ -367,7 +412,7 @@ export default function ModelSelector({
                     {group.models.map(renderModelItem)}
                   </div>
                 ))}
-                {groups.length === 0 && (
+                {groups.length === 0 && !offerTyped && (
                   <div className="model-picker-empty">{emptyNote === undefined ? 'No models found' : 'No models to pick'}</div>
                 )}
               </div>

@@ -24,7 +24,13 @@ function planWith(runners: string[] = ['claude-code']): LegacyPlanState {
   };
 }
 
+/** A resolver that has listed `models` already, as the daemon's has by the time a card is edited: a runner switch reads its cache. */
 function resolverFor(models: Record<string, { modelId: string; modelLabel: string; variants: { id: string; label: string }[] }[]>) {
+  return { modelsForRunners: vi.fn().mockResolvedValue(models), getCachedRunnerModels: (runner: string) => models[runner] ?? [] } as unknown as Pick<ModelResolver, 'modelsForRunners' | 'getCachedRunnerModels'>;
+}
+
+/** A resolver that has listed nothing yet: a runner switch starts the listing and does not wait for it. */
+function coldResolver(models: Record<string, unknown>) {
   return { modelsForRunners: vi.fn().mockResolvedValue(models) } as unknown as Pick<ModelResolver, 'modelsForRunners'>;
 }
 
@@ -89,14 +95,15 @@ describe('Session.setTaskRunner', () => {
     expect(state!.runners).toContain('claude-code');
   });
 
-  it('only asks discovery for the runner being switched to', async () => {
-    const resolver = resolverFor(CODEX_CATALOG);
+  it('only asks discovery for the runner being switched to, where none is cached', async () => {
+    const resolver = coldResolver(CODEX_CATALOG);
     const session = makeSession({ modelResolver: resolver });
     session.loadPlan(planWith(), 'goal', testWorkspace, { persist: false });
 
     await session.setTaskRunner('t1', 'codex');
 
     expect(resolver.modelsForRunners).toHaveBeenCalledWith(['codex']);
+    expect(resolver.modelsForRunners).toHaveBeenCalledTimes(1);
   });
 
   it('broadcasts the updated plan so every surface sees the derived model and mode', async () => {
@@ -177,15 +184,15 @@ describe('Session.setTaskRunner', () => {
     expect(spawn).toHaveBeenCalledWith(expect.objectContaining({ runner: 'codex' }));
   });
 
-  it('keeps the task runnable when discovery for the new runner fails', async () => {
-    const resolver = { modelsForRunners: vi.fn().mockResolvedValue({ codex: [] }) } as unknown as Pick<ModelResolver, 'modelsForRunners'>;
-    const session = makeSession({ modelResolver: resolver });
+  // The old runner's model is not the new one's (ADR-0043): the runner's own default runs it until the user picks one.
+  it('keeps the task runnable on the runner\'s own default when nothing is known of its models', async () => {
+    const session = makeSession({ modelResolver: coldResolver({ codex: [] }) });
     session.loadPlan(planWith(), 'goal', testWorkspace, { persist: false });
 
     const state = await session.setTaskRunner('t1', 'codex');
 
     expect(state!.tasks[0].assignedRunner).toBe('codex');
-    expect(state!.tasks[0].assignedModel!.modelId).toBe('claude-sonnet-4-5');
+    expect(state!.tasks[0].assignedModel).toBeUndefined();
     expect(state!.tasks[0].taskMode).toBe('fullAccess');
   });
 });
@@ -244,7 +251,8 @@ describe('Session.setTaskRunner — the remembered catalog', () => {
 
     await session.continueConversation('anything else?');
 
-    await expect(session.updateTask('t1', { assignedModel: { modelId: 'not-a-codex-model', modelLabel: 'Nope' } }))
-      .rejects.toThrow(/does not offer/);
+    // Codex's levels are still known: an effort it lacks is held to the nearest it has.
+    const state = await session.updateTask('t1', { assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT-5 Codex', thinkingEffort: 'max' } });
+    expect(state!.tasks[0].assignedModel?.thinkingEffort).toBe('high');
   });
 });

@@ -324,6 +324,42 @@ describe('DaemonHost', () => {
     expect(daemon.calls('plans.updateTask')).toEqual([]);
   });
 
+  // The card's model picker draws the chosen runner's list: read again, the cache first, then followed while the runner is still asked.
+  it('reads the models again when a card moves a task to another runner, until that runner\'s list is in', async () => {
+    const GPT = { modelId: 'gpt-5-codex', modelLabel: 'GPT-5 Codex', variants: [] };
+    const catalog = (codex: typeof GPT[], pending: boolean) => ok({
+      models: codex, modelsByRunner: { 'claude-code': [], codex }, modesByRunner: {}, orchestratorModel: '', providers: [], orchestratorModels: [], providerErrors: {},
+      ...(pending ? { pendingRunners: ['codex'] } : {}),
+    });
+    let asked = 0;
+    const daemon = fakeDaemon({
+      'sessions.load': ok({ ok: true, plan: PLAN, goal: 'g' }),
+      'plans.cardEdit': ok({ ok: true }),
+      // Nothing cached for Codex yet; its discovery answers on the second uncached read.
+      'models.list': (params) => {
+        if (params?.cached === '1') return catalog([], false);
+        asked += 1;
+        return catalog(asked > 1 ? [GPT] : [], asked <= 1);
+      },
+    });
+    const host = hostWith();
+    const states: string[] = [];
+    host.port('conversation').subscribe((msg) => { if (msg.type === 'modelDiscovery') states.push(msg.state); });
+    await opened(daemon, host);
+    const before = daemon.calls('models.list').length;
+
+    await act(() => host.handle({ type: 'editTask', taskId: 't1', edit: { kind: 'runner', runner: 'codex' } }));
+
+    // The catalog is followed a second apart, as the daemon is still asking Codex.
+    await waitFor(() => expect(host.getSnapshot().state.modelsByRunner.codex).toEqual([GPT]), { timeout: 5_000 });
+    const reads = daemon.calls('models.list').slice(before).map(([params]) => params?.cached === '1' ? 'cached' : 'asked');
+    expect(reads[0]).toBe('cached');
+    expect(reads).toContain('asked');
+    // Its picker says it is loading meanwhile, and is done once the list is in.
+    expect(states).toContain('loading');
+    expect(states.at(-1)).toBe('ready');
+  });
+
   it('keeps its session when another host holds the one asked for, and says who', async () => {
     const sessionHeld = { holder: { host: { kind: 'vscode', pid: 4242 }, acquiredAt: '2026-11-03T09:00:00.000Z' } };
     const daemon = fakeDaemon({

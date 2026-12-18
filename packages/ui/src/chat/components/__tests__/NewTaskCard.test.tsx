@@ -112,6 +112,38 @@ describe('NewTaskCard', () => {
     }));
   });
 
+  it('adds the task on a model id the user typed, which the runner does not list', () => {
+    const onAdd = open();
+
+    act(() => { fireEvent.change(screen.getByPlaceholderText('Task title'), { target: { value: 'Write docs' } }); });
+    act(() => { fireEvent.click(screen.getByText('Claude Sonnet 4.5')); });
+    act(() => { fireEvent.change(screen.getByPlaceholderText('Search models...'), { target: { value: 'claude-opus-4-9' } }); });
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Use model "claude-opus-4-9"' })); });
+
+    expect(document.querySelector('.model-picker-label')?.textContent).toBe('claude-opus-4-9');
+    act(() => { fireEvent.click(screen.getByText('Add task')); });
+    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({
+      assignedRunner: 'claude-code',
+      assignedModel: expect.objectContaining({ modelId: 'claude-opus-4-9' }),
+    }));
+  });
+
+  it('drops a typed model id when the runner changes, since it was typed for the other runner', () => {
+    const onAdd = open();
+
+    act(() => { fireEvent.click(screen.getByText('Claude Sonnet 4.5')); });
+    act(() => { fireEvent.change(screen.getByPlaceholderText('Search models...'), { target: { value: 'claude-opus-4-9' } }); });
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Use model "claude-opus-4-9"' })); });
+    act(() => { fireEvent.change(screen.getByLabelText('Runner'), { target: { value: 'codex' } }); });
+    act(() => { fireEvent.change(screen.getByPlaceholderText('Task title'), { target: { value: 'Write docs' } }); });
+    act(() => { fireEvent.click(screen.getByText('Add task')); });
+
+    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({
+      assignedRunner: 'codex',
+      assignedModel: expect.objectContaining({ modelId: 'gpt-5-codex' }),
+    }));
+  });
+
   it('offers every existing task as a dependency, since a new task lands last', () => {
     open();
     expect(depOption('Setup')).toBeTruthy();

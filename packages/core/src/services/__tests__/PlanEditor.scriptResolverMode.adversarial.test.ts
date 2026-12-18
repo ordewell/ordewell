@@ -29,6 +29,7 @@ describe('conflict resolver of a script task on an ACP runner', () => {
     const catalog: PlanEditCatalog = {
       edit: () => ({ modelsByRunner: { 'qwen-code': [] }, runnerModes: { 'qwen-code': QWEN_CODE_MANIFEST.modes ?? [] } }),
       runner: vi.fn(async () => ({ models: [], modes: QWEN_CODE_MANIFEST.modes ?? [] })),
+      cached: vi.fn(() => ({ models: [], modes: QWEN_CODE_MANIFEST.modes ?? [] })),
       admit: vi.fn(),
     };
     const editor = new PlanEditor({
@@ -65,7 +66,7 @@ describe('a script task made AI by a hand edit, on a Qwen plan', () => {
     const plan: LegacyPlanState = { tasks: [], generatedAt: now, status: 'approved', runners: ['qwen-code'], lastUpdated: now };
     const editor = new PlanEditor({
       store, plan: () => plan,
-      catalog: { edit: () => ({ modelsByRunner: { 'qwen-code': [] }, runnerModes: { 'qwen-code': QWEN_CODE_MANIFEST.modes ?? [] } }), runner: vi.fn(async () => ({ models: [], modes: QWEN_CODE_MANIFEST.modes ?? [] })), admit: vi.fn() },
+      catalog: { edit: () => ({ modelsByRunner: { 'qwen-code': [] }, runnerModes: { 'qwen-code': QWEN_CODE_MANIFEST.modes ?? [] } }), runner: vi.fn(async () => ({ models: [], modes: QWEN_CODE_MANIFEST.modes ?? [] })), cached: vi.fn(() => ({ models: [], modes: QWEN_CODE_MANIFEST.modes ?? [] })), admit: vi.fn() },
       mutate: vi.fn((op: () => boolean) => (op() ? plan : null)),
       scheduler: { releaseMovedResume: (_id: string, c: object) => c, tick: vi.fn(async () => {}), releaseTask: vi.fn(async () => {}), planEdited: vi.fn(), resolverRefusal: vi.fn(() => null), startWhenAllowed: vi.fn() } as never,
       runs: { taskState: () => undefined, conflictOf: () => null, handoffBranch: null, linkResolver: vi.fn() },

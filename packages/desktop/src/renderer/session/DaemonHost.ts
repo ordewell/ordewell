@@ -1247,6 +1247,8 @@ export class DaemonHost {
       },
       editTask: (taskId, edit, revision) => {
         const { sessionId } = this;
+        // The card's model picker shows the chosen runner's models: read beside the edit, not after it.
+        if (edit.kind === 'runner') void this.agents.runnerChosen(edit.runner);
         return this.planEdit(revision, (on) => callDaemon('plans.cardEdit', { sessionId, taskId, ...on }, edit));
       },
       removeTask: (taskId, revision) => this.removeTask(taskId, revision),

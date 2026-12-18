@@ -83,6 +83,8 @@ export class AgentDetection {
    * would leave the API-key planners out of the pill bar for that while.
    */
   private knownProviders: ModelsResponse['providers'] | null = null;
+  /** Each runner's models as the catalog last drawn them, so a task moved to one with none drawn says it is loading. */
+  private drawnModels: ModelsResponse['modelsByRunner'] = {};
   /** The session `settings` was read for, so a read of the same session may wait for its own answer rather than draw the planner without it. */
   private settingsFor: string | undefined | null = null;
   /** The planner the pickers last drew, which a pick that moved it also moves the model for. */
@@ -142,6 +144,7 @@ export class AgentDetection {
   showCatalog(models: ModelsResponse): void {
     // A daemon that answers without the field names no vendor, rather than breaking every later draw.
     this.knownProviders = models.providers ?? [];
+    this.drawnModels = models.modelsByRunner;
     this.emit({ type: 'setModels', models: models.models });
     this.emit({ type: 'setModelsByRunner', modelsByRunner: models.modelsByRunner });
     this.emit({ type: 'setModesByRunner', modesByRunner: models.modesByRunner });
@@ -154,6 +157,36 @@ export class AgentDetection {
       plannerErrors: models.plannerErrors ?? {},
     });
     this.emit({ type: 'modelDiscovery', state: models.pendingRunners?.length ? 'loading' : 'ready' });
+  }
+
+  /**
+   * A task moved to `runner`: its models are read again, so the task's picker
+   * shows that runner's list as soon as the daemon has it — what the daemon
+   * holds first, then, while the runner lists nothing, a read that asks it,
+   * followed while it is still being asked. The picker says it is loading
+   * meanwhile. A read for a session the window has left is dropped, and one
+   * that fails leaves what is drawn.
+   */
+  async runnerChosen(runner: string): Promise<void> {
+    const sessionId = this.sessionId?.();
+    const current = () => sessionId === this.sessionId?.();
+    const lists = (byRunner: ModelsResponse['modelsByRunner']) => (byRunner[runner]?.length ?? 0) > 0;
+    const read = (cached: boolean) => within(callDaemon('models.list', { ...modelsQuery(this.workspace, false, sessionId), ...(cached ? { cached: '1' } : {}) }), this.timeoutMs, 'its models');
+    const loading = () => this.emit({ type: 'modelDiscovery', state: 'loading' });
+    try {
+      if (!lists(this.drawnModels)) loading();
+      const held = await read(true);
+      if (!current()) return;
+      this.showCatalog(held);
+      if (lists(held.modelsByRunner)) return;
+      loading();
+      const asked = await read(false);
+      if (!current()) return;
+      this.showCatalog(asked);
+      await followPendingModels(asked, { read: () => read(false), current, apply: (models) => this.showCatalog(models), pollMs: this.pollMs });
+    } catch {
+      if (current()) this.emit({ type: 'modelDiscovery', state: 'ready' });
+    }
   }
 
   /**

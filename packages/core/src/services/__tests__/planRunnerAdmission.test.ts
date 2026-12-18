@@ -23,6 +23,7 @@ function setup(tasks: Task[], runners: RunnerId[]) {
   const catalog: PlanEditCatalog = {
     edit: () => ({ modelsByRunner: {}, runnerModes: Object.fromEntries(plan.runners.map((r) => [r, CATALOGS[r].modes])) }),
     runner: vi.fn(async (r: RunnerId) => CATALOGS[r] ?? { models: [], modes: [] }),
+    cached: vi.fn((r: RunnerId) => CATALOGS[r] ?? { models: [], modes: [] }),
     admit: vi.fn(),
   };
   const editor = new PlanEditor({

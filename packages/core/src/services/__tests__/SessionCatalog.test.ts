@@ -323,6 +323,21 @@ describe('SessionCatalog views', () => {
     const { catalog } = setup();
 
     expect(await catalog.runner('not-a-runner')).toBeNull();
+    expect(catalog.cached('not-a-runner')).toBeNull();
+  });
+
+  it('describes one runner from its cache at once, a switched-off one too, and lists one with none cached in the background', async () => {
+    const { catalog, resolver } = setup({ resolverCache: { opencode: [model('zen/kimi')] }, discovered: { codex: [model('gpt-5')] } });
+
+    const opencode = catalog.cached('opencode');
+    expect(ids(opencode!.models)).toEqual(['zen/kimi']);
+    expect(opencode!.modes).toEqual(MODES);
+    expect(resolver.modelsForRunners).not.toHaveBeenCalled();
+
+    // Nothing cached: answered empty now, and the discovery it starts lands for the next read.
+    expect(catalog.cached('codex')!.models).toEqual([]);
+    expect(resolver.modelsForRunners).toHaveBeenCalledWith(['codex']);
+    await vi.waitFor(() => expect(ids(catalog.cached('codex')!.models)).toEqual(['gpt-5']));
   });
 });
 

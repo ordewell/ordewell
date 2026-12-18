@@ -140,11 +140,23 @@ describe('resolveAssignment: a task moved to another runner', () => {
     expect(landed(edit('user', claudeTask(), { assignedRunner: 'opencode' }, plain)).assignedModel).toEqual({ modelId: 'zen/kimi', modelLabel: 'ZEN/KIMI', availableVariants: [] });
   });
 
-  it('unassigns a model only the old runner lists when the new one\'s are unknown, and keeps one nobody lists', () => {
+  it('unassigns a model only the old runner lists when the new one\'s are unknown', () => {
     const unknown = { modelsByRunner: { 'claude-code': CLAUDE_MODELS } };
     expect(landed(edit('user', claudeTask(), { assignedRunner: 'aider' }, unknown)).assignedModel).toBeUndefined();
+  });
 
-    expect(landed(edit('user', claudeTask(), { assignedRunner: 'aider' }, { modelsByRunner: {} })).assignedModel?.modelId).toBe('claude-sonnet-4-5');
+  // The bug a DeepSeek model under Claude Code showed: a model chosen for the old runner is not the new one's.
+  it('never carries the old runner\'s model on the user\'s move to a runner that does not list it, even with nothing listed anywhere', () => {
+    const deepseek = claudeTask({ assignedRunner: 'opencode', assignedModel: { modelId: 'deepseek/deepseek-chat', modelLabel: 'DeepSeek Chat' }, taskMode: undefined });
+
+    const moved = edit('user', deepseek, { assignedRunner: 'claude-code' }, { modelsByRunner: {} });
+
+    expect(landed(moved).assignedModel).toBeUndefined();
+    expect(moved.ok && moved.adjustments.map((a) => [a.field, a.from, a.to])).toContainEqual(['assignedModel', 'deepseek/deepseek-chat', null]);
+  });
+
+  it('still keeps one nobody lists on the planner\'s move, which the runner validates last', () => {
+    expect(landed(edit('edit', claudeTask(), { assignedRunner: 'aider' }, { modelsByRunner: {} })).assignedModel?.modelId).toBe('claude-sonnet-4-5');
   });
 
   it('keeps the mode when the new runner declares none', () => {
@@ -245,11 +257,31 @@ describe('resolveAssignment: a model the writer names', () => {
     expect(landed(edit('runner', haikuTask(), sonnetToOpus, allowlist)).assignedModel).toMatchObject({ modelId: 'claude-sonnet-4-5', thinkingEffort: 'high' });
   });
 
-  it('is refused where the runner does not offer it, for the planner\'s edit and the user\'s', () => {
-    for (const writer of ['edit', 'user'] as const) {
-      expect(edit(writer, claudeTask(), { assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT' } })).toEqual({ ok: false, field: 'assignedModel', error: 'Runner "claude-code" does not offer model "gpt-5-codex"' });
-      expect(edit(writer, claudeTask(), { assignedModel: { modelId: 'claude-future', modelLabel: 'Future' } })).toEqual({ ok: false, field: 'assignedModel', error: 'Runner "claude-code" does not offer model "claude-future"' });
+  it('is refused where the runner does not offer it, for the planner\'s edit', () => {
+    expect(edit('edit', claudeTask(), { assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT' } })).toEqual({ ok: false, field: 'assignedModel', error: 'Runner "claude-code" does not offer model "gpt-5-codex"' });
+    expect(edit('edit', claudeTask(), { assignedModel: { modelId: 'claude-future', modelLabel: 'Future' } })).toEqual({ ok: false, field: 'assignedModel', error: 'Runner "claude-code" does not offer model "claude-future"' });
+  });
+
+  // ADR-0043: the user's own pick is never refused; the runner validates last.
+  it('is kept as the user typed it where the runner does not list it, another runner\'s id too, with its effort as written', () => {
+    const typed = edit('user', claudeTask(), { assignedModel: { modelId: 'claude-future', modelLabel: 'claude-future', thinkingEffort: 'high' } });
+    expect(landed(typed).assignedModel).toEqual({ modelId: 'claude-future', modelLabel: 'claude-future', thinkingEffort: 'high' });
+    expect(typed.ok && typed.adjustments).toEqual([]);
+
+    const elsewhere = edit('user', claudeTask(), { assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT' } }, { perRunnerAllowlist: { 'claude-code': ['claude-haiku-4-5'] } });
+    expect(landed(elsewhere).assignedModel).toEqual({ modelId: 'gpt-5-codex', modelLabel: 'GPT' });
+  });
+
+  it('is refused blank from the user\'s edit, and kept trimmed where it is padded', () => {
+    for (const modelId of ['', '   ']) {
+      expect(edit('user', claudeTask(), { assignedModel: { modelId, modelLabel: modelId } })).toEqual({ ok: false, field: 'assignedModel', error: 'A model id cannot be blank' });
     }
+
+    const padded = edit('user', haikuTask(), { assignedModel: { modelId: ' claude-sonnet-4-5 ', modelLabel: ' claude-sonnet-4-5 ' } });
+    expect(landed(padded).assignedModel).toEqual({ modelId: 'claude-sonnet-4-5', modelLabel: 'claude-sonnet-4-5', availableVariants: ['adaptive', 'low', 'high'] });
+
+    const typed = edit('user', claudeTask(), { assignedModel: { modelId: ' claude-future ', modelLabel: ' claude-future ' } });
+    expect(landed(typed).assignedModel).toEqual({ modelId: 'claude-future', modelLabel: 'claude-future' });
   });
 
   it('is refilled where only another runner lists it, for a submitted plan, and kept where none does', () => {
@@ -284,13 +316,15 @@ describe('resolveAssignment: a model listed only by another runner when this run
     perRunnerAllowlist: { 'claude-code': ['claude-haiku-4-5'] },
   };
 
-  it('is refused for a planner edit and a user edit, as a model the runner does not offer', () => {
-    for (const writer of ['edit', 'user'] as const) {
-      expect(edit(writer, claudeTask(), { assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT' } }, emptyOwn))
-        .toEqual({ ok: false, field: 'assignedModel', error: 'Runner "claude-code" does not offer model "gpt-5-codex"' });
-      expect(edit(writer, claudeTask(), { assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT' } }, { modelsByRunner: { 'claude-code': [], codex: CODEX_MODELS } }))
-        .toEqual({ ok: false, field: 'assignedModel', error: 'Runner "claude-code" does not offer model "gpt-5-codex"' });
-    }
+  it('is refused for a planner edit, as a model the runner does not offer', () => {
+    expect(edit('edit', claudeTask(), { assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT' } }, emptyOwn))
+      .toEqual({ ok: false, field: 'assignedModel', error: 'Runner "claude-code" does not offer model "gpt-5-codex"' });
+    expect(edit('edit', claudeTask(), { assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT' } }, { modelsByRunner: { 'claude-code': [], codex: CODEX_MODELS } }))
+      .toEqual({ ok: false, field: 'assignedModel', error: 'Runner "claude-code" does not offer model "gpt-5-codex"' });
+  });
+
+  it('is kept for the user\'s own pick, which the runner validates last', () => {
+    expect(landed(edit('user', claudeTask(), { assignedModel: { modelId: 'gpt-5-codex', modelLabel: 'GPT' } }, emptyOwn)).assignedModel?.modelId).toBe('gpt-5-codex');
   });
 
   it('is still refilled for an added task, and a model no runner lists still stands', () => {

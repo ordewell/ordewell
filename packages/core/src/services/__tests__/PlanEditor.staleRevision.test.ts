@@ -17,6 +17,7 @@ function setup() {
   const catalog: PlanEditCatalog = {
     edit: () => ({ modelsByRunner: {}, runnerModes: {} }),
     runner: async () => ({ models: [], modes: [] }),
+    cached: () => ({ models: [], modes: [] }),
     admit: () => {},
   };
   const releaseTask = vi.fn(async () => {});
