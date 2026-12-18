@@ -677,7 +677,7 @@ function renderStepper(stepper: StepperState, rows: number, cols: number): strin
   const header = trail
     .map((t) => (t.active
       ? style.highlight(style.bold(t.label))
-      : t.value !== undefined ? `${style.grey(`${t.label}:`)} ${t.value}` : style.grey(t.label)))
+      : t.value !== undefined ? `${style.grey(`${t.label}:`)} ${sanitize(t.value)}` : style.grey(t.label)))
     .join(style.grey(' › '));
   const hint = active.hint ?? definition.hint;
   const top = [truncate(header, inner), ...(hint ? wrap(hint, inner).map((line) => style.grey(line)) : [])];
@@ -725,7 +725,14 @@ interface PickerRowList {
  * clipping silently.
  */
 function pickerRows(list: PickerRowList, room: number, inner: number): string[] {
-  const { items, numbered, chosen } = list;
+  const { numbered, chosen } = list;
+  // Labels and details are a model's name, a skill's description, a session's
+  // goal: whatever a terminal would act on in them is dropped, never painted.
+  const items = list.items.map((item) => ({
+    ...item,
+    label: sanitize(item.label).replace(/\n/g, ' '),
+    ...(item.detail ? { detail: sanitize(item.detail) } : {}),
+  }));
   const index = Math.max(0, Math.min(list.index, items.length - 1));
   const digits = String(items.length).length;
   const prefixWidth = 2 + (numbered ? digits + 2 : 0) + (chosen ? 4 : 0);
