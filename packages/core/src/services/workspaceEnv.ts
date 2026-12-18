@@ -5,6 +5,7 @@ import * as path from 'path';
 import { STATE_DIR } from '../utils/fsHelpers';
 import { BUILTIN_MANIFESTS } from '../plugins/builtin';
 import { VENDORS } from './apiProviders';
+import { NO_HOOKS, NO_REPO_COMMANDS } from './gitExec';
 import { WORKSPACE_ENV_REFUSED, WORKSPACE_ENV_REFUSED_PREFIXES } from './settingsEnvAllowlist';
 
 /** `.ordewell/env`: the workspace's own variables for its planner and agents, never committed. */
@@ -297,7 +298,7 @@ export async function provenanceOf(file: string, deps: Pick<WorkspaceEnvDeps, 'r
   const name = path.basename(file);
   let out: { code: number; stdout: string; stderr: string };
   try {
-    out = await deps.run('git', ['ls-files', '-z', '--', name], { cwd: path.dirname(file), env: { ...env, LC_ALL: 'C' } });
+    out = await deps.run('git', [...NO_HOOKS, ...NO_REPO_COMMANDS, 'ls-files', '-z', '--', name], { cwd: path.dirname(file), env: { ...env, LC_ALL: 'C' } });
   } catch (err) {
     if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return { kind: 'not-a-repo' };
     return { kind: 'unknown', reason: err instanceof Error ? err.message : String(err) };

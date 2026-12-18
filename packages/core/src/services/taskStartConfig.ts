@@ -2,7 +2,8 @@ import * as path from 'path';
 import { createHash } from 'crypto';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type BigIntStats } from 'fs';
 import type { IsolationRunController } from './IsolationRunController';
-import { defaultExecFile, tryGit } from './gitExec';
+import { asPlumbing, defaultExecFile, submodulesUnread, tryGit, type GitInvoker } from './gitExec';
+import { readOnlyGitArgs } from './taskDiffRead';
 import { repositoryRunnerConfigPaths, RUNNER_CONFIG_ROOTS } from './repositoryRunnerConfig';
 import { augmentedPath } from '../utils/shellPath';
 import { realPathOf } from '../utils/realPath';
@@ -732,7 +733,7 @@ export class TaskStartConfig {
   }
 
   private async gitDifferences(epoch: string, runs: StartConfigRuns, taskId: string, from: (name: string, origin: Origin) => string): Promise<string[]> {
-    const invoker = { exec: defaultExecFile, resolvePath: augmentedPath };
+    const invoker = plumbing();
     const found: string[] = [];
     for (const repo of runs.taskRepos(taskId)) {
       const cwd = repo.worktree;
@@ -749,10 +750,12 @@ export class TaskStartConfig {
       const top = path.resolve(repo.root, ...prefix.split('/').filter(Boolean).map(() => '..'));
       const runnerRoots = prefix ? roots.filter((root) => root.startsWith(prefix)) : roots;
       const linked = runnerRoots.filter((root) => linksTo(path.join(cwd, root), path.join(top, root))).map((root) => `${root}/`);
-      const diff = await tryGit(invoker, cwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-only', '--diff-filter=ACMRTU', '-z', repo.baseRef, '--']);
-      const untracked = await tryGit(invoker, cwd, ['ls-files', '--others', '-z', '--', ...roots]);
+      const common = await readOnlyGitArgs(invoker, cwd).catch(() => null);
       // Old restored runs and test doubles may have no reachable base or diff;
       // without evidence of a difference there is no reason to hold the start.
+      if (common === null) continue;
+      const diff = await tryGit(invoker, cwd, [...common, 'diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-only', '--diff-filter=ACMRTU', '-z', repo.baseRef, '--']);
+      const untracked = await tryGit(invoker, cwd, ['ls-files', '--others', '-z', '--', ...roots]);
       if (!diff.ok || !untracked.ok) continue;
       const accepted = this.acceptedIn(epoch, repo.root);
       for (const name of [...diff.stdout.split('\0'), ...untracked.stdout.split('\0')]) {
@@ -855,6 +858,11 @@ function inRepository(root: string): boolean {
   }
 }
 
+/** Git for a task's worktree, whose repository's own config may name hooks and an fsmonitor command: neither runs. */
+function plumbing(): GitInvoker {
+  return { exec: submodulesUnread(asPlumbing(defaultExecFile)), resolvePath: augmentedPath };
+}
+
 /** What {@link restoreFromBase} answers for a file the worktree's own branch holds as it is. */
 const LANDED = Symbol('landed');
 
@@ -864,12 +872,15 @@ const LANDED = Symbol('landed');
  * worktree holds it as its own HEAD does.
  */
 async function restoreFromBase(origin: BaseOrigin): Promise<string | undefined | typeof LANDED> {
-  const invoker = { exec: defaultExecFile, resolvePath: augmentedPath };
+  const invoker = plumbing();
+  // No filter the repository's own config names runs on the compare or the put-back: a runner's config file is put back byte for byte.
+  const common = await readOnlyGitArgs(invoker, origin.cwd).catch(() => null);
+  if (common === null) return 'git could not say which filters its config names';
   const inHead = await tryGit(invoker, origin.cwd, ['cat-file', '-e', `HEAD:${origin.name}`]);
-  if (inHead.ok && (await tryGit(invoker, origin.cwd, ['diff', '--quiet', 'HEAD', '--', origin.name])).ok) return LANDED;
+  if (inHead.ok && (await tryGit(invoker, origin.cwd, [...common, 'diff', '--quiet', 'HEAD', '--', origin.name])).ok) return LANDED;
   const inBase = await tryGit(invoker, origin.cwd, ['cat-file', '-e', `${origin.baseRef}:${origin.name}`]);
   const put = inBase.ok
-    ? await tryGit(invoker, origin.cwd, ['restore', `--source=${origin.baseRef}`, '--staged', '--worktree', '--', origin.name])
+    ? await tryGit(invoker, origin.cwd, [...common, 'restore', `--source=${origin.baseRef}`, '--staged', '--worktree', '--', origin.name])
     : await tryGit(invoker, origin.cwd, ['rm', '-q', '-f', '--ignore-unmatch', '--', origin.name]);
   if (!put.ok) return `git could not put it back (${put.stderr.trim() || 'no reason given'})`;
   if (!inBase.ok) rmSync(path.join(origin.cwd, origin.name), { force: true });

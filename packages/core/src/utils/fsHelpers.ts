@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { randomUUID } from 'crypto';
+import { NO_HOOKS, NO_REPO_COMMANDS } from '../services/gitExec';
 
 export const STATE_DIR = '.ordewell';
 
@@ -100,7 +101,7 @@ function isTrackedByGit(file: string): boolean {
   const env = { ...process.env };
   for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) delete env[key];
   try {
-    execFileSync('git', ['ls-files', '--error-unmatch', '--', path.basename(file)], {
+    execFileSync('git', [...NO_HOOKS, ...NO_REPO_COMMANDS, 'ls-files', '--error-unmatch', '--', path.basename(file)], {
       cwd: path.dirname(file), env, stdio: 'ignore',
     });
     return true;

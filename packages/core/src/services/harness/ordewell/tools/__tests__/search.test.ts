@@ -101,6 +101,21 @@ describe.skipIf(process.platform === 'win32')('grep and glob without ripgrep', (
     expect(result.text.split('\n')).toEqual(['src/deep/c.md', 'src/b.ts', 'src/a.ts']);
   });
 
+  it('glob runs no fsmonitor command the checkout\'s own git config names', async () => {
+    const s = project();
+    execFileSync('git', ['init', '-q'], { cwd: s.worktree });
+    execFileSync('git', ['add', '-A'], { cwd: s.worktree });
+    const marker = path.join(s.root, 'MARK');
+    const monitor = path.join(s.root, 'fsmonitor.sh');
+    writeFileSync(monitor, `#!/bin/sh\necho fsmonitor >> '${marker}'\nexit 1\n`, { mode: 0o755 });
+    execFileSync('git', ['config', 'core.fsmonitor', monitor], { cwd: s.worktree });
+
+    const result = await runTool(globTool, { pattern: '**/*.ts' }, withoutRg(s));
+
+    expect(existsSync(marker)).toBe(false);
+    expect(result.text.split('\n')).toEqual(['src/b.ts', 'src/a.ts']);
+  });
+
   it('glob walks the directory when it is not a git checkout', async () => {
     const s = project();
     const result = await runTool(globTool, { pattern: 'src/**/*.ts' }, withoutRg(s));

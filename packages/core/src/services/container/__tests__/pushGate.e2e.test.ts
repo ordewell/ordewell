@@ -391,7 +391,8 @@ describe('a session on a container backend, and the hooks of its repository (ADR
   });
 
   it('is what holds them back: the same steps run them without it', async () => {
-    await expect(landedWith(false)).resolves.toEqual(expect.arrayContaining(['pre-commit', 'post-commit', 'post-checkout', 'post-index-change']));
+    // Not `post-checkout`: the worktrees Ordewell adds for itself run no hook on any backend; the commits of a landing still do.
+    await expect(landedWith(false)).resolves.toEqual(expect.arrayContaining(['pre-commit', 'post-commit', 'post-index-change']));
   });
 
   it('refuses a `post-index-change` hook at the lease: with hooks off, it would be a check silently gone', async () => {
